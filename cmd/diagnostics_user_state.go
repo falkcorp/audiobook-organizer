@@ -20,7 +20,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -43,7 +43,7 @@ import (
 // no part of core's identity boot: core's accounts are read straight from the
 // identity keyspace (app.Offline.Users). A store the identity cutover (M3) has
 // not run on is refused as "unmigrated", from the signal a serve boot uses
-// (the cutover's data migration, cutover.IdentityCutoverID, not done).
+// (the cutover's data migration, flipshape.IdentityCutoverID, not done).
 //
 // No error ever prints as a count: a count that could not be read is null and
 // the command exits non-zero. Error text never reaches the output, because a
@@ -172,7 +172,7 @@ func openUserStateStore(ctx context.Context) (userStateStore, func() error, erro
 func requireIdentityCutover(ctx context.Context, o interface {
 	DataMigrationDone(ctx context.Context, id string) (bool, error)
 }) error {
-	done, err := o.DataMigrationDone(ctx, cutover.IdentityCutoverID)
+	done, err := o.DataMigrationDone(ctx, flipshape.IdentityCutoverID)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func storeUnmigrated(err error) bool {
 	var pend *storage.OfflinePendingError
 	if errors.As(err, &pend) {
 		for _, s := range pend.Steps {
-			if s.DataMigration == cutover.IdentityCutoverID {
+			if s.DataMigration == flipshape.IdentityCutoverID {
 				return true
 			}
 		}

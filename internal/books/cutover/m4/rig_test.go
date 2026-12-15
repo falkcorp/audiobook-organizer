@@ -23,8 +23,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
@@ -348,8 +348,8 @@ func (r *rig) spec(cut bool) storage.Spec {
 	if !cut {
 		return spec
 	}
-	spec.Level = cutover.BooksCutoverLevel
-	spec.Migrations = append(spec.Migrations, cutover.BooksLevelStep(r.levelVersion(), cutover.BooksCutoverLevel))
+	spec.Level = flipshape.BooksCutoverLevel
+	spec.Migrations = append(spec.Migrations, flipshape.BooksLevelStep(r.levelVersion(), flipshape.BooksCutoverLevel))
 	retired := 0
 	for i := range spec.Claims {
 		for _, p := range m4.SourcePrefixes() {
@@ -389,7 +389,7 @@ func tasksSpec() storage.Spec {
 
 func (r *rig) owners(cut bool) []storage.OwnerSpec {
 	return []storage.OwnerSpec{
-		{Owner: cutover.BooksOwner, Spec: r.spec(cut), Enabled: true},
+		{Owner: flipshape.BooksOwner, Spec: r.spec(cut), Enabled: true},
 		{Owner: ownerTasks, Spec: tasksSpec(), Enabled: true},
 	}
 }
@@ -398,7 +398,7 @@ func (r *rig) owners(cut bool) []storage.OwnerSpec {
 // it (after the flip's level step).
 func (r *rig) activity() datamigrate.DataMigration {
 	dm, err := m4.NewActivity(r.activityConfig(),
-		cutover.TasksCutoverID+"-activity", cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())})
+		flipshape.TasksCutoverID+"-activity", flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func (r *rig) activityConfig() m4.ActivityConfig {
 }
 
 func (r *rig) migration() datamigrate.DataMigration {
-	dm, err := m4.New(r.config(), cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())})
+	dm, err := m4.New(r.config(), flipshape.TasksCutoverID, flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func (r *rig) seed(t testing.TB) *vfs.MemFS {
 	if err != nil {
 		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	if r.mutate != nil {
 		r.mutate(ctx, t, lr)
 	}
@@ -553,7 +553,7 @@ func (r *rig) bootAll(ctx context.Context, fsys vfs.FS, dms []datamigrate.DataMi
 	r.imp.bind(ks)
 	runs := tasks.NativeStores(ks).Runs
 	r.runs.Store(&runs)
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	r.legacy.Store(&lr)
 	var rows int64
 	for _, rg := range m4.SourceRanges() {
@@ -591,7 +591,7 @@ type quarantined struct{ Key, Reason, Step string }
 func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.DataMigration) (*snap, error) {
 	t.Helper()
 	s := &snap{Left: map[string]string{}, Act: map[string]string{}, Tasks: map[string]string{}, db: db}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	s.legacy = lr
 	for kv, err := range lr.Scan(ctx, storage.ScanOptions{Start: []byte("act:"), End: []byte("act;")}) {
 		if err != nil {
@@ -635,7 +635,7 @@ func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.Data
 		s.Tasks[string(kv.Key)] = string(kv.Value)
 	}
 	s.Stores = tasks.NativeStores(ks)
-	entries, err := db.Quarantine(ctx, cutover.TasksCutoverID)
+	entries, err := db.Quarantine(ctx, flipshape.TasksCutoverID)
 	if err != nil {
 		return nil, err
 	}
@@ -697,8 +697,8 @@ func (r *rig) runWith(t testing.TB, fsys vfs.FS, dm datamigrate.DataMigration) (
 func (r *rig) runSteps(t testing.TB) *snap {
 	t.Helper()
 	cfg := r.config()
-	ids := m4.StepIDs{Runs: cutover.TasksCutoverID, Activity: cutover.TasksCutoverID + "-activity"}
-	dms, err := m4.Steps(cfg, r.activityConfig(), ids, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())})
+	ids := m4.StepIDs{Runs: flipshape.TasksCutoverID, Activity: flipshape.TasksCutoverID + "-activity"}
+	dms, err := m4.Steps(cfg, r.activityConfig(), ids, flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())})
 	if err != nil {
 		t.Fatal(err)
 	}

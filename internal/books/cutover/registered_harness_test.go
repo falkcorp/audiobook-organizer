@@ -38,7 +38,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -419,7 +419,7 @@ func diskCorpus(t testing.TB, rows []reachPrincipalRow, dir, stage string, cfg r
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
 		Path: dbPath, Build: seedBuild, FreeSpaceMargin: 1,
-		Owners: []storage.OwnerSpec{{Owner: cutover.BooksOwner, Spec: store.BooksSpec(nil), Enabled: true}},
+		Owners: []storage.OwnerSpec{{Owner: flipshape.BooksOwner, Spec: store.BooksSpec(nil), Enabled: true}},
 	})
 	if err != nil {
 		t.Fatalf("open the corpus copy to seed the keys: %v", err)
@@ -431,7 +431,7 @@ func diskCorpus(t testing.TB, rows []reachPrincipalRow, dir, stage string, cfg r
 	if err != nil {
 		t.Fatalf("prepare the corpus copy: %v", errors.Join(err, o.Close()))
 	}
-	lr, ok := db.Legacy(cutover.BooksOwner)
+	lr, ok := db.Legacy(flipshape.BooksOwner)
 	if !ok {
 		t.Fatal(errors.Join(errors.New("the corpus store has no books legacy range"), db.Close()))
 	}
@@ -894,7 +894,7 @@ func (h *Registered) requireCutoverRan() {
 	if adm == nil {
 		h.t.Fatal("the App has no storage admin")
 	}
-	for _, id := range []string{cutover.ConfigCutoverID, cutover.IdentityCutoverID, cutover.RewriteID} {
+	for _, id := range []string{flipshape.ConfigCutoverID, flipshape.IdentityCutoverID, flipshape.RewriteID} {
 		done, err := adm.DataMigrationDone(context.Background(), id)
 		if err != nil {
 			h.t.Fatalf("%s: %v", id, err)

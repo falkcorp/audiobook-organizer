@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -405,7 +405,7 @@ func identityStoreReady(ctx context.Context, underIdentity bool, admin migration
 	if admin == nil {
 		return errors.New("books: no storage admin to read the store's level from")
 	}
-	done, err := admin.DataMigrationDone(ctx, cutover.IdentityCutoverID)
+	done, err := admin.DataMigrationDone(ctx, flipshape.IdentityCutoverID)
 	if err != nil {
 		return fmt.Errorf("books: read the identity cutover's state: %w", err)
 	}

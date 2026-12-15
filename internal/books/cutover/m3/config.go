@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/keyscope"
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
@@ -20,12 +21,15 @@ import (
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
-// AtomRow is one row of books' atom table (05-rbac §6.1): HEAD's atom and the
-// native scopes the cutover writes for it. internal/books builds them from its
-// AtomTable; this package cannot import it.
-type AtomRow struct {
-	Name   string
-	Scopes []rbac.Permission
+// AtomRow is one row of books' atom table: keyscope.AtomRow.
+type AtomRow = keyscope.AtomRow
+
+// KeyScoper is the key-scope rule M3 and books' key route share.
+type KeyScoper = keyscope.KeyScoper
+
+// NewKeyScoper is keyscope.NewKeyScoper.
+func NewKeyScoper(atoms []AtomRow, catalog *rbac.Catalog, ambient []rbac.Permission) (*KeyScoper, error) {
+	return keyscope.NewKeyScoper(atoms, catalog, ambient)
 }
 
 // SeedRole is one of HEAD's four seed roles (admin, editor, viewer,

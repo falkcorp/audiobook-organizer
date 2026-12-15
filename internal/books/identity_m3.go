@@ -10,8 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
+	"github.com/falkcorp/audiobook-organizer/internal/books/keyscope"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -28,7 +29,7 @@ import (
 // before anything opens; the cutover func then only adds the importers.
 type identityDecl struct {
 	catalog *rbac.Catalog
-	atoms   []m3.AtomRow
+	atoms   []keyscope.AtomRow
 	seeds   []m3.SeedRole
 	ambient []rbac.Permission
 }
@@ -43,8 +44,8 @@ func ambientScopes() []rbac.Permission {
 // m3.New builds from Config.Atoms, Catalog and Ambient, which identityM3
 // fills from the same three fields, so books' key route under identity and
 // the import share one function and one input (F4-08 B10z).
-func (d *identityDecl) keyScoper() (*m3.KeyScoper, error) {
-	return m3.NewKeyScoper(d.atoms, d.catalog, d.ambient)
+func (d *identityDecl) keyScoper() (*keyscope.KeyScoper, error) {
+	return keyscope.NewKeyScoper(d.atoms, d.catalog, d.ambient)
 }
 
 // buildIdentityDecl assembles the declaration. The seed sets are not typed in a
@@ -74,9 +75,9 @@ func buildIdentityDecl() (*identityDecl, error) {
 	for _, r := range booksRoles() {
 		seeds = append(seeds, m3.SeedRole{ID: string(r.Name), Permissions: slices.Clone(r.Permissions)})
 	}
-	atoms := make([]m3.AtomRow, 0, len(AtomTable()))
+	atoms := make([]keyscope.AtomRow, 0, len(AtomTable()))
 	for _, a := range AtomTable() {
-		atoms = append(atoms, m3.AtomRow{Name: a.Name, Scopes: slices.Clone(a.Scopes)})
+		atoms = append(atoms, keyscope.AtomRow{Name: a.Name, Scopes: slices.Clone(a.Scopes)})
 	}
 	return &identityDecl{catalog: cat, atoms: atoms, seeds: seeds, ambient: ambientScopes()}, nil
 }
@@ -118,7 +119,7 @@ func (d *identityDecl) m3Config(imp module.Importers) (m3.Config, error) {
 		return m3.Config{}, errNoIdentityImporters
 	}
 	return m3.Config{
-		StepID:    cutover.IdentityCutoverID,
+		StepID:    flipshape.IdentityCutoverID,
 		Atoms:     d.atoms,
 		SeedRoles: d.seeds,
 		Catalog:   d.catalog,
@@ -127,7 +128,7 @@ func (d *identityDecl) m3Config(imp module.Importers) (m3.Config, error) {
 		Roles:     imp.Roles,
 		Native:    readback{users: users, roles: roles},
 		Audit:     imp.Audit,
-		Legacy:    func() storage.Reader { return imp.Legacy(cutover.BooksOwner) },
+		Legacy:    func() storage.Reader { return imp.Legacy(flipshape.BooksOwner) },
 		Now:       time.Now,
 		KeyTTL:    handlers.DefaultAPIKeyTTL,
 		Logger:    logger.FromContext(context.Background()).With("subsystem", "books-cutover-m3"),

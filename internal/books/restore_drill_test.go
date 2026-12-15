@@ -23,8 +23,8 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
@@ -640,20 +640,20 @@ func testManifestSelftest(t *testing.T) {
 			got = append(got, string(st.Kind)+" "+st.ID)
 		}
 		require.Equal(t, []string{
-			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksCutoverLevel),
-			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksIdentityLevel),
-			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksTasksLevel),
-			"level " + storage.LevelStepName(cutover.BooksOwner, cutover.BooksIntegrationsLevel),
-			"data " + cutover.ConfigCutoverID,
-			"data " + cutover.IdentityCutoverID,
-			"data " + cutover.TasksCutoverID,
-			"data " + cutover.LogCutoverID,
-			"data " + cutover.IntegrationsCutoverID,
-			"rewrite " + cutover.RewriteID,
+			"level " + storage.LevelStepName(flipshape.BooksOwner, flipshape.BooksCutoverLevel),
+			"level " + storage.LevelStepName(flipshape.BooksOwner, flipshape.BooksIdentityLevel),
+			"level " + storage.LevelStepName(flipshape.BooksOwner, flipshape.BooksTasksLevel),
+			"level " + storage.LevelStepName(flipshape.BooksOwner, flipshape.BooksIntegrationsLevel),
+			"data " + flipshape.ConfigCutoverID,
+			"data " + flipshape.IdentityCutoverID,
+			"data " + flipshape.TasksCutoverID,
+			"data " + flipshape.LogCutoverID,
+			"data " + flipshape.IntegrationsCutoverID,
+			"rewrite " + flipshape.RewriteID,
 		}, got)
 		level, m2 := steps[0], steps[4]
 		require.Equal(t, booksLevelStepVersion, level.Version)
-		require.Equal(t, cutover.BooksCutoverLevel, level.Level)
+		require.Equal(t, flipshape.BooksCutoverLevel, level.Level)
 		for _, k := range []string{"setting:openai_api_key", "setting:google_books_api_key", "setting:hardcover_api_token", "setting:basic_auth_password"} {
 			require.Truef(t, m2.inSource([]byte(k)), "%s is not a drained row of M2's Source", k)
 		}
@@ -745,7 +745,7 @@ func testResidualSelftest(t *testing.T) {
 	require.NoError(t, err)
 	var m2 cutoverStep
 	for _, st := range steps {
-		if st.ID == cutover.ConfigCutoverID {
+		if st.ID == flipshape.ConfigCutoverID {
 			m2 = st
 		}
 	}
@@ -868,7 +868,7 @@ func testCompletionSelftest(t *testing.T) {
 	without := func(kind stepKind) []cutoverStep {
 		return slices.DeleteFunc(slices.Clone(all), func(s cutoverStep) bool { return s.Kind == kind })
 	}
-	m2, m3 := cutover.ConfigCutoverID, cutover.IdentityCutoverID
+	m2, m3 := flipshape.ConfigCutoverID, flipshape.IdentityCutoverID
 	for name, tc := range map[string]struct {
 		steps  []cutoverStep
 		other  map[string]bool
@@ -882,7 +882,7 @@ func testCompletionSelftest(t *testing.T) {
 		"m2-not-done": {mutate: func(a map[string][]byte) {
 			a[dmStateKey(m2)] = enc(storage.DataMigrationRecord{State: "running"})
 		}, bites: []string{"completion"}},
-		"m8-never-ran":        {mutate: func(a map[string][]byte) { delete(a, dmStateKey(cutover.RewriteID)) }, bites: []string{"completion"}},
+		"m8-never-ran":        {mutate: func(a map[string][]byte) { delete(a, dmStateKey(flipshape.RewriteID)) }, bites: []string{"completion"}},
 		"m2-stored-no-report": {mutate: func(a map[string][]byte) { delete(a, dmReportKey(m2)) }, bites: []string{"completion"}},
 		"m3-not-done": {mutate: func(a map[string][]byte) {
 			a[dmStateKey(m3)] = enc(storage.DataMigrationRecord{State: "running"})

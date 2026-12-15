@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -43,31 +44,31 @@ func TestIntegrationsFlip_OnForGood(t *testing.T) {
 		t.Fatal("flipShapeOptions does not ask for the integrations flip")
 	}
 	man := flipOn().Manifest()
-	lvl4, ok := versionOf(man.Storage.Migrations, cutover.BooksIntegrationsLevelStepID)
+	lvl4, ok := versionOf(man.Storage.Migrations, flipshape.BooksIntegrationsLevelStepID)
 	if !ok {
-		t.Fatalf("no %s in the manifest", cutover.BooksIntegrationsLevelStepID)
+		t.Fatalf("no %s in the manifest", flipshape.BooksIntegrationsLevelStepID)
 	}
-	if lvl4.Version != booksLevelStepVersion+3 || lvl4.RaisesLevel != cutover.BooksIntegrationsLevel || man.Storage.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("level-4 = %+v, Spec.Level %d; want version %d raising to %d", lvl4, man.Storage.Level, booksLevelStepVersion+3, cutover.BooksIntegrationsLevel)
+	if lvl4.Version != booksLevelStepVersion+3 || lvl4.RaisesLevel != flipshape.BooksIntegrationsLevel || man.Storage.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("level-4 = %+v, Spec.Level %d; want version %d raising to %d", lvl4, man.Storage.Level, booksLevelStepVersion+3, flipshape.BooksIntegrationsLevel)
 	}
 	data := man.Cutover(shapeImporters())
 	// The activity rewrite registers after the list's data steps
 	// (cutover.Flip.InPlace), so M6 is the last Cutover one.
-	i := slices.IndexFunc(data, func(d datamigrate.DataMigration) bool { return d.ID == cutover.IntegrationsCutoverID })
-	if i < 0 || i != len(data)-2 || data[len(data)-1].ID != cutover.TasksActivityRewriteID {
+	i := slices.IndexFunc(data, func(d datamigrate.DataMigration) bool { return d.ID == flipshape.IntegrationsCutoverID })
+	if i < 0 || i != len(data)-2 || data[len(data)-1].ID != flipshape.TasksActivityRewriteID {
 		t.Fatalf("Manifest.Cutover = %v, want M6 last before the activity rewrite", dataIDsOf(data))
 	}
 	m6 := data[i]
-	if m6.ID != cutover.IntegrationsCutoverID || m6.RaisesLevel != cutover.BooksIntegrationsLevel ||
-		!slices.Contains(m6.After, cutover.BooksLevelStepRef(booksLevelStepVersion+3)) ||
-		!slices.Contains(m6.After, storage.StepRef{Owner: cutover.BooksOwner, DataMigration: cutover.LogCutoverID}) {
-		t.Errorf("the last cutover step = %s raising %d after %v; want M6 behind %s and M5", m6.ID, m6.RaisesLevel, m6.After, cutover.BooksIntegrationsLevelStepID)
+	if m6.ID != flipshape.IntegrationsCutoverID || m6.RaisesLevel != flipshape.BooksIntegrationsLevel ||
+		!slices.Contains(m6.After, flipshape.BooksLevelStepRef(booksLevelStepVersion+3)) ||
+		!slices.Contains(m6.After, storage.StepRef{Owner: flipshape.BooksOwner, DataMigration: flipshape.LogCutoverID}) {
+		t.Errorf("the last cutover step = %s raising %d after %v; want M6 behind %s and M5", m6.ID, m6.RaisesLevel, m6.After, flipshape.BooksIntegrationsLevelStepID)
 	}
-	if man.Rewrite == nil || !slices.Contains(man.Rewrite.After, storage.StepRef{Owner: cutover.BooksOwner, DataMigration: cutover.IntegrationsCutoverID}) {
+	if man.Rewrite == nil || !slices.Contains(man.Rewrite.After, storage.StepRef{Owner: flipshape.BooksOwner, DataMigration: flipshape.IntegrationsCutoverID}) {
 		t.Errorf("M8 does not run after M6: %+v", man.Rewrite)
 	}
-	if spec := StandaloneSpec(man.Storage); spec.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, cutover.BooksIntegrationsLevel)
+	if spec := StandaloneSpec(man.Storage); spec.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, flipshape.BooksIntegrationsLevel)
 	}
 }
 
@@ -75,14 +76,14 @@ func TestIntegrationsFlip_OnForGood(t *testing.T) {
 // tasks flip without the integrations flip (the build F7 must keep out), and
 // the shipped build's is flipShapeOptions.
 func TestFlipShapeOptionsAt_ModelsTheTasksBuild(t *testing.T) {
-	l3 := flipShapeOptionsAt(cutover.BooksTasksLevel)
+	l3 := flipShapeOptionsAt(flipshape.BooksTasksLevel)
 	if l3.Identity == nil || l3.Tasks == nil || l3.Integrations != nil {
 		t.Errorf("level 3: identity %v tasks %v integrations %v; want the first two only", l3.Identity != nil, l3.Tasks != nil, l3.Integrations != nil)
 	}
-	if got := cutover.NewFlipShape(l3).Spec(storage.Spec{}).Level; got != cutover.BooksTasksLevel {
+	if got := cutover.NewFlipShape(l3).Spec(storage.Spec{}).Level; got != flipshape.BooksTasksLevel {
 		t.Errorf("level 3 shape declares level %d", got)
 	}
-	if got := cutover.NewFlipShape(flipShapeOptions()).Spec(storage.Spec{}).Level; got != cutover.BooksIntegrationsLevel {
+	if got := cutover.NewFlipShape(flipShapeOptions()).Spec(storage.Spec{}).Level; got != flipshape.BooksIntegrationsLevel {
 		t.Errorf("the shipped shape declares level %d", got)
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -79,7 +80,7 @@ func (f m6Killed) Manifest() module.Manifest {
 	m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
 		steps := inner(imp)
 		for i := range steps {
-			if steps[i].ID == cutover.IntegrationsCutoverID {
+			if steps[i].ID == flipshape.IntegrationsCutoverID {
 				steps[i].Step = func(context.Context, storage.KV, *datamigrate.StepWriter) error {
 					return errors.New("the boot was killed inside M6")
 				}
@@ -99,7 +100,7 @@ type tasksBuild struct{ module.Module }
 func (b tasksBuild) Manifest() module.Manifest {
 	m := b.Module.Manifest()
 	plain := (&booksModule{}).Manifest()
-	shape := cutover.NewFlipShape(flipShapeOptionsAt(cutover.BooksTasksLevel))
+	shape := cutover.NewFlipShape(flipShapeOptionsAt(flipshape.BooksTasksLevel))
 	m.Storage = shape.Spec(plain.Storage)
 	if m.Rewrite != nil {
 		rw := shape.Rewrite
@@ -107,7 +108,7 @@ func (b tasksBuild) Manifest() module.Manifest {
 	}
 	if inner := m.Cutover; inner != nil {
 		m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
-			return slices.DeleteFunc(inner(imp), func(d datamigrate.DataMigration) bool { return d.ID == cutover.IntegrationsCutoverID })
+			return slices.DeleteFunc(inner(imp), func(d datamigrate.DataMigration) bool { return d.ID == flipshape.IntegrationsCutoverID })
 		}
 	}
 	return m
@@ -232,7 +233,7 @@ func dirImage(t *testing.T, dir string) map[string]string {
 func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 	flipLevel := flipOn().Manifest().Storage.Level
 	require.Positive(t, flipLevel, "the flipped manifest declares no raised books level: the test would check nothing")
-	require.Equal(t, cutover.BooksIntegrationsLevel, flipLevel, "the flipped manifest's books level")
+	require.Equal(t, flipshape.BooksIntegrationsLevel, flipLevel, "the flipped manifest's books level")
 
 	// The older builds: the pre-flip release's module (books at level 0) and
 	// the build before the integrations flip (books at BooksTasksLevel), which
@@ -243,7 +244,7 @@ func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 		supported int
 	}{
 		{"the pre-flip build", func(m module.Module) module.Module { return preFlip{m} }, 0},
-		{"the level-3 build", func(m module.Module) module.Module { return tasksBuild{m} }, cutover.BooksTasksLevel},
+		{"the level-3 build", func(m module.Module) module.Module { return tasksBuild{m} }, flipshape.BooksTasksLevel},
 	}
 	for _, tc := range []struct {
 		name string
@@ -254,7 +255,7 @@ func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 	}{
 		{"after the cutover finished", nil, ""},
 		{"killed after the level step, before M2 finished", func(m module.Module) module.Module { return m2Killed{m} }, "config-cutover"},
-		{"killed after the level steps and M2 to M5, inside M6", func(m module.Module) module.Module { return m6Killed{m} }, cutover.IntegrationsCutoverID},
+		{"killed after the level steps and M2 to M5, inside M6", func(m module.Module) module.Module { return m6Killed{m} }, flipshape.IntegrationsCutoverID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			work := copyCorpus(t, r0Corpus(t))
@@ -271,7 +272,7 @@ func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 				}
 				return out
 			}
-			if tc.failed == cutover.IntegrationsCutoverID {
+			if tc.failed == flipshape.IntegrationsCutoverID {
 				require.NotEmpty(t, m6Rows(), "the corpus holds no M6 source row: a killed M6 would leave nothing to show")
 			}
 			err := flipBootWrapped(t, work, wrap...)
@@ -281,7 +282,7 @@ func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			if tc.failed == cutover.IntegrationsCutoverID {
+			if tc.failed == flipshape.IntegrationsCutoverID {
 				require.NotEmpty(t, m6Rows(), "the killed M6 drained its sources anyway")
 			}
 

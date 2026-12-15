@@ -6,6 +6,7 @@ package cutover
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -41,10 +42,10 @@ func validList() CutoverList {
 		Target:       storage.Levels{BooksOwner: BooksCutoverLevel, "core": 1},
 		FirstVersion: storage.Levels{BooksOwner: booksLevelVersion},
 		Entries: []ListEntry{
-			LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion, BooksCutoverLevel)),
+			LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion, BooksCutoverLevel)),
 			LevelEntry("core/storage", storage.CoreLevelStep(1, 1)),
 			DataEntry(m2),
-			RewriteEntry(RewriteStep()),
+			RewriteEntry(flipshape.RewriteStep()),
 		},
 	}
 }
@@ -91,7 +92,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 		l.Target[BooksOwner] = secondLevel
 		l.Entries = []ListEntry{
 			l.Entries[0], l.Entries[1], l.Entries[2],
-			LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
+			LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
 			DataEntry(second),
 			l.Entries[3],
 		}
@@ -130,7 +131,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 		l.Target[BooksOwner] = secondLevel
 		l.Entries = []ListEntry{
 			l.Entries[0], l.Entries[1], l.Entries[2],
-			LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+2, secondLevel)),
+			LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion+2, secondLevel)),
 			DataEntry(dataStep("books.second-flip", BooksOwner, secondLevel, BooksLevelStepRef(booksLevelVersion+2))),
 			l.Entries[3],
 		}
@@ -145,7 +146,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 
 	t.Run("two M8s", func(t *testing.T) {
 		l := validList()
-		l.Entries = append(l.Entries, RewriteEntry(RewriteStep()))
+		l.Entries = append(l.Entries, RewriteEntry(flipshape.RewriteStep()))
 		wantProblem(t, l, "2 M8 steps are registered")
 		wantProblem(t, l, "M8 is entry 3 of 5")
 	})
@@ -180,7 +181,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 		l := validList()
 		l.Entries = []ListEntry{
 			l.Entries[0], l.Entries[1], l.Entries[2],
-			LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+1, BooksCutoverLevel)),
+			LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion+1, BooksCutoverLevel)),
 			l.Entries[3],
 		}
 		wantProblem(t, l, "do not rise")
@@ -191,7 +192,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 		l.Target[BooksOwner] = secondLevel
 		l.Entries = []ListEntry{
 			l.Entries[0], l.Entries[1], l.Entries[2],
-			LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
+			LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
 			l.Entries[3],
 		}
 		wantProblem(t, l, "guard no data step before M8")
@@ -199,7 +200,7 @@ func TestCutoverList_LevelsFirstContiguousOneM8Last(t *testing.T) {
 
 	t.Run("a level step that is not named for its level", func(t *testing.T) {
 		l := validList()
-		m := BooksLevelStep(booksLevelVersion, BooksCutoverLevel)
+		m := flipshape.BooksLevelStep(booksLevelVersion, BooksCutoverLevel)
 		m.Name = "books.flip"
 		l.Entries[0] = LevelEntry(BooksOwner, m)
 		wantProblem(t, l, "is not a level step")
@@ -273,7 +274,7 @@ func TestCutoverList_RefusesAStepJoiningAShippedLevel(t *testing.T) {
 	next.Target = storage.Levels{BooksOwner: secondLevel, "core": 1}
 	next.Entries = []ListEntry{
 		l.Entries[0], l.Entries[1], l.Entries[2],
-		LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
+		LevelEntry(BooksOwner, flipshape.BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
 		DataEntry(dataStep("books.arkham-import", BooksOwner, secondLevel, BooksLevelStepRef(booksLevelVersion+1))),
 		l.Entries[3],
 	}
@@ -364,7 +365,7 @@ func TestFlip_IdentityOffIsTodaysList(t *testing.T) {
 	if got := len(spec.Migrations) - len(base.Migrations); got != 1 || spec.Migrations[len(spec.Migrations)-1].Name != BooksCutoverLevelStepID {
 		t.Errorf("Spec appended %d steps, want books.level-1 alone", got)
 	}
-	retired := m3.SourcePrefixes()
+	retired := slices.Clone(flipshape.IdentitySourcePrefixes)
 	for _, c := range spec.Claims {
 		if c.Prefix != "" && slices.Contains(retired, c.Prefix) && c.Mode == storage.ClaimRetired {
 			t.Errorf("identity claim %q retired with the identity flip off", c.Prefix)
@@ -421,7 +422,7 @@ func TestFlip_IdentityOnSpecAndSteps(t *testing.T) {
 		t.Errorf("books.level-2 After = %v, want %v", stepRefs(tail[1].After...), want)
 	}
 
-	retired := m3.SourcePrefixes()
+	retired := slices.Clone(flipshape.IdentitySourcePrefixes)
 	n := 0
 	for _, c := range spec.Claims {
 		if c.Prefix != "" && slices.Contains(retired, c.Prefix) {

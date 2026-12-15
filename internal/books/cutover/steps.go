@@ -6,13 +6,12 @@ package cutover
 import (
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
@@ -105,13 +104,8 @@ type Flip struct {
 	// Rewrite is M8, for Manifest.Rewrite, after every data step.
 	Rewrite storage.RewriteStep
 
-	// identity is whether the identity flip is on (FlipOptions.Identity set).
-	identity bool
-	// tasks is whether the tasks flip is on (FlipOptions.Tasks set).
-	tasks bool
-	// integrations is whether the integrations flip is on
-	// (FlipOptions.Integrations set).
-	integrations bool
+	// shape is the flip shape Levels and Rewrite came from; Spec applies it.
+	shape flipshape.Shape
 }
 
 // NewFlipShape is the part of the cutover list that needs no importers: the
@@ -121,48 +115,13 @@ type Flip struct {
 // needs the importers and the catalog to be constructed) cannot be; NewFlip
 // adds the data steps to the very same shape, so the two cannot drift.
 func NewFlipShape(opts FlipOptions) Flip {
-	f := Flip{Levels: []storage.Migration{BooksLevelStep(opts.LevelStepVersion, BooksCutoverLevel)}}
-	ids := []string{ConfigCutoverID}
-	if opts.Identity != nil {
-		f.identity = true
-		f.Levels = append(f.Levels, BooksLevelStep(opts.LevelStepVersion+1, BooksIdentityLevel, BooksLevelStepRef(opts.LevelStepVersion)))
-		ids = append(ids, IdentityCutoverID)
-		// Execution order is not list order here. Storage makes every data
-		// step without a Barrier depend on its owner's highest versioned step
-		// (stepGraph, core/storage/migrate.go), so on a store that meets both
-		// flips at once books.level-2 runs before M2: level-1, level-2, M2,
-		// M3, M8. Entries keeps the list order ValidateCutoverList checks
-		// (level-1, M2, level-2, M3). Stamping level 2 before M2 only makes
-		// the F3 build refuse the store sooner, and M2's RaisesLevel 1 is then
-		// a no-op stamp, so M2 takes no Barrier. level-2 cannot be After M2:
-		// with the implicit edge that is a cycle.
-	}
-	if opts.Tasks != nil {
-		f.tasks = true
-		// Contiguous after the earlier level steps (level-2 when the identity flip
-		// is on, which NewFlip requires). The same execution-order note as above
-		// applies: storage runs it before M2 and M3 on a store that meets every
-		// flip at once, and M4 and M5 take level 3 only after it.
-		v := opts.LevelStepVersion + len(f.Levels)
-		f.Levels = append(f.Levels, BooksLevelStep(v, BooksTasksLevel, BooksLevelStepRef(v-1)))
-		ids = append(ids, TasksCutoverID, TasksActivityRewriteID, LogCutoverID)
-	}
-	if opts.Integrations != nil {
-		f.integrations = true
-		// Contiguous after books.level-3 (NewFlip requires the tasks flip). The
-		// execution-order note above applies again: storage runs level-4 before
-		// M2 on a store that meets every flip at once, so an older build refuses
-		// the store from the first step on, and M6 takes level 4 only after it.
-		v := opts.LevelStepVersion + len(f.Levels)
-		f.Levels = append(f.Levels, BooksLevelStep(v, BooksIntegrationsLevel, BooksLevelStepRef(v-1)))
-		ids = append(ids, IntegrationsCutoverID)
-	}
-	after := make([]storage.StepRef, 0, len(ids))
-	for _, id := range ids {
-		after = append(after, storage.StepRef{Owner: BooksOwner, DataMigration: id})
-	}
-	f.Rewrite = RewriteStep(after...)
-	return f
+	shape := flipshape.New(flipshape.Options{
+		LevelStepVersion: opts.LevelStepVersion,
+		Identity:         opts.Identity != nil,
+		Tasks:            opts.Tasks != nil,
+		Integrations:     opts.Integrations != nil,
+	})
+	return Flip{Levels: shape.Levels, Rewrite: shape.Rewrite, shape: shape}
 }
 
 // NewFlip builds books' half of the cutover list over the importers the kernel
@@ -232,7 +191,7 @@ func NewFlip(cfg config.Importer, sec secrets.Importer, opts FlipOptions) (Flip,
 // rewrites it and M6 deletes it, 05-storage section 5S.9.1), and a cutover
 // step's Source may sit only inside retired claims plus its Residual keys, so
 // the four rows M2 drains must be retired for its registration to be accepted.
-// With the identity flip on, M3's are the identity families (m3.SourcePrefixes)
+// With the identity flip on, M3's are the identity families (flipshape.IdentitySourcePrefixes)
 // and its two bootstrap rows, which booksclaims.go declares no claim for at R1
 // (ownership table row 8): each becomes an exact-key retired claim here. The
 // With the tasks flip on, M4's are the operation families (m4.SourcePrefixes),
@@ -248,75 +207,7 @@ func NewFlip(cfg config.Importer, sec secrets.Importer, opts FlipOptions) (Flip,
 // M2 rewrites it in place as its Residual, so it cannot retire, and M6, which
 // deletes it, names it as its own Residual (m6.New).
 func (f Flip) Spec(base storage.Spec) storage.Spec {
-	spec := base
-	spec.Migrations = append(slices.Clone(base.Migrations), f.Levels...)
-	if n := len(f.Levels); n > 0 {
-		spec.Level = f.Levels[n-1].RaisesLevel
-	}
-	spec.Claims = slices.Clone(base.Claims)
-	drained := map[string]bool{}
-	for _, n := range headSecretRows() {
-		drained[string(settingKey(n))] = true
-	}
-	var retiredPrefixes []string
-	if f.identity {
-		retiredPrefixes = m3.SourcePrefixes()
-	}
-	if f.tasks {
-		retiredPrefixes = append(retiredPrefixes, m5.Prefix)
-	}
-	if f.integrations {
-		retiredPrefixes = append(retiredPrefixes, m6RetiredPrefixes()...)
-	}
-	for i := range spec.Claims {
-		c := &spec.Claims[i]
-		if (c.Key != "" && drained[c.Key]) || (c.Prefix != "" && slices.Contains(retiredPrefixes, c.Prefix)) {
-			c.Mode = storage.ClaimRetired
-		}
-		// M4's families are claimed one by one under longer prefixes (opv3:ix: has
-		// four), so a claim is M4's when it lies under one of its source prefixes.
-		if f.tasks && c.Prefix != "" && underAny(c.Prefix, m4.SourcePrefixes()) {
-			c.Mode = storage.ClaimRetired
-		}
-	}
-	if f.identity {
-		for _, k := range m3.SourceKeys() {
-			spec.Claims = append(spec.Claims, storage.Claim{Key: k, Mode: storage.ClaimRetired, Serialized: true, Description: "HEAD's bootstrap row (ownership table row 8)"})
-		}
-	}
-	if f.tasks {
-		// The shared setting: family stays read-write; the rows M4 moves are retired
-		// as sub-claims of it, the interval clocks by prefix and the rest by exact
-		// key (5T.8.3 step 3: of the shared family only the run keys move).
-		for _, p := range m4.SourcePrefixes() {
-			if strings.HasPrefix(p, "setting:") {
-				spec.Claims = append(spec.Claims, storage.Claim{Prefix: p, Mode: storage.ClaimRetired, Description: "M4 source: " + p})
-			}
-		}
-		for _, k := range m4.SourceKeys() {
-			spec.Claims = append(spec.Claims, storage.Claim{Key: k, Mode: storage.ClaimRetired, Description: "M4 source: " + k})
-		}
-	}
-	if f.integrations {
-		spec.Claims = append(spec.Claims,
-			storage.Claim{Key: m6.KeyImportCounter, Mode: storage.ClaimRetired, Description: "M6 source: the import-path counter, nested in counter:"},
-			storage.Claim{Prefix: m6.PrefixDirty, Mode: storage.ClaimRetired, Description: "M6 source: the search dirty set, nested in idx:"},
-			storage.Claim{Prefix: m6.PrefixRootScan, Mode: storage.ClaimReadWrite, Description: "books' per-root scan state, written by M6 and the root scanner"},
-		)
-	}
-	return spec
-}
-
-// m6RetiredPrefixes are the R1 claims M6 drains whole: its source families
-// that books' spec claims by prefix. The blob stays read-write (M6's
-// Residual), and the counter and the dirty set are nested claims Spec adds.
-func m6RetiredPrefixes() []string {
-	return []string{m6.PrefixAIJob, m6.PrefixAIJobBatch, m6.PrefixAIJobPayload, m6.PrefixImportPath, m6.PrefixDailyBudget, m6.PrefixThrottle}
-}
-
-// underAny reports whether p starts with one of prefixes.
-func underAny(p string, prefixes []string) bool {
-	return slices.ContainsFunc(prefixes, func(q string) bool { return strings.HasPrefix(p, q) })
+	return f.shape.Spec(base)
 }
 
 // Entries is the list ValidateCutoverList checks, in registration order: core's

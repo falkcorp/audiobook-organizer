@@ -96,7 +96,7 @@ var layerOf = map[string]int{
 	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, read by internal/books/aicall)
 	"internal/books/configkeys":        0, // override: imports only core (the rename table and HEAD key data, moved out of cutover for R3)
 	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
-	"internal/books/cutover/m3":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
+	"internal/books/cutover/m3":        0, // override: imports the layer-0 leaves keyscope and flipshape (see layerOverride)
 	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves kindrename and operations/state (see layerOverride)
 	"internal/books/cutover/m6":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
@@ -162,6 +162,8 @@ var layerOf = map[string]int{
 	// Layer 0: the kind-rename map and its generator (F5-16, M4's input). The
 	// map imports core only; the generator imports the map (an override below).
 	"internal/books/kindrename":         0, // computed: imports no module package (core only)
+	"internal/books/flipshape":          0, // computed: imports no module package (core only; the cutover's level steps and retired claims, moved out of cutover for R3)
+	"internal/books/keyscope":           0, // computed: imports no module package (core only; the API key scope rule, moved out of cutover/m3 for R3)
 	"internal/books/kindrename/gen":     0, // override: imports only kindrename (layer 0)
 	"internal/books/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
 
@@ -554,11 +556,14 @@ var layerOverride = map[string]int{
 	// M4 imports kindrename and internal/operations/state, both layer 0 with no
 	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
 	"internal/books/cutover/m4": 0,
+	// M3 imports internal/books/keyscope and flipshape, both layer 0 with no
+	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
+	"internal/books/cutover/m3": 0,
 	// handsoff imports internal/franchise and internal/pathutil, both layer 0
 	// with no module imports (go list -f '{{.Imports}}' on each): the
 	// ImportFloor would put it at 3 for importing two leaves, and internal/books/store
 	// (layer 2) calls it, so it must sit at 0.
-	"internal/handsoff":                         0,
+	"internal/handsoff":                 0,
 	"internal/books/kindrename/gen":     0,
 	"internal/books/kindrename/gen/cmd": 0,
 

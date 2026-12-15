@@ -5,6 +5,7 @@ package cutover
 
 import (
 	"bytes"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +56,7 @@ func TestIdentityStep_Declaration(t *testing.T) {
 	// Source: every identity prefix once, then the two exact bootstrap rows,
 	// sorted and disjoint, each range holding exactly what it names.
 	src := dm.Source
-	if want := len(m3.SourcePrefixes()) + len(m3.SourceKeys()); len(src) != want {
+	if want := len(slices.Clone(flipshape.IdentitySourcePrefixes)) + len(m3.SourceKeys()); len(src) != want {
 		t.Fatalf("Source has %d ranges, want %d", len(src), want)
 	}
 	for i := 1; i < len(src); i++ {
@@ -71,7 +72,7 @@ func TestIdentityStep_Declaration(t *testing.T) {
 		}
 		return false
 	}
-	for _, p := range m3.SourcePrefixes() {
+	for _, p := range slices.Clone(flipshape.IdentitySourcePrefixes) {
 		if !covers(p) || !covers(p+"\xff\xff") {
 			t.Errorf("Source does not cover the whole prefix %s", p)
 		}

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -23,14 +23,14 @@ func TestTasksFlip_OnForGood(t *testing.T) {
 		t.Fatal("flipShapeOptions does not ask for the tasks flip")
 	}
 	on := flipOn().Manifest().Storage
-	lvl3, ok := versionOf(on.Migrations, cutover.BooksTasksLevelStepID)
+	lvl3, ok := versionOf(on.Migrations, flipshape.BooksTasksLevelStepID)
 	if !ok {
-		t.Fatalf("no %s in the manifest", cutover.BooksTasksLevelStepID)
+		t.Fatalf("no %s in the manifest", flipshape.BooksTasksLevelStepID)
 	}
 	// The integrations flip (F7-09) is on over it, so Spec.Level is the
 	// integrations level and books.level-3 stays the tasks step below it.
-	if lvl3.Version != booksLevelStepVersion+2 || lvl3.RaisesLevel != cutover.BooksTasksLevel || on.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("level-3 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl3, on.Level, booksLevelStepVersion+2, cutover.BooksTasksLevel, cutover.BooksIntegrationsLevel)
+	if lvl3.Version != booksLevelStepVersion+2 || lvl3.RaisesLevel != flipshape.BooksTasksLevel || on.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("level-3 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl3, on.Level, booksLevelStepVersion+2, flipshape.BooksTasksLevel, flipshape.BooksIntegrationsLevel)
 	}
 }
 
@@ -42,10 +42,10 @@ func TestTasksFlip_StandaloneOpensAreAtTheTasksLevel(t *testing.T) {
 		return slices.ContainsFunc(s.Migrations, func(m storage.Migration) bool { return m.Name == id })
 	}
 	spec := StandaloneSpec(flipOn().Manifest().Storage)
-	if spec.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, cutover.BooksIntegrationsLevel)
+	if spec.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, flipshape.BooksIntegrationsLevel)
 	}
-	for _, id := range []string{cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID} {
+	for _, id := range []string{flipshape.BooksIdentityLevelStepID, flipshape.BooksTasksLevelStepID} {
 		if !has(spec, id) {
 			t.Errorf("StandaloneSpec carries no %s", id)
 		}
