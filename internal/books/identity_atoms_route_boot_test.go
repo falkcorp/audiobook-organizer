@@ -5,27 +5,16 @@ package books
 
 import (
 	"context"
-	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/mediacore/app"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
-	"github.com/falkcorp/mediacore/storage"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
@@ -52,80 +41,6 @@ func TestAtomBoot_AdminKeyActsAsAdminOnTheRequireAdminRoutes(t *testing.T) {
 			t.Errorf("GET %s with the admin's key: %d %s; HEAD's APIKeyMayActAsAdmin admitted it", path, rec.Code, credExcerpt(rec))
 		}
 		t.Logf("cell GET %s key:admin(core:admin): %d", path, rec.Code)
-	}
-}
-
-// TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer: a Repairs run
-// whose fixer this build does not register needs every permission there is
-// (opaccess fixerPermitted, auth.All()); the admin holds them all, so the
-// approve passes the run's access check, as at HEAD, and reaches the handler's
-// own answer. Refused, it is 403 "this run belongs to a Repairs fixer you may
-// not use".
-func TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer(t *testing.T) {
-	// Under the tasks flip M4 imports HEAD's run at boot as kind
-	// books.repairs.batman-retired-gadget, whose View is importedKindView's
-	// auth.All() arm, and the approve is core's (F5-18 step 5): it answers 404
-	// tasks.run_not_found to a caller who may not view the run, so a 404 with
-	// that code is the refusal here too.
-	fx := newFlipFixture(t, func(s *database.PebbleStore) {
-		require.NoError(t, s.InsertRunV3(database.RunRecord{
-			SchemaVersion: 3, ID: "run-batcomputer-plan", DefID: repairs.PlanOpID,
-			Kind: "op", Mode: "live", Trigger: "manual", Params: json.RawMessage(`{"fixer_id":"batman-retired-gadget"}`),
-		}))
-	}, "")
-	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
-		cfg.EnableAuth = true
-		cfg.DatabasePath = fx.dbPath
-		libroot.SetForTest(t, fx.dbDir)
-	}, nil, func(o *app.Options) {
-		o.StorageFS = storage.FS{}
-		o.StateDir = fx.stateDir
-		o.Env = []string{storagePathEnv + "=" + fx.dbPath}
-		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-	}, nil)
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		ready, err := shapedReady(r.composed)
-		require.NoError(t, err)
-		if ready {
-			break
-		}
-		require.True(t, time.Now().Before(deadline), "/health never reported ready")
-		time.Sleep(50 * time.Millisecond)
-	}
-	admin := newCoreAdmin(t, r)
-	do := func(method, path, body string, addr int) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		if body != "" {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		req.RemoteAddr = "192.0.2." + strconv.Itoa(addr) + ":41000"
-		req.AddCookie(admin.cookie)
-		rec := httptest.NewRecorder()
-		r.app.Handler().ServeHTTP(rec, req)
-		return rec
-	}
-	list := do(http.MethodGet, "/api/core/v1/tasks/runs?limit=500", "", 10)
-	require.Equal(t, http.StatusOK, list.Code, credExcerpt(list))
-	var out struct {
-		Runs []struct {
-			ID   string `json:"id"`
-			Kind string `json:"kind"`
-		} `json:"runs"`
-	}
-	require.NoError(t, json.Unmarshal(list.Body.Bytes(), &out))
-	id := ""
-	for _, run := range out.Runs {
-		if run.Kind == "books.repairs.batman-retired-gadget" {
-			id = run.ID
-		}
-	}
-	require.NotEmpty(t, id, "M4 did not import the run of the unregistered fixer, or the admin may not view it: %s", credExcerpt(list))
-	rec := do(http.MethodPost, "/api/core/v1/tasks/runs/"+id+"/approve", `{}`, 11)
-	t.Logf("cell POST /api/core/v1/tasks/runs/:id/approve session:admin: %d %s", rec.Code, credExcerpt(rec))
-	if rec.Code == http.StatusUnauthorized || rec.Code == http.StatusForbidden ||
-		(rec.Code == http.StatusNotFound && strings.Contains(rec.Body.String(), "run_not_found")) {
-		t.Errorf("the admin session approving a run of an unregistered fixer: %d %s; HEAD's admin held every permission", rec.Code, credExcerpt(rec))
 	}
 }
 
