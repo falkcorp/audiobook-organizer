@@ -156,7 +156,7 @@ func TestHeadEnvConstants(t *testing.T) {
 }
 
 func TestHeadDefaultsFile(t *testing.T) {
-	data, err := os.ReadFile("../cutover/testdata/head_defaults.json")
+	data, err := os.ReadFile("testdata/head_defaults.json")
 	if err != nil {
 		t.Fatal(err)
 	}
