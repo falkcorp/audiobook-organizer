@@ -156,7 +156,7 @@ func TestRestoreBelowUpgradeFloorRefusedAtStaging(t *testing.T) {
 			AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: build,
 			Prefix: m[1], Dir: dir, StateDir: r2StoreState(work), DBPath: r2StoreDB(work),
 			Owners: owners, Keyring: legacyKeys{}, Markers: legacyMarkers{},
-			Stager:    slotStager{stateDir: r2StoreState(work), staged: &in},
+			Stager:    checkedSlotStager{stateDir: r2StoreState(work), suffixes: legacySidecarSuffixes(), staged: &in},
 			Settings:  legacySettings,
 			Inspector: &corebackup.StorageInspector{Base: storage.OpenOptions{Owners: owners, Build: build}},
 		})
