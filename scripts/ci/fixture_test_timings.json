@@ -209,7 +209,7 @@
    "TestOptions_FromReleaseReachesCore": 2.39,
    "TestOptions_ShutdownBudgetEnvIsCoreConfig": 2.41,
    "TestOwnerProtectBoot_AnEmptyProviderSecretInAFormSaveIsNotAnOwnerWrite": 5.29,
-   "TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorRestoresIt": 12.65,
+   "TestOwnerProtectBoot_AnOperatorSetOwnerIsClearedOnlyByTheOperator": 12.65,
    "TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused": 7.21,
    "TestOwnerProtectBoot_LegacyRouteAgreesWithCoreRouteOnWhoIsTheOwner": 5.74,
    "TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork": 5.65,

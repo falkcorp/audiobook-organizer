@@ -31,8 +31,10 @@ import (
 //     value is the one in force.
 
 // ownerFormHeads are the owner-only keys of the whole form that the drop covers:
-// stored, free of any operator lock, not fail-closed.
-var ownerFormHeads = []string{"owner_email", "cf_access_team_domain", "cf_access_aud"}
+// stored, free of any operator lock, not fail-closed. owner_email is not one:
+// the operator sets it in this world, so it is locked. The drop of a stored
+// owner_email is pinned by appconfig's TestDropUnchanged_* cells.
+var ownerFormHeads = []string{"cf_access_team_domain", "cf_access_aud"}
 
 // writeState is everything a refused or empty save must leave alone.
 type writeState struct {
@@ -238,7 +240,7 @@ func TestOwnerProtectBoot_LockedOwnerKeyIsNotDroppedAsUnchanged(t *testing.T) {
 // the F7-09 flip deleted them) is refused with 422 before anything is written. The
 // clear would commit in core's batch and leave no owner set, so a later step of
 // the same save that failed could not be undone (core refuses an owner-only key
-// to every caller while no owner is set; the next cell). Generation, the
+// to every caller while no owner is set; appconfig's TestUpdate_ClearingTheOwnerAloneStillWorksForTheOwner). Generation, the
 // owner-only keys, the audit trail, the secret and the owner are all as they were.
 func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t *testing.T) {
 	w := bootOwnerWorld(t)
@@ -266,24 +268,23 @@ func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t 
 	}
 }
 
-// TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorRestoresIt:
-// the refusal above is for the combination. The owner's save that clears
-// owner_email alone commits (one core batch). From then on no owner is set, and
-// an owner-only key is refused to every caller on the operator-only rule, so the
-// owner's own PATCH to put the e-mail back is refused too: the reason a clear
-// cannot share a save with a step that could fail after it.
-func TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorRestoresIt(t *testing.T) {
+// TestOwnerProtectBoot_AnOperatorSetOwnerIsClearedOnlyByTheOperator: the
+// refusal above is for the combination. Past the R3 floor the operator names
+// the owner (a stored owner_email is only carried by an install upgraded
+// through the cutover), so the owner's save that clears owner_email alone
+// meets the operator lock and nothing changes: who the owner is stays the
+// operator's to change. The clear of a stored owner is pinned by appconfig's
+// TestOwnerTrustRoot_* cells.
+func TestOwnerProtectBoot_AnOperatorSetOwnerIsClearedOnlyByTheOperator(t *testing.T) {
 	w := bootOwnerWorld(t)
 	owner := viewValue(t, "owner_email")
+	before := w.writeState(t)
 
 	rec := w.legacyPut(t, w.owner, map[string]any{"owner_email": json.RawMessage(`""`)})
-	require.Equal(t, http.StatusOK, rec.Code, "the owner clears owner_email: %s", rec.Body.String())
-	require.JSONEq(t, `""`, viewValue(t, "owner_email"))
-
-	rec = w.patch(t, w.owner, "modules.books.identity.owner_email", owner)
-	require.Equal(t, http.StatusForbidden, rec.Code, "the owner restores owner_email after clearing it: %s", rec.Body.String())
-	require.Contains(t, rec.Body.String(), "operator layers")
-	require.JSONEq(t, `""`, viewValue(t, "owner_email"), "the refused restore landed")
+	require.Equal(t, http.StatusConflict, rec.Code, "the owner clears owner_email: %s", rec.Body.String())
+	require.Contains(t, rec.Body.String(), "ABO_BOOKS_IDENTITY_OWNER_EMAIL")
+	require.JSONEq(t, owner, viewValue(t, "owner_email"), "the refused clear landed")
+	require.Equal(t, before, w.writeState(t))
 }
 
 // TestOwnerProtectBoot_ResendingAnEmptyOwnerWhileNoOwnerIsSetStillSaves: the
