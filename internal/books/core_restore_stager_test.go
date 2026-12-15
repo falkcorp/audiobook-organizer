@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
@@ -332,10 +331,7 @@ func TestCoreRestoreStager_StagesALegacyArchive(t *testing.T) {
 func TestCoreRestoreStager_RefusesAStoreThisBuildCannotOpen(t *testing.T) {
 	h := newOfflineABO(t)
 	src := r2StoreDB(copyR2Store(t))
-	db, err := pebble.Open(src, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
-	require.NoError(t, err)
-	require.NoError(t, db.Set([]byte("c/rogue"), []byte("x"), pebble.Sync))
-	require.NoError(t, db.Close())
+	r2StoreWithForeignKeys(t, src, map[string]string{"c/rogue": "x"})
 	backups := backup.ResolveDir("", h.path)
 	info, err := legacybackup.CreateBackup(src, "pebble", legacybackup.BackupConfig{BackupDir: backups, MaxBackups: 5})
 	require.NoError(t, err)
