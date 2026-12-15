@@ -137,7 +137,10 @@ type audibleCategoryLadder struct {
 	Root   string                `json:"root"`
 }
 
-const audibleResponseGroups = "product_desc,contributors,media,product_attrs,series,rating,category_ladders"
+// product_extended_attrs is the group that carries publisher_summary, the
+// full description. product_desc alone returns only merchandising_summary, the
+// short store teaser, so without it every description fell back to the teaser.
+const audibleResponseGroups = "product_desc,product_extended_attrs,contributors,media,product_attrs,series,rating,category_ladders"
 
 // SearchByTitle searches Audible's catalog by title.
 func (c *AudibleClient) SearchByTitle(ctx context.Context, title string) ([]BookMetadata, error) {
@@ -344,7 +347,8 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 // and product_details for the audiobook ISBN). It is separate from
 // audibleResponseGroups on purpose -- adding product_details there would make
 // every metadata fetch start carrying an audiobook ISBN into the apply path.
-const audibleIdentityResponseGroups = "product_desc,contributors,product_attrs,series,product_details"
+// product_extended_attrs is here for publisher_summary (see audibleResponseGroups).
+const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,product_attrs,series,product_details"
 
 // AudibleIdentityQuery is one catalog search. Title/Author map to Audible's
 // title= and author= filters; Keywords maps to keywords= (an audiobook ISBN
@@ -375,9 +379,10 @@ type AudibleIdentity struct {
 	RuntimeMin int
 	FormatType string
 	ISBN       string
-	// Description is the product's full description as plain text (the
-	// publisher summary, or the teaser when Audible sends no summary), the
-	// same text productToMetadata stores. Teaser is the merchandising summary
+	// Description is the product's full description (the publisher summary)
+	// as plain text, and empty when Audible sends none: it never falls back to
+	// the teaser, so the description backfill and the ASIN backfill never
+	// write a teaser over stored text. Teaser is the merchandising summary
 	// as plain text: the short blurb descriptions were filled from before
 	// they used the publisher summary.
 	Description string
@@ -485,7 +490,7 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		Subtitle:    p.Subtitle,
 		FormatType:  p.FormatType,
 		ISBN:        strings.TrimSpace(p.ISBN),
-		Description: audibleDescription(p),
+		Description: htmlToPlainText(p.PublisherSummary),
 		Teaser:      htmlToPlainText(p.MerchandisingSummary),
 	}
 	for _, a := range p.Authors {
