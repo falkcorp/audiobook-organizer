@@ -205,6 +205,9 @@ type booksModule struct {
 	// appConfigInstalled is set when Register bound the config Facade
 	// (config_wire.go); closeStore unbinds it.
 	appConfigInstalled atomic.Bool
+	// boundConfig is the config access the Facade was bound over, set by
+	// Register when installAppConfig bound it.
+	boundConfig atomic.Pointer[configBinding]
 }
 
 // Manifest is books' static declaration. It is pure: the legacy prefixes
@@ -494,8 +497,12 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// With the core config boot on, the Facade is bound before the settings
 	// boot and the server read AppConfig (config_wire.go); without it Deps.Config
 	// is nil and HEAD's loaders below stay the source.
-	if _, err := m.installAppConfig(context.Background(), r, store); err != nil {
+	bound, err := m.installAppConfig(context.Background(), r, store)
+	if err != nil {
 		return err
+	}
+	if bound {
+		m.boundConfig.Store(&configBinding{acc: r.Deps().Config})
 	}
 	if m.beforeSettings != nil {
 		m.beforeSettings(store)
@@ -838,3 +845,6 @@ func Stopped(mod module.Module) <-chan struct{} {
 	close(closed)
 	return closed
 }
+
+// configBinding is the config access Register bound the Facade over.
+type configBinding struct{ acc module.ConfigAccess }

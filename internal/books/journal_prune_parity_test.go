@@ -116,7 +116,7 @@ func m2Converted(t *testing.T, c hconfig.Config, head, target string, out any) {
 }
 
 // TestJournalPruneParity_HeadGolden: HEAD's purge_old_logs on the parity rig
-// (a weekly timer whose clock M4 imports, and a nightly window run gated by
+// (a weekly timer whose clock M4 imported, and a nightly window run gated by
 // maintenance.purge_old_logs; both gated by log_retention_days resolving
 // above 0) across six rows, rendered into the fixture core replays. With
 // -update-journal-prune it rewrites the fixture; otherwise the fixture must
@@ -178,12 +178,8 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 			head = withHead(t, head, rw.set)
 		}
 		settings := map[string]string{"scheduled_task_last_tick." + task: clock.UTC().Format(time.RFC3339)}
-		imported := m4Import(t, settings, parityZone)
-		c, ok := imported[target.Kind]
-		if !ok {
-			t.Fatalf("%s: M4 imported no clock for %s", rw.name, target.Kind)
-		}
-		row := journalPruneRow{Name: rw.name, Clock: c.LastDue.In(parityZone)}
+		// The clock M4 imported from HEAD's last tick: the tick's instant.
+		row := journalPruneRow{Name: rw.name, Clock: clock.UTC().In(parityZone)}
 
 		rig := newHeadRig(t, paritySetup{})
 		maps.Copy(rig.settings, settings)

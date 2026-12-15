@@ -72,7 +72,7 @@ func TestFlipStoredLibraryRootIsTheBootedRoot(t *testing.T) {
 		require.Contains(t, logged, "AUDIOBOOK_ROOT_DIR", "the unread AUDIOBOOK_ROOT_DIR was not warned about")
 		require.Contains(t, logged, "delete it: no build ever read it; the library root is the stored setting")
 
-		in := c.mod.gapFillIn.Load()
+		in := c.mod.boundConfig.Load()
 		require.NotNil(t, in, "the boot bound no Facade")
 		stored := booksLibraryEntry(t, in.acc).Path
 		require.NotEmpty(t, stored, "the fixture's store holds no books-library root")

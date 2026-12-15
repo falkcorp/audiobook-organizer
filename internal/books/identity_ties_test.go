@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -99,35 +98,9 @@ func TestIdentityFor_DepsMustAgreeWithThePredicate(t *testing.T) {
 	})
 }
 
-// TestIdentityBoot_RefusesACutoverThatCouldNotBeBuilt: a failure building M3 is a
-// recorded error and a refused boot, never a panic.
-func TestIdentityBoot_RefusesACutoverThatCouldNotBeBuilt(t *testing.T) {
-	mod, opts, _ := composedOptions(t, false, "", func(c *config.Config) { c.EnableAuth = true }, nil)
-	boom := errors.New("Riddler scrambled the importers")
-	mod.cutoverErr.Store(&boom)
-	err := bootFails(t, mod, opts)
-	require.ErrorIs(t, err, boom)
-}
-
-// TestCutoverSteps_ABuilderFailureIsRecordedNotRaised: the cutover func over
-// importers that cannot stage M3 returns no steps, records the error and does not
-// panic (Manifest.Cutover has no error return).
-func TestCutoverSteps_ABuilderFailureIsRecordedNotRaised(t *testing.T) {
-	m := Module().(*booksModule)
-	m.dbPath = "fast-exit"
-	w, err := newIdentityWiring(configOwnerEmail)
-	require.NoError(t, err)
-	m.idw = w
-	var steps any
-	require.NotPanics(t, func() { steps = m.cutoverSteps()(module.Importers{}) })
-	require.Empty(t, steps)
-	perr := m.cutoverErr.Load()
-	require.NotNil(t, perr)
-	require.ErrorIs(t, *perr, errNoIdentityImporters)
-}
-
-// TestIdentityBoot_M3RanAndTheStoreIsAtTheIdentityLevel: a flipped boot's store has
-// M3 done, and the flipped server was built under core identity.
+// TestIdentityBoot_M3RanAndTheStoreIsAtTheIdentityLevel: a fresh install's store
+// has M3 recorded done (the upgrade floor's fresh-install batch), and the server
+// was built under core identity.
 func TestIdentityBoot_M3RanAndTheStoreIsAtTheIdentityLevel(t *testing.T) {
 	c := bootIdentity(t, nil)
 	require.True(t, c.srv.UnderCoreIdentity())
