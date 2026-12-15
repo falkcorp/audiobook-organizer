@@ -196,17 +196,17 @@ func TestKindRenameMap_SchedulerNames(t *testing.T) {
 		{task: "batch_poller", want: "core.ai.batch-poll"},
 		{task: "transcode", dropped: true},
 	} {
-		got, ok := kindrename.SchedulerKind(tc.task)
+		got, ok := kindrename.SchedulerKindForTest(tc.task)
 		if !ok {
-			t.Errorf("SchedulerKind(%q): unknown", tc.task)
+			t.Errorf("SchedulerKindForTest(%q): unknown", tc.task)
 			continue
 		}
 		if got.Kind != tc.want || got.Dropped != tc.dropped {
-			t.Errorf("SchedulerKind(%q) = %+v, want kind %q dropped %v", tc.task, got, tc.want, tc.dropped)
+			t.Errorf("SchedulerKindForTest(%q) = %+v, want kind %q dropped %v", tc.task, got, tc.want, tc.dropped)
 		}
 	}
-	if _, ok := kindrename.SchedulerKind("gotham_task"); ok {
-		t.Error("SchedulerKind of a name the scheduler never had reported ok")
+	if _, ok := kindrename.SchedulerKindForTest("gotham_task"); ok {
+		t.Error("SchedulerKindForTest of a name the scheduler never had reported ok")
 	}
 }
 

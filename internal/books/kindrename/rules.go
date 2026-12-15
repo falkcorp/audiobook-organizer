@@ -285,11 +285,14 @@ type SchedulerTarget struct {
 	Dropped bool
 }
 
-// SchedulerKind maps a scheduler task name through taskV2DefIDs, then rule 1
-// or 4, with the exceptions of 05-tasks §5T.8.2: batch_poller to
+// SchedulerKindForTest maps a scheduler task name through taskV2DefIDs, then
+// rule 1 or 4, with the exceptions of 05-tasks §5T.8.2: batch_poller to
 // core.ai.batch-poll, transcode dropped, library_scan_full to
 // books.library.scan-full. ok is false for a name the scheduler never had.
-func SchedulerKind(task string) (SchedulerTarget, bool) {
+//
+// Test-only since the cutover's scheduler-clock carry was deleted behind the
+// R3 floor: the schedule and journal-prune parity tests are its only readers.
+func SchedulerKindForTest(task string) (SchedulerTarget, bool) {
 	t, ok := schedulerTargets[task]
 	return t, ok
 }

@@ -123,7 +123,7 @@ func m2Converted(t *testing.T, c hconfig.Config, head, target string, out any) {
 // equal what HEAD produces now.
 func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	const task = "purge_old_logs"
-	target, ok := kindrename.SchedulerKind(task)
+	target, ok := kindrename.SchedulerKindForTest(task)
 	if !ok || target.Dropped {
 		t.Fatalf("%s has no kind after the cutover", task)
 	}
