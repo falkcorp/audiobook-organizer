@@ -5,8 +5,6 @@
 
 package configkeys
 
-import "strings"
-
 // headSqliteRemovedMessage explains the removal of the SQLite opt-in in terms an
 // operator can act on: which knob is gone, why it is gone, and what to do.
 const headSqliteRemovedMessage = "the enable_sqlite setting (the --enable-sqlite3-i-know-the-risks flag) " +
@@ -122,52 +120,4 @@ var headRemovedKeys = []headRemovedKey{
 	// removal message.
 	{key: "invite_cf_access_client_id", message: headGuestServiceTokenRemovedMessage},
 	{key: "invite_cf_access_client_secret", message: headGuestServiceTokenRemovedMessage},
-}
-
-// headHasConfigKey reports whether m carries key, either literally at the top
-// level or, for a dotted key, as the nested path of objects it names.
-func headHasConfigKey(m map[string]any, key string) bool {
-	if _, ok := m[key]; ok {
-		return true
-	}
-	parts := strings.Split(key, ".")
-	if len(parts) < 2 {
-		return false
-	}
-	cur := m
-	for i, part := range parts {
-		v, ok := cur[part]
-		if !ok {
-			return false
-		}
-		if i == len(parts)-1 {
-			return true
-		}
-		next, ok := v.(map[string]any)
-		if !ok {
-			return false
-		}
-		cur = next
-	}
-	return false
-}
-
-// headRemovedKeyMessage reports whether key is a retired setting and, if so,
-// the explanation to log.
-func headRemovedKeyMessage(key string) (string, bool) {
-	for _, rk := range headRemovedKeys {
-		if rk.key == key {
-			return rk.message, true
-		}
-	}
-	return "", false
-}
-
-// HeadRemovedKeyNames are the config.yaml keys HEAD removed, in table order.
-func HeadRemovedKeyNames() []string {
-	out := make([]string, 0, len(headRemovedKeys))
-	for _, rk := range headRemovedKeys {
-		out = append(out, rk.key)
-	}
-	return out
 }

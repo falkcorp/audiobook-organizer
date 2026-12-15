@@ -35,15 +35,12 @@ internal/books/aicaps.HEADID
 internal/books/aicaps.HEADToBooks
 internal/books/aicaps.JobTypes
 internal/books/aicaps.jobType
-internal/books/cutover.CanonicalEnvNames
 internal/books/cutover.ConfigCutoverDone
 internal/books/cutover.CutoverListError.Error
 internal/books/cutover.CutoverListError.Is
 internal/books/cutover.PlanBlobResidual
 internal/books/cutover.StepIDs
 internal/books/cutover.ValidateCutoverList
-internal/books/cutover.headHasConfigKey
-internal/books/cutover.headRemovedKeyMessage
 internal/books/cutover.levelOwnerOfStep
 internal/books/cutover.levelOwnerOfStorageOwner
 internal/books/cutover/kindrename.Rule.String
