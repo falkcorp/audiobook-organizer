@@ -1,7 +1,7 @@
-// file: internal/books/cutover/passthrough_test.go
+// file: internal/books/configkeys/passthrough_test.go
 // guid: 0d5f7a28-91c4-4e3b-8a16-5f2c7b9e4d10
 
-package cutover
+package configkeys
 
 import (
 	"strings"

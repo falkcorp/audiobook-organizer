@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/spf13/viper"
 )
 
@@ -28,7 +29,7 @@ var unrepresentableInts = []string{
 }
 
 func TestConfigCutover_UnrepresentableFileValueIsRefusedNotRead(t *testing.T) {
-	row, _ := Table().Row("concurrent_scans")
+	row, _ := configkeys.Table().Row("concurrent_scans")
 	path := row.Targets[0].Path
 	for _, lit := range unrepresentableInts {
 		file := "concurrent_scans: " + lit + "\n"
@@ -125,7 +126,7 @@ func TestConfigCutover_BlobLacksAViperKey_StringKeysKeepViperSForm(t *testing.T)
 		t.Run(c.key+": "+c.lit, func(t *testing.T) {
 			doc := c.key + ": " + c.lit + "\n"
 			want := viperString(t, doc, c.key)
-			row, _ := Table().Row(c.key)
+			row, _ := configkeys.Table().Row(c.key)
 			path := row.Targets[0].Path
 			r := newRig(t, "stage1", mutateBlob(func(tree map[string]any) { delete(tree, c.key) }), withFile(doc))
 			snap, err := r.run(t)

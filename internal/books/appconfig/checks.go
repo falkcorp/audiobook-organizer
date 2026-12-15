@@ -7,10 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"sort"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -43,8 +43,8 @@ var maskCheckedHeads = map[string]bool{
 // settings page wrote them through PUT /api/v1/config; each is now a secret
 // field of one instance, written with that instance's PUT, and a write here
 // would store a secret no instance reads. nil for every other setting.
-func instanceSecretRefusal(head string, t cutover.Target) error {
-	if t.Kind != cutover.TargetSecret || !t.Passthrough {
+func instanceSecretRefusal(head string, t configkeys.Target) error {
+	if t.Kind != configkeys.TargetSecret || !t.Passthrough {
 		return nil
 	}
 	parts := strings.SplitN(t.Path, ".", 4)

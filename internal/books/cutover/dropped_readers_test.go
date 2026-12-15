@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/archtest/typedload"
 	"golang.org/x/tools/go/packages"
 )
@@ -116,8 +117,8 @@ func TestNoReaderOfADroppedField(t *testing.T) {
 		return fmt.Sprintf("%s:%d", pos.Filename[strings.LastIndex(pos.Filename, "/")+1:], pos.Line)
 	}
 	dropped := map[string]string{} // field position -> a HEAD name that drops it
-	for _, r := range Table().Rows {
-		if r.Class != ClassDropped || r.Removed || droppedWithValue[r.Head] != "" {
+	for _, r := range configkeys.Table().Rows {
+		if r.Class != configkeys.ClassDropped || r.Removed || droppedWithValue[r.Head] != "" {
 			continue
 		}
 		if fv := dropField(cfgNamed, r.Head); fv != nil {
@@ -128,7 +129,7 @@ func TestNoReaderOfADroppedField(t *testing.T) {
 		t.Fatalf("only %d dropped fields resolved against config.Config: the resolver or the table changed", len(dropped))
 	}
 	for h := range droppedWithValue {
-		if !slices.ContainsFunc(Table().Rows, func(r Row) bool { return r.Head == h && r.Class == ClassDropped }) {
+		if !slices.ContainsFunc(configkeys.Table().Rows, func(r configkeys.Row) bool { return r.Head == h && r.Class == configkeys.ClassDropped }) {
 			t.Errorf("droppedWithValue names %s, which is not a dropped row of the table", h)
 		}
 	}

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
@@ -53,8 +53,8 @@ func TestClassInputFieldsAreNotConfigFields(t *testing.T) {
 	paths := map[string]bool{}
 	configJSONPaths(reflect.TypeFor[config.Config](), "", paths)
 	var back, heads []string
-	for _, r := range cutover.Table().Rows {
-		if r.Class != cutover.ClassInput {
+	for _, r := range configkeys.Table().Rows {
+		if r.Class != configkeys.ClassInput {
 			continue
 		}
 		heads = append(heads, r.Head)

@@ -30,9 +30,9 @@ const (
 	secretOpenAI   = secrets.Name("integrations.ai.openai.api_key")
 )
 
-// headAIEndpoint is HEAD's ai_endpoints row (internal/config/ai_endpoints.go
+// HeadAIEndpoint is HEAD's ai_endpoints row (internal/config/ai_endpoints.go
 // AIEndpoint), frozen here.
-type headAIEndpoint struct {
+type HeadAIEndpoint struct {
 	ID               string            `json:"id"`
 	Label            string            `json:"label"`
 	Protocol         string            `json:"protocol"`
@@ -634,7 +634,7 @@ func metadataLimits(id string, src headMetadataSource) *integrations.Limits {
 // cannot, it returns nil, the member's name and the quarantine reason.
 func (m *Migration) aiInstance(raw json.RawMessage, i int, set secretSet) (p *pending, member, reason string) {
 	member = fmt.Sprintf("ai_endpoints.%d", i)
-	var ep headAIEndpoint
+	var ep HeadAIEndpoint
 	if err := json.Unmarshal(raw, &ep); err != nil || strings.TrimSpace(ep.ID) == "" {
 		return nil, member, reasonBlobUndecodable
 	}

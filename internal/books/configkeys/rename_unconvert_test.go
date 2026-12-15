@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_unconvert_test.go
+// file: internal/books/configkeys/rename_unconvert_test.go
 // guid: 6b0f2c1e-3a54-4f0e-9a37-2f5d1c7e8b41
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"
@@ -356,32 +356,29 @@ func TestUnconvert_LossyCases(t *testing.T) {
 
 // ---- the OIDC fold ----
 
-// forwardFold runs the real forward fold (planner.foldValue and fold) over the
+// forwardFold runs the real forward fold (OIDCFold, the fold M2 applied) over the
 // HEAD oauth_* values and returns the providers value it stages, nil when it
 // stages none.
 func forwardFold(t *testing.T, head map[string]any, secretsImported bool) json.RawMessage {
 	t.Helper()
-	pl := &planner{p: &plan{Counts: map[string]int{}}, imported: map[secrets.Name]bool{}}
-	if secretsImported {
-		for _, p := range oidcProviders {
-			pl.imported[secrets.Name(p.secret)] = true
-		}
-	}
+	var f OIDCFold
 	names := make([]string, 0, len(head))
 	for k := range head {
 		names = append(names, k)
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		pl.foldValue(k, head[k])
+		f.Add(k, head[k])
 	}
-	pl.fold()
-	for _, s := range pl.p.Stages {
-		if s.Path == "core.auth.oidc.providers" {
-			return s.Value
-		}
+	entries := f.Entries(func(secrets.Name) bool { return secretsImported })
+	if len(entries) == 0 {
+		return nil
 	}
-	return nil
+	raw, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }
 
 func rawStr(s string) json.RawMessage { return mustJSON(s) }

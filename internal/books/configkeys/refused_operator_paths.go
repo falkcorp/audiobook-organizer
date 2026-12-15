@@ -1,7 +1,7 @@
-// file: internal/books/cutover/refused_operator_paths.go
+// file: internal/books/configkeys/refused_operator_paths.go
 // guid: 5b8e2d94-7c31-4f0a-a6e5-1d9c0b3f7a28
 
-package cutover
+package configkeys
 
 import (
 	"regexp"

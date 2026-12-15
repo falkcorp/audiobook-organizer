@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"gopkg.in/yaml.v3"
@@ -79,7 +80,7 @@ func TestConfigCutover_GapFillStripped(t *testing.T) {
 		}
 		// The key is staged with the file's true, whether or not that equals
 		// the key's default (the registry then stores nothing for a default).
-		row, _ := Table().Row("enable_ai_parsing")
+		row, _ := configkeys.Table().Row("enable_ai_parsing")
 		staged := false
 		for _, c := range snap.Calls {
 			if c.Path == row.Targets[0].Path {

@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
@@ -111,8 +111,8 @@ func TestSecretFields_NeverReachTheSettingsBlob(t *testing.T) {
 	// webhook plugin's secret) is an integrations instance's secret since the
 	// F7-09 flip: no Config field holds it.
 	var inputs []string
-	for _, row := range cutover.Table().Rows {
-		if row.Class == cutover.ClassInput {
+	for _, row := range configkeys.Table().Rows {
+		if row.Class == configkeys.ClassInput {
 			inputs = append(inputs, row.Head+".", row.Head+"[]")
 		}
 	}
@@ -120,8 +120,8 @@ func TestSecretFields_NeverReachTheSettingsBlob(t *testing.T) {
 		return slices.ContainsFunc(inputs, func(p string) bool { return strings.HasPrefix(head, p) })
 	}
 	var planted []string
-	for _, row := range cutover.Table().Rows {
-		if row.Class != cutover.ClassSecret || row.Stored == cutover.StoredEnvFile || row.Removed || underInput(row.Head) {
+	for _, row := range configkeys.Table().Rows {
+		if row.Class != configkeys.ClassSecret || row.Stored == configkeys.StoredEnvFile || row.Removed || underInput(row.Head) {
 			continue
 		}
 		head, sentinel := row.Head, sentinelFor(row.Head)

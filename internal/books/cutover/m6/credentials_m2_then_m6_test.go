@@ -11,7 +11,7 @@ import (
 )
 
 // The operator layer stopped being a way to supply a metadata source's
-// credential (cutover.RefusedOperatorPaths), so the stored secret is the only
+// credential (configkeys.RefusedOperatorPaths), so the stored secret is the only
 // place it can live. These cells prove it survives the flip for every source
 // HEAD knows, for an install that runs M2 and M6 back to back: the blob holds the
 // credentials, M2's own planner moves them into the store under

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -45,7 +46,7 @@ func stagedValue(snap *snapshot, path string) (string, bool) {
 // A URL key's userinfo becomes a secret next to the key, and the key keeps
 // the URL without it; the log names the key, never the userinfo.
 func TestConfigPlan_URLUserinfoMovesToASecret(t *testing.T) {
-	row, ok := Table().Row("whisper_remote_url")
+	row, ok := configkeys.Table().Row("whisper_remote_url")
 	if !ok || !row.URL {
 		t.Fatal("whisper_remote_url is not a URL row of the table")
 	}
@@ -459,8 +460,8 @@ func TestConfigPlan_ParseBatchKnobsAreKeysNotDropped(t *testing.T) {
 // the gate off. An absent member is not reported.
 func TestConfigPlan_ANullBlobMemberIsUnsetAndReported(t *testing.T) {
 	var members, fields []string
-	for _, r := range Table().Rows {
-		if r.Top && r.BlobField == r.Head && r.Stored == StoredBlob {
+	for _, r := range configkeys.Table().Rows {
+		if r.Top && r.BlobField == r.Head && r.Stored == configkeys.StoredBlob {
 			members = append(members, r.Head)
 			fields = append(fields, `"`+r.Head+`":null`)
 		}

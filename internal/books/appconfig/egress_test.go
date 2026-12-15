@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -82,8 +82,8 @@ func TestEgress_EveryCredentialRowIsClassified(t *testing.T) {
 	for _, r := range egressRules {
 		bound[r.secret] = true
 	}
-	for _, r := range cutover.Table().Rows {
-		if r.Class != cutover.ClassSecret || strings.ContainsAny(r.Head, "[]<>") {
+	for _, r := range configkeys.Table().Rows {
+		if r.Class != configkeys.ClassSecret || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
 		_, exempt := egressSecretExempt[r.Head]
@@ -95,7 +95,7 @@ func TestEgress_EveryCredentialRowIsClassified(t *testing.T) {
 		}
 	}
 	for h := range egressSecretExempt {
-		if _, ok := cutover.Table().Row(h); !ok {
+		if _, ok := configkeys.Table().Row(h); !ok {
 			t.Errorf("exemption for %s names no row", h)
 		}
 	}
@@ -108,12 +108,12 @@ func TestEgress_EveryURLRowIsClassified(t *testing.T) {
 	// since the F7-09 flip: core's instance writes guard where their
 	// credentials go.
 	covered := map[string]bool{}
-	for _, r := range cutover.Table().Rows {
-		if r.Class == cutover.ClassInput {
+	for _, r := range configkeys.Table().Rows {
+		if r.Class == configkeys.ClassInput {
 			covered[r.Head] = true
 		}
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for h := range covered {
 			if strings.HasPrefix(r.Head, h+".") {
 				covered[r.Head] = true
@@ -123,7 +123,7 @@ func TestEgress_EveryURLRowIsClassified(t *testing.T) {
 	for _, r := range egressRules {
 		covered[r.url] = true
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		if !r.URL || covered[r.Head] {
 			continue
 		}
@@ -138,7 +138,7 @@ func TestEgress_EveryURLRowIsClassified(t *testing.T) {
 	}
 	for _, h := range slices.Sorted(maps.Keys(egressExempt)) {
 		found := false
-		for _, r := range cutover.Table().Rows {
+		for _, r := range configkeys.Table().Rows {
 			found = found || r.Head == h
 		}
 		if !found {

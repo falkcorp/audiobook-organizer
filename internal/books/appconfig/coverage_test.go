@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -78,10 +78,10 @@ func TestEngine_EveryConfigFieldHasARow(t *testing.T) {
 		// A field the table retires (class x) has no key by decision and nothing
 		// writes it; one with a row stored in env/file only is not a Mutate target.
 		head := strings.Join(segs, ".")
-		if r, ok := cutover.Table().Row(head); ok && (r.Class == cutover.ClassDropped || r.Stored == cutover.StoredEnvFile) {
+		if r, ok := configkeys.Table().Row(head); ok && (r.Class == configkeys.ClassDropped || r.Stored == configkeys.StoredEnvFile) {
 			continue
 		}
-		if top, ok := cutover.Table().Row(segs[0]); ok && top.Class == cutover.ClassDropped {
+		if top, ok := configkeys.Table().Row(segs[0]); ok && top.Class == configkeys.ClassDropped {
 			continue
 		}
 		before := e.Snapshot()

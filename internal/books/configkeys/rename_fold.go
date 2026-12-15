@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_fold.go
+// file: internal/books/configkeys/rename_fold.go
 // guid: 3e8c5a17-9b24-4d6f-8f1a-0c7d2b95e6a3
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"
@@ -80,8 +80,8 @@ func FoldOIDC(values map[string]json.RawMessage, prev json.RawMessage) (json.Raw
 		if err := json.Unmarshal(raw, &id); err != nil {
 			return "", bad("a provider's id is not a string")
 		}
-		for _, p := range oidcProviders {
-			if p.id == id {
+		for _, p := range OIDCProviders {
+			if p.ID == id {
 				return id, nil
 			}
 		}
@@ -138,23 +138,24 @@ func FoldOIDC(values map[string]json.RawMessage, prev json.RawMessage) (json.Raw
 		merged[k] = x
 	}
 
-	// The planner's own fold.
-	pl := &planner{p: &plan{Counts: map[string]int{}}, imported: map[secrets.Name]bool{}}
+	// The fold M2 applied to HEAD's rows (OIDCFold), with no client secret
+	// imported: a fold of the flat names references no secret by itself.
+	var f OIDCFold
 	names := make([]string, 0, len(merged))
 	for k := range merged {
 		names = append(names, k)
 	}
 	sort.Strings(names)
 	for _, k := range names {
-		pl.foldValue(k, merged[k])
+		f.Add(k, merged[k])
 	}
-	pl.fold()
 	built := map[string]map[string]json.RawMessage{}
-	for _, s := range pl.p.Stages {
-		if s.Path != "core.auth.oidc.providers" {
-			continue
+	if entries := f.Entries(func(secrets.Name) bool { return false }); len(entries) > 0 {
+		raw, err := json.Marshal(entries)
+		if err != nil {
+			return nil, fmt.Errorf("oidc-fold: %w", err)
 		}
-		list, err := decodeEntryList(s.Value, "oidc-fold")
+		list, err := decodeEntryList(raw, "oidc-fold")
 		if err != nil {
 			return nil, err
 		}
@@ -200,8 +201,8 @@ func FoldOIDC(values map[string]json.RawMessage, prev json.RawMessage) (json.Raw
 		}
 		out = append(out, e)
 	}
-	for _, p := range oidcProviders {
-		if b, ok := built[p.id]; ok && !placed[p.id] {
+	for _, p := range OIDCProviders {
+		if b, ok := built[p.ID]; ok && !placed[p.ID] {
 			if _, named := values[oauthEmails]; named {
 				if _, has := b["allowed_emails"]; !has {
 					b["allowed_emails"] = json.RawMessage(`[]`)

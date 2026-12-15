@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/secrets"
 )
 
@@ -18,9 +18,9 @@ import (
 func TestSecretAdmit_IsTheTableAndNothingElse(t *testing.T) {
 	admit := SecretAdmit()
 	var n int
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetSecret {
+			if tg.Kind != configkeys.TargetSecret {
 				continue
 			}
 			n++

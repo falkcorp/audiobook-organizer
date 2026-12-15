@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
 )
@@ -358,13 +359,13 @@ func asString(v any) (string, bool) {
 // planner builds a plan from inputs.
 type planner struct {
 	in   *m2Input
-	tab  *RenameTable
+	tab  *configkeys.RenameTable
 	tree map[string]any
 	p    *plan
 	// imported is the set of secret names the plan imports, for the OIDC fold.
 	imported map[secrets.Name]bool
 	keepTop  map[string]bool // top-level class-i members, kept even when emptied
-	oidc     *oidcFold
+	oidc     *configkeys.OIDCFold
 	// members are the TargetMember rows found in the blob, by the registered
 	// map-valued key they live in; stageMembers turns each group into one write.
 	members map[config.Path]*memberGroup
@@ -384,9 +385,9 @@ type memberGroup struct {
 // operator fixes it on the pre-freeze release (the step's Preflight reports
 // it).
 func buildPlan(in *m2Input) (*plan, error) {
-	pl := &planner{in: in, tab: Table(), p: &plan{Counts: map[string]int{}, BlobKey: blobKey()}, imported: map[secrets.Name]bool{}, keepTop: map[string]bool{}}
+	pl := &planner{in: in, tab: configkeys.Table(), p: &plan{Counts: map[string]int{}, BlobKey: blobKey()}, imported: map[secrets.Name]bool{}, keepTop: map[string]bool{}}
 	for _, r := range pl.tab.Rows {
-		if r.Top && r.Class == ClassInput {
+		if r.Top && r.Class == configkeys.ClassInput {
 			pl.keepTop[r.Head] = true
 		}
 	}
@@ -520,7 +521,7 @@ func (pl *planner) secretRows(rows map[string]*rowState) {
 		"hardcover_api_token":  pl.in.File.HardcoverAPIToken,
 	}
 	for _, r := range pl.tab.Rows {
-		if !r.Top || r.Class != ClassSecret || r.Stored != StoredRow {
+		if !r.Top || r.Class != configkeys.ClassSecret || r.Stored != configkeys.StoredRow {
 			continue
 		}
 		name := secrets.Name(r.Targets[0].Path)
@@ -580,8 +581,8 @@ func (pl *planner) rowsPass() {
 		r := &pl.tab.Rows[i]
 		// A struct-typed row has only its leaves, unless the table drops the
 		// whole struct by rule (ai_backend).
-		whole := r.Container && r.Class == ClassDropped
-		if r.BlobField == "" || r.Stored != StoredBlob || r.Container && !whole || strings.ContainsAny(r.Head, "[]<>") || placeholderSecret(r) {
+		whole := r.Container && r.Class == configkeys.ClassDropped
+		if r.BlobField == "" || r.Stored != configkeys.StoredBlob || r.Container && !whole || strings.ContainsAny(r.Head, "[]<>") || placeholderSecret(r) {
 			continue
 		}
 		segs := strings.Split(r.Head, ".")
@@ -590,22 +591,22 @@ func (pl *planner) rowsPass() {
 			continue
 		}
 		switch r.Class {
-		case ClassInput:
+		case configkeys.ClassInput:
 			continue // stays in the blob for M6 (its secrets are separate rows)
-		case ClassDropped:
+		case configkeys.ClassDropped:
 			delAt(pl.tree, segs)
 			if !headIsDefault(r.Head, val) {
 				pl.p.Dropped = append(pl.p.Dropped, r.Head)
 			}
 			pl.p.count("dropped-by-rule")
-		case ClassEnv:
+		case configkeys.ClassEnv:
 			delAt(pl.tree, segs)
 			pl.p.Dropped = append(pl.p.Dropped, r.Head)
 			pl.p.count("dropped-by-rule")
-		case ClassSecret:
+		case configkeys.ClassSecret:
 			delAt(pl.tree, segs)
 			pl.secretMember(r, val)
-		case ClassKey:
+		case configkeys.ClassKey:
 			delAt(pl.tree, segs)
 			pl.keyMember(r, val)
 		}
@@ -616,7 +617,7 @@ func (pl *planner) rowsPass() {
 	// dropped in silence.
 	for i := range pl.tab.Rows {
 		r := &pl.tab.Rows[i]
-		if r.Stored != StoredEnvFile || !r.Top {
+		if r.Stored != configkeys.StoredEnvFile || !r.Top {
 			continue
 		}
 		val, ok := pl.tree[r.Head]
@@ -624,7 +625,7 @@ func (pl *planner) rowsPass() {
 			continue
 		}
 		delete(pl.tree, r.Head)
-		if r.Class == ClassSecret {
+		if r.Class == configkeys.ClassSecret {
 			if s, _ := asString(val); s != "" {
 				pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey(r.Head), Raw: marshalAt(val), Reason: reasonOperatorSecret})
 			}
@@ -638,9 +639,9 @@ func (pl *planner) rowsPass() {
 // placeholderSecret reports whether a row's secret target names an instance
 // the planner finds in the blob itself (plugins.webhook.settings.secret
 // goes under one name per URL), so its own pass moves it, not rowsPass.
-func placeholderSecret(r *Row) bool {
+func placeholderSecret(r *configkeys.Row) bool {
 	for _, t := range r.Targets {
-		if t.Kind == TargetSecret && !isConcretePath(t.Path) {
+		if t.Kind == configkeys.TargetSecret && !configkeys.IsConcretePath(t.Path) {
 			return true
 		}
 	}
@@ -649,13 +650,13 @@ func placeholderSecret(r *Row) bool {
 
 // secretMember moves a blob member of class s (plaintext) under its
 // canonical name. An empty value leaves the secret unset.
-func (pl *planner) secretMember(r *Row, val any) {
+func (pl *planner) secretMember(r *configkeys.Row, val any) {
 	s, ok := asString(val)
 	if !ok || s == "" {
 		return
 	}
 	for _, t := range r.Targets {
-		if t.Kind != TargetSecret {
+		if t.Kind != configkeys.TargetSecret {
 			continue
 		}
 		pl.addSecret(secrets.Name(t.Path), s, r.Head)
@@ -674,7 +675,7 @@ func (pl *planner) addSecret(name secrets.Name, value, member string) {
 
 // keyMember converts a blob member of class k and plans its key writes, one
 // per key target (the fold targets are the fold's).
-func (pl *planner) keyMember(r *Row, val any) {
+func (pl *planner) keyMember(r *configkeys.Row, val any) {
 	raw := marshalAt(val)
 	if val == nil {
 		pl.nullUnset(r.Head)
@@ -682,18 +683,18 @@ func (pl *planner) keyMember(r *Row, val any) {
 	}
 	for _, t := range r.Targets {
 		switch t.Kind {
-		case TargetFold:
+		case configkeys.TargetFold:
 			pl.foldValue(r.Head, val)
-		case TargetKey, TargetMember:
-			if strings.HasSuffix(t.Path, ".*") || !isConcretePath(t.Path) {
+		case configkeys.TargetKey, configkeys.TargetMember:
+			if strings.HasSuffix(t.Path, ".*") || !configkeys.IsConcretePath(t.Path) {
 				continue
 			}
-			out, dropped, err := Convert(t, raw)
+			out, dropped, err := configkeys.Convert(t, raw)
 			switch {
-			case errors.Is(err, ErrNullUnset):
+			case errors.Is(err, configkeys.ErrNullUnset):
 				pl.nullUnset(r.Head)
 				continue
-			case errors.Is(err, ErrNotStaged):
+			case errors.Is(err, configkeys.ErrNotStaged):
 				pl.p.Dropped = append(pl.p.Dropped, r.Head)
 				pl.p.count("dropped-by-rule")
 				continue
@@ -704,7 +705,7 @@ func (pl *planner) keyMember(r *Row, val any) {
 			for _, d := range dropped {
 				pl.p.Dropped = append(pl.p.Dropped, r.Head+"."+d)
 			}
-			if t.Kind == TargetMember {
+			if t.Kind == configkeys.TargetMember {
 				pl.addMember(r, t, out, raw)
 				continue
 			}
@@ -747,7 +748,7 @@ func (pl *planner) nullUnset(head string) {
 // addMember holds one member row's converted value until stageMembers has every
 // row of its map-valued key: core stores the map as one key, so the members can
 // only be written together.
-func (pl *planner) addMember(r *Row, t Target, out, original json.RawMessage) {
+func (pl *planner) addMember(r *configkeys.Row, t configkeys.Target, out, original json.RawMessage) {
 	if pl.members == nil {
 		pl.members = map[config.Path]*memberGroup{}
 	}
@@ -774,7 +775,7 @@ func (pl *planner) stageMembers() {
 		ok := true
 		for _, r := range pl.tab.Rows {
 			for _, t := range r.Targets {
-				if t.Kind != TargetMember || config.Path(t.Map) != key {
+				if t.Kind != configkeys.TargetMember || config.Path(t.Map) != key {
 					continue
 				}
 				rel := strings.TrimPrefix(t.Path, t.Map+".")
@@ -785,7 +786,7 @@ func (pl *planner) stageMembers() {
 						ok = false
 						continue
 					}
-					conv, _, err := Convert(t, marshalAt(def))
+					conv, _, err := configkeys.Convert(t, marshalAt(def))
 					if err != nil {
 						ok = false
 						continue
@@ -795,7 +796,7 @@ func (pl *planner) stageMembers() {
 					heads = append(heads, r.Head)
 				}
 				var err error
-				if whole, err = WithMember(whole, rel, val); err != nil {
+				if whole, err = configkeys.WithMember(whole, rel, val); err != nil {
 					ok = false
 				}
 			}
@@ -818,21 +819,12 @@ func (pl *planner) stageMembers() {
 // stageKey plans one key. A value that carries a URL has its userinfo split
 // out first (guardURLs); one that may carry a credential it cannot split out
 // is quarantined sealed and nothing is staged.
-func (pl *planner) stageKey(r *Row, t Target, out, original json.RawMessage) {
+func (pl *planner) stageKey(r *configkeys.Row, t configkeys.Target, out, original json.RawMessage) {
 	out, ok := pl.guardURLs(r, t, out, original)
 	if !ok {
 		return
 	}
 	pl.p.Stages = append(pl.p.Stages, stagedKey{Head: r.Head, Path: config.Path(t.Path), Value: out, Original: original, Member: r.Head})
-}
-
-// isURLName reports whether a leaf or field name holds a URL: url or endpoint,
-// or a name ending in _url or _endpoint (base_url, remote_url,
-// otlp_endpoint). The generator sets Row.URL from it, and guardURLs applies
-// it to the fields of a list or object value, so a URL inside an element is
-// found by the same rule as a URL key.
-func isURLName(name string) bool {
-	return name == "url" || name == "endpoint" || strings.HasSuffix(name, "_url") || strings.HasSuffix(name, "_endpoint")
 }
 
 // urlVerdict is what guarding one URL string found.
@@ -901,7 +893,7 @@ type userinfoAt struct {
 // <key>.item-<n>.<field>.userinfo inside a list); the staged value keeps the
 // URL without it. A leaf that may carry a credential it cannot split out
 // quarantines the whole member sealed, and nothing is staged: false.
-func (pl *planner) guardURLs(r *Row, t Target, out, original json.RawMessage) (json.RawMessage, bool) {
+func (pl *planner) guardURLs(r *configkeys.Row, t configkeys.Target, out, original json.RawMessage) (json.RawMessage, bool) {
 	dec := json.NewDecoder(bytes.NewReader(out))
 	dec.UseNumber()
 	var v any
@@ -935,7 +927,7 @@ func (pl *planner) guardURLs(r *Row, t Target, out, original json.RawMessage) (j
 			}
 			sort.Strings(names)
 			for _, k := range names {
-				x[k] = walk(x[k], append(slices.Clone(segs), k), isURLName(k))
+				x[k] = walk(x[k], append(slices.Clone(segs), k), configkeys.IsURLName(k))
 			}
 			return x
 		case []any:
@@ -969,48 +961,12 @@ func (pl *planner) guardURLs(r *Row, t Target, out, original json.RawMessage) (j
 
 // ---- the OIDC fold ----
 
-// oidcFold is the oauth_* rows' values.
-type oidcFold struct {
-	seen    bool
-	enabled bool
-	ids     map[string]string
-	emails  string
-	role    string
-}
-
 // foldValue records one fold row's value; fold() builds the entries.
 func (pl *planner) foldValue(head string, val any) {
-	f := pl.foldState()
-	f.seen = true
-	s, _ := asString(val)
-	switch head {
-	case "oauth_enabled":
-		f.enabled, _ = val.(bool)
-	case "oauth_github_client_id":
-		f.ids["github"] = s
-	case "oauth_google_client_id":
-		f.ids["google"] = s
-	case "oauth_allowed_emails":
-		f.emails = s
-	case "oauth_default_role":
-		f.role = s
-	}
-}
-
-func (pl *planner) foldState() *oidcFold {
 	if pl.oidc == nil {
-		pl.oidc = &oidcFold{ids: map[string]string{}}
+		pl.oidc = &configkeys.OIDCFold{}
 	}
-	return pl.oidc
-}
-
-// oidcProviders are the two providers HEAD's sign-in knows, with the secret
-// each one's client_secret reference names (05-config §1.12.3).
-var oidcProviders = []struct {
-	id, kind, issuer, secret string
-}{
-	{"github", "github", "", "core.auth.oidc.github.client_secret"},
-	{"google", "oidc", "https://accounts.google.com", "core.auth.oidc.google.client_secret"},
+	pl.oidc.Add(head, val)
 }
 
 // fold builds core.auth.oidc.providers from the oauth_* rows (05-authn): one
@@ -1019,68 +975,43 @@ var oidcProviders = []struct {
 // ids are quarantined, sealed, instead of dropped.
 func (pl *planner) fold() {
 	f := pl.oidc
-	if f == nil || !f.seen {
+	if f == nil || !f.Seen {
 		return
 	}
-	var emails []string
-	for e := range strings.SplitSeq(f.emails, ",") {
-		if e = strings.TrimSpace(e); e != "" {
-			emails = append(emails, e)
-		}
-	}
 	var entries []any
-	for _, p := range oidcProviders {
-		id := f.ids[p.id]
+	for _, p := range configkeys.OIDCProviders {
+		id := f.IDs[p.ID]
 		if id == "" {
 			continue
 		}
-		if !f.enabled {
+		if !f.Enabled {
 			// The client secret still moved to its name, which nothing references
 			// while sign-in is off: the record pairs the id with that name, so the
 			// operator can see they belong together.
 			pair := map[string]any{"client_id": id}
-			if pl.imported[secrets.Name(p.secret)] {
-				pair["client_secret_name"] = p.secret
+			if pl.imported[secrets.Name(p.Secret)] {
+				pair["client_secret_name"] = p.Secret
 			}
-			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_" + p.id + "_client_id"), Raw: marshalAt(pair), Reason: reasonOAuthDisabled})
+			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_" + p.ID + "_client_id"), Raw: marshalAt(pair), Reason: reasonOAuthDisabled})
 			continue
 		}
-		// Core's schema for a provider entry requires issuer, scopes, allowed_emails,
-		// allowed_domains and link_existing_by_email to be present (authOIDCProvider
-		// has no omitempty on them), so an entry without them is refused whole and
-		// sign-in goes off. An empty allow-list is written out as [], which admits
-		// nobody, HEAD's meaning of an empty oauth_allowed_emails; the other three
-		// take the zero values HEAD has no setting for.
-		entry := map[string]any{
-			"id": p.id, "kind": p.kind, "client_id": id, "issuer": p.issuer,
-			"scopes": []string{}, "allowed_emails": []string{}, "allowed_domains": []string{},
-			"link_existing_by_email": false,
-		}
-		if len(emails) > 0 {
-			entry["allowed_emails"] = emails
-		} else {
+		if len(f.AllowedEmails()) == 0 {
 			pl.p.OAuthEmptyAllowList = true
 		}
-		if f.role != "" {
-			entry["default_role"] = f.role
-		}
-		if pl.imported[secrets.Name(p.secret)] {
-			entry["client_secret"] = map[string]any{"secret": p.secret}
-		}
-		entries = append(entries, entry)
+		entries = append(entries, f.Entry(p, id, pl.imported[secrets.Name(p.Secret)]))
 	}
 	if len(entries) == 0 {
 		// The default role and the allowed emails ride on the provider entries
 		// (05-authn); with none to carry them they would vanish, so each is
 		// quarantined sealed.
 		reason := reasonOAuthNoProvider
-		if !f.enabled {
+		if !f.Enabled {
 			reason = reasonOAuthDisabled
 		}
 		// HEAD's blob always carries the role, "viewer" unless set: a default is
 		// no information, so it is not quarantined on every install.
-		if f.role != "" && !headIsDefault("oauth_default_role", f.role) {
-			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_default_role"), Raw: marshalAt(f.role), Reason: reason})
+		if f.Role != "" && !headIsDefault("oauth_default_role", f.Role) {
+			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_default_role"), Raw: marshalAt(f.Role), Reason: reason})
 			// HEAD's Cloudflare Access sign-in gave a new user this role whether or
 			// not OAuth sign-in was on. Under the flip the role is the provider
 			// entry's default_role and an Access-only install has no entry, so a
@@ -1092,10 +1023,10 @@ func (pl *planner) fold() {
 			// locks everyone out (oauthBlocker).
 			pl.p.Reported = append(pl.p.Reported, fmt.Sprintf(
 				"oauth_default_role: %q was stored with no OAuth provider entry to carry it (%s), so new Cloudflare Access users get the viewer role after the flip: "+
-					"there is no Access-only default-role setting. The value is kept sealed in the quarantine", f.role, reason))
+					"there is no Access-only default-role setting. The value is kept sealed in the quarantine", f.Role, reason))
 		}
-		if f.emails != "" {
-			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_allowed_emails"), Raw: marshalAt(f.emails), Reason: reason})
+		if f.Emails != "" {
+			pl.p.Quarantines = append(pl.p.Quarantines, quarantined{Key: quarantineKey("oauth_allowed_emails"), Raw: marshalAt(f.Emails), Reason: reason})
 		}
 		return
 	}
@@ -1227,7 +1158,7 @@ func (pl *planner) unknown() {
 		if strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
-		if r.Class == ClassInput {
+		if r.Class == configkeys.ClassInput {
 			input[r.Head] = true
 		}
 		segs := strings.Split(r.Head, ".")
@@ -1265,7 +1196,7 @@ func (pl *planner) unknown() {
 // Verification of a rewritten blob (Verify): the names of members that
 // should have moved and did not.
 func leftoverMembers(tree map[string]any) []string {
-	pl := &planner{tab: Table(), tree: tree, p: &plan{Counts: map[string]int{}}}
+	pl := &planner{tab: configkeys.Table(), tree: tree, p: &plan{Counts: map[string]int{}}}
 	pl.unknown()
 	var left []string
 	for _, q := range pl.p.Quarantines {
@@ -1273,7 +1204,7 @@ func leftoverMembers(tree map[string]any) []string {
 	}
 	// A consumed leaf still present is also a leftover: every non-input row.
 	for _, r := range pl.tab.Rows {
-		if r.BlobField == "" || r.Stored != StoredBlob || r.Container || r.Class == ClassInput || strings.ContainsAny(r.Head, "[]<>") {
+		if r.BlobField == "" || r.Stored != configkeys.StoredBlob || r.Container || r.Class == configkeys.ClassInput || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
 		if _, ok := getAt(tree, strings.Split(r.Head, ".")); ok {

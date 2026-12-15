@@ -1,7 +1,7 @@
-// file: internal/books/cutover/head_config_test.go
+// file: internal/books/configkeys/head_config_test.go
 // guid: 8e6da0f2-704f-4b05-94cc-d806ec66ea26
 
-package cutover
+package configkeys
 
 import (
 	"reflect"
@@ -9,13 +9,13 @@ import (
 )
 
 func TestHeadConfigShape(t *testing.T) {
-	typ := reflect.TypeFor[headConfig]()
+	typ := reflect.TypeFor[HeadConfig]()
 	if typ.NumField() < 150 {
-		t.Fatalf("headConfig has %d fields, want at least 150", typ.NumField())
+		t.Fatalf("HeadConfig has %d fields, want at least 150", typ.NumField())
 	}
 	// 176 since deluge_path_mappings (2026-12-01).
 	if typ.NumField() != 176 {
-		t.Fatalf("headConfig has %d fields, HEAD has 176", typ.NumField())
+		t.Fatalf("HeadConfig has %d fields, HEAD has 176", typ.NumField())
 	}
 	dash := 0
 	for f := range typ.Fields() {
@@ -37,7 +37,7 @@ func TestHeadConfigShape(t *testing.T) {
 }
 
 func TestHeadConfigJSONTagsUnique(t *testing.T) {
-	typ := reflect.TypeFor[headConfig]()
+	typ := reflect.TypeFor[HeadConfig]()
 	seen := map[string]string{}
 	for f := range typ.Fields() {
 		js := f.Tag.Get("json")

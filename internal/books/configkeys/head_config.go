@@ -1,13 +1,13 @@
-// file: internal/books/cutover/head_config.go
+// file: internal/books/configkeys/head_config.go
 // guid: b63ba9c0-3c3d-4916-9e05-9bede14d5e3a
 
-// FROZEN COPY of HEAD (748fd787a) config.Config and every type it references; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
+// FROZEN COPY of HEAD (748fd787a) config.Config and every type it references; read-only. The rename table (rename_table.go) is generated from it, so it outlives the HEAD-format readers R3 deletes (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package configkeys
 
 // Types only: field names, json and mapstructure tags and field order are
 // byte-identical to HEAD's internal/config/config.go, plus ai_endpoints.go
-// (headAIEndpoint), itunes_libraries.go (headLibrarySet, headLibraryRef) and
+// (HeadAIEndpoint), itunes_libraries.go (headLibrarySet, headLibraryRef) and
 // internal/tools/config_types.go (headToolMode, headToolConfig,
 // headToolsConfig). Field doc comments are dropped. No method is carried:
 // none of these types has a MarshalJSON, UnmarshalJSON or text-marshaller
@@ -260,8 +260,8 @@ type headScheduledTasksConfig struct {
 	CatalogHarvest           headScheduledTaskConfig   `json:"catalog_harvest" mapstructure:"catalog_harvest"`
 }
 
-// headConfig is HEAD's config.Config.
-type headConfig struct {
+// HeadConfig is HEAD's config.Config.
+type HeadConfig struct {
 	RootDir                              string                      `json:"root_dir"`
 	PathAliases                          []headPathAlias             `json:"path_aliases"   mapstructure:"path_aliases"`
 	DatabasePath                         string                      `json:"database_path"`
@@ -322,9 +322,9 @@ type headConfig struct {
 	FilenameParseModel                   string                      `json:"filename_parse_model"  mapstructure:"filename_parse_model"`
 	CoverArtModel                        string                      `json:"cover_art_model"       mapstructure:"cover_art_model"`
 	WhisperRemoteURL                     string                      `json:"whisper_remote_url" mapstructure:"whisper_remote_url"`
-	WhisperEndpoints                     []headWhisperEndpoint       `json:"whisper_endpoints" mapstructure:"whisper_endpoints"`
+	WhisperEndpoints                     []HeadWhisperEndpoint       `json:"whisper_endpoints" mapstructure:"whisper_endpoints"`
 	WhisperRequires                      []string                    `json:"whisper_requires" mapstructure:"whisper_requires"`
-	AIEndpoints                          []headAIEndpoint            `json:"ai_endpoints" mapstructure:"ai_endpoints"`
+	AIEndpoints                          []HeadAIEndpoint            `json:"ai_endpoints" mapstructure:"ai_endpoints"`
 	AIEndpointsRouting                   bool                        `json:"ai_endpoints_routing" mapstructure:"ai_endpoints_routing"`
 	ConcurrentScans                      int                         `json:"concurrent_scans"`
 	ScanProgressEvery                    int                         `json:"scan_progress_every" mapstructure:"scan_progress_every"`
@@ -440,8 +440,8 @@ type headConfig struct {
 	EnabledSortIndexes                   []string                    `json:"enabled_sort_indexes" mapstructure:"enabled_sort_indexes"`
 }
 
-// headWhisperEndpoint is HEAD's config.WhisperEndpoint.
-type headWhisperEndpoint struct {
+// HeadWhisperEndpoint is HEAD's config.WhisperEndpoint.
+type HeadWhisperEndpoint struct {
 	URL          string   `json:"url"         mapstructure:"url"`
 	Concurrency  int      `json:"concurrency" mapstructure:"concurrency"`
 	Label        string   `json:"label"       mapstructure:"label"`
@@ -478,8 +478,8 @@ type headMetadataFetchNegativeTTLDays struct {
 	Google      int `json:"google" mapstructure:"google"`
 }
 
-// headAIEndpoint is HEAD's config.AIEndpoint.
-type headAIEndpoint struct {
+// HeadAIEndpoint is HEAD's config.AIEndpoint.
+type HeadAIEndpoint struct {
 	ID               string            `json:"id"       mapstructure:"id"`
 	Label            string            `json:"label"    mapstructure:"label"`
 	Protocol         string            `json:"protocol" mapstructure:"protocol"`

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	"github.com/falkcorp/mediacore/secrets"
@@ -38,8 +39,8 @@ const goldenDir = "internal/books/testdata/r2corpus/m6"
 // (an input of a later step: they stay in the blob for M6).
 func classInputMembers() []string {
 	set := map[string]bool{}
-	for _, row := range cutover.Table().Rows {
-		if row.Stored == cutover.StoredBlob && row.Class == cutover.ClassInput && row.BlobField != "" {
+	for _, row := range configkeys.Table().Rows {
+		if row.Stored == configkeys.StoredBlob && row.Class == configkeys.ClassInput && row.BlobField != "" {
 			set[row.BlobField] = true
 		}
 	}
@@ -83,8 +84,8 @@ func m2Residual(t testing.TB, raw []byte) ([]byte, map[secrets.Name]string) {
 func headSecretRows(t testing.TB) map[string]secrets.Name {
 	t.Helper()
 	out := map[string]secrets.Name{}
-	for _, row := range cutover.Table().Rows {
-		if row.Top && row.Class == cutover.ClassSecret && row.Stored == cutover.StoredRow {
+	for _, row := range configkeys.Table().Rows {
+		if row.Top && row.Class == configkeys.ClassSecret && row.Stored == configkeys.StoredRow {
 			out["setting:"+row.Head] = secrets.Name(row.Targets[0].Path)
 		}
 	}

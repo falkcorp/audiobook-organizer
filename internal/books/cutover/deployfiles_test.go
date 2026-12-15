@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // Deploy files (05-config §1.12.4, F3-07 item 7): every environment variable a
@@ -149,7 +151,7 @@ func deployEnvViolations(file string, uses []envUse, allowed map[string]bool) []
 
 func allowedDeployEnvNames() map[string]bool {
 	allowed := map[string]bool{}
-	for _, n := range slices.Concat(CanonicalEnvNames(), deployFileRuntimeNames, deployFileKeptProcessNames, deployFileCoreNativeNames, deployFileNotifyWords) {
+	for _, n := range slices.Concat(configkeys.CanonicalEnvNames(), deployFileRuntimeNames, deployFileKeptProcessNames, deployFileCoreNativeNames, deployFileNotifyWords) {
 		allowed[n] = true
 	}
 	return allowed

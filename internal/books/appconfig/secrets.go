@@ -6,7 +6,7 @@ package appconfig
 import (
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/secrets"
 )
 
@@ -22,9 +22,9 @@ import (
 // table carries as concrete targets.
 func SecretAdmit() func(secrets.Name) bool {
 	var patterns [][]string
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for _, t := range r.Targets {
-			if t.Kind == cutover.TargetSecret && t.Path != "" {
+			if t.Kind == configkeys.TargetSecret && t.Path != "" {
 				patterns = append(patterns, strings.Split(t.Path, "."))
 			}
 		}
