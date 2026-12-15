@@ -87,6 +87,7 @@ func (m *booksModule) storageSpec() storage.Spec {
 	if m.declaresFlip() {
 		spec = flipShape().Spec(spec)
 	}
+	spec.Migrations = append(spec.Migrations, database.ObserveMigrations(slices.Clone(m.nextSteps), m.beforeMigration)...)
 	spec.UpgradeFloor = booksUpgradeFloor()
 	if derivedIndexesOn() {
 		// Books' derived indexes (derived_flip.go): the full-text index, the
