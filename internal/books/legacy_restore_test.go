@@ -72,19 +72,6 @@ func (legacyKeys) KeyIDsReferenced(context.Context, storage.Reader) ([]string, e
 	return nil, nil
 }
 
-// slotStager creates the intent in the one swap slot, as the kernel's swapper
-// does for the staged restore (restorejournal.CreateIntent is its write), and
-// keeps the last intent it staged in staged, for the test to read back.
-type slotStager struct {
-	stateDir string
-	staged   *restorejournal.Intent
-}
-
-func (s slotStager) Stage(_ context.Context, in restorejournal.Intent) error {
-	*s.staged = in
-	return restorejournal.CreateIntent(s.stateDir, in)
-}
-
 // archiveName splits a legacy archive's file name into core's catalogue prefix
 // and the rest (<yyyymmdd>_<hhmmss>.tar.gz).
 var archiveName = regexp.MustCompile(`^(.*_)(\d{8}_\d{6}\.tar(\.gz|\.zst)?)$`)
