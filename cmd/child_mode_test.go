@@ -93,18 +93,11 @@ func runChildModeHelperIn(t *testing.T, mode, stateDir, dbPath string) (int, str
 	return cmd.ProcessState.ExitCode(), stderr.String()
 }
 
-// An empty settings keyspace (a fresh install) is not a failure: the child
-// carries on to build the server and run the op.
-func TestRunOperationRunner_EmptySettingsProceeds(t *testing.T) {
-	code, out := runChildModeHelper(t, "empty")
-	if code != reachedServerExitCode {
-		t.Fatalf("child mode exit code = %d, want %d (reached server construction); output:\n%s",
-			code, reachedServerExitCode, out)
-	}
-}
-
 // A child's store open must not take the HNSW clean-stop marker beside the
 // database: the marker is its parent's (R1-15 follow-up review, MINOR-1).
+// Since the R3 upgrade floor every store that opens has its identity cutover
+// done, so the child's open always ends in the identity refusal; the open
+// itself still runs first, and it must still leave the marker alone.
 func TestRunOperationRunner_LeavesTheCleanStopMarker(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
 	marker := filepath.Join(database.HNSWSnapshotDir(dbPath), "hnsw.clean-stop")
@@ -115,9 +108,9 @@ func TestRunOperationRunner_LeavesTheCleanStopMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out := runChildModeHelperIn(t, "empty", privateTempDir(t), dbPath)
-	if code != reachedServerExitCode {
-		t.Fatalf("child mode exit code = %d, want %d (reached server construction); output:\n%s",
-			code, reachedServerExitCode, out)
+	if code != 2 || !strings.Contains(out, errChildOverIdentityStore.Error()) {
+		t.Fatalf("child mode exit code = %d, want 2 with the identity-cutover refusal after the open; output:\n%s",
+			code, out)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Errorf("the child's store open took the parent's clean-stop marker: %v", err)
@@ -182,8 +175,9 @@ func TestRunOperationRunner_ResolvesTheStateDirectory(t *testing.T) {
 // session and API-key rows are drained. The child builds its server without
 // server.WithIdentity, so HEAD's own gates (including the user-count first-run
 // bypass) would run over those empty tables and open. The child refuses before
-// it reaches the server. TestRunOperationRunner_EmptySettingsProceeds is the
-// other half: a store the cutover has not run on still proceeds.
+// it reaches the server. Since the R3 upgrade floor a store the cutover has
+// not run on no longer opens at all, so this refusal now covers every store:
+// child mode (Isolate: true) cannot run an operation post-floor.
 func TestRunOperationRunner_RefusesAStoreWhoseIdentityCutoverIsDone(t *testing.T) {
 	stateDir := privateTempDir(t)
 	dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
