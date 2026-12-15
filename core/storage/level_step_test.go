@@ -27,7 +27,9 @@ func TestRaiseCommitErrorRewritesSidecar(t *testing.T) {
 		}
 		return b.Expect(r, []byte("joker_counter"), []byte("two-face"))
 	}
-	e := newEnv(t, OwnerSpec{Owner: "gotham", Enabled: true, Spec: Spec{Claims: projectionClaims(), LegacyGuard: g}})
+	// The install is the plain guard's: a fresh install stages the projection
+	// too, and only the raise's batch is to fail.
+	e := newEnv(t, OwnerSpec{Owner: "gotham", Enabled: true, Spec: Spec{Claims: projectionClaims(), LegacyGuard: projectionGuard()}})
 	upgrade(t, e, OwnerSpec{Owner: "gotham", Enabled: true, Spec: Spec{Claims: projectionClaims(), LegacyGuard: g, Level: 1,
 		Migrations: []Migration{LevelStep("gotham", 1, 1)}}})
 	var during map[string]int
