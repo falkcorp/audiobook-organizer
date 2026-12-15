@@ -18,8 +18,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
-
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
@@ -657,49 +655,6 @@ func TestCoreRestoreStager_SwapSlotExclusive(t *testing.T) {
 			return errors.Is(err, restorejournal.ErrSwapPending) || errors.Is(err, corebackup.ErrBackupInProgress)
 		})
 	})
-}
-
-// stageWithBooksCoreStager is stageWithCore through books' stager: it stages
-// archive (a legacy-abo/0 file) in work's state directory as the handler would,
-// after the handler's guards (an owner proof), and returns the intent's ID.
-// The HNSW clean-stop marker of the store being replaced is discarded by the
-// stager, not by the test.
-func stageWithBooksCoreStager(t *testing.T, work, archive string) string {
-	t.Helper()
-	m := archiveName.FindStringSubmatch(filepath.Base(archive))
-	require.NotNil(t, m, "archive name %q", filepath.Base(archive))
-	stateDir := filepath.Join(work, "state")
-	build, err := app.BinaryID(app.Options{Version: telemetry.Version()})
-	require.NoError(t, err)
-	owners := flipOwners()
-	var in restorejournal.Intent
-	dir := filepath.Dir(archive)
-	svc, err := corebackup.New(corebackup.Options{
-		AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: build,
-		Prefix: m[1], Dir: dir, StateDir: stateDir, DBPath: storeDB(work),
-		Owners: owners, Keyring: legacyKeys{}, Markers: legacyMarkers{},
-		Stager:    checkedSlotStager{stateDir: stateDir, suffixes: legacySidecarSuffixes(), staged: &in},
-		Settings:  legacySettings,
-		Inspector: &corebackup.StorageInspector{Base: storage.OpenOptions{Owners: owners, Build: build}},
-	})
-	require.NoError(t, err)
-	st := coreRestoreStager{svc: svc, dir: dir, dbPath: storeDB(work), restart: func(string) {}}
-
-	marked := 0
-	got, err := st.StageRestore(ownerProof(t.Context()), dir, filepath.Base(archive), true, "user:alfred", func() { marked++ })
-	require.NoError(t, err)
-	require.Equal(t, 1, marked, "the divergence mark")
-	require.True(t, strings.HasPrefix(got.ArchiveID, corebackup.LegacyIDPrefix), "archive id %q", got.ArchiveID)
-	require.True(t, got.Verified)
-
-	slot, err := restorejournal.ReadSlot(vfs.Default, stateDir)
-	require.NoError(t, err)
-	require.True(t, slot.Busy(), "nothing staged in the one slot")
-	require.NotNil(t, slot.Pending)
-	require.Equal(t, got.ID, slot.Pending.ID, "the result names the intent in the slot")
-	require.Equal(t, build, in.StagedByBuild)
-	require.Equal(t, uint64(legacyJournalHead), in.OutgoingSeq, "the staged intent carries the live journal head")
-	return slot.Pending.ID
 }
 
 // itemElsewhere reports one item on another device than everything else, as

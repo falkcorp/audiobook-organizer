@@ -47,16 +47,6 @@ func rawKVs(t *testing.T, path string) map[string]string {
 	return out
 }
 
-func keysWithPrefix(kvs map[string]string, prefix string) []string {
-	var out []string
-	for k := range kvs {
-		if strings.HasPrefix(k, prefix) {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
 // checkpointName reads the checkpoint pointer core writes beside the store.
 func checkpointName(t *testing.T, path string) string {
 	t.Helper()
