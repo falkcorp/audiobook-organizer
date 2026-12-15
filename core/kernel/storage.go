@@ -245,13 +245,13 @@ func (k *Kernel) dataSteps(ctx context.Context, owners []storage.OwnerSpec, buil
 	}
 	cfg := DataMigrationsConfig{
 		Build: build, Logger: k.coreLog("storage"), Clock: clock, ExtendStart: k.extendStart(coreOwner), Rewrite: rw,
-	}
-	// The three seams DataMigrationsConfig leaves to the config flip: the
-	// quarantine seals into the secret store (late-bound, it opens at P4b), a
-	// level step raises the owner's level, and P4a runs the cutover preflight.
-	cfg.Quarantine = storage.QuarantineWriter(quarantineSealer{k})
-	cfg.LevelStep = LevelStep
-	cfg.Preflight = CutoverPreflight(k.coreLog("storage"))
+
+		// The three seams DataMigrationsConfig leaves to the config flip: the
+		// quarantine seals into the secret store (late-bound, it opens at P4b), a
+		// level step raises the owner's level, and P4a runs the cutover preflight.
+		Quarantine: storage.QuarantineWriter(quarantineSealer{k}),
+		LevelStep:  LevelStep,
+		Preflight:  CutoverPreflight(k.coreLog("storage"))}
 	if rw != nil {
 		sw, err := k.rewriteSwapper(ctx)
 		if err != nil {
