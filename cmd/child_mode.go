@@ -11,7 +11,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -52,7 +52,7 @@ func refuseChildOverIdentityStore(ctx context.Context, store database.MigrationR
 	if store == nil {
 		return errors.New("child mode: the store cannot report whether its identity cutover is done; refusing to run")
 	}
-	done, err := store.DataMigrationDone(ctx, cutover.IdentityCutoverID)
+	done, err := store.DataMigrationDone(ctx, flipshape.IdentityCutoverID)
 	if err != nil {
 		return fmt.Errorf("child mode: read the identity cutover's state: %w", err)
 	}

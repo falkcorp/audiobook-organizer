@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -193,7 +194,7 @@ func (m *booksModule) identityDecl() (*identityDecl, error) {
 // (F7-09), which adds books.level-4 and M6's claims; it is built over the
 // tasks flip (cutover.NewFlip refuses Integrations without Tasks).
 func flipShapeOptions() cutover.FlipOptions {
-	return flipShapeOptionsAt(cutover.BooksIntegrationsLevel)
+	return flipShapeOptionsAt(flipshape.BooksIntegrationsLevel)
 }
 
 // flipShapeOptionsAt is flipShapeOptions for the build whose last flip raises
@@ -206,10 +207,10 @@ func flipShapeOptionsAt(level int) cutover.FlipOptions {
 	if identityOn() {
 		fo.Identity = &cutover.IdentityFlipOptions{}
 	}
-	if tasksFlipOn() && level >= cutover.BooksTasksLevel {
+	if tasksFlipOn() && level >= flipshape.BooksTasksLevel {
 		fo.Tasks = &cutover.TasksFlipOptions{}
 	}
-	if integrationsFlipOn() && level >= cutover.BooksIntegrationsLevel {
+	if integrationsFlipOn() && level >= flipshape.BooksIntegrationsLevel {
 		fo.Integrations = &cutover.IntegrationsFlipOptions{}
 	}
 	return fo
@@ -250,7 +251,7 @@ func tasksFlipOptions(imp module.Importers) *cutover.TasksFlipOptions {
 				if imp.Legacy == nil {
 					return nil
 				}
-				return imp.Legacy(cutover.BooksOwner)
+				return imp.Legacy(flipshape.BooksOwner)
 			},
 			// HEAD's reconcile, run by the step before it decodes a row, with its
 			// repairs kept in memory: retired claims refuse them as writes (see
@@ -259,7 +260,7 @@ func tasksFlipOptions(imp module.Importers) *cutover.TasksFlipOptions {
 				if imp.Legacy == nil {
 					return m4.Reconciled{}, errors.New("books: tasks cutover: no legacy range is bound")
 				}
-				lr, ok := imp.Legacy(cutover.BooksOwner).(storage.LegacyRange)
+				lr, ok := imp.Legacy(flipshape.BooksOwner).(storage.LegacyRange)
 				if !ok {
 					return m4.Reconciled{}, errors.New("books: tasks cutover: books' legacy range is not bound")
 				}
@@ -302,7 +303,7 @@ func (m *booksModule) flipOptions(imp module.Importers) cutover.FlipOptions {
 		Logger:       logger.FromContext(context.Background()).With("subsystem", "books-cutover"),
 	}
 	if imp.Legacy != nil {
-		opts.Legacy = func() storage.Reader { return imp.Legacy(cutover.BooksOwner) }
+		opts.Legacy = func() storage.Reader { return imp.Legacy(flipshape.BooksOwner) }
 	}
 	opts.AllowKeyRegen = imp.AllowKeyRegen
 	if imp.OperatorSet != nil {
@@ -340,7 +341,7 @@ func integrationsCutoverConfig(imp module.Importers) m6.Config {
 			if imp.Legacy == nil {
 				return nil
 			}
-			return imp.Legacy(cutover.BooksOwner)
+			return imp.Legacy(flipshape.BooksOwner)
 		},
 		Effective:         (&operatorOverlay{values: imp.PassthroughValues}).effective,
 		EnableAIParsing:   enableAIParsingAt(imp.Lookup),

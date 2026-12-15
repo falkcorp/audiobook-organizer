@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	abouth "github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
@@ -175,7 +175,7 @@ func (a midM3Module) Manifest() module.Manifest {
 		man.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
 			steps := inner(imp)
 			for i := range steps {
-				if steps[i].ID != cutover.IdentityCutoverID {
+				if steps[i].ID != flipshape.IdentityCutoverID {
 					continue
 				}
 				step := steps[i].Step
@@ -282,7 +282,7 @@ type midM3State struct {
 // planned.
 func m3Record(t *testing.T, kv map[string]string) (rec storage.DataMigrationRecord, ok bool) {
 	t.Helper()
-	raw, ok := kv[dmStateKey(cutover.IdentityCutoverID)]
+	raw, ok := kv[dmStateKey(flipshape.IdentityCutoverID)]
 	if !ok {
 		return rec, false
 	}
@@ -466,8 +466,8 @@ func midM3Violations(t *testing.T, st *aboFlipState, before midM3Records) []stri
 	for i, pv := range before.idents {
 		one("OAuth identity "+pv[1], before.identRows[i], coreIdentityKey(pv[0], pv[1]))
 	}
-	if got := st.stamps["books"]; got != cutover.BooksIntegrationsLevel {
-		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-4 included, runs before the first data step)", got, cutover.BooksIntegrationsLevel))
+	if got := st.stamps["books"]; got != flipshape.BooksIntegrationsLevel {
+		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-4 included, runs before the first data step)", got, flipshape.BooksIntegrationsLevel))
 	}
 	for o, l := range st.stamps {
 		if st.levels == nil || st.levels[o] < l {
@@ -568,11 +568,11 @@ func (d m3Dropped) Manifest() module.Manifest {
 	m := d.Module.Manifest()
 	inner := m.Cutover
 	m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
-		return slices.DeleteFunc(inner(imp), func(s datamigrate.DataMigration) bool { return s.ID == cutover.IdentityCutoverID })
+		return slices.DeleteFunc(inner(imp), func(s datamigrate.DataMigration) bool { return s.ID == flipshape.IdentityCutoverID })
 	}
 	if d.whole && m.Rewrite != nil {
 		rw := *m.Rewrite
-		rw.After = slices.DeleteFunc(slices.Clone(rw.After), func(r storage.StepRef) bool { return r.DataMigration == cutover.IdentityCutoverID })
+		rw.After = slices.DeleteFunc(slices.Clone(rw.After), func(r storage.StepRef) bool { return r.DataMigration == flipshape.IdentityCutoverID })
 		m.Rewrite = &rw
 	}
 	return m
@@ -733,7 +733,7 @@ func TestMidM3_HalfStoreIsNeverServed(t *testing.T) {
 			ids := identityRows(rawKVs(t, fx.dbPath))
 			out := midM3Boot(t, fx, func(m module.Module) module.Module { return m3Dropped{Module: m} })
 			require.Error(t, out.newErr, "a boot whose cutover list lost M3 (M8 still after it) booted over the %s store", s.name)
-			require.Contains(t, out.newErr.Error(), cutover.IdentityCutoverID)
+			require.Contains(t, out.newErr.Error(), flipshape.IdentityCutoverID)
 			require.False(t, out.registered, "books' Register ran over the %s store", s.name)
 			require.Empty(t, imageDiff(ids, identityRows(rawKVs(t, fx.dbPath))), "the refused boot changed identity rows")
 		})
@@ -751,7 +751,7 @@ func TestMidM3_HalfStoreIsNeverServed(t *testing.T) {
 			ids := identityRows(rawKVs(t, fx.dbPath))
 			out := midM3Boot(t, fx, func(m module.Module) module.Module { return m3Dropped{Module: m, whole: true} })
 			require.Error(t, out.newErr, "a boot whose manifest lost M3 entirely booted over the %s store", s.name)
-			require.Contains(t, out.newErr.Error(), cutover.IdentityCutoverID)
+			require.Contains(t, out.newErr.Error(), flipshape.IdentityCutoverID)
 			require.False(t, out.registered, "books' Register ran over the %s store", s.name)
 			require.Empty(t, imageDiff(ids, identityRows(rawKVs(t, fx.dbPath))), "the refused boot changed identity rows")
 		})

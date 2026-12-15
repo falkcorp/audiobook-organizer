@@ -20,7 +20,7 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
@@ -442,7 +442,7 @@ func shapedR2RunStrip(t *testing.T, mod *booksModule, dir string) *shapedR2Strip
 	require.NotNil(t, mod.gapFillIn.Load(), "the upgrade boot bound no Facade: the strip would not run")
 	admin := mod.storageAdmin.Load()
 	require.NotNil(t, admin, "the upgrade boot attached no storage admin: the strip would not run")
-	done, err := admin.DataMigrationDone(t.Context(), cutover.ConfigCutoverID)
+	done, err := admin.DataMigrationDone(t.Context(), flipshape.ConfigCutoverID)
 	require.NoError(t, err)
 	require.True(t, done, "M2a has not committed on the store: the strip would not run, and the store is not R2-shaped")
 

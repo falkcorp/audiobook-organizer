@@ -15,8 +15,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -145,7 +145,7 @@ func TestPlan_ChangesNothing(t *testing.T) {
 	var rep *m6.Report
 	err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
 		before := r.dump(ctx, t, db)
-		lr, _ := db.Legacy(cutover.BooksOwner)
+		lr, _ := db.Legacy(flipshape.BooksOwner)
 		var err error
 		if rep, err = m6.Plan(ctx, lr, r.config()); err != nil {
 			return err
@@ -196,7 +196,7 @@ func TestPlan_IsTheRealRunsReport(t *testing.T) {
 
 	var rep *m6.Report
 	if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
-		lr, _ := db.Legacy(cutover.BooksOwner)
+		lr, _ := db.Legacy(flipshape.BooksOwner)
 		var err error
 		rep, err = m6.Plan(ctx, lr, r.config())
 		return err
@@ -219,8 +219,8 @@ func TestPlan_IsTheRealRunsReport(t *testing.T) {
 func TestPreview_IsThePlan(t *testing.T) {
 	r := newRig(t, withRows(headRows(t)))
 	fsys := r.seed(t)
-	step, err := m6.New(r.config(), "books.integrations-cutover", cutover.BooksIntegrationsLevel,
-		[]storage.StepRef{cutover.BooksLevelStepRef(1)})
+	step, err := m6.New(r.config(), "books.integrations-cutover", flipshape.BooksIntegrationsLevel,
+		[]storage.StepRef{flipshape.BooksLevelStepRef(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestPreview_IsThePlan(t *testing.T) {
 	var lines []string
 	var rep *m6.Report
 	if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
-		lr, _ := db.Legacy(cutover.BooksOwner)
+		lr, _ := db.Legacy(flipshape.BooksOwner)
 		var err error
 		if lines, err = step.Preview(ctx, lr); err != nil {
 			return err
@@ -270,7 +270,7 @@ func TestPlan_ReportsAQuarantinedPulledForwardRowOnce(t *testing.T) {
 	}
 	var rep *m6.Report
 	if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
-		lr, _ := db.Legacy(cutover.BooksOwner)
+		lr, _ := db.Legacy(flipshape.BooksOwner)
 		var err error
 		rep, err = m6.Plan(ctx, lr, r.config())
 		return err
@@ -302,7 +302,7 @@ func TestPlan_ThenARealRunCompletes(t *testing.T) {
 	plan := func() []string {
 		var rep *m6.Report
 		if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
-			lr, _ := db.Legacy(cutover.BooksOwner)
+			lr, _ := db.Legacy(flipshape.BooksOwner)
 			var err error
 			rep, err = m6.Plan(ctx, lr, r.config())
 			return err
@@ -348,7 +348,7 @@ func TestPlan_BootsTheSameStoreTwice(t *testing.T) {
 	var first, second []string
 	for _, out := range []*[]string{&first, &second} {
 		if err := r.withStore(t, fsys, func(ctx context.Context, db *storage.DB) error {
-			lr, _ := db.Legacy(cutover.BooksOwner)
+			lr, _ := db.Legacy(flipshape.BooksOwner)
 			rep, err := m6.Plan(ctx, lr, r.config())
 			*out = reportLines(rep)
 			return err
@@ -370,7 +370,7 @@ func TestPlan_RefusesAnIncompleteConfig(t *testing.T) {
 		t.Error("Plan accepted no legacy range")
 	}
 	err := r.withStore(t, r.seed(t), func(ctx context.Context, db *storage.DB) error {
-		lr, _ := db.Legacy(cutover.BooksOwner)
+		lr, _ := db.Legacy(flipshape.BooksOwner)
 		for name, mut := range map[string]func(c *m6.Config){
 			"secret names": func(c *m6.Config) { c.SecretNames = nil },
 			"secret value": func(c *m6.Config) { c.SecretValue = nil },

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
@@ -63,7 +63,7 @@ func TestIdentityStoreReady_RefusesAStoreNotAtTheIdentityLevel(t *testing.T) {
 	t.Run("done", func(t *testing.T) {
 		m := &fakeMigrations{done: true}
 		require.NoError(t, identityStoreReady(ctx, true, m))
-		require.Equal(t, []string{cutover.IdentityCutoverID}, m.ids, "the check must ask about M3")
+		require.Equal(t, []string{flipshape.IdentityCutoverID}, m.ids, "the check must ask about M3")
 	})
 	t.Run("M3 not done", func(t *testing.T) {
 		require.ErrorIs(t, identityStoreReady(ctx, true, &fakeMigrations{done: false}), errStoreNotAtIdentityLevel)
@@ -131,7 +131,7 @@ func TestCutoverSteps_ABuilderFailureIsRecordedNotRaised(t *testing.T) {
 func TestIdentityBoot_M3RanAndTheStoreIsAtTheIdentityLevel(t *testing.T) {
 	c := bootIdentity(t, nil)
 	require.True(t, c.srv.UnderCoreIdentity())
-	done, err := c.app.StorageAdmin().DataMigrationDone(context.Background(), cutover.IdentityCutoverID)
+	done, err := c.app.StorageAdmin().DataMigrationDone(context.Background(), flipshape.IdentityCutoverID)
 	require.NoError(t, err)
 	require.True(t, done)
 }

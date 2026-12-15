@@ -99,7 +99,7 @@ func (m *Migration) verdictOf(h *headRole, taken func(rbac.RoleName) bool) roleV
 	if taken != nil && taken(name) {
 		return roleVerdict{kind: verdictQuarantine, name: name, reason: "the role's native name is already taken"}
 	}
-	scopes, unknown := m.scoper.scopesOf(h.Permissions)
+	scopes, unknown := m.scoper.ScopesOf(h.Permissions)
 	if len(h.Permissions) > 0 && len(scopes) == 0 {
 		return roleVerdict{kind: verdictQuarantine, name: name, unknown: unknown, reason: "every atom of the role is unknown"}
 	}

@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/app"
 )
 
@@ -27,7 +27,7 @@ func TestFastExitModule_PrintsTheFlipLevel(t *testing.T) {
 	}
 	// The integrations flip is on (F7-09), so books' level is the integrations
 	// level.
-	if levels[string(ID)] != cutover.BooksIntegrationsLevel {
-		t.Errorf("printed %s level %d, want the integrations level %d (output %s)", ID, levels[string(ID)], cutover.BooksIntegrationsLevel, out.String())
+	if levels[string(ID)] != flipshape.BooksIntegrationsLevel {
+		t.Errorf("printed %s level %d, want the integrations level %d (output %s)", ID, levels[string(ID)], flipshape.BooksIntegrationsLevel, out.String())
 	}
 }

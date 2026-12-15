@@ -4,6 +4,7 @@
 package store
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"maps"
 	"slices"
 	"strings"
@@ -34,8 +35,8 @@ func TestIdentityCutover_SourceIsTheIdentityClaims(t *testing.T) {
 		}
 	}
 	slices.Sort(want)
-	if got := m3.SourcePrefixes(); !slices.Equal(got, want) {
-		t.Errorf("m3.SourcePrefixes() = %v\nthe Serialized identity claims = %v", got, want)
+	if got := slices.Clone(flipshape.IdentitySourcePrefixes); !slices.Equal(got, want) {
+		t.Errorf("slices.Clone(flipshape.IdentitySourcePrefixes) = %v\nthe Serialized identity claims = %v", got, want)
 	}
 	claimed := func(key string) bool {
 		for _, c := range BooksClaims() {
@@ -65,7 +66,7 @@ func TestIdentityCutover_RefFamiliesAreTheMergesList(t *testing.T) {
 	want := map[string]bool{"upl:": true, "col:": true}
 	for _, p := range userScopedPrefixes {
 		identity := false // idx:oauth:user: and idx:apikey:user: sit under Source ranges
-		for _, src := range m3.SourcePrefixes() {
+		for _, src := range slices.Clone(flipshape.IdentitySourcePrefixes) {
 			identity = identity || strings.HasPrefix(p, src)
 		}
 		if !identity {

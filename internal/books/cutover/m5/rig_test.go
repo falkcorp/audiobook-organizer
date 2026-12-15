@@ -22,8 +22,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
 	"github.com/falkcorp/mediacore/kernel"
@@ -260,8 +260,8 @@ func (r *rig) spec(cut bool) storage.Spec {
 	if !cut {
 		return spec
 	}
-	spec.Level = cutover.BooksCutoverLevel
-	spec.Migrations = append(spec.Migrations, cutover.BooksLevelStep(r.levelVersion(), cutover.BooksCutoverLevel))
+	spec.Level = flipshape.BooksCutoverLevel
+	spec.Migrations = append(spec.Migrations, flipshape.BooksLevelStep(r.levelVersion(), flipshape.BooksCutoverLevel))
 	retired := false
 	for i := range spec.Claims {
 		if spec.Claims[i].Prefix == m5.Prefix {
@@ -277,7 +277,7 @@ func (r *rig) spec(cut bool) storage.Spec {
 
 func (r *rig) owners(cut bool) []storage.OwnerSpec {
 	return []storage.OwnerSpec{
-		{Owner: cutover.BooksOwner, Spec: r.spec(cut), Enabled: true},
+		{Owner: flipshape.BooksOwner, Spec: r.spec(cut), Enabled: true},
 		// The journal is append-only: its rows are written, never updated, so a
 		// write carries no Expect (the real journal's shape).
 		{Owner: ownerLog, Spec: storage.Spec{Keyspace: true}, Enabled: true},
@@ -289,7 +289,7 @@ func (r *rig) migration() datamigrate.DataMigration {
 	dm, err := m5.New(m5.Config{
 		Importer: lazyImporter{r.j},
 		Logger:   slog.New(slog.NewTextHandler(r.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-	}, cutover.LogCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())})
+	}, flipshape.LogCutoverID, flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func (r *rig) seed(t testing.TB) *vfs.MemFS {
 	if err != nil {
 		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	if r.mutate != nil {
 		r.mutate(ctx, t, lr)
 	}
@@ -404,7 +404,7 @@ type quarantined struct {
 func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.DataMigration) (*snap, error) {
 	t.Helper()
 	s := &snap{Left: map[string][]byte{}, Journal: map[string]journaled{}}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	for kv, err := range lr.Scan(ctx, storage.ScanOptions{Start: m5.SourceRanges()[0].Start, End: m5.SourceRanges()[0].End}) {
 		if err != nil {
 			return nil, err
@@ -422,7 +422,7 @@ func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.Data
 		}
 		s.Journal[string(kv.Key)] = jr
 	}
-	entries, err := db.Quarantine(ctx, cutover.LogCutoverID)
+	entries, err := db.Quarantine(ctx, flipshape.LogCutoverID)
 	if err != nil {
 		return nil, err
 	}
@@ -431,7 +431,7 @@ func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.Data
 	}
 	slices.SortFunc(s.Quarantine, func(a, b quarantined) int { return compareStrings(a.Key, b.Key) })
 	sks, _ := db.Keyspace("core/storage")
-	switch raw, err := sks.Get(ctx, storage.DataMigrationKey(cutover.LogCutoverID)); {
+	switch raw, err := sks.Get(ctx, storage.DataMigrationKey(flipshape.LogCutoverID)); {
 	case errors.Is(err, storage.ErrNotFound):
 	case err != nil:
 		return nil, err
@@ -548,7 +548,7 @@ func (r *rig) before(t testing.TB, fsys *vfs.MemFS) map[string][]byte {
 	if err != nil {
 		t.Fatal(errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	out := map[string][]byte{}
 	for kv, err := range lr.Scan(ctx, storage.ScanOptions{Start: m5.SourceRanges()[0].Start, End: m5.SourceRanges()[0].End}) {
 		if err != nil {

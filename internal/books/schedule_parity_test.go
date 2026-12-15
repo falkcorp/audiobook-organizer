@@ -30,9 +30,9 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
-	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
@@ -1744,8 +1744,8 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	owners := func(cut bool) []storage.OwnerSpec {
 		spec := database.BooksSpec(nil)
 		if cut {
-			spec.Level = cutover.BooksCutoverLevel
-			spec.Migrations = append(spec.Migrations, cutover.BooksLevelStep(level, cutover.BooksCutoverLevel))
+			spec.Level = flipshape.BooksCutoverLevel
+			spec.Migrations = append(spec.Migrations, flipshape.BooksLevelStep(level, flipshape.BooksCutoverLevel))
 			for i := range spec.Claims {
 				for _, p := range m4.SourcePrefixes() {
 					if strings.HasPrefix(spec.Claims[i].Prefix, p) {
@@ -1768,7 +1768,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 			ser = append(ser, string(keys.Prefix(keys.Str(fam))))
 		}
 		return []storage.OwnerSpec{
-			{Owner: cutover.BooksOwner, Spec: spec, Enabled: true},
+			{Owner: flipshape.BooksOwner, Spec: spec, Enabled: true},
 			{Owner: ownerTasks, Spec: storage.Spec{Keyspace: true, Serialized: ser}, Enabled: true},
 		}
 	}
@@ -1784,7 +1784,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	if err != nil {
 		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	for k, v := range settings {
 		row, err := json.Marshal(database.Setting{Key: k, Value: v, Type: "string"})
 		if err != nil {
@@ -1805,7 +1805,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
 		Reconcile: func(context.Context) (m4.Reconciled, error) { return m4.Reconciled{}, nil }, Logger: discard,
 		ViewOf: func(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, true, nil },
-	}, cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(level)})
+	}, flipshape.TasksCutoverID, flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(level)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1829,7 +1829,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	defer func() { _ = db.Close() }()
 	ks, _ := db.Keyspace(ownerTasks)
 	imp.Importer = tasks.NativeImporter(ks)
-	legacy, _ = db.Legacy(cutover.BooksOwner)
+	legacy, _ = db.Legacy(flipshape.BooksOwner)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatalf("M4: %v", err)
 	}

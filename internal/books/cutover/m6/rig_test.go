@@ -21,8 +21,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/config"
@@ -493,8 +493,8 @@ func (r *rig) spec(cut bool) storage.Spec {
 	if !cut {
 		return spec
 	}
-	spec.Level = cutover.BooksCutoverLevel
-	spec.Migrations = append(spec.Migrations, cutover.BooksLevelStep(r.levelVersion(), cutover.BooksCutoverLevel))
+	spec.Level = flipshape.BooksCutoverLevel
+	spec.Migrations = append(spec.Migrations, flipshape.BooksLevelStep(r.levelVersion(), flipshape.BooksCutoverLevel))
 	retire := map[string]bool{
 		m6.PrefixAIJob: true, m6.PrefixAIJobBatch: true, m6.PrefixAIJobPayload: true, m6.PrefixImportPath: true,
 		m6.PrefixDailyBudget: true, m6.PrefixThrottle: true,
@@ -526,7 +526,7 @@ func (r *rig) spec(cut bool) storage.Spec {
 func (r *rig) owners(cut bool) []storage.OwnerSpec {
 	ser := storage.Spec{Keyspace: true, Serialized: []string{""}}
 	return []storage.OwnerSpec{
-		{Owner: cutover.BooksOwner, Spec: r.spec(cut), Enabled: true},
+		{Owner: flipshape.BooksOwner, Spec: r.spec(cut), Enabled: true},
 		// core/integrations' own spec is not importable (core/internal/instancestore):
 		// its Serialized range is the instance rows, c/integrations/instances/.
 		{Owner: ownerInteg, Spec: storage.Spec{Keyspace: true, Serialized: []string{string(keys.Prefix(keys.Str("instances")))}}, Enabled: true},
@@ -581,7 +581,7 @@ func (r *rig) overlay(ctx context.Context, ref integrations.Ref) (map[string]str
 
 // migration is M6 over this rig.
 func (r *rig) migration() datamigrate.DataMigration {
-	dm, err := m6.New(r.config(), cutover.IntegrationsCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())})
+	dm, err := m6.New(r.config(), flipshape.IntegrationsCutoverID, flipshape.BooksCutoverLevel, []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -611,7 +611,7 @@ func (r *rig) withStore(t testing.TB, fsys vfs.FS, fn func(ctx context.Context, 
 func (r *rig) dump(ctx context.Context, t testing.TB, db *storage.DB) map[string]map[string][]byte {
 	t.Helper()
 	out := map[string]map[string][]byte{}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	out["legacy"] = scanAll(ctx, t, lr)
 	for _, o := range []storage.Owner{ownerInteg, ownerAI, ownerNotify, ownerConfig, ownerSecrets, ownerAudit, "core/storage"} {
 		ks, ok := db.Keyspace(o)
@@ -659,7 +659,7 @@ func (r *rig) seed(t testing.TB) *vfs.MemFS {
 	if err != nil {
 		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	if r.mutate != nil {
 		r.mutate(ctx, t, lr)
 	}
@@ -703,7 +703,7 @@ func (r *rig) bind(db *storage.DB) {
 	r.secrets.bind(ks(ownerSecrets))
 	r.cfg.bind(ks(ownerConfig))
 	r.audit.bind(ks(ownerAudit))
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	var aiOpts []ai.ImporterOption
 	if !r.noCatalog {
 		aiOpts = append(aiOpts, ai.ImportWithCatalog(catalogView{
@@ -767,13 +767,13 @@ func scanAll(ctx context.Context, t testing.TB, r storage.Reader) map[string][]b
 func (r *rig) read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.DataMigration) (*snap, error) {
 	t.Helper()
 	s := &snap{Rows: map[string]map[string][]byte{}}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	s.Legacy = scanAll(ctx, t, lr)
 	for _, o := range []storage.Owner{ownerInteg, ownerAI, ownerNotify, ownerConfig, ownerSecrets, ownerAudit} {
 		ks, _ := db.Keyspace(o)
 		s.Rows[string(o)] = scanAll(ctx, t, ks)
 	}
-	entries, err := db.Quarantine(ctx, cutover.IntegrationsCutoverID)
+	entries, err := db.Quarantine(ctx, flipshape.IntegrationsCutoverID)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +790,7 @@ func (r *rig) read(ctx context.Context, t testing.TB, db *storage.DB, dm datamig
 	}
 	slices.SortFunc(s.Quarantine, func(a, b quarantined) int { return compare(a.Key, b.Key) })
 	sks, _ := db.Keyspace("core/storage")
-	switch raw, err := sks.Get(ctx, storage.DataMigrationKey(cutover.IntegrationsCutoverID)); {
+	switch raw, err := sks.Get(ctx, storage.DataMigrationKey(flipshape.IntegrationsCutoverID)); {
 	case errors.Is(err, storage.ErrNotFound):
 	case err != nil:
 		return nil, err
@@ -857,7 +857,7 @@ func (r *rig) before(t testing.TB, fsys *vfs.MemFS) map[string][]byte {
 	if err != nil {
 		t.Fatal(errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(flipshape.BooksOwner)
 	out := scanAll(ctx, t, lr)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -151,15 +151,15 @@ func TestCutover_AGateHEADCannotBeToldFailsTheStepNamingTheKind(t *testing.T) {
 // that cannot record a View rule is refused at build, not at the first run.
 func TestNew_RefusesWithoutAViewOrAStamper(t *testing.T) {
 	r := newRig(t, withRuns(nil))
-	level := []storage.StepRef{cutover.BooksLevelStepRef(r.levelVersion())}
+	level := []storage.StepRef{flipshape.BooksLevelStepRef(r.levelVersion())}
 	cfg := r.config()
 	cfg.ViewOf = nil
-	if _, err := m4.New(cfg, cutover.TasksCutoverID, cutover.BooksCutoverLevel, level); err == nil || !strings.Contains(err.Error(), "ViewOf") {
+	if _, err := m4.New(cfg, flipshape.TasksCutoverID, flipshape.BooksCutoverLevel, level); err == nil || !strings.Contains(err.Error(), "ViewOf") {
 		t.Errorf("New without ViewOf = %v, want an error naming ViewOf", err)
 	}
 	cfg = r.config()
 	cfg.Importer = noStamp{cfg.Importer}
-	if _, err := m4.New(cfg, cutover.TasksCutoverID, cutover.BooksCutoverLevel, level); err == nil || !strings.Contains(err.Error(), "ViewStamper") {
+	if _, err := m4.New(cfg, flipshape.TasksCutoverID, flipshape.BooksCutoverLevel, level); err == nil || !strings.Contains(err.Error(), "ViewStamper") {
 		t.Errorf("New over an importer that cannot stamp = %v, want an error naming ViewStamper", err)
 	}
 }
