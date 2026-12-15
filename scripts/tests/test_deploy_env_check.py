@@ -422,7 +422,7 @@ class RealList(unittest.TestCase):
 
 
 class RefusedOperatorSettings(Tmp):
-    """The refused operator settings (internal/books/cutover RefusedOperatorPaths):
+    """The refused operator settings (internal/books/configkeys RefusedOperatorPaths):
     the old openai path's canonical env name and the metadata credentials family,
     read from the REAL generated list, because the point is that a host which
     still sets one fails the deploy gate and not the boot. The refusal names the
