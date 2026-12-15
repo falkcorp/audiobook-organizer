@@ -378,12 +378,14 @@ func TestGateSites_EachBypassFailsTheGuard(t *testing.T) {
 }
 
 // gateOwners are the directories that own the legacy batch bucket: m4 imports
-// its rows into core's debounce family, registry is the HEAD implementation the
+// its rows into core's debounce family, flipshape keeps the family as a
+// retired claim after R3 deletes m4, registry is the HEAD implementation the
 // flip deletes, and the store layer defines the methods and the key (its
 // interface, the Pebble implementation, the mocks and the test adapter). Nothing
 // else names them.
 var gateOwners = []string{
 	"internal/books/cutover/m4/",
+	"internal/books/flipshape/",
 	"internal/operations/registry/",
 	"internal/books/store/",
 	"pkg/ops/opstest/",
