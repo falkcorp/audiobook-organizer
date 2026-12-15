@@ -949,8 +949,7 @@ jobs:
       # every scheduled kind. Core's side starts through the kernel's schedule
       # stager, which core/kernel/schedparity_starter.go builds only under
       # -tags schedparity, so the default test runs skip TestScheduleParity_
-      # AllDefinitions and TestCutover_NoCatchUpStorm and this step is the one
-      # that runs them. It sits in this job because Repo Guards is a required
+      # AllDefinitions and this step is the one that runs it. It sits in this job because Repo Guards is a required
       # check that already compiles the Go tests: a red oracle must block the
       # queue, and a separate job would not. The tag is for this step alone
       # (core/archtest's TestScheduleParityTag_InNoReleaseBuild and internal/arch's

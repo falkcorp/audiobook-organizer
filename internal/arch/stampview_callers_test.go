@@ -18,13 +18,12 @@ import (
 // so the kernel scopes each manifest's tasks importer to that module and
 // refuses a stamp of another module's kind (lateTasks.StampView, F5-18 reach
 // N1). That only holds if every caller outside core is accounted for: the
-// owner check is proven for the importer M4 is handed, and for the kinds M4
-// stamps. A second caller of StampView would stamp kinds nothing here has
-// checked. The set is closed: books' M4 (internal/books/cutover/m4) is the only
-// package outside core/ that names StampView in non-test code. A new caller
-// is a change to who may read runs and needs its own ownership cell, then an
-// entry here.
-var stampViewCallerPackages = []string{"internal/books/cutover/m4"}
+// owner check was proven for the importer books' M4 was handed and the kinds it
+// stamped. M4 went with the cutover at the R3 upgrade floor, so no package
+// outside core/ names StampView in non-test code. The set is closed: a new
+// caller is a change to who may read runs and needs its own ownership cell,
+// then an entry here.
+var stampViewCallerPackages = []string(nil)
 
 // RenameKind is the same kind of reach: a rename moves a kind's definition
 // snapshot, and its View rule, onto the new name, so lateTasks.RenameKind admits
@@ -76,8 +75,8 @@ func methodUsers(files map[string][]byte, name string) (map[string]bool, []strin
 	return out, probs
 }
 
-// TestStampView_CallersOutsideCoreAreExactlyM4 pins the set over the real tree.
-func TestStampView_CallersOutsideCoreAreExactlyM4(t *testing.T) {
+// TestStampView_CallersOutsideCoreAreNone pins the set over the real tree.
+func TestStampView_CallersOutsideCoreAreNone(t *testing.T) {
 	got, probs := stampViewCallers(productionGoFiles(t))
 	if len(probs) > 0 {
 		t.Fatalf("unparsable files: %v", probs)

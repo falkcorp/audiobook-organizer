@@ -95,11 +95,6 @@ var layerOf = map[string]int{
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/config's frozen HEAD capability table)
 	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, read by internal/books/aicall)
 	"internal/books/configkeys":        0, // override: imports only core (the rename table and HEAD key data, moved out of cutover for R3)
-	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
-	"internal/books/cutover/m3":        0, // override: imports the layer-0 leaves keyscope and flipshape (see layerOverride)
-	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
-	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves kindrename and operations/state (see layerOverride)
-	"internal/books/cutover/m6":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/roots":             0, // computed: imports no module package (core only; books' native roots, dark until the F7 fold)
 	"internal/books/taskmanage":        0, // computed: imports no module package (core only; books' task Manage requirement, a leaf because the plugins declaring books kinds cannot import internal/books)
 	"internal/books/topics":            0, // computed: imports no module package (core only)
@@ -180,7 +175,7 @@ var layerOf = map[string]int{
 	"internal/books/searchindex":                 3, // computed: max of imports=2 (search, books/store), floored at 3
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 
-	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 cutover table and logger, and core only; internal/books wires it
+	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 rename table (configkeys) and logger, and core only; internal/books wires it
 	"internal/books/aicall":             3, // computed: max of imports=3, floored at 3; books' AI layer over core's router
 	"internal/books/aicall/aicalltest":  3, // computed: imports internal/books/aicall (3); test support: books' AI layer over a real router
 	"internal/books/aitypes":            3, // computed: imports leaves only, floored at 3; books' AI request and reply types
@@ -546,19 +541,9 @@ var layerOverride = map[string]int{
 	// through the sanitising Logger instead of calling log/slog directly, and
 	// that would drag fingerprint, which imports it, up with it.
 	"internal/audioutil": 0,
-	// cutover imports core packages and internal/books/cutover/m3, which names
-	// no module package (go list -f '{{.Imports}}' on both): the ImportFloor
-	// would put it at 3 for importing one leaf of its own.
-	"internal/books/cutover": 0,
 	// The kind-rename generator imports kindrename, which imports no module
 	// package (go list -f '{{.Imports}}' on both): the ImportFloor would put
 	// each at 3 for importing one leaf of its own.
-	// M4 imports kindrename and internal/operations/state, both layer 0 with no
-	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
-	"internal/books/cutover/m4": 0,
-	// M3 imports internal/books/keyscope and flipshape, both layer 0 with no
-	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
-	"internal/books/cutover/m3": 0,
 	// handsoff imports internal/franchise and internal/pathutil, both layer 0
 	// with no module imports (go list -f '{{.Imports}}' on each): the
 	// ImportFloor would put it at 3 for importing two leaves, and internal/books/store

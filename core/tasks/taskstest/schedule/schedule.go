@@ -5,8 +5,8 @@
 // runs core's scheduler over a set of definitions, a config and a fake clock,
 // and returns the sequence the scheduler produced (clock seeds and advances,
 // enqueues, on-start runs, folds and window openings with the members each
-// would run), so that F5-14's TestScheduleParity_AllDefinitions and
-// TestCutover_NoCatchUpStorm can compare core's sequence with HEAD's.
+// would run), so that F5-14's TestScheduleParity_AllDefinitions can compare
+// core's sequence with HEAD's.
 //
 // Nothing sleeps: each Step sets the fake clock and calls the scheduler's
 // Boot or Poll directly. The store is pebble over an in-memory file system

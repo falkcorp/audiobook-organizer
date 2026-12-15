@@ -1,35 +1,33 @@
 # file: scripts/tests/test_gen_production_shaped.py
 # guid: 6f5d38ad-dc4d-42f5-b83c-f79c1e1d4f7c
-"""Tests for scripts/r2corpus/gen_production_shaped.py and the Go row writer (F2-14).
+"""Tests for the production-shaped store's inputs (F2-14): the owner's P1 counts
+file, the counts loader the R2-shaped generator (scripts/r2corpus/gen_r2_shaped_store.py)
+reads it with, and the shaped-store job's path triggers.
 
-The generator runs for real over the committed stage-1 corpus with a tiny counts
-file; what it wrote is read back with the row writer's independent ``-mode scan``
-(a separate code path from the one that wrote the rows).
+The R0 generator (gen_production_shaped.py and its Go row writer) is gone: the R3
+upgrade floor refuses the store it grew. Its successor's own tests are
+scripts/tests/test_gen_r2_shaped_store.py.
 
 Run: python3 -m pytest scripts/tests/test_gen_production_shaped.py -q
 """
 
 from __future__ import annotations
 
-import contextlib
 import importlib.util
-import io
 import json
 import pathlib
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-SCRIPT = REPO_ROOT / "scripts" / "r2corpus" / "gen_production_shaped.py"
+SCRIPT = REPO_ROOT / "scripts" / "r2corpus" / "gen_r2_shaped_store.py"
 CORPUS = REPO_ROOT / "internal" / "books" / "testdata" / "r2corpus"
 COUNTS = CORPUS / "p1_counts.json"
 
 
 def load_generator():
-    name = "gen_production_shaped"
+    name = "gen_r2_shaped_store"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
@@ -58,13 +56,6 @@ P1_LINE = (
     "setting:repairs_last_apply_op:=16/930/2098; setting:repairs_last_completed_plan_op:=1/73/146; "
     "setting:repairs_last_plan_op:=23/1298/2977; u:=4/112/1380"
 )
-
-
-def run_gen(*argv: str) -> tuple[int, str, str]:
-    out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = gen.main(list(argv))
-    return rc, out.getvalue(), err.getvalue()
 
 
 class P1CountsFile(unittest.TestCase):
@@ -116,228 +107,6 @@ class P1CountsFile(unittest.TestCase):
                 p.write_text(json.dumps({"families": fams}), encoding="utf-8")
                 with self.assertRaises(gen.GenerateError, msg=name):
                     gen.load_counts(p)
-
-
-class Generator(unittest.TestCase):
-    """The generator over the committed stage-1 store with a tiny counts file."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="shaped-test-"))
-        cls.exe = gen.build_row_writer("go", cls.tmp)
-        # Families of every shape stage 1 holds: JSON values (opv3:run:, u:),
-        # empty values (opv3:ix:done:, opv2:done:), a family that is only in
-        # the overlay store (opv2:row:), one with no template anywhere
-        # (act:digest:) and one no registry knows (batcave:).
-        cls.counts = {
-            "opv3:run:": (80, 80 * 36, 80 * 1500),
-            "u:": (20, 20 * 30, 20 * 900),
-            "opv3:ix:done:": (70, 70 * 60, 0),
-            "opv2:done:": (90, 90 * 57, 0),
-            "opv2:row:": (30, 30 * 64, 30 * 1000),
-            "act:digest:": (6, 6 * 58, 6 * 5000),
-            "batcave:": (5, 5 * 20, 5 * 100),
-        }
-        cls.counts_file = cls.tmp / "counts.json"
-        cls.counts_file.write_text(
-            json.dumps(
-                {
-                    "families": [
-                        {"prefix": p, "keys": k, "raw_key_bytes": kb, "raw_value_bytes": vb}
-                        for p, (k, kb, vb) in cls.counts.items()
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
-        cls.out = cls.tmp / "shaped-store"
-        cls.rc, cls.stdout, cls.stderr = run_gen(
-            "--counts",
-            str(cls.counts_file),
-            "--out",
-            str(cls.out),
-            "--report",
-            str(cls.tmp / "report.json"),
-        )
-        cls.report = (
-            {f["prefix"]: f for f in json.loads((cls.tmp / "report.json").read_text())["families"]}
-            if cls.rc == 0
-            else {}
-        )
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
-
-    def scan(self, store: pathlib.Path) -> dict[str, dict]:
-        proc = subprocess.run(
-            [
-                str(self.exe),
-                "-mode",
-                "scan",
-                "-store",
-                str(store / "db" / "audiobooks.pebble"),
-                "-counts",
-                str(self.counts_file),
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return {f["prefix"]: f for f in json.loads(proc.stdout)["families"]}
-
-    def test_exits_zero_and_lists_every_family(self):
-        self.assertEqual(self.rc, 0, self.stderr)
-        for prefix in self.counts:
-            self.assertIn(prefix, self.stdout)
-        self.assertIn(f"{len(self.counts)} families", self.stdout)
-
-    def test_requested_key_count_per_family(self):
-        got = self.scan(self.out)
-        # Grown to exactly the requested count; stage 1's own rows are never
-        # deleted, so none of these families may shrink (u: starts at 7).
-        for prefix in ("opv3:run:", "u:", "opv3:ix:done:", "opv2:done:", "opv2:row:"):
-            self.assertEqual(got[prefix]["keys"], self.counts[prefix][0], prefix)
-
-    def test_average_sizes_within_ten_percent(self):
-        got = self.scan(self.out)
-        # u: is not here: M3 reads every field of a user row, so its clones are
-        # never padded and keep their template's size (see the test below).
-        for prefix in ("opv3:run:", "opv3:ix:done:", "opv2:done:", "opv2:row:"):
-            keys, kb, vb = self.counts[prefix]
-            self.assertAlmostEqual(
-                got[prefix]["raw_key_bytes"] / keys, kb / keys, delta=0.1 * kb / keys, msg=prefix
-            )
-            if vb:
-                self.assertAlmostEqual(
-                    got[prefix]["raw_value_bytes"] / keys,
-                    vb / keys,
-                    delta=0.1 * vb / keys,
-                    msg=prefix,
-                )
-            else:
-                self.assertEqual(got[prefix]["raw_value_bytes"], 0, prefix)
-
-    def test_identity_rows_keep_their_template_size(self):
-        # The key bytes still follow the counts; the values are the templates'
-        # own size, and the report says so instead of forcing it.
-        got = self.scan(self.out)
-        keys, kb, vb = self.counts["u:"]
-        self.assertAlmostEqual(got["u:"]["raw_key_bytes"] / keys, kb / keys, delta=0.1 * kb / keys)
-        self.assertLess(got["u:"]["raw_value_bytes"], vb)
-        self.assertTrue(
-            any("keeps its own size" in n for n in self.report["u:"].get("notes", [])),
-            self.report["u:"],
-        )
-
-    def test_unknown_families_are_reported_not_invented(self):
-        got = self.scan(self.out)
-        for prefix in ("act:digest:", "batcave:"):
-            self.assertEqual(got[prefix]["keys"], 0, f"{prefix} was invented")
-            self.assertTrue(self.report[prefix]["skipped"], prefix)
-            self.assertIn(
-                "SKIPPED", [ln for ln in self.stdout.splitlines() if ln.startswith(prefix)][0]
-            )
-        self.assertIn("skipped families (2): act:digest:, batcave:", self.stdout)
-
-    def test_every_generated_row_still_decodes(self):
-        got = self.scan(self.out)
-        self.assertTrue(all(f["invalid_json"] == 0 for f in got.values()), got)
-
-    def test_template_source_is_named(self):
-        self.assertEqual(self.report["opv3:run:"]["template_source"], "stage1")
-        self.assertEqual(self.report["opv2:row:"]["template_source"], "overlay")
-
-    def test_store_manifest_lists_every_file_but_itself(self):
-        listed = json.loads((self.out / "store_manifest.json").read_text(encoding="utf-8"))
-        on_disk = sorted(
-            p.relative_to(self.out).as_posix()
-            for p in self.out.rglob("*")
-            if p.is_file() and p.name != "store_manifest.json"
-        )
-        self.assertEqual([e["path"] for e in listed], on_disk)
-        for e in listed:
-            f = self.out / e["path"]
-            self.assertEqual(e["size"], f.stat().st_size, e["path"])
-            self.assertEqual(e["sha256"], gen.sha256_file(f), e["path"])
-            self.assertEqual(set(e), {"path", "size", "sha256"})
-        self.assertEqual(
-            gen.check_store(
-                self.out, listed + [{"path": "store_manifest.json", "size": 0, "sha256": ""}]
-            ),
-            [
-                f"store_manifest.json: size {(self.out / 'store_manifest.json').stat().st_size}, manifest says 0"
-            ],
-        )
-
-    def test_stage_one_is_left_as_committed(self):
-        manifest = json.loads((CORPUS / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(gen.check_store(CORPUS / "stage1", manifest["stores"][gen.STAGE1_KEY]), [])
-        # The copy still holds every stage-1 file the generator did not rewrite.
-        for rel in ("state/.encryption_key", "db/config.yaml"):
-            self.assertEqual(
-                (self.out / rel).read_bytes(), (CORPUS / "stage1" / rel).read_bytes(), rel
-            )
-
-
-class Stage1MustMatchTheManifest(unittest.TestCase):
-    """A stage-1 store that differs from manifest.json stops the generator."""
-
-    def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="shaped-stage1-"))
-        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        self.stage1 = self.tmp / "stage1"
-        shutil.copytree(CORPUS / "stage1", self.stage1)
-        self.out = self.tmp / "out"
-
-    def generate(self) -> tuple[int, str]:
-        rc, _out, err = run_gen(
-            "--out", str(self.out), "--stage1", str(self.stage1), "--no-overlay", "--scale", "0.001"
-        )
-        return rc, err
-
-    def test_untouched_copy_passes(self):
-        rc, err = self.generate()
-        self.assertEqual(rc, 0, err)
-
-    def test_missing_file(self):
-        victim = next((self.stage1 / "db" / "audiobooks.pebble").glob("*.sst"))
-        victim.unlink()
-        rc, err = self.generate()
-        self.assertNotEqual(rc, 0)
-        self.assertIn(f"{victim.name}: in the manifest but not on disk", err)
-        self.assertFalse(
-            self.out.exists() and any(self.out.iterdir()), "wrote a store from a bad stage 1"
-        )
-
-    def test_changed_file(self):
-        victim = self.stage1 / "db" / "config.yaml"
-        victim.write_bytes(victim.read_bytes() + b"#")
-        rc, err = self.generate()
-        self.assertNotEqual(rc, 0)
-        self.assertIn("db/config.yaml: size", err)
-
-    def test_same_size_changed_file(self):
-        victim = self.stage1 / "state" / ".encryption_key"
-        data = bytearray(victim.read_bytes())
-        data[0] ^= 1
-        victim.write_bytes(bytes(data))
-        rc, err = self.generate()
-        self.assertNotEqual(rc, 0)
-        self.assertIn("state/.encryption_key: sha256 differs", err)
-
-    def test_extra_file(self):
-        (self.stage1 / "db" / "stray.txt").write_text("x", encoding="utf-8")
-        rc, err = self.generate()
-        self.assertNotEqual(rc, 0)
-        self.assertIn("db/stray.txt: on disk but not in the manifest", err)
-
-    def test_refuses_a_non_empty_out(self):
-        self.out.mkdir()
-        (self.out / "keep").write_text("x", encoding="utf-8")
-        rc, err = self.generate()
-        self.assertNotEqual(rc, 0)
-        self.assertIn("is not empty", err)
 
 
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
