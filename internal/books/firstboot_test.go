@@ -9,10 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/assert"
@@ -23,89 +21,14 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 )
 
-// Release R1's first boot of a production store, through ABO's own boot:
-// books.Module and books.Options over app.New, on disk, as serve runs it.
-// The store is one HEAD (R0) left at LegacyCap with library rows in it.
-
-// headSeed is what headStoreAt writes through books' store before it turns
-// the store back into one HEAD left: a book, a setting and a preference.
-type headSeed struct {
-	bookID string
-}
+// A production store's boot through ABO's own boot: books.Module and
+// books.Options over app.New, on disk, as serve runs it. The store is the
+// frozen one the R2 release left (copyR2Store), booted with the next books
+// release's step.
 
 // flatEmbeddingBlob is a config_blob in the shape before the nested
 // embedding object, as an older HEAD left it.
 const flatEmbeddingBlob = `{"embedding_enabled":true,"embedding_model":"batcomputer"}`
-
-// headStoreAt writes a store at path as HEAD (R0) leaves a production store:
-// library rows, a config_blob in an older HEAD shape, books'
-// schema at LegacyCap, and no core key, sidecar or checkpoint. It writes the
-// rows with this build's standalone opener and then removes what a core
-// build adds, as internal/books/store's rewindToR0 does for that package's
-// tests (that helper is unexported and its package cannot be imported by a
-// test helper there without a cycle, so the R0 keys are named here: HEAD's
-// on-disk format is frozen). extra, when set, writes more rows before the
-// rewind.
-func headStoreAt(t *testing.T, path string, extra func(*database.PebbleStore)) headSeed {
-	t.Helper()
-	return headStoreAtVersion(t, path, database.LegacyCap, extra)
-}
-
-// headStoreAtVersion is headStoreAt with books' schema at version (at most
-// LegacyCap): the records above it deleted and db_version set to it.
-func headStoreAtVersion(t *testing.T, path string, version int, extra func(*database.PebbleStore)) headSeed {
-	t.Helper()
-	require.LessOrEqual(t, version, database.LegacyCap)
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-	store, err := database.NewPebbleStore(path)
-	require.NoError(t, err)
-	book, err := store.CreateBook(&database.Book{Title: "Hush", FilePath: filepath.Join(filepath.Dir(path), "library", "Hush.m4b")})
-	require.NoError(t, err)
-	require.NoError(t, store.SetSetting("config_blob", flatEmbeddingBlob, "json", false))
-	require.NoError(t, store.SetUserPreference("arkham_theme", "dark"))
-	if extra != nil {
-		extra(store)
-	}
-	require.NoError(t, store.Close())
-
-	db, err := pebble.Open(path, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
-	require.NoError(t, err)
-	b := db.NewBatch()
-	require.NoError(t, b.DeleteRange([]byte("c/"), []byte("c0"), nil))
-	require.NoError(t, b.DeleteRange([]byte("m/"), []byte("m0"), nil))
-	const recordPrefix = "preference:migration_"
-	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(recordPrefix), UpperBound: []byte("preference:migration`")})
-	require.NoError(t, err)
-	for ok := it.First(); ok; ok = it.Next() {
-		n, err := strconv.Atoi(strings.TrimPrefix(string(it.Key()), recordPrefix))
-		require.NoError(t, err, "record key %q", it.Key())
-		if n > version {
-			require.NoError(t, b.Delete(append([]byte(nil), it.Key()...), nil))
-		}
-	}
-	require.NoError(t, it.Close())
-	key := []byte("preference:db_version")
-	raw, closer, err := db.Get(key)
-	require.NoError(t, err, "a store a core build opened has a db_version row")
-	var pref database.UserPreference
-	require.NoError(t, json.Unmarshal(raw, &pref))
-	require.NoError(t, closer.Close())
-	dv, err := json.Marshal(database.DatabaseVersion{Version: version, UpdatedAt: time.Now().UTC()})
-	require.NoError(t, err)
-	v := string(dv)
-	pref.Value = &v
-	row, err := json.Marshal(pref)
-	require.NoError(t, err)
-	require.NoError(t, b.Set(key, row, nil))
-	require.NoError(t, b.Commit(pebble.Sync))
-	require.NoError(t, db.Close())
-
-	for _, p := range []string{path + ".storage-levels", database.StorageMigrationCheckpointPath(path), filepath.Join(filepath.Dir(path), ".mediacore-checkpoints")} {
-		require.NoError(t, os.RemoveAll(p))
-	}
-	require.Empty(t, keysWithPrefix(rawKVs(t, path), "c/"), "the HEAD store still has core keys")
-	return headSeed{bookID: book.ID}
-}
 
 // rawKVs reads every key and value of the closed store at path, read-only.
 func rawKVs(t *testing.T, path string) map[string]string {

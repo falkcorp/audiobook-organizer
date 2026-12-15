@@ -4,22 +4,16 @@
 package books
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
-	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
@@ -32,33 +26,21 @@ import (
 // ac so a sibling step's helpers in this package cannot collide with them.
 
 const (
-	acKate = "kate.kane@example.test" // a HEAD account that typed this address in unproven
+	acKate = "kate.kane@example.test" // an account that holds this address unverified
 	acLuke = "luke.fox@example.test"
 	acWill = "will.magnus@example.test"
 )
 
-// acSeedHead is the HEAD store every ac cell boots over: the first administrator and
-// one account that holds an address unproven (so a mailed invitation for that address
-// displaces it). seed adds a cell's own rows (HEAD's used invites).
-func acSeedHead(t *testing.T, s *database.PebbleStore, ids map[string]string, seed func(*database.PebbleStore, map[string]string)) {
+// gpFreshBoot is one boot of a fresh install with sign-in required, Cloudflare
+// faked by cf and the guest-policy settings in place: the operator names owner
+// and env adds to the environment. Past the R3 floor a fresh install is the only
+// store a boot test can start from, so the people come from core's own routes:
+// the bootstrap administrator invites bruce.wayne (an admin, the session every
+// cell acts as) with a plain invite, so his address is held unverified.
+func gpFreshBoot(t *testing.T, cf *gpCF, owner string, env ...string) *gpEnv {
 	t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte(gpPass), bcrypt.MinCost)
-	require.NoError(t, err)
-	ids[gpAdminName] = seUser(t, s, gpAdminName, gpAdminMail, "setup", []string{"admin"}, "bcrypt", string(hash))
-	ids["kate.kane"] = seUser(t, s, "kate.kane", acKate, "", []string{"viewer"}, "bcrypt", string(hash))
-	if seed != nil {
-		seed(s, ids)
-	}
-}
-
-// acBoot is one flipped boot over a seeded HEAD store (M3 runs on it), with Cloudflare
-// faked and the guest-policy settings in place: gpBoot with its own, smaller seed.
-func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *gpEnv {
-	t.Helper()
-	cf := newGPCF()
 	cfWrap := gpCFWrap(t, cf)
-	ids := map[string]string{}
-	fx := newFlipFixture(t, func(s *database.PebbleStore) { acSeedHead(t, s, ids, seed) }, "")
+	fx := newIdentityFixture(t)
 	tap := &gpTap{}
 	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
 		cfg.DatabasePath = fx.dbPath
@@ -67,13 +49,19 @@ func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}
 		o.StateDir = fx.stateDir
-		o.Env = []string{
+		// The Cloudflare settings and the owner's address are operator settings of
+		// core's layered config, whose environment layer is the App's Env (not the
+		// test process's).
+		o.Env = append([]string{
 			storagePathEnv + "=" + fx.dbPath,
 			"ABO_BOOKS_CFGUESTS_ACCOUNT_ID=" + gpCFAccount,
 			"ABO_BOOKS_CFGUESTS_GUESTS_POLICY_ID=" + gpCFPolicy,
 			"ABO_BOOKS_CFGUESTS_POLICY_API_TOKEN=" + gpCFToken,
-			"ABO_BOOKS_IDENTITY_OWNER_EMAIL=" + gpAdminMail,
-		}
+			"ABO_BOOKS_IDENTITY_OWNER_EMAIL=" + owner,
+			// The fixture's people come through core's routes from one client
+			// address, far past a bucket's burst.
+			"ABO_CORE_HTTP_RATE_LIMIT_ENABLED=false",
+		}, env...)
 		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
 	}, nil, cfWrap, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 	require.Eventually(t, func() bool {
@@ -81,10 +69,45 @@ func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *
 		require.NoError(t, err)
 		return ready
 	}, 2*time.Minute, 50*time.Millisecond, "/health never reported ready")
-	done, err := r.app.StorageAdmin().DataMigrationDone(context.Background(), flipshape.IdentityCutoverID)
-	require.NoError(t, err)
-	require.True(t, done, "M3 did not run on the seeded store: the fixture proves nothing")
+	_, boot := bootstrapIn(t, r, fx.stateDir)
+	ids := map[string]string{gpAdminName: createCoreUser(t, r, boot, gpAdminName, gpAdminMail, "admin", gpPass)}
 	return &gpEnv{runningApp: r, cf: cf, tap: tap, ids: ids, admin: idLogin(t, r.app.Handler(), gpAdminName, gpPass)}
+}
+
+// mailedGuest is a guest who accepted an invitation an admin mailed: the address
+// is bound verified and the accept-time sync reports status. It returns the
+// guest's id, also kept in e.ids.
+func (e *gpEnv) mailedGuest(t *testing.T, username, email, status string) string {
+	t.Helper()
+	id, tok := e.invite(t, e.admin, username, email)
+	e.markDelivered(t, id)
+	e.accept(t, tok)
+	e.waitOutcome(t, id, status)
+	e.ids[username] = gpUser(t, e, username)
+	return e.ids[username]
+}
+
+// plainGuest is a guest who accepted an invitation that was not mailed: the
+// address is stored unverified and the sync skips it.
+func (e *gpEnv) plainGuest(t *testing.T, username, email string) string {
+	t.Helper()
+	id, tok := e.invite(t, e.admin, username, email)
+	e.accept(t, tok)
+	if email != "" {
+		e.waitOutcome(t, id, database.InviteGuestPolicySkipped)
+	}
+	e.ids[username] = gpUser(t, e, username)
+	return e.ids[username]
+}
+
+// acBoot is the accepted-invite cells' boot: bruce.wayne is the owner, and
+// kate.kane holds acKate unverified (so a mailed invitation for that address
+// displaces it).
+func acBoot(t *testing.T) *gpEnv {
+	t.Helper()
+	e := gpFreshBoot(t, newGPCF(), gpAdminMail)
+	e.plainGuest(t, "kate.kane", acKate)
+	return e
 }
 
 // acRow is books' accepted-invite row for an invite id, nil when there is none, read
@@ -118,68 +141,4 @@ func acCoreUser(t *testing.T, e *gpEnv, userID string) *coreauth.User {
 func acAcceptedUserID(t *testing.T, e *gpEnv, username string) string {
 	t.Helper()
 	return gpUser(t, e, username)
-}
-
-// ---------------------------------------------------------------- transitional
-
-// TRANSITIONAL (R3-02b2): the guest-policy and invite-accept full-boot cells
-// (guest_policy_boot_test.go, guest_policy_accepted_list_boot_test.go,
-// invite_accept_list_boot_test.go, invite_accept_row_boot_test.go,
-// invite_accept_row_m3_boot_test.go) still seed a HEAD store before the first
-// boot, which books' R3 upgrade floor refuses (ErrUpgradeFloor). They are
-// being ported to a fresh install (identityFixture, createCoreUser); until
-// then the helpers below keep the package compiling and the cells fail at the
-// floor, as they did once the cutover was deleted. Delete this section with
-// the port.
-
-// aboFlipFixtureMu orders the fixture writers: database.InitEncryption sets a
-// process-wide key.
-var aboFlipFixtureMu sync.Mutex
-
-// flipFixture is a HEAD store on disk with the state directory that seals it.
-type flipFixture struct {
-	root, stateDir, dbDir, dbPath string
-	key                           []byte
-}
-
-// newFlipFixture writes the HEAD store through seed.
-func newFlipFixture(t *testing.T, seed func(*database.PebbleStore), _ string) *flipFixture {
-	t.Helper()
-	root := tempDir(t)
-	fx := &flipFixture{
-		root: root, stateDir: filepath.Join(root, "state"), dbDir: filepath.Join(root, "db"),
-		key: bytes.Repeat([]byte{7}, 32),
-	}
-	fx.dbPath = filepath.Join(fx.dbDir, "books.pebble")
-	require.NoError(t, os.MkdirAll(fx.stateDir, 0o700))
-	require.NoError(t, os.MkdirAll(fx.dbDir, 0o700))
-	require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-	aboFlipFixtureMu.Lock()
-	defer aboFlipFixtureMu.Unlock()
-	require.NoError(t, database.InitEncryption(fx.stateDir))
-	headStoreAt(t, fx.dbPath, seed)
-	return fx
-}
-
-// seUser writes a HEAD user row with the e-mail and e-mail source given.
-func seUser(t *testing.T, s *database.PebbleStore, username, email, source string, roles []string, algo, hash string) string {
-	t.Helper()
-	u, err := s.CreateUser(username, "", algo, hash, roles, "active")
-	require.NoError(t, err)
-	key := []byte("u:" + u.ID)
-	cur, closer, err := s.DB().Get(key)
-	require.NoError(t, err)
-	var fields map[string]any
-	require.NoError(t, json.Unmarshal(cur, &fields))
-	require.NoError(t, closer.Close())
-	fields["email"] = email
-	if source == "" {
-		delete(fields, "email_source")
-	} else {
-		fields["email_source"] = source
-	}
-	raw, err := json.Marshal(fields)
-	require.NoError(t, err)
-	require.NoError(t, s.DB().Set(key, raw, pebble.Sync))
-	return u.ID
 }

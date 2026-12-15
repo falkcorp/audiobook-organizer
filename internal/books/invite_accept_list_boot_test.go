@@ -18,33 +18,9 @@ import (
 )
 
 // The accepted-invites list is read from the accept rows (F4-08 B10x2), through a
-// real flipped boot over a store HEAD's own invite code wrote: the accepts HEAD's
-// Users page listed on the day of the flip, then accepts made under core, each with
-// what the guest-policy sync did (or failed to do) joined by invite id.
-
-// acHeadView is HEAD's acceptedInviteView (handlers/invite_delivery.go), member for
-// member and tag for tag: the oracle the served JSON is compared to.
-type acHeadView struct {
-	Username          string     `json:"username"`
-	Email             string     `json:"email,omitempty"`
-	AcceptedAt        *time.Time `json:"accepted_at"`
-	AcceptedUserID    string     `json:"accepted_user_id,omitempty"`
-	EmailBinding      string     `json:"email_binding,omitempty"`
-	SSOGrant          string     `json:"sso_grant,omitempty"`
-	GuestPolicyStatus string     `json:"guest_policy_status,omitempty"`
-	GuestPolicyDetail string     `json:"guest_policy_detail,omitempty"`
-	GuestPolicyAt     *time.Time `json:"guest_policy_at,omitempty"`
-	DisplacedUserIDs  []string   `json:"displaced_user_ids,omitempty"`
-}
-
-func acHeadViewOf(i database.Invite) acHeadView {
-	return acHeadView{
-		Username: i.Username, Email: i.Email, AcceptedAt: i.UsedAt, AcceptedUserID: i.AcceptedUserID,
-		EmailBinding: i.EmailBinding, SSOGrant: i.SSOGrant,
-		GuestPolicyStatus: i.GuestPolicyStatus, GuestPolicyDetail: i.GuestPolicyDetail, GuestPolicyAt: i.GuestPolicyAt,
-		DisplacedUserIDs: i.DisplacedUserIDs,
-	}
-}
+// real boot of a fresh install: accepts made under core, each with what the
+// guest-policy sync did (or failed to do) joined by invite id. HEAD's own
+// accepts, carried by the cutover, are past the R3 upgrade floor.
 
 // acServed is the list as the admin gets it, one generic map per row so a member the
 // view should not have, or lacks, is visible.
@@ -80,29 +56,8 @@ func acKeys(m map[string]any) []string {
 }
 
 func TestInviteAcceptList_FullBoot(t *testing.T) {
-	var head []acHeadAccept
-	e := acBoot(t, acSeedHeadAccepts(t, &head))
+	e := acBoot(t)
 	var addr int
-
-	// What HEAD showed for the three accepts it took before the flip, member for
-	// member and value for value, in HEAD's order. The set is exact: no row more, none
-	// fewer, no member HEAD's view did not have, and the bound one carries every member
-	// HEAD's has (the address, the binding and the grant, the displaced account, the
-	// sync's status, detail and time).
-	t.Run("01_pre_flip_accepts_are_listed_with_HEADs_fields", func(t *testing.T) {
-		rows := acServed(t, e, &addr)
-		require.Len(t, rows, len(head), "served %v", rows)
-		for i, h := range head {
-			want, err := json.Marshal(acHeadViewOf(h.view))
-			require.NoError(t, err)
-			got, err := json.Marshal(rows[i])
-			require.NoError(t, err)
-			assert.JSONEq(t, string(want), string(got), "row %d (%s)", i, h.view.Username)
-		}
-		assert.Equal(t, []string{"accepted_at", "accepted_user_id", "displaced_user_ids", "email", "email_binding", "guest_policy_at",
-			"guest_policy_detail", "guest_policy_status", "sso_grant", "username"}, acKeys(acServedBy(t, rows, "lucius.fox")),
-			"the bound accept lacks a member HEAD's view carries")
-	})
 
 	// An accept with no address: the guest-policy concern records nothing for it, so
 	// only the accept row can show it.
