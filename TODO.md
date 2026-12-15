@@ -12,6 +12,40 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **F7-09-EMBED-USER** Restore the `User: "ao-embeddings"` tag on embedding
+      requests. HEAD sent it, but core's `EmbedRequest` has no `User` field.
+      R28 added `PromptCacheKey` and `User` to `TextRequest` only. Add an
+      optional `User` to core's `EmbedRequest`, have the openai-compatible
+      adapter send it, and have books set it. Source: F7-09 stage 4a2 report.
+
+- [ ] **F7-09-GB-ROWS** Retire the books schema rows
+      `modules.books.metadata.google_books_daily_limit` and
+      `google_books_background_daily_limit`, together with `config.Config`'s
+      unread `GoogleBooksDailyLimit` and `GoogleBooksBackgroundDailyLimit`.
+      This can only happen in a release after the flip: M6 reads the rows at
+      cutover, and appconfig refuses a row that names no Config field. The
+      google-books instance's `Limits.Daily` holds the values now.
+
+- [ ] **F7-09-R29** Move books' transcription dispatch onto core's
+      `Router.Transcribe`. Ruling R29 kept books' own dispatch over the whisper
+      adapters and instances at the flip, because `Router.Transcribe` takes one
+      clip per call and has no worker-identity safety fields. Prerequisites:
+      batch clips per call, and carry the worker-identity fields (or an
+      equivalent safety check) in core. No private endpoint config may come
+      back. Source: F7-09 rulings.md R29.
+
+- [ ] **Release tracks (#5306): give the stable promotion what `release-prod.yml` used to do**
+      `release-channels.yml` promotes without rebuilding, so two things the rebuilt stable cut did
+      have no home yet: (1) scriv's `CHANGELOG.md` collection (reusable-release's collect-changelog
+      jobs, ci-bot environment) and (2) the Docker image (prerelease.yml builds none). Do both on a
+      stable promotion, the image from the promoted release's own binary, not a rebuild. Then retire
+      `release-prod.yml` or keep it only as an emergency rebuild.
+- [ ] **Release tracks (#5306): the core updater reads the channel manifests**
+      `core.updater.channel` becomes `bleeding-edge`/`nightly`/`stable` (default `stable`;
+      `prerelease` and HEAD's `develop` map to `bleeding-edge`, reported), and the updater reads
+      `release-channels/<channel>.json` and takes the asset name and sha256 from it. Edit 05-updater
+      5U.12/5U.13 and the config table. After the F8-04b flip.
+
 - [ ] **TODO-R3-HEALTH-ALIAS** Remove the deprecated `/api/health` and
       `/api/v1/health` aliases of `/health` in R3, once the logs show no
       callers. F8-04a (#5294) kept them as aliases (same answer as `/health`,
