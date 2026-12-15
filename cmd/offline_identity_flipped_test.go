@@ -638,23 +638,20 @@ var tmpPathRE = regexp.MustCompile(`/[^\s"']*/TestEveryOfflineCommandOnAPreFlipS
 
 // ---------------------------------------------------------------- restore-offline
 
-// legacyArchive is a HEAD archive (the format `storage restore-offline
-// --archive` takes) of a store with one account, built from a store of its own.
+// legacyArchive is an archive in HEAD's format (the format `storage
+// restore-offline --archive` takes, legacybackup) of a store of its own that a
+// serve boot started: a post-floor store. An archive of a pre-flip store is
+// below the R3 upgrade floor and its restore is refused
+// (TestRestoreOffline_PreFloorArchive_RefusedByTheUpgradeFloor).
 func legacyArchive(t *testing.T) string {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "books.pebble")
-	s, err := database.OpenStandalone(src, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatalf("open the archive's source store: %v", err)
-	}
-	algo, hash, err := password.New(password.Options{}).Hash("correct-horse-battery-staple-gotham")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CreateUser("selina.kyle", "selina.kyle@gotham.example.test", algo, hash, []string{"viewer"}, "active"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Close(); err != nil {
+	// seedStarted points the process at the store it seeds; point it back.
+	live, hadLive := os.LookupEnv("ABO_CORE_STORAGE_PATH")
+	seedStarted(t, src)
+	if hadLive {
+		t.Setenv("ABO_CORE_STORAGE_PATH", live)
+	} else if err := os.Unsetenv("ABO_CORE_STORAGE_PATH"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := legacybackup.CreateBackup(src, "pebble", legacybackup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})

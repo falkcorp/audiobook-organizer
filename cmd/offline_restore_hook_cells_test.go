@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -178,39 +179,6 @@ func rhSessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	}
 	return nil
 }
-
-// journalKinds counts the lines of each kind in the revocation journal files
-// under roots. The lines are read without their MACs: cmd has no keyring, so
-// this counts what the command wrote and does not check that the chain verifies.
-// That is proven where the keyring is available: core/kernel/offline_users_test.go
-// (journalLines) reads the journal back with the keyring and fails on a broken
-// chain, which covers the reset's two lines. The second boot below re-reads the same file, and a
-
-func rhPreFlipStore(t *testing.T) (stateDir, dbPath string) {
-	t.Helper()
-	stateDir, dbPath = isolateCLIStore(t)
-	restoreRootFlags(t)
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatalf("open the HEAD store: %v", err)
-	}
-	algo, hash, err := password.New(password.Options{}).Hash("correct-horse-battery-staple-gotham")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CreateUser("bruce.wayne", "bruce.wayne@wayne-enterprises.example.test", algo, hash, []string{"admin"}, "active"); err != nil {
-		t.Fatalf("seed the HEAD account: %v", err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return stateDir, dbPath
-}
-
-// withoutDeclaration makes offlineOptions what books.OfflineOptions was before
 
 type rhSyncBuffer struct {
 	mu  sync.Mutex
@@ -489,221 +457,89 @@ func TestRestoreOffline_ArchiveWithJournalActivityAfterIt_NextBootRunsTheHooksOn
 	rhArchiveCell(t, true)
 }
 
-// rhCheckpointName is the one pre-migration checkpoint beside the store at dbPath.
-func rhCheckpointName(t *testing.T, dbPath string) string {
-	t.Helper()
-	ents, err := os.ReadDir(filepath.Join(filepath.Dir(dbPath), ".mediacore-checkpoints"))
-	if err != nil {
-		t.Fatalf("no checkpoint directory beside the store: %v", err)
-	}
-	var names []string
-	for _, e := range ents {
-		if e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	if len(names) != 1 {
-		t.Fatalf("want exactly one checkpoint, found %v", names)
-	}
-	return names[0]
-}
-
-// TestRestoreOffline_CheckpointTakenByTheLastBoot_NextBootRunsTheHooksOnce (deploy
-// gate cell ii): the identity boot that flips a HEAD store takes a pre-migration
-// checkpoint; with nothing served since, `storage restore-offline --checkpoint`
-// puts that checkpoint back and the next identity boot reads it. The edge under
-// test: a checkpoint of the last boot's own store could read as the same store
-// and run no hooks.
-func TestRestoreOffline_CheckpointTakenByTheLastBoot_NextBootRunsTheHooksOnce(t *testing.T) {
-	stateDir, dbPath := rhPreFlipStore(t)
-	// The flip boot: takes the checkpoint, imports the HEAD account.
-	rhServe(t, func(h http.Handler) {
-		rec := rhCallReady(t, h, http.MethodPost, "/api/core/v1/auth/login", map[string]string{"username": "bruce.wayne", "password": rhHeadPassword}, nil)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("the imported HEAD account cannot sign in: %d %s", rec.Code, rec.Body.String())
-		}
-	})
-	name := rhCheckpointName(t, dbPath)
-	out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--checkpoint", name, "--accept-loss")
-	if err != nil {
-		t.Fatalf("restore-offline --checkpoint = %v\n%s", err, out)
-	}
-	first := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, nil)
-	t.Logf("CHECKPOINT CASE: first boot class=%q why=%q hookRuns=%d restoreLines=%v audit=%v", first.class, first.why, first.hookRuns, first.restoreLines, first.audit)
-	// Context, not the contract (see rhArchiveCell): replaced or restore_boot,
-	// never same, which is the taken-at-last-boot trap this cell exists for.
-	if first.class != "replaced" && first.class != "restore_boot" {
-		t.Errorf("first boot class = %q (%s), want replaced or restore_boot", first.class, first.why)
-	}
-	if len(first.restoreLines) != 1 || first.hookRuns != 1 {
-		t.Errorf("want one restore line and one hook run, got lines %v runs %d", first.restoreLines, first.hookRuns)
-	}
-	if first.login != http.StatusOK {
-		t.Errorf("M3 did not import the restored HEAD account: sign-in %d", first.login)
-	}
-	second := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, nil)
-	if second.hookRuns != 0 || len(second.restoreLines) != len(first.restoreLines) || len(second.journal) != len(first.journal) {
-		t.Errorf("a plain second boot ran hooks or wrote lines: runs %d, journal %v -> %v", second.hookRuns, first.journal, second.journal)
-	}
-}
-
-// rhHeadCreds opens the HEAD store at dbPath the way the previous build does
-// (no identity composition) and makes a key and a session for username, through
-// the store calls HEAD's own handlers make: GenerateAPIKeyToken's hash and
-// CreateAPIKey, CreateSession. It returns the key's raw token and the session.
-func rhHeadCreds(t *testing.T, dbPath, username, keyName string) (rawKey string, sess *database.Session) {
-	t.Helper()
-	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatalf("open the HEAD store: %v", err)
-	}
-	defer func() {
-		if err := s.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	u, err := s.GetUserByUsername(username)
-	if err != nil || u == nil {
-		t.Fatalf("the HEAD store has no account %s: %v", username, err)
-	}
-	raw, hash, err := database.GenerateAPIKeyToken()
-	if err != nil {
+// TestRestoreOffline_PreFloorArchive_RefusedByTheUpgradeFloor: an archive a
+// pre-flip build took holds a store below books' R3 upgrade floor (the R2
+// cutover has not run on it), so restoring it with this build is refused at
+// the source store's verify open, naming the release to install first, and
+// the live store is left as it was: every key unchanged, and the next boot
+// serves it with no restore hook run. (The flip-boot restore cells this
+// replaces, checkpoint ii/ii' and the pre-flip cell iii, restored a store the
+// floor now refuses at boot.)
+func TestRestoreOffline_PreFloorArchive_RefusedByTheUpgradeFloor(t *testing.T) {
+	stateDir, dbPath := isolateCLIStore(t)
+	restoreRootFlags(t)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	exp := time.Now().Add(48 * time.Hour)
-	if _, err := s.CreateAPIKey(&database.APIKey{UserID: u.ID, Name: keyName, TokenHash: hash, Scopes: []string{}, Status: "active", ExpiresAt: &exp}); err != nil {
-		t.Fatalf("make the HEAD key %s: %v", keyName, err)
-	}
-	sess, err = s.CreateSession(u.ID, "192.0.2.10", "batwing/1.0", time.Hour, u.CredentialEpoch)
+	user, pw, session, _ := rhSeedAdmin(t, stateDir, "batmobile")
+
+	pre := filepath.Join(t.TempDir(), "books.pebble")
+	s, err := database.OpenStandalone(pre, database.StandaloneOptions{})
 	if err != nil {
-		t.Fatalf("make the HEAD session: %v", err)
-	}
-	return raw, sess
-}
-
-// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming runs
-// the rollback and re-upgrade chain through the real offline command and the real
-// identity boot: a HEAD store with the owner's key is flipped by an identity boot,
-// `storage restore-offline --checkpoint` puts the pre-flip checkpoint back, HEAD's
-// own store calls make a key and a session in it, and the identity boot after
-// that imports the HEAD accounts and keys (M3) before it runs the restore's hooks.
-//
-// What stands in for the previous build is its store calls (OpenStandalone,
-// CreateAPIKey, CreateSession), not a started HEAD server, and the cell does not
-// assert the store's generation (the kernel cells do, at the recorded generation
-// plus one). It proves the import-then-hooks order and the key rule on that path.
-//
-// The restore's journal covers the interval, so the hooks do not ask every key to
-// confirm. What that must not do is carry the credentials the previous build made
-// into the identity store as if they were the owner's: the key it made needs
-// confirming, the session it made answers nothing, and the key the owner left
-// alone stays active.
-func TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming(t *testing.T) {
-	stateDir, dbPath := rhPreFlipStore(t)
-	// The owner's key, made before the flip by the previous build's own calls.
-	ownerRaw, _ := rhHeadCreds(t, dbPath, "bruce.wayne", "batmobile")
-	var cookieName string
-	rhServe(t, func(h http.Handler) { // the flip boot: M3 imports the account and the key
-		rec := rhCallReady(t, h, http.MethodPost, "/api/core/v1/auth/login", map[string]string{"username": "bruce.wayne", "password": rhHeadPassword}, nil)
-		ck := rhSessionCookie(rec)
-		if rec.Code != http.StatusOK || ck == nil {
-			t.Fatalf("the imported HEAD account cannot sign in: %d %s", rec.Code, rec.Body.String())
-		}
-		cookieName = ck.Name
-		var keys struct {
-			Items []struct{ Name, Status string } `json:"items"`
-		}
-		if r := rhCall(h, http.MethodGet, "/api/core/v1/api-keys", nil, ck); json.Unmarshal(r.Body.Bytes(), &keys) != nil || len(keys.Items) != 1 || keys.Items[0].Status != "active" {
-			t.Fatalf("the flip did not import the owner's key active: %s", r.Body.String())
-		}
-	})
-	name := rhCheckpointName(t, dbPath)
-	if out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--checkpoint", name, "--accept-loss"); err != nil {
-		t.Fatalf("restore-offline --checkpoint = %v\n%s", err, out)
-	}
-	windowRaw, headSession := rhHeadCreds(t, dbPath, "bruce.wayne", "batwing")
-
-	obs := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, &http.Cookie{Name: cookieName, Value: headSession.ID})
-	if obs.hookRuns != 1 || len(obs.restoreLines) != 1 {
-		t.Fatalf("want one hook run and one restore line, got %d and %v", obs.hookRuns, obs.restoreLines)
-	}
-	if obs.keys["batmobile"] != "active" {
-		t.Errorf("the owner's key is %q, want active: the interval is covered and nothing touched it (all: %v)", obs.keys["batmobile"], obs.keys)
-	}
-	if obs.keys["batwing"] != "needs_confirmation" && obs.keys["batwing"] != "revoked" {
-		t.Errorf("the key the previous build made is %q, want needs_confirmation or revoked (all: %v)", obs.keys["batwing"], obs.keys)
-	}
-	if obs.oldSession == http.StatusOK {
-		t.Errorf("the session the previous build made answers %d", obs.oldSession)
-	}
-	// The same through the bearer path, which is what a client of either key uses.
-	rhServe(t, func(h http.Handler) {
-		for raw, want := range map[string]bool{ownerRaw: true, windowRaw: false} {
-			req := httptest.NewRequest(http.MethodGet, "/api/core/v1/me", nil)
-			req.Header.Set("Authorization", "Bearer "+raw)
-			req.RemoteAddr = "192.0.2.10:41000"
-			var rec *httptest.ResponseRecorder
-			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-				rec = httptest.NewRecorder()
-				h.ServeHTTP(rec, req)
-				if rec.Code != http.StatusTooEarly || time.Now().After(deadline) {
-					break
-				}
-			}
-			if (rec.Code == http.StatusOK) != want {
-				t.Errorf("a bearer key answers %d, want 200 = %v", rec.Code, want)
-			}
-		}
-	})
-}
-
-// rhHeadPassword is the password of the HEAD account rhPreFlipStore seeds.
-const rhHeadPassword = "correct-horse-battery-staple-gotham"
-
-// TestRestoreOffline_PreFlipStore_FirstIdentityBootRunsNoHooksAndImportsUsers
-// (deploy gate cell iii): a HEAD archive restored offline onto a HEAD store that
-// the flip has not run on, then the first identity boot. The store has no core
-// identity state to restrict, so no restore hook runs, and M3 imports the
-// restored accounts (the one the archive held signs in, the one made after it
-// is gone).
-func TestRestoreOffline_PreFlipStore_FirstIdentityBootRunsNoHooksAndImportsUsers(t *testing.T) {
-	stateDir, dbPath := rhPreFlipStore(t)
-	archive := rhLegacyArchive(t, dbPath)
-	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("open the pre-flip store: %v", err)
 	}
 	algo, hash, err := rhHashHeadPassword()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateUser("alfred.pennyworth", "alfred@wayne-enterprises.example.test", algo, hash, []string{"viewer"}, "active"); err != nil {
-		t.Fatal(err)
+	if _, err := s.CreateUser("bruce.wayne", "bruce.wayne@wayne-enterprises.example.test", algo, hash, []string{"admin"}, "active"); err != nil {
+		t.Fatalf("seed the HEAD account: %v", err)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	archive := rhLegacyArchive(t, pre)
+
+	before := rawKeys(t, dbPath)
+	out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--archive", archive, "--accept-loss")
+	if err == nil || !strings.Contains(err.Error(), "below its upgrade floor") || !strings.Contains(err.Error(), "install v0.233.0 first") {
+		t.Fatalf("restore-offline of a pre-floor archive = %v, want the upgrade floor refusal naming v0.233.0\n%s", err, out)
+	}
+	if after := rawKeys(t, dbPath); !maps.EqualFunc(before, after, bytes.Equal) {
+		t.Errorf("the refused restore changed the live store: added %v", newKeys(before, after))
+	}
+
+	obs := rhObserveBoot(t, stateDir, dbPath, user, pw, session)
+	if obs.login != http.StatusOK || obs.oldSession != http.StatusOK {
+		t.Errorf("the live store does not serve as before the refused restore: sign-in %d, session %d", obs.login, obs.oldSession)
+	}
+	if obs.hookRuns != 0 || len(obs.restoreLines) != 0 || len(obs.audit) != 0 {
+		t.Errorf("a refused restore ran hooks: runs %d, restore lines %v, audit %v", obs.hookRuns, obs.restoreLines, obs.audit)
+	}
+	if obs.keys["batmobile"] != "active" {
+		t.Errorf("key batmobile is %q, want active", obs.keys["batmobile"])
+	}
+}
+
+// TestRestoreOffline_JournalWithoutHooksOwed_NextBootRunsNoHooks (cell iii, on a
+// flipped store since the R3 floor): an offline restore journal in the shape a
+// pre-flip build wrote has no hooks_owed field on its applied_offline record.
+// A boot must read the absent field as "no hooks owed", whatever a later build
+// calls it.
+func TestRestoreOffline_JournalWithoutHooksOwed_NextBootRunsNoHooks(t *testing.T) {
+	stateDir, dbPath := isolateCLIStore(t)
+	restoreRootFlags(t)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	user, pw, _, _ := rhSeedAdmin(t, stateDir)
+	archive := rhLegacyArchive(t, dbPath)
 	out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--archive", archive, "--accept-loss")
 	if err != nil {
 		t.Fatalf("restore-offline = %v\n%s", err, out)
 	}
 	rhPinPreFlipRestoreJournal(t, stateDir)
-	obs := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, nil)
-	t.Logf("PRE-FLIP CASE: class=%q why=%q hookRuns=%d restoreLines=%v audit=%v", obs.class, obs.why, obs.hookRuns, obs.restoreLines, obs.audit)
+	obs := rhObserveBoot(t, stateDir, dbPath, user, pw, nil)
 	if obs.hookRuns != 0 || len(obs.restoreLines) != 0 || len(obs.audit) != 0 {
-		t.Errorf("a pre-flip restore ran hooks: runs %d, restore lines %v, audit %v", obs.hookRuns, obs.restoreLines, obs.audit)
+		t.Errorf("a journal without hooks_owed ran hooks: runs %d, restore lines %v, audit %v", obs.hookRuns, obs.restoreLines, obs.audit)
 	}
 	if obs.login != http.StatusOK {
-		t.Errorf("M3 did not import the restored account: sign-in %d", obs.login)
-	}
-	var alfred int
-	rhServe(t, func(h http.Handler) {
-		alfred = rhCallReady(t, h, http.MethodPost, "/api/core/v1/auth/login", map[string]string{"username": "alfred.pennyworth", "password": rhHeadPassword}, nil).Code
-	})
-	if alfred == http.StatusOK {
-		t.Errorf("the account made after the archive survived the restore")
+		t.Errorf("sign-in %d after the restore", obs.login)
 	}
 }
+
+// rhHeadPassword is the password of the HEAD account a pre-flip store holds.
+const rhHeadPassword = "correct-horse-battery-staple-gotham"
 
 func rhHashHeadPassword() (algo, hash string, err error) {
 	return password.New(password.Options{}).Hash(rhHeadPassword)
