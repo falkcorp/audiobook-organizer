@@ -23,15 +23,11 @@ import (
 // module imports it.
 const viperImport = "github.com/spf13/viper"
 
-// viperTestOracles are the only files allowed to import viper: tests that
-// hold M2's reading of HEAD's config.yaml against viper's own decoding, the
-// way HEAD read that file. The cutover still imports the file once, so the
-// oracle is the evidence that the import keeps HEAD's values; it is test-only,
-// so viper stays in go.mod as a test dependency.
-var viperTestOracles = map[string]string{
-	"internal/books/cutover/head_gapfill_viper_test.go":             "M2 gap-fill differential against viper's cast of HEAD's config.yaml",
-	"internal/books/cutover/config_cutover_unrepresentable_test.go": "M2 refuses what viper would have read differently",
-}
+// viperTestOracles are the only files allowed to import viper. There are none:
+// the M2 differential tests that held the cutover's reading of HEAD's
+// config.yaml against viper's went with the cutover at the R3 upgrade floor,
+// and viper left go.mod with them. A file listed here must import it.
+var viperTestOracles = map[string]string{}
 
 // TestNoViperImports fails while a Go file of the root module other than the
 // test oracles imports viper, naming each file, and while an oracle no

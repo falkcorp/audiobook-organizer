@@ -992,10 +992,8 @@ var opv2OpKeyAllowlist = map[string]string{
 	"internal/books/store/pebble_store_ops_v2.go:opv2OpKey":                                             "read",
 	"internal/books/store/pebble_store_ops_v2_timeline.go:var opv2RawRefusedPrefixes":                   "read",       // the raw-key guard's refused families
 	"internal/books/store/keyfamilies.go:var keyFamilies":                                               "read",       // the db census registry's family prefix; declares the prefix, never writes a row
-	"scripts/r2corpus/shaped/rows.go:var rowShapes":                                                     "corpus-gen", // the R0 shaped-corpus generator (build tag r2corpus_shaped) names the family to choose the free-text field a clone pads
 	"scripts/r2corpus/shapedr2/families.go:var famTable":                                                "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
 	"scripts/r2corpus/shapedr2/tasks.go:var taskTargets":                                                "corpus-gen", // maps the c/tasks/ run family the shaped-R2 tasks stage grows back to the opv2:op: family it stands for; it names the prefix, it writes no row
-	"internal/books/cutover/m4/head.go:const prefixOp2":                                                 "read",       // M4's frozen copy of the prefix (F5-16): names the family the tasks cutover imports and deletes in one batch with the run; nothing in m4 stages the timeline index because the cutover retires the whole index family with it
 	"internal/books/flipshape/sources.go:var TasksSourcePrefixes":                                       "read",       // the frozen list of M4's source families, which stay retired claims after R3 deletes M4: names the family, never reads or writes a row
 	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                 "stage",
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":                "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
@@ -2003,7 +2001,6 @@ func TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile(t *testing.T) {
 		"the R2 generator's own file":         {inTree, "//go:build r2corpus_shaped_r2"},
 		"an AND that requires the corpus tag": {inTree, "//go:build linux && r2corpus_shaped_r2"},
 		"the corpus tag inside nested ANDs":   {inTree, "//go:build (amd64 && (linux && r2corpus_shaped))"},
-		"the R0 generator's file and its tag": {"scripts/r2corpus/shaped/rows.go", "//go:build r2corpus_shaped"},
 	} {
 		if p := opv2CorpusGenProblems(c.rel, src(c.build)); len(p) != 0 {
 			t.Errorf("%s: refused: %v", name, p)
