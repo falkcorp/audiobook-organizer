@@ -23,7 +23,7 @@ import (
 )
 
 // The class-i inputs left config.Config at the F7-09 flip (the 16 rows of
-// cutover.Table with ClassInput). Each one's reader is installed here, over its
+// configkeys.Table with ClassInput). Each one's reader is installed here, over its
 // native store, once Register has the library scope and the integrations
 // Registry:
 //

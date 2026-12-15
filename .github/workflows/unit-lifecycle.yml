@@ -108,7 +108,7 @@ jobs:
             if files=$(git diff --name-only "$range"); then
               while IFS= read -r f; do
                 case "$f" in
-                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/cutover/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
+                  deploy/*|cmd/*|main.go|internal/backup/*|internal/books/updater_options*.go|internal/server/server_lifecycle*.go|internal/books/cutover/*|internal/books/configkeys/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
                   .github/workflows/unit-lifecycle.yml|scripts/tests/test_unit_lifecycle.py|scripts/tests/unit_lifecycle/*|scripts/tests/fake_ssh.py|scripts/deploy-wait-ready.sh|scripts/deploy_wait_ready.py) run=true ;;
                 esac
               done <<<"$files"

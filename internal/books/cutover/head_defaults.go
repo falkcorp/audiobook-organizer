@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // headDefaultsJSON is HEAD's SetDefault table: viper key (dotted for nested
@@ -123,7 +125,7 @@ func headNumber(v any) (float64, bool) {
 // and its top-level member is returned in misfit: viper's default for
 // whisper_endpoints is the empty string of its environment form, which HEAD's
 // configFromViper parses separately (ParseWhisperEndpoints).
-func headDefaultConfig() (cfg *headConfig, misfit []string) {
+func headDefaultConfig() (cfg *configkeys.HeadConfig, misfit []string) {
 	defaults := maps.Clone(headDefaultsTable())
 	for _, name := range headComputedDefaultNames {
 		defaults[name], _ = headComputedDefault(name)
@@ -147,7 +149,7 @@ func headDefaultConfig() (cfg *headConfig, misfit []string) {
 		members = append(members, name)
 	}
 	sort.Strings(members)
-	cfg = &headConfig{}
+	cfg = &configkeys.HeadConfig{}
 	for _, name := range members {
 		one, err := json.Marshal(map[string]any{name: tree[name]})
 		if err != nil || json.Unmarshal(one, cfg) != nil {

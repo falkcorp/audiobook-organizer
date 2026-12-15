@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
@@ -131,8 +132,8 @@ func TestConfigCutover_RowsGone(t *testing.T) {
 
 	tree := blobTree(t, snap.Legacy)
 	inputs := map[string]bool{} // blob members that hold a class-i field, whole or in part
-	for _, row := range Table().Rows {
-		if row.Stored == StoredBlob && row.Class == ClassInput {
+	for _, row := range configkeys.Table().Rows {
+		if row.Stored == configkeys.StoredBlob && row.Class == configkeys.ClassInput {
 			inputs[row.BlobField] = true
 		}
 	}

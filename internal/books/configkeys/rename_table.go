@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_table.go
+// file: internal/books/configkeys/rename_table.go
 // guid: 5f0dc15e-6a07-4d86-8d7f-28b5bd6aa771
 
-package cutover
+package configkeys
 
 import (
 	"fmt"
@@ -193,15 +193,15 @@ func (g *generator) add(r Row) {
 	}
 	// URL-ness is derived from the name, not listed: a leaf named url or
 	// endpoint, or ending in _url or _endpoint, holds a URL M2 must split
-	// userinfo out of (isURLName). A list-typed key's URLs are found by the
+	// userinfo out of (IsURLName). A list-typed key's URLs are found by the
 	// same rule on the fields of its elements, when its value is staged.
-	r.URL = isURLName(lastSegment(r.Head))
+	r.URL = IsURLName(LastSegment(r.Head))
 	g.idx[r.Head] = len(g.rows)
 	g.rows = append(g.rows, r)
 }
 
 // lastSegment is the last dotted segment of a HEAD name.
-func lastSegment(head string) string {
+func LastSegment(head string) string {
 	if i := strings.LastIndexByte(head, '.'); i >= 0 {
 		return head[i+1:]
 	}
@@ -228,7 +228,7 @@ func generateTable() (*RenameTable, error) {
 		g.subs[s.head] = s
 	}
 
-	ct := reflect.TypeFor[headConfig]()
+	ct := reflect.TypeFor[HeadConfig]()
 	for field := range ct.Fields() {
 		g.topField(field)
 	}
@@ -261,7 +261,7 @@ func generateTable() (*RenameTable, error) {
 
 // fieldName is a HEAD field's name: the json tag, or the mapstructure tag
 // where json is "-" (the operator-layer-only fields).
-func fieldName(sf reflect.StructField) (name string, envOnly bool) {
+func FieldName(sf reflect.StructField) (name string, envOnly bool) {
 	j, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
 	if j != "" && j != "-" {
 		return j, false
@@ -276,7 +276,7 @@ func fieldName(sf reflect.StructField) (name string, envOnly bool) {
 // topField generates the row of one top-level field and, for a struct-typed
 // field, the rows of its leaves.
 func (g *generator) topField(sf reflect.StructField) {
-	name, envOnly := fieldName(sf)
+	name, envOnly := FieldName(sf)
 	if name == "" {
 		g.fail("Config field %s has neither a json nor a mapstructure name", sf.Name)
 		return
@@ -351,7 +351,7 @@ func (g *generator) topField(sf reflect.StructField) {
 // the top-level field.
 func (g *generator) leaves(t reflect.Type, top, prefix string, leaf func(head, rel string)) {
 	for sf := range t.Fields() {
-		name, _ := fieldName(sf)
+		name, _ := FieldName(sf)
 		if name == "" {
 			continue
 		}
@@ -407,7 +407,7 @@ const onStartupDroppedNote = "not carried: a task's start trigger is part of its
 // scheduledRows generates one row per entry of the scheduled block.
 func (g *generator) scheduledRows(t reflect.Type) {
 	for sf := range t.Fields() {
-		name, _ := fieldName(sf)
+		name, _ := FieldName(sf)
 		if name == "" || sf.Type.Kind() != reflect.Struct {
 			continue
 		}
@@ -503,7 +503,7 @@ func (g *generator) checkTargets() {
 				continue
 			}
 			p := strings.TrimSuffix(t.Path, ".*")
-			if !isConcretePath(p) || strings.HasSuffix(t.Path, ".*") {
+			if !IsConcretePath(p) || strings.HasSuffix(t.Path, ".*") {
 				continue
 			}
 			key := string(t.Kind) + ":" + p
@@ -601,10 +601,10 @@ func headProtectedName(name string) bool {
 
 // ---- paths ----
 
-// isConcretePath reports whether p names one key or secret (not a
+// IsConcretePath reports whether p names one key or secret (not a
 // description, a wildcard or a placeholder). Segments are
 // [a-z][a-z0-9_-]*, so an integrations secret name with a hyphen is one.
-func isConcretePath(p string) bool {
+func IsConcretePath(p string) bool {
 	if p == "" || strings.ContainsAny(p, "*<>[] ,") {
 		return false
 	}
@@ -629,11 +629,11 @@ func (t Target) ConfigPath() config.Path {
 	switch t.Kind {
 	case TargetKey, TargetSecret, TargetPassthrough, TargetMember:
 		p := strings.TrimSuffix(t.Path, ".*")
-		if isConcretePath(p) {
+		if IsConcretePath(p) {
 			return config.Path(p)
 		}
 	case TargetEntry, TargetFold:
-		if isConcretePath(t.List) {
+		if IsConcretePath(t.List) {
 			return config.Path(t.List)
 		}
 	}
@@ -891,4 +891,13 @@ func CanonicalEnvNames() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// IsURLName reports whether a leaf or field name holds a URL: url or endpoint,
+// or a name ending in _url or _endpoint (base_url, remote_url,
+// otlp_endpoint). The generator sets Row.URL from it, and guardURLs applies
+// it to the fields of a list or object value, so a URL inside an element is
+// found by the same rule as a URL key.
+func IsURLName(name string) bool {
+	return name == "url" || name == "endpoint" || strings.HasSuffix(name, "_url") || strings.HasSuffix(name, "_endpoint")
 }

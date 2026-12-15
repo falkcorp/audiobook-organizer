@@ -94,6 +94,7 @@ var layerOf = map[string]int{
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/config's frozen HEAD capability table)
 	"internal/books/aiprompts":         0, // computed: imports no module package (books' AI prompts, read by internal/books/aicall)
+	"internal/books/configkeys":        0, // override: imports only core (the rename table and HEAD key data, moved out of cutover for R3)
 	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
 	"internal/books/cutover/m3":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)

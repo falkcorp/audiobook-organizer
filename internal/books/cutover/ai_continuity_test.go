@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -79,7 +80,7 @@ func TestAIRoutingContinuity_AddedRowsEqualTheSeedersRows(t *testing.T) {
 		`"ai_backend":{"llm_mode":"openai-fallback-local","embedding_mode":"local","local_base_url":"http://192.0.2.9:11434/v1","local_llm_model":"synthetic-chat","local_embedding_model":"synthetic-embed"}`
 	seeded, err := headDecodeBlob([]byte(`{`+base+`}`), headSeed{HasOpenAIKey: true}, headMarkers{})
 	require.NoError(t, err)
-	var want []headAIEndpoint
+	var want []configkeys.HeadAIEndpoint
 	require.NoError(t, json.Unmarshal(seeded.Fields["ai_endpoints"], &want))
 
 	rows, _ := continuityTree(t, `{`+whisperOnly+`,`+base+`}`, true)
@@ -90,7 +91,7 @@ func TestAIRoutingContinuity_AddedRowsEqualTheSeedersRows(t *testing.T) {
 		got, ok := rows[w.ID]
 		require.True(t, ok, "%s was not added", w.ID)
 		enc, _ := json.Marshal(got)
-		var g headAIEndpoint
+		var g configkeys.HeadAIEndpoint
 		require.NoError(t, json.Unmarshal(enc, &g))
 		served := []string{headCapLLMFilenameParse, headCapEmbedText}
 		w.Capabilities = slices.DeleteFunc(slices.Clone(w.Capabilities), func(c string) bool { return !slices.Contains(served, c) })

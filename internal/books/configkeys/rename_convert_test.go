@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_convert_test.go
+// file: internal/books/configkeys/rename_convert_test.go
 // guid: 8a1f4c6e-0e6b-4a93-a8b1-4f1a2c3d9e03
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"

@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_member.go
+// file: internal/books/configkeys/rename_member.go
 // guid: 5d0c8f3a-2b6e-4a71-9c14-e7a3b8d2f605
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -167,7 +167,7 @@ var toolsRowsThatAreNotPaths = []string{"tools.allow_periodic_ollama", "tools.ol
 // mode row is admin in the rename table.
 func TestExecPaths_EveryToolsRowIsClassified(t *testing.T) {
 	seen := map[string]bool{}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		if !strings.HasPrefix(r.Head, "tools.") {
 			continue
 		}

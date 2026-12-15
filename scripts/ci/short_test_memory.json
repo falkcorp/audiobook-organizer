@@ -21,6 +21,7 @@
   "internal/books": 6000,
   "internal/books/adapters/whisper": 30,
   "internal/books/appconfig": 70,
+  "internal/books/configkeys": 400,
   "internal/books/cutover": 2610,
   "internal/books/cutover/m3": 80,
   "internal/books/cutover/m4": 150,

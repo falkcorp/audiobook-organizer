@@ -26,6 +26,7 @@
   "internal/audiobooks": 289,
   "internal/books": 2250,
   "internal/books/appconfig": 114,
+  "internal/books/configkeys": 60,
   "internal/books/cutover": 2600,
   "internal/books/cutover/m4": 619,
   "internal/books/cutover/m5": 38,

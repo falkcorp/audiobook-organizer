@@ -9,14 +9,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"gopkg.in/yaml.v3"
 )
 
-// topLevelTagNames returns every json and mapstructure tag name of headConfig's
+// topLevelTagNames returns every json and mapstructure tag name of HeadConfig's
 // top-level fields.
 func topLevelTagNames() map[string]bool {
 	names := map[string]bool{}
-	t := reflect.TypeFor[headConfig]()
+	t := reflect.TypeFor[configkeys.HeadConfig]()
 	for field := range t.Fields() {
 		for _, tag := range []string{"json", "mapstructure"} {
 			if v, ok := field.Tag.Lookup(tag); ok {
@@ -42,7 +43,7 @@ func TestHeadManagedFileKeys(t *testing.T) {
 		}
 		seen[k] = true
 		if !tags[k] && !slices.Contains(secrets, k) {
-			t.Errorf("%q is neither a headConfig tag name nor a secret row", k)
+			t.Errorf("%q is neither a HeadConfig tag name nor a secret row", k)
 		}
 	}
 	// 12 settings then 3 secrets, in HEAD's order.
@@ -125,8 +126,8 @@ func TestHeadParseGapFillUnparsableFile(t *testing.T) {
 // keys; this exercises headDeleteConfigKeyFold and the removed-key table
 // against HEAD's own rule.
 func dropManagedAndRemoved(m map[string]any) {
-	for _, rk := range headRemovedKeys {
-		headDeleteConfigKeyFold(m, rk.key)
+	for _, k := range configkeys.HeadRemovedKeyNames() {
+		headDeleteConfigKeyFold(m, k)
 	}
 	for _, k := range headManagedFileKeys {
 		headDeleteConfigKeyFold(m, k)
@@ -207,29 +208,5 @@ operator_note: keep me
 	dropManagedAndRemoved(n)
 	if len(n) != 0 {
 		t.Fatalf("empty parent kept: %v", n)
-	}
-}
-
-func TestHeadRemovedKeys(t *testing.T) {
-	if len(headRemovedKeys) != 23 {
-		t.Fatalf("len = %d", len(headRemovedKeys))
-	}
-	if msg, ok := headRemovedKeyMessage("enable_sqlite"); !ok || !strings.Contains(msg, "PebbleDB is the only backend") {
-		t.Fatalf("enable_sqlite: %q %v", msg, ok)
-	}
-	if _, ok := headRemovedKeyMessage("root_dir"); ok {
-		t.Fatal("root_dir is not a removed key")
-	}
-	if msg, _ := headRemovedKeyMessage("auth_rate_limit_per_minute"); !strings.HasSuffix(msg, "not a setting") {
-		t.Fatalf("composed message = %q", msg)
-	}
-	for _, rk := range headRemovedKeys {
-		if rk.key == "" || rk.message == "" {
-			t.Errorf("empty entry %+v", rk)
-		}
-	}
-	m := map[string]any{"a": map[string]any{"b": 1}, "x.y": 2}
-	if !headHasConfigKey(m, "a.b") || !headHasConfigKey(m, "x.y") || headHasConfigKey(m, "a.c") || headHasConfigKey(m, "a.b.c") || headHasConfigKey(m, "q") {
-		t.Fatal("headHasConfigKey")
 	}
 }

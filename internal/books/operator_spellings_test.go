@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -245,15 +245,15 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 		covered[row] = true
 	}
 	refusedCanon := map[string]bool{}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		// S5: the exact retired names. A refuse verdict stops the boot, a warn
 		// verdict is ignored with core's warning; kept is a binding (S3 below).
 		for _, e := range r.Retired {
-			if e.File || e.Verdict == cutover.VerdictKept {
+			if e.File || e.Verdict == configkeys.VerdictKept {
 				continue
 			}
 			want := outWarned
-			if e.Verdict == cutover.VerdictRefuse {
+			if e.Verdict == configkeys.VerdictRefuse {
 				want = outRefused
 			}
 			add(r.Head, e.Name, false, "S5", want)
@@ -270,7 +270,7 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 				continue
 			}
 			_, isKey := acc.Lookup(p)
-			isPT := cutover.ConfigPassthrough(p)
+			isPT := configkeys.ConfigPassthrough(p)
 			if !isKey && !isPT {
 				skipped[r.Head+" -> "+string(p)] = "a container or list: core reads its members, not it"
 				continue
@@ -279,23 +279,23 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 			if !isKey {
 				spelling = "S4"
 			}
-			canon := cutover.CanonicalEnv(p)
+			canon := configkeys.CanonicalEnv(p)
 			refusedCanon[canon] = true
 			add(r.Head, canon, false, spelling, outMapped)
 			add(r.Head, canon, true, "S2", outMapped)
 		}
 	}
 	// S3: the env bindings.
-	for _, b := range cutover.ConfigEnvBindings() {
+	for _, b := range configkeys.ConfigEnvBindings() {
 		add("binding "+b.Name, b.Name, false, "S3", outMapped)
 		add("binding "+b.Name, b.Name, true, "S3", outMapped)
 	}
-	// The refused families (cutover.RefusedOperatorPaths): every spelling is
+	// The refused families (configkeys.RefusedOperatorPaths): every spelling is
 	// REFUSED, never read by anything. A placeholder is instantiated with a source
 	// id of one word and one with a hyphen (core reads "_" as "-" too: the S4
 	// walk) and keys of the shapes a host uses; the canonical name of a hyphenated
 	// id is the one spelling an env variable can have (capitals and "_").
-	for _, rp := range cutover.RefusedOperatorPaths() {
+	for _, rp := range configkeys.RefusedOperatorPaths() {
 		row := "refused " + rp.Path
 		var paths []string
 		if strings.Contains(rp.Path, "<") {
@@ -308,7 +308,7 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 			paths = []string{rp.Path}
 		}
 		for _, p := range paths {
-			canon := cutover.CanonicalEnv(coreconfig.Path(p))
+			canon := configkeys.CanonicalEnv(coreconfig.Path(p))
 			add(row, canon, false, "S1", outRefused)
 			add(row, canon, true, "S2", outRefused)
 		}
@@ -328,7 +328,7 @@ func TestOperatorSpellings_EveryAcceptedSpellingIsMappedOrRefused(t *testing.T) 
 		"metadata_sources[].credentials.<k>": "the refused family: its spellings are the 'refused' cases",
 		"plugins.<id>":                       "HEAD's plugin settings had no env spelling",
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		if covered[r.Head] {
 			continue
 		}
@@ -354,7 +354,7 @@ func TestOperatorSpellings_EveryAcceptedSpellingIsMappedOrRefused(t *testing.T) 
 		}
 	}
 	// Every refused family has cases, in the three spelling shapes.
-	for _, rp := range cutover.RefusedOperatorPaths() {
+	for _, rp := range configkeys.RefusedOperatorPaths() {
 		var n, nFile int
 		for _, c := range cases {
 			if c.row == "refused "+rp.Path {

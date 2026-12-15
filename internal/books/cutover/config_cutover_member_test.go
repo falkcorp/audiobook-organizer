@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -119,32 +120,32 @@ func TestConfigCutover_WindowRefusalQuarantinesEveryMember(t *testing.T) {
 
 func TestMemberOf_WithMember(t *testing.T) {
 	whole := json.RawMessage(`{"nightly":{"enabled":true,"end":4,"start":1},"weekly":{"start":2}}`)
-	if v, ok, err := MemberOf(whole, "nightly.start"); err != nil || !ok || string(v) != "1" {
+	if v, ok, err := configkeys.MemberOf(whole, "nightly.start"); err != nil || !ok || string(v) != "1" {
 		t.Fatalf("MemberOf nightly.start = %s, %v, %v", v, ok, err)
 	}
 	for _, rel := range []string{"nightly.nope", "monthly.start", "nightly.start.deeper"} {
-		if _, ok, err := MemberOf(whole, rel); ok || err != nil {
+		if _, ok, err := configkeys.MemberOf(whole, rel); ok || err != nil {
 			t.Errorf("MemberOf %s = found %v, err %v, want absent", rel, ok, err)
 		}
 	}
-	got, err := WithMember(whole, "nightly.start", json.RawMessage(`3`))
+	got, err := configkeys.WithMember(whole, "nightly.start", json.RawMessage(`3`))
 	if err != nil || string(got) != `{"nightly":{"enabled":true,"end":4,"start":3},"weekly":{"start":2}}` {
 		t.Fatalf("WithMember kept the siblings? %s, %v", got, err)
 	}
 	for _, empty := range []json.RawMessage{nil, json.RawMessage(`null`), json.RawMessage(``)} {
-		got, err := WithMember(empty, "nightly.start", json.RawMessage(`3`))
+		got, err := configkeys.WithMember(empty, "nightly.start", json.RawMessage(`3`))
 		if err != nil || string(got) != `{"nightly":{"start":3}}` {
 			t.Errorf("WithMember(%q) = %s, %v", empty, got, err)
 		}
 	}
-	if _, err := WithMember(json.RawMessage(`[1]`), "a.b", json.RawMessage(`1`)); err == nil {
+	if _, err := configkeys.WithMember(json.RawMessage(`[1]`), "a.b", json.RawMessage(`1`)); err == nil {
 		t.Error("a whole that is not an object was overwritten")
 	}
 	for _, bad := range []string{"", ".a", "a.", "a..b"} {
-		if _, err := WithMember(whole, bad, json.RawMessage(`1`)); err == nil {
+		if _, err := configkeys.WithMember(whole, bad, json.RawMessage(`1`)); err == nil {
 			t.Errorf("WithMember accepted the path %q", bad)
 		}
-		if _, _, err := MemberOf(whole, bad); err == nil {
+		if _, _, err := configkeys.MemberOf(whole, bad); err == nil {
 			t.Errorf("MemberOf accepted the path %q", bad)
 		}
 	}

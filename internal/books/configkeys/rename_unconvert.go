@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_unconvert.go
+// file: internal/books/configkeys/rename_unconvert.go
 // guid: d042fa77-8702-4e8f-8fee-47d908a4ca77
 
-package cutover
+package configkeys
 
 import (
 	"bytes"
@@ -350,8 +350,8 @@ func UnfoldOIDC(entries json.RawMessage) (map[string]json.RawMessage, error) {
 			return nil, fmt.Errorf("%w: oidc-fold: want a provider entry object", ErrConvertInput)
 		}
 		known := false
-		for _, p := range oidcProviders {
-			known = known || p.id == e.ID
+		for _, p := range OIDCProviders {
+			known = known || p.ID == e.ID
 		}
 		if !known {
 			return nil, unrep("HEAD knows two providers")
@@ -383,8 +383,8 @@ func UnfoldOIDC(entries json.RawMessage) (map[string]json.RawMessage, error) {
 		return nil, err
 	}
 	out := map[string]json.RawMessage{oauthEnabled: json.RawMessage(`true`), oauthEmails: joined}
-	for _, p := range oidcProviders {
-		out[fmt.Sprintf(oauthClientIDFmt, p.id)] = mustJSON(ids[p.id])
+	for _, p := range OIDCProviders {
+		out[fmt.Sprintf(oauthClientIDFmt, p.ID)] = mustJSON(ids[p.ID])
 	}
 	if role != "" {
 		out[oauthDefaultRole] = mustJSON(role)

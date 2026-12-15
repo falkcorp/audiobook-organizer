@@ -19,7 +19,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -31,7 +31,7 @@ import (
 // core Apply commits.
 type Engine struct {
 	acc    Store
-	tab    *cutover.RenameTable
+	tab    *configkeys.RenameTable
 	rows   []projRow
 	byHead map[string]projRow
 	// foldHeads are the HEAD fields written through core's OIDC provider list,
@@ -103,7 +103,7 @@ func New(acc Store, publish func(config.Config), opts ...Option) *Engine {
 	for _, o := range opts {
 		o(e)
 	}
-	tab := cutover.Table()
+	tab := configkeys.Table()
 	rows := plan(tab)
 	byHead := make(map[string]projRow, len(rows))
 	for _, p := range rows {
@@ -119,7 +119,7 @@ func New(acc Store, publish func(config.Config), opts ...Option) *Engine {
 		for _, id := range []string{"github", "google"} {
 			if r.Head == "oauth_"+id+"_client_secret" {
 				for _, t := range r.Targets {
-					if t.Kind == cutover.TargetSecret {
+					if t.Kind == configkeys.TargetSecret {
 						e.oidcSecret[id] = t.Path
 					}
 				}
@@ -155,9 +155,9 @@ func (e *Engine) Start(ctx context.Context) error {
 // projRow is one rename-table row the projection reads: where its value is
 // stored and which HEAD field it fills.
 type projRow struct {
-	row    *cutover.Row
+	row    *configkeys.Row
 	segs   []string // Head split into the JSON path of the field
-	target cutover.Target
+	target configkeys.Target
 	kind   rowKind
 }
 
@@ -172,7 +172,7 @@ const (
 	kindFold
 	// kindMember is a row stored as a member of a registered map-valued key
 	// (core.tasks.windows.nightly.start): read by decoding the whole map, written
-	// by merging the member into it (cutover.MemberOf, WithMember).
+	// by merging the member into it (configkeys.MemberOf, WithMember).
 	kindMember
 )
 
@@ -183,11 +183,11 @@ const (
 // M6 moved them to the library and integrations stores at the F7-09 flip and
 // they left Config, so neither they nor a row nested under one (the Deluge
 // password inside download_client) is projected.
-func plan(tab *cutover.RenameTable) []projRow {
+func plan(tab *configkeys.RenameTable) []projRow {
 	var out []projRow
 	var inputs []string
 	for i := range tab.Rows {
-		if r := &tab.Rows[i]; r.Class == cutover.ClassInput {
+		if r := &tab.Rows[i]; r.Class == configkeys.ClassInput {
 			inputs = append(inputs, r.Head)
 		}
 	}
@@ -204,21 +204,25 @@ func plan(tab *cutover.RenameTable) []projRow {
 		if r.Container || r.Removed || r.Process || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
-		if r.Class == cutover.ClassInput || underInput(r.Head) {
+		if r.Class == configkeys.ClassInput || underInput(r.Head) {
 			continue
 		}
-		var want func(cutover.Target) bool
+		var want func(configkeys.Target) bool
 		switch r.Class {
-		case cutover.ClassKey:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetKey || t.Kind == cutover.TargetMember }
-		case cutover.ClassSecret:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetSecret }
-		case cutover.ClassEnv:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetKey || t.Kind == cutover.TargetPassthrough }
+		case configkeys.ClassKey:
+			want = func(t configkeys.Target) bool {
+				return t.Kind == configkeys.TargetKey || t.Kind == configkeys.TargetMember
+			}
+		case configkeys.ClassSecret:
+			want = func(t configkeys.Target) bool { return t.Kind == configkeys.TargetSecret }
+		case configkeys.ClassEnv:
+			want = func(t configkeys.Target) bool {
+				return t.Kind == configkeys.TargetKey || t.Kind == configkeys.TargetPassthrough
+			}
 		default:
 			continue
 		}
-		if r.Class == cutover.ClassKey && foldsIntoOIDC(r) && !hasKeyTarget(r) {
+		if r.Class == configkeys.ClassKey && foldsIntoOIDC(r) && !hasKeyTarget(r) {
 			// A field only the provider list stores: no key of its own.
 			if segs := strings.Split(r.Head, "."); hasField(segs) {
 				out = append(out, projRow{row: r, segs: segs, kind: kindFold})
@@ -228,7 +232,7 @@ func plan(tab *cutover.RenameTable) []projRow {
 		for _, t := range r.Targets {
 			if want(t) && concrete(t.Path) {
 				pr := projRow{row: r, segs: strings.Split(r.Head, "."), target: t}
-				if t.Kind == cutover.TargetMember {
+				if t.Kind == configkeys.TargetMember {
 					pr.kind = kindMember
 				}
 				out = append(out, pr)
@@ -318,10 +322,10 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 		}
 		val, by, state, rerr := e.read(ctx, p, pass)
 		switch {
-		case errors.Is(rerr, cutover.ErrNotRepresentable):
+		case errors.Is(rerr, configkeys.ErrNotRepresentable):
 			notHeld = append(notHeld, unheldRow{head: p.row.Head, path: p.target.Path, err: rerr})
 			continue
-		case errors.Is(rerr, cutover.ErrNotApplicable):
+		case errors.Is(rerr, configkeys.ErrNotApplicable):
 			continue // never stored: the base holds it
 		case rerr != nil:
 			return nil, fmt.Errorf("appconfig: row %s: %w", p.row.Head, rerr)
@@ -363,14 +367,14 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 const oidcProvidersKey = "core.auth.oidc.providers"
 
 // projectFolds unfolds the OIDC providers into the oauth_* fields, with the
-// inverse function of M2's planner (cutover.UnfoldOIDC).
+// inverse function of M2's planner (configkeys.UnfoldOIDC).
 func (e *Engine) projectFolds(out *projection, set func(string, json.RawMessage) error) error {
 	if st, ok := e.acc.Lookup(oidcProvidersKey); !ok {
 		out.missing["oauth_enabled"] = true
 	} else if len(st.Effective) > 0 {
-		heads, err := cutover.UnfoldOIDC(st.Effective)
+		heads, err := configkeys.UnfoldOIDC(st.Effective)
 		switch {
-		case errors.Is(err, cutover.ErrNotRepresentable):
+		case errors.Is(err, configkeys.ErrNotRepresentable):
 			e.noteUnrepresentable(out, "oauth_enabled", err)
 		case err != nil:
 			return fmt.Errorf("appconfig: %s: %w", oidcProvidersKey, err)
@@ -420,7 +424,7 @@ const (
 func (e *Engine) read(ctx context.Context, p projRow, pass map[coreconfig.Path]coreconfig.OperatorValue) (json.RawMessage, string, readState, error) {
 	t := p.target
 	switch t.Kind {
-	case cutover.TargetSecret:
+	case configkeys.TargetSecret:
 		// A passthrough secret's path is no registered key, so core hands the
 		// operator's value (env, or the config file) to the integrations and not to
 		// the secret store, and the store never learns of it. HEAD read the same
@@ -443,36 +447,36 @@ func (e *Engine) read(ctx context.Context, p projRow, pass map[coreconfig.Path]c
 		}
 		raw, merr := json.Marshal(v.Reveal())
 		return raw, secretLock(meta), readOK, merr
-	case cutover.TargetPassthrough:
+	case configkeys.TargetPassthrough:
 		ov, ok := pass[coreconfig.Path(t.Path)]
 		if !ok {
 			return nil, "", readUnset, nil
 		}
-		out, err := cutover.Unconvert(t, ov.Value)
+		out, err := configkeys.Unconvert(t, ov.Value)
 		if err == nil {
 			out, err = passthroughTyped(p.row.Head, t.Path, ov.By, out)
 		}
 		return out, ov.By, readOK, err
-	case cutover.TargetMember:
+	case configkeys.TargetMember:
 		st, ok := e.acc.Lookup(coreconfig.Path(t.Map))
 		if !ok {
 			return nil, "", readMissing, nil
 		}
-		raw, has, err := cutover.MemberOf(st.Effective, strings.TrimPrefix(t.Path, t.Map+"."))
+		raw, has, err := configkeys.MemberOf(st.Effective, strings.TrimPrefix(t.Path, t.Map+"."))
 		if err != nil {
 			return nil, "", readOK, err
 		}
 		if !has {
 			return nil, "", readUnset, nil
 		}
-		out, err := cutover.Unconvert(t, raw)
+		out, err := configkeys.Unconvert(t, raw)
 		return out, st.LockedBy, readOK, err
 	default:
 		st, ok := e.acc.Lookup(coreconfig.Path(t.Path))
 		if !ok {
 			return nil, "", readMissing, nil
 		}
-		out, err := cutover.Unconvert(t, st.Effective)
+		out, err := configkeys.Unconvert(t, st.Effective)
 		return out, st.LockedBy, readOK, err
 	}
 }
@@ -537,7 +541,7 @@ func (e *Engine) View() config.View {
 		// or, for a secret, its metadata.
 		shown := exposed(p.segs)
 		switch {
-		case p.target.Kind == cutover.TargetSecret:
+		case p.target.Kind == configkeys.TargetSecret:
 			// A secret HEAD's GET never returned (json:"-") shows not even whether
 			// it is set or its fingerprint.
 			if shown {
@@ -598,9 +602,9 @@ func hasField(segs []string) bool {
 
 // foldsIntoOIDC reports whether a row is one of the HEAD fields that live in
 // core's OIDC provider list (a fold target of that list).
-func foldsIntoOIDC(r *cutover.Row) bool {
+func foldsIntoOIDC(r *configkeys.Row) bool {
 	for _, t := range r.Targets {
-		if t.Kind == cutover.TargetFold && t.List == oidcProvidersKey {
+		if t.Kind == configkeys.TargetFold && t.List == oidcProvidersKey {
 			return true
 		}
 	}
@@ -609,9 +613,9 @@ func foldsIntoOIDC(r *cutover.Row) bool {
 
 // hasKeyTarget reports whether a row also has an ordinary key of its own (the
 // allow-list: M2 writes it to the Cloudflare Access key besides the fold).
-func hasKeyTarget(r *cutover.Row) bool {
+func hasKeyTarget(r *configkeys.Row) bool {
 	for _, t := range r.Targets {
-		if t.Kind == cutover.TargetKey && concrete(t.Path) {
+		if t.Kind == configkeys.TargetKey && concrete(t.Path) {
 			return true
 		}
 	}

@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_table_structure_test.go
+// file: internal/books/configkeys/rename_table_structure_test.go
 // guid: 4d7b2c10-93aa-4a33-8f0f-6c6a1d2e5b04
 
-package cutover
+package configkeys
 
 import (
 	"slices"
@@ -266,7 +266,7 @@ func TestRenameTable_TargetsAreWellFormed(t *testing.T) {
 			t.Errorf("row %s (class %s) has no target", r.Head, r.Class)
 		}
 		for _, tg := range r.Targets {
-			if tg.Kind != TargetKey && tg.Kind != TargetSecret || !isConcretePath(tg.Path) {
+			if tg.Kind != TargetKey && tg.Kind != TargetSecret || !IsConcretePath(tg.Path) {
 				continue
 			}
 			var err error

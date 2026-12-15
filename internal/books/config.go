@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	appconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
@@ -955,16 +955,16 @@ func schedulerDefaults() schedulerSettings {
 }
 
 // nightly places c in the nightly window at the position HEAD's maintenance
-// order gave the scheduled entry name (cutover.HeadMaintenanceOrder): the
+// order gave the scheduled entry name (configkeys.HeadMaintenanceOrder): the
 // tasks HEAD's window op ran keep their window membership and their order.
 // M2 writes the same placement into a converted value, so a HEAD entry equal
 // to HEAD's default stages nothing.
 func nightly(name string, c tasks.ScheduleConfig) tasks.ScheduleConfig {
-	order, ok := cutover.HeadMaintenanceOrder(name)
+	order, ok := configkeys.HeadMaintenanceOrder(name)
 	if !ok {
 		panic("books: " + name + " is not in HEAD's maintenance order")
 	}
-	c.Window, c.Order = cutover.HeadMaintenanceWindow, order
+	c.Window, c.Order = configkeys.HeadMaintenanceWindow, order
 	return c
 }
 
