@@ -4,7 +4,6 @@
 package books
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
@@ -20,11 +19,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
-	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
@@ -78,32 +74,7 @@ func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, e
 	}
 	ao.CutoverCatalogs = []app.CutoverCatalog{{
 		Module: string(ID), Adapters: own, AICapabilities: aicaps.Specs(), Topics: topics.Specs(),
-		Repair: repairMetadataCredentials,
 	}}
-	return nil
-}
-
-// repairMetadataCredentials is books' cutover repair (brief obligation 4):
-// m6.RepairMetadataCredentials over core's instance store, run at the end of
-// P4b on every boot, after M6 and before the Registry is built. A store an M6
-// without the credentials fold already wrote (a prod-copy rehearsal, or a build
-// that took that M6 through its cutover) has dotted credentials.<k> settings the
-// create-only importer cannot correct, and its metadata sources would load
-// integration_settings_invalid; on every other store it finds nothing (the
-// repair is idempotent and touches only migration-origin metadata rows), so
-// running it each boot is cheap and safe. The counts are logged, never a value.
-func repairMetadataCredentials(ctx context.Context, in app.CutoverRepair) error {
-	res, err := m6.RepairMetadataCredentials(ctx, m6.RepairConfig{
-		Store: in.Instances, Secrets: in.Secrets, NewBatch: in.NewBatch,
-		SecretValue: in.SecretValue, Audit: in.Audit, By: flipshape.IntegrationsCutoverID,
-	})
-	if err != nil {
-		return err
-	}
-	if res.Repaired > 0 {
-		logger.FromContext(ctx).With("subsystem", "books-cutover").Info("books: repaired the credentials of migrated metadata sources",
-			"repaired", res.Repaired, "unchanged", res.Unchanged, "skipped", res.Skipped)
-	}
 	return nil
 }
 
