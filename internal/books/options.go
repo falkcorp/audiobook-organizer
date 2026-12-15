@@ -544,7 +544,6 @@ func Attach(mod module.Module, a *app.App) error {
 	}
 	if store := m.store.Load(); store != nil {
 		store.AttachStorageAdmin(a.StorageAdmin())
-		m.storageAdmin.Store(a.StorageAdmin())
 	}
 	srv := m.srv.Load()
 	if srv == nil {

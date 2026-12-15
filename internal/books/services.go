@@ -103,3 +103,9 @@ func awaitingDecision(rows module.TaskRows) func(tasks.Kind) (bool, error) {
 		return false, nil
 	}
 }
+
+// scanStandDownKey is the concurrency key the library scan kinds run under, and
+// so the key of the scan stand-down marker: books.library.scan and
+// books.library.scan-full share it (05-tasks 5T.8.2; the native kinds prefix
+// HEAD's "library.scan" key with "books.").
+const scanStandDownKey tasks.Key = "books.library.scan"

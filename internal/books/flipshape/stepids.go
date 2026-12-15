@@ -118,3 +118,15 @@ const (
 // "M8: the rewrite"): the one fixed ID for all of R2 (D15). A later flip
 // inserts its steps before M8 and never renames, replaces or removes it.
 const RewriteID = "books.rewrite"
+
+// CutoverStepIDs are the R2 cutover's data steps, in the order they ran: the
+// steps books' upgrade floor requires done. Their code is deleted (R3-02);
+// only these IDs remain.
+var CutoverStepIDs = []string{
+	ConfigCutoverID,
+	IdentityCutoverID,
+	TasksCutoverID,
+	TasksActivityRewriteID,
+	LogCutoverID,
+	IntegrationsCutoverID,
+}

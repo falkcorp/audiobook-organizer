@@ -305,17 +305,13 @@ const DegradedBasicGateNoPassword = "basic_gate_no_password"
 // step (server.StartupSteps) while it is degraded: search falls back.
 const DegradedSearchIndex = "search_index"
 
-// DegradedGapFillStrip is the token of books' "gapFillStrip" startup step
-// while it is degraded: config.yaml's gap-fill keys were not stripped.
-const DegradedGapFillStrip = "gap_fill_strip"
-
 // startupTokens are the tokens of the startup table's Degraded rows, the
 // only startup tokens /health may carry. The rows live above this package
 // (internal/server, internal/books) and take their tokens from the constants
 // above; internal/books' TestStartupDegradedTokensMatchTheTable pins every
 // Degraded row of the table books builds to one of them, and each of them to
 // a row.
-var startupTokens = []string{DegradedGapFillStrip, DegradedSearchIndex}
+var startupTokens = []string{DegradedSearchIndex}
 
 // unauthenticatedToken reports whether tok is in 05-health §5H.3.1's fixed
 // set, the only tokens /health may carry: memdb_warming, the token of a

@@ -179,10 +179,6 @@ type booksModule struct {
 	// idw is the identity boot's late handles, built by Options when the
 	// identity predicate is on and finished by Register; nil otherwise.
 	idw *identityWiring
-	// cutoverErr is why the cutover func could not build M3 (Manifest.Cutover has
-	// no error return), recorded for Register to refuse the boot with.
-	cutoverErr atomic.Pointer[error]
-
 	// store is the store Register built over books' LegacyRange.
 	store atomic.Pointer[database.PebbleStore]
 	// repairsBegan is set when the repairs hook starts; from then the
@@ -209,14 +205,6 @@ type booksModule struct {
 	// appConfigInstalled is set when Register bound the config Facade
 	// (config_wire.go); closeStore unbinds it.
 	appConfigInstalled atomic.Bool
-
-	// gapFillIn is what the strip of config.yaml's gap-fill keys needs from
-	// Register (the config access and books' legacy range, set when the Facade
-	// was bound) and from Attach (the storage admin that says whether M2a
-	// committed); startRepairs runs the step only when both arrived and the flip
-	// is declared (config_strip_boot.go).
-	gapFillIn    atomic.Pointer[gapFillInputs]
-	storageAdmin atomic.Pointer[storage.Admin]
 }
 
 // Manifest is books' static declaration. It is pure: the legacy prefixes
@@ -244,8 +232,6 @@ func (m *booksModule) Manifest() module.Manifest {
 		// when the config boot is on (F3-07 b); a boot without it never
 		// reads them.
 		Settings: booksSettings(),
-		// F3's cutover, when the flip switch is on (cutover.go).
-		Cutover: m.cutoverSteps(),
 		// The App's configuration surface: Deps.Config and the secrets the
 		// rename table maps (config_wire.go).
 		AppConfig: appConfigSpec(),
@@ -438,11 +424,6 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		}
 		registerTaskFlip(r, m)
 	}
-	if cerr := m.cutoverErr.Load(); cerr != nil {
-		// The cutover list could not be built (cutover.go): the store was opened
-		// under a manifest whose M3 is missing, so nothing may serve over it.
-		return fmt.Errorf("books: the identity cutover could not be built: %w", *cerr)
-	}
 	// The memdb sort indexes and the counts-cache interval are read once, as
 	// the store opens. cmd's initConfig set them from the operator layers;
 	// the booted store's effective values (a stored one included) win here.
@@ -513,12 +494,8 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// With the core config boot on, the Facade is bound before the settings
 	// boot and the server read AppConfig (config_wire.go); without it Deps.Config
 	// is nil and HEAD's loaders below stay the source.
-	bound, err := m.installAppConfig(context.Background(), r, store)
-	if err != nil {
+	if _, err := m.installAppConfig(context.Background(), r, store); err != nil {
 		return err
-	}
-	if bound && m.declaresFlip() {
-		m.gapFillIn.Store(&gapFillInputs{acc: r.Deps().Config, legacy: legacy})
 	}
 	if m.beforeSettings != nil {
 		m.beforeSettings(store)
@@ -665,8 +642,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// closes the core DB.
 	r.Hook(module.Hook{
 		Name: string(ID) + ".repairs",
-		// The config.yaml gap-fill strip, then HEAD's open-time writers
-		// and the opv3 reconcile (05-storage §5S.9.3; 06 §6.5.2 step 2),
+		// HEAD's open-time writers and the opv3 reconcile (05-storage §5S.9.3; 06 §6.5.2 step 2),
 		// then the memdb warmup, before the server's start resumes
 		// operations. A failure closes the store here: the kernel calls no
 		// Stop for a hook whose Start failed.
@@ -794,15 +770,9 @@ func asBooks(mod module.Module) (*booksModule, error) {
 // closeStore closes the store Register built and clears the process-global
 // reference to it. Close is idempotent.
 // startRepairs is the repairs hook's Start once it has marked the hook
-// begun: the config.yaml gap-fill strip, then the boot repairs, whose
-// failure closes the store (the kernel calls no Stop for a hook whose Start
-// failed).
+// begun: the boot repairs, whose failure closes the store (the kernel calls
+// no Stop for a hook whose Start failed).
 func (m *booksModule) startRepairs(ctx context.Context, store *database.PebbleStore, extend func(step string)) error {
-	// A failed or refused strip degrades /health, it does not stop the boot: the
-	// file is untouched or already stripped, and the next boot runs it again.
-	if err := m.startup.Run(health.WithStepExtender(ctx, extend), "gapFillStrip", m.stripGapFill); err != nil {
-		return errors.Join(err, m.closeStore())
-	}
 	// The repairs scan the ops tables page by page on parallel workers: they
 	// raise a progress unit per page and batch, and the request for start
 	// time is made here, on the hook's goroutine (startprogress.Run).
