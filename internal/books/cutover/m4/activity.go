@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/falkcorp/mediacore/tasks"

@@ -13,7 +13,7 @@
 //     query strings are typed here by hand from core/internal/taskhttp.
 //  2. The kind of a start. The SPA names work by HEAD def id ('library.scan',
 //     'dedup.run-all', ...); core runs kinds. kindForDef applies the kind-rename
-//     rules (internal/books/cutover/kindrename) the server's own bridge applies,
+//     rules (internal/books/kindrename) the server's own bridge applies,
 //     and kindForDef.core.test.ts checks every def id against the Go table.
 //  3. The run as the SPA's operation row (operationFromRun): core's run state as
 //     the SPA's legacy status (legacyStatusOf, utils/runStatus.ts) and the kind

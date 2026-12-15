@@ -345,9 +345,9 @@ class ClassifierTests(unittest.TestCase):
     def test_every_file_outside_web_a_vitest_test_reads_sets_web(self):
         inputs = web_test_inputs_outside_web(ROOT)
         self.assertIn(
-            "internal/books/cutover/kindrename/map_gen.go", inputs, "the scan found nothing"
+            "internal/books/kindrename/map_gen.go", inputs, "the scan found nothing"
         )
-        self.assertIn("internal/books/cutover/kindrename/testdata/head_registry.golden", inputs)
+        self.assertIn("internal/books/kindrename/testdata/head_registry.golden", inputs)
         missing = sorted(p for p in inputs if classify(self.script, [p]).get("web") != "true")
         self.assertEqual(
             missing,

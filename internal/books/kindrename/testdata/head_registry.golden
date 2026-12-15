@@ -1,9 +1,9 @@
-# file: internal/books/cutover/kindrename/testdata/head_registry.golden
+# file: internal/books/kindrename/testdata/head_registry.golden
 # guid: 0b6d3f81-72a4-4c59-8e1d-93f5a2c7b640
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reported them. Read by the kind-rename generator
-# (internal/books/cutover/kindrename/gen).
+# (internal/books/kindrename/gen).
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): internal/server's
 # TestKindRenameInputs_RegistryDump kept this in step with the live registry

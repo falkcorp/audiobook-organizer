@@ -43,7 +43,7 @@ internal/books/cutover.StepIDs
 internal/books/cutover.ValidateCutoverList
 internal/books/cutover.levelOwnerOfStep
 internal/books/cutover.levelOwnerOfStorageOwner
-internal/books/cutover/kindrename.Rule.String
+internal/books/kindrename.Rule.String
 internal/books/cutover/m3.RefFamilyPrefixes
 internal/books/cutover/m6.ImportPathID
 internal/books/roots.Excluded
