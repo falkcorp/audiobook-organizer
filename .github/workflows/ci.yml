@@ -31,11 +31,9 @@
 #   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
 #
 #   flavour          saver (events that save)                       readers, save: never (column they differ on)
-#   plain            nightly.yml production-shaped-store (main)     full-size-parsers, coverage, extraction-gates'
+#   plain            nightly.yml production-shaped-store-r2 (main)  full-size-parsers, coverage, extraction-gates'
 #                                                                   check-commits-build, boot-crash-matrix-abo,
-#                                                                   production-shaped-store,
-#                                                                   production-shaped-store-r2 (also nightly),
-#                                                                   r2-cutover-suite (none); interface-width, errcheck-ratchet,
+#                                                                   production-shaped-store-r2 (none); interface-width, errcheck-ratchet,
 #                                                                   deadcode-ratchet, mocks-check (also build a
 #                                                                   tool binary: golangci-lint, deadcode,
 #                                                                   mockery); repo-guards (adds -tags bench and
@@ -2047,7 +2045,7 @@ jobs:
       # slice at a time plus the whole-package run at -p 2
       # (fixture_test_packages.py plan_concurrency). The default is the CPU
       # count, 4 on ubuntu-latest: two -race slices of the heaviest packages
-      # (internal/books, internal/books/cutover, internal/undo) side by side
+      # (internal/books, internal/undo) side by side
       # with two whole packages. On 2026-11-29 five shard runs (2/6 and 4/6,
       # pull requests and a main push) died with "The runner has received a
       # shutdown signal" six to thirteen minutes after those four started,

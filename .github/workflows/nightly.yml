@@ -104,73 +104,6 @@ jobs:
       - name: make -C core test-nightly
         run: make -C core test-nightly
 
-  # F2-14 (09 §9.3 item 1, "Boot time"): the current build's boot on a store
-  # grown to the owner's P1 counts and sizes, every night; boot_time.json is
-  # uploaded as an artifact. The same job runs on unit-lifecycle's triggers in
-  # extraction-gates.yml, and both run scripts/ci/run_production_shaped_store.sh.
-  production-shaped-store:
-    name: production-shaped-store
-    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    # go.sum digest for go-cache-gc.
-    outputs:
-      gocache-sums: ${{ steps.gocache.outputs.sums }}
-    # The first boot of the P1-sized store is the tasks flip's one-time M4
-    # migration (~44M rows; ~30 min on 8 CPUs on the prod copy, 2026-12-07),
-    # so this job holds a migration budget, not the PR gate's 30 minutes:
-    # ready within R2_SHAPED_READY_TIMEOUT or the job fails (owner, 2026-12-08).
-    timeout-minutes: 240
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go (no built-in cache)
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.27.4'
-          cache: false
-
-      - name: Free runner disk
-        run: scripts/ci/free_runner_disk.sh
-
-      - name: Restore Go build cache (plain)
-        id: gocache
-        uses: ./.github/actions/go-build-cache/restore
-        with:
-          flavour: plain
-          save: main
-
-      - name: Install system packages
-        run: scripts/ci/apt_install.sh libtag1-dev
-
-      - name: Generate the production-shaped store and measure the boot
-        env:
-          R2_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-out
-          R2_SHAPED_SCOPE: full
-          R2_SHAPED_READY_TIMEOUT: 75m
-          R2_SHAPED_BOOT_TIMEOUT: 120m
-          R2_SHAPED_SUITE_TIMEOUT: 100m
-        run: scripts/ci/run_production_shaped_store.sh
-
-      - name: Save Go build cache (plain)
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/go-build-cache/save
-        with:
-          key: ${{ steps.gocache.outputs.key }}
-          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
-          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
-
-      - name: Upload boot_time.json
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: production-shaped-boot-time
-          path: ${{ runner.temp }}/r2-shaped-out
-          if-no-files-found: warn
-
   # ---------------------------------------------------------------------
   # The repo's own sharded Go suites, every night (NIGHTLY-SHARDS, 2026-11-28).
   #
@@ -537,7 +470,7 @@ jobs:
   # the workflow's only `actions: write`, and it runs no test or repo build.
   go-cache-gc:
     name: go-cache-gc
-    needs: [production-shaped-store]
+    needs: [production-shaped-store-r2]
     if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -555,7 +488,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SUMS_0: ${{ needs.production-shaped-store.outputs.gocache-sums }}
+          SUMS_0: ${{ needs.production-shaped-store-r2.outputs.gocache-sums }}
         run: >-
           python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
           --sums "$SUMS_0"
@@ -564,13 +497,15 @@ jobs:
   # The R2-shaped scale gate, every night (R3-02e-1's survivor): the frozen R2
   # fixture grown to the owner's P1 counts, the generator's own cell first, then
   # the current build's boot on the full-size store and the scale invariants on
-  # it. production-shaped-store above boots an R0-derived store the R3 upgrade
-  # floor refuses and is retired with the cutover steps; this job is the one
-  # that stays. The same job runs on production-shaped-store's triggers in
+  # it. It replaced production-shaped-store, whose R0-derived store the R3
+  # upgrade floor refuses. The same job runs on unit-lifecycle's triggers in
   # extraction-gates.yml, and both run scripts/ci/run_production_shaped_store_r2.sh.
   production-shaped-store-r2:
     name: production-shaped-store-r2
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc.
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     # 30, the same cap as the extraction-gates copy of this job (09 §9.2.10): the
     # same script, 15m56s here and 15m02s there on 2026-11-28.
     timeout-minutes: 30
@@ -591,14 +526,13 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      # Restore only: nightly.yml's production-shaped-store is plain's one
-      # saver (flavour table in ci.yml's header).
+      # plain's one saver (flavour table in ci.yml's header).
       - name: Restore Go build cache (plain)
         id: gocache
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: plain
-          save: never
+          save: main
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -607,6 +541,14 @@ jobs:
         env:
           R2STORE_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-r2-out
         run: scripts/ci/run_production_shaped_store_r2.sh
+
+      - name: Save Go build cache (plain)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload boot_time.json and the generator report
         if: ${{ always() }}

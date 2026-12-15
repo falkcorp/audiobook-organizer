@@ -403,18 +403,12 @@ class JobWorkflows(unittest.TestCase):
             self.assertRegex(job, r"uses: [\w./-]+@[0-9a-f]{40} ", name)
             self.assertNotRegex(job, r"uses: [\w./-]+@v\d", name)
 
-    def test_the_r0_job_is_unchanged(self):
-        # The R0 job stays R2's scale gate until R3-02e-1: same script. The PR
-        # gate keeps the 30-minute bound; nightly holds the flip's one-time M4
-        # migration budget (owner, 2026-12-08).
-        for name, text, minutes in (
-            ("extraction-gates", self.gates, 30),
-            ("nightly", self.nightly, 240),
-        ):
-            job = self.job(text, "production-shaped-store")
-            self.assertIn(f"timeout-minutes: {minutes}", job, name)
-            self.assertIn("scripts/ci/run_production_shaped_store.sh", job, name)
-            self.assertNotIn("_r2.sh", job, name)
+    def test_the_r0_job_is_gone(self):
+        # The R0 job's store is below the R3 upgrade floor, which refuses it;
+        # this job replaced it in both workflows.
+        for name, text in (("extraction-gates", self.gates), ("nightly", self.nightly)):
+            self.assertNotIn("  production-shaped-store:\n", text, name)
+            self.assertNotIn("run_production_shaped_store.sh", text, name)
 
     def test_the_gates_job_is_gated_and_required(self):
         job = self.job(self.gates)
