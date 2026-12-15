@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // Constants HEAD's transforms read. The head AI-backend mode strings are
@@ -98,7 +100,7 @@ type headAIEndpointsSeed struct {
 	HasOpenAIKey bool
 	// EnvWhisperEndpoints / EnvWhisperRemoteURL are non-nil when the env
 	// sets them; always nil in the cutover read.
-	EnvWhisperEndpoints *[]headWhisperEndpoint
+	EnvWhisperEndpoints *[]configkeys.HeadWhisperEndpoint
 	EnvWhisperRemoteURL *string
 }
 
@@ -349,7 +351,7 @@ func headMigrateAIBackendBlob(blob string) (string, bool) {
 // (headDefaultConfig), the blob goes over them, the environment overrides in
 // seed go over that, and a key held anywhere counts as present. ok is false
 // when the blob does not decode.
-func headSeedConfig(blob string, seed headAIEndpointsSeed) (cfg *headConfig, hasKey, ok bool) {
+func headSeedConfig(blob string, seed headAIEndpointsSeed) (cfg *configkeys.HeadConfig, hasKey, ok bool) {
 	cfg, _ = headDefaultConfig()
 	if err := json.Unmarshal([]byte(blob), cfg); err != nil {
 		return nil, false, false
@@ -728,7 +730,7 @@ func headCheckConfigBlob(value string) error {
 // This method is pure: it reads config and returns a string, mutating nothing,
 // so it is safe to call from concurrent readers (e.g. the dedup engine reading
 // the global AppConfig).
-func headEffectiveEmbeddingMode(c *headConfig) string {
+func headEffectiveEmbeddingMode(c *configkeys.HeadConfig) string {
 	if c.AIBackend.EmbeddingMode != "" {
 		return c.AIBackend.EmbeddingMode
 	}
@@ -750,7 +752,7 @@ func headEffectiveEmbeddingMode(c *headConfig) string {
 // disabled. There is no legacy flat field for a local LLM endpoint, so local LLM
 // use must be selected explicitly via AIBackend.LLMMode. Pure (see
 // EffectiveEmbeddingMode).
-func headEffectiveLLMMode(c *headConfig) string {
+func headEffectiveLLMMode(c *configkeys.HeadConfig) string {
 	if c.AIBackend.LLMMode != "" {
 		return c.AIBackend.LLMMode
 	}
@@ -789,7 +791,7 @@ func headEffectiveLLMMode(c *headConfig) string {
 // The migration may tick ONLY capabilities in aidispatch.MigrationBaseline; a
 // capability registered later starts with no servers until an operator ticks
 // it. This helper is the single enforcement point for that rule.
-func headTick(row *headAIEndpoint, c string) {
+func headTick(row *configkeys.HeadAIEndpoint, c string) {
 	if !headInMigrationBaseline(c) {
 		return
 	}
@@ -803,8 +805,8 @@ func headTick(row *headAIEndpoint, c string) {
 // the endpoint the site uses today. Known divergences are listed in the PR 2
 // description and in ai_endpoints_migration_test.go. Never returns nil, so
 // the migrated blob holds [] rather than null and the migration cannot re-run.
-func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEndpoint {
-	rows := []headAIEndpoint{}
+func headBuildMigratedAIEndpoints(cfg *configkeys.HeadConfig, hasOpenAIKey bool) []configkeys.HeadAIEndpoint {
+	rows := []configkeys.HeadAIEndpoint{}
 	llmMode := headEffectiveLLMMode(cfg)
 	embedMode := headEffectiveEmbeddingMode(cfg)
 	llmLocal := llmMode == headAIBackendModeLocal || llmMode == headAIBackendModeOpenAIFallbackLocal
@@ -823,7 +825,7 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 		if embedModel == "" {
 			embedModel = cfg.Embedding.Model
 		}
-		row := headAIEndpoint{
+		row := configkeys.HeadAIEndpoint{
 			ID:         headAIEndpointIDLocalLLM,
 			Label:      "Local LLM (migrated from ai_backend.local_base_url)",
 			Protocol:   headProtocolOpenAICompat,
@@ -875,7 +877,7 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 		if len(models) == 0 {
 			models = nil
 		}
-		row := headAIEndpoint{
+		row := configkeys.HeadAIEndpoint{
 			ID:               headAIEndpointIDOpenAI,
 			Label:            "OpenAI (migrated from openai_api_key)",
 			Protocol:         headProtocolOpenAICompat,
@@ -926,14 +928,14 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 
 	// Whisper servers, with poolEndpoints' precedence: a non-empty
 	// whisper_endpoints list, else whisper_remote_url as one server.
-	whisper := make([]headAIEndpoint, 0, len(cfg.WhisperEndpoints))
+	whisper := make([]configkeys.HeadAIEndpoint, 0, len(cfg.WhisperEndpoints))
 	seen := map[string]bool{}
 	for _, w := range cfg.WhisperEndpoints {
 		if w.URL == "" || seen[w.URL] {
 			continue
 		}
 		seen[w.URL] = true
-		row := headAIEndpoint{
+		row := configkeys.HeadAIEndpoint{
 			Label:        w.Label,
 			Protocol:     headProtocolWhisperServer,
 			URL:          w.URL,
@@ -948,7 +950,7 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 		whisper = append(whisper, row)
 	}
 	if len(whisper) == 0 && cfg.WhisperRemoteURL != "" {
-		row := headAIEndpoint{
+		row := configkeys.HeadAIEndpoint{
 			Label:        "Whisper server (migrated from whisper_remote_url)",
 			Protocol:     headProtocolWhisperServer,
 			URL:          cfg.WhisperRemoteURL,
@@ -964,7 +966,7 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 
 	// The in-process uv runner: today's intro-clip path when uv is on PATH,
 	// and the batch path only when no whisper server is configured.
-	uv := headAIEndpoint{
+	uv := configkeys.HeadAIEndpoint{
 		ID:           headAIEndpointIDLocalUV,
 		Label:        "Local uv/openai-whisper",
 		Protocol:     headProtocolLocalProcess,
@@ -984,7 +986,7 @@ func headBuildMigratedAIEndpoints(cfg *headConfig, hasOpenAIKey bool) []headAIEn
 
 // headAssignWhisperIDs names each row whisper-<port>, or whisper-<n> (1-based
 // position) when the URL has no port or two rows share one.
-func headAssignWhisperIDs(rows []headAIEndpoint) {
+func headAssignWhisperIDs(rows []configkeys.HeadAIEndpoint) {
 	ports := map[string]int{}
 	portOf := make([]string, len(rows))
 	for i, r := range rows {
@@ -1018,10 +1020,10 @@ type headMarkers struct{ LogRetentionZero, EmbedCoverArt bool }
 
 // headBlob is a stored config_blob after HEAD's read transforms.
 type headBlob struct {
-	// Config is the transformed blob decoded onto a ZERO headConfig with
+	// Config is the transformed blob decoded onto a ZERO HeadConfig with
 	// encoding/json (HEAD decodes onto Snapshot(); absent fields stage
 	// nothing here).
-	Config headConfig
+	Config configkeys.HeadConfig
 	// Fields holds the transformed blob's top-level JSON members, what
 	// Config was decoded from.
 	Fields map[string]json.RawMessage
@@ -1068,7 +1070,7 @@ func headDecodeBlob(raw []byte, seed headSeed, markers headMarkers) (headBlob, e
 		blobStr = migrated
 	}
 
-	var probe headConfig
+	var probe configkeys.HeadConfig
 	if err := json.Unmarshal([]byte(blobStr), &probe); err != nil {
 		return headBlob{}, fmt.Errorf("stored config_blob does not match the config schema: %w", err)
 	}

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
@@ -32,7 +32,7 @@ type undoRig struct {
 
 func secretName(t *testing.T, head string) secrets.Name {
 	t.Helper()
-	row, ok := cutover.Table().Row(head)
+	row, ok := configkeys.Table().Row(head)
 	if !ok || len(row.Targets) == 0 {
 		t.Fatalf("no row for %s", head)
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -75,8 +76,8 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			}
 			eff := r0Effective(t, name)
 			compared, notStaged, absent := 0, 0, 0
-			for _, row := range Table().Rows {
-				if row.Class != ClassKey || row.Removed || row.Process || row.Container || strings.ContainsAny(row.Head, "[]<>") {
+			for _, row := range configkeys.Table().Rows {
+				if row.Class != configkeys.ClassKey || row.Removed || row.Process || row.Container || strings.ContainsAny(row.Head, "[]<>") {
 					continue
 				}
 				val, ok := lookupHead(eff, row.Head)
@@ -86,15 +87,15 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 				}
 				raw, _ := json.Marshal(val)
 				for _, tg := range row.Targets {
-					if tg.Kind != TargetKey || !isConcretePath(tg.Path) {
+					if tg.Kind != configkeys.TargetKey || !configkeys.IsConcretePath(tg.Path) {
 						continue
 					}
-					want, _, err := Convert(tg, raw)
-					if errors.Is(err, ErrNotStaged) {
+					want, _, err := configkeys.Convert(tg, raw)
+					if errors.Is(err, configkeys.ErrNotStaged) {
 						notStaged++
 						continue
 					}
-					if errors.Is(err, ErrNullUnset) {
+					if errors.Is(err, configkeys.ErrNullUnset) {
 						// R0's effective value is a nil list or map (JSON null): unset, so
 						// M2 stages nothing and R2 holds the zero value.
 						compared++
@@ -126,16 +127,16 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 
 // ---- the every-key oracle: a blob whose every key is non-default ----
 
-// headTypeAt is the Go type of HEAD's dotted name head in headConfig.
+// headTypeAt is the Go type of HEAD's dotted name head in HeadConfig.
 func headTypeAt(head string) (reflect.Type, bool) {
-	t := reflect.TypeFor[headConfig]()
+	t := reflect.TypeFor[configkeys.HeadConfig]()
 	for seg := range strings.SplitSeq(head, ".") {
 		if t.Kind() != reflect.Struct {
 			return nil, false
 		}
 		found := false
 		for field := range t.Fields() {
-			if name, _ := fieldName(field); name == seg {
+			if name, _ := configkeys.FieldName(field); name == seg {
 				t, found = field.Type, true
 				break
 			}
@@ -155,7 +156,7 @@ func perturbAt(head string, t reflect.Type) (any, bool) {
 	case reflect.Struct:
 		m := map[string]any{}
 		for sf := range t.Fields() {
-			name, envOnly := fieldName(sf)
+			name, envOnly := configkeys.FieldName(sf)
 			if name == "" || envOnly {
 				continue
 			}
@@ -252,8 +253,8 @@ func rewriteBlob(t testing.TB, lr storage.LegacyRange, edit func(tree map[string
 func TestConfigCutover_EffectiveConfigUnchanged_EveryKeyNonDefault(t *testing.T) {
 	want := map[string]json.RawMessage{} // canonical path -> Convert(stored)
 	stored := map[string]any{}           // head -> perturbed value
-	for _, row := range Table().Rows {
-		if row.Class != ClassKey || row.Stored != StoredBlob || row.Removed || row.Process || strings.ContainsAny(row.Head, "[]<>") || normalized[row.Head] {
+	for _, row := range configkeys.Table().Rows {
+		if row.Class != configkeys.ClassKey || row.Stored != configkeys.StoredBlob || row.Removed || row.Process || strings.ContainsAny(row.Head, "[]<>") || normalized[row.Head] {
 			continue
 		}
 		typ, ok := headTypeAt(row.Head)
@@ -270,11 +271,11 @@ func TestConfigCutover_EffectiveConfigUnchanged_EveryKeyNonDefault(t *testing.T)
 		raw, _ := json.Marshal(v)
 		hasKey := false
 		for _, tg := range row.Targets {
-			if tg.Kind != TargetKey || !isConcretePath(tg.Path) {
+			if tg.Kind != configkeys.TargetKey || !configkeys.IsConcretePath(tg.Path) {
 				continue
 			}
-			out, _, err := Convert(tg, raw)
-			if errors.Is(err, ErrNotStaged) {
+			out, _, err := configkeys.Convert(tg, raw)
+			if errors.Is(err, configkeys.ErrNotStaged) {
 				continue
 			}
 			if err != nil {

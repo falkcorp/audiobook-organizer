@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
@@ -87,7 +88,7 @@ const stripFileHead = "port: 8080\nopenai_api_key: harley-quinn-token\nroot_dir:
 
 func openAIName(t *testing.T) secrets.Name {
 	t.Helper()
-	row, ok := cutover.Table().Row("openai_api_key")
+	row, ok := configkeys.Table().Row("openai_api_key")
 	require.True(t, ok)
 	return secrets.Name(row.Targets[0].Path)
 }
@@ -101,7 +102,7 @@ func newStripRig(t *testing.T, fileText string) *stripRig {
 	require.NoError(t, os.MkdirAll(filepath.Join(cpDir, "state"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cpDir, "state", gapFillStateLabel), []byte(fileText), 0o600))
 	sum := sha256.Sum256([]byte(fileText))
-	root, ok := cutover.Table().Row("root_dir")
+	root, ok := configkeys.Table().Row("root_dir")
 	require.True(t, ok)
 	return &stripRig{
 		path: path, done: true,

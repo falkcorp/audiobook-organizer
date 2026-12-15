@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
 )
@@ -20,7 +20,7 @@ import (
 // foldInto turns the oauth_* values of an Update that live inside the OIDC
 // provider list (every one but oauth_redirect_base_url, which is its own key,
 // core.auth.oidc.redirect_base_url, and ProtectAdmin) into the one write the
-// list takes (cutover.FoldOIDC), merged into the list as it stands. The list is
+// list takes (configkeys.FoldOIDC), merged into the list as it stands. The list is
 // rewritten only when a value names one of its fields or a
 // provider's client secret is being set (so its entry can reference it). byPath
 // and also name, for the response and for errors, the HEAD fields the list
@@ -90,7 +90,7 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 	list := listOrEmpty(st.Effective)
 	if len(foldVals) > 0 {
 		var err error
-		if list, err = cutover.FoldOIDC(foldVals, list); err != nil {
+		if list, err = configkeys.FoldOIDC(foldVals, list); err != nil {
 			return &coreconfig.FieldError{Path: coreconfig.Path(heads[0]), Err: err}
 		}
 	}
@@ -207,7 +207,7 @@ func (e *Engine) memberInto(patch *coreconfig.Patch, byPath map[coreconfig.Path]
 		for _, head := range heads {
 			p := e.byHead[head]
 			var err error
-			if whole, err = cutover.WithMember(whole, strings.TrimPrefix(p.target.Path, p.target.Map+"."), vals[head]); err != nil {
+			if whole, err = configkeys.WithMember(whole, strings.TrimPrefix(p.target.Path, p.target.Map+"."), vals[head]); err != nil {
 				return &coreconfig.FieldError{Path: coreconfig.Path(head), Err: err}
 			}
 		}

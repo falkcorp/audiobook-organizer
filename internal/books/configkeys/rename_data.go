@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_data.go
+// file: internal/books/configkeys/rename_data.go
 // guid: b874765a-43e8-4e15-a309-3879bf7e2e64
 
-package cutover
+package configkeys
 
 // The generator's data (05-config §1.12.3): the section table, the explicit
 // rows and sub-key rows, and the few per-name facts the generator cannot read

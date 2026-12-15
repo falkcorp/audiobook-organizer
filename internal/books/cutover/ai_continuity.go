@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // aiContinuityIDs are the rows whose capability ticks say which backend the
@@ -33,7 +35,7 @@ var aiContinuityIDs = []string{headAIEndpointIDLocalLLM, headAIEndpointIDOpenAI}
 // HEAD served nothing for it and the flip must not start paid vision calls.
 // Every other capability's site either ignored the switch or was never served
 // by the legacy path.
-func aiLegacyServed(cfg *headConfig) []string {
+func aiLegacyServed(cfg *configkeys.HeadConfig) []string {
 	var served []string
 	switch headEffectiveLLMMode(cfg) {
 	case headAIBackendModeLocal, headAIBackendModeOpenAIFallbackLocal:
@@ -161,7 +163,7 @@ func aiRoutingContinuity(tree map[string]any, hasKey bool) []string {
 
 // decodeRow is a derived row as a tree member (a JSON object with json.Number
 // values, the shape decodeTree gives every member).
-func decodeRow(d headAIEndpoint) (map[string]any, error) {
+func decodeRow(d configkeys.HeadAIEndpoint) (map[string]any, error) {
 	enc, err := json.Marshal(d)
 	if err != nil {
 		return nil, err

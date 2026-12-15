@@ -1,7 +1,7 @@
-// file: internal/books/cutover/refused_operator_paths_test.go
+// file: internal/books/configkeys/refused_operator_paths_test.go
 // guid: 7c2f9e41-3a85-4d06-b1e7-5d8a0c3f6b92
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"

@@ -1,8 +1,8 @@
-# file: internal/books/cutover/testdata/rename_table.golden
+# file: internal/books/configkeys/testdata/rename_table.golden
 # guid: 7024f723-334e-4210-95d6-bcd11fc9cd7d
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
-# Regenerate: go test ./internal/books/cutover -run TestRenameTable_Golden -update
+# Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
 # top-level rows: 176 (k=137 s=11 i=10 o=16 x=2); rows with two targets: 2
 # sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 358
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 16

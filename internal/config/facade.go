@@ -68,7 +68,7 @@ var InternalActor = Actor{
 // the first account exists without the window opening any other admin key.
 const FirstRunPerm = "books:first-run-setup"
 
-// KeyClass is a rename-table row's class (cutover.Class), as the settings page
+// KeyClass is a rename-table row's class (configkeys.Class), as the settings page
 // needs it: how a key is stored decides how it is edited.
 type KeyClass string
 

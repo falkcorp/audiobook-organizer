@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
@@ -42,9 +43,9 @@ import (
 // names and file keys (HEAD's names, which core config replaces) and the OPENAI
 // ecosystem bindings, with the predicate that lets core config place those
 // bindings (and the integrations values M2 stages) onto paths no registered
-// section owns (cutover.ConfigPassthrough).
+// section owns (configkeys.ConfigPassthrough).
 func flipConfigNames() (retired []coreconfig.RetiredName, bindings []coreconfig.EnvName, passthrough func(coreconfig.Path) bool) {
-	return cutover.RetiredConfigNames(), cutover.ConfigEnvBindings(), cutover.ConfigPassthrough
+	return configkeys.RetiredConfigNames(), configkeys.ConfigEnvBindings(), configkeys.ConfigPassthrough
 }
 
 // booksLevelStepVersion is the version books.level-1 takes: books' next
