@@ -1,4 +1,4 @@
-// file: internal/books/cutover/kindrename/map_test.go
+// file: internal/books/kindrename/map_test.go
 // guid: 2f9d5b30-71e8-4a6c-8c03-b4e1d7a95c28
 
 package kindrename_test
@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename/gen"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename/gen"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -42,7 +42,7 @@ func TestKindRenameMap_UpToDate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("%s is stale: run go generate ./internal/books/cutover/kindrename/", gen.OutputPath)
+		t.Fatalf("%s is stale: run go generate ./internal/books/kindrename/", gen.OutputPath)
 	}
 }
 
