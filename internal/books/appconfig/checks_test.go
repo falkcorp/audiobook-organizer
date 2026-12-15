@@ -6,10 +6,10 @@ package appconfig
 import (
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
@@ -194,7 +194,7 @@ func TestInstanceOwnedSecretsAreRefusedNamingTheInstancePUT(t *testing.T) {
 			t.Fatalf("%s: a refused write moved the generation", head)
 		}
 	}
-	if err := instanceSecretRefusal("acoustid_api_key", cutover.Target{Kind: cutover.TargetSecret, Path: "modules.books.acoustid.api_key"}); err != nil {
+	if err := instanceSecretRefusal("acoustid_api_key", configkeys.Target{Kind: configkeys.TargetSecret, Path: "modules.books.acoustid.api_key"}); err != nil {
 		t.Fatalf("a module secret was refused: %v", err)
 	}
 }

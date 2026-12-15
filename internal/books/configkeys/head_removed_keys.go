@@ -1,9 +1,9 @@
-// file: internal/books/cutover/head_removed_keys.go
+// file: internal/books/configkeys/head_removed_keys.go
 // guid: 95ea50e0-6907-4194-ba49-1273ad632242
 
 // FROZEN COPY of HEAD (748fd787a) removed-setting key table; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package configkeys
 
 import "strings"
 
@@ -161,4 +161,13 @@ func headRemovedKeyMessage(key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// HeadRemovedKeyNames are the config.yaml keys HEAD removed, in table order.
+func HeadRemovedKeyNames() []string {
+	out := make([]string, 0, len(headRemovedKeys))
+	for _, rk := range headRemovedKeys {
+		out = append(out, rk.key)
+	}
+	return out
 }

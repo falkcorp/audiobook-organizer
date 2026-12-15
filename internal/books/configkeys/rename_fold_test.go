@@ -1,7 +1,7 @@
-// file: internal/books/cutover/rename_fold_test.go
+// file: internal/books/configkeys/rename_fold_test.go
 // guid: 91c4e7b2-5d38-4a6e-b0f3-7e2a1d8c4f56
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"

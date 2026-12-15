@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // everyIs reports whether a decoded schedule's every is the duration want
@@ -74,15 +76,15 @@ func TestConfigCutover_ScheduleKeepsWindowPlacement(t *testing.T) {
 		t.Fatalf("M2: %v", err)
 	}
 	for _, name := range placed {
-		order := headMaintenanceOrder[name]
+		order, _ := configkeys.HeadMaintenanceOrder(name)
 		v := scheduleAt(t, snap, "modules.books.scheduler.schedules."+name)
 		gotOrder, _ := v["order"].(float64)
-		if v["window"] != HeadMaintenanceWindow || int(gotOrder) != order || !everyIs(v["every"], "90m") || v["enabled"] != true {
-			t.Errorf("scheduled.%s -> %v, want enabled, every 1h30m, window %s, order %d", name, v, HeadMaintenanceWindow, order)
+		if v["window"] != configkeys.HeadMaintenanceWindow || int(gotOrder) != order || !everyIs(v["every"], "90m") || v["enabled"] != true {
+			t.Errorf("scheduled.%s -> %v, want enabled, every 1h30m, window %s, order %d", name, v, configkeys.HeadMaintenanceWindow, order)
 		}
 	}
-	if v := scheduleAt(t, snap, "core.storage.schedules.compact"); v["window"] != HeadMaintenanceWindow {
-		t.Errorf("core.storage.schedules.compact -> %v, want it kept in the %s window", v, HeadMaintenanceWindow)
+	if v := scheduleAt(t, snap, "core.storage.schedules.compact"); v["window"] != configkeys.HeadMaintenanceWindow {
+		t.Errorf("core.storage.schedules.compact -> %v, want it kept in the %s window", v, configkeys.HeadMaintenanceWindow)
 	}
 	requireNoScheduleQuarantine(t, snap, "reconcile", "dedup_refresh", "author_split", "series_prune", "db_optimize", "library_scan")
 }
@@ -102,8 +104,8 @@ func TestConfigCutover_ScheduleEnabledNoIntervalRunsWindowOnly(t *testing.T) {
 	}
 	for _, name := range []string{"series_prune", "author_split", "reconcile"} {
 		v := scheduleAt(t, snap, "modules.books.scheduler.schedules."+name)
-		if v["enabled"] != true || v["window"] != HeadMaintenanceWindow || v["every"] != nil {
-			t.Errorf("scheduled.%s -> %v, want enabled window-only in %s", name, v, HeadMaintenanceWindow)
+		if v["enabled"] != true || v["window"] != configkeys.HeadMaintenanceWindow || v["every"] != nil {
+			t.Errorf("scheduled.%s -> %v, want enabled window-only in %s", name, v, configkeys.HeadMaintenanceWindow)
 		}
 	}
 	requireNoScheduleQuarantine(t, snap, "series_prune", "author_split", "reconcile")
@@ -143,12 +145,12 @@ func TestConfigCutover_ScheduleEnabledNeverRunIsCarriedDisabled(t *testing.T) {
 // Convert and Unconvert agree on a placed target, and Unconvert refuses a
 // window or position HEAD's maintenance order does not give the task.
 func TestSchedulePlacement_RoundTripAndRefusal(t *testing.T) {
-	tg := Target{Kind: TargetKey, Path: "modules.books.scheduler.schedules.series_prune", Convert: ConvertScheduleStandard, Window: HeadMaintenanceWindow, Order: 4}
-	canon, dropped, err := Convert(tg, json.RawMessage(`{"enabled":true,"interval":0}`))
+	tg := configkeys.Target{Kind: configkeys.TargetKey, Path: "modules.books.scheduler.schedules.series_prune", Convert: configkeys.ConvertScheduleStandard, Window: configkeys.HeadMaintenanceWindow, Order: 4}
+	canon, dropped, err := configkeys.Convert(tg, json.RawMessage(`{"enabled":true,"interval":0}`))
 	if err != nil || len(dropped) != 0 {
 		t.Fatalf("Convert = %s, %v, %v", canon, dropped, err)
 	}
-	back, err := Unconvert(tg, canon)
+	back, err := configkeys.Unconvert(tg, canon)
 	if err != nil || string(back) != `{"enabled":true,"interval":0}` {
 		t.Fatalf("Unconvert(%s) = %s, %v", canon, back, err)
 	}
@@ -157,17 +159,17 @@ func TestSchedulePlacement_RoundTripAndRefusal(t *testing.T) {
 		`{"enabled":true,"window":"nightly","order":9}`,
 		`{"enabled":true,"every":"1h","order":4}`,
 	} {
-		if _, err := Unconvert(tg, json.RawMessage(in)); !errors.Is(err, ErrNotRepresentable) {
+		if _, err := configkeys.Unconvert(tg, json.RawMessage(in)); !errors.Is(err, configkeys.ErrNotRepresentable) {
 			t.Errorf("Unconvert(%s) = %v, want ErrNotRepresentable", in, err)
 		}
 	}
 	// A value in no window is HEAD's timer-only reading of the entry.
-	if back, err := Unconvert(tg, json.RawMessage(`{"enabled":true,"every":"1h"}`)); err != nil || !strings.Contains(string(back), `"interval":60`) {
+	if back, err := configkeys.Unconvert(tg, json.RawMessage(`{"enabled":true,"every":"1h"}`)); err != nil || !strings.Contains(string(back), `"interval":60`) {
 		t.Errorf("Unconvert(no window) = %s, %v", back, err)
 	}
 	// The never-run case reports its enabled dropped.
-	never := Target{Kind: TargetKey, Path: "modules.books.scheduler.schedules.label_refinement", Convert: ConvertScheduleStandard}
-	if out, dropped, err := Convert(never, json.RawMessage(`{"enabled":true,"interval":0}`)); err != nil || len(dropped) != 1 || dropped[0] != "enabled" || !strings.Contains(string(out), `"enabled":false`) {
+	never := configkeys.Target{Kind: configkeys.TargetKey, Path: "modules.books.scheduler.schedules.label_refinement", Convert: configkeys.ConvertScheduleStandard}
+	if out, dropped, err := configkeys.Convert(never, json.RawMessage(`{"enabled":true,"interval":0}`)); err != nil || len(dropped) != 1 || dropped[0] != "enabled" || !strings.Contains(string(out), `"enabled":false`) {
 		t.Errorf("Convert(never-run) = %s, %v, %v", out, dropped, err)
 	}
 }
@@ -194,8 +196,8 @@ func TestConfigCutover_LibraryScanEnabledMovesToPeriodicEnabled(t *testing.T) {
 			}
 			v := scheduleAt(t, snap, "modules.books.scheduler.schedules.library_scan")
 			order, _ := v["order"].(float64)
-			if v["enabled"] != true || !everyIs(v["every"], c.every) || v["window"] != HeadMaintenanceWindow || int(order) != 19 {
-				t.Errorf("schedules.library_scan = %v, want enabled, every %v, window %s, order 19", v, c.every, HeadMaintenanceWindow)
+			if v["enabled"] != true || !everyIs(v["every"], c.every) || v["window"] != configkeys.HeadMaintenanceWindow || int(order) != 19 {
+				t.Errorf("schedules.library_scan = %v, want enabled, every %v, window %s, order 19", v, c.every, configkeys.HeadMaintenanceWindow)
 			}
 			raw, _ := snap.Effective("modules.books.scan.periodic_enabled")
 			if string(raw) != map[bool]string{true: "true", false: "false"}[c.periodic] {

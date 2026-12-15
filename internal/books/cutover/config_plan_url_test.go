@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // A credential M2 cannot prove absent from a URL does not reach a staged
@@ -160,7 +162,7 @@ func TestConfigPlan_URLUserinfoUnprovenIsQuarantined(t *testing.T) {
 		{"redirect base with a bad escape", "oauth_redirect_base_url", "Joker0305", "https://batman:Joker0305%zz@bat.example.test"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			row, ok := Table().Row(tc.head)
+			row, ok := configkeys.Table().Row(tc.head)
 			if !ok || !row.URL {
 				t.Fatalf("%s is not a URL row of the table", tc.head)
 			}
@@ -330,7 +332,7 @@ func urlLeaves() []urlLeaf {
 				ft = ft.Elem()
 			}
 			switch {
-			case ft.Kind() == reflect.String && isURLName(tag):
+			case ft.Kind() == reflect.String && configkeys.IsURLName(tag):
 				out = append(out, urlLeaf{top: nextTop, segs: here, name: leafName(nextTop, here, isList), strList: isList})
 			case ft.Kind() == reflect.Struct:
 				next := here
@@ -341,7 +343,7 @@ func urlLeaves() []urlLeaf {
 			}
 		}
 	}
-	walk(reflect.TypeFor[headConfig](), "", nil)
+	walk(reflect.TypeFor[configkeys.HeadConfig](), "", nil)
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
 }
@@ -424,8 +426,8 @@ func TestConfigPlan_NoURLTypedKeyEscapesTheGuard(t *testing.T) {
 		t.Fatalf("only %d URL-named leaves found, the reflection walk is broken", len(leaves))
 	}
 	classI := func(l urlLeaf) bool {
-		row, ok := Table().Row(l.top)
-		return ok && row.Class == ClassInput
+		row, ok := configkeys.Table().Row(l.top)
+		return ok && row.Class == configkeys.ClassInput
 	}
 	var owned []string
 	for _, l := range leaves {
@@ -468,8 +470,8 @@ func TestConfigPlan_NoURLTypedKeyEscapesTheGuard(t *testing.T) {
 				// A dropped member (class x) is read by nothing and HEAD's codec has
 				// already folded its scalars into the class-i member that stays; its
 				// value is not kept, but it must not leak either.
-				leafRow, _ := Table().Row(l.name)
-				if row, _ := Table().Row(l.top); row.Class == ClassDropped || leafRow != nil && leafRow.Class == ClassDropped {
+				leafRow, _ := configkeys.Table().Row(l.name)
+				if row, _ := configkeys.Table().Row(l.top); row.Class == configkeys.ClassDropped || leafRow != nil && leafRow.Class == configkeys.ClassDropped {
 					requireNoLeakOnly(t, l.name, w)
 					continue
 				}
@@ -493,8 +495,8 @@ func itoa(i int) string {
 // anyone listing it.
 func TestRenameTable_URLRowsAreDerivedFromNames(t *testing.T) {
 	n := 0
-	for _, r := range Table().Rows {
-		if want := isURLName(lastSegment(r.Head)); r.URL != want {
+	for _, r := range configkeys.Table().Rows {
+		if want := configkeys.IsURLName(configkeys.LastSegment(r.Head)); r.URL != want {
 			t.Errorf("%s: URL = %v, want %v from its name", r.Head, r.URL, want)
 		}
 		if r.URL {
@@ -505,13 +507,13 @@ func TestRenameTable_URLRowsAreDerivedFromNames(t *testing.T) {
 		t.Errorf("%d URL rows, want at least the eight the golden pins", n)
 	}
 	for _, name := range []string{"url", "endpoint", "base_url", "smb_url", "otel_exporter_otlp_endpoint", "whisper_remote_url"} {
-		if !isURLName(name) {
-			t.Errorf("isURLName(%q) = false", name)
+		if !configkeys.IsURLName(name) {
+			t.Errorf("configkeys.IsURLName(%q) = false", name)
 		}
 	}
 	for _, name := range []string{"label", "urls", "curl", "endpoints", "hurl_count", ""} {
-		if isURLName(name) {
-			t.Errorf("isURLName(%q) = true", name)
+		if configkeys.IsURLName(name) {
+			t.Errorf("configkeys.IsURLName(%q) = true", name)
 		}
 	}
 }

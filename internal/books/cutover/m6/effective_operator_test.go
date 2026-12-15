@@ -21,7 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/integrations/notify/webhook"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 )
 
@@ -299,18 +299,18 @@ func TestEffectiveFromPassthrough_RigErrorFailsTheBoot(t *testing.T) {
 func TestOperatorURLPaths_AccountForEveryPassthroughRow(t *testing.T) {
 	secret := map[string]bool{}
 	var paths []string
-	for _, row := range cutover.Table().Rows {
+	for _, row := range configkeys.Table().Rows {
 		for _, tg := range row.Targets {
 			switch {
-			case tg.Kind == cutover.TargetSecret && tg.Passthrough:
+			case tg.Kind == configkeys.TargetSecret && tg.Passthrough:
 				// A credential is never an overlay URL.
 				secret[tg.Path] = true
-			case tg.Kind == cutover.TargetPassthrough:
+			case tg.Kind == configkeys.TargetPassthrough:
 				paths = append(paths, tg.Path)
 			}
 		}
 	}
-	for _, b := range cutover.ConfigEnvBindings() {
+	for _, b := range configkeys.ConfigEnvBindings() {
 		if !secret[string(b.Path)] {
 			paths = append(paths, string(b.Path))
 		}
@@ -343,7 +343,7 @@ func TestOperatorURLPaths_AreRealPassthroughPaths(t *testing.T) {
 		t.Fatalf("%d paths in the two tables, want the 2 mapped and 4 not-URL ones", len(all))
 	}
 	for _, p := range all {
-		if !cutover.ConfigPassthrough(p) {
+		if !configkeys.ConfigPassthrough(p) {
 			t.Errorf("%s is not a passthrough path", p)
 		}
 	}
@@ -437,14 +437,14 @@ func TestOperatorURLPaths_FieldsAreAdapterSettings(t *testing.T) {
 		t.Fatalf("the reflected Settings look wrong: %v", settings)
 	}
 	var paths []config.Path
-	for _, row := range cutover.Table().Rows {
+	for _, row := range configkeys.Table().Rows {
 		for _, tg := range row.Targets {
-			if tg.Kind == cutover.TargetPassthrough || tg.Kind == cutover.TargetSecret && tg.Passthrough {
+			if tg.Kind == configkeys.TargetPassthrough || tg.Kind == configkeys.TargetSecret && tg.Passthrough {
 				paths = append(paths, config.Path(tg.Path))
 			}
 		}
 	}
-	for _, b := range cutover.ConfigEnvBindings() {
+	for _, b := range configkeys.ConfigEnvBindings() {
 		paths = append(paths, b.Path)
 	}
 	checked := 0

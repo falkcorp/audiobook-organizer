@@ -1,7 +1,7 @@
-// file: internal/books/cutover/head_bind_test.go
+// file: internal/books/configkeys/head_bind_test.go
 // guid: e33ae35e-b405-4f99-aeba-3cf8ac6c0168
 
-package cutover
+package configkeys
 
 import (
 	"encoding/json"
@@ -94,7 +94,7 @@ func resolveKey(t reflect.Type, key string) bool {
 	return false
 }
 
-// providerBaseURLBindings are the four bound keys that are not headConfig
+// providerBaseURLBindings are the four bound keys that are not HeadConfig
 // tags: HEAD binds <provider>_base_url so the environment can backfill
 // MetadataSource.BaseURL of the source with that id (configFromViper), not a
 // top-level Config field. They are listed, not hidden: anything else
@@ -104,17 +104,17 @@ var providerBaseURLBindings = []string{"audible_base_url", "openlibrary_base_url
 func TestHeadBindingsFieldsAreHeadConfigTags(t *testing.T) {
 	var unresolved []string
 	for _, b := range headBindings {
-		if !resolveKey(reflect.TypeFor[headConfig](), b.Field) {
+		if !resolveKey(reflect.TypeFor[HeadConfig](), b.Field) {
 			unresolved = append(unresolved, b.Field)
 		}
 	}
 	if !slices.Equal(unresolved, providerBaseURLBindings) {
-		t.Fatalf("bound Field(s) that are not a json or mapstructure tag of headConfig: %v, want exactly %v", unresolved, providerBaseURLBindings)
+		t.Fatalf("bound Field(s) that are not a json or mapstructure tag of HeadConfig: %v, want exactly %v", unresolved, providerBaseURLBindings)
 	}
 }
 
 func TestResolveKeyNested(t *testing.T) {
-	typ := reflect.TypeFor[headConfig]()
+	typ := reflect.TypeFor[HeadConfig]()
 	for _, k := range []string{"root_dir", "embedding.base_url", "metadata_fetch.negative_ttl_days.google", "scheduled.library_scan.enabled"} {
 		if !resolveKey(typ, k) {
 			t.Errorf("%q should resolve", k)
@@ -156,7 +156,7 @@ func TestHeadEnvConstants(t *testing.T) {
 }
 
 func TestHeadDefaultsFile(t *testing.T) {
-	data, err := os.ReadFile("testdata/head_defaults.json")
+	data, err := os.ReadFile("../cutover/testdata/head_defaults.json")
 	if err != nil {
 		t.Fatal(err)
 	}

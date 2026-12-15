@@ -18,6 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
@@ -328,7 +329,7 @@ type SecretMeta interface {
 // would keep that line in the file, and its retired-name warning, forever.
 func NewGapFillHolder(sec SecretMeta, legacy storage.Reader, effective func(ctx context.Context, p config.Path) (json.RawMessage, error)) GapFillHolder {
 	return func(ctx context.Context, key string) (bool, error) {
-		row, ok := Table().Row(key)
+		row, ok := configkeys.Table().Row(key)
 		if !ok || len(row.Targets) == 0 {
 			return false, fmt.Errorf("%w: %s is not a gap-fill key", errConfigStep, key)
 		}

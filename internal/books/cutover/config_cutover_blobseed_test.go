@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
@@ -70,7 +71,7 @@ func TestConfigCutover_BlobLacksAViperKey(t *testing.T) {
 		{"log_level", "log_level: debug", "debug", "warn"},
 	} {
 		t.Run(c.key, func(t *testing.T) {
-			row, ok := Table().Row(c.key)
+			row, ok := configkeys.Table().Row(c.key)
 			if !ok || len(row.Targets) == 0 {
 				t.Fatalf("no table row for %s", c.key)
 			}
@@ -146,7 +147,7 @@ func TestConfigCutover_BlobLacksAViperKey_DefaultsAreStagedForTheRegistryToSkip(
 		{"playlist_dir at the flag default", "playlist_dir", "playlist_dir: playlists", "playlists"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			row, _ := Table().Row(c.key)
+			row, _ := configkeys.Table().Row(c.key)
 			path := row.Targets[0].Path
 			r := newRig(t, "stage1", mutateBlob(func(tree map[string]any) { delete(tree, c.key) }), withFile(c.file+"\n"))
 			snap, err := r.run(t)
@@ -170,7 +171,7 @@ func TestConfigCutover_BlobLacksAViperKey_DefaultsAreStagedForTheRegistryToSkip(
 // recorded default) is no default and is stored, as a blob member of 10 would be.
 func TestConfigCutover_BlobLacksAViperKey_APinSurvivesWhereTheHostDefaultDiffers(t *testing.T) {
 	pinHostCPUs(t, 4)
-	row, _ := Table().Row("concurrent_scans")
+	row, _ := configkeys.Table().Row("concurrent_scans")
 	path := row.Targets[0].Path
 	r := newRig(t, "stage1", mutateBlob(func(tree map[string]any) { delete(tree, "concurrent_scans") }), withFile("concurrent_scans: 10\n"))
 	snap, err := r.run(t)
@@ -195,7 +196,7 @@ func TestConfigCutover_BlobLacksAViperKey_ValuesAreCastLikeViper(t *testing.T) {
 		{"log_level", "log_level: 7", "7"},
 	} {
 		t.Run(fmt.Sprintf("%s %s", c.key, c.file), func(t *testing.T) {
-			row, _ := Table().Row(c.key)
+			row, _ := configkeys.Table().Row(c.key)
 			path := row.Targets[0].Path
 			r := newRig(t, "stage1", mutateBlob(func(tree map[string]any) { delete(tree, c.key) }), withFile(c.file+"\n"))
 			snap, err := r.run(t)

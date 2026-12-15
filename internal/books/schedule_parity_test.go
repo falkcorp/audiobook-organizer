@@ -29,6 +29,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
@@ -52,7 +53,7 @@ import (
 // scheduler (the taskstest/schedule harness) over one stub definition per
 // books.ScheduledKinds() kind, each carrying NewSchedules' schedule. Both read
 // one HEAD-shaped config per row: HEAD reads it as config.AppConfig, and core
-// reads what M2 makes of it (cutover.Table's rows through cutover.Convert),
+// reads what M2 makes of it (configkeys.Table's rows through configkeys.Convert),
 // plus schedulerDefaults() for the keys HEAD had no setting for. A step is one
 // instant; at each, the two must enqueue the same kinds with the same triggers,
 // open the window with the same members in the same order, and leave every
@@ -189,7 +190,7 @@ type coreView struct {
 }
 
 // coreViewOf converts head the way M2 does: every key target of the rename
-// table that names a schedule key or a gate input takes cutover.Convert of
+// table that names a schedule key or a gate input takes configkeys.Convert of
 // the row's HEAD value. A schedule key no row names is one of the keys HEAD
 // had no setting for and takes schedulerDefaults(); a gate input no row names
 // fails the test.
@@ -204,9 +205,9 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		want[string(p)] = true
 	}
 	v := coreView{schedules: map[string]tasks.ScheduleConfig{}, inputs: map[config.Path]json.RawMessage{}}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetKey || !want[tg.Path] {
+			if tg.Kind != configkeys.TargetKey || !want[tg.Path] {
 				continue
 			}
 			hv, ok := treeAt(tree, r.Head)
@@ -217,7 +218,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, _, err := cutover.Convert(tg, in)
+			out, _, err := configkeys.Convert(tg, in)
 			if err != nil {
 				t.Fatalf("convert %s -> %s: %v", r.Head, tg.Path, err)
 			}
@@ -1029,9 +1030,9 @@ func toggles(t testing.TB, c hconfig.Config, on bool) map[string]any {
 	for _, p := range scheduleGateInputs {
 		gate[string(p)] = true
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetKey || !gate[tg.Path] {
+			if tg.Kind != configkeys.TargetKey || !gate[tg.Path] {
 				continue
 			}
 			if v, ok := treeAt(tree, r.Head); ok {

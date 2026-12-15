@@ -400,7 +400,7 @@ func TestFrozenDecoders_CoverHEADFields(t *testing.T) {
 		head, frozen reflect.Type
 		lossy        []string
 	}{
-		{"ai_endpoints", reflect.TypeFor[config.AIEndpoint](), reflect.TypeFor[headAIEndpoint](), nil},
+		{"ai_endpoints", reflect.TypeFor[config.AIEndpoint](), reflect.TypeFor[HeadAIEndpoint](), nil},
 		{"metadata_sources", reflect.TypeFor[config.MetadataSource](), reflect.TypeFor[headMetadataSource](), metadataSourceLossy},
 		{"path_aliases", reflect.TypeFor[config.PathAlias](), reflect.TypeFor[headPathAlias](), nil},
 		{"itunes.path_mappings", reflect.TypeFor[config.ITunesPathMap](), reflect.TypeFor[headPathMap](), nil},

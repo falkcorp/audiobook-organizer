@@ -12,12 +12,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
 
 // RefuseRetiredOperatorSettings refuses a boot while the host still sets an
-// operator-layer setting the flip stopped reading (cutover.RefusedOperatorPaths):
+// operator-layer setting the flip stopped reading (configkeys.RefusedOperatorPaths):
 // the old openai path integrations.ai.openai.base_url and any
 // integrations.metadata.<source id>.credentials.<k>, by their canonical env name
 // or as a key of the operator file.
@@ -39,7 +39,7 @@ import (
 func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 	type use struct{ what, why string }
 	var uses []use
-	rules := cutover.RefusedOperatorPaths()
+	rules := configkeys.RefusedOperatorPaths()
 	for _, kv := range environ {
 		name, value, ok := strings.Cut(kv, "=")
 		if !ok || value == "" {

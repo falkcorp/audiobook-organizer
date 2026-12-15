@@ -23,6 +23,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
@@ -217,27 +218,27 @@ type tableImporter struct {
 func newTableImporter(real config.Importer, target rowStore) *tableImporter {
 	ti := &tableImporter{real: real, target: target, registry: map[string]bool{"core.auth.mode": true, "core.http.basic_gate.enabled": true},
 		allowed: map[string]bool{}, defaults: map[string]json.RawMessage{}}
-	for _, r := range Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		for _, t := range r.Targets {
 			switch t.Kind {
-			case TargetKey:
-				if !isConcretePath(t.Path) || strings.HasSuffix(t.Path, ".*") {
+			case configkeys.TargetKey:
+				if !configkeys.IsConcretePath(t.Path) || strings.HasSuffix(t.Path, ".*") {
 					continue
 				}
 				ti.allowed[t.Path] = true
 				if def, ok := headDefault(r.Head); ok && !r.Container {
 					if raw, err := json.Marshal(def); err == nil {
-						if out, _, err := Convert(t, raw); err == nil {
+						if out, _, err := configkeys.Convert(t, raw); err == nil {
 							ti.defaults[t.Path] = out
 						}
 					}
 				}
-			case TargetMember:
+			case configkeys.TargetMember:
 				// Core registers the map, not its members. Its default declares
 				// the nightly window (core/kernel core_schedule_defaults.go).
 				ti.allowed[t.Map] = true
 				ti.defaults[t.Map] = json.RawMessage(coreWindowsDefault)
-			case TargetEntry, TargetFold:
+			case configkeys.TargetEntry, configkeys.TargetFold:
 				ti.allowed[t.List] = true
 				ti.defaults[t.List] = json.RawMessage(`[]`)
 			}

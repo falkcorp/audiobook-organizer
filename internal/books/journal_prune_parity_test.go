@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	mlog "github.com/falkcorp/mediacore/log"
@@ -43,7 +43,7 @@ type journalPruneGolden struct {
 	// Every is HEAD's fixed interval (TaskDefinition.GetInterval).
 	Every string `json:"every"`
 	// Window and Order are HEAD's maintenance window and the task's position
-	// in its order (cutover.HeadMaintenanceWindow, HeadMaintenanceOrder).
+	// in its order (configkeys.HeadMaintenanceWindow, HeadMaintenanceOrder).
 	Window string `json:"window"`
 	Order  int    `json:"order"`
 	// DefaultPruneInWindow is HEAD's shipped maintenance.purge_old_logs.
@@ -76,7 +76,7 @@ type journalPruneStep struct {
 }
 
 // m2Converted is the core value M2 writes at target for HEAD path head of c
-// (cutover.Convert over the rename-table row's target), decoded into out.
+// (configkeys.Convert over the rename-table row's target), decoded into out.
 // It refuses a log_retention_days of 0: M2's effective-tree step drops a
 // stored 0 (HEAD's own load turns it into the default, log_retention.go), so
 // Convert alone would report a 0 that M2 never writes. A config HEAD loaded
@@ -86,12 +86,12 @@ func m2Converted(t *testing.T, c hconfig.Config, head, target string, out any) {
 	if head == "log_retention_days" && c.LogRetentionDays == 0 {
 		t.Fatalf("log_retention_days 0 is no loaded HEAD value (HEAD resolves it to %d); set that instead", mlog.DefaultLogRetentionDays)
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range configkeys.Table().Rows {
 		if r.Head != head {
 			continue
 		}
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetKey || tg.Path != target {
+			if tg.Kind != configkeys.TargetKey || tg.Path != target {
 				continue
 			}
 			hv, ok := treeAt(headTree(t, c), head)
@@ -102,7 +102,7 @@ func m2Converted(t *testing.T, c hconfig.Config, head, target string, out any) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			v, _, err := cutover.Convert(tg, in)
+			v, _, err := configkeys.Convert(tg, in)
 			if err != nil {
 				t.Fatalf("convert %s -> %s: %v", head, target, err)
 			}
@@ -127,7 +127,7 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 	if !ok || target.Dropped {
 		t.Fatalf("%s has no kind after the cutover", task)
 	}
-	order, ok := cutover.HeadMaintenanceOrder(task)
+	order, ok := configkeys.HeadMaintenanceOrder(task)
 	if !ok {
 		t.Fatalf("%s is not in HEAD's maintenance order", task)
 	}
@@ -139,7 +139,7 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 			"guid":      "aa45f737-95e4-4577-a4dc-3033e53b5730",
 			"generated": "go test ./internal/books -run TestJournalPruneParity_HeadGolden -update-journal-prune",
 		},
-		Kind: target.Kind, Window: cutover.HeadMaintenanceWindow, Order: order,
+		Kind: target.Kind, Window: configkeys.HeadMaintenanceWindow, Order: order,
 		DefaultPruneInWindow: shipped.Maintenance.PurgeOldLogs, ZoneOffset: offset,
 	}
 
