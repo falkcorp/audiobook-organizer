@@ -1147,7 +1147,8 @@ func (db *DB) writeMarker(ctx context.Context) error {
 }
 
 // freshInstall is §5S.4 step 6 on an empty store: ONE batch with the marker,
-// the store generation, every owner's stamp at the build's level, the applied
+// the store generation, every owner's stamp at the build's level (and a
+// LegacyGuard's projection rows at it), the applied
 // records below each owner's lowest Seed step, `done` for every registered
 // data migration and every step a declared floor's Requires names, and the
 // claim ledger; then the sidecars.
@@ -1207,6 +1208,23 @@ func (db *DB) freshInstall(ctx context.Context) (err error) {
 	}
 	if err := db.stageLedgers(b, now, true); err != nil {
 		return err
+	}
+	// The legacy projection rows say the level the batch stamps, as a level
+	// step's batch does (levels.go): without them a store installed at a
+	// raised level carries no stamp row, and the app's own open-time repair
+	// (books: HEAD's absent-stamp rule) would write the pre-guard value, so a
+	// checkpoint or a backup archive, which carry no sidecar, would read as a
+	// store every pre-guard build opens.
+	for _, o := range sortedInfos(db.owners) {
+		g := o.spec.LegacyGuard
+		if g == nil {
+			continue
+		}
+		lr, _ := db.Legacy(o.owner)
+		b.Bind(lr)
+		if err := g.Stage(ctx, lr, b, g.projection(st.supported[o.levelOwner()]), false); err != nil {
+			return fmt.Errorf("storage: fresh install: %s's legacy projection: %w", o.owner, err)
+		}
 	}
 	// The sidecars lead the stamps (machine 2, I3): a kill between the two must
 	// never leave a committed stamp above its sidecar, because an older build

@@ -5,6 +5,7 @@ package books
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -141,6 +142,16 @@ func TestFreshInstallPostFloorBootsTwice(t *testing.T) {
 		require.NoError(t, a.Close(t.Context()))
 		Release(mod)
 	}
+	// The install batch stamps the legacy projection at the raised value, so
+	// the store's own rows (all a checkpoint or a backup archive carries)
+	// refuse every pre-guard build, and the open-time repair never writes
+	// HEAD's absent-stamp value 1 over a store installed past the floor.
+	var row database.UserPreference
+	require.NoError(t, json.Unmarshal([]byte(rawKVs(t, dbPath)["preference:storage_format"]), &row), "no storage_format stamp row")
+	require.NotNil(t, row.Value)
+	var dv database.DatabaseVersion
+	require.NoError(t, json.Unmarshal([]byte(*row.Value), &dv))
+	require.Equal(t, 2, dv.Version, "a fresh install's storage_format stamp")
 }
 
 func errorsAsFloor(err error) (*storage.ErrUpgradeFloor, bool) {
