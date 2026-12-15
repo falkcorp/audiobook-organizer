@@ -7,9 +7,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
@@ -17,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
 	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/backup/journal"
@@ -88,18 +89,17 @@ func (s slotStager) Stage(_ context.Context, in restorejournal.Intent) error {
 // and the rest (<yyyymmdd>_<hhmmss>.tar.gz).
 var archiveName = regexp.MustCompile(`^(.*_)(\d{8}_\d{6}\.tar(\.gz|\.zst)?)$`)
 
-// restoreOfflineWithCoreExtractor is restoreOffline with the app's own
-// archive extractor left unset, so storage restore-offline --archive reads the
-// archive through core's backup.ExtractStore (the R2 behaviour), not HEAD's.
-func restoreOfflineWithCoreExtractor(t *testing.T, work string, args ...string) string {
+// restoreOfflineErr runs storage restore-offline over the fixture copy at work
+// with core's archive extractor and returns its error.
+func restoreOfflineErr(t *testing.T, work string, args ...string) error {
 	t.Helper()
-	stateDir := filepath.Join(work, "state")
+	stateDir := r2StoreState(work)
 	opts := app.Options{
 		AppID:             AppID,
 		Version:           telemetry.Version(),
 		StateDir:          stateDir,
-		Env:               []string{storagePathEnv + "=" + storeDB(work)},
-		StorageStateFiles: StateFiles(stateDir, storeDB(work)),
+		Env:               []string{storagePathEnv + "=" + r2StoreDB(work)},
+		StorageStateFiles: StateFiles(stateDir, r2StoreDB(work)),
 		R1BeforeSwap:      database.DiscardHNSWCleanStop,
 		StorageFS:         storage.FS{},
 	}
@@ -108,146 +108,79 @@ func restoreOfflineWithCoreExtractor(t *testing.T, work string, args ...string) 
 			continue
 		}
 		var out bytes.Buffer
-		require.NoError(t, cmd.Run(t.Context(), args, &out), "storage restore-offline %v: %s", args, out.String())
-		return out.String()
+		err := cmd.Run(t.Context(), args, &out)
+		t.Logf("storage restore-offline %v: %s", args, out.String())
+		return err
 	}
 	t.Fatal("app.OfflineCommands has no storage restore-offline")
-	return ""
+	return nil
 }
 
-// stageWithCore stages archive (a legacy-abo/0 file) in work's state directory
-// through core's backup Service, as a foreign restore, and returns the intent's
-// ID. Everything a kernel will wire at F8-04 is stood in for here: the keyring
-// is empty, the stager writes the slot, and the HNSW clean-stop marker of the
-// store being replaced is discarded first, as books' own stager does.
-func stageWithCore(t *testing.T, work, archive string) string {
-	t.Helper()
-	m := archiveName.FindStringSubmatch(filepath.Base(archive))
-	require.NotNil(t, m, "archive name %q", filepath.Base(archive))
-	stateDir := filepath.Join(work, "state")
-	var staged restorejournal.Intent
-	build, err := app.BinaryID(app.Options{Version: telemetry.Version()})
+// TestRestoreBelowUpgradeFloorRefusedAtStaging (R3-02 I-floor-3; 05-backup
+// §5B.3.4 step 4): an archive of a pre-R2 store (HEAD's own archive of the R0
+// corpus, a legacy-abo/0 file) is refused by the upgrade floor before anything
+// is extracted, whether staged through books' stager or restored offline, and
+// the refusal names the release to install first. The live store, a store past
+// the floor, is left as it was and the swap slot stays empty.
+func TestRestoreBelowUpgradeFloorRefusedAtStaging(t *testing.T) {
+	r0 := copyR0Corpus(t)
+	info, err := legacybackup.CreateBackup(storeDB(r0), "pebble", legacybackup.BackupConfig{BackupDir: t.TempDir(), MaxBackups: 1})
 	require.NoError(t, err)
-	owners := []storage.OwnerSpec{{Owner: database.BooksOwner, Enabled: true, Spec: database.BooksSpec(nil)}}
-	svc, err := corebackup.New(corebackup.Options{
-		AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: build,
-		Prefix: m[1], Dir: filepath.Dir(archive), StateDir: stateDir, DBPath: storeDB(work),
-		Owners: owners, Keyring: legacyKeys{}, Markers: legacyMarkers{}, Stager: slotStager{stateDir: stateDir, staged: &staged},
-		Settings:  legacySettings,
-		Inspector: &corebackup.StorageInspector{Base: storage.OpenOptions{Owners: owners, Build: build}},
-	})
-	require.NoError(t, err)
+	archive := info.Path
 
-	list, err := svc.List(t.Context())
-	require.NoError(t, err)
-	require.Len(t, list, 1, "the backup directory holds the one archive")
-	require.Equal(t, corebackup.FormatLegacyABO, list[0].Format)
-	require.Equal(t, corebackup.PreProvenance, list[0].Provenance)
-	require.True(t, strings.HasPrefix(string(list[0].ID), corebackup.LegacyIDPrefix))
-
-	// A legacy archive predates provenance: restoring one is a foreign restore.
-	ctx := corebackup.WithRestoreProof(t.Context(), corebackup.RestoreProof{Owner: true, Admin: true})
-	_, err = svc.StageRestore(ctx, list[0].ID, corebackup.RestoreOptions{})
-	require.ErrorIs(t, err, corebackup.ErrForeignArchive, "a legacy archive staged without Foreign")
-	require.NoError(t, database.DiscardHNSWCleanStop(storeDB(work)))
-	pr, err := svc.StageRestore(ctx, list[0].ID, corebackup.RestoreOptions{Foreign: true})
-	require.NoError(t, err)
-	require.Equal(t, list[0].ID, pr.ArchiveID)
-	require.Equal(t, build, pr.StagedByBuild)
-	require.NotEmpty(t, pr.Warnings, "a legacy archive restored without --gap-fill's file warns (DATA-15)")
-
-	st, err := restorejournal.ReadSlot(vfs.Default, stateDir)
-	require.NoError(t, err)
-	require.True(t, st.Busy(), "nothing staged in the one slot")
-	require.NotNil(t, st.Pending)
-	require.Equal(t, st.Pending.ID, staged.ID, "the slot holds the intent the stager was handed")
-	require.Equal(t, uint64(legacyJournalHead), staged.OutgoingSeq, "the staged intent carries the live journal head")
-	return st.Pending.ID
-}
-
-// TestLegacyArchiveRestoreThenMigrate, the staging half: HEAD's own archive of
-// the corpus (a legacy-abo/0 file with its .sha256 sidecar, made by
-// backup.CreateBackup), after an upgrade boot and a marker row changed the
-// corpus copy, is restored both ways and the restore is undone: staged through
-// core's Service and applied by the next boot's swap, and offline through
-// storage restore-offline --archive with core's extractor. Each restores the
-// corpus' rows byte for byte (the marker is gone), and the boot after it takes
-// its own pre-migration checkpoint when any step runs (05-storage §5S.3.12),
-// whose store copy is the restored rows. No cutover step is registered at this
-// row's wave, so nothing is asserted about migrated families (F8-04).
-func TestLegacyArchiveRestoreThenMigrate(t *testing.T) {
-	if testing.Short() {
-		t.Skip("boots the composition twice per corpus (extraction-gates r2-cutover-suite)")
+	refused := func(t *testing.T, err error) {
+		t.Helper()
+		var floor *storage.ErrUpgradeFloor
+		require.ErrorAs(t, err, &floor, "the pre-R2 archive was not refused by the upgrade floor")
+		require.Equal(t, "v0.233.0", floor.InstallFirst)
 	}
-	forEachCorpus(t, func(t *testing.T, c corpus) {
-		if c.name == "shaped" {
-			t.Skip("the shaped store is a size fixture; the staging half reads r0 and prefreeze-written")
-		}
-		pristine := copyCorpus(t, c)
-		archive := legacyArchive(t, pristine)
-		pre := scanStore(t, storeDB(pristine), wholeStore())
+	unchanged := func(t *testing.T, work string, before map[string]string) {
+		t.Helper()
+		require.Equal(t, before, rawKVs(t, r2StoreDB(work)), "the refused restore changed the live store")
+		st, err := restorejournal.ReadSlot(vfs.Default, r2StoreState(work))
+		require.NoError(t, err)
+		require.False(t, st.Busy(), "the refused restore was staged: %+v", st)
+	}
 
-		// migratingBoot is the boot that follows a restore: it applies any staged
-		// swap before the store opens, then migrates the restored store behind its
-		// own pre-migration checkpoint when a step runs (05-storage §5S.3.12),
-		// whose store copy must be the corpus' rows.
-		migratingBoot := func(t *testing.T, work string) {
-			had := checkpoints(t, work)
-			edit, opt := cutoverBootConfig(t, work)
-			r := runComposedIn(t, filepath.Join(work, "state"), edit, nil, opt, nil)
-			steps := registeredCutoverSteps(t, r.composed.mod.Manifest())
-			require.NoError(t, r.stop())
-			cp, problem := upgradeCheckpoint(len(steps), had, checkpoints(t, work))
-			require.Empty(t, problem)
-			if cp == "" {
-				t.Log("the boot took no checkpoint: no step or legacy migration to run on this corpus")
-				return
-			}
-			copyOf := scanStore(t, filepath.Join(work, "db", ".mediacore-checkpoints", cp, "db"), wholeStore())
-			requireNoProblems(t, "the pre-migration checkpoint of the restored store", drillProblems(pre, copyOf, c.wrote))
-		}
-
-		t.Run("offline", func(t *testing.T) {
-			work := copyCorpus(t, c)
-			upgradeAndMark(t, work)
-			out := restoreOfflineWithCoreExtractor(t, work, "--archive", archive, "--accept-loss")
-			require.Contains(t, out, "--gap-fill", "the offline restore of a legacy archive warns what migrates empty without it")
-			restored := scanStore(t, storeDB(work), wholeStore())
-			requireNoProblems(t, "the offline-restored store", drillProblems(pre, restored, c.wrote))
-			migratingBoot(t, work)
+	t.Run("staged through books' stager", func(t *testing.T) {
+		work := copyR2Store(t)
+		before := rawKVs(t, r2StoreDB(work))
+		m := archiveName.FindStringSubmatch(filepath.Base(archive))
+		require.NotNil(t, m, "archive name %q", filepath.Base(archive))
+		build, err := app.BinaryID(app.Options{Version: telemetry.Version()})
+		require.NoError(t, err)
+		owners := flipOwners()
+		dir := filepath.Dir(archive)
+		var in restorejournal.Intent
+		svc, err := corebackup.New(corebackup.Options{
+			AppID: AppID, AppVersion: telemetry.Version(), CoreVersion: "test", BuildID: build,
+			Prefix: m[1], Dir: dir, StateDir: r2StoreState(work), DBPath: r2StoreDB(work),
+			Owners: owners, Keyring: legacyKeys{}, Markers: legacyMarkers{},
+			Stager:    slotStager{stateDir: r2StoreState(work), staged: &in},
+			Settings:  legacySettings,
+			Inspector: &corebackup.StorageInspector{Base: storage.OpenOptions{Owners: owners, Build: build}},
 		})
-		stagedHalf := func(t *testing.T, stage func(t *testing.T, work, archive string) string) {
-			work := copyCorpus(t, c)
-			upgradeAndMark(t, work)
-			id := stage(t, work, archive)
-
-			// Extracted: the staged store is the corpus' rows, and the live store
-			// was not written.
-			staged := scanStore(t, filepath.Join(restorejournal.StagingDir(storeDB(work), id), "db"), wholeStore())
-			requireNoProblems(t, "the staged store", drillProblems(pre, staged, c.wrote))
-
-			// The next boot applies the swap before the store opens, then migrates.
-			migratingBoot(t, work)
-			var journalSteps []string
-			for _, rec := range journalOf(t, filepath.Join(work, "state"), id) {
-				journalSteps = append(journalSteps, rec.Step)
-			}
-			require.Contains(t, journalSteps, "swapped", "journal %v", journalSteps)
-			require.NotContains(t, journalSteps, "rejected", "journal %v", journalSteps)
-			st, err := restorejournal.ReadSlot(vfs.Default, filepath.Join(work, "state"))
-			require.NoError(t, err)
-			require.False(t, st.Busy(), "slot after the applying boot = %+v", st)
-			// The boot's own writes differ from the corpus, so the live store is
-			// not compared row for row; the marker row of the replaced store is gone.
-			live := scanStore(t, storeDB(work), wholeStore())
-			for k, v := range live.rows {
-				require.NotContains(t, string(v), drillMarker, "the marker written after the upgrade survived the swap (%s)", k)
-			}
+		require.NoError(t, err)
+		st := coreRestoreStager{svc: svc, dir: dir, dbPath: r2StoreDB(work), restart: func(string) {}}
+		marked := 0
+		_, err = st.StageRestore(ownerProof(t.Context()), dir, filepath.Base(archive), true, "user:alfred", func() { marked++ })
+		refused(t, err)
+		require.Zero(t, marked, "a refused restore marked the HNSW store diverged")
+		require.Empty(t, in.ID, "the stager was handed an intent")
+		entries, err := os.ReadDir(filepath.Dir(r2StoreDB(work)))
+		require.NoError(t, err)
+		for _, e := range entries {
+			require.NotContains(t, e.Name(), "restore-staging", "the refused restore left an extraction")
 		}
-		// Staged through core's Service directly, and through books' stager over
-		// it (core_restore_stager.go), the one the fold installs: the staged
-		// store and the boot that applies the swap and migrates it are the same.
-		t.Run("staged", func(t *testing.T) { stagedHalf(t, stageWithCore) })
-		t.Run("staged through books' stager", func(t *testing.T) { stagedHalf(t, stageWithBooksCoreStager) })
+		unchanged(t, work, before)
+	})
+
+	t.Run("offline", func(t *testing.T) {
+		work := copyR2Store(t)
+		before := rawKVs(t, r2StoreDB(work))
+		err := restoreOfflineErr(t, work, "--archive", archive, "--accept-loss")
+		refused(t, err)
+		require.Contains(t, err.Error(), "install v0.233.0 first")
+		unchanged(t, work, before)
 	})
 }

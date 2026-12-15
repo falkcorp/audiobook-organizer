@@ -20,11 +20,9 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
-	"github.com/falkcorp/mediacore/storage"
 )
 
 // The identity stage of the R2-shaped store. The R2 cutover moved every identity
@@ -175,12 +173,9 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 		c := bootComposedWith(t, false, r2StoreState(store), edit, nil, opt,
 			func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 		// The upgrade work the repairs hook does at start (booksModule.startRepairs):
-		// the gap-fill strip, then RunBootRepairs (the open-time repairs and the
-		// opv3 reconcile). Inside the clock and before the diff, so the upgrade
-		// boot holds it and shapedR2StageFindings sees what it writes. The strip
-		// either runs or is refused for the one reason the fixture is known to
-		// give it, and the boot record names which (shapedR2RunStrip).
-		strip := shapedR2RunStrip(t, c.mod, store)
+		// RunBootRepairs (the open-time repairs and the opv3 reconcile). Inside the
+		// clock and before the diff, so the upgrade boot holds it and
+		// shapedR2StageFindings sees what it writes.
 		require.NoError(t, c.store.RunBootRepairs(t.Context()))
 		built := time.Since(start).Seconds()
 		phases := shapedR2BootPhases(t, c.app)
@@ -190,7 +185,7 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 		admin := tap.adminHandle()
 		require.NotNil(t, admin, "core handed books no Admin handle")
 		rep = mintShapedR2Keys(t, admin, p1, target)
-		rep.UpgradeBoot = &shapedR2Boot{Name: shapedR2UpgradeBootName, MeasuredTo: shapedR2UpgradeMeasuredTo, Seconds: built, Phases: phases, GapFillStrip: strip}
+		rep.UpgradeBoot = &shapedR2Boot{Name: shapedR2UpgradeBootName, MeasuredTo: shapedR2UpgradeMeasuredTo, Seconds: built, Phases: phases}
 	})
 	if t.Failed() {
 		t.FailNow()
@@ -415,62 +410,6 @@ func shapedR2EpochRow(t *testing.T, dir string) []byte {
 	return bytes.Clone(v)
 }
 
-// shapedR2StripFixtureLacks is what the store would need for the gap-fill strip
-// to run in the upgrade boot. The strip writes config.yaml only once the latest
-// checkpoint (the one <db>.migration-checkpoint names) holds the file byte for
-// byte (checkpointGuard). testdata/r2store keeps neither the pointer nor the
-// checkpoint the R2 build's upgrade took (r2StoreKept drops them), and this
-// build takes none of its own on the fixture: its migration plan is empty (M3 to
-// M6 are topped-up done records), so storage.Prepare has nothing to checkpoint
-// for. Filed in TODO.md as R2-SHAPED-STRIP-NOT-EXERCISED.
-const shapedR2StripFixtureLacks = "the R2 upgrade's checkpoint pointer and its pre-migration checkpoint holding config.yaml (testdata/r2store keeps neither), and this build takes no checkpoint of its own on the fixture because its migration plan is empty"
-
-// shapedR2RunStrip runs the gap-fill strip as the repairs hook does
-// (booksModule.stripGapFill) and returns what it did. The store must be one the
-// strip applies to (the flip declared, the Facade bound, the storage admin
-// attached, M2a committed), or stripGapFill returns nil having done nothing and
-// the record would claim a run that did not happen. The one failure accepted is
-// the checkpoint guard's refusal with no checkpoint pointer at all, which is what
-// the fixture gives it (shapedR2StripFixtureLacks); the record then says the
-// strip was not exercised, in its own field, and the boot-time test and the
-// driver's summary repeat it. Any other failure is red: in serve it would leave
-// the boot degraded, and a gate that passes over a degraded boot measures a boot
-// production would not accept.
-func shapedR2RunStrip(t *testing.T, mod *booksModule, dir string) *shapedR2Strip {
-	t.Helper()
-	require.True(t, mod.declaresFlip(), "the upgrade boot does not declare the flip: the strip would not run")
-	require.NotNil(t, mod.gapFillIn.Load(), "the upgrade boot bound no Facade: the strip would not run")
-	admin := mod.storageAdmin.Load()
-	require.NotNil(t, admin, "the upgrade boot attached no storage admin: the strip would not run")
-	done, err := admin.DataMigrationDone(t.Context(), flipshape.ConfigCutoverID)
-	require.NoError(t, err)
-	require.True(t, done, "M2a has not committed on the store: the strip would not run, and the store is not R2-shaped")
-
-	abs, err := filepath.Abs(r2StoreDB(dir))
-	require.NoError(t, err)
-	cfg := gapFillPath(abs)
-	before, err := os.ReadFile(cfg)
-	require.NoError(t, err, "the store holds no config.yaml beside the database")
-	cps, err := storage.CheckpointsOf(storage.FS{}, abs, "", nil)
-	require.NoError(t, err)
-	_, pointer, err := cps.Latest()
-	require.NoError(t, err)
-
-	stripErr := mod.stripGapFill(t.Context())
-	after, err := os.ReadFile(cfg)
-	require.NoError(t, err)
-	switch {
-	case stripErr == nil && bytes.Equal(before, after):
-		return &shapedR2Strip{Exercised: true, Result: "ran: config.yaml held nothing to strip"}
-	case stripErr == nil:
-		return &shapedR2Strip{Exercised: true, Result: "ran: config.yaml stripped"}
-	}
-	require.Falsef(t, pointer, "the gap-fill strip failed with a checkpoint pointer present: %v", stripErr)
-	require.ErrorIsf(t, stripErr, errStripUnguarded, "the gap-fill strip failed other than by its checkpoint guard: %v", stripErr)
-	require.Equal(t, string(before), string(after), "the refused gap-fill strip changed config.yaml")
-	return &shapedR2Strip{Exercised: false, Result: "not exercised: " + stripErr.Error(), FixtureLacks: shapedR2StripFixtureLacks}
-}
-
 // TestShapedR2UnopenedProblems pins the B-1 guard on the fixture: a copy no
 // build opened passes, and a copy opened once by this build's standalone opener
 // (what the stage did before 88e2dadfb) fails, by its store generation row. On
@@ -485,21 +424,4 @@ func TestShapedR2UnopenedProblems(t *testing.T) {
 	problems := shapedR2UnopenedProblems(t, opened)
 	require.Len(t, problems, 1, "%v", problems)
 	require.Contains(t, problems[0], "store generation row")
-}
-
-// TestShapedR2RunStrip_Fixture pins what the gap-fill strip does on the fixture
-// as the stage's upgrade boot runs it: refused by its checkpoint guard for want
-// of any checkpoint, recorded as not exercised with what the store lacks, and
-// config.yaml left as it was. When the fixture carries what the strip needs
-// (TODO.md, R2-SHAPED-STRIP-NOT-EXERCISED) this test fails and the
-// stage's record says the strip ran: change it then.
-func TestShapedR2RunStrip_Fixture(t *testing.T) {
-	work := copyR2Store(t)
-	edit, opt := r2StoreBootConfig(t, work)
-	c := bootComposedWith(t, false, r2StoreState(work), edit, nil, opt)
-	got := shapedR2RunStrip(t, c.mod, work)
-	require.False(t, got.Exercised, "the strip ran on the fixture: %s", got.Result)
-	require.Equal(t, shapedR2StripFixtureLacks, got.FixtureLacks)
-	require.Contains(t, got.Result, "no pre-migration checkpoint holds config.yaml")
-	require.Contains(t, shapedR2StripNotExercised(got), "gap-fill strip not exercised in the upgrade boot (identity stage)")
 }

@@ -25,7 +25,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/mediacore/app"
 )
 
 // r0Tag is release R0, the production release OWNER-02 cut and kept
@@ -240,8 +239,8 @@ func runR0(t *testing.T, bin string, deadline time.Duration, args ...string) (st
 }
 
 // TestR0RefusesPostFlipStore (05-storage D-S9, 5S.3.7; 09 §9.10): after the
-// flip, the R0 release binary, swapped in over a store this build has
-// migrated, refuses it: `audiobook-organizer serve` exits with R0's error
+// flip, the R0 release binary, swapped in over a store this build serves (the
+// store R2 leaves, booted by this build), refuses it: `audiobook-organizer serve` exits with R0's error
 // status, names the reason (the store's storage format is newer than R0
 // supports), and leaves every row and every file beside the store as the flip
 // left them. The flip's level step raises books' level, which projects the
@@ -269,16 +268,17 @@ func TestR0RefusesPostFlipStore(t *testing.T) {
 	}
 	bin := r0Binary(t)
 
-	work := copyCorpus(t, r0Corpus(t))
-	require.NoError(t, flipBootOn(t, work, false), "this build's flipped boot over the R0 corpus")
-	flipLevel := flipOn().Manifest().Storage.Level
-	require.Equal(t, itoa(flipLevel), levelsAt(t, work)["books"], "the flip did not raise books' level: the store is not post-flip and the cell proves nothing")
+	// The store R2 leaves (testdata/r2store), booted once by this build: the
+	// store an R3 install serves.
+	work := copyR2Store(t)
+	r2StoreRun(t, work, nil)
+	require.Equal(t, itoa(flipOn().Manifest().Storage.Level), levelsAt(t, work)["books"], "books is not at the flip's level: the store is not post-flip and the cell proves nothing")
 	require.True(t, r2StoreDone(t, storeDB(work), "books.identity-cutover")["books.identity-cutover"],
-		"the flip did not record M3: the store's accounts are not core's and the cell proves nothing")
+		"the store has no M3 record: its accounts are not core's and the cell proves nothing")
 	sidecar, err := os.ReadFile(storeDB(work) + database.StorageFormatSidecarSuffix)
 	require.NoError(t, err)
 	require.Greater(t, atoi(t, strings.TrimSpace(string(sidecar))), r0StorageFormat,
-		"the flipped store's storage-format sidecar is not above R0's format: R0 would open it")
+		"the store's storage-format sidecar is not above R0's format: R0 would open it")
 
 	beforeRows, beforeFiles, beforePebble := rawKVs(t, storeDB(work)), dirImage(t, work), pebbleFileSums(t, storeDB(work))
 	for run := 1; run <= 2; run++ {
@@ -294,8 +294,7 @@ func TestR0RefusesPostFlipStore(t *testing.T) {
 	t.Logf("Pebble files R0's refused opens changed (rows unchanged): %v", imageDiff(beforePebble, pebbleFileSums(t, storeDB(work))))
 
 	// This build still serves the store R0 refused.
-	require.NoError(t, bootAt(t, work, func(o *app.Options) { o.Env = bootEnv(absEnv()...) }),
-		"this build does not boot the store R0 refused")
+	r2StoreRun(t, work, nil)
 }
 
 // pebbleFileSums is the SHA-256 of every file in the Pebble directory at path,

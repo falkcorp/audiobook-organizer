@@ -382,7 +382,7 @@ func TestStartupDegradedTokensMatchTheTable(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := []string{systemhandlers.DegradedGapFillStrip, systemhandlers.DegradedSearchIndex}
+	want := []string{systemhandlers.DegradedSearchIndex}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Fatalf("the table's Degraded tokens = %v, handlers/system's startup tokens = %v", got, want)

@@ -331,8 +331,7 @@ func TestCoreRestoreStager_StagesALegacyArchive(t *testing.T) {
 // slot left empty, nothing left extracted and neither HNSW step run.
 func TestCoreRestoreStager_RefusesAStoreThisBuildCannotOpen(t *testing.T) {
 	h := newOfflineABO(t)
-	src := filepath.Join(tempDir(t), "joker.pebble")
-	headStoreAt(t, src, nil)
+	src := r2StoreDB(copyR2Store(t))
 	db, err := pebble.Open(src, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
 	require.NoError(t, err)
 	require.NoError(t, db.Set([]byte("c/rogue"), []byte("x"), pebble.Sync))
