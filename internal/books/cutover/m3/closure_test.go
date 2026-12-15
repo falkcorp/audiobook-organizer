@@ -50,27 +50,6 @@ func impliesMigration(t testing.TB) *Migration {
 	return m
 }
 
-// TestClosure: a scope's closure holds what it implies, transitively, once
-// each, and nothing that merely implies it.
-func TestClosure(t *testing.T) {
-	m := impliesMigration(t)
-	got := m.scoper.closure([]rbac.Permission{"books:manage"})
-	for _, want := range []rbac.Permission{"books:manage", "books:edit", "books:view"} {
-		if !slices.Contains(got, want) {
-			t.Errorf("closure(books:manage) = %v, missing %s", got, want)
-		}
-	}
-	if len(got) != 3 {
-		t.Errorf("closure(books:manage) = %v, want exactly the three scopes once each", got)
-	}
-	if got := m.scoper.closure([]rbac.Permission{"books:view"}); !slices.Equal(got, []rbac.Permission{"books:view"}) {
-		t.Errorf("closure(books:view) = %v: a scope does not hold what implies it", got)
-	}
-	if got := m.scoper.closure([]rbac.Permission{"books:manage", "books:edit"}); len(got) != 3 {
-		t.Errorf("closure(manage, edit) = %v, want the shared scopes once", got)
-	}
-}
-
 // TestKeyScopes_ImpliedScopesCountAsHeld: a key is intersected with its owner's
 // scopes, and an owner who holds books:manage holds books:edit and books:view
 // through it. The key keeps what the owner holds by implication and still

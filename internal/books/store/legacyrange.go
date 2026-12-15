@@ -80,7 +80,7 @@ var _ storageAdmin = (*storage.Admin)(nil)
 
 // DataMigrationDone reports whether the data migration id has committed in
 // core's storage (storage.Admin.DataMigrationDone): books' identity cutover
-// (cutover.IdentityCutoverID) is the one a caller outside the boot asks about,
+// (flipshape.IdentityCutoverID) is the one a caller outside the boot asks about,
 // the op-runner child, which has to know whether the store's user, role, session
 // and API-key records are core's. It fails with errStorageAdminUnset on a store
 // that was not given core's admin surface (the raw engine, or before the app has

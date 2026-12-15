@@ -20,8 +20,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/books/adapters/whisper"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicaps"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -95,7 +95,7 @@ func declareIntegrations(ao *app.Options, olStore func() *openlibrary.OLStore, e
 func repairMetadataCredentials(ctx context.Context, in app.CutoverRepair) error {
 	res, err := m6.RepairMetadataCredentials(ctx, m6.RepairConfig{
 		Store: in.Instances, Secrets: in.Secrets, NewBatch: in.NewBatch,
-		SecretValue: in.SecretValue, Audit: in.Audit, By: cutover.IntegrationsCutoverID,
+		SecretValue: in.SecretValue, Audit: in.Audit, By: flipshape.IntegrationsCutoverID,
 	})
 	if err != nil {
 		return err

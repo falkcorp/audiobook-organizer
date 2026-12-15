@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/secrets"
@@ -221,7 +222,9 @@ func newGapFillStrip(dbPath string, acc module.ConfigAccess, legacy storage.Read
 	}
 	return &gapFillStrip{
 		path: gapFillPath(abs), acc: acc, legacy: legacy, checkpoints: cps, files: files,
-		done: func(ctx context.Context) (bool, error) { return admin.DataMigrationDone(ctx, cutover.ConfigCutoverID) },
+		done: func(ctx context.Context) (bool, error) {
+			return admin.DataMigrationDone(ctx, flipshape.ConfigCutoverID)
+		},
 	}, nil
 }
 

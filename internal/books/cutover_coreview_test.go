@@ -14,8 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage/codec"
@@ -268,12 +268,12 @@ func coreImportedRecords(s *storeScan) (n int64, problems []string) {
 func identityCountProblems(steps []cutoverStep, before, after *storeScan) []string {
 	var m3 *cutoverStep
 	for i := range steps {
-		if steps[i].ID == cutover.IdentityCutoverID {
+		if steps[i].ID == flipshape.IdentityCutoverID {
 			m3 = &steps[i]
 		}
 	}
 	if m3 == nil {
-		return []string{cutover.IdentityCutoverID + " is not among the build's cutover steps"}
+		return []string{flipshape.IdentityCutoverID + " is not among the build's cutover steps"}
 	}
 	r := m3.Report
 	var out []string
@@ -321,7 +321,7 @@ func checkRoleHolders(t *testing.T, c corpus, r *cutoverResult) {
 	}
 	recorded := map[string]bool{}
 	for _, rec := range r.after.Quarantine {
-		if rec.Step == cutover.IdentityCutoverID {
+		if rec.Step == flipshape.IdentityCutoverID {
 			recorded[string(rec.Key)] = true
 		}
 	}
@@ -435,7 +435,7 @@ func testHoldersSelftest(t *testing.T) {
 		talia = "u:01ARKHAM00000000000000TALIA"
 		ubu   = "u:01ARKHAM0000000000000000UBU"
 	)
-	step := cutoverStep{ID: cutover.IdentityCutoverID, Source: []keyRange{prefixRange("role:"), prefixRange("u:")}}
+	step := cutoverStep{ID: flipshape.IdentityCutoverID, Source: []keyRange{prefixRange("role:"), prefixRange("u:")}}
 	cases := []r2Stage2Case{{Label: "role-all-unknown", KeyPrefix: "role:", Keys: []string{"idx:role:name:league of shadows", role, talia, ubu}, Outcome: "quarantined"}}
 	for name, tc := range map[string]struct {
 		records []string

@@ -1,7 +1,10 @@
-// file: internal/books/cutover/m3/keyscope.go
+// file: internal/books/keyscope/keyscope.go
 // guid: 8f2c6e41-d3a9-4b57-9e10-74b5a2c8d6f3
 
-package m3
+// Package keyscope is the rule that turns a HEAD API key's atoms into core
+// scopes. M3 used it to import keys; books' key route still uses it, so it
+// outlives the cutover.
+package keyscope
 
 import (
 	"errors"
@@ -68,7 +71,7 @@ func NewKeyScoper(atoms []AtomRow, catalog *rbac.Catalog, ambient []rbac.Permiss
 // outside the table grants nothing and is returned. owner may name patterns
 // (a role's stored permissions) or concrete scopes (a compiled checker's).
 func (k *KeyScoper) Scopes(atoms []string, owner []rbac.Permission) (scopes []rbac.Permission, unknown []string, err error) {
-	known, unknown := k.scopesOf(atoms)
+	known, unknown := k.ScopesOf(atoms)
 	admin := rbac.GrantsAdmin(owner)
 	every := len(atoms) > 0
 	for _, n := range k.names {
@@ -112,10 +115,10 @@ func (k *KeyScoper) Atoms(scopes []rbac.Permission) []string {
 	return out
 }
 
-// scopesOf is the union of the native scopes of atoms, deduplicated in table
+// ScopesOf is the union of the native scopes of atoms, deduplicated in table
 // order (the implication closure is the catalog's, at check time), and the
 // atoms the table does not know, in the order given. A repeated atom counts once.
-func (k *KeyScoper) scopesOf(atoms []string) (scopes []rbac.Permission, unknown []string) {
+func (k *KeyScoper) ScopesOf(atoms []string) (scopes []rbac.Permission, unknown []string) {
 	for _, name := range k.names {
 		if slices.Contains(atoms, name) {
 			for _, s := range k.atoms[name] {
@@ -161,4 +164,12 @@ func (k *KeyScoper) closure(scopes []rbac.Permission) []rbac.Permission {
 		}
 	}
 	return out
+}
+
+// AtomRow is one row of books' atom table (05-rbac §6.1): HEAD's atom and the
+// native scopes it stands for. internal/books builds them from its AtomTable;
+// this package cannot import it.
+type AtomRow struct {
+	Name   string
+	Scopes []rbac.Permission
 }

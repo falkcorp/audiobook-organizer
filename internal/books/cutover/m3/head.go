@@ -78,9 +78,6 @@ var identityPrefixes = []string{
 // order.
 var identityKeys = []string{bootstrapExpiresKey, bootstrapHashKey}
 
-// SourcePrefixes returns the prefixes of the step's Source, in key order.
-func SourcePrefixes() []string { return append([]string(nil), identityPrefixes...) }
-
 // SourceKeys returns the exact keys of the step's Source, in key order: the
 // two bootstrap rows, which a cutover build declares as exact retired claims
 // inside the read-write setting: family.
