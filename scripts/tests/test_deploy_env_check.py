@@ -527,7 +527,7 @@ class RefusedEnvCells(unittest.TestCase):
     the same spellings, run through this checker over the real generated list, so
     the Go matcher and this one cannot drift apart."""
 
-    CELLS = REPO / "internal" / "books" / "cutover" / "testdata" / "refused_env_cells.json"
+    CELLS = REPO / "internal" / "books" / "configkeys" / "testdata" / "refused_env_cells.json"
 
     def test_every_cell_agrees_with_the_real_list(self):
         import json

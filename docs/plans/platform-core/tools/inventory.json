@@ -2010,7 +2010,7 @@
    "core/kernel/config_keys.go",
    "core/kernel/module_settings.go",
    "internal/books/cutover/rename_data.go",
-   "internal/books/cutover/testdata/rename_table.golden",
+   "internal/books/configkeys/testdata/rename_table.golden",
    "core/kernel/kernel.go",
    "core/kernel/offline.go",
    "core/kernel/storage.go",

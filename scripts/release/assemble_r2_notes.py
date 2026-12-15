@@ -41,7 +41,7 @@ SPEC_DIR = "docs/specs/platform-core"
 
 # The five sources (09 section 9.2.9). Paths are relative to the repo root.
 SOURCES: dict[str, str] = {
-    "rename_table": "internal/books/cutover/testdata/rename_table.golden",
+    "rename_table": "internal/books/configkeys/testdata/rename_table.golden",
     "kind_map": "internal/books/cutover/kindrename/map_gen.go",
     "routes": SPEC_DIR + "/05-http-api.md",
     "metrics": SPEC_DIR + "/05-metrics.md",
