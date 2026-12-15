@@ -1,8 +1,8 @@
-// file: internal/books/cutover/kindrename/gen/cmd/main.go
+// file: internal/books/kindrename/gen/cmd/main.go
 // guid: 4d8c2e61-9f03-47ab-b5e8-1a7c30d96f52
 
-// Command cmd regenerates internal/books/cutover/kindrename/map_gen.go
-// (`go generate ./internal/books/cutover/kindrename/`).
+// Command cmd regenerates internal/books/kindrename/map_gen.go
+// (`go generate ./internal/books/kindrename/`).
 package main
 
 import (
@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename/gen"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename/gen"
 )
 
 func main() {

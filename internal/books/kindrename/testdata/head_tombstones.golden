@@ -1,4 +1,4 @@
-# file: internal/books/cutover/kindrename/testdata/head_tombstones.golden
+# file: internal/books/kindrename/testdata/head_tombstones.golden
 # guid: 10674325-cedd-4aa6-a502-e2600befe3f6
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): the keys of HEAD's

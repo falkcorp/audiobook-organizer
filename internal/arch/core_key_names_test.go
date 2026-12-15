@@ -182,7 +182,7 @@ func loadAppNames(t *testing.T, root string) appNames {
 			n.families = append(n.families, f.Prefix)
 		}
 	}
-	for _, l := range readListFile(t, filepath.Join(root, "internal", "books", "cutover", "kindrename", "testdata", "head_op_ids.golden")) {
+	for _, l := range readListFile(t, filepath.Join(root, "internal", "books", "kindrename", "testdata", "head_op_ids.golden")) {
 		n.exact[l] = true
 	}
 	for _, l := range reviewedAppLiterals {

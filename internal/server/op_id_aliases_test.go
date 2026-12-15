@@ -14,7 +14,7 @@
 // The op-ID ledger guard (testdata/op_ids.golden, TestOpIDs_NoRenameWithoutAlias
 // and opscatalog.Tombstones) was deleted at the F5-18 flip (step 4a): step 4
 // deletes HEAD defs on purpose, and M4 maps every ledger ID to its native kind
-// from the frozen copy in internal/books/cutover/kindrename/testdata. What
+// from the frozen copy in internal/books/kindrename/testdata. What
 // stays here checks the aliases the live registry still declares.
 package server
 
@@ -127,7 +127,7 @@ func TestOpIDs_EveryAliasResolves(t *testing.T) {
 // alias can never be removed. Test files are exempt (the alias tests name them
 // on purpose), as are FormerIDs declarations and comments.
 //
-// One package is exempt as a whole, by path: internal/books/cutover/kindrename.
+// One package is exempt as a whole, by path: internal/books/kindrename.
 // Its generated map (map_gen.go) must name every stored alias, because rule 3 of
 // 05-tasks 5T.8.2 maps each alias a HEAD store may still hold (an operation row,
 // an activity entry, a scheduler clock) to the kind its canonical ID maps to. That
@@ -157,7 +157,7 @@ func TestOpIDs_CodeNeverNamesAnAlias(t *testing.T) {
 				if e.Name() == "node_modules" || e.Name() == "testdata" {
 					return filepath.SkipDir
 				}
-				if strings.HasSuffix(filepath.ToSlash(path), "internal/books/cutover/kindrename") {
+				if strings.HasSuffix(filepath.ToSlash(path), "internal/books/kindrename") {
 					return filepath.SkipDir // the kind-rename map names every alias on purpose (see above)
 				}
 				return nil

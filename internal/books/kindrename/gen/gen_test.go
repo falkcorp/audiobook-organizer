@@ -1,4 +1,4 @@
-// file: internal/books/cutover/kindrename/gen/gen_test.go
+// file: internal/books/kindrename/gen/gen_test.go
 // guid: 91c7e0a4-3b58-4d2f-a6e9-07d4b8f1c352
 
 package gen_test
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename/gen"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename/gen"
 )
 
 // base is the smallest input set that classifies: every T4 and flip ID

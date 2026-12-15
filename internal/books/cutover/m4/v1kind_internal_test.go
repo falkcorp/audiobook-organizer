@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 )
 
 // rehearsalV1Types are the v1 operation types of the 2026-12-07 production

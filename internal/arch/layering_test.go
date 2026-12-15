@@ -161,9 +161,9 @@ var layerOf = map[string]int{
 
 	// Layer 0: the kind-rename map and its generator (F5-16, M4's input). The
 	// map imports core only; the generator imports the map (an override below).
-	"internal/books/cutover/kindrename":         0, // computed: imports no module package (core only)
-	"internal/books/cutover/kindrename/gen":     0, // override: imports only kindrename (layer 0)
-	"internal/books/cutover/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
+	"internal/books/kindrename":         0, // computed: imports no module package (core only)
+	"internal/books/kindrename/gen":     0, // override: imports only kindrename (layer 0)
+	"internal/books/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
 
 	// Layer 1: config
 	"internal/config":  1, // table: config
@@ -559,8 +559,8 @@ var layerOverride = map[string]int{
 	// ImportFloor would put it at 3 for importing two leaves, and internal/books/store
 	// (layer 2) calls it, so it must sit at 0.
 	"internal/handsoff":                         0,
-	"internal/books/cutover/kindrename/gen":     0,
-	"internal/books/cutover/kindrename/gen/cmd": 0,
+	"internal/books/kindrename/gen":     0,
+	"internal/books/kindrename/gen/cmd": 0,
 
 	// libroot imports only internal/config (go list -f '{{.Imports}}'): the
 	// ImportFloor would put it at 3 for importing the config layer, but it is
