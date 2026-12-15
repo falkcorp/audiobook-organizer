@@ -212,6 +212,45 @@ func TestLegacyProjectionRefusesPreGuardBuild(t *testing.T) {
 	}
 }
 
+// TestFreshInstallStagesTheProjection: a store installed fresh at a raised
+// level carries the projection row at LegacyMaxFormat+1 from its install
+// batch, as a raised store does after its level step, so the row (which a
+// checkpoint or a backup archive carries without the sidecar) refuses a
+// pre-guard build on its own. Installed at level 0 it says 1. Without it,
+// books' open-time repair stamped the absent row at 1 (R3 floor review).
+func TestFreshInstallStagesTheProjection(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		level int
+		want  string
+	}{{0, "1"}, {1, "2"}} {
+		g := projectionGuard()
+		spec := Spec{Claims: projectionClaims(), LegacyGuard: g}
+		if c.level > 0 {
+			spec.Level, spec.Migrations = c.level, []Migration{raise(1, 1)}
+		}
+		e := newEnv(t, OwnerSpec{Owner: "gotham", Enabled: true, Spec: spec})
+		db := e.open()
+		lr, _ := db.Legacy("gotham")
+		if v, err := lr.Get(ctx, []byte("joker_format")); err != nil || string(v) != c.want {
+			t.Errorf("level %d: projection row = %q, %v; want %s", c.level, v, err, c.want)
+		}
+		if _, err := lr.Get(ctx, []byte("joker_marker")); !errors.Is(err, ErrNotFound) {
+			t.Errorf("level %d: a fresh install set the marker: %v", c.level, err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		// The row alone decides: drop the sidecar, as an archive would.
+		if err := e.fs.Remove(e.path + g.SidecarSuffix); err != nil {
+			t.Fatal(err)
+		}
+		if err := headOpen(t, e, g.LegacyMaxFormat); (err == nil) != (c.level == 0) {
+			t.Errorf("level %d: a pre-guard open from the row alone = %v", c.level, err)
+		}
+	}
+}
+
 // TestUnreadableProjectionSidecarRefusesBoot (review MINOR-3): the legacy
 // projection's sidecar is the projection guard's only input, so one that
 // exists but cannot be read, or does not parse, refuses the boot instead of
