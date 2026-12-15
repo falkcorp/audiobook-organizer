@@ -163,6 +163,9 @@ func gpCFWrap(t *testing.T, cf *gpCF) func(module.Module) module.Module {
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	// No proxy: with HTTPS_PROXY set the transport would CONNECT through it to
+	// the real api.cloudflare.com and never call DialTLSContext.
+	tr.Proxy = nil
 	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if host, _, _ := net.SplitHostPort(addr); host == "api.cloudflare.com" {
 			// The test server's certificate names example.com.
