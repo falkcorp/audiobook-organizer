@@ -53,13 +53,6 @@ func TestChildModeHelperProcess(t *testing.T) {
 	t.Fatal("RunOperationRunner returned")
 }
 
-func runChildModeHelper(t *testing.T, mode string) (int, string) {
-	t.Helper()
-	// The child reads the swap slot under the state directory before it
-	// opens the store: keep it off the host's.
-	return runChildModeHelperIn(t, mode, privateTempDir(t), filepath.Join(t.TempDir(), "audiobooks.pebble"))
-}
-
 // runChildModeHelperIn runs the helper child over the store at dbPath, with
 // stateDir as its secure state directory (where the swap slot is). An empty
 // stateDir leaves ABK_STATE_DIR unset in the child, so it resolves the
