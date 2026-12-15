@@ -48,16 +48,24 @@ func TestAtomTable_SystemManageIsOnlyInSettingsManage(t *testing.T) {
 			t.Errorf("%s implies %s", s.Name, scope)
 		}
 	}
-	for _, seed := range decl.seeds {
-		held := false
-		for _, p := range seed.Permissions {
-			if slices.Contains(decl.catalog.Expand(p), scope) {
-				held = true
-			}
+	// The seed roles: editor and viewer get the catalog's DefaultGrants (core's
+	// seed), books' own roles their declared sets. admin's {core:admin} implies
+	// every scope by rule, not by a grant of this one, so it is not checked.
+	seeds := map[string][]rbac.Permission{}
+	for s := range decl.catalog.All() {
+		for _, role := range s.DefaultGrants {
+			seeds[string(role)] = append(seeds[string(role)], s.Name)
 		}
-		// admin's {core:admin} implies every scope by rule, not by a grant of this one.
-		if held && seed.ID != "admin" {
-			t.Errorf("seed role %s holds %s: %v", seed.ID, scope, seed.Permissions)
+	}
+	for _, r := range booksRoles() {
+		seeds[string(r.Name)] = r.Permissions
+	}
+	for id, perms := range seeds {
+		for _, p := range perms {
+			if slices.Contains(decl.catalog.Expand(p), scope) {
+				t.Errorf("seed role %s holds %s: %v", id, scope, perms)
+				break
+			}
 		}
 	}
 }

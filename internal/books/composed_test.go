@@ -720,7 +720,7 @@ func TestOptions_CoreDefaultsAreTheEffectiveValues(t *testing.T) {
 	// runs after the harness set its environment and before app.New.
 	lookup := func(t *testing.T, edit func()) func(coreconfig.Path) coreconfig.KeyState {
 		c := bootComposedWith(t, false, "", nil, nil, func(*app.Options) { edit() })
-		in := c.mod.gapFillIn.Load()
+		in := c.mod.boundConfig.Load()
 		require.NotNil(t, in, "the books module has no config access")
 		return func(p coreconfig.Path) coreconfig.KeyState {
 			st, ok := in.acc.Lookup(p)

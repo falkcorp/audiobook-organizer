@@ -43,7 +43,7 @@ func TestFlipFreshStore(t *testing.T) {
 				t.Errorf("a boot at the default bootstrap key lifetime logged an error: %s", line)
 			}
 		}
-		in := c.mod.gapFillIn.Load()
+		in := c.mod.boundConfig.Load()
 		require.NotNil(t, in, "the boot bound no Facade")
 		blob, err := c.store.GetSetting("config_blob")
 		require.True(t, err != nil || blob == nil, "the boot wrote a settings blob before any save: the cell no longer saves into nothing")

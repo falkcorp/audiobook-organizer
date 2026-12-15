@@ -32,7 +32,7 @@ func TestUnchangedSave_OverTheRealCoreStore(t *testing.T) {
 	c := bootFlippedFresh(t, "ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test")
 	f := config.Current()
 	require.NotNil(t, f)
-	in := c.mod.gapFillIn.Load()
+	in := c.mod.boundConfig.Load()
 	require.NotNil(t, in, "the boot bound no Facade")
 	// Core keeps a fail-closed key's value as a stored row even when it equals the
 	// default (05-config 1.3.5: the stored row is what the fail-closed rule weighs
