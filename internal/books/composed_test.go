@@ -843,7 +843,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		// gone (F7-09 flip, R20); books' module opens the core index.
 		"service build chromemstore", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
-		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
+		"kernel: hook start books.repairs", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
 		"searchindex",
 		// The HNSW snapshot import is the derived hnsw index's Load, at Run

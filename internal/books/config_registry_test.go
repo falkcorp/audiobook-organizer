@@ -191,7 +191,7 @@ func TestBooksSettings_KeysAreOnlyBooks(t *testing.T) {
 // fixture so the oracle shares no code with the sections it checks.
 func headDefaults(t *testing.T) map[string]any {
 	t.Helper()
-	raw, err := os.ReadFile("cutover/testdata/head_defaults.json")
+	raw, err := os.ReadFile("configkeys/testdata/head_defaults.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,9 +349,9 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 }
 
 // defaultsMovedSinceHEAD lists the keys whose books default was changed on
-// purpose after the frozen HEAD table (internal/books/cutover/testdata/
-// head_defaults.json) was recorded. The table stays frozen: M2 uses it to tell
-// which stored values HEAD held at its default, so it must keep HEAD's values.
+// purpose after the frozen HEAD table (internal/books/configkeys/testdata/
+// head_defaults.json) was recorded. The table stays frozen: it is HEAD's
+// registered defaults, the record the books defaults are checked against.
 // TestBooksSettings_DefaultsMatchHEAD checks each key against `now` and that
 // `head` is still what the table holds.
 var defaultsMovedSinceHEAD = map[config.Path]struct{ head, now any }{

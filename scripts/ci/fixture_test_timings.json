@@ -204,7 +204,6 @@
    "TestRegister_ServerRefusalUnwinds": 3.43,
    "TestResolveBootPathsReadOnly_ResolvesAnExistingStateDirAndCreatesNone": 1.08,
    "TestRestoreOfflineArchive_R1": 12.2,
-   "TestRestoreOperatorOnlyBoot_AnOwnerClearedRearmsIt": 5.68,
    "TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreTheOnlyPath": 5.04,
    "TestRestoreOperatorOnlyBoot_NoOwnerEveryCallerIsRefused": 5.07,
    "TestRestoreOperatorOnlyBoot_OwnerSetKeepsTheOwnerOnlyRule": 7.12,

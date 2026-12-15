@@ -9716,7 +9716,6 @@
 "TestAtomBoot_AdminKeyActsAsAdminOnTheRequireAdminRoutes": 4.08,
 "TestAtomResolver_EditorCanCreatePlaylists": 0.0,
 "TestAtomTable_Golden": 0.0,
-"TestAtomTable_MatchesIdentityCutoverFixture": 0.0,
 "TestAtomTable_MatchesStage13RandomRolesTable": 0.0,
 "TestAtomTable_NoZeroRoute": 0.0,
 "TestAuthOffBoot_ControlAuthOnNoCredentialStill401": 3.92,

@@ -155,25 +155,8 @@ func TestRestoreOperatorOnlyBoot_OwnerSetKeepsTheOwnerOnlyRule(t *testing.T) {
 // handler); the cell below drives the same per-request read through the real
 // Access extension, in the other direction.
 
-// TestRestoreOperatorOnlyBoot_AnOwnerClearedRearmsIt: the other direction. With an
-// owner the owner's restore is staged; the owner then clears owner_email through
-// HEAD's settings route (which core's owner rule allows the owner, #5122), and
-// the next restore, from the former owner and from an admin alike, is refused as
-// operator-only and stages nothing more.
-func TestRestoreOperatorOnlyBoot_AnOwnerClearedRearmsIt(t *testing.T) {
-	s := bootRestoreScene(t, true)
-	s.requireStaged(t, "the owner while an owner is set", s.restore(t, s.owner))
-
-	rec := s.legacyPut(t, s.owner, map[string]any{"owner_email": ""})
-	require.Equal(t, http.StatusOK, rec.Code, "the owner clears owner_email: %s", rec.Body.String())
-	require.False(t, ownerRequiredNow(), "owner_email is still set after the owner cleared it")
-
-	for name, as := range map[string]func(*http.Request){
-		"the former owner": s.owner,
-		"a session admin":  s.session,
-	} {
-		rec := s.restore(t, as)
-		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", name, rec.Body.String())
-		require.Contains(t, rec.Body.String(), operatorOnly, "%s after the owner was cleared: %s", name, rec.Body.String())
-	}
-}
+// The other direction (the owner cleared, the gate re-armed) has no boot cell
+// either: past the R3 upgrade floor the operator names the owner, so the owner's
+// clear meets the operator lock (TestOwnerProtectBoot_AnOperatorSetOwnerIsClearedOnlyByTheOperator)
+// and only a restart without it clears the owner. The re-arm at call time is
+// TestOperatorOnly_AnOwnerClearedRearmsIt (core/internal/backuphttp).

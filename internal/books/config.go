@@ -24,7 +24,7 @@ import (
 // holding every key a class-k or class-s row of the table targets. The Go
 // types are HEAD's own (config.Config's field types, so a HEAD value stages
 // into its key unchanged, with no converter but the schedule ones); the
-// defaults are HEAD's registered defaults (internal/books/cutover/testdata/
+// defaults are HEAD's registered defaults (internal/books/configkeys/testdata/
 // head_defaults.json) with the two computed ones, concurrent_scans and
 // playlist_dir, computed here. TestBooksSettings_DefaultsMatchHEAD reads the
 // frozen HEAD table independently and fails on any drift.
