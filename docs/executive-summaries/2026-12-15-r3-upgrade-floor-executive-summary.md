@@ -1,5 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-15-r3-upgrade-floor-executive-summary.md -->
-<!-- guid:  -->
+<!-- guid: 834df56d-a759-41db-8156-21f4be32eeb4 -->
 
 # The one-time upgrade code is retired (R3 upgrade floor)
 
