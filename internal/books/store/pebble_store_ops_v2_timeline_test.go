@@ -996,6 +996,7 @@ var opv2OpKeyAllowlist = map[string]string{
 	"scripts/r2corpus/shapedr2/families.go:var famTable":                                                "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
 	"scripts/r2corpus/shapedr2/tasks.go:var taskTargets":                                                "corpus-gen", // maps the c/tasks/ run family the shaped-R2 tasks stage grows back to the opv2:op: family it stands for; it names the prefix, it writes no row
 	"internal/books/cutover/m4/head.go:const prefixOp2":                                                 "read",       // M4's frozen copy of the prefix (F5-16): names the family the tasks cutover imports and deletes in one batch with the run; nothing in m4 stages the timeline index because the cutover retires the whole index family with it
+	"internal/books/flipshape/sources.go:var TasksSourcePrefixes":                                       "read",       // the frozen list of M4's source families, which stay retired claims after R3 deletes M4: names the family, never reads or writes a row
 	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                 "stage",
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":                "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ResetOperationV2ForResume":              "stage",
