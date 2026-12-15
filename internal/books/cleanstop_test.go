@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
@@ -204,58 +205,38 @@ func TestSwapBootVoidsTheCleanStopClaim(t *testing.T) {
 // TestServedBootHandsTheCleanStopMarkerToTheImport boots the composition over
 // a store on disk with a snapshot and its marker beside it, runs it, and
 // reads what the server's own snapshot import, at Run step (3a) in the
-// derived hnsw index's Load (F7-09 ruling R27), made of it. A store the
-// boot does not migrate keeps the marker for the import, which loads the
-// snapshot as fresh; a HEAD store, whose books steps run inside New, voids
-// it, and the import reconciles.
+// derived hnsw index's Load (F7-09 ruling R27), made of it. The store is the
+// one R2 leaves (copyR2Store). A boot that does not migrate keeps the marker
+// for the import, which loads the snapshot as fresh; a boot that runs a books
+// step inside New (the next release's, withNextBooksStep) voids it, and the
+// import reconciles.
 func TestServedBootHandsTheCleanStopMarkerToTheImport(t *testing.T) {
-	for name, tc := range map[string]struct {
-		head      bool
-		reconcile bool
-	}{
-		"a store at this build's schema": {head: false, reconcile: false},
-		"a HEAD store the boot migrates": {head: true, reconcile: true},
+	for name, migrates := range map[string]bool{
+		"a store at this build's schema":  false,
+		"a store the boot runs a step on": true,
 	} {
 		t.Run(name, func(t *testing.T) {
-			// The case a boot does not migrate runs on the frozen R2 store
-			// (copyR2Store); the HEAD case is a pre-R2 store, which books'
-			// upgrade floor refuses, so it stays red until R3-02e deletes
-			// the migrations it exists for.
-			path := filepath.Join(tempDir(t), "gotham.pebble")
-			var work string
-			if tc.head {
-				headStoreAt(t, path, func(store *database.PebbleStore) { seedCleanStopRows(t, store, path) })
-			} else {
-				work = copyR2Store(t)
-				path = r2StoreDB(work)
-				store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
-				require.NoError(t, err)
-				seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
-				require.NoError(t, store.Close())
-			}
+			work := copyR2Store(t)
+			path := r2StoreDB(work)
+			store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
+			require.NoError(t, err)
+			seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
+			require.NoError(t, store.Close())
 			dir := database.HNSWSnapshotDir(path)
 			require.NoError(t, os.MkdirAll(dir, 0o700))
-			edit, disk := onDisk(path)
-			stateDir, dims, model := "", 4, ""
-			if tc.head {
-				plantCleanStop(t, dir)
-			} else {
-				// The R2 store's own settings give the embedding width and
-				// model; the marker must record them to be the current one.
-				edit, disk = r2StoreBootConfig(t, work)
-				stateDir, dims, model = r2StoreState(work), r2StoreEmbeddingDims, r2StoreEmbeddingModel
-				plantCleanStopAs(t, dir, dims, model)
+			// The R2 store's own settings give the embedding width and model;
+			// the marker must record them to be the current one.
+			plantCleanStopAs(t, dir, r2StoreEmbeddingDims, r2StoreEmbeddingModel)
+			edit, disk := r2StoreBootConfig(t, work)
+			var wrap []func(module.Module) module.Module
+			if migrates {
+				wrap = append(wrap, withNextBooksStep)
 			}
-			c := runComposedIn(t, stateDir, func(cfg *config.Config) {
-				edit(cfg)
-				if tc.head {
-					cfg.Embedding.Dimensions = 4
-				}
-			}, nil, disk, nil)
+			c := runComposedIn(t, r2StoreState(work), edit, nil, disk, nil, wrap...)
 			cleanStopGone(t, dir, "after the boot")
-			require.Equal(t, tc.head, c.mod.migrated.Load(), "whether a books step ran in New: the case proves nothing")
+			require.Equal(t, migrates, c.mod.migrated.Load(), "whether a books step ran in New: the case proves nothing")
 
-			want := fmt.Sprintf("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", dir, tc.reconcile)
+			want := fmt.Sprintf("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", dir, migrates)
 			require.Contains(t, c.newLog.String(), want, "the server's snapshot import")
 		})
 	}
@@ -299,35 +280,28 @@ func TestBeforeMigrationDiscardsTheMarkerOnce(t *testing.T) {
 	require.ErrorIs(t, fresh.beforeMigration(), database.ErrCleanStopNotDiscarded)
 }
 
-// TestServedBootRefusesAMigrationOverAMarkerThatMayStillVouch: on a HEAD
-// store, whose books steps run inside app.New, a marker the first step
-// cannot discard fails that step before it writes, and the boot with it:
-// a legacy step (a store below LegacyCap) and a versioned one (a store at
-// LegacyCap) alike.
+// TestServedBootRefusesAMigrationOverAMarkerThatMayStillVouch: on a boot
+// that runs a books step inside app.New (the store R2 leaves, with the next
+// release's step: withNextBooksStep), a marker the step cannot discard fails
+// that step before it writes, and the boot with it.
 func TestServedBootRefusesAMigrationOverAMarkerThatMayStillVouch(t *testing.T) {
-	for name, version := range map[string]int{
-		"a legacy step":    database.LegacyCap - 1,
-		"a versioned step": database.LegacyCap,
-	} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(tempDir(t), "gotham.pebble")
-			headStoreAtVersion(t, path, version, nil)
-			marker := filepath.Join(database.HNSWSnapshotDir(path), "hnsw.clean-stop")
-			require.NoError(t, os.MkdirAll(filepath.Join(marker, "riddle"), 0o700))
+	work := copyR2Store(t)
+	path := r2StoreDB(work)
+	marker := filepath.Join(database.HNSWSnapshotDir(path), "hnsw.clean-stop")
+	require.NoError(t, os.MkdirAll(filepath.Join(marker, "riddle"), 0o700))
 
-			edit, disk := onDisk(path)
-			mod, opts, _ := composedOptions(t, false, "", edit, nil)
-			disk(&opts)
-			a, err := app.New(t.Context(), opts, mod)
-			t.Cleanup(func() { Release(mod) })
-			if a != nil {
-				_ = a.Close(context.Background())
-			}
-			require.ErrorIs(t, err, database.ErrCleanStopNotDiscarded)
-			require.True(t, mod.migrated.Load(), "no books step began: the case proves nothing")
-			require.Nil(t, mod.store.Load(), "Register ran after a failed migration")
-		})
+	edit, disk := r2StoreBootConfig(t, work)
+	mod, opts, _ := composedOptions(t, false, r2StoreState(work), edit, nil)
+	disk(&opts)
+	withNextBooksStep(mod)
+	a, err := app.New(t.Context(), opts, mod)
+	t.Cleanup(func() { Release(mod) })
+	if a != nil {
+		_ = a.Close(context.Background())
 	}
+	require.ErrorIs(t, err, database.ErrCleanStopNotDiscarded)
+	require.True(t, mod.migrated.Load(), "no books step began: the case proves nothing")
+	require.Nil(t, mod.store.Load(), "Register ran after a failed migration")
 }
 
 // TestServedBootRefusesAClaimOfAMarkerThatMayStillVouch (R1-25 review S-1):

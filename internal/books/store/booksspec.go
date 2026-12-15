@@ -45,7 +45,7 @@ func BooksSpec(ran func() error) storage.Spec {
 	return storage.Spec{
 		Claims:        BooksClaims(),
 		Legacy:        observeLegacySteps(booksLegacySteps(), ran),
-		Migrations:    observeMigrations(booksMigrations(), ran),
+		Migrations:    ObserveMigrations(booksMigrations(), ran),
 		VersionSource: bk,
 		LegacyGuard: &storage.LegacyGuardProjection{
 			StampKey:        "preference:" + storageFormatPreferenceKey,
@@ -75,9 +75,9 @@ func observeLegacySteps(steps []storage.LegacyMigration, ran func() error) []sto
 	return steps
 }
 
-// observeMigrations makes each step call ran before its Up, and fail with
+// ObserveMigrations makes each step call ran before its Up, and fail with
 // its error (nil: as is).
-func observeMigrations(steps []storage.Migration, ran func() error) []storage.Migration {
+func ObserveMigrations(steps []storage.Migration, ran func() error) []storage.Migration {
 	if ran == nil {
 		return steps
 	}

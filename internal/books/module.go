@@ -208,6 +208,13 @@ type booksModule struct {
 	// boundConfig is the config access the Facade was bound over, set by
 	// Register when installAppConfig bound it.
 	boundConfig atomic.Pointer[configBinding]
+	// nextSteps stand for the steps the next books release adds after the
+	// last one this build declares (tests only, set before app.New). Every
+	// store past the upgrade floor has applied every declared step, so
+	// without them no test boot migrates, and the paths only a migrating boot
+	// takes (the pre-migration checkpoint, the clean-stop marker voided by
+	// beforeMigration) go unexercised. storageSpec appends them observed.
+	nextSteps []storage.Migration
 }
 
 // Manifest is books' static declaration. It is pure: the legacy prefixes

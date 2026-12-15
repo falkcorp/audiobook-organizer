@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io"
 	"io/fs"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +26,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/tasks"
@@ -543,4 +545,23 @@ func TestR2StoreFixtureHoldsSchedulerClocks(t *testing.T) {
 	_, has, err := clocks.Get(ctx, r2StoreUnclocked)
 	require.NoError(t, err)
 	assert.False(t, has, "the fixture holds a clock for %s, which the storm scenario leaves unclocked", r2StoreUnclocked)
+}
+
+// withNextBooksStep is a runComposedIn wrap that gives books the step the
+// next release adds (nextBooksStep, as the crash matrix declares it), so a
+// boot of the R2 store migrates: the pre-migration checkpoint, the
+// projection's stage and beforeMigration all run as they will for that step.
+func withNextBooksStep(m module.Module) module.Module {
+	b := m.(*booksModule)
+	b.nextSteps = []storage.Migration{nextBooksStep(b.storageSpec().Migrations)}
+	return m
+}
+
+// r2StoreRunNext is r2StoreRun's boot with withNextBooksStep, stopped once
+// Run has opened the listener.
+func r2StoreRunNext(t *testing.T, work string) {
+	t.Helper()
+	edit, boot := r2StoreBootConfig(t, work)
+	r := runComposedIn(t, r2StoreState(work), edit, nil, boot, nil, withNextBooksStep)
+	require.NoError(t, r.stop())
 }
