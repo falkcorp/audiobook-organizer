@@ -4,12 +4,17 @@
 package books
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -113,4 +118,68 @@ func acCoreUser(t *testing.T, e *gpEnv, userID string) *coreauth.User {
 func acAcceptedUserID(t *testing.T, e *gpEnv, username string) string {
 	t.Helper()
 	return gpUser(t, e, username)
+}
+
+// ---------------------------------------------------------------- transitional
+
+// TRANSITIONAL (R3-02b2): the guest-policy and invite-accept full-boot cells
+// (guest_policy_boot_test.go, guest_policy_accepted_list_boot_test.go,
+// invite_accept_list_boot_test.go, invite_accept_row_boot_test.go,
+// invite_accept_row_m3_boot_test.go) still seed a HEAD store before the first
+// boot, which books' R3 upgrade floor refuses (ErrUpgradeFloor). They are
+// being ported to a fresh install (identityFixture, createCoreUser); until
+// then the helpers below keep the package compiling and the cells fail at the
+// floor, as they did once the cutover was deleted. Delete this section with
+// the port.
+
+// aboFlipFixtureMu orders the fixture writers: database.InitEncryption sets a
+// process-wide key.
+var aboFlipFixtureMu sync.Mutex
+
+// flipFixture is a HEAD store on disk with the state directory that seals it.
+type flipFixture struct {
+	root, stateDir, dbDir, dbPath string
+	key                           []byte
+}
+
+// newFlipFixture writes the HEAD store through seed.
+func newFlipFixture(t *testing.T, seed func(*database.PebbleStore), _ string) *flipFixture {
+	t.Helper()
+	root := tempDir(t)
+	fx := &flipFixture{
+		root: root, stateDir: filepath.Join(root, "state"), dbDir: filepath.Join(root, "db"),
+		key: bytes.Repeat([]byte{7}, 32),
+	}
+	fx.dbPath = filepath.Join(fx.dbDir, "books.pebble")
+	require.NoError(t, os.MkdirAll(fx.stateDir, 0o700))
+	require.NoError(t, os.MkdirAll(fx.dbDir, 0o700))
+	require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
+	aboFlipFixtureMu.Lock()
+	defer aboFlipFixtureMu.Unlock()
+	require.NoError(t, database.InitEncryption(fx.stateDir))
+	headStoreAt(t, fx.dbPath, seed)
+	return fx
+}
+
+// seUser writes a HEAD user row with the e-mail and e-mail source given.
+func seUser(t *testing.T, s *database.PebbleStore, username, email, source string, roles []string, algo, hash string) string {
+	t.Helper()
+	u, err := s.CreateUser(username, "", algo, hash, roles, "active")
+	require.NoError(t, err)
+	key := []byte("u:" + u.ID)
+	cur, closer, err := s.DB().Get(key)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(cur, &fields))
+	require.NoError(t, closer.Close())
+	fields["email"] = email
+	if source == "" {
+		delete(fields, "email_source")
+	} else {
+		fields["email_source"] = source
+	}
+	raw, err := json.Marshal(fields)
+	require.NoError(t, err)
+	require.NoError(t, s.DB().Set(key, raw, pebble.Sync))
+	return u.ID
 }

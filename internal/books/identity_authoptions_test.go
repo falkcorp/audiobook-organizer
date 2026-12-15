@@ -4,8 +4,8 @@
 package books
 
 import (
+	"bytes"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,22 +16,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
-	"github.com/falkcorp/mediacore/auth/password"
 	"github.com/falkcorp/mediacore/storage"
 )
 
 // F4-08 B10v: the four values books hands core that make the identity boot admit
 // what HEAD admitted. Each is pinned against HEAD's own behaviour (the citations
-// are on identityAuthOptions and archivePrefix), and the three that decide who
-// gets in or where a request lands are proved through a real composed boot over a
-// store HEAD wrote: M3 imports HEAD's rows, nothing is stubbed. Every name is
-// Batman's, every address on the documentation range.
+// are on identityAuthOptions and archivePrefix), and the ones that decide who
+// gets in or where a request lands are proved through a real composed boot.
+// Every name is Batman's, every address on the documentation range.
 
 // TestIdentityAuthOptions_AreHEADsAndOnlyUnderTheFlip pins the values by their
 // literals, so a change fails here and not on an owner's key.
@@ -83,82 +83,48 @@ func TestArchivePrefix_IsWhatHEADsWriterNames(t *testing.T) {
 	require.Equal(t, opts.ArchivePrefix, o.ArchivePrefix)
 }
 
-// ---------------------------------------------------------------- the HEAD store
+// ---------------------------------------------------------------- a fresh install
 
-// headKeys is what the HEAD store holds for the imported-key cases: the raw key
-// of each (HEAD showed it once and kept only its hash), and the IDs core must
-// hold after M3.
-type headKeys struct {
-	bruceUser string
-	password  string
-
-	full, limited, expired, revoked, disabledOwner headKey
-	// never is a well-formed key HEAD never minted.
-	never string
+// identityFixture is an empty store on disk (a fresh install, which passes books'
+// R3 upgrade floor) with the state directory and key that seal it, so a test can
+// boot the same store twice. Accounts, roles and keys are created on the running
+// app through core's routes (seedIdentity), never written into the store first:
+// nothing imports HEAD rows any more.
+type identityFixture struct {
+	root, stateDir, dbDir, dbPath string
+	key                           []byte
+	// env is more of the boot's environment (NAME=value), beside what
+	// bootIdentityStore always sets.
+	env []string
 }
 
-type headKey struct {
-	raw, id string
-}
-
-const wayne = "bruce.wayne"
-
-// seedHEAD writes HEAD's identity rows through HEAD's own store calls: an admin
-// who can sign in, an editor owning four keys (no scope list, so the owner's whole
-// set; one atom; already expired; revoked) and a viewer HEAD has since
-// deactivated who still owns a live key.
-func seedHEAD(t *testing.T, out *headKeys) func(*database.PebbleStore) {
+func newIdentityFixture(t *testing.T) *identityFixture {
 	t.Helper()
-	return func(s *database.PebbleStore) {
-		t.Helper()
-		// The ABS surface is on in HEAD's stored settings as well as in the
-		// environment, which is authoritative for it (errABSFlagDrift).
-		require.NoError(t, s.SetSetting("config_blob", `{"abs_api_enabled":true,"embedding_enabled":true,"embedding_model":"batcomputer"}`, "json", false))
-		out.password = "correct-horse-battery-staple-gotham"
-		algo, hash, err := password.New(password.Options{}).Hash(out.password)
-		require.NoError(t, err)
-		bruce, err := s.CreateUser(wayne, "bruce.wayne@wayne-enterprises.example.test", algo, hash, []string{"admin"}, "active")
-		require.NoError(t, err)
-		out.bruceUser = bruce.ID
-		lucius, err := s.CreateUser("lucius.fox", "lucius.fox@wayne-enterprises.example.test", algo, hash, []string{"editor"}, "active")
-		require.NoError(t, err)
-		harvey, err := s.CreateUser("harvey.dent", "harvey.dent@gcpd.example.test", algo, hash, []string{"viewer"}, "inactive")
-		require.NoError(t, err)
-
-		now := time.Now()
-		future, past := now.Add(30*24*time.Hour), now.Add(-time.Hour)
-		mint := func(owner, name string, scopes []string, status string, expires *time.Time, revoked *time.Time) headKey {
-			raw, hash, err := database.GenerateAPIKeyToken()
-			require.NoError(t, err)
-			k, err := s.CreateAPIKey(&database.APIKey{UserID: owner, Name: name, TokenHash: hash, Scopes: scopes, Status: status, ExpiresAt: expires, RevokedAt: revoked})
-			require.NoError(t, err)
-			return headKey{raw: raw, id: k.ID}
-		}
-		out.full = mint(lucius.ID, "batcomputer", nil, "active", &future, nil)
-		out.limited = mint(bruce.ID, "batsignal", []string{"library.view"}, "active", &future, nil)
-		out.expired = mint(lucius.ID, "old-batmobile", nil, "active", &past, nil)
-		out.revoked = mint(lucius.ID, "stolen-utility-belt", nil, "revoked", &future, &past)
-		out.disabledOwner = mint(harvey.ID, "two-face-coin", nil, "active", &future, nil)
-		raw, _, err := database.GenerateAPIKeyToken()
-		require.NoError(t, err)
-		out.never = raw
+	root := tempDir(t)
+	fx := &identityFixture{
+		root: root, stateDir: filepath.Join(root, "state"), dbDir: filepath.Join(root, "db"),
+		key: bytes.Repeat([]byte{7}, 32),
 	}
+	fx.dbPath = filepath.Join(fx.dbDir, "books.pebble")
+	require.NoError(t, os.MkdirAll(fx.stateDir, 0o700))
+	require.NoError(t, os.MkdirAll(fx.dbDir, 0o700))
+	return fx
 }
 
-// bootOverHEADStore runs the identity flip over fx's HEAD store with sign-in
-// required and the ABS surface on in its token mode (the one an abk_ key rides),
-// and waits for ready. M3 imports the rows during the boot.
-func bootOverHEADStore(t *testing.T, fx *flipFixture) *runningApp {
+// bootIdentityStore runs the composition over fx's store with sign-in required
+// and the ABS surface on in its token mode (the one a key rides), and waits for
+// ready.
+func bootIdentityStore(t *testing.T, fx *identityFixture) *runningApp {
 	t.Helper()
 	// o.Env below is the whole environment core's config reads, so the ABS
 	// settings (environment-authoritative, errABSFlagDrift) ride on the fixture.
-	fx.env = append(fx.env,
+	env := append([]string{
 		"ABO_CORE_HTTP_LISTEN=127.0.0.1:0",
 		"ABO_CORE_HTTP_BASIC_GATE_ENABLED=false",
 		"ABO_BOOKS_ABS_API_ENABLED=true",
 		"ABO_BOOKS_ABS_AUTH_MODES=jwt",
 		"ABO_BOOKS_ABS_JWT_SECRET=synthetic-composed-app-secret-0123456789abcdef",
-	)
+	}, fx.env...)
 	r := runComposedIn(t, fx.stateDir, func(c *config.Config) {
 		c.DatabasePath = fx.dbPath
 		libroot.SetForTest(t, fx.dbDir)
@@ -169,8 +135,7 @@ func bootOverHEADStore(t *testing.T, fx *flipFixture) *runningApp {
 	}, nil, func(o *app.Options) {
 		o.StorageFS = storage.FS{}
 		o.StateDir = fx.stateDir
-		o.Env = append([]string{storagePathEnv + "=" + fx.dbPath}, fx.env...)
-		// sandboxStateDirAt wrote a fixed key; the store's rows are sealed under this one.
+		o.Env = append([]string{storagePathEnv + "=" + fx.dbPath}, env...)
 		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
 	}, nil)
 	deadline := time.Now().Add(2 * time.Minute)
@@ -186,6 +151,103 @@ func bootOverHEADStore(t *testing.T, fx *flipFixture) *runningApp {
 	return r
 }
 
+// bootFreshIdentity is bootIdentityStore over a new empty store.
+func bootFreshIdentity(t *testing.T) *runningApp {
+	t.Helper()
+	return bootIdentityStore(t, newIdentityFixture(t))
+}
+
+// bootstrapIn redeems the bootstrap token core wrote under stateDir and signs the
+// generated administrator in. It returns the administrator's name and session.
+func bootstrapIn(t *testing.T, r *runningApp, stateDir string) (string, *coreAdmin) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(stateDir, ".bootstrap-token"))
+	require.NoError(t, err, "core wrote no bootstrap token")
+	var rec *httptest.ResponseRecorder
+	require.Eventually(t, func() bool {
+		rec = post(t, r.app.Handler(), "/api/core/v1/auth/bootstrap", map[string]string{"token": strings.TrimSpace(string(raw))}, false)
+		return rec.Code != http.StatusTooEarly
+	}, 30*time.Second, 50*time.Millisecond, "the app never became ready")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var res struct {
+		GeneratedPassword string `json:"generated_password"`
+		User              struct {
+			Username string `json:"username"`
+		} `json:"user"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res), rec.Body.String())
+	return res.User.Username, loginCoreAdmin(t, r, res.User.Username, res.GeneratedPassword)
+}
+
+// createCoreUser has admin invite username at email with role, and the invitee
+// accept with password, through core's routes. It returns the new user's id.
+func createCoreUser(t *testing.T, r *runningApp, admin *coreAdmin, username, email, role, password string) string {
+	t.Helper()
+	h := r.app.Handler()
+	rec := doJSON(t, h, http.MethodPost, "/api/core/v1/users/invites",
+		map[string]string{"username": username, "email": email, "role": role}, admin.cookie)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var created struct {
+		Link string `json:"link"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created), rec.Body.String())
+	_, token, ok := strings.Cut(created.Link, "#token=")
+	require.True(t, ok, "invite link has no token fragment: %q", created.Link)
+	acc := doJSON(t, h, http.MethodPost, "/api/core/v1/auth/invites/accept", map[string]string{"token": token, "password": password}, nil)
+	require.Equal(t, http.StatusOK, acc.Code, acc.Body.String())
+	var opened struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	require.NoError(t, json.Unmarshal(acc.Body.Bytes(), &opened), acc.Body.String())
+	require.NotEmpty(t, opened.User.ID, acc.Body.String())
+	return opened.User.ID
+}
+
+// seededKeys is what seedIdentity creates: every account's password, and two keys
+// minted on HEAD's /api/v1/auth/api-keys route.
+type seededKeys struct {
+	// bootAdmin is the bootstrap administrator's name.
+	bootAdmin string
+	password  string
+	bruceUser string
+
+	// full is lucius's key with no scope list (the owner's whole set); limited is
+	// bruce's key scoped to the one atom library.view.
+	full, limited seededKey
+}
+
+type seededKey struct {
+	raw, id string
+}
+
+const wayne = "bruce.wayne"
+
+// seedIdentity creates through core's routes on the running app an
+// administrator who can sign in (bruce), an editor owning an unscoped key
+// (lucius), the administrator's one-atom key and a viewer who has since been
+// disabled (harvey).
+func seedIdentity(t *testing.T, r *runningApp, stateDir string) *seededKeys {
+	t.Helper()
+	out := &seededKeys{password: "correct-horse-battery-staple-gotham"}
+	var boot *coreAdmin
+	out.bootAdmin, boot = bootstrapIn(t, r, stateDir)
+	out.bruceUser = createCoreUser(t, r, boot, wayne, "bruce.wayne@wayne-enterprises.example.test", "admin", out.password)
+	createCoreUser(t, r, boot, "lucius.fox", "lucius.fox@wayne-enterprises.example.test", "editor", out.password)
+	harvey := createCoreUser(t, r, boot, "harvey.dent", "harvey.dent@gcpd.example.test", "viewer", out.password)
+	rec := doJSON(t, r.app.Handler(), http.MethodPost, "/api/core/v1/users/"+harvey+"/disable", nil, boot.cookie)
+	require.Less(t, rec.Code, 300, rec.Body.String())
+
+	bruce := loginCoreAdmin(t, r, wayne, out.password)
+	lucius := loginCoreAdmin(t, r, "lucius.fox", out.password)
+	full := mustCreate(t, r, map[string]any{"name": "batcomputer"}, lucius, "")
+	out.full = seededKey{raw: full.Token, id: full.ID}
+	limited := mustCreate(t, r, map[string]any{"name": "batsignal", "scopes": []string{"library.view"}}, bruce, "")
+	out.limited = seededKey{raw: limited.Token, id: limited.ID}
+	return out
+}
+
 // withKey is one request with raw as the bearer credential.
 func withKey(r *runningApp, method, path, raw string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, nil)
@@ -198,91 +260,6 @@ func withKey(r *runningApp, method, path, raw string) *httptest.ResponseRecorder
 
 // bodyOf is a response's body, for an assertion message.
 func bodyOf(rec *httptest.ResponseRecorder) string { return rec.Body.String() }
-
-// TestIdentityBoot_ImportedAPIKeysSurvive is D12 (b) through a real boot: every
-// "abk_" key HEAD minted keeps working after the flip, by its hash, under core's
-// rules, and nothing that was not a live HEAD key does. One boot holds every case:
-// each refusal is judged beside the imported row it is about (the key list shows
-// it imported and in the state that refuses it), so a refusal that came from the
-// key never having been imported would not pass.
-func TestIdentityBoot_ImportedAPIKeysSurvive(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
-	admin := loginCoreAdmin(t, r, wayne, h.password)
-
-	// Core's list of every key: all five are imported, in the state HEAD held.
-	listed := map[string]coreKey{}
-	for _, k := range admin.keys() {
-		listed[k.ID] = k
-	}
-	for name, k := range map[string]headKey{"full": h.full, "limited": h.limited, "expired": h.expired, "revoked": h.revoked, "disabled owner": h.disabledOwner} {
-		got, ok := listed[k.id]
-		require.Truef(t, ok, "%s: M3 did not import the key", name)
-		require.Truef(t, got.Imported, "%s: core does not hold it as imported", name)
-	}
-	require.Equal(t, "revoked", listed[h.revoked.id].Status)
-
-	t.Run("an imported key authenticates with its M3-mapped scopes", func(t *testing.T) {
-		rec := withKey(r, http.MethodGet, "/api/core/v1/me", h.full.raw)
-		require.Equal(t, http.StatusOK, rec.Code, bodyOf(rec))
-		// The owner is an editor: the key holds the editor set and the ambient
-		// scopes, never core:admin.
-		full := listed[h.full.id]
-		require.NotContains(t, full.Scopes, "core:admin")
-		require.Contains(t, full.Scopes, "core:self")
-		require.Contains(t, full.Scopes, "books:edit")
-		require.Equal(t, http.StatusForbidden, withKey(r, http.MethodGet, "/api/core/v1/users", h.full.raw).Code,
-			"an editor's key reached the user list, which HEAD's users.manage atom gated")
-	})
-	t.Run("a one-atom key is admitted inside its scopes and refused outside them", func(t *testing.T) {
-		// HEAD's "library.view" atom on an admin's key: books:view and
-		// core:tasks.view, plus the ambient list, and not core:admin although the owner
-		// holds it.
-		lim := listed[h.limited.id]
-		require.NotContains(t, lim.Scopes, "core:admin")
-		require.Contains(t, lim.Scopes, "books:view")
-		require.Equal(t, http.StatusOK, withKey(r, http.MethodGet, "/api/core/v1/me", h.limited.raw).Code)
-		rec := withKey(r, http.MethodGet, "/api/core/v1/users", h.limited.raw)
-		require.Equal(t, http.StatusForbidden, rec.Code, "the key was admitted outside its scopes: "+bodyOf(rec))
-		// The same owner's session reaches it: the refusal is the key's scope.
-		require.Equal(t, http.StatusOK, admin.get("/api/core/v1/users").Code)
-	})
-	t.Run("a key that was never imported refuses", func(t *testing.T) {
-		rec := withKey(r, http.MethodGet, "/api/core/v1/me", h.never)
-		require.Equal(t, http.StatusUnauthorized, rec.Code, bodyOf(rec))
-	})
-	t.Run("an expired imported key refuses", func(t *testing.T) {
-		rec := withKey(r, http.MethodGet, "/api/core/v1/me", h.expired.raw)
-		require.Equal(t, http.StatusUnauthorized, rec.Code, bodyOf(rec))
-	})
-	t.Run("a revoked imported key refuses", func(t *testing.T) {
-		rec := withKey(r, http.MethodGet, "/api/core/v1/me", h.revoked.raw)
-		require.Equal(t, http.StatusUnauthorized, rec.Code, bodyOf(rec))
-	})
-	t.Run("a key whose owner is disabled refuses", func(t *testing.T) {
-		rec := withKey(r, http.MethodGet, "/api/core/v1/me", h.disabledOwner.raw)
-		require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, rec.Code, bodyOf(rec))
-	})
-
-	t.Run("the same keys on the ABS surface's AuthenticateKey path", func(t *testing.T) {
-		// The ABS surface hands a presented key to Compat.AuthenticateKey, which
-		// applies the same rules.
-		require.Equal(t, http.StatusOK, withKey(r, http.MethodGet, "/api/me", h.full.raw).Code)
-		require.Equal(t, http.StatusOK, withKey(r, http.MethodGet, "/api/me", h.limited.raw).Code)
-		for name, raw := range map[string]string{"never imported": h.never, "expired": h.expired.raw, "revoked": h.revoked.raw, "disabled owner": h.disabledOwner.raw} {
-			rec := withKey(r, http.MethodGet, "/api/me", raw)
-			require.Containsf(t, []int{http.StatusUnauthorized, http.StatusForbidden}, rec.Code, "%s was admitted by the ABS surface: %s", name, bodyOf(rec))
-		}
-	})
-
-	t.Run("a key minted under identity is mck_", func(t *testing.T) {
-		raw, id := admin.mintKey("robin-grapple", []string{"core:self"})
-		require.True(t, strings.HasPrefix(raw, "mck_"), "a new key is core's, not HEAD's abk_")
-		require.NotEmpty(t, id)
-		require.Equal(t, http.StatusOK, withKey(r, http.MethodGet, "/api/core/v1/me", raw).Code)
-	})
-}
 
 // ---------------------------------------------------------------- core's side
 

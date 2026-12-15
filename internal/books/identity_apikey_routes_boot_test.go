@@ -18,13 +18,14 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 )
 
-// HEAD's /api/v1/auth/api-keys on the flipped build (F4-08 B10z). M3 drains
-// books' apikey: rows into core and retires the claim, so until B10z a key
-// created from the SPA's key page was a 500 and the list was empty. These
-// cells hold the routes to HEAD: imported keys list, a new key works on
-// /api/v1 and on ABS, its scopes come from M3's own rule (ambient included),
-// every request still clamps a key to its owner's current roles, and the
-// read, status and revoke routes answer as HEAD did.
+// HEAD's /api/v1/auth/api-keys on the flipped build (F4-08 B10z). The keys are
+// core's, so until B10z a key created from the SPA's key page was a 500 and the
+// list was empty. These cells hold the routes to HEAD: keys list in HEAD's shape,
+// a new key works on /api/v1 and on ABS, its scopes come from M3's rule
+// (keyscope.KeyScoper, ambient included), every request still clamps a key to
+// its owner's current roles, and the read, status and revoke routes answer as
+// HEAD did. The accounts and the seeded keys are created on a fresh install
+// through core's routes (seedIdentity).
 
 // v1Key is one entry of GET /api/v1/auth/api-keys.
 type v1Key struct {
@@ -151,21 +152,21 @@ func absProgress(t *testing.T, r *runningApp, syncID, raw string) (int, string) 
 }
 
 func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
+	fx := newIdentityFixture(t)
+	r := bootIdentityStore(t, fx)
+	h := seedIdentity(t, r, fx.stateDir)
 	bruce := loginCoreAdmin(t, r, wayne, h.password)
 	lucius := loginCoreAdmin(t, r, "lucius.fox", h.password)
 	luciusID := userIDByEmail(t, bruce, "lucius.fox@wayne-enterprises.example.test")
 	book := absBook(t, r, "Year One")
 
-	t.Run("GET lists the imported keys in HEAD's shape", func(t *testing.T) {
+	t.Run("GET lists the keys in HEAD's shape", func(t *testing.T) {
 		own := v1Keys(t, r, "/api/v1/auth/api-keys", bruce)
 		k, ok := own[h.limited.id]
-		require.True(t, ok, "bruce's imported key is not listed: %v", own)
+		require.True(t, ok, "bruce's key is not listed: %v", own)
 		require.Equal(t, []string{"library.view"}, k.Scopes)
 		require.Equal(t, "active", k.Status)
-		require.True(t, strings.HasPrefix(k.Identifier, "abk_") && len(k.Identifier) == 12, k.Identifier)
+		require.True(t, strings.HasPrefix(k.Identifier, "mck_") && len(k.Identifier) == 12, k.Identifier)
 		require.Empty(t, k.Username, "HEAD names the owner only on ?all=true")
 		_, leaked := own[h.full.id]
 		require.False(t, leaked, "the caller's own list carries another user's key")
@@ -179,17 +180,6 @@ func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
 		mine := v1Keys(t, r, "/api/v1/auth/api-keys?all=true", lucius)
 		require.Contains(t, mine, h.full.id)
 		require.NotContains(t, mine, h.limited.id, "a non-admin's ?all=true listed another user's key")
-	})
-
-	t.Run("a key created after the flip holds what an imported key with the same HEAD row holds", func(t *testing.T) {
-		// One rule (keyscope.KeyScoper) for both: M3 fed it the owner's role
-		// patterns at the cutover, the route feeds it the owner's compiled set.
-		empty := mustCreate(t, r, map[string]any{"name": "lucius-twin"}, lucius, "")
-		require.ElementsMatch(t, coreScopes(t, bruce, h.full.id), coreScopes(t, bruce, empty.ID),
-			"lucius's empty-scope key: imported vs created after the flip")
-		view := mustCreate(t, r, map[string]any{"name": "bruce-twin", "scopes": []string{"library.view"}}, bruce, "")
-		require.ElementsMatch(t, coreScopes(t, bruce, h.limited.id), coreScopes(t, bruce, view.ID),
-			"bruce's library.view key: imported vs created after the flip")
 	})
 
 	t.Run("an empty-scope key created on HEAD's route works on core and on ABS", func(t *testing.T) {
@@ -398,9 +388,9 @@ const clampedNoteText = "expiry shortened to the expiry of the API key that made
 // key gets no ambient scope, and (a recorded difference) a promotion does not
 // widen it.
 func TestAPIKeyRoutes_OwnerSubset(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
+	fx := newIdentityFixture(t)
+	r := bootIdentityStore(t, fx)
+	h := seedIdentity(t, r, fx.stateDir)
 	bruce := loginCoreAdmin(t, r, wayne, h.password)
 	lucius := loginCoreAdmin(t, r, "lucius.fox", h.password)
 	luciusID := userIDByEmail(t, bruce, "lucius.fox@wayne-enterprises.example.test")

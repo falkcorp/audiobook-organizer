@@ -21,13 +21,12 @@ import (
 
 // A key minted after the flip on the ABS surface (F4-08 B10z). HEAD's ABS
 // surface took every API key, and every key HEAD minted was "abk_". Under the
-// flip a new key is core's "mck_" and an M3-imported one keeps "abk_"; until
-// B10z the surface's key gate read "abk_" only, so an mck_ key that core's
-// /api/v1 admitted was handed to the ABS access-token parser and refused as
-// token-invalid. These cells hold an mck_ key to HEAD's verdicts for a key on
-// the ABS surface, beside an M3-imported abk_ key of the same boot, and check
-// the key is still judged by core (Compat.AuthenticateKey, CheckCredentialFor)
-// and never parsed as an ABS JWT.
+// flip a new key is core's "mck_"; until B10z the surface's key gate read
+// "abk_" only, so an mck_ key that core's /api/v1 admitted was handed to the ABS
+// access-token parser and refused as token-invalid. These cells hold an mck_
+// key, minted on core's route and on HEAD's, to HEAD's verdicts for a key on the
+// ABS surface, and check the key is still judged by core
+// (Compat.AuthenticateKey, CheckCredentialFor) and never parsed as an ABS JWT.
 
 // absAttempts captures the ABS surface's auth-attempt records for the rest of
 // the test. The log is a process-wide value; the test is not parallel.
@@ -102,23 +101,24 @@ func absToken(t *testing.T, r *runningApp, raw string) string {
 	return body.Token
 }
 
-// TestABSKeys_AKeyMintedAfterTheFlipIsAKeyOnTheABSSurface is one boot over a
-// HEAD store (M3 imports its keys) with the ABS surface on in its token mode.
-// bruce (admin) mints mck_ keys through core's route.
+// TestABSKeys_AKeyMintedAfterTheFlipIsAKeyOnTheABSSurface is one boot of a
+// fresh install with the ABS surface on in its token mode. bruce (admin) mints
+// mck_ keys through core's route; h.limited is his library.view key from HEAD's
+// route.
 func TestABSKeys_AKeyMintedAfterTheFlipIsAKeyOnTheABSSurface(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
+	fx := newIdentityFixture(t)
+	r := bootIdentityStore(t, fx)
+	h := seedIdentity(t, r, fx.stateDir)
 	bruce := loginCoreAdmin(t, r, wayne, h.password)
 	log := captureABSAttempts(t)
 
-	// The same reach as the imported one-atom key h.limited (HEAD's
-	// "library.view" on bruce's key).
+	// The same reach as the one-atom key h.limited (HEAD's "library.view" on
+	// bruce's key).
 	viewKey, _ := bruce.mintKey("batarang", []string{"books:view", "core:tasks.view"})
 	require.True(t, strings.HasPrefix(viewKey, "mck_"))
 
 	t.Run("an mck_ key is admitted on /api/v1 and on ABS by Bearer and ?token=, as HEAD admitted a key", func(t *testing.T) {
-		for name, raw := range map[string]string{"imported abk_": h.limited.raw, "minted mck_": viewKey} {
+		for name, raw := range map[string]string{"HEAD's route": h.limited.raw, "core's route": viewKey} {
 			require.Equalf(t, http.StatusOK, withKey(r, http.MethodGet, "/api/v1/auth/me", raw).Code, "%s on /api/v1", name)
 			rec := withKey(r, http.MethodGet, "/api/me", raw)
 			require.Equalf(t, http.StatusOK, rec.Code, "%s by Bearer on ABS: %s", name, bodyOf(rec))
@@ -138,7 +138,7 @@ func TestABSKeys_AKeyMintedAfterTheFlipIsAKeyOnTheABSSurface(t *testing.T) {
 		// GET /api/me echoes the caller's ABS access token and otherwise mints
 		// one; HEAD never echoed a key there. An mck_ key read as an access
 		// token would come back verbatim.
-		for name, raw := range map[string]string{"imported abk_": h.limited.raw, "minted mck_": viewKey} {
+		for name, raw := range map[string]string{"HEAD's route": h.limited.raw, "core's route": viewKey} {
 			tok := absToken(t, r, raw)
 			require.NotEqualf(t, raw, tok, "%s: GET /api/me echoed the key as the caller's ABS access token", name)
 			require.Falsef(t, strings.HasPrefix(tok, "mck_") || strings.HasPrefix(tok, "abk_"), "%s: the token field carries a key: %s", name, tok)

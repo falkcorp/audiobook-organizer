@@ -11,7 +11,6 @@ import (
 
 	coreconfig "github.com/falkcorp/mediacore/config"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
@@ -19,9 +18,10 @@ import (
 // stored by core as members of the one map key core.tasks.windows. The
 // differential oracle found the Engine reading none of them (the projected
 // Config kept a zero window, so scheduler/maintenance.go never ran a task) and M2
-// quarantining every stored value. These tests run both halves against a real
-// core store: a stored window projects, and an Update of each field writes
-// through and keeps its siblings.
+// quarantining every stored value. This test runs against a real core store: an
+// Update of each field writes through, projects, and keeps its siblings. (The M2
+// half, a HEAD blob's window carried into core, went with the cutover at the R3
+// upgrade floor.)
 
 type windowView struct {
 	Enabled bool
@@ -38,21 +38,6 @@ func missingRows(t *testing.T) []string {
 	m, ok := config.Current().(interface{ Missing() []string })
 	require.True(t, ok, "the installed Facade does not report Missing")
 	return m.Missing()
-}
-
-func TestMaintenanceWindow_StoredWindowProjectsFromCore(t *testing.T) {
-	fx := newFlipFixture(t, func(s *database.PebbleStore) {
-		// The stored shape of HEAD's save: the window is a nested object in config_blob.
-		require.NoError(t, s.SetSetting("config_blob", `{"maintenance":{"enabled":false,"window_start":3,"window_end":6}}`, "json", false))
-	}, "")
-	var got windowView
-	var missing []string
-	fx.runFlipped(t, func(*composed) {
-		got = windowOf(config.Snapshot())
-		missing = missingRows(t)
-	})
-	require.Equal(t, windowView{false, 3, 6}, got, "the stored window did not reach the projected Config")
-	require.Empty(t, missing, "rows the core store does not register")
 }
 
 func TestMaintenanceWindow_UpdateRoundTripsOnRealCore(t *testing.T) {
