@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -320,5 +321,72 @@ func TestProductToMetadata_NoCategoryLadders(t *testing.T) {
 
 	if meta.CategoryTags != nil {
 		t.Errorf("expected nil CategoryTags when no ladders, got: %v", meta.CategoryTags)
+	}
+}
+
+// fakeAudibleCatalog answers like the real catalog API: publisher_summary, the
+// full description, comes back only when the request asks for the
+// product_extended_attrs response group. product_desc alone carries only the
+// merchandising teaser. That is what made prod store teasers after #5323.
+func fakeAudibleCatalog(t *testing.T, publisher string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := audibleProduct{ASIN: "B123", Title: "Test", MerchandisingSummary: "<p>A short teaser...</p>"}
+		for _, g := range strings.Split(r.URL.Query().Get("response_groups"), ",") {
+			if g == "product_extended_attrs" {
+				p.PublisherSummary = publisher
+			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/catalog/products/") {
+			json.MarshalWrite(w, map[string]any{"product": p})
+			return
+		}
+		json.MarshalWrite(w, audibleCatalogResponse{Products: []audibleProduct{p}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestAudibleClient_EveryPathGetsFullDescription pins that every Audible
+// request path asks for product_extended_attrs, so each one gets the full
+// publisher summary rather than the teaser.
+func TestAudibleClient_EveryPathGetsFullDescription(t *testing.T) {
+	c := NewAudibleClientWithBaseURL(fakeAudibleCatalog(t, "<p>The full blurb.</p>").URL)
+	ctx := context.Background()
+	const want = "The full blurb."
+
+	byTitle, err := c.SearchByTitle(ctx, "test")
+	if err != nil || len(byTitle) == 0 || byTitle[0].Description != want {
+		t.Errorf("SearchByTitle: %v %+v", err, byTitle)
+	}
+	byTA, err := c.SearchByTitleAndAuthor(ctx, "test", "someone")
+	if err != nil || len(byTA) == 0 || byTA[0].Description != want {
+		t.Errorf("SearchByTitleAndAuthor: %v %+v", err, byTA)
+	}
+	one, err := c.LookupByASIN("B123")
+	if err != nil || one == nil || one.Description != want {
+		t.Errorf("LookupByASIN: %v %+v", err, one)
+	}
+	ids, err := c.SearchIdentities(ctx, AudibleIdentityQuery{Title: "test"})
+	if err != nil || len(ids) == 0 || ids[0].Description != want {
+		t.Errorf("SearchIdentities: %v %+v", err, ids)
+	}
+	id, err := c.LookupIdentityByASIN(ctx, "B123")
+	if err != nil || id == nil || id.Description != want || id.Teaser != "A short teaser..." {
+		t.Errorf("LookupIdentityByASIN: %v %+v", err, id)
+	}
+}
+
+// TestAudibleIdentity_NoTeaserFallback pins that an identity's Description is
+// empty when Audible sends no publisher summary: the backfills write only the
+// full text, never the teaser.
+func TestAudibleIdentity_NoTeaserFallback(t *testing.T) {
+	c := NewAudibleClientWithBaseURL(fakeAudibleCatalog(t, "").URL)
+	id, err := c.LookupIdentityByASIN(context.Background(), "B123")
+	if err != nil || id == nil {
+		t.Fatalf("LookupIdentityByASIN: %v", err)
+	}
+	if id.Description != "" || id.Teaser != "A short teaser..." {
+		t.Errorf("identity = %+v, want empty Description and the teaser in Teaser", id)
 	}
 }

@@ -51,7 +51,14 @@ func MockAudibleServer(t *testing.T, answer func(title string) []AudibleTestProd
 			prod := map[string]any{
 				"asin": p.ASIN, "title": p.Title, "authors": people(p.Authors), "narrators": people(p.Narrators),
 				"publisher_name": p.Publisher, "language": p.Language, "release_date": p.ReleaseDate,
-				"publisher_summary": p.Summary,
+			}
+			// Like the real catalog API, publisher_summary (the full
+			// description) only comes with the product_extended_attrs group;
+			// without it Audible sends only the merchandising teaser.
+			if hasResponseGroup(r, "product_extended_attrs") {
+				prod["publisher_summary"] = p.Summary
+			} else {
+				prod["merchandising_summary"] = p.Summary
 			}
 			if p.RuntimeMin > 0 {
 				prod["runtime_length_min"] = p.RuntimeMin
@@ -63,6 +70,15 @@ func MockAudibleServer(t *testing.T, answer func(title string) []AudibleTestProd
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func hasResponseGroup(r *http.Request, group string) bool {
+	for _, g := range strings.Split(r.URL.Query().Get("response_groups"), ",") {
+		if strings.TrimSpace(g) == group {
+			return true
+		}
+	}
+	return false
 }
 
 // AudibleHobbitProduct is the synthetic Audible match the integration tests
