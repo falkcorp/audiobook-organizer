@@ -151,12 +151,6 @@ func bootIdentityStore(t *testing.T, fx *identityFixture) *runningApp {
 	return r
 }
 
-// bootFreshIdentity is bootIdentityStore over a new empty store.
-func bootFreshIdentity(t *testing.T) *runningApp {
-	t.Helper()
-	return bootIdentityStore(t, newIdentityFixture(t))
-}
-
 // bootstrapIn redeems the bootstrap token core wrote under stateDir and signs the
 // generated administrator in. It returns the administrator's name and session.
 func bootstrapIn(t *testing.T, r *runningApp, stateDir string) (string, *coreAdmin) {

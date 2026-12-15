@@ -794,20 +794,6 @@ func withLoopbackListen(env []string) []string {
 	return append(slices.Clip(env), loopbackListenEnv)
 }
 
-// absEnv is the ABS layers (flag and signing secret, both operator-only) a
-// fixture that replaces app.Options.Env keeps when its config serves the ABS
-// surface: the module reads the flag from the process environment, and the
-// config boot must see the same value or the boot refuses (errABSFlagDrift).
-func absEnv() []string {
-	var env []string
-	for _, k := range []string{absEnabledEnv, "ABO_BOOKS_ABS_JWT_SECRET"} {
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
-}
-
 // extendLog records the start-timeout requests of a boot (Options.R1ExtendStart)
 // in the order they were made.
 type extendLog struct {
