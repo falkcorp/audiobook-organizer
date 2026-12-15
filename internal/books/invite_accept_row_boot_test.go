@@ -15,13 +15,13 @@ import (
 )
 
 // The accepted-invite row is written from core's InviteAccepted event, ahead of and
-// independent of the guest-policy sync (F4-08 B10x2). One flipped boot over a seeded
-// HEAD store answers every case, each its own named subtest: a real kernel, core's
+// independent of the guest-policy sync (F4-08 B10x2). One boot of a fresh
+// install answers every case, each its own named subtest: a real kernel, core's
 // real invites, accounts and sessions, books' registered lifecycle, and a fake only of
 // Cloudflare's API. The row is read as stored; the list that serves it is the
 // accepted-list cells' (guest_policy_accepted_list_boot_test.go).
 func TestInviteAcceptRow_FullBoot(t *testing.T) {
-	e := acBoot(t, nil)
+	e := acBoot(t)
 
 	// An invite that names no address: the guest-policy concern returns before it
 	// records anything for one, so only the accept row can show this accept.

@@ -6,40 +6,34 @@ package books
 import (
 	"context"
 	"encoding/json"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/mediacore/app"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
-	"github.com/falkcorp/mediacore/storage"
 )
 
 // The Cloudflare Access guest policy against core's account events, at full boot
 // (F4-08 B10r): a real kernel, core's real accounts, invites, sessions and merge,
 // books' registered auth.Lifecycle, and a fake only of Cloudflare's API.
 //
-// One flipped boot over a seeded HEAD store answers every case, in order, each its
-// own named subtest. Each guest of the fixture is a HEAD account whose accept-time
-// sync added their address to the guest policy (the grant's cf_added), so the
-// first thing every removal below proves is that the fact survived the cutover
-// (M3 carries it into books' own guestpolicy: row). Every address is on
-// example.test and every person a Batman character.
+// One boot of a fresh install answers every case, in order, each its own named
+// subtest. Each guest of the fixture accepted an invitation an admin mailed, so
+// the accept-time sync added their address to the guest policy and noted it
+// (cf_added on books' guestpolicy: row): the first thing every removal below
+// proves is that the note is there. Every address is on example.test and every
+// person a Batman character.
 
 const (
 	gpAdminName = "bruce.wayne"
@@ -51,8 +45,6 @@ const (
 	gpHarvey  = "harvey.dent@example.test"       // deleted
 	gpOswald  = "oswald.cobblepot@example.test"  // changes their own address
 	gpEdward  = "edward.nygma@example.test"      // has their address changed by an admin
-	gpPamela  = "pamela.isley@example.test"      // disabled, but another verified holder keeps it
-	gpHarleen = "harleen.quinzel@example.test"   // disabled, the other holder is unverified
 	gpAlfred  = "alfred.pennyworth@example.test" // disabled, on the Access allow-list
 	gpDamian  = "damian.wayne@example.test"      // disabled, the owner's address
 	gpTalia   = "talia.alghul@example.test"      // disabled while Cloudflare refuses the removal
@@ -63,83 +55,46 @@ const (
 	gpTim     = "tim.drake@example.test"         // accepts while Cloudflare refuses the add
 )
 
-// gpHeadGuests are the seeded HEAD guests: username, address.
-var gpHeadGuests = [][2]string{
+// gpGuests are the guests the sync added: username, address.
+var gpGuests = [][2]string{
 	{"selina.kyle", gpSelina}, {"harvey.dent", gpHarvey}, {"oswald.cobblepot", gpOswald},
-	{"edward.nygma", gpEdward}, {"pamela.isley", gpPamela}, {"harleen.quinzel", gpHarleen},
+	{"edward.nygma", gpEdward},
 	{"alfred.pennyworth", gpAlfred}, {"damian.wayne", gpDamian}, {"talia.alghul", gpTalia},
-}
-
-func gpSeed(t *testing.T, s *database.PebbleStore, ids map[string]string) {
-	t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte(gpPass), bcrypt.MinCost)
-	require.NoError(t, err)
-	admin, viewer := []string{"admin"}, []string{"viewer"}
-	ids[gpAdminName] = seUser(t, s, gpAdminName, gpAdminMail, "setup", admin, "bcrypt", string(hash))
-	ids[gpSecondAdm] = seUser(t, s, gpSecondAdm, "lucius.fox@example.test", "setup", admin, "bcrypt", string(hash))
-	grant := func(email, userID string, cfAdded bool) {
-		raw, err := json.Marshal(map[string]any{"user_id": userID, "granted_at": "2026-11-10T11:00:00Z", "cf_added": cfAdded})
-		require.NoError(t, err)
-		require.NoError(t, s.DB().Set([]byte("inviteallow:"+email), raw, pebble.Sync))
-	}
-	for _, g := range gpHeadGuests {
-		ids[g[0]] = seUser(t, s, g[0], g[1], "invite", viewer, "bcrypt", string(hash))
-		grant(g[1], ids[g[0]], true)
-	}
-	// A second holder of an address: proven for pamela (so her entry is kept) and
-	// unproven for harleen (typed into a profile, which proves nothing).
-	ids["poison.ivy"] = seUser(t, s, "poison.ivy", gpPamela, "admin", viewer, "bcrypt", string(hash))
-	ids["harley.quinn"] = seUser(t, s, "harley.quinn", gpHarleen, "", viewer, "bcrypt", string(hash))
-	// Jim's address was put on the policy by hand: HEAD's grant for him has no cf_added.
-	ids["jim.gordon"] = seUser(t, s, "jim.gordon", gpJim, "invite", viewer, "bcrypt", string(hash))
-	grant(gpJim, ids["jim.gordon"], false)
-	// The Access allow-list is a stored setting M2 carries into the books key.
-	require.NoError(t, s.SetSetting("config_blob", `{"oauth_allowed_emails":"`+gpAlfred+`"}`, "json", false))
 }
 
 type gpEnv struct {
 	*runningApp
 	cf    *gpCF
 	tap   *gpTap
-	ids   map[string]string // username -> core user id (M3 keeps HEAD's ids)
+	ids   map[string]string // username -> core user id
 	admin *http.Cookie      // bruce.wayne's session
+	// added is how many addresses the fixture's own accepts added to the policy,
+	// so a cell counts only the adds after it.
+	added int
 }
 
 func gpBoot(t *testing.T) *gpEnv {
 	t.Helper()
-	cf := newGPCF(gpSelina, gpHarvey, gpOswald, gpEdward, gpPamela, gpHarleen, gpAlfred, gpDamian, gpTalia, gpJim)
-	cfWrap := gpCFWrap(t, cf)
-	ids := map[string]string{}
-	fx := newFlipFixture(t, func(s *database.PebbleStore) { gpSeed(t, s, ids) }, "")
-	tap := &gpTap{}
-	r := runComposedIn(t, fx.stateDir, func(cfg *config.Config) {
-		cfg.DatabasePath = fx.dbPath
-		libroot.SetForTest(t, fx.dbDir)
-		cfg.EnableAuth = true
-	}, nil, func(o *app.Options) {
-		o.StorageFS = storage.FS{}
-		o.StateDir = fx.stateDir
-		// Under the flip the Cloudflare settings and the owner's address are operator
-		// settings of core's layered config, whose environment layer is the App's
-		// Env (not the test process's).
-		o.Env = []string{
-			storagePathEnv + "=" + fx.dbPath,
-			"ABO_BOOKS_CFGUESTS_ACCOUNT_ID=" + gpCFAccount,
-			"ABO_BOOKS_CFGUESTS_GUESTS_POLICY_ID=" + gpCFPolicy,
-			"ABO_BOOKS_CFGUESTS_POLICY_API_TOKEN=" + gpCFToken,
-			"ABO_BOOKS_IDENTITY_OWNER_EMAIL=" + gpDamian,
-		}
-		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-	}, nil, cfWrap, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
-	require.Eventually(t, func() bool {
-		ready, err := shapedReady(r.composed)
-		require.NoError(t, err)
-		return ready
-	}, 2*time.Minute, 50*time.Millisecond, "/health never reported ready")
-	done, err := r.app.StorageAdmin().DataMigrationDone(context.Background(), flipshape.IdentityCutoverID)
-	require.NoError(t, err)
-	require.True(t, done, "M3 did not run on the seeded store: the fixture proves nothing")
-	return &gpEnv{runningApp: r, cf: cf, tap: tap, ids: ids, admin: idLogin(t, r.app.Handler(), gpAdminName, gpPass)}
+	// Jim's address was put on the policy by hand before he accepted.
+	cf := newGPCF(gpJim)
+	// The Access allow-list is the operator's (alfred stays on it).
+	e := gpFreshBoot(t, cf, gpDamian, "ABO_BOOKS_CFACCESS_ALLOWED_EMAILS="+gpAlfred)
+	e.ids[gpSecondAdm] = createCoreUserAs(t, e, gpSecondAdm, "lucius.fox@example.test", "admin")
+	for _, g := range gpGuests {
+		e.mailedGuest(t, g[0], g[1], database.InviteGuestPolicyAdded)
+	}
+	// Jim's accept finds his address already there and notes that it did not add it.
+	e.mailedGuest(t, "jim.gordon", gpJim, database.InviteGuestPolicyAlreadyPresent)
+	e.added = len(cf.additions())
+	require.Equal(t, len(gpGuests), e.added, "the fixture's accepts did not each add their address")
+	return e
+}
+
+// createCoreUserAs is createCoreUser over e's admin session: a plain invitation,
+// so the address is held unverified.
+func createCoreUserAs(t *testing.T, e *gpEnv, username, email, role string) string {
+	t.Helper()
+	return createCoreUser(t, e.runningApp, &coreAdmin{t: t, r: e.runningApp, cookie: e.admin}, username, email, role, gpPass)
 }
 
 func (e *gpEnv) h() http.Handler { return e.app.Handler() }
@@ -241,13 +196,11 @@ func TestGuestPolicyIdentity_FullBoot(t *testing.T) {
 	e := gpBoot(t)
 	h := e.h()
 
-	// The coordinator's acceptance test: a HEAD store holding a guest the sync added
-	// to Cloudflare is cut over, the guest is disabled under core identity, and
-	// Cloudflare sees the removal. Without M3's carry of cf_added the revoke finds
-	// no record that books added the address, and leaves it.
-	t.Run("01_cutover_of_a_CFAdded_guest_then_disable_removes_the_cloudflare_entry", func(t *testing.T) {
+	// A guest the sync added is disabled, and Cloudflare sees the removal.
+	// Without the note that books added the address, the revoke would leave it.
+	t.Run("01_disabling_a_CFAdded_guest_removes_the_cloudflare_entry", func(t *testing.T) {
 		g := e.row(t, gpSelina)
-		require.NotNil(t, g, "M3 left no guest-policy record of the cf_added grant")
+		require.NotNil(t, g, "the sync left no guest-policy record of its add")
 		require.True(t, g.CFAdded)
 		require.Equal(t, e.ids["selina.kyle"], g.UserID)
 		require.True(t, e.cf.has(gpSelina), "the fixture's policy does not hold the guest: the removal would prove nothing")
@@ -292,18 +245,12 @@ func TestGuestPolicyIdentity_FullBoot(t *testing.T) {
 		assert.Nil(t, e.row(t, gpEdward))
 	})
 
-	t.Run("06_another_verified_holder_keeps_the_entry", func(t *testing.T) {
-		e.disable(t, "pamela.isley")
-		// The bookkeeping is the disabled account's and goes; the entry is the other
-		// holder's reason to be there and stays (asserted at the end, once every
-		// background revoke has drained).
-		assert.Nil(t, e.row(t, gpPamela))
-	})
-
-	t.Run("07_an_unverified_holder_keeps_nothing", func(t *testing.T) {
-		e.disable(t, "harleen.quinzel")
-		e.gone(t, gpHarleen)
-	})
+	// Cases 06 and 07 (a second verified holder keeps the entry, an unverified
+	// one does not) are the keep rule, pinned by TestGuestLifecycle_KeepRules in
+	// internal/server. No full-boot cell: on a fresh install core refuses a
+	// second verified holder on every route, and a mailed invitation's bind
+	// displaces an unverified one while a later unverified claim is refused, so
+	// only an install carried through the cutover holds either shape.
 
 	t.Run("08_the_access_allow_list_keeps_the_entry", func(t *testing.T) {
 		e.disable(t, "alfred.pennyworth")
@@ -316,7 +263,8 @@ func TestGuestPolicyIdentity_FullBoot(t *testing.T) {
 	})
 
 	t.Run("10_an_address_added_by_hand_is_never_removed", func(t *testing.T) {
-		require.Nil(t, e.row(t, gpJim), "a grant without cf_added got a record")
+		g := e.row(t, gpJim)
+		require.False(t, g != nil && g.CFAdded, "an address the sync found already there was noted as its add")
 		e.disable(t, "jim.gordon")
 	})
 
@@ -391,15 +339,15 @@ func TestGuestPolicyIdentity_FullBoot(t *testing.T) {
 	require.NoError(t, e.stop())
 
 	t.Run("16_final_policy_holds_exactly_the_kept_and_the_hand_added_and_the_new", func(t *testing.T) {
-		want := []string{gpAlfred, gpBarbara, gpDamian, gpJim, gpPamela, gpTalia}
+		want := []string{gpAlfred, gpBarbara, gpDamian, gpJim, gpTalia}
 		slices.Sort(want)
 		assert.Equal(t, want, e.cf.addresses())
 		removed := e.cf.removals()
 		slices.Sort(removed)
-		wantRemoved := []string{gpEdward, gpHarleen, gpHarvey, gpOswald, gpSelina}
+		wantRemoved := []string{gpEdward, gpHarvey, gpOswald, gpSelina}
 		slices.Sort(wantRemoved)
 		assert.Equal(t, wantRemoved, removed, "Cloudflare saw a removal it should not have, or missed one")
-		added := e.cf.additions()
+		added := e.cf.additions()[e.added:]
 		assert.Equal(t, []string{gpBarbara}, added, "Cloudflare saw an add it should not have")
 	})
 }
