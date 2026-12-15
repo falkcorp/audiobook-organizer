@@ -433,9 +433,17 @@ class RefusedOperatorSettings(Tmp):
     SENTINEL = "sentinel-gotham-7c1f.invalid"
 
     def check(self, *names, unit=None):
-        conf = "[Service]\n" + "".join(f"Environment={n}=https://{self.SENTINEL}/v1\n" for n in names)
+        conf = "[Service]\n" + "".join(
+            f"Environment={n}=https://{self.SENTINEL}/v1\n" for n in names
+        )
         c = self.write("local.conf", conf)
-        argv = ["retired", "--local-conf", str(c), "--list", str(REPO / "deploy" / "retired-env-names.txt")]
+        argv = [
+            "retired",
+            "--local-conf",
+            str(c),
+            "--list",
+            str(REPO / "deploy" / "retired-env-names.txt"),
+        ]
         if unit is not None:
             argv += ["--unit-template", str(self.write("audiobook-organizer.service", unit))]
         return run(argv)
@@ -452,7 +460,10 @@ class RefusedOperatorSettings(Tmp):
         self.assertEqual(rc, 0, out + err)
 
     def test_the_value_is_never_printed(self):
-        for names in ((self.OPENAI_OLD,), ("ABO_INTEGRATIONS_METADATA_HARDCOVER_CREDENTIALS_API_TOKEN",)):
+        for names in (
+            (self.OPENAI_OLD,),
+            ("ABO_INTEGRATIONS_METADATA_HARDCOVER_CREDENTIALS_API_TOKEN",),
+        ):
             rc, out, err = self.check(*names)
             self.assertEqual(rc, 1, out + err)
             self.assertNotIn(self.SENTINEL, out + err)
@@ -493,7 +504,6 @@ class RefusedOperatorSettings(Tmp):
         _, rows = chk.parse_list((REPO / "deploy" / "retired-env-names.txt").read_text())
         self.assertEqual(rows[self.OPENAI_OLD], ("refuse", self.OPENAI_NEW))
         self.assertEqual(rows["ABO_INTEGRATIONS_METADATA_*_CREDENTIALS_*"][0], "refuse")
-
 
     def test_the_file_spelling_of_a_refused_setting_is_refused(self):
         # core reads NAME_FILE as NAME (core/config/env.go), so a deploy file that
@@ -578,7 +588,11 @@ class OneSourceOfTruth(unittest.TestCase):
     def test_the_script_holds_no_copy_of_a_refused_name(self):
         text = (SCRIPTS / "deploy_env_check.py").read_text()
         for needle in ("ABO_INTEGRATIONS", "CREDENTIALS_", "OPENAI"):
-            self.assertNotIn(needle, text, f"scripts/deploy_env_check.py carries {needle}: the list is the file's")
+            self.assertNotIn(
+                needle,
+                text,
+                f"scripts/deploy_env_check.py carries {needle}: the list is the file's",
+            )
 
 
 class PreflightRunsTheCheck(Tmp):
