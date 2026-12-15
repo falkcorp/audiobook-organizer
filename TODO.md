@@ -263,7 +263,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **MINIMAL-CI-GO-CACHE-INPUT** (github-common) `reusable-ci-minimal.yml`'s Go Vet & Build and Go Lint jobs restore and save their own Go cache with `actions/cache` on every pull request ref (0.7-1.5 GiB each), and the workflow has no input to turn that off or to restore a caller's cache instead. The cache-crowding PR (branch `agent/platform-core-f4-08-cache-crowding`) turned both jobs off in this repo (`run-go-vet-build: false`, `go-lint: false`) and moved their commands into `ci.yml`'s `go-vet-lint` job. Upstream option: add an input (for example `go-cache: none | restore-only`) to `falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml`, so other repos that call it do not crowd their own caches the same way. Then decide whether this repo goes back to calling those jobs.
 
-- [ ] **R2-SHAPED-STRIP-NOT-EXERCISED** The production-shaped R2 gate's measured
+- [x] **R2-SHAPED-STRIP-NOT-EXERCISED** (Moot, R3-02b2: the gap-fill strip, `config_strip_boot.go`, is deleted past the R3 upgrade floor, so there is nothing left to exercise.) The production-shaped R2 gate's measured
       upgrade boot (`TestShapedR2Identity_Mint`, #5108) does not exercise
       config.yaml's gap-fill strip. The boot records it as
       `upgrade_boot.gap_fill_strip.exercised: false`, `boot_time.json` lists it
@@ -812,7 +812,7 @@ into one of the curated sections below, is a normal direct edit.
   - lint-trial.yml (its cache comment) and `docs/ci/woodpecker.md` describe ci.yml cache keys that no longer exist.
   - Then extend the check's WORKFLOWS list to every workflow above, and drop each `REUSABLE_ALLOWED` entry once its reusable workflow is fixed.
 
-- [ ] **M3-RETIREMENT-GUARD** Before any change removes `books.identity-cutover` (M3) from books' manifest, make the kernel's identity boot (P4d/P5) refuse, before any write, a store not yet at the identity level (due with that change; R3-02 retires M3).
+- [x] **M3-RETIREMENT-GUARD** (Done, R3-02b2: books' upgrade floor requires `books.identity-cutover` done and refuses before any write; pinned by `TestPreR2StoreRefusedByR3`'s "killed before M3 committed" cell, rows and files byte-identical.) Before any change removes `books.identity-cutover` (M3) from books' manifest, make the kernel's identity boot (P4d/P5) refuse, before any write, a store not yet at the identity level (due with that change; R3-02 retires M3).
       Today the kernel's DAG check at P2 is the only thing stopping that boot, and only while
       `books.rewrite` still names M3 in its `After`. A manifest that has lost every mention of
       M3 boots over a store killed before M3's first commit, and P4d/P5 writes core's
