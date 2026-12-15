@@ -77,7 +77,7 @@ func taskKind(task string) (tasks.Kind, bool) {
 	if task == "db_optimize" {
 		return "books.maintenance.aux-store-compact", true
 	}
-	tg, ok := kindrename.SchedulerKind(task)
+	tg, ok := kindrename.SchedulerKindForTest(task)
 	if !ok || tg.Dropped || strings.HasPrefix(string(tg.Kind), "core.") {
 		return "", false
 	}
@@ -1313,7 +1313,7 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 		core[k] = true
 	}
 	for task := range scheduler.TaskV2DefIDs() {
-		if tg, ok := kindrename.SchedulerKind(task); ok && strings.HasPrefix(string(tg.Kind), "core.") {
+		if tg, ok := kindrename.SchedulerKindForTest(task); ok && strings.HasPrefix(string(tg.Kind), "core.") {
 			core[tg.Kind] = true
 		}
 	}

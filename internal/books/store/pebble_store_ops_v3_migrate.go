@@ -311,7 +311,7 @@ func needsMigratedSuccessor(r *RunRecord) bool {
 // stored checkpoint that does not decode is left alone (logged): the copy is
 // skipped for that run rather than overwriting v3 state nobody can read, or
 // failing the whole pass, and with it every boot, on one bad value.
-func (p *PebbleStore) stageLegacyCheckpoint(b opsV3Writes, id string, now time.Time) error {
+func (p *PebbleStore) stageLegacyCheckpoint(b *GatedBatch, id string, now time.Time) error {
 	raw, closer, err := p.db.Get(opv2StateKey(id))
 	if errors.Is(err, pebble.ErrNotFound) {
 		return nil

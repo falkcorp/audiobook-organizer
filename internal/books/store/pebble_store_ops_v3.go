@@ -227,23 +227,14 @@ func (p *PebbleStore) opsV2MirrorEnabled() bool { return !p.opsV2MirrorOff.Load(
 // counter read-modify-write in flush cannot lose a concurrent change.
 type opsV3Stage struct {
 	p       *PebbleStore
-	b       opsV3Writes
+	b       *GatedBatch
 	byState map[state.V3]int64
 	byDef   map[string]int64
 	total   int64
 	dirty   bool
 }
 
-// opsV3Writes is where a stage puts its writes: a *GatedBatch, or the tasks
-// cutover's in-memory projection (opsV3Collect), which keeps what HEAD's
-// reconcile would write without writing it.
-type opsV3Writes interface {
-	Set(key, value []byte, opts *pebble.WriteOptions) error
-	Delete(key []byte, opts *pebble.WriteOptions) error
-	DeleteRange(start, end []byte, opts *pebble.WriteOptions) error
-}
-
-func (p *PebbleStore) newOpsV3Stage(b opsV3Writes) *opsV3Stage {
+func (p *PebbleStore) newOpsV3Stage(b *GatedBatch) *opsV3Stage {
 	return &opsV3Stage{p: p, b: b, byState: map[state.V3]int64{}, byDef: map[string]int64{}}
 }
 
@@ -447,7 +438,7 @@ func (s *opsV3Stage) flush() error {
 
 // stageOpCounts writes c with zero entries dropped, so a recomputation of the
 // same counts is byte-identical.
-func (p *PebbleStore) stageOpCounts(b opsV3Writes, c OpCounts) error {
+func (p *PebbleStore) stageOpCounts(b *GatedBatch, c OpCounts) error {
 	for k, v := range c.ByState {
 		if v == 0 {
 			delete(c.ByState, k)
