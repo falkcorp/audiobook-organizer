@@ -9,19 +9,16 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // HEAD's POST /api/v1/auth/logout under core identity (F4-08 fix-forward). The
-// session is core's: HEAD's handler revoked a books session from the family M3
-// drained, cleared the cookie and answered 200 "logged out" while core's session
+// session is core's: HEAD's handler revoked a books session from a family core
+// identity no longer writes, cleared the cookie and answered 200 "logged out" while core's session
 // stayed valid. The route now answers 410, changes nothing and clears no cookie;
 // core's POST /api/core/v1/auth/logout is what ends the session.
 func TestIdentityBoot_LegacyLogoutIsGoneAndNeverAFalseLogout(t *testing.T) {
-	seed := &fpSeed{}
-	fx := newFlipFixture(t, func(s *database.PebbleStore) { seedFootprint(t, s, seed) }, "")
-	r := bootOverHEADStore(t, fx)
+	r, fx := bootFootprint(t)
+	seedFootprint(t, r, fx)
 	h := r.app.Handler()
 
 	ck := loginAs(t, r, "alfred.pennyworth", fpPass)

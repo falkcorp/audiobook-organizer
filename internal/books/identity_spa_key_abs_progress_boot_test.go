@@ -52,9 +52,9 @@ func absBookWithID(t *testing.T, r *runningApp, title string) (bookID, syncID st
 }
 
 func TestSPAKey_SyncsABSProgress(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
+	fx := newIdentityFixture(t)
+	r := bootIdentityStore(t, fx)
+	h := seedIdentity(t, r, fx.stateDir)
 	bruce := loginCoreAdmin(t, r, wayne, h.password)
 	lucius := loginCoreAdmin(t, r, "lucius.fox", h.password)
 	luciusID := userIDByEmail(t, bruce, "lucius.fox@wayne-enterprises.example.test")

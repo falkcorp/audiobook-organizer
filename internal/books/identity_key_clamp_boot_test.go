@@ -19,8 +19,8 @@ import (
 // The owner clamp on a snapshot key (F4-08 B10z). HEAD's empty-scope key is
 // dynamic: it holds "all the owner's role permissions" as they are on each
 // request. Under the flip a key's scopes are a list fixed when it is created
-// (M3's keyScopes for an imported empty-scope key; the request's scopes for a
-// new one). That is a narrowing only if every request still intersects the
+// (keyscope.KeyScoper's set for an empty-scope key; the request's scopes for a
+// named one). That is a narrowing only if every request still intersects the
 // key's scopes with the owner's CURRENT role permissions, so that demoting the
 // owner takes the permission away from the key at once, as HEAD did. These
 // cells demote the owner between two requests of the same key and read the
@@ -89,23 +89,24 @@ func userIDByEmail(t *testing.T, admin *coreAdmin, email string) string {
 }
 
 // TestKeyClamp_DemotedOwnerTakesThePermissionFromEveryKey: lucius (editor)
-// holds an M3-imported empty-scope key (HEAD's "all my role permissions") and a
-// key minted after the flip with the editor's books:edit. bruce moves lucius
-// to viewer; on the very next request neither key carries library.edit_metadata
-// (HEAD's atom behind books:edit), while the viewer's library.view stays.
+// holds an empty-scope key made on HEAD's route (HEAD's "all my role
+// permissions") and a key minted on core's route with the editor's books:edit.
+// bruce moves lucius to viewer; on the very next request neither key carries
+// library.edit_metadata (HEAD's atom behind books:edit), while the viewer's
+// library.view stays.
 func TestKeyClamp_DemotedOwnerTakesThePermissionFromEveryKey(t *testing.T) {
-	var h headKeys
-	fx := newFlipFixture(t, seedHEAD(t, &h), "")
-	r := bootOverHEADStore(t, fx)
+	fx := newIdentityFixture(t)
+	r := bootIdentityStore(t, fx)
+	h := seedIdentity(t, r, fx.stateDir)
 	bruce := loginCoreAdmin(t, r, wayne, h.password)
 	lucius := loginCoreAdmin(t, r, "lucius.fox", h.password)
 	luciusID := userIDByEmail(t, bruce, "lucius.fox@wayne-enterprises.example.test")
 
-	// A key lucius mints after the flip, naming the editor's books scopes: the
-	// same snapshot shape M3 gives his imported key.
+	// A key lucius mints on core's route, naming the editor's books scopes: the
+	// snapshot shape KeyScoper gives his empty-scope key.
 	minted, _ := lucius.mintKey("lucius-grapnel", []string{"books:edit", "books:view", "core:tasks.view"})
 
-	keys := map[string]string{"imported empty-scope abk_": h.full.raw, "minted after the flip mck_": minted}
+	keys := map[string]string{"empty-scope, HEAD's route": h.full.raw, "named scopes, core's route": minted}
 	for name, raw := range keys {
 		perms := v1Permissions(t, r, raw)
 		require.Containsf(t, perms, "library.edit_metadata", "%s: before the demotion the editor's key edits: %v", name, perms)

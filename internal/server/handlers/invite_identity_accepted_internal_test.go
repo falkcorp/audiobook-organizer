@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -54,13 +53,5 @@ func TestAcceptedInvitesUnderIdentity_AnUnreadableOutcomeStillListsTheAccept(t *
 	got := h.acceptedInvitesUnderIdentity()
 	if len(got) != 1 || got[0].Username != "alfred.pennyworth" || got[0].GuestPolicyStatus != database.InviteGuestPolicyFailed {
 		t.Fatalf("got %#v", got)
-	}
-}
-
-// The carry's window and the list's are one number: M3 carries exactly the accepts
-// the list would still show on the day of the flip.
-func TestAcceptedInviteWindow_MatchesM3sCarry(t *testing.T) {
-	if m3.AcceptedInviteWindow != acceptedInviteWindow {
-		t.Fatalf("m3 carries %v of accepts and the list shows %v", m3.AcceptedInviteWindow, acceptedInviteWindow)
 	}
 }

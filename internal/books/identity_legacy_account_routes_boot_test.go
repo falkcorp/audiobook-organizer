@@ -9,22 +9,19 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// HEAD's account routes that the flip left mounted, on a migrated store (F4-08
-// fix-forward sweep). Each reads books' user, session or role rows, which M3
-// drained, so under core identity each one REFUSES or changes nothing, whatever
-// the caller holds. None of them may admit, sign anyone in or change an account:
-// wiring them to core would move refusals toward admission, which is out of
-// scope, and their deletion is filed (todo.d). This pins the refusals, and
+// HEAD's account routes that the flip left mounted (F4-08 fix-forward sweep).
+// Each reads books' user, session or role rows, which nothing writes under core
+// identity (M3 drained them on an upgraded install), so each one REFUSES or
+// changes nothing, whatever the caller holds. None of them may admit, sign
+// anyone in or change an account: wiring them to core would move refusals
+// toward admission, which is out of scope, and their deletion is filed (todo.d). This pins the refusals, and
 // shows each account is untouched afterwards: the passwords still work at core's
 // login and the accounts stay active.
 func TestIdentityBoot_LegacyAccountRoutesRefuseOnAMigratedStore(t *testing.T) {
-	seed := &fpSeed{}
-	fx := newFlipFixture(t, func(s *database.PebbleStore) { seedFootprint(t, s, seed) }, "")
-	r := bootOverHEADStore(t, fx)
+	r, fx := bootFootprint(t)
+	seed := seedFootprint(t, r, fx)
 	h := r.app.Handler()
 
 	admin := loginAs(t, r, "lucius.fox", fpPass)
@@ -37,7 +34,7 @@ func TestIdentityBoot_LegacyAccountRoutesRefuseOnAMigratedStore(t *testing.T) {
 	refused := func(t *testing.T, method, path string, body any, ck *http.Cookie, kind, id string) {
 		t.Helper()
 		rec := doJSON(t, h, method, path, body, ck)
-		require.Equal(t, http.StatusNotFound, rec.Code, "%s %s on a migrated store: %s", method, path, rec.Body.String())
+		require.Equal(t, http.StatusNotFound, rec.Code, "%s %s under core identity: %s", method, path, rec.Body.String())
 		want := fmt.Sprintf(`{"error":%q,"code":"NOT_FOUND","status":404}`, kind+" not found: "+id)
 		require.JSONEq(t, want, rec.Body.String(), "%s %s: the registered handler's own refusal", method, path)
 	}
@@ -67,7 +64,7 @@ func TestIdentityBoot_LegacyAccountRoutesRefuseOnAMigratedStore(t *testing.T) {
 	// is active (core's login refuses a disabled one).
 	loginAs(t, r, "lucius.fox", fpPass)
 	loginAs(t, r, "alfred.pennyworth", fpPass)
-	loginAs(t, r, "selina.kyle", fpPass)
+	loginAs(t, r, seed.targetName, fpPass)
 	me := doJSON(t, h, http.MethodGet, "/api/v1/auth/me", nil, viewer)
 	require.Equal(t, http.StatusOK, me.Code, "the caller's session still works: %s", me.Body.String())
 }

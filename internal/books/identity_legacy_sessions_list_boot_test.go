@@ -9,19 +9,17 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // HEAD's GET /api/v1/auth/sessions under core identity (F4-08 fix-forward). The
-// sessions are core's: HEAD's handler read the books session family M3 drained
+// sessions are core's: HEAD's handler read a books session family core identity
+// no longer writes
 // and answered 200 with an empty list while the caller's core session was live.
 // The route now answers 410 and names core's GET /api/core/v1/me/sessions,
 // which lists the session.
 func TestIdentityBoot_LegacySessionsListIsGoneAndNeverAnEmptyList(t *testing.T) {
-	seed := &fpSeed{}
-	fx := newFlipFixture(t, func(s *database.PebbleStore) { seedFootprint(t, s, seed) }, "")
-	r := bootOverHEADStore(t, fx)
+	r, fx := bootFootprint(t)
+	seedFootprint(t, r, fx)
 	h := r.app.Handler()
 
 	ck := loginAs(t, r, "alfred.pennyworth", fpPass)
