@@ -35,17 +35,7 @@ internal/books/aicaps.HEADID
 internal/books/aicaps.HEADToBooks
 internal/books/aicaps.JobTypes
 internal/books/aicaps.jobType
-internal/books/cutover.ConfigCutoverDone
-internal/books/cutover.CutoverListError.Error
-internal/books/cutover.CutoverListError.Is
-internal/books/cutover.PlanBlobResidual
-internal/books/cutover.StepIDs
-internal/books/cutover.ValidateCutoverList
-internal/books/cutover.levelOwnerOfStep
-internal/books/cutover.levelOwnerOfStorageOwner
 internal/books/kindrename.Rule.String
-internal/books/cutover/m3.RefFamilyPrefixes
-internal/books/cutover/m6.ImportPathID
 internal/books/roots.Excluded
 internal/books/roots.Writer.SetLibraryRoot
 internal/books/roots.excluded

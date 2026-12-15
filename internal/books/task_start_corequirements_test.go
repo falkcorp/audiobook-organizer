@@ -129,7 +129,7 @@ func deriveBooksRows(t *testing.T) map[tasks.Kind]derivedRow {
 	}
 	settingsArm := map[tasks.Kind]bool{}
 	for _, name := range headSchedulerTasks {
-		st, ok := kindrename.SchedulerKind(name)
+		st, ok := kindrename.SchedulerKindForTest(name)
 		require.True(t, ok, "scheduler task %s", name)
 		if !st.Dropped {
 			settingsArm[st.Kind] = true
