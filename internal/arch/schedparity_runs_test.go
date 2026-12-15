@@ -92,7 +92,7 @@ func TestScheduleParityTag_RunsWhereItBlocks(t *testing.T) {
 	// The recipe itself: a target that runs but loses -tags schedparity makes both
 	// tests skip, and a -run pattern that stops matching makes `go test` report
 	// "no tests to run" and exit 0. Either leaves all four places green.
-	t.Run("the recipe runs both tests with the tag", func(t *testing.T) {
+	t.Run("the recipe runs the oracle's test with the tag", func(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(root, "Makefile"))
 		if err != nil {
 			t.Fatal(err)
@@ -131,7 +131,7 @@ func TestScheduleParityTag_RunsWhereItBlocks(t *testing.T) {
 			}
 			all.Write(c)
 		}
-		for _, name := range []string{"TestScheduleParity_AllDefinitions", "TestCutover_NoCatchUpStorm"} {
+		for _, name := range []string{"TestScheduleParity_AllDefinitions"} {
 			if !strings.Contains(all.String(), "func "+name+"(t *testing.T)") {
 				t.Errorf("internal/books has no test %s: the oracle's test was renamed or removed", name)
 			}

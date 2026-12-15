@@ -365,9 +365,6 @@ jobs:
   # checksum pinned in internal/books/r0store_test.go; it is cached here under
   # that checksum, so a GitHub release-CDN outage (2026-11-08, see
   # dashboard-reference) costs only the first run after a cache eviction.
-  # F4-08's mid-M3 cells (TestMidM3_*, internal/books/midm3_test.go) run here
-  # too: M3 killed between its chunks and failed between its families, the
-  # older build's refusal, this build's resume and the half store never served.
   boot-crash-matrix-abo:
     name: boot-crash-matrix-abo
     needs: changes

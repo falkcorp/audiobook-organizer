@@ -6,7 +6,6 @@
     "internal/audiobooks": 2,
     "internal/batch": 2,
     "internal/books": 2,
-    "internal/books/cutover": 2,
     "internal/books/store": 2,
     "internal/catalog": 2,
     "internal/dedup": 2,
@@ -34,7 +33,6 @@
   ],
   "weights": {
     "internal/books": 5227,
-    "internal/books/cutover": 1859,
     "internal/plugins/maintenance": 746,
     "internal/books/store": 606,
     "internal/undo": 463,
