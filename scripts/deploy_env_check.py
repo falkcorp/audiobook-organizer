@@ -145,7 +145,7 @@ def parse_list(text: str) -> tuple[bool, dict[str, tuple[str, str]]]:
     return enforced, rows
 
 
-def _glob(pattern: str) -> "re.Pattern[str]":
+def _glob(pattern: str) -> re.Pattern[str]:
     """A list pattern as a regular expression: `*` is one or more characters,
     anything else is literal (Go's envGlob, in internal/books/configkeys)."""
     return re.compile("^" + ".+".join(re.escape(p) for p in pattern.split("*")) + "$")

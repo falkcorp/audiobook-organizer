@@ -4,6 +4,8 @@
 package kernel
 
 import (
+	"slices"
+
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -79,10 +81,8 @@ func CoreOwners(mods ...module.Module) []storage.OwnerSpec {
 
 // coreOwnersOf is CoreOwners over manifests the caller already read.
 func coreOwnersOf(mans []module.Manifest) []storage.OwnerSpec {
-	for _, man := range mans {
-		if declaresFlip(man) {
-			return []storage.OwnerSpec{coreLevelOwnerSpec()}
-		}
+	if slices.ContainsFunc(mans, declaresFlip) {
+		return []storage.OwnerSpec{coreLevelOwnerSpec()}
 	}
 	return nil
 }
