@@ -31,3 +31,42 @@ func TestHeadRemovedKeys(t *testing.T) {
 		t.Fatal("headHasConfigKey")
 	}
 }
+
+// headHasConfigKey reports whether m carries key, either literally at the top
+// level or, for a dotted key, as the nested path of objects it names.
+func headHasConfigKey(m map[string]any, key string) bool {
+	if _, ok := m[key]; ok {
+		return true
+	}
+	parts := strings.Split(key, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	cur := m
+	for i, part := range parts {
+		v, ok := cur[part]
+		if !ok {
+			return false
+		}
+		if i == len(parts)-1 {
+			return true
+		}
+		next, ok := v.(map[string]any)
+		if !ok {
+			return false
+		}
+		cur = next
+	}
+	return false
+}
+
+// headRemovedKeyMessage reports whether key is a retired setting and, if so,
+// the explanation to log.
+func headRemovedKeyMessage(key string) (string, bool) {
+	for _, rk := range headRemovedKeys {
+		if rk.key == key {
+			return rk.message, true
+		}
+	}
+	return "", false
+}

@@ -1,7 +1,7 @@
-// file: internal/books/cutover/deployfiles_test.go
+// file: internal/books/configkeys/deployfiles_test.go
 // guid: 0e521908-0e3b-400f-a678-3669e4b04d98
 
-package cutover
+package configkeys
 
 import (
 	"fmt"
@@ -9,10 +9,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 )
 
 // Deploy files (05-config §1.12.4, F3-07 item 7): every environment variable a
@@ -151,7 +150,7 @@ func deployEnvViolations(file string, uses []envUse, allowed map[string]bool) []
 
 func allowedDeployEnvNames() map[string]bool {
 	allowed := map[string]bool{}
-	for _, n := range slices.Concat(configkeys.CanonicalEnvNames(), deployFileRuntimeNames, deployFileKeptProcessNames, deployFileCoreNativeNames, deployFileNotifyWords) {
+	for _, n := range slices.Concat(CanonicalEnvNames(), deployFileRuntimeNames, deployFileKeptProcessNames, deployFileCoreNativeNames, deployFileNotifyWords) {
 		allowed[n] = true
 	}
 	return allowed
@@ -262,4 +261,31 @@ func TestDeployFilesScannerCatchesRetiredNames(t *testing.T) {
 			t.Errorf("clean case %d flagged: %v", i, bad)
 		}
 	}
+}
+
+// CanonicalEnvNames is every canonical env name the deploy files may set
+// (F3-07's TestDeployFilesUseCanonicalNamesOnly): the canonical name of every
+// concrete key, secret and passthrough target, the two process names' new
+// names, and the ecosystem bindings. Sorted, without duplicates.
+func CanonicalEnvNames() []string {
+	set := map[string]bool{}
+	for _, n := range ecosystemEnvNames {
+		set[n] = true
+	}
+	for _, r := range Table().Rows {
+		if r.Class == ClassDropped {
+			continue
+		}
+		for _, t := range r.Targets {
+			if p := t.ConfigPath(); p != "" {
+				set[CanonicalEnv(p)] = true
+			}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
