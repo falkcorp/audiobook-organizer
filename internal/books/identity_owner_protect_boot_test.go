@@ -67,8 +67,10 @@ var ownerKeys = []struct {
 	{path: "modules.books.identity.cf_access_aud", value: `"cf-aud-arkham"`},
 	{path: "modules.books.identity.cf_access_team_domain", value: `"arkham.example.test"`},
 	{path: "modules.books.cfaccess.allowed_emails", value: `"alfred@example.test,jason@example.test"`, locked: true},
-	// Last: it changes who the owner is.
-	{path: "modules.books.identity.owner_email", value: `"bruce@example.test"`},
+	// The operator names the owner (env ABO_BOOKS_IDENTITY_OWNER_EMAIL), the one
+	// way a fresh install past the R3 floor has one. Last: it would change who
+	// the owner is.
+	{path: "modules.books.identity.owner_email", value: `"bruce@example.test"`, locked: true},
 }
 
 var opAddr atomic.Int64
@@ -430,8 +432,10 @@ func TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork(t 
 	// Nothing about sign-in changes, so an admin who is not the owner may make it.
 	save := map[string]any{"enable_rate_limit": false}
 	// The other owner-only keys go back as they are too.
+	// owner_email is left out: the operator sets it, and a client leaves a
+	// locked key out of its form (TestOwnerProtectBoot_LockedOwnerKeyIsNotDroppedAsUnchanged).
 	for _, head := range []string{"oauth_default_role", "oauth_enabled", "oauth_github_client_id", "oauth_google_client_id",
-		"owner_email", "cf_access_aud", "cf_access_team_domain"} {
+		"cf_access_aud", "cf_access_team_domain"} {
 		save[head] = json.RawMessage(viewValue(t, head))
 	}
 	rec = w.legacyPut(t, w.session, save)
@@ -475,10 +479,10 @@ func TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork(t 
 		}
 	}
 
-	// The owner names a new owner. Last: it changes who the owner is.
+	// Naming a new owner is the operator's: even the verified owner meets the lock.
 	rec = w.legacyPut(t, w.owner, map[string]any{"owner_email": "bruce@example.test"})
-	require.Equal(t, http.StatusOK, rec.Code, "the verified owner names a new owner through the legacy route: %s", rec.Body.String())
-	require.Equal(t, "bruce@example.test", config.Snapshot().OwnerEmail)
+	require.Equal(t, http.StatusConflict, rec.Code, "the verified owner names a new owner through the legacy route: %s", rec.Body.String())
+	require.Equal(t, opOwnerEmail, config.Snapshot().OwnerEmail)
 }
 
 // bearer authenticates a request as an API key.
