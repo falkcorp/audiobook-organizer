@@ -866,33 +866,6 @@ func ConfigEnvBindings() []config.EnvName {
 	}
 }
 
-// CanonicalEnvNames is every canonical env name the deploy files may set
-// (F3-07's TestDeployFilesUseCanonicalNamesOnly): the canonical name of every
-// concrete key, secret and passthrough target, the two process names' new
-// names, and the ecosystem bindings. Sorted, without duplicates.
-func CanonicalEnvNames() []string {
-	set := map[string]bool{}
-	for _, n := range ecosystemEnvNames {
-		set[n] = true
-	}
-	for _, r := range Table().Rows {
-		if r.Class == ClassDropped {
-			continue
-		}
-		for _, t := range r.Targets {
-			if p := t.ConfigPath(); p != "" {
-				set[CanonicalEnv(p)] = true
-			}
-		}
-	}
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
-}
-
 // IsURLName reports whether a leaf or field name holds a URL: url or endpoint,
 // or a name ending in _url or _endpoint (base_url, remote_url,
 // otlp_endpoint). The generator sets Row.URL from it, and guardURLs applies

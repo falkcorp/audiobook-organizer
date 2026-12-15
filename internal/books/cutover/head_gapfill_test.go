@@ -126,8 +126,10 @@ func TestHeadParseGapFillUnparsableFile(t *testing.T) {
 // keys; this exercises headDeleteConfigKeyFold and the removed-key table
 // against HEAD's own rule.
 func dropManagedAndRemoved(m map[string]any) {
-	for _, k := range configkeys.HeadRemovedKeyNames() {
-		headDeleteConfigKeyFold(m, k)
+	for _, r := range configkeys.Table().Rows {
+		if r.Removed {
+			headDeleteConfigKeyFold(m, r.Head)
+		}
 	}
 	for _, k := range headManagedFileKeys {
 		headDeleteConfigKeyFold(m, k)
