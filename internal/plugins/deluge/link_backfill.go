@@ -25,7 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
-// linkBackfillOpID is the op's canonical ID (internal/books/cutover/kindrename/testdata/head_op_ids.golden).
+// linkBackfillOpID is the op's canonical ID (internal/books/kindrename/testdata/head_op_ids.golden).
 const linkBackfillOpID = "deluge.link-backfill"
 
 // linkBackfillKind is rule R3's native kind for deluge.link-backfill.

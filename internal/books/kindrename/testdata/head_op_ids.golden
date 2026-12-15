@@ -1,4 +1,4 @@
-# file: internal/books/cutover/kindrename/testdata/head_op_ids.golden
+# file: internal/books/kindrename/testdata/head_op_ids.golden
 # guid: 28ac6eeb-72b3-4937-9a7b-4db83e24b952
 #
 # FROZEN at the F5-18 flip (step 4a, 2026-12-06): a copy of HEAD's op-ID

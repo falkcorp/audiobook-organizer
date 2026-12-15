@@ -1,4 +1,4 @@
-// file: internal/books/cutover/kindrename/rules.go
+// file: internal/books/kindrename/rules.go
 // guid: 7c41e8a2-5d0b-4936-a8f3-2e9d6b1c0f74
 
 // Package kindrename is the kind-rename map of the R2 tasks cutover

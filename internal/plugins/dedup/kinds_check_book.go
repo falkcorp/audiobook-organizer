@@ -21,7 +21,7 @@ import (
 // then enqueues one run over the books that are ready.
 
 // checkBookKind is rule R3's native kind for dedup.check-book. The cutover's kind
-// map (books/cutover/kindrename) names the same string.
+// map (books/kindrename) names the same string.
 const checkBookKind = tasks.Kind("books.dedup.check-book")
 
 // checkBookRequirementName is Debounce.Requires.Name of the kind: HEAD's

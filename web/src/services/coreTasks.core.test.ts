@@ -3,7 +3,7 @@
 
 // coreTasks' kind mapping against the kind-rename table. The Go source is the
 // oracle (as taskKinds.core.test.ts uses it): this parses
-// internal/books/cutover/kindrename/{map_gen,rules}.go and fails the moment
+// internal/books/kindrename/{map_gen,rules}.go and fails the moment
 // kindForDef sends a def id somewhere the server's own bridge would not.
 
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CORE_KIND_OF_DEF, defIdForRun, kindForDef, splitMode, TaskKindError } from './coreTasks';
 
-const dir = resolve(import.meta.dirname, '../../../internal/books/cutover/kindrename');
+const dir = resolve(import.meta.dirname, '../../../internal/books/kindrename');
 const mapGen = readFileSync(resolve(dir, 'map_gen.go'), 'utf8');
 const rules = readFileSync(resolve(dir, 'rules.go'), 'utf8');
 

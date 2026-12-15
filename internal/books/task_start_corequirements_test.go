@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/mediacore/app"

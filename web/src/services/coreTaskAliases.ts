@@ -1,7 +1,7 @@
 // file: web/src/services/coreTaskAliases.ts
 // guid: 7fe0f80a-f577-4dbe-99b7-dbf4ef9d7f9a
 
-// The rule-3 aliases of internal/books/cutover/kindrename/map_gen.go (05-tasks
+// The rule-3 aliases of internal/books/kindrename/map_gen.go (05-tasks
 // 5T.8.2), split out of coreTasks.ts so the op-ID alias guard
 // (internal/server TestOpIDs_CodeNeverNamesAnAlias) can exempt this one file by
 // path, as it exempts kindrename: a run row, link or stored id from before the
