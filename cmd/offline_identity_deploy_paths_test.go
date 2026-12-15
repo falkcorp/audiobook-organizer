@@ -4,9 +4,8 @@
 package cmd
 
 import (
-	"bytes"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -25,15 +24,14 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
-	"github.com/falkcorp/mediacore/auth/password"
 	"github.com/falkcorp/mediacore/storage"
 )
 
 // The two offline paths the identity declaration reaches on deploy day that the
-// every-command sweep stops short of: the owner's cutover-blockers run (list
-// and fix) on the store the pre-flip release served, and a full storage
-// reset on a flipped store applied by the next boot. Both run through the real
-// cobra wrapper with books' real offline options.
+// every-command sweep stops short of: the owner's cutover-blockers run on the
+// store the pre-flip release served (refused by the R3 upgrade floor since R3),
+// and a full storage reset on a flipped store applied by the next boot. Both
+// run through the real cobra wrapper with books' real offline options.
 
 // identityPrefixes are the keyspaces of the three owners the identity
 // declaration adds offline (core/kernel identityOwners): core/auth, core/rbac
@@ -100,109 +98,43 @@ func identityShaped(keys []string) []string {
 	return out
 }
 
-const (
-	// Two HEAD user rows that do not decode: M3's preflight names both. The
-	// first is fixed; the second is left blocking, so the last list proves the
-	// fix cleared only its own row.
-	blockedUserFix  = "01M7HARVEYBVLL0CK00000000Q"
-	blockedUserLeft = "01M7JERVMETCH000000000000Q"
-)
-
-// TestCutoverBlockers_OnAPreFlipServedStore_ListFixWriteNothingIdentityShaped:
-// the owner's deploy-day path (deploy/owner/cutover-blockers-list.sh and
-// -apply.sh, through rollback_helper.py) runs `storage cutover-blockers` on the
-// cutover build, with the service stopped, over the store the pre-flip release
-// served. With the identity boot declared offline (#5107), list must name the
-// blocking rows, fix must clear the row it names and only that one, and neither
-// may write into the identity owners' keyspaces or add a revocation journal: the
-// flip has not run, so there is no identity state to write. (The delete leg is
-// the bind fix's cell: kernel.OpenCutoverBlockers did not bind M3's legacy
-// reader, so a real delete dereferenced a nil reader.)
-func TestCutoverBlockers_OnAPreFlipServedStore_ListFixWriteNothingIdentityShaped(t *testing.T) {
+// TestCutoverBlockers_OnAPreFlipServedStore_RefusedByTheUpgradeFloor: the
+// owner's R2 deploy-day path ran `storage cutover-blockers` over the store the
+// pre-flip release served. Since R3 that store is below books' upgrade floor,
+// so the command's open refuses it, naming the release to install first, and
+// writes nothing: no key, no identity-shaped state, no file under the state
+// directory. On a flipped store every cutover step is done, so it has nothing
+// to list either: post-floor the command has no store it can work on in this
+// build.
+func TestCutoverBlockers_OnAPreFlipServedStore_RefusedByTheUpgradeFloor(t *testing.T) {
 	stateDir, dbPath := preFlipStore(t)
-	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatalf("open the HEAD store: %v", err)
-	}
-	for _, id := range []string{blockedUserFix, blockedUserLeft} {
-		if err := s.SetRaw("u:"+id, []byte(`{"id": "`+id+`", "username": `)); err != nil {
-			t.Fatalf("plant the corrupt u: row: %v", err)
-		}
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
 	keysBefore, filesBefore := rawKeys(t, dbPath), fileSet(t, stateDir)
 
-	dir := t.TempDir()
-	rowsFile := filepath.Join(dir, "rows.json")
+	rowsFile := filepath.Join(t.TempDir(), "rows.json")
 	out, err := offlineRun(t, dbPath, "storage", "cutover-blockers", "list", "--out", rowsFile)
-	if undeclared(err) {
-		t.Fatalf("cutover-blockers list is refused for the declaration: %v", err)
+	if !errors.As(err, new(*storage.ErrUpgradeFloor)) || !strings.Contains(err.Error(), "install v0.233.0 first") {
+		t.Fatalf("cutover-blockers list on a pre-flip store = %v, want the upgrade floor refusal naming v0.233.0\n%s", err, out)
 	}
-	if err != nil {
-		t.Fatalf("cutover-blockers list = %v\n%s", err, out)
+	if _, serr := os.Stat(rowsFile); !os.IsNotExist(serr) {
+		t.Errorf("the refused list wrote its --out file (stat: %v)", serr)
 	}
-	fixHex, leftHex := hex.EncodeToString([]byte("u:"+blockedUserFix)), hex.EncodeToString([]byte("u:"+blockedUserLeft))
-	for _, h := range []string{fixHex, leftHex} {
-		if !strings.Contains(out, "keyhex="+h) {
-			t.Fatalf("list does not name the row keyhex=%s:\n%s", h, out)
-		}
-	}
-	if strings.Contains(out, `"username": `) {
-		t.Errorf("list printed a row's value:\n%s", out)
-	}
-	if fi, err := os.Stat(rowsFile); err != nil || fi.Mode().Perm() != 0o600 {
-		t.Fatalf("list --out wrote no 0600 file: %v %v", fi, err)
-	}
-
-	_, hash, err := password.New(password.Options{}).Hash("harvey-bullock-gcpd-badge-0451")
-	if err != nil {
-		t.Fatal(err)
-	}
-	repaired, err := json.Marshal(map[string]any{"id": blockedUserFix, "username": "harvey.bullock", "email": "",
-		"password_hash_algo": "argon2id", "password_hash": hash, "roles": []string{"viewer"}, "status": "active",
-		"created_at": "2026-11-10T11:00:00Z", "updated_at": "2026-11-10T11:00:00Z", "version": 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	from, err := json.Marshal([]map[string]any{{"key": fixHex, "value": repaired}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fromFile := filepath.Join(dir, "repaired.json")
-	if err := os.WriteFile(fromFile, from, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := offlineRun(t, dbPath, "storage", "cutover-blockers", "fix", "hex:"+fixHex, "--from", fromFile); err != nil {
-		t.Fatalf("cutover-blockers fix = %v\n%s", err, out)
-	}
-	if out, err := offlineRun(t, dbPath, "storage", "cutover-blockers", "list"); err != nil || strings.Contains(out, "keyhex="+fixHex) || !strings.Contains(out, "keyhex="+leftHex) {
-		t.Fatalf("after the fix, list must name only the row left blocking (keyhex=%s): err=%v\n%s", leftHex, err, out)
-	}
-
 	keysAfter, filesAfter := rawKeys(t, dbPath), fileSet(t, stateDir)
-	if !bytes.Equal(keysAfter["u:"+blockedUserFix], repaired) {
-		t.Errorf("the fixed row holds %q, want the repaired value", keysAfter["u:"+blockedUserFix])
-	}
-	if !bytes.Equal(keysAfter["u:"+blockedUserLeft], keysBefore["u:"+blockedUserLeft]) {
-		t.Errorf("the fix changed the row it does not name")
-	}
-	added := newKeys(keysBefore, keysAfter)
-	t.Logf("keys the commands added: %v", added)
-	if bad := identityShaped(added); len(bad) != 0 {
-		t.Errorf("cutover-blockers wrote into the identity owners' keyspaces on a pre-flip store: %v", bad)
+	if added := newKeys(keysBefore, keysAfter); len(added) != 0 {
+		t.Errorf("the refused list added keys: %v", added)
 	}
 	if bad := identityShaped(sortedKeys(keysAfter)); len(bad) != 0 {
 		t.Errorf("the pre-flip store holds identity-owner keys afterwards: %v", bad)
 	}
 	for f := range filesAfter {
-		if !filesBefore[f] && strings.HasSuffix(f, "revocations.journal") {
-			t.Errorf("cutover-blockers created a revocation journal on a pre-flip store: %s", f)
+		if !filesBefore[f] {
+			t.Errorf("the refused list created %s under the state directory", f)
 		}
 	}
-	if j := journalFiles(stateDir, filepath.Dir(dbPath)); len(j) != 0 {
-		t.Errorf("a revocation journal exists beside a pre-flip store after cutover-blockers: %v", j)
+
+	_, flipDB := flippedStore(t)
+	out, err = offlineRun(t, flipDB, "storage", "cutover-blockers", "list")
+	if err == nil || !strings.Contains(err.Error(), "no cutover blockers to list") {
+		t.Fatalf("cutover-blockers list on a flipped store = %v, want the nothing-to-list refusal\n%s", err, out)
 	}
 }
 
@@ -315,103 +247,6 @@ func grepLines(s, sub string) string {
 	return b.String()
 }
 
-// TestRestoreOffline_OnAPreFlipServedStore_OpensAsItDidBeforeTheDeclaration:
-// prod's shape between the deploy and its first identity serve is a store the
-// pre-flip release served, and its first offline restore after the deploy runs
-// with the identity owners on the kernel's owner list (storageOwners), which
-// every restore-offline open takes: the live store's read-only open for its
-// install ID (core/kernel/restore.go restoreInPlace, where a failed open is only
-// a warning), the source's verify open and the swap's. The same
-// `storage restore-offline --archive` runs on two clones of one pre-flip store,
-// with books' real offline options and with the options as they were before the
-// declaration; the declaration must change neither the outcome nor whether the
-// live store opened.
-func TestRestoreOffline_OnAPreFlipServedStore_OpensAsItDidBeforeTheDeclaration(t *testing.T) {
-	stateDir, dbPath := preFlipStore(t)
-	archive := legacyArchive(t)
-	declared := runRestoreOffline(t, stateDir, dbPath, archive)
-	withoutDeclaration(t)
-	before := runRestoreOffline(t, stateDir, dbPath, archive)
-	t.Logf("pre-flip restore-offline: declared err=%v warned=%v; before the declaration err=%v warned=%v",
-		declared.err, declared.warned, before.err, before.warned)
-	if (declared.err == nil) != (before.err == nil) || declared.warned != before.warned {
-		t.Errorf("the declaration changes restore-offline on a pre-flip store: declared err=%v warned=%v, before err=%v warned=%v\ndeclared:\n%s",
-			declared.err, declared.warned, before.err, before.warned, declared.allLogs)
-	}
-	if declared.err != nil {
-		t.Errorf("restore-offline on a pre-flip store = %v", declared.err)
-	}
-	if declared.warned {
-		t.Errorf("restore-offline on a pre-flip store did not open the live store read-only:\n%s", grepLines(declared.allLogs, "read-only"))
-	}
-
-	// The swap rewrites the restored store's sidecars from the owner list
-	// (storage.RewriteSidecars): with the declaration, the identity owners are on
-	// it. The sidecars beside the restored store must be the same bytes either
-	// way, so the declaration adds no level entry a later reader could trip on.
-	ds, bs := storeSidecars(t, declared.db), storeSidecars(t, before.db)
-	t.Logf("sidecars after the declared restore: %v", sidecarSummary(ds))
-	// Positive control: the swap always writes the level sidecar, so an empty
-	// set means the comparison below read the wrong directory.
-	if _, ok := ds["storage-levels"]; !ok {
-		t.Fatalf("no .storage-levels beside the restored store %s; found %v", declared.db, sidecarSummary(ds))
-	}
-	for name, raw := range ds {
-		if b, ok := bs[name]; !ok {
-			t.Errorf("the declared restore wrote a sidecar %s the undeclared one did not: %q", name, raw)
-		} else if !bytes.Equal(raw, b) {
-			t.Errorf("sidecar %s differs with the declaration:\ndeclared: %q\nbefore:   %q", name, raw, b)
-		}
-	}
-	for name := range bs {
-		if _, ok := ds[name]; !ok {
-			t.Errorf("the declared restore left out the sidecar %s", name)
-		}
-	}
-
-	// The rollback target is the pre-flip release, whose opener is the books
-	// standalone open: the store the declared restore placed must open there.
-	s, err := database.OpenStandalone(declared.db, database.StandaloneOptions{})
-	if err != nil {
-		t.Fatalf("the pre-flip opener refuses the store the declared restore placed: %v", err)
-	}
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// storeSidecars is every file beside the store at dbPath whose name is the
-// store's name plus a suffix (<db>.storage-levels, the legacy projections), by
-// that suffix, with its bytes.
-func storeSidecars(t *testing.T, dbPath string) map[string][]byte {
-	t.Helper()
-	entries, err := os.ReadDir(filepath.Dir(dbPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Base(dbPath) + "."
-	out := map[string][]byte{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), base) {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(filepath.Dir(dbPath), e.Name()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out[strings.TrimPrefix(e.Name(), base)] = raw
-	}
-	return out
-}
-
-func sidecarSummary(m map[string][]byte) map[string]string {
-	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = strings.TrimSpace(string(v))
-	}
-	return out
-}
-
 // ------------------------------------------------- read-only commands write nothing
 
 // watchDir records every create, remove and rename of an entry of dir (not of
@@ -484,8 +319,14 @@ func dirState(t *testing.T, dir string) string {
 
 // readOnlyOfflineCommands is every core offline command whose ReadOnly is true
 // for its offlineCommandArgs row, with that row: the commands the two pins
-// below run. It fails the test when the set is smaller than the four this
-// build declares, so a pin that iterates nothing cannot pass.
+// below run. It fails the test when the set is smaller than the three this
+// build can pin, so a pin that iterates nothing cannot pass.
+//
+// storage cutover-blockers is read-only for list but left out: the pins need a
+// store the command succeeds on, and since the R3 upgrade floor there is none
+// in this build (a pre-flip store is below the floor, a flipped one has
+// nothing to list; TestCutoverBlockers_OnAPreFlipServedStore_RefusedByTheUpgradeFloor
+// pins both refusals, and that the floor's refusal writes nothing).
 func readOnlyOfflineCommands(t *testing.T) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
@@ -494,11 +335,14 @@ func readOnlyOfflineCommands(t *testing.T) map[string][]string {
 		if !ok {
 			t.Fatalf("%q has no row in offlineCommandArgs", c.Name)
 		}
+		if c.Name == "storage cutover-blockers" {
+			continue
+		}
 		if c.ReadOnly != nil && c.ReadOnly(args) {
 			out[c.Name] = args
 		}
 	}
-	for _, want := range []string{"config check", "storage quarantine list", "storage quarantine export", "storage cutover-blockers"} {
+	for _, want := range []string{"config check", "storage quarantine list", "storage quarantine export"} {
 		if _, ok := out[want]; !ok {
 			t.Fatalf("%q is not read-only with its offlineCommandArgs row %q: the pins would not run it", want, offlineCommandArgs[want])
 		}
@@ -506,23 +350,12 @@ func readOnlyOfflineCommands(t *testing.T) map[string][]string {
 	return out
 }
 
-// readOnlyPinStores returns the store each read-only pin runs a command on.
-// Every command runs on the served, flipped store, except cutover-blockers:
-// there every hook step is done, so it refuses by design ("there are no
-// cutover blockers to list") and a pin run on it would prove nothing. It runs
-// on a store before the flip (preFlipStore: written by HEAD, no core boot has
-// run), where list succeeds: the owner's deploy-day input. That store has no
-// sidecars yet, so a read-write open would be seen creating them.
+// readOnlyPinStores returns the store each read-only pin runs a command on:
+// the served, flipped store for every command.
 func readOnlyPinStores(t *testing.T) func(name string) (stateDir, dbPath string) {
 	t.Helper()
-	preState, preDB := preFlipStore(t)
 	flipState, flipDB := flippedStore(t)
-	return func(name string) (string, string) {
-		if name == "storage cutover-blockers" {
-			return preState, preDB
-		}
-		return flipState, flipDB
-	}
+	return func(string) (string, string) { return flipState, flipDB }
 }
 
 // servedStateDir makes stateDir what a release that served the store leaves:
@@ -568,7 +401,7 @@ func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, aro
 // (b) of app.Command.ReadOnly. Every command declared read-only for its
 // arguments, run through the real cobra wrapper on a store where it succeeds
 // (readOnlyPinStores: the served, flipped store, whose serve boot made its
-// swap lock and sidecars, or for cutover-blockers the store before the flip),
+// swap lock and sidecars),
 // creates and removes no entry of the store directory, of its parent (a
 // dataset root on prod) or of the state directory, and leaves the three
 // directories' modification times alone. The killed shapes: a validator's CreateTemp

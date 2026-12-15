@@ -17,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/storage"
@@ -165,10 +164,11 @@ func TestUserState_UnlistedStateIsCountedApart(t *testing.T) {
 	}
 }
 
-// A store the identity cutover has not run on is refused before any read: a
-// non-zero exit, users_strict_err "unmigrated", every count null, and nothing
-// under the store written.
-func TestUserState_RefusesAnUnmigratedStoreAndWritesNothing(t *testing.T) {
+// A pre-flip store (HEAD's own, the identity cutover not run) is below books'
+// R3 upgrade floor, so the read-only open refuses it before any read: a
+// non-zero exit, users_strict_err "below_floor", every count null, and
+// nothing under the store written.
+func TestUserState_RefusesAStoreBelowTheFloorAndWritesNothing(t *testing.T) {
 	stateDir, _ := isolateCLIStore(t)
 	restoreRootFlags(t)
 	dbPath := os.Getenv("ABO_CORE_STORAGE_PATH")
@@ -196,12 +196,12 @@ func TestUserState_RefusesAnUnmigratedStoreAndWritesNothing(t *testing.T) {
 	var out bytes.Buffer
 	err = runUserState(context.Background(), "", &out)
 	var refusal errUserState
-	if !errors.As(err, &refusal) || refusal.class != "unmigrated" {
-		t.Fatalf("runUserState = %v, want the unmigrated refusal; out %q", err, out.String())
+	if !errors.As(err, &refusal) || refusal.class != "below_floor" {
+		t.Fatalf("runUserState = %v, want the below_floor refusal; out %q", err, out.String())
 	}
 	m := parseUserState(t, out.String())
-	if m["users_strict_err"] != "unmigrated" {
-		t.Errorf("users_strict_err = %v, want unmigrated", m["users_strict_err"])
+	if m["users_strict_err"] != "below_floor" {
+		t.Errorf("users_strict_err = %v, want below_floor", m["users_strict_err"])
 	}
 	for _, k := range []string{"users", "users_strict", "system_users", "books_with_progress", "books_with_carryable_state", "books_with_unlisted_state"} {
 		if m[k] != nil {
@@ -352,7 +352,7 @@ func TestUserState_RunsAsTheCommand(t *testing.T) {
 	}
 	noIDsIn(t, stdout+stderr)
 
-	// The same command on a store the cutover has not run on refuses.
+	// The same command on a pre-flip store (below the upgrade floor) refuses.
 	unmigrated := filepath.Join(t.TempDir(), "head", "books.pebble")
 	if err := os.MkdirAll(filepath.Dir(unmigrated), 0o700); err != nil {
 		t.Fatal(err)
@@ -373,10 +373,10 @@ func TestUserState_RunsAsTheCommand(t *testing.T) {
 		err = rootCmd.Execute()
 	})
 	var refusal errUserState
-	if !errors.As(err, &refusal) || refusal.class != "unmigrated" {
-		t.Fatalf("on an unmigrated store = %v, want the unmigrated refusal\nstdout %q\nstderr %q", err, stdout, stderr)
+	if !errors.As(err, &refusal) || refusal.class != "below_floor" {
+		t.Fatalf("on a pre-flip store = %v, want the below_floor refusal\nstdout %q\nstderr %q", err, stdout, stderr)
 	}
-	if parseUserState(t, stdout)["users_strict_err"] != "unmigrated" {
+	if parseUserState(t, stdout)["users_strict_err"] != "below_floor" {
 		t.Errorf("the refusal's line = %q", stdout)
 	}
 	noIDsIn(t, stdout+stderr+err.Error())
@@ -406,40 +406,6 @@ func TestOpenOfflineStore_AMigratedStoresUserListIsAnErrorNeverEmpty(t *testing.
 		if !errors.Is(err, database.ErrNoUserDirectory) || users != nil {
 			t.Errorf("%s = %d users, %v; want ErrNoUserDirectory and no list", name, len(users), err)
 		}
-	}
-}
-
-// migrationState answers DataMigrationDone as configured and records the id.
-type migrationState struct {
-	done  bool
-	err   error
-	asked string
-}
-
-func (m *migrationState) DataMigrationDone(_ context.Context, id string) (bool, error) {
-	m.asked = id
-	return m.done, m.err
-}
-
-// The probe's own refusal of a store the identity cutover has not run on, the
-// check behind the offline guard: not done is errStoreUnmigrated (class
-// unmigrated), an unreadable state is that read's error, and done passes. The
-// guard refuses every such store first through app.OpenOffline (its pending
-// steps name the cutover), so this check is pinned here, below the open.
-func TestUserState_RequireIdentityCutoverRefusesNotDone(t *testing.T) {
-	m := &migrationState{}
-	if err := requireIdentityCutover(context.Background(), m); !errors.Is(err, errStoreUnmigrated) || userStateClass(err) != "unmigrated" {
-		t.Errorf("not done: %v (class %q), want errStoreUnmigrated (unmigrated)", err, userStateClass(err))
-	}
-	if m.asked != flipshape.IdentityCutoverID {
-		t.Errorf("asked about %q, want the identity cutover", m.asked)
-	}
-	boom := errors.New("migration state unreadable")
-	if err := requireIdentityCutover(context.Background(), &migrationState{err: boom}); !errors.Is(err, boom) {
-		t.Errorf("unreadable: %v, want the read's error", err)
-	}
-	if err := requireIdentityCutover(context.Background(), &migrationState{done: true}); err != nil {
-		t.Errorf("done: %v", err)
 	}
 }
 

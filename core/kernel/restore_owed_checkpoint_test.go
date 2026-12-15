@@ -588,9 +588,9 @@ type windowCreds struct {
 // store: a session, a temp-login link (the kind a password reset or any other
 // one-off sign-in link is), an invite and a bootstrap token (the previous build
 // cannot write these into c/auth, and M3 deletes HEAD's by rule, so they are the
-// closest real rows the hooks must still refuse; cmd's
-// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming runs
-// the real chain, previous build and M3 included, for a key and a session), and an API key through the importer's
+// closest real rows the hooks must still refuse; cmd ran the real chain,
+// previous build and M3 included, for a key and a session until books' R3
+// upgrade floor refused the pre-flip store it needs), and an API key through the importer's
 // own entry point (ImportAPIKey, with the creation time after the placement and
 // Imported set, as M3 stages a key HEAD minted). The store is opened offline
 // through the kernel's own storage options, so nothing migrates.
