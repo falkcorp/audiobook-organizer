@@ -38,29 +38,24 @@ type Shape struct {
 	opts    Options
 }
 
-// New is the shape of opts. M8 runs after every data step the flips name.
+// New is the shape of opts. M8 runs after the last level step: the data steps
+// it ran after (M2..M6) are deleted, and books' upgrade floor refuses a store
+// on which any of them is not done, so they need no edge.
 func New(opts Options) Shape {
 	s := Shape{opts: opts, Levels: []storage.Migration{BooksLevelStep(opts.LevelStepVersion, BooksCutoverLevel)}}
-	ids := []string{ConfigCutoverID}
 	if opts.Identity {
 		s.Levels = append(s.Levels, BooksLevelStep(opts.LevelStepVersion+1, BooksIdentityLevel, BooksLevelStepRef(opts.LevelStepVersion)))
-		ids = append(ids, IdentityCutoverID)
 	}
 	if opts.Tasks {
 		v := opts.LevelStepVersion + len(s.Levels)
 		s.Levels = append(s.Levels, BooksLevelStep(v, BooksTasksLevel, BooksLevelStepRef(v-1)))
-		ids = append(ids, TasksCutoverID, TasksActivityRewriteID, LogCutoverID)
 	}
 	if opts.Integrations {
 		v := opts.LevelStepVersion + len(s.Levels)
 		s.Levels = append(s.Levels, BooksLevelStep(v, BooksIntegrationsLevel, BooksLevelStepRef(v-1)))
-		ids = append(ids, IntegrationsCutoverID)
 	}
-	after := make([]storage.StepRef, 0, len(ids))
-	for _, id := range ids {
-		after = append(after, storage.StepRef{Owner: BooksOwner, DataMigration: id})
-	}
-	s.Rewrite = RewriteStep(after...)
+	last := s.Levels[len(s.Levels)-1]
+	s.Rewrite = RewriteStep(BooksLevelStepRef(last.Version))
 	return s
 }
 

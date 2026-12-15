@@ -8,26 +8,18 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
-	system "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/mediacore/health"
 )
 
-// tokenGapFillStrip is the token /health reports while the gapFillStrip step
-// is degraded: a fixed string, never error text (/health is unauthenticated).
-const tokenGapFillStrip = system.DegradedGapFillStrip
-
 // startupSteps are books' rows of the App's startup table (05-health
-// §5H.3.2), which Register declares with Registrar.StartupSteps: its own
-// gapFillStrip and the server's (server.StartupSteps). Books also runs core
+// §5H.3.2), which Register declares with Registrar.StartupSteps: the
+// server's (server.StartupSteps). Books also runs core
 // rows (guardAgainstKeyRegeneration, initEncryption, config.Validate in
 // Register; opRegistrationGate and http in the server); the kernel runs
 // EnsureSecureStateDir in P0. Moved from internal/startup's Table at the F8
 // flip (F8-04a), each class and reason unchanged.
 func startupSteps() []health.StartupStep {
-	return append([]health.StartupStep{
-		{Name: "gapFillStrip", Class: health.Degraded, Token: tokenGapFillStrip,
-			Reason: "removes config.yaml's gap-fill keys once M2a imported them; a refused or failed strip leaves the file exactly as it was or already stripped (it writes nothing the pre-migration checkpoint does not hold), nothing is served wrong, and the next boot runs it again"},
-	}, server.StartupSteps()...)
+	return server.StartupSteps()
 }
 
 // standaloneStartup is the table Register runs through when the kernel hands

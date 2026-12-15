@@ -12,9 +12,11 @@ import (
 // "Flip mechanism"). A flip that adds a cutover step raises every owner's level
 // it changes with a level step, one per level owner, named for the target level;
 // books registers its own (internal/books/flipshape.BooksLevelStep), the kernel
-// registers core's here, when a manifest declares a cutover (Manifest.Cutover),
-// so a build that declares none (hello, an app with no pre-core rows) raises no
-// level and stamps nothing.
+// registers core's here, when a manifest declares a cutover (Manifest.Cutover)
+// or the rewrite that ends one (Manifest.Rewrite), so a build that declares
+// neither (hello, an app with no pre-core rows) raises no level and stamps
+// nothing. A build after the cutover's data steps were deleted (ABO's R3)
+// declares the rewrite alone, and core's level stays raised.
 //
 // The step is a versioned step like any other, so it needs a storage owner to
 // carry it, and storage's own owner (core/storage) cannot be declared (it is
@@ -59,8 +61,8 @@ func coreLevelOwnerSpec() storage.OwnerSpec {
 }
 
 // CoreOwners are the storage owners core registers beside the modules' own, for
-// the build mods compose: core/levels when any manifest declares a cutover
-// (Manifest.Cutover, enabled or not: a disabled module's cutover still runs, so
+// the build mods compose: core/levels when any manifest declares a flip
+// (declaresFlip, enabled or not: a disabled module's cutover still runs, so
 // core's level rises with it), none otherwise. One source for the kernel's open
 // (storageOwners), the --print-storage-levels fast exit (core's level in the
 // vector make rollback's guard compares) and the cutover-list cell an app runs
@@ -78,11 +80,18 @@ func CoreOwners(mods ...module.Module) []storage.OwnerSpec {
 // coreOwnersOf is CoreOwners over manifests the caller already read.
 func coreOwnersOf(mans []module.Manifest) []storage.OwnerSpec {
 	for _, man := range mans {
-		if man.Cutover != nil {
+		if declaresFlip(man) {
 			return []storage.OwnerSpec{coreLevelOwnerSpec()}
 		}
 	}
 	return nil
+}
+
+// declaresFlip reports whether man declares a cutover's steps or, once those
+// are deleted, the rewrite that ended it: either way the store it opens has
+// been, or will be, raised to CoreCutoverLevel.
+func declaresFlip(man module.Manifest) bool {
+	return man.Cutover != nil || man.Rewrite != nil
 }
 
 // coreOwners is coreOwnersOf over the kernel's compiled modules' manifests as
