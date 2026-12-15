@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,18 +31,17 @@ import (
 // (05-storage §5S.3.16, §5S.10; 06 §6.5.1; 09 §9.4 R1): R1-21's kit over
 // books' storage boot, broken at every durable write, rename and fsync from
 // P0a to readiness, by a kill and by an error return, then rebooted to
-// readiness with the kit's invariants checked. The scenarios are ABO's R1
-// starting states: a fresh install, and a HEAD (R0) store at LegacyCap
-// (books' core-era steps pending, so the first-boot checkpoint and its
-// state files) and at books v58 (legacy steps 59..LegacyCap first); and
-// R1-25's swaps, a booted store with an archive restore staged by books'
-// live restore stager (under this build's ID, so the boot swaps it in, and
-// under another build's, so the boot rejects it) and one with `storage
-// reset --kind store` staged (the boot sets the store aside and installs
-// fresh).
+// readiness with the kit's invariants checked. The scenarios are the
+// starting states an install past the R3 upgrade floor boots from (see
+// aboCrashFixtures): a fresh install, the store R2 leaves (with the next
+// books step to run), its checkpoint and keyring leftovers, and R1-25's
+// swaps, a booted store with an archive restore staged by books' live
+// restore stager (under this build's ID, so the boot swaps it in, and under
+// another build's, so the boot rejects it) and one with `storage reset
+// --kind store` staged (the boot sets the store aside and installs fresh).
 //
 // What books writes before readiness is its storage declaration's: the
-// claims' bookkeeping, the legacy steps, the core-era steps, the version
+// claims' bookkeeping, the versioned steps, the version
 // rows and the projection, all through core storage under the kit's labels
 // (storage.step.batch and the rest). Books' Register commits no write
 // (TestBooksConstructorWritesNothing), so the module booted here is books'
@@ -89,24 +89,27 @@ func TestBootCrashMatrix_ABOCoversEveryWriter(t *testing.T) {
 
 // aboCrashFixtures are the matrix's starting states, each a state directory
 // holding an encryption key and a store directory beside it, as an install
-// has them: fresh; a HEAD store at LegacyCap and at books v58; the first of
-// those with a record-less checkpoint directory (P4a's sweep), killed before
-// its first step's batch (the next boot reuses the open checkpoint) and
-// before its checkpoint's completion (the next boot completes the stranded
-// attempt); a store a first boot already took through its checkpoint, beside
-// three things the checkpoint sweeper's first sweep after readiness handles
-// (an expired completed checkpoint, another install's open one, a
-// record-less directory); and a HEAD store holding core keys without an
-// install marker, which every boot refuses after P2 (the failed boot's
-// storage close); and the swap fixtures (aboRestoreFixture,
-// aboResetStoreFixture): a booted store with an archive restore staged
-// under the kit's binary ID and under another build's, and one with a
-// store reset staged.
+// has them: fresh; the store R2 leaves (testdata/r2store), which every R3
+// install upgrades from (its boot runs nextBooksStep behind a pre-migration
+// checkpoint); that store with a record-less checkpoint directory (P4a's
+// sweep), killed before its step's batch (the next boot reuses the open
+// checkpoint) and before its checkpoint's completion (the next boot completes
+// the stranded attempt); the store a first boot already took through its upgrade,
+// beside three things the checkpoint sweeper's first sweep after readiness
+// handles (an expired completed checkpoint, another install's open one, a
+// record-less directory); the R2 store holding core keys without an install
+// marker, which every boot refuses after P2 (the failed boot's storage
+// close); the R2 store beside a keyring temporary file a killed keyring write
+// left (secrets.keyring.stale); and the swap fixtures (aboRestoreFixture, aboResetStoreFixture): a
+// booted store with an archive restore staged under the kit's binary ID and
+// under another build's, and one with a store reset staged. A pre-R2 store
+// is refused by books' upgrade floor before anything is written
+// (TestPreR2StoreRefusedByR3), so it has no crash window to break.
 func aboCrashFixtures(t *testing.T) []crashmatrix.Fixture {
 	t.Helper()
 	mk := func(name string, write func(dbPath string)) crashmatrix.Fixture {
 		root := tempDir(t)
-		f := crashmatrix.Fixture{Name: name, StateDir: filepath.Join(root, "state"), DBDir: filepath.Join(root, "db", "books.pebble")}
+		f := crashmatrix.Fixture{Name: name, StateDir: filepath.Join(root, "state"), DBDir: filepath.Join(root, "db", "audiobooks.pebble")}
 		require.NoError(t, os.MkdirAll(f.StateDir, 0o700))
 		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(f.StateDir), make([]byte, 32), 0o600))
 		require.NoError(t, os.MkdirAll(filepath.Dir(f.DBDir), 0o700))
@@ -115,31 +118,44 @@ func aboCrashFixtures(t *testing.T) []crashmatrix.Fixture {
 		}
 		return f
 	}
-	atCap := func(p string) { headStoreAt(t, p, nil) }
-	garbage := mk("checkpoint-garbage", atCap)
+	// r2 puts the store R2 leaves at p (a store directory named
+	// audiobooks.pebble, as the fixture's sidecars are).
+	r2 := func(p string) {
+		require.NoError(t, copyR2StoreTree(filepath.Join(filepath.FromSlash(r2StoreDirRel), "db"), filepath.Dir(p)))
+		// The fixture's state directory beside it: its key file and the keyring
+		// its secrets are sealed under, with the modes a serving install has.
+		state := filepath.Join(filepath.Dir(filepath.Dir(p)), "state")
+		require.NoError(t, os.Remove(database.EncryptionKeyPath(state)))
+		require.NoError(t, copyR2StoreTree(r2StoreState(filepath.FromSlash(r2StoreDirRel)), state))
+		for _, name := range []string{".encryption_key", "secrets.keyring"} {
+			require.NoError(t, os.Chmod(filepath.Join(state, name), 0o600))
+		}
+	}
+	garbage := mk("checkpoint-garbage", r2)
 	cp := filepath.Join(filepath.Dir(garbage.DBDir), ".mediacore-checkpoints", "20260101T000000Z-deadbeef", "db")
 	require.NoError(t, os.MkdirAll(cp, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cp, "OPTIONS-000001"), []byte("riddler"), 0o600))
-	reused := mk("checkpoint-reused", atCap)
+	reused := mk("checkpoint-reused", r2)
 	reused.Mutate = crashmatrix.KillAt(t, reused, aboStorageBuild(reused), "storage.step.batch", 0)
-	stranded := mk("attempt-stranded", atCap)
+	stranded := mk("attempt-stranded", r2)
 	stranded.Mutate = crashmatrix.KillAt(t, stranded, aboStorageBuild(stranded), "storage.checkpoint.complete", 0)
 	foreign := mk("foreign-keys", func(p string) {
-		headStoreAt(t, p, nil)
-		db, err := pebble.Open(p, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
-		require.NoError(t, err)
-		require.NoError(t, db.Set([]byte("c/rogue"), []byte("x"), pebble.Sync))
-		require.NoError(t, db.Close())
+		r2(p)
+		r2StoreWithForeignKeys(t, p, map[string]string{"c/rogue": "x"})
 	})
 	foreign.Refusal = storage.ErrForeignKeys
-	sweep := mk("checkpoints-to-sweep", atCap)
+	staleTemp := mk("keyring-stale-temp", func(p string) {
+		r2(p)
+		state := filepath.Join(filepath.Dir(filepath.Dir(p)), "state")
+		require.NoError(t, os.WriteFile(filepath.Join(state, "secrets.keyring.tmp-0123456789ab"), []byte("half a keyring"), 0o600))
+	})
+	sweep := mk("checkpoints-to-sweep", r2)
 	require.NoError(t, crashmatrix.Boot(t, aboStorageBuild(sweep), sweep))
 	addCheckpointsToSweep(t, sweep.DBDir)
 	return []crashmatrix.Fixture{
 		mk("fresh", nil),
-		mk("head-at-legacycap", atCap),
-		mk("head-at-v58", func(p string) { headStoreAtVersion(t, p, 58, nil) }),
-		garbage, reused, stranded, foreign, sweep,
+		mk("r2-store", r2),
+		garbage, reused, stranded, foreign, staleTemp, sweep,
 		aboRestoreFixture(t, mk, "restore-archive", crashmatrix.BuildID),
 		aboRestoreFixture(t, mk, "restore-other-build", "an-older-abo-build"),
 		aboResetStoreFixture(t, mk),
@@ -244,39 +260,57 @@ func aboStorageBuild(f crashmatrix.Fixture) func(testing.TB, *crashmatrix.Inject
 type booksStorage struct{}
 
 func (booksStorage) Manifest() module.Manifest {
-	m := (&booksModule{}).Manifest()
+	m := flipOn().Manifest()
+	spec := StandaloneSpec(database.BooksSpec(nil))
+	spec.Migrations = append(slices.Clone(spec.Migrations), nextBooksStep(spec.Migrations))
 	return module.Manifest{ID: m.ID, Version: m.Version, DisplayName: m.DisplayName, MinCoreVersion: m.MinCoreVersion,
-		DefaultEnabled: true, Storage: database.BooksSpec(nil)}
+		DefaultEnabled: true, Storage: spec, Rewrite: m.Rewrite}
+}
+
+// nextBooksStep stands for the next versioned step a books release adds after
+// R3. Every store past the upgrade floor has applied every step this build
+// declares, so without it no fixture's boot has a step to run, and the
+// matrix would never break the upgrade path (the pre-migration checkpoint,
+// the step's batch) that the next real step takes. It writes nothing of its
+// own: the step's batch carries its applied record.
+func nextBooksStep(ms []storage.Migration) storage.Migration {
+	return storage.Migration{
+		Version: ms[len(ms)-1].Version + 1,
+		Name:    "crash matrix: the next books step",
+		Compat:  storage.Additive,
+		Up:      func(context.Context, *storage.MigrationTx) error { return nil },
+	}
 }
 
 func (booksStorage) Register(*module.Registrar) error { return nil }
 
-// aboUnreachedLabels are the writer-table labels no ABO fixture reaches at
-// R1, each with the reason. Core's own matrix (core/examples/hello) breaks
-// every one of them over hello.
+// aboUnreachedLabels are the writer-table labels no ABO fixture reaches past
+// the R3 upgrade floor, each with the reason. Core's own matrix
+// (core/examples/hello) breaks every one of them over hello.
 func aboUnreachedLabels() map[string]string {
 	const (
-		noLocation = "ABO keeps no backup.location.json at R1 (05-backup §5B.3.6 lands with F8), so the swap has none to copy or put back"
+		noLocation = "no ABO restore fixture stages beside a backup.location.json, so the swap has none to copy or put back"
 		swapBack   = "ABO's restore stager opens the extracted store with this build's guard before it stages (database.VerifyStoreOpensWith), " +
 			"so no ABO-staged restore holds a store the next boot refuses after the swap; hello's restore-refused fixture breaks the swap-back"
 		badSlot         = "an unusable pending.json (moved aside at P0a); no ABO stager writes one, every one links a complete intent (restorejournal.CreateIntent)"
-		noDataMigration = "books declares no data migration until F3-06, and the boot call that runs one is F2-16's; " +
-			"hello's data-migration cells break the writer through the kernel's entry point until then"
-		noM8 = "books registers no store rewrite (M8) until F3-07, and the boot call that runs one is F2-16's; " +
-			"hello's m8-rewrite cells break the writer through the kernel's entry point and restoreswap's P0a until then"
+		noDataMigration = "every store past the floor has applied books' only data steps (flipshape.CutoverStepIDs; a fresh install records them done), " +
+			"so no ABO boot runs one; hello's data-migration cells break the writer"
+		noLevelStep = "every store past the floor is at books' last level step (books.level-4; a fresh install records it done), " +
+			"so no ABO boot raises a level; hello's matrix breaks the writer"
+		noM8 = "every store past the floor has run books' store rewrite (M8; a fresh install records it done), so no ABO boot runs it; " +
+			"hello's m8-rewrite cells break the writer through the kernel's entry point and restoreswap's P0a"
 		// The config boot's two P0 writers no ABO fixture reaches: every
 		// fixture has a state directory, and none holds an unparsable boot record.
 		noStateDirFixture = "every ABO fixture has its state directory already, so P0 never creates one; hello's boot-record fixtures and missing-state-dir cell break it"
 		noBadBootRecord   = "no ABO fixture holds an unparsable config boot record to set aside; hello's boot-record-unparsable fixture breaks the quarantine"
 	)
 	out := crashmatrix.JournalUnreachedLabels()
-	// The identity boot's writers (F4-08 B3): ABO declares the flip at B10.
 	maps.Copy(out, crashmatrix.IdentityUnreachedLabels())
 	maps.Copy(out, map[string]string{
 		"config.statedir.mkdir":        noStateDirFixture,
 		"config.bootrecord.quarantine": noBadBootRecord,
-		"storage.levelstep.sidecars":   "books declares no level step at R1 (Level 0; raising one is an R1-23 STOP condition)",
-		"storage.levelstep.rollback":   "books declares no level step at R1",
+		"storage.levelstep.sidecars":   noLevelStep,
+		"storage.levelstep.rollback":   noLevelStep,
 		"storage.dm.plan":              noDataMigration,
 		"storage.dm.chunk":             noDataMigration,
 		"storage.dm.state":             noDataMigration,
@@ -288,19 +322,12 @@ func aboUnreachedLabels() map[string]string {
 		"storage.rewrite.checkpoint":   noM8,
 		"swap.rewrite.stage":           noM8,
 		"swap.rewrite.delete":          noM8,
-		// F2-16 wires the definition snapshot writer, but books registers no
-		// task kind until F5, so no ABO boot has a definition to upsert.
-		// hello registers hello.count, and its matrix breaks the writer.
-		"tasks.def.upsert":         "books registers no task kind until F5, so an ABO boot upserts no definition snapshot; hello's matrix breaks it over hello.count",
-		"storage.checkpoint.ready": "needs an upgrade whose step failed, leaving its checkpoint open, then a boot with nothing to run; no books step fails on a store HEAD wrote",
-		// F7-09: books' Repair hook (m6.RepairMetadataCredentials) commits only
-		// over a metadata instance an earlier M6 build left without its
-		// credential reference; the R1 boot runs no integrations switch and
-		// the flip fixture's M6 writes the reference itself.
-		kernel.LabelCutoverRepair: "the cutover Repair hook commits only over an instance an earlier M6 build left without its credential reference, a store no fixture builds; m6's RepairMetadataCredentials tests and the kernel's TestIntegrationsBoot_CutoverRepairRuns cover it",
-		// F7-09: the R1 storage boot runs no tasks switch; the flip matrix
-		// (TestBootCrashMatrix_ABOFlipCells, tasks-run-write) breaks it.
-		kernel.LabelTaskRunWrite: "the R1 storage boot starts no task executor (no tasks switch); the flip matrix's tasks-run-write cell breaks the run writes core.outbox.relay's OnStart fire makes before readiness",
+		// A marker-less non-empty store is pre-R1; books' upgrade floor
+		// refuses it before any write (TestPreR2StoreRefusedByR3).
+		"storage.marker.batch":     "a marker-less non-empty store is pre-R1, which books' upgrade floor refuses before any write; hello's matrix breaks the marker write",
+		"tasks.def.upsert":         "booksStorage boots books' storage declaration alone, which registers no task kind, so no ABO matrix boot upserts a definition snapshot; hello's matrix breaks it over hello.count",
+		"storage.checkpoint.ready": "needs an upgrade whose step failed, leaving its checkpoint open, then a boot with nothing to run; no books step fails on a store past the floor",
+		kernel.LabelCutoverRepair:  "books declares no cutover Repair hook past the floor (v0.233.0 ran m6.RepairMetadataCredentials on every boot); the kernel's TestIntegrationsBoot_CutoverRepairRuns breaks the writer",
 		// The kit's clock is fixed (crashmatrix.Now) and a fixture's files
 		// are copied into memory with the host's current time as their
 		// mtime, so no scratch entry is 7 days old at a kit boot. Storage's
@@ -314,7 +341,7 @@ func aboUnreachedLabels() map[string]string {
 		"swap.journal.swapped_back": swapBack,
 		"swap.slot.invalid":         badSlot,
 		"swap.slot.cleanup":         badSlot,
-		"swap.journal.failed": "a KindCheckpoint restore whose migrations fail (DATA7-12) needs a books step that fails on a store HEAD wrote; " +
+		"swap.journal.failed": "a KindCheckpoint restore whose migrations fail (DATA7-12) needs a books step that fails on a store past the floor; " +
 			"no books step does (the same reason as storage.checkpoint.ready)",
 		"swap.delete.remove": "a factory reset's delete entries lie off the store's filesystem (05-storage §5S.3.15) and run books' reset hook; " +
 			"the matrix boots books' storage declaration without its hooks (booksStorage) on a one-filesystem host, and the hook's own tests " +
