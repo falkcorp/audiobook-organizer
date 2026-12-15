@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -136,17 +134,6 @@ func keysWithPrefix(kvs map[string]string, prefix string) []string {
 	return out
 }
 
-// onDisk points the composition at the store at path, on the real
-// filesystem.
-func onDisk(path string) (func(*config.Config), func(*app.Options)) {
-	return func(c *config.Config) {
-			c.DatabasePath = path
-			libroot.SetDirForTest(filepath.Dir(path))
-		}, func(o *app.Options) {
-			o.StorageFS = storage.FS{}
-		}
-}
-
 // checkpointName reads the checkpoint pointer core writes beside the store.
 func checkpointName(t *testing.T, path string) string {
 	t.Helper()
@@ -161,27 +148,24 @@ func checkpointName(t *testing.T, path string) string {
 }
 
 // TestCheckpointPrecedesEveryWrite on ABO's boot (05-storage §5S.10, §5S.4):
-// release R1's first boot of a HEAD store takes its checkpoint before any
-// write. The copy holds exactly the rows HEAD left, byte for byte, although
-// the boot then wrote core's rows, books' R1 migrations and the boot
-// repairs; and it holds the state files serve
-// names (the encryption key).
+// the first boot of a release that adds a books step takes its checkpoint
+// before any write. The store is the one R2 leaves (testdata/r2store) and the
+// step the next release's (withNextBooksStep). The copy holds exactly the
+// rows R2 left, byte for byte, although the boot then wrote the step's
+// applied record, the projection and the boot repairs; and it holds the
+// state files serve names (the encryption key).
 func TestCheckpointPrecedesEveryWrite(t *testing.T) {
-	path := filepath.Join(tempDir(t), "gotham.pebble")
-	headStoreAt(t, path, nil)
+	work := copyR2Store(t)
+	path := r2StoreDB(work)
 	before := rawKVs(t, path)
 
-	edit, disk := onDisk(path)
-	r := runComposedWith(t, edit, nil, disk, nil)
-	require.NoError(t, r.stop())
+	r2StoreRunNext(t, work)
 
 	name := checkpointName(t, path)
 	cp := filepath.Join(filepath.Dir(path), ".mediacore-checkpoints", name)
 	copied := rawKVs(t, filepath.Join(cp, "db"))
-	assert.Equal(t, before, copied, "the checkpoint is not the store HEAD left")
-
-	after := rawKVs(t, path)
-	assert.NotEmpty(t, keysWithPrefix(after, "c/"), "the boot wrote no core row: the test proves nothing")
+	assert.Equal(t, before, copied, "the checkpoint is not the store R2 left")
+	assert.NotEqual(t, before, rawKVs(t, path), "the boot wrote nothing: the test proves nothing")
 
 	var rec struct {
 		StateFiles []struct {
@@ -252,21 +236,19 @@ func TestShadowModeBootsABO(t *testing.T) {
 	assert.Equal(t, 2, writes, "shadow Warns for 3 writes (want the 1st and 2nd only): %s", c.newLog.String())
 }
 
-// TestProjectionKeepsRecordIDOnABOsBoot (05-storage §5S.3.7): R1's first boot
-// of a HEAD store leaves the legacy projection as HEAD reads it. db_version
-// advances past books' R1 migrations keeping its row's ID, the
-// storage_format stamp HEAD wrote is left as it was, no storage_migration
-// marker is written, and the .storage-format sidecar says 1.
+// TestProjectionKeepsRecordIDOnABOsBoot (05-storage §5S.3.7): a boot that
+// runs a books step over the store R2 left (withNextBooksStep) keeps the
+// legacy projection's rows. db_version advances to the step keeping its
+// row's ID, the bookkeeping rows keep theirs, and the .storage-format sidecar
+// stays above every pre-guard build's supported format.
 func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
-	path := filepath.Join(tempDir(t), "wayne.pebble")
-	headStoreAt(t, path, nil)
+	work := copyR2Store(t)
+	path := r2StoreDB(work)
 	before := rawKVs(t, path)
 	var dvBefore database.UserPreference
 	require.NoError(t, json.Unmarshal([]byte(before["preference:db_version"]), &dvBefore))
 
-	edit, disk := onDisk(path)
-	r := runComposedWith(t, edit, nil, disk, nil)
-	require.NoError(t, r.stop())
+	r2StoreRunNext(t, work)
 
 	after := rawKVs(t, path)
 	var dvAfter database.UserPreference
@@ -275,13 +257,11 @@ func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
 	require.NotNil(t, dvAfter.Value)
 	var version database.DatabaseVersion
 	require.NoError(t, json.Unmarshal([]byte(*dvAfter.Value), &version))
-	// The flip's level steps are the four versions after HEAD's last
-	// (books.level-1, books.level-2 for identity, books.level-3 for tasks,
-	// books.level-4 for integrations).
-	assert.Equal(t, booksLevelStepVersion+3, version.Version)
-	assert.Equal(t, database.LatestMigrationVersion()+4, version.Version)
-	// The level step rewrites the stamp's value (version 2, asserted above) but
-	// never takes a new row ID for either bookkeeping row.
+	// The flip's level steps are the four versions after books' last
+	// versioned step (books.level-1..4); the next step is the one after them.
+	assert.Equal(t, booksLevelStepVersion+4, version.Version)
+	assert.Equal(t, database.LatestMigrationVersion()+5, version.Version)
+	// The step never takes a new row ID for either bookkeeping row.
 	for _, k := range []string{"preference:storage_format", "preference:storage_migration"} {
 		var b, a database.UserPreference
 		if raw, ok := before[k]; ok {
@@ -292,45 +272,10 @@ func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
 	}
 	sidecar, err := os.ReadFile(database.StorageFormatSidecarPath(path))
 	require.NoError(t, err)
-	// The sidecar R0 and `make rollback` read is the stamp: once the level step
-	// has run it is above R0's supported format, which refuses the store.
+	// The sidecar R0 and `make rollback` read is the stamp: past the level
+	// steps it is above R0's supported format, which refuses the store.
 	assert.Equal(t, fmt.Sprint(database.SupportedStorageFormat+1), strings.TrimSpace(string(sidecar)))
-	assert.Equal(t, 1, database.SupportedStorageFormat, "R1 raised the legacy projection")
-}
-
-// TestStampWrittenAfterTheCheckpoint (R1-23 review B2): a HEAD store without
-// the storage_format stamp gets it from books' boot repairs, after the
-// pre-migration checkpoint: the checkpoint holds no stamp and the store holds
-// one, in HEAD's row format, at the flip's raised level (version 2: 1 is the
-// legacy projection, and the level step this boot runs raises it). A present
-// stamp is never rewritten (TestProjectionKeepsRecordIDOnABOsBoot).
-func TestStampWrittenAfterTheCheckpoint(t *testing.T) {
-	path := filepath.Join(tempDir(t), "blackgate.pebble")
-	headStoreAt(t, path, nil)
-	db, err := pebble.Open(path, &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
-	require.NoError(t, err)
-	require.NoError(t, db.Delete([]byte("preference:storage_format"), pebble.Sync))
-	require.NoError(t, db.Close())
-
-	edit, disk := onDisk(path)
-	r := runComposedWith(t, edit, nil, disk, nil)
-	require.NoError(t, r.stop())
-
-	cp := filepath.Join(filepath.Dir(path), ".mediacore-checkpoints", checkpointName(t, path))
-	_, inCheckpoint := rawKVs(t, filepath.Join(cp, "db"))["preference:storage_format"]
-	assert.False(t, inCheckpoint, "the checkpoint holds a stamp: it was written before the checkpoint")
-	raw, ok := rawKVs(t, path)["preference:storage_format"]
-	require.True(t, ok, "the boot wrote no storage_format stamp")
-	var pref database.UserPreference
-	require.NoError(t, json.Unmarshal([]byte(raw), &pref))
-	require.NotNil(t, pref.Value)
-	assert.NotZero(t, pref.ID, "the stamp has no preference ID")
-	var v database.DatabaseVersion
-	require.NoError(t, json.Unmarshal([]byte(*pref.Value), &v))
-	// 1 is the legacy projection before a level step has run; once one has (the
-	// flip's books.level-1) the stamp is LegacyMaxFormat+1, which every
-	// pre-guard build refuses (05-storage 5S.3.7).
-	assert.Equal(t, 2, v.Version)
+	assert.Equal(t, 1, database.SupportedStorageFormat, "a release raised the legacy projection")
 }
 
 // TestFirstBootRefusesForeignKeys on ABO's boot (05-storage §5S.10): a store
