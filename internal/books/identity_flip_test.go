@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/storage"
 )
 
@@ -34,15 +34,15 @@ func TestIdentityFlip_OnForGood(t *testing.T) {
 // retired, and HEAD's two bootstrap rows declared as retired exact keys.
 func TestIdentityFlip_TheManifestCarriesTheIdentityLevel(t *testing.T) {
 	on := flipOn().Manifest().Storage
-	lvl, ok := versionOf(on.Migrations, cutover.BooksIdentityLevelStepID)
+	lvl, ok := versionOf(on.Migrations, flipshape.BooksIdentityLevelStepID)
 	if !ok {
-		t.Fatalf("no %s in the manifest", cutover.BooksIdentityLevelStepID)
+		t.Fatalf("no %s in the manifest", flipshape.BooksIdentityLevelStepID)
 	}
 	// The tasks flip (F5-18) and the integrations flip (F7-09) are on over it,
 	// so Spec.Level is the integrations level and books.level-2 stays the
 	// identity step below it.
-	if lvl.Version != booksLevelStepVersion+1 || lvl.RaisesLevel != cutover.BooksIdentityLevel || on.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl, on.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksIntegrationsLevel)
+	if lvl.Version != booksLevelStepVersion+1 || lvl.RaisesLevel != flipshape.BooksIdentityLevel || on.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl, on.Level, booksLevelStepVersion+1, flipshape.BooksIdentityLevel, flipshape.BooksIntegrationsLevel)
 	}
 	retiredPrefix := map[string]bool{}
 	retiredKey := map[string]bool{}
@@ -57,7 +57,7 @@ func TestIdentityFlip_TheManifestCarriesTheIdentityLevel(t *testing.T) {
 			retiredKey[c.Key] = true
 		}
 	}
-	for _, p := range m3.SourcePrefixes() {
+	for _, p := range slices.Clone(flipshape.IdentitySourcePrefixes) {
 		if !retiredPrefix[p] {
 			t.Errorf("the identity family %q M3 drains is not a retired claim", p)
 		}
@@ -76,10 +76,10 @@ func TestIdentityFlip_TheManifestCarriesTheIdentityLevel(t *testing.T) {
 func TestIdentityFlip_StandaloneOpensFollowThePredicate(t *testing.T) {
 	base := flipOn().Manifest().Storage
 	spec := StandaloneSpec(base)
-	if spec.Level != cutover.BooksIntegrationsLevel {
-		t.Errorf("StandaloneSpec level = %d, want the integrations level %d", spec.Level, cutover.BooksIntegrationsLevel)
+	if spec.Level != flipshape.BooksIntegrationsLevel {
+		t.Errorf("StandaloneSpec level = %d, want the integrations level %d", spec.Level, flipshape.BooksIntegrationsLevel)
 	}
-	if !slices.ContainsFunc(spec.Migrations, func(m storage.Migration) bool { return m.Name == cutover.BooksIdentityLevelStepID }) {
-		t.Errorf("StandaloneSpec carries no %s", cutover.BooksIdentityLevelStepID)
+	if !slices.ContainsFunc(spec.Migrations, func(m storage.Migration) bool { return m.Name == flipshape.BooksIdentityLevelStepID }) {
+		t.Errorf("StandaloneSpec carries no %s", flipshape.BooksIdentityLevelStepID)
 	}
 }

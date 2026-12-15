@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
@@ -99,8 +99,8 @@ func TestCutover_SyslogImported(t *testing.T) {
 			t.Fatalf("quarantined %d rows, want exactly the corrupt one: %+v", len(s.Quarantine), s.Quarantine)
 		}
 		q := s.Quarantine[0]
-		if q.Key != corrupt || q.Step != cutover.LogCutoverID || q.Value != string(raw) {
-			t.Errorf("quarantine = %+v, want key %s, step %s and the row's own bytes", q, corrupt, cutover.LogCutoverID)
+		if q.Key != corrupt || q.Step != flipshape.LogCutoverID || q.Value != string(raw) {
+			t.Errorf("quarantine = %+v, want key %s, step %s and the row's own bytes", q, corrupt, flipshape.LogCutoverID)
 		}
 		if q.Reason == "" || strings.Contains(q.Reason, "Arkham") {
 			t.Errorf("quarantine reason %q must be a fixed class that never quotes the row", q.Reason)
@@ -526,16 +526,16 @@ func TestCutover_SyslogImported(t *testing.T) {
 
 	t.Run("declaration", func(t *testing.T) {
 		dm := newRig(t, "").migration()
-		if dm.ID != cutover.LogCutoverID || dm.Owner != cutover.BooksOwner {
-			t.Errorf("id %q owner %q, want %q and %q", dm.ID, dm.Owner, cutover.LogCutoverID, cutover.BooksOwner)
+		if dm.ID != flipshape.LogCutoverID || dm.Owner != flipshape.BooksOwner {
+			t.Errorf("id %q owner %q, want %q and %q", dm.ID, dm.Owner, flipshape.LogCutoverID, flipshape.BooksOwner)
 		}
-		if !dm.Cutover || dm.Mode != datamigrate.BootBlocking || dm.Compat != storage.Breaking || dm.RaisesLevel != cutover.BooksCutoverLevel {
+		if !dm.Cutover || dm.Mode != datamigrate.BootBlocking || dm.Compat != storage.Breaking || dm.RaisesLevel != flipshape.BooksCutoverLevel {
 			t.Errorf("declaration = cutover %v mode %v compat %v level %d", dm.Cutover, dm.Mode, dm.Compat, dm.RaisesLevel)
 		}
 		if len(dm.Source) != 1 || string(dm.Source[0].Start) != m5.Prefix || string(dm.Source[0].End) != "syslog;" {
 			t.Errorf("source = %q, want exactly the syslog: prefix range", dm.Source)
 		}
-		if _, err := m5.New(m5.Config{}, cutover.LogCutoverID, 1, []storage.StepRef{cutover.BooksLevelStepRef(1)}); err == nil {
+		if _, err := m5.New(m5.Config{}, flipshape.LogCutoverID, 1, []storage.StepRef{flipshape.BooksLevelStepRef(1)}); err == nil {
 			t.Error("New without an Importer succeeded")
 		}
 	})

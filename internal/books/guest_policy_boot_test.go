@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
@@ -136,7 +136,7 @@ func gpBoot(t *testing.T) *gpEnv {
 		require.NoError(t, err)
 		return ready
 	}, 2*time.Minute, 50*time.Millisecond, "/health never reported ready")
-	done, err := r.app.StorageAdmin().DataMigrationDone(context.Background(), cutover.IdentityCutoverID)
+	done, err := r.app.StorageAdmin().DataMigrationDone(context.Background(), flipshape.IdentityCutoverID)
 	require.NoError(t, err)
 	require.True(t, done, "M3 did not run on the seeded store: the fixture proves nothing")
 	return &gpEnv{runningApp: r, cf: cf, tap: tap, ids: ids, admin: idLogin(t, r.app.Handler(), gpAdminName, gpPass)}

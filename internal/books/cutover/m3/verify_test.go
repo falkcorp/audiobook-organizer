@@ -112,7 +112,7 @@ func TestVerify_CleanStore(t *testing.T) {
 // three exact rows, or a raw token in a journal fails the step.
 func TestVerify_Failures(t *testing.T) {
 	known := nativeUsers{vKnown: true}
-	for _, p := range SourcePrefixes() {
+	for _, p := range identityPrefixes {
 		failures, _, err := verifyOver(t, memReader{p + "leftover": "x"}, known)
 		if err != nil || len(failures) != 1 || !strings.Contains(failures[0], "rows are still present under "+p) {
 			t.Errorf("a row under %s: failures %v, err %v", p, failures, err)

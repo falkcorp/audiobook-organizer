@@ -4,6 +4,7 @@
 package cutover
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"reflect"
 	"regexp"
 	"slices"
@@ -54,7 +55,7 @@ func TestStepIDs_UniqueAndWellFormed(t *testing.T) {
 	if got := storage.LevelStepName(BooksOwner, BooksCutoverLevel); got != BooksCutoverLevelStepID {
 		t.Errorf("BooksCutoverLevelStepID = %q, storage names books' level-%d step %q", BooksCutoverLevelStepID, BooksCutoverLevel, got)
 	}
-	if got := BooksLevelStep(69, BooksCutoverLevel).Name; got != BooksCutoverLevelStepID {
+	if got := flipshape.BooksLevelStep(69, BooksCutoverLevel).Name; got != BooksCutoverLevelStepID {
 		t.Errorf("BooksLevelStep names its step %q, want %q", got, BooksCutoverLevelStepID)
 	}
 	if BooksIdentityLevel != BooksCutoverLevel+1 {
@@ -63,7 +64,7 @@ func TestStepIDs_UniqueAndWellFormed(t *testing.T) {
 	if got := storage.LevelStepName(BooksOwner, BooksIdentityLevel); got != BooksIdentityLevelStepID {
 		t.Errorf("BooksIdentityLevelStepID = %q, storage names books' level-%d step %q", BooksIdentityLevelStepID, BooksIdentityLevel, got)
 	}
-	if got := BooksLevelStep(70, BooksIdentityLevel).Name; got != BooksIdentityLevelStepID {
+	if got := flipshape.BooksLevelStep(70, BooksIdentityLevel).Name; got != BooksIdentityLevelStepID {
 		t.Errorf("BooksLevelStep names the identity level step %q, want %q", got, BooksIdentityLevelStepID)
 	}
 	if BooksTasksLevel != BooksIdentityLevel+1 {
@@ -93,7 +94,7 @@ func TestStepIDs_NoLiteralOutsideStepIDs(t *testing.T) {
 	if m.ID != ConfigCutoverID || m.Owner != BooksOwner {
 		t.Errorf("ConfigStep is %s of %s, want %s of %s", m.ID, m.Owner, ConfigCutoverID, BooksOwner)
 	}
-	if r := RewriteStep(); r.ID != RewriteID || r.Owner != BooksOwner {
+	if r := flipshape.RewriteStep(); r.ID != RewriteID || r.Owner != BooksOwner {
 		t.Errorf("RewriteStep is %s of %s, want %s of %s", r.ID, r.Owner, RewriteID, BooksOwner)
 	}
 }

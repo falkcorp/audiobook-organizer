@@ -66,7 +66,7 @@ type Identity struct {
 	// (usermerge.ErrUnavailableUnderIdentity).
 	Users coreauth.Identities
 	// Keys is the rule that turns a HEAD key request's atoms into core scopes,
-	// the same value M3 applies to every key it imports (m3.KeyScoper, F4-08
+	// the same value M3 applies to every key it imports (keyscope.KeyScoper, F4-08
 	// B10z): books' POST /api/v1/auth/api-keys mints through Admin with the
 	// scopes it returns, so a key created after the flip has exactly the
 	// scopes an imported key with the same HEAD row has. Optional, as Users
@@ -75,7 +75,7 @@ type Identity struct {
 	Keys KeyScoper
 }
 
-// KeyScoper is m3.KeyScoper as the server sees it (internal/server cannot
+// KeyScoper is keyscope.KeyScoper as the server sees it (internal/server cannot
 // import internal/books' packages).
 type KeyScoper interface {
 	// Scopes is the key's core scopes for HEAD atoms and the owner's

@@ -7,7 +7,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -31,8 +31,8 @@ type shapeLogImporter struct{ log.Importer }
 // m4 corpus cell proves M4 stamps only books kinds; this one proves M4 runs from
 // books' manifest and under books' ID. Killed by cutoverSteps dropping M4.
 func TestManifest_TasksFlipDeclaresM4UnderTheBooksOwner(t *testing.T) {
-	if string(ID) != "books" || cutover.BooksOwner != "books" {
-		t.Fatalf("module ID %q, owner %q: the kernel's kind-namespace check scopes the stamps of kinds %q", ID, cutover.BooksOwner, "books.*")
+	if string(ID) != "books" || flipshape.BooksOwner != "books" {
+		t.Fatalf("module ID %q, owner %q: the kernel's kind-namespace check scopes the stamps of kinds %q", ID, flipshape.BooksOwner, "books.*")
 	}
 	man := flipOn().Manifest()
 	if man.Cutover == nil {
@@ -43,10 +43,10 @@ func TestManifest_TasksFlipDeclaresM4UnderTheBooksOwner(t *testing.T) {
 	steps := man.Cutover(imp)
 	var m4Seen bool
 	for _, s := range steps {
-		if s.Owner != cutover.BooksOwner {
-			t.Errorf("step %s is owned by %q, want %q", s.ID, s.Owner, cutover.BooksOwner)
+		if s.Owner != flipshape.BooksOwner {
+			t.Errorf("step %s is owned by %q, want %q", s.ID, s.Owner, flipshape.BooksOwner)
 		}
-		if s.ID == cutover.TasksCutoverID {
+		if s.ID == flipshape.TasksCutoverID {
 			m4Seen = true
 		}
 	}
@@ -55,6 +55,6 @@ func TestManifest_TasksFlipDeclaresM4UnderTheBooksOwner(t *testing.T) {
 		for _, s := range steps {
 			ids = append(ids, s.ID)
 		}
-		t.Errorf("Manifest.Cutover's steps %v lack M4 (%s)", ids, cutover.TasksCutoverID)
+		t.Errorf("Manifest.Cutover's steps %v lack M4 (%s)", ids, flipshape.TasksCutoverID)
 	}
 }

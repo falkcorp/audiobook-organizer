@@ -182,7 +182,7 @@ func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
 	})
 
 	t.Run("a key created after the flip holds what an imported key with the same HEAD row holds", func(t *testing.T) {
-		// One rule (m3.KeyScoper) for both: M3 fed it the owner's role
+		// One rule (keyscope.KeyScoper) for both: M3 fed it the owner's role
 		// patterns at the cutover, the route feeds it the owner's compiled set.
 		empty := mustCreate(t, r, map[string]any{"name": "lucius-twin"}, lucius, "")
 		require.ElementsMatch(t, coreScopes(t, bruce, h.full.id), coreScopes(t, bruce, empty.ID),

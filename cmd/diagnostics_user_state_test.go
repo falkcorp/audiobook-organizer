@@ -17,7 +17,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/storage"
@@ -431,7 +431,7 @@ func TestUserState_RequireIdentityCutoverRefusesNotDone(t *testing.T) {
 	if err := requireIdentityCutover(context.Background(), m); !errors.Is(err, errStoreUnmigrated) || userStateClass(err) != "unmigrated" {
 		t.Errorf("not done: %v (class %q), want errStoreUnmigrated (unmigrated)", err, userStateClass(err))
 	}
-	if m.asked != cutover.IdentityCutoverID {
+	if m.asked != flipshape.IdentityCutoverID {
 		t.Errorf("asked about %q, want the identity cutover", m.asked)
 	}
 	boom := errors.New("migration state unreadable")

@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m5"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
@@ -72,8 +72,8 @@ func TestManifest_FlipNeedsADatabase(t *testing.T) {
 		if man.Cutover != nil || man.Rewrite != nil || man.Storage.Level != 0 {
 			t.Errorf("%s: Cutover=%v Rewrite=%v Level=%d, want none declared", name, man.Cutover != nil, man.Rewrite, man.Storage.Level)
 		}
-		if _, ok := versionOf(man.Storage.Migrations, cutover.BooksCutoverLevelStepID); ok {
-			t.Errorf("%s: declares %s", name, cutover.BooksCutoverLevelStepID)
+		if _, ok := versionOf(man.Storage.Migrations, flipshape.BooksCutoverLevelStepID); ok {
+			t.Errorf("%s: declares %s", name, flipshape.BooksCutoverLevelStepID)
 		}
 	}
 }
@@ -85,23 +85,23 @@ func TestManifest_FlipNeedsADatabase(t *testing.T) {
 // level-1 and M3 behind level-2 and M2, and M8 after both data steps.
 func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	man := flipOn().Manifest()
-	lvl, ok := versionOf(man.Storage.Migrations, cutover.BooksCutoverLevelStepID)
+	lvl, ok := versionOf(man.Storage.Migrations, flipshape.BooksCutoverLevelStepID)
 	if !ok {
-		t.Fatalf("no %s in books' migrations", cutover.BooksCutoverLevelStepID)
+		t.Fatalf("no %s in books' migrations", flipshape.BooksCutoverLevelStepID)
 	}
-	if lvl.Version != booksLevelStepVersion || lvl.RaisesLevel != cutover.BooksCutoverLevel || lvl.Compat != storage.Breaking {
-		t.Errorf("level-1 = %+v; want version %d raising to %d Breaking", lvl, booksLevelStepVersion, cutover.BooksCutoverLevel)
+	if lvl.Version != booksLevelStepVersion || lvl.RaisesLevel != flipshape.BooksCutoverLevel || lvl.Compat != storage.Breaking {
+		t.Errorf("level-1 = %+v; want version %d raising to %d Breaking", lvl, booksLevelStepVersion, flipshape.BooksCutoverLevel)
 	}
-	lvl2, ok := versionOf(man.Storage.Migrations, cutover.BooksIdentityLevelStepID)
+	lvl2, ok := versionOf(man.Storage.Migrations, flipshape.BooksIdentityLevelStepID)
 	if !ok {
-		t.Fatalf("no %s in books' migrations", cutover.BooksIdentityLevelStepID)
+		t.Fatalf("no %s in books' migrations", flipshape.BooksIdentityLevelStepID)
 	}
 	// Spec.Level is the last level step's: books.level-4, the integrations
 	// flip being on from F7-09 (TestIntegrationsFlip_OnForGood pins it).
-	if lvl2.Version != booksLevelStepVersion+1 || lvl2.RaisesLevel != cutover.BooksIdentityLevel || lvl2.Compat != storage.Breaking ||
-		man.Storage.Level != cutover.BooksIntegrationsLevel {
+	if lvl2.Version != booksLevelStepVersion+1 || lvl2.RaisesLevel != flipshape.BooksIdentityLevel || lvl2.Compat != storage.Breaking ||
+		man.Storage.Level != flipshape.BooksIntegrationsLevel {
 		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d Breaking, Level %d",
-			lvl2, man.Storage.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksIntegrationsLevel)
+			lvl2, man.Storage.Level, booksLevelStepVersion+1, flipshape.BooksIdentityLevel, flipshape.BooksIntegrationsLevel)
 	}
 	if man.Cutover == nil {
 		t.Fatal("no Manifest.Cutover")
@@ -112,10 +112,10 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	if len(data) < 2 {
 		t.Fatalf("Manifest.Cutover = %d steps (%+v), want M2 then M3 first", len(data), data)
 	}
-	m2Ref := storage.StepRef{Owner: cutover.BooksOwner, DataMigration: cutover.ConfigCutoverID}
-	if data[0].ID != cutover.ConfigCutoverID || data[0].Owner != cutover.BooksOwner ||
-		!slices.Contains(data[0].After, cutover.BooksLevelStepRef(booksLevelStepVersion)) {
-		t.Errorf("Manifest.Cutover[0] = %+v, want M2 behind %s", data[0], cutover.BooksCutoverLevelStepID)
+	m2Ref := storage.StepRef{Owner: flipshape.BooksOwner, DataMigration: flipshape.ConfigCutoverID}
+	if data[0].ID != flipshape.ConfigCutoverID || data[0].Owner != flipshape.BooksOwner ||
+		!slices.Contains(data[0].After, flipshape.BooksLevelStepRef(booksLevelStepVersion)) {
+		t.Errorf("Manifest.Cutover[0] = %+v, want M2 behind %s", data[0], flipshape.BooksCutoverLevelStepID)
 	}
 	// M3-RETIREMENT-GUARD (todo.d/2026-11-28-m3-retirement-guard.md): if you
 	// are editing this to retire M3, stop. Removing books.identity-cutover from
@@ -124,15 +124,15 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	// killed-before-M3 cell. Today the P2 DAG check is the only guard, and a
 	// manifest without M3 seeds core's _system over HEAD's, blocking the next
 	// correct boot (TestMidM3_HalfStoreIsNeverServed, lost-m3-attach-refused).
-	if data[1].ID != cutover.IdentityCutoverID || data[1].Owner != cutover.BooksOwner ||
-		!slices.Contains(data[1].After, cutover.BooksLevelStepRef(booksLevelStepVersion+1)) || !slices.Contains(data[1].After, m2Ref) {
+	if data[1].ID != flipshape.IdentityCutoverID || data[1].Owner != flipshape.BooksOwner ||
+		!slices.Contains(data[1].After, flipshape.BooksLevelStepRef(booksLevelStepVersion+1)) || !slices.Contains(data[1].After, m2Ref) {
 		t.Errorf("Manifest.Cutover[1] = %+v, want M3 behind %s and M2. M3-RETIREMENT-GUARD: retiring M3 first needs P4d/P5 to refuse, "+
-			"before any write, a store not yet at the identity level, pinned by a killed-before-M3 cell", data[1], cutover.BooksIdentityLevelStepID)
+			"before any write, a store not yet at the identity level, pinned by a killed-before-M3 cell", data[1], flipshape.BooksIdentityLevelStepID)
 	}
-	if man.Rewrite == nil || man.Rewrite.ID != cutover.RewriteID || man.Rewrite.Owner != cutover.BooksOwner ||
+	if man.Rewrite == nil || man.Rewrite.ID != flipshape.RewriteID || man.Rewrite.Owner != flipshape.BooksOwner ||
 		!slices.Contains(man.Rewrite.After, m2Ref) ||
-		!slices.Contains(man.Rewrite.After, storage.StepRef{Owner: cutover.BooksOwner, DataMigration: cutover.IdentityCutoverID}) {
-		t.Errorf("Manifest.Rewrite = %+v, want %s after %s and %s", man.Rewrite, cutover.RewriteID, cutover.ConfigCutoverID, cutover.IdentityCutoverID)
+		!slices.Contains(man.Rewrite.After, storage.StepRef{Owner: flipshape.BooksOwner, DataMigration: flipshape.IdentityCutoverID}) {
+		t.Errorf("Manifest.Rewrite = %+v, want %s after %s and %s", man.Rewrite, flipshape.RewriteID, flipshape.ConfigCutoverID, flipshape.IdentityCutoverID)
 	}
 	// M2 drains the four legacy secret rows and M3 the identity families and
 	// HEAD's two bootstrap rows, so exactly those claims retire; the blob stays
@@ -158,7 +158,7 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	}
 	wantRetired := map[string]bool{"setting:openai_api_key": true, "setting:google_books_api_key": true,
 		"setting:hardcover_api_token": true, "setting:basic_auth_password": true}
-	for _, p := range m3.SourcePrefixes() {
+	for _, p := range slices.Clone(flipshape.IdentitySourcePrefixes) {
 		wantRetired[p] = true
 	}
 	for _, k := range m3.SourceKeys() {
@@ -181,11 +181,11 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	}
 	// The R1 steps are untouched and the four level steps come after them.
 	n := len(man.Storage.Migrations)
-	if n != len(database.BooksSpec(nil).Migrations)+4 || man.Storage.Migrations[n-4].Name != cutover.BooksCutoverLevelStepID ||
-		man.Storage.Migrations[n-3].Name != cutover.BooksIdentityLevelStepID || man.Storage.Migrations[n-2].Name != cutover.BooksTasksLevelStepID ||
-		man.Storage.Migrations[n-1].Name != cutover.BooksIntegrationsLevelStepID {
+	if n != len(database.BooksSpec(nil).Migrations)+4 || man.Storage.Migrations[n-4].Name != flipshape.BooksCutoverLevelStepID ||
+		man.Storage.Migrations[n-3].Name != flipshape.BooksIdentityLevelStepID || man.Storage.Migrations[n-2].Name != flipshape.BooksTasksLevelStepID ||
+		man.Storage.Migrations[n-1].Name != flipshape.BooksIntegrationsLevelStepID {
 		t.Errorf("migrations = %d, last %q; want the R1 steps then %s, %s, %s and %s", n, man.Storage.Migrations[n-1].Name,
-			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID, cutover.BooksTasksLevelStepID, cutover.BooksIntegrationsLevelStepID)
+			flipshape.BooksCutoverLevelStepID, flipshape.BooksIdentityLevelStepID, flipshape.BooksTasksLevelStepID, flipshape.BooksIntegrationsLevelStepID)
 	}
 }
 
@@ -204,7 +204,7 @@ func TestManifest_EveryRegisteredCutoverStepHasAPreflight(t *testing.T) {
 	for _, d := range man.Cutover(shapeImporters()) {
 		byID[d.ID] = d.Preflight != nil
 	}
-	for _, id := range []string{cutover.ConfigCutoverID, cutover.IdentityCutoverID} {
+	for _, id := range []string{flipshape.ConfigCutoverID, flipshape.IdentityCutoverID} {
 		has, registered := byID[id]
 		if !registered {
 			t.Errorf("%s is not in Manifest.Cutover (%v)", id, slices.Sorted(maps.Keys(byID)))
@@ -341,7 +341,7 @@ func TestFlipOptions_WireTheKernelsSeams(t *testing.T) {
 		t.Fatal("Legacy or AllowKeyRegen is not wired")
 	}
 	_ = c.Legacy()
-	if !slices.Equal(asked, []storage.Owner{cutover.BooksOwner}) {
+	if !slices.Equal(asked, []storage.Owner{flipshape.BooksOwner}) {
 		t.Errorf("Legacy asked for %v, want books' own range only", asked)
 	}
 	if !c.AllowKeyRegen() {

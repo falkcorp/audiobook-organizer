@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/legacybackup"
 	"github.com/falkcorp/mediacore/app"
@@ -876,7 +877,7 @@ func aboFlipFinalViolations(fsys vfs.FS, f crashmatrix.Fixture, st, base *aboFli
 	// Core's half of M7 raises core to level 1; books' level steps raise books to
 	// BooksIntegrationsLevel, since the identity flip (B10g), the tasks flip (the
 	// F5-18 switch) and the integrations flip (F7-09) are all on.
-	for owner, want := range map[string]int{"core": cutover.BooksCutoverLevel, "books": cutover.BooksIntegrationsLevel} {
+	for owner, want := range map[string]int{"core": flipshape.BooksCutoverLevel, "books": flipshape.BooksIntegrationsLevel} {
 		if st.stamps[owner] != want || st.levels[owner] != st.stamps[owner] {
 			out = append(out, fmt.Sprintf("%s: stamp %d, .storage-levels %d, want both %d", owner, st.stamps[owner], st.levels[owner], want))
 		}
@@ -1081,12 +1082,12 @@ func aboFlipCells() []aboFlipCell {
 	for _, n := range []int{32, 35, 36, 39} {
 		cells = append(cells, aboFlipCell{fmt.Sprintf("m7-books-l4-sidecar-%d", n), "storage.levelstep.sidecars", n,
 			before("books.level-4 before its stamp, books stamped at the tasks level", func(st *aboFlipState, _ bool) bool {
-				return st.stamps["books"] == cutover.BooksTasksLevel && legacyRows(st)
+				return st.stamps["books"] == flipshape.BooksTasksLevel && legacyRows(st)
 			})})
 	}
 	cells = append(cells, aboFlipCell{"m7-books-l4-stamp", "storage.step.batch", 4,
 		before("books.level-4's sidecar written, its stamp not", func(st *aboFlipState, _ bool) bool {
-			return st.stamps["books"] == cutover.BooksTasksLevel && st.levels["books"] == cutover.BooksIntegrationsLevel && legacyRows(st)
+			return st.stamps["books"] == flipshape.BooksTasksLevel && st.levels["books"] == flipshape.BooksIntegrationsLevel && legacyRows(st)
 		})})
 	// M2: its plan, its one chunk (the four rows drained, the blob rewritten,
 	// one batch) and its state records. books.level-2 to books.level-4 run before
@@ -1095,11 +1096,11 @@ func aboFlipCells() []aboFlipCell {
 	cells = append(cells,
 		aboFlipCell{"m2-plan", "storage.dm.plan", 0,
 			before("M2 not yet run", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
+				return legacyRows(st) && st.stamps["books"] == flipshape.BooksIntegrationsLevel
 			})},
 		aboFlipCell{"m2-chunk", "storage.dm.chunk", 0,
 			before("M2's chunk not yet applied", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
+				return legacyRows(st) && st.stamps["books"] == flipshape.BooksIntegrationsLevel
 			})},
 		aboFlipCell{"m2-state-0", "storage.dm.state", 0,
 			before("M2's chunk applied, its record not", func(st *aboFlipState, _ bool) bool { return !legacyRows(st) })},
@@ -1112,7 +1113,7 @@ func aboFlipCells() []aboFlipCell {
 	// each). M2 has run; the import path is still a legacy row until the chunk.
 	m6Pending := func(st *aboFlipState) bool {
 		_, ip := st.kv["import_path:1"]
-		return !legacyRows(st) && ip && st.stamps["books"] == cutover.BooksIntegrationsLevel
+		return !legacyRows(st) && ip && st.stamps["books"] == flipshape.BooksIntegrationsLevel
 	}
 	m6Applied := func(st *aboFlipState, _ bool) bool {
 		_, ip := st.kv["import_path:1"]
@@ -1133,7 +1134,7 @@ func aboFlipCells() []aboFlipCell {
 		before("the flip's steps all done, the run write not yet durable", func(st *aboFlipState, _ bool) bool {
 			_, root := st.kv[aboFlipM6Root]
 			_, ip := st.kv["import_path:1"]
-			return root && !ip && !legacyRows(st) && st.stamps["books"] == cutover.BooksIntegrationsLevel
+			return root && !ip && !legacyRows(st) && st.stamps["books"] == flipshape.BooksIntegrationsLevel
 		})})
 	// M8: the rewrite's record, compaction, copy and swap, and phase 4's
 	// deletion of the set-aside. After M2, so the secrets are already sealed.

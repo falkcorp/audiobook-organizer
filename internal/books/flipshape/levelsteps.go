@@ -1,7 +1,7 @@
-// file: internal/books/cutover/levelsteps.go
+// file: internal/books/flipshape/levelsteps.go
 // guid: 28c83ba3-7f5e-47ec-a11d-cb43589d1f81
 
-package cutover
+package flipshape
 
 import (
 	"github.com/falkcorp/mediacore/storage"

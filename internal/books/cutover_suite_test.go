@@ -34,6 +34,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
@@ -347,7 +348,7 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 	var data []datamigrate.DataMigration
 	if man.Cutover != nil {
 		for _, d := range man.Cutover(shapeImporters()) {
-			if !d.Cutover && d.ID == cutover.TasksActivityRewriteID {
+			if !d.Cutover && d.ID == flipshape.TasksActivityRewriteID {
 				// M4's activity rewrite registers with the data steps but is no
 				// cutover step (cutover.Flip.InPlace): an in-place rewrite of rows
 				// that stay books' read-write claim, outside the count rule.
