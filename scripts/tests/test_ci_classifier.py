@@ -344,9 +344,7 @@ class ClassifierTests(unittest.TestCase):
 
     def test_every_file_outside_web_a_vitest_test_reads_sets_web(self):
         inputs = web_test_inputs_outside_web(ROOT)
-        self.assertIn(
-            "internal/books/kindrename/map_gen.go", inputs, "the scan found nothing"
-        )
+        self.assertIn("internal/books/kindrename/map_gen.go", inputs, "the scan found nothing")
         self.assertIn("internal/books/kindrename/testdata/head_registry.golden", inputs)
         missing = sorted(p for p in inputs if classify(self.script, [p]).get("web") != "true")
         self.assertEqual(
@@ -654,4 +652,3 @@ class MergeQueuePathGateTests(unittest.TestCase):
             text = jobs(WORKFLOWS / wf)[job]["text"]
             self.assertRegex(text, r"(?m)^    needs: changes\s*$", wf)
             self.assertRegex(text, r"(?m)^    if: .*needs\.changes\.outputs\.run == 'true'", wf)
-
