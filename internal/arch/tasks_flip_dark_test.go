@@ -185,6 +185,7 @@ func TestTasksFlipGuard_CatchesEachBypass(t *testing.T) {
 		"internal/books/options.go":             []byte("package books\nfunc o(ao *Options) { ao.TasksBoot = tasksFlipOn() }\n"),
 		"core/app/app.go":                       []byte("package app\nfunc k(opts Options) Config { return Config{TasksBoot: opts.TasksBoot} }\n"),
 		"core/examples/hello/cmd/hello/main.go": []byte("package main\nvar o = app.Options{TasksBoot: true}\n"),
+		"core/internal/cmd/coredoc/main.go":     []byte("package main\nvar o = app.Options{TasksBoot: true}\n"),
 	}
 	with := func(path string, src []byte) map[string][]byte {
 		m := map[string][]byte{}
