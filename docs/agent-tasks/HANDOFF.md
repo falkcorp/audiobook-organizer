@@ -1,0 +1,190 @@
+<!-- file: docs/agent-tasks/HANDOFF.md -->
+<!-- guid: cbfb7a34-5852-4339-a295-670efe7e586e -->
+
+# Outside-AI handoff: start here
+
+This is the entry point for an AI agent working this repo from a fresh clone on
+another machine. It has everything you need: how to set up, the rules that are
+not negotiable, and every outstanding task in priority order, each linked to a
+self-contained task file. Claude (the owner's main assistant) reviews and fixes
+up your PRs after they land.
+
+Last refreshed 2026-12-16, at main after R4 (v0.235.0 on prod). When a task here
+is done, check it off in this file as part of the same PR.
+
+## 1. Setup
+
+```bash
+git clone --recurse-submodules https://github.com/falkcorp/audiobook-organizer.git
+cd audiobook-organizer
+bash scripts/setup-git-hooks.sh        # blocks committing tokens/credentials
+```
+
+- **Go:** the toolchain pin is `go1.27.5` (`GOTOOLCHAIN` in the `Makefile`). With
+  any Go ≥ 1.21 installed, the pin is downloaded automatically.
+- **Node:** 22+ for `web/`. Install with `make web-deps` only, never a bare `npm ci`:
+  `web/` depends on `core/web`'s packages via `file:`, and those must be built first.
+- **`.standards/`** is a submodule. If it's empty, run `git submodule update --init`.
+- **Read before your first task:** `CLAUDE.md` (mandatory rules), then the task file.
+  `AGENTS.md` indexes the rest of the instructions.
+- **Never run `go work init`.** It breaks the build (`ambiguous import` on genproto).
+
+## 2. Build and test
+
+```bash
+make build-api        # backend only, fastest
+make build            # web + backend with embedded UI
+make test             # Go tests (+ schedule parity oracle)
+make web-test         # frontend unit tests
+make test-e2e         # Playwright
+make ci               # the local CI gate: mocks, staticcheck, guards, short tests, coverage
+```
+
+Run the narrowest tests that cover your change while you work. Run the guards
+your change can trip before you open the PR:
+
+| Guard | Trips when | Fix |
+| --- | --- | --- |
+| Deadcode ratchet (`make lint-deadcode-ratchet`) | a production func becomes unreachable | delete it; **never** hand-edit `scripts/deadcode-baseline.txt` |
+| `make mocks-check` | an interface in `.mockery.yaml` changed | `make mocks` |
+| `make sdkguard` | `pkg/plugin/sdk` imports change | `go run ./tools/cmd/sdkguard/main.go -update` if intended |
+| `internal/arch` tests | package added or removed (`layerOf`) | update the layer table |
+| `check-commits-build` (CI) | any commit in the PR doesn't build | keep every commit building |
+| `make -C core ci-gates` | anything under `core/` (incl. `coredoc-gate`) | `make -C core coredoc` and commit |
+
+Known failures that also fail on main when run as root (ignore them):
+`TestOfflineWritesRefuseANonOwner`, restoreswap `TestStageRefusals`,
+storage `TestSwapLockNonOwnerChangesNothing`, and the Python
+`test_install_helpers` / `test_owner_scripts` / `test_rollback_helper`.
+
+## 3. Rules (from `CLAUDE.md` and the owner, short form)
+
+1. **One worktree and one branch per task:**
+   `git worktree add ../audiobook-organizer-<topic> -b agent/<topic> origin/main`.
+   Never commit to `main`. Start branch names with `agent/` so they're easy to find.
+2. **File headers:** new files get `<!-- file: path -->` + `<!-- guid: <fresh lowercase uuid> -->`
+   (or the language's comment form). No `version` or `last-edited` lines, ever.
+3. **Changelog and TODO are fragments.** Add a **headerless** file to `changelog.d/`
+   (every PR; CI checks it). Add new TODO items as a **headerless** file in `todo.d/`.
+   Never hand-edit `CHANGELOG.md`. Checking an item off in `TODO.md` is a direct edit.
+4. **Commits:** conventional commits (`.standards/instructions/commit-messages.md`),
+   e.g. `fix(metadata): ...`.
+5. **Concurrency:** loops over the whole library use a bounded worker pool
+   (CLAUDE.md "Concurrency"). `registry.RunItems` is sequential unless you set `Concurrency`.
+6. **Fix it right:** stay in the task's scope, but within it make the correct fix,
+   not the smallest one. If a comment says something must stay wide or must exist,
+   verify the claim.
+7. **Review the design adversarially before you build** (owner's standing ask).
+   Look for holes in the task file's plan. Fix them, and list what you changed and
+   why in the PR description.
+8. **`core/` is becoming its own repo (mediacore).** Don't make `core/` import books
+   code, and keep anything added to `core/` app-neutral.
+9. **Respect a task file's "do not edit these files" list.** Another agent owns those files.
+
+## 4. PRs and merging
+
+- Open the PR **ready for review**, not as a draft. Fill in `.github/PULL_REQUEST_TEMPLATE.md`.
+  Start the body with:
+
+  ```markdown
+  _Requested by **Johnathan** · written by <your tool/model name>_
+  Task: docs/agent-tasks/<path-to-task-file>.md
+  ```
+
+  Assign `jdfalk`.
+- **Merge:** the owner's rule is to admin-merge right away with a rebase merge, then fix
+  forward from the CI that runs on `main`. Don't sit waiting on green checks.
+
+  ```bash
+  gh pr merge <N> --rebase --admin
+  ```
+
+  Then watch the `main` CI run for your commit, and fix any red you caused in a
+  follow-up PR. A rebase merge fails if your branch has merge commits, so keep it linear
+  (`git rebase origin/main`, never `git merge`).
+- **Exception: don't merge, leave it ready and say why in the PR, if the change:**
+  - adds a storage migration step or otherwise raises a store level. Prod's deploy gate
+    refuses such a tree until it has passed a prod-copy rehearsal, and that would block
+    the nightly deploy for everyone.
+  - deletes or rewrites data on existing installs (a backfill that changes rows, a purge).
+  - edits `.github/workflows/` in a way that changes which checks are required.
+- **What merging means:** prod auto-deploys `main` nightly (09:00 UTC) from the nightly
+  track. What you merge today runs on the owner's library tomorrow, so test like it.
+- After the merge, remove your worktree (`git worktree remove ...; git worktree prune`).
+
+## 5. Never do these (owner or Claude only)
+
+- Deploy, cut a release, push a tag, or dispatch `release-prod.yml`.
+- Touch the servers (U0/U1, swarm, Woodpecker) or anything in `falkcorp/infra-docs`.
+- Run anything that writes to the production library or its database.
+- Edit repo rulesets or branch protection.
+- Trash or merge duplicate books. The dedup process compares copies first; never shortcut it.
+
+## 6. Outstanding tasks, in priority order
+
+Pick from the top. Tasks in the same tier with no shared files can run in parallel.
+Each file is self-contained: it says which files it owns, how to verify, and what not to do.
+
+### P1: the owner's current asks (2026-12-16)
+
+| # | Task | File | Notes |
+| --- | --- | --- | --- |
+| 1 | Jobs that run with no logs or notices (incl. `memdb.build`); verify the hidden-system-jobs + admin cancel API that already landed | [prod-log-fixes-2026-12/TASK-01](prod-log-fixes-2026-12/TASK-01-job-logs-and-notices.md) | Evidence: [INVENTORY.md](prod-log-fixes-2026-12/INVENTORY.md); index: [README](prod-log-fixes-2026-12/README.md) |
+| 2 | Auto-organize fails every run | [prod-log-fixes-2026-12/TASK-03](prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md) | |
+| 3 | Activity op lookup logged as failure when the request is canceled | [prod-log-fixes-2026-12/TASK-02](prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md) | |
+| 4 | Nightly automatic stale-candidate refetch + lift the 200-book metadata-upgrade cap | [metadata-refresh/TASK-01](metadata-refresh/TASK-01-nightly-stale-refetch-and-upgrade-cap.md) | Has a do-not-edit file list |
+| 5 | Split the library scan into a fast stage and deep follow-up jobs, with a pending holding space in the Library | _task files pending (thread "Split library scan into fast and deep stages")_ | Not in the repo yet; skip until linked here |
+| 6 | Save-first bulk metadata apply + real write-back flag + nightly write-back sweep + apply result toast | _task files pending (thread "Show metadata apply as a job")_ | Not in the repo yet; skip until linked here |
+
+### P2: production log cleanups and post-R4 follow-ups
+
+| # | Task | File |
+| --- | --- | --- |
+| 7 | Small log fixes: version at boot, 500 on a dropped metadata review request, canceled scan logged as ERROR, R4 boot warnings | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 8 | Missing scan folder handling | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
+| 9 | Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
+| 10 | Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
+| 11 | Web shell follow-ups: unwritten F9-03 spec tests, duplicate SSE stream, `theme.ts`, connection chip | [post-r4/TASK-02](post-r4/TASK-02-f9-shell-followups.md) |
+| 12 | Port the first-boot "no catch-up storm" scheduler test onto the R2 fixture | [post-r4/TASK-03](post-r4/TASK-03-no-catchup-storm-port.md) |
+
+### P3: plans to write (no code until the owner approves)
+
+| # | Task | File |
+| --- | --- | --- |
+| 13 | Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
+
+### Backlog: older packages (verify against HEAD before starting any of them)
+
+These briefs were written between July and September 2026. Platform-core has
+since moved kinds, config, integrations and the UI onto core, so many file paths
+and premises in them are stale and some items are already done. For any brief you
+pick: first grep for what it asks you to build. If it already exists, check the
+item off instead of rebuilding it. If the code it points at has moved, adapt the
+plan, and say so in the PR.
+
+| Package | State | Start with |
+| --- | --- | --- |
+| [`todo-completion-2026-09/`](todo-completion-2026-09/) | 187 briefs from the 2026-09-10 burndown (risk-ordered) | `FINAL-ANALYSIS-2026-09-10.md`, then `PRIORITY-MATRIX.md` §A rows 1-64 |
+| [`abs-sync/`](abs-sync/) | Audiobookshelf sync identity, chapters, progress, bookmarks | `README.md` |
+| [`bug-techdebt/`](bug-techdebt/) | 2 of 7 open as of 2026-08 | `README.md` |
+| [`ux-small-items/`](ux-small-items/) | TASK-05, TASK-08 had no implementation as of 2026-08 | `README.md` |
+| [`dedup-pipeline-hardening/`](dedup-pipeline-hardening/) | code done; operational items left | `README.md`. **Never run a purge or apply on prod.** |
+| `TODO.md` | ~960 open items; the Inbox at the top is newest | grep for the area you're in; don't start an item that says "owner decides" |
+
+### Needs the owner first: don't start these
+
+| Item | Waiting on |
+| --- | --- |
+| mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
+| `OPSV3-BOOT-RECONCILE` (TODO.md inbox): run `ReconcileOpsV3WithV2` at boot, or delete it | owner decision |
+| `RELEASE-CHANGELOG-UPDATE`, `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | no task file yet |
+| [`torrent-relocation/`](torrent-relocation/) | TASK-02 is a STOP-FOR-HUMAN Deluge spike |
+| [`ai-responses-migration/`](ai-responses-migration/), [`responses-api-migration/`](responses-api-migration/) | explicit hold, not lifted |
+| [`community-fingerprint-index/`](community-fingerprint-index/), [`workflow-system/`](workflow-system/) | awaiting approval |
+
+### Done: don't reopen
+
+- **Platform-core** (`platform-core/`, every F/R/OWNER row): all rows through R4 are merged
+  and live (v0.235.0). Treat its briefs as history.
+- Quick fixes now in flight in Claude threads (bell-dropdown cancel, Review page refresh
+  after apply): not listed above on purpose.
