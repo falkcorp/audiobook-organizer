@@ -428,33 +428,168 @@ test.describe('the dupes lane of /review', () => {
   });
 });
 
-// -- Former dedup URLs open no page ------------------------------------------
+// -- Legacy dedup URLs redirect into Review ----------------------------------
 //
-// /dedup, /dedup/labels, /authors/dedup and /books/dedup redirected into a Review
-// lane (DedupRedirect) until F9-03. The shell redirects no former path (D13) and
-// DedupRedirect was deleted with ABO's own router, so each now lands on the
-// shell's NotFound with its address and query left as typed. The lanes the
-// redirect used to reach are opened by their own addresses in the tests above.
+// Replaces dedup.spec.ts's "Dedup Tab Navigation": /dedup, /dedup/labels,
+// /authors/dedup and /books/dedup redirect into Review. Since F9-03 the server
+// answers them (internal/books/ui_redirects.go, the old DedupRedirect table):
+// it maps ?tab= to a Review lane and keeps ?book= and ?band=. One test per row of
+// the mapping table; each asserts the final URL and that the target is visibly
+// selected.
 
-test.describe('former dedup URLs open no page (D13)', () => {
+async function mockRedirectTargets(page: Page) {
+  await setupPhase2Interactive(page);
+  await mockDedupRoutes(page);
+  const json = (body: unknown) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ data: body }),
+  });
+  const plan = (id: string) => ({
+    operation_id: `plan-${id}`,
+    status: 'completed',
+    queued_at: '2026-10-01T00:00:00Z',
+    completed_at: '2026-10-01T00:01:00Z',
+    total: 0,
+    applicable: 0,
+  });
+  await page.route('**/api/v1/repairs', (route) =>
+    route.fulfill(
+      json({
+        fixers: [
+          { id: 'dedup.merge-versions', title: 'Merge versions', description: '', last_plan: plan('m') },
+          { id: 'reconcile.missing-files', title: 'Relink missing files to files on disk', description: '', last_plan: plan('r') },
+          { id: 'fragment-consolidation', title: 'Merge chapter files into their book', description: '', last_plan: plan('s') },
+        ],
+      })
+    )
+  );
+  await page.route('**/api/v1/repairs/*/plans/*/rows**', (route) =>
+    route.fulfill(
+      json({
+        plan_op_id: 'plan',
+        fixer_id: 'fx',
+        planned_at: '2026-10-01T00:00:00Z',
+        filter: 'applicable',
+        offset: 0,
+        limit: 50,
+        total: 0,
+        applicable: 0,
+        skipped_by_kind: {},
+        rows: [],
+      })
+    )
+  );
+}
+
+/** The path + query the page is on, origin dropped. */
+function finalUrl(page: Page): string {
+  const u = new URL(page.url());
+  return u.pathname + u.search;
+}
+
+/** Poll for the URL rather than read it once: the lane may still be settling. */
+async function expectFinalUrl(page: Page, expected: string) {
+  await expect.poll(() => finalUrl(page)).toBe(expected);
+}
+
+test.describe('legacy dedup URLs redirect into Review', () => {
   test.beforeEach(async ({ page }) => {
-    await setupPhase2Interactive(page);
+    await mockRedirectTargets(page);
   });
 
-  for (const path of [
-    paths.dedup,
-    paths.dedupLabels,
-    paths.authorsDedup,
-    paths.booksDedup,
-    dedupPath('tab=authors'),
-  ]) {
-    test(`${path} shows the shell's Not found page and stays there`, async ({ page }) => {
+  test('/dedup lands on the exact layer of the Duplicates lane', async ({ page }) => {
+    await page.goto(paths.dedup);
+    await expect(page.getByTestId('dupes-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewPath('lane=dupes&layer=exact'));
+    await expect(page.getByRole('tab', { name: /duplicates/i })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('layer-chip-exact')).toHaveClass(/MuiChip-filled/);
+  });
+
+  for (const path of [paths.authorsDedup, paths.booksDedup]) {
+    test(`${path} lands like /dedup`, async ({ page }) => {
       await page.goto(path);
-      await expect(page.getByRole('heading', { name: 'Not found' })).toBeVisible();
-      await expect(page.getByText('Nothing lives at this address.')).toBeVisible();
-      await expect(page.getByTestId('dupes-rail')).toHaveCount(0);
-      const url = new URL(page.url());
-      expect(url.pathname + url.search).toBe(path);
+      await expect(page.getByTestId('dupes-rail')).toBeVisible();
+      await expectFinalUrl(page, reviewPath('lane=dupes&layer=exact'));
     });
   }
+
+  for (const tab of ['books', 'book-duplicates']) {
+    test(`/dedup?tab=${tab} lands on the exact layer`, async ({ page }) => {
+      await page.goto(dedupPath(`tab=${tab}`));
+      await expect(page.getByTestId('dupes-rail')).toBeVisible();
+      await expectFinalUrl(page, reviewPath('lane=dupes&layer=exact'));
+      await expect(page.getByTestId('layer-chip-exact')).toHaveClass(/MuiChip-filled/);
+    });
+  }
+
+  test('/dedup?tab=embedding lands on the Duplicates lane, all layers', async ({ page }) => {
+    await page.goto(dedupPath('tab=embedding'));
+    await expect(page.getByTestId('dupes-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewLanePath('dupes'));
+    await expect(page.getByTestId('layer-chip-all')).toHaveClass(/MuiChip-filled/);
+  });
+
+  test('/dedup?tab=acoustic selects the Acoustic chip', async ({ page }) => {
+    await page.goto(dedupPath('tab=acoustic'));
+    await expect(page.getByTestId('dupes-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewPath('lane=dupes&layer=acoustid'));
+    await expect(page.getByTestId('layer-chip-acoustid')).toHaveClass(/MuiChip-filled/);
+  });
+
+  test('/dedup?tab=authors opens the Authors & series lane on Authors', async ({ page }) => {
+    await page.goto(dedupPath('tab=authors'));
+    await expect(page.getByTestId('authors-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewLanePath('authors'));
+    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('authors-subview-authors')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('/dedup?tab=series selects Series', async ({ page }) => {
+    await page.goto(dedupPath('tab=series'));
+    await expectFinalUrl(page, reviewPath('lane=authors&view=series'));
+    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('authors-subview-series')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('/dedup?tab=ai selects AI scans', async ({ page }) => {
+    await page.goto(dedupPath('tab=ai'));
+    await expectFinalUrl(page, reviewPath('lane=authors&view=ai'));
+    await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('authors-subview-ai')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('/dedup?tab=reconcile preselects the Missing files fixer', async ({ page }) => {
+    await page.goto(dedupPath('tab=reconcile'));
+    await expect(page.getByTestId('repairs-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewPath('lane=repairs&fixer=reconcile.missing-files'));
+    await expect(page.getByTestId('repairs-fixer-reconcile.missing-files')).toHaveClass(/Mui-selected/);
+  });
+
+  test('/dedup?tab=split-books preselects the chapter-file fixer (the Split Books fixer is retired)', async ({ page }) => {
+    await page.goto(dedupPath('tab=split-books'));
+    await expect(page.getByTestId('repairs-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewPath('lane=repairs&fixer=fragment-consolidation'));
+    await expect(page.getByTestId('repairs-fixer-fragment-consolidation')).toHaveClass(/Mui-selected/);
+  });
+
+  test('/dedup/labels opens the Duplicates lane on Labels', async ({ page }) => {
+    await page.goto(paths.dedupLabels);
+    await expect(page.getByTestId('dupes-subview-labels')).toHaveAttribute('aria-pressed', 'true');
+    await expectFinalUrl(page, reviewPath('lane=dupes&view=labels'));
+  });
+
+  test('an unknown tab keeps book and drops every other param', async ({ page }) => {
+    await page.goto(dedupPath('tab=unified&book=01ABCDEFGHIJKLMNOPQRSTUV01&foo=1'));
+    await expect(page.getByTestId('dupes-rail')).toBeVisible();
+    await expectFinalUrl(page, reviewPath('lane=dupes&book=01ABCDEFGHIJKLMNOPQRSTUV01'));
+  });
+
+  test('Back after a redirect does not return to the redirecting URL', async ({ page }) => {
+    await page.goto(reviewLanePath('metadata'));
+    await page.goto(dedupPath('tab=authors'));
+    await expect(page.getByTestId('authors-rail')).toBeVisible();
+    await page.goBack();
+    await expectFinalUrl(page, reviewLanePath('metadata'));
+  });
 });
