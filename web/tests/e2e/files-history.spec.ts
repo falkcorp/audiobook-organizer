@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 import { mockEventSource } from './utils/test-helpers';
 import { bookPath } from './utils/paths';
+import { mockShellModules } from './utils/mockModules';
 
 const bookId = 'book-fh-1';
 
@@ -109,6 +110,8 @@ const createChangelog = () => ({
 });
 
 const setupRoutes = async (page: import('@playwright/test').Page) => {
+  // The fetch shim below falls through to the network for the shell's module list.
+  await mockShellModules(page);
   await mockEventSource(page);
 
   await page.addInitScript(() => {

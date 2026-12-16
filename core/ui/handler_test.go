@@ -337,6 +337,24 @@ func TestHandler_MissingAssetIs404(t *testing.T) {
 	}
 }
 
+// TestHandler_SettingsPanelIsAPage: /settings/<module>.<panel> is the shell's
+// Settings page at one panel; its dot is not a file extension, so a reload or
+// a bookmark there gets index.html, not a 404.
+func TestHandler_SettingsPanelIsAPage(t *testing.T) {
+	h := Handler(mustBundle(t), Options{})
+	for _, p := range []string{"/settings/books.library", "/settings/core.server", "/settings/books.json"} {
+		rec := do(h, http.MethodGet, p)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+			t.Errorf("GET %s = %d %q, want index.html", p, rec.Code, rec.Body.String())
+		}
+	}
+	for _, p := range []string{"/settings.js", "/x/settings/a.js"} {
+		if rec := do(h, http.MethodGet, p); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", p, rec.Code)
+		}
+	}
+}
+
 // TestHandler_PageMiddlewareOnlyOnIndex: PageMiddleware runs for page loads
 // only, never for an asset, a public file, a missing asset or a NonSPA path.
 func TestHandler_PageMiddlewareOnlyOnIndex(t *testing.T) {

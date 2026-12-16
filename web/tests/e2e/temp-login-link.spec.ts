@@ -30,6 +30,12 @@ test.describe('Temp-login link (fragment form)', () => {
 
     await page.goto(tempLoginLinkPath(TOKEN), { waitUntil: 'domcontentloaded' });
 
+    // Nothing is spent on page load (TempLoginPage.tsx: a link-preview fetch must not
+    // burn the link); the user continues.
+    await expect(page.getByRole('heading', { name: 'Temporary sign-in' })).toBeVisible();
+    expect(mock.signedInAs()).toBeNull();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
     // Signed in: the header shows the user chip (as auth-flow.spec.ts asserts).
     await expect(page.getByRole('button', { name: USERNAME })).toBeVisible();
     expect(mock.signedInAs()).toBe(USERNAME);
@@ -65,6 +71,8 @@ test.describe('Temp-login link (fragment form)', () => {
     await page.goto(tempLoginLinkPath(stale), { waitUntil: 'domcontentloaded' });
 
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByRole('alert')).toContainText('this link is not valid');
     expect(mock.signedInAs()).toBeNull();
     await expect(page.getByRole('button', { name: USERNAME })).toHaveCount(0);
     for (const r of mock.requests) {

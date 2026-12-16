@@ -53,18 +53,18 @@ test.describe('Invite link (fragment form)', () => {
     await page.goto(inviteLinkPath(TOKEN), { waitUntil: 'domcontentloaded' });
 
     // The invite page, with what the lookup returned.
-    await expect(page.getByText(/This invitation is for/)).toContainText(INVITE.username);
+    await expect(page.getByText(/You are invited as/)).toContainText(INVITE.username);
     await expectFragmentRemoved(page, mock);
 
-    await page.getByLabel('Choose a password').fill('a-long-enough-password');
-    await page.getByLabel('Confirm password').fill('a-long-enough-password');
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('a-long-enough-password');
+    await page.getByRole('textbox', { name: 'Confirm password' }).fill('a-long-enough-password');
     await page.getByRole('button', { name: /accept|create|join/i }).click();
 
     // The page confirms the account, and keeps any one-time phone key on screen until the invitee
     // chooses to leave; Continue then loads the app with the session the accept opened.
     await expect(page.getByText(/is ready and you are signed in/i)).toBeVisible();
     expect(mock.signedInAs()).toBe(INVITE.username);
-    await page.getByRole('button', { name: /continue to the library/i }).click();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByRole('button', { name: INVITE.username })).toBeVisible();
 
     const lookups = mock.requests.filter((r) => r.url.endsWith('/api/core/v1/auth/invites/lookup'));
@@ -81,8 +81,8 @@ test.describe('Invite link (fragment form)', () => {
 
     await page.goto(inviteLinkPath(TOKEN), { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByText(/This invitation is for/)).toContainText(INVITE.username);
-    await expect(page.getByLabel('Choose a password')).toBeVisible();
+    await expect(page.getByText(/You are invited as/)).toContainText(INVITE.username);
+    await expect(page.getByRole('textbox', { name: 'Password', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: /not found/i })).toHaveCount(0);
     await expectFragmentRemoved(page, mock);
     expectTokenOnlyInBodies(mock);
@@ -94,7 +94,7 @@ test.describe('Invite link (fragment form)', () => {
     const stale = 'mci_oswald-cobblepot-spent-invite-0002';
     await page.goto(inviteLinkPath(stale), { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByLabel('Choose a password')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Password', exact: true })).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
     expect(mock.signedInAs()).toBeNull();
     for (const r of mock.requests) {
@@ -109,7 +109,7 @@ test.describe('Invite link (fragment form)', () => {
     // An /invite/<token> link minted before the flip: no lookup, no form.
     await page.goto(legacyInviteLinkPath(TOKEN), { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByLabel('Choose a password')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Password', exact: true })).toHaveCount(0);
     expect(mock.requests.some((r) => r.url.endsWith('/auth/invites/lookup'))).toBe(false);
     expect(mock.signedInAs()).toBeNull();
   });

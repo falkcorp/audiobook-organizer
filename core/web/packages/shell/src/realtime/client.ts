@@ -15,7 +15,7 @@
 
 import type { ApiAuthRedirectError } from '@mediacore/api-client';
 
-import type { CloseReason, RealtimeEvent, RealtimeListener, RealtimeSource, ResetReason } from '../contracts';
+import type { CloseReason, RealtimeEvent, RealtimeListener, RealtimeSource, ResetReason, StreamState } from '../contracts';
 import { StreamConnection } from './connection';
 
 export const EVENTS_PATH = '/api/core/v1/events';
@@ -68,6 +68,7 @@ type Wire =
   | { t: 'closed'; reason: CloseReason }
   | { t: 'error'; status?: number }
   | { t: 'live' }
+  | { t: 'down' }
   | { t: 'hb' | 'who' | 'resign'; tab: string };
 
 const RESET_REASONS: readonly string[] = ['restart', 'gap', 'overflow'];
@@ -88,6 +89,7 @@ function parseWire(raw: unknown): Wire | null {
     case 'closed':
       return typeof m.reason === 'string' && CLOSE_REASONS.includes(m.reason) ? (raw as Wire) : null;
     case 'live':
+    case 'down':
       return raw as Wire;
     case 'error':
       return m.status === undefined || typeof m.status === 'number' ? (raw as Wire) : null;
@@ -221,7 +223,14 @@ class RealtimeClient implements RealtimeSource {
           this.deliver(event);
           this.post({ t: 'event', ...(id === undefined ? {} : { id }), event });
         },
-        onOpened: () => this.post({ t: 'live' }),
+        onOpened: () => {
+          this.emitConnection('open');
+          this.post({ t: 'live' });
+        },
+        onDown: () => {
+          this.emitConnection('reconnecting');
+          this.post({ t: 'down' });
+        },
         onReset: (reason) => {
           this.emitReset(reason);
           this.post({ t: 'reset', reason });
@@ -306,6 +315,9 @@ class RealtimeClient implements RealtimeSource {
   private emitError(status: number | undefined): void {
     for (const l of [...this.listeners]) isolate(() => l.onError?.(status));
   }
+  private emitConnection(state: StreamState): void {
+    for (const l of [...this.listeners]) isolate(() => l.onConnection?.(state));
+  }
 
   private post(message: Wire): void {
     this.channel?.postMessage(message);
@@ -338,6 +350,10 @@ class RealtimeClient implements RealtimeSource {
         if (!this.leader) this.emitError(msg.status);
         return;
       case 'live':
+        if (!this.leader) this.emitConnection('open');
+        return;
+      case 'down':
+        if (!this.leader) this.emitConnection('reconnecting');
         return;
       case 'who':
         if (this.leader) this.beat();

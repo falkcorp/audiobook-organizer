@@ -59,7 +59,16 @@ export interface RealtimeListener {
   onClosed(reason: CloseReason): void;
   /** A transport failure (not a control frame); the client is retrying. */
   onError?(status?: number): void;
+  /**
+   * The stream's link state: `reconnecting` when it dropped and a reconnect is
+   * scheduled, `open` when the server accepted a connection (core.stream.opened.v1).
+   * The top bar's connection chip hangs here.
+   */
+  onConnection?(state: StreamState): void;
 }
+
+/** RealtimeListener.onConnection's states. */
+export type StreamState = 'open' | 'reconnecting';
 
 /**
  * What RealtimeProvider consumes: the real client (one SSE stream per

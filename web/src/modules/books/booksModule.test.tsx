@@ -9,6 +9,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createShell } from '@mediacore/shell';
+import { createMediaTheme } from '@mediacore/ui-kit';
 import { booksManifest } from './manifest';
 import { BOOKS_MODULE_MARKER, booksModule } from './module';
 import { useReviewCount } from './layout/useReviewCount';
@@ -256,6 +257,21 @@ describe('booksModule on createShell', () => {
   it('sets the Review badge hook on the Review entry', () => {
     const review = booksModule.nav.find((n) => n.id === 'review');
     expect(review?.useBadge).toBe(useReviewCount);
+  });
+});
+
+describe('booksModule theme', () => {
+  // The shell builds the page's theme (createMediaTheme + each module's themeExtend) since
+  // F9-03. Without the extension the Review drawer's evidence panel threw reading
+  // theme.vars.palette.signal, and the Drawer/Menu exit fixes were gone.
+  it("puts the signal palette and the Drawer and Menu exit fixes into the shell's theme", () => {
+    const theme = createMediaTheme({}, [booksModule.themeExtend!]);
+    const schemes = (theme as unknown as { colorSchemes: Record<'light' | 'dark', { palette: { signal?: { exact_file: string } } }> }).colorSchemes;
+    expect(schemes.light.palette.signal?.exact_file).toBe('#d32f2f');
+    expect(schemes.dark.palette.signal?.exact_file).toBe('#ef5350');
+    expect(theme.vars?.palette.signal.exact_file).toMatch(/^var\(--/);
+    expect(theme.components?.MuiDrawer?.defaultProps?.slotProps).toMatchObject({ transition: { exit: false } });
+    expect(theme.components?.MuiMenu?.defaultProps?.slotProps).toMatchObject({ transition: { exit: false } });
   });
 });
 

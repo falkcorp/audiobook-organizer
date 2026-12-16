@@ -186,6 +186,50 @@ describe('framing', () => {
   });
 });
 
+describe('link state (the top bar connection chip)', () => {
+  it('reports open on the opened frame, reconnecting when the stream ends, open again on reconnect', async () => {
+    const { server, rec, client } = setup();
+    client.start();
+    await settle();
+    server.calls[0].stream!.push(openedFrame());
+    await settle();
+    expect(rec.links).toEqual(['open']);
+    server.calls[0].stream!.end(); // a clean end is a lost connection too
+    await settle();
+    expect(rec.links).toEqual(['open', 'reconnecting']);
+    await advance(3000);
+    server.calls[1].stream!.push(openedFrame());
+    await settle();
+    expect(rec.links).toEqual(['open', 'reconnecting', 'open']);
+  });
+
+  it('a refused request is reconnecting; a malformed frame on a live stream is not', async () => {
+    const { server, rec, client } = setup();
+    server.plan = ['fail'];
+    client.start();
+    await settle();
+    expect(rec.links).toEqual(['reconnecting']);
+    await advance(3000);
+    server.calls[1].stream!.push(openedFrame());
+    server.calls[1].stream!.push('data: {not json\n\n');
+    await settle();
+    expect(rec.errors).toEqual([undefined, undefined]);
+    expect(rec.links).toEqual(['reconnecting', 'open']);
+  });
+
+  it('stop() and a revoked credential report nothing: neither reconnects', async () => {
+    const { server, rec, client } = setup();
+    client.start();
+    await settle();
+    server.calls[0].stream!.push(openedFrame() + closedFrame('credential_revoked'));
+    await settle();
+    expect(rec.links).toEqual(['open']);
+    client.stop();
+    await settle();
+    expect(rec.links).toEqual(['open']);
+  });
+});
+
 describe('backoff', () => {
   it('grows from 3 s doubling to 60 s and stays there', async () => {
     const { server, rec, client } = setup();

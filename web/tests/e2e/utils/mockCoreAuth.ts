@@ -17,6 +17,7 @@
 // Call installCoreAuthMock(page, ...) before the first page.goto.
 
 import type { Page, Request } from '@playwright/test';
+import { mockServerModules } from './mockModules';
 
 export interface MockInvite {
   token: string;
@@ -141,6 +142,9 @@ export async function installCoreAuthMock(page: Page, options: CoreAuthMockOptio
     const path = pathname.replace(/^\/api\/core\/v1/, '');
     const body = bodyOf(request) as Record<string, unknown> | null;
 
+    if (method === 'GET' && path === '/modules') {
+      return route.fulfill(json(mockServerModules()));
+    }
     if (method === 'GET' && path === '/auth/status') {
       return route.fulfill(json({ has_users: true, auth_disabled: false, setup_required: false }));
     }

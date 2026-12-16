@@ -8,7 +8,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import type { CloseReason, RealtimeEvent, RealtimeSource } from '../contracts';
+import type { CloseReason, RealtimeEvent, RealtimeSource, StreamState } from '../contracts';
 
 interface TopicSub {
   topic: string;
@@ -79,20 +79,22 @@ export interface RealtimeProviderProps {
   children?: ReactNode;
   /** A core.stream.closed.v1 frame: the shell's auth rule and shutdown backdrop hang here. */
   onClosed?: (reason: CloseReason) => void;
-  /** A transport failure (the client is retrying); a status chip hangs here. */
+  /** A transport failure (the client is retrying). */
   onError?: (status?: number) => void;
+  /** The stream dropped (`reconnecting`) or was accepted (`open`); the top bar's connection chip hangs here. */
+  onConnection?: (state: StreamState) => void;
 }
 
 /**
  * Starts the source on mount and stops it on unmount, so a source is owned by at most one provider
  * at a time. Calls `source.setTopics` with the union of the topics in use.
  */
-export function RealtimeProvider({ source, children, onClosed, onError }: RealtimeProviderProps) {
+export function RealtimeProvider({ source, children, onClosed, onError, onConnection }: RealtimeProviderProps) {
   const [registry] = useState(() => new Registry());
   // The latest callbacks, so a parent re-render never tears the subscription down.
-  const handlers = useRef({ onClosed, onError });
+  const handlers = useRef({ onClosed, onError, onConnection });
   useEffect(() => {
-    handlers.current = { onClosed, onError };
+    handlers.current = { onClosed, onError, onConnection };
   });
 
   useEffect(() => {
@@ -103,6 +105,7 @@ export function RealtimeProvider({ source, children, onClosed, onError }: Realti
       onReset: () => registry.resync(),
       onClosed: (reason) => handlers.current.onClosed?.(reason),
       onError: (status) => handlers.current.onError?.(status),
+      onConnection: (state) => handlers.current.onConnection?.(state),
     });
     source.start();
     return () => {
