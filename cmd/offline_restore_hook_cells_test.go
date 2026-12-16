@@ -493,7 +493,7 @@ func TestRestoreOffline_PreFloorArchive_RefusedByTheUpgradeFloor(t *testing.T) {
 
 	before := rawKeys(t, dbPath)
 	out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--archive", archive, "--accept-loss")
-	if err == nil || !strings.Contains(err.Error(), "below its upgrade floor") || !strings.Contains(err.Error(), "install v0.233.0 first") {
+	if err == nil || !strings.Contains(err.Error(), "upgrade floor 66") || !strings.Contains(err.Error(), "install v0.233.0 first") {
 		t.Fatalf("restore-offline of a pre-floor archive = %v, want the upgrade floor refusal naming v0.233.0\n%s", err, out)
 	}
 	if after := rawKeys(t, dbPath); !maps.EqualFunc(before, after, bytes.Equal) {

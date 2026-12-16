@@ -263,7 +263,17 @@ func (e *ErrUpgradeFloor) Error() string {
 	for _, m := range e.Missing {
 		missing = append(missing, m.String())
 	}
-	return fmt.Sprintf("storage: %s is at version %d, below its upgrade floor %d (missing: %s); install %s first",
+	if e.Have < e.Floor {
+		msg := fmt.Sprintf("storage: %s is at version %d, below its upgrade floor %d", e.Owner, e.Have, e.Floor)
+		if len(missing) > 0 {
+			msg += fmt.Sprintf(" (missing: %s)", strings.Join(missing, ", "))
+		}
+		return msg + fmt.Sprintf("; install %s first", e.InstallFirst)
+	}
+	// The version is past the floor but a step the floor requires (a data
+	// migration has no version) never ran: saying "below" here read backwards
+	// ("at version 71, below its upgrade floor 66").
+	return fmt.Sprintf("storage: %s is at version %d but has not applied what its upgrade floor %d requires (missing: %s); install %s first",
 		e.Owner, e.Have, e.Floor, strings.Join(missing, ", "), e.InstallFirst)
 }
 
