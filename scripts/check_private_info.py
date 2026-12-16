@@ -94,9 +94,9 @@ def _is_binary(data: bytes) -> bool:
 
 
 def scan_tracked() -> list[str]:
-    files = subprocess.run(
-        ["git", "ls-files", "-z"], capture_output=True, check=True
-    ).stdout.split(b"\0")
+    files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.split(
+        b"\0"
+    )
     out = []
     for name in filter(None, files):
         path = name.decode(errors="replace")
