@@ -77,8 +77,9 @@ func metafetchRows() []kindRow {
 			Priority: tasks.PriorityLow, Timeout: 24 * time.Hour,
 			// HEAD declares {books}; widened (coordinator ruling): the body also
 			// writes authors, metadata_cache and indexes through ModifyBook's row,
-			// and the no-match markers (asin_misses).
-			Writes:   []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses},
+			// and the no-match markers (asin_misses). metafetch_backfill is the
+			// backfills' dispatch claim (backfillSubjects), which Effects must cover.
+			Writes:   []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill},
 			Par:      []string{"fixed(4): Audible's token bucket is the throttle; workers param, default 4, clamped 1..8"},
 			HeadKey:  "metafetch.asin-backfill",
 			NotWhile: []tasks.Kind{"books.catalog.harvest-authors", "books.identification.advance"},
