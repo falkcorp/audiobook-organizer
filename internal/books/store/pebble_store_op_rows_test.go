@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
 

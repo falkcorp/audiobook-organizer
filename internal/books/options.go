@@ -444,7 +444,6 @@ func StateFiles(dbPath string) []storage.StateFile {
 	}
 }
 
-
 // gapFillPath is HEAD's config.yaml beside the database (config.ConfigFilePath):
 // the file the checkpoint copies and M2 imports the gap-fill values of.
 func gapFillPath(dbPath string) string { return filepath.Join(filepath.Dir(dbPath), "config.yaml") }
