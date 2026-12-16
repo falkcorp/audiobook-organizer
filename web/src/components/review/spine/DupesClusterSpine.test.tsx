@@ -19,6 +19,7 @@ import { buildClusters } from '../lanes/dupesClusters';
 import type { ClusterOverflow } from '../lanes/useDupesClusterData';
 import type { DupesAction } from '../reviewActions';
 import { DupesClusterSpine, type DupesClusterSpineProps } from './DupesClusterSpine';
+import { pagePaths } from '../../../lib/pagePaths';
 
 vi.mock('../../../services/api');
 
@@ -241,7 +242,7 @@ describe('DupesClusterSpine', () => {
     const other = await screen.findByTestId('cluster-detail-other');
     expect(within(other).getByRole('link', { name: 'Title b2' })).toHaveAttribute(
       'href',
-      '/review?lane=dupes&book=b2&layer=embedding&band=HIGH'
+      `${pagePaths.review}?lane=dupes&book=b2&layer=embedding&band=HIGH`
     );
     // The label says the link opens ALL of the book's pairs, not just the 4.
     expect(screen.getByTestId('cluster-detail')).toHaveTextContent('all pairs for that book');

@@ -26,6 +26,7 @@ import { useAuthorsLane } from './lanes/useAuthorsLane';
 import { useAIScans } from './lanes/useAIScans';
 import * as authorsReads from './lanes/authorsReads';
 import * as reads from './lanes/aiScanReads';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
@@ -302,7 +303,7 @@ describe('merge rows and read-only rows', () => {
       expect(await screen.findByTestId(`ai-result-readonly-${r.id}`)).toHaveTextContent('Read-only here');
       expect(screen.getByRole('checkbox', { name: `Select result ${r.id}` })).toBeDisabled();
       const link = screen.getByTestId(`ai-result-authors-link-${r.id}`);
-      expect(link).toHaveAttribute('href', `/review?lane=authors&author=${r.suggestion.author_ids![0]}`);
+      expect(link).toHaveAttribute('href', `${pagePaths.review}?lane=authors&author=${r.suggestion.author_ids![0]}`);
     }
     // Nothing is selectable, so there is nothing to apply.
     expect(screen.getByRole('checkbox', { name: /Select all 0 mergeable results shown/ })).toBeDisabled();

@@ -22,6 +22,7 @@ import { ACTIVITY_EVENT_TYPES } from '../../modules/books/activity/eventTypes';
 import { readActivityUrl as readBoundActivityUrl } from '../../pages/activityUrl';
 import * as oldTracker from '../../modules/books/activity/OperationTrackerProvider';
 import * as booksTracker from '../../modules/books/activity/OperationTrackerProvider';
+import { pagePaths } from '../../lib/pagePaths';
 
 const entry = (o: Partial<ActivityEntry> = {}): ActivityEntry => ({
   id: 'e1',
@@ -290,7 +291,7 @@ describe('the books bindings', () => {
   });
 
   it('links a book to /library/:id', () => {
-    expect(booksActivityBindings.bookHref('year-one')).toBe('/library/year-one');
+    expect(booksActivityBindings.bookHref('year-one')).toBe(`${pagePaths.library}/year-one`);
   });
 
   it('shows the trash-cleanup panel only for a finished trash-cleanup run', () => {

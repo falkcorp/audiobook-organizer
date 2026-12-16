@@ -20,6 +20,7 @@ import { OperationsIndicator } from '../../../components/layout/OperationsIndica
 import { useOperationsStore, type ActiveOperation } from '../../../stores/useOperationsStore';
 import { cancelOperation } from '../../../services/api';
 import { getUndoPreflight, revertOperation } from '../../../services/versionApi';
+import { pagePaths } from '../../../lib/pagePaths';
 
 const navigateSpy = vi.fn();
 vi.mock('react-router', async () => {
@@ -133,7 +134,7 @@ describe('operations bell equivalence: the popover', () => {
   it('View All closes the popover and goes to /operations', async () => {
     openBell();
     fireEvent.click(screen.getByRole('button', { name: /View All/ }));
-    expect(navigateSpy).toHaveBeenCalledExactlyOnceWith('/operations');
+    expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(pagePaths.operations);
     await waitFor(() => expect(screen.queryByText('Operations')).not.toBeInTheDocument());
   });
 
@@ -343,7 +344,7 @@ describe('operations bell equivalence: completed rows', () => {
     it('is offered for a completed metadata_candidate_fetch and goes to /review', () => {
       openCompleted([op({ id: 'd1', type: 'metadata_candidate_fetch', status: 'completed', finishedAt: NOW })]);
       fireEvent.click(within(popover()).getByRole('button', { name: 'Review' }));
-      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith('/review');
+      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(pagePaths.review);
       expect(screen.queryByTestId('activity-panel')).not.toBeInTheDocument();
     });
 

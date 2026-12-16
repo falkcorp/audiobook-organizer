@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { Routes, Route, useLocation } from 'react-router';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import { BookDetailInfoTab } from './BookDetailInfoTab';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
@@ -26,7 +27,7 @@ function renderTab(book: Record<string, unknown>) {
   return renderWithProviders(
     <Routes>
       <Route
-        path="/library/:id"
+        path={`${pagePaths.library}/:id`}
         element={
           <BookDetailInfoTab
             /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
@@ -40,9 +41,9 @@ function renderTab(book: Record<string, unknown>) {
           />
         }
       />
-      <Route path="/library" element={<LibraryProbe />} />
+      <Route path={pagePaths.library} element={<LibraryProbe />} />
     </Routes>,
-    { initialEntries: [`/library/${book.id as string}`] }
+    { initialEntries: [`${pagePaths.library}/${book.id as string}`] }
   );
 }
 
@@ -62,7 +63,7 @@ describe('BookDetailInfoTab series link (TASK-167)', () => {
     const link = await screen.findByRole('link', { name: 'The Expanse #3' });
     // No sort param: the server has no series-position sort key, so the link
     // does not claim one.
-    expect(link).toHaveAttribute('href', '/library?series_id=12');
+    expect(link).toHaveAttribute('href', `${pagePaths.library}?series_id=12`);
 
     await user.click(link);
     await waitFor(() => expect(screen.getByText('Library view ?series_id=12')).toBeInTheDocument());
@@ -73,7 +74,7 @@ describe('BookDetailInfoTab series link (TASK-167)', () => {
 
     expect(await screen.findByRole('link', { name: 'Series 5' })).toHaveAttribute(
       'href',
-      '/library?series_id=5'
+      `${pagePaths.library}?series_id=5`
     );
   });
 

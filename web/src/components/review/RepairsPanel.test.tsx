@@ -14,6 +14,7 @@ import { RepairsPanel, SKIP_KIND_LABEL } from './RepairsPanel';
 import { useRepairsLane } from './lanes/useRepairsLane';
 import type { SpineViewMode } from './spine/viewMode';
 import { repairsApplyResult, repairsRowsPage } from '../../test/repairsFixtures';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api');
 
@@ -151,7 +152,7 @@ describe('RepairsPanel', () => {
     const r1 = await screen.findByTestId('repairs-row-g1');
     expect(within(r1).getByRole('link', { name: 'Title g1' })).toHaveAttribute(
       'href',
-      '/library/book-g1'
+      `${pagePaths.library}/book-g1`
     );
     expect(within(r1).getByText('reason g1')).toBeInTheDocument();
     expect(within(screen.getByTestId('repairs-row-g2')).getByText('Review')).toBeInTheDocument();
@@ -610,15 +611,15 @@ describe('RepairsPanel — classified rows', () => {
     const toggle = within(r).getByTestId('repairs-row-members-moved:P');
     expect(toggle).toHaveTextContent('3 books in this row');
     await user.click(toggle);
-    expect(within(r).getByRole('link', { name: '98' })).toHaveAttribute('href', '/library/F1');
-    expect(within(r).getByRole('link', { name: '99' })).toHaveAttribute('href', '/library/F2');
+    expect(within(r).getByRole('link', { name: '98' })).toHaveAttribute('href', `${pagePaths.library}/F1`);
+    expect(within(r).getByRole('link', { name: '99' })).toHaveAttribute('href', `${pagePaths.library}/F2`);
     expect(within(r).getByText(/parent · 349 files · 2 missing/)).toBeInTheDocument();
     expect(within(r).getAllByText(/fragment · 1 file$/)).toHaveLength(2);
     // A row with no member detail still links every book id.
     const np = screen.getByTestId('repairs-row-no-parent:x');
     await expandRow(user, 'no-parent:x');
     await user.click(within(np).getByTestId('repairs-row-members-no-parent:x'));
-    expect(within(np).getByRole('link', { name: 'C' })).toHaveAttribute('href', '/library/C');
+    expect(within(np).getByRole('link', { name: 'C' })).toHaveAttribute('href', `${pagePaths.library}/C`);
   });
 
   it('shows the evidence, folding a long list behind a toggle', async () => {
@@ -1502,7 +1503,7 @@ describe('RepairsPanel — cluster rows', () => {
     const toggle = within(r).getByTestId('repairs-row-members-split:a');
     expect(toggle).toHaveTextContent('3 books in this row');
     await user.click(toggle);
-    expect(within(r).getByRole('link', { name: 'Book One 01' })).toHaveAttribute('href', '/library/K');
+    expect(within(r).getByRole('link', { name: 'Book One 01' })).toHaveAttribute('href', `${pagePaths.library}/K`);
     expect(within(r).getAllByText(/^keep · 1 file$/)).toHaveLength(1);
     expect(within(r).getAllByText(/^fragment · 1 file$/)).toHaveLength(2);
   });

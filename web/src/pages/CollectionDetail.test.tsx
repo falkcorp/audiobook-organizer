@@ -27,6 +27,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getBooksByIds, searchBooksPage } from '../services/api';
 import * as api from '../services/collectionApi';
 import CollectionDetail from './CollectionDetail';
+import { pagePaths } from '../lib/pagePaths';
 
 const m = vi.mocked(api);
 
@@ -61,10 +62,10 @@ const dynamicCol = {
 function renderPage(id: string) {
   return renderWithProviders(
     <Routes>
-      <Route path="/collections/:id" element={<CollectionDetail />} />
-      <Route path="/collections" element={<div>the collections list</div>} />
+      <Route path={`${pagePaths.collections}/:id`} element={<CollectionDetail />} />
+      <Route path={pagePaths.collections} element={<div>the collections list</div>} />
     </Routes>,
-    { initialEntries: [`/collections/${id}`] }
+    { initialEntries: [`${pagePaths.collections}/${id}`] }
   );
 }
 
@@ -84,7 +85,7 @@ describe('static collection', () => {
   it('shows members as links to their book page, with the count', async () => {
     renderPage('c1');
     const link = await screen.findByRole('link', { name: 'Test Book b1' });
-    expect(link).toHaveAttribute('href', '/library/b1');
+    expect(link).toHaveAttribute('href', `${pagePaths.library}/b1`);
     expect(screen.getByRole('link', { name: 'Test Book b2' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Members (2)' })).toBeInTheDocument();
     expect(screen.getByText('Created by u-owner')).toBeInTheDocument();

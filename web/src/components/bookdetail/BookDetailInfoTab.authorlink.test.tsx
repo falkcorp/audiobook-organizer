@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { Routes, Route, useParams } from 'react-router';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import { BookDetailInfoTab } from './BookDetailInfoTab';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
@@ -49,7 +50,7 @@ function renderTab(book: Record<string, unknown>) {
   return renderWithProviders(
     <Routes>
       <Route
-        path="/library/:id"
+        path={`${pagePaths.library}/:id`}
         element={
           <BookDetailInfoTab
             /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
@@ -63,9 +64,9 @@ function renderTab(book: Record<string, unknown>) {
           />
         }
       />
-      <Route path="/authors/:id" element={<OpenedAuthor />} />
+      <Route path={`${pagePaths.authors}/:id`} element={<OpenedAuthor />} />
     </Routes>,
-    { initialEntries: [`/library/${book.id as string}`] }
+    { initialEntries: [`${pagePaths.library}/${book.id as string}`] }
   );
 }
 
@@ -80,8 +81,8 @@ describe('BookDetailInfoTab author link', () => {
     renderTab(bookWithIds);
 
     const pratchett = await screen.findByRole('link', { name: 'Terry Pratchett' });
-    expect(pratchett).toHaveAttribute('href', '/authors/7');
-    expect(screen.getByRole('link', { name: 'Neil Gaiman' })).toHaveAttribute('href', '/authors/9');
+    expect(pratchett).toHaveAttribute('href', `${pagePaths.authors}/7`);
+    expect(screen.getByRole('link', { name: 'Neil Gaiman' })).toHaveAttribute('href', `${pagePaths.authors}/9`);
 
     await user.click(pratchett);
     await waitFor(() => expect(screen.getByText('Author page 7')).toBeInTheDocument());
@@ -115,7 +116,7 @@ describe('BookDetailInfoTab author link', () => {
 
     expect(await screen.findByRole('link', { name: 'Ursula K. Le Guin' })).toHaveAttribute(
       'href',
-      '/authors/3'
+      `${pagePaths.authors}/3`
     );
   });
 });

@@ -6,6 +6,7 @@ import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../test/renderWithProviders';
 import { ReviewBanner } from './ReviewBanner';
 import { useReviewStore } from '../stores/useReviewStore';
+import { pagePaths } from '../lib/pagePaths';
 
 // Spy on useNavigate so the click-navigates assertion is a direct call check
 // rather than route introspection.
@@ -49,6 +50,6 @@ describe('ReviewBanner', () => {
     useReviewStore.setState({ count: 3 });
     renderWithProviders(<ReviewBanner />);
     fireEvent.click(screen.getByText(/You have 3 items to review/));
-    expect(navigateSpy).toHaveBeenCalledWith('/review');
+    expect(navigateSpy).toHaveBeenCalledWith(pagePaths.review);
   });
 });

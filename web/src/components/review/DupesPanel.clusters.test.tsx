@@ -13,6 +13,7 @@ import * as api from '../../services/api';
 import { DupesPanel } from './DupesPanel';
 import { useDupesLabels } from './lanes/useDupesLabels';
 import { useDupesLane } from './lanes/useDupesLane';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api');
 
@@ -298,6 +299,6 @@ describe('DupesPanel Clusters view', () => {
     await user.click(line);
     expect(
       within(await screen.findByTestId('cluster-detail-other')).getByRole('link', { name: 'Book X1' })
-    ).toHaveAttribute('href', '/review?lane=dupes&book=x1&layer=embedding&band=HIGH');
+    ).toHaveAttribute('href', `${pagePaths.review}?lane=dupes&book=x1&layer=embedding&band=HIGH`);
   });
 });

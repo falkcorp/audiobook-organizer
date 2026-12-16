@@ -18,6 +18,7 @@ import { renderWithProviders } from '../../test/renderWithProviders';
 import { BookDetailVersionGroup, type BookDetailVersionGroupProps } from './BookDetailVersionGroup';
 import type { Book, BookFile } from '../../services/api';
 import { fileDiskStatus } from './bookDetailUtils';
+import { pagePaths } from '../../lib/pagePaths';
 
 function makeBook(over: Partial<Book> = {}): Book {
   return { id: 'bk-1', title: 'A Book', format: 'mp3', ...over } as Book;
@@ -79,7 +80,7 @@ describe('BookDetailVersionGroup "other versions" link', () => {
 
     const link = screen.getByRole('link', { name: /Other versions/ }) as HTMLAnchorElement;
     const url = new URL(link.getAttribute('href')!, 'http://localhost');
-    expect(url.pathname).toBe('/library');
+    expect(url.pathname).toBe(pagePaths.library);
     expect(JSON.parse(url.searchParams.get('filters')!)).toEqual([
       { field: 'version_group_id', value: 'vg-123', negated: false },
     ]);
