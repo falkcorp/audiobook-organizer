@@ -54,7 +54,7 @@ import (
 //     decide, as HEAD's gate passed through with owner_email unset.
 //   - fBasicExempt: the Basic-gate health exemption, read by core's stage 8
 //     (httpapi.LegacyRoute.BasicExempt; the gate's other exemptions are
-//     pABS's OwnAuth and LegacyBasicExemptAssets). It is /health's and
+//     pABS's OwnAuth and core's ui.BasicExemptAssets). It is /health's and
 //     its two deprecated aliases' (/api/health, /api/v1/health, kept
 //     through R3: health_alias.go). HEAD exempted only the aliases; F8-04a
 //     made /health, the path every caller now uses, exempt too.
@@ -947,18 +947,4 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/public/session/:id/track/:index", pPublic, fABSOnly},
 		{http.MethodGet, "/status", pPublic, fABSOnly},
 	}
-}
-
-// LegacyBasicExemptAssets is books' httpapi.LegacyMount.BasicExemptAssets:
-// HEAD's static-asset rule of the Basic gate, a path test on the Vite-built
-// frontend files (the removed gin middleware's, kept verbatim), which stage 8
-// applies to the requests the mount that owns "/" answers.
-func LegacyBasicExemptAssets(path string) bool {
-	return strings.HasPrefix(path, "/assets/") ||
-		path == "/favicon.ico" ||
-		strings.HasSuffix(path, ".js") ||
-		strings.HasSuffix(path, ".css") ||
-		strings.HasSuffix(path, ".png") ||
-		strings.HasSuffix(path, ".svg") ||
-		strings.HasSuffix(path, ".woff2")
 }

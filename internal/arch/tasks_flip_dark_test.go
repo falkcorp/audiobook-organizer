@@ -43,10 +43,16 @@ const (
 // no books build links (core/ is not imported by the root module's main), and
 // it serves core's tasks so that core.json and the api-client carry the task
 // routes (F5-18 step 5). It cannot switch the books binary's executor.
+//
+// core/internal/cmd/coredoc is the fourth, for the same reason: core's own
+// reference generator (12 SC6), a separate binary in core's module that boots
+// core in process with every switch on over an in-memory store, reads its
+// registries and exits. Nothing in it runs a task.
 var tasksBootWriters = map[string]string{
 	"internal/books/options.go":             "tasksFlipOn()",
 	"core/app/app.go":                       "opts.TasksBoot",
 	"core/examples/hello/cmd/hello/main.go": "true",
+	"core/internal/cmd/coredoc/main.go":     "true",
 }
 
 // tasksFlipDarkProblems judges the non-test Go files of the repository (path
