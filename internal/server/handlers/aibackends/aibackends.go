@@ -42,7 +42,9 @@ const statusProbeTimeout = 3 * time.Second
 // /ai/endpoints/status.
 type Handler struct {
 	registry *tools.ToolRegistry
-	daemon   *tools.OllamaDaemon
+	// daemon returns the managed Ollama daemon, nil when there is none; the
+	// server resolves it at its start, after the routes are wired.
+	daemon func() *tools.OllamaDaemon
 	// router and instances are core's AI router and the integrations
 	// registry (WithAI). Without them the three status routes answer 503.
 	router    *coreai.Router
@@ -65,10 +67,13 @@ func WithAI(r *coreai.Router, reg *integrations.Registry) Option {
 
 // New constructs a Handler. registry may be nil in tests that only exercise
 // the status routes (pull-model requires a non-nil registry to resolve the
-// ollama binary). daemon may also be nil (e.g. Ollama tool mode disabled);
-// PullModel then falls back to invoking the CLI directly without ensuring a
+// ollama binary). daemon, read per request, may be nil or return nil (e.g.
+// Ollama tool mode disabled, or the binary not found); PullModel then falls back to invoking the CLI directly without ensuring a
 // managed daemon is running.
-func New(registry *tools.ToolRegistry, daemon *tools.OllamaDaemon, opts ...Option) *Handler {
+func New(registry *tools.ToolRegistry, daemon func() *tools.OllamaDaemon, opts ...Option) *Handler {
+	if daemon == nil {
+		daemon = func() *tools.OllamaDaemon { return nil }
+	}
 	h := &Handler{registry: registry, daemon: daemon, probeClient: http.DefaultClient}
 	for _, o := range opts {
 		if o != nil {
@@ -207,12 +212,12 @@ func (h *Handler) PullModel(c *gin.Context) {
 	// daemon over the local API, so ensure the managed daemon is up first
 	// (same pre-flight as drainEmbedQueue). Stop it back down once the pull
 	// finishes so an on-demand pull doesn't leave the daemon resident.
-	if h.daemon != nil {
-		if err := h.daemon.EnsureRunningOrAdopt(ctx); err != nil {
+	if d := h.daemon(); d != nil {
+		if err := d.EnsureRunningOrAdopt(ctx); err != nil {
 			httputil.RespondWithServiceUnavailable(c, "failed to start ollama: "+err.Error())
 			return
 		}
-		defer h.daemon.StopWhenIdle(ctx) //nolint:errcheck
+		defer d.StopWhenIdle(ctx) //nolint:errcheck
 	}
 
 	cmd := exec.CommandContext(ctx, binPath, "pull", req.Model)

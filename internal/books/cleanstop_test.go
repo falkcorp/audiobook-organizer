@@ -27,7 +27,8 @@ import (
 // The HNSW clean-stop marker on the served path (R1-15 follow-up, ported onto
 // core storage): the kernel opens, prepares and migrates the store inside
 // app.New; the first books migration step discards the marker before it
-// writes, and Register takes what is left, under the store's lock, for the
+// writes, and books' first start hook takes what is left, under the store's
+// lock, for the
 // server's snapshot import (R1-15 round-9 review), which runs at the kernel's
 // Run step (3a), in books' derived hnsw index's Load (F7-09 ruling R27), once
 // the integration instances are loaded. A migration that ran, or
@@ -88,12 +89,12 @@ func cleanStopGone(t *testing.T, dir, when string) {
 }
 
 // TestCleanStopClaimWaitsForTheStoreLock (R1-15 round-9 review): the served
-// boot takes the marker in Register, once the kernel holds the store's lock,
-// not in Options before the open. A boot refused because another opener
-// holds the store leaves the marker on disk, untouched, for that opener's
-// run to settle; and a marker the holder writes as it lets go, after this
-// boot's Options ran, is the one Register takes, so it cannot stay on disk
-// vouching through a run that then writes the rows.
+// boot takes the marker in books' first start hook, while the kernel holds
+// the store's lock, not in Options before the open. A boot refused because
+// another opener holds the store leaves the marker on disk, untouched, for
+// that opener's run to settle; and a marker the holder writes as it lets go,
+// after this boot's Options ran, is the one the start hook takes, so it
+// cannot stay on disk vouching through a run that then writes the rows.
 //
 // The store is the frozen one R2 leaves (testdata/r2store, copyR2Store): a
 // store a build with books' upgrade floor opens at all.
@@ -305,11 +306,12 @@ func TestServedBootRefusesAMigrationOverAMarkerThatMayStillVouch(t *testing.T) {
 }
 
 // TestServedBootRefusesAClaimOfAMarkerThatMayStillVouch (R1-25 review S-1):
-// on a store at this build's schema no books step runs, so Register's take
-// is the one that meets the marker; a marker it can neither remove nor
-// empty fails the boot, as it fails the first migration step above, rather
-// than staying on disk vouching for the snapshot through a run that writes
-// the rows. Register kept the store before the take, so Release closes it.
+// on a store at this build's schema no books step runs, so the take in
+// books' first start hook (hnswClaimHook) is the one that meets the marker; a
+// marker it can neither remove nor empty fails the start, as it fails the
+// first migration step above, rather than staying on disk vouching for the
+// snapshot through a run that writes the rows. Register kept the store, so
+// Release closes it; New itself succeeds, since Register touches no file.
 // TestServedBootHandsTheCleanStopMarkerToTheImport is the control: the same
 // store with a marker that can be taken boots.
 func TestServedBootRefusesAClaimOfAMarkerThatMayStillVouch(t *testing.T) {
@@ -321,14 +323,20 @@ func TestServedBootRefusesAClaimOfAMarkerThatMayStillVouch(t *testing.T) {
 	edit, boot := r2StoreBootConfig(t, work)
 	mod, opts, _ := composedOptions(t, false, r2StoreState(work), edit, nil)
 	boot(&opts)
+	opts.Env = withLoopbackListen(opts.Env)
 	a, err := app.New(t.Context(), opts, mod)
 	t.Cleanup(func() { Release(mod) })
-	if a != nil {
-		_ = a.Close(context.Background())
-	}
+	require.NoError(t, err, "New refused: Register touched the marker")
+	_, statErr := os.Lstat(filepath.Join(marker, "riddle"))
+	require.NoError(t, statErr, "Register touched the marker")
+	restore, err := app.InstallProcessDefaults(a)
+	require.NoError(t, err)
+	t.Cleanup(restore)
+	require.NoError(t, Attach(mod, a))
+	err = a.Run(t.Context())
 	require.ErrorIs(t, err, database.ErrCleanStopNotDiscarded)
-	require.False(t, mod.migrated.Load(), "a books step ran: the first step refused, not Register's take")
-	require.NotNil(t, mod.store.Load(), "Register's take did not run, or ran before the store was kept for Release")
+	require.False(t, mod.migrated.Load(), "a books step ran: the first step refused, not the start hook's take")
+	require.NotNil(t, mod.store.Load(), "the store was not kept for Release")
 	_, err = os.Lstat(filepath.Join(marker, "riddle"))
 	require.NoError(t, err, "the marker that may still vouch left the disk")
 }

@@ -25,7 +25,7 @@ func (s *Server) wireAuthRoutes(
 	// globally (see inviteRateLimits): the lookup says whether a token is
 	// live, and accept answers differently for missing, used and expired
 	// tokens.
-	inviteLimits := newInviteRateLimits(s.bgCtx, time.Now)
+	inviteLimits := newInviteRateLimits(s.deferSweeper, time.Now)
 
 	authGroup := api.Group("/auth")
 	{
