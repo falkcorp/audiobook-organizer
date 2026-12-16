@@ -11,21 +11,21 @@
 // mobile app keeps its own base (mobile/paths.ts).
 
 /** Where the audiobook (books module) pages live. F9-03 sets '/books'. */
-export const BOOKS_BASE = '';
+export const BOOKS_BASE = '/books';
 
 /** Each page's path, query and hash left off. */
 export const pagePaths = {
   // Shell-classified pages (07 §7.11): they stay unprefixed when the shell adopts them.
-  dashboard: '/dashboard',
+  dashboard: '/',
   login: '/login',
   tempLogin: '/login/temp',
   invite: '/invite',
   setup: '/setup',
   settings: '/settings',
   system: '/system',
-  diagnostics: '/diagnostics',
+  diagnostics: '/system',
   activity: '/activity',
-  operations: '/operations',
+  operations: '/activity',
   users: '/users',
   // The audiobook pages.
   library: `${BOOKS_BASE}/library`,
@@ -76,6 +76,11 @@ export function playlistPath(id: string | number): string {
 /** One collection's page. */
 export function collectionPath(id: string | number): string {
   return `${pagePaths.collections}/${encodeURIComponent(String(id))}`;
+}
+
+/** One books settings panel (the shell's /settings/<module>.<panel>). */
+export function settingsPanelPath(panelId: string): string {
+  return `${pagePaths.settings}/books.${panelId}`;
 }
 
 /** The Activity page focused on one operation. */
