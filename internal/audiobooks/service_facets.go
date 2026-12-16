@@ -35,3 +35,29 @@ func (svc *AudiobookService) FacetCounts() (genres, languages, tags map[string]i
 	}
 	return svc.searchIndex.FacetCounts(context.Background(), 0)
 }
+
+// FacetCountsExcluding is FacetCounts less the books ex holds: the counts an
+// audience that may not see those books gets. A value left at zero is
+// dropped, so a genre, language or tag only hidden books carry never shows.
+func (svc *AudiobookService) FacetCountsExcluding(ex *Excluded) (genres, languages, tags map[string]int, err error) {
+	genres, languages, tags, err = svc.FacetCounts()
+	if err != nil || ex == nil || len(ex.Books) == 0 {
+		return genres, languages, tags, err
+	}
+	g, l, t, err := svc.searchIndex.FacetCountsOf(context.Background(), ex.IDs())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return subtractCounts(genres, g), subtractCounts(languages, l), subtractCounts(tags, t), nil
+}
+
+// subtractCounts returns all minus less, without the values that reach zero.
+func subtractCounts(all, less map[string]int) map[string]int {
+	out := make(map[string]int, len(all))
+	for k, n := range all {
+		if n -= less[k]; n > 0 {
+			out[k] = n
+		}
+	}
+	return out
+}

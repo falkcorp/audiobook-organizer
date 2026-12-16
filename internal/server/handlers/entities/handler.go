@@ -361,6 +361,12 @@ func (h *Handler) ListAuthors(c *gin.Context) {
 		h.authorsCache.Set("all", built)
 		resp = built
 	}
+	if resp != nil {
+		var ok bool
+		if resp, ok = h.narrowAuthors(c, resp); !ok {
+			return
+		}
+	}
 	if resp == nil || !q.Narrows() {
 		httputil.RespondWithOK(c, resp)
 		return
@@ -393,6 +399,12 @@ func (h *Handler) GetAuthor(c *gin.Context) {
 		}
 		h.authorsCache.Set("all", built)
 		resp = built
+	}
+	if resp != nil {
+		var ok bool
+		if resp, ok = h.narrowAuthors(c, resp); !ok {
+			return
+		}
 	}
 	if resp == nil {
 		httputil.RespondWithNotFound(c, "author", c.Param("id"))
@@ -469,6 +481,18 @@ func (h *Handler) CountAuthors(c *gin.Context) {
 	if err != nil {
 		httputil.InternalError(c, "failed to count authors", err)
 		return
+	}
+	if audience.FromContext(c.Request.Context()) != audience.Everything {
+		built, err := h.authorSeriesService.ListAuthorsWithCounts()
+		if err != nil {
+			httputil.InternalError(c, "failed to count authors", err)
+			return
+		}
+		narrowed, ok := h.narrowAuthors(c, built)
+		if !ok {
+			return
+		}
+		count -= len(built.Items) - len(narrowed.Items)
 	}
 	httputil.RespondWithOK(c, gin.H{"count": count})
 }
@@ -954,6 +978,18 @@ func (h *Handler) CountSeries(c *gin.Context) {
 		httputil.InternalError(c, "failed to count series", err)
 		return
 	}
+	if audience.FromContext(c.Request.Context()) != audience.Everything {
+		built, err := h.authorSeriesService.ListSeriesWithCounts()
+		if err != nil {
+			httputil.InternalError(c, "failed to count series", err)
+			return
+		}
+		narrowed, ok := h.narrowSeries(c, built)
+		if !ok {
+			return
+		}
+		count -= len(built.Items) - len(narrowed.Items)
+	}
 	httputil.RespondWithOK(c, gin.H{"count": count})
 }
 
@@ -987,6 +1023,12 @@ func (h *Handler) ListSeries(c *gin.Context) {
 		}
 		h.seriesCache.Set("all", built)
 		resp = built
+	}
+	if resp != nil {
+		var ok bool
+		if resp, ok = h.narrowSeries(c, resp); !ok {
+			return
+		}
 	}
 	if resp == nil || !q.Narrows() {
 		httputil.RespondWithOK(c, resp)
@@ -1302,4 +1344,35 @@ func visibleBooks(c *gin.Context, rows []database.BookCore) []database.Book {
 		}
 	}
 	return books
+}
+
+// excludedFor is what the caller's audience may not see (internal/audience),
+// nil for the owner. It answers 500 and reports false when that cannot be
+// worked out: an owner's list is never served in place of a narrowed one.
+func (h *Handler) excludedFor(c *gin.Context) (*audiobooks.Excluded, bool) {
+	ex, err := audiobooks.ExcludedFrom(h.store, audience.FromContext(c.Request.Context()))
+	if err != nil {
+		httputil.InternalError(c, "failed to apply book visibility", err)
+		return nil, false
+	}
+	return ex, true
+}
+
+// narrowAuthors is the author list as the caller's audience sees it: book
+// counts without the books it may not see, and authors left with none dropped.
+func (h *Handler) narrowAuthors(c *gin.Context, resp *audiobooks.AuthorWithCountListResponse) (*audiobooks.AuthorWithCountListResponse, bool) {
+	ex, ok := h.excludedFor(c)
+	if !ok {
+		return nil, false
+	}
+	return ex.NarrowAuthors(resp), true
+}
+
+// narrowSeries is narrowAuthors for series.
+func (h *Handler) narrowSeries(c *gin.Context, resp *audiobooks.SeriesWithCountsResponse) (*audiobooks.SeriesWithCountsResponse, bool) {
+	ex, ok := h.excludedFor(c)
+	if !ok {
+		return nil, false
+	}
+	return ex.NarrowSeries(resp), true
 }
