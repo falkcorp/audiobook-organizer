@@ -16,7 +16,7 @@
 // and is handled here.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button } from '@mui/material';
+import { Alert, Box, Button, LinearProgress } from '@mui/material';
 
 import * as api from '../../services/api';
 import type { Book, MetadataCandidate } from '../../services/api';
@@ -114,10 +114,19 @@ export function MetadataPanel({
         const opts = { browse: true };
         if (q.author.trim()) {
           void api
-            .searchMetadataForBook(bookId, q.title, q.author, undefined, undefined, undefined, undefined, {
-              ...opts,
-              catalogOnly: true,
-            })
+            .searchMetadataForBook(
+              bookId,
+              q.title,
+              q.author,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              {
+                ...opts,
+                catalogOnly: true,
+              }
+            )
             .then((resp) => {
               if (resp.results?.length) onPartial?.(resp.results);
             })
@@ -182,10 +191,7 @@ export function MetadataPanel({
         try {
           setSearchBook(await api.getBook(bookId));
         } catch (err) {
-          toast(
-            err instanceof Error ? err.message : 'Could not load that book',
-            'error'
-          );
+          toast(err instanceof Error ? err.message : 'Could not load that book', 'error');
         }
       })();
     },
@@ -253,18 +259,14 @@ export function MetadataPanel({
             thousands. Sticky inside this scroll container so it stays put while
             the spine scrolls; the opaque background keeps rows from showing
             through it.
+
+            The bar under it is the reload after an apply (or any reload) while
+            rows are still on screen, so the reviewer can see the list is about
+            to change. It rides in the sticky header so it is visible however
+            far down the page they are; with no rows on screen the spine shows
+            its own loading state instead.
           */}
-          <SelectionBar
-            testIdPrefix="main-"
-            pageIds={metadata.pageResults.map((r) => r.book.id)}
-            matchingCount={metadata.filteredCount}
-            selectedCount={metadata.selectedIds.size}
-            allMatchingSelected={metadata.allMatchingSelected}
-            isSelected={metadata.spineCtx.isSelected}
-            onSelectPage={metadata.setSelection}
-            onSelectAllMatching={metadata.selectAllMatching}
-            onClearSelection={metadata.clearSelection}
-            disabled={metadata.loading}
+          <Box
             sx={{
               position: 'sticky',
               top: 0,
@@ -272,10 +274,29 @@ export function MetadataPanel({
               bgcolor: 'background.paper',
               borderBottom: 1,
               borderColor: 'divider',
-              px: 2,
-              py: 1,
             }}
-          />
+          >
+            <SelectionBar
+              testIdPrefix="main-"
+              pageIds={metadata.pageResults.map((r) => r.book.id)}
+              matchingCount={metadata.filteredCount}
+              selectedCount={metadata.selectedIds.size}
+              allMatchingSelected={metadata.allMatchingSelected}
+              isSelected={metadata.spineCtx.isSelected}
+              onSelectPage={metadata.setSelection}
+              onSelectAllMatching={metadata.selectAllMatching}
+              onClearSelection={metadata.clearSelection}
+              disabled={metadata.loading}
+              sx={{ px: 2, py: 1 }}
+            />
+            {metadata.loading && metadata.rows.length + metadata.groups.length > 0 && (
+              <LinearProgress
+                data-testid="metadata-refreshing"
+                aria-label="Refreshing the review queue"
+                sx={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}
+              />
+            )}
+          </Box>
           {/*
             Mirrors the Alert DupesPanel and RegroupPanel already render. Retry
             is wired to the lane's existing `refresh` -- the same one the rail's
@@ -302,7 +323,12 @@ export function MetadataPanel({
             viewMode={viewMode}
             ctx={metadata.spineCtx}
             emptyMessage={LANES.metadata.emptyMessage}
-            loading={metadata.loading}
+            loading={metadata.loading || metadata.waitingOnApply}
+            loadingMessage={
+              metadata.waitingOnApply
+                ? 'Applying… the list refreshes when the apply finishes.'
+                : undefined
+            }
             errored={!!metadata.error}
             candidates={candidatesCtx}
           />

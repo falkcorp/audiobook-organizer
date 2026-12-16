@@ -5214,6 +5214,12 @@ export interface ReviewQueryParams {
   ungrouped?: string[];
   /** The lane's client-only skipped books (only read with hide_skipped / hide_rejected). */
   skipped?: string[];
+  /**
+   * Books with an apply in flight: counted as applied (read with hide_applied /
+   * hide_skipped / hide_rejected), so the page refills as soon as an apply is
+   * queued rather than when its op ends.
+   */
+  applying?: string[];
   /** A chip view; it pauses every filter but q. */
   chip?: ReviewChip;
   bucket?: ReviewBucket;
@@ -5350,6 +5356,7 @@ function reviewQueryString(
   flag('hide_multi_book', params.hide_multi_book);
   if (params.ungrouped?.length) out.set('ungrouped', params.ungrouped.join(','));
   if (params.skipped?.length) out.set('skipped', params.skipped.join(','));
+  if (params.applying?.length) out.set('applying', params.applying.join(','));
   text('chip', params.chip);
   if (params.bucket && params.bucket !== 'reviewable') out.set('bucket', params.bucket);
   text('sort', params.sort);

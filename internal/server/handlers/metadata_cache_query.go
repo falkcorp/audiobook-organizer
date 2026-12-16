@@ -168,6 +168,12 @@ type ReviewQuery struct {
 	// Skipped is the lane's client-only `skipped` row state: skip never calls
 	// the server, so the server cannot know it. HideSkipped hides these.
 	Skipped []string
+	// Applying is the books the lane has just dispatched an apply for whose
+	// background op has not finished: HideApplied hides them as if already
+	// applied, so the page refills with the next books the moment the apply
+	// is queued instead of when the op ends (which can be minutes). The op's
+	// end drops them from the list, and any book it refused comes back.
+	Applying []string
 	// Chip is a chip view (reviewChip*); it pauses every filter but Q.
 	Chip string
 	// Bucket is reviewable (default), unreviewable or, for the selection
@@ -334,6 +340,7 @@ func parseReviewQueryBucket(get func(string) string, allowAny bool) (*ReviewQuer
 	}
 	q.Ungrouped = idList(get("ungrouped"))
 	q.Skipped = idList(get("skipped"))
+	q.Applying = idList(get("applying"))
 	title, terr := compileReviewTitleFilter(q.Q)
 	if terr != nil {
 		return nil, &reviewQueryError{msg: terr.Error(), field: reviewQueryFieldQ}
@@ -385,6 +392,11 @@ func (q *ReviewQuery) normalize() string {
 		// A skipped row is not "rejected" either (the lane's row state is
 		// one value), so the list matters to hide_rejected too.
 		fmt.Fprintf(&b, "|sk=%s", strings.Join(q.Skipped, ","))
+	}
+	if q.HideApplied || q.HideSkipped || q.HideRejected {
+		// An applying book is "applied", so it is neither skipped nor
+		// rejected: the list matters to every row-state switch.
+		fmt.Fprintf(&b, "|ap=%s", strings.Join(q.Applying, ","))
 	}
 	return b.String()
 }
@@ -1030,13 +1042,24 @@ func evaluateReviewFilters(out *reviewResultList, q *ReviewQuery, budget *queryg
 			skipped[id] = struct{}{}
 		}
 	}
+	applying := map[string]struct{}{}
+	if q.HideApplied || q.HideSkipped || q.HideRejected {
+		for _, id := range q.Applying {
+			applying[id] = struct{}{}
+		}
+	}
 	// rowState is the lane's row state for a row, from what the server knows
 	// plus the client-only skipped list: the server's `applied` outranks every
-	// local state (a fact about what was written), a skip outranks the
-	// server's no-match, and a no-match row is `rejected`. Reject persists as
-	// MetadataReviewStatus "no_match" (markNoMatch), so it is server state.
+	// local state (a fact about what was written), a book with an apply in
+	// flight is `applied` too (the lane marks it so the moment the apply is
+	// queued), a skip outranks the server's no-match, and a no-match row is
+	// `rejected`. Reject persists as MetadataReviewStatus "no_match"
+	// (markNoMatch), so it is server state.
 	rowState := func(r *reviewableRow) string {
 		if r.status == reviewStatusApplied {
+			return "applied"
+		}
+		if _, ok := applying[r.row.sum.BookID]; ok {
 			return "applied"
 		}
 		if _, ok := skipped[r.row.sum.BookID]; ok {

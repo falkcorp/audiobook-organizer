@@ -704,6 +704,59 @@
       "want_total": 13
     },
     {
+      "name": "hide applied hides books whose apply is still running",
+      "query": {
+        "hide_applied": "true",
+        "applying": "b01,b05"
+      },
+      "want_ids": [
+        "b02",
+        "b03",
+        "b04",
+        "b06",
+        "b07",
+        "b08",
+        "b09",
+        "b10",
+        "b11",
+        "b12",
+        "b13"
+      ],
+      "why": "b01 and b05 have an apply in flight (the lane's applying list), so they count as applied; b14, b15 server-applied",
+      "want_runtime_hidden": 0,
+      "server_only": true,
+      "want_total": 11
+    },
+    {
+      "name": "hide skipped does not hide an applying book it was told is skipped",
+      "query": {
+        "hide_skipped": "true",
+        "skipped": "b02",
+        "applying": "b02"
+      },
+      "want_ids": [
+        "b01",
+        "b02",
+        "b03",
+        "b04",
+        "b05",
+        "b06",
+        "b07",
+        "b08",
+        "b09",
+        "b10",
+        "b11",
+        "b12",
+        "b13",
+        "b14",
+        "b15"
+      ],
+      "why": "b02 is applying, which is applied and outranks the local skip; with Hide applied off it shows",
+      "want_runtime_hidden": 0,
+      "server_only": true,
+      "want_total": 15
+    },
+    {
       "name": "hide rejected",
       "query": {
         "hide_rejected": "true"
