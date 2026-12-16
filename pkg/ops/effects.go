@@ -116,6 +116,12 @@ const (
 	// ResAuthSessions is the signed-in sessions of an account, web and
 	// Audiobookshelf: the user merge revokes the merged-away account's.
 	ResAuthSessions Resource = "auth_sessions"
+	// ResLibraryScan is a library scan's claim on itself, not a table: the one
+	// ref the scan kinds put in their dispatch write set (Common.Subjects)
+	// instead of every table they touch, so scans serialize with each other
+	// and never hold unrelated jobs in the queue (internal/server
+	// libraryScanSubjects). No store method stamps it.
+	ResLibraryScan Resource = "library_scan"
 )
 
 // Resources is every Resource above, in declaration order: the whole resource
@@ -154,6 +160,7 @@ func Resources() []Resource {
 		ResUsers,
 		ResAuthCredentials,
 		ResAuthSessions,
+		ResLibraryScan,
 	}
 }
 
