@@ -337,7 +337,6 @@ func (s *Server) diagnosticsAIDef() opsregistry.OperationDef {
 		Description:     "Submits a diagnostics export as an AI batch and collects the analysis.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		// A batch may legitimately run for 24h, so the op has to outlive it.
 		Timeout: 25 * time.Hour,
 		// Set explicitly for the reason recorded on diagnostics.export: the

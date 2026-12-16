@@ -414,7 +414,6 @@ func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
 			require.Empty(t, c.Perms.StartableByViewers)
 			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
 			require.Empty(t, head.DependsOn)
-			require.False(t, head.Isolate)
 
 			require.Equal(t, r.HeadWrites, head.Writes, "the row's HEAD writes are HEAD's")
 			require.False(t, c.Effects.IsReadOnly())

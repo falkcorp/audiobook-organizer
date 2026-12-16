@@ -29,7 +29,6 @@ func (p *Plugin) orphanBookFilesCleanupDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.orphan-book-files-cleanup",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Schedule:        &sched,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},

@@ -57,7 +57,6 @@ func (p *Plugin) chaptersVerifyDef() sdk.OperationDef {
 		// writes no book, file or chapter row, only whisper journal entries, so
 		// the dispatcher's write-set gate has nothing to hold it behind.
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		ProgressTimeout: 30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},

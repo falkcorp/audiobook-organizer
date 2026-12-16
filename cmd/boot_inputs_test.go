@@ -4,15 +4,12 @@
 package cmd
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // rootLikeFlags is a flag set shaped like the root command's persistent flags,
@@ -54,33 +51,6 @@ func TestBootInputs_OnlyChangedFlagsAndDBIsAbsolute(t *testing.T) {
 	in, err = bootInputs(fs)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"core.log.level": "debug"}, stringMap(in.Flags))
-}
-
-// The op-runner child follows the parent's resolved store exactly, whatever the
-// child's own environment says, and a child handed no path leaves the layers
-// alone.
-func TestResolveChildPaths_FollowsTheParentsStore(t *testing.T) {
-	restoreRootFlags(t)
-	state := filepath.Join(t.TempDir(), "state")
-	require.NoError(t, os.MkdirAll(state, 0o700))
-	t.Setenv(config.SecureStateDirEnv, state)
-	config.ResetStateDirForTest()
-	t.Cleanup(config.ResetStateDirForTest)
-	t.Chdir(t.TempDir())
-	t.Setenv("HOME", t.TempDir())
-
-	parent := filepath.Join(t.TempDir(), "gotham.pebble")
-	t.Setenv("ABO_CORE_STORAGE_PATH", filepath.Join(t.TempDir(), "elsewhere.pebble"))
-	db, dir, err := resolveChildPaths(parent)
-	require.NoError(t, err)
-	assert.Equal(t, parent, db, "the child opened a store other than its parent's")
-	assert.Equal(t, state, dir)
-
-	env := filepath.Join(t.TempDir(), "from-env.pebble")
-	t.Setenv("ABO_CORE_STORAGE_PATH", env)
-	db, _, err = resolveChildPaths("")
-	require.NoError(t, err)
-	assert.Equal(t, env, db, "a child with no parent path must follow the layers")
 }
 
 func stringMap[K ~string](m map[K]string) map[string]string {

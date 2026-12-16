@@ -187,11 +187,11 @@ func seedStarted(t *testing.T, dbPath string) {
 
 // startedStore is seedStarted's store opened for a test to write rows into: a
 // standalone open that plans the level step the serve boot raised the store to
-// (books.StandaloneSpec), since the plain opener refuses that level.
+// (books.StandaloneSpecForTest), since the plain opener refuses that level.
 func startedStore(t *testing.T, dbPath string) (*database.PebbleStore, error) {
 	t.Helper()
 	seedStarted(t, dbPath)
-	return database.OpenStandalone(dbPath, books.StandaloneOptions(database.StandaloneOptions{}))
+	return database.OpenStandalone(dbPath, books.StandaloneOptionsForTest(database.StandaloneOptions{}))
 }
 
 // stageSwap stages an archive restore in the one swap slot under stateDir,
@@ -363,15 +363,12 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 		refs, files, idents := scanCLIRefs(t)
 
 		banned := map[string][]string{
-			aboDatabase: {"InitializeStore", "InitializeStoreWith", "NewPebbleStore", "NewPebbleStoreInMemory",
+			aboDatabase: {"NewPebbleStore", "NewPebbleStoreInMemory",
 				"OpenStandalone", "ListReservedPreferences", "RepairReservedPreference"},
 			pebblePkg: {"Open"},
 		}
 		// file|declaration|selector -> why it may open the store itself.
 		allow := map[string]string{
-			"child_mode.go|initializeChildStore|store.InitializeStoreWith": "the op-runner child is not an offline subcommand: " +
-				"the serving parent re-execs it over the live store, which app.OpenOffline refuses; it keeps the standalone " +
-				"opener and passes StateDir so the opener reads the swap slot first",
 			"diagnostics.go|runRawPebbleQuery|pebble.Open": "diagnostics query --raw inspects a store the guard refuses, by design; " +
 				"it probes the swap slot first (refuseBusySwapSlot) and opens read-only, so it adds nothing to the store directory",
 			"diagnostics.go|runReservedPrefs|store.ListReservedPreferences": "reserved-prefs is a recovery tool that bypasses the guard by design; " +

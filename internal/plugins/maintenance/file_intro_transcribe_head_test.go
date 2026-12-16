@@ -45,7 +45,6 @@ func (p *Plugin) fileIntroTranscribeDef() sdk.OperationDef {
 		// landed between its read and its write; the file result survives and a
 		// forced run or clear_run_id puts that right.
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * 24 * time.Hour,
 		ProgressTimeout: 30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},

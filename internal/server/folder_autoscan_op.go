@@ -236,7 +236,6 @@ func (s *Server) folderAutoScanDef() opsregistry.OperationDef {
 		Description:     "Auto-scan a newly added import path folder for audiobooks, then optionally organize and dedup.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: the same pipeline as library.scan; cached files are skipped, rows
 		// upsert by path, and organize skips books already in place.

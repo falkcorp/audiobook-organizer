@@ -44,7 +44,6 @@ func (p *Plugin) reportsPruneDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  ReportsPruneDefID,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
 		Run:             p.runReportsPrune,

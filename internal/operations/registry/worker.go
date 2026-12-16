@@ -50,10 +50,6 @@ func (f runFence) revoke() {
 	}
 }
 
-// ErrSubprocessNotImplemented is returned when a Run with Isolate=true is
-// dispatched. Subprocess execution lands in UOS-03.
-var ErrSubprocessNotImplemented = errors.New("subprocess runner not yet wired (UOS-03)")
-
 // defaultAbandonGrace is the time a ctx-canceled goroutine has to return before
 // it is classified as abandoned and the worker slot is freed. Overridable per
 // Registry via Options.AbandonGrace (tests shorten it).
@@ -181,8 +177,7 @@ type runHandle struct {
 	endCounted atomic.Bool
 	// deadlineHit is set when the run's context ends with
 	// context.DeadlineExceeded (its def's Timeout), by a context.AfterFunc
-	// registered in executeRun, so both the in-process and the subprocess
-	// (Isolate=true) paths set it. Shutdown reads it to stamp a run that timed
+	// registered in executeRun. Shutdown reads it to stamp a run that timed
 	// out and did not drain as a timeout, not as an interrupted pause that the
 	// next boot would resume.
 	deadlineHit atomic.Bool
@@ -336,11 +331,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 	// Build per-run context with cancel and optional timeout.
 	timeout := def.Timeout
 	if timeout == 0 {
-		if def.Isolate {
-			timeout = 6 * time.Hour
-		} else {
-			timeout = 120 * time.Minute
-		}
+		timeout = 120 * time.Minute
 	}
 	// The cause layer sits under the timeout so a cancel with a cause
 	// (Shutdown's ErrShutdown) is visible through context.Cause(runCtx).
@@ -409,8 +400,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 		params:         qr.params,
 	}
 	h.attemptStartedAt.Store(attemptStartedAt.UnixNano())
-	// Record a deadline hit on the handle the moment runCtx ends, on every
-	// path (the subprocess path never reaches the select below). AfterFunc
+	// Record a deadline hit on the handle the moment runCtx ends. AfterFunc
 	// runs once, at the first Done: a deadline stores true; the deferred
 	// cancel at a normal exit stores false. Nothing to stop: runCtx always
 	// ends when executeRun returns.
@@ -616,45 +606,9 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 		slog.String("phase", "start"),
 		slog.String("op_display", def.DisplayName),
 		slog.Int("params_bytes", len(qr.params)),
-		slog.Bool("isolated", def.Isolate),
 		slog.Int("priority", int(def.DefaultPriority)),
 		slog.String("concurrency_key", def.ConcurrencyKey),
 	)
-
-	// Subprocess path (Isolate=true): re-exec self.
-	if def.Isolate {
-		runErr := runSubprocess(runCtx, def, qr.opID, qr.params, reporter)
-		// A deadline hit is recorded in v3 (stopping{timeout}) while the
-		// handle still holds the run's key; see markTimedOutStopping.
-		r.markTimedOutStopping(runCtx, qr, h)
-		r.releaseRunHandle(qr.opID)
-		var finalStatus, outcome string
-		var errMsg *string
-		completedAt := time.Now().UTC()
-		if runCtx.Err() != nil {
-			finalStatus, errMsg, outcome = r.finalStatusForCanceledRun(runCtx, h, qr, timeout)
-		} else if runErr != nil {
-			finalStatus, outcome = "failed", opsmetrics.OutcomeFailed
-			msg := runErr.Error()
-			errMsg = &msg
-		} else {
-			finalStatus, outcome = "completed", opsmetrics.OutcomeCompleted
-		}
-		out := r.writeRunTerminalStatus(qr, h, finalStatus, outcome, &completedAt, errMsg)
-		finalStatus = out.status
-		// R-1: fan out op.terminal so the UI bell stops showing this op as running.
-		if out.publish {
-			r.publishOpTerminal(qr.opID, qr.defID, finalStatus)
-		}
-		r.recordRunMetrics(h, qr.defID, out, runStartedAt)
-		// C-5: notify the dep scheduler on ALL terminal transitions (the
-		// subprocess path previously notified on none of them).
-		r.notifyDepTerminal(finalStatus, qr)
-		emitPendingProgress(reporter)
-		emitOpFinishedLog(runCtx, reporter, runStartedAt, finalStatus, runErr, true, h.lastProgressAt.Load() != 0)
-		r.logger.Info("registry: subprocess run finished", "op_id", qr.opID, "status", finalStatus)
-		return false
-	}
 
 	// In-process path: run in a separate goroutine so we can detect abandonment.
 	// The goroutine is enrolled in goroutineWG for its full lifetime so
@@ -983,7 +937,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 	if yielded {
 		logErr = nil // a pause, not a failure
 	}
-	emitOpFinishedLog(runCtx, reporter, runStartedAt, finalStatus, logErr, false, h.lastProgressAt.Load() != 0)
+	emitOpFinishedLog(runCtx, reporter, runStartedAt, finalStatus, logErr, h.lastProgressAt.Load() != 0)
 	r.logger.Info("registry: run finished", "op_id", qr.opID, "status", finalStatus)
 	return false
 }
@@ -1175,8 +1129,7 @@ func (r *Registry) settleInterrupted(qr *queuedRun, h *runHandle, status, outcom
 // recordRunMetrics publishes one finished run attempt, keyed by def_id, to the
 // legacy lifecycle counters and operation_duration_seconds histogram and to
 // their OTel twins ops.runs and ops.run.duration (both families are emitted
-// during the soak). The in-process path, the subprocess (Isolate=true) path
-// and the zombie monitor call it right after the terminal write, so every
+// during the soak). The in-process path and the zombie monitor call it right after the terminal write, so every
 // attempt that executed is observed once, when it really ends.
 //
 // out is the terminal write's result. Its outcome is the run's ops.runs
@@ -1368,14 +1321,13 @@ func emitPendingProgress(rep Reporter) {
 // the reporter's tagged logger. Every op gets this line regardless of
 // whether its Run emitted one. Downstream readers can rely on a
 // phase=end tag + structured outcome instead of parsing the message.
-func emitOpFinishedLog(ctx context.Context, rep Reporter, startedAt time.Time, outcome string, runErr error, subprocess bool, everReported bool) {
+func emitOpFinishedLog(ctx context.Context, rep Reporter, startedAt time.Time, outcome string, runErr error, everReported bool) {
 	runDuration := time.Since(startedAt)
 	durMs := runDuration.Milliseconds()
 	attrs := []slog.Attr{
 		slog.String("phase", "end"),
 		slog.String("outcome", outcome),
 		slog.Int64("duration_ms", durMs),
-		slog.Bool("subprocess", subprocess),
 	}
 
 	// An op that did real work without ever reporting is one slow run away from
@@ -1495,10 +1447,7 @@ func (r *Registry) safeRun(ctx context.Context, def OperationDef, params json.Ra
 }
 
 // finalStatusForCanceledRun decides the terminal status for a run whose context
-// was canceled, and is the single place that decision is made. Both terminal
-// switches call it -- the in-process one and the subprocess (Isolate) one -- so
-// the two cannot drift. They already had drifted once: each carried its own copy
-// of the C-5 timeout logic.
+// was canceled, and is the single place that decision is made.
 //
 // The precedence is load-bearing and the order is not arbitrary:
 //

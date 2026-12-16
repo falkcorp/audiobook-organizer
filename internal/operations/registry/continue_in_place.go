@@ -29,7 +29,7 @@ import (
 // sweep and the scan stand-down release use (resumeRestart: resume_count + 1,
 // checkpoint merged into params, status queued). The resumed attempt gets a
 // fresh Timeout. Anything else that returns this error (a def that does not
-// resume in place, a subprocess run, a run whose context is already done) is an
+// resume in place, a run whose context is already done) is an
 // ordinary failure carrying the error text, so the sentinel can never turn into
 // a silent drop.
 //
@@ -66,7 +66,7 @@ var ErrContinueInPlace = errors.New("registry: run yielded before its deadline; 
 // continuesInPlace reports whether runErr is a yield the registry should honour
 // for def: the sentinel, from an in-process def that resumes in place.
 func continuesInPlace(def OperationDef, runErr error) bool {
-	return runErr != nil && !def.Isolate && def.ResumePolicy == ResumeRestart && errors.Is(runErr, ErrContinueInPlace)
+	return runErr != nil && def.ResumePolicy == ResumeRestart && errors.Is(runErr, ErrContinueInPlace)
 }
 
 // AttemptProgress is implemented by the reporter the registry hands a run. It

@@ -33,7 +33,6 @@ func (p *Plugin) titleBackfillDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.title-backfill",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

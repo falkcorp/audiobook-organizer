@@ -30,7 +30,6 @@ func (p *Plugin) authorityBuildDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  authorityBuildOpID,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// No Schedule: manual trigger only in PR 1.
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},

@@ -26,7 +26,6 @@ func makeValidDef(id string) registry.OperationDef {
 		Run:             func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil },
 		DefaultPriority: registry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		ResumePolicy:    registry.ResumeDrop,
 		ConcurrencyKey:  "",
 		// Required since 2026-08-16: RegisterOp rejects LivenessUnspecified.

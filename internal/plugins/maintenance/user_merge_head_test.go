@@ -52,7 +52,6 @@ func (p *Plugin) userMergeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  UserMergeOpID,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runUserMerge,

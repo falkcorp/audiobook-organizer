@@ -106,7 +106,6 @@ func (p *Plugin) chaptersBackfillDef() sdk.OperationDef {
 		// other whole-library probe op despite the name.
 		ConcurrencyKey: "maintenance.probe-directory-books",
 		Cancellable:    true,
-		Isolate:        false,
 		Timeout:        24 * time.Hour,
 		// No Writes resources declared: this op writes only the chapters:
 		// keyspace, never a Book or BookFile row, so the dispatcher's write-set

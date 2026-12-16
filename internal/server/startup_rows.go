@@ -33,7 +33,7 @@ func StartupSteps() []health.StartupStep {
 }
 
 // standaloneStartup is the startup table of a server started without the
-// App's (ServerConfig.StartupSteps nil: tests, child mode): core's rows and
+// App's (ServerConfig.StartupSteps nil: tests): core's rows and
 // the server's, attached to no registry, so /health's degraded list still
 // reports a failed step.
 func standaloneStartup() (*health.Startup, error) {

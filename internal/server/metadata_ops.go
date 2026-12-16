@@ -755,7 +755,6 @@ func (s *Server) bulkMetadataFetchDef(reg *opsregistry.Registry) opsregistry.Ope
 		Description:     "Fetch and cache external metadata for a set of audiobooks. Nothing is written to book records — results appear in the per-book review UI.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		ResumePolicy:    opsregistry.ResumeRestart,
 		ConcurrencyKey:  bulkMetadataFetchOpID,

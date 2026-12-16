@@ -28,7 +28,6 @@ func (p *Plugin) introMigrateSingleFileDef() sdk.OperationDef {
 		Writes:      []sdk.Resource{sdk.ResBookFiles},
 		Reads:       []sdk.Resource{sdk.ResBooks},
 		Cancellable: true,
-		Isolate:     false,
 		Timeout:     2 * time.Hour,
 		// Pure DB work, no Whisper: pages complete in seconds, so the default
 		// 5-minute no-progress watchdog is generous already. Left explicit so a

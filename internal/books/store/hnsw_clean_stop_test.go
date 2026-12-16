@@ -493,7 +493,7 @@ func writeMarker(t *testing.T, dir string) {
 // TestPebbleStoreOpen_TakesTheCleanStopMarker (R1-15 follow-up review,
 // MINOR-1): opening a database on disk takes the marker in the snapshot
 // directory beside it, and the import pops what the open took, once. An
-// in-memory database, and an open after DisableHNSWCleanStopClaim, leave it.
+// in-memory database leaves it.
 func TestPebbleStoreOpen_TakesTheCleanStopMarker(t *testing.T) {
 	t.Run("a database on disk", func(t *testing.T) {
 		dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
@@ -544,21 +544,6 @@ func TestPebbleStoreOpen_TakesTheCleanStopMarker(t *testing.T) {
 		t.Cleanup(func() { _ = ps.Close() })
 		if !markerExists(t, dir) {
 			t.Error("an in-memory open took a marker on disk")
-		}
-	})
-
-	t.Run("claims turned off", func(t *testing.T) {
-		t.Cleanup(DisableHNSWCleanStopClaim())
-		dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
-		dir := HNSWSnapshotDir(dbPath)
-		writeMarker(t, dir)
-		ps, err := NewPebbleStore(dbPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = ps.Close() })
-		if !markerExists(t, dir) {
-			t.Error("an open with claims turned off took the marker")
 		}
 	})
 }
@@ -774,23 +759,6 @@ func TestClaimHNSWCleanStop(t *testing.T) {
 		})
 	}
 
-	t.Run("claims turned off", func(t *testing.T) {
-		t.Cleanup(DisableHNSWCleanStopClaim())
-		dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
-		dir := HNSWSnapshotDir(dbPath)
-		writeMarker(t, dir)
-		ps := store(t)
-		if err := ps.ClaimHNSWCleanStop(dbPath, ""); err != nil {
-			t.Fatal(err)
-		}
-		if !markerExists(t, dir) {
-			t.Error("a take with claims off removed the marker")
-		}
-		if _, ok := ps.DB().popCleanStop(dir); ok {
-			t.Error("a take with claims off left the store holding a claim")
-		}
-	})
-
 	// A non-empty directory in the marker's place can be neither removed nor
 	// emptied: it stays on disk, so it may still vouch.
 	for name, void := range map[string]string{"not voided": "", "voided": HNSWCleanStopVoidMigrated} {
@@ -808,39 +776,6 @@ func TestClaimHNSWCleanStop(t *testing.T) {
 				t.Error("a take that failed left the store holding a claim")
 			}
 		})
-	}
-}
-
-// TestDisableHNSWCleanStopClaim_RestoreTurnsClaimsBackOn (R1-15 round-2
-// review, N5): the switch lasts until its restore runs, so a caller that
-// defers it cannot leave claims off for the rest of the process, and nested
-// calls unwind to the setting from before each one.
-func TestDisableHNSWCleanStopClaim_RestoreTurnsClaimsBackOn(t *testing.T) {
-	if hnswCleanStopClaimOff.Load() {
-		t.Fatal("claims are off before the test: an earlier test leaked the switch")
-	}
-	outer := DisableHNSWCleanStopClaim()
-	inner := DisableHNSWCleanStopClaim()
-	inner()
-	if !hnswCleanStopClaimOff.Load() {
-		t.Error("the inner restore turned claims on while the outer call still holds them off")
-	}
-	outer()
-	if hnswCleanStopClaimOff.Load() {
-		t.Fatal("the outer restore left claims off")
-	}
-
-	// An open after the restore takes the marker again.
-	dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
-	dir := HNSWSnapshotDir(dbPath)
-	writeMarker(t, dir)
-	ps, err := NewPebbleStore(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ps.Close() })
-	if markerExists(t, dir) {
-		t.Error("an open after the restore left the marker on disk")
 	}
 }
 

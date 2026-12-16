@@ -78,7 +78,6 @@ func (s *Server) aiAuthorScanDef() opsregistry.OperationDef {
 		Description:     "Multi-pass AI scan of the author list that proposes duplicate-author merges.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 
 		// A batch-mode scan is held by OpenAI, which allows up to 24h. This is
 		// the registry's ceiling, not a guess.

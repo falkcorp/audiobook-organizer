@@ -50,7 +50,6 @@ func (p *Plugin) pruneAIJournalDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  PruneAIJournalDefID,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runPruneAIJournal,

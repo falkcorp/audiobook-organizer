@@ -79,7 +79,6 @@ func (p *Plugin) clearApplyRenameFailuresDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.clear-apply-rename-failures",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         10 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runClearApplyRenameFailures,

@@ -41,7 +41,7 @@ var pebbleOpenLog = logger.New("database.pebble-open")
 //     Register builds the store over its Deps.Storage.Legacy with
 //     NewBooksStore, which writes nothing (§5S.4 step 12). Books' start hook
 //     then runs RunBootRepairs, before the server's hook.
-//   - Every standalone caller (child mode, the offline tools, tests):
+//   - Every standalone caller (the offline tools, tests):
 //     NewPebbleStore and NewPebbleStoreInMemory open the same store the
 //     same way through storage.Open, Prepare and Migrate with books as the
 //     only owner, build the store over books' LegacyRange, and run HEAD's
@@ -143,7 +143,7 @@ type StandaloneOptions struct {
 	StateDir string
 	// Spec transforms books' storage spec before the open (nil: as is). A
 	// build that has declared F3's cutover passes the transform that adds the
-	// level step and raises Spec.Level (books.StandaloneSpec): a store the
+	// level step and raises Spec.Level (books.StandaloneSpecForTest): a store the
 	// serve boot has raised carries that level, and an open that plans none
 	// refuses it as written by a newer build.
 	Spec func(storage.Spec) storage.Spec
@@ -151,24 +151,6 @@ type StandaloneOptions struct {
 	// (core/levels) once the cutover is declared, whose level a flipped store
 	// carries and an open that registers no owner for refuses as newer.
 	ExtraOwners []storage.OwnerSpec
-	// Admit, when set, is asked of the opened store by InitializeStoreWith
-	// before it does anything else to it: before the opv3 reconcile (which
-	// writes) and before the store becomes the process's global one. A refusal
-	// closes the store and is returned, wrapped, so the caller sees the reason
-	// and the store is left as the open found it. It exists for a process that
-	// must not run over a store it cannot serve correctly (the operation child
-	// over a store whose identity cutover is done). The open itself, which
-	// runs books' migrations as core steps, is not ahead of it: the check has
-	// to ask the opened store, and on a store the parent already migrated that
-	// open writes nothing. OpenStandalone does not call it.
-	Admit func(MigrationReader) error
-}
-
-// MigrationReader is the part of the opened store an Admit check is given: it
-// can ask whether a data migration has committed, and nothing else, so a check
-// cannot reach for (or come to depend on) the wide Store.
-type MigrationReader interface {
-	DataMigrationDone(ctx context.Context, id string) (bool, error)
 }
 
 // owners are the storage owners an open registers.
@@ -281,7 +263,7 @@ func OpenStandalone(path string, o StandaloneOptions) (_ *PebbleStore, err error
 		return nil, fmt.Errorf("failed to open PebbleDB: %w", err)
 	}
 	var claim *cleanStopClaim
-	if o.FS == (storage.FS{}) && !hnswCleanStopClaimOff.Load() {
+	if o.FS == (storage.FS{}) {
 		if claim, err = takeCleanStopClaim(HNSWSnapshotDir(abs)); err != nil {
 			return nil, errors.Join(fmt.Errorf("pebble store: %w", err), opened.Close())
 		}

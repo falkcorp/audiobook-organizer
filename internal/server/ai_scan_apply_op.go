@@ -599,7 +599,6 @@ func (s *Server) aiScanApplyDef() opsregistry.OperationDef {
 		Description:     "Merges the authors of the selected AI scan results into their keep author, honouring locked author names, and marks the results that merged as applied.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		// Interactive: a person pressed Apply and is waiting on it.
 		NoWarmupWait: true,
 		Timeout:      2 * time.Hour,

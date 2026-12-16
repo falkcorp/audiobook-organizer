@@ -43,7 +43,6 @@
 //	        DefaultPriority: sdk.PriorityLow,
 //	        ConcurrencyKey:  "greeter.hello",
 //	        Cancellable:     false,
-//	        Isolate:         false,
 //	        Timeout:         30 * time.Second,
 //	        Capabilities:    nil,
 //	        // Every def must declare how it keeps the watchdog informed;

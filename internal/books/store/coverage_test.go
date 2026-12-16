@@ -14,34 +14,6 @@ import (
 	"time"
 )
 
-// TestInitializeStoreAndClose verifies that SQLite is now rejected and
-// PebbleStore still initialises cleanly.
-func TestInitializeStoreAndClose(t *testing.T) {
-	tempDir := t.TempDir()
-	origStore := globalStore
-	defer func() {
-		globalStore = origStore
-	}()
-
-	// The SQLite backend was removed; the sqlite type must always be rejected.
-	if _, err := InitializeStoreWith("sqlite", tempDir+"/db.sqlite", StandaloneOptions{}); err == nil {
-		t.Fatal("expected error for sqlite type")
-	}
-
-	pebbleDir := tempDir + "/pebble"
-	if _, err := InitializeStoreWith("pebble", pebbleDir, StandaloneOptions{}); err != nil {
-		t.Fatalf("unexpected pebble init error: %v", err)
-	}
-	if err := globalStore.Close(); err != nil {
-		t.Fatalf("failed to close pebble store: %v", err)
-	}
-	globalStore = nil
-
-	if _, err := InitializeStoreWith("unknown", tempDir+"/bad", StandaloneOptions{}); err == nil {
-		t.Fatal("expected error for unsupported database type")
-	}
-}
-
 // TestSettingsRefuseSecretRows: HEAD's settings key is retired (R3-03), so a
 // secret row is refused and nothing is written, while a plain row round-trips.
 func TestSettingsRefuseSecretRows(t *testing.T) {

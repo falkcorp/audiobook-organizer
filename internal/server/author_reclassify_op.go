@@ -42,7 +42,6 @@ func (s *Server) authorReclassifyDef() opsregistry.OperationDef {
 		DisplayName:     "Author Reclassify as Narrator",
 		Description:     "Turn an author into a narrator of the same name: every book credited to the author gains a narrator credit and loses the author credit, and the author record is deleted. Undoable.",
 		DefaultPriority: opsregistry.PriorityNormal,
-		Isolate:         false,
 		// Interactive: a person pressed the button and is waiting on it.
 		NoWarmupWait: true,
 		Timeout:      time.Hour,

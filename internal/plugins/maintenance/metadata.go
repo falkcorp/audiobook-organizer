@@ -39,7 +39,6 @@ func (p *Plugin) metadataRefreshDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.metadata-refresh",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		Schedule:        &sched,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapNetworkGeneric},

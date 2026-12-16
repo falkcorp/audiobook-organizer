@@ -650,23 +650,13 @@ type itunesWireStore interface {
 	organizer.OrganizerStore
 }
 
-// isChildProcess reports whether this process is an operation-runner child. A
-// var so a test can run the child path in process.
-var isChildProcess = opsregistry.IsChildMode
-
 // wireScanApplyClaims makes an ai.author-scan-apply claim hold its scan only
 // while the claiming operation runs in this process, and drops the claims the
 // previous process left: a run that died without releasing used to hold its scan
 // for the whole three-hour TTL (database.AIScanApplyClaimTTL), refusing every
 // apply and supersede of it. Without a registry the TTL alone still applies.
-//
-// Not in an operation-runner child (opsregistry.IsChildMode): its registry knows
-// only the one op the child runs, so every claim the parent's runs hold would
-// read as dead. Clearing them would let a newer scan supersede a scan the parent
-// is applying, and judging liveness by that registry would do the same at claim
-// time. A child keeps the TTL rule alone.
 func wireScanApplyClaims(store *database.AIScanStore, reg *opsregistry.Registry) {
-	if reg == nil || isChildProcess() {
+	if reg == nil {
 		return
 	}
 	store.SetApplyRunLiveness(reg.IsRunning)

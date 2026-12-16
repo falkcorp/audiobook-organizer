@@ -101,7 +101,6 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		Description:     "Scan the library root directory for new, changed, or removed audiobook files.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		// 24h, raised from 4h on 2026-08-16. The 4h ceiling was not a safety
 		// margin, it was a guillotine: measured against the production library
 		// (63,044 books) a full scan runs at ~208 books/min, so it needed ~5h and
@@ -452,7 +451,6 @@ func (s *Server) libraryImportDef() opsregistry.OperationDef {
 		DefaultPriority: opsregistry.PriorityHigh, // user-triggered, should not wait behind background scans
 		NoWarmupWait:    true,                     // nor behind the post-restart warmup
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRequeue: PerformScan skips cached and known files and links instead of
 		// duplicating, so a re-run after a restart is safe.
@@ -576,7 +574,6 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		Description:     "Move audiobook files into the canonical directory structure based on current metadata.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRequeue: books already in place are filtered out, and a destination that
 		// already exists is adopted rather than copied twice.
@@ -799,7 +796,6 @@ func (s *Server) libraryTranscodeDef() opsregistry.OperationDef {
 		Description:     "Transcode an audiobook file to M4B format and register it as a new version.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		// ResumeRequeue: a re-run from zero first looks for the output an
 		// interrupted run already recorded (finishInterruptedTranscode) and

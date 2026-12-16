@@ -231,7 +231,7 @@ func ownerProof(ctx context.Context) context.Context {
 // flip's level step, and core's level owner. A store HEAD's own offline open
 // raised to the flip's level is "from a newer build" to books' bare R1 spec.
 func flipOwners() []storage.OwnerSpec {
-	o := StandaloneOptions(database.StandaloneOptions{})
+	o := StandaloneOptionsForTest(database.StandaloneOptions{})
 	return append([]storage.OwnerSpec{{Owner: database.BooksOwner, Enabled: true, Spec: o.Spec(database.BooksSpec(nil))}}, o.ExtraOwners...)
 }
 

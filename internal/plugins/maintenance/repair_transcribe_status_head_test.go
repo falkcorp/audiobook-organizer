@@ -27,7 +27,6 @@ func (p *Plugin) repairTranscribeStatusDef() sdk.OperationDef {
 		// GetBookByID→mutate→UpdateBook whole-row write-back on Book rows.
 		Writes:          []sdk.Resource{sdk.ResBooks},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		ProgressTimeout: 5 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

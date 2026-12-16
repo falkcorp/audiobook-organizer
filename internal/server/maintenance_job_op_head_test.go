@@ -151,7 +151,6 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 		Description:     job.Description(),
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         policy.Timeout,
 		ResumePolicy:    policy.ResumePolicy,
 		ConcurrencyKey:  concurrencyKey,

@@ -77,7 +77,6 @@ func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
 		// see the other's half-built state.
 		ConcurrencyKey: "maintenance.relink-unlinked-books",
 		Cancellable:    true,
-		Isolate:        false,
 		Timeout:        240 * time.Minute,
 		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
 		Run:            p.runBuildFolderBookFiles,

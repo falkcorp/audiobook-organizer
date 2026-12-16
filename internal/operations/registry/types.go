@@ -49,9 +49,8 @@ type OperationDef struct {
 	// Cancellation. Required.
 	Cancellable bool // false = registry's Cancel API rejects; true = ctx.Done() honored
 
-	// Isolation. Required.
-	Isolate bool          // true = subprocess; false = in-process goroutine
-	Timeout time.Duration // 0 = use defaults (120m in-process, 6h subprocess); cap 24h
+	// Timeout. Optional.
+	Timeout time.Duration // 0 = the 120m default; cap 24h
 
 	// Resumability. Required (no default — must be explicit).
 	ResumePolicy ResumePolicy // ResumeRestart | ResumeRequeue | ResumeDrop | ResumeAsk

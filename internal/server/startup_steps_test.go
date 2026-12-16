@@ -28,7 +28,7 @@ func TestStart_FatalStepUsesSuppliedRunnerAndRecordsNoToken(t *testing.T) {
 	assert.Empty(t, steps.Degraded())
 }
 
-// Start without a table (tests, child mode) gets a standalone one.
+// Start without a table (tests) gets a standalone one.
 func TestStartupStepsFor_DefaultsWhenNil(t *testing.T) {
 	s := &Server{}
 	got, err := s.startupStepsFor(ServerConfig{})

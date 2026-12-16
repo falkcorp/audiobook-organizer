@@ -127,7 +127,6 @@ func (p *Plugin) durationBackfillDef() sdk.OperationDef {
 		// documents that it must never share the resource with another writer.
 		Writes:       []sdk.Resource{sdk.ResBookFiles},
 		Cancellable:  true,
-		Isolate:      false,
 		Timeout:      120 * time.Minute,
 		Schedule:     nil,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

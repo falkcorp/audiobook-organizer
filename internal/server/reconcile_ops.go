@@ -117,7 +117,6 @@ func (s *Server) reconcileScanDef() opsregistry.OperationDef {
 		Description:     "Scan for books with missing files and match them to untracked files on disk.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		// 3h is the retired nightly op's budget, the larger of the two: the scan
 		// stats every book path and hashes every untracked file, which on a large
 		// library over network storage outran the survivor's old 2h.
@@ -231,7 +230,6 @@ func (s *Server) reconcileApplyDef() opsregistry.OperationDef {
 		Description:     "Apply a set of confirmed file-to-book reconcile matches: each book and its file row are repointed at the matched file already on disk. No file is moved, copied or deleted, and no row is deleted.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRequeue: a book already at its path is nothing to apply, a stranded match is
 		// finished from the earlier journal, and stale reads are refused.

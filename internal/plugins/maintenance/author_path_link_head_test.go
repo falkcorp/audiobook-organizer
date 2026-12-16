@@ -31,7 +31,6 @@ func (p *Plugin) authorPathLinkDef() sdk.OperationDef {
 		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
 		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runAuthorPathLink,

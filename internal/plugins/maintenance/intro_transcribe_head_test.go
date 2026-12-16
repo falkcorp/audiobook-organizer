@@ -30,7 +30,6 @@ func (p *Plugin) introTranscribeDef() sdk.OperationDef {
 		// GetBookByID→mutate→UpdateBook whole-row write-back on Book rows.
 		Writes:      []sdk.Resource{sdk.ResBooks},
 		Cancellable: true,
-		Isolate:     false,
 		Timeout:     10 * time.Hour,
 		// A page of 200 books sent to the (remote GPU or local) Whisper backend
 		// can take several minutes to return. The default 5-minute no-progress

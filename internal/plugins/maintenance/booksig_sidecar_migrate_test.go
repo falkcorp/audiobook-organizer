@@ -210,9 +210,7 @@ func TestBookSigSidecarMigrate_UnsupportedStoreFailsLoudly(t *testing.T) {
 }
 
 // TestBookSigSidecarMigrateDef_Shape pins the properties that make the op safe
-// to expose: it must be cancellable (it touches the whole library), and it must
-// NOT be isolated — Isolate means out-of-process and Pebble is single-writer,
-// so a child cannot reopen the database.
+// to expose: it must be cancellable (it touches the whole library).
 func TestBookSigSidecarMigrateDef_Shape(t *testing.T) {
 	def := (&Plugin{}).bookSigSidecarMigrateDef()
 
@@ -221,9 +219,6 @@ func TestBookSigSidecarMigrateDef_Shape(t *testing.T) {
 	}
 	if !def.Cancellable {
 		t.Fatal("a whole-library write op must be cancellable")
-	}
-	if def.Isolate {
-		t.Fatal("Isolate runs the op out-of-process and Pebble is single-writer; the child cannot reopen the database")
 	}
 	if def.Run == nil {
 		t.Fatal("op has no Run function — it would register and then do nothing")

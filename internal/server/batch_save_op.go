@@ -324,7 +324,6 @@ func (s *Server) batchSaveDef() opsregistry.OperationDef {
 		Description:     "Write metadata from database back to audio file tags for a set of books, with optional re-organize.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRequeue: books already written are skipped unless force is set, tag writes
 		// are set-values, and organize adopts a book that already landed, so a re-run is safe.

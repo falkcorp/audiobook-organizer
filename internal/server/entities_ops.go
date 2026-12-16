@@ -63,7 +63,6 @@ func (s *Server) authorMergeDef() opsregistry.OperationDef {
 		Description:     "Merge one or more author records into a single canonical author, relinking all associated books.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		// Interactive: a person triggered this merge and is waiting on it, so it does
 		// not wait out the post-restart startup warmup (see NoWarmupWait).
 		NoWarmupWait: true,
@@ -612,7 +611,6 @@ func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
 		Description:     "Attempt to discover real authors for books attributed to a production company via metadata lookups and AI cover analysis.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue (was ResumeDrop, RESUME AUDIT 2026-09-11 (b)): the work list
 		// is derived at run time (every book still attributed to the production

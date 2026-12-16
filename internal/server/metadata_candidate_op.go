@@ -119,7 +119,6 @@ func (s *Server) candidateFetchDef() opsregistry.OperationDef {
 		Description:     "Fetch and cache metadata candidates for a set of audiobooks (rate-limited, parallel). Results are stored as OperationResult rows for review.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         8 * time.Hour,
 		// ResumeRestart, not ResumeDrop. Dropping was only ever survivable because
 		// resumeInterruptedMetadataFetch re-enqueued the remainder by hand off the

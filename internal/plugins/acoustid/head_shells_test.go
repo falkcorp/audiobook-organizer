@@ -88,7 +88,6 @@ func (p *headPlugin) backfillDef() sdk.OperationDef {
 		// and a silent no-op on a manual enqueue is the failure class it guards.
 		// Tick pile-up is prevented visibly by the scheduler's previousRunID
 		// guard, and ConcurrencyKey keeps a second run queued, not concurrent.
-		Isolate: false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
 		Timeout: 24 * time.Hour,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -137,7 +136,6 @@ func (p *headPlugin) durationBackfillDef() sdk.OperationDef {
 		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -192,7 +190,6 @@ func (p *headPlugin) fingerprintRescanDef() sdk.OperationDef {
 		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
 		Timeout:         12 * time.Hour,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -395,7 +392,6 @@ func (p *headPlugin) scanDef() sdk.OperationDef {
 		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
 		Timeout:         6 * time.Hour,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
