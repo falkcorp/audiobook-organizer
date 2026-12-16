@@ -146,6 +146,9 @@ var coreLayerOf = map[string]int{
 	"kernel": 8,
 	// L9 (examples/* is coreFamily's pattern)
 	"app": 9,
+	// The coredoc generator (12 SC6) boots app and reads kernel.Contributions:
+	// a command over the composition root, so it sits with it.
+	"internal/cmd/coredoc": 9,
 	// This guard's own package: test files only, so no non-test imports.
 	"internal": 0,
 }
