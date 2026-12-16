@@ -4,9 +4,7 @@
 
 """`make service-stop` and `make service-start`: stop or start ONLY the
 audiobook-organizer service on DEPLOY_HOST, with a check before and a wait
-after. R2 runbook (docs/system/r2-cutover-runbook.md) Step 0 stops the service
-before the cutover-blockers helpers run and starts it again afterwards. The
-owner's way is deploy/owner/service-stop.sh and service-start.sh.
+after. The owner's way is deploy/owner/service-stop.sh and service-start.sh.
 
 It runs the two commands the deploy user's sudoers drop-in already grants
 (`sudo -n /usr/bin/systemctl stop|start <unit>`, the guard's `stop` and `start`

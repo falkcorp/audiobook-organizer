@@ -6,9 +6,9 @@
 #   - offline_env names the state directory as ABO_CORE_PATHS_STATE_DIR (the
 #     flipped binary refuses ABK_STATE_DIR, so `make rollback-restore` fails until
 #     this runs), and
-#   - export_dir exists, which the four new no-argument helpers need
-#     (export-keyring, export-install-secrets, cutover-blockers-list,
-#     cutover-blockers-apply).
+#   - export_dir exists, which the no-argument export helpers need
+#     (export-keyring, export-install-secrets). (The R2 cutover-blockers
+#     helpers left the bundle in R3.)
 #
 # The owner runs:   bash ~/aorg-owner/r2-p6-reinstall.sh
 # It asks for the sudo password once (the installer runs as root). Safe to run
@@ -38,7 +38,7 @@ LIBDIR=/usr/local/libexec/audiobook-organizer/rollback
 CONF=/etc/audiobook-organizer/rollback.conf
 UNIT_NAME=audiobook-organizer.service
 REPO=https://github.com/falkcorp/audiobook-organizer.git
-STUBS=(export-keyring export-install-secrets cutover-blockers-list cutover-blockers-apply)
+STUBS=(export-keyring export-install-secrets)
 
 DRY=0
 case "${1:-}" in
