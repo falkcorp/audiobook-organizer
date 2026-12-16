@@ -20,6 +20,7 @@ Already done on main (PR #5399): the bell shows "applied N/M" plus refusal reaso
 | 2 | [TASK-02 two-phase batch apply](TASK-02-two-phase-batch-apply.md) | none (uses 01's flag if merged) | 3 |
 | 3 | [TASK-03 apply result toast](TASK-03-apply-result-toast.md) | none | 1, 2 |
 | 4 | [TASK-04 nightly write-back sweep](TASK-04-nightly-writeback-sweep.md) | 01 | none |
+| 5 | [TASK-05 owner pick replaces a junk main author](TASK-05-owner-pick-replaces-junk-author.md) | none | 1, 3 |
 
 TASK-01 and TASK-02 both touch `internal/metafetch`, but different files (see each task's
 file ownership). Don't run 02 and 04 at the same time: both touch `internal/server/metadata_ops.go` neighbours.
