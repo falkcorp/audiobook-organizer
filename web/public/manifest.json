@@ -3,7 +3,7 @@
   "short_name": "Books Admin",
   "description": "Phone-first admin for the audiobook organizer: review queue, metadata, duplicates and tasks.",
   "id": "/m",
-  "start_url": "/m",
+  "start_url": "/books/m",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

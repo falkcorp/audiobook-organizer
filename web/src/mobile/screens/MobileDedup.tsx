@@ -20,6 +20,7 @@ import {
 import { formatDuration } from '../../utils/mediaFormat';
 import { ConfirmDialog, LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
+import { MOBILE_BASE } from '../paths';
 
 const PAGE = 20;
 
@@ -30,7 +31,7 @@ function Side(props: { label: string; id: string; book?: Book | null }) {
     <Box
       role="button"
       tabIndex={0}
-      onClick={() => navigate(`/m/book/${encodeURIComponent(id)}`)}
+      onClick={() => navigate(`${MOBILE_BASE}/book/${encodeURIComponent(id)}`)}
       sx={{ cursor: 'pointer', py: 0.5 }}
     >
       <Typography variant="overline" color="text.secondary">

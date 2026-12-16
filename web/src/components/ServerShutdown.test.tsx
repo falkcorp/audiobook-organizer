@@ -1,4 +1,4 @@
-// file: web/src/App.health.test.tsx
+// file: web/src/components/ServerShutdown.test.tsx
 // guid: 1755fd4f-dac4-437d-94d7-ad7d7ae6ed9c
 
 // The post-shutdown reconnect poll runs before any session is trusted. When the
@@ -7,19 +7,12 @@
 // rather than count another failed attempt behind the reconnect overlay forever.
 
 import { act, render, screen } from '@testing-library/react';
-import { BrowserRouter } from 'react-router';
-import { ThemeProvider } from '@mui/material';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
-import { appTheme } from './theme';
-import { AuthProvider } from './contexts/AuthContext';
-import { loginPageResponse } from './test/loginRedirect';
-import { sseStream, type FakeStream } from './test/eventStreamFake';
-import { resetSharedEventStream, TOPIC_CLOSED } from './services/coreEvents';
+import { ServerShutdown } from './ServerShutdown';
+import { loginPageResponse } from '../test/loginRedirect';
+import { sseStream, type FakeStream } from '../test/eventStreamFake';
+import { resetSharedEventStream, TOPIC_CLOSED } from '../services/coreEvents';
 
-vi.mock('./services/api', async (importOriginal) =>
-  (await import('./test/appApiMock')).createAppApiMock(await importOriginal<typeof import('./services/api')>()),
-);
 
 // The streams the app opened on /api/core/v1/events, newest last. The shutdown the
 // overlay waits for is the server's own frame on one of them, so these tests send it
@@ -59,7 +52,7 @@ afterEach(() => {
   resetSharedEventStream();
 });
 
-describe('App reconnect poll', () => {
+describe('ServerShutdown reconnect poll', () => {
   it('reloads the page when the health poll is answered with a login page', async () => {
     const reload = vi.fn();
     const realLocation = window.location;
@@ -74,16 +67,7 @@ describe('App reconnect poll', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
-      render(
-        <BrowserRouter>
-          <ThemeProvider theme={appTheme}>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </ThemeProvider>
-        </BrowserRouter>
-      );
-      await screen.findByText('Audiobook Organizer');
+      render(<ServerShutdown watch />);
 
       await announceShutdown();
       await act(async () => {
@@ -112,16 +96,7 @@ describe('App reconnect poll', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
-      render(
-        <BrowserRouter>
-          <ThemeProvider theme={appTheme}>
-            <AuthProvider>
-              <App />
-            </AuthProvider>
-          </ThemeProvider>
-        </BrowserRouter>
-      );
-      await screen.findByText('Audiobook Organizer');
+      render(<ServerShutdown watch />);
 
       await announceShutdown();
       await act(async () => {

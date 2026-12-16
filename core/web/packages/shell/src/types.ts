@@ -39,6 +39,10 @@ export interface RouteContribution<M extends ModuleManifest> {
   lazy: Lazy;              // code-split; wrapped in Suspense + ErrorBoundary by the shell
   permission?: Perm<M>;    // advisory guard: renders "no access" instead of the page
   title?: string;
+  // 'none' renders the page signed-in but outside the shell layout (no sidebar,
+  // top bar, banners or setup gate): a page that is its own app, such as a phone
+  // PWA. Default 'shell'. F9-03 addition, not in the 07 §7.4.2 text.
+  layout?: 'shell' | 'none';
 }
 
 export interface NavContribution<M extends ModuleManifest> {
