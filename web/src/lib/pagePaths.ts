@@ -40,19 +40,6 @@ export const pagePaths = {
   review: `${BOOKS_BASE}/review`,
 } as const;
 
-/**
- * Former dedup addresses that redirect into the Review workspace (DedupRedirect).
- * They are legacy addresses, not pages; the shell flip drops them (no old-URL
- * redirect, D13).
- */
-export const LEGACY_DEDUP_LABELS_PATH = '/dedup/labels';
-export const LEGACY_DEDUP_PATHS = [
-  '/authors/dedup',
-  '/books/dedup',
-  '/dedup',
-  LEGACY_DEDUP_LABELS_PATH,
-] as const;
-
 /** `path` plus `?query` when there is one. `query` has no leading `?`. */
 export function withQuery(path: string, query?: string): string {
   return query ? `${path}?${query}` : path;

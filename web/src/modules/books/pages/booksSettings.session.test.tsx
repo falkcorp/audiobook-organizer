@@ -10,8 +10,8 @@
 // tab strip and its ?tab= / #slug deep links (the shell's panel list at /settings/books.<id>),
 // the beforeunload guard (the shell's SettingsSessions; books runs with guardNavigation off) and
 // the advanced switch (ABO's frame; module.tsx says it does not move to the shell). ABO's floating
-// Discard / Save bar did not move either: under the shell books' Footer replaces the shell's
-// Save / Discard bar, so its Discard test went with the page.
+// Discard / Save bar did not move: under the shell books' Footer replaces the shell's Save /
+// Discard bar, so the Footer carries Discard Changes and its test is here.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -117,6 +117,7 @@ describe('books settings under booksSettingsSession', () => {
       'Export Settings',
       'Import Settings',
       'Reset to Defaults',
+      'Discard Changes',
       'Save Settings',
     ]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
@@ -135,6 +136,43 @@ describe('books settings under booksSettingsSession', () => {
     // A save names only the keys that moved: the untouched library root is not sent.
     expect(putBodies[0]).not.toHaveProperty('root_dir');
     expect(putBodies[0].supported_extensions).toEqual(['.flac', '.m4b', '.mp3']);
+  });
+
+  it('Discard Changes is off until an edit, then puts the loaded config back without a save', async () => {
+    await renderSettings();
+    const field = await screen.findByDisplayValue(CONFIG.root_dir);
+    const discard = screen.getByRole('button', { name: 'Discard Changes' });
+    expect(discard).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: '/library/blackgate' } });
+    addExtension('.flac');
+    await screen.findByText('.flac');
+    expect(screen.getByDisplayValue('/library/blackgate')).toBeInTheDocument();
+    expect(discard).toBeEnabled();
+
+    fireEvent.click(discard);
+    expect(await screen.findByDisplayValue(CONFIG.root_dir)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('/library/blackgate')).not.toBeInTheDocument();
+    expect(screen.queryByText('.flac')).not.toBeInTheDocument();
+    expect(discard).toBeDisabled();
+    expect(putBodies).toHaveLength(0);
+  });
+
+  it('Discard Changes after a save goes back to what was saved, not to the first load', async () => {
+    await renderSettings();
+    await screen.findByDisplayValue(CONFIG.root_dir);
+    addExtension('.flac');
+    await screen.findByText('.flac');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+    await screen.findByText('Settings saved successfully!');
+    const discard = screen.getByRole('button', { name: 'Discard Changes' });
+    await waitFor(() => expect(discard).toBeDisabled());
+
+    addExtension('.ogg');
+    await screen.findByText('.ogg');
+    fireEvent.click(discard);
+    await waitFor(() => expect(screen.queryByText('.ogg')).not.toBeInTheDocument());
+    expect(screen.getByText('.flac')).toBeInTheDocument();
   });
 
   it('refuses to save a blank library path and says why', async () => {

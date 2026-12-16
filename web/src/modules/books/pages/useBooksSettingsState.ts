@@ -7,7 +7,6 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { useUnsavedChangesBlocker } from '../../../hooks/useUnsavedChangesBlocker';
 import {
   useSettingsHandlers,
   ScanStatus,
@@ -20,16 +19,9 @@ import { listInstances, type IntegrationInstance } from '../../../services/coreI
 import type { SettingsState } from './settingsState';
 import { pagePaths } from '../../../lib/pagePaths';
 
-export interface BooksSettingsStateOptions {
-  /**
-   * Guard leaving the page (in-app navigation and unload) while the form is dirty.
-   * ABO's own Settings page needs it; under the shell (settingsSession) the shell's
-   * Settings page guards instead, so the books session turns it off.
-   */
-  guardNavigation?: boolean;
-}
-
-export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsStateOptions = {}) {
+// Leaving a dirty form is guarded by the shell's Settings page (SettingsSessions' UnsavedGuard),
+// not here: a second guard would prompt twice.
+export function useBooksSettingsState() {
   const navigate = useNavigate();
   const [browserOpen, setBrowserOpen] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -227,7 +219,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
 
   const settingsSnapshot = useMemo(() => JSON.stringify(settings), [settings]);
   const hasUnsavedChanges = savedSnapshot !== '' && settingsSnapshot !== savedSnapshot;
-  const blocker = useUnsavedChangesBlocker(guardNavigation && hasUnsavedChanges);
   const savedSettings = useMemo(() => {
     if (!savedSnapshot) return null;
     try {
@@ -248,16 +239,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     loadBackups();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  useEffect(() => {
-    if (!guardNavigation || !hasUnsavedChanges) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [guardNavigation, hasUnsavedChanges]);
 
   // Cleanup save timeout + scan intervals on unmount
   useEffect(() => {
@@ -431,9 +412,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     handleImportClick,
     handleImportFileChange,
     handleConfirmImport,
-    handleSaveAndNavigate,
-    handleDiscardNavigation,
-    handleCancelNavigation,
     handleClearOpenAIKey,
     signInGate,
   } = useSettingsHandlers({
@@ -500,7 +478,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     excludePatternInput,
     newFolderPath,
     selectedPath,
-    blocker,
     dedupConfig,
     embeddingConfig,
     metadataScoringConfig,
@@ -521,7 +498,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     backupNotice,
     backups,
     backupsLoading,
-    blocker,
     browserOpen,
     cancelScanTarget,
     configLoaded,
@@ -544,7 +520,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     handleBrowserCancel,
     handleBrowserConfirm,
     handleBrowserSelect,
-    handleCancelNavigation,
     handleChange,
     handleConfirmCancelScan,
     handleConfirmDeleteBackup,
@@ -554,7 +529,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     handleClearOpenAIKey,
     handleCredentialChange,
     handleDedupChange,
-    handleDiscardNavigation,
     handleEmbeddingChange,
     handleExportSettings,
     handleFolderBrowserSelect,
@@ -570,7 +544,6 @@ export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsS
     handleRequestRestore,
     handleReset,
     handleSave,
-    handleSaveAndNavigate,
     handleScanImportFolder,
     handleScheduledChange,
     handleSourceReorder,
