@@ -15,10 +15,11 @@
 #                 /data/audiobooks.pebble until "ready":true and stopped (seeding a
 #                 store), then started again on the same volume (a non-empty store)
 #                 and probed with scripts/ci/image_probe.sh
-#   run 2         `--db /config/x.pebble` on a named volume: .encryption_key sits
-#                 beside the database (/config/.encryption_key) and survives a
-#                 container recreate on the same volume byte-identical. From F3
-#                 the same is asserted for secrets.keyring (OPS5-7, OPS6-10)
+#   run 2         `--db /config/x.pebble` on a named volume: core's keyring
+#                 (secrets.keyring) sits beside the database
+#                 (/config/secrets.keyring) and survives a container recreate on
+#                 the same volume byte-identical (OPS5-7, OPS6-10). HEAD's
+#                 .encryption_key is retired since R3 and is never created
 #
 # The build-ID probe (X-App-Build equals the embedded mediacore-build meta,
 # R1-19) is ON in both runs below. The level probe (--print-storage-levels,
@@ -238,12 +239,12 @@ jobs:
           echo "run 1: ready on a seeded volume, probes passed"
 
       # Run 2. A new named volume is root-owned and the image runs as uid 1000,
-      # so it is chowned once, the way a deployment does. The encryption key
-      # (config.EnsureSecureStateDir falls back to the database's directory when
-      # the system state directory is not creatable) must sit beside the
-      # database, and a recreated container on the same volume must keep the
-      # same bytes: a regenerated key silently destroys every encrypted setting.
-      - name: Run 2, encryption key beside the database and kept across recreate
+      # so it is chowned once, the way a deployment does. Core's keyring (the
+      # kernel keeps state files beside the database when the default state
+      # directory cannot be created) must sit beside the database, and a
+      # recreated container on the same volume must keep the same bytes: a
+      # regenerated keyring silently destroys every stored secret.
+      - name: Run 2, keyring beside the database and kept across recreate
         env:
           READY_TIMEOUT: '300'
           PROBE_STORAGE_LEVELS: '1'
@@ -257,22 +258,23 @@ jobs:
               serve --host 0.0.0.0 --db /config/x.pebble >/dev/null
           }
           key_sum() {
-            docker exec "$1" sh -c 'test -s /config/.encryption_key && sha256sum /config/.encryption_key'
+            docker exec "$1" sh -c 'test -s /config/secrets.keyring && sha256sum /config/secrets.keyring'
           }
           start abo-config-1
           sh scripts/ci/image_probe.sh abo-config-1 http://127.0.0.1:18485
           docker exec abo-config-1 test -e /config/x.pebble || { echo "::error::the database /config/x.pebble does not exist"; exit 1; }
-          before=$(key_sum abo-config-1) || { echo "::error::no /config/.encryption_key beside /config/x.pebble"; exit 1; }
+          before=$(key_sum abo-config-1) || { echo "::error::no /config/secrets.keyring beside /config/x.pebble"; exit 1; }
+          if docker exec abo-config-1 test -e /config/.encryption_key; then echo "::error::the retired /config/.encryption_key was created"; exit 1; fi
           docker stop -t 30 abo-config-1 >/dev/null
           docker rm abo-config-1 >/dev/null
           start abo-config-2
           sh scripts/ci/image_probe.sh abo-config-2 http://127.0.0.1:18485
-          after=$(key_sum abo-config-2) || { echo "::error::no /config/.encryption_key after the container was recreated"; exit 1; }
+          after=$(key_sum abo-config-2) || { echo "::error::no /config/secrets.keyring after the container was recreated"; exit 1; }
           if [ "$before" != "$after" ]; then
-            echo "::error::/config/.encryption_key changed across a container recreate ($before -> $after)"
+            echo "::error::/config/secrets.keyring changed across a container recreate ($before -> $after)"
             exit 1
           fi
-          echo "run 2: encryption key beside the database and kept across recreate"
+          echo "run 2: keyring beside the database and kept across recreate"
 
       - name: Container logs
         if: ${{ failure() }}
