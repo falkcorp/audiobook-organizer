@@ -7,7 +7,7 @@
 // tasks client (services/coreTasks.ts) maps each core run state to one of them at
 // the boundary (legacyStatusOf), so the pages, the bell and every poller keep
 // their literals. This table replaced the generated web/src/generated/ops.ts,
-// which describes HEAD's retired v2 registry and is deleted with it in R3.
+// which described HEAD's retired v2 registry (deleted in R3).
 //
 // Every status here is one legacyStatusOf can produce, plus the legacy bare
 // 'interrupted', which no longer comes off the wire but stays settled so an old
