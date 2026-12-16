@@ -49,12 +49,6 @@ export interface ScanErrorTarget {
   errors: string[];
 }
 
-interface Blocker {
-  state: 'idle' | 'blocked';
-  proceed: (() => void) | null;
-  reset: (() => void) | null;
-}
-
 // ---------------------------------------------------------------------------
 // Hook parameter interface
 // ---------------------------------------------------------------------------
@@ -140,7 +134,6 @@ export interface UseSettingsHandlersParams {
   excludePatternInput: string;
   newFolderPath: string;
   selectedPath: string | null;
-  blocker: Blocker;
   dedupConfig: api.DedupConfig;
   embeddingConfig: api.EmbeddingConfig;
   metadataScoringConfig: api.MetadataScoringConfig;
@@ -202,9 +195,6 @@ export interface UseSettingsHandlersReturn {
   handleImportClick: () => void;
   handleImportFileChange: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
   handleConfirmImport: () => Promise<void>;
-  handleSaveAndNavigate: () => Promise<void>;
-  handleDiscardNavigation: () => void;
-  handleCancelNavigation: () => void;
   handleClearOpenAIKey: () => void;
 }
 
@@ -277,7 +267,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     excludePatternInput,
     newFolderPath,
     selectedPath,
-    blocker,
     dedupConfig,
     embeddingConfig,
     metadataScoringConfig,
@@ -789,21 +778,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     }
   };
 
-  // -------------------------------------------------------------------------
-  // Navigation blocker handlers
-  // -------------------------------------------------------------------------
-
-  const handleSaveAndNavigate = async () => {
-    const success = await handleSave();
-    if (success) {
-      blocker.proceed?.();
-    }
-  };
-
-  const handleDiscardNavigation = () => {
-    blocker.proceed?.();
-  };
-
   // The OpenAI key is write-only, so clearing it is its own request: the page
   // never holds the key to blank out.
   const handleClearOpenAIKey = () => {
@@ -823,10 +797,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         alert(`Failed to clear the OpenAI key.${reason}`);
       }
     })();
-  };
-
-  const handleCancelNavigation = () => {
-    blocker.reset?.();
   };
 
   // -------------------------------------------------------------------------
@@ -862,9 +832,6 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
     handleImportClick,
     handleImportFileChange,
     handleConfirmImport,
-    handleSaveAndNavigate,
-    handleDiscardNavigation,
-    handleCancelNavigation,
     handleClearOpenAIKey,
   };
 }
