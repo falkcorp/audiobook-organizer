@@ -16,7 +16,9 @@
 package audience
 
 import (
+	"context"
 	"strconv"
+	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -71,10 +73,16 @@ func For(seesHidden, showExplicit bool) Audience {
 
 // Apply narrows f to the books a sees.
 func (a Audience) Apply(f database.BookSummaryFilter) database.BookSummaryFilter {
-	f.ExcludeHiddenFromOthers = a != Everything
-	f.ExcludeExplicit = a == Clean
+	f.ExcludeHiddenFromOthers = a.ExcludesHidden()
+	f.ExcludeExplicit = a.ExcludesExplicit()
 	return f
 }
+
+// ExcludesHidden reports whether a must not see books hidden from others.
+func (a Audience) ExcludesHidden() bool { return a != Everything }
+
+// ExcludesExplicit reports whether a must not see explicit books.
+func (a Audience) ExcludesExplicit() bool { return a == Clean }
 
 // Allows reports whether a sees b. It is the same rule Apply hands the store,
 // for callers that already hold the row.
@@ -126,4 +134,45 @@ func ShowsExplicit(r PrefReader, userID string) (bool, error) {
 // SetShowsExplicit records userID's explicit-content preference.
 func SetShowsExplicit(w PrefWriter, userID string, on bool) error {
 	return w.SetUserPreferenceForUser(userID, PrefShowExplicit, strconv.FormatBool(on))
+}
+
+type ctxKey struct{}
+
+// resolver resolves a request's audience at most once, on first use, so a
+// request that never reads a book list pays for no permission check or
+// preference read.
+type resolver struct {
+	once    sync.Once
+	resolve func() Audience
+	a       Audience
+}
+
+// WithResolver returns ctx carrying resolve, which FromContext calls at most
+// once. The web API's middleware installs it for every signed-in request.
+func WithResolver(ctx context.Context, resolve func() Audience) context.Context {
+	return context.WithValue(ctx, ctxKey{}, &resolver{resolve: resolve})
+}
+
+// HasResolver reports whether ctx carries a request's audience resolver.
+func HasResolver(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	r, ok := ctx.Value(ctxKey{}).(*resolver)
+	return ok && r != nil && r.resolve != nil
+}
+
+// FromContext is the audience of the request ctx belongs to. A context with no
+// resolver is Clean: a path that was never told who is asking shows the
+// narrowest view, never the owner's.
+func FromContext(ctx context.Context) Audience {
+	if ctx == nil {
+		return Clean
+	}
+	r, ok := ctx.Value(ctxKey{}).(*resolver)
+	if !ok || r == nil || r.resolve == nil {
+		return Clean
+	}
+	r.once.Do(func() { r.a = r.resolve() })
+	return r.a
 }

@@ -263,6 +263,22 @@ type ListFilters struct {
 	// eligible" and correctly yields an empty page with a count of 0. Never
 	// test this with len() alone.
 	RestrictToIDs map[string]struct{}
+	// ExcludeHiddenFromOthers and ExcludeExplicit narrow the result to what the
+	// caller's audience may see (internal/audience): books the owner hid from
+	// others, and books flagged explicit. Set by the HTTP layer from the
+	// caller; both false (every internal caller) filters nothing. Either one
+	// makes the query heavy, so it reaches the store's filtered walk and the
+	// post-filter below, and the page and its count agree.
+	ExcludeHiddenFromOthers bool `json:",omitempty"`
+	ExcludeExplicit         bool `json:",omitempty"`
+}
+
+// audienceDrops reports whether f's audience flags remove b.
+func (f ListFilters) audienceDrops(b *database.Book) bool {
+	if f.ExcludeHiddenFromOthers && b.HiddenFromOthers {
+		return true
+	}
+	return f.ExcludeExplicit && b.Explicit != nil && *b.Explicit
 }
 
 // UpdateAudiobookRequest represents parameters for updating an audiobook

@@ -32,6 +32,9 @@ import {
 } from '@mui/icons-material';
 import { ColumnChooser } from '../audiobooks/ColumnChooser';
 import { BatchToolbar } from '../BatchToolbar';
+import { BookAudienceMenu } from '../audiobooks/BookAudienceMenu';
+import { ShowExplicitSwitch } from './ShowExplicitSwitch';
+import { useContentPreferences } from '../../hooks/useContentPreferences';
 import { useToast } from '../toast/ToastProvider';
 import type { Audiobook } from '../../types';
 import * as api from '../../services/api';
@@ -103,6 +106,8 @@ interface LibraryToolbarProps {
   onPurgeOpen: () => void;
   onStorageDrawerClose: () => void;
   navigate: (path: string) => void;
+  /** Reloads the list after a visibility or explicit-content change. */
+  onAudienceChanged?: () => void;
 }
 
 export const LibraryToolbar = ({
@@ -157,7 +162,9 @@ export const LibraryToolbar = ({
   onPurgeOpen,
   onStorageDrawerClose,
   navigate,
+  onAudienceChanged,
 }: LibraryToolbarProps) => {
+  const seesEverything = useContentPreferences().prefs?.sees_everything ?? false;
   const [presetsMenuAnchor, setPresetsMenuAnchor] = useState<null | HTMLElement>(null);
   const [rescanMenuAnchor, setRescanMenuAnchor] = useState<null | HTMLElement>(null);
   const presetsMenuOpen = Boolean(presetsMenuAnchor);
@@ -214,6 +221,14 @@ export const LibraryToolbar = ({
             selectedHasDeleted={selectedHasDeleted}
             selectedHasImport={selectedHasImport}
             selectedAudiobooksLength={selectedAudiobooks.length}
+            extraActions={
+              seesEverything ? (
+                <BookAudienceMenu
+                  bookIds={selectedAudiobooks.map((b) => b.id)}
+                  onChanged={onAudienceChanged}
+                />
+              ) : null
+            }
           />
         ) : (
           /* Library actions mode */
@@ -228,6 +243,7 @@ export const LibraryToolbar = ({
             <Typography variant="h6" sx={{ mr: 1 }}>
               Library
             </Typography>
+            <ShowExplicitSwitch onChanged={onAudienceChanged} />
             <Button
               startIcon={<UploadIcon />}
               onClick={onManualImport}

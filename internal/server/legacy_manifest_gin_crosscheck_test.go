@@ -96,6 +96,11 @@ var nonGateElements = []string{
 	"internal/server.(*Server).endStreamsOnShutdown.func1",
 	"internal/server/handlers/fpworker.(*Handler).flagGuard-fm",
 	"internal/server/handlers/fpworker.bodyCap",
+	// Places the caller's audience on the context and answers 404 for a book
+	// that audience may not see (hidden from others, or explicit without the
+	// opt-in). Not a permission gate: every route's own requirement still runs
+	// after it, and it never admits what that requirement refuses.
+	"internal/server.newAudienceMiddleware.func1",
 }
 
 // isNonGate reports whether name is in nonGateElements.
