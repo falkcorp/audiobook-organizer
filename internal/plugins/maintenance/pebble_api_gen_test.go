@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (798). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (794). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -573,7 +573,6 @@ type pebbleAPI interface {
 	MetadataCacheChangedSince(gen uint64) ([]string, uint64, bool)
 	MetadataCacheGeneration() uint64
 	MigrateBookSigToSidecar(id string, dryRun bool) (database.BookSigMigrateOutcome, error)
-	MigrateOpsV2ToV3(batchSize int, progress func(done int, total int)) (rep database.OpsV3MigrationReport, err error)
 	MintAuthor(name string) (*database.Author, bool, error)
 	MintOrGetSyncFileID(bookID string, fileID string) (string, error)
 	MintOrGetSyncFileIDs(bookID string, fileIDs []string) (map[string]string, error)
@@ -661,7 +660,6 @@ type pebbleAPI interface {
 	RenameSeriesIf(id int, expectCurrent string, newName string) error
 	RenameSeriesIfCurrent(id int, expectCurrent string, newName string) error
 	RepairBookHashIndex(ctx context.Context, progress database.BookHashIndexProgress) (database.BookHashIndexReport, error)
-	RepairJunctionBookIDs() (res database.JunctionBookIDRepair, err error)
 	RepairOpsV2MissingCompletedAt() (repaired int, err error)
 	ReparseBookFileIntro(bookID string, fileID string, decide func(database.IntroReparseRow) (*database.IntroParse, bool)) (database.IntroReparseOutcome, error)
 	ReplaceBookAuthorsInMemDB(bookID string, authors []database.BookAuthor)
@@ -752,10 +750,8 @@ type pebbleAPI interface {
 	SetUserPreferenceForUser(userID string, key string, value string) error
 	SetUserStatus(userID string, status string) (*database.User, error)
 	SetWindowIndexBuilt() error
-	StripLegacyPlanRows() (database.LegacyPlanStrip, error)
 	SuperviseIdentIndex(ctx context.Context)
 	SweepBookFileSegDrop(ctx context.Context, dryRun bool, batchSize int, progress func(rewrite int, total int)) (database.SweepBookFileSegDropResult, error)
-	SweepHollowOperationsV2() (n int, err error)
 	SyncAliasUseSeedCutoff(now time.Time) (time.Time, error)
 	TombstoneExternalID(source string, externalID string) error
 	TouchAPIKeyLastUsed(id string, at time.Time, ip string) error
