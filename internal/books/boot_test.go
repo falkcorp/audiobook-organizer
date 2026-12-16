@@ -4,7 +4,6 @@
 package books
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,29 +32,6 @@ func bootFails(t *testing.T, mod *booksModule, opts app.Options) error {
 	assert.Nil(t, mod.srv.Load(), "a failed settings boot built the server")
 	assert.Nil(t, database.GetGlobalStore(), "a failed boot left the global store set")
 	return err
-}
-
-// Each settings-boot step is Fatal, as it was in serve (startup.Table): a
-// failure stops app.New before the server is built, so nothing serves on
-// defaults.
-func TestSettingsBoot_StepFailuresAreFatal(t *testing.T) {
-	for _, tc := range []struct {
-		name, want string
-		breakStep  func()
-	}{
-		{"initEncryption", "failed to initialize encryption", func() {
-			initEncryption = func(string, ...string) error { return errors.New("Joker swapped the key") }
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			mod, opts, _ := composedOptions(t, false, "", nil, nil)
-			origEnc := initEncryption
-			t.Cleanup(func() { initEncryption = origEnc })
-			tc.breakStep()
-			err := bootFails(t, mod, opts)
-			assert.Contains(t, err.Error(), tc.want)
-		})
-	}
 }
 
 // The manifest's legacy prefixes are fixed from the environment before the
@@ -134,8 +110,8 @@ func TestSettingsBoot_ABSMisconfiguredRefusesChild(t *testing.T) {
 }
 
 // Options hands core HEAD's database path, made absolute, the state
-// directory ABO resolved, and the state-file table naming HEAD's key where
-// InitEncryption reads it and the gap-fill file beside the database.
+// directory ABO resolved, and the state-file table naming the gap-fill file
+// beside the database (HEAD's key left it in R3).
 func TestOptions_StorageInputs(t *testing.T) {
 	db := filepath.Join(tempDir(t), "books.pebble")
 	withConfig(t, config.Config{DatabaseType: "pebble", DatabasePath: db})
@@ -150,7 +126,6 @@ func TestOptions_StorageInputs(t *testing.T) {
 	assert.Equal(t, db, mod.(*booksModule).dbPath)
 	assert.Equal(t, stateDir, opts.StateDir)
 	assert.Equal(t, []storage.StateFile{
-		{Label: "encryption_key", Path: database.EncryptionKeyPath(stateDir)},
 		{Label: "gap_fill", Path: filepath.Join(filepath.Dir(db), "config.yaml")},
 	}, opts.StorageStateFiles)
 	m := mod.(*booksModule)

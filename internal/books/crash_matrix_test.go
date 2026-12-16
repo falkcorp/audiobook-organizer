@@ -248,7 +248,7 @@ func aboStorageBuild(f crashmatrix.Fixture) func(testing.TB, *crashmatrix.Inject
 		_, err := inj.New(context.Background(), app.Options{
 			AppID:             AppID,
 			Logger:            slog.New(slog.DiscardHandler),
-			StorageStateFiles: StateFiles(f.StateDir, f.DBDir),
+			StorageStateFiles: StateFiles(f.DBDir),
 		}, booksStorage{})
 		return err
 	}

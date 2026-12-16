@@ -106,9 +106,7 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 //     after core's own check, when neither stopped;
 //   - what needs the store or the host, which config check cannot judge at all:
 //     errABSFlagDrift (the stored ABS setting against the operator's), an unusable
-//     state directory (found when core opens it), initEncryption (the key file
-//     in it), guardAgainstKeyRegeneration (the key file against the store) and
-//     refuseUnmarkedStore (the opened store's spec, Register's check);
+//     state directory (found when core opens it) and refuseUnmarkedStore (the opened store's spec, Register's check);
 //   - what Register judges over the effective settings, stored values included,
 //     which config check has only the operator layers of: errABSMisconfigured
 //     (server.ValidateABSConfig: the ABS API enabled with a missing or too-short

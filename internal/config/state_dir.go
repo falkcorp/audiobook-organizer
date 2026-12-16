@@ -17,9 +17,9 @@ import (
 // containers can put these files somewhere writable; it is NOT a user-facing
 // setting and is deliberately absent from Settings > Paths.
 //
-// Why not a config setting: this directory holds .encryption_key, and changing
-// where that file is looked for WITHOUT moving the file destroys secrets (see
-// DefaultSecureStateDir). A value stored in the database would be read from the
+// Why not a config setting: this directory holds core's keyring
+// (secrets.keyring), and changing where it is looked for WITHOUT moving the
+// file destroys secrets (see DefaultSecureStateDir). A value stored in the database would be read from the
 // very database whose secrets it governs, and a text box in the UI would let
 // someone trigger that with one keystroke and no way to move the file.
 //
@@ -45,18 +45,17 @@ const SecureStateDirEnv = "ABO_CORE_PATHS_STATE_DIR"
 // A constant fixes that permanently: the databases can move between pools as
 // often as they like and the operator-facing paths never change.
 //
-// THE HAZARD, if this value is ever changed: database.InitEncryption generates
-// a NEW key when it cannot read one, and every secret stored under the old key
-// becomes unreadable (the cutover reads them with this key). So repointing this
-// directory without physically moving .encryption_key silently destroys
-// secrets. InitEncryption takes fallback directories for exactly this reason;
-// see its doc comment before touching this.
+// THE HAZARD, if this value is ever changed: core's keyring lives here
+// (core.paths.state_dir), and repointing the directory without physically
+// moving secrets.keyring loses every secret sealed under it. (HEAD's
+// .encryption_key lived here too; R3 retired it, see books'
+// legacy-file-cleanup.)
 //
 // Linux-only by construction. Making it platform-aware (~/Library/Application
 // Support on macOS, %LOCALAPPDATA% on Windows) is filed in todo.d.
 const DefaultSecureStateDir = "/var/lib/audiobook-organizer"
 
-// SecureStateDir returns the directory holding the encryption key, the
+// SecureStateDir returns the directory holding the keyring, the
 // bootstrap token and the startup read-only key.
 //
 // It returns the directory EnsureSecureStateDir actually resolved, if that has
