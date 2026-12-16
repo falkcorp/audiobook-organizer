@@ -19,8 +19,8 @@ import (
 // (ROUTER_BASE_PATH=/audiobookshelf), which its docs and bookmarks commonly
 // use. They were client routes before the F9 shell flip (web
 // utils/absRedirects.ts); the shell has no place for an app's top-level
-// redirect, so the UI handler's page middleware answers them. These are not
-// ABO's own former page paths, which are never redirected (D13).
+// redirect, so the UI handler's page middleware answers them. ABO's own
+// former page paths are redirected too (ui_redirects.go).
 var absRedirects = map[string]string{
 	"/config":                         "/settings",
 	"/config/api-keys":                "/settings/books.api-keys",
@@ -43,7 +43,7 @@ func absRedirectTarget(p string) (string, bool) {
 // uiOptions are books' contributions to the kernel's ui.Handler (07 §7.6.3):
 //
 //   - PageMiddleware, on index.html responses (page loads) only: the ABS
-//     web-client redirects, then the Cloudflare service-token recovery
+//     web-client redirects and the former page addresses, then the Cloudflare service-token recovery
 //     (server.UIPageMiddleware). The server is built in Register, after
 //     Options returns, so the middleware reads m.srv per request and passes
 //     through until it is set (FE4-5);
@@ -55,6 +55,10 @@ func (m *booksModule) uiOptions() ui.AppOptions {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodGet || r.Method == http.MethodHead {
 					if to, ok := absRedirectTarget(r.URL.Path); ok {
+						http.Redirect(w, r, to, http.StatusFound)
+						return
+					}
+					if to, ok := formerPageTarget(r.URL.Path, r.URL.RawQuery); ok {
 						http.Redirect(w, r, to, http.StatusFound)
 						return
 					}
