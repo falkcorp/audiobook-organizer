@@ -19,7 +19,7 @@ only, changelog and TODO go through `changelog.d/` and `todo.d/` fragments, the
 concurrency rule). Re-verify every file and line named below with `grep`
 before editing: line numbers drift. Prod evidence comes from the 2026-12-16 log
 inventory (journal 2026-12-02 to 2026-12-16, 5.9M lines): the summary is
-`/mnt/project-files/log-inventory/2026-12-16-prod-log-inventory.md`, the full
+[`INVENTORY.md`](INVENTORY.md) in this folder, the full
 per-group file is on the owner's Mac at
 `/Users/owner/repos/ai/log-inventory-2026-12-16.md`.
 
