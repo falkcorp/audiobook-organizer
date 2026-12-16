@@ -7,7 +7,7 @@
 
 ## ⛔ START HERE (do this first, exactly)
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/pc-metadata-fetch-ids-fastpath" -b agent/pc-metadata-fetch-ids-fastpath origin/main
 cd "$REPO/.worktrees/pc-metadata-fetch-ids-fastpath"
@@ -121,7 +121,7 @@ At authoring time:
 ## How to test
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/pc-metadata-fetch-ids-fastpath
+cd /path/to/audiobook-organizer/.worktrees/pc-metadata-fetch-ids-fastpath
 go build ./...
 go test ./internal/server/... -run TestRunBulkMetadataFetchForBookIDs -v -count=1
 go test ./internal/server/... -count=1

@@ -26,7 +26,7 @@ F6a).
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add ../aorg-storage-a2-db-census -b feat/storage-a2-db-census origin/main
 cd ../aorg-storage-a2-db-census

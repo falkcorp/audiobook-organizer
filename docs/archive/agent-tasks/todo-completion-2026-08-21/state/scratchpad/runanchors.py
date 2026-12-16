@@ -1,5 +1,5 @@
 import json,subprocess,sys
-REPO="/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer"
+REPO="/path/to/audiobook-organizer"
 sel=json.load(open('g9-tasks.json'))
 out={}
 for t in sel:

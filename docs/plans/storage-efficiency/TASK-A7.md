@@ -49,7 +49,7 @@ should move:
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git log --oneline origin/main | grep -m3 -iE 'pebble engine metrics|db-health|storage_format'   # expect A1, A3, A4; if any is missing, stop
 git worktree add ../aorg-storage-a7-pebble-env-settings -b feat/storage-a7-pebble-env-settings origin/main

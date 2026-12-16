@@ -13,7 +13,7 @@ Source: `TODO.md` line 10366 as of commit 46628240 (later edits shift lines) —
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/itunes-064-add-a-part-disc-chapter-track-filename-parser-so" -b agent/itunes-064-add-a-part-disc-chapter-track-filename-parser-so origin/main
 cd "$REPO/.worktrees/itunes-064-add-a-part-disc-chapter-track-filename-parser-so"

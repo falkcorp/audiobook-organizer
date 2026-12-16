@@ -29,19 +29,19 @@ The test script validates that the audiobook-organizer can:
 
 ```bash
 cd ~/repos/audiobook-organizer
-./scripts/test-organize-import.py /Users/jdfalk/repos/scratch/file-list-books
+./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books
 ```
 
 ### Test with a limited number of files
 
 ```bash
-./scripts/test-organize-import.py /Users/jdfalk/repos/scratch/file-list-books --limit 1000
+./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books --limit 1000
 ```
 
 ### Customize output and samples
 
 ```bash
-./scripts/test-organize-import.py /Users/jdfalk/repos/scratch/file-list-books \
+./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books \
   --output my-report.json \
   --sample 20
 ```
@@ -167,9 +167,9 @@ The script identifies these common problems:
 ## Example Session
 
 ```bash
-$ ./scripts/test-organize-import.py /Users/jdfalk/repos/scratch/file-list-books --limit 5000
+$ ./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books --limit 5000
 
-Reading file list from: /Users/jdfalk/repos/scratch/file-list-books
+Reading file list from: /Users/owner/repos/scratch/file-list-books
 Processing 5,000 files...
   Processed 1,000 files...
   Processed 2,000 files...

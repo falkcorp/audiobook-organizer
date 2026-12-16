@@ -66,7 +66,7 @@ body.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git log --oneline origin/main | grep -m1 -i 'storage_format'   # must print A4's commit; if not, stop
 git worktree add ../aorg-storage-a9-deploy-cutover -b feat/storage-a9-deploy-cutover origin/main

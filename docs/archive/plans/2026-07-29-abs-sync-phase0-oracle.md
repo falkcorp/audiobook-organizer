@@ -15,7 +15,7 @@
 
 - **File version headers are MANDATORY on every file created or modified.** Go files use `// file:`, `// version:`, `// guid:`, `// last-edited:` before `package`. All other file types use the `<!-- ... -->` form. Bump `version:` and `last-edited:` on every change. Generate GUIDs with `uuidgen | tr '[:upper:]' '[:lower:]'`.
 - **Conventional commits**: `type(scope): description`. Types: feat, fix, refactor, test, docs, chore, perf, ci.
-- **Never commit to main.** All work happens in the worktree at `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-abs-sync` on branch `feat/abs-sync-spec` (or a child branch). PR-based merges, rebase/FF only.
+- **Never commit to main.** All work happens in the worktree at `/path/to/audiobook-organizer-abs-sync` on branch `feat/abs-sync-spec` (or a child branch). PR-based merges, rebase/FF only.
 - **Go module path** is `github.com/falkcorp/audiobook-organizer` (NOT `jdfalk/`). Import accordingly.
 - **Add a changelog fragment** under `changelog.d/` for the phase (CI check `changelog-check.yml` requires one per PR). Do **not** hand-edit `CHANGELOG.md`.
 - **Do not add Go dependencies in this phase.** The differ and normalizer use only the standard library.
@@ -60,7 +60,7 @@
 
 Run:
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-abs-sync
+cd /path/to/audiobook-organizer-abs-sync
 ls testdata/audio/librivox/odyssey_butler_librivox/
 ffprobe -v error -show_chapters -print_format json \
   testdata/audio/librivox/odyssey_butler_librivox/odyssey_complete.m4b | head -20
@@ -1149,7 +1149,7 @@ if __name__ == "__main__":
 
 Run:
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-abs-sync
+cd /path/to/audiobook-organizer-abs-sync
 python3 -m pip install --quiet requests
 python3 scripts/abs_capture_fixtures.py
 ```

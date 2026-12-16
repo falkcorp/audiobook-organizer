@@ -13,7 +13,7 @@ Source: `TODO.md` line 642 as of commit 46628240 (later edits shift lines) — r
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-067-extend-the-repoint-repair-to-recover-bookfile-ro" -b agent/maintenance-067-extend-the-repoint-repair-to-recover-bookfile-ro origin/main
 cd "$REPO/.worktrees/maintenance-067-extend-the-repoint-repair-to-recover-bookfile-ro"

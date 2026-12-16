@@ -23,11 +23,11 @@
 ## 0. Worktree setup (mandatory — CLAUDE.md worktree discipline)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git worktree list                       # confirm you are NOT about to edit main
 git fetch origin main
 git worktree add .worktrees/dupmatch -b feat/duplicate-detect-version-group origin/main
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/dupmatch
+cd /path/to/audiobook-organizer/.worktrees/dupmatch
 ```
 
 Every path below is relative to that worktree root. Every file created or modified needs
@@ -346,7 +346,7 @@ staticcheck finding as yours.
 ## Full verification suite (run before opening any PR)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/dupmatch
+cd /path/to/audiobook-organizer/.worktrees/dupmatch
 
 go build ./...
 go vet ./internal/dupmatch/... ./internal/plugins/maintenance/...
@@ -369,7 +369,7 @@ Deploy from the **main checkout** — `Makefile.local`'s `LOCAL_ROOT` is hardcod
 deploying from a worktree ships main's binary:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git pull --ff-only        # required: server-side merges must be local before deploy
 make deploy
 ```
@@ -379,7 +379,7 @@ Get an API key with the `server-bootstrap` skill (writes `.claude/.api-token`), 
 ### Gate run A — histogram only, whole library
 
 ```bash
-TOKEN=$(cat /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.claude/.api-token)
+TOKEN=$(cat /path/to/audiobook-organizer/.claude/.api-token)
 curl -sS -X POST https://<server>:8484/api/v1/operations/v2 \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"def_id":"maintenance.detect-redundant-copies",

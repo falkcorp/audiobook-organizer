@@ -19,7 +19,7 @@
 echo "=== SCENARIO A: LARGE LIBRARY ==="
 
 # Count audio files across library + import paths
-find /Users/jdfalk/ao-library -type f \( -name "*.m4b" -o -name "*.mp3" \) | wc -l
+find /Users/owner/ao-library -type f \( -name "*.m4b" -o -name "*.mp3" \) | wc -l
 
 # Trigger force scan
 SCAN_OP=$(curl -s -X POST "http://localhost:8888/api/v1/operations/scan?force_update=true" | jq -r '.operation_id')

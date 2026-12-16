@@ -1473,6 +1473,19 @@ jobs:
       - name: Lint TODO.md for leaked fragment headers
         run: python3 scripts/assemble_todo.py --lint
 
+  # Public repo: fail on private host names, owner home paths, the owner's
+  # email and internal 172.16 addresses anywhere in the tree (2026-12-16).
+  private-info-guard:
+    name: Private Info Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Scan tracked files for private hosts, paths and IPs
+        run: python3 scripts/check_private_info.py
+
   # Project-specific: the short Go suite, in four shards (07-C3, 2026-10-09).
   #
   # Before this, the same `go test -short -race ./...` ran twice on every PR:

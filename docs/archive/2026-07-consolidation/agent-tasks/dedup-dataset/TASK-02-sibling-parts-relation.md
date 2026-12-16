@@ -9,7 +9,7 @@
 
 ## ⛔ START HERE (do this first, exactly)
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dd-sibling-parts-relation" -b agent/dd-sibling-parts-relation origin/main
 cd "$REPO/.worktrees/dd-sibling-parts-relation"

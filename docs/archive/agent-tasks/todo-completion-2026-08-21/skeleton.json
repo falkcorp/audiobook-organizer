@@ -3,7 +3,7 @@
   "docs_root": "docs",
   "gate_cmd": "go build ./... && go vet ./... && go test ./<changed-pkgs>/... -count=1 (make ci is RED on main \u2014 never the gate)",
   "default_branch": "main",
-  "repo_abs_path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer",
+  "repo_abs_path": "/path/to/audiobook-organizer",
   "commit_trailer": "Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
  },
  "tasks": [
@@ -7479,7 +7479,7 @@
    "verified_anchors": [
     {
      "claim": "TASK-074 is about the Unknown-Author placeholder, unrelated to book_file bytes",
-     "grep_cmd": "grep -n \"book_file\\|bytes on disk\\|no bytes\" \"/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md\"",
+     "grep_cmd": "grep -n \"book_file\\|bytes on disk\\|no bytes\" \"/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md\"",
      "expect": "0 hits"
     },
     {

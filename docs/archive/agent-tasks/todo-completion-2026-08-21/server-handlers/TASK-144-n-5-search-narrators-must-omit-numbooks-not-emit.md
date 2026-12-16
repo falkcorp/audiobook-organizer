@@ -13,7 +13,7 @@ Source: `TODO.md` line 53 as of commit 46628240 (later edits shift lines) — re
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-handlers-144-n-5-search-narrators-must-omit-numbooks-not-emit" -b agent/server-handlers-144-n-5-search-narrators-must-omit-numbooks-not-emit origin/main
 cd "$REPO/.worktrees/server-handlers-144-n-5-search-narrators-must-omit-numbooks-not-emit"

@@ -1,6 +1,6 @@
 # Scout instructions (read-only — you NEVER edit repo files)
 
-Repo: /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer  (branch main, HEAD 8f6d0d99). Go backend + React/TS frontend (web/).
+Repo: /path/to/audiobook-organizer  (branch main, HEAD 8f6d0d99). Go backend + React/TS frontend (web/).
 You are a read-only repo scout. Your scope file lists TODO.md items (each `## ITEM L<line>` header gives the TODO.md line number; the body text follows).
 For EVERY item in your scope, investigate the codebase at HEAD and produce one JSON object. Write the array of objects to the OUTPUT path given in your prompt (use the Write tool). Return only a 5-line text summary (counts per verdict). Do not return the JSON in chat.
 

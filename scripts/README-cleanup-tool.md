@@ -106,7 +106,7 @@ Archived/outdated repositories found: 3
 Repositories removed: 0
 Repositories skipped: 15
 Errors encountered: 0
-Log file: /Users/jdfalk/logs/repo-cleanup-20250810_153045.log
+Log file: /Users/owner/logs/repo-cleanup-20250810_153045.log
 
 ⚠️  This was a DRY RUN - no changes were made
 ```

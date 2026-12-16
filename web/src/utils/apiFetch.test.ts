@@ -39,14 +39,14 @@ describe('apiFetch auth-redirect detection', () => {
   it('throws when the response was redirected to a different origin', async () => {
     global.fetch = vi.fn().mockResolvedValue(
       makeResponse({
-        url: 'https://jdfalk.cloudflareaccess.com/cdn-cgi/access/login/books.jdfalk.com',
+        url: 'https://example.cloudflareaccess.com/cdn-cgi/access/login/books.example.com',
         redirected: true,
         contentType: 'text/html; charset=UTF-8',
       })
     );
 
     await expect(
-      apiFetch('https://books.jdfalk.com/api/v1/audiobooks/metadata/batch-apply-cached', {
+      apiFetch('https://books.example.com/api/v1/audiobooks/metadata/batch-apply-cached', {
         method: 'POST',
         body: '{}',
       })
@@ -58,25 +58,25 @@ describe('apiFetch auth-redirect detection', () => {
     // response whose `redirected` flag never got set.
     global.fetch = vi.fn().mockResolvedValue(
       makeResponse({
-        url: 'https://books.jdfalk.com/api/v1/audiobooks',
+        url: 'https://books.example.com/api/v1/audiobooks',
         redirected: false,
         contentType: 'text/html',
       })
     );
 
-    const err = await apiFetch('https://books.jdfalk.com/api/v1/audiobooks').catch((e) => e);
+    const err = await apiFetch('https://books.example.com/api/v1/audiobooks').catch((e) => e);
     expect(isAuthRedirectError(err)).toBe(true);
   });
 
   it('passes a normal JSON API response through untouched', async () => {
     const ok = makeResponse({
-      url: 'https://books.jdfalk.com/api/v1/audiobooks',
+      url: 'https://books.example.com/api/v1/audiobooks',
       redirected: false,
       contentType: 'application/json',
     });
     global.fetch = vi.fn().mockResolvedValue(ok);
 
-    const response = await apiFetch('https://books.jdfalk.com/api/v1/audiobooks');
+    const response = await apiFetch('https://books.example.com/api/v1/audiobooks');
     expect(response).toBe(ok);
     expect(response.status).toBe(200);
   });
@@ -84,14 +84,14 @@ describe('apiFetch auth-redirect detection', () => {
   it('does not misfire on a same-origin redirect to a JSON response', async () => {
     global.fetch = vi.fn().mockResolvedValue(
       makeResponse({
-        url: 'https://books.jdfalk.com/api/v1/audiobooks/123',
+        url: 'https://books.example.com/api/v1/audiobooks/123',
         redirected: true,
         contentType: 'application/json',
       })
     );
 
     await expect(
-      apiFetch('https://books.jdfalk.com/api/v1/audiobooks/123')
+      apiFetch('https://books.example.com/api/v1/audiobooks/123')
     ).resolves.toBeDefined();
   });
 
@@ -104,7 +104,7 @@ describe('apiFetch auth-redirect detection', () => {
       });
       global.fetch = vi.fn().mockResolvedValue(res);
 
-      const response = await apiFetch('https://books.jdfalk.com/api/v1/audiobooks');
+      const response = await apiFetch('https://books.example.com/api/v1/audiobooks');
       expect(response).toBe(res);
       expect(response.ok).toBe(false);
       expect(response.status).toBe(status);
@@ -115,7 +115,7 @@ describe('apiFetch auth-redirect detection', () => {
     global.fetch = vi.fn().mockResolvedValue(
       new Response('<html>login</html>', { status: 200, headers: { 'Content-Type': 'text/html' } })
     );
-    await expect(apiFetch('https://books.jdfalk.com/api/v1/audiobooks')).rejects.toBeInstanceOf(
+    await expect(apiFetch('https://books.example.com/api/v1/audiobooks')).rejects.toBeInstanceOf(
       ApiAuthRedirectError
     );
   });

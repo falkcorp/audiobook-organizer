@@ -22,7 +22,7 @@ The script:
 ## Quick Start (One Command)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 
 # Run the complete demo recording
 bash scripts/run_demo_recording.sh
@@ -88,7 +88,7 @@ demo_recordings/
 ### Change Output Directory
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 OUTPUT_DIR=/custom/path bash scripts/run_demo_recording.sh
 ```
 
@@ -190,7 +190,7 @@ lsof -i :8484
 
 ```bash
 # Install Playwright dependency
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 npm install --save-dev playwright axios
 ```
 

@@ -128,7 +128,7 @@ primary_domain_guess: (unresolved) | all_domains_guess: (unresolved)
 
 - [ ] 🏷️ **"Browse by Tag" surfaces internal bookkeeping tags and formats them
       badly.** Owner report 2026-08-10 with a screenshot of the Library page on
-      mobile (`books.jdfalk.com`, "Browse by Tag (149)"). The widget is *almost*
+      mobile (`books.example.com`, "Browse by Tag (149)"). The widget is *almost*
       right; every problem below is presentation, not tagging.
 
       Observed, top five chips in order:

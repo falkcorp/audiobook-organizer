@@ -22,19 +22,19 @@ files lack embedded metadata tags.
 
 ```bash
 cd ~/repos/audiobook-organizer
-./scripts/test-organize-import-v3.py /Users/jdfalk/repos/scratch/file-list-books --limit 20000
+./scripts/test-organize-import-v3.py /Users/owner/repos/scratch/file-list-books --limit 20000
 ```
 
 ### Test with full file list (~187k files)
 
 ```bash
-./scripts/test-organize-import-v3.py /Users/jdfalk/repos/scratch/file-list-books
+./scripts/test-organize-import-v3.py /Users/owner/repos/scratch/file-list-books
 ```
 
 ### Quick test with fewer files
 
 ```bash
-./scripts/test-organize-import-v3.py /Users/jdfalk/repos/scratch/file-list-books --limit 10000
+./scripts/test-organize-import-v3.py /Users/owner/repos/scratch/file-list-books --limit 10000
 ```
 
 ## Version 2 Script (Path-based grouping)
@@ -43,7 +43,7 @@ The V2 script groups files by book and detects duplicates, but uses
 directory/filename parsing instead of reading tags.
 
 ```bash
-./scripts/test-organize-import-v2.py /Users/jdfalk/repos/scratch/file-list-books --limit 20000
+./scripts/test-organize-import-v2.py /Users/owner/repos/scratch/file-list-books --limit 20000
 ```
 
 ## Version 1 Script (File-by-file analysis)
@@ -52,7 +52,7 @@ The V1 script processes each file individually (useful for detailed file-level
 analysis).
 
 ```bash
-./scripts/test-organize-import.py /Users/jdfalk/repos/scratch/file-list-books --limit 1000
+./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books --limit 1000
 ```
 
 ## What You'll Get (V2 Script)

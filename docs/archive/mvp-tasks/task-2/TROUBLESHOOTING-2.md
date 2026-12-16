@@ -98,5 +98,5 @@ rm -f /tmp/task-2-lock-*.txt /tmp/task-2-state-*.json
 
 ---
 
-**If unresolved:** capture logs (`/Users/jdfalk/ao-library/logs`) and escalate
+**If unresolved:** capture logs (`/Users/owner/ao-library/logs`) and escalate
 to code review. Return to `TASK-2-CORE-TESTING.md` after fixes.

@@ -66,7 +66,7 @@ store). They must keep working on a store the guard refuses.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 gh pr view 3704 --json state -q .state   # must print MERGED; if not, stop
 git worktree add ../aorg-storage-a4-format-stamp -b feat/storage-a4-format-stamp origin/main

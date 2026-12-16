@@ -12,7 +12,7 @@ This task is **read-only / analysis** — it produces a short findings doc, not 
 changes. Still work in a worktree so the findings doc can be committed:
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/di-investigate" -b agent/di-investigate origin/main
 cd "$REPO/.worktrees/di-investigate"

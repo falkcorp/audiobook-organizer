@@ -59,7 +59,7 @@ Process (from CLAUDE.md):
 - CHANGELOG.md and new TODO items come from HEADERLESS fragments in changelog.d/ and todo.d/ (CI requires a changelog fragment per PR)
 - Every other file keeps a `file`/`guid` header; no `version` or `last-edited` line, ever
 - Whole-library loops need a bounded worker pool (RunItems with Concurrency set, or errgroup+SetLimit)
-- CI: Woodpecker (coke.jdfalk.com) is manual-only (`make ci-woodpecker`); the interface-width ratchet, errcheck ratchet, coverage floor and memory-leak scan run ONLY on GitHub (ci.yml / memory-leak-scan.yml) — a green Woodpecker run is not the full gate
+- CI: Woodpecker (coke.example.com) is manual-only (`make ci-woodpecker`); the interface-width ratchet, errcheck ratchet, coverage floor and memory-leak scan run ONLY on GitHub (ci.yml / memory-leak-scan.yml) — a green Woodpecker run is not the full gate
 
 Key constraints:
 - UpdateBook / UpdateBookFile are FULL replacement — use ModifyBook / ModifyBookFile closures, never a partial struct

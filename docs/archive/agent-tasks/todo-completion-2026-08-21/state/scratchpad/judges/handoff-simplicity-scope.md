@@ -81,7 +81,7 @@ upside, not a gap.
 ## How to resume
 
 ```bash
-P=/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad
+P=/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad
 # tasks table I built (id | ws | wave | tier | effort | rc | deps | todo_line | title + files)
 cat $P/tasks-table.txt
 # findings so far

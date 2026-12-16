@@ -48,7 +48,7 @@ measured numbers for both a 24 h and a 90 d window in the report.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 gh pr view 3704 --json state -q .state   # must print MERGED; if not, stop
 git worktree add ../aorg-storage-a5-timeline-index -b perf/storage-a5-timeline-index origin/main

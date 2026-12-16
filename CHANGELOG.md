@@ -11496,7 +11496,7 @@ The covered count is an upper bound: `cat_author:name:` keys also exist for co-a
 
 - Cleared the nine `errcheck` findings that had slipped onto main: child mode now reports a failed store close after a settings-load failure, the OTel AI instruments log constructor errors instead of blanking them, `replyFailureReason` uses `errors.As`, and the CLI tag-write backup logs a failed pre-write stat.
 
-- Woodpecker: the five heavy workflows (`test-database`, `test-server-scanner`, `test-rest`, `test-fixtures`, `checks-build`) are labelled `heavy: "true"` instead of `host: u1`, so either U1 or llm1 (both carry `heavy=true`) can take them; the server picks whichever has a free slot, effectively at random. `checks-lint` stays on `host=u0`. The hard-coded `/tank/ci/cache` paths are replaced by `scripts/ci/cache_env.sh`, sourced at the start of each step, which uses `/tank/ci/cache` on U1 and `/Users/jdfalk/ci/cache` on llm1 for the Go module, Go build and npm caches; `checks-build` puts `/tank/ci/tools/node` on PATH only where it exists. `docs/ci/woodpecker.md` describes the new placement. `scripts/ci/go_test_shards.py` now defaults `--jobs` to the lesser of the shard count and the CPU count.
+- Woodpecker: the five heavy workflows (`test-database`, `test-server-scanner`, `test-rest`, `test-fixtures`, `checks-build`) are labelled `heavy: "true"` instead of `host: u1`, so either U1 or llm1 (both carry `heavy=true`) can take them; the server picks whichever has a free slot, effectively at random. `checks-lint` stays on `host=u0`. The hard-coded `/tank/ci/cache` paths are replaced by `scripts/ci/cache_env.sh`, sourced at the start of each step, which uses `/tank/ci/cache` on U1 and `$HOME/ci/cache` on llm1 for the Go module, Go build and npm caches; `checks-build` puts `/tank/ci/tools/node` on PATH only where it exists. `docs/ci/woodpecker.md` describes the new placement. `scripts/ci/go_test_shards.py` now defaults `--jobs` to the lesser of the shard count and the CPU count.
 
 - Settings, Dedup section: AcoustID.org API key field (masked, saved on its own with a Save key button).
 - Review workspace Dedup menu, Maintenance group: new "Look up fingerprints online" command.
@@ -11893,7 +11893,7 @@ It covers:
 
 - the server on the prod host, listening on localhost only, with its data on
   the NVMe app-data area;
-- the GitHub OAuth app, with callback `https://coke.jdfalk.com/authorize`;
+- the GitHub OAuth app, with callback `https://coke.example.com/authorize`;
 - the Cloudflare tunnel and Access design: Access covers the whole hostname,
   a bypass exempts only `/api/hook`, and a WAF rule allows GitHub's hook IP
   ranges;
@@ -39494,7 +39494,7 @@ Also included, each with the silent-failure mode it prevents:
   the ordering constraint that relinking must precede transcription (195 of 204
   "untranscribed" review-queue members turned out to have no file at all).
 
-  The second records U1 (`unimatrixone`) as a prepared but unbuilt second Whisper
+  The second records U1 (`u1-host`) as a prepared but unbuilt second Whisper
   worker — 48 cores, 251 GB, **CPU-only**, Tdarr idle with an empty queue, uv and
   pip installed. It states plainly that CPU int8 is not a second GPU and must be
   benchmarked rather than assumed, and points it at the deadline-free tier where
@@ -45047,7 +45047,7 @@ Deferred by explicit gate (not shipped): `ai-responses-migration` (×5), dedup-d
 
 #### June 22, 2026 — fix hardcoded corpus path in mediainfo test (PR #1586)
 
-- **`fix(test)`** — `TestExtract_RealMP3File` used a hardcoded absolute path (`/Users/jdfalk/repos/.../`) that broke on any other machine. Replaced with `findRepoRootForMediainfo()` — an inline `go.mod` walk — so the test is portable. LFS already configured in `.gitattributes` (48 tracked audio files). Skip message now says "run git lfs pull to enable" instead of bare "not found".
+- **`fix(test)`** — `TestExtract_RealMP3File` used a hardcoded absolute path (`/Users/owner/repos/.../`) that broke on any other machine. Replaced with `findRepoRootForMediainfo()` — an inline `go.mod` walk — so the test is portable. LFS already configured in `.gitattributes` (48 tracked audio files). Skip message now says "run git lfs pull to enable" instead of bare "not found".
 ### Refactor
 
 #### June 22, 2026 — frontend page decomposition: BookDedup + Library (PR #1585)

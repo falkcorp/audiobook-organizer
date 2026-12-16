@@ -12,7 +12,7 @@ correctly by:
 2. Observing real-time progress events via SSE
 3. Validating that progress shows actual file counts (not 0/0)
 4. Confirming completion message separates library vs import counts
-5. Verifying progress is logged in `/Users/jdfalk/ao-library/logs/`
+5. Verifying progress is logged in `/Users/owner/ao-library/logs/`
 
 **Success Criteria:**
 
@@ -168,9 +168,9 @@ Replace `<OPERATION_ID>` with the ID from Phase 2.
 Initial events (pre-scan file counting):
 
 ```
-data: {"type":"progress","level":"info","message":"Starting scan of folder: /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T..."}
+data: {"type":"progress","level":"info","message":"Starting scan of folder: /Users/owner/ao-library/library","timestamp":"2025-12-06T..."}
 
-data: {"type":"progress","level":"info","message":"Full rescan: including library path /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T..."}
+data: {"type":"progress","level":"info","message":"Full rescan: including library path /Users/owner/ao-library/library","timestamp":"2025-12-06T..."}
 
 data: {"type":"progress","level":"info","message":"Scanning 2 total folders (1 import paths)","timestamp":"2025-12-06T..."}
 ```
@@ -178,7 +178,7 @@ data: {"type":"progress","level":"info","message":"Scanning 2 total folders (1 i
 Pre-scan file count events:
 
 ```
-data: {"type":"progress","level":"info","message":"Folder /Users/jdfalk/ao-library/library: Found 4 audiobook files","timestamp":"2025-12-06T..."}
+data: {"type":"progress","level":"info","message":"Folder /Users/owner/ao-library/library: Found 4 audiobook files","timestamp":"2025-12-06T..."}
 
 data: {"type":"progress","level":"info","message":"Total audiobook files across all folders: 4","timestamp":"2025-12-06T..."}
 ```
@@ -191,7 +191,7 @@ data: {"type":"progress","level":"info","message":"Total audiobook files across 
 Scanning events:
 
 ```
-data: {"type":"progress","level":"info","message":"Processing books in folder /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T..."}
+data: {"type":"progress","level":"info","message":"Processing books in folder /Users/owner/ao-library/library","timestamp":"2025-12-06T..."}
 
 data: {"type":"progress","level":"info","message":"Processed: 1/4 books","timestamp":"2025-12-06T..."}
 data: {"type":"progress","level":"info","message":"Processed: 2/4 books","timestamp":"2025-12-06T..."}
@@ -223,8 +223,8 @@ data: {"type":"progress","level":"info","message":"Scan completed. Library: 4 bo
 **Check logs:**
 
 ```bash
-ls -la /Users/jdfalk/ao-library/logs/
-tail -100 /Users/jdfalk/ao-library/logs/operation-*.log
+ls -la /Users/owner/ao-library/logs/
+tail -100 /Users/owner/ao-library/logs/operation-*.log
 ```
 
 Expected:
@@ -322,11 +322,11 @@ GET /api/events?operation_id=XXX
 For a full scan of library + import paths:
 
 ```
-1. INFO: "Full rescan: including library path /Users/jdfalk/ao-library/library"
+1. INFO: "Full rescan: including library path /Users/owner/ao-library/library"
 2. INFO: "Scanning 2 total folders (1 import paths)"
-3. INFO: "Folder /Users/jdfalk/ao-library/library: Found 4 audiobook files"
+3. INFO: "Folder /Users/owner/ao-library/library: Found 4 audiobook files"
 4. INFO: "Total audiobook files across all folders: 4"
-5. INFO: "Processing books in folder /Users/jdfalk/ao-library/library"
+5. INFO: "Processing books in folder /Users/owner/ao-library/library"
 6. INFO: "Processed: 1/4 books"
 7. INFO: "Processed: 2/4 books"
 8. INFO: "Processed: 3/4 books"
@@ -403,7 +403,7 @@ for idx, book := range books {
 
 4. **Progress logging disabled:**
    - Check server config: should have `EnableProgressLogging: true`
-   - Look for logs: `tail -f /Users/jdfalk/ao-library/logs/debug.log`
+   - Look for logs: `tail -f /Users/owner/ao-library/logs/debug.log`
 
 ### Issue: File count shows 0
 
@@ -418,7 +418,7 @@ for idx, book := range books {
 1. **Folder doesn't exist or is empty:**
 
    ```bash
-   ls -la /Users/jdfalk/ao-library/library/
+   ls -la /Users/owner/ao-library/library/
    ```
 
    Should show audiobook files (_.m4b,_.mp3, etc.)
@@ -434,8 +434,8 @@ for idx, book := range books {
 3. **Permissions issue:**
 
    ```bash
-   ls -la /Users/jdfalk/ao-library/
-   chmod -R u+rx /Users/jdfalk/ao-library/
+   ls -la /Users/owner/ao-library/
+   chmod -R u+rx /Users/owner/ao-library/
    ```
 
 ### Issue: Progress shows "0/X" instead of "1/X", "2/X"
@@ -462,7 +462,7 @@ Should be >= v1.26.0
 **If older version:**
 
 - Rebuild:
-  `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build -o ~/audiobook-organizer-embedded`
+  `cd /path/to/audiobook-organizer && go build -o ~/audiobook-organizer-embedded`
 - Restart server
 
 ### Issue: Progress stops mid-scan
@@ -540,7 +540,7 @@ curl -X POST http://localhost:8888/api/v1/operations/scan \
 | Metric            | Expected Value | Validation                                       |
 | ----------------- | -------------- | ------------------------------------------------ |
 | Total files found | 4              | Matches `/api/v1/audiobooks` count               |
-| Library books     | 4              | All books in `/Users/jdfalk/ao-library/library/` |
+| Library books     | 4              | All books in `/Users/owner/ao-library/library/` |
 | Import books      | 0              | No books in import paths                         |
 | Processing time   | 1-5 seconds    | Should complete reasonably fast                  |
 | Progress events   | ~12-15         | Counting + processing updates                    |
@@ -577,7 +577,7 @@ curl -X POST http://localhost:8888/api/v1/operations/scan \
 - [ ] Final message shows "Library: 4, Import: 0" breakdown
 - [ ] Server logs contain no errors
 - [ ] Operation log file created at
-      `/Users/jdfalk/ao-library/logs/operation-*.log`
+      `/Users/owner/ao-library/logs/operation-*.log`
 - [ ] Database counts match after scan
 - [ ] Frontend receives and displays progress (optional, nice-to-have)
 
@@ -596,7 +596,7 @@ AUDIOBOOK_DEBUG=1 ~/audiobook-organizer-embedded serve --port 8888 --debug
 Watch logs:
 
 ```bash
-tail -f /Users/jdfalk/ao-library/logs/debug.log
+tail -f /Users/owner/ao-library/logs/debug.log
 ```
 
 ### Operation Log Files
@@ -604,22 +604,22 @@ tail -f /Users/jdfalk/ao-library/logs/debug.log
 After each scan, a log file is created:
 
 ```bash
-ls -la /Users/jdfalk/ao-library/logs/operation-*.log
+ls -la /Users/owner/ao-library/logs/operation-*.log
 ```
 
 Check specific operation:
 
 ```bash
-cat /Users/jdfalk/ao-library/logs/operation-01ABC123....log
+cat /Users/owner/ao-library/logs/operation-01ABC123....log
 ```
 
 Expected contents:
 
 ```
-[2025-12-06 14:30:45] INFO Starting scan of folder: /Users/jdfalk/ao-library/library
-[2025-12-06 14:30:45] INFO Folder /Users/jdfalk/ao-library/library: Found 4 audiobook files
+[2025-12-06 14:30:45] INFO Starting scan of folder: /Users/owner/ao-library/library
+[2025-12-06 14:30:45] INFO Folder /Users/owner/ao-library/library: Found 4 audiobook files
 [2025-12-06 14:30:45] INFO Total audiobook files across all folders: 4
-[2025-12-06 14:30:46] INFO Processing books in folder /Users/jdfalk/ao-library/library
+[2025-12-06 14:30:46] INFO Processing books in folder /Users/owner/ao-library/library
 [2025-12-06 14:30:47] INFO Processed: 1/4 books
 [2025-12-06 14:30:48] INFO Processed: 2/4 books
 [2025-12-06 14:30:49] INFO Processed: 3/4 books

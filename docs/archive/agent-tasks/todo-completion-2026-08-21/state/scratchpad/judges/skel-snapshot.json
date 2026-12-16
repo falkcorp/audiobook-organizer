@@ -3,7 +3,7 @@
   "docs_root": "docs",
   "gate_cmd": "make ci",
   "default_branch": "main",
-  "repo_abs_path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer",
+  "repo_abs_path": "/path/to/audiobook-organizer",
   "commit_trailer": "Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
  },
  "tasks": [

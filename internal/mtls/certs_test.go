@@ -25,10 +25,10 @@ func TestGenerateSignedCert(t *testing.T) {
 	ca, err := GenerateCA(10 * 365 * 24 * time.Hour)
 	require.NoError(t, err)
 
-	cert, err := GenerateSignedCert(ca, "server", []string{"unimatrixzero.local"}, 365*24*time.Hour)
+	cert, err := GenerateSignedCert(ca, "server", []string{"u0-host.local"}, 365*24*time.Hour)
 	require.NoError(t, err)
 	assert.Equal(t, "server", cert.Cert.Subject.CommonName)
-	assert.Contains(t, cert.Cert.DNSNames, "unimatrixzero.local")
+	assert.Contains(t, cert.Cert.DNSNames, "u0-host.local")
 	assert.NotNil(t, cert.Key)
 
 	// Verify cert is signed by CA

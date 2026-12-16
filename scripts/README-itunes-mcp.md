@@ -1,7 +1,7 @@
 # iTunes MCP Server
 
 An MCP (Model Context Protocol) server that exposes the iTunes COM API on the
-Windows machine (`unimatrixzero.local`) for remote control from Claude Code.
+Windows machine (`u0-host.local`) for remote control from Claude Code.
 
 ## Overview
 

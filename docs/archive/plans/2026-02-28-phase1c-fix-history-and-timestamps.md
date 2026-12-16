@@ -73,7 +73,7 @@ Replace the existing `UpdatedAt` line with the block above (the old line has no 
 
 **Step 4 — Verify compilation:**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./internal/database/...
+cd /path/to/audiobook-organizer && go build ./internal/database/...
 ```
 Expected: no errors. If `bookSelectColumns` is a string constant that lists columns, the build will succeed but the new columns won't be scanned yet — that is fixed in Task 3.
 
@@ -146,12 +146,12 @@ func migration022Up(store Store) error {
 
 **Step 4 — Verify compilation:**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./internal/database/...
+cd /path/to/audiobook-organizer && go build ./internal/database/...
 ```
 
 **Step 5 — Verify migration runs on a fresh DB** (uses the in-memory SQLite path in tests):
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/database/... -run TestMigrations -v
+cd /path/to/audiobook-organizer && go test ./internal/database/... -run TestMigrations -v
 ```
 Expected: all migration tests pass; migration 22 appears in output.
 
@@ -169,7 +169,7 @@ Expected: all migration tests pass; migration 22 appears in output.
 **Step 1 — Search for the column list constant:**
 ```bash
 grep -n "bookSelectColumns\|SELECT.*created_at.*updated_at" \
-  /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/sqlite_store.go | head -20
+  /path/to/audiobook-organizer/internal/database/sqlite_store.go | head -20
 ```
 
 **Step 2 — Add `metadata_updated_at, last_written_at`** to the SELECT column list, in the same position as they appear in the `books` table (after `updated_at`). The exact string to append after `updated_at` is:
@@ -329,7 +329,7 @@ func equalIntPtr(a, b *int) bool {
 > **Caution:** Check whether `equalStringPtr` or `equalIntPtr` already exist anywhere in the `database` package. If they do, omit the duplicates. Search with:
 > ```bash
 > grep -rn "func equalStringPtr\|func equalIntPtr" \
->   /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/
+>   /path/to/audiobook-organizer/internal/database/
 > ```
 
 ### Sub-task 3D: Add `SetLastWrittenAt` to the store interface and implementation
@@ -362,7 +362,7 @@ func (m *MockStore) SetLastWrittenAt(id string, t time.Time) error {
 
 **Step — Verify compilation:**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...
+cd /path/to/audiobook-organizer && go build ./...
 ```
 
 **Step — Bump version headers** in `sqlite_store.go` (+0.1.0) and `interface.go` (+0.1.0).
@@ -379,7 +379,7 @@ cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...
 **Step 1 — Confirm `AudiobookService` has access to a `MetadataStateService`** by searching:
 ```bash
 grep -n "MetadataStateService\|mss\b\|metaStateSvc" \
-  /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/audiobook_service.go | head -20
+  /path/to/audiobook-organizer/internal/server/audiobook_service.go | head -20
 ```
 
 If `AudiobookService` does not hold a `MetadataStateService` reference, find how it calls `loadMetadataState` / `saveMetadataState` (likely package-level helpers that use a global). Identify the `recordChange`-equivalent accessible from this context.
@@ -419,7 +419,7 @@ Read the override-processing section (search for `req.Updates.Overrides` in `aud
 
 **Step 5 — Verify compilation:**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./internal/server/...
+cd /path/to/audiobook-organizer && go build ./internal/server/...
 ```
 
 ---
@@ -432,7 +432,7 @@ cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./inter
 **Step 1 — Find the write-back call sites:**
 ```bash
 grep -rn "WriteMetadata\|writeTags\|tagger\.Write\|write.*tag\|tag.*write" \
-  /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/ \
+  /path/to/audiobook-organizer/internal/server/ \
   --include="*.go" -i | head -20
 ```
 
@@ -448,7 +448,7 @@ Replace `GlobalStore` with the actual store reference used at that call site. Re
 
 **Step 3 — Verify compilation** after each edit:
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...
+cd /path/to/audiobook-organizer && go build ./...
 ```
 
 ---
@@ -703,7 +703,7 @@ func TestUpdateAudiobook_NoHistoryWhenValueUnchanged(t *testing.T) {
 
 **Step — Run both test files:**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/database/... -run "TestUpdateBook_MetadataUpdatedAt|TestUpdateBook_UpdatedAt|TestSetLastWrittenAt|TestMigration022" -v
 go test ./internal/server/... -run "TestUpdateAudiobook_FieldExtractorRecordsHistory|TestUpdateAudiobook_NoHistoryWhenValueUnchanged" -v
 ```
@@ -722,7 +722,7 @@ go test ./internal/server/... -run "TestUpdateAudiobook_FieldExtractorRecordsHis
   Search for the Book type:
   ```bash
   grep -n "metadata_updated_at\|last_written_at\|updated_at" \
-    /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web/src/api.ts | head -10
+    /path/to/audiobook-organizer/web/src/api.ts | head -10
   ```
   If `updated_at` is present in the TypeScript type, add the two new fields next to it.
 
@@ -735,7 +735,7 @@ go test ./internal/server/... -run "TestUpdateAudiobook_FieldExtractorRecordsHis
 Run the complete test suite to confirm nothing is broken:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 
 # Backend unit + integration tests
 go test ./... -timeout 120s 2>&1 | tail -30
@@ -774,7 +774,7 @@ Execute tasks in this order to avoid compiler errors at each step:
 
 After each task, run:
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...
+cd /path/to/audiobook-organizer && go build ./...
 ```
 to catch compilation errors early.
 

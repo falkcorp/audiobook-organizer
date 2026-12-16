@@ -21,7 +21,7 @@ The "Browse" button in the initial welcome/setup dialog doesn't work correctly.
 3. **No file picker**: Browse button doesn't open a file/folder picker dialog
 
 ### Expected Behavior
-- Default should be user's home directory (e.g., `/Users/jdfalk` on macOS, `/home/username` on Linux)
+- Default should be user's home directory (e.g., `/Users/owner` on macOS, `/home/username` on Linux)
 - Browse button should open a native folder picker dialog
 - Selected folder should populate the text field without replacing existing text unless user selects a folder
 

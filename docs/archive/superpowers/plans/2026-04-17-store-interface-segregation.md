@@ -48,7 +48,7 @@ Each task = **one PR** via the Quick Fix Workflow in `CLAUDE.md`. Steps 6 and 7 
 - [ ] **Step 1.1: Worktree + branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-segregation -b refactor/store-iface-segregation origin/main
 cd .worktrees/iface-segregation
@@ -819,7 +819,7 @@ gh pr merge <num> --rebase --admin
 - [ ] **Step 2.1: Branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-mocks -b refactor/store-iface-mocks origin/main
 cd .worktrees/iface-mocks
@@ -944,7 +944,7 @@ gh pr merge <num> --rebase --admin
 - [ ] **Step 3.1: Branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-playlist-eval -b refactor/iface-playlist-eval origin/main
 cd .worktrees/iface-playlist-eval
@@ -1069,7 +1069,7 @@ gh pr merge <num> --rebase --admin
 - [ ] **Step 4.1: Branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-audiobook-svc -b refactor/iface-audiobook-svc origin/main
 cd .worktrees/iface-audiobook-svc
@@ -1193,7 +1193,7 @@ gh pr merge <num> --rebase --admin
 - [ ] **Step 5.1: Branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-reconcile -b refactor/iface-reconcile origin/main
 cd .worktrees/iface-reconcile
@@ -1310,7 +1310,7 @@ gh pr merge <num> --rebase --admin
 - [ ] **Step 6.1: Branch**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/iface-sweep-plan -b docs/iface-sweep-plan origin/main
 cd .worktrees/iface-sweep-plan
@@ -1340,7 +1340,7 @@ Each row of the migration catalog in the spec is one PR. Dispatch this plan via 
 
 ## Per-file workflow (template — apply to every eligible file)
 
-1. `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && git fetch origin main`
+1. `cd /path/to/audiobook-organizer && git fetch origin main`
 2. `git worktree add .worktrees/iface-sweep-<slug> -b refactor/iface-sweep-<slug> origin/main`
 3. `cd .worktrees/iface-sweep-<slug>`
 4. Read the row in the spec's catalog for `<file>`. Note: Class (read-only / write-only / read-write / test / noop), Interfaces (the target list), Notes.

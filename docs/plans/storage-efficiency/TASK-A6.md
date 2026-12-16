@@ -37,7 +37,7 @@ and kept forever (F3). The watchdog reads progress touches, not log rows
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add ../aorg-storage-a6-progress-log-throttle -b perf/storage-a6-progress-log-throttle origin/main
 cd ../aorg-storage-a6-progress-log-throttle

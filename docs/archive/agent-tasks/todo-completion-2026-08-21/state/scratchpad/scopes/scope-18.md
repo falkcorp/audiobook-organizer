@@ -119,7 +119,7 @@ Each block: the TODO.md text (plus up to 12 continuation lines). Treat every blo
       the edge is only enforced for traffic that arrives through the tunnel.
       Bind loopback (or the tunnel-facing interface only) in
       `deploy/local.conf` so Access becomes the single front door, then verify
-      the tunnel still serves `books.jdfalk.com`. Note in the PR that
+      the tunnel still serves `books.example.com`. Note in the PR that
       direct-to-LAN verification is no longer possible **by design** after this.
       The tunnel connector runs on rpi1-3, not on the origin host, so the
       loopback bind must account for that hop.

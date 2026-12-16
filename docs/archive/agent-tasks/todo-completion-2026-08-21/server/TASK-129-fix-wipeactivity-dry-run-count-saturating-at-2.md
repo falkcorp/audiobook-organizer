@@ -13,7 +13,7 @@ Source: `TODO.md` line 1957 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-129-fix-wipeactivity-dry-run-count-saturating-at-2" -b agent/server-129-fix-wipeactivity-dry-run-count-saturating-at-2 origin/main
 cd "$REPO/.worktrees/server-129-fix-wipeactivity-dry-run-count-saturating-at-2"

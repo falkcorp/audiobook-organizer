@@ -200,7 +200,7 @@ func InitializeQueue(store database.Store, workers int) {
 - [ ] **Step 7: Run tests**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && make test
+cd /path/to/audiobook-organizer && make test
 ```
 
 Expected: All existing tests pass. The behavioral change is nil — activity recording still flows through the same code path.

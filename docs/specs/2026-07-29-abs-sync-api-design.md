@@ -1044,7 +1044,7 @@ order, all served by one origin build:
    authentication," allow it on this application, enroll WARP on the iPhone. A stock client is admitted
    transparently **and Cloudflare forwards per-user identity**, so §3.1–3.5 are not needed.
    **Owner-accepted fallback (2026-07-29): if Mode B fails the streaming-header check, go to Mode C.**
-   Configure WARP **split tunnel in Include mode** listing only the ABS hostname (`books.jdfalk.com` and
+   Configure WARP **split tunnel in Include mode** listing only the ABS hostname (`books.example.com` and
    its resolved IPs) so *only* audiobook traffic traverses WARP — every other app and all other traffic on
    the phone bypasses it. This removes the usual full-tunnel objections (battery, interference with other
    apps, CarPlay/background-transfer risk) and makes Mode C a light-touch configuration rather than an

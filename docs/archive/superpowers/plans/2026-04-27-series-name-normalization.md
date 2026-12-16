@@ -169,7 +169,7 @@ func TestStripSeriesContamination(t *testing.T) {
 - [ ] **Step 2: Run tests to verify they fail**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/series-normalize
+cd /path/to/audiobook-organizer/.worktrees/series-normalize
 go test ./internal/metadata/... -run TestStripSeriesContamination -v 2>&1 | head -20
 ```
 

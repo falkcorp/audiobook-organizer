@@ -19,7 +19,7 @@
 
 **Step 1: Create batch_service.go with BatchUpdateAudiobooks method**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/batch_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/batch_service.go`:
 
 ```go
 // file: internal/server/batch_service.go
@@ -120,7 +120,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchUpdateRe
 
 **Step 2: Write test for batchUpdateAudiobooks**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/batch_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/batch_service_test.go`:
 
 ```go
 // file: internal/server/batch_service_test.go
@@ -251,7 +251,7 @@ git commit -m "feat(batch_service): extract batch update logic into service laye
 
 **Step 1: Create work_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/work_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/work_service.go`:
 
 ```go
 // file: internal/server/work_service.go
@@ -330,7 +330,7 @@ func (ws *WorkService) DeleteWork(id string) error {
 
 **Step 2: Write tests for WorkService**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/work_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/work_service_test.go`:
 
 ```go
 // file: internal/server/work_service_test.go
@@ -517,7 +517,7 @@ git commit -m "feat(work_service): extract work management logic into service la
 
 **Step 1: Create author_series_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/author_series_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/author_series_service.go`:
 
 ```go
 // file: internal/server/author_series_service.go
@@ -579,7 +579,7 @@ func (as *AuthorSeriesService) ListSeries() (*SeriesListResponse, error) {
 
 **Step 2: Write tests**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/author_series_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/author_series_service_test.go`:
 
 ```go
 // file: internal/server/author_series_service_test.go
@@ -680,7 +680,7 @@ git commit -m "feat(author_series_service): extract author/series list logic int
 
 **Step 1: Create filesystem_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/filesystem_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/filesystem_service.go`:
 
 ```go
 // file: internal/server/filesystem_service.go
@@ -826,7 +826,7 @@ func (fs *FilesystemService) RemoveExclusion(path string) error {
 
 **Step 2: Write tests**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/filesystem_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/filesystem_service_test.go`:
 
 ```go
 // file: internal/server/filesystem_service_test.go
@@ -969,7 +969,7 @@ git commit -m "feat(filesystem_service): extract filesystem operations into serv
 
 **Step 1: Create import_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/import_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/import_service.go`:
 
 ```go
 // file: internal/server/import_service.go
@@ -1109,7 +1109,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 
 **Step 2: Write tests**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/import_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/import_service_test.go`:
 
 ```go
 // file: internal/server/import_service_test.go
@@ -1300,7 +1300,7 @@ Expected output showing all 6 commits in order.
 
 **Step 6: Optional - Create summary document**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/docs/SERVICE_LAYER_ARCHITECTURE.md` (optional enhancement):
+Create `/path/to/audiobook-organizer/docs/SERVICE_LAYER_ARCHITECTURE.md` (optional enhancement):
 
 Summarize:
 - Services created and their responsibilities

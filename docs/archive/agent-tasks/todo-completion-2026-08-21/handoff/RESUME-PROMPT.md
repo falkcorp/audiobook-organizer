@@ -4,7 +4,7 @@
 # Resume prompt
 
 **Start Claude Code with its project root AT this repo**
-(`cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && claude`), not
+(`cd /path/to/audiobook-organizer && claude`), not
 from another directory with this repo added as an extra working dir. The
 specialist agents (`audiobook-organizer:go-specialist`, `:db-design`,
 `:expert`, `:schema-auditor`, `:docs-agent`, `:pii-scanner`, plus repo-local

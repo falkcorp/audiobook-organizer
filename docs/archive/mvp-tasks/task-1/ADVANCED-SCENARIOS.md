@@ -27,7 +27,7 @@ This is **Part 2** of the comprehensive Task 1 documentation:
 
 **Setup Requirements:**
 
-- 1000+ audiobook files in `/Users/jdfalk/ao-library/library/`
+- 1000+ audiobook files in `/Users/owner/ao-library/library/`
 - Available disk space for database
 - Memory: 500MB+ available
 
@@ -48,7 +48,7 @@ if [ "$AVAILABLE_MEM" -lt 500 ]; then
 fi
 
 # Count actual files
-FILE_COUNT=$(find /Users/jdfalk/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) 2>/dev/null | wc -l)
+FILE_COUNT=$(find /Users/owner/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) 2>/dev/null | wc -l)
 echo "Actual audiobook files: $FILE_COUNT"
 
 if [ "$FILE_COUNT" -lt 100 ]; then
@@ -278,7 +278,7 @@ echo "=== ADVANCED SCENARIO C: PARTIAL FAILURE RECOVERY ==="
 echo ""
 
 # Make one file temporarily unreadable
-TEST_FILE=$(find /Users/jdfalk/ao-library/library -type f -name "*.m4b" -o -name "*.mp3" | head -1)
+TEST_FILE=$(find /Users/owner/ao-library/library -type f -name "*.m4b" -o -name "*.mp3" | head -1)
 
 if [ -z "$TEST_FILE" ]; then
     echo "❌ No test file found"

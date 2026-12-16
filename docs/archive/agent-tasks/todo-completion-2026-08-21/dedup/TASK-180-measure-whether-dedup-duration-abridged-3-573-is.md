@@ -13,7 +13,7 @@ Source: `TODO.md` line 1350 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-180-measure-whether-dedup-duration-abridged-3-573-is" -b agent/dedup-180-measure-whether-dedup-duration-abridged-3-573-is origin/main
 cd "$REPO/.worktrees/dedup-180-measure-whether-dedup-duration-abridged-3-573-is"

@@ -104,7 +104,7 @@ After scoring, if the book being fetched has `book.SeriesSequence != nil` (known
 
 **Step 1: Write the failing tests**
 
-Append the following block to the end of `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/metadata_fetch_service_test.go`:
+Append the following block to the end of `/path/to/audiobook-organizer/internal/server/metadata_fetch_service_test.go`:
 
 ```go
 // --- scoreTitleMatch tests (Task 1) ---
@@ -254,7 +254,7 @@ func TestScoreTitleMatch_MultipleVariants(t *testing.T) {
 **Step 2: Run test to confirm they all fail**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -run "TestScoreTitleMatch" -v 2>&1 | head -80
 ```
 
@@ -270,7 +270,7 @@ FAIL
 **Step 3: Commit the failing tests**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service_test.go && \
 git commit -m "$(cat <<'EOF'
 test(metadata): add failing tests for compilation-penalty scoring
@@ -462,7 +462,7 @@ func bestTitleMatch(results []metadata.BookMetadata, titles ...string) []metadat
 **Step 2: Verify the file compiles**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go build ./internal/server/ 2>&1
 ```
 
@@ -471,7 +471,7 @@ Expected: no output (clean build). If there are import errors for `regexp` or `m
 **Step 3: Run the new tests**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -run "TestScoreTitleMatch" -v 2>&1
 ```
 
@@ -480,7 +480,7 @@ Expected: **all 8 pass**.
 **Step 4: Run the full server package tests to check for regressions**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -v -count=1 2>&1 | tail -40
 ```
 
@@ -499,7 +499,7 @@ The file header at line 2 currently reads `// version: 3.0.0`. Bump it to `// ve
 **Step 6: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service.go && \
 git commit -m "$(cat <<'EOF'
 feat(metadata): replace bestTitleMatch with precision+penalty F1 scorer
@@ -564,7 +564,7 @@ if len(results) > 0 {
 **Step 3: Verify the file compiles**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go build ./internal/server/ 2>&1
 ```
 
@@ -573,7 +573,7 @@ Expected: clean.
 **Step 4: Run all server tests**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -count=1 -v 2>&1 | grep -E "^(=== RUN|--- (PASS|FAIL)|FAIL|ok)" | head -60
 ```
 
@@ -584,7 +584,7 @@ Watch for new failures. The only expected failure at this point is still `TestBe
 **Step 6: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service.go && \
 git commit -m "$(cat <<'EOF'
 feat(metadata): apply quality scorer to all result sets, not just author-fallback
@@ -719,7 +719,7 @@ func TestApplySeriesPositionFilter_NoPositionInResult(t *testing.T) {
 **Step 4: Run new tests**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -run "TestApplySeriesPositionFilter" -v 2>&1
 ```
 
@@ -728,7 +728,7 @@ Expected: **all 4 pass**.
 **Step 5: Compile check**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go build ./internal/server/ 2>&1
 ```
 
@@ -739,7 +739,7 @@ Expected: clean.
 **Step 7: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service.go internal/server/metadata_fetch_service_test.go && \
 git commit -m "$(cat <<'EOF'
 feat(metadata): add series position filter to reject wrong-book results
@@ -787,7 +787,7 @@ if got[0].Title != "Great Adventure" {
 **Step 2: Run the full test suite**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -count=1 -v 2>&1 | grep -E "^(--- (PASS|FAIL)|FAIL|ok)"
 ```
 
@@ -800,7 +800,7 @@ File: `internal/server/metadata_fetch_service_test.go`, line 2: `// version: 3.0
 **Step 4: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service_test.go && \
 git commit -m "$(cat <<'EOF'
 test(metadata): fix TestBestTitleMatch assertion for new precision scoring
@@ -891,7 +891,7 @@ func TestFetchMetadataForBook_BoxSetRejected_IndividualBookApplied(t *testing.T)
 **Step 2: Run the new test**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -run "TestFetchMetadataForBook_BoxSetRejected" -v 2>&1
 ```
 
@@ -900,7 +900,7 @@ Expected: **PASS**.
 **Step 3: Run the complete server test suite one final time**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   go test ./internal/server/ -count=1 2>&1
 ```
 
@@ -914,7 +914,7 @@ No failures.
 **Step 4: Run make test to confirm no package-wide regressions**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
   make test 2>&1 | tail -20
 ```
 
@@ -925,7 +925,7 @@ Expected: all packages pass, ≥81% coverage maintained.
 **Step 6: Final commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && \
+cd /path/to/audiobook-organizer && \
 git add internal/server/metadata_fetch_service_test.go && \
 git commit -m "$(cat <<'EOF'
 test(metadata): add integration smoke test for box-set rejection

@@ -38,9 +38,9 @@ first, and Grafana needs one restart to load the datasource.
 
 | Piece | Where | How |
 |---|---|---|
-| Grafana 12.2.1 | systemd `grafana-server`, `:3000`, `root_url https://media.jdfalk.com/grafana` | datasources provisioned from `/etc/grafana/provisioning/datasources/` (`loki.yaml` only) |
+| Grafana 12.2.1 | systemd `grafana-server`, `:3000`, `root_url https://media.example.com/grafana` | datasources provisioned from `/etc/grafana/provisioning/datasources/` (`loki.yaml` only) |
 | Prometheus 2.53 | systemd, `:9090` | job `audiobook-organizer` scrapes `https://localhost:8484/metrics` with a bearer token |
-| Loki + Alloy | **Docker Swarm** stack `loki` (`docker stack ls`), services `loki_loki` (`:3100`) and `loki_alloy` (`:1514`, `:12345`) | stack file `/home/jdfalk/loki.yaml`; overlay network `loki_loki` (not attachable); config under `/mnt/bigdata/config/{loki,alloy}` |
+| Loki + Alloy | **Docker Swarm** stack `loki` (`docker stack ls`), services `loki_loki` (`:3100`) and `loki_alloy` (`:1514`, `:12345`) | stack file `/home/owner/loki.yaml`; overlay network `loki_loki` (not attachable); config under `/mnt/bigdata/config/{loki,alloy}` |
 | audiobook-organizer | systemd `audiobook-organizer`, `:8484` | env in `/etc/systemd/system/audiobook-organizer.service.d/local.conf`; `OTEL_EXPORTER_OTLP_ENDPOINT` is unset |
 
 The app side is already done on the `feat/overnight-metrics` branch:
@@ -62,8 +62,8 @@ Same layout as Loki: a directory under `/mnt/bigdata/config`, bind-mounted
 into the container.
 
 ```bash
-ssh unimatrixzero.local 'mkdir -p /mnt/bigdata/config/tempo/data && chmod 0775 /mnt/bigdata/config/tempo /mnt/bigdata/config/tempo/data'
-ssh unimatrixzero.local 'cat > /mnt/bigdata/config/tempo/tempo.yaml' <<'YAML'
+ssh u0-host.local 'mkdir -p /mnt/bigdata/config/tempo/data && chmod 0775 /mnt/bigdata/config/tempo /mnt/bigdata/config/tempo/data'
+ssh u0-host.local 'cat > /mnt/bigdata/config/tempo/tempo.yaml' <<'YAML'
 server:
   http_listen_port: 3200
 
@@ -92,7 +92,7 @@ storage:
       path: /var/tempo/blocks
 
 YAML
-ssh unimatrixzero.local 'ls -la /mnt/bigdata/config/tempo'
+ssh u0-host.local 'ls -la /mnt/bigdata/config/tempo'
 ```
 
 The official image runs as uid 10001; here the service is started with
@@ -103,15 +103,15 @@ remote write to Prometheus) is left out: it needs
 
 ## 2. Add Tempo to the `loki` stack file
 
-Edit `/home/jdfalk/loki.yaml` (back it up first) and add a third service on
+Edit `/home/owner/loki.yaml` (back it up first) and add a third service on
 the same overlay network, so Alloy can reach it as `tempo` and the host
 publishes 4317/4318/3200.
 
 ```bash
-ssh unimatrixzero.local 'cp /home/jdfalk/loki.yaml /home/jdfalk/loki.yaml.bak.$(date +%Y%m%d-%H%M%S)'
-ssh unimatrixzero.local 'python3 - <<"PY"
+ssh u0-host.local 'cp /home/owner/loki.yaml /home/owner/loki.yaml.bak.$(date +%Y%m%d-%H%M%S)'
+ssh u0-host.local 'python3 - <<"PY"
 import re
-p="/home/jdfalk/loki.yaml"
+p="/home/owner/loki.yaml"
 s=open(p).read()
 block="""
   tempo:
@@ -145,7 +145,7 @@ s=s.replace("\nnetworks:\n  loki:", block+"\nnetworks:\n  loki:")
 open(p,"w").write(s)
 print("ok")
 PY'
-ssh unimatrixzero.local 'docker stack config -c /home/jdfalk/loki.yaml >/dev/null && echo "stack file valid"'
+ssh u0-host.local 'docker stack config -c /home/owner/loki.yaml >/dev/null && echo "stack file valid"'
 ```
 
 Pin the image tag (Loki/Alloy use `latest`; do not copy that for a new
@@ -155,10 +155,10 @@ architecture and this single-binary config has not been tried on it.
 ## 3. Deploy
 
 ```bash
-ssh unimatrixzero.local 'docker stack deploy -c /home/jdfalk/loki.yaml loki'
-ssh unimatrixzero.local 'docker service ls --format "{{.Name}} {{.Replicas}} {{.Ports}}" | grep ^loki_'
-ssh unimatrixzero.local 'docker service logs --tail 30 loki_tempo'
-ssh unimatrixzero.local 'curl -s http://127.0.0.1:3200/ready; echo; curl -s http://127.0.0.1:3200/status/version'
+ssh u0-host.local 'docker stack deploy -c /home/owner/loki.yaml loki'
+ssh u0-host.local 'docker service ls --format "{{.Name}} {{.Replicas}} {{.Ports}}" | grep ^loki_'
+ssh u0-host.local 'docker service logs --tail 30 loki_tempo'
+ssh u0-host.local 'curl -s http://127.0.0.1:3200/ready; echo; curl -s http://127.0.0.1:3200/status/version'
 ```
 
 **`docker stack deploy` re-resolves every image tag.** `loki_loki` and
@@ -171,7 +171,7 @@ permission problem on `/mnt/bigdata/config/tempo/data`).
 ## 4. Grafana datasource (provisioned, like Loki)
 
 ```bash
-ssh unimatrixzero.local 'cat > /etc/grafana/provisioning/datasources/tempo.yaml' <<'YAML'
+ssh u0-host.local 'cat > /etc/grafana/provisioning/datasources/tempo.yaml' <<'YAML'
 apiVersion: 1
 datasources:
   - name: Tempo
@@ -192,7 +192,7 @@ datasources:
       nodeGraph:
         enabled: true
 YAML
-ssh unimatrixzero.local 'chmod 0664 /etc/grafana/provisioning/datasources/tempo.yaml'
+ssh u0-host.local 'chmod 0664 /etc/grafana/provisioning/datasources/tempo.yaml'
 # Needs root; the deploy user has no sudo rule for it. Run it yourself:
 #   sudo systemctl restart grafana-server
 ```
@@ -228,7 +228,7 @@ Environment=OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317
 Environment=OTEL_SERVICE_NAME=audiobook-organizer
 EOT
 make deploy-debug     # from the primary checkout at 0 0; copies local.conf and restarts
-ssh unimatrixzero.local 'journalctl -u audiobook-organizer -n 80 --no-pager | grep -i "OpenTelemetry initialized"'
+ssh u0-host.local 'journalctl -u audiobook-organizer -n 80 --no-pager | grep -i "OpenTelemetry initialized"'
 ```
 
 `deploy/local.conf` is gitignored and is the only drop-in the sudoers file
@@ -249,11 +249,11 @@ A restart of prod is pre-authorized, but wait for `memdb warmup published`
 
 ```bash
 # Spans arriving? (search the last 15 minutes)
-ssh unimatrixzero.local 'curl -s "http://127.0.0.1:3200/api/search?tags=service.name%3Daudiobook-organizer&limit=5&start=$(date -d "-15 min" +%s)&end=$(date +%s)" | jq ".traces[]|{traceID,rootServiceName,rootTraceName,durationMs}"'
+ssh u0-host.local 'curl -s "http://127.0.0.1:3200/api/search?tags=service.name%3Daudiobook-organizer&limit=5&start=$(date -d "-15 min" +%s)&end=$(date +%s)" | jq ".traces[]|{traceID,rootServiceName,rootTraceName,durationMs}"'
 # Trigger an op so there is something to see (any cheap op; this one is read-only):
 #   POST /api/v1/operations with def_id maintenance.book-atpath-index-verify, or run anything from the UI.
 # Tempo's own health:
-ssh unimatrixzero.local 'curl -s http://127.0.0.1:3200/metrics | grep -E "^tempo_distributor_spans_received_total|^tempo_ingester_traces_created_total"'
+ssh u0-host.local 'curl -s http://127.0.0.1:3200/metrics | grep -E "^tempo_distributor_spans_received_total|^tempo_ingester_traces_created_total"'
 ```
 
 In Grafana: Explore → Tempo → Search, service `audiobook-organizer`. A
@@ -288,10 +288,10 @@ and publish `4319:4319` on the `alloy` service in `loki.yaml`, then
 # 1. Tracing off in the app: delete the OTEL_* lines from deploy/local.conf, then
 make deploy-debug
 # 2. Tempo off; Loki and Alloy are not touched by removing one service:
-ssh unimatrixzero.local 'docker service rm loki_tempo'
+ssh u0-host.local 'docker service rm loki_tempo'
 # 3. Datasource (the file is yours to remove; Grafana forgets it at its next restart, which needs root):
-ssh unimatrixzero.local 'rm /etc/grafana/provisioning/datasources/tempo.yaml'
-# then remove the tempo: block from /home/jdfalk/loki.yaml (or restore the .bak) so the next stack deploy does not recreate it
+ssh u0-host.local 'rm /etc/grafana/provisioning/datasources/tempo.yaml'
+# then remove the tempo: block from /home/owner/loki.yaml (or restore the .bak) so the next stack deploy does not recreate it
 ```
 
 Trace data under `/mnt/bigdata/config/tempo/data` can be deleted once the

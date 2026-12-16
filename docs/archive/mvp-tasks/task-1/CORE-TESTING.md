@@ -12,7 +12,7 @@ correctly by:
 2. Observing real-time progress events via SSE
 3. Validating that progress shows actual file counts (not 0/0)
 4. Confirming completion message separates library vs import counts
-5. Verifying progress is logged in `/Users/jdfalk/ao-library/logs/`
+5. Verifying progress is logged in `/Users/owner/ao-library/logs/`
 
 **Success Criteria:**
 
@@ -157,7 +157,7 @@ fi
 **Expected:**
 
 - Same count both times (indicates no concurrent operations)
-- Should match number of books in `/Users/jdfalk/ao-library/library/`
+- Should match number of books in `/Users/owner/ao-library/library/`
 
 ### Step 1.3: Verify Import Paths Configured
 
@@ -207,19 +207,19 @@ fi
 echo ""
 echo "Checking logs directory..."
 
-if [ ! -d "/Users/jdfalk/ao-library/logs" ]; then
-    mkdir -p /Users/jdfalk/ao-library/logs
+if [ ! -d "/Users/owner/ao-library/logs" ]; then
+    mkdir -p /Users/owner/ao-library/logs
     echo "✅ Created logs directory"
 else
     echo "✅ Logs directory exists"
 fi
 
 # Verify write permissions
-if [ -w "/Users/jdfalk/ao-library/logs" ]; then
+if [ -w "/Users/owner/ao-library/logs" ]; then
     echo "✅ Logs directory is writable"
 else
     echo "❌ Cannot write to logs directory - fix permissions:"
-    echo "   chmod 755 /Users/jdfalk/ao-library/logs"
+    echo "   chmod 755 /Users/owner/ao-library/logs"
     exit 1
 fi
 ```
@@ -362,10 +362,10 @@ The event stream will show progression through several stages:
 
 ```
 event: progress
-data: {"type":"progress","level":"info","message":"Starting scan of folder: /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T14:30:45.123Z"}
+data: {"type":"progress","level":"info","message":"Starting scan of folder: /Users/owner/ao-library/library","timestamp":"2025-12-06T14:30:45.123Z"}
 
 event: progress
-data: {"type":"progress","level":"info","message":"Full rescan: including library path /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T14:30:45.124Z"}
+data: {"type":"progress","level":"info","message":"Full rescan: including library path /Users/owner/ao-library/library","timestamp":"2025-12-06T14:30:45.124Z"}
 ```
 
 **Validation for Stage 1:**
@@ -381,7 +381,7 @@ event: progress
 data: {"type":"progress","level":"info","message":"Scanning 2 total folders (1 import paths)","timestamp":"2025-12-06T14:30:45.125Z"}
 
 event: progress
-data: {"type":"progress","level":"info","message":"Folder /Users/jdfalk/ao-library/library: Found 4 audiobook files","timestamp":"2025-12-06T14:30:46.500Z"}
+data: {"type":"progress","level":"info","message":"Folder /Users/owner/ao-library/library: Found 4 audiobook files","timestamp":"2025-12-06T14:30:46.500Z"}
 
 event: progress
 data: {"type":"progress","level":"info","message":"Total audiobook files across all folders: 4","timestamp":"2025-12-06T14:30:46.501Z"}
@@ -392,13 +392,13 @@ data: {"type":"progress","level":"info","message":"Total audiobook files across 
 - ✅ File count should NOT be 0 (must match actual files)
 - ✅ File count should be consistent across both messages
 - ✅ Count matches number of m4b/mp3 files in
-  `/Users/jdfalk/ao-library/library/`
+  `/Users/owner/ao-library/library/`
 
 **Stage 3: Processing initiation (event 8)**
 
 ```
 event: progress
-data: {"type":"progress","level":"info","message":"Processing books in folder /Users/jdfalk/ao-library/library","timestamp":"2025-12-06T14:30:46.502Z"}
+data: {"type":"progress","level":"info","message":"Processing books in folder /Users/owner/ao-library/library","timestamp":"2025-12-06T14:30:46.502Z"}
 ```
 
 **Validation:**
@@ -515,13 +515,13 @@ echo ""
 OPERATION_ID=$(cat /tmp/task-1-operation-id.txt)
 
 # Find log file
-LOG_FILE=$(find /Users/jdfalk/ao-library/logs -name "*$OPERATION_ID*" -type f 2>/dev/null | head -1)
+LOG_FILE=$(find /Users/owner/ao-library/logs -name "*$OPERATION_ID*" -type f 2>/dev/null | head -1)
 
 if [ -z "$LOG_FILE" ]; then
     echo "❌ Log file not found for operation $OPERATION_ID"
-    echo "   Checked: /Users/jdfalk/ao-library/logs/*"
+    echo "   Checked: /Users/owner/ao-library/logs/*"
     echo "   Available logs:"
-    ls -la /Users/jdfalk/ao-library/logs/ 2>/dev/null || echo "   (logs directory empty)"
+    ls -la /Users/owner/ao-library/logs/ 2>/dev/null || echo "   (logs directory empty)"
     exit 1
 fi
 

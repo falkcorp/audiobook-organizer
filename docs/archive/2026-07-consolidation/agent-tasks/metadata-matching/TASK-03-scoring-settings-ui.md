@@ -11,7 +11,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/metadata-matching-scoring-settings-ui" -b agent/metadata-matching-scoring-settings-ui origin/main
 cd "$REPO/.worktrees/metadata-matching-scoring-settings-ui"
@@ -25,7 +25,7 @@ grep -n "TranscriptionTitleExactBoost" internal/config/config.go || { echo "STOP
 Verify before assigning:
 
 ```bash
-grep -n "TranscriptionTitleExactBoost" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/config/config.go
+grep -n "TranscriptionTitleExactBoost" /path/to/audiobook-organizer/internal/config/config.go
 # zero hits = TASK-02 not merged = HOLD this brief; do not treat the zero hits as anchor drift.
 ```
 

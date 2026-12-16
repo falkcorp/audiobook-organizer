@@ -169,7 +169,7 @@ path sees those 2 links and the merge relinks them before deleting.
       the edge is only enforced for traffic that arrives through the tunnel.
       Bind loopback (or the tunnel-facing interface only) in
       `deploy/local.conf` so Access becomes the single front door, then verify
-      the tunnel still serves `books.jdfalk.com`. Note in the PR that
+      the tunnel still serves `books.example.com`. Note in the PR that
       direct-to-LAN verification is no longer possible **by design** after this.
       The tunnel connector runs on rpi1-3, not on the origin host, so the
       loopback bind must account for that hop.
@@ -223,7 +223,7 @@ path sees those 2 links and the merge relinks them before deleting.
 - [ ] **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at
       the Cloudflare edge, despite both being fully written up in
       `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via
-      the CF API on 2026-07-31: the `books.jdfalk.com` Access app has exactly
+      the CF API on 2026-07-31: the `books.example.com` Access app has exactly
       **one** policy (precedence 1, `allow`, email allowlist) — there is **no
       `non_identity` service-token policy** and **no service tokens exist on the
       account at all**; app-level `allow_authenticate_via_warp` is unset and

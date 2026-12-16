@@ -73,9 +73,9 @@ Before starting, ensure:
 
 - [ ] Server binary exists: `ls -lh ~/audiobook-organizer-embedded`
 - [ ] Audiobook files exist:
-      `find /Users/jdfalk/ao-library/library -name "*.m4b" | wc -l`
+      `find /Users/owner/ao-library/library -name "*.m4b" | wc -l`
 - [ ] 4+ audiobook files present
-- [ ] Logs directory exists: `mkdir -p /Users/jdfalk/ao-library/logs`
+- [ ] Logs directory exists: `mkdir -p /Users/owner/ao-library/logs`
 - [ ] No other tests running (check: `pgrep audiobook-organizer`)
 - [ ] Port 8888 available: `lsof -i :8888`
 
@@ -200,7 +200,7 @@ curl http://localhost:8888/api/v1/system/status | jq '{library_book_count, impor
 curl http://localhost:8888/api/v1/operations | jq '.items[] | {id, type, status}' | head -10
 
 # View logs
-tail -100 /Users/jdfalk/ao-library/logs/operation-*.log
+tail -100 /Users/owner/ao-library/logs/operation-*.log
 
 # Start server
 AUDIOBOOK_DEBUG=1 ~/audiobook-organizer-embedded serve --port 8888 --debug &

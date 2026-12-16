@@ -13,7 +13,7 @@ Source: `TODO.md` line 872 as of commit 46628240 (later edits shift lines) — r
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/organize-119-replace-the-size-equality-heuristic-in-organizeb" -b agent/organize-119-replace-the-size-equality-heuristic-in-organizeb origin/main
 cd "$REPO/.worktrees/organize-119-replace-the-size-equality-heuristic-in-organizeb"

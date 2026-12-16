@@ -12,7 +12,7 @@ Placeholders used throughout (never commit the real values; this repo is public)
 
 | placeholder | meaning |
 |---|---|
-| `coke.jdfalk.com` | the public CI hostname (real; public DNS) on the existing Cloudflare tunnel |
+| `coke.example.com` | the public CI hostname (real; public DNS) on the existing Cloudflare tunnel |
 | `192.0.2.10` | the prod host (U0): Woodpecker server and the heavy Linux agent |
 | `192.0.2.20` | the llm1 node (macOS, arm64) |
 | `192.0.2.35` | the U1 node (Ubuntu, amd64) |
@@ -174,7 +174,7 @@ services:
     volumes:
       - /srv/appdata/woodpecker/data:/var/lib/woodpecker
     environment:
-      WOODPECKER_HOST: https://coke.jdfalk.com
+      WOODPECKER_HOST: https://coke.example.com
       WOODPECKER_OPEN: "false"
       WOODPECKER_ADMIN: <github-login>
       WOODPECKER_GITHUB: "true"
@@ -191,34 +191,34 @@ never in the repo.
 Create the app under GitHub → Settings → Developer settings → OAuth Apps → New
 OAuth App, owned by the organization that owns the repo:
 
-- Homepage URL: `https://coke.jdfalk.com`
-- Authorization callback URL: `https://coke.jdfalk.com/authorize`
+- Homepage URL: `https://coke.example.com`
+- Authorization callback URL: `https://coke.example.com/authorize`
 
 Put its client ID and secret into the server's `.env`. Log in once at
-`https://coke.jdfalk.com` and activate the repo. Woodpecker then creates the
-GitHub webhook, which points at `https://coke.jdfalk.com/api/hook`. Under the
+`https://coke.example.com` and activate the repo. Woodpecker then creates the
+GitHub webhook, which points at `https://coke.example.com/api/hook`. Under the
 repo settings in Woodpecker, set the pipeline path to `.woodpecker/`.
 
 ## 3. Ingress: Cloudflare tunnel and Access
 
-1. **One public hostname.** Add `coke.jdfalk.com` to the existing Cloudflare
+1. **One public hostname.** Add `coke.example.com` to the existing Cloudflare
    tunnel, with service `http://192.0.2.10:18733` (the CI host's LAN address).
    The tunnel has three connector nodes that load-balance, none of them on the
    CI host, so every connector must be able to reach that LAN address. The
    port is open to the LAN like the audiobook server's; from outside, the
    tunnel (behind Access) is the only way in.
 2. **The Access app covers the whole hostname.** Create a Cloudflare Access
-   self-hosted application for `coke.jdfalk.com`, with the owner's identity as
+   self-hosted application for `coke.example.com`, with the owner's identity as
    the Allow policy. It protects the UI, the API and the OAuth login and
    callback (`/authorize`).
 3. **Bypass for the webhook only.** Add a second Access application, or a
-   path-scoped policy, for `coke.jdfalk.com/api/hook` with the action
+   path-scoped policy, for `coke.example.com/api/hook` with the action
    **Bypass**. GitHub cannot send Access service-token headers, so the webhook
    path must skip Access. Nothing else gets a bypass.
 4. **WAF rule for the webhook path.** Add a WAF custom rule on the zone:
 
    ```
-   (http.host eq "coke.jdfalk.com" and starts_with(http.request.uri.path, "/api/hook")
+   (http.host eq "coke.example.com" and starts_with(http.request.uri.path, "/api/hook")
      and not ip.src in $github_hooks)  →  Block
    ```
 
@@ -382,14 +382,14 @@ golangci-lint caches (under `XDG_CACHE_HOME`) there.
   runs that branch's code, so this is only as safe as the rule on who can
   start one. The repo has `require_approval: forks`: a pull request from a
   fork waits for a maintainer's approval before any agent runs it. Keep that
-  setting. The shared `/tank/ci/cache` on U1 and `/Users/jdfalk/ci/cache` on llm1 have the same exposure.
+  setting. The shared `/tank/ci/cache` on U1 and `$HOME/ci/cache` on llm1 have the same exposure.
 
 ### llm1: local backend (takes `heavy=true` workflows)
 
 No workflow targets `host=llm1` by name, and since 2026-11-07 none carries
 `heavy=true` (see Pipeline layout), so it has no pipeline work to take. Its tools (Homebrew Go, node/npm, ffmpeg, ffprobe, fpcalc,
 python3, golangci-lint, make) must be on the agent's PATH. Its cache root is
-`/Users/jdfalk/ci/cache/{gomod,go-build,npm}`. This agent runs steps directly
+`$HOME/ci/cache/{gomod,go-build,npm}`. This agent runs steps directly
 on macOS (`WOODPECKER_BACKEND=local`). The decode tests need the host's ffmpeg, ffprobe and fpcalc, and macOS has no
 Docker backend.
 
@@ -438,7 +438,7 @@ u0-local) carry, because the `#cgo LDFLAGS` in
 - **Caches:** `/tank/ci/cache/{go-build,gomod,npm}`. The workflows do not
   hard-code a cache path: each step sources `scripts/ci/cache_env.sh`, which
   uses the first existing root of `/tank/ci/cache` (U1) and
-  `/Users/jdfalk/ci/cache` (llm1) and exports `GOMODCACHE`, `GOCACHE` and
+  `$HOME/ci/cache` (llm1) and exports `GOMODCACHE`, `GOCACHE` and
   `npm_config_cache` from it. The local backend does pass the agent's
   environment, so per-agent env vars would work too. The script is preferred
   because the paths live in the repo, and because it fails fast when no cache

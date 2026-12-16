@@ -330,7 +330,7 @@ func TestIsDangerousRoot(t *testing.T) {
 		"/srv/audiobook-library",
 		"/data/books",
 		"/tmp/test-library",
-		"/Users/jdfalk/audiobooks",
+		"/Users/owner/audiobooks",
 	}
 	for _, p := range safe {
 		if library.IsDangerousRoot(p) {

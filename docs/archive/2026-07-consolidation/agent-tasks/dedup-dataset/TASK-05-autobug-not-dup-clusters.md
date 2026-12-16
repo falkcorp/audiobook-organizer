@@ -16,7 +16,7 @@ ready to execute once unblocked.
 
 ## ⛔ START HERE (do this first, exactly — ONLY after backfill confirmed complete)
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dd-autobug-not-dup-clusters" -b agent/dd-autobug-not-dup-clusters origin/main
 cd "$REPO/.worktrees/dd-autobug-not-dup-clusters"

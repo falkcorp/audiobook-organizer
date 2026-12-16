@@ -9,7 +9,7 @@ subagent · **Wave:** 2 · **Depends on:** TASK-19
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/cr-22-nutsdb-retirement" -b agent/cr-22-nutsdb-retirement origin/main
 cd "$REPO/.worktrees/cr-22-nutsdb-retirement"

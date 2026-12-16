@@ -13,7 +13,7 @@ Source: `TODO.md` line 4575 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-136-convert-reconcile-apply-from-resumedrop-to-real-" -b agent/server-136-convert-reconcile-apply-from-resumedrop-to-real- origin/main
 cd "$REPO/.worktrees/server-136-convert-reconcile-apply-from-resumedrop-to-real-"

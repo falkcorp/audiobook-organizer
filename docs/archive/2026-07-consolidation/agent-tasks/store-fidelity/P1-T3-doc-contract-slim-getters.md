@@ -7,7 +7,7 @@
 
 ## ⛔ START HERE
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+REPO=/path/to/audiobook-organizer
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/storefid-p1t3" -b agent/storefid-p1t3 origin/main
 cd "$REPO/.worktrees/storefid-p1t3"

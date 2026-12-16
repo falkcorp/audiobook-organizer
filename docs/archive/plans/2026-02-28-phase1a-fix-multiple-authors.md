@@ -48,7 +48,7 @@ Open `internal/database/migrations_extra_test.go` and ADD the following test at 
 
 ```bash
 # Read the existing test file
-cat /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/migrations_extra_test.go
+cat /path/to/audiobook-organizer/internal/database/migrations_extra_test.go
 ```
 
 Then append this test (adjust imports as needed based on existing imports):
@@ -262,7 +262,7 @@ func TestMigration022_Idempotent(t *testing.T) {
 ### Step 2: Run the test to verify it fails
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/database/... -run "TestMigration022" -v 2>&1 | head -40
 ```
 
@@ -526,7 +526,7 @@ func migration022Up(store Store) error {
 ### Step 4: Run the test to verify it passes
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/database/... -run "TestMigration022" -v 2>&1
 ```
 
@@ -549,7 +549,7 @@ In `internal/database/migrations.go`, update line 2 from `// version: 1.14.0` to
 ### Step 6: Run the full database test suite to check for regressions
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/database/... -v -timeout 120s 2>&1 | tail -30
 ```
 
@@ -558,7 +558,7 @@ go test ./internal/database/... -v -timeout 120s 2>&1 | tail -30
 ### Step 7: Commit
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git add internal/database/migrations.go internal/database/migrations_extra_test.go
 git commit -m "$(cat <<'EOF'
 feat(db): add migration 22 to backfill multi-author & narrator junction tables
@@ -709,7 +709,7 @@ func strPtr(s string) *string { return &s }
 ### Step 2: Run the test to verify it compiles and `TestAudiobookUpdateService_AuthorSplit` passes
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/server/... -run "TestAudiobookUpdateService_AuthorSplit" -v 2>&1
 ```
 
@@ -935,8 +935,8 @@ And add `SeriesSequence *int` to the `AudiobookUpdate` struct in `internal/serve
 
 ```bash
 grep -n "SeriesSequence\|series_sequence" \
-  /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/audiobook_update_service.go \
-  /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/audiobook_service.go
+  /path/to/audiobook-organizer/internal/server/audiobook_update_service.go \
+  /path/to/audiobook-organizer/internal/server/audiobook_service.go
 ```
 
 If it's already handled, skip this sub-step.
@@ -944,7 +944,7 @@ If it's already handled, skip this sub-step.
 ### Step 4: Run the test suite to verify the fix doesn't break existing server tests
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/server/... -timeout 120s 2>&1 | tail -30
 ```
 
@@ -953,7 +953,7 @@ go test ./internal/server/... -timeout 120s 2>&1 | tail -30
 Also ensure the binary builds:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go build ./... 2>&1
 ```
 
@@ -967,7 +967,7 @@ go build ./... 2>&1
 ### Step 6: Commit
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git add internal/server/server.go internal/server/server_ai_parse_test.go
 git commit -m "$(cat <<'EOF'
 fix(server): route AI parse handler through AudiobookService layer
@@ -1002,7 +1002,7 @@ Additionally, the existing database metadata (title, author, narrator) is not pr
 Check if `internal/ai/openai_parser_test.go` exists:
 
 ```bash
-ls /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/ai/
+ls /path/to/audiobook-organizer/internal/ai/
 ```
 
 If the file doesn't exist, create `internal/ai/openai_parser_test.go`. If it exists, append the test to it.
@@ -1124,7 +1124,7 @@ func TestParseAudiobook_ExistingMetadataInPrompt(t *testing.T) {
 ### Step 2: Run to verify it fails
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/ai/... -run "TestParseAudiobook" -v 2>&1
 ```
 
@@ -1291,8 +1291,8 @@ Also remove the now-unused lines:
 And remove the `filepath` import from the import block in server.go if it is no longer used anywhere else. Check first:
 
 ```bash
-grep -n '"path/filepath"' /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go
-grep -n 'filepath\.' /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go | grep -v "parseAudiobookWithAI" | head -5
+grep -n '"path/filepath"' /path/to/audiobook-organizer/internal/server/server.go
+grep -n 'filepath\.' /path/to/audiobook-organizer/internal/server/server.go | grep -v "parseAudiobookWithAI" | head -5
 ```
 
 If `filepath` is used elsewhere, keep the import. If only used in `parseAudiobookWithAI` and we've removed all uses there, remove the import.
@@ -1300,7 +1300,7 @@ If `filepath` is used elsewhere, keep the import. If only used in `parseAudioboo
 ### Step 5: Run all AI tests
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/ai/... -v 2>&1
 ```
 
@@ -1319,7 +1319,7 @@ ok  	github.com/jdfalk/audiobook-organizer/internal/ai	0.XXXs
 Run a quick build to verify no compile errors:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go build ./... 2>&1
 ```
 
@@ -1334,7 +1334,7 @@ go build ./... 2>&1
 ### Step 7: Commit
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git add internal/ai/openai_parser.go internal/ai/openai_parser_test.go internal/server/server.go
 git commit -m "$(cat <<'EOF'
 feat(ai): add ParseAudiobook with full-path and existing-metadata context
@@ -1358,7 +1358,7 @@ After all three tasks are committed, run the complete test suite to confirm no r
 ### Step 1: Full build
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 make build 2>&1 | tail -20
 ```
 
@@ -1370,7 +1370,7 @@ go build -tags embed_frontend -o audiobook-organizer .
 ### Step 2: Backend tests with coverage
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 make test 2>&1 | tail -30
 ```
 
@@ -1379,7 +1379,7 @@ make test 2>&1 | tail -30
 ### Step 3: Run specifically the new tests together
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test \
   ./internal/database/... \
   ./internal/server/... \

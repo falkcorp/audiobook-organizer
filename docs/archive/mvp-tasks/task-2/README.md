@@ -65,7 +65,7 @@ rg "library_book_count|import_book_count" web/src/pages/Dashboard.tsx
 curl -s -X POST "http://localhost:8888/api/v1/operations/scan?force_update=true" | jq '.'
 
 # Verify log for count reporting
-ls -1 /Users/jdfalk/ao-library/logs | tail -3
+ls -1 /Users/owner/ao-library/logs | tail -3
 ```
 
 ## 🧭 Navigation

@@ -1433,18 +1433,18 @@ Now let me verify the docs directory exists and write the file. Since I don't ha
 
 **Key files I analyzed:**
 
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/activity_store.go` (lines 56-78: full `activity_log` schema)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/ai_scan_store.go` (full PebbleDB key schema)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/migrations.go` (all 42 migrations, lines 1-2227)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/sqlite_store.go` (full `createTables` schema, lines 262-591)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/pebble_store.go` (key schema comment, lines 28-56)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/openlibrary/store.go` (full OL PebbleDB key schema)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go` (database initialization, lines 792-855)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/openlibrary_service.go` (OL store path derivation, lines 34-68)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/store.go` (InitializeStore, lines 810-843)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/settings.go` (settings table CRUD)
+- `/path/to/audiobook-organizer/internal/database/activity_store.go` (lines 56-78: full `activity_log` schema)
+- `/path/to/audiobook-organizer/internal/database/ai_scan_store.go` (full PebbleDB key schema)
+- `/path/to/audiobook-organizer/internal/database/migrations.go` (all 42 migrations, lines 1-2227)
+- `/path/to/audiobook-organizer/internal/database/sqlite_store.go` (full `createTables` schema, lines 262-591)
+- `/path/to/audiobook-organizer/internal/database/pebble_store.go` (key schema comment, lines 28-56)
+- `/path/to/audiobook-organizer/internal/openlibrary/store.go` (full OL PebbleDB key schema)
+- `/path/to/audiobook-organizer/internal/server/server.go` (database initialization, lines 792-855)
+- `/path/to/audiobook-organizer/internal/server/openlibrary_service.go` (OL store path derivation, lines 34-68)
+- `/path/to/audiobook-organizer/internal/database/store.go` (InitializeStore, lines 810-843)
+- `/path/to/audiobook-organizer/internal/database/settings.go` (settings table CRUD)
 
-The complete document above should be saved to `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/docs/database-schema-analysis.md`. Here is a summary of the findings:
+The complete document above should be saved to `/path/to/audiobook-organizer/docs/database-schema-analysis.md`. Here is a summary of the findings:
 
 ---
 

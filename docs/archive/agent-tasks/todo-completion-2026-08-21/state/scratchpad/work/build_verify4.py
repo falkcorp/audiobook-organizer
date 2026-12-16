@@ -1,6 +1,6 @@
 import json
 
-OUT = "/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-4.json"
+OUT = "/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-4.json"
 
 TIER_CMD = "python3 -c \"import json; d=json.load(open('skeleton.json')); [print(t['id'], t['tier'], t['tier_label']) for t in d['tasks'] if t['id'] in ('TASK-057','TASK-142','TASK-150','TASK-157')]\""
 TIER_PROBLEM = (

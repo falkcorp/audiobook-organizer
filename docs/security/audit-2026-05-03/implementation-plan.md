@@ -149,7 +149,7 @@ Revert the `.github/codeql/` directory and the `codeql.yml` change. Alert count 
 ```prompt
 # Phase 1: CodeQL Custom Sanitizer Pack
 
-You are working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase1` on branch `chore/security-codeql-sanitizer-pack`.
+You are working in worktree `/Users/owner/.worktrees/sec-audit-phase1` on branch `chore/security-codeql-sanitizer-pack`.
 
 ## Goal
 Teach CodeQL about existing `internal/util.SafeJoin` and `WithinRoot` sanitizers using GitHub's Models-as-Data feature. Expected to drop ~80–100 of the 217 open path-injection alerts.
@@ -436,7 +436,7 @@ Revert the `internal/security/safepath/` package and `.golangci.yml` changes. Al
 ```prompt
 # Phase 2: Typed Safepath Boundary + Lint Gate
 
-You are working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase2` on branch `feat/security-safepath-boundary`.
+You are working in worktree `/Users/owner/.worktrees/sec-audit-phase2` on branch `feat/security-safepath-boundary`.
 
 ## Goal
 Create `internal/security/safepath` package with `Root` + `SafePath` newtype, wrapped FS methods, and forbidigo lint rule banning raw `os.*` calls outside the package.
@@ -505,7 +505,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 3: SSRF Boundary (safehttp)
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase3` on branch `feat/security-ssrf-boundary`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase3` on branch `feat/security-ssrf-boundary`.
 
 ## Goal
 Create `internal/security/safehttp` with `Client` wrapping `http.Client`, enforcing allowlist + private-IP blocking.
@@ -548,7 +548,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 4: Logging Hardening (seclog)
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase4` on branch `feat/security-logging-hardening`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase4` on branch `feat/security-logging-hardening`.
 
 ## Goal
 Create `internal/security/seclog` with `Secret(s string)`, `PII(s string)` `slog.LogValuer` types that redact in production.
@@ -590,7 +590,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 5: LLM Security
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase5` on branch `feat/security-llm-hardening`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase5` on branch `feat/security-llm-hardening`.
 
 ## Goal
 Sanitize filenames/metadata before OpenAI prompts, redact PII, validate LLM responses, add token/rate limits.
@@ -644,7 +644,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 6: Auth-Chain Hardening
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase6` on branch `feat/security-auth-chain-hardening`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase6` on branch `feat/security-auth-chain-hardening`.
 
 ## Goal
 Fix unauthenticated SSE endpoint, move login lockout to durable storage, cap upload allocations, add route auth coverage test.
@@ -695,7 +695,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 7: Convert Remaining Filesystem Call-Sites to Safepath
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase7` on branch `fix/security-path-injection-remaining`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase7` on branch `fix/security-path-injection-remaining`.
 
 ## Goal
 Convert all remaining filesystem call-sites (post-Phase-1 alert list) to use `safepath.SafePath`.
@@ -750,7 +750,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 8: Threat Model + ADRs
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase8` on branch `docs/security-threat-model-adrs`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase8` on branch `docs/security-threat-model-adrs`.
 
 ## Goal
 Document threat model and architectural decisions (ADRs) for remediation patterns.
@@ -815,7 +815,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 9: Regression Gate
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-audit-phase9` on branch `ci/security-regression-gate`.
+Working in worktree `/Users/owner/.worktrees/sec-audit-phase9` on branch `ci/security-regression-gate`.
 
 ## Goal
 Create CI workflow that blocks PRs increasing open code-scanning alert count, preventing security regressions.
@@ -896,7 +896,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 10: False-Positive Cleanup
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-plan-reconcile` (no branch change, API-only task).
+Working in worktree `/Users/owner/.worktrees/sec-plan-reconcile` (no branch change, API-only task).
 
 ## Goal
 Dismiss all remaining open code-scanning alerts that are documented false positives (config-sourced, startup-only paths).
@@ -961,7 +961,7 @@ Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
 ```prompt
 # Phase 11: Verification + Closeout
 
-Working in worktree `/Users/jdfalk/.worktrees/sec-plan-reconcile` (no branch change, reporting task).
+Working in worktree `/Users/owner/.worktrees/sec-plan-reconcile` (no branch change, reporting task).
 
 ## Goal
 Verify all 236 open alerts are resolved (fixed or consciously dismissed), write closeout report.

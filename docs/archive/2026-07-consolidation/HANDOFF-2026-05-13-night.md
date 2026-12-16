@@ -7,9 +7,9 @@ TODO list autonomously. This file captures exactly what was finished tonight,
 what's wired up but unshipped, and the specific next-step instructions —
 detailed enough that a Haiku-tier agent can pick up without asking questions.
 
-**Working tree:** `/Users/jdfalk/.worktrees/audiobook-organizer-next/`
+**Working tree:** `/Users/owner/.worktrees/audiobook-organizer-next/`
 on branch `fix/server-tests-followup`. **Main checkout:**
-`/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/` (has the
+`/path/to/audiobook-organizer/` (has the
 `Makefile.local` with `make deploy`). Deploy from main checkout (the worktree's
 musl-cross build env is missing `-lz`).
 
@@ -18,8 +18,8 @@ musl-cross build env is missing `-lz`).
 
 ## Operating rules — read first
 
-1. **Worktree per PR.** Every new task: `git worktree add /Users/jdfalk/.worktrees/audiobook-organizer-<slug> -b <branch> origin/main`. Don't commit on main.
-2. **Workflow per PR**: write code → `go build ./...` → commit (conventional + Claude co-author) → `git push -u origin <branch>` → `gh pr create` → `gh pr merge --rebase --admin` → `git fetch && git checkout main && git pull --ff-only` → `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && make deploy` → verify HTTPS 200.
+1. **Worktree per PR.** Every new task: `git worktree add /Users/owner/.worktrees/audiobook-organizer-<slug> -b <branch> origin/main`. Don't commit on main.
+2. **Workflow per PR**: write code → `go build ./...` → commit (conventional + Claude co-author) → `git push -u origin <branch>` → `gh pr create` → `gh pr merge --rebase --admin` → `git fetch && git checkout main && git pull --ff-only` → `cd /path/to/audiobook-organizer && make deploy` → verify HTTPS 200.
 3. **Repo enforces rebase/FF only.** No squash.
 4. **Co-author trailer:** end every commit message body with `Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>`.
 5. **Skip pre-existing-flaky tests** during verification. The full list is in `docs/architecture/metadata-cached-matcher-plan.md`; the iTunes/Organize/Scan ones from SERVER-THIN-8 are *already fixed* (PRs #919, #920). Don't re-investigate them.
@@ -71,7 +71,7 @@ CHANGELOG `## [Unreleased]` is up to date through PR #944. PR #946 (slog parser)
 ## Outstanding work, ranked by ROI
 
 ### A. Add PRs #921/#922 to CHANGELOG (5 min, do first)
-Edit `/Users/jdfalk/.worktrees/audiobook-organizer-next/CHANGELOG.md`. Under
+Edit `/Users/owner/.worktrees/audiobook-organizer-next/CHANGELOG.md`. Under
 `## [Unreleased]` → `### Fixes`, append two bullets describing the version-group
 index and fingerprint retry skip. Commit alongside whatever else you ship.
 
@@ -164,7 +164,7 @@ Same for any `MemoryRouter` in tests. PR title: `chore(web): opt into react-rout
 
 ```bash
 # build worktree
-cd /Users/jdfalk/.worktrees/audiobook-organizer-next && go build ./...
+cd /Users/owner/.worktrees/audiobook-organizer-next && go build ./...
 
 # server-side tests (skip pre-existing flakies — they're now passing but slow)
 go test ./internal/server -short -timeout=120s
@@ -179,7 +179,7 @@ cd web && npx tsc --noEmit
 npx vitest --run
 
 # deploy from main checkout
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git pull --ff-only origin main
 make deploy
 curl -skIo /dev/null -w "%{http_code}\n" https://<your-server-ip>:8484/

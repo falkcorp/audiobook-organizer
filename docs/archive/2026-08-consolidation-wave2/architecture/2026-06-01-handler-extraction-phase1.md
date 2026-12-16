@@ -492,7 +492,7 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 - [ ] **Step 1.2: Verify it compiles**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go build ./internal/server/handlers/...
 ```
 
@@ -891,7 +891,7 @@ Append to the end of `.mockery.yaml` (after the last `interfaces:` block):
 - [ ] **Step 3.2: Regenerate all mocks**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 mockery
 ```
 

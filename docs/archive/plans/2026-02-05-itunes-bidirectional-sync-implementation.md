@@ -281,7 +281,7 @@ Expected: Tests run (may fail on UI elements, but should compile and run without
 **Step 3: Commit the test file**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git add web/tests/e2e/itunes-bidirectional-sync.spec.ts
 git commit -m "test: add comprehensive bidirectional iTunes sync test suite
 

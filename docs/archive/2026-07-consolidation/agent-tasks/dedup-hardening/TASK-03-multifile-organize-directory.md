@@ -8,7 +8,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dh-multifile-organize-directory" -b agent/dh-multifile-organize-directory origin/main
 cd "$REPO/.worktrees/dh-multifile-organize-directory"

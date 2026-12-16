@@ -99,7 +99,7 @@ JOB_BLOCK = f"""
     static_configs:
       - targets: ['localhost:8484']
         labels:
-          instance: unimatrixzero
+          instance: u0-host
 """
 
 

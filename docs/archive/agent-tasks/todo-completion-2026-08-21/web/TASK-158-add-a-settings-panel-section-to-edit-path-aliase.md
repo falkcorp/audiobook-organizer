@@ -13,7 +13,7 @@ Source: `TODO.md` line 0 as of commit 46628240 (later edits shift lines) — re-
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/web-158-add-a-settings-panel-section-to-edit-path-aliase" -b agent/web-158-add-a-settings-panel-section-to-edit-path-aliase origin/main
 cd "$REPO/.worktrees/web-158-add-a-settings-panel-section-to-edit-path-aliase"

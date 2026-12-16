@@ -36,7 +36,7 @@ focus on user-facing workflows that require human validation.
 1. **Application Running**
 
    ```bash
-   cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+   cd /path/to/audiobook-organizer
    go build -o audiobook-organizer
    ./audiobook-organizer serve --port 8888 --dir /path/to/test/audiobooks
    ```

@@ -6,7 +6,7 @@
 # host that does NOT already provision a dashboards directory, and copy the JSON
 # files into /var/lib/grafana/dashboards.
 #
-# On the server (unimatrixzero) this file is NOT needed: the existing
+# On the server (u0-host) this file is NOT needed: the existing
 # /etc/grafana/provisioning/dashboards/dashboard-provider.yaml ('local-dashboards')
 # already watches /mnt/bigdata/config/grafana/dashboards every 30 s, with
 # foldersFromFilesStructure. Drop the JSON there instead -- see README.md.

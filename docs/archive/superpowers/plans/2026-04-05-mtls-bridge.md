@@ -155,7 +155,7 @@ func main() {
 
 - [ ] **Step 4: Verify it builds**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./cmd/mtls-bridge`
+Run: `cd /path/to/audiobook-organizer && go build ./cmd/mtls-bridge`
 Expected: Clean build, no errors.
 
 - [ ] **Step 5: Commit**
@@ -206,10 +206,10 @@ func TestGenerateSignedCert(t *testing.T) {
 	ca, err := GenerateCA(10 * 365 * 24 * time.Hour)
 	require.NoError(t, err)
 
-	cert, err := GenerateSignedCert(ca, "server", []string{"unimatrixzero.local"}, 365*24*time.Hour)
+	cert, err := GenerateSignedCert(ca, "server", []string{"u0-host.local"}, 365*24*time.Hour)
 	require.NoError(t, err)
 	assert.Equal(t, "server", cert.Cert.Subject.CommonName)
-	assert.Contains(t, cert.Cert.DNSNames, "unimatrixzero.local")
+	assert.Contains(t, cert.Cert.DNSNames, "u0-host.local")
 	assert.NotNil(t, cert.Key)
 
 	// Verify cert is signed by CA
@@ -439,7 +439,7 @@ func TestServerJSON_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	d := NewDir(dir)
 
-	info := ServerInfo{Host: "unimatrixzero.local", Port: 9372}
+	info := ServerInfo{Host: "u0-host.local", Port: 9372}
 	err := d.WriteServerInfo(info)
 	require.NoError(t, err)
 
@@ -2029,7 +2029,7 @@ Replace the contents of `scripts/README-itunes-mcp.md` with:
 # iTunes MCP Server
 
 An MCP (Model Context Protocol) server that exposes the iTunes COM API on the
-Windows machine (`unimatrixzero.local`) for remote control from Claude Code.
+Windows machine (`u0-host.local`) for remote control from Claude Code.
 
 ## Overview
 
