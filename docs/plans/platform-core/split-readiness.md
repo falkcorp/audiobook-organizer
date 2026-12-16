@@ -26,7 +26,7 @@ not exist yet, so it is unmeasured, not passed) and ERROR (the measurement could
 ## Latest
 
 <!-- readiness:latest:start -->
-Night of 2026-12-16, commit `e582f4692a4d`.
+Night of 2026-12-16, commit `9d0edb80cafd`.
 
 | Criterion | Status | Measured |
 |---|---|---|
@@ -35,7 +35,7 @@ Night of 2026-12-16, commit `e582f4692a4d`.
 | SC5 Coverage: total and per SDK package | PASS | total 83.9%, 0 of 66 SDK package(s) below 60% |
 | SC6 Every core contribution point is documented | PASS | the generated reference matches what core registers |
 | SC8 npm packages build and pack standalone | PASS | web/ builds against 3 packed @mediacore/* dependency(ies) |
-| SC9 No known vulnerabilities in core's graph | FAIL | govulncheck ./... found vulnerabilities |
+| SC9 No known vulnerabilities in core's graph | PASS | govulncheck ./... found nothing |
 <!-- readiness:latest:end -->
 
 ## History
@@ -43,7 +43,7 @@ Night of 2026-12-16, commit `e582f4692a4d`.
 <!-- readiness:history:start -->
 | Date | Commit | SC1 | SC3 | SC5 | SC6 | SC8 | SC9 |
 |---|---|---|---|---|---|---|---|
-| 2026-12-16 | `e582f4692a4d` | FAIL | PASS | PASS | PASS | PASS | FAIL |
+| 2026-12-16 | `9d0edb80cafd` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-15 | `a38a62f6d986` | FAIL | PASS | FAIL | N/A | FAIL | FAIL |
 | 2026-11-21 | `8a304b55cab5` | FAIL | PASS | FAIL | N/A | FAIL | FAIL |
 <!-- readiness:history:end -->
