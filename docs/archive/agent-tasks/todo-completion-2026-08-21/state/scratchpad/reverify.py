@@ -1,7 +1,7 @@
 import json, subprocess
 
-BASE = "/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/scout-all/"
-REPO = "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer"
+BASE = "/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/scout-all/"
+REPO = "/path/to/audiobook-organizer"
 
 targets = {
  "scope-03.json": ["Add a short-TTL cache to the search branch of GetAudiobooksWithTotal (explicit first-cut, defer full dirty-set wiring)",

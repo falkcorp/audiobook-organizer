@@ -30,7 +30,7 @@
 - `SearchMetadataForBook` signature is `(id, query string, authorHint ...string)`. It takes **four strings** at most: `query`, `author`, `narrator`, `series`. We need to pass the `use_rerank` flag through without breaking existing callers (including tests). Options covered in Task 5.
 - Frontend: search dialog is `web/src/components/audiobooks/MetadataSearchDialog.tsx`. The `doSearch` callback at line 128 calls `api.searchMetadataForBook(book.id, searchQuery, author, narrator, series)`. The Settings page is `web/src/pages/Settings.tsx`, AI section begins around line 2525 with the existing `enableAIParsing` switch — we insert the new rerank kill switch adjacent to it.
 - All files in this project need versioned headers. Format: `// file: path/to/file.go` / `// version: X.Y.Z` / `// guid: (uuid)`. New files get fresh UUIDs. Modified files bump the version (minor bump for features, patch for fixes).
-- Worktree for this PR (created before executing this plan): `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/metadata-scorer-pr2`. Branch: `feature/metadata-scorer-pr2`. All `go test`, `go build`, and `git` commands in this plan assume `cwd` is that worktree root.
+- Worktree for this PR (created before executing this plan): `/path/to/audiobook-organizer/.worktrees/metadata-scorer-pr2`. Branch: `feature/metadata-scorer-pr2`. All `go test`, `go build`, and `git` commands in this plan assume `cwd` is that worktree root.
 
 ---
 
@@ -1489,8 +1489,8 @@ Expected: clean.
 Run: `make deploy-debug`. If that hits the `LOCAL_ROOT` bug where scp reads from the main tree's `dist/` instead of the worktree's (same issue we hit in PRs #204 and #206), work around it by manually scp'ing from the worktree's `dist/` directory:
 
 ```bash
-scp dist/audiobook-organizer-linux-amd64 <user>@unimatrixzero.local:/home/<user>/audiobook-organizer
-ssh <user>@unimatrixzero.local 'sudo mv /home/<user>/audiobook-organizer /usr/local/bin/audiobook-organizer && sudo systemctl restart audiobook-organizer.service'
+scp dist/audiobook-organizer-linux-amd64 <user>@u0-host.local:/home/<user>/audiobook-organizer
+ssh <user>@u0-host.local 'sudo mv /home/<user>/audiobook-organizer /usr/local/bin/audiobook-organizer && sudo systemctl restart audiobook-organizer.service'
 ```
 
 Expected: service restarts cleanly.
@@ -1498,7 +1498,7 @@ Expected: service restarts cleanly.
 - [ ] **Step 3: Verify the LLM scorer is wired**
 
 ```bash
-ssh <user>@unimatrixzero.local "journalctl -u audiobook-organizer --no-pager --since '1 min ago' | grep -E 'LLM rerank tier'"
+ssh <user>@u0-host.local "journalctl -u audiobook-organizer --no-pager --since '1 min ago' | grep -E 'LLM rerank tier'"
 ```
 Expected: one of
 - `[INFO] Metadata candidate scoring: LLM rerank tier wired but disabled in config` (if the default of `false` stuck)
@@ -1517,7 +1517,7 @@ Pick a book whose metadata search returns multiple close matches — a book in a
 Flip the new toggle in the search dialog, run the same search again. Watch the server logs in another terminal:
 
 ```bash
-ssh <user>@unimatrixzero.local "journalctl -u audiobook-organizer -f | grep metadata-search"
+ssh <user>@u0-host.local "journalctl -u audiobook-organizer -f | grep metadata-search"
 ```
 
 Expected log lines:

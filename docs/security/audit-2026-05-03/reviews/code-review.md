@@ -407,6 +407,6 @@ govulncheck -mode=binary ./bin/audiobook-organizer
 
 **Review Complete**
 
-**File:** `/Users/jdfalk/.worktrees/security-audit/docs/security/audit-2026-05-03/reviews/code-review.md`  
+**File:** `/Users/owner/.worktrees/security-audit/docs/security/audit-2026-05-03/reviews/code-review.md`  
 **Verdict:** Approve  
 **Issues Found:** 1 minor documentation inconsistency (phase count wording)

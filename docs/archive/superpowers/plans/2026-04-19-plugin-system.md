@@ -148,7 +148,7 @@ type Notifier interface {
 - [ ] **Step 2: Verify it compiles**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go build ./internal/plugin/...
 ```
 

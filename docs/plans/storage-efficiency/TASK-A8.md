@@ -49,7 +49,7 @@ downtime the owner approves is the time measured here.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/falkcorp/infra-docs
+cd /Users/owner/repos/github.com/falkcorp/infra-docs
 git fetch origin
 git worktree add .worktrees/sandbox-zfs-clone -b feat/sandbox-zfs-clone origin/main
 cd .worktrees/sandbox-zfs-clone

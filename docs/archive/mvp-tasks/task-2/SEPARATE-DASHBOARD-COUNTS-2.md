@@ -83,7 +83,7 @@ If these fields exist, go to Phase 2. If not, implementation needed first.
 echo "=== CHECKING BACKEND CODE ==="
 
 # Verify code exists at expected location
-if grep -q "libraryBookCount" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go; then
+if grep -q "libraryBookCount" /path/to/audiobook-organizer/internal/server/server.go; then
     echo "✅ Backend separation code found"
     grep -A 3 "libraryBookCount" internal/server/server.go | head -10
 else
@@ -118,14 +118,14 @@ for _, book := range allBooks {
 echo "=== CHECKING FRONTEND CODE ==="
 
 # Check Dashboard component
-if grep -q "library_book_count\|libraryBookCount" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web/src/pages/Dashboard.tsx; then
+if grep -q "library_book_count\|libraryBookCount" /path/to/audiobook-organizer/web/src/pages/Dashboard.tsx; then
     echo "✅ Dashboard shows library count"
 else
     echo "⚠️  Dashboard may not display library count separately"
 fi
 
 # Check Library component
-if grep -q "import_book_count\|importBookCount" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web/src/pages/Library.tsx; then
+if grep -q "import_book_count\|importBookCount" /path/to/audiobook-organizer/web/src/pages/Library.tsx; then
     echo "✅ Library page shows import count"
 else
     echo "⚠️  Library page may not display import count separately"
@@ -286,7 +286,7 @@ The separation depends on proper `RootDir` configuration:
 # Check configured RootDir
 curl -s http://localhost:8888/api/v1/system/status | jq '.root_directory'
 
-# Expected: "/Users/jdfalk/ao-library/library"
+# Expected: "/Users/owner/ao-library/library"
 ```
 
 If `RootDir` is empty or misconfigured:
@@ -346,7 +346,7 @@ sleep 2
 curl -s http://localhost:8888/api/v1/system/status | jq '{library_book_count, import_book_count}'
 
 # 4. If counts incorrect, rebuild and restart
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git status  # Should be clean if following idempotent steps
 go build -o ~/audiobook-organizer-embedded
 ~/audiobook-organizer-embedded serve --port 8888 --debug
@@ -364,7 +364,7 @@ nothing is modified.
 
 **Setup:**
 
-- Root directory: `/Users/jdfalk/ao-library/library/`
+- Root directory: `/Users/owner/ao-library/library/`
 - Import paths: (none or empty)
 - Database: 4 books
 
@@ -385,7 +385,7 @@ curl -s http://localhost:8888/api/v1/system/status | jq '{library_book_count, im
 **Setup:**
 
 - Root directory: (empty or not set)
-- Import paths: `/Users/jdfalk/import-path/`
+- Import paths: `/Users/owner/import-path/`
 - Database: 4 books (all in import path)
 
 **Expected Result:**
@@ -398,8 +398,8 @@ curl -s http://localhost:8888/api/v1/system/status | jq '{library_book_count, im
 
 **Setup:**
 
-- Root directory: `/Users/jdfalk/ao-library/library/`
-- Import paths: `/Users/jdfalk/import-path/`
+- Root directory: `/Users/owner/ao-library/library/`
+- Import paths: `/Users/owner/import-path/`
 - Database: 6 books (4 in library, 2 in import)
 
 **Expected Result:**

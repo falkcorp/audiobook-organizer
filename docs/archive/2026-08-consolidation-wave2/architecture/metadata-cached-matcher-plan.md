@@ -14,7 +14,7 @@
 
 **Repo conventions to know:**
 
-- Worktree-per-PR. Create with `git worktree add /Users/jdfalk/.worktrees/audiobook-organizer-<slug> -b <branch> origin/main`.
+- Worktree-per-PR. Create with `git worktree add /Users/owner/.worktrees/audiobook-organizer-<slug> -b <branch> origin/main`.
 - `make deploy` builds + scp's + restarts the systemd service on `<server>`. Run after every server-side merge.
 - `gh pr merge <N> --rebase --admin --delete-branch` — repo uses rebase/FF only, never squash.
 - Skip pre-existing `SERVER-THIN-8` test failures in verification (`TestStartScanOperation`, `TestStartOrganizeOperation`, `TestITunesImport_*`, `TestE2E_ITunesImportOrganizeWriteBack`, `TestOrganizeService_ViaHTTP`, `TestAddImportPathAutoScan`, `TestBackfillExternalIDsCollectsBookPIDs`). Pass via `-skip`.
@@ -2071,7 +2071,7 @@ Expected: HTTP 200.
 - [ ] **Step 5: Cleanup worktree**
 
 ```bash
-git worktree remove /Users/jdfalk/.worktrees/<slug> --force
+git worktree remove /Users/owner/.worktrees/<slug> --force
 git branch -D refactor/metadata-cached-matcher-backend
 ```
 
@@ -2082,8 +2082,8 @@ git branch -D refactor/metadata-cached-matcher-backend
 - [ ] **Step 1: Switch to or create the frontend worktree**
 
 ```bash
-git worktree add /Users/jdfalk/.worktrees/audiobook-organizer-matcher-fe -b refactor/metadata-cached-matcher-frontend origin/main
-cd /Users/jdfalk/.worktrees/audiobook-organizer-matcher-fe
+git worktree add /Users/owner/.worktrees/audiobook-organizer-matcher-fe -b refactor/metadata-cached-matcher-frontend origin/main
+cd /Users/owner/.worktrees/audiobook-organizer-matcher-fe
 ```
 
 (If tasks 9–12 were done in this worktree already, skip the create step.)
@@ -2136,7 +2136,7 @@ Expected: deploys successfully; HTTP 200 on health check.
 - [ ] **Step 6: Cleanup**
 
 ```bash
-git worktree remove /Users/jdfalk/.worktrees/audiobook-organizer-matcher-fe --force
+git worktree remove /Users/owner/.worktrees/audiobook-organizer-matcher-fe --force
 git branch -D refactor/metadata-cached-matcher-frontend
 ```
 

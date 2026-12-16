@@ -13,7 +13,7 @@ Source: `TODO.md` line 10104 as of commit 46628240 (later edits shift lines) —
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-206-split-or-speed-up-the-internal-server-test-packa" -b agent/server-206-split-or-speed-up-the-internal-server-test-packa origin/main
 cd "$REPO/.worktrees/server-206-split-or-speed-up-the-internal-server-test-packa"

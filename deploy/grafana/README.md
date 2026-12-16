@@ -49,16 +49,16 @@ Grafana picks it up within 30 s. From a checkout on your Mac:
 ```bash
 # 1. Copy the dashboard. A subdirectory becomes a Grafana folder
 #    (foldersFromFilesStructure: true).
-ssh unimatrixzero.local 'mkdir -p /mnt/bigdata/config/grafana/dashboards/audiobook-organizer'
+ssh u0-host.local 'mkdir -p /mnt/bigdata/config/grafana/dashboards/audiobook-organizer'
 scp deploy/grafana/dashboards/audiobook-organizer-overnight.json \
-    'unimatrixzero.local:/mnt/bigdata/config/grafana/dashboards/audiobook-organizer/'
+    'u0-host.local:/mnt/bigdata/config/grafana/dashboards/audiobook-organizer/'
 
 # 2. Make sure the grafana user can read it (the directory is jdfalk-owned,
 #    setgid, mode 7775; files land group-readable, which is enough).
-ssh unimatrixzero.local 'ls -l /mnt/bigdata/config/grafana/dashboards/audiobook-organizer/'
+ssh u0-host.local 'ls -l /mnt/bigdata/config/grafana/dashboards/audiobook-organizer/'
 
 # 3. Wait ≤30 s, then open it. Grafana's root_url is behind the media host:
-#    https://media.jdfalk.com/grafana/d/aorg-overnight
+#    https://media.example.com/grafana/d/aorg-overnight
 #    (or http://<server>:3000/d/aorg-overnight on the LAN)
 ```
 

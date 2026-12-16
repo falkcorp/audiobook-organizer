@@ -7,7 +7,7 @@
 
 ## ⛔ START HERE (do this first, exactly)
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/pc-protected-path-cache" -b agent/pc-protected-path-cache origin/main
 cd "$REPO/.worktrees/pc-protected-path-cache"
@@ -133,7 +133,7 @@ At authoring time:
 ## How to test
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/pc-protected-path-cache
+cd /path/to/audiobook-organizer/.worktrees/pc-protected-path-cache
 go build ./...
 go test ./internal/server/... -run TestIsProtectedPath -v -count=1
 go test ./internal/audiobooks/... -run TestIsProtectedPath -v -count=1

@@ -32,7 +32,7 @@ import { mkdirSync } from 'node:fs';
 const BEFORE = process.env.BEFORE_URL ?? 'https://127.0.0.1:9798';
 const AFTER = process.env.AFTER_URL ?? 'https://127.0.0.1:9797';
 const OUT =
-  process.env.SHOT_DIR ?? '/Users/jdfalk/repos/temp_crap/.abo-logs/shots';
+  process.env.SHOT_DIR ?? '/Users/owner/repos/temp_crap/.abo-logs/shots';
 
 // Chosen for Grid density rather than route coverage: these are the surfaces
 // the grid-props codemod touched most, and they render fully on an empty DB.

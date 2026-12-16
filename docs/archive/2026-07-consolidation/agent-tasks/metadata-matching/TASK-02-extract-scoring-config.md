@@ -11,7 +11,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/metadata-matching-extract-scoring-config" -b agent/metadata-matching-extract-scoring-config origin/main
 cd "$REPO/.worktrees/metadata-matching-extract-scoring-config"
@@ -25,7 +25,7 @@ grep -n "durationTiers" internal/metafetch/service_scoring.go || { echo "STOP: T
 Verify before assigning:
 
 ```bash
-grep -n "durationTiers" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/metafetch/service_scoring.go
+grep -n "durationTiers" /path/to/audiobook-organizer/internal/metafetch/service_scoring.go
 # zero hits = TASK-01 not merged = HOLD this brief; do not treat the zero hits as anchor drift.
 ```
 

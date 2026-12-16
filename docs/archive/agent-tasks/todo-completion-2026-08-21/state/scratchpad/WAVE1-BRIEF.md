@@ -1,8 +1,8 @@
 # WAVE 1 — Tier A close-out (single agent, one commit)
 
-Repo: /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer. You MUST work in a worktree:
+Repo: /path/to/audiobook-organizer. You MUST work in a worktree:
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && git fetch origin
+cd /path/to/audiobook-organizer && git fetch origin
 git worktree add .worktrees/wave1-tierA -b chore/todo-tier-a-closeout origin/main
 cd .worktrees/wave1-tierA
 ```

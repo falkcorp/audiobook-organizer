@@ -104,12 +104,12 @@ func TestGetStatusBulk_Mixed(t *testing.T) {
 func TestRemapWindowsPath_WithMapping(t *testing.T) {
 	opts := itunes.ImportOptions{
 		PathMappings: []itunes.PathMapping{
-			{From: "C:/Users/jdfalk/Music/iTunes/", To: "/mnt/itunes/"},
+			{From: "C:/Users/owner/Music/iTunes/", To: "/mnt/itunes/"},
 		},
 	}
 
 	// Windows path that matches the mapping.
-	windowsPath := "C:/Users/jdfalk/Music/iTunes/Audiobooks/Book.m4b"
+	windowsPath := "C:/Users/owner/Music/iTunes/Audiobooks/Book.m4b"
 	result := remapWindowsPath(windowsPath, opts)
 	assert.Equal(t, "/mnt/itunes/Audiobooks/Book.m4b", result)
 

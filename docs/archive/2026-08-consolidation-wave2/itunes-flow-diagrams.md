@@ -1417,31 +1417,31 @@ Based on my exhaustive analysis of the codebase, here is the complete content fo
 Key files analyzed and their exact line references:
 
 **Entry points (HTTP handlers):**
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:280` — `handleITunesImport`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:1881` — `handleITunesSync`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:329` — `handleITunesWriteBack`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:517` — `handleITunesWriteBackAll`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go:6062` — `startScan`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go:6112` — `startOrganize`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go:3215` — `updateAudiobook`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go:7311` — `applyAudiobookMetadata`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/maintenance_fixups.go:2115` — `handleDedupBooks`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go:4648` — `mergeBooks`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:280` — `handleITunesImport`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:1881` — `handleITunesSync`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:329` — `handleITunesWriteBack`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:517` — `handleITunesWriteBackAll`
+- `/path/to/audiobook-organizer/internal/server/server.go:6062` — `startScan`
+- `/path/to/audiobook-organizer/internal/server/server.go:6112` — `startOrganize`
+- `/path/to/audiobook-organizer/internal/server/server.go:3215` — `updateAudiobook`
+- `/path/to/audiobook-organizer/internal/server/server.go:7311` — `applyAudiobookMetadata`
+- `/path/to/audiobook-organizer/internal/server/maintenance_fixups.go:2115` — `handleDedupBooks`
+- `/path/to/audiobook-organizer/internal/server/server.go:4648` — `mergeBooks`
 
 **Core implementation files:**
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:828` — `executeITunesImport` (5 phases)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:1975` — `executeITunesSync`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes.go:417` — `collectITLUpdates`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/organize_service.go:64` — `PerformOrganize`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/organize_service.go:652` — `createOrganizedVersion`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/itunes_writeback_batcher.go:66` — `WriteBackBatcher.flush`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/itunes/itl.go:492` — `ParseITL`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/itunes/itl.go:662` — `UpdateITLLocations`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/itunes/itl_le.go:17` — `walkChunksLEImpl` (v10+ LE format)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/itunes/itl_be.go:16` — `walkChunksBE` (older BE format)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/itunes/itl_convert.go:15` — `ParseITLAsLibrary`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/scanner/scanner.go:1307` — `saveBookToDatabase`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/sqlite_store.go:2407` — `metadataChanged`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/database/sqlite_store.go:2472` — `UpdateBook` (auto-dirty logic)
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/metadata_fetch_service.go:2755` — `computeITunesPath`
-- `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/metadata_fetch_service.go:2428` — `runApplyPipeline`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:828` — `executeITunesImport` (5 phases)
+- `/path/to/audiobook-organizer/internal/server/itunes.go:1975` — `executeITunesSync`
+- `/path/to/audiobook-organizer/internal/server/itunes.go:417` — `collectITLUpdates`
+- `/path/to/audiobook-organizer/internal/server/organize_service.go:64` — `PerformOrganize`
+- `/path/to/audiobook-organizer/internal/server/organize_service.go:652` — `createOrganizedVersion`
+- `/path/to/audiobook-organizer/internal/server/itunes_writeback_batcher.go:66` — `WriteBackBatcher.flush`
+- `/path/to/audiobook-organizer/internal/itunes/itl.go:492` — `ParseITL`
+- `/path/to/audiobook-organizer/internal/itunes/itl.go:662` — `UpdateITLLocations`
+- `/path/to/audiobook-organizer/internal/itunes/itl_le.go:17` — `walkChunksLEImpl` (v10+ LE format)
+- `/path/to/audiobook-organizer/internal/itunes/itl_be.go:16` — `walkChunksBE` (older BE format)
+- `/path/to/audiobook-organizer/internal/itunes/itl_convert.go:15` — `ParseITLAsLibrary`
+- `/path/to/audiobook-organizer/internal/scanner/scanner.go:1307` — `saveBookToDatabase`
+- `/path/to/audiobook-organizer/internal/database/sqlite_store.go:2407` — `metadataChanged`
+- `/path/to/audiobook-organizer/internal/database/sqlite_store.go:2472` — `UpdateBook` (auto-dirty logic)
+- `/path/to/audiobook-organizer/internal/server/metadata_fetch_service.go:2755` — `computeITunesPath`
+- `/path/to/audiobook-organizer/internal/server/metadata_fetch_service.go:2428` — `runApplyPipeline`

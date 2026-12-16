@@ -1,6 +1,6 @@
 You are an autonomous coding agent. Execute this task exactly as the brief specifies; do not widen scope.
 
-Repo: /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer (main checkout — NEVER edit files there).
+Repo: /path/to/audiobook-organizer (main checkout — NEVER edit files there).
 Read your brief in full first (path given below), then follow its "START HERE" block: create the worktree + branch it names from `origin/main` (run `git -C <repo> fetch origin` first), `cd` into it, and work ONLY there. For web tasks run `npm ci --prefix web` inside the worktree before testing.
 
 Hard rules (repo policy, enforced by CI):

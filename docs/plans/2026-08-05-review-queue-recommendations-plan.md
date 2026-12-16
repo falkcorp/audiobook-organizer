@@ -26,9 +26,9 @@ signal is `ShatterBook.DurationSec`.
 checkout:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git worktree add .worktrees/review-recommendations -b feat/review-queue-recommendations
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/review-recommendations
+cd /path/to/audiobook-organizer/.worktrees/review-recommendations
 ```
 
 Every file created or modified gets/keeps a version header (path, version, guid,
@@ -335,7 +335,7 @@ make test-all-short
 ## Full pre-merge verification
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/review-recommendations
+cd /path/to/audiobook-organizer/.worktrees/review-recommendations
 go build ./...
 go test ./internal/itunes/service/... -race -count=1
 go test ./internal/plugins/maintenance/... -race -count=1
@@ -360,7 +360,7 @@ Deploy from the **primary checkout**, not the worktree â€” `Makefile.local`'s
 ships main's binary.
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git checkout main && git pull --ff-only
 make deploy
 ```
@@ -398,7 +398,7 @@ Run the dry-run (no apply flag exists; the op is dry-run only by construction â€
 `regroup_shattered_ai.go:83-104` declares only `CapLibraryRead`):
 
 ```bash
-TOKEN=$(cat /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.claude/.api-token)
+TOKEN=$(cat /path/to/audiobook-organizer/.claude/.api-token)
 # Enqueue: POST /api/v1/operations/v2 {def_id, params} -> {"op_id": "..."}
 #   (internal/server/wire_operations_routes.go:27, internal/server/handlers/operations_v2.go:149-164)
 OP=$(curl -sS -X POST https://<host>/api/v1/operations/v2 \

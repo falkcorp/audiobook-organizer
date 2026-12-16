@@ -21,7 +21,7 @@
 
 **Step 1: Create the test file with comprehensive tests**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/audiobook_update_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/audiobook_update_service_test.go`:
 
 ```go
 // file: internal/server/audiobook_update_service_test.go
@@ -159,7 +159,7 @@ Expected: FAIL - AudiobookUpdateService not defined
 
 **Step 3: Create the service implementation**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/audiobook_update_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/audiobook_update_service.go`:
 
 ```go
 // file: internal/server/audiobook_update_service.go
@@ -325,7 +325,7 @@ Expected: PASS (all tests pass)
 
 **Step 5: Add service to Server struct and refactor handler**
 
-Modify `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go`:
+Modify `/path/to/audiobook-organizer/internal/server/server.go`:
 
 Find the Server struct (around line 468) and add:
 ```go
@@ -391,7 +391,7 @@ git commit -m "feat(audiobook_update_service): extract updateAudiobook handler l
 
 **Step 1: Create comprehensive test file**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/import_path_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/import_path_service_test.go`:
 
 ```go
 // file: internal/server/import_path_service_test.go
@@ -467,7 +467,7 @@ Expected: FAIL - ImportPathService not defined
 
 **Step 3: Create the service implementation**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/import_path_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/import_path_service.go`:
 
 ```go
 // file: internal/server/import_path_service.go
@@ -542,7 +542,7 @@ Expected: PASS
 
 **Step 5: Add service to Server struct and update handler**
 
-Modify `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go`:
+Modify `/path/to/audiobook-organizer/internal/server/server.go`:
 
 Add to Server struct:
 ```go
@@ -607,7 +607,7 @@ git commit -m "feat(import_path_service): extract import path management logic i
 
 **Step 1: Create test file**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/config_update_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/config_update_service_test.go`:
 
 ```go
 // file: internal/server/config_update_service_test.go
@@ -702,7 +702,7 @@ Expected: FAIL - ConfigUpdateService not defined
 
 **Step 3: Create the service implementation**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/config_update_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/config_update_service.go`:
 
 ```go
 // file: internal/server/config_update_service.go
@@ -817,7 +817,7 @@ Expected: PASS
 
 **Step 5: Add service to Server struct and refactor handler**
 
-Modify `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go`:
+Modify `/path/to/audiobook-organizer/internal/server/server.go`:
 
 Add to Server struct:
 ```go
@@ -888,7 +888,7 @@ git commit -m "feat(config_update_service): extract updateConfig handler logic i
 
 **Step 1: Create comprehensive test file**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/system_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/system_service_test.go`:
 
 ```go
 // file: internal/server/system_service_test.go
@@ -978,7 +978,7 @@ Expected: FAIL - SystemService not defined
 
 **Step 3: Create the service implementation**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/system_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/system_service.go`:
 
 ```go
 // file: internal/server/system_service.go
@@ -1106,7 +1106,7 @@ Expected: PASS
 
 **Step 5: Add service to Server struct and refactor handlers**
 
-Modify `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/server.go`:
+Modify `/path/to/audiobook-organizer/internal/server/server.go`:
 
 Add to Server struct:
 ```go

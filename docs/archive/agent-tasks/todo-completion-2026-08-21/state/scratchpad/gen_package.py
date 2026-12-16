@@ -9,7 +9,7 @@ import json, sys, os, re, uuid, glob, collections, shutil, subprocess
 SCOUT, ROOT = sys.argv[1], sys.argv[2]
 DATE = "2026-08-21"
 PKG = "todo-completion"
-REPO = "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer"
+REPO = "/path/to/audiobook-organizer"
 TRAILER = "Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 OUT = os.path.join(ROOT, "docs/agent-tasks", PKG)
 

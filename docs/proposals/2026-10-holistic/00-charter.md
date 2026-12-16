@@ -75,4 +75,4 @@
 
 ## Background notes
 
-The notes live at `~/.claude/projects/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/memory/`. Before relying on a note, check it against the code at HEAD.
+The notes live at `~/.claude/projects/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/memory/`. Before relying on a note, check it against the code at HEAD.

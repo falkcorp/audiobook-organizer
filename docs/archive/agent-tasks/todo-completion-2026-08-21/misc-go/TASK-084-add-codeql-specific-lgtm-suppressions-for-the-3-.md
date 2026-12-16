@@ -53,7 +53,7 @@ Verified open as of 2026-08-23:
 
 ```bash
 # ⛔ START HERE — do not touch anything before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-084-dismiss-disabled-cert-check-alerts" -b agent/misc-go-084-dismiss-disabled-cert-check-alerts origin/main
 cd "$REPO/.worktrees/misc-go-084-dismiss-disabled-cert-check-alerts"

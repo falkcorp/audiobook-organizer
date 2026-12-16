@@ -27,7 +27,7 @@ metrics before the first setting changes.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 gh pr view 3704 --json state -q .state   # must print MERGED; if not, stop
 git worktree add ../aorg-storage-a1-pebble-metrics -b feat/storage-a1-pebble-metrics origin/main

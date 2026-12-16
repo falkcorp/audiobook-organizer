@@ -101,7 +101,7 @@ func funcC(store someFileStore, ...) { ... }
 
 For each row of the migration table:
 
-1. `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && git fetch origin main`
+1. `cd /path/to/audiobook-organizer && git fetch origin main`
 2. `git worktree add .worktrees/iface-sweep-<slug> -b refactor/iface-sweep-<slug> origin/main`
 3. `cd .worktrees/iface-sweep-<slug>`
 4. Enumerate method calls — e.g., `grep -oE "store\.[A-Z][a-zA-Z]+" <file> | sort -u` (adjust variable name as needed). Sanity-check against the table row's target interfaces.

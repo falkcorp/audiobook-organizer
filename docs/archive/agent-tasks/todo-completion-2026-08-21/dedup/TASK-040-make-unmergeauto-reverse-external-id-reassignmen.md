@@ -13,7 +13,7 @@ Source: `TODO.md` line 17 as of commit 46628240 (later edits shift lines) — re
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-040-make-unmergeauto-reverse-external-id-reassignmen" -b agent/dedup-040-make-unmergeauto-reverse-external-id-reassignmen origin/main
 cd "$REPO/.worktrees/dedup-040-make-unmergeauto-reverse-external-id-reassignmen"

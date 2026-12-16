@@ -1,6 +1,6 @@
 import json
 
-BASE = "/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/scout-all/"
+BASE = "/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/scout-all/"
 
 def load(fn):
     return json.load(open(BASE+fn))

@@ -60,7 +60,7 @@ gh repo create jdfalk/mtls-bridge --public --description "mTLS stdio bridge — 
 - [ ] **Step 2: Initialize go.mod**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/mtls-bridge
+cd /Users/owner/repos/github.com/jdfalk/mtls-bridge
 go mod init github.com/jdfalk/mtls-bridge
 go mod edit -go=1.26
 ```
@@ -287,7 +287,7 @@ git push -u origin main
 
 ```bash
 mkdir -p internal/mtls
-cp /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/mtls/*.go internal/mtls/
+cp /path/to/audiobook-organizer/internal/mtls/*.go internal/mtls/
 ```
 
 - [ ] **Step 2: No import path changes needed**
@@ -334,7 +334,7 @@ git commit -m "feat: copy internal/mtls package from audiobook-organizer"
 
 ```bash
 mkdir -p cmd/mtls-bridge
-cp /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/cmd/mtls-bridge/main.go cmd/mtls-bridge/main.go
+cp /path/to/audiobook-organizer/cmd/mtls-bridge/main.go cmd/mtls-bridge/main.go
 ```
 
 - [ ] **Step 2: Fix the import path**
@@ -1243,7 +1243,7 @@ Expected: CI workflow triggered and running.
 - [ ] **Step 1: Switch to audiobook-organizer repo**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 ```
 
 - [ ] **Step 2: Delete extracted code**
@@ -1317,7 +1317,7 @@ git commit -m "refactor: extract mtls-bridge to github.com/jdfalk/mtls-bridge"
 - [ ] **Step 1: Tag and release v1.0.0**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/mtls-bridge
+cd /Users/owner/repos/github.com/jdfalk/mtls-bridge
 git tag v1.0.0
 git push origin v1.0.0
 ```
@@ -1339,7 +1339,7 @@ Expected: Release with binaries for all platforms + checksums.txt.
 - [ ] **Step 3: Test auto-update**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/mtls-bridge
+cd /Users/owner/repos/github.com/jdfalk/mtls-bridge
 go build -ldflags="-X main.version=v0.0.1" -o mtls-bridge ./cmd/mtls-bridge
 ./mtls-bridge update
 ```

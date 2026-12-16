@@ -5,7 +5,7 @@
 
 ## Branch
 
-- Worktree: `/Users/jdfalk/repos/github.com/jdfalk/.worktrees/audiobook-organizer-operation-activity`
+- Worktree: `/Users/owner/repos/github.com/jdfalk/.worktrees/audiobook-organizer-operation-activity`
 - Branch: `fix/operation-activity-tags`
 - Base: `main` at `d8b2965d`
 
@@ -59,7 +59,7 @@
   - Rerun passed.
 - `npm test -- --run src/components/OperationActivityPanel.test.tsx src/stores/useOperationsStore.test.ts src/utils/__tests__/activityTagColors.test.ts`
   - Blocked locally because `jsdom` is not installed in the current Node environment:
-    `Cannot find package 'jsdom' imported from /Users/jdfalk/node_modules/vitest/...`
+    `Cannot find package 'jsdom' imported from /Users/owner/node_modules/vitest/...`
   - `npm list jsdom` reports `(empty)`.
 - `npm run build`
   - Blocked locally because frontend dependencies are not installed/resolved in this worktree environment. TypeScript reported missing packages such as `react`, `@mui/material`, `react-router-dom`, and `zustand`.

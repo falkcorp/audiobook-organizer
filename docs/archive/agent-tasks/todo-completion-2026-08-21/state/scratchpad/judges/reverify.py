@@ -1,6 +1,6 @@
 import json, subprocess, sys, re, os
-REPO = "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer"
-SK = "/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/skeleton.json"
+REPO = "/path/to/audiobook-organizer"
+SK = "/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/skeleton.json"
 d = json.load(open(SK))
 bucket = sys.argv[1]
 items = d['buckets'][bucket] if bucket in d['buckets'] else d['tasks']
@@ -24,7 +24,7 @@ for e in items:
         except Exception as ex:
             res.append({'cmd': cmd, 'status': 'ERR:%s' % ex, 'expect': a.get('expect')})
     out.append({'id': tid, 'todo_line': e['todo_line'], 'title': e['title'][:150], 'anchors': res})
-json.dump(out, open('/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/judges/reverify-%s.json' % bucket, 'w'), indent=1)
+json.dump(out, open('/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/judges/reverify-%s.json' % bucket, 'w'), indent=1)
 # summary
 zero = [o for o in out if any(a.get('nlines') == 0 for a in o['anchors'])]
 noanch = [o for o in out if not o['anchors']]

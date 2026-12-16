@@ -9,7 +9,7 @@ then test-writing subagent · **Depends on:** none
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/tm-apply-auto-confirm" -b agent/tm-apply-auto-confirm origin/main
 cd "$REPO/.worktrees/tm-apply-auto-confirm"

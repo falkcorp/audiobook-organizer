@@ -13,7 +13,7 @@ Source: `TODO.md` line 3348 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/audiobooks-002-fix-the-3-way-disagreement-in-how-a-nil-isprimar" -b agent/audiobooks-002-fix-the-3-way-disagreement-in-how-a-nil-isprimar origin/main
 cd "$REPO/.worktrees/audiobooks-002-fix-the-3-way-disagreement-in-how-a-nil-isprimar"

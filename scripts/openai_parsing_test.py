@@ -576,7 +576,7 @@ def main():
     parser = argparse.ArgumentParser(description="Test OpenAI parsing on audiobook filenames")
     parser.add_argument(
         "--file-list",
-        default="/Users/jdfalk/repos/scratch/file-list-books",
+        default="/Users/owner/repos/scratch/file-list-books",
         help="Path to file containing list of audiobook files",
     )
     parser.add_argument(

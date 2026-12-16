@@ -20,9 +20,9 @@ Branch: `feat/playlists-file-level-entries`
 
 > **Worktree discipline (CLAUDE.md, non-negotiable).** Before any edit:
 > ```bash
-> git -C /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer worktree list
-> git -C /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer worktree add \
->     /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/playlists \
+> git -C /path/to/audiobook-organizer worktree list
+> git -C /path/to/audiobook-organizer worktree add \
+>     /path/to/audiobook-organizer/.worktrees/playlists \
 >     -b feat/playlists-file-level-entries
 > ```
 > All paths below are relative to that worktree root. Every file created or

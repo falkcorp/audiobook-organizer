@@ -166,7 +166,7 @@ env:
 ### 1. Apply Patch to ghcommon
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/ghcommon
+cd /Users/owner/repos/github.com/jdfalk/ghcommon
 
 # Create feature branch
 git checkout -b feature/add-playwright-e2e-tests
@@ -196,7 +196,7 @@ git push origin feature/add-playwright-e2e-tests
 
 **Option A: Test with PR (Recommended)**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 
 # Update frontend-ci.yml to use PR branch
 # Edit .github/workflows/frontend-ci.yml line 51:
@@ -205,7 +205,7 @@ uses: jdfalk/ghcommon/.github/workflows/reusable-ci.yml@feature/add-playwright-e
 
 **Option B: Test locally first**
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web
+cd /path/to/audiobook-organizer/web
 
 # Install dependencies
 npm install
@@ -221,7 +221,7 @@ npm run test:e2e
 After PR is approved and merged to main:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 
 # Update to use main branch with new commit
 # Edit .github/workflows/frontend-ci.yml line 51:

@@ -8,7 +8,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/cr-16-fingerprint-coverage-campaign" -b agent/cr-16-fingerprint-coverage-campaign origin/main
 cd "$REPO/.worktrees/cr-16-fingerprint-coverage-campaign"

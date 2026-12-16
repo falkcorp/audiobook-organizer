@@ -115,7 +115,7 @@ func (s *stubScorer) Score(ctx context.Context, q Query, cands []Candidate) ([]f
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/ai/ -run TestMetadataCandidateScorer -v -count=1`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/ai/ -run TestMetadataCandidateScorer -v -count=1`
 Expected: FAIL with `undefined: MetadataCandidateScorer` / `undefined: Query` / `undefined: Candidate`.
 
 - [ ] **Step 3: Create the interface and types**
@@ -1755,7 +1755,7 @@ Expected: binary deployed to the prod server, service restarted.
 - [ ] **Step 4: Verify the scorer is live**
 
 ```bash
-ssh <user>@unimatrixzero.local "journalctl -u audiobook-organizer --no-pager --since '2 min ago' | grep -iE 'metadata candidate scoring'"
+ssh <user>@u0-host.local "journalctl -u audiobook-organizer --no-pager --since '2 min ago' | grep -iE 'metadata candidate scoring'"
 ```
 Expected: `[INFO] Metadata candidate scoring: embedding tier enabled`.
 
@@ -1764,7 +1764,7 @@ Expected: `[INFO] Metadata candidate scoring: embedding tier enabled`.
 Pick a book from the library via the UI or API, trigger a metadata search, and watch the logs:
 
 ```bash
-ssh <user>@unimatrixzero.local "journalctl -u audiobook-organizer -f --no-pager | grep metadata-search"
+ssh <user>@u0-host.local "journalctl -u audiobook-organizer -f --no-pager | grep metadata-search"
 ```
 
 Expected log lines include:

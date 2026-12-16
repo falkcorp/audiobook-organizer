@@ -13,7 +13,7 @@ import { paths } from './utils/paths';
 // below). Inside a root the dialog asks for files too (files=true), so it
 // lists and picks a file with its size, and the listing carries the root's
 // disk figures and each folder's exclusion mark (R33).
-const IMPORT_ROOT = '/Users/jdfalk/Audiobooks';
+const IMPORT_ROOT = '/Users/owner/Audiobooks';
 
 const filesystem = {
   [IMPORT_ROOT]: {

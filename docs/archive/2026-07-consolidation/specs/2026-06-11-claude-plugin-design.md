@@ -111,7 +111,7 @@ Existing docs contain private values that must be replaced before the repo is pu
 | Current value | Replacement |
 |--------------|------------|
 | `<server>` | `<your-server-ip>` |
-| `unimatrixzero` | `<your-hostname>` |
+| `u0-host` | `<your-hostname>` |
 | Personal email | `<your-email>` |
 
 The `pii-scanner` agent will be used to find all instances.

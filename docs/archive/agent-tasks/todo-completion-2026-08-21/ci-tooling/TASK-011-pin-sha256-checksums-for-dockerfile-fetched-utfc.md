@@ -13,7 +13,7 @@ Source: `TODO.md` line 4206 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-011-pin-sha256-checksums-for-dockerfile-fetched-utfc" -b agent/ci-tooling-011-pin-sha256-checksums-for-dockerfile-fetched-utfc origin/main
 cd "$REPO/.worktrees/ci-tooling-011-pin-sha256-checksums-for-dockerfile-fetched-utfc"

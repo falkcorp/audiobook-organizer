@@ -58,7 +58,7 @@ Sources: [Expo, Apple Developer Program free vs paid](https://expo.dev/blog/appl
 - An iOS home-screen app keeps **its own cookie jar**, separate from Safari.
   The owner logs in once inside the installed app. An app installed from
   one hostname is a different app from one installed from another.
-- **Install from the LAN URL `https://books.babaracus.jdfalk.com/m`.** It is
+- **Install from the LAN URL `https://books.lan.example.com/m`.** It is
   DNS-only to the server's private IP with a real certificate and no
   Cloudflare Access hop, so login is just the app's own login page.
 - The public hostname sits behind Cloudflare Access. In standalone mode the

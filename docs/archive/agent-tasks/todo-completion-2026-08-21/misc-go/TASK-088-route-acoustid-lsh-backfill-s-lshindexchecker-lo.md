@@ -13,7 +13,7 @@ Source: `TODO.md` line 4698 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-088-route-acoustid-lsh-backfill-s-lshindexchecker-lo" -b agent/misc-go-088-route-acoustid-lsh-backfill-s-lshindexchecker-lo origin/main
 cd "$REPO/.worktrees/misc-go-088-route-acoustid-lsh-backfill-s-lshindexchecker-lo"

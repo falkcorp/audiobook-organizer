@@ -13,7 +13,7 @@ Source: `TODO.md` line 101 as of commit 46628240 (later edits shift lines) — r
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/docs-182-record-the-docs-system-vs-top-level-architecture" -b agent/docs-182-record-the-docs-system-vs-top-level-architecture origin/main
 cd "$REPO/.worktrees/docs-182-record-the-docs-system-vs-top-level-architecture"

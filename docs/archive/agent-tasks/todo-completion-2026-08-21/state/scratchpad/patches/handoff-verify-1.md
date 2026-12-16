@@ -3,7 +3,7 @@
 ## Paused by coordinator mid-batch. Resume instructions below.
 
 ## Output file
-`/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-1.json`
+`/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-1.json`
 — valid JSON array, 4 entries written so far (all `metadata` workstream done except none pending there; `missing-file-lane` only TASK-089 done).
 
 ## Briefs examined (4 of 29) — all verdict "fail"
@@ -20,7 +20,7 @@ Every brief's "Source: TODO.md line ~N (re-find it: `grep -n "<paraphrased title
 missing-file-lane TODO-id column (from README, for fallback-severity judgment on remaining tasks):
 TASK-090 L5722, TASK-091 L5736, TASK-092 L5742, TASK-093 L5758, TASK-094 L6252, TASK-095 L6701, TASK-096 L7435, **TASK-097 TODO-MUI-3 (has real fallback)**, TASK-098 L7736, TASK-099 L8044, TASK-100 L8177, TASK-101 L8245, TASK-102 L8273, TASK-103 L8433, TASK-104 L8551, TASK-105 L8611, TASK-106/107 L8646 (shared line, two subtasks), TASK-108 L8675, TASK-109 L8707, TASK-110 L8738, TASK-111 L8837, TASK-112/113 L8890 (shared line, two subtasks), TASK-114 L8943 — all line-number-only, no fallback.
 
-Line-number accuracy already spot-checked and confirmed correct for ALL of TASK-090 through TASK-114 (each `line ~N` lands on the right TODO bullet — see prior bash output in transcript if resumed with context; if resumed fresh, re-run: for each task file, extract `line ~N` from the `Source:` line and `sed -n "${N}p" TODO.md` against `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/TODO.md`).
+Line-number accuracy already spot-checked and confirmed correct for ALL of TASK-090 through TASK-114 (each `line ~N` lands on the right TODO bullet — see prior bash output in transcript if resumed with context; if resumed fresh, re-run: for each task file, extract `line ~N` from the `Source:` line and `sed -n "${N}p" TODO.md` against `/path/to/audiobook-organizer/TODO.md`).
 
 ## Briefs REMAINING (25, in README order) — none started
 missing-file-lane, in this order:
@@ -43,9 +43,9 @@ TASK-090, 091, 092, 093, 094, 095, 097, 098, 099, 100, 101, 103, 108
 TASK-102 (TypeScript 6→7 migration, Opus/L) — check scope carefully, likely broad blast radius, verify package.json collision note (TASK-097 vs TASK-102 same file, serialized by wave — confirm both briefs actually declare that collision correctly).
 
 ## How to resume
-1. Read `/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/VERIFIER-INSTRUCTIONS.md` again for the full checklist/output format.
-2. Read task files from `/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/missing-file-lane/TASK-090-*.md` onward, in the order listed above.
-3. Repo to verify against (read-only): `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer` (main checkout, on `main` branch — confirmed clean at handoff time).
+1. Read `/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/VERIFIER-INSTRUCTIONS.md` again for the full checklist/output format.
+2. Read task files from `/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/missing-file-lane/TASK-090-*.md` onward, in the order listed above.
+3. Repo to verify against (read-only): `/path/to/audiobook-organizer` (main checkout, on `main` branch — confirmed clean at handoff time).
 4. Append new entries to the SAME `patches/verify-1.json` array (read it back first, it's valid JSON with 4 entries; add to the array, don't overwrite). Re-validate with `python3 -c "import json; json.load(open('...'))"` after every write.
 5. Write the file incrementally (every 5 briefs) as instructed, and re-issue a handoff-style pause file if paused again.
 6. When all 29 are done, return the final 3-line summary with counts as instructed in VERIFIER-INSTRUCTIONS.md.

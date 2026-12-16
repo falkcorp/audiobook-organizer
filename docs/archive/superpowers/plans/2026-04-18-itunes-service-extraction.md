@@ -50,7 +50,7 @@ Creates `internal/itunes/service/` with the shell types and lifecycle. Server ge
 - [ ] **Step 1.1: Create the worktree**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/itunes-svc-foundation -b feat/itunes-svc-foundation origin/main
 cd .worktrees/itunes-svc-foundation
@@ -504,7 +504,7 @@ Seven commits inside one branch, in dependency order (simplest first, Importer l
 - [ ] **Step 2.0: Create the worktree**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/itunes-svc-move -b feat/itunes-svc-move origin/main
 cd .worktrees/itunes-svc-move
@@ -1443,7 +1443,7 @@ Handler bodies in `internal/server/itunes*.go` (left as shims in PR 2) are alrea
 - [ ] **Step 3.1: Create the worktree**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/itunes-svc-handlers -b feat/itunes-svc-handlers origin/main
 cd .worktrees/itunes-svc-handlers
@@ -1682,7 +1682,7 @@ Update `CHANGELOG.md` + `TODO.md` + add future-work TODO entries.
 - [ ] **Step 4.1: Create the worktree**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git worktree add .worktrees/itunes-svc-docs -b docs/itunes-svc-close origin/main
 cd .worktrees/itunes-svc-docs

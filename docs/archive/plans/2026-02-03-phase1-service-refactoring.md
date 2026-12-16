@@ -23,7 +23,7 @@
 
 **Step 1: Create scan_service.go with data structures**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/scan_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/scan_service.go`:
 
 ```go
 // file: internal/server/scan_service.go
@@ -313,7 +313,7 @@ func (ss *ScanService) reportCompletion(totalFilesAcrossFolders int, finalProces
 
 **Step 2: Create scan_service_test.go with basic tests**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/scan_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/scan_service_test.go`:
 
 ```go
 // file: internal/server/scan_service_test.go
@@ -507,7 +507,7 @@ git commit -m "feat(scan_service): extract multi-folder scan logic into testable
 
 **Step 1: Create organize_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/organize_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/organize_service.go`:
 
 ```go
 // file: internal/server/organize_service.go
@@ -695,7 +695,7 @@ func (os *OrganizeService) triggerAutomaticRescan(ctx context.Context, progress 
 
 **Step 2: Create organize_service_test.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/organize_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/organize_service_test.go`:
 
 ```go
 // file: internal/server/organize_service_test.go
@@ -784,7 +784,7 @@ git commit -m "feat(organize_service): extract library organization logic into t
 
 **Step 1: Create metadata_fetch_service.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/metadata_fetch_service.go`:
+Create `/path/to/audiobook-organizer/internal/server/metadata_fetch_service.go`:
 
 ```go
 // file: internal/server/metadata_fetch_service.go
@@ -934,7 +934,7 @@ func (mfs *MetadataFetchService) persistFetchedMetadata(bookID string, meta *met
 
 **Step 2: Create metadata_fetch_service_test.go**
 
-Create `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/server/metadata_fetch_service_test.go`:
+Create `/path/to/audiobook-organizer/internal/server/metadata_fetch_service_test.go`:
 
 ```go
 // file: internal/server/metadata_fetch_service_test.go

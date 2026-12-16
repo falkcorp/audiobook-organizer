@@ -315,7 +315,7 @@ Until infrastructure is set up, run tests against running dev environment:
 
 ```bash
 # Terminal 1: Start backend
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go run main.go
 
 # Terminal 2: Start frontend dev server

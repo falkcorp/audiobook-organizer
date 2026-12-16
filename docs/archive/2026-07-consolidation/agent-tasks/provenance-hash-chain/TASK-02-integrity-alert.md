@@ -7,7 +7,7 @@
 
 ## ⛔ START HERE (do this first, exactly)
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/hc-integrity-alert" -b agent/hc-integrity-alert origin/main
 cd "$REPO/.worktrees/hc-integrity-alert"
@@ -48,7 +48,7 @@ Add a report-only maintenance check that flags `BookFile` rows whose current `Fi
 
 ## How to test
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/.worktrees/hc-integrity-alert
+cd /path/to/audiobook-organizer/.worktrees/hc-integrity-alert
 go build ./...
 go test ./internal/plugins/maintenance/... -count=1
 go test ./internal/database/... -count=1

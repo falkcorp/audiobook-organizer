@@ -20,7 +20,7 @@ Demonstrate the complete audiobook organizer workflow:
 
 ```bash
 # Terminal 1: Build and start the API server
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 
 # Build (first time only or after code changes)
 make build

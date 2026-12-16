@@ -11,7 +11,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 # ⛔ TIMING GATE: do not proceed until INIT-2's engine.go waves are merged (ask the coordinator).
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-label-quality-engine-ratio-align" -b agent/dedup-label-quality-engine-ratio-align origin/main

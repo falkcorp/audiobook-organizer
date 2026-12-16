@@ -44,7 +44,7 @@ func TestServerJSON_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	d := NewDir(dir)
 
-	info := ServerInfo{Host: "unimatrixzero.local", Port: 9372}
+	info := ServerInfo{Host: "u0-host.local", Port: 9372}
 	err := d.WriteServerInfo(info)
 	require.NoError(t, err)
 

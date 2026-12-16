@@ -74,7 +74,7 @@ func TestIsCompositeAuthorName(t *testing.T) {
 
 **Step 2: Run tests to verify they fail**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestIsDirty|TestIsComposite" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestIsDirty|TestIsComposite" -v`
 Expected: FAIL — functions not defined
 
 **Step 3: Implement isDirtyAuthorName and isCompositeAuthorName**
@@ -151,7 +151,7 @@ func isCompositeAuthorName(name string) bool {
 
 **Step 4: Run tests to verify they pass**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestIsDirty|TestIsComposite" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestIsDirty|TestIsComposite" -v`
 Expected: PASS
 
 **Step 5: Commit**
@@ -208,7 +208,7 @@ func TestAreAuthorsDuplicate(t *testing.T) {
 
 **Step 2: Run tests to verify failures**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestAreAuthorsDuplicate$" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestAreAuthorsDuplicate$" -v`
 Expected: Some FAIL (especially "Neal Stephenson" vs dirty name)
 
 **Step 3: Update areAuthorsDuplicate to reject dirty names**
@@ -241,7 +241,7 @@ Same for the inner loop check on `authors[j]`.
 
 **Step 5: Run all author dedup tests**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestAreAuthors|TestFindDuplicate|TestIsDirty|TestIsComposite|TestNormalize|TestJaro|TestIsMulti" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestAreAuthors|TestFindDuplicate|TestIsDirty|TestIsComposite|TestNormalize|TestJaro|TestIsMulti" -v`
 Expected: ALL PASS
 
 **Step 6: Commit**
@@ -298,7 +298,7 @@ func TestPickCanonicalAuthor(t *testing.T) {
 
 **Step 2: Run test to verify it fails**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestPickCanonical" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestPickCanonical" -v`
 Expected: FAIL — function not defined
 
 **Step 3: Implement pickCanonicalAuthor**
@@ -377,7 +377,7 @@ if len(group.Variants) > 0 {
 
 **Step 5: Run all tests**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -run "TestPickCanonical|TestFindDuplicate" -v`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -run "TestPickCanonical|TestFindDuplicate" -v`
 Expected: ALL PASS
 
 **Step 6: Commit**
@@ -428,7 +428,7 @@ export async function mergeSeriesGroup(keepId: number, mergeIds: number[]): Prom
 
 **Step 3: Verify TypeScript compiles**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web && npx tsc --noEmit`
+Run: `cd /path/to/audiobook-organizer/web && npx tsc --noEmit`
 Expected: No errors
 
 **Step 4: Commit**
@@ -517,7 +517,7 @@ Search the store interface. If it doesn't exist, you'll need to check existing m
 
 **Step 3: Run Go build**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...`
+Run: `cd /path/to/audiobook-organizer && go build ./...`
 Expected: No errors
 
 **Step 4: Commit**
@@ -533,15 +533,15 @@ git commit -m "feat(dedup): add POST /series/merge endpoint for individual serie
 
 **Step 1: Run all Go tests**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go test ./internal/server/ -v -count=1 2>&1 | tail -30`
+Run: `cd /path/to/audiobook-organizer && go test ./internal/server/ -v -count=1 2>&1 | tail -30`
 
 **Step 2: Run TypeScript check**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/web && npx tsc --noEmit`
+Run: `cd /path/to/audiobook-organizer/web && npx tsc --noEmit`
 
 **Step 3: Full build**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && make build`
+Run: `cd /path/to/audiobook-organizer && make build`
 
 **Step 4: Bump version headers on all modified files**
 

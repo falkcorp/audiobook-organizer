@@ -11,8 +11,8 @@ import (
 )
 
 func main() {
-	root := "/Users/jdfalk/Downloads/itunes-investigation/sync-tests"
-	baselineLib, err := itunes.ParseITL("/Users/jdfalk/Downloads/itunes-investigation/iTunes Library.itl")
+	root := "/Users/owner/Downloads/itunes-investigation/sync-tests"
+	baselineLib, err := itunes.ParseITL("/Users/owner/Downloads/itunes-investigation/iTunes Library.itl")
 	if err != nil {
 		fmt.Println("baseline parse err:", err)
 		os.Exit(1)

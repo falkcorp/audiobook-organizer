@@ -4,7 +4,7 @@
 # Handoff — group-3 brief verifier (paused by coordinator)
 
 ## Output file (valid JSON, 7 entries so far)
-`/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-3.json`
+`/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-3.json`
 
 ## Briefs examined (7 of 29)
 - TASK-001 (audiobooks) — FAIL (2 fatal findings: broken verify grep for cache-key convention; TTL-only cache misses existing `svc.libGen.Key()` generation-scoping pattern for correctness-grade invalidation)
@@ -27,15 +27,15 @@ web workstream (18 left, not yet started):
 
 ## In-progress notes
 - No brief left half-verified. TASK-017 was fully completed (verdict written) before this pause.
-- Method used per brief: (1) Read the TASK-*.md file in full; (2) run every "Re-verify these anchors" grep from the Background section plus any additional greps needed to check symbols cited in Steps/Tests/Edge-cases against the real repo at `/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer`; (3) check for cross-task collisions using each workstream's README.md collision/wave table (a task scheduled in a later wave touching the same file/line as an earlier-wave task can find the anchor already changed — this caught TASK-003); (4) check the FATAL checklist (10 items) in VERIFIER-INSTRUCTIONS.md; (5) append one JSON entry per brief to verify-3.json immediately (not batched at the end).
+- Method used per brief: (1) Read the TASK-*.md file in full; (2) run every "Re-verify these anchors" grep from the Background section plus any additional greps needed to check symbols cited in Steps/Tests/Edge-cases against the real repo at `/path/to/audiobook-organizer`; (3) check for cross-task collisions using each workstream's README.md collision/wave table (a task scheduled in a later wave touching the same file/line as an earlier-wave task can find the anchor already changed — this caught TASK-003); (4) check the FATAL checklist (10 items) in VERIFIER-INSTRUCTIONS.md; (5) append one JSON entry per brief to verify-3.json immediately (not batched at the end).
 - README.md files already read for context and don't need re-reading: `dryrun/docs/agent-tasks/todo-completion/{web,config,audiobooks}/README.md`.
 - audiobooks workstream is now fully done (5/5 examined). Its README.md collision table is worth re-checking against the config workstream's `internal/config/config.go` collision entries for TASK-016..TASK-021, TASK-070 (wave-serialized 1..7) — has not yet been cross-checked for the same kind of subsumption bug found in TASK-003.
 
 ## How to resume
-1. Read `/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/VERIFIER-INSTRUCTIONS.md` again if context was lost.
+1. Read `/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/VERIFIER-INSTRUCTIONS.md` again if context was lost.
 2. Read this handoff file.
-3. Read `/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-3.json` to confirm the 7 entries already present (do not re-verify TASK-001..005, TASK-016, TASK-017).
-4. Continue with TASK-018 in `/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/config/TASK-018-fix-ai-backend-local-base-url-hardcoded-develope.md`, then TASK-019, TASK-020, TASK-021, then all 18 web/TASK-*.md files.
+3. Read `/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/patches/verify-3.json` to confirm the 7 entries already present (do not re-verify TASK-001..005, TASK-016, TASK-017).
+4. Continue with TASK-018 in `/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/config/TASK-018-fix-ai-backend-local-base-url-hardcoded-develope.md`, then TASK-019, TASK-020, TASK-021, then all 18 web/TASK-*.md files.
 5. Append to verify-3.json after every ~5 briefs (use Edit, not Write, to avoid clobbering prior entries — always re-validate with `python3 -c "import json; json.load(open('...verify-3.json'))"` after each edit).
 6. When all 29 briefs are done, report final 3-line summary with pass/fail counts as instructed in VERIFIER-INSTRUCTIONS.md.
 

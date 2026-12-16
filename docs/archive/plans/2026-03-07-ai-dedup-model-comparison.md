@@ -227,7 +227,7 @@ func runDedupBench(cmd *cobra.Command, args []string) error {
 
 **Step 2: Verify it compiles (will fail — missing types/functions)**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./cmd/...`
+Run: `cd /path/to/audiobook-organizer && go build ./cmd/...`
 Expected: Compile errors for missing types/functions (expected at this stage)
 
 **Step 3: Commit skeleton**
@@ -435,7 +435,7 @@ func writeJSON(path string, v interface{}) error {
 
 **Step 2: Verify types are referenced correctly**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go vet ./cmd/...`
+Run: `cd /path/to/audiobook-organizer && go vet ./cmd/...`
 Expected: May still fail on missing `executeBenchRun`, `generateSummary`, etc.
 
 **Step 3: Commit**
@@ -1041,7 +1041,7 @@ func writeSummaryMarkdown(path string, summary *BenchSummary) error {
 
 **Step 2: Full compilation check**
 
-Run: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && go build ./...`
+Run: `cd /path/to/audiobook-organizer && go build ./...`
 Expected: PASS (or minor fixups needed for server.AuthorDedupGroup export)
 
 **Step 3: Commit**

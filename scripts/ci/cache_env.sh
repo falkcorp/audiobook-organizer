@@ -15,7 +15,7 @@
 # workflows set the caches explicitly.
 #
 #   U1    Linux amd64   /tank/ci/cache          (the agent's own ZFS dataset)
-#   llm1  macOS arm64   /Users/jdfalk/ci/cache  (there is no /tank)
+#   llm1  macOS arm64   /Users/<agent user>/ci/cache  (there is no /tank)
 #   u0-local Linux amd64 /srv/ci/cache          (its own ZFS dataset on prod)
 #
 # The first root that exists wins. It exports CI_CACHE_ROOT, GOMODCACHE,
@@ -43,7 +43,7 @@ unset OPENAI_API_KEY ANTHROPIC_API_KEY ACOUSTID_API_KEY GOOGLE_BOOKS_API_KEY HAR
 
 
 CI_CACHE_ROOT=
-for _ci_cache_candidate in ${CI_CACHE_ROOT_CANDIDATES:-/tank/ci/cache /Users/jdfalk/ci/cache /srv/ci/cache}; do
+for _ci_cache_candidate in ${CI_CACHE_ROOT_CANDIDATES:-/tank/ci/cache $HOME/ci/cache /Users/*/ci/cache /srv/ci/cache}; do
   if [ -d "$_ci_cache_candidate" ]; then
     CI_CACHE_ROOT=$_ci_cache_candidate
     break
@@ -52,7 +52,7 @@ done
 unset _ci_cache_candidate
 
 if [ -z "$CI_CACHE_ROOT" ]; then
-  echo "cache_env.sh: no CI cache root found (looked for /tank/ci/cache, /Users/jdfalk/ci/cache and /srv/ci/cache)" >&2
+  echo "cache_env.sh: no CI cache root found (looked for /tank/ci/cache, $HOME/ci/cache, /Users/*/ci/cache and /srv/ci/cache)" >&2
   return 1 2>/dev/null || exit 1
 fi
 

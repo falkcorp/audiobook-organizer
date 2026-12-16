@@ -13,7 +13,7 @@ Source: `TODO.md` line 8837 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/missing-file-lane-111-build-the-pre-apply-snapshot-tool-for-the-138-pe" -b agent/missing-file-lane-111-build-the-pre-apply-snapshot-tool-for-the-138-pe origin/main
 cd "$REPO/.worktrees/missing-file-lane-111-build-the-pre-apply-snapshot-tool-for-the-138-pe"

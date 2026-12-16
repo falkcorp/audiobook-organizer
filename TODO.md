@@ -13485,7 +13485,7 @@ step 4 propagates to the server package with no edit there.
 
 - [ ] 🏷️ **"Browse by Tag" surfaces internal bookkeeping tags and formats them
       badly.** Owner report 2026-08-10 with a screenshot of the Library page on
-      mobile (`books.jdfalk.com`, "Browse by Tag (149)"). The widget is *almost*
+      mobile (`books.example.com`, "Browse by Tag (149)"). The widget is *almost*
       right; every problem below is presentation, not tagging.
       ⏩ **Owner points 1–3 DONE 2026-09-11 (#3253, TASK-161/162):** `dedup:*` and `metadata:source:*` chips are hidden from the widget and `metadata:*` renders prefix-stripped as `key: value`. Points 4 (verify the 3,573 abridged count) and 5 (confirm tags are per-book) are separate data questions and still open.
 
@@ -22604,7 +22604,7 @@ far more than chapters.
 - [ ] **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at — ❓ owner decision 2026-10-03: service-token vs bypass-path for native-app auth at the Cloudflare edge (cloudflare-one repo)?
       the Cloudflare edge, despite both being fully written up in
       `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via
-      the CF API on 2026-07-31: the `books.jdfalk.com` Access app has exactly
+      the CF API on 2026-07-31: the `books.example.com` Access app has exactly
       **one** policy (precedence 1, `allow`, email allowlist) — there is **no
       `non_identity` service-token policy** and **no service tokens exist on the
       account at all**; app-level `allow_authenticate_via_warp` is unset and
@@ -22629,7 +22629,7 @@ far more than chapters.
       the edge is only enforced for traffic that arrives through the tunnel.
       Bind loopback (or the tunnel-facing interface only) in
       `deploy/local.conf` so Access becomes the single front door, then verify
-      the tunnel still serves `books.jdfalk.com`. Note in the PR that
+      the tunnel still serves `books.example.com`. Note in the PR that
       direct-to-LAN verification is no longer possible **by design** after this.
       The tunnel connector runs on rpi1-3, not on the origin host, so the
       loopback bind must account for that hop.
@@ -22819,7 +22819,7 @@ Two options actually accomplish the intent. Both are host-level changes outside
 
 **Note for whoever does this:** after either change, verifying the origin by curling
 it directly from a workstation stops working *by design*. That is the success
-condition, not a regression. Verify through `books.jdfalk.com` instead.
+condition, not a regression. Verify through `books.example.com` instead.
 
 - [x] **DONE — verified 2026-08-14 by code read: `wireABSRoutes` builds `NewUserData`
   and FAIL-CLOSES (os.Exit) if the provider cannot be built or is not wired

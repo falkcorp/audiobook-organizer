@@ -38,7 +38,7 @@
 - [ ] **Step 1: Create `.claude-plugin/` directory and write `plugin.json`**
 
 ```bash
-mkdir -p /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin
+mkdir -p /path/to/audiobook-organizer-claude-plugin/.claude-plugin
 ```
 
 Write `.claude-plugin/plugin.json`:
@@ -62,7 +62,7 @@ Write `.claude-plugin/plugin.json`:
 - [ ] **Step 2: Validate JSON**
 
 ```bash
-python3 -m json.tool /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/plugin.json
+python3 -m json.tool /path/to/audiobook-organizer-claude-plugin/.claude-plugin/plugin.json
 ```
 
 Expected: JSON printed with no errors.
@@ -70,7 +70,7 @@ Expected: JSON printed with no errors.
 - [ ] **Step 3: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 git add .claude-plugin/plugin.json
 git commit -m "feat(plugin): add plugin.json manifest"
 ```
@@ -85,7 +85,7 @@ git commit -m "feat(plugin): add plugin.json manifest"
 - [ ] **Step 1: Create directory and write `SKILL.md`**
 
 ```bash
-mkdir -p /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/skills/project-context
+mkdir -p /path/to/audiobook-organizer-claude-plugin/.claude-plugin/skills/project-context
 ```
 
 Write `.claude-plugin/skills/project-context/SKILL.md`:
@@ -164,7 +164,7 @@ Expected: `Frontmatter found: True`, both `True`.
 - [ ] **Step 3: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 git add .claude-plugin/skills/
 git commit -m "feat(plugin): add project-context skill"
 ```
@@ -179,7 +179,7 @@ git commit -m "feat(plugin): add project-context skill"
 - [ ] **Step 1: Create agents directory and write `expert.md`**
 
 ```bash
-mkdir -p /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/agents
+mkdir -p /path/to/audiobook-organizer-claude-plugin/.claude-plugin/agents
 ```
 
 Write `.claude-plugin/agents/expert.md`:
@@ -230,7 +230,7 @@ When answering:
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/expert.md').read()
@@ -309,7 +309,7 @@ Without `docs/AI-REFERENCE.md`, apply generic Go best practices:
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/go-specialist.md').read()
@@ -384,7 +384,7 @@ For slow aggregate queries (counts, sums over large collections):
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/db-design.md').read()
@@ -470,7 +470,7 @@ Fix: <specific suggestion>
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/schema-auditor.md').read()
@@ -544,7 +544,7 @@ For each file, reason about whether values are real vs placeholders. A value lik
 ```
 FILE: docs/AI-REFERENCE.md
   LINE 19: <server> — private IP address [BLOCKER]
-  LINE 19: unimatrixzero — internal hostname [BLOCKER]
+  LINE 19: u0-host — internal hostname [BLOCKER]
 
 FILE: docs/implementation-guide.md
   LINE 4: <server> — private IP address (appears in curl examples) [BLOCKER]
@@ -561,7 +561,7 @@ Severity:
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/pii-scanner.md').read()
@@ -647,7 +647,7 @@ For any PR or change that:
 - [ ] **Step 2: Verify frontmatter**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 python3 -c "
 import re
 content = open('.claude-plugin/agents/docs-agent.md').read()
@@ -675,7 +675,7 @@ git commit -m "feat(plugin): add docs-agent"
 - [ ] **Step 1: Create hooks directory and write `hooks.json`**
 
 ```bash
-mkdir -p /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/hooks
+mkdir -p /path/to/audiobook-organizer-claude-plugin/.claude-plugin/hooks
 ```
 
 Write `.claude-plugin/hooks/hooks.json`:
@@ -700,7 +700,7 @@ Write `.claude-plugin/hooks/hooks.json`:
 - [ ] **Step 2: Validate JSON**
 
 ```bash
-python3 -m json.tool /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/hooks/hooks.json > /dev/null && echo "JSON valid"
+python3 -m json.tool /path/to/audiobook-organizer-claude-plugin/.claude-plugin/hooks/hooks.json > /dev/null && echo "JSON valid"
 ```
 
 Expected: `JSON valid`
@@ -710,7 +710,7 @@ Expected: `JSON valid`
 Read the hook and confirm the `grep -qE "git commit"` guard is present — this ensures `make build`, `go test`, etc. are completely unaffected.
 
 ```bash
-grep "git commit" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin/.claude-plugin/hooks/hooks.json
+grep "git commit" /path/to/audiobook-organizer-claude-plugin/.claude-plugin/hooks/hooks.json
 ```
 
 Expected: line containing `git commit` guard.
@@ -718,7 +718,7 @@ Expected: line containing `git commit` guard.
 - [ ] **Step 4: Commit**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 git add .claude-plugin/hooks/hooks.json
 git commit -m "feat(plugin): add pre-commit PII guard hook"
 ```
@@ -738,13 +738,13 @@ git commit -m "feat(plugin): add pre-commit PII guard hook"
 Replace all occurrences:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 sed -i '' \
   's|172\.16\.2\.30|<your-server-ip>|g' \
   docs/AI-REFERENCE.md
 
 sed -i '' \
-  's|unimatrixzero|<your-hostname>|g' \
+  's|u0-host|<your-hostname>|g' \
   docs/AI-REFERENCE.md
 ```
 
@@ -783,9 +783,9 @@ sed -i '' \
 - [ ] **Step 5: Verify no private IPs or usernames remain in tracked docs**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 git diff --cached --name-only 2>/dev/null
-grep -rn "172\.16\.\|192\.168\.\|unimatrixzero\|<user>@" \
+grep -rn "172\.16\.\|192\.168\.\|u0-host\|<user>@" \
   docs/AI-REFERENCE.md \
   docs/implementation-guide.md \
   docs/HANDOFF-2026-05-13-night.md \
@@ -809,7 +809,7 @@ git commit -m "chore(docs): scrub private IPs and hostnames from tracked docs"
 - [ ] **Step 1: Verify complete plugin structure**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-claude-plugin
+cd /path/to/audiobook-organizer-claude-plugin
 find .claude-plugin -type f | sort
 ```
 
@@ -844,7 +844,7 @@ gh pr create \
 - `project-context` skill: shared brain loader that reads live docs at runtime (no CI pipeline needed)
 - 6 specialist agents: `expert`, `go-specialist`, `db-design`, `schema-auditor`, `pii-scanner`, `docs-agent`
 - Pre-commit PII guard hook: blocks `git commit` if staged files contain private IPs or token patterns
-- Scrubs `<server>`, `unimatrixzero`, and related values from 4 tracked doc files
+- Scrubs `<server>`, `u0-host`, and related values from 4 tracked doc files
 
 ## Test plan
 

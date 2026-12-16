@@ -88,7 +88,7 @@ curl http://localhost:8888/api/v1/health | jq .
 
 ```bash
 # Look for error messages during startup
-tail -20 /Users/jdfalk/ao-library/logs/debug.log 2>/dev/null | grep -i error
+tail -20 /Users/owner/ao-library/logs/debug.log 2>/dev/null | grep -i error
 ```
 
 ### Root Cause B: Server Crashed
@@ -103,7 +103,7 @@ tail -20 /Users/jdfalk/ao-library/logs/debug.log 2>/dev/null | grep -i error
 
 ```bash
 # Check for error messages
-tail -50 /Users/jdfalk/ao-library/logs/debug.log | grep -i "panic\|fatal\|error"
+tail -50 /Users/owner/ao-library/logs/debug.log | grep -i "panic\|fatal\|error"
 
 # Clean up and restart
 killall -9 audiobook-organizer-embedded 2>/dev/null || true
@@ -118,7 +118,7 @@ sleep 5
 curl http://localhost:8888/api/v1/health | jq .
 
 # Check for immediate errors
-tail -5 /Users/jdfalk/ao-library/logs/debug.log
+tail -5 /Users/owner/ao-library/logs/debug.log
 ```
 
 ### Root Cause C: Port Already in Use
@@ -161,7 +161,7 @@ ls -lh ~/audiobook-organizer-embedded
 # If < 2MB, it's not properly built
 
 # Rebuild binary
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go clean
 go build -tags embed -o ~/audiobook-organizer-embedded
 
@@ -201,7 +201,7 @@ curl -s "http://localhost:8888/api/v1/operations/$OPERATION_ID" | jq '.status'
 # Output: "completed", "processing", "queued", or "failed"
 
 # Step 3: Check log file
-find /Users/jdfalk/ao-library/logs -name "*$OPERATION_ID*" -type f | head -1
+find /Users/owner/ao-library/logs -name "*$OPERATION_ID*" -type f | head -1
 # If empty, progress wasn't logged to disk
 
 # Step 4: Verify SSE endpoint responds
@@ -273,7 +273,7 @@ strings ~/audiobook-organizer-embedded | grep -i "heartbeat" | head -1
 file ~/audiobook-organizer-embedded | grep -i "intel\|arm"
 
 # Rebuild if needed
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git log -1 --format="%h %s" internal/realtime/
 # Check if recent changes exist
 
@@ -337,7 +337,7 @@ for processed := 0; processed < len(books); processed++ {
 1. Check if this bug exists:
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 grep -n "Processed:" internal/server/server.go
 # Look for context showing idx++ before the log call
 ```
@@ -374,7 +374,7 @@ timeout 30 curl -N "http://localhost:8888/api/events?operation_id=$OPERATION" | 
 ~/audiobook-organizer-embedded --version 2>/dev/null || echo "Version command not available"
 
 # Check git history
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git log --oneline | grep -i "progress\|counter" | head -1
 
 # Rebuild from latest
@@ -415,7 +415,7 @@ ps aux | grep audiobook-organizer | awk '{print $6}'
 # Memory in KB - if growing unbounded, memory leak
 
 # Check server logs
-tail -50 /Users/jdfalk/ao-library/logs/debug.log | tail -20
+tail -50 /Users/owner/ao-library/logs/debug.log | tail -20
 ```
 
 ### Root Cause A: Processing Hangs on File
@@ -436,10 +436,10 @@ PROCESSED=$(grep "Processed:" /tmp/task-1-sse-events.txt | tail -1 | grep -o '[0
 echo "Last processed: $PROCESSED"
 
 # Find the problematic file
-find /Users/jdfalk/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | sort | sed -n "$((PROCESSED+1))p"
+find /Users/owner/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | sort | sed -n "$((PROCESSED+1))p"
 
 # Check file properties
-PROBLEM_FILE=$(find /Users/jdfalk/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | sort | sed -n "$((PROCESSED+1))p")
+PROBLEM_FILE=$(find /Users/owner/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | sort | sed -n "$((PROCESSED+1))p")
 echo "Problem file: $PROBLEM_FILE"
 file "$PROBLEM_FILE"
 stat "$PROBLEM_FILE"
@@ -502,15 +502,15 @@ timeout 120 curl -N "http://localhost:8888/api/events?operation_id=$OPERATION"
 
 ```bash
 # Check for lock files
-ls -la /Users/jdfalk/ao-library/*.lock 2>/dev/null
+ls -la /Users/owner/ao-library/*.lock 2>/dev/null
 
 # Force restart
 killall -9 audiobook-organizer-embedded 2>/dev/null || true
 sleep 3
 
 # Clean up locks
-rm -f /Users/jdfalk/ao-library/*.lock 2>/dev/null
-rm -f /Users/jdfalk/ao-library/*.lock-journal 2>/dev/null
+rm -f /Users/owner/ao-library/*.lock 2>/dev/null
+rm -f /Users/owner/ao-library/*.lock-journal 2>/dev/null
 rm -f /tmp/audiobook-organizer-* 2>/dev/null
 
 # Restart
@@ -539,25 +539,25 @@ when you know there are 4 books
 
 ```bash
 # Look in log for file count
-tail -100 /Users/jdfalk/ao-library/logs/operation-*.log | grep "Found"
+tail -100 /Users/owner/ao-library/logs/operation-*.log | grep "Found"
 # Should show: "Folder /path: Found 4 audiobook files"
 
 # If shows 0, then files aren't where expected
-find /Users/jdfalk/ao-library/library -type f -name "*.m4b" -o -name "*.mp3" | wc -l
+find /Users/owner/ao-library/library -type f -name "*.m4b" -o -name "*.mp3" | wc -l
 ```
 
 **Solution:**
 
 ```bash
 # Verify files exist
-find /Users/jdfalk/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | head -5
+find /Users/owner/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) | head -5
 
 # Check file permissions
-find /Users/jdfalk/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) -exec ls -la {} \; | head -3
+find /Users/owner/ao-library/library -type f \( -name "*.m4b" -o -name "*.mp3" \) -exec ls -la {} \; | head -3
 
 # If permission issues:
-chmod -R 644 /Users/jdfalk/ao-library/library/
-chmod -R 755 /Users/jdfalk/ao-library/library/*/
+chmod -R 644 /Users/owner/ao-library/library/
+chmod -R 755 /Users/owner/ao-library/library/*/
 ```
 
 ### Root Cause B: Wrong RootDir Configured
@@ -566,7 +566,7 @@ chmod -R 755 /Users/jdfalk/ao-library/library/*/
 
 ```bash
 curl -s http://localhost:8888/api/v1/system/status | jq '.root_directory'
-# Should show: "/Users/jdfalk/ao-library/library"
+# Should show: "/Users/owner/ao-library/library"
 ```
 
 **If wrong:**
@@ -574,7 +574,7 @@ curl -s http://localhost:8888/api/v1/system/status | jq '.root_directory'
 ```bash
 # Need to fix app configuration
 # Check config file location
-cat /Users/jdfalk/ao-library/config.json 2>/dev/null | jq '.root_dir'
+cat /Users/owner/ao-library/config.json 2>/dev/null | jq '.root_dir'
 
 # Or check environment variables
 env | grep -i "audiobook\|library"
@@ -586,11 +586,11 @@ env | grep -i "audiobook\|library"
 
 ```bash
 # Find where books actually are
-find /Users/jdfalk/ao-library -type f \( -name "*.m4b" -o -name "*.mp3" \) | head -5
+find /Users/owner/ao-library -type f \( -name "*.m4b" -o -name "*.mp3" \) | head -5
 
 # If in import path instead of library:
 # Move them
-mv /Users/jdfalk/ao-library/import/*.m4b /Users/jdfalk/ao-library/library/ 2>/dev/null || true
+mv /Users/owner/ao-library/import/*.m4b /Users/owner/ao-library/library/ 2>/dev/null || true
 ```
 
 ---
@@ -600,7 +600,7 @@ mv /Users/jdfalk/ao-library/import/*.m4b /Users/jdfalk/ao-library/library/ 2>/de
 **Symptoms:**
 
 ```
-/Users/jdfalk/ao-library/logs/ is empty
+/Users/owner/ao-library/logs/ is empty
 No operation-*.log files
 ```
 
@@ -608,35 +608,35 @@ No operation-*.log files
 
 ```bash
 # Check if exists
-ls -la /Users/jdfalk/ao-library/logs/ 2>&1
+ls -la /Users/owner/ao-library/logs/ 2>&1
 
 # Create if missing
-mkdir -p /Users/jdfalk/ao-library/logs
-chmod 755 /Users/jdfalk/ao-library/logs
+mkdir -p /Users/owner/ao-library/logs
+chmod 755 /Users/owner/ao-library/logs
 
 # Verify
-ls -la /Users/jdfalk/ao-library/logs/
+ls -la /Users/owner/ao-library/logs/
 ```
 
 **Root Cause B: No Write Permissions**
 
 ```bash
 # Check permissions
-ls -la /Users/jdfalk/ao-library/ | grep logs
+ls -la /Users/owner/ao-library/ | grep logs
 
 # Fix if needed
-chmod 755 /Users/jdfalk/ao-library/logs
-chmod 755 /Users/jdfalk/ao-library
+chmod 755 /Users/owner/ao-library/logs
+chmod 755 /Users/owner/ao-library
 
 # Verify write capability
-touch /Users/jdfalk/ao-library/logs/test.txt && rm /Users/jdfalk/ao-library/logs/test.txt && echo "✅ Writable"
+touch /Users/owner/ao-library/logs/test.txt && rm /Users/owner/ao-library/logs/test.txt && echo "✅ Writable"
 ```
 
 **Root Cause C: Progress Logging Disabled**
 
 ```bash
 # Check if logging is configured
-grep -r "logs" /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/internal/ | grep -i "log.*file\|progress" | head -5
+grep -r "logs" /path/to/audiobook-organizer/internal/ | grep -i "log.*file\|progress" | head -5
 
 # If not found, rebuild or reconfigure
 ```
@@ -696,7 +696,7 @@ OPERATION_ID=$(cat /tmp/task-1-operation-id.txt)
 curl -s "http://localhost:8888/api/v1/operations/$OPERATION_ID" | jq '{status, error}'
 
 # 2. Review logs
-tail -50 /Users/jdfalk/ao-library/logs/operation-*.log
+tail -50 /Users/owner/ao-library/logs/operation-*.log
 
 # 3. If recoverable, restart
 killall audiobook-organizer-embedded 2>/dev/null || true
@@ -713,11 +713,11 @@ timeout 120 curl -N "http://localhost:8888/api/events?operation_id=$OPERATION"
 
 ```bash
 # 1. Backup current state
-cp -r /Users/jdfalk/ao-library /Users/jdfalk/ao-library.backup.$(date +%s)
+cp -r /Users/owner/ao-library /Users/owner/ao-library.backup.$(date +%s)
 
 # 2. Delete corrupted database
-rm -rf /Users/jdfalk/ao-library/audiobooks.db*
-rm -rf /Users/jdfalk/ao-library/*.pebble
+rm -rf /Users/owner/ao-library/audiobooks.db*
+rm -rf /Users/owner/ao-library/*.pebble
 
 # 3. Restart server (will recreate)
 killall audiobook-organizer-embedded 2>/dev/null || true
@@ -741,15 +741,15 @@ killall -9 audiobook-organizer-embedded 2>/dev/null || true
 sleep 5
 
 # Remove all state
-rm -rf /Users/jdfalk/ao-library/*.db* 2>/dev/null || true
-rm -rf /Users/jdfalk/ao-library/*.pebble 2>/dev/null || true
-rm -rf /Users/jdfalk/ao-library/*.lock* 2>/dev/null || true
+rm -rf /Users/owner/ao-library/*.db* 2>/dev/null || true
+rm -rf /Users/owner/ao-library/*.pebble 2>/dev/null || true
+rm -rf /Users/owner/ao-library/*.lock* 2>/dev/null || true
 rm -f /tmp/task-1-*.txt 2>/dev/null || true
 rm -f /tmp/scenario-*.txt 2>/dev/null || true
-rm -rf /Users/jdfalk/ao-library/logs/*.log 2>/dev/null || true
+rm -rf /Users/owner/ao-library/logs/*.log 2>/dev/null || true
 
 # Rebuild binary fresh
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go clean
 go build -tags embed -o ~/audiobook-organizer-embedded
 
@@ -776,7 +776,7 @@ timeout 120 curl -N "http://localhost:8888/api/events?operation_id=$OPERATION"
 | Progress 0/X         | Rebuild with `go build -o ~/audiobook-organizer-embedded`                                            |
 | Stuck scan           | Restart with `killall -9 && sleep 3 && rm -f /tmp/* && ~/audiobook-organizer-embedded...`            |
 | Locks stuck          | `rm -f /tmp/task-1-*.txt`                                                                            |
-| DB corrupted         | `rm -rf /Users/jdfalk/ao-library/*.db* && restart server`                                            |
+| DB corrupted         | `rm -rf /Users/owner/ao-library/*.db* && restart server`                                            |
 
 ---
 

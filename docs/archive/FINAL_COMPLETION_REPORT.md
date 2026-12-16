@@ -219,7 +219,7 @@ GET /api/v1/audiobooks/:id          → Verify all data persists
 
 ```bash
 # One command to record everything
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 bash scripts/run_demo_recording.sh
 ```
 

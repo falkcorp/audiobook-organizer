@@ -16,7 +16,7 @@ dozens of files in one worktree.
 Coordinator (Sonnet) setup:
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/cr-18-slog-corruption-sweep" -b agent/cr-18-slog-corruption-sweep origin/main
 cd "$REPO/.worktrees/cr-18-slog-corruption-sweep"

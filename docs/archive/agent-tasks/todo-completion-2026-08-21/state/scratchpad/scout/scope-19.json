@@ -315,7 +315,7 @@
       "internal/plugins/maintenance/missing_file_audit_test.go"
     ],
     "verified_anchors": [
-      {"claim": "TASK-074 is about the Unknown-Author placeholder, unrelated to book_file bytes", "grep_cmd": "grep -n \"book_file\\|bytes on disk\\|no bytes\" \"/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md\"", "expect": "0 hits"},
+      {"claim": "TASK-074 is about the Unknown-Author placeholder, unrelated to book_file bytes", "grep_cmd": "grep -n \"book_file\\|bytes on disk\\|no bytes\" \"/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md\"", "expect": "0 hits"},
       {"claim": "maintenance.missing-file-audit is REPORT-ONLY, CapLibraryRead only", "grep_cmd": "grep -n \"Capabilities: \\[\\]sdk.Capability{sdk.CapLibraryRead}\" internal/plugins/maintenance/missing_file_audit.go", "expect": "1 hit ~L279"},
       {"claim": "it already buckets Present/Missing/Unreadable", "grep_cmd": "grep -n \"fileUnknown fileExistence\\|filePresent\\|fileMissing\\|fileUnreadable\" internal/plugins/maintenance/missing_file_audit.go", "expect": "hits ~L287-291"},
       {"claim": "it already has a sibling-present style Classify pass (Recoverable/ShapeNoBytes/NoShape)", "grep_cmd": "grep -n \"type missingFileClassification struct\" internal/plugins/maintenance/missing_file_audit.go", "expect": "1 hit ~L606"},

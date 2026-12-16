@@ -67,7 +67,7 @@ func TestResetToFactoryDefaults(t *testing.T) {
 **Step 2: Run test to verify it fails**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 go test ./internal/server -run TestResetToFactoryDefaults -v
 ```
 
@@ -346,7 +346,7 @@ export {
 **Step 3: Run the test suite to verify no breakage**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 npm run test:e2e -- --reporter=list 2>&1 | head -50
 ```
 
@@ -421,7 +421,7 @@ test.describe('App smoke (Phase 1 - API-Driven)', () => {
 **Step 2: Run this test to verify it works**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 npx playwright test web/tests/e2e/app.spec.ts -v
 ```
 
@@ -765,7 +765,7 @@ recordDemo().catch(error => {
 **Step 2: Run the demo script to verify it works**
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 npm run build
 npm run dev &
 sleep 5
@@ -893,7 +893,7 @@ npm run record-demo
 **Step 2: Verify documentation is clear**
 
 ```bash
-cat /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer/docs/TESTING.md
+cat /path/to/audiobook-organizer/docs/TESTING.md
 ```
 
 Expected: Clear, actionable documentation

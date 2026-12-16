@@ -13,7 +13,7 @@ Source: `TODO.md` line 90013 as of commit 46628240 (later edits shift lines) —
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-195-add-a-zero-size-bucket-to-maintenance-missing-fi" -b agent/maintenance-195-add-a-zero-size-bucket-to-maintenance-missing-fi origin/main
 cd "$REPO/.worktrees/maintenance-195-add-a-zero-size-bucket-to-maintenance-missing-fi"
@@ -36,7 +36,7 @@ Extend maintenance.missing-file-audit's stat sweep (auditMissingFiles, missing_f
 
 - **Re-verify these anchors before editing** — line numbers drift; a zero-hit grep means STOP and report:
   ```bash
-  grep -n "book_file\|bytes on disk\|no bytes" "/private/tmp/claude-501/-Users-jdfalk-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md"   # 0 hits — TASK-074 is about the Unknown-Author placeholder, unrelated to book_file bytes
+  grep -n "book_file\|bytes on disk\|no bytes" "/private/tmp/claude-501/-Users-owner-repos-github-com-jdfalk-audiobook-organizer/f21a92f9-ff10-4ce5-a715-d13a59db3783/scratchpad/dryrun/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md"   # 0 hits — TASK-074 is about the Unknown-Author placeholder, unrelated to book_file bytes
   grep -n "Capabilities: \[\]sdk.Capability{sdk.CapLibraryRead}" internal/plugins/maintenance/missing_file_audit.go   # 1 hit ~L279 — maintenance.missing-file-audit is REPORT-ONLY, CapLibraryRead only
   grep -n "fileUnknown fileExistence\|filePresent\|fileMissing\|fileUnreadable" internal/plugins/maintenance/missing_file_audit.go   # hits ~L287-291 — it already buckets Present/Missing/Unreadable
   grep -n "type missingFileClassification struct" internal/plugins/maintenance/missing_file_audit.go   # 1 hit ~L606 — it already has a sibling-present style Classify pass (Recoverable/ShapeNoBytes/NoShape)

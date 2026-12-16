@@ -13,7 +13,7 @@ Source: `TODO.md` line 1247 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/config-016-rename-write-back-metadata-config-key-to-auto-wr" -b agent/config-016-rename-write-back-metadata-config-key-to-auto-wr origin/main
 cd "$REPO/.worktrees/config-016-rename-write-back-metadata-config-key-to-auto-wr"

@@ -37,7 +37,7 @@ build.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 git fetch origin main
 git log --oneline origin/main | grep -m1 'db-census'   # must print A2's commit; if not, stop
 gh pr view 3704 --json state -q .state   # must print MERGED; if not, stop

@@ -162,7 +162,7 @@ store.EXPECT().GetAllSettings().Return([]database.Setting{{Key: "key", Value: "v
 brew install mockery
 
 # Generate mocks
-cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer
+cd /path/to/audiobook-organizer
 mockery --config .mockery.yaml
 
 # Or use the setup script

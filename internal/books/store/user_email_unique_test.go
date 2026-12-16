@@ -1157,12 +1157,12 @@ func TestReconcile_SelfAdminConflictNamesTheVerifiedHolder(t *testing.T) {
 }
 
 // S3: the owner's likely state. jdfalk has the setup key for the address;
-// johnathan.falk (an admin) holds the same address and has a Google identity
+// owner.admin (an admin) holds the same address and has a Google identity
 // linked by an older build. Stamping makes jdfalk the verified holder and
-// demotes johnathan.falk. The single warning for the pair says a NEW SSO
-// identity links to jdfalk while johnathan.falk's linked identity keeps
-// signing in to johnathan.falk (ResolveUser matches provider+subject first),
-// and johnathan.falk is reported once, not again as a separate self-admin
+// demotes owner.admin. The single warning for the pair says a NEW SSO
+// identity links to jdfalk while owner.admin's linked identity keeps
+// signing in to owner.admin (ResolveUser matches provider+subject first),
+// and owner.admin is reported once, not again as a separate self-admin
 // line. N2: the warning repeats at the next start, no longer "demoted".
 func TestReconcile_OwnerStateWarningRoutesSSOCorrectly(t *testing.T) {
 	s := newInviteTestStore(t)
@@ -1171,7 +1171,7 @@ func TestReconcile_OwnerStateWarningRoutesSSOCorrectly(t *testing.T) {
 		t.Fatal(err)
 	}
 	setRawUserEmailSource(t, s, jdfalk, "owner@example.com", "") // legacy: setup key
-	jf := mustUser(t, s, "johnathan.falk", "admin", "active")
+	jf := mustUser(t, s, "owner.admin", "admin", "active")
 	if _, err := s.CreateOAuthIdentity(&OAuthIdentity{Provider: "google", Subject: "g-jf", Email: "owner@example.com", UserID: jf.ID}); err != nil {
 		t.Fatal(err)
 	}
