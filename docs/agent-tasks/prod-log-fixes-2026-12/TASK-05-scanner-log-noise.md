@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md -->
 <!-- guid: 7c2808fa-7fd4-4dba-93e2-882780778194 -->
 
 # TASK-05: Turn per-file scanner warnings into per-scan summaries and stop re-hashing

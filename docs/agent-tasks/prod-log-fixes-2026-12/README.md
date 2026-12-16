@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/README.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/README.md -->
 <!-- guid: 8ad56ab9-e294-4cb1-b47d-e9556186a8fc -->
 
 # Prod log fixes, 2026-12
