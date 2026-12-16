@@ -922,8 +922,6 @@ func TestGetOpLogsV2_TailMatchesFull(t *testing.T) {
 // The role says what the function may do with the key:
 //   - "stage": writes or deletes an opv2:op: row and must call stageOpRow
 //     (the timeline index delta) in the same batch;
-//   - "sweep": deletes rows whose CompletedAt is unknown (undecodable) and
-//     must delete their opv2OpenKey and the done keys found by doneKeysForIDs;
 //   - "read": may build the key only to read it. On p.db it may use only
 //     Get, NewIter and NewSnapshot (called or as a method value); every
 //     pebble write method (Set, Delete, SingleDelete, DeleteSized,
@@ -1013,7 +1011,7 @@ var opv2DBReads = map[string]bool{"Get": true, "NewIter": true, "NewSnapshot": t
 
 // opv2KeySinks are the callees a row-key value may be passed to, by role
 // (in addition to any allowlisted function). Read-only plumbing only;
-// stage/sweep add the batch writes they exist to make.
+// stage adds the batch writes it exists to make.
 var opv2KeySinks = map[string]map[string]bool{
 	"read": {
 		"Get": true, "NewIter": true, "pebbleGetJSON": true, "prefixEnd": true,
@@ -1025,20 +1023,11 @@ var opv2KeySinks = map[string]map[string]bool{
 }
 
 func init() {
-	for _, role := range []string{"stage", "sweep"} {
-		m := map[string]bool{"Set": true, "Delete": true}
-		for k := range opv2KeySinks["read"] {
-			m[k] = true
-		}
-		opv2KeySinks[role] = m
+	m := map[string]bool{"Set": true, "Delete": true}
+	for k := range opv2KeySinks["read"] {
+		m[k] = true
 	}
-	// The sweep removes a hollow row's per-run row ranges (opv2:row: and
-	// opv2:rowix:, built from the hollow id) through stageOpRowsDelete. The
-	// hollow id derives from the opv2:op: key it walked, so the key-flow rule
-	// would see it reach a range delete; it accepts this one helper by name
-	// (it can only build the two row prefixes) and still refuses a DeleteRange
-	// of any other prefix in the sweep role.
-	opv2KeySinks["sweep"]["stageOpRowsDelete"] = true
+	opv2KeySinks["stage"] = m
 }
 
 func opv2CalleeName(call *ast.CallExpr) string {
@@ -1229,7 +1218,7 @@ func TestOpsV2RowWritesGoThroughStageOpRow(t *testing.T) {
 // (every function or method of that bare name in the module) counts as a call
 // into an allowlisted function: every one of them is allowlisted, and none is a
 // corpus-gen entry. A corpus-gen function writes rows raw by design, so a key
-// handed to one from a read, stage or sweep function would escape the guard.
+// handed to one from a read or stage function would escape the guard.
 func opv2AllowlistedCallee(keys []string, allowlist map[string]string) bool {
 	if len(keys) == 0 {
 		return false
@@ -1473,23 +1462,6 @@ func opv2CheckRole(fset *token.FileSet, key, role string, fd *ast.FuncDecl, allo
 			return true
 		}
 		name := opv2CalleeName(c)
-		// opv2CalleeName gives the same name for stageOpRowsDelete(...) and for
-		// x.stageOpRowsDelete(...), a method of some other type that could do
-		// anything with the hollow id. Only the package-level helper is the
-		// narrow one the sweep is allowed to reach.
-		if role == "sweep" && name == "stageOpRowsDelete" {
-			if id, bare := c.Fun.(*ast.Ident); !bare {
-				add("(role sweep) calls %s as a selector at %s; only the package-level stageOpRowsDelete is the narrow row-range helper", name, pos(c))
-				return true
-			} else if id.Obj != nil && id.Obj.Kind != ast.Fun {
-				// The parser resolves a name declared in this file: a function
-				// is Kind Fun, while a local closure, variable or parameter
-				// that shadows the helper is not. The real helper lives in
-				// another file, so its Obj is nil here.
-				add("(role sweep) calls a local value named %s at %s, which shadows the package-level row-range helper", name, pos(c))
-				return true
-			}
-		}
 		if name == "len" || name == "opv2OpKey" || opv2KeySinks[role][name] || allowlistedCallee(name) {
 			return true
 		}
@@ -1528,28 +1500,6 @@ func opv2CheckRole(fset *token.FileSet, key, role string, fd *ast.FuncDecl, allo
 		if !opv2Calls(fd.Body, "stageOpRow") {
 			add("(role stage) writes opv2:op: rows but no longer calls stageOpRow")
 		}
-	case "sweep":
-		usesOpen := false
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && id.Name == "opv2OpenKey" {
-				usesOpen = true
-			}
-			return true
-		})
-		if !opv2Calls(fd.Body, "doneKeysForIDs") || !usesOpen {
-			add("(role sweep) must delete opv2OpenKey and the doneKeysForIDs keys of the rows it removes")
-		}
-		// The sweep removes a hollow operation's plan rows through the
-		// row-range helper only. A DeleteRange written in the sweep itself is
-		// flagged whatever prefix it names: the key-flow rule follows only
-		// opv2:op: keys, so it would let a range over another family (or one
-		// whose end bound reaches opv2:op:) through.
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			if c, ok := n.(*ast.CallExpr); ok && opv2CalleeName(c) == "DeleteRange" {
-				add("(role sweep) calls DeleteRange at %s; range-delete plan rows only through stageOpRowsDelete", pos(c))
-			}
-			return true
-		})
 	case "read":
 		allowedDB := map[ast.Node]bool{}
 		ast.Inspect(fd.Body, func(n ast.Node) bool {
@@ -1869,85 +1819,6 @@ func TestOpsV2Timeline_CloseClearsTrust(t *testing.T) {
 	}
 }
 
-// TestOpv2KeyRatchet_SweepRangeDeleteIsNarrow pins how far the sweep role was
-// loosened: a hollow id (derived from an opv2:op: key) may reach the row-range
-// helper stageOpRowsDelete, and nothing else that deletes a range. A
-// DeleteRange written in the sweep itself is flagged whatever prefix it names:
-// one derived from the walked key, one covering opv2:op:, the op key itself,
-// another family's prefix built from the id, and a fixed prefix.
-func TestOpv2KeyRatchet_SweepRangeDeleteIsNarrow(t *testing.T) {
-	const head = `package p
-func (p *PebbleStore) Sweep(it iter, batch b) error {
-	prefix := []byte("opv2:op:")
-	var hollow []string
-	for it.First(); it.Valid(); it.Next() {
-		hollow = append(hollow, strings.TrimPrefix(string(it.Key()), string(prefix)))
-	}
-	for _, id := range hollow {
-		_ = opv2OpenKey(id)
-		_, _ = p.doneKeysForIDs(nil)
-`
-	check := func(body string) []string {
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, "sweep.go", head+body+"\t}\n\treturn nil\n}\n", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fd := f.Decls[0].(*ast.FuncDecl)
-		return opv2CheckRole(fset, "sweep.go:(*PebbleStore).Sweep", "sweep", fd, func(string) bool { return false })
-	}
-	joined := func(v []string) string { return strings.Join(v, "\n") }
-
-	if v := check("\t\tif err := stageOpRowsDelete(batch, id); err != nil {\n\t\t\treturn err\n\t\t}\n"); len(v) != 0 {
-		t.Fatalf("the row-range helper must be accepted in the sweep role, got:\n%s", joined(v))
-	}
-	// The helper is accepted by name, and opv2CalleeName returns the same name
-	// for a method of another type: that must not be accepted as the helper.
-	// A local closure (or variable) of the same name shadows the helper.
-	for name, body := range map[string]string{
-		"stageOpRowsDelete as a local closure":  "\t\tstageOpRowsDelete := func(b b, id string) error { return nil }\n\t\tif err := stageOpRowsDelete(batch, id); err != nil {\n\t\t\treturn err\n\t\t}\n",
-		"stageOpRowsDelete as a local variable": "\t\tvar stageOpRowsDelete func(b b, id string) error\n\t\tif err := stageOpRowsDelete(batch, id); err != nil {\n\t\t\treturn err\n\t\t}\n",
-	} {
-		v := check(body)
-		if len(v) == 0 {
-			t.Errorf("%s in the sweep role was not flagged", name)
-			continue
-		}
-		if !strings.Contains(joined(v), "local value") {
-			t.Errorf("%s: flagged, but not for being a local value:\n%s", name, joined(v))
-		}
-	}
-	for name, body := range map[string]string{
-		"stageOpRowsDelete as a method of another value":  "\t\tif err := batch.stageOpRowsDelete(batch, id); err != nil {\n\t\t\treturn err\n\t\t}\n",
-		"stageOpRowsDelete as a method of a package type": "\t\tif err := p.stageOpRowsDelete(batch, id); err != nil {\n\t\t\treturn err\n\t\t}\n",
-	} {
-		v := check(body)
-		if len(v) == 0 {
-			t.Errorf("%s in the sweep role was not flagged", name)
-			continue
-		}
-		if !strings.Contains(joined(v), "selector") {
-			t.Errorf("%s: flagged, but not for being a selector call:\n%s", name, joined(v))
-		}
-	}
-	for name, body := range map[string]string{
-		"a range delete of a prefix derived from the walked key":      "\t\tq := append([]byte(nil), prefix...)\n\t\t_ = batch.DeleteRange(q, prefixEnd(q), nil)\n",
-		"a range delete of the whole opv2:op: family":                 "\t\t_ = batch.DeleteRange(prefix, prefixEnd(prefix), nil)\n",
-		"a range delete of the op row and what follows it":            "\t\t_ = batch.DeleteRange(opv2OpKey(id), prefixEnd(opv2OpKey(id)), nil)\n",
-		"a range delete of another family's prefix built from the id": "\t\t_ = batch.DeleteRange([]byte(\"opv2:log:\"+id), prefixEnd([]byte(\"opv2:log:\"+id)), nil)\n",
-		"a range delete of a fixed prefix unrelated to the id":        "\t\t_ = batch.DeleteRange([]byte(\"opv2:open:\"), prefixEnd([]byte(\"opv2:open:\")), nil)\n",
-	} {
-		v := check(body)
-		if len(v) == 0 {
-			t.Errorf("%s in the sweep role was not flagged", name)
-			continue
-		}
-		if !strings.Contains(joined(v), "DeleteRange") {
-			t.Errorf("%s: flagged, but not for DeleteRange:\n%s", name, joined(v))
-		}
-	}
-}
-
 // TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile pins where the corpus-gen role
 // is admitted: a file under scripts/r2corpus/ whose //go:build constraint
 // requires an r2corpus_* tag. Each refusal is one way a corpus-gen entry could
@@ -2006,7 +1877,7 @@ func TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile(t *testing.T) {
 }
 
 // TestOpv2KeyRatchet_CorpusGenIsNeverASink pins that a corpus-gen function is
-// not an allowlisted callee: a read, stage or sweep function that handed it a
+// not an allowlisted callee: a read or stage function that handed it a
 // row key would hand the key to code that writes rows raw.
 func TestOpv2KeyRatchet_CorpusGenIsNeverASink(t *testing.T) {
 	allow := map[string]string{
