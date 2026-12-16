@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { HEALTH_URL, setupMockApi, signedInAdminAuth } from './utils/test-helpers';
 import { paths } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 test.describe('Import paths workflows', () => {
   // Setup handled per-test; setupMockApi provides base routes
@@ -100,7 +101,7 @@ test.describe('Import paths workflows', () => {
     // Add import path
     // Import-path management lives on the Settings "Paths" tab now, not the
     // Library tab this test used to land on.
-    await page.getByRole('tab', { name: 'Paths' }).click();
+    await openSettingsPanel(page, 'paths');
     await page.getByRole('button', { name: 'Add Import Path' }).click();
     const dialog = page.getByRole('dialog', { name: /Add Import Path/i });
     const pathInput = dialog.getByPlaceholder('/path/to/downloads');

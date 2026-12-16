@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';
 import { paths } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 test.describe('iTunes Import', () => {
   test.beforeEach(async ({ page }) => {
@@ -14,7 +15,7 @@ test.describe('iTunes Import', () => {
     // Act
     await page.goto(paths.settings);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'iTunes Import' }).click();
+    await openSettingsPanel(page, 'itunes');
     await page
       .getByLabel('iTunes Library Path')
       .fill('/path/to/test/library.xml');
@@ -28,7 +29,7 @@ test.describe('iTunes Import', () => {
     // Act
     await page.goto(paths.settings);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'iTunes Import' }).click();
+    await openSettingsPanel(page, 'itunes');
     await page
       .getByLabel('iTunes Library Path')
       .fill('/path/to/test/library.xml');
@@ -59,7 +60,7 @@ test.describe('iTunes Import again', () => {
     await setupMockApi(page, { itunes: { linkedBookCount: 3 } });
     await page.goto(paths.settings);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'iTunes Import' }).click();
+    await openSettingsPanel(page, 'itunes');
     await page.getByLabel('iTunes Library Path').fill('/path/to/test/library.xml');
     await page.getByRole('button', { name: 'Validate Import' }).click();
     await expect(page.getByText('Validation Results')).toBeVisible();

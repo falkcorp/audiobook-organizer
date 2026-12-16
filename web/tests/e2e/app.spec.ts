@@ -11,14 +11,17 @@ test.describe('App smoke', () => {
     await setupPhase2Interactive(page);
   });
 
-  test('loads dashboard and shows title', async ({ page }) => {
+  test('loads Home and shows title', async ({ page }) => {
     await page.goto(paths.home);
     await expect(
       page.getByText('Audiobook Organizer', { exact: true }).first()
     ).toBeVisible();
+    // ABO's Dashboard is the shell's Home since F9-03: its heading is the app's display
+    // name, and the sidebar entry is Home.
     await expect(
-      page.getByText('Dashboard', { exact: true }).first()
+      page.getByRole('heading', { level: 1, name: 'Audiobook Organizer' })
     ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
   });
 
   test('shows import path empty state on Library page', async ({ page }) => {
