@@ -3,6 +3,9 @@
 
 # Agent Task Package
 
+> **Outside AI on a fresh clone: start at [`HANDOFF.md`](HANDOFF.md).** It has setup, the
+> rules, and every outstanding task in priority order (refreshed 2026-12-16, after R4).
+
 This folder is a **self-contained, manually-run work queue**. Each `TASK-*.md`
 file is a complete, copy-pasteable brief that a single AI agent — even a weak one
 (Haiku, an older GPT) — can execute end to end without any other context.
