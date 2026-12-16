@@ -17,7 +17,7 @@
 // to see it, and it is dropped here so no link secret ever reaches component state.
 
 import { apiFetch } from '../utils/apiFetch';
-import { unwrapData } from '../utils/apiResponse';
+import { unwrapData } from '@mediacore/api-client';
 import { apiErrorFromResponse } from '../utils/signInRequired';
 import type { AcceptedInvite } from '../components/users/usersInvites';
 

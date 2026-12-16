@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DedupScoreBreakdown } from '../../../services/api';
 import { ApiTimeoutError, apiFetch, isAbortError } from '../../../utils/apiFetch';
-import { useDebouncedSearch } from '../../../hooks/useDebouncedSearch';
+import { useDebouncedSearch } from '@mediacore/ui-kit';
 
 const API_BASE = '/api/v1';
 

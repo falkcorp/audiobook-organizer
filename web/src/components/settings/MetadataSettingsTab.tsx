@@ -3,7 +3,7 @@
 import { Dispatch, SetStateAction } from 'react';
 import type { SecretStatus } from '../../services/configView';
 import { canClearSecret, describeSecretStatus } from '../../utils/secretStatus';
-import { describeLock } from '../../utils/settingLocks';
+import { describeLock } from '@mediacore/api-client';
 import { hasSavedCredential, type UiMetadataSource } from '../../utils/metadataSources';
 import {
   Box,

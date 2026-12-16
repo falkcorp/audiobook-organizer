@@ -1,6 +1,7 @@
-import { pagePaths } from '../lib/pagePaths';
 // file: web/src/utils/absRedirects.ts
 // guid: 7e2b4c90-1d3f-4a58-9b6e-c0a8f5d27e41
+
+import { pagePaths } from '../lib/pagePaths';
 
 /**
  * Audiobookshelf web-client URLs that users reach from ABS apps and docs, mapped

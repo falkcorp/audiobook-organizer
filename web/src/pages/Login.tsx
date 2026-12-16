@@ -17,7 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useAuth } from '../contexts/AuthContext';
-import { sanitizeReturn } from '../utils/safeReturn';
+import { sanitizeReturn } from '@mediacore/shell';
 import { listAuthProviders, oidcStartPath } from '../services/coreIdentity';
 import { setupErrorMessage } from '../utils/setupErrorMessage';
 import { pagePaths } from '../lib/pagePaths';

@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { BooksBanners } from '../../modules/books/layout/banners';
 import { booksNavItems } from '../../modules/books/layout/nav';
-import { MainLayoutFrame } from './MainLayoutFrame';
+import { MainLayoutFrame } from '@mediacore/shell';
 import { TopBar } from './TopBar';
 
 interface MainLayoutProps {

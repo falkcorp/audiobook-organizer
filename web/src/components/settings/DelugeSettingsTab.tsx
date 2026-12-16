@@ -20,8 +20,8 @@ import {
   Typography,
 } from '@mui/material';
 import { apiFetch } from '../../utils/apiFetch';
-import { describeRequestError, responseErrorMessage, unwrapData } from '../../utils/apiResponse';
-import { describeLock } from '../../utils/settingLocks';
+import { describeRequestError, responseErrorMessage, unwrapData } from '@mediacore/api-client';
+import { describeLock } from '@mediacore/api-client';
 import {
   createInstance,
   getInstance,

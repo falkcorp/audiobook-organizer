@@ -10,8 +10,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { serverAnsweredTerm, useDebouncedSearch } from '../../../hooks/useDebouncedSearch';
-import { useRowSelection, type RowSelection } from '../../../hooks/useRowSelection';
+import { serverAnsweredTerm, useDebouncedSearch } from '@mediacore/ui-kit';
+import { useRowSelection, type RowSelection } from '@mediacore/ui-kit';
 import {
   useServerMatchingCount,
   type ServerMatchingCount,

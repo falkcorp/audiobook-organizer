@@ -10,7 +10,7 @@ import { fetchActivity } from '../services/activityApi';
 import type { ActivityEntry } from '../services/activityApi';
 import { useToast } from './toast/ToastProvider';
 import { apiFetch } from '../utils/apiFetch';
-import { describeRequestError, responseErrorMessage } from '../utils/apiResponse';
+import { describeRequestError, responseErrorMessage } from '@mediacore/api-client';
 import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';
 
 interface ChangeLogProps {

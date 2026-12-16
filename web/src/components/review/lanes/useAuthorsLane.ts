@@ -72,8 +72,8 @@ import type {
   ValidationResult,
 } from '../../../services/api';
 import { ApiTimeoutError, isAbortError, isAuthRedirectError } from '../../../utils/apiFetch';
-import { SESSION_EXPIRED_MESSAGE } from '../../../utils/apiResponse';
-import { useRowSelection, type RowSelection } from '../../../hooks/useRowSelection';
+import { SESSION_EXPIRED_MESSAGE } from '@mediacore/api-client';
+import { useRowSelection, type RowSelection } from '@mediacore/ui-kit';
 import {
   asAuthorId,
   type AuthorId,

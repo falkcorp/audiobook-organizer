@@ -18,8 +18,8 @@ vi.mock('../../services/api');
 // Real typing + two menu clicks can outlast that timer on a loaded CI agent, at
 // which point the term IS applied and the assertion fails for the wrong reason.
 const debounceHold = vi.hoisted(() => ({ on: false }));
-vi.mock('../../hooks/useDebouncedSearch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../hooks/useDebouncedSearch')>();
+vi.mock('@mediacore/ui-kit', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@mediacore/ui-kit')>();
   return {
     ...actual,
     useDebouncedSearch: (value: string, delayMs: number) =>

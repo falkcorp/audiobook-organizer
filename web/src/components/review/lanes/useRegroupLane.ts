@@ -77,7 +77,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { serverAnsweredTerm, useDebouncedSearch } from '../../../hooks/useDebouncedSearch';
+import { serverAnsweredTerm, useDebouncedSearch } from '@mediacore/ui-kit';
 import * as api from '../../../services/api';
 import type {
   ReviewBulkFail,

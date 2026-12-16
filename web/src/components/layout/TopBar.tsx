@@ -7,7 +7,7 @@ import SettingsIcon from '@mui/icons-material/Settings';
 import { coreEventsConnection } from '../../modules/books/layout/connection';
 import { LibrarySearch } from '../../modules/books/layout/LibrarySearch';
 import { OperationsIndicator } from './OperationsIndicator';
-import { TopBarFrame } from './TopBarFrame';
+import { TopBarFrame } from '@mediacore/shell';
 import { UserMenu } from './UserMenu';
 import { pagePaths } from '../../lib/pagePaths';
 

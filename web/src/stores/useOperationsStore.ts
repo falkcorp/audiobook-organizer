@@ -3,9 +3,9 @@
 
 import { create } from 'zustand';
 import * as api from '../services/api';
-import { useAppStore } from './useAppStore';
+import { useAppStore } from '@mediacore/shell';
 import { isTerminal } from '../utils/operationPolling';
-import { groupOperations, type OperationGroup } from './operationGrouping';
+import { groupOperations, type OperationGroup } from '@mediacore/shell';
 import { operationDisplayName } from '../components/layout/operationsFormat';
 
 export interface ActiveOperation {

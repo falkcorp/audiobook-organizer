@@ -41,7 +41,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../../../services/api';
 import type { AIScan, AIScanResult } from '../../../services/api';
 import { isAbortError } from '../../../utils/apiFetch';
-import { useRowSelection, type RowSelection } from '../../../hooks/useRowSelection';
+import { useRowSelection, type RowSelection } from '@mediacore/ui-kit';
 import { fetchAIScanResults, fetchAIScans } from './aiScanReads';
 
 /** How often the apply operation is polled, and how long one poll may take. */

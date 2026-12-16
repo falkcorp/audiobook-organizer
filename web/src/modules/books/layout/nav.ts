@@ -18,7 +18,7 @@ import PeopleIcon from '@mui/icons-material/People';
 import SettingsIcon from '@mui/icons-material/Settings';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import WavesIcon from '@mui/icons-material/Waves';
-import type { SidebarItem } from '../../../components/layout/SidebarFrame';
+import type { SidebarItem } from '@mediacore/shell';
 import { useReviewCount } from './useReviewCount';
 import { pagePaths } from '../../../lib/pagePaths';
 

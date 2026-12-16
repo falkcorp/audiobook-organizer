@@ -1,7 +1,7 @@
 // file: web/src/modules/books/layout/operationsFeed.ts
 // guid: 4e8d2b61-9a37-4c05-b1f8-d3a6c0e9f572
 
-import type { OperationsFeed, RunStatusModel } from '../../../components/layout/OperationsIndicatorFrame';
+import type { OperationsFeed, RunStatusModel } from '@mediacore/shell';
 import { useOperationsStore } from '../../../stores/useOperationsStore';
 import { isTerminal } from '../../../utils/operationPolling';
 

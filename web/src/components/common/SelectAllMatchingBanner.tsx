@@ -18,7 +18,7 @@
  */
 
 import { Alert, Button } from '@mui/material';
-import type { RowSelection } from '../../hooks/useRowSelection';
+import type { RowSelection } from '@mediacore/ui-kit';
 
 export interface SelectAllMatchingBannerProps<K> {
   selection: RowSelection<K>;

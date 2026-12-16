@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../../services/api';
 import { asAuthorId, asSeriesId } from '../reviewActions';
 import { ApiAuthRedirectError } from '../../../utils/apiFetch';
-import { SESSION_EXPIRED_MESSAGE } from '../../../utils/apiResponse';
+import { SESSION_EXPIRED_MESSAGE } from '@mediacore/api-client';
 import {
   SERIES_RENAME_DEADLINE_MS,
   WRITE_DEADLINE_MS,

@@ -18,9 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // settled twin has not. A test releases it and re-renders, so nothing waits on a
 // timer.
 const debounce = vi.hoisted(() => ({ held: false }));
-vi.mock('../../../hooks/useDebouncedSearch', async () => {
+vi.mock('@mediacore/ui-kit', async (importOriginal) => {
   const { useRef } = await import('react');
   return {
+    ...(await importOriginal<typeof import('@mediacore/ui-kit')>()),
     useDebouncedSearch: (value: string) => {
       const settled = useRef('');
       if (!debounce.held) settled.current = value;

@@ -5,7 +5,7 @@ import { LEGACY_TYPE_DEFS, OPERATION_DEF_LABELS } from './operationLabels';
 
 // formatProgressCounts moved to ./operationProgress (it names no audiobook label) and is
 // re-exported here for the importers that still read it from this path.
-export { formatProgressCounts } from './operationProgress';
+export { formatProgressCounts } from '@mediacore/shell';
 
 /**
  * The human-readable name for an operation.

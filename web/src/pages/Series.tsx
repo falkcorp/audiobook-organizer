@@ -59,7 +59,7 @@ import {
   ColumnPicker,
   type ColumnDef,
 } from '../components/common/ConfigurableTable';
-import { useSettledSearch } from '../hooks/useDebouncedSearch';
+import { useSettledSearch } from '@mediacore/ui-kit';
 import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
 import * as api from '../services/api';
