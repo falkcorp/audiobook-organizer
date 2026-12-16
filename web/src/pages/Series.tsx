@@ -64,6 +64,7 @@ import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
 import * as api from '../services/api';
 import type { SeriesWithCount as SeriesType, Book } from '../services/api';
+import { bookPath } from '../lib/pagePaths';
 
 /** How long the search box waits after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -314,7 +315,7 @@ function SeriesRow({
                           key={book.id}
                           hover
                           sx={{ cursor: 'pointer' }}
-                          onClick={() => navigate(`/library/${book.id}`)}
+                          onClick={() => navigate(bookPath(book.id))}
                         >
                           <TableCell>{book.series_position ?? '-'}</TableCell>
                           <TableCell>

@@ -23,6 +23,7 @@ import { isTrashCleanupDef } from '../../../utils/trashCleanupResult';
 import { BOOKS_ACTIVITY_PANES } from './activityPanes';
 import { ACTIVITY_EVENT_TYPES } from './eventTypes';
 import { useBooksActivityFeed } from './useActivityFeed';
+import { bookPath } from '../../../lib/pagePaths';
 
 /**
  * Everything the Activity frame takes from the audiobook module, bound to the legacy
@@ -59,7 +60,7 @@ export const booksActivityBindings: ActivityBindings = {
   nameOf: operationDisplayName,
   tagChip: tagChipProps,
   eventTypes: ACTIVITY_EVENT_TYPES,
-  bookHref: (bookId) => `/library/${bookId}`,
+  bookHref: (bookId) => bookPath(bookId),
   renderBatchedEntry: (entry, tierColor) => (
     <BatchActivityEntry entry={entry} tierColor={tierColor} />
   ),

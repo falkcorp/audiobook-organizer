@@ -10,6 +10,7 @@ import type { Audiobook } from '../types';
 import { listSearchText, type ParsedSearch } from '../utils/searchParser';
 import { foldTag, tagTermValues } from '../utils/tagQuery';
 import type { ImportPath } from '../pages/libraryTypes';
+import { pagePaths } from '../lib/pagePaths';
 
 /** One batch of book changes: the shape coreEvents' useBookChanges delivers (BookChangeBatch), folded from books.book.changed.v1 frames. */
 export interface BooksChangedEvent {
@@ -460,7 +461,7 @@ export function useLibraryQuery({
         return;
       }
       if (error instanceof api.ApiError && error.status === 401) {
-        navigate('/login');
+        navigate(pagePaths.login);
         return;
       }
       if (requestId !== latestRequestIdRef.current) {

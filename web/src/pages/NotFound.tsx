@@ -3,6 +3,7 @@
 
 import { Box, Button, Stack, Typography } from '@mui/material';
 import { Link as RouterLink, useLocation } from 'react-router';
+import { pagePaths } from '../lib/pagePaths';
 
 /** Catch-all for signed-in routes: says what was requested and where to go next. */
 export function NotFound() {
@@ -21,10 +22,10 @@ export function NotFound() {
           .
         </Typography>
         <Stack direction="row" spacing={2}>
-          <Button component={RouterLink} to="/dashboard" variant="contained">
+          <Button component={RouterLink} to={pagePaths.dashboard} variant="contained">
             Go to Dashboard
           </Button>
-          <Button component={RouterLink} to="/settings" variant="outlined">
+          <Button component={RouterLink} to={pagePaths.settings} variant="outlined">
             Go to Settings
           </Button>
         </Stack>

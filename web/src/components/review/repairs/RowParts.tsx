@@ -14,6 +14,7 @@ import { Box, Button, Checkbox, Chip, Link, Stack, Tooltip, Typography } from '@
 import type { RepairOutcome, RepairRow, RepairRowResult } from '../../../services/api';
 import { trialBlocksApply, type RepairsLane } from '../lanes/useRepairsLane';
 import { isSelectableRow, memberCounts, rowMembers } from './rowHelpers';
+import { bookPath } from '../../../lib/pagePaths';
 
 export interface RepairsViewProps {
   repairs: RepairsLane;
@@ -80,7 +81,7 @@ export function RowTitle({ row }: { row: RepairRow }) {
   const bookId = row.book_ids[0];
   if (!bookId) return <>{row.title || row.row_id}</>;
   return (
-    <Link component={RouterLink} to={`/library/${encodeURIComponent(bookId)}`}>
+    <Link component={RouterLink} to={bookPath(bookId)}>
       {row.title || bookId}
     </Link>
   );
@@ -130,7 +131,7 @@ export function RowMembers({ row }: { row: RepairRow }) {
         <Box component="ul" sx={{ m: 0, pl: 2 }}>
           {members.map((m) => (
             <li key={m.book_id}>
-              <Link component={RouterLink} to={`/library/${encodeURIComponent(m.book_id)}`}>
+              <Link component={RouterLink} to={bookPath(m.book_id)}>
                 {m.title || m.book_id}
               </Link>
               <Typography variant="caption" sx={{ color: 'text.secondary', ml: 0.5 }}>

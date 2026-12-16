@@ -18,6 +18,7 @@ import { useBackupHandlers } from './useBackupHandlers';
 import { useSignInRequiredForAction, type SignInRequiredGate } from './useSignInRequiredForAction';
 import { useMetadataSourceHandlers } from './useMetadataSourceHandlers';
 import { sanitizeSettingsImportWithReport } from '../utils/sanitizeSettingsImport';
+import { pagePaths } from '../lib/pagePaths';
 
 // ---------------------------------------------------------------------------
 // Local types
@@ -570,7 +571,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
       return true;
     } catch (error) {
       if (error instanceof api.ApiError && error.status === 401) {
-        navigate('/login');
+        navigate(pagePaths.login);
         return false;
       }
       console.error('Failed to save settings:', error);
@@ -814,7 +815,7 @@ export function useSettingsHandlers(params: UseSettingsHandlersParams): UseSetti
         setOpenaiKeyStatus({ set: !!inst.secrets_set?.[OPENAI_KEY_FIELD] });
       } catch (error) {
         if (error instanceof api.ApiError && error.status === 401) {
-          navigate('/login');
+          navigate(pagePaths.login);
           return;
         }
         console.error('Failed to clear the OpenAI key:', error);

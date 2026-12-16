@@ -23,6 +23,7 @@ import * as api from '../../services/api';
 import { formatDuration, formatBytes } from './bookDetailUtils';
 import { WhisperIntroPanel } from './WhisperIntroPanel';
 import { CoverTextPanel } from './CoverTextPanel';
+import { pagePaths, authorPath } from '../../lib/pagePaths';
 
 export interface BookDetailInfoTabProps {
   book: Book;
@@ -70,7 +71,7 @@ export const BookDetailInfoTab = ({
         {linkable.map((a, i) => (
           <span key={a.id}>
             {i > 0 && ' & '}
-            <MuiLink component={RouterLink} to={`/authors/${a.id}`} underline="hover">
+            <MuiLink component={RouterLink} to={authorPath(a.id)} underline="hover">
               {a.name}
             </MuiLink>
           </span>
@@ -98,7 +99,7 @@ export const BookDetailInfoTab = ({
     const name = book.series_name || `Series ${id}`;
     const label = book.series_position ? `${name} #${book.series_position}` : name;
     return (
-      <MuiLink component={RouterLink} to={`/library?series_id=${id}`} underline="hover">
+      <MuiLink component={RouterLink} to={`${pagePaths.library}?series_id=${id}`} underline="hover">
         {label}
       </MuiLink>
     );

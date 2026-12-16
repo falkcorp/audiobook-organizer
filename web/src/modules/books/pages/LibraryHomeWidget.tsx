@@ -46,6 +46,7 @@ import {
 import * as api from '../../../services/api';
 import type { ChipColor } from '../../../utils/activityTagColors';
 import { useOperationsStore } from '../../../stores/useOperationsStore';
+import { pagePaths } from '../../../lib/pagePaths';
 
 interface SystemStats {
   library_books: number;
@@ -307,7 +308,7 @@ export function LibraryHomeWidget() {
       const op = await api.startScan();
       useOperationsStore.getState().startPolling(op.id, 'scan');
       setActionNotice('Scan started for all import paths.');
-      navigate('/operations');
+      navigate(pagePaths.operations);
     } catch (error) {
       console.error('Failed to start scan', error);
       setActionNotice('Failed to start scan.');
@@ -328,7 +329,7 @@ export function LibraryHomeWidget() {
       useOperationsStore.getState().startPolling(op.id, 'organize');
       setActionNotice('Organize operation started.');
       setOrganizeDialogOpen(false);
-      navigate('/operations');
+      navigate(pagePaths.operations);
     } catch (error) {
       console.error('Failed to start organize', error);
       setActionNotice('Failed to start organize.');
@@ -552,7 +553,7 @@ export function LibraryHomeWidget() {
                 ? `${stats.total_files.toLocaleString()} files total`
                 : undefined
             }
-            onClick={() => navigate('/library')}
+            onClick={() => navigate(pagePaths.library)}
           />
         </Grid>
 
@@ -569,7 +570,7 @@ export function LibraryHomeWidget() {
             loading={bookStatsLoading}
             error={statsError}
             icon={<FolderIcon sx={{ fontSize: 40 }} />}
-            onClick={() => navigate('/library?state=imported')}
+            onClick={() => navigate(`${pagePaths.library}?state=imported`)}
           />
         </Grid>
 
@@ -586,7 +587,7 @@ export function LibraryHomeWidget() {
             loading={authorsLoading}
             error={authorsError}
             icon={<PersonIcon sx={{ fontSize: 40 }} />}
-            onClick={() => navigate('/authors')}
+            onClick={() => navigate(pagePaths.authors)}
           />
         </Grid>
 
@@ -603,7 +604,7 @@ export function LibraryHomeWidget() {
             loading={seriesLoading}
             error={seriesError}
             icon={<MenuBookIcon sx={{ fontSize: 40 }} />}
-            onClick={() => navigate('/series')}
+            onClick={() => navigate(pagePaths.series)}
           />
         </Grid>
 
@@ -620,7 +621,7 @@ export function LibraryHomeWidget() {
             loading={brokenFileCount === null}
             icon={<WarningIcon sx={{ fontSize: 40 }} />}
             subtitle={brokenFileCount !== null ? 'books with broken files' : undefined}
-            onClick={() => navigate('/library?has_file_errors=true')}
+            onClick={() => navigate(`${pagePaths.library}?has_file_errors=true`)}
             iconColor={'warning.main'}
             valueColor={
               brokenFileCount !== null && brokenFileCount > 0 ? 'warning.main' : undefined
@@ -663,7 +664,7 @@ export function LibraryHomeWidget() {
                 valueColor={
                   importedLoading ? undefined : allOrganized ? 'success.main' : 'warning.main'
                 }
-                onClick={() => navigate('/library?state=imported')}
+                onClick={() => navigate(`${pagePaths.library}?state=imported`)}
               />
             );
           })()}

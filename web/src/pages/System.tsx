@@ -9,6 +9,7 @@ import { SystemInfoTab } from '../components/system/SystemInfoTab';
 import { QuotaTab } from '../components/system/QuotaTab';
 import { MaintenanceTab } from '../components/system/MaintenanceTab';
 import { useUrlEnumParam } from '../hooks/useUrlState';
+import { pagePaths } from '../lib/pagePaths';
 
 // The tab is `?tab=<slug>`; System Info is the default and is left out of the URL.
 const SYSTEM_TABS = ['info', 'storage', 'quota', 'maintenance'] as const;
@@ -67,7 +68,7 @@ export function System() {
             <Button
               variant="outlined"
               startIcon={<OpenInNewIcon />}
-              onClick={() => navigate('/activity')}
+              onClick={() => navigate(pagePaths.activity)}
             >
               View Activity Log
             </Button>

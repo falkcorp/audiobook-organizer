@@ -41,6 +41,7 @@ import {
   isFileDiskUnknown,
 } from './bookDetailUtils';
 import { useNavigate, Link as RouterLink } from 'react-router';
+import { pagePaths, bookPath } from '../../lib/pagePaths';
 
 // buildVersionGroupLibraryUrl targets the same generic field-filter mechanism
 // as the (not-yet-built) narrator/publisher/genre links: version_group_id has
@@ -57,7 +58,7 @@ import { useNavigate, Link as RouterLink } from 'react-router';
 // `ParseQueryBoolPtr` (nil when absent = no primary/non-primary filter).
 function buildVersionGroupLibraryUrl(versionGroupId: string): string {
   const filters = [{ field: 'version_group_id', value: versionGroupId, negated: false }];
-  return `/library?filters=${encodeURIComponent(JSON.stringify(filters))}&is_primary_version=false`;
+  return `${pagePaths.library}?filters=${encodeURIComponent(JSON.stringify(filters))}&is_primary_version=false`;
 }
 
 const SEGMENT_PREVIEW_COUNT = 5;
@@ -445,7 +446,7 @@ export const BookDetailVersionGroup = ({
                     variant="outlined"
                     onClick={(e) => {
                       e.stopPropagation();
-                      navigate(`/library/${version.id}`);
+                      navigate(bookPath(version.id));
                     }}
                   >
                     View Details

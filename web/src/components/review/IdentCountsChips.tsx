@@ -15,6 +15,7 @@
 import { Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { Link as RouterLink } from 'react-router';
 import type { IdentCounts } from '../../services/api';
+import { pagePaths } from '../../lib/pagePaths';
 
 /** One chip per `ident:` value, in the order the rail shows them. */
 export const IDENT_CHIPS: ReadonlyArray<{
@@ -52,7 +53,7 @@ export const IDENT_CHIPS: ReadonlyArray<{
 
 /** The Library URL that lists the books an `ident:` value selects. */
 export function identLibraryHref(value: string): string {
-  return `/library?search=${encodeURIComponent(`ident:${value}`)}`;
+  return `${pagePaths.library}?search=${encodeURIComponent(`ident:${value}`)}`;
 }
 
 export function IdentCountsChips({ counts }: { counts: IdentCounts }) {

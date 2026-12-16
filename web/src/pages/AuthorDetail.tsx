@@ -24,6 +24,7 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import * as api from '../services/api';
+import { pagePaths, bookPath } from '../lib/pagePaths';
 
 /**
  * AuthorDetail is the drill-down for a single author, reachable from the
@@ -113,7 +114,7 @@ export default function AuthorDetail() {
           component="button"
           underline="hover"
           color="inherit"
-          onClick={() => navigate('/authors')}
+          onClick={() => navigate(pagePaths.authors)}
         >
           Authors
         </MuiLink>
@@ -135,7 +136,7 @@ export default function AuthorDetail() {
       )}
 
       <Stack direction="row" spacing={2} sx={{ mb: 3, alignItems: 'center' }}>
-        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/authors')} size="small">
+        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(pagePaths.authors)} size="small">
           Back
         </Button>
         <Typography variant="h5" sx={{ flexGrow: 1 }}>
@@ -200,7 +201,7 @@ export default function AuthorDetail() {
                   key={book.id}
                   hover
                   sx={{ cursor: 'pointer' }}
-                  onClick={() => navigate(`/library/${book.id}`)}
+                  onClick={() => navigate(bookPath(book.id))}
                 >
                   <TableCell>{book.title || '—'}</TableCell>
                   <TableCell>

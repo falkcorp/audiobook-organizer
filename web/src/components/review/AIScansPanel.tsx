@@ -63,6 +63,7 @@ import type { AIScan, AIScanResult, SuggestionRoles } from '../../services/api';
 import { AuthorsSubViewSwitch } from './AuthorsSubViewSwitch';
 import type { AuthorsLane } from './lanes/useAuthorsLane';
 import { AGREEMENT_FILTERS, isTerminalScan, type AIScansLane } from './lanes/useAIScans';
+import { pagePaths } from '../../lib/pagePaths';
 
 const STATUS_COLOR: Record<string, 'default' | 'success' | 'error' | 'warning' | 'info'> = {
   complete: 'success',
@@ -137,7 +138,7 @@ function ScanEntry({ s, open, onOpen }: { s: AIScan; open: boolean; onOpen: () =
 }
 
 /** `/review?lane=authors&author=<id>`: the Authors view focused on the group that author is in. */
-const authorsViewHref = (authorId: number) => `/review?lane=authors&author=${authorId}`;
+const authorsViewHref = (authorId: number) => `${pagePaths.review}?lane=authors&author=${authorId}`;
 
 /** An author by name, or by id when the name is gone (merged away since the scan). */
 const nameOf = (names: Readonly<Record<number, string>>, id: number) => names[id] ?? `author #${id} (no longer exists)`;

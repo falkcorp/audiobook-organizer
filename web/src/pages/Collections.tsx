@@ -43,6 +43,7 @@ import {
 } from '../components/collections/collectionUtils';
 import { QueryHelp, SortPicker } from '../components/collections/QueryHelp';
 import { type SortChoice, encodeSort, queryError } from '../components/collections/queryHelpData';
+import { collectionPath } from '../lib/pagePaths';
 
 type TabValue = 'all' | CollectionType;
 
@@ -143,7 +144,7 @@ export default function Collections() {
                               : `Open the ${memberCountLabel(col)} books in ${col.name}`
                           }
                           color={membersUnavailable(col) ? 'warning' : 'primary'}
-                          onClick={() => navigate(`/collections/${col.id}`)}
+                          onClick={() => navigate(collectionPath(col.id))}
                         >
                           {membersUnavailable(col)
                             ? 'members unavailable'
@@ -165,7 +166,7 @@ export default function Collections() {
                     }
                   >
                     <ListItemButton
-                      onClick={() => navigate(`/collections/${col.id}`)}
+                      onClick={() => navigate(collectionPath(col.id))}
                       sx={{ pr: 20 }}
                     >
                       <ListItemText

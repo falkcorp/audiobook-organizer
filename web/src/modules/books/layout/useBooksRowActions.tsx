@@ -11,6 +11,7 @@ import {
   describeUndoPreflight,
   isUndoRefused,
 } from '../../../utils/revertResult';
+import { pagePaths } from '../../../lib/pagePaths';
 
 type RowActions = NonNullable<OperationsIndicatorFrameProps['rowActions']>;
 
@@ -54,7 +55,7 @@ export function useBooksRowActions(): RowActions {
               // the library. The op id was never used for anything
               // but its own presence -- Library read it as a
               // boolean -- so nothing is lost by dropping it.
-              navigate('/review');
+              navigate(pagePaths.review);
             }}
           >
             Review

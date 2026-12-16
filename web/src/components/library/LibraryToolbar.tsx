@@ -36,6 +36,7 @@ import { useToast } from '../toast/ToastProvider';
 import type { Audiobook } from '../../types';
 import * as api from '../../services/api';
 import type { SavedFilterPreset } from '../../services/api';
+import { activityOpPath } from '../../lib/pagePaths';
 
 interface LibraryToolbarProps {
   hasSelection: boolean;
@@ -428,7 +429,7 @@ export const LibraryToolbar = ({
             />
             <Typography
               variant="caption"
-              onClick={() => navigate(`/activity?op=${activeOrganizeOp.id}`)}
+              onClick={() => navigate(activityOpPath(activeOrganizeOp.id))}
               sx={{
                 color: 'text.secondary',
                 cursor: 'pointer',
@@ -462,7 +463,7 @@ export const LibraryToolbar = ({
             />
             <Typography
               variant="caption"
-              onClick={() => navigate(`/activity?op=${activeScanOp.id}`)}
+              onClick={() => navigate(activityOpPath(activeScanOp.id))}
               sx={{
                 color: 'text.secondary',
                 cursor: 'pointer',

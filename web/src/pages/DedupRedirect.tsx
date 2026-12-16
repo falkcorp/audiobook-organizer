@@ -2,6 +2,7 @@
 // guid: 5c0d8e41-7a36-4b92-8f1d-3e6a9b2c4d70
 
 import { Navigate, useLocation } from 'react-router';
+import { LEGACY_DEDUP_LABELS_PATH, pagePaths } from '../lib/pagePaths';
 
 /**
  * Where each legacy `/dedup?tab=` value lands in the Review workspace. A tab
@@ -39,7 +40,7 @@ const KEPT_PARAMS = ['book', 'band'] as const;
 function dedupRedirectTarget(pathname: string, search: string): string {
   const params = new URLSearchParams(search);
   let base: string;
-  if (pathname.replace(/\/+$/, '').toLowerCase().endsWith('/dedup/labels')) {
+  if (pathname.replace(/\/+$/, '').toLowerCase().endsWith(LEGACY_DEDUP_LABELS_PATH)) {
     base = LABELS_TARGET;
   } else {
     const tab = params.get('tab');
@@ -51,7 +52,7 @@ function dedupRedirectTarget(pathname: string, search: string): string {
     const v = params.get(key);
     if (v) out.set(key, v);
   }
-  return `/review?${out.toString()}`;
+  return `${pagePaths.review}?${out.toString()}`;
 }
 
 /**
