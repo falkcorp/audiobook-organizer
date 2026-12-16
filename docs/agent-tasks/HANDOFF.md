@@ -137,7 +137,10 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 5b | Library scan split: deep-process kind | [library-scan-split/TASK-02](library-scan-split/TASK-02-deep-process-kind.md) | Needs 5a merged |
 | 5c | Library scan split: fast scan | [library-scan-split/TASK-03](library-scan-split/TASK-03-fast-scan.md) | Needs 5a + 5b merged |
 | 5d | Library scan split: pending list in the Library page (P2) | [library-scan-split/TASK-04](library-scan-split/TASK-04-library-pending-ui.md) | Needs 5a; can run beside 5b/5c |
-| 6 | Save-first bulk metadata apply + real write-back flag + nightly write-back sweep + apply result toast | _task files pending (thread "Show metadata apply as a job")_ | Not in the repo yet; skip until linked here |
+| 6a | Save-first apply: a real "needs write-back" flag | [save-first-apply/TASK-01](save-first-apply/TASK-01-writeback-flag.md) | Read [README](save-first-apply/README.md) first. No deps; parallel with 6c |
+| 6b | Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
+| 6c | Save-first apply: result toast when a review-page Apply finishes | [save-first-apply/TASK-03](save-first-apply/TASK-03-apply-result-toast.md) | No deps |
+| 6d | Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | Needs 6a merged; not at the same time as 6b |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
