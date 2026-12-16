@@ -11,8 +11,8 @@
 //
 // Not listed because the shell owns the page: Dashboard (home), Activity, System, Users,
 // Settings and Diagnostics. Books fills them through widgets, user-page extensions and
-// settings panels instead. activityPanes, settingsPanels and setupSteps are empty on purpose;
-// see the TODOs in module.tsx.
+// settings panels instead. What is still left out is listed in
+// module.tsx's header.
 
 export const booksManifest = {
   id: 'books',
@@ -48,12 +48,36 @@ export const booksManifest = {
     'collections',
     'review',
   ],
-  settingsPanels: [],
-  widgets: ['library-home', 'ai-diagnostics', 'db-health'],
+  settingsPanels: [
+    'library',
+    'itunes',
+    'metadata',
+    'dedup',
+    'paths',
+    'performance',
+    'security',
+    'api-keys',
+    'notifications',
+    'tools',
+    'system',
+    'temp-login',
+  ],
+  widgets: [
+    'announcements',
+    'library-home',
+    'system-info',
+    'storage',
+    'quota',
+    'maintenance',
+    'ai-diagnostics',
+    'ai-jobs',
+    'db-health',
+    'cache-stats',
+  ],
   banners: ['books-banners'],
   topBarItems: ['library-search'],
-  userPage: ['user-merge', 'user-merges', 'guest-phone-keys'],
-  activityPanes: [],
-  setupSteps: [],
+  userPage: ['accounts'],
+  activityPanes: ['operations'],
+  setupSteps: ['library-path', 'tools', 'ai', 'itunes', 'import-folders'],
   permissions: [],
 } as const;

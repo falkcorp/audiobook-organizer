@@ -20,7 +20,16 @@ import { listInstances, type IntegrationInstance } from '../../../services/coreI
 import type { SettingsState } from './settingsState';
 import { pagePaths } from '../../../lib/pagePaths';
 
-export function useBooksSettingsState() {
+export interface BooksSettingsStateOptions {
+  /**
+   * Guard leaving the page (in-app navigation and unload) while the form is dirty.
+   * ABO's own Settings page needs it; under the shell (settingsSession) the shell's
+   * Settings page guards instead, so the books session turns it off.
+   */
+  guardNavigation?: boolean;
+}
+
+export function useBooksSettingsState({ guardNavigation = true }: BooksSettingsStateOptions = {}) {
   const navigate = useNavigate();
   const [browserOpen, setBrowserOpen] = useState(false);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -218,7 +227,7 @@ export function useBooksSettingsState() {
 
   const settingsSnapshot = useMemo(() => JSON.stringify(settings), [settings]);
   const hasUnsavedChanges = savedSnapshot !== '' && settingsSnapshot !== savedSnapshot;
-  const blocker = useUnsavedChangesBlocker(hasUnsavedChanges);
+  const blocker = useUnsavedChangesBlocker(guardNavigation && hasUnsavedChanges);
   const savedSettings = useMemo(() => {
     if (!savedSnapshot) return null;
     try {
@@ -241,14 +250,14 @@ export function useBooksSettingsState() {
   }, []);
 
   useEffect(() => {
-    if (!hasUnsavedChanges) return;
+    if (!guardNavigation || !hasUnsavedChanges) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [hasUnsavedChanges]);
+  }, [guardNavigation, hasUnsavedChanges]);
 
   // Cleanup save timeout + scan intervals on unmount
   useEffect(() => {
@@ -592,6 +601,7 @@ export function useBooksSettingsState() {
     restoreTarget,
     restoreVerify,
     saved,
+    savedSettings,
     savedSnapshot,
     scanErrorTarget,
     scanStatuses,
