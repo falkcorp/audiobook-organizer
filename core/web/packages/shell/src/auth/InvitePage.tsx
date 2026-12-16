@@ -3,13 +3,14 @@
 
 import { DataState } from '@mediacore/ui-kit';
 import { Alert, Button, Stack, TextField, Typography } from '@mui/material';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { components } from '@mediacore/api-client';
 import { errorMessage, isAbortError, unwrap } from '../api/problems';
 import { AuthCard } from './AuthCard';
 import { useFragmentToken } from './fragmentToken';
 import { useAuth, useAuthClient } from './hooks';
+import { ShellContext } from '../app/context';
 
 type InvitePreview = components['schemas']['core.InvitePreview'];
 
@@ -32,6 +33,11 @@ export default function InvitePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const acceptAbort = useRef<AbortController | null>(null);
+  // Every compiled-in module (no session yet, so no server intersection).
+  const registry = useContext(ShellContext)?.registry ?? [];
+  const afterAccept = registry.filter((m) => m.inviteAccepted !== undefined);
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const [holds, setHolds] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     if (!token) return;
@@ -55,6 +61,38 @@ export default function InvitePage() {
     );
   }
 
+  if (accepted !== null) {
+    return (
+      <AuthCard title="Accept your invite">
+        <Stack spacing={2}>
+          <Alert severity="success">
+            Your account <strong>{accepted}</strong> is ready and you are signed in.
+          </Alert>
+          {afterAccept.map((m) => {
+            const C = m.inviteAccepted!;
+            return (
+              <C
+                key={m.id}
+                username={accepted}
+                holdContinue={(hold) =>
+                  setHolds((prev) => {
+                    const next = new Set(prev);
+                    if (hold) next.add(m.id);
+                    else next.delete(m.id);
+                    return next;
+                  })
+                }
+              />
+            );
+          })}
+          <Button variant="contained" disabled={holds.size > 0} onClick={() => void navigate('/', { replace: true })}>
+            Continue
+          </Button>
+        </Stack>
+      </AuthCard>
+    );
+  }
+
   const mismatch = confirm !== '' && confirm !== password;
 
   const submit = async (e: FormEvent) => {
@@ -68,7 +106,10 @@ export default function InvitePage() {
     try {
       await unwrap(client.POST('/api/core/v1/auth/invites/accept', { body: { token, password }, signal: controller.signal }));
       await auth.refresh();
-      void navigate('/', { replace: true });
+      // A module that has something to show once (inviteAccepted) keeps the
+      // visitor here until Continue; otherwise straight to the dashboard.
+      if (afterAccept.length > 0 && lookup.phase === 'ready') setAccepted(lookup.invite.username);
+      else void navigate('/', { replace: true });
     } catch (err) {
       if (isAbortError(err)) return;
       setError(errorMessage(err));

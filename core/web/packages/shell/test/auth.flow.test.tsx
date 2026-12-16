@@ -9,6 +9,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coreOperations } from '@mediacore/api-client';
 import { createShellClient, type ShellClient } from '../src/api/client';
+import { ShellContext } from '../src/app/context';
 import {
   AuthProvider,
   InvitePage,
@@ -23,7 +24,7 @@ import {
   useAuthClient,
   usePermission,
 } from '../src/auth';
-import type { ModuleUI, Permission } from '../src/types';
+import type { InviteAcceptedProps, ModuleUI, Permission } from '../src/types';
 import { coreProblem } from './fixtures/coreProblems';
 
 // ---- a fake server ----------------------------------------------------------
@@ -87,7 +88,11 @@ function Probe() {
   );
 }
 
-function renderApp(initial: string, routes: Record<string, Handler>, opts: { onSignedOut?: () => void; library?: ReactNode } = {}) {
+function renderApp(
+  initial: string,
+  routes: Record<string, Handler>,
+  opts: { onSignedOut?: () => void; library?: ReactNode; registry?: readonly ModuleUI[] } = {},
+) {
   const server = fakeServer(routes);
   const client: ShellClient = createShellClient({ buildId: 'test', shell: true, fetch: server.fetch });
   const router = createMemoryRouter(
@@ -101,11 +106,18 @@ function renderApp(initial: string, routes: Record<string, Handler>, opts: { onS
     ],
     { initialEntries: [initial] },
   );
+  const app = (
+    <AuthProvider client={client} onSignedOut={opts.onSignedOut}>
+      <RouterProvider router={router} />
+    </AuthProvider>
+  );
   const view = render(
     <ThemeProvider theme={createTheme()}>
-      <AuthProvider client={client} onSignedOut={opts.onSignedOut}>
-        <RouterProvider router={router} />
-      </AuthProvider>
+      {opts.registry ? (
+        <ShellContext.Provider value={{ appId: 'batcave', displayName: 'Batcave', client, registry: opts.registry }}>{app}</ShellContext.Provider>
+      ) : (
+        app
+      )}
     </ThemeProvider>,
   );
   return { ...view, server, router, client };
@@ -314,6 +326,51 @@ describe('setup', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('the request is malformed or incomplete')).toBeInTheDocument();
+  });
+});
+
+describe('a module that shows something once an invite is accepted', () => {
+  function OneTimeKey({ username, holdContinue }: InviteAcceptedProps) {
+    return (
+      <div>
+        <p>{`key for ${username}`}</p>
+        <button type="button" onClick={() => holdContinue(true)}>hold</button>
+        <button type="button" onClick={() => holdContinue(false)}>release</button>
+      </div>
+    );
+  }
+  const registry = [{ id: 'books', inviteAccepted: OneTimeKey } as unknown as ModuleUI];
+
+  it('keeps the visitor on the page with the module content until Continue, which the module can hold', async () => {
+    window.history.replaceState(null, '', '/invite#token=batcave-invite-2');
+    let signedIn = false;
+    const { router } = renderApp(
+      '/invite',
+      {
+        'GET /auth/status': () => json(200, STATUS_OK),
+        'GET /me': () => (signedIn ? me() : NOT_SIGNED_IN()),
+        'POST /auth/invites/lookup': () => json(200, { username: 'alfred', role: 'editor', expires_at: '2030-01-01T00:00:00Z' }),
+        'POST /auth/invites/accept': () => {
+          signedIn = true;
+          return json(200, { public_id: 'sess-3', expires_at: '2030-01-01T00:00:00Z' });
+        },
+      },
+      { registry },
+    );
+    const user = userEvent.setup();
+    await screen.findByText('alfred');
+    await user.type(screen.getByLabelText(/^password/i), 'pennyworth-1');
+    await user.type(screen.getByLabelText(/confirm password/i), 'pennyworth-1');
+    await user.click(screen.getByRole('button', { name: 'Accept invite' }));
+
+    expect(await screen.findByText('key for alfred')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/invite');
+    await user.click(screen.getByRole('button', { name: 'hold' }));
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'release' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Home')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
   });
 });
 

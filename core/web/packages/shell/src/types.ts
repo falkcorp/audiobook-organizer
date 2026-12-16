@@ -231,6 +231,17 @@ export interface TaskKindPresentation {
   resultView?: Lazy; // renders a finished run's result in the Activity tasks pane
 }
 
+/**
+ * Props of a module's inviteAccepted component. The shell's invite page shows
+ * it once the invite is accepted and the session is open, above its Continue
+ * button, e.g. for a credential the server hands out only once.
+ */
+export interface InviteAcceptedProps {
+  username: string;
+  /** true keeps the Continue button disabled (while a claim is in flight); false releases it. */
+  holdContinue: (hold: boolean) => void;
+}
+
 export interface ModuleUIInput<M extends ModuleManifest> {
   routes: readonly RouteContribution<M>[];
   nav: readonly NavContribution<M>[];
@@ -244,6 +255,7 @@ export interface ModuleUIInput<M extends ModuleManifest> {
   activityPanes?: readonly ActivityPaneContribution<M>[];
   setup?: SetupContribution<M>;
   settingsSession?: SettingsSessionContribution;
+  inviteAccepted?: ComponentType<InviteAcceptedProps>;               // shown after an invite is accepted, before leaving the page
   themeExtend?: ThemeOptions;                                         // merged by the shell, per module (§7.7)
   taskKinds?: Readonly<Record<`${M['id']}.${string}`, TaskKindPresentation>>;
   // No redirects field: the shell redirects no former page path (D13, D10);
