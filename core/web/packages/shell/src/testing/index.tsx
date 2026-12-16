@@ -23,6 +23,9 @@ import { CORE_VERSION } from '../version/coreVersion';
 
 export { FakeRealtime };
 
+/** The shell's toast provider, for a test that renders a toasting component without renderInShell. */
+export { ToastProvider } from '../toast';
+
 /** Sets the page's app ID for a test that renders without renderInShell (default `test`, renderInShell's own). */
 export function setTestShellAppId(id = 'test'): void {
   setShellAppId(id);

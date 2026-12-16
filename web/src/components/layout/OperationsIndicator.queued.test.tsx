@@ -12,6 +12,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { ToastProvider } from '@mediacore/shell/testing';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
@@ -54,7 +55,9 @@ function seed(ops: ActiveOperation[]) {
 async function openBell() {
   render(
     <MemoryRouter>
-      <OperationsIndicator />
+      <ToastProvider>
+        <OperationsIndicator />
+      </ToastProvider>
     </MemoryRouter>
   );
   await userEvent.click(screen.getByRole('button'));

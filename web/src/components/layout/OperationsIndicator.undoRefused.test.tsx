@@ -9,6 +9,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { ToastProvider } from '@mediacore/shell/testing';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
 import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
@@ -48,7 +49,9 @@ function openBellAndExpandCompleted() {
   });
   render(
     <MemoryRouter>
-      <OperationsIndicator />
+      <ToastProvider>
+        <OperationsIndicator />
+      </ToastProvider>
     </MemoryRouter>
   );
   fireEvent.click(screen.getByRole('button', { name: /operation/i }));

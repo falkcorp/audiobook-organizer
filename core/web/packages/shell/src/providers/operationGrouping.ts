@@ -54,6 +54,13 @@ export interface GroupableOperation {
   /** 0 = alert (shows in the bell badge), 1 = activity-only. */
   notify_level?: number;
   /**
+   * True while a cancelled run is stopping (core's `stopping` state): the cancel
+   * was accepted and the run has not let go yet. A feed whose status names
+   * collapse stopping into running must still set it, or the bell shows a
+   * cancelled run as plain running with a live Cancel button.
+   */
+  stopping?: boolean;
+  /**
    * Set ONLY on the synthetic rows groupOperations builds. Its presence means
    * this row stands for several real operations and its id names no record on
    * the server: anything that fetches, cancels or refreshes by id must check it

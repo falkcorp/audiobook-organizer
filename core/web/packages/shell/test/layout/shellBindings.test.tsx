@@ -17,6 +17,7 @@ import {
   type TaskRunWire,
 } from '../../src/providers';
 import { OperationsIndicator, shellRunStatus, UserMenu } from '../../src/layout';
+import { ToastProvider } from '../../src/toast';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const T0 = Date.UTC(2026, 10, 20, 10, 0, 0);
@@ -55,14 +56,16 @@ function mountBell(
   const onCancel = extra.onCancel ?? vi.fn().mockResolvedValue(undefined);
   render(
     <MemoryRouter>
-      <OperationsStoreProvider store={store}>
-        <OperationsIndicator
-          onCancel={onCancel}
-          renderActivity={(t) => <div data-testid="pane">{t.id}</div>}
-          allOperationsPath="/cave/ops"
-          activityPath="/cave/log"
-        />
-      </OperationsStoreProvider>
+      <ToastProvider>
+        <OperationsStoreProvider store={store}>
+          <OperationsIndicator
+            onCancel={onCancel}
+            renderActivity={(t) => <div data-testid="pane">{t.id}</div>}
+            allOperationsPath="/cave/ops"
+            activityPath="/cave/log"
+          />
+        </OperationsStoreProvider>
+      </ToastProvider>
     </MemoryRouter>,
   );
   return { store, onCancel, fetchRuns };
@@ -125,6 +128,15 @@ describe('shell OperationsIndicator', () => {
     await act(async () => {});
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(onCancel).toHaveBeenCalledExactlyOnceWith('r-run');
+  });
+
+  it('shows a stopping run (a cancel accepted, not yet let go) as Stopping, without a Cancel', async () => {
+    const { store } = mountBell([run('r-stop', 'stopping')]);
+    await act(() => store.loadFromServer());
+    fireEvent.click(screen.getByTestId('operations-bell'));
+    const pop = screen.getByRole('presentation');
+    expect(within(pop).getByText('Stopping…')).toBeInTheDocument();
+    expect(within(pop).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 });
 
