@@ -18,7 +18,7 @@ PYTHON ?= python3
 .PHONY: print-toolchain ci ci-gates build vet test-short fmt-check fix-check tidy-check archtest exclude-check toolchain-check \
 	errcheck-ratchet interface-width pprof-check mocks-check web-install web-test web-lint openapi-check openapi-regen \
 	generate-api-client coverage-floor embed-check test-nightly version-check script-test hello-web hello-embed-test hello e2e \
-	tools readiness apidiff-gate coverage coredoc-check vulncheck
+	tools readiness apidiff-gate coverage coredoc coredoc-gate coredoc-check vulncheck
 
 ## print-toolchain: print the pin and nothing else (one line, e.g. goX.Y.Z).
 print-toolchain:
@@ -50,7 +50,7 @@ ci: ci-gates test-short coverage-floor
 ## and ci.yml's coverage job merges their profiles into coverage.out and runs
 ## coverage-floor. Until 2026-12-08 core-ci ran the whole suite a second time,
 ## in one unsharded `go test`, about 34 minutes on a 4-vCPU runner.
-ci-gates: build vet fmt-check fix-check tidy-check archtest exclude-check toolchain-check errcheck-ratchet interface-width pprof-check mocks-check openapi-check web-lint web-test hello-embed-test embed-check version-check script-test
+ci-gates: build vet fmt-check fix-check tidy-check archtest exclude-check toolchain-check errcheck-ratchet interface-width pprof-check mocks-check openapi-check web-lint web-test hello-embed-test embed-check version-check script-test coredoc-gate
 	@echo "core ci gates passed"
 
 build:
@@ -293,8 +293,21 @@ coverage:
 	$(PYTHON) scripts/ci/core_coverage_by_package.py $(READINESS_OUT)/core.out --min 60 \
 		--exclude 'kernel/|internal/|examples/' --test-status $$status --out $(READINESS_OUT) --report
 
-## coredoc-check: SC6, the generated reference matches core's registrations
-## (not applicable until the coredoc generator lands; coredoc_check.py).
+## coredoc: rewrite the generated reference under core/docs/reference/ (12 SC6):
+## every config key, permission, storage owner, task kind, event topic, metric
+## family and route core registers, read back from a zero-module boot. Run it
+## and commit the result whenever a change adds, removes or changes one.
+coredoc:
+	go run ./internal/cmd/coredoc
+
+## coredoc-gate: the merge gate over the same reference: fails when the
+## committed files differ from what core registers (`make -C core coredoc`
+## fixes it).
+coredoc-gate:
+	go run ./internal/cmd/coredoc -check
+
+## coredoc-check: SC6 as a readiness report (coredoc_check.py runs the same
+## -check and records the result).
 coredoc-check:
 	$(PYTHON) scripts/ci/coredoc_check.py --out $(READINESS_OUT) --report
 

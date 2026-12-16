@@ -6,6 +6,7 @@ package metrics
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -395,3 +396,37 @@ var (
 	_ metric.MeterProvider  = (*familyMeterProvider)(nil)
 	_ metric.Meter          = (*familyMeter)(nil)
 )
+
+// Family is one Prometheus family a Provider has handed out (Families): the
+// served name and, for an instrument, what it was created with. A family a
+// collector registered through Registerer() has Collector set and the
+// instrument fields empty.
+type Family struct {
+	Name        string // the served Prometheus family name, e.g. abo_kernel_boot_phase_seconds
+	Instrument  string // the OTel instrument name, e.g. abo.kernel.boot_phase
+	Kind        string // counter, updowncounter, histogram, gauge or observable_<kind>
+	Unit        string
+	Description string
+	Scope       string // the meter's instrumentation scope name
+	Collector   bool
+}
+
+// Families lists every family this Provider has handed out so far, sorted by
+// name. It is read-only and holds no value: it is what an instrument or
+// collector claimed, recorded or not, which is what a generated reference
+// (core/internal/cmd/coredoc) documents.
+func (p *Provider) Families() []Family {
+	p.fam.mu.Lock()
+	out := make([]Family, 0, len(p.fam.owner))
+	for name, o := range p.fam.owner {
+		f := Family{Name: name, Collector: o.collector}
+		if !o.collector {
+			f.Instrument, f.Kind, f.Unit = o.inst.name, o.inst.kind, o.inst.unit
+			f.Description, f.Scope = o.inst.description, o.inst.scope
+		}
+		out = append(out, f)
+	}
+	p.fam.mu.Unlock()
+	slices.SortFunc(out, func(a, b Family) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
