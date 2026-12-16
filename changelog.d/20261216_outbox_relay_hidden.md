@@ -1,0 +1,3 @@
+### Changed
+
+- The outbox relay (`core.outbox.relay`) no longer shows in the jobs list, the bell or the run counts. It is core plumbing that runs all the time and restarts itself every hour, and it has no progress of its own to show. Only an admin holding `core:system.manage` can cancel it, through `POST /api/core/v1/tasks/runs/{id}/cancel`, and a new run starts within a minute, so a cancel also restarts it. To list its runs, name the kind: `GET /api/core/v1/tasks/runs?kind=core.outbox.relay`. Core kinds marked `Background` get the same treatment, and a module kind cannot be marked `Background`.

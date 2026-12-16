@@ -51,6 +51,15 @@ type Common struct {
 	Debounce        *Debounce      // v2 Batchable/BatchWindow/BatchMaxWait
 	Yields          bool           // may be quiesced by a stand-down (requires ResumeContinue), 5T.3.7
 	Notify          Notify
+	// Background marks an always-on core loop (core.outbox.relay): plumbing,
+	// not a job. Its runs are left out of the run list, the timeline and the
+	// counts a person reads (Client.Runs, Timeline, VisibleCounts) unless the
+	// query names the kind, and cancelling or discarding one also needs
+	// core:system.manage (an admin troubleshooting it); the kernel's own
+	// CancelAs is not limited. GET /runs/{id} still answers, so a run id from a
+	// log line stays readable. Core-only: the kernel refuses it on a module
+	// kind (owner, 2026-12-16).
+	Background bool
 	// Enqueues declares what a run of this kind may rc.Enqueue when the system
 	// itself started that run (the scheduler's tick, the outbox relay's dispatch,
 	// or a child of such a run). A run a person or an API key started is not

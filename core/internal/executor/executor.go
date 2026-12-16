@@ -96,6 +96,10 @@ func newDef(d tasks.Definition) (*def, error) {
 	if c.Priority == tasks.PrioritySystem && x.module != coreModule {
 		return nil, fmt.Errorf("executor: %s: %w: a module kind may not default to PrioritySystem", x.kind, ErrInvalidPriority)
 	}
+	// Background is core-only too (the kernel's registration rule).
+	if c.Background && x.module != coreModule {
+		return nil, fmt.Errorf("executor: %s: a module kind may not be Background", x.kind)
+	}
 	x.timeout = c.Timeout
 	if x.timeout == 0 {
 		switch x.shape {
