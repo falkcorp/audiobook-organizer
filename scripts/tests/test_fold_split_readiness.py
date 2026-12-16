@@ -23,7 +23,13 @@ sys.modules["fold_split_readiness"] = fold
 _spec.loader.exec_module(fold)
 lib = fold.lib
 
-DOC = (ROOT / fold.DOC).read_text(encoding="utf-8")
+# The real document, with its history emptied: the nightly job folds real rows
+# into it, and a test that counts rows must not see them.
+DOC = fold.HISTORY_RE.sub(
+    lambda m: m.group(1) + m.group(3),
+    (ROOT / fold.DOC).read_text(encoding="utf-8"),
+    count=1,
+)
 
 
 def night(sc1: str = lib.FAIL, sc8: str = lib.PASS) -> dict[str, lib.Result]:
