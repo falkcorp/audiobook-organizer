@@ -490,7 +490,7 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		Subtitle:    p.Subtitle,
 		FormatType:  p.FormatType,
 		ISBN:        strings.TrimSpace(p.ISBN),
-		Description: htmlToPlainText(p.PublisherSummary),
+		Description: stripStoreLeftovers(htmlToPlainText(p.PublisherSummary)),
 		Teaser:      htmlToPlainText(p.MerchandisingSummary),
 	}
 	for _, a := range p.Authors {
@@ -515,7 +515,24 @@ func audibleDescription(p *audibleProduct) string {
 	if strings.TrimSpace(summary) == "" {
 		summary = p.MerchandisingSummary
 	}
-	return htmlToPlainText(summary)
+	return stripStoreLeftovers(htmlToPlainText(summary))
+}
+
+var (
+	storeLeadIn   = regexp.MustCompile(`^Brought to you by [^.\n]{1,60}\.\s*`)
+	storeTrailers = regexp.MustCompile(`(?i)\s*\bWatch (a|the) video\.?\s*$`)
+)
+
+// stripStoreLeftovers removes Audible store chrome that some publisher
+// summaries carry: a leading "Brought to you by Penguin." credit and a
+// trailing "Watch a Video" link label. Neither is part of the book's
+// description. Text that is nothing but chrome is left alone.
+func stripStoreLeftovers(s string) string {
+	out := storeTrailers.ReplaceAllString(storeLeadIn.ReplaceAllString(s, ""), "")
+	if strings.TrimSpace(out) == "" {
+		return s
+	}
+	return strings.TrimSpace(out)
 }
 
 var (
