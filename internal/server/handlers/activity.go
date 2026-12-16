@@ -257,8 +257,11 @@ type opVisibility struct {
 	mu     sync.Mutex
 	seen   map[string]opVerdict
 	// failed holds the operation ids whose lookup errored this request: they are
-	// not asked again, and each is logged once.
+	// not asked again. Only the first failure of a request is logged as a
+	// warning (warned), the rest at debug, so one broken store does not write a
+	// warning per operation on the page.
 	failed map[string]struct{}
+	warned bool
 	// resolve says operations can be looked up at all (the handler was given a
 	// reader); without it no operation is looked up, and an entry is judged by
 	// its own type and tags (looksRepairs) as one with no record, besides user
@@ -400,10 +403,20 @@ func (v *opVisibility) hidesOpLog(id, defID string) bool {
 }
 
 // lookup is verdict for the activity listing, where a failed read must not decide
-// the whole operation: the first failure for an id is logged, remembered for the
-// request, and every later ask returns it without reading the store again. The
-// caller falls back to the entry's own type and tags.
+// the whole operation: a failure for an id is remembered for the request, and
+// every later ask returns it without reading the store again. The caller falls
+// back to the entry's own type and tags.
+//
+// A request whose client has gone (its context is cancelled or past its
+// deadline) reads nothing more and logs nothing: the page it was building will
+// never be sent, and the activity page polls, so a navigation away used to log
+// one "context canceled" warning for every operation left on the page. Any other
+// failure is logged once per request at warn, naming the first operation, and
+// the rest at debug.
 func (v *opVisibility) lookup(id string) (opVerdict, error) {
+	if v.ctx != nil && v.ctx.Err() != nil {
+		return opVerdict{}, errOpLookupFailed
+	}
 	v.mu.Lock()
 	_, bad := v.failed[id]
 	v.mu.Unlock()
@@ -414,15 +427,32 @@ func (v *opVisibility) lookup(id string) (opVerdict, error) {
 	if err == nil {
 		return r, nil
 	}
+	if isRequestGone(err) {
+		return opVerdict{}, errOpLookupFailed
+	}
 	v.mu.Lock()
 	_, again := v.failed[id]
 	v.failed[id] = struct{}{}
+	first := !again && !v.warned
+	if first {
+		v.warned = true
+	}
 	v.mu.Unlock()
-	if !again {
-		activityLog.Warn("operation lookup failed; judging its rows by type and tags: operation_id=%s: %v",
+	switch {
+	case first:
+		activityLog.Warn("operation lookup failed; judging its rows by type and tags (later failures in this request are logged at debug): operation_id=%s: %v",
+			logger.SanitizeLogValue(id), err)
+	case !again:
+		activityLog.Debug("operation lookup failed; judging its rows by type and tags: operation_id=%s: %v",
 			logger.SanitizeLogValue(id), err)
 	}
 	return opVerdict{}, errOpLookupFailed
+}
+
+// isRequestGone reports whether err is the request's own cancellation or
+// deadline rather than a fault in the store.
+func isRequestGone(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // errOpLookupFailed marks an operation whose record could not be read earlier in
