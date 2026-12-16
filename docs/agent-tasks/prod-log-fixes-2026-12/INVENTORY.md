@@ -3,11 +3,11 @@
 
 # Prod log inventory, 2026-12-16
 
-Journal of `audiobook-organizer` on u0-host, 2026-12-02 ~21:00 to 2026-12-16 ~12:01 EST:
+Journal of `audiobook-organizer` on the prod host, 2026-12-02 ~21:00 to 2026-12-16 ~12:01 EST:
 5.9M lines. 603,825 non-INFO lines in 1,103 signatures: 601,416 WARN, 647 ERROR, 1,600 TagLib
 stderr, 162 startup lines. No panics, fatals or OOM kills. Full per-group file (counts, first/last
 seen, per-day, one raw line each, all 62 ERROR groups, 43 restarts):
-`/Users/owner/repos/ai/log-inventory-2026-12-16.md` on the owner's Mac (1.7 MB).
+kept outside the repo by the owner (1.7 MB, not public).
 
 ## Top groups and what to do
 
@@ -45,5 +45,4 @@ seen, per-day, one raw line each, all 62 ERROR groups, 43 restarts):
 - **Host**: unclean stop 12-09 19:46 (no service stop logged); host back 12-10 19:40 but the journal
   only resumes 12-11 11:05, so 12-10 has no logs. Server-work project item, not this repo.
 
-Task files: this folder (also copied to `/mnt/project-files/agent-tasks/prod-log-fixes-2026-12/`
-for Claude project threads).
+Task files: this folder.

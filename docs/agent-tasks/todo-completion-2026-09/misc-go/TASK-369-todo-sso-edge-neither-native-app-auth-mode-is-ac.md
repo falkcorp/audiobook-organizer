@@ -33,7 +33,7 @@ Each item's own text is the spec; the reconciliation evidence below says what st
 
 ## Background (verify before editing)
 
-- L16927 — **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at the Cloudflare edge, despite both being fully written up in `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via the CF API on 2026-07-31: the `books.example.com` Access app has exactly — evidence: No scoped todo-completion brief covers this (TODO-SSO-EDGE), and per session context CF Access is still a live open topic; no repo evidence (Cloudflare config lives outside the repo) of the Mode C (WARP) fix being applied.
+- L16927 — **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at the Cloudflare edge, despite both being fully written up in `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via the CF API on 2026-07-31: the books Access app has exactly — evidence: No scoped todo-completion brief covers this (TODO-SSO-EDGE), and per session context CF Access is still a live open topic; no repo evidence (Cloudflare config lives outside the repo) of the Mode C (WARP) fix being applied.
 
 - **Re-verify these anchors before editing** — a zero-hit grep means STOP and report:
   ```bash
