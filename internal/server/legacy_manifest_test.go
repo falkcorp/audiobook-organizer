@@ -346,15 +346,13 @@ func mountBooksWith(t *testing.T, srv *Server, deps httpapi.Deps) (*httpapi.Rout
 		require.NoError(t, r.Claim("books", c))
 	}
 	r.AllowAuthMethods("books", absAuthMethod)
-	csp, report, build := srv.LegacyPerimeter()
 	require.NoError(t, r.MountLegacy(httpapi.LegacyMount{
-		Owner: "books", Handler: srv.router, Auth: httpapi.LegacyAuthCore, ServesSPA: true,
+		Owner: "books", Handler: srv.router, Auth: httpapi.LegacyAuthCore,
 		Routes:      slices.Values(manifest),
 		Redirects:   srv.LegacyRedirects(),
 		TopSegments: LegacyTopSegments(),
 		SPAShared:   LegacySPAShared(),
-		DefaultCSP:  csp, CSPReport: report, BuildID: build,
-		BasicGate: LegacyBasicGate(), BasicExemptAssets: LegacyBasicExemptAssets,
+		BasicGate:   LegacyBasicGate(),
 	}))
 	h, err := r.Build()
 	require.NoError(t, err)

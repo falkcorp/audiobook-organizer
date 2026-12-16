@@ -8,7 +8,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -2014,25 +2013,6 @@ func TestExportMetadataHandler(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestSetEmbeddedFS tests the SetEmbeddedFS function
-func TestSetEmbeddedFS(t *testing.T) {
-	// This test verifies that SetEmbeddedFS is a no-op when not embedding frontend
-	// The function should not panic and should complete successfully
-	t.Run("no-op when not embedding", func(t *testing.T) {
-		// Create an empty embed.FS (this will be empty in non-embed builds)
-		var fs embed.FS
-
-		// Should not panic
-		defer func() {
-			if r := recover(); r != nil {
-				t.Errorf("SetEmbeddedFS panicked: %v", r)
-			}
-		}()
-
-		SetEmbeddedFS(fs)
-	})
 }
 
 // TestGetDashboardWithData tests dashboard with actual data

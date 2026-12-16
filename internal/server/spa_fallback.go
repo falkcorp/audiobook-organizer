@@ -4,7 +4,6 @@
 package server
 
 import (
-	"net/http"
 	"path"
 	"strings"
 )
@@ -108,15 +107,4 @@ func isNonSPAPath(p string) bool {
 	}
 	first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
 	return nonSPASegments[first]
-}
-
-// spaWillNotServe reports whether the NoRoute fallback must answer 404 instead
-// of the SPA shell: a server-side path (isNonSPAPath), or any method other than
-// GET/HEAD -- the shell is a document to navigate to, and a POST or DELETE that
-// matched no route has nothing to do with it.
-func spaWillNotServe(r *http.Request) bool {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return true
-	}
-	return isNonSPAPath(r.URL.Path)
 }

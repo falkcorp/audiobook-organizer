@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -31,7 +32,7 @@ var cfAccessVerifierOverride cfaccess.CFAssertionVerifier
 // the SPA page routes, not the API. Nothing is enabled unless configured, and a
 // provider/verifier that fails to initialize is logged and skipped rather than
 // aborting startup.
-func (s *Server) buildOAuthWiring() (*handlers.OAuthHandler, gin.HandlerFunc, gin.HandlerFunc) {
+func (s *Server) buildOAuthWiring() (*handlers.OAuthHandler, gin.HandlerFunc, func(http.Handler) http.Handler) {
 	// Read OAuth/Cloudflare-Access settings from config like every other subsystem.
 	// config.AppConfig already holds the environment's OAuth values (a systemd
 	// Environment= value reaches it through InitConfig, or core config's env
@@ -88,7 +89,8 @@ func (s *Server) buildOAuthWiring() (*handlers.OAuthHandler, gin.HandlerFunc, gi
 	// Cloudflare Access middleware. NewCFAccessVerifier uses a lazy remote keyset that
 	// refreshes in the BACKGROUND, so it must get a long-lived context, not the
 	// discovery timeout context above.
-	var cfMW, cfRecoveryMW gin.HandlerFunc
+	var cfMW gin.HandlerFunc
+	var cfRecoveryMW func(http.Handler) http.Handler
 	if cfAccessVerifierOverride != nil {
 		cfMW = s.accessMiddleware(cfAccessVerifierOverride, cfg)
 		cfRecoveryMW = newCFRecoveryMiddleware(cfAccessVerifierOverride)
