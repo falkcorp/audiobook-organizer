@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +46,14 @@ func perimeterStacks(t *testing.T, f *credGuardFixture, altSvc string) (router *
 	// keeps the timestamp in the comparison, equal on both sides, with every
 	// other field still compared exactly.
 	f.srv.systemHandler.WithClock(func() time.Time { return time.Unix(1794193930, 0) })
-	return router, newPeerAllowListHandler(headPerimeter(withHeadBasicGate(f.srv.router))), f.srv.perimeterShim(mounted, altSvc)
+	// HEAD served the SPA from gin's NoRoute; since the F9-03 shell flip the
+	// kernel's ui.Handler does, so the reference serves the same page paths
+	// from an identical shell (headPageFallback) and the comparison stays on
+	// the perimeter around it.
+	nonSPA := router.NonSPA()
+	page := fixtureShell(t, shellAppOptions(f.srv), &nonSPA)
+	head = newPeerAllowListHandler(headPerimeter(withHeadBasicGate(headPageFallback(f.srv.router, page))))
+	return router, head, f.srv.perimeterShim(mounted, altSvc)
 }
 
 // perimeterCase is one request of the parity table.
@@ -81,7 +89,8 @@ func perimeterParity(t *testing.T, head, r1 http.Handler, c perimeterCase) {
 		assert.Contains(t, k.Body.String(), "peer_refused", "%s: body", c.name)
 		return
 	}
-	assert.Equal(t, "dev", k.Header().Get("X-App-Build"), "%s: X-App-Build", c.name)
+	// The shell owns "/", so stage 5 writes its bundle's build ID.
+	assert.Equal(t, shellBuildID, k.Header().Get("X-App-Build"), "%s: X-App-Build", c.name)
 	gh, kh := g.Header().Clone(), k.Header().Clone()
 	if strings.HasPrefix(c.path, "/api/core/") {
 		// Core owns the path: core's default policy and no report URL
@@ -103,12 +112,19 @@ func perimeterParity(t *testing.T, head, r1 http.Handler, c perimeterCase) {
 		gh.Del("Content-Type")
 		kh.Del("Content-Type")
 	} else {
-		assert.Equal(t, readableBody(g.Header(), g.Body.Bytes()), readableBody(k.Header(), k.Body.Bytes()), "%s: body", c.name)
+		// A problem body the shell wrote on both stacks (a missing asset)
+		// names the request's ID, which only R1's stage 1 assigns: as
+		// volatile as X-Request-Id, so it is blanked on both sides.
+		assert.Equal(t, problemRequestID.ReplaceAllString(readableBody(g.Header(), g.Body.Bytes()), `"request_id":""`),
+			problemRequestID.ReplaceAllString(readableBody(k.Header(), k.Body.Bytes()), `"request_id":""`), "%s: body", c.name)
 	}
 	if !maps.EqualFunc(gh, kh, slices.Equal) {
 		t.Errorf("%s: headers differ\nHEAD: %v\nR1:   %v", c.name, gh, kh)
 	}
 }
+
+// problemRequestID is the request_id member of a problem body.
+var problemRequestID = regexp.MustCompile(`"request_id":"[^"]*"`)
 
 // serveCase sends c's request through h.
 func serveCase(h http.Handler, c perimeterCase) *httptest.ResponseRecorder {

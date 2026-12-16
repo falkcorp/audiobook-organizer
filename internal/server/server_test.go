@@ -786,9 +786,12 @@ func TestRouteNotFound(t *testing.T) {
 			expectedStatus: http.StatusNotFound,
 		},
 		{
+			// The engine serves no page: since the F9-03 shell flip the
+			// kernel's ui.Handler owns "/" and every page path, so gin's
+			// NoRoute answers "/" with its JSON 404 like any unrouted path.
 			name:           "root path",
 			path:           "/",
-			expectedStatus: http.StatusOK,
+			expectedStatus: http.StatusNotFound,
 		},
 	}
 

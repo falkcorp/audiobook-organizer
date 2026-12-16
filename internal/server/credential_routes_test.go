@@ -38,9 +38,6 @@ var exemptRoutes = map[string]string{
 	"POST /api/v1/auth/setup":         "public; only while no user exists",
 	"POST /api/v1/auth/bootstrap":     "public; consumes a one-time bootstrap token",
 	"POST /api/v1/auth/accept-invite": "public; consumes a one-time invite token",
-	// Browser CSP violation reports: unauthenticated by design (csp_report.go),
-	// a size-capped, rate-limited log line and no state change.
-	"POST /api/v1/csp-report": "public; CSP violation report, logs one capped line",
 	// Taking access away is not a credential change.
 	"POST /api/v1/auth/logout":         "ends the caller's own session",
 	"DELETE /api/v1/auth/sessions/:id": "revokes one of the caller's own sessions",
