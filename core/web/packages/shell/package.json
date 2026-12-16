@@ -1,6 +1,6 @@
 {
   "name": "@mediacore/shell",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The mediacore app shell: createShell, defineModule, auth, realtime and the vite presets",
   "private": true,
   "type": "module",
@@ -38,8 +38,8 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@mediacore/api-client": "0.1.0",
-    "@mediacore/ui-kit": "0.1.0",
+    "@mediacore/api-client": "0.2.0",
+    "@mediacore/ui-kit": "0.2.0",
     "zustand": "^5.1.0"
   },
   "peerDependencies": {

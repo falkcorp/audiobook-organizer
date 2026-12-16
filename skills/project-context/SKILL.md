@@ -49,7 +49,7 @@ After reading, emit this block (fill in from what you read):
 
 ```
 === PROJECT CONTEXT ===
-Language/Framework: Go 1.27 (toolchain pinned go1.27.4 in Makefile/.envrc/Dockerfiles/CI) + React 19/TypeScript (Vite, MUI 9); HTTP = Gin
+Language/Framework: Go 1.27 (toolchain pinned go1.27.5 in Makefile/.envrc/Dockerfiles/CI) + React 19/TypeScript (Vite, MUI 9); HTTP = Gin
 Build: make build (full) | make build-api (backend only) | make deploy / deploy-debug exist ONLY via Makefile.local (see Makefile.local.example)
 Test:  make test | make test-all | make test-e2e | make ci (local gate) | make ci-woodpecker (offload)
 DB:    PebbleDB (sole store; activity log too) — SQLite REMOVED, NutsDB dead code

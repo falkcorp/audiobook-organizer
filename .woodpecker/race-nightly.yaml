@@ -119,7 +119,7 @@ steps:
     # container image; the step runs on the host with the agent's PATH.
     image: bash
     environment:
-      GOTOOLCHAIN: go1.27.4
+      GOTOOLCHAIN: go1.27.5
       # -trimpath keeps the shared GOCACHE reusable across clones (each
       # pipeline clones into a new random workdir).
       GOFLAGS: -trimpath

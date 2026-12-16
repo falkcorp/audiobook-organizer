@@ -10,7 +10,7 @@ description: Go code reviewer and advisor for the audiobook-organizer codebase. 
 
 ## Setup
 
-Invoke the `project-context` skill first. Go is 1.27 (`go.mod`), toolchain pinned `go1.27.4` everywhere — when bumping, move every pin together.
+Invoke the `project-context` skill first. Go is 1.27 (`go.mod`), toolchain pinned `go1.27.5` everywhere — when bumping, move every pin together.
 
 ## Tools to use
 

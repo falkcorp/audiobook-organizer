@@ -12,6 +12,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -128,6 +129,17 @@ class WebBuildTest(unittest.TestCase):
         self.assertEqual(manifest["dependencies"]["@mediacore/api-client"], f"file:{tgz.resolve()}")
         # the checkout's own manifest is untouched
         self.assertIn("file:../core/web", (self.web / "package.json").read_text())
+
+    def test_the_copy_gets_ensure_core_web_but_no_core_tree(self) -> None:
+        pack(self.pkgs, "@mediacore/api-client", "a.tgz")
+        run, _ = self.runner()
+        wb.build(self.web, self.pkgs, self.work, run)
+        script = self.work / "scripts/ci/ensure_core_web.sh"
+        self.assertTrue(script.is_file(), "web/'s build runs ../scripts/ci/ensure_core_web.sh")
+        self.assertFalse((self.work / "core").exists(), "the build must see only the tarballs")
+        # With no core/web beside it, the real script builds nothing and exits 0.
+        res = subprocess.run(["sh", str(script)], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
     def test_a_failing_install_or_build_fails(self) -> None:
         pack(self.pkgs, "@mediacore/api-client", "a.tgz")
