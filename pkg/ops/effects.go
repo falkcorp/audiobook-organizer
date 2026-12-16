@@ -122,6 +122,14 @@ const (
 	// and never hold unrelated jobs in the queue (internal/server
 	// libraryScanSubjects). No store method stamps it.
 	ResLibraryScan Resource = "library_scan"
+	// ResMetafetchBackfill is the per-book metafetch backfills' claim on
+	// themselves, not a table: the one ref books.metafetch.asin-backfill,
+	// description-backfill, genre-backfill and explicit-backfill put in their
+	// dispatch write set (Common.Subjects), so they serialize with each other
+	// (one library walk against Audible at a time) and never hold other
+	// book-writing jobs in the queue for the hours a walk runs
+	// (internal/plugins/metafetch backfillSubjects). No store method stamps it.
+	ResMetafetchBackfill Resource = "metafetch_backfill"
 )
 
 // Resources is every Resource above, in declaration order: the whole resource
@@ -161,6 +169,7 @@ func Resources() []Resource {
 		ResAuthCredentials,
 		ResAuthSessions,
 		ResLibraryScan,
+		ResMetafetchBackfill,
 	}
 }
 

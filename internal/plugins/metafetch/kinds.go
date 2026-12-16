@@ -68,6 +68,23 @@ func kindCommon(kind tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) tasks.C
 
 // res names books resources for an Effects value, from the pkg/ops constants
 // only (a literal name is a drift the resource-vocabulary test cannot see).
+// backfillSubjects narrows a per-book backfill run's DISPATCH write set to
+// the backfills' own claim (books/metafetch_backfill). Effects.Writes keeps
+// the full table list, so the run-time write fence still admits every write;
+// only the dispatcher's conflict gate sees the narrow set.
+//
+// Why: with books in its write set, core's dispatcher deferred every queued
+// task that writes a book (reason "writeset") for as long as a backfill ran,
+// and a whole-library walk runs for hours: the owner's Review-page applies
+// sat queued behind an ASIN backfill (2026-12-16). Each backfill writes one
+// book at a time through ModifyBook, which takes the per-book lock and
+// re-reads the row under it, so a job beside it on the same book cannot lose
+// a field to it (the same reason the library scan's set was narrowed, #5396).
+// The backfills still serialize with each other: every one returns this ref.
+func backfillSubjects(json.RawMessage) ([]entity.Ref, error) {
+	return res(ops.ResMetafetchBackfill), nil
+}
+
 func res(rs ...ops.Resource) []entity.Ref {
 	out := make([]entity.Ref, len(rs))
 	for i, r := range rs {
@@ -244,7 +261,8 @@ func (p *Plugin) asinBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// and asinbackfill:isbnmiss: no-match markers (asin_misses). The metadata
 	// history rows RecordMetadataChange writes have no Table() row; they ride
 	// with the book (the HEAD declaration covered them under books).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill)...)
+	c.Subjects = backfillSubjects
 	// HEAD ResumeRestart with a page cursor: the registry merges the checkpoint
 	// into the params, so HEAD reads it on restart (R5: Continue).
 	c.Resume = tasks.ResumeContinue
@@ -329,7 +347,8 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.Help = descBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...)
+	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book no longer holds a teaser and is skipped without a request.
 	c.Resume = tasks.ResumeContinue
@@ -373,7 +392,8 @@ func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.S
 	c.Help = genreBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...)
+	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's genres and is not written again.
 	c.Resume = tasks.ResumeContinue
@@ -417,7 +437,8 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 	c.Help = explicitBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...)
+	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's flag and is not written again.
 	c.Resume = tasks.ResumeContinue
