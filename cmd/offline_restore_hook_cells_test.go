@@ -488,6 +488,7 @@ func TestRestoreOffline_PreFloorArchive_RefusedByTheUpgradeFloor(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	belowFloor(t, pre)
 	archive := rhLegacyArchive(t, pre)
 
 	before := rawKeys(t, dbPath)

@@ -113,54 +113,56 @@ func TestOrphanedClaimNeedsTakeover(t *testing.T) {
 	}
 }
 
-// TestLegacyStepsRunBeforeCoreSteps (05-storage §5S.10, §5S.3.5 "Order",
-// R2-4, DATA2-2): on a store below an owner's last legacy step, every
-// pending legacy step runs, on the owner's own claims, before any core
-// owner's step; a module's own chain is not held behind them. ABO's
-// instance over books' steps 59..LegacyCap is
-// internal/database's TestLegacySteps59to66RunFirst.
-func TestLegacyStepsRunBeforeCoreSteps(t *testing.T) {
-	var ran []string
-	record := func(ref string) { ran = append(ran, ref) }
-	legacy := func(v int) LegacyMigration {
-		return LegacyMigration{Version: v, Name: fmt.Sprintf("l%d", v), Up: func(ctx context.Context, r LegacyRange) error {
-			record(fmt.Sprintf("gotham#%d", v))
-			return r.Set(ctx, fmt.Appendf(nil, "joker:legacy-%d", v), []byte("ha"))
-		}}
-	}
-	step := func(o Owner, v int) Migration {
+// TestStepsAboveTheFloor (05-storage §5S.3.5, R2-4, DATA7-7): an owner whose
+// UpgradeFloor lets it delete its steps through the floor's Version registers
+// its steps from Version+1. A fresh install records every version through the
+// floor applied, an upgraded store at the floor runs only the steps above it,
+// and a step list that neither starts at 1 nor just above the floor is
+// refused at registration.
+func TestStepsAboveTheFloor(t *testing.T) {
+	var ran []int
+	step := func(v int) Migration {
 		return Migration{Version: v, Name: fmt.Sprintf("s%d", v), Compat: Additive, Up: func(context.Context, *MigrationTx) error {
-			record(StepRef{Owner: o, Version: v}.String())
+			ran = append(ran, v)
 			return nil
 		}}
 	}
-	owners := []OwnerSpec{
-		{Owner: "core/tasks", Enabled: true, Spec: Spec{Keyspace: true, Migrations: []Migration{step("core/tasks", 1)}}},
-		{Owner: "core/rbac", Enabled: true, Spec: Spec{Keyspace: true, Migrations: []Migration{step("core/rbac", 1)}}},
-		{Owner: "gotham", Enabled: true, Spec: Spec{Claims: gothamVSClaims(), VersionSource: &fakeVersionSource{},
-			Legacy: []LegacyMigration{legacy(1), legacy(2), legacy(3)}}},
+	floor := &UpgradeFloor{Owner: "gotham", Version: 3, InstallFirst: "v-floor"}
+	floored := func(steps ...Migration) []OwnerSpec {
+		return []OwnerSpec{{Owner: "gotham", Enabled: true, Spec: Spec{Claims: gothamVSClaims(), VersionSource: &fakeVersionSource{},
+			UpgradeFloor: floor, Migrations: steps}}}
 	}
-	e := newEnv(t, bare(owners)...)
-	if err := e.open().Close(); err != nil {
-		t.Fatal(err)
-	}
-	e.opts.Owners = owners
-	db := e.open()
 
-	firstCore := slices.IndexFunc(ran, func(s string) bool { return strings.HasPrefix(s, "core/") })
-	lastLegacy := -1
-	for i, s := range ran {
-		if strings.HasPrefix(s, "gotham#") {
-			lastLegacy = i
+	t.Run("fresh", func(t *testing.T) {
+		ran = nil
+		e := newEnv(t, floored(step(4))...)
+		db := e.open()
+		if got := db.AppliedVersion("gotham"); got != 4 || len(ran) != 0 {
+			t.Fatalf("fresh install: version %d, ran %v; want 4 recorded applied, nothing run", got, ran)
 		}
-	}
-	if lastLegacy != 2 || firstCore != 3 || len(ran) != 5 {
-		t.Fatalf("order = %v, want gotham#1..3 then the core steps", ran)
-	}
-	lr, _ := db.Legacy("gotham")
-	for v := 1; v <= 3; v++ {
-		if _, err := lr.Get(context.Background(), fmt.Appendf(nil, "joker:legacy-%d", v)); err != nil {
-			t.Fatalf("legacy step %d's write: %v", v, err)
+		recs := db.boot.applied["gotham"]
+		for v := 1; v <= 3; v++ {
+			if recs[v].Name != FloorStepName {
+				t.Fatalf("version %d recorded as %q, want %q", v, recs[v].Name, FloorStepName)
+			}
 		}
+	})
+	t.Run("upgrade", func(t *testing.T) {
+		e := newEnv(t, []OwnerSpec{{Owner: "gotham", Enabled: true, Spec: Spec{Claims: gothamVSClaims(), VersionSource: &fakeVersionSource{},
+			Migrations: []Migration{step(1), step(2), step(3)}}}}...)
+		upgrade(t, e, floored(step(4), step(5))...)
+		ran = nil
+		db := e.open()
+		if got := db.AppliedVersion("gotham"); got != 5 || !slices.Equal(ran, []int{4, 5}) {
+			t.Fatalf("upgrade: version %d, ran %v; want 5 after running 4 and 5", got, ran)
+		}
+	})
+	for name, first := range map[string]int{"below": 2, "gap": 5} {
+		t.Run("starts-"+name, func(t *testing.T) {
+			e := newEnv(t, floored(step(first))...)
+			if _, err := e.tryOpen(); err == nil || !strings.Contains(err.Error(), "contiguous") {
+				t.Fatalf("steps from %d under a floor at 3: err = %v, want the contiguity refusal", first, err)
+			}
+		})
 	}
 }

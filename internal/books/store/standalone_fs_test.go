@@ -52,6 +52,9 @@ func stagedWrites(t testing.TB, b *GatedBatch) []batchOp {
 func openWithUnclaimedKeys(t *testing.T, kv map[string]string) *PebbleStore {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "unclaimed.pebble")
+	// Installed first: books' upgrade floor refuses a store whose first core
+	// open finds rows already there (HEAD's), so the keys go in after.
+	openAndClose(t, path)
 	for k, v := range kv {
 		rawSet(t, path, nil, k, v)
 	}

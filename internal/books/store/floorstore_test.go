@@ -1,13 +1,11 @@
-// file: internal/books/store/r0store_test.go
+// file: internal/books/store/floorstore_test.go
 // guid: 0b6e4d2a-7c91-4f35-8a1e-5d9c3f7b2e64
 
 package store
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,13 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Stores as HEAD (R0) leaves them, for the tests of release R1's first boot
-// on core storage: the legacy migrations a production store has not run yet,
-// the first-boot checkpoint, and the store R0 must still open.
+// Stores rewound to books' upgrade floor, for the tests of books' Migrations
+// after LegacyCap.
 
 // getCurrentVersion reads books' db_version row (HEAD's schema version); 0
 // when it is absent, an error when it does not decode.
-func getCurrentVersion(store migrationStore) (int, error) {
+func getCurrentVersion(store *PebbleStore) (int, error) {
 	pref, err := store.GetUserPreference(dbVersionPreferenceKey)
 	if err != nil || pref == nil || pref.Value == nil {
 		return 0, err
@@ -34,30 +31,23 @@ func getCurrentVersion(store migrationStore) (int, error) {
 	return version.Version, nil
 }
 
-// rewindToR0 turns the closed store at path back into the store HEAD left at
-// schema version `version`: every core key (c/ and m/) and core sidecar
-// (.storage-levels, .migration-checkpoint) removed, books' applied-migration
-// records above recordsThrough deleted and db_version set to version, keeping
-// its row ID. recordsThrough above version is a record whose version bump was
-// lost (DB-02). Books' own rows and the .storage-format sidecar, which HEAD
-// writes too, stay as they are. The next core open is that store's first
-// boot on core storage.
-func rewindToR0(t *testing.T, path string, version, recordsThrough int) {
+// rewindToFloor turns the closed store at path back into the oldest store
+// books' upgrade floor still opens: books' applied-migration records above
+// LegacyCap deleted and db_version set to LegacyCap, keeping its row ID. Core's
+// own rows (the install marker, the cutover steps' done records, the level
+// stamps) stay, so the next open runs every books Migration after LegacyCap.
+func rewindToFloor(t *testing.T, path string) {
 	t.Helper()
-	require.GreaterOrEqual(t, recordsThrough, version)
 	db := rawOpen(t, path, nil)
 	defer func() { require.NoError(t, db.Close()) }()
 
 	b := db.NewBatch()
-	require.NoError(t, b.DeleteRange([]byte("c/"), []byte("c0"), nil))
-	require.NoError(t, b.DeleteRange([]byte("m/"), []byte("m0"), nil))
-
 	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(migrationRecordPrefix), UpperBound: []byte("preference:migration`")})
 	require.NoError(t, err)
 	for ok := it.First(); ok; ok = it.Next() {
 		n, err := strconv.Atoi(strings.TrimPrefix(string(it.Key()), migrationRecordPrefix))
 		require.NoError(t, err, "record key %q", it.Key())
-		if n > recordsThrough {
+		if n > LegacyCap {
 			require.NoError(t, b.Delete(append([]byte(nil), it.Key()...), nil))
 		}
 	}
@@ -69,17 +59,11 @@ func rewindToR0(t *testing.T, path string, version, recordsThrough int) {
 	var pref UserPreference
 	require.NoError(t, json.Unmarshal(raw, &pref))
 	require.NoError(t, closer.Close())
-	payload, err := databaseVersionPayload(version)
+	payload, err := databaseVersionPayload(LegacyCap)
 	require.NoError(t, err)
 	pref.Value = &payload
 	row, err := json.Marshal(pref)
 	require.NoError(t, err)
 	require.NoError(t, b.Set(key, row, nil))
 	require.NoError(t, b.Commit(pebble.Sync))
-
-	for _, suffix := range []string{".storage-levels", StorageMigrationCheckpointSuffix} {
-		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
 }

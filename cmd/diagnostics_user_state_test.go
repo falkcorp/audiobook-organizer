@@ -191,6 +191,7 @@ func TestUserState_RefusesAStoreBelowTheFloorAndWritesNothing(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	belowFloor(t, dbPath)
 	before := treeSnapshot(t, dbPath)
 
 	var out bytes.Buffer
@@ -368,6 +369,7 @@ func TestUserState_RunsAsTheCommand(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	belowFloor(t, unmigrated)
 	stdout, stderr = captureProcessOutput(t, func() {
 		rootCmd.SetArgs([]string{"diagnostics", "user-state", "--config", cfg, "--db", unmigrated})
 		err = rootCmd.Execute()
