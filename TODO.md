@@ -12,6 +12,31 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **R3-CHILD-MODE-DEAD** Child mode (`Isolate: true`, `RunOperationRunner` in
+      `cmd/`) cannot run anything since the R3 upgrade floor: every store that
+      opens has its identity cutover done, so `refuseChildOverIdentityStore`
+      refuses it. No operation sets `Isolate: true` today, so nothing breaks.
+      Owner decides: delete child mode and its tests, or give the child core
+      identity so it can run operations again.
+- [ ] **R3-CUTOVER-BLOCKERS-DEAD** `storage cutover-blockers` has no store it can
+      work on in this build since the R3 upgrade floor: a pre-flip store is
+      refused at open (install v0.233.0 first) and a flipped one has nothing to
+      list. Pinned by `TestCutoverBlockers_OnAPreFlipServedStore_RefusedByTheUpgradeFloor`.
+      Owner decides: delete the R2 deploy-day wrappers (`deploy/owner/cutover-blockers-*.sh`,
+      `scripts/cutover_blockers_offhost.py`, the rollback_helper/Makefile paths),
+      and whether core keeps the generic command (05-storage §5S.3.6) for a future
+      cutover or drops it.
+
+- [ ] **R3-NO-CATCHUP-PORT** Port the first-boot no-catch-up-storm check onto the
+      frozen R2 store. `TestCutover_NoCatchUpStorm` went with M4 in R3-02b2, but
+      `internal/books/r2store_fixture_test.go` already carries the scheduler clocks
+      that scenario imported (window run 23:30 Tuesday 2030-03-05, db_optimize on,
+      last weekly sweep 160 h before, metadata-refresh unclocked) so a port could keep
+      its assertions: boot the fixture under `-tags schedparity` with the fake clock
+      and check no kind fires before LastDue + every, and that the unclocked kind is
+      seeded at the first poll. Add it back to `make test-schedparity`'s `-run` and
+      `internal/arch/schedparity_runs_test.go`'s list.
+
 - [ ] **F7-09-EMBED-USER** Restore the `User: "ao-embeddings"` tag on embedding
       requests. HEAD sent it, but core's `EmbedRequest` has no `User` field.
       R28 added `PromptCacheKey` and `User` to `TextRequest` only. Add an
