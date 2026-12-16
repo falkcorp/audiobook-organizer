@@ -83,13 +83,17 @@ describe('page paths come from lib/pagePaths', () => {
     expect(rawPagePathLines("const p = '/librarian';")).toHaveLength(0);
   });
 
-  it('keeps every page at its address until the shell flip', () => {
-    // F9-03 changes BOOKS_BASE and this case together.
-    expect(BOOKS_BASE).toBe('');
-    expect(pagePaths.library).toBe('/library');
-    expect(pagePaths.review).toBe('/review');
+  it('keeps every page at its shell-era address', () => {
+    // F9-03 moved the audiobook pages under /books; the shell-classified pages
+    // (dashboard, settings, system, activity) stay unprefixed.
+    expect(BOOKS_BASE).toBe('/books');
+    expect(pagePaths.library).toBe('/books/library');
+    expect(pagePaths.review).toBe('/books/review');
+    expect(pagePaths.dashboard).toBe('/');
     expect(pagePaths.settings).toBe('/settings');
-    expect(bookPath('a b', 'tab=files')).toBe('/library/a%20b?tab=files');
-    expect(withQuery(pagePaths.library)).toBe('/library');
+    expect(pagePaths.system).toBe('/system');
+    expect(pagePaths.operations).toBe('/activity');
+    expect(bookPath('a b', 'tab=files')).toBe('/books/library/a%20b?tab=files');
+    expect(withQuery(pagePaths.library)).toBe('/books/library');
   });
 });

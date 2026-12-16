@@ -16,6 +16,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, it, expect } from 'vitest';
 import type { Book } from '../../services/api';
 import { BookDetailStatusAlerts } from './BookDetailStatusAlerts';
+import { pagePaths } from '../../lib/pagePaths';
 
 function renderAlerts(book: Partial<Book>) {
   return render(
@@ -39,7 +40,7 @@ describe('the duplicate-metadata alert', () => {
     const link = screen.getByRole('link', { name: /view duplicates/i });
     // App.tsx registers /dedup, /dedup/labels and /review. It has never
     // registered /dedup/candidates, which is where this pointed.
-    expect(link).toHaveAttribute('href', '/review?lane=dupes&book=42');
+    expect(link).toHaveAttribute('href', `${pagePaths.review}?lane=dupes&book=42`);
   });
 
   it('is a router link, not a full page load', () => {

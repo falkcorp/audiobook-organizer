@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../test/renderWithProviders';
 import { loginPageResponse } from '../test/loginRedirect';
 import TrashedVersions from './TrashedVersions';
+import { pagePaths } from '../lib/pagePaths';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -261,7 +262,7 @@ describe('TrashedVersions', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: ['/versions?op=op-night&set=kept'],
+        initialEntries: [`${pagePaths.versions}?op=op-night&set=kept`],
       });
       expect(await screen.findByText(/m4b/i)).toBeInTheDocument();
       // The control: the other purged version is on the list but not in the run.
@@ -271,7 +272,7 @@ describe('TrashedVersions', () => {
       ).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'book-v-kept…' })).toHaveAttribute(
         'href',
-        '/library/book-v-kept'
+        `${pagePaths.library}/book-v-kept`
       );
     });
 
@@ -290,7 +291,7 @@ describe('TrashedVersions', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: ['/versions?op=op-night&set=needs_attention'],
+        initialEntries: [`${pagePaths.versions}?op=op-night&set=needs_attention`],
       });
       expect(await screen.findByText(/m4b/i)).toBeInTheDocument();
       expect(screen.queryByText(/mp3/i)).not.toBeInTheDocument();
@@ -330,7 +331,7 @@ describe('TrashedVersions', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: [`/versions?op=op-night&set=${set}`],
+        initialEntries: [`${pagePaths.versions}?op=op-night&set=${set}`],
       });
       expect(await screen.findByText(/m4b/i)).toBeInTheDocument();
       const text = screen.getByText(/Showing the 1 version/).textContent ?? '';
@@ -350,7 +351,7 @@ describe('TrashedVersions', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: ['/versions?op=op-night&set=kept'],
+        initialEntries: [`${pagePaths.versions}?op=op-night&set=kept`],
       });
       await screen.findByText(/m4b/i);
       await userEvent.click(screen.getByRole('button', { name: 'Show all' }));
@@ -370,7 +371,7 @@ describe('TrashedVersions', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: ['/versions?op=op-gone&set=kept'],
+        initialEntries: [`${pagePaths.versions}?op=op-gone&set=kept`],
       });
       expect(await screen.findByText(/mp3/i)).toBeInTheDocument();
       expect(screen.getByText(/Showing every version instead/)).toBeInTheDocument();
@@ -550,7 +551,7 @@ describe('TrashedVersions', () => {
         })
       );
       renderWithProviders(<TrashedVersions />, {
-        initialEntries: ['/versions?op=op-night&set=swap_incomplete'],
+        initialEntries: [`${pagePaths.versions}?op=op-night&set=swap_incomplete`],
       });
 
       expect(await screen.findByTestId('unfinished-swap-book-lh')).toBeInTheDocument();

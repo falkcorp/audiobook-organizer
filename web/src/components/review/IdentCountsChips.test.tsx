@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { IdentCountsChips, IDENT_CHIPS, identLibraryHref } from './IdentCountsChips';
 import parity from '../../pages/__fixtures__/ident_missing_parity.json';
+import { pagePaths } from '../../lib/pagePaths';
 
 function LibraryProbe() {
   const loc = useLocation();
@@ -25,10 +26,10 @@ const COUNTS = {
 
 function renderChips(counts = COUNTS) {
   return render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={[pagePaths.review]}>
       <Routes>
-        <Route path="/review" element={<IdentCountsChips counts={counts} />} />
-        <Route path="/library" element={<LibraryProbe />} />
+        <Route path={pagePaths.review} element={<IdentCountsChips counts={counts} />} />
+        <Route path={pagePaths.library} element={<LibraryProbe />} />
       </Routes>
     </MemoryRouter>
   );
@@ -42,7 +43,7 @@ describe('IdentCountsChips', () => {
       expect(chip).toHaveAttribute('href', identLibraryHref(value));
       expect(chip).toHaveTextContent(String(COUNTS[value]));
     }
-    expect(identLibraryHref('missing')).toBe('/library?search=ident%3Amissing');
+    expect(identLibraryHref('missing')).toBe(`${pagePaths.library}?search=ident%3Amissing`);
   });
 
   it('opens the Library on ident:missing when the missing count is clicked', async () => {
@@ -53,7 +54,7 @@ describe('IdentCountsChips', () => {
     );
     await user.click(screen.getByTestId('ident-chip-missing'));
     expect(screen.getByTestId('library-location')).toHaveTextContent(
-      '/library?search=ident%3Amissing'
+      `${pagePaths.library}?search=ident%3Amissing`
     );
   });
 

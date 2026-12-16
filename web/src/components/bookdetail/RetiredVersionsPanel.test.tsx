@@ -11,6 +11,7 @@ vi.mock('../../hooks/useCanOrganizeLibrary', () => ({ useCanOrganizeLibrary: vi.
 import { useCanOrganizeLibrary } from '../../hooks/useCanOrganizeLibrary';
 import { RetiredVersionsPanel } from './RetiredVersionsPanel';
 import type { RetiredVersion } from '../../services/versionApi';
+import { pagePaths } from '../../lib/pagePaths';
 
 const mockCanOrganize = vi.mocked(useCanOrganizeLibrary);
 
@@ -90,7 +91,7 @@ describe('RetiredVersionsPanel', () => {
     const row = screen.getByTestId('retired-version-v1');
     expect(within(row).getByRole('link', { name: 'The Shell Title' })).toHaveAttribute(
       'href',
-      '/library/shell-1'
+      `${pagePaths.library}/shell-1`
     );
     expect(within(row).getByText('3.0 MB')).toBeInTheDocument();
     expect(within(row).getByText('1h 1m')).toBeInTheDocument();

@@ -15,6 +15,7 @@ vi.mock('../services/api', async (importOriginal) => ({
 }));
 
 import { getAuthor, getAuthorBooks } from '../services/api';
+import { pagePaths } from '../lib/pagePaths';
 
 const mockGetAuthor = vi.mocked(getAuthor);
 const mockGetAuthorBooks = vi.mocked(getAuthorBooks);
@@ -51,11 +52,11 @@ const books = [
 function renderAt(id: string) {
   return renderWithProviders(
     <Routes>
-      <Route path="/authors/:id" element={<AuthorDetail />} />
-      <Route path="/authors" element={<div>Authors list</div>} />
-      <Route path="/library/:bookId" element={<div>Book page</div>} />
+      <Route path={`${pagePaths.authors}/:id`} element={<AuthorDetail />} />
+      <Route path={pagePaths.authors} element={<div>Authors list</div>} />
+      <Route path={`${pagePaths.library}/:bookId`} element={<div>Book page</div>} />
     </Routes>,
-    { initialEntries: [`/authors/${id}`] }
+    { initialEntries: [`${pagePaths.authors}/${id}`] }
   );
 }
 

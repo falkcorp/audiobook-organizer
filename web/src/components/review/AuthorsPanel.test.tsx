@@ -23,6 +23,7 @@ import { AuthorsPanel } from './AuthorsPanel';
 import { useAuthorsLane } from './lanes/useAuthorsLane';
 import { useAIScans } from './lanes/useAIScans';
 import * as reads from './lanes/authorsReads';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api');
 vi.mock('./lanes/authorsReads');
@@ -39,10 +40,10 @@ function Harness({ active = true, view = null }: { active?: boolean; view?: stri
 
 function renderLane(active = true, view: string | null = null) {
   return render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={[pagePaths.review]}>
       <Routes>
-        <Route path="/review" element={<Harness active={active} view={view} />} />
-        <Route path="/library/:id" element={<div data-testid="book-detail">detail</div>} />
+        <Route path={pagePaths.review} element={<Harness active={active} view={view} />} />
+        <Route path={`${pagePaths.library}/:id`} element={<div data-testid="book-detail">detail</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -663,16 +664,16 @@ describe('review fixes (PR #4004)', () => {
     // Leave and come back: the server's list is gone, the lane's is not.
     vi.mocked(reads.fetchAuthorGroups).mockResolvedValue({ groups: [], needsRefresh: true });
     view.rerender(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={[pagePaths.review]}>
         <Routes>
-          <Route path="/review" element={<Harness active={false} />} />
+          <Route path={pagePaths.review} element={<Harness active={false} />} />
         </Routes>
       </MemoryRouter>
     );
     view.rerender(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={[pagePaths.review]}>
         <Routes>
-          <Route path="/review" element={<Harness active />} />
+          <Route path={pagePaths.review} element={<Harness active />} />
         </Routes>
       </MemoryRouter>
     );
@@ -822,7 +823,7 @@ describe('the series four states', () => {
     const empty = await screen.findByTestId('series-empty');
     expect(empty).toHaveTextContent('No duplicate series found');
     expect(within(empty).getByTestId('series-total-link')).toHaveTextContent('41 series in the library');
-    expect(within(empty).getByTestId('series-total-link')).toHaveAttribute('href', '/series');
+    expect(within(empty).getByTestId('series-total-link')).toHaveAttribute('href', pagePaths.series);
   });
 
   it('a cold cache is "not scanned yet" with a way to scan, not "no duplicates"', async () => {

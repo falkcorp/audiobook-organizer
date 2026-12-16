@@ -23,6 +23,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { searchBooksPage } from '../services/api';
 import * as api from '../services/collectionApi';
 import Collections from './Collections';
+import { pagePaths } from '../lib/pagePaths';
 
 const m = vi.mocked(api);
 
@@ -58,10 +59,10 @@ const dynamicCol = {
 function renderPage() {
   return renderWithProviders(
     <Routes>
-      <Route path="/collections" element={<Collections />} />
-      <Route path="/collections/:id" element={<div>detail page for the clicked collection</div>} />
+      <Route path={pagePaths.collections} element={<Collections />} />
+      <Route path={`${pagePaths.collections}/:id`} element={<div>detail page for the clicked collection</div>} />
     </Routes>,
-    { initialEntries: ['/collections'] }
+    { initialEntries: [pagePaths.collections] }
   );
 }
 

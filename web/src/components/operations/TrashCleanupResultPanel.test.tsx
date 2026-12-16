@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import TrashCleanupResultPanel from './TrashCleanupResultPanel';
 import { getOperationResult } from '../../services/api';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../services/api')>()),  getOperationResult: vi.fn() }));
 const mockedResult = vi.mocked(getOperationResult);
@@ -31,12 +32,12 @@ describe('TrashCleanupResultPanel', () => {
 
     const line = await screen.findByTestId('trash-cleanup-kept');
     const count = screen.getByRole('link', { name: '2 versions' });
-    expect(count).toHaveAttribute('href', '/versions?op=op-night-1&set=kept');
+    expect(count).toHaveAttribute('href', `${pagePaths.versions}?op=op-night-1&set=kept`);
     expect(line).toHaveTextContent('purged with files left on disk');
     // Two versions of one book list the book once.
     const bookLinks = screen.getAllByRole('link', { name: 'book-year-on' });
     expect(bookLinks).toHaveLength(1);
-    expect(bookLinks[0]).toHaveAttribute('href', '/library/book-year-one');
+    expect(bookLinks[0]).toHaveAttribute('href', `${pagePaths.library}/book-year-one`);
     expect(screen.queryByTestId('trash-cleanup-needs_attention')).not.toBeInTheDocument();
   });
 
@@ -72,7 +73,7 @@ describe('TrashCleanupResultPanel', () => {
     const line = await screen.findByTestId('trash-cleanup-cannot_tell');
     expect(screen.getByRole('link', { name: '1 version' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night-3&set=cannot_tell'
+      `${pagePaths.versions}?op=op-night-3&set=cannot_tell`
     );
     expect(line).toHaveTextContent('left alone');
     expect(line).toHaveTextContent('Nothing was deleted');
@@ -95,7 +96,7 @@ describe('TrashCleanupResultPanel', () => {
     const line = await screen.findByTestId('trash-cleanup-nothing_served');
     expect(screen.getByRole('link', { name: '1 version' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night-5&set=nothing_served'
+      `${pagePaths.versions}?op=op-night-5&set=nothing_served`
     );
     expect(line).toHaveTextContent('left in the trash');
     expect(line).toHaveTextContent('the book serves nothing that exists on disk');
@@ -126,7 +127,7 @@ describe('TrashCleanupResultPanel', () => {
     const line = await screen.findByTestId('trash-cleanup-served_kept');
     expect(screen.getByRole('link', { name: '1 version' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night-4&set=served_kept'
+      `${pagePaths.versions}?op=op-night-4&set=served_kept`
     );
     expect(line).toHaveTextContent('kept in the trash');
     expect(line).toHaveTextContent('the book still plays its file');
@@ -148,7 +149,7 @@ describe('TrashCleanupResultPanel', () => {
     const line = await screen.findByTestId('trash-cleanup-swap_incomplete');
     expect(screen.getByRole('link', { name: '2 versions' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night-6&set=swap_incomplete'
+      `${pagePaths.versions}?op=op-night-6&set=swap_incomplete`
     );
     expect(line).toHaveTextContent('swap that did not finish');
     expect(line).toHaveTextContent('no active version');
@@ -185,13 +186,13 @@ describe('TrashCleanupResultPanel', () => {
     const line = await screen.findByTestId('trash-cleanup-needs_attention');
     expect(screen.getByRole('link', { name: '1 version' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night-2&set=needs_attention'
+      `${pagePaths.versions}?op=op-night-2&set=needs_attention`
     );
     expect(line).toHaveTextContent('needs attention');
     expect(line).toHaveTextContent('does not retry it');
     expect(screen.getByRole('link', { name: 'book-long-ha' })).toHaveAttribute(
       'href',
-      '/library/book-long-halloween'
+      `${pagePaths.library}/book-long-halloween`
     );
     expect(screen.queryByTestId('trash-cleanup-kept')).not.toBeInTheDocument();
   });
@@ -209,7 +210,7 @@ describe('TrashCleanupResultPanel', () => {
     renderWithProviders(<TrashCleanupResultPanel opId="op-big" />);
     await screen.findByTestId('trash-cleanup-kept');
     const more = screen.getByRole('link', { name: '3 more' });
-    expect(more).toHaveAttribute('href', '/versions?op=op-big&set=kept');
+    expect(more).toHaveAttribute('href', `${pagePaths.versions}?op=op-big&set=kept`);
   });
 
   it('says a merge stopped the run, in plain words, with no link', async () => {
@@ -306,7 +307,7 @@ describe('TrashCleanupResultPanel', () => {
     expect(entry).toHaveTextContent('kept because: book_file x of book y still names it');
     expect(screen.getByRole('link', { name: 'book-year-on' })).toHaveAttribute(
       'href',
-      '/library/book-year-one'
+      `${pagePaths.library}/book-year-one`
     );
     expect(
       screen.getByRole('button', { name: '1 note of already-gone files it would drop' })

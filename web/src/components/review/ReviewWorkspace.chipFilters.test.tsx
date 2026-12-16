@@ -19,6 +19,7 @@ import * as api from '../../services/api';
 import { selectionCheckAnswer, serveReviewList } from '../../test/reviewServer';
 import { ReviewWorkspace } from './ReviewWorkspace';
 import { ToastProvider } from '../toast/ToastProvider';
+import { pagePaths } from '../../lib/pagePaths';
 
 vi.mock('../../services/api');
 
@@ -198,7 +199,7 @@ function seed() {
 
 async function openWorkspace() {
   render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={[pagePaths.review]}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>
@@ -376,11 +377,11 @@ describe('identification counts in the rail', () => {
     serveChips({ ident_counts: identCounts });
     await openWorkspace();
     const missing = await screen.findByTestId('ident-chip-missing');
-    expect(missing).toHaveAttribute('href', '/library?search=ident%3Amissing');
+    expect(missing).toHaveAttribute('href', `${pagePaths.library}?search=ident%3Amissing`);
     expect(missing).toHaveTextContent('11 missing metadata');
     expect(screen.getByTestId('ident-chip-held')).toHaveAttribute(
       'href',
-      '/library?search=ident%3Aheld'
+      `${pagePaths.library}?search=ident%3Aheld`
     );
   });
 

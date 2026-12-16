@@ -7,9 +7,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../services/api';
 import type { DedupCandidate, OperationV2, ReviewItem } from '../services/api';
+import { pagePaths } from '../lib/pagePaths';
 import MobileApp from './MobileApp';
 import { sortOps } from './ops';
-import { activeTab, isMobilePath } from './paths';
+import { activeTab, isMobilePath, MOBILE_BASE } from './paths';
 
 vi.mock('../services/api');
 
@@ -17,7 +18,7 @@ function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/m/*" element={<MobileApp />} />
+        <Route path={`${MOBILE_BASE}/*`} element={<MobileApp />} />
       </Routes>
     </MemoryRouter>
   );
@@ -27,17 +28,19 @@ const op = (o: Partial<OperationV2>): OperationV2 =>
   ({ id: 'x', def_id: 'd', display_name: 'D', status: 'completed', queued_at: '2026-12-06T00:00:00Z', ...o }) as OperationV2;
 
 describe('mobile paths', () => {
-  it('recognises /m and only /m', () => {
-    expect(isMobilePath('/m')).toBe(true);
-    expect(isMobilePath('/m/review')).toBe(true);
-    expect(isMobilePath('/maintenance')).toBe(false);
-    expect(isMobilePath('/library')).toBe(false);
+  it('recognises the mobile base and only the mobile base', () => {
+    expect(MOBILE_BASE).toBe('/books/m');
+    expect(isMobilePath(MOBILE_BASE)).toBe(true);
+    expect(isMobilePath(`${MOBILE_BASE}/review`)).toBe(true);
+    expect(isMobilePath(`${MOBILE_BASE}aintenance`)).toBe(false);
+    expect(isMobilePath('/m')).toBe(false);
+    expect(isMobilePath(pagePaths.library)).toBe(false);
   });
 
   it('highlights the tab owning the path, Home for a book page', () => {
-    expect(activeTab('/m')).toBe('/m');
-    expect(activeTab('/m/dupes')).toBe('/m/dupes');
-    expect(activeTab('/m/book/abc')).toBe('/m');
+    expect(activeTab(MOBILE_BASE)).toBe(MOBILE_BASE);
+    expect(activeTab(`${MOBILE_BASE}/dupes`)).toBe(`${MOBILE_BASE}/dupes`);
+    expect(activeTab(`${MOBILE_BASE}/book/abc`)).toBe(MOBILE_BASE);
   });
 });
 
@@ -68,7 +71,7 @@ describe('MobileApp', () => {
   });
 
   it('shows counts on Home', async () => {
-    renderAt('/m');
+    renderAt(MOBILE_BASE);
     expect(await screen.findByText('7')).toBeInTheDocument();
     expect(await screen.findByText('2 need attention')).toBeInTheDocument();
     // Book pairs only: 3 + 5, not the author row.
@@ -90,7 +93,7 @@ describe('MobileApp', () => {
     };
     vi.mocked(api.getReviewItems).mockResolvedValue({ items: [item], count: 1, limit: 25, offset: 0, total: 1 });
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
-    renderAt('/m/review');
+    renderAt(`${MOBILE_BASE}/review`);
     expect(await screen.findByText('Two discs of one book')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalled());
@@ -114,7 +117,7 @@ describe('MobileApp', () => {
     } as DedupCandidate;
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [pair], total: 1 });
     vi.mocked(api.linkDedupCandidate).mockResolvedValue();
-    renderAt('/m/dupes');
+    renderAt(`${MOBILE_BASE}/dupes`);
     await userEvent.click(await screen.findByRole('button', { name: 'Keep B' }));
     expect(api.linkDedupCandidate).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Link' }));

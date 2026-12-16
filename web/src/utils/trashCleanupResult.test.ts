@@ -11,6 +11,7 @@ import {
   parseCleanupSet,
   parseTrashCleanupResult,
 } from './trashCleanupResult';
+import { pagePaths } from '../lib/pagePaths';
 
 describe('parseTrashCleanupResult', () => {
   it('defaults every field the server omits', () => {
@@ -182,26 +183,26 @@ describe('parseTrashCleanupResult', () => {
 
 describe('links', () => {
   it('names the run and the group, and opens the tab the versions are on', () => {
-    expect(cleanupVersionsLink('op 1', 'kept')).toBe('/versions?op=op%201&set=kept');
+    expect(cleanupVersionsLink('op 1', 'kept')).toBe(`${pagePaths.versions}?op=op%201&set=kept`);
     expect(cleanupVersionsLink('op-2', 'needs_attention')).toBe(
-      '/versions?op=op-2&set=needs_attention'
+      `${pagePaths.versions}?op=op-2&set=needs_attention`
     );
     expect(cleanupSetTab('kept')).toBe('purged');
     expect(cleanupSetTab('needs_attention')).toBe('trash');
-    expect(cleanupVersionsLink('op-3', 'cannot_tell')).toBe('/versions?op=op-3&set=cannot_tell');
+    expect(cleanupVersionsLink('op-3', 'cannot_tell')).toBe(`${pagePaths.versions}?op=op-3&set=cannot_tell`);
     expect(cleanupSetTab('cannot_tell')).toBe('trash');
     expect(parseCleanupSet('cannot_tell')).toBe('cannot_tell');
     expect(cleanupVersionsLink('op-5', 'nothing_served')).toBe(
-      '/versions?op=op-5&set=nothing_served'
+      `${pagePaths.versions}?op=op-5&set=nothing_served`
     );
     expect(cleanupSetTab('nothing_served')).toBe('trash');
     expect(parseCleanupSet('nothing_served')).toBe('nothing_served');
-    expect(cleanupVersionsLink('op-4', 'served_kept')).toBe('/versions?op=op-4&set=served_kept');
+    expect(cleanupVersionsLink('op-4', 'served_kept')).toBe(`${pagePaths.versions}?op=op-4&set=served_kept`);
     expect(cleanupSetTab('served_kept')).toBe('trash');
     expect(parseCleanupSet('served_kept')).toBe('served_kept');
     // The versions of an unfinished swap are in no trash: their books are on their own tab.
     expect(cleanupVersionsLink('op-6', 'swap_incomplete')).toBe(
-      '/versions?op=op-6&set=swap_incomplete'
+      `${pagePaths.versions}?op=op-6&set=swap_incomplete`
     );
     expect(cleanupSetTab('swap_incomplete')).toBe('swaps');
     expect(parseCleanupSet('swap_incomplete')).toBe('swap_incomplete');
