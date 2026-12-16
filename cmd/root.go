@@ -265,7 +265,7 @@ var serveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return runApp(cmd.Context(), books.ServeInputs{Server: cfg, Telemetry: telemetryCfg, FromRelease: fromRelease, Boot: boot, UI: uiBundle})
+		return runApp(cmd.Context(), books.ServeInputs{Server: cfg, Telemetry: telemetryCfg, FromRelease: fromRelease, Boot: boot, UI: uiBundle, UIPlaceholder: uiBundle.IsZero()})
 	},
 }
 

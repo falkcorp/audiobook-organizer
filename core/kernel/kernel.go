@@ -239,6 +239,9 @@ type Config struct {
 	// UIOptions is app.Options.UIOptions, merged into the ui.Options P8
 	// builds (FE3-4). Ignored with a zero UI.
 	UIOptions ui.AppOptions
+	// UIPlaceholder is app.Options.UIPlaceholder: with a zero UI and no
+	// ServesSPA mount, P8 mounts ui.Handler's placeholder page at "/".
+	UIPlaceholder bool
 	// ConfigOptions are the operator layers of the config boot: the app's
 	// Environ, FilePath, Flags, Passthrough, EnvBindings and Retired
 	// (app.Options.configOptions); the kernel adds AppID, the logger, the
@@ -345,10 +348,13 @@ const disabledByDefault = "default"
 // Kernel is one booted app: the catalog of modules, the services P5 built, the
 // registrations P6 recorded and the handler P8 assembled. Run supervises it.
 type Kernel struct {
-	cfg      Config
-	notifier ReadinessNotifier
-	exit     func(int)
-	listen   func(httpapi.ListenOptions, http.Handler, *slog.Logger) (Server, error)
+	// legacySPA is a ServesSPA legacy mount owning "/" (consume); without
+	// one and without a UI bundle, P8 mounts the placeholder.
+	legacySPA bool
+	cfg       Config
+	notifier  ReadinessNotifier
+	exit      func(int)
+	listen    func(httpapi.ListenOptions, http.Handler, *slog.Logger) (Server, error)
 
 	// startWin is the running hook Start's window, which Deps.ExtendStart
 	// extends (supervisor.go).
@@ -867,6 +873,7 @@ func (k *Kernel) consume() error {
 		}
 	}
 	spaOwner := module.ID("")
+	defer func() { k.legacySPA = spaOwner != "" }()
 	for _, e := range k.entries {
 		if !e.enabled {
 			continue
@@ -940,7 +947,10 @@ func (k *Kernel) checkMountSegments(owner module.ID, declared []string, m httpap
 func (k *Kernel) handlerPhase() error {
 	var probs []module.Problem
 	var spaPred func(*http.Request) bool
-	if !k.cfg.UI.IsZero() {
+	// An app that asked for it (UIPlaceholder) with no bundle and no ServesSPA
+	// mount still gets ui.Handler at "/": over the zero Bundle it is the
+	// API-only placeholder page (FE2-10, I1).
+	if !k.cfg.UI.IsZero() || (k.cfg.UIPlaceholder && !k.legacySPA) {
 		// The predicate is taken after Build, so it holds every claim, mount
 		// and infra route; no request reaches the handler before then.
 		probs = append(probs, problemsFrom("", k.mountUI(func(r *http.Request) bool { return spaPred(r) }))...)

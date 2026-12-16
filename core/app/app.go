@@ -374,6 +374,7 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		Modules:                 slices.Clone(mods),
 		UI:                      opts.UI,
 		UIOptions:               opts.UIOptions,
+		UIPlaceholder:           opts.UIPlaceholder,
 		FromRelease:             opts.FromRelease,
 		ExtendStart:             opts.R1ExtendStart,
 		IdentityBoot:            opts.IdentityBoot,

@@ -80,9 +80,12 @@ type ServeInputs struct {
 	LogOut io.Writer
 	// UI is the embedded web UI (main's UIBundle, 07 §7.6.3): the kernel's
 	// ui.Handler serves it as the "/" owner. The zero Bundle (a build without
-	// embed_frontend) mounts nothing at "/" yet: the kernel mounts ui.Handler,
-	// whose zero-Bundle answer is the placeholder page, only for a non-zero UI.
+	// embed_frontend) mounts nothing unless UIPlaceholder is set.
 	UI ui.Bundle
+	// UIPlaceholder asks core for its API-only placeholder page at "/" when
+	// UI is zero (app.Options.UIPlaceholder): serve sets it for a binary
+	// built without the embedded frontend, so "/" is not a 404 there.
+	UIPlaceholder bool
 }
 
 // Options is ABO's app.Options for release R1 (06 §6.4.10, 05-config
@@ -171,6 +174,7 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		FromRelease:           in.FromRelease,
 		ArchivePrefix:         archivePrefix,
 		UI:                    in.UI,
+		UIPlaceholder:         in.UIPlaceholder,
 		UIOptions:             m.uiOptions(),
 	}
 	// The kernel's tasks switch rides books' one predicate, so core's kinds and
