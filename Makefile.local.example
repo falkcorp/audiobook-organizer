@@ -16,7 +16,7 @@
 #
 # ---------------------------------------------------------------------------
 # TOOLCHAIN: the recipes below deliberately carry NO GOTOOLCHAIN
-# prefix. The committed Makefile exports it (`export GOTOOLCHAIN := go1.27.4`)
+# prefix. The committed Makefile exports it (`export GOTOOLCHAIN := go1.27.5`)
 # BEFORE its `-include Makefile.local`, and an exported make variable becomes an
 # environment variable for every recipe — including recipes defined in this
 # included file. Verified 2026-08-29 (then at go1.26.0): a probe target here

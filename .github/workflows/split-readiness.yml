@@ -54,7 +54,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
 
       - name: Set up Python
@@ -218,8 +218,13 @@ jobs:
           bash scripts/ci/push_bot_branch.sh "$REMOTE" "$BRANCH"
 
           # Docs only: no changelog fragment; skip-changelog tells changelog-check.yml.
-          if gh pr view "$BRANCH" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh pr edit "$BRANCH" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/pr-body.md" \
+          # Only an OPEN PR is reused. `gh pr view BRANCH` also finds the merged
+          # PR of an earlier run, and editing that one leaves the new push with
+          # no PR at all (#4514 and #4420 were edited for weeks after merging).
+          OPEN_PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+            --json number --jq '.[0].number // empty')
+          if [ -n "$OPEN_PR" ]; then
+            gh pr edit "$OPEN_PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/pr-body.md" \
               --add-label skip-changelog
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$DEFAULT_BRANCH" \

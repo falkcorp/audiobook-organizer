@@ -38,7 +38,7 @@ LDFLAGS := -X main.version=$(VERSION)
 # is GA and the default in Go 1.27 (the opt-out is GOEXPERIMENT=nojsonv2), so
 # the pin that every build path carried from 1.25/1.26 would only document a
 # requirement that no longer exists.
-export GOTOOLCHAIN := go1.27.4
+export GOTOOLCHAIN := go1.27.5
 
 # The Go modules of this repository (03 §3.2 item 4). A nested go.mod ends the
 # `./...` pattern, so `go build ./...` from the root never reaches core/: every

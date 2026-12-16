@@ -72,7 +72,7 @@ from typing import Iterable
 # Constants
 # ---------------------------------------------------------------------------
 
-GO_TOOLCHAIN = "go1.27.4"  # keep in step with the Makefile's GOTOOLCHAIN pin
+GO_TOOLCHAIN = "go1.27.5"  # keep in step with the Makefile's GOTOOLCHAIN pin
 REMOTE_ROOT = "ci"  # relative to the node user's $HOME
 BARE_REPO = f"{REMOTE_ROOT}/audiobook-organizer.git"
 DECODE_TOOLS = ("ffmpeg", "ffprobe", "fpcalc")
