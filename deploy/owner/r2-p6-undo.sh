@@ -7,7 +7,7 @@
 # before the P6 reinstall:
 #   - offline_env goes back to `HOME=<state_dir> ABK_STATE_DIR=<state_dir>`,
 #   - export_dir leaves rollback.conf (no --export-dir),
-#   - the four export and cutover-blockers helpers are no longer granted in sudoers
+#   - the two export helpers are no longer granted in sudoers
 #     (their stubs stay on disk, ungranted), and
 #   - the export directory is removed when it is empty.
 #
@@ -57,7 +57,7 @@ LIBDIR=/usr/local/libexec/audiobook-organizer/rollback   # where the installer p
 UNIT_NAME=audiobook-organizer.service
 TEMPLATE=audiobook-organizer.service   # the unit template the bundle installs, from deploy/
 REPO=https://github.com/falkcorp/audiobook-organizer.git
-STUBS=(export-keyring export-install-secrets cutover-blockers-list cutover-blockers-apply)
+STUBS=(export-keyring export-install-secrets)
 
 DRY=0
 case "${1:-}" in
@@ -204,7 +204,7 @@ fi
 grants=$(sudo -n -l 2>/dev/null || true)
 # An empty or partial listing proves nothing: the host's own grants must be in it.
 if ! grep -q "/usr/local/libexec/audiobook-organizer/rollback/restore-offline" <<<"$grants"; then
-  echo "    CANNOT TELL: 'sudo -n -l' printed no restore-offline line, so the listing is empty or incomplete and cannot show that the four helpers are no longer granted"; bad=1
+  echo "    CANNOT TELL: 'sudo -n -l' printed no restore-offline line, so the listing is empty or incomplete and cannot show that the export helpers are no longer granted"; bad=1
 fi
 for s in "${STUBS[@]}"; do
   if grep -q "/usr/local/libexec/audiobook-organizer/rollback/$s \"\"" <<<"$grants"; then
