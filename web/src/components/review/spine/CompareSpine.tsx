@@ -1036,6 +1036,7 @@ export function CompareSpine({
   ctx,
   emptyMessage = 'Nothing to compare.',
   loading = false,
+  loadingMessage = 'Loading the review queue…',
   errored = false,
   candidates,
 }: {
@@ -1050,6 +1051,8 @@ export function CompareSpine({
    * for both, so a slow server looks like an empty queue.
    */
   loading?: boolean;
+  /** What the loading state says; the lane passes its own while an apply runs. */
+  loadingMessage?: string;
   /**
    * The load failed. The panel owns the error message, so the spine's job here
    * is only to STOP TALKING: `emptyMessage` tells the reviewer to go search
@@ -1099,7 +1102,7 @@ export function CompareSpine({
       <Box sx={{ p: 3 }} data-testid="spine-loading">
         <LinearProgress />
         <Typography variant="body2" sx={{ color: 'text.secondary', fontStyle: 'italic', mt: 2 }}>
-          Loading the review queue…
+          {loadingMessage}
         </Typography>
       </Box>
     );
