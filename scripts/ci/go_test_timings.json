@@ -1757,8 +1757,6 @@
 "TestPebbleMetricsStore_PruneCacheStatsHistory": 0.02,
 "TestPebbleMetricsStore_RecordAndRetrieve": 0.02,
 "TestPebbleMetricsStore_SweepExpiredMetrics": 0.07,
-"TestPebbleMigrateImportPathKeys": 0.2,
-"TestPebbleMigrateImportPathKeysLegacy": 0.14,
 "TestPebbleOperations": 0.14,
 "TestPebblePruneBookVersions": 0.14,
 "TestPebbleRecord_ClampsOversizedSummaries": 0.02,
