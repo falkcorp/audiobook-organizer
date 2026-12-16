@@ -22,6 +22,38 @@ vi.mock('../../pages/AuthorDetail', () => ({ default: () => <div>Author detail p
 // The banner slot and the top-bar search poll ABO's stores; the nav is what is under test.
 vi.mock('./layout/banners', () => ({ BooksBanners: () => <div>Books banners</div> }));
 vi.mock('./layout/LibrarySearch', () => ({ LibrarySearch: () => <div>Library search</div> }));
+// The settings session's state talks to the config API; a fixed dirty form stands in for it.
+vi.mock('./pages/useBooksSettingsState', () => ({
+  useBooksSettingsState: (opts: { guardNavigation?: boolean }) => ({
+    hasUnsavedChanges: true,
+    guardNavigationSeen: opts?.guardNavigation,
+    handleSave: async () => true,
+    savedSettings: null,
+    setSettings: () => {},
+  }),
+}));
+vi.mock('./pages/LibrarySettingsPanel', async () => {
+  const { useBooksSettings } = await import('./pages/booksSettingsContext');
+  return {
+    LibrarySettingsPanel: () => {
+      const s = useBooksSettings() as unknown as { guardNavigationSeen?: boolean };
+      return <div>Library settings panel, own guard {String(s.guardNavigationSeen)}</div>;
+    },
+  };
+});
+vi.mock('./pages/BooksSettingsBanners', () => ({ BooksSettingsBanners: () => <div>Books settings banners</div> }));
+vi.mock('./pages/BooksSettingsFooter', () => ({ BooksSettingsFooter: () => <div>Books settings footer</div> }));
+vi.mock('../../pages/Users', () => ({ default: () => <div>ABO users page</div> }));
+vi.mock('../../components/system/SystemInfoTab', () => ({ SystemInfoTab: () => <div>System info body</div> }));
+vi.mock('../../components/system/StorageTab', () => ({ StorageTab: () => <div>Storage body</div> }));
+vi.mock('../../components/system/QuotaTab', () => ({ QuotaTab: () => <div>Quota body</div> }));
+vi.mock('../../components/system/MaintenanceTab', () => ({ MaintenanceTab: () => <div>Maintenance body</div> }));
+vi.mock('./pages/AIDiagnosticsWidget', () => ({ AIDiagnosticsWidget: () => <div>AI diagnostics body</div> }));
+vi.mock('../../components/AIJobsPanel', () => ({ AIJobsPanel: () => <div>AI jobs body</div> }));
+vi.mock('./pages/DBHealthWidget', () => ({ DBHealthWidget: () => <div>DB health body</div> }));
+vi.mock('../../components/CacheStatsPanel', () => ({ CacheStatsPanel: () => <div>Cache stats body</div> }));
+vi.mock('../../pages/ActivityLog', () => ({ default: () => <div>ABO activity page</div> }));
+vi.mock('./pages/BooksSettingsDialogs', () => ({ BooksSettingsDialogs: () => <div>Books settings dialogs</div> }));
 
 // Defined by vitest.config.ts (the shell reads it); tsc needs the declaration.
 declare const MEDIACORE_CORE_VERSION: string;
@@ -167,6 +199,42 @@ describe('booksModule on createShell', () => {
     expect(await screen.findByText('Library search')).toBeInTheDocument();
   });
 
+  it('renders the books settings panels on the shell Settings page inside one session', async () => {
+    mountAt('/settings/books.library');
+    expect(await screen.findByText('Library settings panel, own guard false')).toBeInTheDocument();
+    expect(screen.getByText('Books settings banners')).toBeInTheDocument();
+    expect(screen.getByText('Books settings footer')).toBeInTheDocument();
+    expect(screen.getByText('Books settings dialogs')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: 'Settings panels' });
+    const labels = Array.from(list.querySelectorAll('.MuiListItemText-primary')).map((n) => n.textContent);
+    expect(labels).toEqual(booksModule.settingsPanels.map((p) => p.label));
+  });
+
+  it("renders ABO's Activity page as the books operations pane of the shell Activity page", async () => {
+    mountAt('/activity');
+    expect(await screen.findByText('ABO activity page')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Operations' })).toBeInTheDocument();
+  });
+
+  it("renders ABO's System tabs and Diagnostics pieces on the shell System page, in ABO's order", async () => {
+    mountAt('/system');
+    const order = ['System info body', 'Storage body', 'Quota body', 'Maintenance body', 'AI diagnostics body', 'AI jobs body', 'DB health body', 'Cache stats body'];
+    for (const text of order) expect(await screen.findByText(text)).toBeInTheDocument();
+    const nodes = order.map((t) => screen.getByText(t));
+    for (let i = 1; i < nodes.length; i++) {
+      expect(nodes[i - 1].compareDocumentPosition(nodes[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    for (const title of ['System Info', 'Storage', 'Quota', 'Maintenance']) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    }
+  });
+
+  it("renders ABO's Users page as the Accounts tab of the shell Users page", async () => {
+    mountAt('/users');
+    expect(await screen.findByText('ABO users page')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Accounts' })).toBeInTheDocument();
+  });
+
   it('sets the Review badge hook on the Review entry', () => {
     const review = booksModule.nav.find((n) => n.id === 'review');
     expect(review?.useBadge).toBe(booksNavItems.find((i) => i.text === 'Review')?.useBadge);
@@ -181,10 +249,15 @@ describe('booksModule contributions match booksManifest', () => {
     expect(booksModule.routes.map((r) => r.id).sort()).toEqual([...booksManifest.pages].sort());
     expect(nav(booksModule.nav).sort()).toEqual([...booksManifest.nav].sort());
     expect((booksModule.widgets ?? []).map((w) => w.id).sort()).toEqual([...booksManifest.widgets].sort());
+    expect(booksModule.settingsPanels.map((p) => p.id)).toEqual([...booksManifest.settingsPanels]);
+    expect((booksModule.activityPanes ?? []).map((p) => p.id)).toEqual([...booksManifest.activityPanes]);
+    expect((booksModule.setup?.steps ?? []).map((st) => st.id)).toEqual([...booksManifest.setupSteps]);
     expect((booksModule.banners ?? []).map((b) => b.id)).toEqual([...booksManifest.banners]);
     expect((booksModule.topBarItems ?? []).map((t) => t.id)).toEqual([...booksManifest.topBarItems]);
     const ext = booksModule.userPageExtensions;
-    expect([...(ext?.rowActions ?? []), ...(ext?.panels ?? [])].map((x) => x.id).sort()).toEqual([...booksManifest.userPage].sort());
+    expect([...(ext?.tabs ?? []), ...(ext?.rowActions ?? []), ...(ext?.panels ?? [])].map((x) => x.id).sort()).toEqual(
+      [...booksManifest.userPage].sort(),
+    );
   });
 
   it('lists the same nav entries as booksNavItems minus the shell-owned ones', () => {
