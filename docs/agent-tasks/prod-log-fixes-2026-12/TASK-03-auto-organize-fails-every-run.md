@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md -->
 <!-- guid: f20528ee-b9d8-488e-9516-258bd91c3ff4 -->
 
 # TASK-03: Auto-organize after a scan fails every time, with a self-contradicting message
