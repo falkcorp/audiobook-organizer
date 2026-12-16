@@ -390,3 +390,20 @@ func TestAudibleIdentity_NoTeaserFallback(t *testing.T) {
 		t.Errorf("identity = %+v, want empty Description and the teaser in Teaser", id)
 	}
 }
+
+func TestStripStoreLeftovers(t *testing.T) {
+	cases := map[string]string{
+		"Brought to you by Penguin.\n\nRincewind was the Disc's worst wizard.": "Rincewind was the Disc's worst wizard.",
+		"Brought to you by Penguin. Rincewind ran.":                            "Rincewind ran.",
+		"The story ends here.\n\nWatch a Video":                                "The story ends here.",
+		"The story ends here. Watch the video.":                                "The story ends here.",
+		"A plain description with no chrome.":                                  "A plain description with no chrome.",
+		"Watch a Video":                                                        "Watch a Video",
+		"He was brought to you by fate. Watch a videotape later.":              "He was brought to you by fate. Watch a videotape later.",
+	}
+	for in, want := range cases {
+		if got := stripStoreLeftovers(in); got != want {
+			t.Errorf("stripStoreLeftovers(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
