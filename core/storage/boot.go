@@ -723,7 +723,7 @@ func (db *DB) readBookkeeping(ctx context.Context) (map[Owner]int, map[Owner]map
 	versions := map[Owner]int{}
 	applied := map[Owner]map[int]AppliedStep{}
 	for _, o := range sortedInfos(db.owners) {
-		if len(o.spec.Migrations) == 0 && len(o.spec.Legacy) == 0 && o.spec.VersionSource == nil {
+		if len(o.spec.Migrations) == 0 && floorBase(o.spec) == 0 && o.spec.VersionSource == nil {
 			continue
 		}
 		var v int
@@ -1262,7 +1262,7 @@ func setEnc[T any](b *Batch, key []byte, c codec.Codec[T], v T) error {
 
 // freshAppliedThrough is the highest version a fresh install records
 // applied: every step below the owner's lowest Seed step (all of them without
-// one), legacy steps included.
+// one), the versions through its UpgradeFloor included.
 func freshAppliedThrough(s Spec) int {
 	top := highestVersion(s)
 	for _, m := range s.Migrations {
@@ -1273,12 +1273,21 @@ func freshAppliedThrough(s Spec) int {
 	return top
 }
 
-// appliedSteps are the records of an owner's steps 1..upTo.
+// FloorStepName is the name a fresh install records for a version at or
+// below the owner's UpgradeFloor whose step code the build has deleted.
+const FloorStepName = "below the upgrade floor"
+
+// appliedSteps are the records of an owner's steps 1..upTo; a version at or
+// below the floor that registers no step is recorded as FloorStepName.
 func appliedSteps(s Spec, upTo int, now time.Time, build string) []AppliedStep {
 	var out []AppliedStep
-	for _, l := range s.Legacy {
-		if l.Version <= upTo {
-			out = append(out, AppliedStep{Version: l.Version, Name: l.Name, AppliedAt: now, Build: build})
+	registered := map[int]bool{}
+	for _, m := range s.Migrations {
+		registered[m.Version] = true
+	}
+	for v := 1; v <= min(floorBase(s), upTo); v++ {
+		if !registered[v] {
+			out = append(out, AppliedStep{Version: v, Name: FloorStepName, AppliedAt: now, Build: build})
 		}
 	}
 	for _, m := range s.Migrations {

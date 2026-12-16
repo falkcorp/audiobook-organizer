@@ -34,8 +34,9 @@
 
 ## What is left
 
-- Deleting the old-format reading code for the 66 legacy upgrade steps (its
-  own change, R3-02b3), then the rest of R3: the operations-state cleanup
+- Done 2026-12-16 (R3-02b3): the 66 legacy upgrade steps themselves are
+  deleted, along with the storage machinery that ran them. No store the floor
+  lets in needs them. Next, the rest of R3: the operations-state cleanup
   (R3-02c), the service registry (R3-05), the dead-package deletions (R3-01),
   the legacy file clean-up (R3-03) and the release note (R3-04).
 - A rehearsal on a copy of production before deploy, to confirm production

@@ -654,7 +654,7 @@ func TestOpenStandalone_TakesTheMarkerBeforePrepare(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.rewind {
-				rewindToR0(t, dbPath, LegacyCap, LegacyCap)
+				rewindToFloor(t, dbPath)
 			}
 			dir := HNSWSnapshotDir(dbPath)
 			writeMarker(t, dir)

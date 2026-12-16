@@ -151,18 +151,6 @@ func TestStorageFormat_FreshStoreStampedAtOne(t *testing.T) {
 	require.Equal(t, SupportedStorageFormat, decodeStampRow(t, row))
 }
 
-func TestStorageFormat_DataWithoutStampReadsAsLegacy(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy.pebble")
-	rawSet(t, path, nil, "book:x", "{}")
-
-	openAndClose(t, path)
-
-	stamp, present := rawStampAt(t, path, nil)
-	require.True(t, present, "the first core boot stamps a store HEAD left unstamped, as HEAD's open did")
-	require.Equal(t, legacyStorageFormat, stamp, "at the value an absent stamp already reads as")
-	require.Equal(t, fmt.Sprintf("%d\n", legacyStorageFormat), readSidecarFile(t, path))
-}
-
 // The stamp row is not the guard's input on a core build (the sidecar is),
 // and no open rewrites it: whatever HEAD left there, decodable or not, is
 // byte-for-byte what a rollback to HEAD finds.
@@ -337,9 +325,10 @@ func TestStorageFormat_RefusedOpenDoesNotRatchetPebbleFormat(t *testing.T) {
 
 func TestStorageFormat_AcceptedOpenRatchetsToPinnedFormat(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "min-format-ok.pebble")
+	// An empty engine at the oldest format: books' upgrade floor refuses a
+	// store whose first core open finds rows already there.
 	db, err := pebble.Open(path, &pebble.Options{FormatMajorVersion: pebble.FormatMinSupported})
 	require.NoError(t, err)
-	require.NoError(t, db.Set([]byte("book:x"), []byte("{}"), pebble.Sync))
 	require.NoError(t, db.Close())
 
 	openAndClose(t, path)

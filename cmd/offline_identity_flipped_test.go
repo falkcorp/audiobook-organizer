@@ -21,6 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
+	"github.com/falkcorp/mediacore/storage"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -563,8 +567,30 @@ func preFlipStore(t *testing.T) (stateDir, dbPath string) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	belowFloor(t, dbPath)
 	servedStateDir(t, stateDir)
 	return stateDir, dbPath
+}
+
+// belowFloor turns the closed store at dbPath, which a standalone open
+// installed, into one below books' upgrade floor: the done records of the R2
+// cutover steps deleted, as on a store the release before the flip served.
+// A standalone open's fresh install records them done (books' spec declares
+// the floor), so a store HEAD wrote has to be made this way now.
+func belowFloor(t *testing.T, dbPath string) {
+	t.Helper()
+	db, err := pebble.Open(dbPath, &pebble.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range flipshape.CutoverStepIDs {
+		if err := db.Delete(append([]byte("c/storage/"), storage.DataMigrationKey(id)...), pebble.Sync); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // withoutDeclaration makes offlineOptions what books.OfflineOptions was before
