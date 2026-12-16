@@ -3,7 +3,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { setupMockApi, type MockIntegrationInstance } from './utils/test-helpers';
-import { paths, settingsPath } from './utils/paths';
+import { paths, settingsPath, urlEndsWith } from './utils/paths';
 
 const openSettings = async (
   page: Page,
@@ -185,36 +185,31 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
   });
 });
 
-test.describe('Settings Tab Persistence', () => {
-  test('preserves active tab via ?tab= on reload', async ({ page }) => {
+// Since F9-03 the shell's Settings page lists the panels and each books panel is its own
+// address, /settings/books.<id>; ABO's tab strip, its ?tab= and its #slug links are gone.
+test.describe('Settings Panel Persistence', () => {
+  const panelLink = (page: Page, label: string) =>
+    page.getByRole('list', { name: 'Settings panels' }).getByRole('link', { name: new RegExp(`^${label}\\b`) });
+
+  test('keeps the chosen panel in the URL across a reload', async ({ page }) => {
     await openSettings(page);
 
-    // Click Metadata tab
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await panelLink(page, 'Metadata').click();
+    await expect(page).toHaveURL(urlEndsWith(settingsPath('metadata')));
 
-    // URL should carry ?tab=metadata (legacy #slug links are still read)
-    await expect(page).toHaveURL(/[?&]tab=metadata(&|$)/);
-
-    // Reload
     await page.reload();
     await page.waitForLoadState('networkidle');
 
-    // Should still be on Metadata tab
-    await expect(page.getByRole('tab', { name: 'Metadata' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    await expect(page).toHaveURL(urlEndsWith(settingsPath('metadata')));
+    await expect(panelLink(page, 'Metadata')).toHaveClass(/Mui-selected/);
   });
 
-  test('navigating to settings#security opens Security tab', async ({ page }) => {
+  test('the Security panel address opens the Security panel', async ({ page }) => {
     await setupMockApi(page);
     await page.goto(settingsPath('security'));
     await page.waitForLoadState('networkidle');
 
-    await expect(page.getByRole('tab', { name: 'Security' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
+    await expect(panelLink(page, 'Security')).toHaveClass(/Mui-selected/);
   });
 });
 

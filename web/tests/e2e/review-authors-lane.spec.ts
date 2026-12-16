@@ -1050,7 +1050,7 @@ test.describe('Dedup AI Review', () => {
     await page.getByTestId('ai-scan-5').click();
     await expect(page.getByRole('checkbox', { name: 'Select result 5' })).toBeDisabled();
     await expect(page.getByTestId('ai-result-readonly-5')).toContainText('Read-only here');
-    await expect(page.getByTestId('ai-result-authors-link-5')).toHaveAttribute('href', '/review?lane=authors&author=50');
+    await expect(page.getByTestId('ai-result-authors-link-5')).toHaveAttribute('href', reviewPath('lane=authors&author=50'));
     await expect(page.getByRole('checkbox', { name: 'Select result 4' })).toBeEnabled();
   });
 

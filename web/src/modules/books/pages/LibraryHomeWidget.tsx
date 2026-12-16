@@ -3,8 +3,7 @@
 
 // F9-04 slice 2: the books half of the Dashboard (07 §7.11): library counts, storage, recent
 // operations, quick actions and the scan and organize triggers. It is a books `widgets` entry
-// (placement "home") once the shell's home hosts widgets; the page frame is
-// components/dashboard/DashboardFrame.tsx.
+// (placement "home") on the shell's Home page.
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {

@@ -3,30 +3,41 @@
 
 // The ONE place the e2e specs name an SPA page URL. `page.goto`, `toHaveURL`,
 // `waitForURL` and the final-URL helpers take their paths from here, so moving
-// the audiobook pages (F9-03 puts them under /books/, spec 07 section 7.11) is a
-// change to this file and not to ~50 specs. paths.spec.ts pins every value
-// against the literal the specs used before they were re-pointed, and fails
-// when a spec spells a page path out again.
+// the pages is a change to this file and not to ~50 specs. paths.spec.ts pins
+// every value, checks each one against the app's own table
+// (src/lib/pagePaths.ts), and fails when a spec spells a page path out again.
+//
+// Since F9-03 the platform shell owns the page (spec 07 section 7.11): Home,
+// Settings, System (the diagnostics are widgets on it), Activity and Users are
+// the shell's and stay unprefixed; the audiobook pages are under /books/. A
+// books settings panel is /settings/books.<id>.
 //
 // API mock routes (`**/api/v1/**`) are NOT page URLs and stay in their specs.
+
+/** Where the audiobook (books module) pages live; src/lib/pagePaths.ts BOOKS_BASE. */
+export const BOOKS_BASE = '/books';
 
 /** Each page's path, query and hash left off. */
 export const paths = {
   home: '/',
-  dashboard: '/dashboard',
+  // ABO's Dashboard is the shell's Home.
+  dashboard: '/',
   login: '/login',
-  library: '/library',
+  library: `${BOOKS_BASE}/library`,
   settings: '/settings',
-  diagnostics: '/diagnostics',
-  collections: '/collections',
-  series: '/series',
-  authors: '/authors',
-  operations: '/operations',
+  // ABO's Diagnostics page is widgets on the shell's System page.
+  diagnostics: '/system',
+  collections: `${BOOKS_BASE}/collections`,
+  series: `${BOOKS_BASE}/series`,
+  authors: `${BOOKS_BASE}/authors`,
+  // ABO's Operations page is the shell's Activity page.
+  operations: '/activity',
   activity: '/activity',
-  review: '/review',
+  review: `${BOOKS_BASE}/review`,
+  // Former dedup addresses. They redirected into Review before F9-03; the shell
+  // redirects no former path (D13), so each now lands on the shell's NotFound.
   dedup: '/dedup',
   dedupLabels: '/dedup/labels',
-  // Old addresses that redirect into the Duplicates lane.
   authorsDedup: '/authors/dedup',
   booksDedup: '/books/dedup',
   // One-time-token link pages: the token rides in the fragment (F4-08).
@@ -51,9 +62,9 @@ export function bookPath(id: string, query?: string): string {
   return withQuery(`${paths.library}/${id}`, query);
 }
 
-/** Settings, optionally at a section (`paths` gives `/settings#paths`). */
-export function settingsPath(section?: string): string {
-  return section ? `${paths.settings}#${section}` : paths.settings;
+/** Settings, optionally at a books panel (`paths` gives `/settings/books.paths`). */
+export function settingsPath(panel?: string): string {
+  return panel ? `${paths.settings}/books.${panel}` : paths.settings;
 }
 
 /** The review page with a query string (`lane=dupes&layer=exact`). */
@@ -66,7 +77,7 @@ export function reviewLanePath(lane: string): string {
   return reviewPath(`lane=${lane}`);
 }
 
-/** The legacy dedup page, optionally with a query string (`tab=authors`). */
+/** The former dedup address, optionally with a query string (`tab=authors`); NotFound since F9-03. */
 export function dedupPath(query?: string): string {
   return withQuery(paths.dedup, query);
 }
@@ -101,12 +112,12 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Matches a URL that ENDS with `path` (`/\/dashboard$/`). */
+/** Matches a URL that ENDS with `path` (`/\/login$/`). */
 export function urlEndsWith(path: string): RegExp {
   return new RegExp(`${escapeRegExp(path)}$`);
 }
 
-/** Matches a URL that CONTAINS `path` anywhere (`/\/library\/b1/`). */
+/** Matches a URL that CONTAINS `path` anywhere (`/\/books\/library\/b1/`). */
 export function urlContains(path: string): RegExp {
   return new RegExp(escapeRegExp(path));
 }
