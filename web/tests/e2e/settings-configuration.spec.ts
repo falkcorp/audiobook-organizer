@@ -5,7 +5,8 @@ import { test, expect, type Page } from '@playwright/test';
 import {
   setupMockApi,
 } from './utils/test-helpers';
-import { paths } from './utils/paths';
+import { settingsPath, urlEndsWith } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 const BLOCKED_HASH = 'a'.repeat(64);
 
@@ -48,12 +49,15 @@ const baseFilesystem = {
   },
 };
 
+// Opens the shell's Settings page at the books Library panel (/settings/books.library), the
+// panel ABO's Settings page opened on; tests that need another panel switch to it through
+// the panel list (openSettingsPanel).
 const openSettings = async (
   page: Page,
   options: Parameters<typeof setupMockApi>[1] = {}
 ) => {
   await setupMockApi(page, options);
-  await page.goto(paths.settings);
+  await page.goto(settingsPath('library'));
   await page.waitForLoadState('networkidle');
 };
 
@@ -83,18 +87,18 @@ test.describe('Settings Configuration', () => {
     // Import paths moved off the Library tab onto their own "Paths" tab
     // (PathsSettingsTab.tsx:108). The Library tab now just points at it — its
     // copy reads "Import paths are configured in File Manager."
-    await page.getByRole('tab', { name: 'Paths' }).click();
+    await openSettingsPanel(page, 'paths');
     await expect(
       page.getByText('Import Paths (Watch Locations)')
     ).toBeVisible();
 
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await expect(page.getByText('Metadata Settings')).toBeVisible();
 
-    await page.getByRole('tab', { name: 'Security' }).click();
+    await openSettingsPanel(page, 'security');
     await expect(page.getByText('Blocked File Hashes')).toBeVisible();
 
-    await page.getByRole('tab', { name: 'System Info' }).click();
+    await openSettingsPanel(page, 'system');
     await expect(page.getByText('System Information')).toBeVisible();
   });
 
@@ -150,7 +154,7 @@ test.describe('Settings Configuration', () => {
     });
 
     // Act
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page
       .getByLabel('Enable AI-powered filename parsing')
       .click();
@@ -168,7 +172,7 @@ test.describe('Settings Configuration', () => {
     await openSettings(page);
 
     // Act
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page
       .getByLabel('Enable AI-powered filename parsing')
       .click();
@@ -186,7 +190,7 @@ test.describe('Settings Configuration', () => {
     });
 
     // Act
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page
       .getByLabel('Enable AI-powered filename parsing')
       .click();
@@ -244,7 +248,7 @@ test.describe('Settings Configuration', () => {
     });
 
     // Act
-    await page.getByRole('tab', { name: 'Security' }).click();
+    await openSettingsPanel(page, 'security');
 
     // Assert
     await expect(page.getByText('Duplicate')).toBeVisible();
@@ -255,7 +259,7 @@ test.describe('Settings Configuration', () => {
     await openSettings(page, { blockedHashes: [] });
 
     // Act
-    await page.getByRole('tab', { name: 'Security' }).click();
+    await openSettingsPanel(page, 'security');
     await page.getByRole('button', { name: 'Block Hash' }).click();
     await page.getByLabel('File Hash (SHA256)').fill(BLOCKED_HASH);
     await page.getByLabel('Reason').fill('Duplicate');
@@ -279,7 +283,7 @@ test.describe('Settings Configuration', () => {
     });
 
     // Act
-    await page.getByRole('tab', { name: 'Security' }).click();
+    await openSettingsPanel(page, 'security');
     await page.getByTitle('Unblock this hash').click();
     await page.getByRole('button', { name: 'Unblock' }).click();
 
@@ -292,7 +296,7 @@ test.describe('Settings Configuration', () => {
     await openSettings(page);
 
     // Act
-    await page.getByRole('tab', { name: 'System Info' }).click();
+    await openSettingsPanel(page, 'system');
 
     // Assert
     await expect(page.getByText('Operating System')).toBeVisible();
@@ -358,15 +362,53 @@ test.describe('Settings Configuration', () => {
     // Arrange
     await openSettings(page);
 
-    // Act
+    // Act: leave Settings through the shell's sidebar with an unsaved edit. The prompt is
+    // the shell's (settingsHost.tsx UnsavedGuard); books' own guard went at F9-03.
     await page.getByLabel('Library Path').fill('/unsaved/path');
-    await page.getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
 
     // Assert
-    await expect(page.getByText('Unsaved Changes').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    const prompt = page.getByRole('dialog', { name: 'Unsaved changes' });
+    await expect(prompt).toBeVisible();
+    await expect(prompt.getByRole('button', { name: 'Stay' })).toBeVisible();
+    await expect(prompt.getByRole('button', { name: 'Leave without saving' })).toBeVisible();
+    await expect(prompt.getByRole('button', { name: 'Save and leave' })).toBeVisible();
+
+    // Stay keeps the page and the edit.
+    await prompt.getByRole('button', { name: 'Stay' }).click();
+    await expect(prompt).not.toBeVisible();
+    await expect(page).toHaveURL(urlEndsWith(settingsPath('library')));
+    await expect(page.getByLabel('Library Path')).toHaveValue('/unsaved/path');
+  });
+
+  test('switching panels keeps an unsaved edit and raises no prompt', async ({ page }) => {
+    // Arrange
+    await openSettings(page);
+
+    // Act: every books panel shares one form, so moving between panels is not leaving.
+    await page.getByLabel('Library Path').fill('/unsaved/path');
+    await openSettingsPanel(page, 'metadata');
+    await openSettingsPanel(page, 'library');
+
+    // Assert
+    await expect(page.getByRole('dialog', { name: 'Unsaved changes' })).not.toBeVisible();
+    await expect(page.getByLabel('Library Path')).toHaveValue('/unsaved/path');
+  });
+
+  test('Discard Changes puts back the loaded settings', async ({ page }) => {
+    // Arrange
+    await openSettings(page, { config: { root_dir: '/library' } });
+    const discard = page.getByRole('button', { name: 'Discard Changes' });
+    await expect(discard).toBeDisabled();
+
+    // Act
+    await page.getByLabel('Library Path').fill('/unsaved/path');
+    await expect(discard).toBeEnabled();
+    await discard.click();
+
+    // Assert
+    await expect(page.getByLabel('Library Path')).toHaveValue('/library');
+    await expect(discard).toBeDisabled();
   });
 
   test('reports the server refusing a library path that does not exist', async ({ page }) => {
@@ -396,7 +438,7 @@ test.describe('Settings Configuration', () => {
     await openSettings(page);
 
     // Act
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page
       .getByLabel('Enable AI-powered filename parsing')
       .click();

@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';
 import { paths } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 test.describe('iTunes Import (manual, re-runnable)', () => {
   test.beforeEach(async ({ page }) => {
@@ -15,7 +16,7 @@ test.describe('iTunes Import (manual, re-runnable)', () => {
     await page.waitForLoadState('networkidle');
 
     // Navigate to iTunes tab
-    await page.getByRole('tab', { name: 'iTunes Import' }).click();
+    await openSettingsPanel(page, 'itunes');
 
     // Enter path to test iTunes library
     const testLibraryPath = 'testdata/itunes/Library.xml';
@@ -41,7 +42,7 @@ test.describe('iTunes Import (manual, re-runnable)', () => {
   test('selective import - import only selected books', async ({ page }) => {
     await page.goto(paths.settings);
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'iTunes Import' }).click();
+    await openSettingsPanel(page, 'itunes');
 
     const testLibraryPath = 'testdata/itunes/Library.xml';
     await page.getByLabel('iTunes Library Path').fill(testLibraryPath);
