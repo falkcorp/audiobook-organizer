@@ -29,5 +29,6 @@ All four are fixed, and the failing tests now drive the new screens.
 
 ## What is left
 
-One picture-comparison test needs its reference image redrawn on GitHub's
-machines, since the new frame draws that button a few pixels wider.
+Nothing. The browser tests pass on GitHub's machines on main (373 passed, 1
+skipped). One picture-comparison test differs only on the cloud sandbox's
+fonts and matches on GitHub's machines, so its reference image stays.
