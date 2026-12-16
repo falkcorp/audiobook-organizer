@@ -2478,10 +2478,15 @@ func (h *Handler) buildFilterData(ctx context.Context) (resp *filterDataResponse
 	if counts, err := h.library.GetGenreCounts(); err != nil {
 		degraded("genres", err)
 	} else {
+		// The counts are per stored value, and a value can list several
+		// genres ("Science Fiction & Fantasy; Teen & Young Adult"): offer each
+		// genre once, as the items show them (genreList), with its books summed.
 		resp.genreCounts = make(map[string]int, len(counts))
-		for g, n := range counts {
-			if g = strings.TrimSpace(g); g != "" {
-				resp.Genres = append(resp.Genres, g)
+		for raw, n := range counts {
+			for _, g := range genreList(&raw) {
+				if _, seen := resp.genreCounts[g]; !seen {
+					resp.Genres = append(resp.Genres, g)
+				}
 				resp.genreCounts[g] += n
 			}
 		}

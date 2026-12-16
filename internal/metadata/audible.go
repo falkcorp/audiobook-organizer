@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // AudibleClient fetches audiobook metadata from Audible's undocumented catalog API.
@@ -243,13 +245,21 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 
 	meta.Description = audibleDescription(p)
 
-	// Authors
+	// Authors: Audible lists each person separately and writes a contributor's
+	// role into the name ("Andrew Schmitt - translator"). Keep the list as a
+	// list (Authors) so the apply credits each author on their own: joining it
+	// into one string left the apply to split it again, and its splitter only
+	// splits into authors that already exist, so "J.N. Chaney, Terry Maggert"
+	// and "Alexey Osadchuk, Andrew Schmitt - translator" were stored as single
+	// combined authors. Translators, editors and the like are not authors
+	// (PartitionCredits drops them, as every other provider does).
 	authorNames := make([]string, 0, len(p.Authors))
 	for _, a := range p.Authors {
 		authorNames = append(authorNames, a.Name)
 	}
-	if len(authorNames) > 0 {
-		meta.Author = strings.Join(authorNames, ", ")
+	if authors, _ := PartitionCredits(authorNames); len(authors) > 0 {
+		meta.Authors = authors
+		meta.Author = strings.Join(authors, ", ")
 	}
 
 	// Narrators
@@ -316,6 +326,12 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 		meta.AudibleNumReviews = p.Rating.NumReviews
 	}
 
+	// Genre: the top of each category ladder ("Science Fiction & Fantasy"),
+	// the level Audiobookshelf's own Audible match reports as genres. Until
+	// 2026-12-16 Audible set no genre at all, so Audiobookshelf showed none
+	// for 34,152 of 34,166 books.
+	meta.Genre = util.JoinGenres(audibleGenres(p))
+
 	// Category ladders: collect all node names from all ladders, deduplicate.
 	// Each ladder is a path from broad to specific (e.g. "Science Fiction" →
 	// "Space Opera"). The Root field is a navigation bucket, not a genre — skip it.
@@ -342,13 +358,33 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	return meta
 }
 
+// audibleGenres is the first node of every category ladder, in order and
+// without repeats: Audible's top-level genres for the product.
+func audibleGenres(p *audibleProduct) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, ladder := range p.CategoryLadders {
+		if len(ladder.Ladder) == 0 {
+			continue
+		}
+		name := strings.TrimSpace(ladder.Ladder[0].Name)
+		if name == "" || seen[strings.ToLower(name)] {
+			continue
+		}
+		seen[strings.ToLower(name)] = true
+		out = append(out, name)
+	}
+	return out
+}
+
 // audibleIdentityResponseGroups is what SearchIdentities requests: exactly the
 // groups that carry identity (title/subtitle, authors, runtime/format, series,
 // and product_details for the audiobook ISBN). It is separate from
 // audibleResponseGroups on purpose -- adding product_details there would make
 // every metadata fetch start carrying an audiobook ISBN into the apply path.
-// product_extended_attrs is here for publisher_summary (see audibleResponseGroups).
-const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,product_attrs,series,product_details"
+// product_extended_attrs is here for publisher_summary (see audibleResponseGroups),
+// category_ladders for the genres the genre backfill writes.
+const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,product_attrs,series,product_details,category_ladders"
 
 // AudibleIdentityQuery is one catalog search. Title/Author map to Audible's
 // title= and author= filters; Keywords maps to keywords= (an audiobook ISBN
@@ -387,6 +423,9 @@ type AudibleIdentity struct {
 	// they used the publisher summary.
 	Description string
 	Teaser      string
+	// Genres is the top of every category ladder ("Science Fiction &
+	// Fantasy"), in order and without repeats (audibleGenres).
+	Genres []string
 }
 
 // SearchIdentities runs one catalog search and returns identity views of the
@@ -504,6 +543,7 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 	if p.RuntimeLengthMin != nil {
 		id.RuntimeMin = *p.RuntimeLengthMin
 	}
+	id.Genres = audibleGenres(p)
 	return id
 }
 

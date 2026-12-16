@@ -246,8 +246,9 @@ func hardcoverDocumentToMetadata(doc *hardcoverDocument) BookMetadata {
 		PublishYear: doc.ReleaseYear,
 		Language:    doc.Language,
 	}
-	if len(doc.AuthorNames) > 0 {
-		meta.Author = strings.Join(doc.AuthorNames, ", ")
+	if authors, _ := PartitionCredits(doc.AuthorNames); len(authors) > 0 {
+		meta.Authors = authors
+		meta.Author = strings.Join(authors, ", ")
 	}
 	// Narrator: Hardcover exposes it via contributor_names. That's
 	// the list of every credited contributor (co-authors, narrators,

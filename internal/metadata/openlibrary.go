@@ -201,6 +201,13 @@ type BookMetadata struct {
 	// response group. Each element is a ladder node name (e.g. "Science Fiction",
 	// "Space Opera"). Applied as book_tags with source="audible_category".
 	CategoryTags []string
+
+	// Authors is the provider's author list, one person per entry and in
+	// credit order, when the provider returns people separately (Audible).
+	// Author stays the ", "-joined display form. When Authors holds two or
+	// more names the apply credits each one on its own rather than
+	// re-splitting Author. Empty for providers that only return a string.
+	Authors []string
 }
 
 // unambiguousValue returns the single distinct (case-insensitive) value in
@@ -469,6 +476,7 @@ func searchDocsToMetadata(docs []SearchResult) []BookMetadata {
 		// the text. Authors only in Author; a narrator goes to Narrator.
 		authors, narrators := PartitionCredits(doc.AuthorName)
 		if len(authors) > 0 {
+			meta.Authors = authors
 			meta.Author = strings.Join(authors, ", ")
 		}
 		if len(narrators) > 0 {

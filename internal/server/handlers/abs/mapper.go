@@ -538,7 +538,7 @@ func (h *Handler) metadata(v *itemView) bookMetadataDTO {
 		Description:      b.Description,
 		DescriptionPlain: b.Description,
 		Explicit:         false,
-		Genres:           splitList(b.Genre),
+		Genres:           genreList(b.Genre),
 		ISBN:             firstNonEmpty(b.ISBN13, b.ISBN10),
 		Language:         b.Language,
 		NarratorName:     strings.Join(narrators, ", "),
@@ -649,17 +649,15 @@ func articleIgnorePrefix(title string) string {
 	return title
 }
 
-func splitList(raw *string) []string {
-	out := []string{}
+// genreList is the book's genres as Audiobookshelf lists them: the stored
+// genre field read by util.SplitGenres, which takes the "; " lists the
+// Audible genres are written as ("Mystery, Thriller & Suspense; Romance")
+// and the older comma lists from file tags alike.
+func genreList(raw *string) []string {
 	if raw == nil {
-		return out
+		return []string{}
 	}
-	for part := range strings.SplitSeq(*raw, ",") {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
-	return out
+	return util.SplitGenres(*raw)
 }
 
 func firstNonEmpty(vals ...*string) *string {
@@ -894,7 +892,7 @@ func (h *Handler) metaTags(v *itemView, f *fileView) metaTagsDTO {
 	tags := metaTagsDTO{
 		TagAlbum:  v.Book.Title,
 		TagArtist: strings.Join(authorNamesOf(v), ", "),
-		TagGenre:  strings.Join(splitList(v.Book.Genre), ", "),
+		TagGenre:  strings.Join(genreList(v.Book.Genre), ", "),
 		TagTitle:  trackTitle(f),
 	}
 	if v.Book.Description != nil {

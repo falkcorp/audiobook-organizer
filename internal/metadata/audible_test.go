@@ -297,6 +297,11 @@ func TestProductToMetadata_CategoryLadders(t *testing.T) {
 
 	meta := client.productToMetadata(p)
 
+	// The genre is the top of each ladder, once.
+	if meta.Genre != "Science Fiction & Fantasy" {
+		t.Errorf("Genre: got %q, want the ladder top", meta.Genre)
+	}
+
 	// Expect 3 unique tags (deduplication across overlapping ladders)
 	want := []string{"Science Fiction & Fantasy", "Science Fiction", "Space Opera"}
 	if len(meta.CategoryTags) != len(want) {
@@ -405,5 +410,30 @@ func TestStripStoreLeftovers(t *testing.T) {
 		if got := stripStoreLeftovers(in); got != want {
 			t.Errorf("stripStoreLeftovers(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Audible lists each author separately and writes a contributor's role into
+// the name. The list is kept as a list (Authors), so the apply credits each
+// person on their own, and the translator is neither in Authors nor in the
+// joined Author string.
+func TestProductToMetadata_AuthorsListKeepsPeopleAndDropsTranslators(t *testing.T) {
+	client := NewAudibleClientWithBaseURL("http://unused")
+	p := &audibleProduct{
+		ASIN:  "B0TEST0001",
+		Title: "Test Book",
+		Authors: []audiblePerson{
+			{Name: "Alexey Osadchuk"},
+			{Name: "Terry Maggert"},
+			{Name: "Andrew Schmitt - translator"},
+		},
+	}
+	meta := client.productToMetadata(p)
+	want := []string{"Alexey Osadchuk", "Terry Maggert"}
+	if len(meta.Authors) != len(want) || meta.Authors[0] != want[0] || meta.Authors[1] != want[1] {
+		t.Fatalf("Authors: got %v, want %v", meta.Authors, want)
+	}
+	if meta.Author != "Alexey Osadchuk, Terry Maggert" {
+		t.Fatalf("Author: got %q", meta.Author)
 	}
 }

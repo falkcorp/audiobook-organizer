@@ -231,6 +231,7 @@ func TestCombinedAuthorFixer_PlanDecisions(t *testing.T) {
 		"primary-only": combinedClassOnly, "new-author": combinedClassNewAuthors, "keep-primary": combinedClassPartial,
 		"narrator-too": combinedClassOnly, "single-word": combinedClassSingleWord,
 		"single-provider": combinedClassSingleWord, "by-prefix": combinedClassByPrefix,
+		"role": combinedClassContributorRole,
 	}
 	for key, class := range want {
 		r, ok := rows[key]
@@ -240,7 +241,7 @@ func TestCombinedAuthorFixer_PlanDecisions(t *testing.T) {
 	}
 	held := map[string]string{
 		"refused": combinedSkipSplitRefused, "refused-manual": combinedSkipSplitRefused, "title-part": combinedSkipImplausiblePart, "title": combinedSkipTitle,
-		"role": combinedSkipRole, "doubled": combinedSkipDoubled, "anthology": combinedSkipAnthology,
+		"doubled": combinedSkipDoubled, "anthology": combinedSkipAnthology,
 		"ambiguous": swapSkipAmbiguousAuthor, "locked": junkSkipUserLocked, "itunes": repairs.SkipITunes,
 		"dw": repairs.SkipOwnerManual,
 	}
@@ -257,13 +258,16 @@ func TestCombinedAuthorFixer_PlanDecisions(t *testing.T) {
 	require.Contains(t, rows["new-author"].Proposed["credits"], "Zed Newperson (new author)")
 	// Owner decision 2026-10-04: byline and single-word rows are review
 	// rows, never low risk.
-	for _, key := range []string{"single-word", "single-provider", "by-prefix"} {
+	// A record that adds Audible's "Name - translator" credits splits into its
+	// authors and drops the contributor credit, also as a review row.
+	for _, key := range []string{"single-word", "single-provider", "by-prefix", "role"} {
 		require.Equal(t, repairs.RiskReview, rows[key].Risk, key)
 	}
 	require.Equal(t, "Shirtaloon @0, Travis Deverell @1", rows["single-word"].Proposed["credits"])
 	require.Equal(t, "Pirateaba (new author) @0, Travis Deverell @1", rows["single-provider"].Proposed["credits"])
 	require.Equal(t, "Ann Leckie @0", rows["by-prefix"].Proposed["credits"])
 	require.Equal(t, "Ann Leckie", rows["by-prefix"].Proposed["primary"])
+	require.Equal(t, "Kumo Kagyu @0", rows["role"].Proposed["credits"])
 }
 
 func TestCombinedAuthorFixer_ApplyAndRevert(t *testing.T) {
@@ -405,7 +409,9 @@ func TestCombinedClassify(t *testing.T) {
 		"By: Brandon Sanderson":                               "",
 		"By: Zork":                                            "",
 		"A Dark and Drowning Tide":                            combinedSkipImplausiblePart,
-		"Reuben Woolley - translator, Alex Toxic":             combinedSkipRole,
+		"Reuben Woolley - translator, Alex Toxic":             "",
+		"Valmiki, Ralph T. H. Griffith - translation":         combinedSkipRole,
+		"Andrew Schmitt - translator":                         combinedSkipRole,
 		"Greg Bear, Ben Bova, David Brin, Larry Niven":        combinedSkipAnthology,
 		"SPEC -- Drew, Hayes – Villains', Code 02":            combinedSkipSplitRefused,
 		"Le Guin, Ursula K.":                                  combinedSkipSplitRefused,
@@ -428,6 +434,13 @@ func TestCombinedClassify(t *testing.T) {
 	require.True(t, c.byLed)
 	require.Equal(t, []string{"Brandon Sanderson"}, c.names)
 	require.Empty(t, c.singleWord)
+	c, _, _ = combinedClassify("Roman Prokofiev, Irene Woodhead - translator, Neil P. Woodhead - translator")
+	require.Equal(t, []string{"Roman Prokofiev"}, c.names)
+	require.Equal(t, []string{"Irene Woodhead - translator", "Neil P. Woodhead - translator"}, c.droppedRoles)
+	c, _, _ = combinedClassify("Oleg Sapphire, Alexey Kovtunov, Jennifer E. Sunseri - translator")
+	require.Equal(t, []string{"Oleg Sapphire", "Alexey Kovtunov"}, c.names)
+	c, _, _ = combinedClassify("Doufu Mayoi, Taishi-translator")
+	require.Equal(t, []string{"Doufu Mayoi"}, c.names)
 	c, _, _ = combinedClassify("By: Zork")
 	require.Equal(t, []string{"Zork"}, c.singleWord, "a one-word byline needs evidence")
 }
