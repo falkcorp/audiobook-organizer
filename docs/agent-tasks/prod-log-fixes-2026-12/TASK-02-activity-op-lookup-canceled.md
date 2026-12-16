@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md -->
 <!-- guid: fe60b6fe-07e4-4ce6-84a5-34ee6b89abf8 -->
 
 # TASK-02: Stop the activity feed logging 'operation lookup failed ... context canceled'

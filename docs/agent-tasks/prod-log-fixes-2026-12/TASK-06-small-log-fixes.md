@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-06-small-log-fixes.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-06-small-log-fixes.md -->
 <!-- guid: a0de6443-830b-4c4e-8b88-232e778545ba -->
 
 # TASK-06: Small log and error-status fixes from the 2026-12-16 inventory

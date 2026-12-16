@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md -->
 <!-- guid: 064505ca-e6fc-49dc-a9de-e084e901ec05 -->
 
 # TASK-04: A configured scan folder that doesn't exist logs ~20k warnings a day

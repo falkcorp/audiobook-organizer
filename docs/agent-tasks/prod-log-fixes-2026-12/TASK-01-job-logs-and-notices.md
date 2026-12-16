@@ -1,4 +1,4 @@
-<!-- file: agent-tasks/prod-log-fixes-2026-12/TASK-01-job-logs-and-notices.md -->
+<!-- file: docs/agent-tasks/prod-log-fixes-2026-12/TASK-01-job-logs-and-notices.md -->
 <!-- guid: b2758d5c-da4c-4889-8415-240b0bbac91d -->
 
 # TASK-01: Every job a person can see logs its progress and announces how it ended
