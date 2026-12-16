@@ -413,8 +413,8 @@ type Options struct {
 	// (embed_frontend) returns ui.MustFromFS over the built dist, ui_nonembed.go
 	// the zero Bundle. A non-zero UI makes ui.Handler the "/" owner, mounted
 	// by the kernel in P8; together with a ServesSPA legacy mount it is a boot
-	// error (FE-1). The zero Bundle mounts nothing: a ServesSPA mount or nobody
-	// owns "/" (the API-only placeholder for it arrives with F9-03).
+	// error (FE-1). The zero Bundle mounts nothing unless UIPlaceholder asks
+	// for the placeholder page: a ServesSPA mount or nobody owns "/".
 	UI ui.Bundle
 
 	// UIOptions carries the app's own contributions into the ui.Handler the
@@ -425,6 +425,12 @@ type Options struct {
 	// Start hook and is a no-op until then (FE4-5). The zero value adds
 	// nothing; it is ignored with a zero UI.
 	UIOptions ui.AppOptions
+
+	// UIPlaceholder asks for ui.Handler's API-only placeholder page at "/"
+	// when UI is the zero Bundle and no ServesSPA mount owns "/" (FE2-10,
+	// I1): an app's build without its embedded frontend sets it, so "/" says
+	// what the binary is instead of answering 404. Ignored with a non-zero UI.
+	UIPlaceholder bool
 
 	// Updater is the app's release source and binary name for core's updater
 	// (05-updater §5U.3): nil = no updater, no routes and no tasks. The

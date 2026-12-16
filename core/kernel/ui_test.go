@@ -94,6 +94,30 @@ func TestUIBundle_ZeroMountsNothing(t *testing.T) {
 	}
 }
 
+// TestUIPlaceholder_ZeroBundleOwnsRoot (FE2-10, F9-03 I1): an app that asks
+// for the placeholder with a zero Bundle gets ui.Handler at "/": the API-only
+// page, HTML with its own locked-down policy, while an API path stays a 404.
+func TestUIPlaceholder_ZeroBundleOwnsRoot(t *testing.T) {
+	c := testConfig(t, mod("batcave", nil))
+	c.UIPlaceholder = true
+	k := mustNew(t, c)
+	serve := func(p string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		k.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		return rec
+	}
+	rec := serve("/")
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("GET / = %d %q, want the placeholder page", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.HasPrefix(csp, "default-src 'none'") {
+		t.Fatalf("placeholder CSP = %q", csp)
+	}
+	if rec := serve("/api/core/v1/nope"); rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /api/core/v1/nope = %d, want 404", rec.Code)
+	}
+}
+
 // TestUIBundle_WithServesSPAMountIsP7Problem: a non-zero UI and a ServesSPA
 // legacy mount both claim "/": boot fails with ProblemSPAOwner (FE-1).
 func TestUIBundle_WithServesSPAMountIsP7Problem(t *testing.T) {
