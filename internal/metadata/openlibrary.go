@@ -159,6 +159,11 @@ type BookMetadata struct {
 	// set from the unabridged one, so this discriminates editions during matching.
 	Abridged *bool
 
+	// Explicit is the provider's adult-content flag (Audible's
+	// is_adult_product): nil = not reported. Applied to Book.Explicit unless
+	// the owner set that by hand (internal/audience).
+	Explicit *bool
+
 	// Subtitle is the work's subtitle when the provider reports it separately from
 	// the title (Audible, Audnexus). Book has no subtitle column today; carried as
 	// signal for matching/provenance.

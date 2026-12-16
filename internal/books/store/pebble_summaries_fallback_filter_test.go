@@ -52,6 +52,8 @@ type fallbackFixture struct {
 	primary      bool
 	quarantined  bool
 	deleted      bool
+	hidden       bool // HiddenFromOthers
+	explicit     bool
 }
 
 // seedFallbackBooks creates a small deterministic corpus spanning every
@@ -70,6 +72,8 @@ func seedFallbackBooks(t *testing.T, p *PebbleStore) []fallbackFixture {
 		{title: "Neuromancer", libraryState: "suspicious", reviewStatus: "matched", primary: true},
 		{title: "Skills Quarantined", libraryState: "organized", reviewStatus: "matched", primary: true, quarantined: true},
 		{title: "Skills Deleted", libraryState: "organized", reviewStatus: "matched", primary: true, deleted: true},
+		{title: "Owner Only", libraryState: "organized", reviewStatus: "matched", primary: true, hidden: true},
+		{title: "Grown-ups", libraryState: "organized", reviewStatus: "matched", primary: true, explicit: true},
 	}
 
 	for i := range fixtures {
@@ -87,6 +91,10 @@ func seedFallbackBooks(t *testing.T, p *PebbleStore) []fallbackFixture {
 		if f.quarantined {
 			now := time.Now().UTC()
 			b.QuarantinedAt = &now
+		}
+		b.HiddenFromOthers = f.hidden
+		if f.explicit {
+			b.Explicit = new(true)
 		}
 		if f.deleted {
 			del := true
@@ -218,6 +226,22 @@ func TestGetAllBookSummariesFiltered_PebbleFallbackHonorsEveryPredicate(t *testi
 			filter: BookSummaryFilter{ExcludeQuarantined: true},
 			want: func(f fallbackFixture) bool {
 				return !f.quarantined && !f.deleted
+			},
+		},
+		{
+			// Audience predicates (internal/audience): a book the owner hid
+			// from others, and an explicit one.
+			name:   "ExcludeHiddenFromOthers",
+			filter: BookSummaryFilter{ExcludeHiddenFromOthers: true},
+			want: func(f fallbackFixture) bool {
+				return !f.hidden && !f.deleted
+			},
+		},
+		{
+			name:   "ExcludeExplicit",
+			filter: BookSummaryFilter{ExcludeExplicit: true},
+			want: func(f fallbackFixture) bool {
+				return !f.explicit && !f.deleted
 			},
 		},
 	}

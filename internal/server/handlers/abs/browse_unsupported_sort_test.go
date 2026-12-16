@@ -5,6 +5,7 @@ package abs
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"log/slog"
 	"net/http/httptest"
 	"strings"
@@ -57,7 +58,7 @@ func TestUnsupportedSortIsReported(t *testing.T) {
 		busReset()
 		buf := busCapture(t)
 
-		f := absItemFilter(busCtx("sort=media.metadata.fileModified"))
+		f := absItemFilter(busCtx("sort=media.metadata.fileModified"), audience.Everything)
 		if f.SortBy != "" {
 			t.Fatalf("fixture assumes this sort is unmapped; absSortField returned %q — "+
 				"if it was just mapped, move it to the supported case below", f.SortBy)
@@ -77,7 +78,7 @@ func TestUnsupportedSortIsReported(t *testing.T) {
 		busReset()
 		buf := busCapture(t)
 
-		f := absItemFilter(busCtx("sort=media.metadata.publishedYear"))
+		f := absItemFilter(busCtx("sort=media.metadata.publishedYear"), audience.Everything)
 		if f.SortBy != "year" {
 			t.Fatalf("absSortField = %q, want year", f.SortBy)
 		}
@@ -90,7 +91,7 @@ func TestUnsupportedSortIsReported(t *testing.T) {
 		busReset()
 		buf := busCapture(t)
 
-		absItemFilter(busCtx(""))
+		absItemFilter(busCtx(""), audience.Everything)
 		if strings.Contains(buf.String(), "no field for") {
 			t.Errorf("absent sort must be silent, it is not an error:\n%s", buf.String())
 		}
@@ -101,14 +102,14 @@ func TestUnsupportedSortIsReported(t *testing.T) {
 		buf := busCapture(t)
 
 		for range 5 {
-			absItemFilter(busCtx("sort=media.metadata.fileBirthtime"))
+			absItemFilter(busCtx("sort=media.metadata.fileBirthtime"), audience.Everything)
 		}
 		// A DIFFERENT unsupported sort inside the same window is suppressed
 		// too. This is a deliberate trade and the reason it is acceptable is
 		// that it is TEMPORARY: the previous design deduplicated per distinct
 		// value, which is better diagnostics right up until 64 junk values
 		// exhausted the cap and silenced every future gap permanently.
-		absItemFilter(busCtx("sort=progress"))
+		absItemFilter(busCtx("sort=progress"), audience.Everything)
 
 		if n := strings.Count(buf.String(), "no field for"); n != 1 {
 			t.Errorf("rate limit failed: %d warnings inside one window, want exactly 1", n)
@@ -119,10 +120,10 @@ func TestUnsupportedSortIsReported(t *testing.T) {
 		busReset()
 		buf := busCapture(t)
 
-		absItemFilter(busCtx("sort=media.metadata.fileBirthtime"))
+		absItemFilter(busCtx("sort=media.metadata.fileBirthtime"), audience.Everything)
 		// Age the limiter past the window rather than sleeping a minute.
 		absUnsupportedSortLastWarn.Store(absUnsupportedSortLastWarn.Load() - absUnsupportedSortWarnEvery - 1)
-		absItemFilter(busCtx("sort=media.metadata.fileBirthtime"))
+		absItemFilter(busCtx("sort=media.metadata.fileBirthtime"), audience.Everything)
 
 		if n := strings.Count(buf.String(), "no field for"); n != 2 {
 			t.Errorf("got %d warnings, want 2 — the limiter did not reopen, which is "+
@@ -192,7 +193,7 @@ func TestUnsupportedSortLimiterIsConcurrencySafe(t *testing.T) {
 			defer wg.Done()
 			ready.Done()
 			<-start // every goroutine is parked here before any of them runs
-			absItemFilter(ctxs[i])
+			absItemFilter(ctxs[i], audience.Everything)
 		}(i)
 	}
 	ready.Wait()
@@ -215,7 +216,7 @@ func TestUnsupportedSortLogValueIsTruncated(t *testing.T) {
 	buf := busCapture(t)
 
 	long := strings.Repeat("z", absSortRawLogMax*4)
-	absItemFilter(busCtx("sort=" + long))
+	absItemFilter(busCtx("sort="+long), audience.Everything)
 
 	got := buf.String()
 	if !strings.Contains(got, "truncated") {
@@ -241,7 +242,7 @@ func TestUnindexedSortLogValueIsTruncated(t *testing.T) {
 	// absSortField takes the LAST dotted segment, so a long prefix maps to a
 	// real field while leaving raw enormous.
 	long := strings.Repeat("z", absSortRawLogMax*4)
-	f := absItemFilter(busCtx("sort=" + long + ".duration"))
+	f := absItemFilter(busCtx("sort="+long+".duration"), audience.Everything)
 	if f.SortBy != "duration" {
 		t.Fatalf("fixture needs a MAPPED field to reach warnUnindexedSort; got SortBy=%q", f.SortBy)
 	}

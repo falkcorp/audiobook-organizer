@@ -58,6 +58,10 @@ type audibleProduct struct {
 	IssueDate     string          `json:"issue_date"`
 	ReleaseDate   string          `json:"release_date"`
 	FormatType    string          `json:"format_type"`
+	// IsAdultProduct is Audible's adult-content flag (product_attrs). A
+	// pointer: absent means not reported, which must not read as "not
+	// explicit".
+	IsAdultProduct *bool `json:"is_adult_product"`
 	// PublisherSummary is the full description (HTML). MerchandisingSummary
 	// is Audible's one- or two-sentence store teaser, used only as a fallback.
 	// Both arrive under the product_desc response group.
@@ -307,6 +311,10 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	case "unabridged":
 		unabridged := false
 		meta.Abridged = &unabridged
+	}
+	if p.IsAdultProduct != nil {
+		explicit := *p.IsAdultProduct
+		meta.Explicit = &explicit
 	}
 	if p.Subtitle != "" {
 		meta.Subtitle = p.Subtitle

@@ -695,6 +695,7 @@ func newSearchCandidate(r metadata.BookMetadata, source string, score float64, b
 		ASIN:                    r.ASIN,
 		Genre:                   r.Genre,
 		Abridged:                r.Abridged,
+		Explicit:                r.Explicit,
 		Subtitle:                r.Subtitle,
 		PageCount:               r.PageCount,
 		SeriesSecondary:         r.SeriesSecondary,

@@ -32,6 +32,7 @@ export const METADATA_APPLY_FIELDS = [
   'genre',
   'subtitle',
   'abridged',
+  'explicit',
   'page_count',
   'duration_sec',
 ] as const;
@@ -55,6 +56,7 @@ export const METADATA_APPLY_FIELD_LABELS: Record<MetadataApplyField, string> = {
   genre: 'Genre',
   subtitle: 'Subtitle',
   abridged: 'Abridged',
+  explicit: 'Explicit',
   page_count: 'Page Count',
   duration_sec: 'Runtime',
 };
@@ -85,6 +87,13 @@ export function candidateApplyFieldValue(
       v = candidate.abridged === undefined || candidate.abridged === null
         ? undefined
         : candidate.abridged
+          ? 'Yes'
+          : 'No';
+      break;
+    case 'explicit':
+      v = candidate.explicit === undefined || candidate.explicit === null
+        ? undefined
+        : candidate.explicit
           ? 'Yes'
           : 'No';
       break;

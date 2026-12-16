@@ -33,14 +33,14 @@ import (
 
 // fullMeta sets every BookMetadata member an apply can write.
 func fullMeta() metadata.BookMetadata {
-	abridged := true
+	abridged, explicit := true, true
 	return metadata.BookMetadata{
 		Title: "New Title", Author: "New Author", Authors: []string{"New Author"}, Narrator: "New Narrator",
 		Description: "A description", Publisher: "New Pub", PublishYear: 2020,
 		ISBN: "9780000000002", ISBN10: "0000000002", ISBN13: "9780000000002",
 		ASIN: "B00TEST123", CoverURL: "https://covers.example.test/c.jpg",
 		Language: "en", Genre: "Fantasy", Series: "The Series", SeriesPosition: "3",
-		DurationSec: 36000, Abridged: &abridged, Subtitle: "A Subtitle", PageCount: 320,
+		DurationSec: 36000, Abridged: &abridged, Explicit: &explicit, Subtitle: "A Subtitle", PageCount: 320,
 		SeriesSecondary: "Other Series", SeriesSecondaryPosition: "2",
 		PublishYearIsAudiobookRelease: true,
 	}
@@ -176,7 +176,7 @@ func candidateFrom(m metadata.BookMetadata) MetadataCandidate {
 		SeriesPosition: m.SeriesPosition, Year: m.PublishYear, Publisher: m.Publisher,
 		ISBN: m.ISBN, ISBN10: m.ISBN10, ISBN13: m.ISBN13, ASIN: m.ASIN, Genre: m.Genre,
 		CoverURL: m.CoverURL, Description: m.Description, Language: m.Language,
-		Abridged: m.Abridged, Subtitle: m.Subtitle, PageCount: m.PageCount,
+		Abridged: m.Abridged, Explicit: m.Explicit, Subtitle: m.Subtitle, PageCount: m.PageCount,
 		SeriesSecondary: m.SeriesSecondary, SeriesSecondaryPosition: m.SeriesSecondaryPosition,
 		DurationSec: m.DurationSec, Source: "Audible",
 	}
@@ -260,7 +260,7 @@ var columnProvenance = map[string]string{
 	"Publisher": "publisher", "Language": "language",
 	"AudiobookReleaseYear": "audiobook_release_year", "PrintYear": "print_year",
 	"ISBN10": "isbn10", "ISBN13": "isbn13", "ASIN": "asin",
-	"Description": "description", "Genre": "genre", "Abridged": "abridged",
+	"Description": "description", "Genre": "genre", "Abridged": "abridged", "Explicit": "explicit",
 	"Subtitle": "subtitle", "PageCount": "page_count",
 	"SeriesSecondary": "series_secondary", "SeriesSecondaryPosition": "series_secondary_position",
 	"AudibleRuntimeMin": "audible_runtime_min", "SeriesID": "series_name",

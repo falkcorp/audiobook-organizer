@@ -97,7 +97,7 @@ type clientSortKey struct {
 func (h *Handler) clientSortedItems(c *gin.Context, key string, p pageParams, resp *itemsPageResponse) {
 	// Title order is the base: stable sorting below keeps it as the tie-break
 	// and as the order of the books that have no value for the key.
-	base := absItemFilterBase()
+	base := absItemFilterBase(h.audienceOf(c))
 	base.SortBy = "title"
 	summaries, err := h.visibleBookSummaries(base)
 	if err != nil {

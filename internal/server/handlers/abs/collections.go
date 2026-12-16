@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -325,7 +326,7 @@ func (h *Handler) UpdateCollection(c *gin.Context) {
 		}
 		// Omitting a stored member is refused (409), never silently kept or
 		// blindly removed; see database.MemberListOmitted.
-		visible, verr := h.visibleMembers(c.Request.Context(), col.BookIDs)
+		visible, verr := h.visibleMembers(c.Request.Context(), h.audienceOf(c), col.BookIDs)
 		if verr != nil {
 			respondError(c, http.StatusServiceUnavailable, "could not read collection members; nothing was changed, retry")
 			return
@@ -721,7 +722,7 @@ func (h *Handler) collectionsPageBooks(
 		return out
 	}
 
-	views, err := h.memberViews(ctx, ids)
+	views, err := h.memberViews(ctx, h.audienceOf(c), ids)
 	if err != nil {
 		out.gone = ctx.Err() != nil
 		return out
@@ -790,14 +791,25 @@ func (h *Handler) respondCollection(c *gin.Context, col *database.Collection) {
 //
 // One unbuildable book must not hide the rest: if the batched build fails, it
 // falls back to building each book on its own and drops only the failures.
-func (h *Handler) memberViews(ctx context.Context, ids []string) (map[string]itemView, error) {
+//
+// A member aud may not see (internal/audience) is absent too, so it is never
+// rendered, and a whole-list update by that viewer keeps it rather than
+// demanding or deleting it: it rides through the no-loss merge like any other
+// hidden member.
+func (h *Handler) memberViews(ctx context.Context, aud audience.Audience, ids []string) (map[string]itemView, error) {
 	out := make(map[string]itemView, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	books, err := h.library.GetBooksByIDs(ids)
+	all, err := h.library.GetBooksByIDs(ids)
 	if err != nil {
 		return nil, err
+	}
+	books := all[:0:0]
+	for i := range all {
+		if aud.Allows(&all[i]) {
+			books = append(books, all[i])
+		}
 	}
 	views, err := h.loadItemViews(ctx, books)
 	if err != nil {
@@ -818,9 +830,9 @@ func (h *Handler) memberViews(ctx context.Context, ids []string) (map[string]ite
 // them: canonical (survivor) ids, in order, deduplicated, restricted to members
 // memberViews can build. Hidden members are not in it; a whole-list update is
 // checked against THIS set and hidden members ride through the no-loss merge.
-func (h *Handler) visibleMembers(ctx context.Context, stored []string) ([]string, error) {
+func (h *Handler) visibleMembers(ctx context.Context, aud audience.Audience, stored []string) ([]string, error) {
 	canon := h.canonicalMembers(stored)
-	views, err := h.memberViews(ctx, canon)
+	views, err := h.memberViews(ctx, aud, canon)
 	if err != nil {
 		return nil, err
 	}

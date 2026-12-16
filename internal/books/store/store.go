@@ -233,6 +233,18 @@ type Book struct {
 	SeriesPositionRaw       *string `json:"series_position_raw,omitempty"`       // raw series position incl. decimals
 	SeriesSecondary         *string `json:"series_secondary,omitempty"`          // secondary series name (Audnexus)
 	SeriesSecondaryPosition *string `json:"series_secondary_position,omitempty"` // secondary series position
+	// Audience controls: who besides the library owner may see this book.
+	//
+	// Explicit is the adult-content flag: Audible's is_adult_product on a
+	// metadata fetch, or the owner's choice. nil = never reported, which reads
+	// as not explicit. ExplicitSetBy is ExplicitSetByOwner once the owner set
+	// it by hand; a fetch never overwrites an owner's choice.
+	//
+	// HiddenFromOthers hides the book from every user who cannot manage users,
+	// whatever their explicit-content preference. See internal/audience.
+	Explicit         *bool  `json:"explicit,omitempty"`
+	ExplicitSetBy    string `json:"explicit_set_by,omitempty"`
+	HiddenFromOthers bool   `json:"hidden_from_others,omitempty"`
 	// External provider IDs
 	OpenLibraryID *string `json:"open_library_id,omitempty"`
 	HardcoverID   *string `json:"hardcover_id,omitempty"`

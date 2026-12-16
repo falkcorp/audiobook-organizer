@@ -186,7 +186,7 @@ func (h *Handler) UpdatePlaylist(c *gin.Context) {
 			// the raw stored list: a hidden member (deleted book) would
 			// otherwise make every reorder 409 forever. Hidden members are
 			// kept by the no-loss merge below.
-			visible, verr := h.visibleMembers(c.Request.Context(), pl.BookIDs)
+			visible, verr := h.visibleMembers(c.Request.Context(), h.audienceOf(c), pl.BookIDs)
 			if verr != nil {
 				return http.StatusServiceUnavailable, "could not read playlist members; nothing was changed, retry"
 			}

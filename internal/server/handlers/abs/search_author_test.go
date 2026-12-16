@@ -170,6 +170,10 @@ func TestSearch_RepeatWithinTTLIsCached(t *testing.T) {
 // was 4.8s of every 7.5s search.
 func TestSearch_GenresComeFromFilterData(t *testing.T) {
 	h, seed, tok := newBrowseHarness(t)
+	// The owner: only the owner's /filterdata build counts genres with the
+	// whole-library scan this test counts; every other audience counts its own
+	// visible books (internal/audience).
+	grantOwner(t, h, "u1")
 	search(t, h, tok, "odyssey")
 	search(t, h, tok, "another")
 	if got := seed.lib.genreScanCalls(); got != 1 {

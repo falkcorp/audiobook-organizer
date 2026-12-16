@@ -400,6 +400,12 @@ func (f *fakeLibrary) matchesFilter(b *database.Book, sum database.BookSummary, 
 	if fl.ExcludeQuarantined && b.QuarantinedAt != nil {
 		return false
 	}
+	if fl.ExcludeHiddenFromOthers && b.HiddenFromOthers {
+		return false
+	}
+	if fl.ExcludeExplicit && b.Explicit != nil && *b.Explicit {
+		return false
+	}
 	// Predicate is applied with the other row predicates, BEFORE ordering and
 	// paging, exactly as memdb_summaries.go and bookMatchesSummaryFilter do.
 	if fl.Predicate != nil && !fl.Predicate(b) {

@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -356,6 +357,9 @@ type Options struct {
 	// store change generation instead of only by its TTL. nil keeps the
 	// direct search.
 	SearchResults *searchcache.Cache
+	// Prefs reads each user's explicit-content opt-in (audience.ShowsExplicit).
+	// Nil reads every user as not opted in: the narrow default.
+	Prefs audience.PrefReader
 
 	// CoverRoot is config.AppConfig.RootDir — the library root that
 	// metadata.CoverPathForBook resolves covers under, and the base for the relative
@@ -483,8 +487,8 @@ type Handler struct {
 	// together or not at all, so a drill-down can never be answered from a different
 	// build than the tile whose count the user just read.
 	authorsCacheMu sync.Mutex
-	authorsCache   *contributorIndex
-	authorsCacheAt time.Time
+	authorsCache   [audience.Count]*contributorIndex
+	authorsCacheAt [audience.Count]time.Time
 
 	// 🔴 THE TTL ALONE IS NOT ENOUGH — it bounds how OFTEN the index is rebuilt,
 	// not how MANY rebuilds run at once. contributorsCached deliberately builds
@@ -516,8 +520,8 @@ type Handler struct {
 	// would freeze the library, not merely slow the endpoint. Same reasoning,
 	// and the same shape, as the author cache above.
 	seriesBooksCacheMu sync.Mutex
-	seriesBooksCache   map[int]seriesBooksBuilt
-	seriesBooksCacheAt time.Time
+	seriesBooksCache   [audience.Count]map[int]seriesBooksBuilt
+	seriesBooksCacheAt [audience.Count]time.Time
 	// seriesBooksSF coalesces concurrent rebuilds (a request that found no
 	// grouping, or the background refresh behind an expired one) onto one pass.
 	seriesBooksSF singleflight.Group
@@ -528,17 +532,22 @@ type Handler struct {
 	// walking the whole library. Same TTL + single-flight shape as the series
 	// grouping above.
 	attrIndexMu sync.Mutex
-	attrIndex   *visibleAttrIndex
-	attrIndexAt time.Time
+	attrIndex   [audience.Count]*visibleAttrIndex
+	attrIndexAt [audience.Count]time.Time
 	// attrIndexGen is the library generation the index was built at.
-	attrIndexGen uint64
+	attrIndexGen [audience.Count]uint64
 	attrIndexSF  singleflight.Group
 
 	// One background refresher per cache: an expired build is served while its
 	// refresher rebuilds it (cache_refresh.go).
-	contributorsRefresh cacheRefresher
-	filterDataRefresh   cacheRefresher
-	seriesBooksRefresh  cacheRefresher
+	//
+	// Every library-wide cache here is an array indexed by audience.Audience:
+	// the owner, a user who opted into explicit content, and everyone else see
+	// different books (internal/audience), so each builds its own view. Three
+	// audiences, never one per user, so the caches stay bounded.
+	contributorsRefresh [audience.Count]cacheRefresher
+	filterDataRefresh   [audience.Count]cacheRefresher
+	seriesBooksRefresh  [audience.Count]cacheRefresher
 
 	// filterDataCache holds the whole /filterdata document.
 	//
@@ -556,8 +565,8 @@ type Handler struct {
 	// the eight lists are published together or not at all. Readers only ever
 	// serialize it, never mutate it.
 	filterDataMu       sync.Mutex
-	filterDataCache    *filterDataResponse
-	filterDataCachedAt time.Time
+	filterDataCache    [audience.Count]*filterDataResponse
+	filterDataCachedAt [audience.Count]time.Time
 	filterDataSF       singleflight.Group
 
 	// searchCache holds finished /search documents per (library, query).
@@ -572,6 +581,8 @@ type Handler struct {
 	searchCacheMu sync.Mutex
 	searchCache   map[string]searchCacheEntry
 	searchSF      singleflight.Group
+	// prefs is Options.Prefs.
+	prefs audience.PrefReader
 	// bookSearch is Options.SearchResults.
 	bookSearch *searchcache.Cache
 
@@ -621,6 +632,7 @@ func New(o Options) (*Handler, error) {
 		collections:             o.Collections,
 		collectionViewerMembers: o.CollectionViewerMembers,
 		bookSearch:              o.SearchResults,
+		prefs:                   o.Prefs,
 		progress:                o.Progress,
 		bookmarks:               o.Bookmarks,
 		aliasUses:               o.AliasUses,

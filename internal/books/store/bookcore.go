@@ -58,6 +58,10 @@ type BookCore struct {
 	SeriesPositionRaw       *string `json:"series_position_raw,omitempty"`
 	SeriesSecondary         *string `json:"series_secondary,omitempty"`
 	SeriesSecondaryPosition *string `json:"series_secondary_position,omitempty"`
+	// Audience controls — mirrored verbatim from Book (light fields).
+	Explicit         *bool  `json:"explicit,omitempty"`
+	ExplicitSetBy    string `json:"explicit_set_by,omitempty"`
+	HiddenFromOthers bool   `json:"hidden_from_others,omitempty"`
 	// External provider IDs
 	OpenLibraryID *string `json:"open_library_id,omitempty"`
 	HardcoverID   *string `json:"hardcover_id,omitempty"`
@@ -222,6 +226,9 @@ func (b *Book) Core() BookCore {
 		SeriesPositionRaw:        b.SeriesPositionRaw,
 		SeriesSecondary:          b.SeriesSecondary,
 		SeriesSecondaryPosition:  b.SeriesSecondaryPosition,
+		Explicit:                 b.Explicit,
+		ExplicitSetBy:            b.ExplicitSetBy,
+		HiddenFromOthers:         b.HiddenFromOthers,
 		OpenLibraryID:            b.OpenLibraryID,
 		HardcoverID:              b.HardcoverID,
 		GoogleBooksID:            b.GoogleBooksID,
@@ -347,6 +354,9 @@ func (c *BookCore) ToBook() Book {
 		SeriesPositionRaw:        c.SeriesPositionRaw,
 		SeriesSecondary:          c.SeriesSecondary,
 		SeriesSecondaryPosition:  c.SeriesSecondaryPosition,
+		Explicit:                 c.Explicit,
+		ExplicitSetBy:            c.ExplicitSetBy,
+		HiddenFromOthers:         c.HiddenFromOthers,
 		OpenLibraryID:            c.OpenLibraryID,
 		HardcoverID:              c.HardcoverID,
 		GoogleBooksID:            c.GoogleBooksID,

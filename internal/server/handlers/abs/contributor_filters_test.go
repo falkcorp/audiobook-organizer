@@ -335,6 +335,10 @@ func TestFilterData_DegradedServesTheLastGoodDocument(t *testing.T) {
 // nothing else in this package ever runs filterDataCached from two goroutines.
 func TestFilterData_ConcurrentColdCallersBuildOnce(t *testing.T) {
 	w := newWriteHarness(t)
+	// The owner: only the owner's /filterdata build counts genres with the
+	// whole-library scan this test counts; every other audience counts its own
+	// visible books (internal/audience).
+	grantOwner(t, w.harness, w.userID)
 	seedContributors(t, w)
 
 	release := w.seed.lib.holdFilterDataBuilds()
@@ -380,6 +384,10 @@ func TestFilterData_ConcurrentColdCallersBuildOnce(t *testing.T) {
 // document with the INDEX's build time is what actually makes them agree.
 func TestFilterData_ExpiresWithTheIndexItWasBuiltFrom(t *testing.T) {
 	w := newWriteHarness(t)
+	// The owner: only the owner's /filterdata build counts genres with the
+	// whole-library scan this test counts; every other audience counts its own
+	// visible books (internal/audience).
+	grantOwner(t, w.harness, w.userID)
 	seedContributors(t, w)
 
 	base := time.Now()
@@ -420,6 +428,10 @@ func TestFilterData_ExpiresWithTheIndexItWasBuiltFrom(t *testing.T) {
 // runs behind it; only a handler with no document at all may wait.
 func TestFilterData_ExpiredDocumentServedWithoutWaitingForRebuild(t *testing.T) {
 	w := newWriteHarness(t)
+	// The owner: only the owner's /filterdata build counts genres with the
+	// whole-library scan this test counts; every other audience counts its own
+	// visible books (internal/audience).
+	grantOwner(t, w.harness, w.userID)
 	seedContributors(t, w)
 
 	base := time.Now()
