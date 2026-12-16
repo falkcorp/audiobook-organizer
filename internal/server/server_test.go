@@ -41,7 +41,7 @@ import (
 // newTestServer is NewServer for tests. It registers a t.Cleanup that releases
 // what NewServer opened on its own and nothing else will close
 // (releaseUnstarted, ReleaseUnstarted's body, run even when the test ran
-// StartHook). The teardown was added when NewServer's container opened the
+// StartHook). The teardown was added when NewServer's service container opened the
 // SQLite activity store (removed 2026-10-19), whose WAL checkpointer
 // goroutine only Close stopped: every test server leaked one, and its late
 // WARN landed in whatever slog.Default the test running at that moment had

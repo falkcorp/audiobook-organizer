@@ -64,8 +64,8 @@ const defaultSnapshot = "tools/cmd/sdkguard/internal-deps.txt"
 const modulePrefix = "github.com/falkcorp/audiobook-organizer/internal/"
 
 // allowedRoots lists the internal/ packages pkg/plugin/sdk may import DIRECTLY.
-// These are the SDK's intentional backplane: the type-alias targets and the
-// service registry that plugin authors are documented to reach through.
+// These are the SDK's intentional backplane: the type-alias targets plugin
+// authors are documented to reach through.
 //
 // Adding an entry here widens the SDK's own contract. Do not add one to silence
 // a failure — a direct import that is not on this list is the tool working.
@@ -75,7 +75,6 @@ var allowedRoots = map[string]bool{
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry": true,
 	"github.com/falkcorp/audiobook-organizer/internal/auth":                true,
 	"github.com/falkcorp/audiobook-organizer/internal/books/store":         true,
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry":     true,
 }
 
 // defaultHeader is written when the snapshot file does not yet exist.

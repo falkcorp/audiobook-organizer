@@ -54,7 +54,6 @@
   "internal/server/handlers": 284,
   "internal/server/handlers/abs": 108,
   "internal/server/handlers/opaccess": 244,
-  "internal/serviceregistry": 59,
   "internal/telemetrypolicy": 69,
   "internal/transcribe": 146,
   "internal/undo": 229,

@@ -1,12 +1,11 @@
 // file: internal/plugins/metafetch/register.go
 // guid: 7a2f9c1d-4e63-4b80-9c15-6d0e1f2a3b40
 
-// Service registry registration for the metafetch plugin (INIT-3-T1): a
-// ServiceDefs func whose ServiceDef's Build returns the constructed *Plugin (or
-// a typed-nil when a required dependency is unavailable). The server wires the
-// ASIN backfill queue to core runs (WireASINBackfillQueue); HEAD's PostInit,
-// which registered op-defs with HEAD's registry and enqueued through it, went
-// at the tasks flip (F5-18 step 4b).
+// The metafetch plugin's server wiring. NewServer builds the plugin with New
+// over its store and metafetch service and wires the ASIN backfill queue to
+// core runs (WireASINBackfillQueue); HEAD's PostInit, which registered op-defs
+// with HEAD's registry and enqueued through it, went at the tasks flip (F5-18
+// step 4b).
 
 package metafetch
 
@@ -18,28 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
-
-// ServiceDefs returns this package's service definitions for the composition
-// root's one explicit list (06 §6.11.1 step 3).
-func ServiceDefs() []serviceregistry.ServiceDef {
-	return []serviceregistry.ServiceDef{
-		{
-			Name:   "metafetchplugin",
-			Needs:  []string{serviceregistry.KeyStore, serviceregistry.KeyMetaFetch},
-			Groups: []string{"plugins"},
-			Build: func(c *serviceregistry.Container) (any, error) {
-				store := serviceregistry.Get[pluginStore](c, serviceregistry.KeyStore)
-				mfs, _ := serviceregistry.TryGet[*metafetch.Service](c, serviceregistry.KeyMetaFetch)
-				if store == nil || mfs == nil {
-					return (*Plugin)(nil), nil
-				}
-				return New(store, mfs), nil
-			},
-		},
-	}
-}
 
 var registerLog = logger.New("metafetch.plugin")
 
@@ -78,15 +56,11 @@ func ASINBackfillParams(bookIDs []string) json.RawMessage {
 // ASINBackfillKind is the native kind the queue starts.
 const ASINBackfillKind = asinBackfillKind
 
-// Shutdown reaches the queue only through Container.Stop's Stopper check.
-var _ serviceregistry.Stopper = (*Plugin)(nil)
-
-// Stop stops the backfill queue on container shutdown. It is a backstop:
-// the server stops the queue itself before draining the op registry
-// (Server.stopASINBackfillQueue), because Container.Stop runs after the
-// registry is already shut down. Queue.Stop is idempotent, so the second
-// call is a no-op. Safe on a nil plugin (Build returns a typed nil when deps
-// are missing).
+// Stop stops the backfill queue when the server stops its services. It is a
+// backstop: the server stops the queue itself before draining the op registry
+// (Server.stopASINBackfillQueue), because the services stop after the registry
+// is already shut down. Queue.Stop is idempotent, so the second call is a
+// no-op. Safe on a nil plugin.
 func (p *Plugin) Stop(_ context.Context) error {
 	if p == nil || p.mfs == nil {
 		return nil

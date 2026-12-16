@@ -4,7 +4,6 @@
 package activity
 
 import (
-	"context"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -13,11 +12,9 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
-// buildActivityStore runs the real activitystore Build for a config naming
-// backend, against an in-memory Pebble activity store.
+// buildActivityStore runs OpenStore's checks for a config naming backend, against an in-memory Pebble activity store.
 func buildActivityStore(t *testing.T, backend string) (any, error) {
 	t.Helper()
 	db, err := pebble.Open("test.pebble", &pebble.Options{FS: vfs.NewMem()})
@@ -29,20 +26,11 @@ func buildActivityStore(t *testing.T, backend string) (any, error) {
 		DatabasePath:    t.TempDir(),
 		ActivityBackend: backend,
 	}
-	// Only the activitystore def: the others would need a built store too.
-	var storeDefs []serviceregistry.ServiceDef
-	for _, d := range ServiceDefs() {
-		if d.Name == serviceregistry.KeyActivityStore {
-			storeDefs = append(storeDefs, d)
-		}
-	}
-	c := serviceregistry.NewContainerFrom(storeDefs...).
-		Override(serviceregistry.KeyConfig, cfg).
-		Override("pebble-activitystore", pas)
-	if err := c.Build(context.Background()); err != nil {
+	got, err := checkedStore(cfg, pas)
+	if err != nil {
 		return nil, err
 	}
-	return serviceregistry.Get[any](c, serviceregistry.KeyActivityStore), nil
+	return got, nil
 }
 
 // TestActivityStore_PebbleIsTheOnlyBackend: an unset value (a config that

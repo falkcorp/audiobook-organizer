@@ -64,7 +64,7 @@ type AIScanStore struct {
 	//
 	// Like applyMu and stateMu it only serializes callers sharing this
 	// *AIScanStore. Production builds exactly one per process (the
-	// "aiscanstore" service in internal/server/registry_wire.go).
+	// AI scan store internal/server/services.go builds).
 	idMu sync.Mutex
 	// createMu makes "is a scan running?" and "create a scan" one decision for
 	// CreateScanIfNoneActive, and makes every other creation (CreateScanTagged,

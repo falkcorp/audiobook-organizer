@@ -30,7 +30,7 @@ import (
 // (POST /api/v1/operations/v2 {def_id:"library.transcode"} -> TriggerOperationV2
 // -> EnqueueOp) ends in; it does not go through the HTTP handler, the
 // defPermissionsHeld check, or the production registry hooks
-// (registry_wire.go). It replaces the old internal/transcode integration test
+// (services.go). It replaces the old internal/transcode integration test
 // that re-implemented the op inline against the deleted v1 queue.
 //
 // The two cases pin the version-primary hand-off, which depends on the op

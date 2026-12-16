@@ -185,12 +185,12 @@ func TestWithoutFinishedPostListen(t *testing.T) {
 	open := make(chan struct{})
 	closed := make(chan struct{})
 	close(closed)
-	in := func() []string { return []string{"container", postListenAbandoned, "plugins"} }
+	in := func() []string { return []string{"services", postListenAbandoned, "plugins"} }
 
 	var idle namedWaitGroup
 	require.Equal(t, in(), withoutFinishedPostListen(in(), open, &idle),
 		"a start still running stays reported")
-	require.Equal(t, []string{"container", "plugins"}, withoutFinishedPostListen(in(), closed, &idle),
+	require.Equal(t, []string{"services", "plugins"}, withoutFinishedPostListen(in(), closed, &idle),
 		"a start that finished, with no bgWG goroutine left, is dropped, and only it")
 	require.Empty(t, withoutFinishedPostListen(nil, closed, &idle))
 
@@ -201,7 +201,7 @@ func TestWithoutFinishedPostListen(t *testing.T) {
 		"a start that finished but left a bgWG goroutine running stays reported: the bgWG wait it bypassed has not finished")
 	close(release)
 	busy.Wait()
-	require.Equal(t, []string{"container", "plugins"}, withoutFinishedPostListen(in(), closed, &busy),
+	require.Equal(t, []string{"services", "plugins"}, withoutFinishedPostListen(in(), closed, &busy),
 		"dropped once that goroutine has ended")
 }
 

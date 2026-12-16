@@ -11,7 +11,7 @@ import (
 )
 
 // opRunContextDecorator builds the context every operation Run receives. It is
-// installed via Registry.SetRunContextDecorator in registry_wire.go, and it is
+// installed via Registry.SetRunContextDecorator in services.go, and it is
 // the ONLY place where an operation's ID and its run context meet — the
 // registry deliberately does not import internal/logger or the plugin packages
 // (SDKGUARD-VIOLATION #1795), so anything that needs the op ID in-band has to

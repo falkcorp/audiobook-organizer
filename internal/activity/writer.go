@@ -134,7 +134,7 @@ func (w *Writer) SetSkipSources(sources ...string) {
 }
 
 // Start launches the background drain goroutine. Call once before writing.
-// Implements the Starter interface for serviceregistry.
+// NewServer starts it with the services it builds (internal/server/services.go).
 func (w *Writer) Start(ctx context.Context) error {
 	w.logBatchPath()
 	w.wg.Add(1)
@@ -406,7 +406,7 @@ func (w *Writer) Chan() <-chan database.ActivityEntry {
 
 // Stop marks the writer as closed, signals the drain goroutine to finish,
 // and waits for it to flush all remaining entries. Safe to call multiple times.
-// Implements the Stopper interface for serviceregistry.
+// Server.StopHook stops it with the services NewServer built (internal/server/services.go).
 func (w *Writer) Stop(ctx context.Context) error {
 	w.batcher.Close()
 	w.closed.Store(true)

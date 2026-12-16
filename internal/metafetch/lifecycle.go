@@ -1,76 +1,58 @@
 // file: internal/metafetch/lifecycle.go
-
-// Lifecycle methods on *metafetch.Service that the serviceregistry
-// container picks up via interface satisfaction. PostInit wires the
-// service's dependencies (dedup engine, scorers, activity service) by
-// pulling them from the container. Replaces the inline SetX block that
-// lived in NewServer's AI cluster region.
+// guid: 2c269a2a-6b58-4ce0-a78e-55fc48ea30e3
 
 package metafetch
 
 import (
-	"context"
 	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
-// PostInit wires metafetch's optional dependencies into the service.
-// Each dep is TryGet'd — if absent (config-gated services that built to
-// nil), the corresponding Set call is skipped. The service degrades
-// gracefully: scoring tiers + dedup hooks just don't fire.
-//
-// Replaces inline SetX calls from NewServer's pre-W7 AI block.
-// Specifically:
-//
-//   - SetDedupEngine   (W4 dedup, config-gated)
-//   - SetMetadataScorer (W4 metadatascorer, config-gated)
-//   - SetMetadataLLMScorer (W4 metadatallmscorer, config-gated)
-//   - SetActivityService (W2 activity, DatabasePath-gated)
-//
-// Several other SetX calls (SetSafeWriteDeps)
-// still live inline in NewServer because they depend
-// on server-local state (olService, protectedPathCache) that isn't in
-// the container yet. Those move when their underlying services migrate.
-func (mfs *Service) PostInit(ctx context.Context, c *serviceregistry.Container) error {
+// Deps are the metafetch service's optional dependencies, built by NewServer
+// after the service itself. A nil field leaves its feature off: the scoring
+// tiers, the dedup hooks or the activity records just don't fire.
+type Deps struct {
+	// DedupEngine is config-gated (no AI layer, no embedding store).
+	DedupEngine *dedup.Engine
+	// Scorer is the embedding tier, gated on metadata_scoring.embedding_enabled.
+	Scorer *aicall.EmbeddingScorer
+	// LLMScorer is the rerank tier, present whenever books has an AI layer; the
+	// per-search use_rerank flag and MetadataLLMScoringEnabled gate whether it
+	// fires.
+	LLMScorer *aicall.LLMScorer
+	// Activity is present when a DatabasePath is set.
+	Activity *activity.Service
+	// OpenLibrary is the OL dump service.
+	OpenLibrary *OpenLibraryService
+}
+
+// Wire hands the service its optional dependencies. Safe on a nil service.
+func (mfs *Service) Wire(d Deps) {
 	if mfs == nil {
-		return nil
+		return
 	}
-
-	// Dedup engine wiring — engine is config-gated, may be nil
-	if engine, ok := serviceregistry.TryGet[*dedup.Engine](c, "dedup"); ok && engine != nil {
-		mfs.SetDedupEngine(engine)
-		slog.Info("PostInit SetDedupEngine wired")
+	if d.DedupEngine != nil {
+		mfs.SetDedupEngine(d.DedupEngine)
+		slog.Info("metafetch: dedup engine wired")
 	}
-
-	// Embedding scorer — config-gated on MetadataEmbeddingScoringEnabled
-	if scorer, ok := serviceregistry.TryGet[*aicall.EmbeddingScorer](c, "metadatascorer"); ok && scorer != nil {
-		mfs.SetMetadataScorer(scorer)
+	if d.Scorer != nil {
+		mfs.SetMetadataScorer(d.Scorer)
 		slog.Info("Metadata candidate scoring embedding tier enabled")
 	}
-
-	// LLM rerank scorer — wired unconditionally when llmparser is
-	// available; the per-search use_rerank flag + MetadataLLMScoringEnabled
-	// config gate whether it actually fires.
-	if scorer, ok := serviceregistry.TryGet[*aicall.LLMScorer](c, "metadatallmscorer"); ok && scorer != nil {
-		mfs.SetMetadataLLMScorer(scorer)
+	if d.LLMScorer != nil {
+		mfs.SetMetadataLLMScorer(d.LLMScorer)
 	}
-
-	// Activity service — DatabasePath-gated
-	if svc, ok := serviceregistry.TryGet[*activity.Service](c, "activity"); ok && svc != nil {
-		mfs.SetActivityService(svc)
+	if d.Activity != nil {
+		mfs.SetActivityService(d.Activity)
 	}
-
-	// OL dump store — local-first lookups. olservice opens the store
-	// lazily on first EnsureStore, and reopens it after a delete, so what is
-	// wired is the service's live-store accessor, not a store: lookups go to
-	// whichever store is open when they run, and to the network while none is.
-	if ol, ok := serviceregistry.TryGet[*OpenLibraryService](c, "olservice"); ok && ol != nil {
-		mfs.wireOpenLibrary(ol)
+	// OL dump store — local-first lookups. olservice opens the store lazily on
+	// first EnsureStore, and reopens it after a delete, so what is wired is the
+	// service's live-store accessor, not a store: lookups go to whichever store
+	// is open when they run, and to the network while none is.
+	if d.OpenLibrary != nil {
+		mfs.wireOpenLibrary(d.OpenLibrary)
 	}
-
-	return nil
 }
