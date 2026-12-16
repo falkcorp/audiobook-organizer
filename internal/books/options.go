@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
+	"github.com/falkcorp/mediacore/ui"
 )
 
 // ABO's identity on core (03 §3.6, 05-metrics §2): the app ID, the metric
@@ -77,6 +78,10 @@ type ServeInputs struct {
 	// LogOut is the stream the log pipeline prints to, beside the file when
 	// there is one; nil is os.Stdout, where HEAD's lines went.
 	LogOut io.Writer
+	// UI is the embedded web UI (main's UIBundle, 07 §7.6.3): the kernel's
+	// ui.Handler serves it as the "/" owner. The zero Bundle (a build without
+	// embed_frontend) gets core's placeholder page at "/".
+	UI ui.Bundle
 }
 
 // Options is ABO's app.Options for release R1 (06 §6.4.10, 05-config
@@ -164,6 +169,8 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		StorageStateFiles:     StateFiles(dbPath),
 		FromRelease:           in.FromRelease,
 		ArchivePrefix:         archivePrefix,
+		UI:                    in.UI,
+		UIOptions:             m.uiOptions(),
 	}
 	// The kernel's tasks switch rides books' one predicate, so core's kinds and
 	// books' registrations cannot be on apart (tasks_flip.go).

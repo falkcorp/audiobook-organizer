@@ -161,6 +161,11 @@ type narratorEntry struct {
 
 // Server represents the HTTP server
 type Server struct {
+	// cfRecovery is the Cloudflare service-token page recovery the routes
+	// setup built (nil func without Cloudflare Access); UIPageMiddleware
+	// reads it. A pointer so books can read it from the UI handler while the
+	// server is still being set up.
+	cfRecovery atomic.Pointer[func(http.Handler) http.Handler]
 	// identity is non-nil only on a server built to run under core identity
 	// (WithIdentity); every adopted auth site reads it, or the request's bound
 	// copy, and takes HEAD's path when it is nil.

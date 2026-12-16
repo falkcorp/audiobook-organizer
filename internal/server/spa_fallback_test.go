@@ -144,29 +144,6 @@ func TestSocketIOHandshakeIs404(t *testing.T) {
 	}
 }
 
-// The method rule: the SPA shell is served to GET/HEAD only. A POST or DELETE
-// that matched no route is a 404, which also makes POST /login/ (a slash miss
-// of the ABS login route) a 404 while GET /login/ stays the SPA page.
-func TestSPAWillNotServe(t *testing.T) {
-	cases := []struct {
-		method, target string
-		want           bool
-	}{
-		{http.MethodGet, "/library", false},
-		{http.MethodHead, "/library", false},
-		{http.MethodGet, "/login/", false},
-		{http.MethodPost, "/login/", true},
-		{http.MethodPost, "/library", true},
-		{http.MethodDelete, "/library", true},
-		{http.MethodGet, "/ping/", true},
-		{http.MethodGet, "/PING", true},
-	}
-	for _, tc := range cases {
-		req := httptest.NewRequest(tc.method, tc.target, nil)
-		require.Equal(t, tc.want, spaWillNotServe(req), "%s %s", tc.method, tc.target)
-	}
-}
-
 // End to end: with redirects off, a slash/case miss of a server route is a 404
 // and never the SPA shell, and the normalised path is not dispatched.
 func TestSlashAndCaseMissesOfServerRoutesAre404(t *testing.T) {

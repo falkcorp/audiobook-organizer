@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/ui"
 	"github.com/spf13/cobra"
 )
 
@@ -264,7 +265,7 @@ var serveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return runApp(cmd.Context(), books.ServeInputs{Server: cfg, Telemetry: telemetryCfg, FromRelease: fromRelease, Boot: boot})
+		return runApp(cmd.Context(), books.ServeInputs{Server: cfg, Telemetry: telemetryCfg, FromRelease: fromRelease, Boot: boot, UI: uiBundle})
 	},
 }
 
@@ -275,6 +276,14 @@ var fromRelease string
 // SetFromRelease records the pre-freeze release's tag. Called from main before
 // Execute, like SetVersion.
 func SetFromRelease(tag string) { fromRelease = tag }
+
+// uiBundle is the embedded web UI main hands over (SetUIBundle); serve passes
+// it to books as ServeInputs.UI. The zero Bundle is an API-only build.
+var uiBundle ui.Bundle
+
+// SetUIBundle records the embedded web UI (main's UIBundle) for serve.
+// Called from main before Execute.
+func SetUIBundle(b ui.Bundle) { uiBundle = b }
 
 // SetVersion sets the version string on the root command.
 // Called from main before Execute so --version and the version command work.

@@ -72,11 +72,9 @@ func with(base map[string]string, kv ...string) map[string]string {
 
 func runBounce(t *testing.T, r bounceReq) (*httptest.ResponseRecorder, bool) {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
 	reached := false
-	router.Use(cfaccess.CFServiceTokenRecovery(cfaccess.NewCFServiceTokenBouncer(bounceTestVerifier(), KeyPresented), bounceEligible))
-	router.NoRoute(func(c *gin.Context) { reached = true; c.String(http.StatusOK, "spa") })
+	router := cfaccess.CFServiceTokenRecovery(cfaccess.NewCFServiceTokenBouncer(bounceTestVerifier(), KeyPresented), bounceEligible)(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached = true; _, _ = w.Write([]byte("spa")) }))
 	method := r.method
 	if method == "" {
 		method = http.MethodGet
@@ -275,10 +273,8 @@ func TestCFServiceTokenRecovery_UntouchedRequests(t *testing.T) {
 }
 
 func TestCFServiceTokenRecovery_NilBouncerIsPassThrough(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	router.Use(cfaccess.CFServiceTokenRecovery(cfaccess.NewCFServiceTokenBouncer(nil, KeyPresented), bounceEligible))
-	router.NoRoute(func(c *gin.Context) { c.String(http.StatusOK, "spa") })
+	router := cfaccess.CFServiceTokenRecovery(cfaccess.NewCFServiceTokenBouncer(nil, KeyPresented), bounceEligible)(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("spa")) }))
 	req := httptest.NewRequest(http.MethodGet, "/library", nil)
 	for k, v := range with(navHeaders, "Cf-Access-Jwt-Assertion", bounceSvcHeader) {
 		req.Header.Set(k, v)
@@ -362,12 +358,11 @@ func TestInspect_ReportsSkipForMissingSecFetch(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodGet, "/library", nil)
+			req := httptest.NewRequest(http.MethodGet, "/library", nil)
 			for k, v := range tc.headers {
-				c.Request.Header.Set(k, v)
+				req.Header.Set(k, v)
 			}
-			ins := b.Inspect(c)
+			ins := b.Inspect(req)
 			if ins.SkippedNoSecFetch != tc.want || ins.Kind != cfaccess.CFNavSkip {
 				t.Fatalf("got kind=%v skipped=%v, want skip with skipped=%v", ins.Kind, ins.SkippedNoSecFetch, tc.want)
 			}

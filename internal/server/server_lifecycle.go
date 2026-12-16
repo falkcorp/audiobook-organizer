@@ -2845,11 +2845,6 @@ func (s *Server) setupRoutes() error {
 	s.router.GET(healthAliasAPI, s.healthAliasHandler(healthAliasAPI))
 	s.router.GET(healthAliasAPIV1, s.healthAliasHandler(healthAliasAPIV1))
 
-	// Content-Security-Policy violation reports (csp.go points the policy here).
-	// Unauthenticated, rate limited and size capped (csp_report.go); registered
-	// before the /api/* redirect below so it keeps its /api/v1 path.
-	s.router.POST(cspReportPath, defaultCSPReporter.handle)
-
 	// GET /api/events (hub A's SSE) is gone: the stream is core's
 	// /api/core/v1/events (F6-03), mounted by the kernel's router, so this engine
 	// registers no route for it.
@@ -3191,11 +3186,12 @@ func (s *Server) setupRoutes() error {
 		s.wireOpsV3Routes(protectedV3)
 	}
 
-	// Serve static files (React frontend)
-	// Implementation is in static_embed.go or static_nonembed.go depending on build tags
-	// cfRecoveryMW (nil without Cloudflare Access) runs on the SPA page fallback:
-	// the one place browser page navigations are served. See cf_recovery.go.
-	s.setupStaticFiles(cfRecoveryMW)
+	// An unmatched path under one of the mount's prefixes is a JSON 404. The
+	// web UI is not served here: since the F9 shell flip the kernel's
+	// ui.Handler owns "/" and every page path (app.Options.UI), and Cloudflare
+	// service-token recovery runs there on page loads (UIPageMiddleware).
+	s.router.NoRoute(func(c *gin.Context) { httputil.RespondWithNotFound(c, "endpoint", "") })
+	s.cfRecovery.Store(&cfRecoveryMW)
 	return nil
 }
 

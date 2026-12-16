@@ -5,7 +5,6 @@ package server
 
 import (
 	"bytes"
-	"embed"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -65,8 +64,6 @@ func TestServerHelpers(t *testing.T) {
 	if cachedLibrary != librarySize || cachedImport != importSize {
 		t.Fatalf("expected cached sizes to match, got %d/%d", cachedLibrary, cachedImport)
 	}
-
-	SetEmbeddedFS(embed.FS{})
 }
 
 // TestSoftDeleteEndpoints drives the soft-delete list, purge and restore
