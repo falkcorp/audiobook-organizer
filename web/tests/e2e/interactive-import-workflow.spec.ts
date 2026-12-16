@@ -182,9 +182,10 @@ test.describe('Phase 2: Interactive Import Workflow', () => {
     await page.goto(paths.home);
     await page.waitForLoadState('networkidle');
 
-    // THEN: Dashboard title is visible
+    // THEN: the shell's Home page is up. ABO's Dashboard is Home's widgets since F9-03, and
+    // Home's page heading is the app's display name (shellPages.tsx HomePage).
     await expect(
-      page.getByRole('heading', { name: /Dashboard/i }).first()
+      page.getByRole('heading', { level: 1, name: 'Audiobook Organizer' })
     ).toBeVisible({ timeout: 5000 });
 
     // AND: Application is fully loaded and responsive

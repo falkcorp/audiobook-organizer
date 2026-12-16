@@ -12,6 +12,7 @@ import {
   demoScreenshot,
 } from './utils/demo-helpers';
 import { paths } from './utils/paths';
+import { settingsPanelLink } from './utils/settingsPanels';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -365,13 +366,13 @@ test.describe('Full End-to-End Demo Workflow', () => {
 
       await demoScreenshot(page, 15, 'settings_page', DEMO_ARTIFACTS_DIR);
 
-      // Click iTunes Import tab
-      const itunesTab = page.getByRole('tab', { name: /itunes/i }).first();
-      if (await itunesTab.isVisible().catch(() => false)) {
+      // Open the iTunes Import panel from the Settings page's panel list
+      const itunesPanel = settingsPanelLink(page, 'itunes');
+      if (await itunesPanel.isVisible().catch(() => false)) {
         await humanMove(page, 320, 150, 25);
         await page.waitForTimeout(600);
-        await itunesTab.click();
-        console.log('✓ Opened iTunes Import tab');
+        await itunesPanel.click();
+        console.log('✓ Opened iTunes Import panel');
         await page.waitForTimeout(2000);
       }
 

@@ -4,6 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupMockApi, type MockIntegrationInstance } from './utils/test-helpers';
 import { paths, settingsPath, urlEndsWith } from './utils/paths';
+import { openSettingsPanel, settingsPanelLink } from './utils/settingsPanels';
 
 const openSettings = async (
   page: Page,
@@ -21,7 +22,7 @@ test.describe('AI Key Persistence', () => {
     });
 
     // Navigate to Metadata tab
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
 
     // Enable AI parsing and set key
     await page.getByLabel('Enable AI-powered filename parsing').click();
@@ -34,7 +35,7 @@ test.describe('AI Key Persistence', () => {
     // Reload and verify persistence
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
 
     // After reload, the config mock returns the updated state (enable_ai_parsing=true)
     // The AI parsing checkbox should still be checked
@@ -46,7 +47,7 @@ test.describe('AI Key Persistence', () => {
       config: { openai_api_key: '', enable_ai_parsing: false },
     });
 
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page.getByLabel('Enable AI-powered filename parsing').click();
     await page.getByLabel('OpenAI API Key').fill('sk-test1234');
     await page.getByRole('button', { name: 'Save Settings' }).click();
@@ -67,7 +68,7 @@ test.describe('AI Key Persistence', () => {
       },
     });
 
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
 
     // AI parsing should be checked
     await expect(page.getByLabel('Enable AI-powered filename parsing')).toBeChecked();
@@ -78,7 +79,7 @@ test.describe('AI Key Persistence', () => {
       config: { openai_api_key: '', enable_ai_parsing: false },
     });
 
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page.getByLabel('Enable AI-powered filename parsing').click();
     await page.getByLabel('OpenAI API Key').fill('sk-test1234');
     await page.getByRole('button', { name: 'Test Connection' }).click();
@@ -92,7 +93,7 @@ test.describe('AI Key Persistence', () => {
       failures: { openaiTest: 401 },
     });
 
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
     await page.getByLabel('Enable AI-powered filename parsing').click();
     await page.getByLabel('OpenAI API Key').fill('sk-invalidkey1234567890abcdef');
     await page.getByRole('button', { name: 'Test Connection' }).click();
@@ -127,7 +128,7 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
   test('lists the ai instances with their endpoint fields', async ({ page }) => {
     await openSettings(page, { integrations: { ai: [ollama] } });
 
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
     const card = page.getByTestId('ai-backend-ollama');
     await expect(card).toBeVisible();
     await expect(card.getByLabel('Base URL')).toHaveValue('http://192.168.0.20:11434/v1');
@@ -138,7 +139,7 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
   test('saves an edited endpoint through the instance, and it persists on reload', async ({ page }) => {
     await openSettings(page, { integrations: { ai: [ollama] } });
 
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
     const card = page.getByTestId('ai-backend-ollama');
     await card.getByLabel('Embedding model').fill('bge-m3');
     const put = page.waitForRequest(
@@ -151,7 +152,7 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
 
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
     await expect(
       page.getByTestId('ai-backend-ollama').getByLabel('Embedding model')
     ).toHaveValue('bge-m3');
@@ -173,7 +174,7 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
       },
     });
 
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
     await page.getByRole('button', { name: 'Test Connection' }).click();
 
     await expect(page.getByText('Not pulled')).toBeVisible();
@@ -188,20 +189,16 @@ test.describe('AI Backends (TASK-11, ai integration instances since F7-09)', () 
 // Since F9-03 the shell's Settings page lists the panels and each books panel is its own
 // address, /settings/books.<id>; ABO's tab strip, its ?tab= and its #slug links are gone.
 test.describe('Settings Panel Persistence', () => {
-  const panelLink = (page: Page, label: string) =>
-    page.getByRole('list', { name: 'Settings panels' }).getByRole('link', { name: new RegExp(`^${label}\\b`) });
-
   test('keeps the chosen panel in the URL across a reload', async ({ page }) => {
     await openSettings(page);
 
-    await panelLink(page, 'Metadata').click();
-    await expect(page).toHaveURL(urlEndsWith(settingsPath('metadata')));
+    await openSettingsPanel(page, 'metadata');
 
     await page.reload();
     await page.waitForLoadState('networkidle');
 
     await expect(page).toHaveURL(urlEndsWith(settingsPath('metadata')));
-    await expect(panelLink(page, 'Metadata')).toHaveClass(/Mui-selected/);
+    await expect(settingsPanelLink(page, 'metadata')).toHaveClass(/Mui-selected/);
   });
 
   test('the Security panel address opens the Security panel', async ({ page }) => {
@@ -209,7 +206,7 @@ test.describe('Settings Panel Persistence', () => {
     await page.goto(settingsPath('security'));
     await page.waitForLoadState('networkidle');
 
-    await expect(panelLink(page, 'Security')).toHaveClass(/Mui-selected/);
+    await expect(settingsPanelLink(page, 'security')).toHaveClass(/Mui-selected/);
   });
 });
 
@@ -218,7 +215,7 @@ test.describe('Open Library Dump Upload', () => {
     await openSettings(page);
 
     // Navigate to the Metadata tab (OL dumps section is there)
-    await page.getByRole('tab', { name: 'Metadata' }).click();
+    await openSettingsPanel(page, 'metadata');
 
     // Look for Open Library section - it may be in a different tab
     // Check if there's an OL dumps section visible

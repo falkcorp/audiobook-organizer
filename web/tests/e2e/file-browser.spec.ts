@@ -7,6 +7,7 @@ import {
   signedInAdminAuth,
 } from './utils/test-helpers';
 import { paths } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 // Since the F7-09 flip the picker lists over core's GET
 // /api/core/v1/library/browse (web/src/services/libraryBrowse.ts): "/" lists
@@ -189,7 +190,7 @@ test.describe('File Browser', () => {
     await page.waitForLoadState('networkidle');
 
     // Act — import paths moved onto a dedicated "Paths" tab in Settings.
-    await page.getByRole('tab', { name: 'Paths' }).click();
+    await openSettingsPanel(page, 'paths');
     await page.getByRole('button', { name: 'Add Import Path' }).click();
     await page
       .getByRole('button', { name: 'Browse Server Filesystem' })

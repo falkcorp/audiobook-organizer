@@ -3,7 +3,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import { setupPhase2Interactive, signedInAdminAuth } from './utils/test-helpers';
-import { paths } from './utils/paths';
+import { settingsPath } from './utils/paths';
 
 // Core's archive list (GET /api/core/v1/backups): one archive this install
 // made by hand, and one legacy archive a schedule made before the F8-04a flip.
@@ -41,8 +41,8 @@ const openBackupSettings = async (
     failures,
     auth: signedInAdminAuth(),
   });
-  // Now navigate to settings
-  await page.goto(paths.settings);
+  // Backups are on the books Library panel of the shell's Settings page.
+  await page.goto(settingsPath('library'));
   await page.waitForLoadState('domcontentloaded');
   // Wait for the page to settle and API calls to complete
   await page.waitForLoadState('networkidle');
