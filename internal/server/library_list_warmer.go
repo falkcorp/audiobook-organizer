@@ -23,10 +23,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 )
 
 // liveHeapMetric is the runtime/metrics sample the warmer guards read: the
@@ -721,7 +723,7 @@ func (s *Server) runEager(ctx context.Context, eagerQueries []qry, env heapGuard
 		// taken afterwards would publish this already-stale response under
 		// the new generation as if it were fresh.
 		raw := buildListCacheRawQuery(q.limit, q.offset, q.filters)
-		cacheKey := s.libraryGeneration().Key("list:", raw)
+		cacheKey := s.libraryGeneration().Key("list:", audiobookshandler.ListCacheRaw(audience.Everything, raw))
 		resp, err := s.buildAudiobookListResponse(ctx, q.limit, q.offset, "", nil, nil, q.filters, false)
 		if err != nil {
 			res.misses++
@@ -958,7 +960,7 @@ func (s *Server) runTrickle(backlog []qry, env trickleEnv) {
 		// somewhere no reader can reach — whereas recomputing would publish it
 		// under the new generation as if it were fresh.
 		raw := buildListCacheRawQuery(q.limit, q.offset, q.filters)
-		cacheKey := s.libraryGeneration().Key("list:", raw)
+		cacheKey := s.libraryGeneration().Key("list:", audiobookshandler.ListCacheRaw(audience.Everything, raw))
 		if len(q.filters.PerUserFilters) == 0 {
 			if _, ok := s.listCache.Get(cacheKey); ok {
 				continue

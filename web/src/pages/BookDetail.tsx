@@ -31,6 +31,7 @@ import { formatBytes } from '../components/bookdetail/bookDetailUtils';
 import { BookDetailHeader } from '../components/bookdetail/BookDetailHeader';
 import { BookDetailStatusAlerts } from '../components/bookdetail/BookDetailStatusAlerts';
 import { BookDetailActions } from '../components/bookdetail/BookDetailActions';
+import { BookAudienceControls } from '../components/bookdetail/BookAudienceControls';
 import { BookDetailInfoTab } from '../components/bookdetail/BookDetailInfoTab';
 import { BookDetailFilesTab } from '../components/bookdetail/BookDetailFilesTab';
 import {
@@ -1219,6 +1220,8 @@ export const BookDetail = () => {
         onOpenPurgeDialog={() => setPurgeDialogOpen(true)}
         onQuarantine={handleQuarantine}
       />
+
+      <BookAudienceControls book={book} onChanged={() => void loadBook()} />
 
       <BookDetailActions
         book={book}

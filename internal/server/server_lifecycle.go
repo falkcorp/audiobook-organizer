@@ -2902,7 +2902,7 @@ func (s *Server) setupRoutes() error {
 	}
 	{
 		protected := api.Group("")
-		protected.Use(authMiddleware)
+		protected.Use(authMiddleware, s.audienceMiddleware())
 
 		s.wireHandlers(api, authMiddleware, protected, oauthH)
 		s.wireFingerprintWorkerRoutes(api, authMiddleware)

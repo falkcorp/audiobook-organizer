@@ -185,7 +185,7 @@ func (svc *AudiobookService) identCounterCount(f ListFilters) (n int, ok bool, e
 	if f.IsPrimaryVersion == nil || !*f.IsPrimaryVersion || !f.ExcludeQuarantined ||
 		f.LibraryState != "" || f.Tag != "" || len(f.Tags) > 0 || len(f.PerUserFilters) > 0 ||
 		f.FingerprintStatus != "" || f.CoveragePercentMin != nil || f.CoveragePercentMax != nil ||
-		f.RestrictToIDs != nil {
+		f.RestrictToIDs != nil || f.ExcludeHiddenFromOthers || f.ExcludeExplicit {
 		return 0, false, nil
 	}
 	states, err := identWantedStates(f.FieldFilters)

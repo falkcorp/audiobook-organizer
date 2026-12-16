@@ -1150,6 +1150,9 @@ func (svc *AudiobookService) buildBookSummaryFilterWithLookupCount(f ListFilters
 		RestrictToIDs:      restrictIDs,
 		MarkedForDeletion:  markedForDeletion,
 		Predicate:          predicate,
+
+		ExcludeHiddenFromOthers: f.ExcludeHiddenFromOthers,
+		ExcludeExplicit:         f.ExcludeExplicit,
 	}
 	// Hand the store the sort whenever it can honor it, not just for title.
 	// The store chooses the page from the ORDERED match set; we cannot, because
