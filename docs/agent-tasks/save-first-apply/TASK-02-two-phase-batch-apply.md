@@ -45,6 +45,12 @@ phase 1 applied. Both phases run inside the same job, under the same scan stand-
 7. Cancel: phase 2 is skipped on cancel; books saved but not written keep `needs_writeback`
    (TASK-01) for the sweep (TASK-04). Log that.
 
+8. The review lane (PR #5395) re-reads its list when the apply op's poll settles, so with one
+   job it only refreshes after phase 2. Report the end of phase 1 as a distinct progress
+   message ("saved N of M; writing files for K") and, in TASK-03's toast and the lane, treat
+   that message as "saved": refresh the list then, not at the end of the files. Don't split
+   phase 2 into a separate job to get this: the scan must stay held across both phases.
+
 ## Acceptance
 - Test: with write_back on and a fake service, every gate-passing book's DB apply happens before
   any file work; file work runs once per applied book; refused books get none.
