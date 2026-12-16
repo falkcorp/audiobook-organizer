@@ -41,12 +41,10 @@ const booksLevelStepVersion = database.LegacyCap + 3
 // StandaloneSpec is books' storage spec for the openers that plan no manifest
 // (the op-runner child's store, the restore stager's verify of an archive): the
 // R1 spec with the level step and the level the serve boot raises the store to
-// (flipShape) and books' upgrade floor. Without it those opens refuse a
-// flipped store as written by a newer build.
+// (flipShape); base carries books' upgrade floor (database.BooksSpec). Without
+// it those opens refuse a flipped store as written by a newer build.
 func StandaloneSpec(base storage.Spec) storage.Spec {
-	spec := flipShape().Spec(base)
-	spec.UpgradeFloor = booksUpgradeFloor()
-	return spec
+	return flipShape().Spec(base)
 }
 
 // StandaloneOptions is o with the flip's storage declarations added for an open
@@ -78,8 +76,8 @@ func FastExitModule() module.Module {
 // listing's, opens no store).
 func (m *booksModule) declaresFlip() bool { return m.dbPath != "" }
 
-// storageSpec is books' storage declaration: the R1 spec and books' upgrade
-// floor, plus the level steps, their level and the retired claims when the
+// storageSpec is books' storage declaration: the R1 spec (books' upgrade floor
+// included), plus the level steps, their level and the retired claims when the
 // flip is declared (flipShape). The level steps are appended after the
 // observed ones: they write nothing, so they must not run the HNSW observer.
 func (m *booksModule) storageSpec() storage.Spec {
@@ -88,7 +86,6 @@ func (m *booksModule) storageSpec() storage.Spec {
 		spec = flipShape().Spec(spec)
 	}
 	spec.Migrations = append(spec.Migrations, database.ObserveMigrations(slices.Clone(m.nextSteps), m.beforeMigration)...)
-	spec.UpgradeFloor = booksUpgradeFloor()
 	if derivedIndexesOn() {
 		// Books' derived indexes (derived_flip.go): the full-text index, the
 		// memdb and the two vector backends.

@@ -779,10 +779,9 @@ func TestPebbleFormatVersion_UpgradesExisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create old-format DB: %v", err)
 	}
+	// Empty: books' upgrade floor refuses a store whose first core open finds
+	// rows already there, so the format ratchet is checked on an install.
 	oldVersion := db.FormatMajorVersion()
-	if err := db.Set([]byte("quick_query_cache:test"), []byte("value"), pebble.Sync); err != nil {
-		t.Fatalf("Failed to write test key: %v", err)
-	}
 	db.Close()
 
 	// Reopen via NewPebbleStore — should upgrade to FormatNewest
@@ -798,16 +797,6 @@ func TestPebbleFormatVersion_UpgradesExisting(t *testing.T) {
 	}
 	if newVersion != pebble.FormatNewest {
 		t.Errorf("Expected FormatNewest (%s), got %s", pebble.FormatNewest, newVersion)
-	}
-
-	// Verify data survived the upgrade
-	val, closer, err := store.db.Get([]byte("quick_query_cache:test"))
-	if err != nil {
-		t.Fatalf("Data lost after format upgrade: %v", err)
-	}
-	defer closer.Close()
-	if string(val) != "value" {
-		t.Errorf("Expected 'value', got %q", string(val))
 	}
 }
 

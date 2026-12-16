@@ -61,7 +61,6 @@ type Spec struct {
 	Claims            []Claim                // legacy claims; books in practice
 	Serialized        []string               // relative sub-prefixes of the keyspace that are Serialized; "" = the whole keyspace; every Set/Delete in them carries an Expect (R6-1)
 	Migrations        []Migration            // versioned, §5S.3.5
-	Legacy            []LegacyMigration      // books only, versions 1..LegacyCap, §5S.3.5
 	LegacyGuard       *LegacyGuardProjection // books only, §5S.3.7
 	UpgradeFloor      *UpgradeFloor          // §5S.3.5 (R2-4)
 	Derived           []DerivedIndex         // declarative part only; hooks and rebuild task via Registrar.DerivedIndex (§5S.3.9)
@@ -76,7 +75,7 @@ type Spec struct {
 // (c/storage/ks/core/auth/...), never by "core" alone (DATA2-29).
 type StepRef struct {
 	Owner         Owner
-	Version       int    // a versioned or books legacy step; or
+	Version       int    // a versioned step (or a version at or below an UpgradeFloor); or
 	DataMigration string // a storage/datamigrate ID
 }
 
@@ -127,17 +126,6 @@ type UpgradeFloor struct {
 	Version      int       // the minimum applied version
 	Requires     []StepRef // data migrations that must be done (R3: books' cutover steps, §5S.3.13)
 	InstallFirst string    // the tag of the release to install first (the R2 release's tag), named in the refusal
-}
-
-// LegacyMigration is books' existing step form, kept for versions
-// 1..LegacyCap only (DATA-8, DATA4-19). Up runs ABO's MigrationFunc through
-// the books repository layer over books' own LegacyRange r (§5S.3.4); its
-// store methods commit their own batches and allocate IDs with their own
-// Sync writes, so the step is NOT atomic.
-type LegacyMigration struct {
-	Version int
-	Name    string
-	Up      func(ctx context.Context, r LegacyRange) error
 }
 
 // AppliedStep is one applied step's bookkeeping record:

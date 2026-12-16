@@ -338,7 +338,10 @@ func TestWarmupWriteLoss_BufferOverflowDegradesLoudly(t *testing.T) {
 	defer func() { memPendingOpCap = prevCap }()
 
 	dir := t.TempDir()
-	// Seed raw keys: fast to write, slow to warm, so the window is wide.
+	// Seed raw keys: fast to write, slow to warm, so the window is wide. The
+	// store is installed first: books' upgrade floor refuses one whose first
+	// core open finds rows already there.
+	openAndClose(t, dir)
 	seedPebbleDir(t, vfs.Default, dir, 20000)
 
 	store, err := NewPebbleStore(dir)

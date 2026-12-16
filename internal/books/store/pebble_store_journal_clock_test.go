@@ -790,7 +790,7 @@ func TestJournalClock_AMalformedKeyFallsBackToTheRowScanAndIsRewritten(t *testin
 // Migrations, the list-index backfill among them.
 func openAtLegacyCap(t *testing.T, path string, dropBackfillKey bool) *PebbleStore {
 	t.Helper()
-	rewindToR0(t, path, LegacyCap, LegacyCap)
+	rewindToFloor(t, path)
 	if dropBackfillKey {
 		db := rawOpen(t, path, nil)
 		if err := db.Delete([]byte(opChangeByListBackfillKey), pebble.Sync); err != nil {

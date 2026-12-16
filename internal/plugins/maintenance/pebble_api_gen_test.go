@@ -7,8 +7,6 @@ package maintenance
 
 import (
 	context "context"
-	time "time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	cache "github.com/falkcorp/audiobook-organizer/internal/cache"
 	fingerprint "github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -19,9 +17,10 @@ import (
 	outbox "github.com/falkcorp/mediacore/outbox"
 	storage "github.com/falkcorp/mediacore/storage"
 	metric "go.opentelemetry.io/otel/metric"
+	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (799). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (798). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -53,7 +52,6 @@ type pebbleAPI interface {
 	BackfillABSSessionExpiry(now time.Time, floor func(createdAt time.Time) time.Time) (int, error)
 	BackfillBookAtPathIndex(ctx context.Context, progress database.BookAtPathProgress) (database.BookAtPathBackfillResult, error)
 	BackfillBookFileScanCache(dryRun bool) (*database.BackfillBookFileScanCacheResult, error)
-	BackfillDedupEntityIndexes() (database.CandidateIndexBackfill, database.LabelIndexBackfill, error)
 	BackfillOpChangeByBookIndex(ctx context.Context) (database.OpChangeByBookBackfillResult, error)
 	BackfillVersionGroupIndex() error
 	BatchCreateBookFiles(files []*database.BookFile) error

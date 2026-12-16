@@ -19,9 +19,10 @@ import (
 // Books' storage declaration (05-storage §5S.9.1-§5S.9.3).
 //
 // From release R1 core storage opens the one store, and books declares here
-// what core needs to run it: its claims (booksclaims.go), its HEAD-style
-// migrations 1..LegacyCap as LegacyMigrations, every later books step as a
-// versioned Migration numbered from LegacyCap+1, the version source that
+// what core needs to run it: its claims (booksclaims.go), its upgrade floor
+// (floor.go: R3 deleted HEAD's migrations 1..LegacyCap, which every store the
+// floor admits has applied), every books step as a versioned Migration
+// numbered from LegacyCap+1, the version source that
 // keeps HEAD's migration-version rows books' bookkeeping, and the legacy
 // guard projection that keeps HEAD's storage-format stamp, marker and
 // sidecar meaning what HEAD reads them as.
@@ -30,8 +31,7 @@ import (
 // per-batch state (see booksBookkeeping), and one store's boot must never
 // share it with another's.
 
-// BooksSpec is books' storage.Spec at release R1. Every migration step,
-// legacy or versioned, calls ran before it runs (nil: none), and an error
+// BooksSpec is books' storage.Spec. Every migration step calls ran before it runs (nil: none), and an error
 // from ran fails the step before it writes anything. An opener passes ran
 // to act before a step writes the store in this boot: the steps write
 // through their own step stores and batches, so nothing the opener's store
@@ -44,7 +44,7 @@ func BooksSpec(ran func() error) storage.Spec {
 	bk := &booksBookkeeping{}
 	return storage.Spec{
 		Claims:        BooksClaims(),
-		Legacy:        observeLegacySteps(booksLegacySteps(), ran),
+		UpgradeFloor:  BooksUpgradeFloor(),
 		Migrations:    ObserveMigrations(booksMigrations(), ran),
 		VersionSource: bk,
 		LegacyGuard: &storage.LegacyGuardProjection{
@@ -55,24 +55,6 @@ func BooksSpec(ran func() error) storage.Spec {
 			Stage:           bk.stageProjection,
 		},
 	}
-}
-
-// observeLegacySteps makes each step call ran before its Up, and fail with
-// its error (nil: as is).
-func observeLegacySteps(steps []storage.LegacyMigration, ran func() error) []storage.LegacyMigration {
-	if ran == nil {
-		return steps
-	}
-	for i := range steps {
-		up := steps[i].Up
-		steps[i].Up = func(ctx context.Context, r storage.LegacyRange) error {
-			if err := ran(); err != nil {
-				return err
-			}
-			return up(ctx, r)
-		}
-	}
-	return steps
 }
 
 // ObserveMigrations makes each step call ran before its Up, and fail with
@@ -98,37 +80,6 @@ func ObserveMigrations(steps []storage.Migration, ran func() error) []storage.Mi
 // store whose books level is raised projects legacyMaxFormat+1, which every
 // such release refuses.
 const legacyMaxFormat = 1
-
-// booksLegacySteps wraps HEAD's migrations 1..LegacyCap as core
-// LegacyMigrations. Each runs HEAD's MigrationFunc over a step store built on
-// the LegacyRange core hands the step (books' own claims, §5S.3.4): its store
-// methods commit their own batches, so a step is not atomic, which is why
-// every Up is idempotent (TestMigrationUpFunctionsAreIdempotent,
-// TestLegacyMigrationsReplayIdempotent).
-func booksLegacySteps() []storage.LegacyMigration {
-	out := make([]storage.LegacyMigration, 0, len(migrations))
-	for _, m := range migrations {
-		out = append(out, storage.LegacyMigration{Version: m.Version, Name: m.Description, Up: legacyStepUp(m)})
-	}
-	return out
-}
-
-// legacyStepUp runs one HEAD migration over the step's LegacyRange.
-func legacyStepUp(m Migration) func(ctx context.Context, r storage.LegacyRange) error {
-	return func(ctx context.Context, r storage.LegacyRange) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		s, err := newStepStore(r)
-		if err != nil {
-			return fmt.Errorf("migration %d: %w", m.Version, err)
-		}
-		if err := m.Up(s); err != nil {
-			return fmt.Errorf("migration %d failed: %w", m.Version, err)
-		}
-		return nil
-	}
-}
 
 // booksMigrations are books' versioned steps, numbered from LegacyCap+1
 // (DATA7-7): HEAD's two open-time data writers that §5S.9.3 makes books

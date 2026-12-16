@@ -116,16 +116,3 @@ func TestSweepHollowOperationsV2RemovesOnlyShells(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, n, "a second sweep must find nothing")
 }
-
-func TestMigration062SweepsHollowRowsAndIsIdempotent(t *testing.T) {
-	store, cleanup := setupPebbleTestDB(t)
-	defer cleanup()
-	p := store.(*PebbleStore)
-	seedHollowOpV2(t, p, "01HOLLOW00000000000000000000")
-
-	require.NoError(t, migration062Up(p))
-	rows, err := p.ListOperationsV2Since(time.Now().Add(-time.Hour), 100)
-	require.NoError(t, err)
-	require.Empty(t, rows)
-	require.NoError(t, migration062Up(p), "second run on a clean store")
-}

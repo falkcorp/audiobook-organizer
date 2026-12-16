@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
@@ -709,3 +710,6 @@ func TestReconcileOpsV3SkipsUndecodableKeepsGoing(t *testing.T) {
 		_ = closer.Close()
 	}
 }
+
+// idAt is a ULID minted at t, so runs sort by their queue time.
+func idAt(t time.Time) string { return ulid.MustNew(ulid.Timestamp(t), ulid.DefaultEntropy()).String() }
