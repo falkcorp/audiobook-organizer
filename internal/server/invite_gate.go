@@ -5,7 +5,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -339,10 +338,12 @@ var inviteLimitLog = logger.New("server.invite-rate-limit")
 const inviteRetryAfterSeconds = "60"
 
 // newInviteRateLimits builds the limiters on the clock now (time.Now in
-// production) and starts their idle sweepers on ctx. All seven layers share the
+// production) and hands each to start, which starts its idle sweeper: the
+// server defers that to its start hook (Server.deferSweeper), since NewServer
+// starts no goroutine (06 §6.4.1). All seven layers share the
 // one clock, so a refill, an idle sweep and a Retry-After are judged against the
 // same instant whichever layer is asked.
-func newInviteRateLimits(ctx context.Context, now func() time.Time) *inviteRateLimits {
+func newInviteRateLimits(start func(*servermiddleware.IPRateLimiter), now func() time.Time) *inviteRateLimits {
 	l := &inviteRateLimits{
 		perToken:          servermiddleware.NewIPRateLimiter(inviteTokenRatePerMinute, inviteTokenRateBurst),
 		perClient:         servermiddleware.NewIPRateLimiter(inviteAuthRatePerMinute, inviteAuthRateBurst),
@@ -364,7 +365,7 @@ func newInviteRateLimits(ctx context.Context, now func() time.Time) *inviteRateL
 		l.global,
 	} {
 		lim.UseClock(now)
-		lim.Start(ctx)
+		start(lim)
 	}
 	return l
 }

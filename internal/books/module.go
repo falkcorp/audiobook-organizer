@@ -360,13 +360,17 @@ func versionSegment(s string) bool {
 
 // Register builds books' store over its LegacyRange, runs HEAD's settings
 // boot over it, builds HEAD's server and records books' mount, auth method
-// and hooks (06 §6.11.1 step 2). The settings boot and the server are R1's
-// documented exception to Register's no-I/O rule (06 §6.4.1): NewServer
-// constructs HEAD's whole service container from the effective config, and
-// books has no other place to build the engine MountLegacy needs before P7.
-// The rows that split the server retire it (seams.d/R1-15.md,
-// seams.d/R1-23.md). Under Describe (no store: P2 to P4 skipped) books
-// declares nothing beyond its manifest.
+// and hooks (06 §6.11.1 step 2). It keeps 06 §6.4.1's side-effect rule: it
+// reads through the handles in Deps and builds in memory, but writes nothing
+// through the store, touches no file and starts no goroutine
+// (TestRegisterDoesNoIO). NewServer builds HEAD's services and gin engine in
+// memory, because the task definitions registered here at P6 are built over
+// those services; what they do on disk, on the network or on a goroutine
+// starts in books' start hooks: the HNSW clean-stop claim (hnswClaimHook),
+// the managed binaries, the rate-limiter sweepers, the file I/O pool and the
+// ops activity mirror (Server.StartHook, or the first job). Under Describe
+// (no store: P2 to P4 skipped) books declares nothing beyond its manifest and
+// the declarations that need no store (TestDescribeOverBooksDoesNoIO).
 func (m *booksModule) Register(r *module.Registrar) error {
 	m.registered.Add(1)
 	m.requestRestart = r.Deps().RequestRestart
@@ -463,29 +467,15 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if err := refuseUnmarkedStore(identityOn(), store); err != nil {
 		return errors.Join(err, store.Close())
 	}
-	// The HNSW clean-stop marker beside the store, before anything writes
-	// through it; the server's snapshot import asks the store for it. Here,
-	// not in Options: the kernel has opened the store and holds its lock, so
-	// no other process writes the rows or the marker between this take and
-	// this run's own writes (R1-15 round-9 review); a take before the open
-	// could miss the marker the store's last holder wrote as it let go, and
-	// leave it vouching on disk through this whole run. Prepare wrote only
-	// core's own keys; a books step that ran discarded the marker before it
-	// wrote (beforeMigration). A marker that may still vouch fails the
-	// boot, as it fails books' first migration step (R1-25 review S-1).
-	//
-	// The store is kept first, so Release closes it when the take or a
-	// later step refuses.
+	// The store is kept first, so Release closes it when a later step
+	// refuses. The HNSW clean-stop marker beside it is taken by the first of
+	// books' start hooks (hnswClaimHook), not here: Register touches no file
+	// (06 §6.4.1) and writes nothing through the store.
 	m.store.Store(store)
 	if derivedIndexesOn() {
 		// The memdb warmup is the derived memdb build's (derived_flip.go), not
 		// the repairs hook's.
 		store.DeferMemWarmupToBuild()
-	}
-	if m.dbPath != "" {
-		if err := store.ClaimHNSWCleanStop(m.dbPath, m.cleanStopVoid()); err != nil {
-			return fmt.Errorf("books: %w", err)
-		}
 	}
 	database.SetGlobalStore(store)
 	// The class-i readers (the library root, protected paths, mappings and the
@@ -521,9 +511,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// is running, that hook's own start window. Each startup step asks for
 	// time through it on the goroutine that runs the step, never from a
 	// timer: Startup.Run before every step books runs (stepCtx carries it,
-	// health.WithStepExtender), the service container before every
-	// service's Build, PostInit and Start, NewServer before the HNSW import,
-	// the repairs hook before each repair.
+	// health.WithStepExtender), NewServer before every service's build and
+	// PostInit and StartHook before services.Start, the repairs hook before
+	// each repair.
 	extendStart := r.Deps().ExtendStart
 	stepCtx := health.WithStepExtender(context.Background(), extendStart)
 	if err := bootSettings(stepCtx, m.startup); err != nil {
@@ -652,6 +642,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		return fmt.Errorf("books: legacy manifest: %w", err)
 	}
 
+	// The HNSW clean-stop claim, the first of books' start hooks, before
+	// anything this run does writes through the store.
+	r.Hook(m.hnswClaimHook(store))
 	// legacy-file-cleanup (R3-03), before the repairs and server hooks: HEAD's
 	// settings key and search index, which nothing reads since R3, deleted
 	// through the labelled state filesystem.
@@ -705,14 +698,15 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	cfg := m.serveConfig()
 	r.Hook(module.Hook{
 		Name: string(ID) + ".server",
-		// HEAD's start up to the listener (the op gates, the service
-		// container, the search index, the warmers); the kernel opens the
+		// HEAD's start up to the listener (the op gates, the sweepers and
+		// managed binaries, the services, the search index, the warmers);
+		// the kernel opens the
 		// listener after it (start step 7).
 		Start: func(ctx context.Context) error {
 			// HEAD ran this start under the unit's TimeoutStartSec (300 s),
 			// and the kernel's own window is core.lifecycle.start_timeout
 			// (60 s): ask for the step budget up front so the whole hook,
-			// the op gates and the service container included, is not cut
+			// the op gates and the services' start included, is not cut
 			// off sooner than HEAD's was. Later steps extend again.
 			extendStart("books server start")
 			// The steps of the server's start ask for time through
@@ -746,6 +740,36 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		})
 	}
 	return nil
+}
+
+// hnswClaimHook takes the HNSW clean-stop marker beside the store, as the
+// first of books' start hooks: before anything writes through the store (the
+// later hooks; Register writes nothing, TestRegisterDoesNoIO), and before the
+// server's snapshot import asks the store for it (books' derived hnsw index's
+// Load, Run step (3a)). Not in Options, and not before the kernel's open: the
+// kernel has opened the store and holds its lock, so no other process writes
+// the rows or the marker between this take and this run's own writes (R1-15
+// round-9 review); a take before the open could miss the marker the store's
+// last holder wrote as it let go, and leave it vouching on disk through this
+// whole run. Prepare wrote only core's own keys; a books step that ran
+// discarded the marker before it wrote (beforeMigration). A marker that may
+// still vouch fails the start, as it fails books' first migration step (R1-25
+// review S-1); the kernel then stops nothing of books', and Release closes
+// the store. Not in Register, which touches no file (06 §6.4.1).
+func (m *booksModule) hnswClaimHook(store *database.PebbleStore) module.Hook {
+	return module.Hook{
+		Name: string(ID) + ".hnsw-claim",
+		Start: func(context.Context) error {
+			if m.dbPath == "" {
+				return nil
+			}
+			if err := store.ClaimHNSWCleanStop(m.dbPath, m.cleanStopVoid()); err != nil {
+				return fmt.Errorf("books: %w", err)
+			}
+			return nil
+		},
+		Stop: func(context.Context) error { return nil },
+	}
 }
 
 // taskLogMirror subscribes the Activity Log's mirror of core run log lines

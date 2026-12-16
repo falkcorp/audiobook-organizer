@@ -727,7 +727,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// AI backend-mode status/pull-model handler (TASK-11, FE half of TASK-10's
 	// AIBackendConfig toggle). Reuses the same ToolRegistry/OllamaDaemon
 	// lifecycle as the tools handler above.
-	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon, aibackendshandler.WithAI(s.ai.Router, s.ai.Registry))
+	aiBackendsH := aibackendshandler.New(s.toolRegistry, s.ollamaDaemon.Load, aibackendshandler.WithAI(s.ai.Router, s.ai.Registry))
 
 	// Review-queue handler (PR-A1). The store is the wide database.Store, which
 	// embeds database.ReviewStore. s.Ops() returns the interface so a nil store

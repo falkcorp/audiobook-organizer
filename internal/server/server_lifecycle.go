@@ -638,6 +638,14 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 
 	s.externalURL = strings.TrimRight(cfg.ExternalURL, "/")
 
+	// What NewServer built but must not start or read from disk (06
+	// §6.4.1): the routes' rate-limiter sweepers, then the managed binaries,
+	// before the services start (the embed queue drains through the daemon).
+	for _, l := range s.sweepers {
+		l.Start(s.bgCtx)
+	}
+	s.resolveTools()
+
 	// With authority_evidence_enabled on, start the authority snapshot load
 	// now rather than on the first credit resolve, so a scan that starts
 	// right after boot already has the lists. A no-op with the flag off.
@@ -1250,9 +1258,9 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	}
 	// StopWhenIdle SIGKILLs the daemon when its context ends, so a context
 	// ending at this step's share bounds it (its own fallback is 10s).
-	if s.ollamaDaemon != nil {
+	if d := s.ollamaDaemon.Load(); d != nil {
 		octx, ocancel := context.WithTimeout(context.WithoutCancel(ctx), budgeted(ctx, 10*time.Second, time.Second))
-		if err := s.ollamaDaemon.StopWhenIdle(octx); err != nil {
+		if err := d.StopWhenIdle(octx); err != nil {
 			slog.Warn("ollama: stop failed", "err", err)
 		}
 		ocancel()
