@@ -10,10 +10,6 @@ import { expect, Page } from '@playwright/test';
  */
 export const HEALTH_URL = /^https?:\/\/[^/]+\/health(?:\?.*)?$/;
 import { BOOKS_PERMISSIONS } from '../../../src/generated/permissions';
-import { manifest as booksManifest } from '../../../src/modules/books/manifest.gen';
-import { SHELL_APP_ID } from '../../../src/shellAppId';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
   CORE_TASKS,
   coreRunBody,
@@ -24,6 +20,7 @@ import {
 } from './coreTasks';
 import { coreAuthMockInstalled } from './mockCoreAuth';
 import { mockCoreEvents } from './mockCoreEvents';
+import { mockServerModules } from './mockModules';
 
 // Re-export setup mode helpers for convenience
 export {
@@ -2531,42 +2528,4 @@ export async function setupLibraryWithBooks(
   options: Omit<MockApiOptions, 'books'> = {}
 ) {
   await setupMockApi(page, { ...options, books });
-}
-
-/**
- * The /api/core/v1/modules document for the books module, built from the generated
- * manifest the server declares and the shell package's version (the shell refuses a
- * server whose core version is not compatible with its own).
- */
-function mockServerModules() {
-  const shellPkg = JSON.parse(
-    readFileSync(
-      fileURLToPath(new URL('../../../../core/web/packages/shell/package.json', import.meta.url)),
-      'utf8'
-    )
-  ) as { version: string };
-  const m = booksManifest;
-  return {
-    core: { version: shellPkg.version },
-    app: { id: SHELL_APP_ID, display_name: 'Audiobook Organizer', version: '0.0.0', ui_build_id: '' },
-    restart_required: false,
-    modules: [
-      {
-        id: m.id,
-        version: m.version,
-        display_name: m.displayName,
-        ui: {
-          pages: [...m.pages],
-          nav: [...m.nav],
-          settings_panels: [...m.settingsPanels],
-          widgets: [...m.widgets],
-          banners: [...m.banners],
-          top_bar_items: [...m.topBarItems],
-          user_page: [...m.userPage],
-          activity_panes: [...m.activityPanes],
-          setup_steps: [...m.setupSteps],
-        },
-      },
-    ],
-  };
 }

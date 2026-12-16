@@ -40,6 +40,12 @@ export interface ConnectionHandlers {
   onError(status?: number): void;
   /** An opaque redirect: an SSO bounce (05-realtime §4.8 item 4). */
   onAuthRedirect(error: ApiAuthRedirectError): void;
+  /**
+   * The stream is down and a reconnect is scheduled: a failed request, a
+   * transport error, or a stream that ended (a clean end included). Not called
+   * after stop() or a revocation, which do not reconnect.
+   */
+  onDown(): void;
 }
 
 function reasonOf<T extends string>(data: unknown, allowed: readonly T[], fallback: T): T {
@@ -94,6 +100,7 @@ export class StreamConnection {
 
   private scheduleReconnect(minDelayMs: number): void {
     if (!this.running) return;
+    this.handlers.onDown();
     const delay = Math.max(backoffDelay(this.attempt, this.deps.random), minDelayMs);
     this.attempt++;
     this.timer = this.deps.setTimeout(() => {

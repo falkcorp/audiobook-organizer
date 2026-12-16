@@ -12,6 +12,7 @@ import {
 } from './utils/test-helpers';
 import { libraryPath, paths, settingsPath } from './utils/paths';
 import { BOOKS_PERMISSIONS } from '../../src/generated/permissions';
+import { mockShellModules } from './utils/mockModules';
 
 type ScanMockOptions = {
   scanBooks: Array<Record<string, unknown>>;
@@ -20,6 +21,8 @@ type ScanMockOptions = {
 };
 
 const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
+  // The fetch shim below falls through to the network for the shell's module list.
+  await mockShellModules(page);
   await page.addInitScript(({ scanBooks, scanError, scanErrors, permissions }) => {
     // Persist state across page navigations using sessionStorage
     const STORAGE_KEY = '__scanWorkflowState';

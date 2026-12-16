@@ -16,6 +16,7 @@ import {
   FakeLockManager,
   FakePage,
   frame,
+  openedFrame,
   recordingListener,
   resetFrame,
 } from '../src/realtime/testing-fakes';
@@ -98,6 +99,25 @@ describe('one stream per browser: Web Locks', () => {
     expect(b.rec.errors).toEqual([undefined]);
     expect(a.rec.errors).toEqual([undefined]);
     expect(b.server.calls).toHaveLength(0); // the leader retries; the follower stays quiet
+  });
+
+  it("the leader's link state reaches the follower: the connection chip agrees in every tab", async () => {
+    const env: Env = { locks: new FakeLockManager(), net: new FakeBroadcastNetwork() };
+    const a = tab('wayne-1', env);
+    const b = tab('wayne-2', env);
+    a.client.start();
+    b.client.start();
+    await settle();
+
+    a.stream().push(openedFrame());
+    await settle();
+    expect(a.rec.links).toEqual(['open']);
+    expect(b.rec.links).toEqual(['open']);
+
+    a.stream().fail();
+    await settle();
+    expect(a.rec.links).toEqual(['open', 'reconnecting']);
+    expect(b.rec.links).toEqual(['open', 'reconnecting']);
   });
 
   it('when the leader stops, the follower takes over from the last event it was relayed', async () => {

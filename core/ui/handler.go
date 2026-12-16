@@ -110,7 +110,9 @@ type policy struct {
 //   - hashed assets under /assets/: Cache-Control "public, max-age=31536000, immutable"
 //   - a missing /assets/* file, or any unmatched path whose last segment has a
 //     file extension: 404, never index.html (a stale tab's chunk 404 must not
-//     become a MIME error)
+//     become a MIME error). Paths under /settings/ are exempt: the shell's
+//     Settings page addresses a panel as /settings/<module>.<panel>, so its
+//     dot is a page path, not a file extension (a reload there was a 404)
 //   - a method other than GET/HEAD: 405 problem+json (05-http-api §4.10)
 //   - a NonSPA path (after normalisation): 404 problem+json, never HTML
 //   - any other existing regular file of the bundle's fsys (Vite's public/
@@ -184,12 +186,19 @@ func (h *handler) serve(w http.ResponseWriter, r *http.Request) string {
 	if h.serveFile(w, r, name, "no-cache") {
 		return kindAsset
 	}
-	if path.Ext(path.Base(p)) != "" {
+	if path.Ext(path.Base(p)) != "" && !dottedPagePath(p) {
 		httpapi.WriteError(w, r, &httpapi.Error{Status: http.StatusNotFound, Code: "not_found", Detail: "no such file"}, nil)
 		return kindAsset404
 	}
 	h.index.ServeHTTP(w, r)
 	return kindIndex
+}
+
+// dottedPagePath reports whether p is a shell page whose address carries a dot
+// by design: /settings/<module>.<panel> (shell routes.ts "settings/*",
+// shellPages.tsx SettingsPage). No bundle file lives under /settings/.
+func dottedPagePath(p string) bool {
+	return strings.HasPrefix(p, "/settings/")
 }
 
 // serveFile serves the regular file name of the bundle with cacheControl and
