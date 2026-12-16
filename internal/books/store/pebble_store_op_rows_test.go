@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
@@ -174,50 +173,9 @@ func TestOpRows_SurviveCompletionAndDieWithTheOperation(t *testing.T) {
 	}
 }
 
-// recordingDeleter records the ranges stageOpRowsDelete stages.
-type recordingDeleter struct{ ranges [][2]string }
-
-func (r *recordingDeleter) DeleteRange(start, end []byte, _ *pebble.WriteOptions) error {
-	r.ranges = append(r.ranges, [2]string{string(start), string(end)})
-	return nil
-}
-
-// TestStageOpRowsDelete: it stages exactly the ranges opv2RowFamilyPrefixes
-// names (so a family added there is swept and replaced with it), and refuses an
-// id a row set cannot be keyed by without staging anything: an empty one, and
-// one with the key separator, whose prefix delete would reach another
-// operation's rows.
-func TestStageOpRowsDelete(t *testing.T) {
-	var ok recordingDeleter
-	if err := stageOpRowsDelete(&ok, "01HZ"); err != nil {
-		t.Fatal(err)
-	}
-	want := opv2RowFamilyPrefixes("01HZ")
-	if len(ok.ranges) != len(want) || len(want) != 2 {
-		t.Fatalf("staged %d ranges, want the %d of opv2RowFamilyPrefixes (2)", len(ok.ranges), len(want))
-	}
-	for i, pfx := range want {
-		if ok.ranges[i] != [2]string{string(pfx), string(prefixEnd(pfx))} {
-			t.Errorf("range %d = %q, want %q..%q", i, ok.ranges[i], pfx, prefixEnd(pfx))
-		}
-	}
-	if string(want[0]) != "opv2:row:01HZ:" || string(want[1]) != "opv2:rowix:01HZ:" {
-		t.Errorf("row family prefixes = %q", want)
-	}
-
-	for _, id := range []string{"", "a:b", ":", "a:"} {
-		var bad recordingDeleter
-		if err := stageOpRowsDelete(&bad, id); err == nil {
-			t.Errorf("id %q accepted", id)
-		}
-		if len(bad.ranges) != 0 {
-			t.Errorf("id %q staged %v before refusing", id, bad.ranges)
-		}
-	}
-}
-
-// TestReplaceOpRowsPrefixRefusesSeparatorIDs: the same ids are refused where a row
-// set is written, so none can exist for the sweep to miss.
+// TestReplaceOpRowsPrefixRefusesSeparatorIDs: an id a row set cannot be keyed
+// by (an empty one, or one holding the key separator, whose prefix delete would
+// reach another operation's rows) is refused where a row set is written.
 func TestReplaceOpRowsPrefixRefusesSeparatorIDs(t *testing.T) {
 	st, cleanup := setupTestDB(t)
 	defer cleanup()

@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+// All returns every status of the table in its order: the tests' view of it
+// (no production caller reads the whole table since opsgen went in R3-02c).
+func All() []State {
+	out := make([]State, len(table))
+	for i, e := range table {
+		out[i] = e.state
+	}
+	return out
+}
+
 // TestClassifyPinsEveryStatus pins all eight Props fields for every status in
 // the table. A change here changes what a poller, the resume sweep, the
 // completed_at stamp or the Activity page buttons do, so it must be deliberate.
@@ -95,8 +105,8 @@ func TestFutureInterruptedPolicyIsInterrupted(t *testing.T) {
 	if !IsInterrupted(s) {
 		t.Errorf("IsInterrupted(%q) = false", s)
 	}
-	if p != UnknownInterrupted() {
-		t.Errorf("UnknownInterrupted() = %+v, Classify(%q) = %+v; the generator reads the former", UnknownInterrupted(), s, p)
+	if p != unknownInterrupted {
+		t.Errorf("unknownInterrupted = %+v, Classify(%q) = %+v", unknownInterrupted, s, p)
 	}
 }
 

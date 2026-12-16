@@ -11,12 +11,17 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
 
-// delegationProbe is every known status plus strings the table does not
-// list, so the fallbacks (unknown is live, unknown interrupted_* is settled)
-// are compared too.
+// delegationProbe is every known status (the state table's, as
+// state.TestAllOrderIsStable pins them) plus strings the table does not list,
+// so the fallbacks (unknown is live, unknown interrupted_* is settled) are
+// compared too.
 func delegationProbe() []string {
 	out := []string{"", "banana", "interrupting", "cancelled", "interrupted_future", "interruptedx"}
-	for _, s := range state.All() {
+	for _, s := range []state.State{
+		state.Queued, state.WaitingDeps, state.Running, state.Completed, state.Failed, state.Canceled,
+		state.InterruptedDropped, state.InterruptedQuiesced, state.InterruptedAsk,
+		state.InterruptedRestart, state.Interrupted,
+	} {
 		out = append(out, string(s))
 	}
 	return out
