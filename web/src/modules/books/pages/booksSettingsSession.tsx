@@ -3,15 +3,15 @@
 
 // Books' settingsSession for the shell's Settings page (seams.d/F9-03-prep-pages.md): one
 // shared form for every books panel, kept across panel switches. The shell guards leaving
-// a dirty form, so the session's state runs with its own guard off, and the shell draws
-// the panel list, so the floating save of ABO's tab page is not rendered here.
+// a dirty form and draws the panel list. Books' Footer replaces the shell's Save / Discard
+// bar, so the Footer carries its own Discard (useDiscardBooksSettings, as the session's discard).
 
 import { useMemo, type ReactNode } from 'react';
 import type { SettingsSession, SettingsSessionContribution } from '@mediacore/shell';
 import { BooksSettingsBanners } from './BooksSettingsBanners';
 import { BooksSettingsDialogs } from './BooksSettingsDialogs';
 import { BooksSettingsFooter } from './BooksSettingsFooter';
-import { BooksSettingsContext, useBooksSettings } from './booksSettingsContext';
+import { BooksSettingsContext, useBooksSettings, useDiscardBooksSettings } from './booksSettingsContext';
 import { useBooksSettingsState } from './useBooksSettingsState';
 
 /** What a save that stopped on a field error or a refused request rejects with. */
@@ -19,23 +19,22 @@ export const BOOKS_SETTINGS_NOT_SAVED =
   'Audiobook settings were not saved. Check the highlighted fields.';
 
 export function BooksSettingsSessionProvider({ children }: { children: ReactNode }) {
-  const state = useBooksSettingsState({ guardNavigation: false });
+  const state = useBooksSettingsState();
   return <BooksSettingsContext.Provider value={state}>{children}</BooksSettingsContext.Provider>;
 }
 
 export function useBooksSettingsSession(): SettingsSession {
-  const { hasUnsavedChanges, handleSave, savedSettings, setSettings } = useBooksSettings();
+  const { hasUnsavedChanges, handleSave } = useBooksSettings();
+  const discard = useDiscardBooksSettings();
   return useMemo(
     () => ({
       dirty: hasUnsavedChanges,
       save: async () => {
         if (!(await handleSave())) throw new Error(BOOKS_SETTINGS_NOT_SAVED);
       },
-      discard: () => {
-        if (savedSettings) setSettings(savedSettings);
-      },
+      discard,
     }),
-    [hasUnsavedChanges, handleSave, savedSettings, setSettings]
+    [hasUnsavedChanges, handleSave, discard]
   );
 }
 

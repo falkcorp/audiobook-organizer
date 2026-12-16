@@ -2,9 +2,7 @@
 // guid: 30ff53b3-c280-42cd-8e7c-8dcddc43e243
 
 // booksModule: everything the audiobook app contributes to the shell, bound to the manifest
-// (07 §7.4.2, §7.11). DARK: nothing in the running app imports this file; main.tsx still
-// mounts App.tsx. F9-03 commit 2 replaces that mount with
-// createShell({ app, modules: [booksModule] }).
+// (07 §7.4.2, §7.11). main.tsx mounts it: createShell({ app, modules: [booksModule] }) (F9-03).
 //
 // Where a slot is filled differently from ABO's own page, and why:
 // - activityPanes: one pane, 'operations', ABO's whole Activity page (the frame with the books
@@ -19,7 +17,7 @@
 //   in whole, piece by piece, so nothing they show today is lost at the flip. Each still calls
 //   its HEAD or core routes through services/; moving them into core/web waits on native routes.
 // - Page links inside the pages, widgets and LibrarySearch come from lib/pagePaths.ts, whose
-//   BOOKS_BASE is still '': F9-03 sets it to '/books' when it mounts this module.
+//   BOOKS_BASE is '/books' (the module's routes, mounted under the shell's /books).
 
 import { PhoneKeyOnAccept } from './invite/PhoneKeyOnAccept';
 import { BooksAppProviders } from './BooksAppProviders';

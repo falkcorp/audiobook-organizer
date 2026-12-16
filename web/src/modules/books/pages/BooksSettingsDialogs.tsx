@@ -1,7 +1,7 @@
 // file: web/src/modules/books/pages/BooksSettingsDialogs.tsx
 // guid: a74a9839-9a7b-40b2-9dcb-5d63472fd95b
 
-// Every dialog the Settings page can open: folder browsers, scans, backups, import and the unsaved-changes prompt.
+// Every dialog the Settings page can open: folder browsers, scans, backups and import. Leaving with unsaved changes is the shell's prompt.
 
 import {
   Box,
@@ -26,7 +26,6 @@ import { useBooksSettings } from './booksSettingsContext';
 export function BooksSettingsDialogs() {
   const {
     addFolderDialogOpen,
-    blocker,
     browserOpen,
     cancelScanTarget,
     deleteBackupInProgress,
@@ -35,14 +34,11 @@ export function BooksSettingsDialogs() {
     handleBrowserCancel,
     handleBrowserConfirm,
     handleBrowserSelect,
-    handleCancelNavigation,
     handleConfirmCancelScan,
     handleConfirmDeleteBackup,
     handleConfirmImport,
     handleConfirmRestore,
-    handleDiscardNavigation,
     handleFolderBrowserSelect,
-    handleSaveAndNavigate,
     importDialogOpen,
     importFileName,
     importInProgress,
@@ -317,22 +313,6 @@ export function BooksSettingsDialogs() {
           </Button>
           <Button variant="contained" onClick={handleConfirmImport} disabled={importInProgress}>
             {importInProgress ? 'Importing...' : 'Import Settings'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      <Dialog open={blocker.state === 'blocked'} onClose={handleCancelNavigation}>
-        <DialogTitle>Unsaved Changes</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" gutterBottom>
-            You have unsaved changes. Save before leaving?
-          </Typography>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleCancelNavigation}>Cancel</Button>
-          <Button onClick={handleDiscardNavigation}>Discard</Button>
-          <Button variant="contained" onClick={handleSaveAndNavigate}>
-            Save
           </Button>
         </DialogActions>
       </Dialog>
