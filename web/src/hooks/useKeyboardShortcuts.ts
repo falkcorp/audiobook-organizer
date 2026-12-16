@@ -29,9 +29,18 @@ function isInputFocused(): boolean {
 
 interface UseKeyboardShortcutsOptions {
   onShowHelp: () => void;
+  /**
+   * Whether this hook answers the "g <key>" chords. Default true. Under the
+   * platform shell the shell owns them (it builds its table from the nav), so the
+   * books module turns them off and keeps "/", Ctrl+K and "?".
+   */
+  goKeys?: boolean;
 }
 
-export function useKeyboardShortcuts({ onShowHelp }: UseKeyboardShortcutsOptions) {
+/** The shortcuts the help dialog lists when the "g" chords belong to someone else. */
+export const SEARCH_AND_HELP_SHORTCUTS = SHORTCUTS.filter((s) => !s.keys.startsWith('g '));
+
+export function useKeyboardShortcuts({ onShowHelp, goKeys = true }: UseKeyboardShortcutsOptions) {
   const navigate = useNavigate();
   const pendingKey = useRef<string | null>(null);
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,7 +77,7 @@ export function useKeyboardShortcuts({ onShowHelp }: UseKeyboardShortcutsOptions
       if (isInputFocused()) return;
 
       // Handle second key of a chord
-      if (pendingKey.current === 'g') {
+      if (goKeys && pendingKey.current === 'g') {
         clearPending();
         if (e.key === 'l') {
           e.preventDefault();
@@ -84,7 +93,7 @@ export function useKeyboardShortcuts({ onShowHelp }: UseKeyboardShortcutsOptions
       }
 
       // Start chord
-      if (e.key === 'g') {
+      if (goKeys && e.key === 'g') {
         e.preventDefault();
         pendingKey.current = 'g';
         if (!isUnmountedRef.current) {
@@ -115,5 +124,5 @@ export function useKeyboardShortcuts({ onShowHelp }: UseKeyboardShortcutsOptions
       window.removeEventListener('keydown', handler);
       clearPending();
     };
-  }, [navigate, onShowHelp, clearPending]);
+  }, [navigate, onShowHelp, clearPending, goKeys]);
 }

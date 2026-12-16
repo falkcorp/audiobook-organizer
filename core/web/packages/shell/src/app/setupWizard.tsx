@@ -160,3 +160,47 @@ export function SetupWizard({ onComplete }: { onComplete: () => void }) {
     );
   }, body);
 }
+
+/** After the wizard saved: a full reload, so every page reads the configuration the setup wrote. */
+const reloadPage = () => window.location.reload();
+
+/**
+ * The app gate of 07 §7.12: once the module list is in, asks every mounted module
+ * that contributes setup whether it still needs first-run setup, and shows the
+ * wizard when any says yes. A module whose question fails is treated as not
+ * needing setup (it is logged), so a broken check never locks a signed-in user
+ * out behind the wizard. Rendered by the signed-in layout only, so it never asks
+ * before login.
+ */
+export function SetupGate({ onComplete = reloadPage }: { onComplete?: () => void }) {
+  const { modules, status } = useMountedModules();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const asking = modules.filter((m) => m.setup !== undefined);
+    if (asking.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      asking.map((m) =>
+        m.setup!.isRequired().catch((e: unknown) => {
+          console.error(`@mediacore/shell: ${m.id}'s setup check failed: ${message(e)}`);
+          return false;
+        }),
+      ),
+    ).then((needed) => {
+      if (!cancelled && needed.some(Boolean)) setOpen(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modules, status]);
+  if (!open) return null;
+  return (
+    <SetupWizard
+      onComplete={() => {
+        setOpen(false);
+        onComplete();
+      }}
+    />
+  );
+}
