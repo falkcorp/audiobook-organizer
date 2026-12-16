@@ -347,6 +347,55 @@ class AptInstallTest(unittest.TestCase):
     MICROSOFT_ONLY = ("Types: deb\nURIs: https://packages.microsoft.com/ubuntu/26.04/prod\n"
                       "Suites: resolute\nComponents: main\n")
 
+    @staticmethod
+    def disabled(path):
+        return path.with_name(path.name + ".disabled-by-apt-install")
+
+    # --- packages.microsoft.com answering 403 (2026-12-15) -------------------
+
+    def ms_list(self, text="deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n"):
+        f = self.tmp / "microsoft-prod.list"
+        f.write_text(text)
+        return f
+
+    def test_microsoft_source_is_moved_aside_before_update(self):
+        ms = self.ms_list()
+        before = self.src.read_text()
+        r = self.run_script(slow_hosts="", sources=[self.src, ms])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(ms.exists())
+        self.assertTrue(self.disabled(ms).exists())
+        self.assertIn(f"disabled {ms}", r.stderr)
+        self.assertEqual(self.src.read_text(), before, "the archive source is untouched")
+        self.assertFalse(self.fallback.exists())
+
+    def test_deb822_microsoft_source_is_moved_aside(self):
+        ms = self.tmp / "microsoft-prod.sources"
+        ms.write_text(self.MICROSOFT_ONLY)
+        r = self.run_script(slow_hosts="", sources=[self.src, ms])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(ms.exists())
+
+    def test_file_mixing_archive_and_microsoft_is_kept(self):
+        mixed = self.src.read_text() + "\n" + self.MICROSOFT_ONLY
+        self.src.write_text(mixed)
+        r = self.run_script(slow_hosts="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.src.read_text(), mixed)
+        self.assertNotIn("disabled", r.stderr)
+
+    def test_commented_microsoft_line_is_not_a_hit(self):
+        ms = self.ms_list("# deb https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n")
+        r = self.run_script(slow_hosts="", sources=[self.src, ms])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(ms.exists())
+
+    def test_empty_drop_list_keeps_microsoft_source(self):
+        ms = self.ms_list()
+        r = self.run_script(slow_hosts="", sources=[self.src, ms], APT_DROP_SOURCE_HOSTS="")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(ms.exists())
+
     def locate_needs_archive(self):
         """A fake apt-get that, like the 2026-11-22 runner, cannot locate the
         package unless some source names an Ubuntu archive host."""
@@ -381,7 +430,8 @@ class AptInstallTest(unittest.TestCase):
             "Components: main restricted universe multiverse\n"
             f"Signed-By: {self.keyring}\n",
         )
-        self.assertEqual(self.src.read_text(), self.MICROSOFT_ONLY, "no existing source is edited")
+        self.assertFalse(self.src.exists(), "the Microsoft source is moved aside")
+        self.assertEqual(self.disabled(self.src).read_text(), self.MICROSOFT_ONLY, "moved, never edited")
         self.assertEqual(self.calls(), ["update m2.archive.ubuntu.com", "download m2.archive.ubuntu.com",
                                         "install m2.archive.ubuntu.com"])
 
@@ -393,7 +443,7 @@ class AptInstallTest(unittest.TestCase):
         hosts = [c.split()[1] for c in self.calls() if c.startswith("download")]
         self.assertEqual(hosts, ["m2.archive.ubuntu.com", "m1.archive.ubuntu.com"])
         self.assertIn("URIs: http://m1.archive.ubuntu.com/ubuntu/\n", self.fallback.read_text())
-        self.assertEqual(self.src.read_text(), self.MICROSOFT_ONLY)
+        self.assertEqual(self.disabled(self.src).read_text(), self.MICROSOFT_ONLY)
 
     def test_fallback_without_keyring_has_no_signed_by(self):
         self.src.write_text(self.MICROSOFT_ONLY)

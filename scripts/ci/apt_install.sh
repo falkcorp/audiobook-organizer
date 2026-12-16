@@ -50,9 +50,18 @@
 #     (a runner whose cloud-init did not write ubuntu.sources), a fallback
 #     deb822 source is added before attempt 1; see ensure_archive_source.
 #
+#   * Third-party sources dropped. Before attempt 1, every sources file whose
+#     live lines name a host in APT_DROP_SOURCE_HOSTS (default
+#     packages.microsoft.com) and that holds no Ubuntu archive source is moved
+#     aside (renamed with a .disabled-by-apt-install suffix, which apt skips).
+#     No package this script installs comes from there, but apt-get update
+#     exits non-zero when any one repo fails, and from 2026-12-15 the hosted
+#     ubuntu-26.04 image's microsoft-prod source answered 403 on every runner,
+#     failing all three attempts. APT_DROP_SOURCE_HOSTS="" keeps them.
+#
 # Test hooks (scripts/test_apt_install.py): APT_SOURCES_FILES (space-separated
 # files to rewrite), APT_FALLBACK_SOURCES (where the fallback source goes),
-# APT_OS_RELEASE, APT_DPKG_ARCH, APT_UBUNTU_KEYRING, APT_INSTALL_ATTEMPTS, APT_INSTALL_BACKOFF (seconds per
+# APT_OS_RELEASE, APT_DPKG_ARCH, APT_DROP_SOURCE_HOSTS, APT_UBUNTU_KEYRING, APT_INSTALL_ATTEMPTS, APT_INSTALL_BACKOFF (seconds per
 # attempt number), APT_WATCHDOG_DIR, APT_WATCHDOG_ARGS.
 # CI-proof hook: APT_INSTALL_TEST_DL_LIMIT_KIB=N caps attempt 1's download at
 # N KiB/s (Acquire::http(s)::Dl-Limit), so a real run can show the floor killing
@@ -151,6 +160,34 @@ ensure_archive_source() {
   echo "apt_install: no Ubuntu archive source was configured; added ${fallback_file} (${uri} ${codename})" >&2
 }
 
+# drop_third_party_sources: move aside each sources file that names a host in
+# APT_DROP_SOURCE_HOSTS on a live line and carries no Ubuntu archive source of
+# its own (a file mixing both is left alone, so the archive is never lost).
+# See the header for why.
+drop_third_party_sources() {
+  local f live h
+  local -a hosts
+  read -ra hosts <<<"${APT_DROP_SOURCE_HOSTS-packages.microsoft.com}"
+  [ "${#hosts[@]}" -gt 0 ] || return 0
+  for f in $(sources_files); do
+    [ -f "$f" ] || continue
+    live=$(grep -v '^[[:space:]]*#' "$f" || true)
+    if grep -Eq 'https?://[^/[:space:]]*archive\.ubuntu\.com|mirror(\+[a-z]+)?:[^[:space:]]+' <<<"$live"; then
+      continue
+    fi
+    for h in "${hosts[@]}"; do
+      if grep -Fq "://${h}/" <<<"$live" || grep -Fq "://${h} " <<<"$live"; then
+        if sudo mv "$f" "${f}.disabled-by-apt-install"; then
+          echo "apt_install: disabled ${f} (names ${h}; no package here comes from it)" >&2
+        else
+          echo "apt_install: could not disable ${f} (names ${h})" >&2
+        fi
+        break
+      fi
+    done
+  done
+}
+
 # set_mirror HOST: point the Ubuntu archive sources at HOST. See the header for
 # the shapes handled. Comment lines are skipped so a commented-out example never
 # counts as a hit.
@@ -197,6 +234,7 @@ download() {
 
 # The LAST mirror of the list, so attempt 2 (which starts the rotation at the
 # first) moves to a different host.
+drop_third_party_sources
 ensure_archive_source "${mirrors[$((${#mirrors[@]} - 1))]}"
 for attempt in $(seq 1 "$attempts"); do
   if [ "$attempt" -gt 1 ]; then
