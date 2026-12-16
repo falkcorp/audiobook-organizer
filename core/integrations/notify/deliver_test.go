@@ -439,12 +439,18 @@ func TestDeliver_HugeRetryAfterIsClampedAndTheEntryExpires(t *testing.T) {
 	// Step the clock in clamp-sized steps (a few hours in one jump upsets the
 	// relay's own rotation): ten steps of 6 minutes is an hour, inside max_age,
 	// so a clamp that works lets the second send happen with the entry alive.
-	for i := 0; r.fake.Sent() < 2; i++ {
+	// After each step the deliverer gets up to a second of wall time to act on
+	// it: a fixed 20 ms per step lost the race on a loaded -race runner and
+	// failed with the clamp working (full CI on a33fbf38, 2026-12-16).
+	sent := func() bool { return r.fake.Sent() >= 2 }
+	for i := 0; !sent(); i++ {
 		if i == 10 {
 			t.Fatal("no second send within an hour of clock time: the Retry-After was not clamped")
 		}
 		r.clock.advance(6 * time.Minute)
-		time.Sleep(20 * time.Millisecond)
+		for end := time.Now().Add(time.Second); !sent() && time.Now().Before(end); {
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
 	if len(r.dead()) != 0 {
 		t.Fatalf("dead-lettered %d entries before max_age", len(r.dead()))
