@@ -524,7 +524,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// the repairs hook before each repair.
 	extendStart := r.Deps().ExtendStart
 	stepCtx := health.WithStepExtender(context.Background(), extendStart)
-	if err := bootSettings(stepCtx, store, m.startup, m.stateDir, m.dbPath); err != nil {
+	if err := bootSettings(stepCtx, m.startup); err != nil {
 		return err
 	}
 	if config.AppConfig.ABSAPIEnabled != m.abs {
@@ -650,6 +650,13 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		return fmt.Errorf("books: legacy manifest: %w", err)
 	}
 
+	// legacy-file-cleanup (R3-03), before the repairs and server hooks: HEAD's
+	// settings key and search index, which nothing reads since R3, deleted
+	// through the labelled state filesystem.
+	r.Hook(legacyCleanupHook(legacyCleanup{
+		state: deps.State, keyringExported: deps.SecretsKeyringExported,
+		stateDir: m.stateDir, dbPath: m.dbPath, log: deps.Log,
+	}))
 	// The repairs hook is registered first, so it starts before the server
 	// hook and stops after it (the kernel stops hooks in reverse): the
 	// store closes once HEAD's stop has drained, and before the kernel

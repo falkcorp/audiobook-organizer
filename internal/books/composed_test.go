@@ -824,7 +824,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 	ordered := []string{
 		"kernel: boot P1", "kernel: boot P0", "kernel: boot P0a", "kernel: boot P3", "kernel: boot P2",
 		"storage.open", "kernel: boot P4a", "kernel: boot P4b", "kernel: boot P4c", "kernel: boot P4d",
-		"kernel: boot P5", "kernel: boot P6", "guardAgainstKeyRegeneration", "initEncryption", "config.Validate",
+		"kernel: boot P5", "kernel: boot P6", "config.Validate",
 		// No "service build/start searchindex": HEAD's Bleve index service is
 		// gone (F7-09 flip, R20); books' module opens the core index.
 		"service build chromemstore", "service postinit audiobook",

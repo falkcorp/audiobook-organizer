@@ -4,16 +4,9 @@
 package store
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -34,177 +27,25 @@ type Setting struct {
 	Key      string `json:"key"`
 	Value    string `json:"value"`
 	Type     string `json:"type"`      // "string", "int", "bool", "json"
-	IsSecret bool   `json:"is_secret"` // If true, value is encrypted
+	IsSecret bool   `json:"is_secret"` // HEAD's sealed rows; none is written since R3
 }
 
-// Encryption key derivation and storage
-var encryptionKey []byte
-
-// encryptionKeyFileName is the one place this filename is spelled. It is shared
-// by InitEncryption and FindEncryptionKey so the loader and the "are we about to
-// generate?" probe can never disagree about what they are looking for.
+// encryptionKeyFileName is HEAD's settings encryption key file. Nothing reads
+// it since R3: the secrets it sealed moved to core's keyring (05-config §2.4,
+// M6), no code decrypts a settings row, and books' legacy-file-cleanup start
+// hook deletes the file once the keyring is exported (R3-03). EncryptionKeyPath
+// names it for that hook and for the fixtures that plant it.
 const encryptionKeyFileName = ".encryption_key"
 
-// EncryptionKeyPath returns the key file path inside dir.
+// EncryptionKeyPath returns HEAD's key file path inside dir.
 func EncryptionKeyPath(dir string) string {
 	return filepath.Join(dir, encryptionKeyFileName)
 }
 
-// FindEncryptionKey returns the first of dirs that holds a key file, or "" if
-// none does. It is a plain existence probe for callers that need to know
-// whether InitEncryption is about to GENERATE rather than load -- generating is
-// the destructive case, and the caller is the only one holding the store needed
-// to check whether there are secrets to destroy.
-//
-// An unreadable-but-present key counts as found here, deliberately: the point is
-// "do not let a new key be generated", and InitEncryption will refuse that path
-// with a precise error of its own.
-func FindEncryptionKey(dirs ...string) string {
-	for _, dir := range dirs {
-		if dir == "" {
-			continue
-		}
-		if _, err := os.Stat(EncryptionKeyPath(dir)); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return dir
-		}
-	}
-	return ""
-}
-
-// InitEncryption loads the settings encryption key from dataDir, falling back
-// to legacyDirs, and generates a new one only when no key exists anywhere.
-//
-// GENERATING A KEY IS DESTRUCTIVE when encrypted settings already exist:
-// every IsSecret row stored under the old key becomes unreadable, and the
-// cutover, which decrypts them with this key, cannot carry them over. A key
-// that silently regenerates does not surface as an error -- it surfaces later
-// as "why do I have to re-enter that credential again".
-//
-// Three branches, and the two that are NOT the happy path are the point:
-//
-//   - A read error that is not "does not exist" -- EIO, a key file that is
-//     writable but not readable, a directory where the file should be -- is
-//     FATAL. The previous code treated every read error identically and fell
-//     through to generate, which ends in os.WriteFile, and os.WriteFile
-//     TRUNCATES. Whether that actually destroyed the key depended on the
-//     failure mode: EISDIR or a file we could not write failed a second time
-//     and surfaced as "failed to save encryption key", but a key that was
-//     writable-and-unreadable (mode 0200, or a transient EIO) was silently
-//     replaced, and THAT is unrecoverable. Distinguishing the two is not worth
-//     it -- never write over a key we failed to read, whatever the reason.
-//   - legacyDirs exist because the credential directory became a constant on
-//     2026-09-09 while production's key was still sitting next to the database
-//     at <root_dir>/.appdata/.encryption_key. Reading it there keeps that
-//     install working across the upgrade instead of quietly rotating its
-//     secrets. The key is NOT copied to dataDir: two files holding the same
-//     secret is a second thing to leak and a divergence waiting to happen, and
-//     a copy made here would be made by whatever user the service runs as, at
-//     whatever umask. The log line tells the operator to move it.
-//
-// The key is validated BEFORE it is installed in the package global, so a
-// truncated or padded file fails loudly rather than half-loading.
-func InitEncryption(dataDir string, legacyDirs ...string) error {
-	keyPath := EncryptionKeyPath(dataDir)
-
-	switch key, err := readEncryptionKey(keyPath); {
-	case err == nil:
-		encryptionKey = key
-		return nil
-	case !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("encryption key %q exists but could not be read (refusing to "+
-			"generate a replacement, which would overwrite it and make every "+
-			"encrypted setting unrecoverable): %w", keyPath, err)
-	}
-
-	for _, dir := range legacyDirs {
-		if dir == "" || filepath.Clean(dir) == filepath.Clean(dataDir) {
-			continue
-		}
-		legacyPath := EncryptionKeyPath(dir)
-		switch key, err := readEncryptionKey(legacyPath); {
-		case err == nil:
-			encryptionKey = key
-			slog.Warn("settings encryption key found at its OLD location — move it",
-				"found_at", legacyPath, "expected_at", keyPath,
-				"action", "mv the file, then restart; until then this install depends on the old path")
-			return nil
-		case !errors.Is(err, os.ErrNotExist):
-			return fmt.Errorf("legacy encryption key %q could not be read (refusing to "+
-				"continue, because generating a new key would discard the secrets it "+
-				"protects): %w", legacyPath, err)
-		}
-	}
-
-	// No key anywhere. Either a first run, or a key that has gone missing --
-	// and those two look identical from here, which is why the caller is
-	// expected to have checked for existing encrypted settings first.
-	key := make([]byte, 32) // AES-256
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return fmt.Errorf("failed to generate encryption key: %w", err)
-	}
-	if err := os.WriteFile(keyPath, key, 0600); err != nil {
-		return fmt.Errorf("failed to save encryption key: %w", err)
-	}
-	encryptionKey = key
-	slog.Info("generated a new settings encryption key", "key_file", keyPath)
-	return nil
-}
-
-// readEncryptionKey reads and validates a key file without touching global
-// state. A wrong length is reported as a real error rather than being padded
-// or truncated into something AES will silently accept.
-func readEncryptionKey(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(data) != 32 {
-		return nil, fmt.Errorf("invalid encryption key length in %q: got %d bytes, want 32", path, len(data))
-	}
-	return data, nil
-}
-
-// HasEncryptedSettings reports whether the store holds any secret whose value
-// would become unrecoverable if the encryption key were replaced.
-//
-// It reads only the IsSecret flag, never the ciphertext, so it works before a
-// key is available: SetSetting marshals the whole Setting struct to JSON and
-// encrypts ONLY the Value field, leaving IsSecret legible in plaintext. If that
-// ever changes to whole-record encryption this check becomes circular and must
-// be replaced with a sentinel, not deleted.
-func HasEncryptedSettings(settings []Setting) bool {
-	for _, s := range settings {
-		if s.IsSecret && s.Value != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// EncryptValue encrypts a plaintext value
-func EncryptValue(plaintext string) (string, error) {
-	if encryptionKey == nil {
-		return "", fmt.Errorf("encryption key not initialized")
-	}
-
-	block, err := aes.NewCipher(encryptionKey)
-	if err != nil {
-		return "", err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-
-	ciphertext := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
-	return base64.StdEncoding.EncodeToString(ciphertext), nil
-}
+// ErrSecretSettingsRetired is what SetSetting returns for isSecret: a settings
+// row can no longer be sealed. HEAD's settings key is retired (R3-03); a
+// secret belongs in core's keyring (module.Deps.Secrets).
+var ErrSecretSettingsRetired = errors.New("secret settings rows are retired: store the secret in core's keyring (module.Deps.Secrets)")
 
 // PebbleDB implementation
 func (s *PebbleStore) GetSetting(key string) (*Setting, error) {
@@ -226,19 +67,12 @@ func (s *PebbleStore) GetSetting(key string) (*Setting, error) {
 }
 
 func (s *PebbleStore) SetSetting(key, value, typ string, isSecret bool) error {
-	// Encrypt if secret
-	storedValue := value
-	if isSecret && value != "" {
-		encrypted, err := EncryptValue(value)
-		if err != nil {
-			return fmt.Errorf("encryption failed: %w", err)
-		}
-		storedValue = encrypted
+	if isSecret {
+		return fmt.Errorf("setting %s: %w", key, ErrSecretSettingsRetired)
 	}
-
 	setting := Setting{
 		Key:      key,
-		Value:    storedValue,
+		Value:    value,
 		Type:     typ,
 		IsSecret: isSecret,
 	}

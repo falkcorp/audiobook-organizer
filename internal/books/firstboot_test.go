@@ -66,7 +66,7 @@ func checkpointName(t *testing.T, path string) string {
 // step the next release's (withNextBooksStep). The copy holds exactly the
 // rows R2 left, byte for byte, although the boot then wrote the step's
 // applied record, the projection and the boot repairs; and it holds the
-// state files serve names (the encryption key).
+// state files serve names (gap_fill; HEAD's key left the table in R3-03).
 func TestCheckpointPrecedesEveryWrite(t *testing.T) {
 	work := copyR2Store(t)
 	path := r2StoreDB(work)
@@ -94,7 +94,7 @@ func TestCheckpointPrecedesEveryWrite(t *testing.T) {
 	for _, f := range rec.StateFiles {
 		labels = append(labels, f.Label)
 	}
-	assert.Contains(t, labels, "encryption_key", "the checkpoint holds no encryption key")
+	assert.Equal(t, []string{"gap_fill"}, labels, "the checkpoint's state files are not books' table")
 	// Every step ran, so Migrate completed the attempt (an open one would be
 	// marked served at Run's start step (0) instead).
 	assert.Equal(t, "completed", rec.Status)

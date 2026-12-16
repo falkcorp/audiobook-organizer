@@ -9,11 +9,7 @@
 package store
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 )
@@ -46,91 +42,35 @@ func TestInitializeStoreAndClose(t *testing.T) {
 	}
 }
 
-func TestEncryptionHelpersAndSettings(t *testing.T) {
-	// The "missing key" assertion below depends on the package-global key being
-	// unset. Clear it explicitly rather than assuming no earlier test (or an
-	// earlier -count iteration) installed one, and restore it afterwards.
-	withCleanKey(t)
-
-	if _, err := EncryptValue("secret"); err == nil {
-		t.Fatal("expected error when encryption key is missing")
-	}
-
-	tempDir := t.TempDir()
-	if err := InitEncryption(tempDir); err != nil {
-		t.Fatalf("InitEncryption failed: %v", err)
-	}
-
-	enc, err := EncryptValue("secret")
-	if err != nil {
-		t.Fatalf("EncryptValue failed: %v", err)
-	}
-	dec, err := decryptForTest(enc)
-	if err != nil {
-		t.Fatalf("decrypt failed: %v", err)
-	}
-	if dec != "secret" {
-		t.Fatalf("expected decrypted value, got %q", dec)
-	}
-
+// TestSettingsRefuseSecretRows: HEAD's settings key is retired (R3-03), so a
+// secret row is refused and nothing is written, while a plain row round-trips.
+func TestSettingsRefuseSecretRows(t *testing.T) {
 	store, cleanup := setupPebbleTestDB(t)
 	defer cleanup()
 	pebbleStore := store.(*PebbleStore)
 	if err := pebbleStore.SetSetting("plain", "value", "string", false); err != nil {
 		t.Fatalf("SetSetting failed: %v", err)
 	}
-	if err := pebbleStore.SetSetting("secret", "shh", "string", true); err != nil {
-		t.Fatalf("SetSetting secret failed: %v", err)
+	if err := pebbleStore.SetSetting("secret", "shh", "string", true); !errors.Is(err, ErrSecretSettingsRetired) {
+		t.Fatalf("SetSetting(isSecret) = %v, want ErrSecretSettingsRetired", err)
+	}
+	if _, err := pebbleStore.GetSetting("secret"); !errors.Is(err, ErrSettingNotFound) {
+		t.Fatalf("the refused secret row was written: %v", err)
 	}
 	setting, err := pebbleStore.GetSetting("plain")
-	if err != nil || setting == nil {
-		t.Fatalf("GetSetting failed: %v", err)
+	if err != nil || setting == nil || setting.Value != "value" || setting.IsSecret {
+		t.Fatalf("GetSetting(plain) = %+v, %v", setting, err)
 	}
 	all, err := pebbleStore.GetAllSettings()
 	if err != nil {
 		t.Fatalf("GetAllSettings failed: %v", err)
 	}
-	if len(all) < 2 {
-		t.Fatalf("expected settings list")
+	if len(all) != 1 {
+		t.Fatalf("GetAllSettings = %d rows, want 1", len(all))
 	}
 	if err := pebbleStore.DeleteSetting("plain"); err != nil {
 		t.Fatalf("DeleteSetting failed: %v", err)
 	}
-	secret, err := pebbleStore.GetSetting("secret")
-	if err != nil || secret == nil {
-		t.Fatalf("GetSetting secret failed: %v", err)
-	}
-	if !secret.IsSecret || secret.Value == "shh" {
-		t.Fatalf("secret setting stored in plain text: %+v", secret)
-	}
-	if got, err := decryptForTest(secret.Value); err != nil || got != "shh" {
-		t.Fatalf("decrypt(secret) = %q, %v; want %q", got, err, "shh")
-	}
-}
-
-// decryptForTest opens a value EncryptValue sealed: base64 of the GCM nonce
-// followed by the ciphertext, under the package key. HEAD's stored secrets
-// are in this format and the cutover reads them (internal/books/cutover's
-// headDecrypt), so the round trip pins it; production no longer decrypts
-// here (F3-07 deleted DecryptValue with HEAD's settings loader).
-func decryptForTest(encrypted string) (string, error) {
-	raw, err := base64.StdEncoding.DecodeString(encrypted)
-	if err != nil {
-		return "", err
-	}
-	block, err := aes.NewCipher(encryptionKey)
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	if len(raw) < gcm.NonceSize() {
-		return "", fmt.Errorf("ciphertext too short")
-	}
-	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
-	return string(plain), err
 }
 
 // TestMockStore_AllMethods tests all 133 methods of MockStore to ensure 100% coverage.

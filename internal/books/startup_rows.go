@@ -14,8 +14,8 @@ import (
 // startupSteps are books' rows of the App's startup table (05-health
 // §5H.3.2), which Register declares with Registrar.StartupSteps: the
 // server's (server.StartupSteps). Books also runs core
-// rows (guardAgainstKeyRegeneration, initEncryption, config.Validate in
-// Register; opRegistrationGate and http in the server); the kernel runs
+// rows (config.Validate in Register; opRegistrationGate and http in the
+// server); the kernel runs
 // EnsureSecureStateDir in P0. Moved from internal/startup's Table at the F8
 // flip (F8-04a), each class and reason unchanged.
 func startupSteps() []health.StartupStep {

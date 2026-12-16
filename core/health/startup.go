@@ -280,8 +280,7 @@ func (s *Startup) Complete() {
 }
 
 // CoreStartupSteps is the core rows of the startup table (the steps core runs
-// before any module): the secrets location, the key guard, encryption, config
-// validation, the operation registry gate and the listener. There is no row for
+// before any module): the secrets location, config validation, the operation registry gate and the listener. There is no row for
 // loading the stored config: core's own loader reads its layers before any step
 // runs, and no whole-config document is persisted for a default boot to
 // overwrite.
@@ -291,10 +290,6 @@ func CoreStartupSteps() []StartupStep {
 	return []StartupStep{
 		{Name: "EnsureSecureStateDir", Class: Fatal,
 			Reason: "the secrets location must be sane before a key is read or written"},
-		{Name: "guardAgainstKeyRegeneration", Class: Fatal,
-			Reason: "regenerating the key would orphan every encrypted setting"},
-		{Name: "initEncryption", Class: Fatal,
-			Reason: "without the key, secrets are unreadable and a save would write them under the wrong key"},
 		{Name: "config.Validate", Class: Fatal,
 			Reason: "bad config must not serve"},
 		{Name: "opRegistrationGate", Class: Fatal,

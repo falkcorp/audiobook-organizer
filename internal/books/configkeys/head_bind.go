@@ -8,8 +8,8 @@ package configkeys
 // headStateDirEnv and headAllowKeyRegenEnv are the two process-environment
 // names HEAD reads outside viper: the secure state directory
 // (config.SecureStateDirEnv, internal/config/state_dir.go) and the guard
-// that permits generating a new settings encryption key
-// (internal/books/boot.go allowKeyRegenEnv).
+// that permitted generating a new settings encryption key (HEAD's
+// guardAgainstKeyRegeneration; books' copy went in R3-03).
 const (
 	headStateDirEnv      = "ABK_STATE_DIR"
 	headAllowKeyRegenEnv = "ABK_ALLOW_ENCRYPTION_KEY_REGEN"
