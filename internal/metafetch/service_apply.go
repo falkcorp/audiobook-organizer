@@ -136,11 +136,14 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 			}
 		}
 	}
+	// listed: the provider gave one entry per person; the gate below then
+	// runs per name (resolveListedAuthors), not on the joined string.
+	listed := len(meta.Authors) > 1 && extractedAuthor != "" && !IsGarbageValue(extractedAuthor)
 	// The shared creation gate runs BEFORE the lookup: IsGarbageValue is a
 	// 15-word list, and a provider returning "Epigraph" (ASIN B0BYTJ23J7,
 	// 2026-09-15) must neither mint that row nor link an existing one. A junk
 	// name is no author; the book keeps whatever credit it already had.
-	if extractedAuthor != "" && !IsGarbageValue(extractedAuthor) {
+	if !listed && extractedAuthor != "" && !IsGarbageValue(extractedAuthor) {
 		if cleaned, why := personname.PrepareAuthorNameForCreation(extractedAuthor); why != "" {
 			logger.New("metafetch").Info("applyMetadataToBook: book %s: provider author %q is not a plausible name (%s); not crediting it",
 				book.ID, logger.SanitizeLogValue(extractedAuthor), why)
@@ -157,7 +160,23 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 	// all different existing authors credits no one (ErrCombinedCredit), the
 	// same as a junk name. A store error resolving the author is logged and
 	// the book keeps its credits, as before.
-	if extractedAuthor != "" && !IsGarbageValue(extractedAuthor) {
+	//
+	// A provider that lists its authors one per entry (meta.Authors: Audible,
+	// Audnexus, Google Books, Open Library, Hardcover) has already split the
+	// credit, so each person is resolved on their own and nothing is
+	// re-split: re-splitting "J.N. Chaney, Terry Maggert" refused to create
+	// Terry Maggert from a split, and stored the pair as one combined author
+	// (691 books on prod, 2026-12-16).
+	if listed {
+		authors := mfs.resolveListedAuthors(book.ID, meta.Authors)
+		if len(authors) > 0 {
+			c, aerr := mfs.applyAuthorCredit(book, authors)
+			if aerr != nil {
+				return nil, aerr
+			}
+			credits = c
+		}
+	} else if extractedAuthor != "" && !IsGarbageValue(extractedAuthor) {
 		authors, err := authorcredit.ResolveBook(mfs.db, book.ID, extractedAuthor, authorcredit.PrepareGate)
 		switch {
 		case errors.Is(err, authorcredit.ErrCombinedCredit):
@@ -312,6 +331,43 @@ func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Au
 		book.AuthorID = &id
 	}
 	return &AuthorCredits{Before: before, After: after}, nil
+}
+
+// resolveListedAuthors resolves a provider's per-person author list
+// (BookMetadata.Authors) to authors, in order and without repeats. Each name
+// passes the same creation gate as a single credit and is resolved on its own
+// (authorcredit.ResolveBook), so an existing author or alias is linked and a
+// new person is created. A name that fails the gate, names several people
+// itself, or cannot be resolved is logged and left out; the others are still
+// credited.
+func (mfs *Service) resolveListedAuthors(bookID string, names []string) []database.Author {
+	log := logger.New("metafetch")
+	seen := map[int]bool{}
+	var out []database.Author
+	for _, raw := range names {
+		if IsGarbageValue(raw) {
+			continue
+		}
+		name, why := personname.PrepareAuthorNameForCreation(raw)
+		if why != "" {
+			log.Info("applyMetadataToBook: book %s: provider author %q is not a plausible name (%s); not crediting it",
+				bookID, logger.SanitizeLogValue(raw), why)
+			continue
+		}
+		authors, err := authorcredit.ResolveBook(mfs.db, bookID, name, authorcredit.PrepareGate)
+		if err != nil {
+			log.Info("applyMetadataToBook: book %s: could not resolve provider author %q: %v",
+				bookID, logger.SanitizeLogValue(name), err)
+			continue
+		}
+		for _, a := range authors {
+			if !seen[a.ID] {
+				seen[a.ID] = true
+				out = append(out, a)
+			}
+		}
+	}
+	return out
 }
 
 // applyAuthorLog is applyAuthorCredit's logger.New printf-style logger.

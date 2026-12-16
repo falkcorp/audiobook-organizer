@@ -59,7 +59,7 @@ var ApplyFields = []ApplyField{
 		clear:      func(m *metadata.BookMetadata) { m.Title = "" },
 		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "title", m.Title) }},
 	{Key: "author",
-		clear:      func(m *metadata.BookMetadata) { m.Author = "" },
+		clear:      func(m *metadata.BookMetadata) { m.Author, m.Authors = "", nil },
 		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "author_name", m.Author) }},
 	{Key: "narrator",
 		clear:      func(m *metadata.BookMetadata) { m.Narrator = "" },

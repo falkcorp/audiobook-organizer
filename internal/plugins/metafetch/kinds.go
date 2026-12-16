@@ -182,6 +182,7 @@ func kindList(p *Plugin, deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 		p.asinBackfillNative(deps, sched),
 		p.pcacheSweepNative(deps, sched),
 		p.descriptionBackfillNative(deps, sched),
+		p.genreBackfillNative(deps, sched),
 	}
 }
 
@@ -335,7 +336,7 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.ConcurrencyKey = tasks.Key("books." + descBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, genreBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(descBackfillKind, tasks.TaskSpec[json.RawMessage, descBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (descBackfillResult, error) {
@@ -358,6 +359,50 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 				env.Writer = w
 			}
 			return descBackfillCore(rc.Context(), params, env)
+		},
+	})
+}
+
+// genreBackfillNative is the native metafetch.genre-backfill kind. Preview
+// lists the books whose genre would change; Live writes Audible's genres
+// through the run's writer.
+func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := kindCommon(genreBackfillKind, sched)
+	c.Title = "Update book genres from Audible"
+	c.Help = genreBackfillHelp
+	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
+	// indexes) and the metadata-history row that rides with the book.
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...)
+	// Continue from the page cursor. A run from zero is also safe: a rewritten
+	// book already holds Audible's genres and is not written again.
+	c.Resume = tasks.ResumeContinue
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books." + genreBackfillOpID)
+	c.Timeout = 24 * time.Hour
+	// Shares Audible's token bucket with these.
+	c.NotWhile = []tasks.Kind{asinBackfillKind, descBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	return tasks.Task(genreBackfillKind, tasks.TaskSpec[json.RawMessage, genreBackfillResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (genreBackfillResult, error) {
+			params, err := decodeNativeParams[genreBackfillParams](genreBackfillKind, raw)
+			if err != nil {
+				return genreBackfillResult{}, err
+			}
+			if err := errNeed(genreBackfillKind, "Store", d.Store != nil); err != nil {
+				return genreBackfillResult{}, err
+			}
+			if err := errNeed(genreBackfillKind, "NewAudible", d.NewAudible != nil); err != nil {
+				return genreBackfillResult{}, err
+			}
+			env := genreBackfillEnv{kindEnv: nativeEnv(rc), Store: d.Store, NewClient: d.NewAudible}
+			if env.Live {
+				w, err := d.writerFor(genreBackfillKind, rc)
+				if err != nil {
+					return genreBackfillResult{}, err
+				}
+				env.Writer = w
+			}
+			return genreBackfillCore(rc.Context(), params, env)
 		},
 	})
 }

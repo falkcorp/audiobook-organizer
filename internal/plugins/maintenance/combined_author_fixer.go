@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -117,6 +118,11 @@ const (
 	// author or alias already or a provider credited it to the book. Always a
 	// review row (owner decision 2026-10-04).
 	combinedClassSingleWord = "single_word_name"
+	// combinedClassContributorRole: the record joins authors with
+	// contributor credits written "Name - role" ("Alexey Osadchuk, Andrew
+	// Douglas Schmitt - translator", Audible's author list). The authors split
+	// off and the contributor credits are dropped. Always a review row.
+	combinedClassContributorRole = "contributor_role"
 )
 
 // Skip kinds of this fixer (the framework adds skipped_itunes and
@@ -184,9 +190,11 @@ func (f *combinedAuthorFixer) Description() string {
 		"existing author (created only when none exists). A primary author that is the combined record moves " +
 		"to the first author credit. A record that opens with a byline (\"By: Brandon Sanderson\") is replaced by " +
 		"the name after it, and a single-word pen name (\"Shirtaloon\") splits off when it is an author or alias " +
-		"already or a metadata provider credited it to the book; both are always review rows. " +
+		"already or a metadata provider credited it to the book. A record that adds contributor credits written " +
+		"\"Name - translator\" (Audible's form) splits into its authors and drops the contributor credits. All three " +
+		"are always review rows. " +
 		"Names the shared splitter will not split, parts that look like titles or junk, " +
-		"contributor roles, a doubled name, credits of more than three names, user-locked authors, iTunes " +
+		"other contributor-role forms, a doubled name, credits of more than three names, user-locked authors, iTunes " +
 		"books and Doctor Who / Big Finish / Torchwood are listed, not changed. Only author credits are " +
 		"touched; narrator credits stay. The emptied records are left for maintenance.purge-empty-authors. " +
 		"Undo with the apply operation's revert."
@@ -516,12 +524,68 @@ func combinedClassify(raw string) (c combinedNames, skip, why string) {
 			return c, "", ""
 		}
 	}
+	if authors, dropped, ok := combinedStripRoles(name); !ok && swapRoleRe.MatchString(name) {
+		return combinedNames{}, combinedSkipRole, fmt.Sprintf("%q names contributor roles (translator, editor, ...) in a form that does not separate the person from the role; a person decides who the authors are", raw)
+	} else if ok {
+		c.droppedRoles = dropped
+		if len(authors) == 1 {
+			clean, ok := authorcredit.CleanGate(authors[0])
+			if !ok || personname.LooksLikeWorkTitle(authors[0]) || authorcredit.IsCollectiveCredit(authors[0]) {
+				return combinedNames{}, combinedSkipImplausiblePart, fmt.Sprintf("%q without its contributor credits is %q, not a plausible author name", raw, authors[0])
+			}
+			c.names = []string{clean}
+			if authorcredit.IsSingleWord(clean) {
+				c.singleWord = []string{clean}
+			}
+			return c, "", ""
+		}
+		name = strings.Join(authors, ", ")
+	}
 	names, singleWord, skip, why := combinedClassifyList(name)
 	if skip != "" {
 		return combinedNames{}, skip, why
 	}
 	c.names, c.singleWord = names, singleWord
 	return c, "", ""
+}
+
+// combinedStripRoles removes the contributor credits from a combined record
+// whose pieces are written "Name - role", the form Audible's author list uses
+// ("Alexey Osadchuk, Andrew Douglas Schmitt - translator"). It returns the
+// remaining author pieces in order and the dropped credits as written. ok is
+// false when a piece still names a role that metadata.ClassifyContributor
+// cannot separate from the person ("Ralph Griffith - translation"), when no
+// author is left, or when a remaining piece still carries a role marker:
+// those stay held for a person.
+//
+// The dropped credits are not re-credited in another role: book_authors
+// readers (the Audiobookshelf feed, the organizer) list every row as an
+// author whatever its role, and a translator is not an author of the book.
+// That is the rule the metadata providers already follow
+// (metadata.PartitionCredits drops RoleOther credits).
+func combinedStripRoles(name string) (authors, dropped []string, ok bool) {
+	for _, piece := range strings.FieldsFunc(name, func(r rune) bool { return r == ',' || r == ';' }) {
+		piece = strings.TrimSpace(piece)
+		if piece == "" {
+			continue
+		}
+		bare, role := metadata.ClassifyContributor(piece)
+		switch {
+		case role == metadata.RoleAuthor:
+			if swapRoleRe.MatchString(piece) {
+				return nil, nil, false
+			}
+			authors = append(authors, piece)
+		case bare == "":
+			return nil, nil, false
+		default:
+			dropped = append(dropped, piece)
+		}
+	}
+	if len(authors) == 0 || len(dropped) == 0 {
+		return nil, nil, false
+	}
+	return authors, dropped, true
 }
 
 // combinedNames is what combinedClassify splits a record into.
@@ -532,6 +596,9 @@ type combinedNames struct {
 	singleWord []string
 	// byLed: the record's name opened with a byline ("By: ...").
 	byLed bool
+	// droppedRoles lists the contributor credits ("Andrew Schmitt -
+	// translator") the split leaves off the book's authors.
+	droppedRoles []string
 }
 
 // combinedClassifyList splits a record's name (its byline already removed),
@@ -807,6 +874,7 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 	var recs []combinedRecordPlan
 	// byLed / singleWord: review-only shapes (owner decision 2026-10-04).
 	byLed := false
+	roleStripped := false
 	singleWord := map[string]bool{}
 	for _, id := range recIDs {
 		name := nameOf(id)
@@ -818,6 +886,10 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 			return finish(skip, why, true)
 		}
 		byLed = byLed || cn.byLed
+		for _, d := range cn.droppedRoles {
+			roleStripped = true
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%q is a contributor credit, not an author; the split leaves it off the book's authors", d))
+		}
 		for _, n := range cn.singleWord {
 			singleWord[n] = true
 		}
@@ -926,6 +998,9 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 		r.Risk = repairs.RiskReview
 	case len(singleWord) > 0:
 		r.Class = combinedClassSingleWord
+		r.Risk = repairs.RiskReview
+	case roleStripped:
+		r.Class = combinedClassContributorRole
 		r.Risk = repairs.RiskReview
 	case created > 0:
 		r.Class = combinedClassNewAuthors

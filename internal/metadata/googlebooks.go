@@ -184,6 +184,7 @@ func (c *GoogleBooksClient) search(ctx context.Context, escapedQuery string) ([]
 		// string; a narrator goes to Narrator; other roles are dropped.
 		authors, narrators := PartitionCredits(vi.Authors)
 		if len(authors) > 0 {
+			meta.Authors = authors
 			meta.Author = strings.Join(authors, ", ")
 		}
 		if len(narrators) > 0 {
