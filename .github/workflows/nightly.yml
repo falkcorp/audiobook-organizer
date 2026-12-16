@@ -33,7 +33,7 @@ jobs:
     name: Full CI Suite
     uses: falkcorp/github-common/.github/workflows/reusable-ci.yml@8a97b3839fb274cacd29d36f31e7962f1d533a52 # main 2026-12-14; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
-      go-version: '1.27.4'
+      go-version: '1.27.5'
       node-version: '26'
       python-version: '3.13'
       rust-version: '1.76'
@@ -82,7 +82,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           # The go-build-cache scheme instead (flavour table in ci.yml's header).
           cache: false
 
@@ -222,7 +222,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
 
       - name: Free runner disk
@@ -309,7 +309,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
 
       - name: Free runner disk
@@ -520,7 +520,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
 
       - name: Free runner disk

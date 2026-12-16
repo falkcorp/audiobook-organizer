@@ -199,7 +199,7 @@ make web-dev         # Vite dev server (frontend only)
 make help            # All targets
 ```
 
-> **Note:** `go.mod` says `go 1.27.0` and every build path pins `go1.27.4` (`Makefile`, `.envrc`, both Dockerfiles, CI `go-version`). When upgrading, move them together — `.standards/instructions/go.md` lists every copy of the pin.
+> **Note:** `go.mod` says `go 1.27.0` and every build path pins `go1.27.5` (`Makefile`, `.envrc`, both Dockerfiles, CI `go-version`). When upgrading, move them together — `.standards/instructions/go.md` lists every copy of the pin.
 
 ## Setup: Git Pre-Commit Hook & Credentials Management
 

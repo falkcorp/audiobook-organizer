@@ -85,7 +85,7 @@ jobs:
       contents: read
     env:
       # What checks-lint.yaml's go_env sets, minus the host cache paths.
-      GOTOOLCHAIN: go1.27.4
+      GOTOOLCHAIN: go1.27.5
       GOFLAGS: -buildvcs=false
     steps:
       # checks-lint's clone is depth 50 with lfs off and builds nothing that
@@ -98,7 +98,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           cache: false
 
       # Before the cache restore, in every job that restores it:

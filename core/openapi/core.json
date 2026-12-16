@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "core",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/core/v1/api-keys": {

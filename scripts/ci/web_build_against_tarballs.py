@@ -40,6 +40,7 @@ import core_ci_lib as lib  # noqa: E402
 
 TITLE = "npm packages build and pack standalone"
 SCOPE = "@mediacore/"
+ENSURE_SCRIPT = "ensure_core_web.sh"
 DEP_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
 # Not copied into the temp build: installs and build outputs of the checkout.
 IGNORED = shutil.ignore_patterns(
@@ -104,6 +105,13 @@ def build(
     tarballs = index_tarballs(tarballs_dir)
     copy = workdir / "web"
     shutil.copytree(web, copy, ignore=IGNORED)
+    # web/'s build script runs ../scripts/ci/ensure_core_web.sh first. Give the copy
+    # that one script and nothing else: with no core/web beside it the script exits 0
+    # without building, so the build sees only the tarballs, as an app outside this
+    # repository would.
+    ensure = pathlib.Path("scripts") / "ci" / ENSURE_SCRIPT
+    (workdir / ensure).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / ensure, workdir / ensure)
     manifest = json.loads((copy / "package.json").read_text(encoding="utf-8"))
     details = [f"tarballs: {', '.join(sorted(tarballs)) or 'none'}"]
     try:

@@ -166,7 +166,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.27.4'
+          go-version: '1.27.5'
           # Manual cache below: setup-go's built-in cache restores on an exact
           # key only, so every go.sum change (core/go.sum changes often) was a
           # full cold start with no fallback.

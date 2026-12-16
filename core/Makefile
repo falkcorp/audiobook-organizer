@@ -11,7 +11,7 @@
 # 13 §13.2.2 item 2), and core's own toolchain-check reads it as the copy
 # core/scripts/ci/check_core_toolchain.py compares the rest against. Commands
 # and scripts never repeat the literal: they ask `make -s -C core print-toolchain`.
-export GOTOOLCHAIN := go1.27.4
+export GOTOOLCHAIN := go1.27.5
 
 PYTHON ?= python3
 
@@ -269,11 +269,12 @@ tools:
 ## The root-side nightly job folds the report into
 ## docs/plans/platform-core/split-readiness.md through a PR (split-readiness.yml).
 ##
-## SC1_FIRST_CHECKPOINT is the first checkpoint that counts (release R2's, 12 SC1,
-## e.g. v0.5.0): earlier checkpoints are reported but start no count. Unset, SC1
-## cannot be met yet.
+## SC1_FIRST_CHECKPOINT is the first checkpoint that counts (12 SC1): earlier
+## checkpoints are reported but start no count. R2 (v0.233.0) shipped with the
+## constant still at 0.1.0, so it recorded none; 0.2.0 is the first release after
+## it that does, and the count starts there.
 READINESS_OUT ?= $(CURDIR)/.ci/readiness
-SC1_FIRST_CHECKPOINT ?=
+SC1_FIRST_CHECKPOINT ?= 0.2.0
 
 readiness: apidiff-gate coverage coredoc-check vulncheck
 	$(PYTHON) scripts/ci/readiness_report.py --out $(READINESS_OUT)
@@ -284,14 +285,18 @@ apidiff-gate: tools
 		--first-counting '$(SC1_FIRST_CHECKPOINT)' --out $(READINESS_OUT) --report
 
 ## coverage: SC5, go test -short -coverprofile over core, then the thresholds
-## (total 70 %, every SDK package 60 %; core_coverage_by_package.py). The tests run
+## (total 70 %, every SDK package 60 %; core_coverage_by_package.py). The SDK test
+## kits have no tests of their own by design and are measured through the tests
+## that run them (core_kit_coverage.py, -coverpkg over their consumers). The tests run
 ## here without -race: this measures coverage, test-short gates the merge.
 coverage:
 	@mkdir -p $(READINESS_OUT)
 	@status=0; \
 	go test -short -count=1 -coverprofile=$(READINESS_OUT)/core.out ./... > $(READINESS_OUT)/core-test.log 2>&1 || status=$$?; \
+	$(PYTHON) scripts/ci/core_kit_coverage.py --out $(READINESS_OUT) || status=$$?; \
 	$(PYTHON) scripts/ci/core_coverage_by_package.py $(READINESS_OUT)/core.out --min 60 \
-		--exclude 'kernel/|internal/|examples/' --test-status $$status --out $(READINESS_OUT) --report
+		--exclude 'kernel/|internal/|examples/' --kit-profile $(READINESS_OUT)/kits.out \
+		--test-status $$status --out $(READINESS_OUT) --report
 
 ## coredoc: rewrite the generated reference under core/docs/reference/ (12 SC6):
 ## every config key, permission, storage owner, task kind, event topic, metric

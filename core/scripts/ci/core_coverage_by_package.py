@@ -16,6 +16,12 @@ core/.ci/coverage-floor.txt). --exclude is a regular expression searched in
 each file's module-relative path: the spec's ``kernel/|internal/|examples/``
 leaves the SDK packages (03 §3.1).
 
+--kit-profile names the profile core_kit_coverage.py writes: the SDK test kits
+(``authtest``, ``rbactest`` ...) measured through the packages whose tests run
+them, since a kit has no test file of its own by design. For each file in that
+profile the per-package floor uses the kit profile's figure; the total stays the
+main profile's, so it still agrees with ``go tool cover -func``.
+
 Stdlib only.
 """
 
@@ -72,6 +78,7 @@ def evaluate(
     minimum: float,
     min_total: float,
     exclude: str,
+    kits: dict[str, tuple[int, int]] | None = None,
 ) -> lib.Result:
     title = "Coverage: total and per SDK package"
     prefix = module.rstrip("/") + "/"
@@ -84,6 +91,8 @@ def evaluate(
         total[1] += covered
         if skip and skip.search(rel):
             continue
+        if kits and name in kits:
+            stmts, covered = kits[name]
         pkg = rel.rpartition("/")[0] or "."
         packages[pkg][0] += stmts
         packages[pkg][1] += covered
@@ -122,6 +131,11 @@ def main(argv: list[str] | None = None) -> int:
         "--module", default="", help="core's module path (default: read core/go.mod)"
     )
     parser.add_argument(
+        "--kit-profile",
+        type=pathlib.Path,
+        help="core_kit_coverage.py's profile: test kits measured through their consumers",
+    )
+    parser.add_argument(
         "--test-status",
         type=int,
         default=0,
@@ -139,7 +153,10 @@ def main(argv: list[str] | None = None) -> int:
         files = parse_profile(args.profile.read_text(encoding="utf-8"))
         if not files:
             raise ValueError("the profile holds no blocks")
-        result = evaluate(files, module, args.min, args.min_total, args.exclude)
+        kits = None
+        if args.kit_profile is not None:
+            kits = parse_profile(args.kit_profile.read_text(encoding="utf-8"))
+        result = evaluate(files, module, args.min, args.min_total, args.exclude, kits)
     except (OSError, ValueError) as e:
         result = lib.Result(
             "SC5", "Coverage: total and per SDK package", lib.ERROR, f"profile unusable: {e}"

@@ -56,7 +56,7 @@ steps:
     # container image; the step runs on the host with the agent's PATH.
     image: bash
     environment:
-      GOTOOLCHAIN: go1.27.4
+      GOTOOLCHAIN: go1.27.5
       # -trimpath keeps the shared GOCACHE reusable across clones; see
       # test-fixtures-1.yaml. CGO_ENABLED is explicit: the tag does nothing
       # without it.

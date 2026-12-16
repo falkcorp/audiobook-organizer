@@ -82,7 +82,7 @@ steps:
   - name: fixtures
     image: bash
     environment:
-      GOTOOLCHAIN: go1.27.4
+      GOTOOLCHAIN: go1.27.5
       GOFLAGS: -trimpath
     commands:
       # Scrubs provider keys and points Go at the host-wide cache; on the Macs
