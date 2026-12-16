@@ -1971,6 +1971,85 @@ func (f *fragmentFixer) disregardITunesParents(lib *fragLibrary, c *fragCandidat
 	return kept, ignored, true, ""
 }
 
+// disregardVersionTwins is the version-twin rule (2026-12-16): when every
+// parent book a fragment matches is a version of ONE book (one
+// version_group_id) and exactly one of them is that group's primary, the
+// primary is the fragment's single parent and the other versions are set
+// aside (listed, never written). Two versions of one work holding the same
+// chapter file are the same parent counted twice, not rival parents: on prod
+// 2026-12-16, 2,248 of 2,987 ambiguous rows had every parent in one version
+// group (Anansi Boys among them), and the iTunes-parent rule could not take
+// them because its identity gate needs hashes these rows do not carry.
+//
+// The version group is the identity link, so dcJudge is not re-run. A
+// polluted group (two volumes grouped together) is guarded by requiring every
+// set-aside version to be the same work as the primary: the same
+// track-stripped title (dcTitleKey) or the same non-empty ASIN. As in the
+// iTunes rule, a fragment that is no evidence of a work (under 60 s, an
+// intro/credits title) is left alone, as is one whose paths cannot be read.
+//
+// ok is false when the rule does not apply. why says why when every parent
+// is in one version group but the rule still could not act (no primary among
+// them, or a version that is not the same work), so the ambiguous row says it.
+func (f *fragmentFixer) disregardVersionTwins(lib *fragLibrary, c *fragCandidate, ms []fragMatch) (kept []fragMatch, aside []string, ok bool, why string) {
+	// fragFile.Duration is a plain int projection, 0 = unknown; Secs maps 0 to nil.
+	if !dcLinkRow(database.BookFileCore{ID: c.File.ID, FilePath: c.File.Path, Duration: database.Secs(c.File.Duration)}) ||
+		boilerplate.IsBoilerplateTitle(c.Book.Title) {
+		return nil, nil, false, ""
+	}
+	if k, _ := f.guard(lib, []fragBook{c.Book}, map[string][]string{c.Book.ID: {c.ImportPath}}); k == repairs.SkipGuardUnreadable {
+		return nil, nil, false, ""
+	}
+	group, primary := "", ""
+	var others []string
+	seen := map[string]bool{}
+	for _, m := range ms {
+		p := m.Row.BookID
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		b, loaded := lib.books[p]
+		if !loaded || b.SoftDeleted || b.VersionGroup == "" {
+			return nil, nil, false, ""
+		}
+		switch {
+		case group == "":
+			group = b.VersionGroup
+		case b.VersionGroup != group:
+			return nil, nil, false, "" // two version groups: two works
+		}
+		if !b.Primary {
+			others = append(others, p)
+			continue
+		}
+		if primary != "" {
+			return nil, nil, false, fmt.Sprintf("all parents are versions of group %s, but %s and %s are both marked primary", group, primary, p)
+		}
+		primary = p
+	}
+	if primary == "" {
+		return nil, nil, false, fmt.Sprintf("all parents are versions of group %s and none of them is its primary", group)
+	}
+	pb := lib.books[primary]
+	for _, o := range others {
+		ob := lib.books[o]
+		sameTitle := dcTitleKey(ob.Title) != "" && dcTitleKey(ob.Title) == dcTitleKey(pb.Title)
+		sameASIN := pb.ASIN != "" && strings.EqualFold(ob.ASIN, pb.ASIN)
+		if !sameTitle && !sameASIN {
+			return nil, nil, false, fmt.Sprintf("all parents are versions of group %s, but version %s (%q) is not the same work as primary %s (%q): title and ASIN differ",
+				group, o, ob.Title, primary, pb.Title)
+		}
+	}
+	for _, m := range ms {
+		if m.Row.BookID == primary {
+			kept = append(kept, m)
+		}
+	}
+	sort.Strings(others)
+	return kept, others, true, ""
+}
+
 // strandedRows lists, as held rows, every emptied book (lib.emptied) that no
 // row of the plan includes: an emptied member of a partly applied group no
 // plan record continues. It is listed so the owner can see it, never applied.
@@ -3247,6 +3326,19 @@ type fragPair struct {
 	// matched, set aside by the iTunes-parent rule (disregardITunesParents).
 	// They are listed, never in the row's books and never written.
 	IgnoredITunes []string
+	// IgnoredVersions are the other versions of the parent (same version
+	// group, parent is its primary) the fragment also matched, set aside by
+	// the version-twin rule (disregardVersionTwins). Listed, never in the
+	// row's books and never written.
+	IgnoredVersions []string
+}
+
+// fragSetAside is what the parent rules set aside for one fragment: iTunes
+// copies of the parent (disregardITunesParents) and other versions of it
+// (disregardVersionTwins). Both are listed on the row, never written.
+type fragSetAside struct {
+	ITunes   []string
+	Versions []string
 }
 
 // sliceIn is where row target starts in a book whose rows are rows: the sum
@@ -3275,10 +3367,11 @@ func sliceIn(rows []fragFile, target fragFile) merge.SliceMapping {
 }
 
 // effectiveMatches is c's parent-row matches after the iTunes-parent rule
-// (disregardITunesParents): the matches kept, the iTunes parents set aside
-// (nil when the rule did not act), the parent books the kept matches name,
-// and why the rule could not act ("" when it did or was not needed).
-func (f *fragmentFixer) effectiveMatches(lib *fragLibrary, ix *fragIndex, c *fragCandidate) (ms []fragMatch, ignored []string, parents map[string]bool, note string) {
+// (disregardITunesParents) and, when that rule does not act, the
+// version-twin rule (disregardVersionTwins): the matches kept, the parents
+// set aside (empty when no rule acted), the parent books the kept matches
+// name, and why a rule could not act ("" when one did or none was needed).
+func (f *fragmentFixer) effectiveMatches(lib *fragLibrary, ix *fragIndex, c *fragCandidate) (ms []fragMatch, aside fragSetAside, parents map[string]bool, note string) {
 	ms = ix.match(c)
 	parents = map[string]bool{}
 	for _, m := range ms {
@@ -3287,11 +3380,21 @@ func (f *fragmentFixer) effectiveMatches(lib *fragLibrary, ix *fragIndex, c *fra
 	if len(parents) > 1 {
 		kept, ign, ok, why := f.disregardITunesParents(lib, c, ms)
 		if ok {
-			return kept, ign, map[string]bool{kept[0].Row.BookID: true}, ""
+			return kept, fragSetAside{ITunes: ign}, map[string]bool{kept[0].Row.BookID: true}, ""
 		}
 		note = why
+		kept, vers, ok, vwhy := f.disregardVersionTwins(lib, c, ms)
+		if ok {
+			return kept, fragSetAside{Versions: vers}, map[string]bool{kept[0].Row.BookID: true}, ""
+		}
+		if vwhy != "" {
+			if note != "" {
+				note += "; "
+			}
+			note += vwhy
+		}
 	}
-	return ms, nil, parents, note
+	return ms, fragSetAside{}, parents, note
 }
 
 // buildRows turns the evaluated candidates into rows. It is shared by Plan
@@ -3304,14 +3407,14 @@ func (f *fragmentFixer) buildRows(lib *fragLibrary, ix *fragIndex, cands []*frag
 	var rows []repairs.Row
 	var unmatched []*fragCandidate
 	// matchOf is each candidate's matches after the iTunes-parent rule, and
-	// ignoredOf the iTunes parents that rule set aside.
+	// ignoredOf the parents the iTunes and version-twin rules set aside.
 	matchOf := map[*fragCandidate][]fragMatch{}
-	ignoredOf := map[*fragCandidate][]string{}
+	ignoredOf := map[*fragCandidate]fragSetAside{}
 
 	for _, c := range cands {
-		ms, ignored, parents, note := f.effectiveMatches(lib, ix, c)
-		if ignored != nil {
-			ignoredOf[c] = ignored
+		ms, aside, parents, note := f.effectiveMatches(lib, ix, c)
+		if len(aside.ITunes) > 0 || len(aside.Versions) > 0 {
+			ignoredOf[c] = aside
 		}
 		ms = lib.withContent(c, ms)
 		matchOf[c] = ms
@@ -3528,7 +3631,7 @@ func (f *fragmentFixer) buildRows(lib *fragLibrary, ix *fragIndex, cands []*frag
 // the parent's file there, and no two claimants' hashes disagree. Anything
 // else (the row's file gone, unreadable, or facts that conflict) leaves them
 // ambiguous as before.
-func (f *fragmentFixer) copiesOfPresentRow(lib *fragLibrary, cs []*fragCandidate, matchOf map[*fragCandidate][]fragMatch, ignoredOf map[*fragCandidate][]string) bool {
+func (f *fragmentFixer) copiesOfPresentRow(lib *fragLibrary, cs []*fragCandidate, matchOf map[*fragCandidate][]fragMatch, ignoredOf map[*fragCandidate]fragSetAside) bool {
 	row := matchOf[cs[0]][0].Row
 	fi, err := f.statFn(row.Path)
 	if err != nil {
@@ -3652,9 +3755,9 @@ func (f *fragmentFixer) splitOrphanTwins(lib *fragLibrary, parentID string, kept
 // gone, copy when both are on disk; an unproven moved or copy claim gets its
 // unproven row kind. A non-empty hold is a reason the claim cannot be decided
 // (the parent row's path is unreadable) and the fragment is listed ambiguous.
-func (f *fragmentFixer) pairFor(c *fragCandidate, m fragMatch, lib *fragLibrary, ignored []string) (kind string, p fragPair, hold string) {
+func (f *fragmentFixer) pairFor(c *fragCandidate, m fragMatch, lib *fragLibrary, aside fragSetAside) (kind string, p fragPair, hold string) {
 	p = fragPair{Frag: c, Parent: m.Row, Evidence: m.Evidence, Done: m.Evidence == fragEvDone,
-		Slice: sliceIn(lib.files[m.Row.BookID], m.Row), IgnoredITunes: ignored}
+		Slice: sliceIn(lib.files[m.Row.BookID], m.Row), IgnoredITunes: aside.ITunes, IgnoredVersions: aside.Versions}
 	if c.HashCopy {
 		// Proven by the hash alone; the parent's row is never repointed, so
 		// neither the child's nor the parent's file is stat'ed for the kind.
@@ -3912,9 +4015,10 @@ func (f *fragmentFixer) parentRow(lib *fragLibrary, parentID, rowKind string, pa
 	var fpParts []string
 	done, notCompared := 0, ""
 	var st fragParentState
-	var ignored []string
+	var ignored, versions []string
 	for _, p := range pairs {
 		ignored = append(ignored, p.IgnoredITunes...)
+		versions = append(versions, p.IgnoredVersions...)
 		r.BookIDs = append(r.BookIDs, p.Frag.Book.ID)
 		r.Members = append(r.Members, member(lib, p.Frag.Book, "fragment"))
 		books = append(books, p.Frag.Book)
@@ -3934,6 +4038,10 @@ func (f *fragmentFixer) parentRow(lib *fragLibrary, parentID, rowKind string, pa
 		for _, it := range p.IgnoredITunes {
 			r.Evidence = append(r.Evidence, fmt.Sprintf("fragment %s also matches iTunes copy %s (%s): disregarded, never written",
 				p.Frag.Book.ID, it, lib.itunes[it]))
+		}
+		for _, v := range p.IgnoredVersions {
+			r.Evidence = append(r.Evidence, fmt.Sprintf("fragment %s also matches %s, another version of parent %s (version group %s, same work): disregarded, never written",
+				p.Frag.Book.ID, v, parentID, lib.books[parentID].VersionGroup))
 		}
 		// The pairing and whether it is proven, not the evidence text: a
 		// finished repoint turns "import path" into "already points at it"
@@ -4016,7 +4124,13 @@ func (f *fragmentFixer) parentRow(lib *fragLibrary, parentID, rowKind string, pa
 		st.IgnoredITunes = ignored
 		fpParts = append(fpParts, "itunes-set-aside|"+strings.Join(ignored, ","))
 	}
-	if len(st.IgnoredITunes) > 0 || len(st.ContentProofs) > 0 {
+	if len(versions) > 0 {
+		// Replan re-reads these and re-runs the version-twin rule on them.
+		versions = uniqueSorted(versions)
+		st.IgnoredVersions = versions
+		fpParts = append(fpParts, "versions-set-aside|"+strings.Join(versions, ","))
+	}
+	if len(st.IgnoredITunes) > 0 || len(st.IgnoredVersions) > 0 || len(st.ContentProofs) > 0 {
 		raw, err := json.Marshal(st)
 		if err != nil {
 			r.Skipped, r.SkipReason = fragSkipUnreadable, "cannot store the row's state: "+err.Error()
@@ -4033,6 +4147,11 @@ func (f *fragmentFixer) parentRow(lib *fragLibrary, parentID, rowKind string, pa
 // the apply's lock.
 type fragParentState struct {
 	IgnoredITunes []string `json:"ignored_itunes,omitempty"`
+	// IgnoredVersions are the other versions of the parent the version-twin
+	// rule set aside (disregardVersionTwins). Replan reloads them so the
+	// rule (same version group, parent still its primary, same work) is
+	// decided again under the apply's lock.
+	IgnoredVersions []string `json:"ignored_versions,omitempty"`
 	// CoOwners are the live books outside the row that also hold rows at
 	// its fragments' files and that holdCoOwned let the row proceed beside
 	// (owner rule 2026-10-05: totals disagree, so a different book sharing
@@ -6687,6 +6806,14 @@ func (f *fragmentFixer) rebuildParentRows(ctx context.Context, store OpsStore, l
 	if len(ps.IgnoredITunes) > 0 {
 		f.loadVerdictsVia(f.p.fixerStores(ctx), store, lib, append([]string{parentID}, ps.IgnoredITunes...))
 	}
+	// The other versions the version-twin rule set aside come back as
+	// candidate parents too, read fresh (version group, primary flag), so
+	// the rule is decided again against the books as they are now.
+	for _, v := range ps.IgnoredVersions {
+		if err := replanLoad(store, lib, v); err != nil {
+			return nil, "", err
+		}
+	}
 	for _, id := range append(append([]string(nil), ps.CoOwners...), parentID) {
 		if _, loaded := lib.books[id]; loaded {
 			continue
@@ -6707,7 +6834,7 @@ func (f *fragmentFixer) rebuildParentRows(ctx context.Context, store OpsStore, l
 	for _, r := range lib.files[parentID] {
 		ix.add(r)
 	}
-	for _, it := range ps.IgnoredITunes {
+	for _, it := range append(append([]string(nil), ps.IgnoredITunes...), ps.IgnoredVersions...) {
 		for _, r := range lib.files[it] {
 			ix.add(r)
 		}
@@ -6750,7 +6877,8 @@ func (f *fragmentFixer) rebuildParentRows(ctx context.Context, store OpsStore, l
 // when a live multi-file book other than the parent holds a present row with
 // it (a second parent appeared since the plan, held_ambiguous_parent at plan
 // time). The iTunes copies of the parent the row's own state records as set
-// aside (fragParentState.IgnoredITunes, re-decided by this re-plan) are not
+// aside (fragParentState.IgnoredITunes, re-decided by this re-plan) and the
+// other versions the version-twin rule set aside (IgnoredVersions) are not
 // second parents, as at plan time. An index that cannot answer
 // (ErrBookFilesWithHashUnavailable) fails closed: the row changes rather than
 // retiring a book unchecked.
@@ -6761,7 +6889,7 @@ func (f *fragmentFixer) hashCopyParentCheck(store OpsStore, lib *fragLibrary, pl
 			return changedRow(planned, "the re-plan's stored iTunes parents are unreadable; plan again"), nil
 		}
 	}
-	ignored := ps.IgnoredITunes
+	ignored := append(append([]string(nil), ps.IgnoredITunes...), ps.IgnoredVersions...)
 	for _, id := range fresh.BookIDs {
 		if id == parentID {
 			continue
