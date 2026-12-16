@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
@@ -42,7 +43,15 @@ func setupHandlerTest(t *testing.T) (*Server, *mocks.MockStore, *gin.Engine) {
 		seriesCache:  cache.New[*audiobookspkg.SeriesWithCountsResponse]("series", 30*time.Second),
 	}
 	router := gin.New()
+	// These tests call handlers as the owner, the way the audience middleware
+	// places a users.manage caller on the real routes.
+	router.Use(func(c *gin.Context) { c.Request = asOwner(c.Request) })
 	return srv, mockStore, router
+}
+
+// asOwner gives req the owner's audience (audience.Everything).
+func asOwner(req *http.Request) *http.Request {
+	return req.WithContext(audience.WithResolver(req.Context(), func() audience.Audience { return audience.Everything }))
 }
 
 // =============== healthCheck ===============

@@ -332,7 +332,7 @@ func TestListAuthors_Success(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/authors", nil)
 	c, _ := gin.CreateTestContext(w)
-	c.Request = req
+	c.Request = asOwner(req)
 
 	h := newEntitiesHandler(server)
 	h.ListAuthors(c)
@@ -383,7 +383,7 @@ func TestListAuthors_BookCountOverride(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/authors", nil)
 	c, _ := gin.CreateTestContext(w)
-	c.Request = req
+	c.Request = asOwner(req)
 
 	h := newEntitiesHandler(srv)
 	h.ListAuthors(c)
@@ -415,7 +415,7 @@ func TestListSeries_Success(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/series", nil)
 	c, _ := gin.CreateTestContext(w)
-	c.Request = req
+	c.Request = asOwner(req)
 
 	h := newEntitiesHandler(server)
 	h.ListSeries(c)

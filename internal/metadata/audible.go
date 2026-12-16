@@ -434,6 +434,9 @@ type AudibleIdentity struct {
 	// Genres is the top of every category ladder ("Science Fiction &
 	// Fantasy"), in order and without repeats (audibleGenres).
 	Genres []string
+	// Explicit is Audible's adult-content flag (is_adult_product, in
+	// product_attrs); nil when Audible did not say.
+	Explicit *bool
 }
 
 // SearchIdentities runs one catalog search and returns identity views of the
@@ -539,6 +542,10 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		ISBN:        strings.TrimSpace(p.ISBN),
 		Description: stripStoreLeftovers(htmlToPlainText(p.PublisherSummary)),
 		Teaser:      htmlToPlainText(p.MerchandisingSummary),
+	}
+	if p.IsAdultProduct != nil {
+		v := *p.IsAdultProduct
+		id.Explicit = &v
 	}
 	for _, a := range p.Authors {
 		if name := strings.TrimSpace(a.Name); name != "" {

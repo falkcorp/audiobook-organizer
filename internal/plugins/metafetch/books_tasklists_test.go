@@ -176,7 +176,7 @@ func TestBooksTaskLists_MissingInputsRefuse(t *testing.T) {
 	full := booksInputs(&booksSpy{})
 	defs, err := BooksTaskLists(full)
 	require.NoError(t, err)
-	require.Len(t, defs, 5)
+	require.Len(t, defs, 6)
 	for name, mutate := range map[string]func(*BooksTaskInputs){
 		"Source":     func(in *BooksTaskInputs) { in.Source = nil },
 		"Candidates": func(in *BooksTaskInputs) { in.Candidates = nil },

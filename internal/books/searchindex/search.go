@@ -212,6 +212,40 @@ func (s *Searcher) FacetCounts(ctx context.Context, size int) (genres, languages
 	return counts(FieldGenre), counts(FieldLanguage), counts(FieldTags), nil
 }
 
+// FacetCountsOf is FacetCounts over only the books in ids, read in chunks of
+// maxIDTerms so a set of any size fits the engine's query bound. Every value
+// of every facet is counted (no size cap), so the result can be subtracted
+// from FacetCounts exactly.
+func (s *Searcher) FacetCountsOf(ctx context.Context, ids []string) (genres, languages, tags map[string]int, err error) {
+	if s == nil {
+		return nil, nil, nil, ErrNoIndex
+	}
+	genres, languages, tags = map[string]int{}, map[string]int{}, map[string]int{}
+	for start := 0; start < len(ids); start += maxIDTerms {
+		chunk := ids[start:min(start+maxIDTerms, len(ids))]
+		q, qerr := idsQuery(chunk)
+		if qerr != nil {
+			return nil, nil, nil, qerr
+		}
+		// A chunk has at most len(chunk) books, so no facet can have more
+		// distinct values than that times the values per book; a generous
+		// fixed cap keeps every one.
+		res, ferr := s.idx.Facets(ctx, q, FacetFields, 10000)
+		if ferr != nil {
+			return nil, nil, nil, ferr
+		}
+		add := func(dst map[string]int, field string) {
+			for _, v := range res[field] {
+				dst[v.Term] += v.Count
+			}
+		}
+		add(genres, FieldGenre)
+		add(languages, FieldLanguage)
+		add(tags, FieldTags)
+	}
+	return genres, languages, tags, nil
+}
+
 // compile is Convert with a bare match-all as index.All.
 func (s *Searcher) compile(q query.Query) (index.Query, error) {
 	if q == nil {
