@@ -288,8 +288,15 @@ func (c MetadataCandidate) RankValue() float64 {
 }
 
 type MetadataCandidate struct {
-	Title          string `json:"title"`
-	Author         string `json:"author"`
+	Title  string `json:"title"`
+	Author string `json:"author"`
+
+	// Authors is the provider's author list, one person per entry
+	// (metadata.BookMetadata.Authors). Author is its ", "-joined form. Absent
+	// on rows cached before 2026-12-16 and from providers that return only a
+	// string; the apply then resolves Author as before.
+	Authors []string `json:"authors,omitempty"`
+
 	Narrator       string `json:"narrator,omitempty"`
 	Series         string `json:"series,omitempty"`
 	SeriesPosition string `json:"series_position,omitempty"`

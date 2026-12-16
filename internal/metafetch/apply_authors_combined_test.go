@@ -98,3 +98,42 @@ func TestApplyMetadataToBook_UnsplittableCombinedOfExistingAuthorsIsNotCreated(t
 	require.NoError(t, err)
 	require.Nil(t, a)
 }
+
+// A provider that lists its authors one per entry (Audible) credits each of
+// them, creating a person who is not an author yet, instead of re-splitting
+// the joined string: that path refused to create Terry Maggert from a split
+// and stored "J.N. Chaney, Terry Maggert" as one combined author (691 books
+// on production, 2026-12-16).
+func TestApplyMetadataToBook_ListedAuthorsAreCreditedEachOnTheirOwn(t *testing.T) {
+	st, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	svc := NewService(st)
+	chaney, err := st.CreateAuthor("J. N. Chaney")
+	require.NoError(t, err)
+
+	b, err := st.CreateBook(&database.Book{Title: "Starcaster", FilePath: "/l/sc.m4b", Format: "m4b"})
+	require.NoError(t, err)
+	_, err = svc.ApplyMetadataToBook(b, metadata.BookMetadata{
+		Author:  "J. N. Chaney, Terry Maggert",
+		Authors: []string{"J. N. Chaney", "Terry Maggert"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"J. N. Chaney", "Terry Maggert"}, combinedCredits(t, st, b.ID))
+	require.NotNil(t, b.AuthorID)
+	require.Equal(t, chaney.ID, *b.AuthorID)
+	a, err := st.GetAuthorByName("J. N. Chaney, Terry Maggert")
+	require.NoError(t, err)
+	require.Nil(t, a, "no combined row")
+
+	// A listed name that fails the creation gate is left out; the others are
+	// still credited.
+	junk, err := st.CreateBook(&database.Book{Title: "Other", FilePath: "/l/o.m4b", Format: "m4b"})
+	require.NoError(t, err)
+	_, err = svc.ApplyMetadataToBook(junk, metadata.BookMetadata{
+		Author:  "Terry Maggert, Unknown",
+		Authors: []string{"Terry Maggert", "Unknown"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Terry Maggert"}, combinedCredits(t, st, junk.ID))
+}

@@ -28,7 +28,7 @@ import (
 // numItems 1.
 //
 // Every attribute group matches on the SAME derivation the item mapper renders
-// (splitList for genres, yearString for the decade, the raw Language/Publisher),
+// (genreList for genres, yearString for the decade, the raw Language/Publisher),
 // so a book shown with a value is exactly a book the filter for that value finds.
 
 // filterGroupStatus reports how a group resolved.
@@ -117,10 +117,9 @@ func (h *Handler) filterGroupBookIDs(c *gin.Context, group, value string) ([]str
 }
 
 // genreMatches reports whether a stored genre field carries value. The item
-// mapper renders genres as splitList(Genre) (comma-separated parts), while
-// /filterdata offers the RAW stored string, so a combined value like
-// "Fantasy, Adventure" can be offered as a single choice. Accepting either the
-// whole field or any part keeps both entry points consistent with what is shown.
+// mapper renders genres as genreList(Genre), and /filterdata offers the same
+// parts (filterData splits the stored values the same way). The whole field
+// is still accepted, for a client holding a choice an older server offered.
 func genreMatches(raw *string, value string) bool {
 	if raw == nil || value == "" {
 		return false
@@ -128,7 +127,7 @@ func genreMatches(raw *string, value string) bool {
 	if strings.EqualFold(strings.TrimSpace(*raw), value) {
 		return true
 	}
-	for _, part := range splitList(raw) {
+	for _, part := range genreList(raw) {
 		if strings.EqualFold(part, value) {
 			return true
 		}

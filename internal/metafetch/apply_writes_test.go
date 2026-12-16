@@ -35,7 +35,7 @@ import (
 func fullMeta() metadata.BookMetadata {
 	abridged := true
 	return metadata.BookMetadata{
-		Title: "New Title", Author: "New Author", Narrator: "New Narrator",
+		Title: "New Title", Author: "New Author", Authors: []string{"New Author"}, Narrator: "New Narrator",
 		Description: "A description", Publisher: "New Pub", PublishYear: 2020,
 		ISBN: "9780000000002", ISBN10: "0000000002", ISBN13: "9780000000002",
 		ASIN: "B00TEST123", CoverURL: "https://covers.example.test/c.jpg",

@@ -302,13 +302,15 @@ func (c *AudnexusClient) bookToMetadata(book *audnexusBook) *BookMetadata {
 		meta.Description = book.Description
 	}
 
-	// Authors
+	// Authors: one person per entry, as Audible lists them (see
+	// AudibleClient.productToMetadata).
 	authorNames := make([]string, 0, len(book.Authors))
 	for _, a := range book.Authors {
 		authorNames = append(authorNames, a.Name)
 	}
-	if len(authorNames) > 0 {
-		meta.Author = strings.Join(authorNames, ", ")
+	if authors, _ := PartitionCredits(authorNames); len(authors) > 0 {
+		meta.Authors = authors
+		meta.Author = strings.Join(authors, ", ")
 	}
 
 	// Narrators
