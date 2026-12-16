@@ -3473,6 +3473,14 @@ func (f *fragmentFixer) buildRows(lib *fragLibrary, ix *fragIndex, cands []*frag
 		case c.StatErr != "":
 			rows = append(rows, f.holdRow(lib, c, fragClassHeld, fragClassHeld, fragSkipUnreadable,
 				fmt.Sprintf("file %s is unreadable (%s)", c.File.Path, c.StatErr), ms))
+		case !c.HashCopy && len(parents) == 1 && fragTitleMismatch(lib, c, ms[0].Row.BookID) != "":
+			// The match may be right and the parent wrong (a book assembled
+			// around another work's file): held for a person, whatever the
+			// evidence (fragment_title_guard.go). A hash-copy child is
+			// exempt: that rule (owner, 2026-10-21) is for books titled apart
+			// from their parent, and hashCopyGate is its own check.
+			rows = append(rows, f.holdRow(lib, c, "title-mismatch", fragClassHeld, fragSkipTitleMismatch,
+				fragTitleMismatch(lib, c, ms[0].Row.BookID), ms))
 		case !c.Present && len(ms) == 1 && provenMatch(fragClassGhost, ms[0].Evidence):
 			// A ghost: the parent's row is the record of this file. Paired
 			// below like any lone claim; the kind is decided in pairFor.
