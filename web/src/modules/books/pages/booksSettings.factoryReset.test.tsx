@@ -1,22 +1,23 @@
-// file: web/src/pages/Settings.factoryReset.test.tsx
+// file: web/src/modules/books/pages/booksSettings.factoryReset.test.tsx
 // guid: bce8e8e3-e6b5-4fcb-be91-709f898b3372
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
-import { renderWithProviders } from '../test/renderWithProviders';
+import { renderBooksSettingsPanel } from '../../../test/booksSettingsPanel';
 
-vi.mock('../components/common/ServerFileBrowser', () => ({
+vi.mock('../../../components/common/ServerFileBrowser', () => ({
   ServerFileBrowser: () => null,
 }));
-vi.mock('../components/system/SystemInfoTab', () => ({
+vi.mock('../../../components/system/SystemInfoTab', () => ({
   SystemInfoTab: () => null,
 }));
 
-import { Settings } from './Settings';
-
 // The reset no longer runs through the API: it is an offline command, so the
-// System Info tab shows how to run it instead of a button and two dialogs.
-describe('Settings factory reset', () => {
+// System Info panel shows how to run it instead of a button and two dialogs.
+//
+// Ported at F9-03 from pages/Settings.factoryReset.test.tsx (ABO's Settings page, deleted): the
+// panel is now rendered as the shell draws /settings/books.system, under booksSettingsSession.
+describe('books settings factory reset', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
@@ -28,7 +29,7 @@ describe('Settings factory reset', () => {
   });
 
   it('replaces the reset button with the command-line note', async () => {
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=system'] });
+    await renderBooksSettingsPanel('system');
 
     expect(await screen.findByText('Danger Zone')).toBeInTheDocument();
     expect(screen.getByText(/audiobook-organizer storage reset/)).toBeInTheDocument();
@@ -42,7 +43,7 @@ describe('Settings factory reset', () => {
   });
 
   it('never posts to a reset route', async () => {
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=system'] });
+    await renderBooksSettingsPanel('system');
     await screen.findByText('Danger Zone');
 
     const urls = vi.mocked(fetch).mock.calls.map((c) => String(c[0]));

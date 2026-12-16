@@ -28,8 +28,6 @@ vi.mock('../contexts/AuthContext', () => {
   });
   return { useAuth: auth, useOptionalAuth: auth };
 });
-vi.mock('../components/AIJobsPanel', () => ({ AIJobsPanel: () => null }));
-vi.mock('../components/CacheStatsPanel', () => ({ CacheStatsPanel: () => null }));
 vi.mock('../components/common/ServerFileBrowser', () => ({
   ServerFileBrowser: ({
     initialPath,
@@ -51,7 +49,7 @@ import { listCollections } from '../services/collectionApi';
 import Playlists from './Playlists';
 import Collections from './Collections';
 import TrashedVersions from './TrashedVersions';
-import { Diagnostics } from './Diagnostics';
+import { AIDiagnosticsWidget } from '../modules/books/pages/AIDiagnosticsWidget';
 import { FileBrowser } from './FileBrowser';
 
 function Probe() {
@@ -211,28 +209,30 @@ describe('/versions tab', () => {
   });
 });
 
-describe('/diagnostics category', () => {
+// The categories are books' AI diagnostics widget on the shell's System page since F9-03
+// (ABO's Diagnostics page is deleted), so the deep link is /system?category=.
+describe('/system diagnostics category', () => {
   it('?category=dedup selects the card; a click writes the URL; an unknown id selects nothing', async () => {
     const user = userEvent.setup();
     const { unmount } = renderWithProviders(
       <>
-        <Diagnostics />
+        <AIDiagnosticsWidget />
         <Probe />
       </>,
-      { initialEntries: ['/diagnostics?category=nonsense'] }
+      { initialEntries: ['/system?category=nonsense'] }
     );
     expect(screen.getByRole('button', { name: /Download ZIP/i })).toBeDisabled();
     unmount();
     renderWithProviders(
       <>
-        <Diagnostics />
+        <AIDiagnosticsWidget />
         <Probe />
       </>,
-      { initialEntries: ['/diagnostics?category=dedup'] }
+      { initialEntries: ['/system?category=dedup'] }
     );
     expect(screen.getByRole('button', { name: /Download ZIP/i })).toBeEnabled();
     await user.click(screen.getByText('Metadata Quality'));
-    expect(loc()).toBe('/diagnostics?category=metadata');
+    expect(loc()).toBe('/system?category=metadata');
   });
 });
 

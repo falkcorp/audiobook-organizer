@@ -1,9 +1,9 @@
 // file: web/src/modules/books/pages/useBooksSettingsState.ts
 // guid: c74aed84-d8cc-4d1f-a927-f141f3bc829f
 
-// All of the Settings page's state, loading, saving and handlers, moved verbatim out of
-// pages/Settings.tsx so the shell frame holds none of it. Offered to the panels, the
-// save bar and the dialogs through BooksSettingsProvider.
+// All of the books settings state, loading, saving and handlers, moved verbatim out of
+// ABO's Settings page (deleted at F9-03). Offered to the panels, the footer and the dialogs
+// through booksSettingsSession's BooksSettingsSessionProvider.
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';

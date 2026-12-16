@@ -4,7 +4,11 @@
 import { renderHook, act } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { BooksSettingsContext, type BooksSettingsState } from './booksSettingsContext';
+import {
+  BooksSettingsContext,
+  useBooksSettings,
+  type BooksSettingsState,
+} from './booksSettingsContext';
 import { BOOKS_SETTINGS_NOT_SAVED, useBooksSettingsSession } from './booksSettingsSession';
 
 function withState(state: Partial<BooksSettingsState>) {
@@ -72,5 +76,12 @@ describe('useBooksSettingsSession', () => {
     });
     act(() => early.result.current.discard());
     expect(notLoaded).not.toHaveBeenCalled();
+  });
+
+  // From components/settings/settingsFrame.test.tsx (deleted with ABO's Settings page at F9-03).
+  it('refuses to read the settings outside the session provider', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => renderHook(() => useBooksSettings())).toThrow(/BooksSettingsSessionProvider/);
+    spy.mockRestore();
   });
 });

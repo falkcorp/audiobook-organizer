@@ -1,13 +1,20 @@
-// file: web/src/pages/Dashboard.test.tsx
+// file: web/src/modules/books/pages/LibraryHomeWidget.test.tsx
+// guid: ac114f9b-be30-4501-8e47-a38288d94188
+
+// Ported at F9-03 from pages/Dashboard.test.tsx (ABO's Dashboard page, deleted): the library
+// counts, storage, recent operations and quick actions are books' home widget (`library-home`)
+// on the shell's Home page, rendered here through the module's own widget entry. The page title
+// and the announcements above the widget are the shell's page and another widget now, so the
+// old "Dashboard" heading check and the AnnouncementBanner mock are gone.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { renderWithProviders } from '../test/renderWithProviders';
-import { Dashboard } from './Dashboard';
+import { renderBooksWidget } from '../../../test/booksWidget';
+import { booksModule } from '../module';
 
 // Mock the API module
-vi.mock('../services/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../services/api')>()),
+vi.mock('../../../services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../services/api')>()),
   getSystemStatus: vi.fn(),
   getSystemStorage: vi.fn(),
   countAuthors: vi.fn(),
@@ -18,7 +25,7 @@ vi.mock('../services/api', async (importOriginal) => ({
 }));
 
 // Mock the operations store
-vi.mock('../stores/useOperationsStore', () => ({
+vi.mock('../../../stores/useOperationsStore', () => ({
   useOperationsStore: Object.assign(
     vi.fn(() => ({})),
     {
@@ -27,18 +34,13 @@ vi.mock('../stores/useOperationsStore', () => ({
   ),
 }));
 
-// Mock AnnouncementBanner to avoid its own fetch calls
-vi.mock('../components/AnnouncementBanner', () => ({
-  AnnouncementBanner: () => null,
-}));
-
 import {
   getSystemStatus,
   getSystemStorage,
   countAuthors,
   countSeries,
   countBooksFiltered,
-} from '../services/api';
+} from '../../../services/api';
 
 const mockGetSystemStatus = vi.mocked(getSystemStatus);
 const mockGetSystemStorage = vi.mocked(getSystemStorage);
@@ -101,20 +103,46 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('Dashboard', () => {
+describe('books home widget (library-home)', () => {
   describe('loading state', () => {
-    it('shows skeleton loaders before data arrives', () => {
+    it('shows skeleton loaders before data arrives', async () => {
       // Never resolve the promises — keeps the component in loading state
       mockGetSystemStatus.mockReturnValue(new Promise(() => {}));
       mockCountAuthors.mockReturnValue(new Promise(() => {}));
       mockCountSeries.mockReturnValue(new Promise(() => {}));
       mockCountBooksFiltered.mockReturnValue(new Promise(() => {}));
 
-      renderWithProviders(<Dashboard />);
-      expect(screen.getByText('Dashboard')).toBeInTheDocument();
+      await renderBooksWidget('library-home');
       // StatCard titles are visible even while loading
       expect(screen.getByText('Library Books')).toBeInTheDocument();
       expect(screen.getByText('Authors')).toBeInTheDocument();
+    });
+  });
+
+  // From components/dashboard/dashboardSplit.test.tsx (F9-04 slice 2), whose frame half went
+  // with ABO's Dashboard: on the shell's Home the announcements come first, then the library.
+  describe('on the shell Home page', () => {
+    it('comes after the announcements widget', () => {
+      const home = (booksModule.widgets ?? [])
+        .filter((w) => w.placement === 'home')
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+        .map((w) => w.id);
+      expect(home).toEqual(['announcements', 'library-home']);
+    });
+
+    it('has the tiles and loads the counts, but no page heading or banner of its own', async () => {
+      mockGetSystemStatus.mockReturnValue(new Promise(() => {}));
+      mockGetSystemStorage.mockReturnValue(new Promise(() => {}));
+      mockCountAuthors.mockReturnValue(new Promise(() => {}));
+      mockCountSeries.mockReturnValue(new Promise(() => {}));
+      mockCountBooksFiltered.mockReturnValue(new Promise(() => {}));
+      await renderBooksWidget('library-home');
+      expect(screen.getByText('Library Books')).toBeInTheDocument();
+      await waitFor(() => expect(mockGetSystemStatus).toHaveBeenCalled());
+      expect(mockCountAuthors).toHaveBeenCalled();
+      expect(mockCountSeries).toHaveBeenCalled();
+      expect(screen.queryByRole('heading', { name: 'Dashboard' })).toBeNull();
+      expect(screen.queryByTestId('announcements')).toBeNull();
     });
   });
 
@@ -124,14 +152,14 @@ describe('Dashboard', () => {
     });
 
     it('renders library book count', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('500')).toBeInTheDocument();
       });
     });
 
     it('renders import path book count', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Import Path Books')).toBeInTheDocument();
         // "25" appears in multiple cards (import books + needs organizing),
@@ -141,21 +169,21 @@ describe('Dashboard', () => {
     });
 
     it('renders author count', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('120')).toBeInTheDocument();
       });
     });
 
     it('renders series count', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('80')).toBeInTheDocument();
       });
     });
 
     it('renders storage usage section', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Storage Usage')).toBeInTheDocument();
         expect(screen.getByText(/Total Size/)).toBeInTheDocument();
@@ -163,7 +191,7 @@ describe('Dashboard', () => {
     });
 
     it('renders recent operations section', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Recent Operations')).toBeInTheDocument();
         expect(screen.getByText('No recent operations')).toBeInTheDocument();
@@ -171,7 +199,7 @@ describe('Dashboard', () => {
     });
 
     it('renders quick actions', async () => {
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Quick Actions')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Scan All Import Paths/ })).toBeInTheDocument();
@@ -225,7 +253,7 @@ describe('Dashboard', () => {
       mockCountSeries.mockResolvedValue(3);
       mockCountBooksFiltered.mockResolvedValue(0);
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Scanned 50 books')).toBeInTheDocument();
         expect(screen.getByText('Organization failed')).toBeInTheDocument();
@@ -246,7 +274,7 @@ describe('Dashboard', () => {
       mockCountSeries.mockRejectedValue(new Error('series down'));
       mockCountBooksFiltered.mockRejectedValue(new Error('imported down'));
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
 
       const banner = await screen.findByTestId('dashboard-load-error');
       expect(banner).toHaveTextContent('System status: status down');
@@ -273,7 +301,7 @@ describe('Dashboard', () => {
       mockSuccessfulAPIs();
       mockCountAuthors.mockRejectedValueOnce(new Error('authors down')).mockResolvedValue(120);
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
 
       const banner = await screen.findByTestId('dashboard-load-error');
       expect(banner).toHaveTextContent('Author count: authors down');
@@ -297,7 +325,7 @@ describe('Dashboard', () => {
       mockSuccessfulAPIs();
       mockCountAuthors.mockRejectedValue(new Error('authors down'));
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
 
       await screen.findByTestId('dashboard-load-error');
       expect(screen.getByText('120')).toBeInTheDocument();
@@ -314,7 +342,7 @@ describe('Dashboard', () => {
       mockSuccessfulAPIs();
       mockCountBooksFiltered.mockResolvedValue(0);
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('All Books Organized')).toBeInTheDocument();
       });
@@ -324,7 +352,7 @@ describe('Dashboard', () => {
       mockSuccessfulAPIs();
       mockCountBooksFiltered.mockResolvedValue(42);
 
-      renderWithProviders(<Dashboard />);
+      await renderBooksWidget('library-home');
       await waitFor(() => {
         expect(screen.getByText('Needs Organizing')).toBeInTheDocument();
         expect(screen.getByText('42')).toBeInTheDocument();

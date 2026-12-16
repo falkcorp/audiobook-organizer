@@ -361,13 +361,12 @@ const setupScanWorkflow = async (page: Page, options: ScanMockOptions) => {
 };
 
 
-// NOTE: navigate to '/settings#paths', not '/settings'.
+// NOTE: navigate to settingsPath('paths') (/settings/books.paths), not '/settings'.
 //
-// Settings is tabbed and defaults to the Library tab; "Add Import Path" is
-// rendered only by the Paths tab (components/settings/PathsSettingsTab.tsx).
-// A bare /settings therefore never shows the button and the click times out.
-// tabFromHash() in pages/Settings.tsx maps the URL hash to a tab index, with
-// slugs in TAB_KEYS — '#paths' is the app's own supported deep link.
+// "Add Import Path" is rendered only by the books Paths panel
+// (components/settings/PathsSettingsTab.tsx). The shell's bare /settings shows
+// the panel list and no panel, so the button never appears and the click times
+// out; /settings/books.paths is the panel's own address since F9-03.
 test.describe('Scan/Import/Organize Workflow', () => {
   // Setup handled per-test by setupScanWorkflow() or setupLibraryWithBooks()
   // setupLibraryWithBooks() calls setupMockApi() which includes skipWelcomeWizard + mockEventSource

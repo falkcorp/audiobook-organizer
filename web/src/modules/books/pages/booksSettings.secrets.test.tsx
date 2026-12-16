@@ -1,24 +1,26 @@
-// file: web/src/pages/Settings.secrets.test.tsx
+// file: web/src/modules/books/pages/booksSettings.secrets.test.tsx
 // guid: 7b1d9e45-3c82-4a60-8f17-d4e0a6c2b593
 //
-// The Settings page over the key-shaped /config: a secret is shown as a status,
+// The books settings panels over the key-shaped /config: a secret is shown as a status,
 // never a value or a mask, is stored by typing and cleared with Clear, and a
 // save names only the keys that changed.
+//
+// Ported at F9-03 from pages/Settings.secrets.test.tsx (ABO's Settings page, deleted): each
+// panel is now rendered as the shell's Settings page draws /settings/books.<id>, under
+// booksSettingsSession (test/booksSettingsPanel.tsx).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { renderWithProviders } from '../test/renderWithProviders';
-import type { ConfigView } from '../services/configView';
-import { resetCoreIntegrationsClientForTest } from '../services/coreIntegrations';
+import { renderBooksSettingsPanel } from '../../../test/booksSettingsPanel';
+import type { ConfigView } from '../../../services/configView';
+import { resetCoreIntegrationsClientForTest } from '../../../services/coreIntegrations';
 
-vi.mock('../components/common/ServerFileBrowser', () => ({
+vi.mock('../../../components/common/ServerFileBrowser', () => ({
   ServerFileBrowser: () => null,
 }));
-vi.mock('../components/system/SystemInfoTab', () => ({
+vi.mock('../../../components/system/SystemInfoTab', () => ({
   SystemInfoTab: () => null,
 }));
-
-import { Settings } from './Settings';
 
 const TYPED_KEY = 'sk-riddler-typed-0007';
 
@@ -83,7 +85,7 @@ interface InstanceWrite {
   body: Record<string, unknown>;
 }
 
-describe('Settings secrets', () => {
+describe('books settings secrets', () => {
   let view: ConfigView;
   let puts: Array<{ set: Record<string, unknown>; unset: string[] }>;
   let writes: InstanceWrite[];
@@ -179,7 +181,7 @@ describe('Settings secrets', () => {
   const keyField = async () => (await screen.findByLabelText('OpenAI API Key')) as HTMLInputElement;
 
   it('shows a saved key as status with its fingerprint, and never a value or a mask', async () => {
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
     expect(field.value).toBe('');
@@ -189,7 +191,7 @@ describe('Settings secrets', () => {
   });
 
   it('stores a typed key on the ai/openai instance, and sends nothing to /config that did not change', async () => {
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
     fireEvent.change(field, { target: { value: TYPED_KEY } });
@@ -225,7 +227,7 @@ describe('Settings secrets', () => {
 
   it('clears the key on the instance after a confirmation, not by sending an empty value', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
     fireEvent.click(await screen.findByRole('button', { name: 'Clear key' }));
@@ -241,7 +243,7 @@ describe('Settings secrets', () => {
 
   it('does not clear when the confirmation is declined', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(false);
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     fireEvent.click(await screen.findByRole('button', { name: 'Clear key' }));
     expect(puts).toHaveLength(0);
     expect(writes).toHaveLength(0);
@@ -249,7 +251,7 @@ describe('Settings secrets', () => {
 
   it('locks the field and names the environment variable when the server supplies the key', async () => {
     view = makeView({ keySet: true, keyLock: 'env ABO_BOOKS_OPENAI_API_KEY' });
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     const field = await keyField();
     await waitFor(() => expect(field).toBeDisabled());
     expect(screen.getByText(/ABO_BOOKS_OPENAI_API_KEY environment variable/)).toBeInTheDocument();
@@ -258,7 +260,7 @@ describe('Settings secrets', () => {
 
   it('offers no Clear when no key is set', async () => {
     view = makeView({ keySet: false });
-    renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+    await renderBooksSettingsPanel('metadata');
     const field = await keyField();
     await waitFor(() => expect(field.placeholder).toMatch(/Enter your OpenAI API key/));
     expect(screen.queryByRole('button', { name: 'Clear key' })).not.toBeInTheDocument();
@@ -269,7 +271,7 @@ describe('Settings secrets', () => {
       (await screen.findByLabelText('Google Books API Key')) as HTMLInputElement;
 
     it('shows a saved source key as status and never serves a value into the field', async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+      await renderBooksSettingsPanel('metadata');
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       expect(field.value).toBe('');
@@ -277,7 +279,7 @@ describe('Settings secrets', () => {
     });
 
     it('a save that touches no source writes no source instance', async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+      await renderBooksSettingsPanel('metadata');
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.change(await keyField(), { target: { value: TYPED_KEY } });
@@ -289,7 +291,7 @@ describe('Settings secrets', () => {
     });
 
     it('sends a typed source key on its instance and keeps the settings the page has no control for', async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+      await renderBooksSettingsPanel('metadata');
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.change(field, { target: { value: 'sk-penguin-0011' } });
@@ -304,7 +306,7 @@ describe('Settings secrets', () => {
     });
 
     it('stages a clear and sends it as null on save', async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+      await renderBooksSettingsPanel('metadata');
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Saved/));
       fireEvent.click(screen.getByText('Clear saved key'));
@@ -323,7 +325,7 @@ describe('Settings secrets', () => {
 
     it('offers no clear for a source with no saved key', async () => {
       sources = SOURCES(false);
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=metadata'] });
+      await renderBooksSettingsPanel('metadata');
       const field = await googleField();
       await waitFor(() => expect(field.placeholder).toMatch(/Enter your Google Books API key/));
       expect(screen.queryByText('Clear saved key')).not.toBeInTheDocument();
@@ -331,7 +333,7 @@ describe('Settings secrets', () => {
   });
   describe('a refused write of a library root', () => {
     const editLibraryPath = async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=library'] });
+      await renderBooksSettingsPanel('library');
       const field = (await screen.findByLabelText('Library Path')) as HTMLInputElement;
       await waitFor(() => expect(field.value).toBe('/library/gotham'));
       fireEvent.change(field, { target: { value: '/library/arkham' } });
@@ -376,7 +378,7 @@ describe('Settings secrets', () => {
     const ATTACKER = 'https://evil.example.test';
 
     it('does not take metadata sources from the file, says so, and writes no source', async () => {
-      renderWithProviders(<Settings />, { initialEntries: ['/settings?tab=library'] });
+      await renderBooksSettingsPanel('library');
       await screen.findByLabelText('Library Path');
       const input = document.querySelector('input[type="file"]') as HTMLInputElement;
       const body = JSON.stringify({
