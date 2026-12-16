@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/ui"
 )
 
 // These tests hold books' legacy manifest (legacy_manifest.go) to the real
@@ -793,7 +794,7 @@ func TestOwnAuthRoutesGolden(t *testing.T) {
 // (stage 8) lets through unauthenticated over books' real manifest: HEAD's set
 // until F8 retires it. A route is exempt when its row is BasicExempt (the two
 // health probes) or OwnAuth (the ABS routes that run their own authentication);
-// the Vite-built static files are exempt by LegacyBasicExemptAssets on the "/"
+// the Vite-built static files are exempt by ui.BasicExemptAssets on the "/"
 // owner. /ping, /status and /login stay gated: they are public to the app's own
 // auth but not to the gate. A route that becomes exempt, or stops being, changes
 // this file, which is the review.
@@ -815,7 +816,7 @@ func TestBasicGate_ExemptSetGolden(t *testing.T) {
 		"/assets/index-abc.js", "/assets/logo.png", "/favicon.ico", "/app.js", "/style.css", "/mark.png", "/mark.svg", "/font.woff2",
 		"/", "/index.html", "/api/v1/books", "/ping", "/status", "/login", "/metrics", "/sw.js.map",
 	} {
-		lines = append(lines, fmt.Sprintf("%s %t", path, LegacyBasicExemptAssets(path)))
+		lines = append(lines, fmt.Sprintf("%s %t", path, ui.BasicExemptAssets(path)))
 	}
 	goldenRoutes(t, "basic_gate_exempt.golden", "5d0f7a3c-81b6-4e29-a4c5-9e2b7f1d6038", lines)
 	// The three routes the gate must keep gating, by name.

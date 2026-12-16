@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/ui"
 )
 
 // These tests hold stage 8 to what the deleted gin gate did. The reference
@@ -174,7 +175,7 @@ func TestBasicGate_EveryRouteIsGatedOrExempt(t *testing.T) {
 				headRefused := serveCase(head, c).Code == http.StatusUnauthorized &&
 					serveCase(head, c).Header().Get("WWW-Authenticate") != ""
 				assert.Equal(t, headRefused, basicRefusal(serveCase(r1, c)), "%s: HEAD and stage 8 disagree", c.name)
-				check(lr.Method, path, flagged[lr.Method+" "+lr.GinPath] || LegacyBasicExemptAssets(path), "manifest")
+				check(lr.Method, path, flagged[lr.Method+" "+lr.GinPath] || ui.BasicExemptAssets(path), "manifest")
 			}
 			// Every route the router knows, core's own included.
 			param := regexp.MustCompile(`\{[^}]*\}|:[A-Za-z_]+|\*[A-Za-z_]+`)
@@ -189,7 +190,7 @@ func TestBasicGate_EveryRouteIsGatedOrExempt(t *testing.T) {
 					continue // walked above, against the manifest's flags
 				}
 				probe := ri.Kind == httpapi.RouteKindInfra && (ri.Pattern == "/livez" || ri.Pattern == "/readyz")
-				check(method, path, probe || LegacyBasicExemptAssets(path) && ri.Kind == httpapi.RouteKindSPA, "router")
+				check(method, path, probe || ui.BasicExemptAssets(path) && ri.Kind == httpapi.RouteKindSPA, "router")
 			}
 			assert.Greater(t, gated, 150, "too few gated routes; the walk is broken")
 			assert.GreaterOrEqual(t, exempt, 3, "too few exempt routes (/health and its two aliases with ABS off); the walk is broken")
