@@ -184,3 +184,23 @@ func TestUpgradeFloorRefusesBeforeAnyWrite(t *testing.T) {
 		}
 	})
 }
+
+// TestUpgradeFloorErrorText: the refusal says "below" only when the version
+// is below the floor. A store past the floor that skipped a required data
+// migration read "at version 71, below its upgrade floor 66" before.
+func TestUpgradeFloorErrorText(t *testing.T) {
+	missing := []StepRef{{Owner: "books", DataMigration: "books.tasks-activity-rewrite"}}
+	below := (&ErrUpgradeFloor{Owner: "books", Have: 12, Floor: 66, InstallFirst: "v0.233.0"}).Error()
+	if want := "storage: books is at version 12, below its upgrade floor 66; install v0.233.0 first"; below != want {
+		t.Errorf("below floor = %q, want %q", below, want)
+	}
+	past := (&ErrUpgradeFloor{Owner: "books", Have: 71, Floor: 66, Missing: missing, InstallFirst: "v0.233.0"}).Error()
+	if strings.Contains(past, "below") {
+		t.Errorf("past floor text %q says below", past)
+	}
+	for _, want := range []string{"at version 71", "upgrade floor 66 requires", "books.tasks-activity-rewrite", "install v0.233.0 first"} {
+		if !strings.Contains(past, want) {
+			t.Errorf("past floor text %q lacks %q", past, want)
+		}
+	}
+}
