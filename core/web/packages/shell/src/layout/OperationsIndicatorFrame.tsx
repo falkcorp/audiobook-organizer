@@ -39,6 +39,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { storageKey } from '../app/appId';
+import { useToast } from '../toast';
 import { byNewestFirst, type GroupableOperation } from '../providers';
 import { formatProgressCounts } from './operationProgress';
 
@@ -83,7 +84,11 @@ export interface OperationsIndicatorFrameProps {
   status: RunStatusModel;
   /** A row's display name. */
   nameOf: (op: OperationsFrameRow) => string;
-  /** Cancels a run by id. A rejection is swallowed: the next refresh shows the run as failed. */
+  /**
+   * Cancels a run by id. The bell toasts the outcome either way (a rejection's
+   * message on failure) and reloads the feed, so the row shows the cancel now
+   * rather than at the next poll.
+   */
   onCancel: (id: string) => Promise<unknown>;
   /** The body of the per-operation activity dialog. */
   renderActivity: (target: ActivityTarget) => ReactNode;
@@ -254,6 +259,7 @@ export function OperationsIndicatorFrame({
   } = useFeed();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [cancelling, setCancelling] = useState<Set<string>>(new Set());
+  const toast = useToast();
   const [activityTarget, setActivityTarget] = useState<ActivityTarget | null>(null);
   const [collapse, setCollapse] = useState<Record<CollapseKey, boolean>>(loadCollapseState);
   const navigate = useNavigate();
@@ -266,12 +272,27 @@ export function OperationsIndicatorFrame({
     });
   };
 
-  const handleCancel = async (opId: string) => {
+  // Cancel says what happened. It used to swallow the server's answer and wait
+  // for the next poll, so a refused cancel (403, a run that had already ended)
+  // and an accepted one both looked like a button that did nothing: the bug the
+  // Activity page fixed for its own Cancel on 2026-09-10. A run that never
+  // started ends canceled at once; an executing one is stopping until its
+  // supervisor lets go.
+  const handleCancel = async (op: OperationsFrameRow) => {
+    const opId = op.id;
+    const name = nameOf(op);
     setCancelling((prev) => new Set(prev).add(opId));
     try {
       await onCancel(opId);
+      toast.success(status.isQueued(op.status) ? `Cancelled ${name}.` : `Cancel accepted: ${name} is stopping.`);
+    } catch (err) {
+      const reason = err instanceof Error && err.message ? err.message : String(err ?? 'unknown error');
+      toast.error(`Couldn't cancel ${name}: ${reason}`);
+    }
+    try {
+      await loadFromServer();
     } catch {
-      // Will show as failed in next poll
+      // The feed records its own load error (loadError) and the bell shows it.
     }
     setCancelling((prev) => {
       const next = new Set(prev);
@@ -506,12 +527,19 @@ export function OperationsIndicatorFrame({
                               <ArticleIcon sx={{ fontSize: 18 }} />
                             </IconButton>
                           </Tooltip>
-                          {!op.group && (
+                          {/* A cancelled run that has not let go yet says so, and
+                              offers no second Cancel: core's stopping state
+                              reads as running otherwise, and a cancel that
+                              changed nothing on screen is the bug this fixes. */}
+                          {!op.group && op.stopping && (
+                            <Chip label="Stopping…" size="small" color="warning" variant="outlined" sx={{ height: 20, fontSize: '0.65rem' }} />
+                          )}
+                          {!op.group && !op.stopping && (
                             <Tooltip title="Cancel">
                               <IconButton
                                 size="small"
                                 color="error"
-                                onClick={() => handleCancel(op.id)}
+                                onClick={() => handleCancel(op)}
                                 disabled={cancelling.has(op.id)}
                                 sx={{ p: 0.25 }}
                               >
@@ -635,7 +663,7 @@ export function OperationsIndicatorFrame({
                         <IconButton
                           size="small"
                           color="error"
-                          onClick={() => handleCancel(op.id)}
+                          onClick={() => handleCancel(op)}
                           disabled={cancelling.has(op.id)}
                           sx={{ p: 0.25 }}
                         >

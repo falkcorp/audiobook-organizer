@@ -18,6 +18,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { ToastProvider } from '@mediacore/shell/testing';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
 import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
@@ -62,7 +63,9 @@ describe('OperationsIndicator terminal classification', () => {
     seed(op({ status: 'interrupted_dropped' }));
     render(
       <MemoryRouter>
-        <OperationsIndicator />
+        <ToastProvider>
+          <OperationsIndicator />
+        </ToastProvider>
       </MemoryRouter>
     );
     // A finished op contributes nothing to the badge. Before isTerminal this
@@ -74,7 +77,9 @@ describe('OperationsIndicator terminal classification', () => {
     seed(op({ status: 'running' }));
     render(
       <MemoryRouter>
-        <OperationsIndicator />
+        <ToastProvider>
+          <OperationsIndicator />
+        </ToastProvider>
       </MemoryRouter>
     );
     // Guards the obvious over-correction: treating everything as terminal would

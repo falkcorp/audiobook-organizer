@@ -47,6 +47,8 @@ export interface ActiveOperation {
    *  definition can take "Finish without resuming". Server-computed
    *  (OperationV2.can_finish); the Activity page offers the button from it. */
   canFinish?: boolean;
+  /** True while a cancelled run is stopping (OperationV2.stopping); `status` still says running. */
+  stopping?: boolean;
   /** Set ONLY on the synthetic rows groupOperations builds. Its presence means
    *  this row stands for several real operations and its id names no record on
    *  the server — anything that fetches, cancels or refreshes by id must check
@@ -171,6 +173,7 @@ function fromV2(op: api.OperationV2): ActiveOperation {
     current_item: op.current_item,
     notify_level: op.notify_level ?? 0,
     canFinish: op.can_finish ?? false,
+    stopping: op.stopping ?? false,
   };
 }
 

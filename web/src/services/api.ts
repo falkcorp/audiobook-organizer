@@ -699,6 +699,8 @@ export interface OperationV2 {
   span_id: string | null;
   /** True while the run awaits a decision: "Finish without resuming" is offered. */
   can_finish?: boolean;
+  /** True while a cancelled run is stopping: `status` says running (legacyStatusOf). */
+  stopping?: boolean;
 }
 
 /** One core run as the SPA's operation row. */
@@ -732,6 +734,7 @@ export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
     trace_id: null,
     span_id: null,
     can_finish: run.state === 'awaiting_decision',
+    stopping: run.state === 'stopping',
   };
 }
 

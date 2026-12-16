@@ -169,6 +169,9 @@ describe('reads', () => {
       'failed'
     );
     expect(operationFromRun(run({ error: 'left over' })).error_message).toBeNull();
+    // stopping reads as running, so the flag is what tells the bell a cancel landed.
+    expect(operationFromRun(run({ state: 'stopping' }))).toMatchObject({ status: 'running', stopping: true });
+    expect(operationFromRun(run({ state: 'running' })).stopping).toBe(false);
   });
 
   it('lists and patches schedules', async () => {

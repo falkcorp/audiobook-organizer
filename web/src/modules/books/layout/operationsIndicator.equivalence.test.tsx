@@ -15,7 +15,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, type Mock }
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { storageKey } from '@mediacore/shell';
-import { setTestShellAppId } from '@mediacore/shell/testing';
+import { setTestShellAppId, ToastProvider } from '@mediacore/shell/testing';
 import { OperationsIndicator } from '../../../components/layout/OperationsIndicator';
 import { useOperationsStore, type ActiveOperation } from '../../../stores/useOperationsStore';
 import { cancelOperation } from '../../../services/api';
@@ -55,6 +55,8 @@ function op(over: Partial<ActiveOperation> & { id: string }): ActiveOperation {
   } as ActiveOperation;
 }
 
+const reloadSpy = vi.fn(async () => undefined);
+
 function seed(ops: ActiveOperation[], extra: Record<string, unknown> = {}) {
   useOperationsStore.setState({
     operations: Object.fromEntries(ops.map((o) => [o.id, o])),
@@ -62,6 +64,8 @@ function seed(ops: ActiveOperation[], extra: Record<string, unknown> = {}) {
     alertOperations: ops,
     groupedOperations: ops,
     loadError: null,
+    // A cancel reloads the feed; the real loader would fetch and replace the seed.
+    loadFromServer: reloadSpy,
     ...extra,
   });
 }
@@ -69,7 +73,9 @@ function seed(ops: ActiveOperation[], extra: Record<string, unknown> = {}) {
 function mountBell() {
   render(
     <MemoryRouter>
-      <OperationsIndicator />
+      <ToastProvider>
+        <OperationsIndicator />
+      </ToastProvider>
     </MemoryRouter>,
   );
 }
@@ -89,6 +95,7 @@ beforeAll(() => {
 beforeEach(() => {
   navigateSpy.mockReset();
   (cancelOperation as Mock).mockReset();
+  reloadSpy.mockClear();
   (getUndoPreflight as Mock).mockReset();
   (revertOperation as Mock).mockReset();
   localStorage.clear();
@@ -229,6 +236,8 @@ describe('operations bell equivalence: a running row', () => {
     await waitFor(() => expect(within(popover()).getByRole('button', { name: 'Cancel' })).toBeDisabled());
     await act(async () => finish());
     await waitFor(() => expect(within(popover()).getByRole('button', { name: 'Cancel' })).toBeEnabled());
+    expect(await screen.findByText(/^Cancel accepted: .* is stopping\.$/)).toBeInTheDocument();
+    expect(reloadSpy).toHaveBeenCalledOnce();
   });
 
   it('survives a failed cancel and re-enables the button', async () => {
@@ -237,6 +246,7 @@ describe('operations bell equivalence: a running row', () => {
     openBell();
     fireEvent.click(within(popover()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(within(popover()).getByRole('button', { name: 'Cancel' })).toBeEnabled());
+    expect(await screen.findByText(/^Couldn't cancel .*: too late$/)).toBeInTheDocument();
   });
 
   it('offers "View activity" for a real run, which opens its panel', () => {

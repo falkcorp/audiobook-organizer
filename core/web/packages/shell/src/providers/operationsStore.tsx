@@ -117,6 +117,7 @@ export function createOperationsStore(opts: OperationsStoreOptions): OperationsS
     parent_id: run.parent ? run.parent : null,
     notify_level: notify(run),
     awaitingDecision: isAwaitingDecision(run.state),
+    stopping: run.state === 'stopping',
   });
 
   const rebuild = () => {
