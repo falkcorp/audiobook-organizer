@@ -55,6 +55,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -882,8 +883,24 @@ func (r *asinBackfillRun) bookError(bookID, what string, err error) {
 
 // bookFacts gathers what the gate compares. A series that cannot be read is an
 // error, not "no series": a missing series removes the series-conflict veto.
+//
+// The title is read the way candidate-fetch's search reads it
+// (metafetch.ParseBookTitle): a stored "Abyssal Arcanist - Shami Stovall -
+// read by narrator" is searched and compared as "Abyssal Arcanist". Compared
+// raw, that title equals no Audible product, and the gate's title rule refused
+// every such book (2,241 title rejects and 1 write in a 2026-12-16 dry run).
+// The rest of the gate is unchanged: author, vetoes and corroboration still
+// apply to the cleaned title.
 func (r *asinBackfillRun) bookFacts(b *database.Book, title string, authors []string) (asinBookFacts, error) {
-	f := asinBookFacts{Title: title, Authors: authors}
+	narrator := ""
+	if b.Narrator != nil {
+		narrator = *b.Narrator
+	}
+	parts := metafetch.ParseBookTitle(title, authors[0], narrator)
+	f := asinBookFacts{Title: parts.Title, Authors: authors}
+	if parts.Title != title {
+		f.RawTitle = title
+	}
 	for _, v := range []*string{b.ISBN13, b.ISBN10} {
 		if v != nil && strings.TrimSpace(*v) != "" {
 			f.ISBNs = append(f.ISBNs, strings.TrimSpace(*v))
@@ -906,6 +923,15 @@ func (r *asinBackfillRun) bookFacts(b *database.Book, title string, authors []st
 			if b.SeriesSequence != nil {
 				f.SeriesSeq = *b.SeriesSequence
 			}
+		}
+	}
+	// A book with no series row whose title named a slot ("Jack Reacher 17:
+	// A Wanted Man") keeps that slot: searched as "A Wanted Man", the series
+	// and position are what still tell book 17 from the rest, through the
+	// series-conflict veto as much as through corroboration.
+	if f.SeriesName == "" && parts.Series != "" {
+		if seq, err := strconv.Atoi(parts.Position); err == nil && seq > 0 {
+			f.SeriesName, f.SeriesSeq = parts.Series, seq
 		}
 	}
 	return f, nil
