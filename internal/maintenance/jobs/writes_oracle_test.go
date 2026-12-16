@@ -2203,8 +2203,7 @@ var oracleOutsideIfaceAllowed = map[string]string{
 	"io/fs.FileInfo.Size":                      "a stat result's size",
 	"io/fs.FileInfo.Sys":                       "a stat result's system data",
 	"log/slog.Handler.Handle":                  "the standard library's and dependencies' handlers write a log record to a stream; the module's own handlers (the registry's fanoutHandler) are walked",
-	"github.com/prometheus/client_golang/prometheus.Counter.Inc": "a metric counter, in memory (metrics.IncOpActivityMirrorDropped, counting dropped activity-mirror lines)",
-	"reflect.Type.Kind": "a type's kind",
+	"reflect.Type.Kind":                        "a type's kind",
 }
 
 // TestJobWrites_NoUnresolvedCalls: no job reaches a call through a function value
