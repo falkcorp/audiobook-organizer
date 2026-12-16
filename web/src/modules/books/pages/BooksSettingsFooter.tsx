@@ -1,11 +1,14 @@
 // file: web/src/modules/books/pages/BooksSettingsFooter.tsx
 // guid: d859f684-c38e-419b-b121-c3d8817dda70
 
-// The sticky Export / Import / Reset / Save bar under the tab panels.
+// The sticky Export / Import / Reset / Discard / Save bar under the books settings panels.
+// It replaces the shell's own Save / Discard bar (settingsSession.Footer), so Discard lives
+// here: it reverts unsaved edits to the last loaded or saved config, as ABO's floating bar
+// did, and is disabled while nothing is dirty.
 
 import { Box, Button } from '@mui/material';
-import { Save as SaveIcon, RestartAlt as RestartAltIcon } from '@mui/icons-material';
-import { useBooksSettings } from './booksSettingsContext';
+import { Save as SaveIcon, RestartAlt as RestartAltIcon, Undo as UndoIcon } from '@mui/icons-material';
+import { useBooksSettings, useDiscardBooksSettings } from './booksSettingsContext';
 
 export function BooksSettingsFooter() {
   const {
@@ -16,9 +19,11 @@ export function BooksSettingsFooter() {
     handleImportFileChange,
     handleReset,
     handleSave,
+    hasUnsavedChanges,
     importInProgress,
     importInputRef,
   } = useBooksSettings();
+  const discard = useDiscardBooksSettings();
 
   return (
     <Box
@@ -51,6 +56,14 @@ export function BooksSettingsFooter() {
       </Button>
       <Button variant="outlined" startIcon={<RestartAltIcon />} onClick={handleReset}>
         Reset to Defaults
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<UndoIcon />}
+        onClick={discard}
+        disabled={!hasUnsavedChanges}
+      >
+        Discard Changes
       </Button>
       <Button
         variant="contained"

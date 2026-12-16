@@ -24,9 +24,8 @@ vi.mock('./layout/banners', () => ({ BooksBanners: () => <div>Books banners</div
 vi.mock('./layout/LibrarySearch', () => ({ LibrarySearch: () => <div>Library search</div> }));
 // The settings session's state talks to the config API; a fixed dirty form stands in for it.
 vi.mock('./pages/useBooksSettingsState', () => ({
-  useBooksSettingsState: (opts: { guardNavigation?: boolean }) => ({
+  useBooksSettingsState: () => ({
     hasUnsavedChanges: true,
-    guardNavigationSeen: opts?.guardNavigation,
     handleSave: async () => true,
     savedSettings: null,
     setSettings: () => {},
@@ -36,8 +35,8 @@ vi.mock('./pages/LibrarySettingsPanel', async () => {
   const { useBooksSettings } = await import('./pages/booksSettingsContext');
   return {
     LibrarySettingsPanel: () => {
-      const s = useBooksSettings() as unknown as { guardNavigationSeen?: boolean };
-      return <div>Library settings panel, own guard {String(s.guardNavigationSeen)}</div>;
+      const s = useBooksSettings();
+      return <div>Library settings panel, dirty {String(s.hasUnsavedChanges)}</div>;
     },
   };
 });
@@ -220,7 +219,7 @@ describe('booksModule on createShell', () => {
 
   it('renders the books settings panels on the shell Settings page inside one session', async () => {
     mountAt('/settings/books.library');
-    expect(await screen.findByText('Library settings panel, own guard false')).toBeInTheDocument();
+    expect(await screen.findByText('Library settings panel, dirty true')).toBeInTheDocument();
     expect(screen.getByText('Books settings banners')).toBeInTheDocument();
     expect(screen.getByText('Books settings footer')).toBeInTheDocument();
     expect(screen.getByText('Books settings dialogs')).toBeInTheDocument();
