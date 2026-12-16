@@ -5,7 +5,7 @@
 # Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
 # top-level rows: 176 (k=137 s=11 i=10 o=16 x=2); rows with two targets: 2
 # sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 358
-# os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 15
+# os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 11
 #   getenv ABK_DISABLE_MEDIAINFO
 #   getenv ABK_HASH_BACKFILL_WORKERS
 #   getenv ABO_BOOKS_ABS_API_ENABLED
@@ -17,10 +17,6 @@
 #   getenv BASIC_AUTH_PASSWORD
 #   getenv HOME
 #   getenv RECONCILE_VIA_SSH
-#   getenv UOS_DB_PATH
-#   getenv UOS_DB_TYPE
-#   getenv UOS_ROOT_DIR
-#   getenv UOS_SOCKET
 #   getenv with a non-constant name in internal/fingerprint/window_exec.go
 
 ## root_dir
