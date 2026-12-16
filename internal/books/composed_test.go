@@ -671,7 +671,7 @@ func TestComposedApp_SystemdSignals(t *testing.T) {
 	}
 	// Every step between STATUS=starting and READY=1 asks for start time
 	// (05-health §5H.3.4): the checkpoint mark, each hook, books' repairs and
-	// startup rows, each service of the container, the core services and the
+	// startup rows, each of the server's services, the core services and the
 	// listener. TestComposedBoot_EveryStepAsksForStartTime names them; this
 	// test proves they reach the service manager over NOTIFY_SOCKET and none
 	// follows READY=1.
@@ -830,7 +830,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"service build chromemstore", "service postinit audiobook",
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "books boot repairs",
-		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
+		"kernel: hook start books.server", "books server start", "opRegistrationGate", "services.Start",
 		"searchindex",
 		// The HNSW snapshot import is the derived hnsw index's Load, at Run
 		// step (3a), after the hooks started (F7-09 ruling R27): the kernel
@@ -859,17 +859,17 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		require.Contains(t, atReady, row.Name, "startup row %q asked for no start time", row.Name)
 	}
 
-	// Every container service asks before each of its Build, PostInit and Start.
+	// Every server service asks before each of its build, PostInit and start.
 	// The services are read from the log's own build requests: every service
-	// that was built is named in one, and the container's list is checked
-	// against the three steps by TestContainer_StepExtender_AsksBeforeEveryServiceStep.
+	// that was built is named in one, and the server's full list is checked
+	// against the three steps by internal/server's TestServices_LifecycleOrder.
 	var built []string
 	for _, s := range atReady {
 		if name, ok := strings.CutPrefix(s, "service build "); ok {
 			built = append(built, name)
 		}
 	}
-	require.GreaterOrEqual(t, len(built), 30, "the container built %d services: %q", len(built), built)
+	require.GreaterOrEqual(t, len(built), 29, "the server built %d services: %q", len(built), built)
 	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}

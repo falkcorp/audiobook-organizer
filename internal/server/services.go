@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"path/filepath"
 	"slices"
 	"time"
@@ -69,19 +68,19 @@ func resolveVectorBackend(backend string) string {
 	case "":
 		return "hnsw"
 	case "chromem":
-		slog.Warn("dedup vector index: using the chromem backend, which is a BRUTE-FORCE cosine scan, not an approximate index",
-			"backend", "chromem",
-			"scaling", "query cost grows linearly with the number of indexed vectors",
-			"alternative", "set embedding.vector_backend=hnsw (or VECTOR_INDEX_BACKEND=hnsw) for sub-linear search")
+		servicesLog.Warn("dedup vector index: using the chromem backend, which is a BRUTE-FORCE cosine scan, not an approximate index: " +
+			"query cost grows linearly with the number of indexed vectors; " +
+			"set embedding.vector_backend=hnsw (or VECTOR_INDEX_BACKEND=hnsw) for sub-linear search")
 		return "chromem"
 	default:
-		slog.Warn("dedup vector index: unknown embedding.vector_backend, falling back to the default",
-			"configured", backend,
-			"using", "hnsw",
-			"valid", "hnsw, chromem")
+		servicesLog.Warn("dedup vector index: unknown embedding.vector_backend %q, falling back to the default hnsw (valid: hnsw, chromem)",
+			logger.SanitizeLogValue(backend))
 		return "hnsw"
 	}
 }
+
+// servicesLog is the service construction's log (internal/logger).
+var servicesLog = logger.New("server.services")
 
 // services are the long-lived services NewServer builds over the store, the
 // config, books' AI layer and books' publisher. buildServices constructs them
@@ -183,7 +182,7 @@ func buildServices(in serviceInputs) (*services, error) {
 	// AI scan history/phases/results, sharing the main PebbleDB under the
 	// "aiscan:" key prefix. Nil when the store isn't Pebble-backed (tests).
 	if s, err := database.NewAIScanStoreFromStore(store); err != nil {
-		slog.Warn("Failed to init AI scan store", "err", err)
+		servicesLog.Warn("failed to init AI scan store: %v", err)
 	} else {
 		sv.aiScanStore = s
 	}
@@ -261,7 +260,7 @@ func buildServices(in serviceInputs) (*services, error) {
 	// maintenance job. Nil without a database path or a Pebble-backed store.
 	if cfg.DatabasePath != "" {
 		if sv.metricsStore = database.NewPebbleMetricsStoreFromStore(store); sv.metricsStore == nil {
-			slog.Warn("metricsstore: backend is not PebbleStore, metrics disabled")
+			servicesLog.Warn("metricsstore: backend is not PebbleStore, metrics disabled")
 		}
 	}
 
@@ -515,13 +514,9 @@ func buildDedupEngine(store database.Store, cfg *config.Config, sv *services) (*
 	// Log the ladder the engine will actually score on, once, so a deploy can
 	// be checked against the persisted settings without reading the DB blob.
 	// (Review-round M5.)
-	slog.Info("dedup engine: effective score ladder",
-		"certain", scoreCfg.BandCertainMin,
-		"high", scoreCfg.BandHighMin,
-		"medium", scoreCfg.BandMediumMin,
-		"review", scoreCfg.BandReviewMin,
-		"confidence_overrides", len(cfg.Dedup.Signals.Confidence),
-		"source", "config.yaml dedup.signals overlaid by the persisted settings blob")
+	servicesLog.Info("dedup engine: effective score ladder certain=%v high=%v medium=%v review=%v confidence_overrides=%d (config.yaml dedup.signals overlaid by the persisted settings blob)",
+		scoreCfg.BandCertainMin, scoreCfg.BandHighMin, scoreCfg.BandMediumMin, scoreCfg.BandReviewMin,
+		len(cfg.Dedup.Signals.Confidence))
 	// Every later PUT /api/v1/config that changes dedup.signals reaches the
 	// live engine through the dedup plugin's config Facade UpdateHook
 	// (review-round H2), which also re-bands the stored candidate rows under
@@ -570,7 +565,7 @@ func buildITunesService(store itunesWireStore, cfg *config.Config, events topics
 		},
 	})
 	if err != nil {
-		slog.Warn("iTunes service construction failed, falling back to disabled", "err", err)
+		servicesLog.Warn("iTunes service construction failed, falling back to disabled: %v", err)
 		return itunesservice.NewDisabled()
 	}
 	return svc
