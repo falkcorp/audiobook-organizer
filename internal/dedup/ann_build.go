@@ -58,7 +58,7 @@ func (a *annLoad) inFlight() <-chan struct{} {
 
 // DeferHydrateToBuild hands the hydrate from Pebble to the derived-index
 // build (BuildANN): PostInit then starts no hydrate of an empty store. Call it
-// between the container's Build and PostInit. Safe on a nil engine.
+// between building the services and PostInit. Safe on a nil engine.
 func (de *Engine) DeferHydrateToBuild() {
 	if de == nil {
 		return

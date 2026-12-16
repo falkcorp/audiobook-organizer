@@ -540,8 +540,8 @@ func (k *Kernel) startHooks(ctx context.Context) ([]moduleHook, *lateStart, erro
 // awaitLateStart handles the hook whose Start was abandoned, and returns it
 // when it turned out started, to be appended to the started hooks. A hook is
 // started once its Start has returned nil (06 §6.5.1's "every already-started
-// hook is stopped in reverse order" reads serviceregistry.Container.Start,
-// which adds a service to its started list only then), and the budget is for
+// hook is stopped in reverse order" read books' service container's Start,
+// since deleted, which added a service to its started list only then), and the budget is for
 // the started hooks' own Stops (05-health §5H.4). So the rollback waits for
 // the abandoned Start only until min(deadline, now+lateStopFloor): a Start
 // that returned nil by then is the newest started hook, so it is stopped

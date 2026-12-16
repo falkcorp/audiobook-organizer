@@ -25,7 +25,7 @@ const TokenSearchIndex = systemhandlers.DegradedSearchIndex
 // unchanged.
 func StartupSteps() []health.StartupStep {
 	return []health.StartupStep{
-		{Name: "container.Start", Class: health.Fatal,
+		{Name: "services.Start", Class: health.Fatal,
 			Reason: "service start failures roll back the started services (existing behaviour)"},
 		{Name: "searchindex", Class: health.Degraded, Token: TokenSearchIndex,
 			Reason: "the server already runs without Bleve; search falls back, nothing is written wrong"},

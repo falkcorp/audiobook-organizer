@@ -38,7 +38,7 @@ func signals(certain, high, medium, review float64) config.Config {
 	return c
 }
 
-// TestRegisterScoreHook_OnTheInstalledFacade: PostInit's hook lands on a Facade
+// TestRegisterScoreHook_OnTheInstalledFacade: RegisterScoreHook's hook lands on a Facade
 // that runs hooks, a Facade that runs none fails the start, and no Facade at
 // all (no settings write path) registers nothing and is not an error.
 //

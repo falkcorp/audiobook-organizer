@@ -1,14 +1,8 @@
 // file: internal/dedup/lifecycle.go
 // guid: 3e4f5a6b-7c8d-9e0f-a1b2-c3d4e5f60718
 
-// Lifecycle methods on *dedup.Engine that the serviceregistry container
-// picks up via interface satisfaction. PostInit subscribes to lifecycle
-// events on the plugin event bus so the engine reacts to book imports
-// from any source (filesystem watcher, iTunes importer, manual upload)
-// without a server-bound closure callback.
-//
-// Replaces server.fireDedupOnImport, which was wired via a closure in
-// itunesservice.Deps.OnBookCreated (removed in PLUGIN-DECOUPLE).
+// Lifecycle methods on *dedup.Engine, called by NewServer once its services
+// are built (PostInit) and by Server.StopHook (Stop).
 
 package dedup
 
@@ -21,7 +15,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
 // lifecycleLog logs the engine's lifecycle hooks.
@@ -58,23 +51,22 @@ func (de *Engine) stopTimeout() time.Duration {
 	return defaultHydrationStopTimeout
 }
 
-// PostInit wires the dedup engine into the rest of the container. Called
-// by Container.PostInit after Build completes. Three steps:
+// PostInit wires the dedup engine to the vector ANN store, which is nil when
+// the store is disabled. NewServer calls it once every service is built.
+// Three steps:
 //
 //  1. (Moved to books at the F7-09 flip: books subscribes
 //     books.book.imported.v1 on its events scope and calls OnBookImported, so
 //     any source — the iTunes import, the filesystem handlers — triggers a
 //     dedup check on the new book.)
-//  2. Pull chromem-go ANN store (optional, soft) and wire it via
-//     SetChromemStore. Launch the chromem hydration goroutine on the
+//  2. Wire the ANN store (optional, soft) via SetChromemStore. Launch the chromem hydration goroutine on the
 //     engine's bg-context.
 //  3. (Retired with HEAD's aijobs: books' dedup review apply task calls
 //     ApplyVerdicts on this engine.)
 //
-// Safe to call when the engine is nil (Build returns nil when API key
-// isn't configured — typed-nil receiver allowed by Go method dispatch on
-// pointer types only when method has a nil-check, which we do).
-func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) error {
+// Safe to call when the engine is nil (NewServer builds none without an AI
+// layer or an embedding store).
+func (de *Engine) PostInit(ctx context.Context, chromemStore database.VectorANNStore) error {
 	if de == nil {
 		return nil
 	}
@@ -91,9 +83,9 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 	de.bgMu.Unlock()
 
 	// Step 2 — vector ANN store (chromem or hnsw, per config) + hydrate.
-	// Retrieved as the VectorANNStore interface so either backend works; the
-	// service Build returns an untyped nil when disabled, so ok=false here.
-	if chromemStore, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore"); ok && chromemStore != nil {
+	// The VectorANNStore interface, so either backend works; NewServer passes
+	// an untyped nil when the store is disabled.
+	if chromemStore != nil {
 		de.SetChromemStore(chromemStore)
 		slog.Info("[INFO] vector ANN store active for dedup Layer 2")
 		if de.ann.deferLoad {
@@ -120,8 +112,8 @@ func (de *Engine) PostInit(ctx context.Context, c *serviceregistry.Container) er
 	// *database.PebbleStore implements ISBNIndexStore (IsISBNIndexBuilt +
 	// GetBookIDsByISBNASIN). When the index has been built, checkExactISBN
 	// switches to the O(matches) path; otherwise it falls back to GetAllBooks.
-	// AsPebbleStore, not a bare assertion. de.bookStore is the registry's
-	// KeyStore, which from 2026-09-13 until 07-S3 was the server's indexedStore
+	// AsPebbleStore, not a bare assertion. de.bookStore is the server's
+	// store, which from 2026-09-13 until 07-S3 was the server's indexedStore
 	// decorator (NewServer wrapped before Container.Build), and a decorator can
 	// sit there again, so a bare assertion WOULD fail here. (Traced 2026-08-19, when KeyStore was still the bare store, this
 	// was written as hardening.) It matters because the fallback is
@@ -288,7 +280,7 @@ func resolveISBNIndexStore(s any) ISBNIndexStore {
 // derived hnsw index imports the snapshot at the kernel's Run step (3a), once
 // the integration instances are loaded and the embedding model resolves).
 // PostInit then wires the store and leaves it empty and incomplete. Call it
-// between the container's Build and PostInit. Safe on a nil engine.
+// between building the services and PostInit. Safe on a nil engine.
 func (de *Engine) DeferANNLoad() {
 	if de == nil {
 		return

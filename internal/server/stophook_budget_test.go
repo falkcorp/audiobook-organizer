@@ -15,10 +15,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
-// wedgedStopper is a container service whose Stop ignores its context and
+// wedgedStopper is a service whose Stop ignores its context and
 // blocks until the test lets it go, the way the activity Writer's or the
 // search index's Stop would on a stuck disk.
 type wedgedStopper struct{ release chan struct{} }
@@ -29,7 +28,7 @@ func (w wedgedStopper) Stop(context.Context) error {
 }
 
 // TestStopHook_WedgedStepsStayWithinTheBudget (R1-15 review m2): a stop step
-// whose API takes no deadline (the file I/O pool, the container's Stoppers,
+// whose API takes no deadline (the file I/O pool, the services' Stops,
 // the scheduler's tasks) cannot hold StopHook past the kernel's shutdown
 // budget. Each case wedges one step on a channel the test closes only in
 // Cleanup. StopHook must return by the deadline (plus scheduling slack) and
@@ -50,12 +49,8 @@ func TestStopHook_WedgedStepsStayWithinTheBudget(t *testing.T) {
 			<-started
 			s.fileIOPool = p
 		}},
-		{"container", func(t *testing.T, s *Server, release chan struct{}) {
-			c := serviceregistry.NewContainerFrom().Override("chromemstore", wedgedStopper{release: release})
-			if err := c.Build(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			s.container = c
+		{"services", func(t *testing.T, s *Server, release chan struct{}) {
+			s.services = &serviceLifecycle{steps: []serviceStep{{name: "wedged", stop: wedgedStopper{release: release}.Stop}}}
 		}},
 		{"scheduler tasks", func(t *testing.T, s *Server, release chan struct{}) {
 			s.life.backgroundWG.Go(func() { <-release })
@@ -109,15 +104,15 @@ func TestStopWithin_ReportsWhetherTheStepFinished(t *testing.T) {
 	}
 }
 
-// failingStopper is a container service whose Stop fails at once.
+// failingStopper is a service whose Stop fails at once.
 type failingStopper struct{}
 
 func (failingStopper) Stop(context.Context) error { return errors.New("simulated stop failure") }
 
-// stopHookCleanStopServer is a minimal Server whose container holds a
-// complete HNSW store with one book, persisting to a temp directory. add
-// registers more container services before the build.
-func stopHookCleanStopServer(t *testing.T, add func(c *serviceregistry.Container)) (*Server, *database.HNSWEmbeddingStore) {
+// stopHookCleanStopServer is a minimal Server whose vector ANN store is a
+// complete HNSW store with one book, persisting to a temp directory. add, when
+// non-nil, is the one service its stop stops.
+func stopHookCleanStopServer(t *testing.T, add *serviceStep) (*Server, *database.HNSWEmbeddingStore) {
 	t.Helper()
 	store := database.NewHNSWEmbeddingStore(4)
 	if err := store.Upsert(context.Background(), "book", "the-long-halloween", []float32{1, 0, 0, 0}, nil); err != nil {
@@ -125,14 +120,11 @@ func stopHookCleanStopServer(t *testing.T, add func(c *serviceregistry.Container
 	}
 	store.SetComplete(true)
 	bindFreshTruth(t, store)
-	c := serviceregistry.NewContainerFrom().Override("chromemstore", store)
+	s := &Server{stopped: make(chan struct{}), hnswPersistDir: t.TempDir(), vectorANN: store}
 	if add != nil {
-		add(c)
+		s.services = &serviceLifecycle{steps: []serviceStep{*add}}
 	}
-	if err := c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	return &Server{stopped: make(chan struct{}), hnswPersistDir: t.TempDir(), container: c}, store
+	return s, store
 }
 
 // TestStopHook_WritesTheCleanStopMarkerLast (R1-15 follow-up review, MAJOR-2
@@ -208,7 +200,7 @@ func TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep(t *testing.T) {
 	const budget = 6 * time.Second
 	cases := []struct {
 		name string
-		add  func(c *serviceregistry.Container, release chan struct{})
+		add  func(release chan struct{}) *serviceStep
 		set  func(t *testing.T, s *Server, release chan struct{})
 	}{
 		{name: "ops registry", set: func(t *testing.T, s *Server, release chan struct{}) {
@@ -227,11 +219,11 @@ func TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep(t *testing.T) {
 			<-started
 			s.fileIOPool = p
 		}},
-		{name: "container left running", add: func(c *serviceregistry.Container, release chan struct{}) {
-			c.Override("metricsstore", wedgedStopper{release: release})
+		{name: "service left running", add: func(release chan struct{}) *serviceStep {
+			return &serviceStep{name: "wedged", stop: wedgedStopper{release: release}.Stop}
 		}},
-		{name: "container stop failed", add: func(c *serviceregistry.Container, _ chan struct{}) {
-			c.Override("metricsstore", failingStopper{})
+		{name: "service stop failed", add: func(chan struct{}) *serviceStep {
+			return &serviceStep{name: "failing", stop: failingStopper{}.Stop}
 		}},
 		{name: "scheduler tasks", set: func(t *testing.T, s *Server, release chan struct{}) {
 			s.life.backgroundWG.Go(func() { <-release })
@@ -241,9 +233,9 @@ func TestStopHook_NoCleanStopMarkerAfterAnAbandonedStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			release := make(chan struct{})
-			var add func(c *serviceregistry.Container)
+			var add *serviceStep
 			if tc.add != nil {
-				add = func(c *serviceregistry.Container) { tc.add(c, release) }
+				add = tc.add(release)
 			}
 			s, _ := stopHookCleanStopServer(t, add)
 			s.exportHNSWSnapshot("periodic")

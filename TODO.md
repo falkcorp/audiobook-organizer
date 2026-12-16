@@ -4365,7 +4365,7 @@ into one of the curated sections below, is a normal direct edit.
       `bootRegisteredOpIDs`, which registers a hand-written list of plugin
       `OperationDefs()` (acoustid, dedup, deluge, itunes, metafetch). A plugin
       that declares a `Schedule` but is missing from that list is invisible to
-      the guard. Derive the plugin list from the real serviceregistry wiring, or
+      the guard. Derive the plugin list from the real service wiring (services.go), or
       fail when a registered plugin is absent from the list.
 
 - [ ] **TRASHED-VERSIONS-NO-ROUTE** The Trashed Versions page cannot load.

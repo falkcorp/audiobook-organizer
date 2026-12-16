@@ -4,33 +4,13 @@
 package registry
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// RegistryWrapper wraps *Registry to adapt its Start(ctx) (void) method to
-// the Starter interface's Start(ctx) error signature. NewService builds it;
-// the server's container holds it as the "opregistry" Override.
-type RegistryWrapper struct {
-	*Registry
-}
-
-// Start satisfies serviceregistry.Starter by converting Registry.Start's void
-// return to an error return.
-func (w *RegistryWrapper) Start(ctx context.Context) error {
-	w.Registry.Start(ctx)
-	return nil
-}
-
-// Stop satisfies serviceregistry.Stopper by delegating to Registry.Shutdown.
-func (w *RegistryWrapper) Stop(ctx context.Context) error {
-	return w.Registry.Shutdown(ctx)
-}
-
-// opRegistryStore is what the "opregistry" service needs from the store. Was
+// opRegistryStore is what the ops registry NewService builds needs from the store. Was
 // database.Store (398 methods) until 2026-08-19, on a comment reading "resolve
 // the wide database.Store so we get GetBookByID and all OpsV2Store methods from
 // the same concrete *PebbleStore instance". The same-instance requirement is
@@ -78,19 +58,16 @@ func (p *prodSchedulerStore) BookFiles(_ string) ([]string, error) {
 	return nil, nil
 }
 
-// NewService builds the ops registry the server's service container holds
-// under "opregistry": the registry over store with eight workers, publishing
-// to hub, with the scan stand-down marker persisted when store can, the dep
-// book store and the DepsScheduler wired, wrapped for the container's
-// Start/Stop. hub is the container's serviceregistry.KeyOpHub value
-// (NewEventHub).
+// NewService builds the server's ops registry: the registry over store with
+// eight workers, publishing to hub, with the scan stand-down marker persisted
+// when store can, the dep book store and the DepsScheduler wired. NewServer
+// starts it with Start and stops it with Shutdown, with its other services.
 //
 // It replaces this file's init() registration (R1-15): the composition root
-// constructs the registry explicitly and hands it to the container as an
-// Override, so importing this package no longer registers anything. store is
-// one value, so GetBookByID and the OpsV2Store methods come from the same
-// concrete *PebbleStore instance.
-func NewService(store database.Store, log *slog.Logger, hub *EventHub) (*RegistryWrapper, error) {
+// constructs the registry explicitly, so importing this package registers
+// nothing. store is one value, so GetBookByID and the OpsV2Store methods come
+// from the same concrete *PebbleStore instance.
+func NewService(store database.Store, log *slog.Logger, hub *EventHub) (*Registry, error) {
 	if store == nil || hub == nil {
 		return nil, errors.New("registry: NewService needs a store and an event hub")
 	}
@@ -120,5 +97,5 @@ func NewService(store database.Store, log *slog.Logger, hub *EventHub) (*Registr
 	sched := NewDepsScheduler(reg, schedStore)
 	reg.SetDepsScheduler(sched)
 
-	return &RegistryWrapper{Registry: reg}, nil
+	return reg, nil
 }

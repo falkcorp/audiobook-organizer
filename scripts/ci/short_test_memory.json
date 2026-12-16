@@ -100,7 +100,6 @@
   "internal/server/handlers/tools": 30,
   "internal/server/legacyauth": 80,
   "internal/server/middleware": 120,
-  "internal/serviceregistry": 130,
   "internal/tagger": 90,
   "internal/telemetry": 30,
   "internal/telemetrypolicy": 240,

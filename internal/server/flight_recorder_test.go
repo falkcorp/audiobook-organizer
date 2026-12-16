@@ -4,7 +4,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/stretchr/testify/require"
 )
@@ -29,17 +30,17 @@ func TestWatchdogStrikeHookReasons(t *testing.T) {
 	s.requestWatchdogTrace("never_reported")
 }
 
-// The production strike hook is installed by wireServerFromContainer, on the
-// registry the container builds, not by anything a test sets up. This builds a
+// The production strike hook is installed by wireOpRegistry, on the
+// registry NewServer builds, not by anything a test sets up. This builds a
 // server through NewServer (setupTestServer), swaps only the snapshot target
 // for a mock, and fires the registry's strike hook the way its watchdog does:
 // the mock must see the request. Deleting the SetWatchdogStrikeHook call in
-// registry_wire.go makes this fail; the registry's own tests cannot see that,
+// services.go makes this fail; the registry's own tests cannot see that,
 // because they install their own hook.
 func TestNewServerInstallsWatchdogStrikeHook(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
-	require.NotNil(t, srv.opRegistry, "the container must have built the ops registry")
+	require.NotNil(t, srv.opRegistry, "NewServer must have built the ops registry")
 
 	snap := newMockTraceSnapshotter(t)
 	snap.EXPECT().Snapshot("watchdog-stuck").Return().Once()
@@ -57,9 +58,12 @@ func TestStartErrorStopsFlightRecorder(t *testing.T) {
 	t.Setenv(diagflight.EnvSwitch, "")
 	dir := t.TempDir()
 	rec := diagflight.New(diagflight.Config{Dir: filepath.Join(dir, "traces")})
-	// An unbuilt container: Start fails at "container.Start", after the
-	// recorder has been started.
-	s := &Server{flight: rec, container: serviceregistry.NewContainerFrom(), bgCtx: t.Context()}
+	// A service that fails to start: Start fails at "services.Start", after
+	// the recorder has been started.
+	failing := &serviceLifecycle{steps: []serviceStep{{name: "joker", start: func(context.Context) error {
+		return errors.New("simulated start failure")
+	}}}}
+	s := &Server{flight: rec, services: failing, bgCtx: t.Context()}
 
 	require.Error(t, s.Start(ServerConfig{}))
 
@@ -125,12 +129,12 @@ func TestDiagnosticsTracesRoutes_Permissions(t *testing.T) {
 	require.Equal(t, "application/octet-stream", w.Header().Get("Content-Type"))
 }
 
-// The production resume guard is installed by wireServerFromContainer, on the
-// registry the container builds. The registry's own tests install their own
+// The production resume guard is installed by wireOpRegistry, on the
+// registry NewServer builds. The registry's own tests install their own
 // guard, so they cannot see it go missing: this builds a server through
 // NewServer (setupTestServer) and asks the registry, as an automatic resume
 // does, about a stored file-moving run holding two keys that differ only in
-// case. Deleting the SetResumeParamsGuard call in registry_wire.go fails it.
+// case. Deleting the SetResumeParamsGuard call in services.go fails it.
 func TestNewServerInstallsTheResumeParamsGuard(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()

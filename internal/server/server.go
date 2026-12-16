@@ -64,24 +64,18 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 
-	// Blank-import the plugin packages so their init() functions run and
-	// the plugins register themselves with the serviceregistry. The
-	// container's PostInit calls Plugin.Register(opRegistry) for each.
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
-	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
-	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/fpworker"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -497,10 +491,16 @@ type Server struct {
 	authorityEvidence        *authorityEvidence
 	releaseAuthorityProvider func()
 
-	// container is the SERVER-PLUGIN-REG service registry built during
-	// NewServer. Stashed so handlers/tests can pull services dynamically
-	// if needed (rare — most access is via the typed fields above).
-	container *serviceregistry.Container
+	// services starts and stops the services NewServer built (services.go):
+	// Start starts them, StopHook stops them. Nil on a Server not built by
+	// NewServer.
+	services *serviceLifecycle
+	// vectorANN is the dedup engine's in-memory ANN vector store (HNSW or
+	// chromem), nil when disabled.
+	vectorANN database.VectorANNStore
+	// acoustidPlugin is the AcoustID plugin NewServer built, nil without a
+	// dedup engine.
+	acoustidPlugin *acoustidplugin.Plugin
 
 	// extraOpsRegistrar holds the ExtraOpsRegistrar for the one scheduler op
 	// (scheduler.metadata-upgrade), extracted from the server (SERVER-THIN-RESIDUAL).
@@ -556,7 +556,7 @@ type ServerConfig struct {
 
 	// StartupSteps is the App's startup table (module.Deps.Startup), which
 	// books ran its pre-server steps through. Start runs its own steps
-	// (opRegistrationGate and http from core's rows, container.Start and
+	// (opRegistrationGate and http from core's rows, services.Start and
 	// searchindex from StartupSteps()) through the same value, so /health's
 	// `degraded` list covers the whole process. Nil gets a standalone table
 	// (standaloneStartup).
@@ -780,8 +780,8 @@ func (s *Server) metricsGatherer() prometheus.Gatherer {
 // NewServer constructs a Server with an explicit Store dependency.
 // s.Ops() is still assigned at startup for code that hasn't
 // been migrated to use s.Ops() yet (see DI migration plan 4.4).
-// activityStoreOverrideForTest, when non-nil, replaces the container-built
-// activity store for every server NewServer builds. Test-only: it is how
+// activityStoreOverrideForTest, when non-nil, replaces the activity store
+// buildServices opens for every server NewServer builds. Test-only: it is how
 // TestNewServer_DoesNotWriteActivitySynchronously hands NewServer a store whose
 // writes block, to prove nothing on the startup path waits on one.
 var activityStoreOverrideForTest database.ActivityStorer
@@ -950,8 +950,8 @@ func WithLogger(log *slog.Logger) ServerOption {
 }
 
 // WithStartExtender is the start-timeout extension of 05-health §5H.3.4
-// (books passes module.Deps.ExtendStart): the service container calls it
-// before every service's Build, PostInit and Start, and NewServer calls it
+// (books passes module.Deps.ExtendStart): NewServer's services call it
+// before every service's build, PostInit and start, and NewServer calls it
 // before the HNSW snapshot import, so each of those startup steps asks the
 // service manager for time first, on the goroutine that runs it. nil, and the
 // absence of the option, asks for none.
@@ -968,7 +968,7 @@ var errNewServerNilStore = errors.New("NewServer: nil store: callers must provid
 // signature (TestStoreReferenceCount) and cmd's newServer seam stays one type.
 //
 // It never exits the process. A refusal (an incomplete identity wiring, a nil
-// store, a service container that does not build, an ABS surface the store
+// store, a service that does not build, an ABS surface the store
 // cannot serve) comes back as an error naming the cause, and the server it had
 // begun to build is released first (ReleaseUnstarted), so the caller's own
 // teardown finds nothing half-built. The server is nil with an error.
@@ -1096,8 +1096,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		facetsCache:  cache.NewWithLimit[gin.H]("facets", 24*time.Hour, 100),
 		authorsCache: cache.NewWithLimit[*audiobookspkg.AuthorWithCountListResponse]("authors", 24*time.Hour, 1),
 		seriesCache:  cache.NewWithLimit[*audiobookspkg.SeriesWithCountsResponse]("series", 24*time.Hour, 1),
-		// olService is container-built;
-		// wireServerFromContainer populates the fields.
+		// olService is built by buildServices; adoptServices sets it.
 		diagnosticsService: diagnostics.NewService(store, nil, config.AppConfig.ITunes.LibraryReadPath),
 		changelogService:   activity.NewChangelogService(store),
 	}
@@ -1156,42 +1155,30 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// creates or updates reach search.
 	scanner.SetStore(store)
 
-	// SERVER-PLUGIN-REG: build the service registry container from one
-	// explicit list (06 §6.11.1 step 3): serviceDefs in registry_wire.go.
-	// Adding a service means adding its def to that package's ServiceDefs and
-	// that package to serviceDefs; nothing registers itself at init.
+	// The ops registry and its event hub are constructed here and the rest of
+	// the services by buildServices (services.go), in one explicit sequence
+	// (R3-05 replaced the service container).
 	regCtx := context.Background()
-	// The ops registry, its event hub, the updater and the update scheduler
-	// are constructed here and handed to the container as Overrides (R1-15
-	// replaced their packages' init() registrations with explicit
-	// construction). An Override still gets the container's PostInit, Start
-	// and Stop, and the services that Need these names resolve them as before.
 	opHub := opsregistry.NewEventHub()
+	server.opHub = opHub
 	// A nil logger is slog.Default(), the logger HEAD's init() registration
 	// gave the registry.
 	opRegistry, err := opsregistry.NewService(store, log, opHub)
 	if err != nil {
 		return fail(fmt.Errorf("NewServer: ops registry: %w", err))
 	}
-	// The activity defs (`activity` + `activitystore`) are in the list only
-	// when DatabasePath is set: the activitystore Build errors on an empty one.
-	regContainer := serviceregistry.NewContainerFrom(serviceDefs(config.AppConfig.DatabasePath != "")...).
-		Override("store", store).
-		Override("config", &config.AppConfig).
-		Override("appversion", appVersion).
-		Override(serviceregistry.KeyOpHub, opHub).
-		Override("opregistry", opRegistry).
-		Override(keyAILayer, so.ai.Layer).
-		Override(serviceregistry.KeyBookEvents, server.bookEvents).
-		WithStepExtender(so.extend)
-	if activityStoreOverrideForTest != nil {
-		regContainer.Override(serviceregistry.KeyActivityStore, activityStoreOverrideForTest)
-	}
-	if err := regContainer.Resolve(); err != nil {
-		return fail(fmt.Errorf("NewServer: serviceregistry resolve: %w", err))
-	}
-	if err := regContainer.Build(regCtx); err != nil {
-		return fail(fmt.Errorf("NewServer: serviceregistry build: %w", err))
+	server.opRegistry = opRegistry
+	svcs, err := buildServices(serviceInputs{
+		store:         store,
+		cfg:           &config.AppConfig,
+		layer:         so.ai.Layer,
+		events:        server.bookEvents,
+		ops:           opRegistry,
+		activityStore: activityStoreOverrideForTest,
+		extend:        so.extend,
+	})
+	if err != nil {
+		return fail(fmt.Errorf("NewServer: build services: %w", err))
 	}
 
 	// Load the HNSW snapshot BEFORE PostInit so dedup.Engine.PostInit can detect
@@ -1211,30 +1198,27 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	if config.AppConfig.DatabasePath != "" {
 		hnswDir := database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
 		server.hnswPersistDir = hnswDir
-		if so.derivedBuilds && !isChildProcess() && hnswVectorStore(regContainer) != nil {
+		if so.derivedBuilds && !isChildProcess() && hnswVectorStore(svcs.vectorANN) != nil {
 			server.hnswLoad = &deferredHNSWLoad{}
-			if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
-				e.DeferANNLoad()
-			}
+			svcs.dedup.DeferANNLoad()
 		} else {
 			if so.extend != nil {
 				// One opaque read of the snapshot, scaling with the embedding
 				// count: its own step between two services' PostInit.
 				so.extend("hnsw snapshot import")
 			}
-			importHNSWSnapshot(regContainer, hnswDir)
+			importHNSWSnapshot(svcs.vectorANN, svcs.embeddingStore, svcs.dedup, hnswDir)
 		}
 	}
 
 	if so.derivedBuilds {
-		if e, ok := serviceregistry.TryGet[*dedup.Engine](regContainer, serviceregistry.KeyDedup); ok {
-			e.DeferHydrateToBuild()
-		}
+		svcs.dedup.DeferHydrateToBuild()
 	}
-	if err := regContainer.PostInit(regCtx); err != nil {
-		return fail(fmt.Errorf("NewServer: serviceregistry postinit: %w", err))
+	if err := svcs.postInit(regCtx, so.extend); err != nil {
+		return fail(fmt.Errorf("NewServer: services postinit: %w", err))
 	}
-	wireServerFromContainer(server, regContainer)
+	server.adoptServices(svcs)
+	server.wireOpRegistry()
 	// The operations registry resolves its ops v3 run state from the store it
 	// was built with, through any decorator's Unwrap chain. If that
 	// lookup misses on a Pebble-backed server, every v3 path (stopping runs,
@@ -1247,20 +1231,17 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return fail(fmt.Errorf("NewServer: %w", err))
 	}
 	server.initSearchResultCache()
-	server.container = regContainer
 	server.registerPebbleMetricsSources()
 
 	// Propagate rootDir into the store so LibraryStats can split organized vs unorganized.
 	store.SetRootDir(libroot.Dir())
 
-	// server.opHub + server.opRegistry are populated by
-	// wireServerFromContainer above (W3.5 RegistryWrapper). The dispatcher
-	// is started in Server.Start (server_lifecycle.go) where the bgCtx is
-	// available — same lifecycle as before.
+	// The ops registry is started in Server.Start (server_lifecycle.go), with
+	// the other services, where the bgCtx is available.
 
 	// SERVER-THIN-RESIDUAL: build the ExtraOpsRegistrar before the opRegistrars
 	// loop so the scheduler op's registrar (head_op_registrars_test.go, the
-	// HEAD-mode test fixtures only since F5-18 step 4b) can delegate to it. Fields available from wireServerFromContainer are set now;
+	// HEAD-mode test fixtures only since F5-18 step 4b) can delegate to it. The services adoptServices set are available now;
 	// closures see the updated values at op run time.
 	server.extraOpsRegistrar = scheduler.NewExtraOpsRegistrar(store, scheduler.ExtraOpsDeps{
 		MetadataFetchService: server.metadataFetchService,
@@ -1272,40 +1253,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// package's HEAD-mode test fixtures add registrars. Failures are collected, and Start() refuses to come up
 	// with any (see opRegistrationErrs).
 	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
-
-	// The iTunes service is container-built (internal/server/registry_wire.go,
-	// "itunes"). Its plugin registers no HEAD operation since the tasks flip
-	// (F5-18 step 4b): the plugin's kind is books'. No inline wiring is needed
-	// here.
-
-	// OL dump store + ISBN enrichment wiring moved into metafetch.Service
-	// PostInit (internal/metafetch/lifecycle.go). The container drives
-	// these now; no inline server-side wiring needed.
-
-	// aiScanStore + pipelineManager are container-built (registry_wire.go
-	// "aiscanstore" + "pipelinemanager"). Nothing to back-fill into
-	// extraOpsRegistrar: its only reader, scheduler.db-optimize, was merged
-	// into maintenance.db-optimize on 2026-10-10.
-
-	// server.activityService is now populated by wireServerFromContainer
-	// when config.DatabasePath is set (W2). Nothing to do here.
-
-	// metricsStore is container-built (registry_wire.go "metricsstore");
-	// wireServerFromContainer populates the field.
-
-	// One-shot migration from the legacy embeddings.db SQLite sidecar.
-	// Safe to call every startup: a flag key in PebbleDB prevents re-runs.
-	// NOTE(fable5 T022): MigrateEmbeddingsFromSQLite was removed from server
-	// startup. The embeddings.db file on prod has been stale since 2026-05-11
-	// and the migration already ran. Use the 'migrate-embeddings-from-sqlite'
-	// admin subcommand if a manual one-off migration is needed.
-
-	// AI cluster (embeddingstore / embedclient / llmparser / chromemstore /
-	// dedup / metadatascorer / metadatallmscorer) is now fully
-	// container-driven, over books' AI layer (ailayer, WithAI).
-	// dedup.Engine.PostInit wires SetChromemStore + launches the chromem
-	// hydrate goroutine. metafetch.Service.PostInit wires SetDedupEngine,
-	// SetMetadataScorer, SetMetadataLLMScorer, SetActivityService.
 
 	// Batch organize locks a protected original together with its library
 	// copy, resolved exactly as the single-book organize resolves it.
@@ -1323,7 +1270,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 
 	// --- Managed tool lifecycle ---
 	// Wire ToolRegistry, OllamaDaemon, EmbedQueue, and HNSW persist dir.
-	// This block runs after wireServerFromContainer so server.embedClient
+	// This block runs after adoptServices so server.embedClient
 	// is already populated.
 	{
 		toolsCfg := &config.AppConfig.Tools
@@ -1373,30 +1320,30 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		}
 
 		// Wire dedup plugin tool registry so Ollama-gated ops check availability.
-		if dedupPlug, ok := serviceregistry.TryGet[*dedupplugin.Plugin](regContainer, "dedupplugin"); ok && dedupPlug != nil {
-			dedupPlug.SetToolRegistry(server.toolRegistry)
+		if svcs.dedupPlugin != nil {
+			svcs.dedupPlugin.SetToolRegistry(server.toolRegistry)
 		}
 		// Wire the acoustid plugin's tool registry so acoustid.window-backfill
 		// resolves fpcalc and ffmpeg (and stamps their versions) through it.
-		if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
-			acoustidPlug.SetToolRegistry(server.toolRegistry)
+		if svcs.acoustidPlugin != nil {
+			svcs.acoustidPlugin.SetToolRegistry(server.toolRegistry)
 		}
 	}
 
 	// A dedup.signals save starts its re-band on core (F5-18 step 4b).
-	if dedupPlug, ok := serviceregistry.TryGet[*dedupplugin.Plugin](regContainer, "dedupplugin"); ok && dedupPlug != nil {
-		server.wireDedupRescoreStarter(dedupPlug)
+	if svcs.dedupPlugin != nil {
+		server.wireDedupRescoreStarter(svcs.dedupPlugin)
 	}
 
 	// The metafetch ASIN backfill queue starts core runs (F5-18 step 4b).
-	if mfPlug, ok := serviceregistry.TryGet[*metafetchplugin.Plugin](regContainer, "metafetchplugin"); ok && mfPlug != nil {
-		server.wireASINBackfillQueue(mfPlug)
+	if svcs.metafetchPlugin != nil {
+		server.wireASINBackfillQueue(svcs.metafetchPlugin)
 	}
 
 	// Remote fingerprint worker API (windowed-fingerprint PR 6): its routes
 	// reach the lease manager the acoustid plugin owns. Left nil (every
 	// worker route 503s) when the plugin is not registered.
-	if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
+	if acoustidPlug := svcs.acoustidPlugin; acoustidPlug != nil {
 		server.fpWorkerHub = acoustidPlug.WorkerHub()
 		// The window backfill and the hub yield to a running library.scan.
 		if probe := server.libraryScanProbe(); probe != nil {
@@ -1415,8 +1362,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	server.fileIOPool.SetStore(store)
 
 	// ScanEnqueuer stays inline: OrganizeService lives in this package and
-	// ScanEnqueuer captures server.opRegistry — not yet a clean container
-	// service.
+	// ScanEnqueuer captures server.opRegistry.
 	server.organizeService.ScanEnqueuer = func(ctx context.Context) error {
 		_, err := server.opRegistry.EnqueueOp(ctx, "library.scan", nil)
 		return err
@@ -1440,13 +1386,12 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		return server.metadataFetchService
 	})
 
-	// Activity-service fan-out into metafetch / audiobook / scanner now
-	// happens in those services' PostInit hooks.
+	// Activity-service fan-out into metafetch / audiobook / scanner
+	// happens in services.postInit.
 	// What's left in this block is genuinely server-internal:
 	// scanner.SetScanHooks (process-global) and the startup-record entry.
 	if server.activityService != nil {
-		// activityWriter is started by Container.Start in Server.Start
-		// (SERVER-LIFECYCLE-FLIP). The slog default and the stdlib log
+		// activityWriter is started with the other services in Server.Start. The slog default and the stdlib log
 		// output are the App's pipeline (app.InstallProcessDefaults); books
 		// taps the pipeline into the writer (Writer.Feed, R1-18), so this
 		// block installs no second default logger.
@@ -1555,12 +1500,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		server.metadataFetchService.SetFileWorkScheduler(newAutoFetchScheduler(
 			func() *FileIOPool { return server.fileIOPool }))
 		slog.Info("metafetch.Service.SetSafeWriteDeps wired (cover embed guard active)")
-
-		// Register the Deluge plugin (UOS-11).
-		// Guard on RootDir: tests don't configure AppConfig, so RootDir="" and the
-		// mock store has no UpsertOpDefinitionV2 expectations.
-		// delugePlugin op-def registration is now done in its PostInit
-		// method (W7). Container.PostInit() runs it earlier in NewServer.
 	}
 
 	// The local author-catalog blocking stage's matcher (B1/B2). Installing it
@@ -1885,8 +1824,7 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 // (F5-18 step 4b), and only this package's HEAD-mode test fixtures register
 // them (maintenance_plugin_head_test.go).
 //
-// The service-registry plugins are not here: they register from the
-// container's PostInit. The native ops v3 bundle list (opscatalog.All) and
+// The native ops v3 bundle list (opscatalog.All) and
 // the startup catalog check that read it were deleted at the F5-18 flip
 // (step 4a): no bundle was ever added, and core's task registry validates
 // the native kinds.
