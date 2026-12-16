@@ -267,7 +267,8 @@ func (s *Server) RegisterFolderAutoScanOp(reg *opsregistry.Registry) error {
 func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(folderAutoScanOpID)
 	c := t7Common(s.folderAutoScanDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResSettings, ops.ResActivity, ops.ResEmbeddings)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResSettings, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
+	c.Subjects = libraryScanSubjects // a folder scan blocks only other scans (see libraryScanSubjects)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
