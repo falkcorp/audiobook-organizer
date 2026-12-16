@@ -44,7 +44,7 @@ func newPage(name, title, intro string) *page {
 	p.b.WriteString(header(name))
 	p.b.WriteString(generatedNote)
 	fmt.Fprintf(&p.b, "# %s\n\n", title)
-	for _, para := range strings.Split(intro, "\n\n") {
+	for para := range strings.SplitSeq(intro, "\n\n") {
 		p.b.WriteString(wrap(para, 110) + "\n\n")
 	}
 	return p
