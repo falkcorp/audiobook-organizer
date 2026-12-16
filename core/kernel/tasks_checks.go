@@ -196,6 +196,9 @@ func (k *Kernel) moduleTaskProblems(e *entry, viewer *viewerView) []module.Probl
 		if c.Priority == tasks.PrioritySystem && id != coreModuleID {
 			bad(module.ProblemInvalidRegistration, "task kind %q asks for PrioritySystem, which only core's own kinds may", kind)
 		}
+		if c.Background && id != coreModuleID {
+			bad(module.ProblemInvalidRegistration, "task kind %q is marked Background, which only core's own kinds may be", kind)
+		}
 		for _, p := range c.Perms.Start.Permissions() {
 			if ns, _, _ := strings.Cut(string(p), ":"); ns != string(id) && ns != "core" {
 				bad(module.ProblemPermissionNamespace, "task kind %q starts under %q, outside module %s's namespace and core's", kind, p, id)

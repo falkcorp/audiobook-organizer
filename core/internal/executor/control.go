@@ -21,6 +21,8 @@ import (
 const (
 	scopeTasksView   rbac.Permission = "core:tasks.view"
 	scopeTasksManage rbac.Permission = "core:tasks.manage"
+	// scopeSystemManage is the extra scope a cancel of a Background kind needs.
+	scopeSystemManage rbac.Permission = "core:system.manage"
 )
 
 // caller resolves the caller of a Client call (principal).
@@ -61,7 +63,7 @@ func (e *executor) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.R
 				e.ins.undecodable("run")
 				continue // hidden (5T.5)
 			}
-			if !v.may(rec.Kind) {
+			if !v.may(rec.Kind) || e.hiddenBackground(who, rec.Kind, q.Kinds) {
 				continue
 			}
 			if !yield(e.viewAs(v, rec), nil) {
@@ -69,6 +71,18 @@ func (e *executor) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.R
 			}
 		}
 	}
+}
+
+// hiddenBackground reports whether a run of kind is left out of a listing for
+// caller who: a Background kind (tasks.Common.Background) is hidden from every
+// caller with a checker unless the query names it in named. The kernel's own
+// reads (who nil) see every run.
+func (e *executor) hiddenBackground(who rbac.Checker, kind tasks.Kind, named []tasks.Kind) bool {
+	if who == nil {
+		return false
+	}
+	d := e.defs[kind]
+	return d != nil && d.c.Background && !slices.Contains(named, kind)
 }
 
 // Timeline implements tasks.Client.Timeline: runs finished in [From, To)
@@ -166,7 +180,7 @@ func (e *executor) visibleCounts(ctx context.Context) (map[tasks.RunState]int64,
 	v := e.viewer(ctx, who)
 	out := map[tasks.RunState]int64{}
 	for kind, byState := range byKind {
-		if !v.may(kind) {
+		if !v.may(kind) || e.hiddenBackground(who, kind, nil) {
 			continue
 		}
 		for st, n := range byState {
@@ -280,9 +294,19 @@ func decideRequirement(p tasks.Permissions) rbac.Requirement {
 // the kind-independent arms (the run's own actor, core:tasks.manage alone) are
 // retired (owner ruling 2026-11-22), so reachOf's per-kind verdict and a direct
 // cancel cannot disagree about who is admitted.
+//
+// A Background kind (tasks.Common.Background, the outbox relay) also needs
+// core:system.manage: it is core plumbing, hidden from the job lists, and only
+// an admin troubleshooting it may stop it through the API (owner, 2026-12-16).
+// Its own schedule starts a new run within a minute of a cancel, so that cancel
+// is also the restart. The kernel's own CancelAs (who nil) never reaches this
+// rule.
 func (e *executor) mayCancelKind(kind tasks.Kind, who rbac.Checker) bool {
 	d := e.defs[kind]
 	if d == nil {
+		return false
+	}
+	if d.c.Background && !who.Satisfies(rbac.Need(scopeSystemManage)) {
 		return false
 	}
 	return mayControl(who, d, cancelRequirement(d.c.Perms))
