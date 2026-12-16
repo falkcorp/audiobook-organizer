@@ -10,7 +10,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Library } from './Library';
-import { OperationTrackerProvider } from '../components/operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from '../modules/books/activity/OperationTrackerProvider';
 import { ToastProvider } from '../components/toast/ToastProvider';
 import * as api from '../services/api';
 import { resetSharedEventStream, TOPIC_OPENED, TOPIC_RESET } from '../services/coreEvents';

@@ -29,7 +29,7 @@ import {
 import { ApiError } from '../services/apiError';
 import { claimPhoneKey } from '../services/phoneKeyClaim';
 import { useFragmentToken } from '../utils/fragmentToken';
-import { describeRequestError } from '../utils/apiResponse';
+import { describeRequestError } from '@mediacore/api-client';
 
 /** The server's own reason for a refusal; the generic text for a transport failure. */
 const reasonOf = (err: unknown, fallback: string) =>

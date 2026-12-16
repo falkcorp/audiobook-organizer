@@ -16,7 +16,7 @@ import {
 import * as api from '../../services/api';
 import type { SecretStatus } from '../../services/configView';
 import { canClearSecret, describeSecretStatus } from '../../utils/secretStatus';
-import { describeLock } from '../../utils/settingLocks';
+import { describeLock } from '@mediacore/api-client';
 
 interface DedupSettingsSectionProps {
   config: api.DedupConfig;

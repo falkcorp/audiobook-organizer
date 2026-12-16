@@ -16,7 +16,8 @@ import { useOperationsStore } from './useOperationsStore';
 const notifications = vi.hoisted(() => ({ messages: [] as string[] }));
 
 vi.mock('../services/api');
-vi.mock('./useAppStore', () => ({
+vi.mock('@mediacore/shell', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mediacore/shell')>()),
   useAppStore: {
     getState: () => ({
       addNotification: (message: string) => {

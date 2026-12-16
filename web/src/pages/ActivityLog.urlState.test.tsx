@@ -16,7 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router';
 import ActivityLog from './ActivityLog';
 import { fetchActivitySources } from '../services/activityApi';
-import { groupOperations } from '../stores/operationGrouping';
+import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
 
 const { feedMock, digestMock } = vi.hoisted(() => ({

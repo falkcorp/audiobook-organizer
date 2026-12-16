@@ -27,7 +27,7 @@ import {
   useLibraryFilters,
 } from '../hooks/useLibraryFilters';
 import { scopeColumnSorts } from '../config/columnDefinitions';
-import { FilterTagBar } from '../components/common/FilterTagBar';
+import { FilterTagBar } from '@mediacore/ui-kit';
 import {
   useLibraryQuery,
   buildLibraryListOptions,
@@ -80,7 +80,7 @@ import {
   BOOK_OP_PENDING_REASON,
   useOperationTracker,
   type TrackedOpEnd,
-} from '../components/operations/OperationTrackerProvider';
+} from '../modules/books/activity/OperationTrackerProvider';
 import { usePurgeRun, type PurgeRunEnd } from '../hooks/usePurgeRun';
 import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
 import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';

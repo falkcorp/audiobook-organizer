@@ -2,7 +2,7 @@
 // guid: 8a5c1f37-6e92-4d04-a3b7-f0e2d9c4b618
 
 import { Box, Typography } from '@mui/material';
-import type { OperationsFrameRow } from '../../../components/layout/OperationsIndicatorFrame';
+import type { OperationsFrameRow } from '@mediacore/shell';
 
 function parseMessageDetails(message: string) {
   const titleMatch = message.match(/—\s*(.+)$/);

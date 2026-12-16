@@ -5,7 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Library } from './Library';
-import { OperationTrackerProvider } from '../components/operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from '../modules/books/activity/OperationTrackerProvider';
 import * as api from '../services/api';
 import { useLibraryCache } from '../stores/useLibraryCache';
 

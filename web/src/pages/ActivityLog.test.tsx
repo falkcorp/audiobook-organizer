@@ -35,7 +35,7 @@ import {
 import { getUndoPreflight } from '../services/versionApi';
 // The real fold, not a stub — see the groupedOperations getter below. The store
 // module itself is mocked; this one is not.
-import { groupOperations } from '../stores/operationGrouping';
+import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
 
 // The page makes TWO kinds of /activity request: the paged feed, and the

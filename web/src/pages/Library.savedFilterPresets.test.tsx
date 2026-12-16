@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Library } from './Library';
-import { OperationTrackerProvider } from '../components/operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from '../modules/books/activity/OperationTrackerProvider';
 import * as api from '../services/api';
 import type { SavedFilterPreset } from '../services/api';
 

@@ -7,7 +7,8 @@ import * as api from '../services/api';
 
 // Mock the api module
 vi.mock('../services/api');
-vi.mock('./useAppStore', () => ({
+vi.mock('@mediacore/shell', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@mediacore/shell')>()),
   useAppStore: {
     getState: () => ({
       addNotification: vi.fn(),

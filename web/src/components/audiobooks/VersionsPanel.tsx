@@ -19,7 +19,7 @@ import {
   Star as ActiveIcon,
 } from '@mui/icons-material';
 import { apiFetch } from '../../utils/apiFetch';
-import { describeRequestError, unwrapData } from '../../utils/apiResponse';
+import { describeRequestError, unwrapData } from '@mediacore/api-client';
 import { type BookVersion, trashVersion, restoreVersion } from '../../services/versionApi';
 
 const API_BASE = '/api/v1';

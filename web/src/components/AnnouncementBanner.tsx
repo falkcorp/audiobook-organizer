@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router';
 import { AnnouncementBanner as UiKitAnnouncementBanner, type Announcement } from '@mediacore/ui-kit';
 import { STORAGE_KEYS } from '../lib/storageKeys';
 import { apiFetch } from '../utils/apiFetch';
-import { unwrapData } from '../utils/apiResponse';
+import { unwrapData } from '@mediacore/api-client';
 
 export function AnnouncementBanner() {
   const navigate = useNavigate();

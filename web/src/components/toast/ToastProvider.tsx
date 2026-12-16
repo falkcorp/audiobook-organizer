@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, type JSX, type ReactNode } from 'react';
 import { Alert, Button, Snackbar, Stack } from '@mui/material';
-import { useAppStore } from '../../stores/useAppStore';
+import { useAppStore } from '@mediacore/shell';
 
 type ToastSeverity = 'success' | 'error' | 'warning' | 'info';
 type ToastAction = { label: string; onClick: () => void };

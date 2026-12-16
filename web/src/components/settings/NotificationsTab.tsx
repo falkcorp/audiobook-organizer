@@ -34,7 +34,7 @@ import {
   type IntegrationInstance,
   type InstanceChange,
 } from '../../services/coreIntegrations';
-import { describeRequestError } from '../../utils/apiResponse';
+import { describeRequestError } from '@mediacore/api-client';
 import { useSignInRequiredForAction } from '../../hooks/useSignInRequiredForAction';
 
 const WEBHOOK = 'core.webhook';

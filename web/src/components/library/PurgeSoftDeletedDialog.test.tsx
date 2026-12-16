@@ -21,7 +21,7 @@ vi.mock('../../services/api', async (orig) => ({
 }));
 
 import { PurgeSoftDeletedDialog } from './PurgeSoftDeletedDialog';
-import { OperationTrackerProvider } from '../operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from '../../modules/books/activity/OperationTrackerProvider';
 import { usePurgeRun, type PurgeRunEnd } from '../../hooks/usePurgeRun';
 
 /** The page's role: owns the run, renders the dialog, can close and reopen it. */

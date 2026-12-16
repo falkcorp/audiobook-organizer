@@ -14,10 +14,10 @@ import { MemoryRouter } from 'react-router';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Library } from './Library';
-import { OperationTrackerProvider } from '../components/operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from '../modules/books/activity/OperationTrackerProvider';
 import * as api from '../services/api';
 import { ToastProvider } from '../components/toast/ToastProvider';
-import { useAppStore } from '../stores/useAppStore';
+import { useAppStore } from '@mediacore/shell';
 
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();

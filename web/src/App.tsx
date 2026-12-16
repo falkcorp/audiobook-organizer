@@ -8,7 +8,7 @@ import { MainLayout } from './components/layout/MainLayout';
 import { WelcomeWizard } from './components/wizard/WelcomeWizard';
 import { booksSetup } from './modules/books/pages/booksSetup';
 import { KeyboardShortcutsDialog } from './components/KeyboardShortcutsDialog';
-import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorBoundary } from '@mediacore/ui-kit';
 import { StaleBuildBanner } from './components/StaleBuildBanner';
 import { Dashboard } from './pages/Dashboard';
 import { Login } from './pages/Login';

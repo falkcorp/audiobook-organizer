@@ -16,7 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
 import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
-import { groupOperations } from '../../stores/operationGrouping';
+import { groupOperations } from '@mediacore/shell';
 
 vi.mock('../../services/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../services/api')>()),  cancelOperation: vi.fn() }));
 vi.mock('../../services/versionApi', async (importOriginal) => ({

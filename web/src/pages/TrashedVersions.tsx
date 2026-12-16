@@ -31,7 +31,7 @@ import {
   parseTrashCleanupResult,
 } from '../utils/trashCleanupResult';
 import type { TrashCleanupSet } from '../utils/trashCleanupResult';
-import { describeRequestError, SESSION_EXPIRED_MESSAGE, unwrapData } from '../utils/apiResponse';
+import { describeRequestError, SESSION_EXPIRED_MESSAGE, unwrapData } from '@mediacore/api-client';
 import {
   type BookVersion,
   type PurgeFileNote,

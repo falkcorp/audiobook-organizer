@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../services/api';
-import { useOperationTracker } from '../components/operations/OperationTrackerProvider';
+import { useOperationTracker } from '../modules/books/activity/OperationTrackerProvider';
 import type { PurgeProgress } from '../utils/purgeSummary';
 
 export interface PurgeRunState {

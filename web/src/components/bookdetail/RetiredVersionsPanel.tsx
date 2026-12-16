@@ -24,7 +24,7 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Link as RouterLink } from 'react-router';
 import { listRetiredVersions, type RetiredVersion } from '../../services/versionApi';
-import { describeRequestError } from '../../utils/apiResponse';
+import { describeRequestError } from '@mediacore/api-client';
 import { useCanOrganizeLibrary } from '../../hooks/useCanOrganizeLibrary';
 import { formatBytes, formatDateTime, formatDuration } from './bookDetailUtils';
 import { bookPath } from '../../lib/pagePaths';

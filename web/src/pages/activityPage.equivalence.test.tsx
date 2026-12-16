@@ -26,7 +26,7 @@ import { fetchActivitySources, compactActivityLog } from '../services/activityAp
 import type { ActivityEntry } from '../services/activityApi';
 import { revertOperation, cancelOperation } from '../services/api';
 import { getUndoPreflight } from '../services/versionApi';
-import { groupOperations } from '../stores/operationGrouping';
+import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
 
 const { feedMock, digestMock, pendingOpsMock } = vi.hoisted(() => ({

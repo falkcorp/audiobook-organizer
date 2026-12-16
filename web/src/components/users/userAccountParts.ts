@@ -3,7 +3,7 @@
 
 // Shared pieces of the Users page and the account-merge extension (F9-04 slice 4): the row type, error text and the data-family labels.
 
-import { describeRequestError } from '../../utils/apiResponse';
+import { describeRequestError } from '@mediacore/api-client';
 
 /** The part of a user row these components need. */
 export interface MergeableUser {

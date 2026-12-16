@@ -47,7 +47,7 @@ import {
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import MergeIcon from '@mui/icons-material/MergeType';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import { BulkConfirmDialog } from '../common/BulkConfirmDialog';
+import { BulkConfirmDialog } from '@mediacore/ui-kit';
 import { SelectAllMatchingBanner } from '../common/SelectAllMatchingBanner';
 import { AuthorsSubViewSwitch } from './AuthorsSubViewSwitch';
 import { SERIES_PAGE_SIZES, SERIES_SHORTCUTS, type AuthorsLane } from './lanes/useAuthorsLane';
