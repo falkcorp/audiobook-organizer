@@ -6,19 +6,20 @@
 // mounts App.tsx. F9-03 commit 2 replaces that mount with
 // createShell({ app, modules: [booksModule] }).
 //
-// What is deliberately not filled here, and why (each is a typed gap, not a silent one):
-// - activityPanes: modules/books/activity/activityPanes.ts is PR #5010 and is not on this
-//   base. Fill `activityPanes` and add the ids to booksManifest.activityPanes when it lands.
-// - settingsPanels and settingsSession: the nine books panels (pages/booksSettings.ts) need the
-//   shared form's Provider, a SettingsSession over useBooksSettings (dirty, save, discard)
-//   and the unsaved-changes guard moved off useUnsavedChangesBlocker onto the shell's. That
-//   is books code that does not exist yet, so the panels are left out rather than mounted
-//   without their context.
-// - setup: pages/booksSetup.ts steps take `Component` and BooksSetupProvider takes
-//   `open` / `onComplete` props; the shell's SetupContribution wants `lazy` steps, a
-//   children-only `provider` and a `useFinish` hook.
-// - Page links inside the moved pages and widgets (and LibrarySearch) still navigate to
-//   unprefixed paths such as /library; moving ABO under /books/ is F9-03.
+// Where a slot is filled differently from ABO's own page, and why:
+// - activityPanes: one pane, 'operations', ABO's whole Activity page (the frame with the books
+//   bindings). The pending-file-ops banner stays inside it, above the operations panel, as
+//   today, rather than becoming a tab of its own.
+// - settingsPanels: the nine books panels and, until the shell has its own, the three
+//   shell-classified generic tabs ABO's Settings page carries (API Keys, Notifications,
+//   Temp Login), all sharing booksSettingsSession's one form. ABO's tab strip, ?tab=
+//   slugs and "advanced settings" switch are not the shell's: under the shell a panel is
+//   /settings/books.<id>, and links that name a ?tab= or #slug move at the flip.
+// - widgets and userPageExtensions: ABO's Dashboard, System, Diagnostics and Users pages come
+//   in whole, piece by piece, so nothing they show today is lost at the flip. Each still calls
+//   its HEAD or core routes through services/; moving them into core/web waits on native routes.
+// - Page links inside the pages, widgets and LibrarySearch come from lib/pagePaths.ts, whose
+//   BOOKS_BASE is still '': F9-03 sets it to '/books' when it mounts this module.
 
 import type { ComponentType } from 'react';
 import BookmarksIcon from '@mui/icons-material/Bookmarks';
@@ -29,12 +30,16 @@ import LibraryBooksIcon from '@mui/icons-material/LibraryBooks';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import PeopleIcon from '@mui/icons-material/People';
 import WavesIcon from '@mui/icons-material/Waves';
+import { Typography } from '@mui/material';
 import { defineModule } from '@mediacore/shell';
 import type { Lazy } from '@mediacore/shell';
 import { BooksBanners } from './layout/banners';
 import { useReviewCount } from './layout/useReviewCount';
 import { booksTaskKinds } from './layout/taskKinds';
 import { booksManifest } from './manifest';
+import { booksSettingsSession } from './pages/booksSettingsSession';
+import { isBooksSetupRequired } from './pages/booksSetup';
+import { BooksShellSetupProvider, useBooksSetupFinish, useLibraryPathCanProceed } from './pages/booksShellSetup';
 
 /** Marker for the dark proof: present in a build only if something imports this module. */
 export const BOOKS_MODULE_MARKER = 'books-module-defined-for-the-shell';
@@ -47,6 +52,23 @@ function named<P = object>(load: () => Promise<Record<string, unknown>>, name: s
 }
 
 const page = (load: () => Promise<Record<string, unknown>>, name: string): Lazy => named(load, name);
+
+/** A widget under a heading: the shell draws each widget as a bare card, ABO's page gave each a tab title. */
+const titled =
+  (title: string, load: () => Promise<Record<string, unknown>>, name: string): Lazy =>
+  async () => {
+    const C = (await load())[name] as ComponentType;
+    return {
+      default: () => (
+        <>
+          <Typography variant="h6" component="h2" gutterBottom>
+            {title}
+          </Typography>
+          <C />
+        </>
+      ),
+    };
+  };
 
 const libraryOf =
   (defaultPreset: 'standard' | 'fingerprints'): Lazy =>
@@ -125,57 +147,89 @@ export const booksModule = defineModule(booksManifest, {
     { id: 'review', label: 'Review', icon: FactCheckIcon, to: 'review', order: 60, useBadge: useReviewCount },
   ],
 
-  // TODO(settings): booksSettingsPanels plus a settingsSession; see the header.
-  settingsPanels: [],
+  // ABO's Settings tab order. The shell lists panels by `order`.
+  settingsPanels: [
+    { id: 'library', label: 'Library', lazy: page(() => import('./pages/LibrarySettingsPanel'), 'LibrarySettingsPanel'), order: 10 },
+    { id: 'itunes', label: 'iTunes Import', lazy: page(() => import('./pages/ITunesSettingsPanel'), 'ITunesSettingsPanel'), order: 20 },
+    { id: 'metadata', label: 'Metadata', lazy: page(() => import('./pages/MetadataSettingsPanel'), 'MetadataSettingsPanel'), order: 30 },
+    { id: 'dedup', label: 'Dedup', lazy: page(() => import('./pages/DedupSettingsPanel'), 'DedupSettingsPanel'), order: 40 },
+    { id: 'paths', label: 'Paths', lazy: page(() => import('./pages/PathsSettingsPanel'), 'PathsSettingsPanel'), order: 50 },
+    { id: 'performance', label: 'Performance', lazy: page(() => import('./pages/PerformanceSettingsPanel'), 'PerformanceSettingsPanel'), order: 60 },
+    { id: 'security', label: 'Security', lazy: page(() => import('./pages/BlockedHashesSettingsPanel'), 'BlockedHashesSettingsPanel'), order: 70 },
+    { id: 'api-keys', label: 'API Keys', lazy: page(() => import('../../components/settings/APIKeysTab'), 'APIKeysTab'), order: 80 },
+    { id: 'notifications', label: 'Notifications', lazy: () => import('../../components/settings/NotificationsTab'), order: 90 },
+    { id: 'tools', label: 'Tools', lazy: page(() => import('./pages/ToolsSettingsPanel'), 'ToolsSettingsPanel'), order: 100 },
+    { id: 'system', label: 'System Info', lazy: page(() => import('./pages/SystemSettingsPanel'), 'SystemSettingsPanel'), order: 110 },
+    { id: 'temp-login', label: 'Temp Login', lazy: page(() => import('../../components/settings/TempLoginTab'), 'TempLoginTab'), order: 120 },
+  ],
+  settingsSession: booksSettingsSession,
   permissionsHints: { view: [] },
 
+  // Home is ABO's Dashboard (announcements, then the library widget); System is ABO's System
+  // tabs as cards in tab order; diagnostics are ABO's Diagnostics page pieces in page order.
   widgets: [
+    {
+      id: 'announcements',
+      placement: 'home',
+      lazy: page(() => import('../../components/AnnouncementBanner'), 'AnnouncementBanner'),
+      order: 0,
+    },
     {
       id: 'library-home',
       placement: 'home',
       lazy: page(() => import('./pages/LibraryHomeWidget'), 'LibraryHomeWidget'),
       order: 10,
     },
+    { id: 'system-info', placement: 'system', lazy: titled('System Info', () => import('../../components/system/SystemInfoTab'), 'SystemInfoTab'), order: 10 },
+    { id: 'storage', placement: 'system', lazy: titled('Storage', () => import('../../components/system/StorageTab'), 'StorageTab'), order: 20 },
+    { id: 'quota', placement: 'system', lazy: titled('Quota', () => import('../../components/system/QuotaTab'), 'QuotaTab'), order: 30 },
+    { id: 'maintenance', placement: 'system', lazy: titled('Maintenance', () => import('../../components/system/MaintenanceTab'), 'MaintenanceTab'), order: 40 },
     {
       id: 'ai-diagnostics',
       placement: 'diagnostics',
       lazy: page(() => import('./pages/AIDiagnosticsWidget'), 'AIDiagnosticsWidget'),
       order: 10,
     },
+    { id: 'ai-jobs', placement: 'diagnostics', lazy: page(() => import('../../components/AIJobsPanel'), 'AIJobsPanel'), order: 15 },
     {
       id: 'db-health',
       placement: 'diagnostics',
       lazy: page(() => import('./pages/DBHealthWidget'), 'DBHealthWidget'),
       order: 20,
     },
+    { id: 'cache-stats', placement: 'diagnostics', lazy: page(() => import('../../components/CacheStatsPanel'), 'CacheStatsPanel'), order: 30 },
   ],
   banners: [{ id: 'books-banners', lazy: async () => ({ default: BooksBanners }) }],
   topBarItems: [
     { id: 'library-search', lazy: page(() => import('./layout/LibrarySearch'), 'LibrarySearch') },
   ],
+  // ABO's whole Users page (accounts table, invitations, sign-ins drawer) as one tab, with
+  // books' merge action and panels inside it as today. The shell's own table has no list
+  // loader yet, and splitting the merge action out would lose invitations and the drawer.
   userPageExtensions: {
-    rowActions: [
+    tabs: [{ id: 'accounts', label: 'Accounts', lazy: () => import('../../pages/Users') }],
+  },
+  activityPanes: [{ id: 'operations', label: 'Operations', lazy: () => import('../../pages/ActivityLog') }],
+  setup: {
+    isRequired: isBooksSetupRequired,
+    provider: BooksShellSetupProvider,
+    useFinish: useBooksSetupFinish,
+    steps: [
       {
-        id: 'user-merge',
-        label: 'Merge account',
-        lazy: named(() => import('./pages/UserMergeRowAction'), 'UserMergeRowAction'),
+        id: 'library-path',
+        title: 'Library Path',
+        lazy: named(() => import('./pages/LibraryPathStep'), 'LibraryPathStep'),
+        useCanProceed: useLibraryPathCanProceed,
       },
-    ],
-    panels: [
+      { id: 'tools', title: 'Tools', lazy: named(() => import('./pages/ToolsStep'), 'ToolsStep') },
+      { id: 'ai', title: 'AI Setup (Optional)', lazy: named(() => import('./pages/AiSetupStep'), 'AiSetupStep') },
+      { id: 'itunes', title: 'iTunes Library', lazy: named(() => import('./pages/ITunesStep'), 'ITunesStep') },
       {
-        id: 'user-merges',
-        label: 'Account merges',
-        lazy: named(() => import('./pages/UserMerge'), 'UserMergesPanel'),
-        order: 10,
-      },
-      {
-        id: 'guest-phone-keys',
-        label: 'Guest phone keys',
-        lazy: named(() => import('./pages/GuestPhoneKeysPanel'), 'GuestPhoneKeysPanel'),
-        order: 20,
+        id: 'import-folders',
+        title: 'Import Folders',
+        lazy: named(() => import('./pages/ImportFoldersStep'), 'ImportFoldersStep'),
       },
     ],
   },
-  // TODO(#5010): activityPanes from ./activity/activityPanes.ts.
   taskKinds: booksTaskKinds,
 });

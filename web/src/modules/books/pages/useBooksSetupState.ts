@@ -181,107 +181,123 @@ export function useBooksSetupState({
     }
   };
 
+  // Saves the whole setup. Throws when the setup itself was not saved; the optional parts
+  // (the OpenAI key, import folders, the iTunes import) report through toasts instead.
+  const apply = async () => {
+    // Step 1: the OpenAI key. Since the F7-09 flip it is the ai/openai
+    // integration instance's api_key, written with the instance PUT; PUT
+    // /config refuses it (R12). It goes first so AI parsing is turned on below
+    // only when a key was stored. The instance route needs an interactive
+    // admin, so a first-run caller who has none is told to set the key in
+    // Settings later; the rest of the setup still saves.
+    const key = (openaiKey || '').trim();
+    let keyStored = false;
+    if (key) {
+      try {
+        await setInstanceSecret('ai', 'openai', 'api_key', key);
+        keyStored = true;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        toast(
+          `The OpenAI key was not saved (${reason}). Set it in Settings > Metadata.`,
+          'warning'
+        );
+      }
+    }
+
+    // Step 2: Save the setup in ONE request. The server lets an unauthenticated
+    // first-run caller write exactly these keys, and only until setup_complete
+    // is set: a key sent in a later request is refused once setup is complete,
+    // so AI parsing travels with setup_complete, never after.
+    await api.updateConfig({
+      root_dir: libraryPath,
+      playlist_dir: `${libraryPath}/playlists`,
+      ...(keyStored ? { enable_ai_parsing: true } : {}),
+      setup_complete: true,
+    });
+
+    // Step 2: Add import folders. Under auth-off core refuses the add (SEC5-8), so none is
+    // attempted and the user is told why instead of the refusal being logged per folder.
+    let signInRefused = signInGate.blocked && importFolders.length > 0;
+    for (const path of signInGate.blocked ? [] : importFolders) {
+      try {
+        await api.addImportPath(path, path.split('/').pop() || path);
+      } catch (error) {
+        if (signInGate.refuse(error)) {
+          signInRefused = true;
+          break;
+        }
+        console.error(`Failed to add import folder ${path}:`, error);
+      }
+    }
+    if (signInRefused) {
+      toast(
+        `${SIGN_IN_REQUIRED_MESSAGE}. Import folders can be added from Settings once sign-in is on.`,
+        'warning'
+      );
+    }
+
+    // Step 3: Trigger iTunes import if configured
+    if (iTunesEnabled && iTunesPath) {
+      // Persist iTunes settings so the Settings page can see them
+      const activeMappings = pathMappings.filter((m) => m.from && m.to);
+      try {
+        localStorage.setItem(
+          STORAGE_KEYS.ITUNES_IMPORT_SETTINGS,
+          JSON.stringify({
+            libraryPath: iTunesPath,
+            importMode: iTunesImportMode,
+            preserveLocation: iTunesImportMode === 'import',
+            importPlaylists: true,
+            skipDuplicates: true,
+            pathMappings: activeMappings,
+          })
+        );
+      } catch {
+        // ignore localStorage errors
+      }
+
+      try {
+        await api.importITunesLibrary({
+          library_path: iTunesPath,
+          import_mode: iTunesImportMode,
+          preserve_location: iTunesImportMode === 'import',
+          import_playlists: true,
+          skip_duplicates: true,
+          path_mappings: activeMappings,
+        });
+      } catch (error) {
+        console.error('Failed to start iTunes import:', error);
+      }
+    }
+
+    // Mark wizard as completed (store in localStorage for now)
+    localStorage.setItem(STORAGE_KEYS.WELCOME_WIZARD_COMPLETED, 'true');
+
+    onComplete();
+
+    // Last, and not awaited: the setup is already saved, and the install downloads for as long as
+    // Ollama takes. It reports through toasts and never throws.
+    if (toolInstallChoice === 'recommended') {
+      void installRecommendedTools(toast, signInGate.blocked);
+    }
+  };
+
+  /** The shell wizard's Complete (SetupContribution.useFinish): the shell shows a failure. */
+  const finish = async () => {
+    setSaving(true);
+    try {
+      await apply();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const complete = async () => {
     setSaving(true);
 
     try {
-      // Step 1: the OpenAI key. Since the F7-09 flip it is the ai/openai
-      // integration instance's api_key, written with the instance PUT; PUT
-      // /config refuses it (R12). It goes first so AI parsing is turned on below
-      // only when a key was stored. The instance route needs an interactive
-      // admin, so a first-run caller who has none is told to set the key in
-      // Settings later; the rest of the setup still saves.
-      const key = (openaiKey || '').trim();
-      let keyStored = false;
-      if (key) {
-        try {
-          await setInstanceSecret('ai', 'openai', 'api_key', key);
-          keyStored = true;
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : String(error);
-          toast(
-            `The OpenAI key was not saved (${reason}). Set it in Settings > Metadata.`,
-            'warning'
-          );
-        }
-      }
-
-      // Step 2: Save the setup in ONE request. The server lets an unauthenticated
-      // first-run caller write exactly these keys, and only until setup_complete
-      // is set: a key sent in a later request is refused once setup is complete,
-      // so AI parsing travels with setup_complete, never after.
-      await api.updateConfig({
-        root_dir: libraryPath,
-        playlist_dir: `${libraryPath}/playlists`,
-        ...(keyStored ? { enable_ai_parsing: true } : {}),
-        setup_complete: true,
-      });
-
-      // Step 2: Add import folders. Under auth-off core refuses the add (SEC5-8), so none is
-      // attempted and the user is told why instead of the refusal being logged per folder.
-      let signInRefused = signInGate.blocked && importFolders.length > 0;
-      for (const path of signInGate.blocked ? [] : importFolders) {
-        try {
-          await api.addImportPath(path, path.split('/').pop() || path);
-        } catch (error) {
-          if (signInGate.refuse(error)) {
-            signInRefused = true;
-            break;
-          }
-          console.error(`Failed to add import folder ${path}:`, error);
-        }
-      }
-      if (signInRefused) {
-        toast(
-          `${SIGN_IN_REQUIRED_MESSAGE}. Import folders can be added from Settings once sign-in is on.`,
-          'warning'
-        );
-      }
-
-      // Step 3: Trigger iTunes import if configured
-      if (iTunesEnabled && iTunesPath) {
-        // Persist iTunes settings so the Settings page can see them
-        const activeMappings = pathMappings.filter((m) => m.from && m.to);
-        try {
-          localStorage.setItem(
-            STORAGE_KEYS.ITUNES_IMPORT_SETTINGS,
-            JSON.stringify({
-              libraryPath: iTunesPath,
-              importMode: iTunesImportMode,
-              preserveLocation: iTunesImportMode === 'import',
-              importPlaylists: true,
-              skipDuplicates: true,
-              pathMappings: activeMappings,
-            })
-          );
-        } catch {
-          // ignore localStorage errors
-        }
-
-        try {
-          await api.importITunesLibrary({
-            library_path: iTunesPath,
-            import_mode: iTunesImportMode,
-            preserve_location: iTunesImportMode === 'import',
-            import_playlists: true,
-            skip_duplicates: true,
-            path_mappings: activeMappings,
-          });
-        } catch (error) {
-          console.error('Failed to start iTunes import:', error);
-        }
-      }
-
-      // Mark wizard as completed (store in localStorage for now)
-      localStorage.setItem(STORAGE_KEYS.WELCOME_WIZARD_COMPLETED, 'true');
-
-      onComplete();
-
-      // Last, and not awaited: the setup is already saved, and the install downloads for as long as
-      // Ollama takes. It reports through toasts and never throws.
-      if (toolInstallChoice === 'recommended') {
-        void installRecommendedTools(toast, signInGate.blocked);
-      }
+      await apply();
     } catch (error) {
       console.error('Failed to complete setup:', error);
       // Name the server's reason: a library root can now be refused (a 422 that
@@ -347,6 +363,7 @@ export function useBooksSetupState({
     handleOpenITunesBrowser,
     handleConfirmITunesPath,
     complete,
+    finish,
     canProceed,
   };
 }
