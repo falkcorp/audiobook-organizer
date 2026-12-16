@@ -29,13 +29,18 @@ const (
 // bootseamExempt reports the packages whose non-test files may use the hook:
 // bootseam itself, the composition root that calls Built (app), and the
 // test-support packages that put a Seams in a boot's context (coretest and its
-// sub-packages, crashmatrix among them).
+// sub-packages, crashmatrix among them), and the coredoc generator
+// (internal/cmd/coredoc), a developer command that boots a throwaway
+// zero-module app over an in-memory store and reads its registries through
+// kernel.Contributions (12 SC6): it never runs in production, serves nothing,
+// starts no task and touches no task seam.
 func bootseamExempt(importPath string) bool {
 	rel, ok := Rel(mediacorePath, importPath)
 	if !ok {
 		return false
 	}
-	return rel == "internal/bootseam" || rel == "app" || rel == "coretest" || strings.HasPrefix(rel, "coretest/")
+	return rel == "internal/bootseam" || rel == "app" || rel == "coretest" || strings.HasPrefix(rel, "coretest/") ||
+		rel == "internal/cmd/coredoc"
 }
 
 // BootseamHookCallers fails t when a non-test file outside core/app,
