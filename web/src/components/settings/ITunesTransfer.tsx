@@ -18,7 +18,7 @@ import {
 import CloudDownloadIcon from '@mui/icons-material/CloudDownload';
 import { useToast } from '../toast/ToastProvider';
 import { apiFetch } from '../../utils/apiFetch';
-import { describeRequestError, responseErrorMessage } from '../../utils/apiResponse';
+import { describeRequestError, responseErrorMessage } from '@mediacore/api-client';
 
 const API_BASE = '/api/v1/itunes/library';
 

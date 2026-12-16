@@ -2,7 +2,7 @@
 // guid: ce305731-acb4-4aa5-a38e-b2ec69b167e9
 
 // F9-05: the old web paths of the components that moved to @mediacore/ui-kit.
-// Three are plain re-exports. Four are thin wrappers that supply what ui-kit no
+// ConfigurableTable re-exports two pieces. Four are thin wrappers that supply what ui-kit no
 // longer knows: ABO's shortcut table, its announcements endpoint and dismissed
 // key, its table_config_ prefix and its folder browse and exclusion calls. Each wrapper
 // is checked for exactly that, since the ui-kit tests cannot see it.
@@ -16,10 +16,7 @@ import { STORAGE_KEYS } from '../lib/storageKeys';
 import * as api from '../services/api';
 import { browseLibrary } from '../services/libraryBrowse';
 import { AnnouncementBanner } from './AnnouncementBanner';
-import { BulkConfirmDialog } from './common/BulkConfirmDialog';
 import { ColumnPicker, ResizableHeaderCell, useConfigurableTable, type ColumnDef } from './common/ConfigurableTable';
-import { ErrorBoundary } from './ErrorBoundary';
-import { FilterTagBar } from './common/FilterTagBar';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { ServerFileBrowser } from './common/ServerFileBrowser';
 
@@ -33,11 +30,8 @@ vi.mock('../services/libraryBrowse', () => ({ browseLibrary: vi.fn() }));
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
-describe('plain re-exports', () => {
+describe('ConfigurableTable re-exports', () => {
   it('are the ui-kit components', () => {
-    expect(BulkConfirmDialog).toBe(uiKit.BulkConfirmDialog);
-    expect(FilterTagBar).toBe(uiKit.FilterTagBar);
-    expect(ErrorBoundary).toBe(uiKit.ErrorBoundary);
     expect(ColumnPicker).toBe(uiKit.ColumnPicker);
     expect(ResizableHeaderCell).toBe(uiKit.ResizableHeaderCell);
   });

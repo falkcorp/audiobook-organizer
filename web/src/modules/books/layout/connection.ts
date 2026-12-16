@@ -1,7 +1,7 @@
 // file: web/src/modules/books/layout/connection.ts
 // guid: 5c2f8a47-1d63-4e90-b7a4-e9d1c3f60b28
 
-import type { ConnectionFeed, ConnectionState } from '../../../components/layout/TopBarFrame';
+import type { ConnectionFeed, ConnectionState } from '@mediacore/shell';
 import { getEventStream, type StreamStatus } from '../../../services/coreEvents';
 
 /**

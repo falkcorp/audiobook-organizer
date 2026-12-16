@@ -1,4 +1,4 @@
-// file: web/src/components/operations/OperationTrackerProvider.test.tsx
+// file: web/src/modules/books/activity/OperationTrackerProvider.test.tsx
 // guid: 9d2f6b83-0a41-4c75-8e19-5b3a7c1d4e60
 
 import { useEffect } from 'react';
@@ -13,16 +13,16 @@ const api = vi.hoisted(() => ({
   awaitPurgeResult: vi.fn(),
   revertOperation: vi.fn(),
 }));
-vi.mock('../../services/api', async (orig) => ({
-  ...(await orig<typeof import('../../services/api')>()),
+vi.mock('../../../services/api', async (orig) => ({
+  ...(await orig<typeof import('../../../services/api')>()),
   ...api,
 }));
 
-import { ApiError } from '../../services/api';
-import { ApiTimeoutError } from '../../utils/apiFetch';
-import { useAppStore } from '../../stores/useAppStore';
-import { TRACKED_OPS_STORAGE_KEY } from '../../utils/trackedOperations';
-import { ToastProvider } from '../toast/ToastProvider';
+import { ApiError } from '../../../services/api';
+import { ApiTimeoutError } from '../../../utils/apiFetch';
+import { useAppStore } from '@mediacore/shell';
+import { TRACKED_OPS_STORAGE_KEY } from '../../../utils/trackedOperations';
+import { ToastProvider } from '../../../components/toast/ToastProvider';
 import {
   OperationTrackerProvider,
   useOperationTracker,

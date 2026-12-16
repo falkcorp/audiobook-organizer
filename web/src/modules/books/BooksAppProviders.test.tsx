@@ -24,7 +24,7 @@ vi.mock('../../contexts/AuthContext', async () => {
   };
 });
 vi.mock('../../components/toast/ToastProvider', () => ({ ToastProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('../../components/operations/OperationTrackerProvider', () => ({
+vi.mock('./activity/OperationTrackerProvider', () => ({
   OperationTrackerProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('../../components/ServerShutdown', () => ({

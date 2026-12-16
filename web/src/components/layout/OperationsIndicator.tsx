@@ -7,7 +7,7 @@ import { booksRunStatus, useBooksOperationsFeed } from '../../modules/books/layo
 import { cancelOperation } from '../../services/api';
 import { OperationActivityPanel } from '../OperationActivityPanel';
 import { operationDisplayName } from './operationsFormat';
-import { OperationsIndicatorFrame } from './OperationsIndicatorFrame';
+import { OperationsIndicatorFrame } from '@mediacore/shell';
 import { pagePaths } from '../../lib/pagePaths';
 
 /** The operations bell bound to the legacy store, the books op labels, cancel, the activity panel and the Review/Undo row actions; F9-03 re-points importers to the shell and deletes this file. */

@@ -38,10 +38,10 @@ import {
   type MetadataRejection,
 } from '../components/bookdetail/BookDetailDialogs';
 import { buildOverrides } from '../components/audiobooks/editOverrides';
-import { sanitizeReturn } from '../utils/safeReturn';
+import { sanitizeReturn } from '@mediacore/shell';
 import { describeBlockOutcome, describeDeleteBookError } from '../utils/deleteBookError';
 import { apiFetch } from '../utils/apiFetch';
-import { unwrapData } from '../utils/apiResponse';
+import { unwrapData } from '@mediacore/api-client';
 import { parseSnapshotTs } from './bookDetailUrl';
 import { pagePaths } from '../lib/pagePaths';
 

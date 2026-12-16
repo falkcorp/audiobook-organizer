@@ -27,7 +27,7 @@ import {
 } from '@mui/icons-material';
 import * as api from '../../services/api';
 import DelugeSettingsTab from './DelugeSettingsTab';
-import { describeLock } from '../../utils/settingLocks';
+import { describeLock } from '@mediacore/api-client';
 // Imported, not redeclared: a local copy of the status union silently rendered
 // any status it lacked (such as `interrupted`) as the folder's book count.
 import type { ScanStatus } from '../../hooks/useSettingsHandlers';

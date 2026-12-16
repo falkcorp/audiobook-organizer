@@ -4,7 +4,7 @@
 import { useAuth } from '../../contexts/AuthContext';
 import { toShellAuth } from '../../modules/books/layout/legacyAuth';
 import * as api from '../../services/api';
-import { UserMenuFrame } from './UserMenuFrame';
+import { UserMenuFrame } from '@mediacore/shell';
 
 /**
  * Hands the frame an error whose message is the text alone, so the dialog shows what core said,

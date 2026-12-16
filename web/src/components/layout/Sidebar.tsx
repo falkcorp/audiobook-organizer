@@ -1,7 +1,7 @@
 // file: web/src/components/layout/Sidebar.tsx
 // guid: 6f7a8b9c-0d1e-2f3a-4b5c-6d7e8f9a0b1c
 import { booksNavItems } from '../../modules/books/layout/nav';
-import { SidebarFrame, type SidebarFrameProps } from './SidebarFrame';
+import { SidebarFrame, type SidebarFrameProps } from '@mediacore/shell';
 
 /** The sidebar bound to the audiobook entries; F9-03 re-points importers to the shell and deletes this file. */
 export function Sidebar(props: Omit<SidebarFrameProps, 'items'>) {

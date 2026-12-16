@@ -5,7 +5,7 @@ import { KeyboardShortcutsDialog } from '@mediacore/ui-kit';
 import { useAuth as useShellAuth } from '@mediacore/shell';
 import { AuthProvider, useAuth } from '../../contexts/AuthContext';
 import { ToastProvider } from '../../components/toast/ToastProvider';
-import { OperationTrackerProvider } from '../../components/operations/OperationTrackerProvider';
+import { OperationTrackerProvider } from './activity/OperationTrackerProvider';
 import { FlushOnNavigate } from '../../components/FlushOnNavigate';
 import { ServerShutdown } from '../../components/ServerShutdown';
 import { useOperationsStore } from '../../stores/useOperationsStore';

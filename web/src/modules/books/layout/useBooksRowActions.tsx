@@ -4,7 +4,7 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Button } from '@mui/material';
-import type { OperationsIndicatorFrameProps } from '../../../components/layout/OperationsIndicatorFrame';
+import type { OperationsIndicatorFrameProps } from '@mediacore/shell';
 import { getUndoPreflight, revertOperation as revertOp } from '../../../services/versionApi';
 import {
   describeRevertResult,

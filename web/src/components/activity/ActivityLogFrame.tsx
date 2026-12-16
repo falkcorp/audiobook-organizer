@@ -68,7 +68,7 @@ import type {
 import { ApiTimeoutError, isAbortError } from '../../utils/apiFetch';
 import { STORAGE_KEYS } from '../../lib/storageKeys';
 import { useUrlStateSync } from '../../hooks/useUrlState';
-import { useSettledSearch } from '../../hooks/useDebouncedSearch';
+import { useSettledSearch } from '@mediacore/ui-kit';
 import {
   activityFiltersDiffer,
   activityUrlOwned,

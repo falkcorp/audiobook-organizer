@@ -20,7 +20,7 @@ import { booksActivityBindings } from '../../modules/books/activity/activityBind
 import { BOOKS_ACTIVITY_PANES } from '../../modules/books/activity/activityPanes';
 import { ACTIVITY_EVENT_TYPES } from '../../modules/books/activity/eventTypes';
 import { readActivityUrl as readBoundActivityUrl } from '../../pages/activityUrl';
-import * as oldTracker from '../operations/OperationTrackerProvider';
+import * as oldTracker from '../../modules/books/activity/OperationTrackerProvider';
 import * as booksTracker from '../../modules/books/activity/OperationTrackerProvider';
 
 const entry = (o: Partial<ActivityEntry> = {}): ActivityEntry => ({
@@ -313,11 +313,10 @@ describe('the frame imports no books code and nothing from services/api', () => 
     /^react-router$/,
     /^@mui\/material$/,
     /^@mui\/icons-material\/[A-Za-z]+$/,
-    /^@mediacore\/shell$/,
+    /^@mediacore\/(shell|ui-kit)$/,
     /^\.\/(CustomCompactDaysField|activityFrameTypes|activityUrlCore)$/,
     /^\.\.\/\.\.\/utils\/apiFetch$/,
     /^\.\.\/\.\.\/lib\/storageKeys$/,
-    /^\.\.\/\.\.\/hooks\/(useUrlState|useDebouncedSearch)$/,
     /^\.\/compactDays$/,
     /^\.\.\/\.\.\/hooks\/useUrlState$/,
   ];

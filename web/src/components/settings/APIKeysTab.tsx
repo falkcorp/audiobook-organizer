@@ -48,7 +48,7 @@ import {
   customExpiryDays,
   expiryAfterDays,
   formatKeyExpiry,
-} from '../../utils/apiKeyExpiry';
+} from '@mediacore/api-client';
 import { API_KEY_DESCRIPTION_MAX_CHARS } from '../../utils/apiKeyDescription';
 import { API_KEY_ATOM_SCOPES } from '../../utils/apiKeyScopes';
 

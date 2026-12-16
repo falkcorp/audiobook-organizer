@@ -54,7 +54,7 @@ import MergeIcon from '@mui/icons-material/MergeType';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import type { Book } from '../../services/api';
 import { isAbortError } from '../../utils/apiFetch';
-import { BulkConfirmDialog } from '../common/BulkConfirmDialog';
+import { BulkConfirmDialog } from '@mediacore/ui-kit';
 import { SelectAllMatchingBanner } from '../common/SelectAllMatchingBanner';
 import type { AuthorId } from './reviewActions';
 import { authorsLane } from './lanes/authors';

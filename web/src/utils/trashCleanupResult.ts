@@ -1,6 +1,7 @@
-import { pagePaths } from '../lib/pagePaths';
 // file: web/src/utils/trashCleanupResult.ts
 // guid: dfb540be-d220-4087-9ed6-56cdd16b0e8c
+
+import { pagePaths } from '../lib/pagePaths';
 
 /** The def id of the nightly trash cleanup operation. */
 export const TRASH_CLEANUP_DEF_ID = 'maintenance.trash-cleanup';

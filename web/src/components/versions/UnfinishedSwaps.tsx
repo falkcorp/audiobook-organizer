@@ -19,7 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import { isAuthRedirectError } from '../../utils/apiFetch';
-import { describeRequestError, SESSION_EXPIRED_MESSAGE } from '../../utils/apiResponse';
+import { describeRequestError, SESSION_EXPIRED_MESSAGE } from '@mediacore/api-client';
 import {
   listSwapIncompleteBooks,
   resumeVersionSwap,

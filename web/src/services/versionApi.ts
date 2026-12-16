@@ -3,7 +3,7 @@
 
 import type { RevertOperationResult } from './api';
 import { apiFetch } from '../utils/apiFetch';
-import { unwrapData } from '../utils/apiResponse';
+import { unwrapData } from '@mediacore/api-client';
 
 const API_BASE = '/api/v1';
 
