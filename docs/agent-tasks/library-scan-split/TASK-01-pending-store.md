@@ -8,7 +8,7 @@
 ## ⛔ START HERE
 
 ```bash
-REPO=~/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/scan-split-pending-store" -b agent/scan-split-pending-store origin/main
 cd "$REPO/.worktrees/scan-split-pending-store"

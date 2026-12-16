@@ -14,7 +14,7 @@ Source: `TODO.md` heading “Repair the book rows that were written one-per-trac
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-355" -b agent/misc-go-355-decide-the-repair-shape-with-the-user-be origin/main
 cd "$REPO/.worktrees/misc-go-355"

@@ -350,7 +350,7 @@ Source: {src_line}. Verified at HEAD `42d187168` on {DATE}; line numbers drift �
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/{ws}-{tid[5:]}" -b {branch} origin/main
 cd "$REPO/.worktrees/{ws}-{tid[5:]}"

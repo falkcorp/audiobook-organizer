@@ -15,7 +15,7 @@ Source: `TODO.md` heading “🔴 DO NOT RUN `fix-library-states`” (L1282), it
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-338" -b agent/maintenance-338-fix-or-unregister-fix-library-states origin/main
 cd "$REPO/.worktrees/maintenance-338"

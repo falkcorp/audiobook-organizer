@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `WEB-03` (audit_web.json). Verified at HEAD `42d187
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/web-329" -b agent/web-329-dashboard-count-widgets-silently-show-0 origin/main
 cd "$REPO/.worktrees/web-329"

@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SQ-02` (audit_schema_queries.json). Verified at HE
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/database-322" -b agent/database-322-no-persisted-author-books-secondary-inde origin/main
 cd "$REPO/.worktrees/database-322"

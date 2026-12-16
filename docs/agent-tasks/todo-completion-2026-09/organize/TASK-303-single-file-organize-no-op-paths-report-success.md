@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SF-01` (audit_silent_failures_pipeline.json) · ad
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/organize-303" -b agent/organize-303-single-file-organize-no-op-paths-report origin/main
 cd "$REPO/.worktrees/organize-303"

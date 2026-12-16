@@ -19,7 +19,7 @@ for this task, STOP NOW and report `BLOCKED: 1 — TASK-05 awaiting INIT-1 re-mi
 ## ⛔ START HERE (do this first, exactly — ONLY after the blockers above clear)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ux-small-items-c8-autofile-notdup-issues" -b agent/ux-small-items-c8-autofile-notdup-issues origin/main
 cd "$REPO/.worktrees/ux-small-items-c8-autofile-notdup-issues"

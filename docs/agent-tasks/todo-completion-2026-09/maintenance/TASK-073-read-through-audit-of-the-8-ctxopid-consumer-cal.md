@@ -15,7 +15,7 @@ Source: `TODO.md` line 4137 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-073-read-through-audit-of-the-8-ctxopid-consumer-cal" -b agent/maintenance-073-read-through-audit-of-the-8-ctxopid-consumer-cal origin/main
 cd "$REPO/.worktrees/maintenance-073-read-through-audit-of-the-8-ctxopid-consumer-cal"

@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SQ-04` (audit_schema_queries.json). Verified at HE
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/itunes-323" -b agent/itunes-323-external-id-backfill-s-done-setting-is-w origin/main
 cd "$REPO/.worktrees/itunes-323"

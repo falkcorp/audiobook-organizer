@@ -13,7 +13,7 @@
 The verification itself touches NO repo files. The worktree below is ONLY for the final one-line TODO.md checkoff PR — create it after the evidence is captured:
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ux-small-items-slog-prod-verify" -b agent/ux-small-items-slog-prod-verify origin/main
 cd "$REPO/.worktrees/ux-small-items-slog-prod-verify"

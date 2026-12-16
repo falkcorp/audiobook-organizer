@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `CI-01` (audit_ci.json) · adversarial re-check 202
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-311" -b agent/ci-tooling-311-deploy-deploy-debug-guard-checks-not-beh origin/main
 cd "$REPO/.worktrees/ci-tooling-311"

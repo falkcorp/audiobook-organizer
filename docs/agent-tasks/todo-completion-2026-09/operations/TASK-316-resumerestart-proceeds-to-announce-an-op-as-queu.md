@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `OPS-01` (audit_database_operations.json). Verified
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/operations-316" -b agent/operations-316-resumerestart-proceeds-to-announce-an-op origin/main
 cd "$REPO/.worktrees/operations-316"

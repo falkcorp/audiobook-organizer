@@ -8,7 +8,7 @@
 ## ⛔ START HERE
 
 ```bash
-REPO=~/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/scan-split-fast-scan" -b agent/scan-split-fast-scan origin/main
 cd "$REPO/.worktrees/scan-split-fast-scan"

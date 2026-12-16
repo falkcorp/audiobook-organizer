@@ -14,7 +14,7 @@ Source: `TODO.md` heading “`recoverPebbleClosed` does not cover the WAL-write 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-360" -b agent/maintenance-360-orphan-files-hard-delete-fail-open-inter origin/main
 cd "$REPO/.worktrees/maintenance-360"

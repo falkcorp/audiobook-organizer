@@ -20,8 +20,8 @@ concurrency rule). Re-verify every file and line named below with `grep`
 before editing: line numbers drift. Prod evidence comes from the 2026-12-16 log
 inventory (journal 2026-12-02 to 2026-12-16, 5.9M lines): the summary is
 [`INVENTORY.md`](INVENTORY.md) in this folder, the full
-per-group file is on the owner's Mac at
-`/Users/jdfalk/repos/ai/log-inventory-2026-12-16.md`.
+per-group file is kept outside the repo by the owner
+(not public).
 
 Do not deploy. Open a PR (draft is fine), add a `changelog.d/` fragment, and
 check off the matching `TODO.md` entry (grep `TODO.md` for the TODO id below; if

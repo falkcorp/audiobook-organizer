@@ -16,7 +16,7 @@ Source: `TODO.md` heading “Activity-log reset feature + reauth gate (2026-09-0
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-335" -b agent/misc-go-335-reauth-passkey-reverify-gate-future origin/main
 cd "$REPO/.worktrees/misc-go-335"

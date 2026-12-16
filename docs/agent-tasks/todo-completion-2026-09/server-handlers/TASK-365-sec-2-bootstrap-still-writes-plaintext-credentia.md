@@ -15,7 +15,7 @@ Source: `TODO.md` heading “2026-06-22 security-sweep: the items still open aft
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-handlers-365" -b agent/server-handlers-365-sec-2-bootstrap-still-writes-plaintext-c origin/main
 cd "$REPO/.worktrees/server-handlers-365"

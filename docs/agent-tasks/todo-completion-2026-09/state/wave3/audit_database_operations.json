@@ -1,6 +1,6 @@
 {
   "scope": {
-    "repo": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09",
+    "repo": "/path/to/audiobook-organizer-burndown-2026-09",
     "head": "42d187168",
     "packages": ["internal/database", "internal/operations", "internal/operations/registry"],
     "note": "gopls/LSP tool was not available in this session (ToolSearch found no LSP tool); grep/ripgrep and manual read were used instead for symbol lookups and call-site enumeration."

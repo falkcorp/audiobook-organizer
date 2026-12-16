@@ -14,7 +14,7 @@ Source: `TODO.md` heading “SEC: origin is reachable from the LAN — "bind loo
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-374" -b agent/misc-go-374-itunes-2-way-sync-continuation-p3-redefi origin/main
 cd "$REPO/.worktrees/misc-go-374"

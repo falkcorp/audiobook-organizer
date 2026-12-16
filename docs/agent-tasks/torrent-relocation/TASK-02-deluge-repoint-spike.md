@@ -17,7 +17,7 @@ TASK-01 commit, or the grep above hits). The STOP firing before then is expected
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/torrent-relocation-deluge-repoint-spike" -b agent/torrent-relocation-deluge-repoint-spike origin/main
 cd "$REPO/.worktrees/torrent-relocation-deluge-repoint-spike"

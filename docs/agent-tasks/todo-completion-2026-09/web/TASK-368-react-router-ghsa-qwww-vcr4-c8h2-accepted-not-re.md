@@ -14,7 +14,7 @@ Source: `TODO.md` heading “Missing-file lane — follow-ups after the report-o
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/web-368" -b agent/web-368-react-router-ghsa-qwww-vcr4-c8h2-accepte origin/main
 cd "$REPO/.worktrees/web-368"

@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SV-03` (audit_server_handlers.json). Verified at H
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-handlers-308" -b agent/server-handlers-308-sse-handler-unconditionally-overrides-th origin/main
 cd "$REPO/.worktrees/server-handlers-308"

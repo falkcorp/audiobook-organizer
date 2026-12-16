@@ -15,7 +15,7 @@ Source: `TODO.md` heading “Compound narrator names are not split into individu
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/operations-367" -b agent/operations-367-operationdef-permissions-is-enforced-by origin/main
 cd "$REPO/.worktrees/operations-367"

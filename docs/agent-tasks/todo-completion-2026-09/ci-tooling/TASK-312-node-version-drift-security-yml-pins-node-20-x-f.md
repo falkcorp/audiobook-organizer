@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `CI-03` (audit_ci.json). Verified at HEAD `42d18716
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-312" -b agent/ci-tooling-312-node-version-drift-security-yml-pins-nod origin/main
 cd "$REPO/.worktrees/ci-tooling-312"

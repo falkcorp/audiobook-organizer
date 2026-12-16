@@ -14,7 +14,7 @@ Source: `TODO.md` heading “SEC: origin is reachable from the LAN — "bind loo
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-373" -b agent/dedup-373-abs-sync-task-12-p1-data-loss-class-clos origin/main
 cd "$REPO/.worktrees/dedup-373"

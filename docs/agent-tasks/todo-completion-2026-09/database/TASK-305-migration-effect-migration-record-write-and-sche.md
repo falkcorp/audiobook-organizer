@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `DB-02` (audit_database_operations.json) · adversa
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/database-305" -b agent/database-305-migration-effect-migration-record-write origin/main
 cd "$REPO/.worktrees/database-305"

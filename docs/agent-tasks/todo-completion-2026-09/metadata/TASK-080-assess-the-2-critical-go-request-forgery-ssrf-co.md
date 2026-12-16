@@ -16,7 +16,7 @@ Source: `TODO.md` line 2595 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/metadata-080-assess-the-2-critical-go-request-forgery-ssrf-co" -b agent/metadata-080-assess-the-2-critical-go-request-forgery-ssrf-co origin/main
 cd "$REPO/.worktrees/metadata-080-assess-the-2-critical-go-request-forgery-ssrf-co"

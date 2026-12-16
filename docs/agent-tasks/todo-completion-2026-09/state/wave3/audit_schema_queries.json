@@ -1,6 +1,6 @@
 {
   "audit": "schema-auditor / wave3",
-  "repo": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09",
+  "repo": "/path/to/audiobook-organizer-burndown-2026-09",
   "head": "42d187168",
   "scope_note": "Excludes author_bookref.go byte-range bound (DB-01), RunMigrations unbatched bookkeeping (DB-02), dead migration014UpPebble (DB-03), resumeRestart ghost op, MigratingActivityStore secondary growth, NutsDB digest swallowed error -- all covered by a sibling audit.",
   "findings": [

@@ -14,7 +14,7 @@ Source: Wave 3 audit finding `DA-02` (audit_dedup_activity.json) · adversarial 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-301" -b agent/dedup-301-unattended-auto-merge-paths-exact-file-h origin/main
 cd "$REPO/.worktrees/dedup-301"

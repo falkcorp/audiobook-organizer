@@ -1,6 +1,6 @@
 {
   "meta": {
-    "repo": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09",
+    "repo": "/path/to/audiobook-organizer-burndown-2026-09",
     "head": "9685bd5d1",
     "scope": ["internal/dedup", "internal/plugins/dedup", "internal/merge", "internal/activity"],
     "excluded_per_instructions": ["internal/database", "internal/operations", "metafetch", "scanner", "organizer",

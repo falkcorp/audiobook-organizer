@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `DA-01` (audit_dedup_activity.json) · adversarial 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-300" -b agent/dedup-300-mergesplitbookcluster-performs-an-unguar origin/main
 cd "$REPO/.worktrees/dedup-300"

@@ -17,7 +17,7 @@ until TASK-03 merge is confirmed; the STOP firing before then is expected, not a
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/torrent-relocation-undo-repoint-closure" -b agent/torrent-relocation-undo-repoint-closure origin/main
 cd "$REPO/.worktrees/torrent-relocation-undo-repoint-closure"

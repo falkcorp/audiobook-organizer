@@ -13,7 +13,7 @@ Source: `TODO.md` heading “Author-numbering cleanup follow-ups (from the 2026-
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-343" -b agent/maintenance-343-author-numbering-cleanup-follow-ups-from origin/main
 cd "$REPO/.worktrees/maintenance-343"

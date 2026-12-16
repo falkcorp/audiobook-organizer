@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SF-04` (audit_silent_failures_pipeline.json). Veri
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/metadata-317" -b agent/metadata-317-auto-merge-primary-selection-match-4-sil origin/main
 cd "$REPO/.worktrees/metadata-317"
