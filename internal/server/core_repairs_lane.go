@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
@@ -104,8 +105,21 @@ func (r coreOpRuns) get(ctx context.Context, id string) (tasks.RunView, error) {
 }
 
 func (r coreOpRuns) Visible(ctx context.Context, id string) error {
-	_, err := r.get(ctx, id)
+	_, err := r.VisibleKind(ctx, id)
 	return err
+}
+
+var _ handlers.ActivityCoreRunKinds = coreOpRuns{}
+
+// VisibleKind is Visible naming the run's kind (handlers.ActivityCoreRunKinds),
+// so the activity listing can judge every other run of that kind without
+// reading it.
+func (r coreOpRuns) VisibleKind(ctx context.Context, id string) (string, error) {
+	v, err := r.get(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return string(v.Kind), nil
 }
 
 // Result is the run's stored result and the HEAD definition it is served

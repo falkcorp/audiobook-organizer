@@ -1213,7 +1213,18 @@ func pactSourcesCacheKey(f ActivityFilter) string {
 		// never shares a slot with the literal single-spelling one. Flat,
 		// because exclusion is one any-of set.
 		strings.Join(f.ExcludeTagValues(), "\x01"),
+		pactExcludeEntryCacheKey(f),
 	}, "\x00")
+}
+
+// pactExcludeEntryCacheKey is the slot of f's ExcludeEntry predicate: "" for
+// none, and its ExcludeEntryKey otherwise, marked so that it never collides with
+// the unfiltered slot. A predicate without a key is never looked up or stored.
+func pactExcludeEntryCacheKey(f ActivityFilter) string {
+	if f.ExcludeEntry == nil {
+		return ""
+	}
+	return "x:" + f.ExcludeEntryKey
 }
 
 // GetDistinctSources returns unique sources with entry counts, ordered by count desc.
@@ -1242,7 +1253,7 @@ func pactSourcesCacheKey(f ActivityFilter) string {
 func (s *PebbleActivityStore) GetDistinctSources(ctx context.Context, f ActivityFilter) (_ []SourceCount, err error) {
 	defer recoverPebbleClosed("pebble_activity_store.GetDistinctSources", &err)
 	key := pactSourcesCacheKey(f)
-	cacheable := f.ExcludeEntry == nil
+	cacheable := f.ExcludeEntry == nil || f.ExcludeEntryKey != ""
 	if cacheable {
 		if cached, ok := s.lookupSourcesCache(key); ok {
 			return cached, nil
