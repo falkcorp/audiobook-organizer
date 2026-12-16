@@ -4172,6 +4172,7 @@ export interface MetadataCandidate {
   genre?: string;
   subtitle?: string;
   abridged?: boolean;
+  explicit?: boolean;
   page_count?: number;
   series_secondary?: string;
   series_secondary_position?: string;

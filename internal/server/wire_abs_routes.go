@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -605,7 +606,11 @@ func (s *Server) wireABSRoutes() error {
 		Library: libraryStore,
 		// Book hits come from the shared search result cache (nil = direct).
 		SearchResults: s.searchResults,
-		Identity:      absIdentityAdapter{SyncIdentityStore: syncIdentity, SyncFileStore: syncFiles},
+		// Each user's explicit-content opt-in (internal/audience). A store
+		// without the per-user preference keyspace reads every user as not
+		// opted in: the narrow default.
+		Prefs:    absAudiencePrefs(s.Ops()),
+		Identity: absIdentityAdapter{SyncIdentityStore: syncIdentity, SyncFileStore: syncFiles},
 		// Chapters and Progress are OPTIONAL by design: without chapters the mapper
 		// synthesizes one per track (what real ABS does for a multi-file book anyway),
 		// and without progress a session still plays, it just starts at 0.
@@ -997,4 +1002,13 @@ func (s *Server) absCFVerifier(teamDomain, aud string) (cfaccess.CFAssertionVeri
 		return nil, errAccessVerifierUnbound
 	}
 	return s.accessVerifier, nil
+}
+
+// absAudiencePrefs is the per-user preference reader the ABS surface resolves
+// explicit-content opt-ins through, or nil when the store has none.
+func absAudiencePrefs(ops any) audience.PrefReader {
+	if r, ok := database.AsCapability[audience.PrefReader](ops); ok {
+		return r
+	}
+	return nil
 }

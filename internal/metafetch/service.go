@@ -348,6 +348,7 @@ type MetadataCandidate struct {
 	// apply gate never lifts the title check for it.
 	TranscriptDisagrees     bool    `json:"transcript_disagrees,omitempty"`
 	Abridged                *bool   `json:"abridged,omitempty"`
+	Explicit                *bool   `json:"explicit,omitempty"`
 	Subtitle                string  `json:"subtitle,omitempty"`
 	PageCount               int     `json:"page_count,omitempty"`
 	SeriesSecondary         string  `json:"series_secondary,omitempty"`

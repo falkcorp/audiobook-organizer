@@ -68,6 +68,12 @@ export interface BookCore {
   series_secondary?: string;
   series_secondary_position?: string;
   /**
+   * Audience controls — mirrored verbatim from Book (light fields).
+   */
+  explicit?: boolean;
+  explicit_set_by?: string;
+  hidden_from_others?: boolean;
+  /**
    * External provider IDs
    */
   open_library_id?: string;

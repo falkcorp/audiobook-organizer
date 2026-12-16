@@ -7,7 +7,9 @@ package abs
 // finished, so the abs_test package can observe a refresh's result and never
 // leaves one running past its fixture.
 func WaitCacheRefreshes(h *Handler) {
-	h.contributorsRefresh.wg.Wait()
-	h.filterDataRefresh.wg.Wait()
-	h.seriesBooksRefresh.wg.Wait()
+	for i := range h.contributorsRefresh {
+		h.contributorsRefresh[i].wg.Wait()
+		h.filterDataRefresh[i].wg.Wait()
+		h.seriesBooksRefresh[i].wg.Wait()
+	}
 }

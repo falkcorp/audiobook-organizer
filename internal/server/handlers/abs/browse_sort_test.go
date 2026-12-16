@@ -4,6 +4,7 @@
 package abs
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"net/http/httptest"
 	"testing"
 
@@ -77,7 +78,7 @@ func TestAbsItemFilterSort(t *testing.T) {
 	}
 
 	t.Run("year ascending", func(t *testing.T) {
-		f := absItemFilter(newCtx("sort=media.metadata.publishedYear"))
+		f := absItemFilter(newCtx("sort=media.metadata.publishedYear"), audience.Everything)
 		if f.SortBy != "year" {
 			t.Fatalf("SortBy = %q, want year", f.SortBy)
 		}
@@ -87,7 +88,7 @@ func TestAbsItemFilterSort(t *testing.T) {
 	})
 
 	t.Run("year descending", func(t *testing.T) {
-		f := absItemFilter(newCtx("sort=media.metadata.publishedYear&desc=1"))
+		f := absItemFilter(newCtx("sort=media.metadata.publishedYear&desc=1"), audience.Everything)
 		if f.SortBy != "year" {
 			t.Fatalf("SortBy = %q, want year", f.SortBy)
 		}
@@ -97,13 +98,13 @@ func TestAbsItemFilterSort(t *testing.T) {
 	})
 
 	t.Run("no sort param leaves SortBy empty", func(t *testing.T) {
-		if f := absItemFilter(newCtx("")); f.SortBy != "" {
+		if f := absItemFilter(newCtx(""), audience.Everything); f.SortBy != "" {
 			t.Fatalf("SortBy = %q, want empty", f.SortBy)
 		}
 	})
 
 	t.Run("base filter invariants survive", func(t *testing.T) {
-		f := absItemFilter(newCtx("sort=media.metadata.publishedYear"))
+		f := absItemFilter(newCtx("sort=media.metadata.publishedYear"), audience.Everything)
 		if f.IsPrimaryVersion == nil || !*f.IsPrimaryVersion {
 			t.Fatal("IsPrimaryVersion must stay set; dropping it changes which rows are returned")
 		}

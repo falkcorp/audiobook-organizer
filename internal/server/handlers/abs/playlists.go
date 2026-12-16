@@ -194,7 +194,7 @@ func (h *Handler) playlistItems(c *gin.Context, playlistID string, bookIDs []str
 	// unbuildable view) is left out rather than emitted without a libraryItem:
 	// AudioBooth decodes libraryItem non-optionally when episodeId is null, so
 	// one such item would fail the decode of the WHOLE Page<Playlist>.
-	views, err := h.memberViews(c.Request.Context(), members)
+	views, err := h.memberViews(c.Request.Context(), h.audienceOf(c), members)
 	if err != nil {
 		// Report the playlist with no items rather than failing the whole page.
 		playlistsLog.Warn("abs: playlist items unavailable: playlist_id=%s err=%v",

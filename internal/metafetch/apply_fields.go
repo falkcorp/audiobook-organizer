@@ -138,6 +138,13 @@ var ApplyFields = []ApplyField{
 				out["abridged"] = *m.Abridged
 			}
 		}},
+	{Key: "explicit",
+		clear: func(m *metadata.BookMetadata) { m.Explicit = nil },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			if m.Explicit != nil {
+				out["explicit"] = *m.Explicit
+			}
+		}},
 	{Key: "page_count",
 		clear: func(m *metadata.BookMetadata) { m.PageCount = 0 },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {

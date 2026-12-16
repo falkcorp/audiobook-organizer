@@ -41,6 +41,15 @@ type BookSummaryFilter struct {
 	// the inverse of ?show_quarantined.
 	ExcludeQuarantined bool
 
+	// ExcludeHiddenFromOthers drops rows the owner hid from other users
+	// (Book.HiddenFromOthers), and ExcludeExplicit drops rows flagged explicit
+	// (Book.Explicit). Both are set by an audience (internal/audience) for a
+	// caller who may not see those books; a zero filter applies neither.
+	// Applied in-loop before offset/limit, like ExcludeQuarantined, so a page
+	// and its count agree.
+	ExcludeHiddenFromOthers bool
+	ExcludeExplicit         bool
+
 	// LibraryState, if non-empty, restricts to books with this LibraryState
 	// (case-sensitive equality, e.g. "organized" / "imported" / "suspicious").
 	// Applied as an in-loop predicate during iteration — cheap because we walk
@@ -255,6 +264,9 @@ func (m *MemStore) GetBookSummaries(limit, offset int, f BookSummaryFilter) ([]B
 		// loop body short-circuits on the first miss, so adding filters
 		// can only reduce work, never add it.
 		if f.ExcludeQuarantined && b.QuarantinedAt != nil {
+			continue
+		}
+		if audienceExcludes(b, f) {
 			continue
 		}
 		if f.LibraryState != "" {
@@ -487,6 +499,9 @@ func (m *MemStore) CountBookSummaries(f BookSummaryFilter) (int, error) {
 			continue
 		}
 		if f.ExcludeQuarantined && b.QuarantinedAt != nil {
+			continue
+		}
+		if audienceExcludes(b, f) {
 			continue
 		}
 		if f.LibraryState != "" {

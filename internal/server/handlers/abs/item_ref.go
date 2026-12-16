@@ -157,9 +157,28 @@ func currentUserID(c *gin.Context) string {
 }
 
 // resolveItemAs resolves the :id path parameter to its book for the item
-// routes (GET /api/items/:id, play, cover, file). It writes the 404 or 500
-// itself and returns a nil book so callers can simply return.
+// routes (GET /api/items/:id, play, file). It writes the 404 or 500 itself
+// and returns a nil book so callers can simply return.
+//
+// A book the caller's audience may not see (internal/audience: hidden by the
+// owner, or explicit for a user who has not opted in) answers the same 404 as
+// a book that does not exist, so its id says nothing about it.
 func (h *Handler) resolveItemAs(c *gin.Context) (*database.Book, itemRef) {
+	book, ref := h.resolveItemUngated(c)
+	if book != nil && !h.audienceOf(c).Allows(book) {
+		respondError(c, http.StatusNotFound, "library item not found")
+		return nil, itemRef{}
+	}
+	return book, ref
+}
+
+// resolveItemUngated is resolveItemAs without the audience gate, for the cover
+// route alone: it is unauthenticated by owner-approved design (the AudioBooth
+// widget sends no credentials, see Register), so it has no caller to judge,
+// and gating it would blank the owner's own covers of hidden books. A cover is
+// fetchable only by its 36-char item id, which no listing gives a viewer who
+// may not see the book.
+func (h *Handler) resolveItemUngated(c *gin.Context) (*database.Book, itemRef) {
 	userID := currentUserID(c)
 	ref, err := h.lookupItemRef(userID, c.Param("id"), false)
 	if errors.Is(err, errItemNotFound) {

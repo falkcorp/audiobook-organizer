@@ -84,6 +84,10 @@ func StripFilledFields(book *database.Book, meta metadata.BookMetadata) (metadat
 		meta.Abridged = nil
 		strip("abridged")
 	}
+	if meta.Explicit != nil && book.Explicit != nil {
+		meta.Explicit = nil
+		strip("explicit")
+	}
 	if meta.Subtitle != "" && filledString(book.Subtitle) {
 		meta.Subtitle = ""
 		strip("subtitle")

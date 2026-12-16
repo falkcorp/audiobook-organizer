@@ -220,6 +220,13 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 		abridged := *meta.Abridged
 		book.Abridged = &abridged
 	}
+	// The provider's explicit flag fills Book.Explicit, but never over the
+	// owner's own choice (internal/audience): a fetch that could un-mark a
+	// book the owner marked explicit would show it to every user.
+	if meta.Explicit != nil && book.ExplicitSetBy != database.ExplicitSetByOwner {
+		explicit := *meta.Explicit
+		book.Explicit = &explicit
+	}
 	if meta.Subtitle != "" {
 		subtitle := meta.Subtitle
 		book.Subtitle = &subtitle

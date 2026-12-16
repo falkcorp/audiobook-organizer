@@ -75,7 +75,8 @@ func (h *Handler) LibraryStats(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	fd := h.filterDataCached(ctx)
+	aud := h.audienceOf(c)
+	fd := h.filterDataCached(ctx, aud)
 
 	out := libraryStatsDTO{
 		TotalGenres:      len(fd.Genres),
@@ -86,7 +87,7 @@ func (h *Handler) LibraryStats(c *gin.Context) {
 		out.GenresWithCount = append(out.GenresWithCount, libraryStatsGenreDTO{Genre: g, Count: fd.genreCounts[g]})
 	}
 
-	idx, err := h.contributorsCached(ctx)
+	idx, err := h.contributorsCached(ctx, aud)
 	if err != nil {
 		// The genre half is complete and is all Lissen reads; degrade the author
 		// half to its zero value rather than failing the Genre view.
@@ -183,6 +184,16 @@ func (h *Handler) ItemsBatchGet(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "could not load library items")
 		return
 	}
+	// A book the caller may not see is dropped like an unknown id: GET
+	// /api/items/:id answers it 404 too (resolveItemAs).
+	aud := h.audienceOf(c)
+	allowed := books[:0]
+	for i := range books {
+		if aud.Allows(&books[i]) {
+			allowed = append(allowed, books[i])
+		}
+	}
+	books = allowed
 	// A book dropped here is a merge loser: loadItemViews omits it, and GET
 	// /api/items/:id answers it 404 (errRedirectedSyncID), so it is skipped too.
 	views, err := h.loadItemViews(c.Request.Context(), books)

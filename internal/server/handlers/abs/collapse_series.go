@@ -171,7 +171,7 @@ func sortCollapsedByTitle(ids []string, groups map[string]collapseGroup, titleKe
 // titleKeys must hold every id's database.TitleSortKey when titleSort is set; it
 // is unused otherwise.
 func (h *Handler) collapsedItemsPage(c *gin.Context, ordered []string, titleKeys map[string]string, titleSort, desc bool, p pageParams, resp *itemsPageResponse) {
-	series, err := h.seriesBooksCached()
+	series, err := h.seriesBooksCached(h.audienceOf(c))
 	if err != nil {
 		collapseLog.Warn("abs: collapseseries: series grouping unavailable: %v", err)
 		respondError(c, http.StatusInternalServerError, "could not group library items by series")
@@ -263,11 +263,11 @@ func (h *Handler) collapsedLibraryItems(c *gin.Context, p pageParams, resp *item
 	var err error
 	key := absHandlerSort(c.Query("sort"))
 	if key != "" {
-		base := absItemFilterBase()
+		base := absItemFilterBase(h.audienceOf(c))
 		base.SortBy = "title"
 		summaries, err = h.visibleBookSummaries(base)
 	} else {
-		summaries, err = h.visibleBookSummaries(absItemFilter(c))
+		summaries, err = h.visibleBookSummaries(absItemFilter(c, h.audienceOf(c)))
 	}
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not list library items")
