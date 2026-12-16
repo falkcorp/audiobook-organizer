@@ -161,7 +161,7 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 		R1Log:                 &logCfg,
 		ProcessDefaults:       true,
 		StateDir:              m.stateDir,
-		StorageStateFiles:     StateFiles(m.stateDir, dbPath),
+		StorageStateFiles:     StateFiles(dbPath),
 		FromRelease:           in.FromRelease,
 		ArchivePrefix:         archivePrefix,
 	}
@@ -311,7 +311,7 @@ func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
 		// The state files serve's checkpoints copy (the encryption key):
 		// storage restore-offline puts a checkpoint's copies back over them,
 		// and the offline open reads the same table serve's open does.
-		StorageStateFiles: StateFiles(stateDir, dbPath),
+		StorageStateFiles: StateFiles(dbPath),
 		// Before storage restore-offline or storage reset stages or moves
 		// anything, with every check passed: the HNSW clean-stop marker
 		// vouches that the snapshot beside the store is the graph of its
@@ -433,28 +433,17 @@ func storagePath(dbPath string) (string, error) {
 	return abs, nil
 }
 
-// StateFiles is ABO's state-file table at R1 (05-config §2.4): the files the
-// pre-migration checkpoint copies beside the store. encryption_key is HEAD's
-// key where InitEncryption would read it (the state directory, else the
-// legacy location bootSettings passes, the database's directory); gap_fill is HEAD's
-// config.yaml beside the database. A file that does not exist is skipped by
-// the checkpoint.
-func StateFiles(stateDir, dbPath string) []storage.StateFile {
-	keyDir := database.FindEncryptionKey(stateDir, legacyKeyDir(dbPath))
-	if keyDir == "" {
-		keyDir = stateDir
-	}
+// StateFiles is ABO's state-file table (05-config §2.4): the files the
+// pre-migration checkpoint copies beside the store. gap_fill is HEAD's
+// config.yaml beside the database. HEAD's .encryption_key left the table in
+// R3: nothing reads it (R3-03), and legacy-file-cleanup deletes it. A file that
+// does not exist is skipped by the checkpoint.
+func StateFiles(dbPath string) []storage.StateFile {
 	return []storage.StateFile{
-		{Label: "encryption_key", Path: database.EncryptionKeyPath(keyDir)},
 		{Label: "gap_fill", Path: gapFillPath(dbPath)},
 	}
 }
 
-// legacyKeyDir is where HEAD kept the settings encryption key before it had a
-// state directory: beside the store. The boot (bootSettings) and the checkpoint's
-// state-file table (StateFiles) both look there second, through this one rule, so
-// they cannot name different files for the key.
-func legacyKeyDir(dbPath string) string { return filepath.Dir(dbPath) }
 
 // gapFillPath is HEAD's config.yaml beside the database (config.ConfigFilePath):
 // the file the checkpoint copies and M2 imports the gap-fill values of.

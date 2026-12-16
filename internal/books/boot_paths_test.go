@@ -4,7 +4,6 @@
 package books
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -203,36 +202,13 @@ func TestRefuseOperatorLayers_ExitCodeClass(t *testing.T) {
 	})
 }
 
-// The key is looked for where the checkpoint's state-file table says it is,
-// in the default layout (key in the state directory) and in the fallback one
-// (key still beside the store, state directory elsewhere): one rule, two
-// readers.
-func TestEncryptionKeyIsFoundWhereTheCheckpointSavesIt(t *testing.T) {
-	key := bytes.Repeat([]byte{5}, 32)
-	for _, tc := range []struct {
-		name       string
-		inStateDir bool
-	}{{"default layout: key in the state directory", true}, {"fallback layout: key beside the store", false}} {
-		t.Run(tc.name, func(t *testing.T) {
-			state, store := t.TempDir(), filepath.Join(t.TempDir(), "gotham.pebble")
-			require.NoError(t, os.MkdirAll(filepath.Dir(store), 0o700))
-			holder := filepath.Dir(store)
-			if tc.inStateDir {
-				holder = state
-			}
-			require.NoError(t, os.WriteFile(database.EncryptionKeyPath(holder), key, 0o600))
-
-			var saved string
-			for _, f := range StateFiles(state, store) {
-				if f.Label == "encryption_key" {
-					saved = f.Path
-				}
-			}
-			assert.Equal(t, database.EncryptionKeyPath(holder), saved, "the checkpoint saves a different file than the one holding the key")
-			assert.Equal(t, holder, database.FindEncryptionKey(state, legacyKeyDir(store)), "the boot's guard looks somewhere else")
-			require.NoError(t, database.InitEncryption(state, legacyKeyDir(store)))
-		})
-	}
+// HEAD's key is no longer a state file: the checkpoint copies only gap_fill
+// (R3-03; nothing reads the key, and legacy-file-cleanup deletes it).
+func TestStateFilesCarryNoEncryptionKey(t *testing.T) {
+	store := filepath.Join(t.TempDir(), "gotham.pebble")
+	files := StateFiles(store)
+	require.Len(t, files, 1)
+	assert.Equal(t, "gap_fill", files[0].Label)
 }
 
 // Standalone openers (the op-runner child, the live-restore verifier) open a

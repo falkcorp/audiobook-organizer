@@ -86,7 +86,7 @@ func restoreOfflineErr(t *testing.T, work string, args ...string) error {
 		Version:           telemetry.Version(),
 		StateDir:          stateDir,
 		Env:               []string{storagePathEnv + "=" + r2StoreDB(work)},
-		StorageStateFiles: StateFiles(stateDir, r2StoreDB(work)),
+		StorageStateFiles: StateFiles(r2StoreDB(work)),
 		R1BeforeSwap:      database.DiscardHNSWCleanStop,
 		StorageFS:         storage.FS{},
 	}
