@@ -34,8 +34,8 @@ export const paths = {
   operations: '/activity',
   activity: '/activity',
   review: `${BOOKS_BASE}/review`,
-  // Former dedup addresses. They redirected into Review before F9-03; the shell
-  // redirects no former path (D13), so each now lands on the shell's NotFound.
+  // Former dedup addresses. The server redirects them into Review
+  // (internal/books/ui_redirects.go), as the client did before F9-03.
   dedup: '/dedup',
   dedupLabels: '/dedup/labels',
   authorsDedup: '/authors/dedup',
