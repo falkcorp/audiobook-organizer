@@ -98,12 +98,18 @@ function ModuleRoute({ moduleId, route }: { moduleId: string; route: RouteContri
  * page renders is decided per render by the intersection (ModuleRoute).
  */
 export function shellRouteObjects(registry: readonly ModuleUI[], realtime: RealtimeSource): RouteObject[] {
-  const moduleRoutes: RouteObject[] = registry.flatMap((m) =>
-    m.routes.map((r) => ({
-      path: `${m.id}/${r.path}`,
-      element: <ModuleRoute moduleId={m.id} route={r as RouteContribution<ModuleManifest>} />,
-    })),
-  );
+  const routesOf = (layout: 'shell' | 'none'): RouteObject[] =>
+    registry.flatMap((m) =>
+      m.routes
+        .filter((r) => (r.layout ?? 'shell') === layout)
+        .map((r) => ({
+          path: `${m.id}/${r.path}`,
+          element: <ModuleRoute moduleId={m.id} route={r as RouteContribution<ModuleManifest>} />,
+        })),
+    );
+  const moduleRoutes = routesOf('shell');
+  // Signed-in pages outside the layout (RouteContribution.layout 'none').
+  const barePages = routesOf('none');
   return [
     {
       element: <ShellFrame realtime={realtime} />,
@@ -112,6 +118,7 @@ export function shellRouteObjects(registry: readonly ModuleUI[], realtime: Realt
         { path: '/login/temp', element: <TempLoginPage /> },
         { path: '/setup', element: <SetupPage /> },
         { path: '/invite', element: <InvitePage /> },
+        ...(barePages.length > 0 ? [{ element: <RequireAuth><Outlet /></RequireAuth>, children: barePages }] : []),
         {
           element: (
             <RequireAuth>

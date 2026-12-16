@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router';
 import { Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
 import { getDedupStats, getOperationTimeline, getReviewCount } from '../../services/api';
 import { useLoad } from '../useLoad';
+import { MOBILE_BASE } from '../paths';
 
 function StatCard(props: { label: string; value: string; sub?: string; to: string }) {
   const navigate = useNavigate();
@@ -52,14 +53,14 @@ export function MobileHome() {
         label="Review queue"
         value={show(review.data?.count, review.error)}
         sub={review.data?.needs_attention ? `${review.data.needs_attention} need attention` : undefined}
-        to="/m/review"
+        to={`${MOBILE_BASE}/review`}
       />
-      <StatCard label="Duplicate pairs" value={show(pendingPairs, dedup.error)} sub="pending, books" to="/m/dupes" />
+      <StatCard label="Duplicate pairs" value={show(pendingPairs, dedup.error)} sub="pending, books" to={`${MOBILE_BASE}/dupes`} />
       <StatCard
         label="Tasks running"
         value={show(running, ops.error)}
         sub={failed ? `${failed} failed recently` : undefined}
-        to="/m/ops"
+        to={`${MOBILE_BASE}/ops`}
       />
     </Stack>
   );

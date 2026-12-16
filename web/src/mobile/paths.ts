@@ -5,7 +5,7 @@
 // App.tsx can test a path without pulling the lazy mobile chunk into the main
 // bundle.
 
-export const MOBILE_BASE = '/m';
+export const MOBILE_BASE = '/books/m';
 
 /** isMobilePath reports whether a path belongs to the /m mobile admin shell. */
 export function isMobilePath(pathname: string): boolean {
