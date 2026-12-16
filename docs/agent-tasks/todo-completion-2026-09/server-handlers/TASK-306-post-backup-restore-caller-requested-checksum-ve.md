@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `SV-02` (audit_server_handlers.json) · adversarial
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-handlers-306" -b agent/server-handlers-306-post-backup-restore-caller-requested-che origin/main
 cd "$REPO/.worktrees/server-handlers-306"

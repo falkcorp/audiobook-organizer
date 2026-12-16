@@ -14,7 +14,7 @@ Source: `TODO.md` heading “Project TODO — live items only › Data repair”
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/maintenance-353" -b agent/maintenance-353-decide-how-to-repair-the-duplicate-autho origin/main
 cd "$REPO/.worktrees/maintenance-353"

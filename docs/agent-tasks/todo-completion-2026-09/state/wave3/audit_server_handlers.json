@@ -1,6 +1,6 @@
 {
   "audit": "server_handlers_scheduler",
-  "repo": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09",
+  "repo": "/path/to/audiobook-organizer-burndown-2026-09",
   "head": "0cf0a3a5138a6b5ef7e851312ae26355b914ff1b",
   "scope": "internal/server (router/middleware/handlers/abs/lifecycle/config), internal/scheduler",
   "findings": [

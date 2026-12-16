@@ -14,7 +14,7 @@ Source: `TODO.md` heading “🟠 Two rows with the same FilePath in one batch n
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/database-354" -b agent/database-354-two-rows-with-the-same-filepath-in-one-b origin/main
 cd "$REPO/.worktrees/database-354"

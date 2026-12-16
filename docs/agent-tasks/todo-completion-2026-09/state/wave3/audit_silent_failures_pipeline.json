@@ -1,6 +1,6 @@
 {
   "audit": "silent-failure sweep: metafetch/metadata, scanner, organizer pipelines",
-  "repo": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09",
+  "repo": "/path/to/audiobook-organizer-burndown-2026-09",
   "head": "42d187168",
   "date": "2026-09-10",
   "findings": [

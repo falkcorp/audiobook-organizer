@@ -13,7 +13,7 @@ Source: `TODO.md` heading “C716 resolved: the "3,954-book API-vs-store gap" de
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-364" -b agent/ci-tooling-364-ca12-wave-2-model-logging-sanitize-sanit origin/main
 cd "$REPO/.worktrees/ci-tooling-364"

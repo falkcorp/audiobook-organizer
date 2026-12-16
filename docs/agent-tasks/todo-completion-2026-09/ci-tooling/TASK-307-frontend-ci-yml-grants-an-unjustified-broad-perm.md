@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `CI-02` (audit_ci.json). Verified at HEAD `42d18716
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-307" -b agent/ci-tooling-307-frontend-ci-yml-grants-an-unjustified-br origin/main
 cd "$REPO/.worktrees/ci-tooling-307"

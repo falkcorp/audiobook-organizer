@@ -136,7 +136,7 @@ here is the canonical version.
 Never edit on `main`. Never edit in the primary checkout. Always:
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 SLUG=<task-slug>                                                 # from the task file
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/$SLUG" -b "<branch-from-task>" origin/main

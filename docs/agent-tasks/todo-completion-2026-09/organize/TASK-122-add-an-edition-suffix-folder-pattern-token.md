@@ -15,7 +15,7 @@ Source: `TODO.md` line 5021 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/organize-122-add-an-edition-suffix-folder-pattern-token" -b agent/organize-122-add-an-edition-suffix-folder-pattern-token origin/main
 cd "$REPO/.worktrees/organize-122-add-an-edition-suffix-folder-pattern-token"

@@ -10,7 +10,7 @@ assigned task section ONLY, then execute exactly.
 ## RULES (apply to every task — read first)
 
 1. **Worktree discipline.** Never edit the main working tree. For any code/doc
-   change: `cd /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer && git worktree add .worktrees/<short-name> -b <branch-name>` and work only inside it.
+   change: `cd /path/to/audiobook-organizer && git worktree add .worktrees/<short-name> -b <branch-name>` and work only inside it.
    After your PR merges: `git worktree remove .worktrees/<short-name> && git worktree prune`.
 2. **File headers.** Every file you edit: bump the `version:` in its header
    (minor bump for behavior changes, patch for comment/log-only) and set
@@ -56,7 +56,7 @@ DEPENDS ON: nothing. BLOCKS: T05 acceptance (M4 line).
    If local passes 3/3 and the CI failure is in an UNRELATED package (known
    intermittent race-job stalls), re-run the failed job once. If the failure is
    in `internal/organizer`, fix it in that worktree, push, re-check.
-3. After merge: `git -C /Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer pull --ff-only`,
+3. After merge: `git -C /path/to/audiobook-organizer pull --ff-only`,
    remove the worktree (`git worktree remove .worktrees/fix-organizer-dataloss`),
    delete the branch, and tick DL-1/DL-2/DL-3/M4 in TODO.md per RULES 5 (that
    tick + CHANGELOG entry is a tiny docs commit direct on a new branch + PR).

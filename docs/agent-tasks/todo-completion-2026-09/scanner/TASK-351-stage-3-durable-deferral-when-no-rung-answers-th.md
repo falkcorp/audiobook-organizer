@@ -13,7 +13,7 @@ Source: `TODO.md` heading “Finish the LLM fallback chain — stages 2 through 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/scanner-351" -b agent/scanner-351-stage-3-durable-deferral-when-no-rung-an origin/main
 cd "$REPO/.worktrees/scanner-351"

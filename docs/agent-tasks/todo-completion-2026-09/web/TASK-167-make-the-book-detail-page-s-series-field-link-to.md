@@ -15,7 +15,7 @@ Source: `TODO.md` line 3161 as of commit 46628240 (later edits shift lines) — 
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/web-167-make-the-book-detail-page-s-series-field-link-to" -b agent/web-167-make-the-book-detail-page-s-series-field-link-to origin/main
 cd "$REPO/.worktrees/web-167-make-the-book-detail-page-s-series-field-link-to"

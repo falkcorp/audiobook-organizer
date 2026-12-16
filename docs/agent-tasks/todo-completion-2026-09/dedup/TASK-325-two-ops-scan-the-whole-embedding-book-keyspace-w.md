@@ -13,7 +13,7 @@ Source: Wave 3 audit finding `DA-03` (audit_dedup_activity.json). Verified at HE
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-325" -b agent/dedup-325-two-ops-scan-the-whole-embedding-book-ke origin/main
 cd "$REPO/.worktrees/dedup-325"

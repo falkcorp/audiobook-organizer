@@ -13,7 +13,7 @@
 ## ⛔ START HERE (do this first, exactly)
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" log origin/main --oneline --grep="AI-RESP-A" | head -1   # confirm TASK-01 merged
 git -C "$REPO" worktree add "$REPO/.worktrees/ar-aijobs-multiturn" -b agent/ar-aijobs-multiturn origin/main

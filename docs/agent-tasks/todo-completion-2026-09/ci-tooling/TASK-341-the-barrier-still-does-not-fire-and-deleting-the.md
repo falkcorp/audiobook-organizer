@@ -14,7 +14,7 @@ Source: `TODO.md` heading “CodeQL: the repo's path-sanitizer barrier model doe
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/ci-tooling-341" -b agent/ci-tooling-341-the-barrier-still-does-not-fire-and-dele origin/main
 cd "$REPO/.worktrees/ci-tooling-341"

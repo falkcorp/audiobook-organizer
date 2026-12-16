@@ -14,7 +14,7 @@ Source: `TODO.md` heading “MISSING (op now built, run pending): no book had st
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-369" -b agent/misc-go-369-todo-sso-edge-neither-native-app-auth-mo origin/main
 cd "$REPO/.worktrees/misc-go-369"
@@ -33,7 +33,7 @@ Each item's own text is the spec; the reconciliation evidence below says what st
 
 ## Background (verify before editing)
 
-- L16927 — **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at the Cloudflare edge, despite both being fully written up in `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via the CF API on 2026-07-31: the `books.jdfalk.com` Access app has exactly — evidence: No scoped todo-completion brief covers this (TODO-SSO-EDGE), and per session context CF Access is still a live open topic; no repo evidence (Cloudflare config lives outside the repo) of the Mode C (WARP) fix being applied.
+- L16927 — **TODO-SSO-EDGE** Neither native-app auth mode is actually configured at the Cloudflare edge, despite both being fully written up in `jdfalk/cloudflare-one` `access/audiobook-app-policies.md`. Measured via the CF API on 2026-07-31: the books Access app has exactly — evidence: No scoped todo-completion brief covers this (TODO-SSO-EDGE), and per session context CF Access is still a live open topic; no repo evidence (Cloudflare config lives outside the repo) of the Mode C (WARP) fix being applied.
 
 - **Re-verify these anchors before editing** — a zero-hit grep means STOP and report:
   ```bash

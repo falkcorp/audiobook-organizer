@@ -14,7 +14,7 @@ Source: `TODO.md` heading “MISSING (op now built, run pending): no book had st
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/misc-go-370" -b agent/misc-go-370-todo-sec-bind-the-service-binds-every-in origin/main
 cd "$REPO/.worktrees/misc-go-370"

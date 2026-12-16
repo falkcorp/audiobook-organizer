@@ -1,7 +1,7 @@
 [
   {
     "task_id": "TASK-066",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-066-wire-a-durable-freshness-stamp-for-maintenance-c.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-066-wire-a-durable-freshness-stamp-for-maintenance-c.md",
     "title": "Wire a durable freshness stamp for maintenance.chapters-backfill before it is ever scheduled",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -13,7 +13,7 @@
   },
   {
     "task_id": "TASK-067",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-067-extend-the-repoint-repair-to-recover-bookfile-ro.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-067-extend-the-repoint-repair-to-recover-bookfile-ro.md",
     "title": "Extend the REPOINT repair to recover BookFile rows via Book.FilePath",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "DONE",
@@ -25,7 +25,7 @@
   },
   {
     "task_id": "TASK-068",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-068-build-a-report-only-counter-for-book-filepath-co.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-068-build-a-report-only-counter-for-book-filepath-co.md",
     "title": "Build a REPORT-ONLY counter for Book.FilePath collisions",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -37,7 +37,7 @@
   },
   {
     "task_id": "TASK-070",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-070-add-a-user-configurable-activity-log-retention-w.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-070-add-a-user-configurable-activity-log-retention-w.md",
     "title": "Add a user-configurable activity-log retention window (default 7 days, 0=never)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -49,7 +49,7 @@
   },
   {
     "task_id": "TASK-071",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-071-build-a-detection-only-report-of-other-title-fra.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-071-build-a-detection-only-report-of-other-title-fra.md",
     "title": "Build a detection-only report of other title-fragment author rows",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -61,7 +61,7 @@
   },
   {
     "task_id": "TASK-072",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-072-new-maintenance-op-merge-an-operator-confirmed-l.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-072-new-maintenance-op-merge-an-operator-confirmed-l.md",
     "title": "New maintenance op: merge an operator-confirmed list of duplicate real-author rows",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -73,7 +73,7 @@
   },
   {
     "task_id": "TASK-073",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-073-read-through-audit-of-the-8-ctxopid-consumer-cal.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-073-read-through-audit-of-the-8-ctxopid-consumer-cal.md",
     "title": "Read-through audit of the 8 ctxOpID consumer call sites now that op IDs actually arrive",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -85,7 +85,7 @@
   },
   {
     "task_id": "TASK-074",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-074-build-a-report-only-census-of-books-with-a-place.md",
     "title": "Build a report-only census of books with a placeholder author already baked into their organizer-tree path but resolvable metadata",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -97,7 +97,7 @@
   },
   {
     "task_id": "TASK-075",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-075-extend-purge-empty-authors-report-to-categorize-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-075-extend-purge-empty-authors-report-to-categorize-.md",
     "title": "Extend purge-empty-authors' report to categorize the 822 zero-book-but-has-files authors",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -109,7 +109,7 @@
   },
   {
     "task_id": "TASK-076",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-076-author-narrator-swap-repair-routed-through-the-r.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-076-author-narrator-swap-repair-routed-through-the-r.md",
     "title": "Author-narrator swap repair, routed through the review queue",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -121,7 +121,7 @@
   },
   {
     "task_id": "TASK-077",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-077-narrow-the-3-remaining-maintenance-jobs-callees-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-077-narrow-the-3-remaining-maintenance-jobs-callees-.md",
     "title": "Narrow the 3 remaining maintenance-jobs callees off maintenance.JobStore",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -133,7 +133,7 @@
   },
   {
     "task_id": "TASK-078",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-078-task-04-build-the-idempotent-sync-id-backfill-ov.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-078-task-04-build-the-idempotent-sync-id-backfill-ov.md",
     "title": "TASK-04: build the idempotent sync-ID backfill over the existing library",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "DONE",
@@ -145,7 +145,7 @@
   },
   {
     "task_id": "TASK-079",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-079-route-scoreoneresultwithbreakdown-s-base-0-path-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-079-route-scoreoneresultwithbreakdown-s-base-0-path-.md",
     "title": "Route ScoreOneResultWithBreakdown's base==0 path through scoreRecorder instead of a hand-built ScoreStep (SCORE-REC)",
     "status_0902": "\u2705 DONE \u2014 PR #2806 merged 2026-08-23 (b9ccfc4a8).",
     "verdict": "DONE",
@@ -157,7 +157,7 @@
   },
   {
     "task_id": "TASK-080",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-080-assess-the-2-critical-go-request-forgery-ssrf-co.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-080-assess-the-2-critical-go-request-forgery-ssrf-co.md",
     "title": "Assess the 2 critical go/request-forgery (SSRF) CodeQL alerts on cover-fetch paths (SEC-CODEQL-BACKLOG)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 code-scanning state=open still lists #662 go/request-forgery metadata/cover.go:137 and #645 covers/covers.go:82. Both nolint sites unchanged. No commits on either file since 2026-08-21. Recommendation: keep \u2014 REVIEW-CRITICAL; brief v2.0.0 already corrects the inert lgtm[] premise, so work from the rewritten step 3.",
     "verdict": "REAL",
@@ -169,7 +169,7 @@
   },
   {
     "task_id": "TASK-081",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-081-prefix-metadata-apply-activity-summaries-with-th.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-081-prefix-metadata-apply-activity-summaries-with-th.md",
     "title": "Prefix metadata-apply activity summaries with the book title and render empty old-value as '(none)' (TODO.md L3517)",
     "status_0902": "\u2705 DONE \u2014 PR #2706 merged 2026-08-22 (f6af07a0b).",
     "verdict": "DONE",
@@ -181,7 +181,7 @@
   },
   {
     "task_id": "TASK-082",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-082-fix-the-go-zipslip-finding-on-the-backup-restore.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-082-fix-the-go-zipslip-finding-on-the-backup-restore.md",
     "title": "Fix the go/zipslip finding on the backup-restore extraction path",
     "status_0902": "\u2705 done #2774",
     "verdict": "DONE",
@@ -193,7 +193,7 @@
   },
   {
     "task_id": "TASK-083",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-083-fix-or-verify-the-4-still-open-go-path-injection.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-083-fix-or-verify-the-4-still-open-go-path-injection.md",
     "title": "Fix or verify the 4 still-open go/path-injection findings",
     "status_0902": "\u2705 done #2781",
     "verdict": "REAL",
@@ -205,7 +205,7 @@
   },
   {
     "task_id": "TASK-084",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-084-add-codeql-specific-lgtm-suppressions-for-the-3-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-084-add-codeql-specific-lgtm-suppressions-for-the-3-.md",
     "title": "Dismiss the 3 already-justified go/disabled-certificate-check alerts via the code-scanning API",
     "status_0902": "\u2705 done #2800",
     "verdict": "DONE",
@@ -217,7 +217,7 @@
   },
   {
     "task_id": "TASK-085",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-085-add-search-index-metrics-docs-total-dirty-backlo.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-085-add-search-index-metrics-docs-total-dirty-backlo.md",
     "title": "Add search-index metrics (docs total, dirty backlog) to /metrics",
     "status_0902": "\u2705 done #2758",
     "verdict": "DONE",
@@ -229,7 +229,7 @@
   },
   {
     "task_id": "TASK-086",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-086-collapse-internal-whitespace-in-util-normalizeau.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-086-collapse-internal-whitespace-in-util-normalizeau.md",
     "title": "Collapse internal whitespace in util.NormalizeAuthor so double-spaced names dedupe correctly",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -241,7 +241,7 @@
   },
   {
     "task_id": "TASK-087",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-087-replace-serviceregistry-get-t-s-panicking-string.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-087-replace-serviceregistry-get-t-s-panicking-string.md",
     "title": "Replace serviceregistry.Get[T]'s panicking string-key lookups with typed accessors",
     "status_0902": "\u2705 done #2804",
     "verdict": "DONE",
@@ -253,7 +253,7 @@
   },
   {
     "task_id": "TASK-088",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-088-route-acoustid-lsh-backfill-s-lshindexchecker-lo.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-088-route-acoustid-lsh-backfill-s-lshindexchecker-lo.md",
     "title": "Route acoustid lsh_backfill's lshIndexChecker lookup through database.AsCapability",
     "status_0902": "\u2705 done #2696",
     "verdict": "DONE",
@@ -265,7 +265,7 @@
   },
   {
     "task_id": "TASK-089",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-089-log-a-warning-when-getallseriesbookcounts-itself.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-089-log-a-warning-when-getallseriesbookcounts-itself.md",
     "title": "Log a warning when GetAllSeriesBookCounts() itself errors in LibrarySeries",
     "status_0902": "\u2705 DONE \u2014 PR #2699 merged 2026-08-22 (1b5df3041).",
     "verdict": "DONE",
@@ -277,7 +277,7 @@
   },
   {
     "task_id": "TASK-090",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-090-give-change-log-row-compare-snapshot-keyboard-a1.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-090-give-change-log-row-compare-snapshot-keyboard-a1.md",
     "title": "Give Change Log row 'Compare snapshot' keyboard/a11y affordance",
     "status_0902": "\u2705 DONE \u2014 PR #2807 merged 2026-08-23 (7bac4e6de).",
     "verdict": "DONE",
@@ -289,7 +289,7 @@
   },
   {
     "task_id": "TASK-091",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-091-remove-dead-expanded-state-in-tagcomparison.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-091-remove-dead-expanded-state-in-tagcomparison.md",
     "title": "Remove dead expanded state in TagComparison",
     "status_0902": "\u2705 DONE \u2014 PR #2691 merged 2026-08-22 (c6848aa6a).",
     "verdict": "DONE",
@@ -301,7 +301,7 @@
   },
   {
     "task_id": "TASK-092",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-092-delete-the-unreachable-bulk-fetch-metadata-dialo.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-092-delete-the-unreachable-bulk-fetch-metadata-dialo.md",
     "title": "Delete the unreachable Bulk Fetch Metadata dialog and its handler",
     "status_0902": "\u2705 DONE \u2014 PR #2757 merged 2026-08-23 (f3f2c85db).",
     "verdict": "DONE",
@@ -313,7 +313,7 @@
   },
   {
     "task_id": "TASK-093",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-093-audit-remaining-setupmockapi-startswith-catch-al.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-093-audit-remaining-setupmockapi-startswith-catch-al.md",
     "title": "Audit remaining setupMockApi startsWith() catch-alls for shadowed specific branches",
     "status_0902": "\u2705 DONE \u2014 PR #2710 merged 2026-08-22 (d8f15bd0a).",
     "verdict": "DONE",
@@ -325,7 +325,7 @@
   },
   {
     "task_id": "TASK-094",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-094-restore-version-group-count-and-current-version-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-094-restore-version-group-count-and-current-version-.md",
     "title": "Restore version-group count and current-version marker on Book Detail",
     "status_0902": "\u2705 DONE \u2014 PR #2770 merged 2026-08-23 (a7eeb6b13).",
     "verdict": "DONE",
@@ -337,7 +337,7 @@
   },
   {
     "task_id": "TASK-095",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-095-instrument-sort-by-usage-to-inform-the-enabled-s.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-095-instrument-sort-by-usage-to-inform-the-enabled-s.md",
     "title": "Instrument sort_by usage to inform the enabled_sort_indexes decision",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 'slog.*sort_by\\|sort_by.*slog' internal/ -> 0 hits; no sort_by metric in metrics.go; ParseQueryString(c,\"sort_by\") handler.go:489; CanPushDownSort memdb_sort_indexers.go:336. Recommendation: keep \u2014 but #2911/#2912/#2913 reworked sort handling in late Aug; confirm the decision it feeds is still open.",
     "verdict": "REAL",
@@ -349,7 +349,7 @@
   },
   {
     "task_id": "TASK-096",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-096-require-every-mutating-operation-to-declare-and-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-096-require-every-mutating-operation-to-declare-and-.md",
     "title": "Require every mutating operation to declare and enforce dry_run support at the registry",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 grep -c DryRun registry/types.go -> 0; ValidateOpDef exists registry.go:434 (exported by 73e6815ec 2026-08-20), so the hook point is ready; DryRun *bool still per-op (intro_transcribe.go:90). Recommendation: keep \u2014 ValidateOpDef being exported makes this smaller than when the brief was written.",
     "verdict": "REAL",
@@ -361,7 +361,7 @@
   },
   {
     "task_id": "TASK-097",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-097-remove-the-now-redundant-react-is-override-from-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-097-remove-the-now-redundant-react-is-override-from-.md",
     "title": "Remove the now-redundant react-is override from web/package.json (TODO-MUI-3)",
     "status_0902": "\u2705 DONE \u2014 PR #2703 merged 2026-08-22 (b7965d56c).",
     "verdict": "DONE",
@@ -373,7 +373,7 @@
   },
   {
     "task_id": "TASK-098",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-098-echo-which-filters-the-server-actually-applied-i.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-098-echo-which-filters-the-server-actually-applied-i.md",
     "title": "Echo which filters the server actually applied in the /audiobooks list response",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 grep applied_filters handlers/audiobooks/handler.go -> 0 hits; applied_filters_test.go ABSENT; filters query parse still handler.go:501. Recommendation: keep.",
     "verdict": "REAL",
@@ -385,7 +385,7 @@
   },
   {
     "task_id": "TASK-099",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-099-fail-warn-ci-when-the-rc-ordinal-for-a-version-h.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-099-fail-warn-ci-when-the-rc-ordinal-for-a-version-h.md",
     "title": "Fail/warn CI when the RC ordinal for a version hits 10",
     "status_0902": "\u2705 DONE \u2014 PR #2742 merged 2026-08-23 (d16bddcd7).",
     "verdict": "DONE",
@@ -397,7 +397,7 @@
   },
   {
     "task_id": "TASK-100",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-100-validate-the-two-unvalidated-client-side-navigat.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-100-validate-the-two-unvalidated-client-side-navigat.md",
     "title": "Validate the two unvalidated client-side navigation sinks (Login.tsx from-state, BookDetail.tsx library_return_url)",
     "status_0902": "\u2705 DONE \u2014 PR #2761 merged 2026-08-23 (c00480a91).",
     "verdict": "DONE",
@@ -409,7 +409,7 @@
   },
   {
     "task_id": "TASK-101",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-101-pin-a-regression-test-the-regroup-recommender-mu.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-101-pin-a-regression-test-the-regroup-recommender-mu.md",
     "title": "Pin a regression test: the regroup recommender must not default to duplicate-of on equal-runtime alone, using the 3 real multidisc holds as fixtures (TODO.md L8245)",
     "status_0902": "\ud83d\udeab NOT WORTH DOING \u2014 Already shipped 93ed49f41 (2026-08-06, pre-brief): fs_regroup_recommend_test.go:251 TestRecommend_Multidisc_MajorityBookLength_Separate_NearMiss asserts ActionSeparate on the Sevenfold Sword equal-runtime two-disc pair. Recommendation: drop \u2014 duplicate of the test shipped in 93ed49f41; adding ULID-keyed fixtures re-pins the same assertion.",
     "verdict": "DONE",
@@ -421,7 +421,7 @@
   },
   {
     "task_id": "TASK-102",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-102-typescript-6-0-3-7-0-2-migration-the-one-remaini.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-102-typescript-6-0-3-7-0-2-migration-the-one-remaini.md",
     "title": "TypeScript 6.0.3 \u2192 7.0.2 migration (the one remaining piece of the frontend-framework-versions survey) (TODO.md L8273)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 web/package.json:62 still \"typescript\": \"^6.0.3\"; package-lock node_modules/typescript = 6.0.3. All 6 peer anchors (react 19 / MUI 9 / eslint 10 / zustand 5 / vite / jsdom) still hit. Recommendation: keep \u2014 last item of the frontend-framework-versions survey; run it alone so a tsc blast radius is attributable.",
     "verdict": "REAL",
@@ -433,7 +433,7 @@
   },
   {
     "task_id": "TASK-103",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-103-build-a-report-only-op-categorizing-the-transcri.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-103-build-a-report-only-op-categorizing-the-transcri.md",
     "title": "Build a report-only op categorizing the transcribe_status vs IntroTranscription drift (79.3% whisper_error-with-transcript sample) (TODO.md L8433)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 transcribe_status_drift_report.go ABSENT; 'transcribe.status.drift\\|TranscribeStatusDrift' -> 0 hits; IntroTranscription anchors still in intro_transcribe.go (:44,:59,:66,:230). Recommendation: keep \u2014 but the Whisper worker rework (#2943/#2999/#3000/#3001/#3014) may have changed the error rate; the op is exactly what re-measures it.",
     "verdict": "REAL",
@@ -445,7 +445,7 @@
   },
   {
     "task_id": "TASK-106",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-106-import-found-playlist-files-m3u-m3u8-pls-cue-xsp.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-106-import-found-playlist-files-m3u-m3u8-pls-cue-xsp.md",
     "title": "Import found playlist files (.m3u/.m3u8/.pls/.cue/.xspf) during scan, resolving entries to book_file rows (TODO.md L8646)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 internal/playlist/import.go ABSENT (pkg has playlist.go/evaluator.go only); '\\.pls\\|\\.xspf' in scanner.go -> 0 hits; parseM3UFile grouping-only :2160. #2767 shipped .m3u EXPORT, not import. Recommendation: keep \u2014 export half landed in #2767, import half did not.",
     "verdict": "REAL",
@@ -457,7 +457,7 @@
   },
   {
     "task_id": "TASK-107",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-107-export-a-playlist-back-to-m3u.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-107-export-a-playlist-back-to-m3u.md",
     "title": "Export a playlist back to .m3u (TODO.md L8646)",
     "status_0902": "\u2705 DONE \u2014 PR #2767 merged 2026-08-23 (4b84e65af).",
     "verdict": "DONE",
@@ -469,7 +469,7 @@
   },
   {
     "task_id": "TASK-108",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-108-add-the-review-rating-half-of-app-to-server-read.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-108-add-the-review-rating-half-of-app-to-server-read.md",
     "title": "Add the review/rating half of app-to-server reading-state sync (reading status half already exists) (TODO.md L8675)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 grep -inw 'rating\\|review' handlers/abs/progress.go -> 0 hits; IsFinished pattern to mirror present (7 hits incl :58,:292,:305,:316). No commits on progress.go since 2026-08-21. Recommendation: keep \u2014 but the brief's first step (inspect what AudioBooth/Absorb actually send) is a real prerequisite, not optional.",
     "verdict": "REAL",
@@ -481,7 +481,7 @@
   },
   {
     "task_id": "TASK-109",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-109-parse-deluge-torrent-release-names-into-structur.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-109-parse-deluge-torrent-release-names-into-structur.md",
     "title": "Parse Deluge torrent release names into structured candidate metadata (author/series/volume/narrator/edition/year) as a scored candidate for the existing matcher (TODO.md L8707)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 internal/deluge/metadata_candidate.go ABSENT; ParseTorrentNameMetadata -> 0 hits; title-only ParseTorrentNameCandidates still discovery.go:334; core.get_torrent_status client.go:200. Recommendation: keep \u2014 scored-candidate-only framing is right; do not let it write authoritatively.",
     "verdict": "REAL",
@@ -493,7 +493,7 @@
   },
   {
     "task_id": "TASK-110",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-110-audit-book-file-grouping-against-deluge-torrent-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-110-audit-book-file-grouping-against-deluge-torrent-.md",
     "title": "Audit book/file grouping against Deluge torrent file-list membership (read-only, tier 1 of the item's own 3-tier ambition) (TODO.md L8738)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 internal/deluge/grouping_audit.go ABSENT; 'audit\\|grouping' in deluge pkgs -> 0 hits. client.go:199 requests only hash/name/save_path/state/progress \u2014 no file list yet. Recommendation: keep \u2014 audit tier only; note client.go's field list needs extending to get 'files'.",
     "verdict": "REAL",
@@ -505,7 +505,7 @@
   },
   {
     "task_id": "TASK-111",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-111-build-the-pre-apply-snapshot-tool-for-the-138-pe.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-111-build-the-pre-apply-snapshot-tool-for-the-138-pe.md",
     "title": "Build the pre-apply snapshot tool for the 138 pending multidisc holds (TODO.md L8837)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 multidisc_snapshot.go ABSENT; grep -rln snapshot regroup*.go -> 0 hits; pickPrimary regroup_apply.go:391. #2960 added a snapshot PRUNE job, not this pre-image. Recommendation: keep \u2014 cheap pre-image for an apply path that hard-deletes absorbed rows; do before any multidisc apply.",
     "verdict": "REAL",
@@ -517,7 +517,7 @@
   },
   {
     "task_id": "TASK-112",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-112-build-the-first-aid-orchestrator-frontend-trigge.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-112-build-the-first-aid-orchestrator-frontend-trigge.md",
     "title": "Build the First Aid orchestrator + frontend trigger button (dry-run by default, no schedule) (TODO.md L8890)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 'FirstAid\\|first-aid\\|first_aid' internal --include=*.go -> 0 hits; orchestrator file ABSENT; all 14 roster ops exist. Design note exists in the clone (untracked, so not visible inside the worktree). Recommendation: keep \u2014 largest item in this batch; the 14 tier ops it sequences are all built.",
     "verdict": "REAL",
@@ -529,7 +529,7 @@
   },
   {
     "task_id": "TASK-113",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-113-missing-input-triggering-enqueue-the-producer-op.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-113-missing-input-triggering-enqueue-the-producer-op.md",
     "title": "Missing-input triggering: enqueue the producer op when a waiting_deps requirement's input has never run (TODO.md L8890)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 'func.*Enqueue' in deps_scheduler.go -> 0 hits; PromoteToQueued is the only transition (:44,:46,:233,:236); Registry.EnqueueOp registry.go:575 and scheduler already holds reg *Registry (:55). Recommendation: keep \u2014 the wiring it needs (reg handle + EnqueueOp) is already in place.",
     "verdict": "REAL",
@@ -541,7 +541,7 @@
   },
   {
     "task_id": "TASK-114",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-114-never-delete-re-associate-combine-debris-books-i.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-114-never-delete-re-associate-combine-debris-books-i.md",
     "title": "Never delete \u2014 re-associate: combine debris books into a template match by duration, then version-group (TODO.md L8943)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 combine_by_template.go ABSENT; 'Successors\\|combine_by_template\\|CombineByTemplate' internal -> 0 hits; DoNotImport/block_hash anchor hits internal/database. Recommendation: keep \u2014 'never delete, re-associate' is exactly the later decision the lane settled on, so no contradiction.",
     "verdict": "REAL",
@@ -553,7 +553,7 @@
   },
   {
     "task_id": "TASK-115",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-115-distinguish-nothing-to-cancel-from-cancelled-in-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-115-distinguish-nothing-to-cancel-from-cancelled-in-.md",
     "title": "Distinguish 'nothing to cancel' from 'cancelled' in registry.Cancel so unknown-id cancels 404 instead of lying 204 (TODO.md L4477)",
     "status_0902": "\u2705 done #2802",
     "verdict": "DONE",
@@ -565,7 +565,7 @@
   },
   {
     "task_id": "TASK-116",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-116-forward-iscanceled-through-reporterlogger-to-the.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-116-forward-iscanceled-through-reporterlogger-to-the.md",
     "title": "Forward IsCanceled() through reporterLogger to the ops registry's cancellation signal (TODO.md L4586)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -577,7 +577,7 @@
   },
   {
     "task_id": "TASK-117",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-117-give-prodschedulerstore-an-unwrap-so-capability-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-117-give-prodschedulerstore-an-unwrap-so-capability-.md",
     "title": "Give prodSchedulerStore an Unwrap() so capability lookups can see past it (TODO.md L4703)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -589,7 +589,7 @@
   },
   {
     "task_id": "TASK-118",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-118-delete-internal-operations-mocks-its-only-refere.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-118-delete-internal-operations-mocks-its-only-refere.md",
     "title": "Delete internal/operations/mocks \u2014 its only referencer is dead, permanently-untagged, currently-broken test code (TODO.md L4743)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -601,7 +601,7 @@
   },
   {
     "task_id": "TASK-119",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-119-replace-the-size-equality-heuristic-in-organizeb.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-119-replace-the-size-equality-heuristic-in-organizeb.md",
     "title": "Replace the size-equality heuristic in OrganizeBookDirectory's destination-adoption check with content hashing (F5)",
     "status_0902": "\u2705 done #2778",
     "verdict": "DONE",
@@ -613,7 +613,7 @@
   },
   {
     "task_id": "TASK-121",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-121-make-resolveorganizedfilepath-s-plan-on-faith-fa.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-121-make-resolveorganizedfilepath-s-plan-on-faith-fa.md",
     "title": "Make resolveOrganizedFilePath's plan-on-faith fallback loud and verify-before-write (TODO.md L4919)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -625,7 +625,7 @@
   },
   {
     "task_id": "TASK-122",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-122-add-an-edition-suffix-folder-pattern-token.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-122-add-an-edition-suffix-folder-pattern-token.md",
     "title": "Add an {edition_suffix} folder-pattern token (TODO.md L5021)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -637,7 +637,7 @@
   },
   {
     "task_id": "TASK-123",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/scanner/TASK-123-delete-the-unused-internal-scanner-mocks-generat.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/scanner/TASK-123-delete-the-unused-internal-scanner-mocks-generat.md",
     "title": "Delete the unused internal/scanner/mocks generated package",
     "status_0902": "\u2705 done #2730",
     "verdict": "DONE",
@@ -649,7 +649,7 @@
   },
   {
     "task_id": "TASK-124",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/scanner/TASK-124-reuse-internal-ai-s-existing-typed-openai-error-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/scanner/TASK-124-reuse-internal-ai-s-existing-typed-openai-error-.md",
     "title": "Reuse internal/ai's existing typed OpenAI error classification in scanner's isPermanentAIFailure",
     "status_0902": "\u2705 done #2756",
     "verdict": "DONE",
@@ -661,7 +661,7 @@
   },
   {
     "task_id": "TASK-186",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-186-measure-the-real-double-primary-rate-library-wid.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-186-measure-the-real-double-primary-rate-library-wid.md",
     "title": "Measure the real double-primary rate library-wide, then build the demote-extras sibling of ElectMissingPrimaries",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -673,7 +673,7 @@
   },
   {
     "task_id": "TASK-195",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-195-add-a-zero-size-bucket-to-maintenance-missing-fi.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-195-add-a-zero-size-bucket-to-maintenance-missing-fi.md",
     "title": "Add a zero-size bucket to maintenance.missing-file-audit",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -685,7 +685,7 @@
   },
   {
     "task_id": "TASK-196",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-196-build-an-async-fanned-out-background-operation-f.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-196-build-an-async-fanned-out-background-operation-f.md",
     "title": "Build an async, fanned-out background operation for metadata matching -- the bulk dialog is a human-driven one-book-at-a-time loop today (TODO.md L4081)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 metadata_ops_bulk_search_test.go ABSENT; BulkMetadataSearchDialog.tsx still per-currentIndex (:122,:160,:174); searchMetadataForBook still synchronous per book (service_search.go:243). Recommendation: keep.",
     "verdict": "STALE",
@@ -697,7 +697,7 @@
   },
   {
     "task_id": "TASK-197",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-197-audit-every-registry-runitems-caller-s-custom-la.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/misc-go/TASK-197-audit-every-registry-runitems-caller-s-custom-la.md",
     "title": "Audit every registry.RunItems caller's custom Label closure for the post-fn re-render timing change",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -709,7 +709,7 @@
   },
   {
     "task_id": "TASK-198",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-198-diagnose-and-fix-scan-import-organize-spec-ts-s-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-198-diagnose-and-fix-scan-import-organize-spec-ts-s-.md",
     "title": "Diagnose and fix scan-import-organize.spec.ts's 7 stuck-on-'Add Import Path' failures via DOM snapshot",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 web/tests/e2e/scan-import-organize.spec.ts present; 'Add Import Path' PathsSettingsTab.tsx:211; tabFromHash Settings.tsx:102,:168. No commits on those files since 2026-08-21. Recommendation: keep \u2014 but record a fresh baseline chromium failure count first; the TODO's '7' is stale by the brief's own instruction.",
     "verdict": "UNKNOWN",
@@ -721,7 +721,7 @@
   },
   {
     "task_id": "TASK-199",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-199-render-library-sub-nav-items-in-progress-finishe.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-199-render-library-sub-nav-items-in-progress-finishe.md",
     "title": "Render Library sub-nav items (In Progress/Finished) in collapsed-sidebar mode",
     "status_0902": "\u2705 DONE \u2014 PR #2768 merged 2026-08-23 (d9b61a45c).",
     "verdict": "DONE",
@@ -733,7 +733,7 @@
   },
   {
     "task_id": "TASK-200",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-200-build-the-tiered-per-file-intro-transcription-ba.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-200-build-the-tiered-per-file-intro-transcription-ba.md",
     "title": "Build the tiered per-file intro-transcription backfill (Tiers 0/1/1b/2/3) (TODO.md L8316)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 intro_tiered_backfill.go ABSENT; 'tiered.*backfill\\|TieredBackfill\\|introTierBackfill' -> 0 hits; ClassifyIntro classify.go:356; RunItems already used intro_transcribe.go:217. Recommendation: keep \u2014 but re-cost it against the new Metal/capability-routed Whisper workers (#2943/#2999/#3001).",
     "verdict": "REAL",
@@ -745,7 +745,7 @@
   },
   {
     "task_id": "TASK-201",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-201-wire-per-file-intro-classification-into-the-regr.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/missing-file-lane/TASK-201-wire-per-file-intro-classification-into-the-regr.md",
     "title": "Wire per-file intro classification into the regroup-shattered-books classifier, outranking runtime (TODO.md L8316)",
     "status_0902": "\ud83d\udfe1 OPEN \u2014 still worth doing \u2014 grep ClassifyIntro regroup_shattered_ai.go -> 0 hits; the runtime proxy it must outrank is still the only signal (durationSec :175, DurationSec :183). Recommendation: keep \u2014 depends on TASK-200's per-file store being populated; sequence after it.",
     "verdict": "REAL",
@@ -757,7 +757,7 @@
   },
   {
     "task_id": "TASK-203",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-203-add-a-detection-only-counter-structured-log-for-.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-203-add-a-detection-only-counter-structured-log-for-.md",
     "title": "Add a detection-only counter + structured log for generateTargetPath path collisions within one organize run (DEC-11)",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -769,7 +769,7 @@
   },
   {
     "task_id": "TASK-219",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-219-add-a-per-book-tsv-report-artifact-to-the-existi.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-219-add-a-per-book-tsv-report-artifact-to-the-existi.md",
     "title": "Add a per-book TSV report artifact to the EXISTING dedupe-book-file-rows dry run",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -781,7 +781,7 @@
   },
   {
     "task_id": "TASK-220",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-220-journal-every-duplicate-row-deletion-to-the-undo.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/maintenance/TASK-220-journal-every-duplicate-row-deletion-to-the-undo.md",
     "title": "Journal every duplicate-row deletion to the undo ledger and refuse to apply while a library.scan is active",
     "status_0902": "\ud83d\udfe1 open",
     "verdict": "REAL",
@@ -793,7 +793,7 @@
   },
   {
     "task_id": "TASK-221",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-221-metafetch-collapse-duplicate-book-file-rows-by-c.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/metadata/TASK-221-metafetch-collapse-duplicate-book-file-rows-by-c.md",
     "title": "metafetch: collapse duplicate book_file rows by cleaned path before write/rename (DUPROW-1)",
     "status_0902": "\u2705 DONE \u2014 PR #2690 merged 2026-08-22 (03006224e).",
     "verdict": "DONE",
@@ -805,7 +805,7 @@
   },
   {
     "task_id": "TASK-222",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-222-enqueueop-dedupe-only-on-byte-equal-params-or-an.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/operations/TASK-222-enqueueop-dedupe-only-on-byte-equal-params-or-an.md",
     "title": "EnqueueOp: dedupe only on byte-equal params (or an explicit opt-in), never silently drop a different request (ENQ-DEDUP-1)",
     "status_0902": "\u2705 done #2688",
     "verdict": "DONE",
@@ -817,7 +817,7 @@
   },
   {
     "task_id": "TASK-223",
-    "path": "/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-223-organizer-collapse-duplicate-paths-in-plantarget.md",
+    "path": "/path/to/audiobook-organizer-burndown-2026-09/docs/agent-tasks/todo-completion/organize/TASK-223-organizer-collapse-duplicate-paths-in-plantarget.md",
     "title": "organizer: collapse duplicate paths in planTargetPaths so totalTracks counts files, not rows (DUPROW-1)",
     "status_0902": "\u2705 done #2689",
     "verdict": "DONE",

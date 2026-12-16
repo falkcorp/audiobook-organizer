@@ -15,7 +15,7 @@ Source: `TODO.md` line 127 as of commit 46628240 (later edits shift lines) — r
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/server-handlers-147-align-abs-conformance-fixtures-with-the-oracle-s" -b agent/server-handlers-147-align-abs-conformance-fixtures-with-the-oracle-s origin/main
 cd "$REPO/.worktrees/server-handlers-147-align-abs-conformance-fixtures-with-the-oracle-s"

@@ -13,7 +13,7 @@
 No worktree — no code changes are permitted in this task. Preconditions:
 
 ```bash
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 cd "$REPO" && git fetch origin && git log origin/main --oneline -5
 # TASK-03 must be on main (>=1 hit, else STOP):
 grep -n "dedup_stale_drain_v2_done" internal/plugins/dedup/drain_stale.go

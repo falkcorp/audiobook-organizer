@@ -15,7 +15,7 @@ Source: `TODO.md` line 10574 as of commit 46628240 (later edits shift lines) —
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # adjust to your clone
+REPO=/path/to/audiobook-organizer   # adjust to your clone
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/dedup-048-physically-co-locate-a-combine-survivor-s-files-" -b agent/dedup-048-physically-co-locate-a-combine-survivor-s-files- origin/main
 cd "$REPO/.worktrees/dedup-048-physically-co-locate-a-combine-survivor-s-files-"

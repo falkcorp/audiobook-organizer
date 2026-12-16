@@ -14,7 +14,7 @@ Source: `TODO.md` heading “Terminal ops never get `completed_at`, so they ling
 
 ```bash
 # ⛔ START HERE — do not touch code before this block succeeds
-REPO=/Users/jdfalk/repos/github.com/jdfalk/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
+REPO=/path/to/audiobook-organizer   # the primary checkout (same path convention as every carried brief)
 git -C "$REPO" fetch origin
 git -C "$REPO" worktree add "$REPO/.worktrees/itunes-340" -b agent/itunes-340-internal-itunes-service-writeback-batche origin/main
 cd "$REPO/.worktrees/itunes-340"
