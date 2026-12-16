@@ -18,7 +18,7 @@ into one of the curated sections below, is a normal direct edit.
       refuses it. No operation sets `Isolate: true` today, so nothing breaks.
       Owner decides: delete child mode and its tests, or give the child core
       identity so it can run operations again.
-- [ ] **R3-CUTOVER-BLOCKERS-DEAD** `storage cutover-blockers` has no store it can
+- [x] **R3-CUTOVER-BLOCKERS-DEAD** (done in #5358: wrappers deleted, core command kept) `storage cutover-blockers` has no store it can
       work on in this build since the R3 upgrade floor: a pre-flip store is
       refused at open (install v0.233.0 first) and a flipped one has nothing to
       list. Pinned by `TestCutoverBlockers_OnAPreFlipServedStore_RefusedByTheUpgradeFloor`.
