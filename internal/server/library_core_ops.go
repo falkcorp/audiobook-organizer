@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/entity"
 	logging "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
 	ulid "github.com/oklog/ulid/v2"
@@ -326,7 +327,24 @@ type libraryScanNativeParams struct {
 // updates, the files its organize hook moves, its activity entries and the
 // dedup candidates it files.
 func libraryScanEffects() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings)
+	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
+}
+
+// libraryScanSubjects narrows a scan run's DISPATCH write set to the scan's own
+// claim (books/library_scan). Effects.Writes stays the full table list, so the
+// run-time write fence still admits every write the scan makes; only the
+// dispatcher's conflict gate sees the narrow set.
+//
+// Why: with the full list as its write set, core's dispatcher deferred every
+// queued task that writes a book, file, author or series for as long as a scan
+// ran (reason "writeset"), and a full scan of the production library runs for
+// hours. That broke the standing rule (owner, 2026-09-30) that a library scan
+// never blocks anything. The scan and the jobs beside it coordinate per BOOK
+// through internal/scanlock, the same way HEAD's registry ran them, and an apply
+// that must not run beside a scan still stands it down (libraryScanYields).
+// Scans still serialize with each other: every scan kind returns this same ref.
+func libraryScanSubjects(json.RawMessage) ([]entity.Ref, error) {
+	return t7Res(ops.ResLibraryScan), nil
 }
 
 // libraryScanYields: both scan kinds may be quiesced by a stand-down (core's
@@ -373,6 +391,7 @@ func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c := t7Common(s.libraryScanDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = libraryScanEffects()
+	c.Subjects = libraryScanSubjects
 	c.Yields = libraryScanYields
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
@@ -401,6 +420,7 @@ func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *task
 	c.Help = "Scan the whole library root and every import path, re-hashing every file: the periodic full sweep. Never runs beside a regular library scan."
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = libraryScanEffects()
+	c.Subjects = libraryScanSubjects
 	c.Yields = libraryScanYields
 	taskkit.SetSchedule(&c, libraryScanFullKind, sched)
 	return tasks.Task(libraryScanFullKind, tasks.TaskSpec[json.RawMessage, map[string]any]{
