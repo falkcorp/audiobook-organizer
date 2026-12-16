@@ -22,6 +22,7 @@ import {
   DEFAULT_BULK_APPLY_MAX_ITEMS,
   EXPORT_QUEUE_CHANGED_MESSAGE,
   FETCH_CHUNK_SIZE,
+  MAX_QUERY_APPLYING_IDS,
   MAX_QUERY_SKIPPED_IDS,
   newBatchId,
   PRUNE_BUILDING_MAX_WAIT_MS,
@@ -540,6 +541,104 @@ describe('the lane requests', () => {
     expect(sentPins().a3).toMatchObject({ content_hash: 'g2-a3' });
   });
 
+  it('an apply refills the page at once: queued books go out as applying until the op ends', async () => {
+    armApply();
+    // The op is still running until the test settles it.
+    let finish: (v: unknown) => void = () => {};
+    vi.mocked(api.pollOperationV2).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }) as never
+    );
+    const ids = ['a1', 'a2'];
+    vi.mocked(api.getReviewPage).mockResolvedValue(pageOf(['a1', 'a2', 'a3'], 3, 'g1'));
+    vi.mocked(api.getReviewMatchingIds).mockResolvedValue({
+      ids,
+      total: 2,
+      generation: 'g1',
+      pins: pinsOf(ids),
+    });
+    const { result } = renderHook(() => useMetadataLane(toast));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(vi.mocked(api.getReviewPage).mock.calls[0][0].applying).toBeUndefined();
+    act(() => result.current.selectAllMatching());
+    await waitFor(() => expect(result.current.selectedIds.size).toBe(2));
+    const before = vi.mocked(api.getReviewPage).mock.calls.length;
+    await act(async () =>
+      result.current.dispatch({ lane: 'metadata', type: 'applySelected', ids })
+    );
+    expect(api.batchApplyFromCache).toHaveBeenCalledTimes(1);
+    // The page is asked for again right away, with the queued books left out,
+    // while the op is still running.
+    await waitFor(() => {
+      const calls = vi.mocked(api.getReviewPage).mock.calls;
+      expect(calls.length).toBeGreaterThan(before);
+      expect(calls.at(-1)![0].applying).toEqual(['a1', 'a2']);
+    });
+    expect(api.pollOperationV2).toHaveBeenCalled();
+    // The op ends: the list is read again without them, so a book the worker
+    // refused comes back.
+    await act(async () => {
+      finish({});
+    });
+    await waitFor(() =>
+      expect(vi.mocked(api.getReviewPage).mock.calls.at(-1)![0].applying).toBeUndefined()
+    );
+  });
+
+  it('the applying list is capped and leaves room for it in the skipped list', () => {
+    const applying = Array.from({ length: MAX_QUERY_APPLYING_IDS + 5 }, (_, i) => `p${i}`);
+    const skipped = Array.from({ length: MAX_QUERY_SKIPPED_IDS }, (_, i) => `s${i}`);
+    const out = reviewQueryFor({
+      filters: {
+        ...{
+          sourceFilter: null,
+          titleFilter: '',
+          hideApplied: false,
+          hideRejected: false,
+          hideNoMatch: false,
+          matchLanguage: false,
+          onlyTranscriptionRuntimeFlagged: false,
+          ...reviewLevelFilters('off'),
+        },
+        hideApplied: true,
+        hideSkipped: true,
+      },
+      chip: null,
+      title: '',
+      skipped,
+      ungrouped: [],
+      applying,
+    });
+    expect(out.applying).toHaveLength(MAX_QUERY_APPLYING_IDS);
+    // The most recently queued are kept.
+    expect(out.applying).toContain(`p${MAX_QUERY_APPLYING_IDS + 4}`);
+    expect(out.applying).not.toContain('p0');
+    expect(out.skipped).toHaveLength(MAX_QUERY_SKIPPED_IDS - MAX_QUERY_APPLYING_IDS);
+    // Without a row-state switch the list changes nothing, so it is not sent.
+    const off = reviewQueryFor({
+      filters: {
+        ...{
+          sourceFilter: null,
+          titleFilter: '',
+          hideApplied: false,
+          hideRejected: false,
+          hideNoMatch: false,
+          matchLanguage: false,
+          onlyTranscriptionRuntimeFlagged: false,
+          ...reviewLevelFilters('off'),
+        },
+        hideSkipped: false,
+      },
+      chip: null,
+      title: '',
+      skipped: [],
+      ungrouped: [],
+      applying,
+    });
+    expect(off.applying).toBeUndefined();
+  });
+
   it('a write after the last page fetch is left to the per-book pins, never sent hashless', async () => {
     armApply();
     const ids = ['a1', 'a2', 'a3'];
@@ -633,7 +732,9 @@ describe('the lane requests', () => {
         retired_skipped: 2,
       });
       await act(async () => {
-        expect(await result.current.searchAgain(['a1', 'a2', 'a3', 'a4'], confirm)).toBe('op-mixed');
+        expect(await result.current.searchAgain(['a1', 'a2', 'a3', 'a4'], confirm)).toBe(
+          'op-mixed'
+        );
       });
       const message = String(toast.mock.calls[0][0]);
       expect(message).toMatch(/Searching again for 1 book /);
@@ -998,7 +1099,9 @@ describe('the lane requests', () => {
     act(() => result.current.setFilters({ confidenceThreshold: 50 }));
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
-        expect.stringMatching(/^Could not check the selection against the new filters\..*clear the selection/),
+        expect.stringMatching(
+          /^Could not check the selection against the new filters\..*clear the selection/
+        ),
         'warning'
       )
     );
@@ -1160,10 +1263,7 @@ describe('the lane requests', () => {
       )
     );
     expect([...result.current.selectedIds].sort()).toEqual(['a1', 'a2']);
-    expect(toast).not.toHaveBeenCalledWith(
-      expect.stringMatching(/so it was cleared/),
-      'warning'
-    );
+    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/so it was cleared/), 'warning');
   });
 
   it('a busy server holds the selection and the check is asked again after Retry-After', async () => {
@@ -1212,7 +1312,9 @@ describe('the lane requests', () => {
     }
     expect(api.checkReviewSelection).toHaveBeenCalledTimes(1 + PRUNE_BUSY_MAX_RETRIES);
     expect(toast).toHaveBeenCalledWith(
-      expect.stringMatching(/^The server stayed busy, so the selection could not be checked\..*clear the selection/),
+      expect.stringMatching(
+        /^The server stayed busy, so the selection could not be checked\..*clear the selection/
+      ),
       'warning'
     );
     // No further retry is armed.
@@ -1504,7 +1606,9 @@ describe('the lane requests', () => {
     act(() => result.current.setFilters({ confidenceThreshold: 50 }));
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
-        expect.stringMatching(/^Checking the selection took too long\..*clear the selection or change the filters/),
+        expect.stringMatching(
+          /^Checking the selection took too long\..*clear the selection or change the filters/
+        ),
         'warning'
       )
     );
@@ -1553,11 +1657,15 @@ describe('the lane requests', () => {
       ...pageOf(['c0'], ids.length, 'g1'),
       bulk_apply_max_items: 5000,
     });
-    const message = 'This chunk was refused: chunks of this batch add up to more than 1200. Earlier chunks were queued.';
+    const message =
+      'This chunk was refused: chunks of this batch add up to more than 1200. Earlier chunks were queued.';
     vi.mocked(api.batchApplyFromCache)
       .mockResolvedValueOnce({ op_id: 'op1', requested: 500, write_back: true })
       .mockRejectedValueOnce(
-        Object.assign(new Error(message), { status: 422, data: { code: 'BATCH_EXCEEDED', error: message } })
+        Object.assign(new Error(message), {
+          status: 422,
+          data: { code: 'BATCH_EXCEEDED', error: message },
+        })
       );
     const { result } = renderHook(() => useMetadataLane(toast));
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -1571,7 +1679,10 @@ describe('the lane requests', () => {
       'warning'
     );
     expect(toast).toHaveBeenCalledWith(message, 'error');
-    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/^Failed to start applying/), 'error');
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^Failed to start applying/),
+      'error'
+    );
   });
 
   it('a batch id is random: 128 bits from getRandomValues when randomUUID is missing', () => {

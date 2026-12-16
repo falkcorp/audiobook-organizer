@@ -129,7 +129,9 @@ export function newBatchId(): string {
     const bytes = c.getRandomValues(new Uint8Array(16));
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   }
-  throw new Error('This browser cannot generate a random batch id, so a large apply cannot be split.');
+  throw new Error(
+    'This browser cannot generate a random batch id, so a large apply cannot be split.'
+  );
 }
 
 /** Error codes of a batch the server's ledger refused (internal/applycap). */
@@ -759,6 +761,16 @@ export const PAGE_QUERY_DEBOUNCE_MS = 150;
  */
 export const MAX_QUERY_SKIPPED_IDS = 200;
 
+/**
+ * Most ids the `applying` list of one page-mode query carries: a page's worth
+ * (the largest page size), so Apply page and Apply selected always fit. It
+ * shares the URL with the skipped list, so the two together stay within
+ * MAX_QUERY_SKIPPED_IDS ids and the request line stays under a proxy's 8 KB
+ * limit. A larger apply sends its most recently queued books; the rest leave
+ * the list when their op ends.
+ */
+export const MAX_QUERY_APPLYING_IDS = 100;
+
 /** The inputs of a page query that come from the lane's state. */
 export interface ReviewQueryInput {
   filters: MetadataFilters;
@@ -769,6 +781,8 @@ export interface ReviewQueryInput {
   skipped: readonly string[];
   /** Books the reviewer pulled out of a multi-book group on this page. */
   ungrouped: readonly string[];
+  /** Books marked applied whose apply op has not finished (oldest first). */
+  applying?: readonly string[];
 }
 
 /**
@@ -801,8 +815,17 @@ export function reviewQueryFor(input: ReviewQueryInput): api.ReviewQueryParams {
     out.hide_multi_book = true;
     if (input.ungrouped.length > 0) out.ungrouped = [...input.ungrouped].sort();
   }
+  // An applying book counts as applied, so the list matters to every
+  // row-state switch: with Hide applied on it is hidden at once, and it is
+  // never "skipped" or "rejected" while its apply runs.
+  let applyingSent = 0;
+  const applying = input.applying ?? [];
+  if ((filters.hideApplied || filters.hideSkipped || filters.hideRejected) && applying.length > 0) {
+    out.applying = applying.slice(-MAX_QUERY_APPLYING_IDS).sort();
+    applyingSent = out.applying.length;
+  }
   if ((filters.hideSkipped || filters.hideRejected) && input.skipped.length > 0) {
-    out.skipped = input.skipped.slice(-MAX_QUERY_SKIPPED_IDS).sort();
+    out.skipped = input.skipped.slice(-(MAX_QUERY_SKIPPED_IDS - applyingSent)).sort();
   }
   return out;
 }
@@ -843,6 +866,14 @@ function summaryFromFacets(f: api.ReviewFacets): MetadataLaneSummary {
 
 export interface MetadataLane {
   loading: boolean;
+  /**
+   * Every row on the page is a book this session just applied and the apply
+   * is still running, so the page shows nothing while the server still lists
+   * them. Only reachable when an apply holds more books than the `applying`
+   * list carries (MAX_QUERY_APPLYING_IDS); the spine says it is waiting rather
+   * than claiming the queue is empty.
+   */
+  waitingOnApply: boolean;
   /**
    * Why the last load failed, or null.
    *
@@ -1215,18 +1246,36 @@ export function useMetadataLane(
   }, []);
 
   const inFlightApplyRef = useRef<Map<string, number>>(new Map());
-  const retainInFlight = useCallback((ids: string[]) => {
-    ids.forEach((id) =>
-      inFlightApplyRef.current.set(id, (inFlightApplyRef.current.get(id) ?? 0) + 1)
-    );
-  }, []);
-  const releaseInFlight = useCallback((ids: string[]) => {
-    ids.forEach((id) => {
-      const n = (inFlightApplyRef.current.get(id) ?? 0) - 1;
-      if (n > 0) inFlightApplyRef.current.set(id, n);
-      else inFlightApplyRef.current.delete(id);
-    });
-  }, []);
+  // The in-flight books as state, for render: the page query sends them as
+  // `applying`, and the spine asks whether a page is nothing but them. The ref
+  // stays the source of truth for the reconcile (which runs inside a state
+  // updater); this mirrors its keys whenever they change. A release is always
+  // followed by a refresh() in the same tick, so the two land as one request.
+  const [inFlightIds, setInFlightIds] = useState<ReadonlySet<string>>(() => new Set());
+  const syncInFlight = useCallback(
+    () => setInFlightIds(new Set(inFlightApplyRef.current.keys())),
+    []
+  );
+  const retainInFlight = useCallback(
+    (ids: string[]) => {
+      ids.forEach((id) =>
+        inFlightApplyRef.current.set(id, (inFlightApplyRef.current.get(id) ?? 0) + 1)
+      );
+      if (ids.length > 0) syncInFlight();
+    },
+    [syncInFlight]
+  );
+  const releaseInFlight = useCallback(
+    (ids: string[]) => {
+      ids.forEach((id) => {
+        const n = (inFlightApplyRef.current.get(id) ?? 0) - 1;
+        if (n > 0) inFlightApplyRef.current.set(id, n);
+        else inFlightApplyRef.current.delete(id);
+      });
+      if (ids.length > 0) syncInFlight();
+    },
+    [syncInFlight]
+  );
 
   // Guards the deferred refresh below: the apply op outlives the component if
   // the user navigates away mid-apply, and setting state then warns.
@@ -1448,6 +1497,22 @@ export function useMetadataLane(
     (filters.hideSkipped || filters.hideRejected) &&
     chipFilter === null;
 
+  // Books this session marked applied whose apply op is still running. The
+  // server is told (the `applying` parameter) so that, with Hide applied on,
+  // the page refills with the next books as soon as the apply is queued. Until
+  // this existed the page sat short or empty until the op ENDED -- the whole
+  // apply, file writes included, which on production runs from seconds to
+  // minutes and longer when the op queues behind a scan. Only a book the lane
+  // has actually marked applied is sent: applyMany retains its books before
+  // the dispatch is accepted, and they must not vanish before then.
+  const applyingIds = useMemo(() => {
+    const out: string[] = [];
+    inFlightIds.forEach((id) => {
+      if (rowStates.get(id) === 'applied') out.push(id);
+    });
+    return out;
+  }, [rowStates, inFlightIds]);
+
   // An invalid or half-typed pattern is not sent: it filters nothing, and the
   // rail shows `titleFilterError` for it.
   const queryParams = useMemo(
@@ -1458,8 +1523,9 @@ export function useMetadataLane(
         title: titleRegex ? filters.titleFilter : '',
         skipped: skippedIds,
         ungrouped: [...ungroupedIds],
+        applying: applyingIds,
       }),
-    [filters, chipFilter, titleRegex, skippedIds, ungroupedIds]
+    [filters, chipFilter, titleRegex, skippedIds, ungroupedIds, applyingIds]
   );
   const queryKey = useMemo(() => JSON.stringify(queryParams), [queryParams]);
   // The part of the query that decides which books the filters admit: the
@@ -1467,7 +1533,7 @@ export function useMetadataLane(
   // rows on screen already show (visiblePageRows). What refuseUnsettled
   // compares, so a skip does not hold up a bulk action until the next page.
   const filterQueryKey = useMemo(() => {
-    const { skipped: _skipped, ungrouped: _ungrouped, ...rest } = queryParams;
+    const { skipped: _skipped, ungrouped: _ungrouped, applying: _applying, ...rest } = queryParams;
     return JSON.stringify(rest);
   }, [queryParams]);
 
@@ -1711,6 +1777,15 @@ export function useMetadataLane(
     filters.hideRejected,
     filters.hideSkipped,
   ]);
+
+  const waitingOnApply = useMemo(
+    () =>
+      !loading &&
+      visiblePageRows.length === 0 &&
+      pageRows.length > 0 &&
+      pageRows.every((r) => inFlightIds.has(r.book.id)),
+    [loading, visiblePageRows, pageRows, inFlightIds]
+  );
 
   // The page's rows with their full candidates swapped in once fetched. Only
   // the candidate is taken from the detail row, and only when its hash is the
@@ -2235,13 +2310,7 @@ export function useMetadataLane(
         setApplying(false);
       }
     },
-    [
-      runApplyOp,
-      handleApplyError,
-      retainInFlight,
-      clearServerDerived,
-      toast,
-    ]
+    [runApplyOp, handleApplyError, retainInFlight, clearServerDerived, toast]
   );
 
   const reject = useCallback(
@@ -2857,7 +2926,8 @@ export function useMetadataLane(
     }
     // A run for a different view than the one the waits were counted for
     // starts them over (the same key keeps them: that is a retry).
-    if (pruneBuildingRef.current.key !== settleKey) pruneBuildingRef.current = { key: '', since: 0 };
+    if (pruneBuildingRef.current.key !== settleKey)
+      pruneBuildingRef.current = { key: '', since: 0 };
     if (pruneRetriesRef.current.key !== settleKey) pruneRetriesRef.current = { key: '', n: 0 };
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -2918,15 +2988,24 @@ export function useMetadataLane(
           settle(current);
         } catch (err) {
           if (controller.signal.aborted || isAbortError(err)) return;
-          const failed = err as { status?: number; name?: string; retryAfterMs?: number; message?: string; data?: { field?: unknown } } | null;
-          const clearHint = 'Applying the selection is held: clear the selection or change the filters.';
+          const failed = err as {
+            status?: number;
+            name?: string;
+            retryAfterMs?: number;
+            message?: string;
+            data?: { field?: unknown };
+          } | null;
+          const clearHint =
+            'Applying the selection is held: clear the selection or change the filters.';
           if (failed?.status === 400 && failed.data?.field === 'q') {
             // The server refused the Title pattern (RE2 syntax, too slow,
             // inexact): the page shows the same refusal under the Title box.
             // That is a wrong pattern, not a reason to lose the selection.
             const message = failed.message || 'The Title filter was refused.';
             setServerTitleError(message);
-            hold(`The Title filter could not be checked against the selection (${message}). ${clearHint}`);
+            hold(
+              `The Title filter could not be checked against the selection (${message}). ${clearHint}`
+            );
             return;
           }
           const building =
@@ -2941,7 +3020,10 @@ export function useMetadataLane(
             if (Date.now() - pruneBuildingRef.current.since < PRUNE_BUILDING_MAX_WAIT_MS) {
               const delay = Math.min(
                 PRUNE_BUSY_MAX_DELAY_MS,
-                Math.max(PRUNE_BUSY_MIN_DELAY_MS, failed?.retryAfterMs ?? PRUNE_BUSY_DEFAULT_DELAY_MS)
+                Math.max(
+                  PRUNE_BUSY_MIN_DELAY_MS,
+                  failed?.retryAfterMs ?? PRUNE_BUSY_DEFAULT_DELAY_MS
+                )
               );
               pruneRetryTimerRef.current = setTimeout(() => setPruneRetry((n) => n + 1), delay);
               hold(
@@ -2968,7 +3050,10 @@ export function useMetadataLane(
               pruneRetriesRef.current.n += 1;
               const delay = Math.min(
                 PRUNE_BUSY_MAX_DELAY_MS,
-                Math.max(PRUNE_BUSY_MIN_DELAY_MS, failed.retryAfterMs ?? PRUNE_BUSY_DEFAULT_DELAY_MS)
+                Math.max(
+                  PRUNE_BUSY_MIN_DELAY_MS,
+                  failed.retryAfterMs ?? PRUNE_BUSY_DEFAULT_DELAY_MS
+                )
               );
               pruneRetryTimerRef.current = setTimeout(() => setPruneRetry((n) => n + 1), delay);
               hold(
@@ -3280,7 +3365,9 @@ export function useMetadataLane(
         // and a toast that names only one reads as if the other were searched.
         const leftOut: string[] = [];
         if (retiredLeftOut > 0) {
-          leftOut.push(`${plural(retiredLeftOut, 'retired book')} (in the trash or merged into another book)`);
+          leftOut.push(
+            `${plural(retiredLeftOut, 'retired book')} (in the trash or merged into another book)`
+          );
         }
         if (alreadyFetching > 0) {
           leftOut.push(`${plural(alreadyFetching, 'book')} already being searched`);
@@ -3302,7 +3389,8 @@ export function useMetadataLane(
         if (alreadyFetching > 0) {
           leftOutShort.push(`${plural(alreadyFetching, 'book')} already being searched`);
         }
-        const leftOutNote = leftOutShort.length > 0 ? ` (${leftOutShort.join(' and ')} left out)` : '';
+        const leftOutNote =
+          leftOutShort.length > 0 ? ` (${leftOutShort.join(' and ')} left out)` : '';
         toast(
           `Searching again for ${searched.toLocaleString()} book${searched !== 1 ? 's' : ''}` +
             leftOutNote +
@@ -3389,6 +3477,7 @@ export function useMetadataLane(
 
   return {
     loading,
+    waitingOnApply,
     error,
     results: pageRows,
     filteredResults: visiblePageRows,
