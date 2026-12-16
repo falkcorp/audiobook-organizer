@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
@@ -134,8 +135,8 @@ func write(dir string, files map[string][]byte, out io.Writer) error {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "coredoc: wrote %d files to %s\n", len(files), dir)
-	return nil
+	_, err = fmt.Fprintf(out, "coredoc: wrote %d files to %s\n", len(files), dir)
+	return err
 }
 
 // compare reports every file that differs, is missing or is extra.
@@ -162,13 +163,11 @@ func compare(dir string, files map[string][]byte, out io.Writer) error {
 		}
 	}
 	if len(bad) > 0 {
-		for _, b := range bad {
-			fmt.Fprintf(out, "coredoc: %s/%s\n", dir, b)
-		}
-		return fmt.Errorf("the reference is stale: run `make -C core coredoc` and commit the result")
+		return fmt.Errorf("the reference is stale (run `make -C core coredoc` and commit the result):\n  %s/%s",
+			dir, strings.Join(bad, "\n  "+dir+"/"))
 	}
-	fmt.Fprintf(out, "coredoc: %s matches what core registers (%d files)\n", dir, len(files))
-	return nil
+	_, err = fmt.Fprintf(out, "coredoc: %s matches what core registers (%d files)\n", dir, len(files))
+	return err
 }
 
 // existing lists the generated files in dir (every *.md coredoc owns).

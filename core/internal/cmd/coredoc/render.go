@@ -166,10 +166,10 @@ func renderIndex(c kernel.Contributions) []byte {
 // default and its description, when the schema states them.
 func schemaFacts(raw json.RawMessage) (typ, def, desc string) {
 	var s struct {
-		Type        any             `json:"type"`
-		Default     json.RawMessage `json:"default"`
-		Description string          `json:"description"`
-		Enum        []any           `json:"enum"`
+		Type        any               `json:"type"`
+		Default     json.RawMessage   `json:"default"`
+		Description string            `json:"description"`
+		Enum        []json.RawMessage `json:"enum"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &s) != nil {
 		return "", "", ""
@@ -187,8 +187,10 @@ func schemaFacts(raw json.RawMessage) (typ, def, desc string) {
 	if len(s.Enum) > 0 {
 		vals := make([]string, 0, len(s.Enum))
 		for _, v := range s.Enum {
-			b, _ := json.Marshal(v)
-			vals = append(vals, string(b))
+			var buf bytes.Buffer
+			if json.Compact(&buf, v) == nil {
+				vals = append(vals, buf.String())
+			}
 		}
 		typ += " (one of " + strings.Join(vals, ", ") + ")"
 	}
