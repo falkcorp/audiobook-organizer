@@ -4,6 +4,7 @@
 package abs
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
@@ -14,11 +15,11 @@ import (
 func TestAbsBookSearchKey(t *testing.T) {
 	differ := [][2]string{{"_foo", "foo"}, {"foo_", "foo"}, {"rock ", "rock"}, {" rock", "rock"}}
 	for _, p := range differ {
-		if absBookSearchKey(p[0]) == absBookSearchKey(p[1]) {
+		if absBookSearchKey(audience.Everything, p[0]) == absBookSearchKey(audience.Everything, p[1]) {
 			t.Errorf("%q and %q share a key", p[0], p[1])
 		}
 	}
-	if absBookSearchKey("Odyssey_Two") != absBookSearchKey("odyssey two") {
+	if absBookSearchKey(audience.Everything, "Odyssey_Two") != absBookSearchKey(audience.Everything, "odyssey two") {
 		t.Error("the case and '_' fold the store applies should share a key")
 	}
 }

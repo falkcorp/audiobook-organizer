@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -130,7 +131,7 @@ func (h *Handler) Library(c *gin.Context) {
 		respondJSON(c, http.StatusOK, h.libraryDTO())
 		return
 	}
-	fd := h.filterDataCached(c.Request.Context())
+	fd := h.filterDataCached(c.Request.Context(), h.audienceOf(c))
 	if fd == nil {
 		// filterdata is REQUIRED by the client; an empty document decodes, a
 		// null one fails the whole response.
@@ -225,8 +226,12 @@ const absItemsCountTTL = 60 * time.Second
 //
 // The three row predicates come from database.ABSLibraryFilter so that
 // maintenance ops repairing "books ABS lists" select exactly this set.
-func absItemFilterBase() database.BookSummaryFilter {
-	f := database.ABSLibraryFilter()
+//
+// aud narrows the set to the books the caller may see (internal/audience).
+// Every list, count, cache and search on this surface starts here, so the
+// audience reaches all of them through the one filter.
+func absItemFilterBase(aud audience.Audience) database.BookSummaryFilter {
+	f := aud.Apply(database.ABSLibraryFilter())
 	f.SortAscending = true
 	return f
 }
@@ -284,8 +289,8 @@ func absSortField(sort string) string {
 	return absSortFields[sort]
 }
 
-func absItemFilter(c *gin.Context) database.BookSummaryFilter {
-	f := absItemFilterBase()
+func absItemFilter(c *gin.Context, aud audience.Audience) database.BookSummaryFilter {
+	f := absItemFilterBase(aud)
 	f.SortAscending = c.Query("desc") != "1"
 	// A mapped field is ORDERED whether or not its memdb sort index is enabled:
 	// without an index the store materialises the match set and sorts it before
@@ -484,7 +489,8 @@ func itemsCountKey(f database.BookSummaryFilter) string {
 	if f.IsPrimaryVersion != nil {
 		primary = strconv.FormatBool(*f.IsPrimaryVersion)
 	}
-	return primary + "|" + f.LibraryState + "|" + strconv.FormatBool(f.ExcludeQuarantined)
+	return primary + "|" + f.LibraryState + "|" + strconv.FormatBool(f.ExcludeQuarantined) +
+		"|" + strconv.FormatBool(f.ExcludeHiddenFromOthers) + "|" + strconv.FormatBool(f.ExcludeExplicit)
 }
 
 // requestsPodcasts reports whether the caller is probing for podcast content.
@@ -566,7 +572,7 @@ func (h *Handler) LibraryItems(c *gin.Context) {
 		return
 	}
 
-	filter := absItemFilter(c)
+	filter := absItemFilter(c, h.audienceOf(c))
 
 	// 🔴 The FILTERED count, not CountAllBooks.
 	//
@@ -659,17 +665,18 @@ func (h *Handler) Personalized(c *gin.Context) {
 
 	// Continue Listening is the shelf the whole mission turns on, so it is driven by
 	// the user's stored progress records rather than by any slice of the library.
-	continueIDs, continueBooks, err := h.continueListeningIDs(user.ID)
+	aud := h.audienceOf(c)
+	continueIDs, continueBooks, err := h.continueListeningIDs(user.ID, aud)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not build home shelves")
 		return
 	}
-	recentIDs, err := h.recentlyAddedIDs()
+	recentIDs, err := h.recentlyAddedIDs(aud)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not build home shelves")
 		return
 	}
-	discoverIDs, err := h.discoverIDs(continueIDs)
+	discoverIDs, err := h.discoverIDs(continueIDs, aud)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not build home shelves")
 		return
@@ -726,7 +733,7 @@ func (h *Handler) Personalized(c *gin.Context) {
 
 	// Newest Authors is read from the contributor index, which chose it when it
 	// was built (newestAuthorsOf): no library scan and no sort per request.
-	idx, err := h.contributorsCached(c.Request.Context())
+	idx, err := h.contributorsCached(c.Request.Context(), aud)
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not build home shelves")
 		return
@@ -786,8 +793,8 @@ func (h *Handler) Personalized(c *gin.Context) {
 // memdb path and in the Pebble fallback alike) keeps this to ONE store call
 // whatever the number of undated rows; skipping them after the fact would need a
 // full materialise-and-sort of the visible set per page of undated rows.
-func (h *Handler) recentlyAddedIDs() ([]string, error) {
-	f := absItemFilterBase()
+func (h *Handler) recentlyAddedIDs(aud audience.Audience) ([]string, error) {
+	f := absItemFilterBase(aud)
 	f.SortBy = "added_at"
 	f.SortAscending = false
 	f.Predicate = func(b *database.Book) bool {
@@ -810,12 +817,12 @@ func (h *Handler) recentlyAddedIDs() ([]string, error) {
 // default order, skipping books already on Continue Listening. Same order the
 // shelf had before 2026-10-10, but drawn from the visible set rather than from
 // every stored row.
-func (h *Handler) discoverIDs(continueIDs []string) ([]string, error) {
+func (h *Handler) discoverIDs(continueIDs []string, aud audience.Audience) ([]string, error) {
 	skip := make(map[string]struct{}, len(continueIDs))
 	for _, id := range continueIDs {
 		skip[id] = struct{}{}
 	}
-	page, err := h.library.GetAllBookSummariesFiltered(personalizedShelfSize+len(continueIDs), 0, absItemFilterBase())
+	page, err := h.library.GetAllBookSummariesFiltered(personalizedShelfSize+len(continueIDs), 0, absItemFilterBase(aud))
 	if err != nil {
 		return nil, err
 	}
@@ -860,7 +867,7 @@ func (h *Handler) discoverIDs(continueIDs []string) ([]string, error) {
 //
 // The loaded books are returned with the ids so the caller does not read them a
 // second time to render the shelf.
-func (h *Handler) continueListeningIDs(userID string) ([]string, []database.Book, error) {
+func (h *Handler) continueListeningIDs(userID string, aud audience.Audience) ([]string, []database.Book, error) {
 	if h.userData == nil {
 		return nil, nil, nil
 	}
@@ -917,7 +924,7 @@ func (h *Handler) continueListeningIDs(userID string) ([]string, []database.Book
 	if err != nil {
 		return nil, nil, err
 	}
-	visible := absItemFilterBase()
+	visible := absItemFilterBase(aud)
 	out := make([]string, 0, len(loaded))
 	books := make([]database.Book, 0, len(loaded))
 	for i := range loaded {
@@ -981,7 +988,7 @@ func (h *Handler) LibrarySeries(c *gin.Context) {
 	// /api/libraries/:id/items, which accepted a `filter` parameter and read it with
 	// nothing — so a request for one series returned an arbitrary page of the whole
 	// library. Fixed separately; see absFilterGroup/filteredItems below.
-	bySeries, berr := h.seriesBooksCached()
+	bySeries, berr := h.seriesBooksCached(h.audienceOf(c))
 	if berr != nil {
 		// Same rule as the counts above: a series page missing its book lists is
 		// worth serving; a 500 is not. But it must be VISIBLE — this is exactly the
@@ -1143,7 +1150,7 @@ func (h *Handler) SeriesDetail(c *gin.Context) {
 		slog.Warn("abs: series book counts unavailable for detail, reporting 0", "err", err)
 		counts = map[int]int{}
 	}
-	bySeries, err := h.seriesBooksCached()
+	bySeries, err := h.seriesBooksCached(h.audienceOf(c))
 	if err != nil {
 		slog.Warn("abs: series books unavailable for detail, reporting empty list", "err", err)
 		bySeries = map[int]seriesBooksBuilt{}
@@ -1308,11 +1315,11 @@ type seriesBooksBuilt struct {
 	syncIDs []string
 }
 
-func (h *Handler) seriesBooksCached() (map[int]seriesBooksBuilt, error) {
+func (h *Handler) seriesBooksCached(aud audience.Audience) (map[int]seriesBooksBuilt, error) {
 	now := h.now()
 
 	h.seriesBooksCacheMu.Lock()
-	m, at := h.seriesBooksCache, h.seriesBooksCacheAt
+	m, at := h.seriesBooksCache[aud], h.seriesBooksCacheAt[aud]
 	h.seriesBooksCacheMu.Unlock()
 	if m != nil && now.Sub(at) < absSeriesBooksCacheTTL {
 		return m, nil
@@ -1321,28 +1328,28 @@ func (h *Handler) seriesBooksCached() (map[int]seriesBooksBuilt, error) {
 	// contributorsCached). A handler with no grouping, or one older than
 	// absCacheStaleMax, waits for the rebuild.
 	if m != nil && h.servableStale(at) {
-		h.seriesBooksRefresh.refresh("series-books", func() error {
-			_, err := h.rebuildSeriesBooks()
+		h.seriesBooksRefresh[aud].refresh("series-books", func() error {
+			_, err := h.rebuildSeriesBooks(aud)
 			return err
 		})
 		return m, nil
 	}
-	return h.rebuildSeriesBooks()
+	return h.rebuildSeriesBooks(aud)
 }
 
 // rebuildSeriesBooks builds and publishes the series→books grouping. Concurrent
 // callers share one pass through seriesBooksSF.
-func (h *Handler) rebuildSeriesBooks() (map[int]seriesBooksBuilt, error) {
-	v, err, _ := h.seriesBooksSF.Do("series-books", func() (any, error) {
+func (h *Handler) rebuildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBuilt, error) {
+	v, err, _ := h.seriesBooksSF.Do("series-books/"+aud.String(), func() (any, error) {
 		// Re-checked inside the group: a build may have published between the
 		// caller's miss and this call winning.
 		h.seriesBooksCacheMu.Lock()
-		m, at := h.seriesBooksCache, h.seriesBooksCacheAt
+		m, at := h.seriesBooksCache[aud], h.seriesBooksCacheAt[aud]
 		h.seriesBooksCacheMu.Unlock()
 		if m != nil && h.now().Sub(at) < absSeriesBooksCacheTTL {
 			return m, nil
 		}
-		return h.buildSeriesBooks()
+		return h.buildSeriesBooks(aud)
 	})
 	if err != nil {
 		return nil, err
@@ -1350,11 +1357,11 @@ func (h *Handler) rebuildSeriesBooks() (map[int]seriesBooksBuilt, error) {
 	return v.(map[int]seriesBooksBuilt), nil
 }
 
-func (h *Handler) buildSeriesBooks() (map[int]seriesBooksBuilt, error) {
+func (h *Handler) buildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBuilt, error) {
 	// Built OUTSIDE the lock, for the reason contributorsCached documents: holding
 	// it across a full-library pass serializes every concurrent request behind one
 	// rebuild.
-	books, err := h.visibleBookSummaries(absItemFilterBase())
+	books, err := h.visibleBookSummaries(absItemFilterBase(aud))
 	if err != nil {
 		return nil, err
 	}
@@ -1420,7 +1427,7 @@ func (h *Handler) buildSeriesBooks() (map[int]seriesBooksBuilt, error) {
 	h.seriesBooksCacheMu.Lock()
 	// Stamped after the build, so the pass's own duration is not charged
 	// against the TTL (the same fix rebuildContributors documents).
-	h.seriesBooksCache, h.seriesBooksCacheAt = m, h.now()
+	h.seriesBooksCache[aud], h.seriesBooksCacheAt[aud] = m, h.now()
 	h.seriesBooksCacheMu.Unlock()
 	return m, nil
 }
@@ -1459,8 +1466,8 @@ const absAuthorsCacheTTL = 5 * time.Minute
 // Building the list once turns pages 2..93 into slice arithmetic. That is why this
 // caches the whole DOCUMENT rather than just the count: the count was never the
 // expensive part here.
-func (h *Handler) contributorsCached(ctx context.Context) (*contributorIndex, error) {
-	if idx := h.contributorsFresh(); idx != nil {
+func (h *Handler) contributorsCached(ctx context.Context, aud audience.Audience) (*contributorIndex, error) {
+	if idx := h.contributorsFresh(aud); idx != nil {
 		return idx, nil
 	}
 	// 🔴 AN EXPIRED INDEX IS SERVED WHILE A NEW ONE BUILDS. Blocking here made
@@ -1471,37 +1478,37 @@ func (h *Handler) contributorsCached(ctx context.Context) (*contributorIndex, er
 	// WarmContributors covers) or the index is older than absCacheStaleMax —
 	// then a store that keeps failing reaches the caller as an error instead of
 	// an author list that silently stops changing.
-	if stale, at := h.contributorsStale(); stale != nil && h.servableStale(at) {
-		h.contributorsRefresh.refresh("contributors", func() error {
-			_, err := h.rebuildContributors(context.Background())
+	if stale, at := h.contributorsStale(aud); stale != nil && h.servableStale(at) {
+		h.contributorsRefresh[aud].refresh("contributors", func() error {
+			_, err := h.rebuildContributors(context.Background(), aud)
 			return err
 		})
 		return stale, nil
 	}
-	return h.rebuildContributors(ctx)
+	return h.rebuildContributors(ctx, aud)
 }
 
 // contributorsFreshOrRebuild returns an index within its TTL, building one when
 // the cached index is missing or expired. For background builds that must not
 // derive from a stale index.
-func (h *Handler) contributorsFreshOrRebuild(ctx context.Context) (*contributorIndex, error) {
-	if idx := h.contributorsFresh(); idx != nil {
+func (h *Handler) contributorsFreshOrRebuild(ctx context.Context, aud audience.Audience) (*contributorIndex, error) {
+	if idx := h.contributorsFresh(aud); idx != nil {
 		return idx, nil
 	}
-	return h.rebuildContributors(ctx)
+	return h.rebuildContributors(ctx, aud)
 }
 
 // contributorsStale returns the cached contributor index regardless of age with
 // its build time, or nil when none has been built yet.
-func (h *Handler) contributorsStale() (*contributorIndex, time.Time) {
+func (h *Handler) contributorsStale(aud audience.Audience) (*contributorIndex, time.Time) {
 	h.authorsCacheMu.Lock()
 	defer h.authorsCacheMu.Unlock()
-	return h.authorsCache, h.authorsCacheAt
+	return h.authorsCache[aud], h.authorsCacheAt[aud]
 }
 
 // rebuildContributors builds and publishes a new contributor index. Concurrent
 // callers (request or background refresh) share one scan through the group.
-func (h *Handler) rebuildContributors(ctx context.Context) (*contributorIndex, error) {
+func (h *Handler) rebuildContributors(ctx context.Context, aud audience.Audience) (*contributorIndex, error) {
 
 	// Built OUTSIDE authorsCacheMu. Holding it across a full-library scan would
 	// serialize every concurrent page request behind one rebuild — which is
@@ -1516,13 +1523,13 @@ func (h *Handler) rebuildContributors(ctx context.Context) (*contributorIndex, e
 	// caller won the race, and its result is handed to every waiter. Without this,
 	// that one caller disconnecting cancels the build for all of them — a client
 	// closing a tab would fail the library page for everyone else waiting on it.
-	v, err, _ := h.authorsCacheSF.Do("contributors", func() (any, error) {
+	v, err, _ := h.authorsCacheSF.Do("contributors/"+aud.String(), func() (any, error) {
 		// Re-checked INSIDE the group: a build may have finished between the miss
 		// above and this call winning, and a second full scan would be pure waste.
-		if idx := h.contributorsFresh(); idx != nil {
+		if idx := h.contributorsFresh(aud); idx != nil {
 			return idx, nil
 		}
-		idx, err := h.contributorDTOs(context.WithoutCancel(ctx))
+		idx, err := h.contributorDTOs(context.WithoutCancel(ctx), aud)
 		if err != nil {
 			return nil, err
 		}
@@ -1535,7 +1542,7 @@ func (h *Handler) rebuildContributors(ctx context.Context) (*contributorIndex, e
 		// WarmContributors below carries an older, undated "~6s" for the same
 		// build; both are plausible for a library that has grown, so neither is
 		// corrected here — but do not read either as current without re-measuring.
-		h.authorsCache, h.authorsCacheAt = idx, h.now()
+		h.authorsCache[aud], h.authorsCacheAt[aud] = idx, h.now()
 		h.authorsCacheMu.Unlock()
 		return idx, nil
 	})
@@ -1549,26 +1556,26 @@ func (h *Handler) rebuildContributors(ctx context.Context) (*contributorIndex, e
 //
 // /filterdata stamps its own document with this so the two expire TOGETHER.
 // Matching the TTL LENGTHS is not enough — see the comment in filterDataCached.
-func (h *Handler) contributorsBuiltAt() time.Time {
+func (h *Handler) contributorsBuiltAt(aud audience.Audience) time.Time {
 	h.authorsCacheMu.Lock()
 	defer h.authorsCacheMu.Unlock()
-	return h.authorsCacheAt
+	return h.authorsCacheAt[aud]
 }
 
 // contributorsFresh returns the cached contributor index while it is still within
 // absAuthorsCacheTTL, or nil when a rebuild is due.
-func (h *Handler) contributorsFresh() *contributorIndex {
+func (h *Handler) contributorsFresh(aud audience.Audience) *contributorIndex {
 	h.authorsCacheMu.Lock()
 	defer h.authorsCacheMu.Unlock()
-	if h.authorsCache != nil && h.now().Sub(h.authorsCacheAt) < absAuthorsCacheTTL {
-		return h.authorsCache
+	if h.authorsCache[aud] != nil && h.now().Sub(h.authorsCacheAt[aud]) < absAuthorsCacheTTL {
+		return h.authorsCache[aud]
 	}
 	return nil
 }
 
 // authorDTOsCached is the author-only view of the shared contributor cache.
-func (h *Handler) authorDTOsCached(ctx context.Context) ([]authorDTO, error) {
-	idx, err := h.contributorsCached(ctx)
+func (h *Handler) authorDTOsCached(ctx context.Context, aud audience.Audience) ([]authorDTO, error) {
+	idx, err := h.contributorsCached(ctx, aud)
 	if err != nil {
 		return nil, err
 	}
@@ -1654,8 +1661,8 @@ type contributorIndex struct {
 //
 // The tab and the book page must agree about who narrated a book, so this uses the
 // same three-tier resolution rather than a second, narrower rule.
-func (h *Handler) contributorDTOs(ctx context.Context) (*contributorIndex, error) {
-	books, err := h.visibleBookSummaries(absItemFilterBase())
+func (h *Handler) contributorDTOs(ctx context.Context, aud audience.Audience) (*contributorIndex, error) {
+	books, err := h.visibleBookSummaries(absItemFilterBase(aud))
 	if err != nil {
 		return nil, err
 	}
@@ -1852,7 +1859,7 @@ func (h *Handler) LibraryAuthors(c *gin.Context) {
 	if !h.knownLibrary(c) {
 		return
 	}
-	authors, err := h.authorDTOsCached(c.Request.Context())
+	authors, err := h.authorDTOsCached(c.Request.Context(), h.audienceOf(c))
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not list authors")
 		return
@@ -1938,7 +1945,7 @@ func (h *Handler) AuthorDetail(c *gin.Context) {
 		return
 	}
 
-	idx, err := h.contributorsCached(c.Request.Context())
+	idx, err := h.contributorsCached(c.Request.Context(), h.audienceOf(c))
 	if err != nil {
 		slog.Warn("abs: author detail: contributor index unavailable", "author_id", logger.SanitizeLogValue(authorID), "err", err)
 		respondError(c, http.StatusInternalServerError, "could not load author")
@@ -2225,7 +2232,7 @@ func (h *Handler) LibraryNarrators(c *gin.Context) {
 	// Derived from the VISIBLE books, exactly like the author list — ListNarrators
 	// returns every narrator row in the store, including those attached only to
 	// unorganized iTunes-tree books whose "narrator" is really a track name.
-	idx, err := h.contributorsCached(c.Request.Context())
+	idx, err := h.contributorsCached(c.Request.Context(), h.audienceOf(c))
 	if err != nil {
 		respondError(c, http.StatusInternalServerError, "could not list narrators")
 		return
@@ -2257,7 +2264,7 @@ func (h *Handler) LibraryFilterData(c *gin.Context) {
 	if !h.knownLibrary(c) {
 		return
 	}
-	respondJSON(c, http.StatusOK, h.filterDataCached(c.Request.Context()))
+	respondJSON(c, http.StatusOK, h.filterDataCached(c.Request.Context(), h.audienceOf(c)))
 }
 
 // absFilterDataCacheTTL bounds how long the built /filterdata document is reused.
@@ -2275,8 +2282,8 @@ const absFilterDataCacheTTL = absAuthorsCacheTTL
 // Single-flighted for the same reason as contributorsCached, and more urgently:
 // this endpoint is on the library page-load path, so every cold request that is
 // not coalesced is another three full library scans.
-func (h *Handler) filterDataCached(ctx context.Context) *filterDataResponse {
-	if resp := h.filterDataFresh(); resp != nil {
+func (h *Handler) filterDataCached(ctx context.Context, aud audience.Audience) *filterDataResponse {
+	if resp := h.filterDataFresh(aud); resp != nil {
 		return resp
 	}
 	// Expired: serve the last published document and rebuild behind it, for the
@@ -2288,9 +2295,9 @@ func (h *Handler) filterDataCached(ctx context.Context) *filterDataResponse {
 	// falls back to the last good document (see rebuildFilterData). Capping it
 	// would only make every request past the cap wait on a failing full rebuild
 	// and then receive the same old document. Each failed refresh is logged.
-	if prev := h.filterDataPublished(); prev != nil {
-		h.filterDataRefresh.refresh("filterdata", func() error {
-			if _, published := h.rebuildFilterData(context.Background()); !published {
+	if prev := h.filterDataPublished(aud); prev != nil {
+		h.filterDataRefresh[aud].refresh("filterdata", func() error {
+			if _, published := h.rebuildFilterData(context.Background(), aud); !published {
 				// buildFilterData has logged which source failed; this line
 				// records that the refresh as a whole published nothing.
 				return errors.New("rebuild was degraded and not published")
@@ -2299,16 +2306,16 @@ func (h *Handler) filterDataCached(ctx context.Context) *filterDataResponse {
 		})
 		return prev
 	}
-	resp, _ := h.rebuildFilterData(ctx)
+	resp, _ := h.rebuildFilterData(ctx, aud)
 	return resp
 }
 
 // filterDataPublished returns the last published document regardless of age,
 // or nil when none has been published.
-func (h *Handler) filterDataPublished() *filterDataResponse {
+func (h *Handler) filterDataPublished(aud audience.Audience) *filterDataResponse {
 	h.filterDataMu.Lock()
 	defer h.filterDataMu.Unlock()
-	return h.filterDataCache
+	return h.filterDataCache[aud]
 }
 
 // filterDataResult is one filterDataSF outcome: the document to serve, and
@@ -2326,12 +2333,12 @@ type filterDataResult struct {
 // filterDataFresh: the document is stamped with its contributor index's build
 // time, so a complete build from an index near the end of its TTL can be
 // published already expired.
-func (h *Handler) rebuildFilterData(ctx context.Context) (*filterDataResponse, bool) {
-	v, _, _ := h.filterDataSF.Do("filterdata", func() (any, error) {
-		if resp := h.filterDataFresh(); resp != nil {
+func (h *Handler) rebuildFilterData(ctx context.Context, aud audience.Audience) (*filterDataResponse, bool) {
+	v, _, _ := h.filterDataSF.Do("filterdata/"+aud.String(), func() (any, error) {
+		if resp := h.filterDataFresh(aud); resp != nil {
 			return filterDataResult{resp: resp, published: true}, nil
 		}
-		resp, builtAt, complete := h.buildFilterData(context.WithoutCancel(ctx))
+		resp, builtAt, complete := h.buildFilterData(context.WithoutCancel(ctx), aud)
 
 		h.filterDataMu.Lock()
 		defer h.filterDataMu.Unlock()
@@ -2354,7 +2361,7 @@ func (h *Handler) rebuildFilterData(ctx context.Context) (*filterDataResponse, b
 		// current. A stale document is at least true of some moment, and it
 		// carries the LoadedAt to say which.
 		if !complete {
-			if prev := h.filterDataCache; prev != nil {
+			if prev := h.filterDataCache[aud]; prev != nil {
 				return filterDataResult{resp: prev}, nil
 			}
 			return filterDataResult{resp: resp}, nil
@@ -2365,7 +2372,7 @@ func (h *Handler) rebuildFilterData(ctx context.Context) (*filterDataResponse, b
 		// document outlive the index it was built from by up to a full TTL, so
 		// /filterdata would serve the author list /authors had already replaced.
 		// Expiring with the index is what actually makes the two agree.
-		h.filterDataCache, h.filterDataCachedAt = resp, builtAt
+		h.filterDataCache[aud], h.filterDataCachedAt[aud] = resp, builtAt
 		return filterDataResult{resp: resp, published: true}, nil
 	})
 	if r, ok := v.(filterDataResult); ok && r.resp != nil {
@@ -2396,11 +2403,11 @@ func emptyFilterData(loadedAt int64) *filterDataResponse {
 }
 
 // filterDataFresh returns the cached document while it is within the TTL.
-func (h *Handler) filterDataFresh() *filterDataResponse {
+func (h *Handler) filterDataFresh(aud audience.Audience) *filterDataResponse {
 	h.filterDataMu.Lock()
 	defer h.filterDataMu.Unlock()
-	if h.filterDataCache != nil && h.now().Sub(h.filterDataCachedAt) < absFilterDataCacheTTL {
-		return h.filterDataCache
+	if h.filterDataCache[aud] != nil && h.now().Sub(h.filterDataCachedAt[aud]) < absFilterDataCacheTTL {
+		return h.filterDataCache[aud]
 	}
 	return nil
 }
@@ -2423,7 +2430,7 @@ func (h *Handler) filterDataFresh() *filterDataResponse {
 // this request only rather than pinned for the TTL. Both halves are required;
 // the logging alone was what the first version of this shipped with, and a log
 // line nobody is watching does not stop a wrong answer being cached.
-func (h *Handler) buildFilterData(ctx context.Context) (resp *filterDataResponse, builtAt time.Time, complete bool) {
+func (h *Handler) buildFilterData(ctx context.Context, aud audience.Audience) (resp *filterDataResponse, builtAt time.Time, complete bool) {
 	complete = true
 	degraded := func(what string, err error) {
 		complete = false
@@ -2450,12 +2457,12 @@ func (h *Handler) buildFilterData(ctx context.Context) (resp *filterDataResponse
 	// while it refreshes: this document is stamped with its index's build time,
 	// so built from an expired index it would be expired on arrival and every
 	// request would start another rebuild until the index caught up.
-	if idx, err := h.contributorsFreshOrRebuild(ctx); err != nil {
+	if idx, err := h.contributorsFreshOrRebuild(ctx, aud); err != nil {
 		degraded("contributor-index", err)
 	} else {
 		// The document expires with the index it was built from, not five
 		// minutes after this request happened to arrive.
-		builtAt = h.contributorsBuiltAt()
+		builtAt = h.contributorsBuiltAt(aud)
 		for _, a := range idx.authors {
 			resp.Authors = append(resp.Authors, idNameDTO{ID: a.ID, Name: a.Name})
 		}
@@ -2468,14 +2475,34 @@ func (h *Handler) buildFilterData(ctx context.Context) (resp *filterDataResponse
 
 	// Series is still row-derived: it has no entry in the contributor index, so
 	// moving it is a separate change with its own measurement, not a drive-by.
+	//
+	// Except for an audience that may not see every book: a series name is
+	// enough to say what a hidden book is, so for them the list keeps only the
+	// series with a book they can see (the Series tab's own grouping), and the
+	// genre counts below are counted over the books they can see.
+	restricted := aud != audience.Everything
+	var seen map[int]seriesBooksBuilt
+	if restricted {
+		var err error
+		if seen, err = h.seriesBooksCached(aud); err != nil {
+			degraded("series", err)
+		}
+	}
 	if series, err := h.library.GetAllSeries(); err != nil {
 		degraded("series", err)
 	} else {
 		for _, s := range series {
+			if _, ok := seen[s.ID]; restricted && !ok {
+				continue
+			}
 			resp.Series = append(resp.Series, idNameDTO{ID: strconv.Itoa(s.ID), Name: s.Name})
 		}
 	}
-	if counts, err := h.library.GetGenreCounts(); err != nil {
+	genreCounts := h.library.GetGenreCounts
+	if restricted {
+		genreCounts = func() (map[string]int, error) { return h.visibleGenreCounts(aud) }
+	}
+	if counts, err := genreCounts(); err != nil {
 		degraded("genres", err)
 	} else {
 		// The counts are per stored value, and a value can list several
@@ -2622,9 +2649,11 @@ type searchCacheEntry struct {
 // "primal hunter " share a document — the search itself is case-insensitive.
 // The limit is part of the key: two callers asking for different sizes of the
 // same query are asking for different documents, and without it whichever one
-// arrived first would be replayed to the other for the whole TTL.
-func searchCacheKey(libraryID, query string, limit int) string {
-	return libraryID + "\x00" + strings.ToLower(strings.TrimSpace(query)) + "\x00" + strconv.Itoa(limit)
+// arrived first would be replayed to the other for the whole TTL. The audience
+// is part of it for the same reason: the owner's hits include books nobody else
+// may see.
+func searchCacheKey(libraryID string, aud audience.Audience, query string, limit int) string {
+	return libraryID + "\x00" + aud.String() + "\x00" + strings.ToLower(strings.TrimSpace(query)) + "\x00" + strconv.Itoa(limit)
 }
 
 func (h *Handler) searchCached(key string) (*searchResponse, bool) {
@@ -2839,7 +2868,8 @@ func (h *Handler) LibrarySearch(c *gin.Context) {
 	}
 
 	limit := parseSearchLimit(c.Query("limit"))
-	key := searchCacheKey(h.libraryID(), query, limit)
+	aud := h.audienceOf(c)
+	key := searchCacheKey(h.libraryID(), aud, query, limit)
 	if resp, ok := h.searchCached(key); ok {
 		respondJSON(c, http.StatusOK, resp)
 		return
@@ -2851,7 +2881,7 @@ func (h *Handler) LibrarySearch(c *gin.Context) {
 		// Read BEFORE the build: a write during it leaves the document older
 		// than the generation, so it is not replayed.
 		gen := h.searchGeneration()
-		resp, complete, hitsGen, err := h.buildSearch(context.WithoutCancel(c.Request.Context()), query, limit)
+		resp, complete, hitsGen, err := h.buildSearch(context.WithoutCancel(c.Request.Context()), aud, query, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -2895,7 +2925,7 @@ func emptySearchResponse() *searchResponse {
 //
 // complete is false when any optional source degraded to an empty list; the
 // document is still served, but the caller must not cache it.
-func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (resp *searchResponse, complete bool, hitsGen uint64, err error) {
+func (h *Handler) buildSearch(ctx context.Context, aud audience.Audience, query string, limit int) (resp *searchResponse, complete bool, hitsGen uint64, err error) {
 	resp = emptySearchResponse()
 	complete = true
 	degraded := func(what string, err error) {
@@ -2917,7 +2947,7 @@ func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (res
 	// The hits come from the shared search result cache when it is wired
 	// (searchBookHits); a hit list served stale or by the timeout fallback
 	// marks the document incomplete so it is not pinned.
-	books, booksComplete, hitsGen, err := h.searchBookHits(ctx, query, limit)
+	books, booksComplete, hitsGen, err := h.searchBookHits(ctx, aud, query, limit)
 	if err != nil {
 		return nil, false, 0, err
 	}
@@ -2935,7 +2965,7 @@ func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (res
 	}
 
 	lower := strings.ToLower(query)
-	idx, err := h.contributorsCached(ctx)
+	idx, err := h.contributorsCached(ctx, aud)
 	if err != nil {
 		degraded("contributors", err)
 	} else {
@@ -2946,7 +2976,7 @@ func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (res
 		}
 	}
 	var seriesOK bool
-	resp.Series, seriesOK = h.searchSeriesHits(ctx, lower, limit)
+	resp.Series, seriesOK = h.searchSeriesHits(ctx, aud, lower, limit)
 	if !seriesOK {
 		complete = false
 	}
@@ -2997,8 +3027,8 @@ func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (res
 	// document served while it refreshes is still a complete, published build,
 	// and treating it as degraded would stop every search in that window from
 	// being cached.
-	fd := h.filterDataCached(ctx)
-	if fd == nil || fd != h.filterDataPublished() {
+	fd := h.filterDataCached(ctx, aud)
+	if fd == nil || fd != h.filterDataPublished(aud) {
 		degraded("filterdata", errors.New("degraded or unpublished filterdata document"))
 	}
 	if fd != nil {
@@ -3029,7 +3059,7 @@ func (h *Handler) buildSearch(ctx context.Context, query string, limit int) (res
 //
 // The bool is false when the list was degraded by a store failure (no series,
 // or series with no books); the caller must not cache such a document.
-func (h *Handler) searchSeriesHits(ctx context.Context, lower string, limit int) ([]any, bool) {
+func (h *Handler) searchSeriesHits(ctx context.Context, aud audience.Audience, lower string, limit int) ([]any, bool) {
 	out := []any{}
 	all, err := h.library.GetAllSeries()
 	if err != nil {
@@ -3047,7 +3077,7 @@ func (h *Handler) searchSeriesHits(ctx context.Context, lower string, limit int)
 	// would be empty is not a result — and how ties rank. Without them the
 	// list is served unfiltered, without books, and NOT cached.
 	var visible map[int]int
-	bySeries, err := h.seriesBooksCached()
+	bySeries, err := h.seriesBooksCached(aud)
 	if err != nil {
 		slog.Warn("abs: series books unavailable for search, serving unfiltered series without books", "err", err)
 		bySeries = map[int]seriesBooksBuilt{}
@@ -3096,26 +3126,36 @@ func (h *Handler) searchSeriesHits(ctx context.Context, lower string, limit int)
 // Deliberately best-effort: a failure here only means the next request rebuilds,
 // which is the behaviour that existed before this. Errors are logged, never
 // returned, and never block startup.
+//
+// Every audience is warmed (internal/audience): the owner and the other users
+// see different books, so each has its own build, and a restart is cold for all
+// of them.
 func (h *Handler) WarmContributors(ctx context.Context) {
+	for _, aud := range audience.All {
+		h.warmAudience(ctx, aud)
+	}
+}
+
+func (h *Handler) warmAudience(ctx context.Context, aud audience.Audience) {
 	started := time.Now()
-	if _, err := h.contributorsCached(ctx); err != nil {
-		slog.Warn("abs: contributor cache warm failed; the first request will rebuild it", "err", err)
+	if _, err := h.contributorsCached(ctx, aud); err != nil {
+		slog.Warn("abs: contributor cache warm failed; the first request will rebuild it", "audience", aud.String(), "err", err)
 	} else {
-		slog.Info("abs: contributor cache warmed", "duration_ms", time.Since(started).Milliseconds())
+		slog.Info("abs: contributor cache warmed", "audience", aud.String(), "duration_ms", time.Since(started).Milliseconds())
 	}
 
 	// The filter document and series grouping are warmed too, and independently
 	// of the contributor result: a request waits only when no build exists, and
 	// after a restart that is every cache this does not fill.
 	started = time.Now()
-	if _, published := h.rebuildFilterData(ctx); !published {
-		cacheLog.Warn("abs: filterdata cache warm was degraded; the first request will rebuild it")
+	if _, published := h.rebuildFilterData(ctx, aud); !published {
+		cacheLog.Warn("abs: filterdata cache warm (%s) was degraded; the first request will rebuild it", aud)
 	}
-	if _, err := h.rebuildSeriesBooks(); err != nil {
-		cacheLog.Warn("abs: series cache warm failed; the first request will rebuild it: %v", err)
+	if _, err := h.rebuildSeriesBooks(aud); err != nil {
+		cacheLog.Warn("abs: series cache warm (%s) failed; the first request will rebuild it: %v", aud, err)
 		return
 	}
-	cacheLog.Info("abs: filterdata and series caches warmed in %dms", time.Since(started).Milliseconds())
+	cacheLog.Info("abs: filterdata and series caches (%s) warmed in %dms", aud, time.Since(started).Milliseconds())
 }
 
 // absFilterGroup splits an ABS filter token into its group and decoded value.

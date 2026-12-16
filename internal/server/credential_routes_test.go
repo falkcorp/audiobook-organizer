@@ -58,6 +58,7 @@ var exemptRoutes = map[string]string{
 	"POST /api/v1/openlibrary/upload":                           "uploads dump content to the configured dump dir",
 	"PUT /api/v1/preferences/:key":                              "the caller's own UI preferences",
 	"DELETE /api/v1/preferences/:key":                           "the caller's own UI preferences",
+	"PUT /api/v1/content-preferences":                           "the caller's own explicit-content opt-in; never reveals owner-hidden books",
 	"POST /api/v1/setup/validate-openai-key":                    "test call to a third-party API; stores nothing",
 	"PATCH /api/v1/admin/debug/books/:id":                       "admin-only raw library-row edit",
 	"PATCH /api/v1/admin/debug/book-files/:id":                  "admin-only raw library-row edit",

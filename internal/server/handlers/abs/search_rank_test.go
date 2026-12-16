@@ -4,6 +4,7 @@
 package abs
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"slices"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestSearchStore_BoundHoldsUnderFrozenClock(t *testing.T) {
 	frozen := time.Unix(1_800_000_000, 0)
 	h := &Handler{now: func() time.Time { return frozen }}
 	for i := range absSearchCacheMax + 10 {
-		h.searchStore(searchCacheKey("lib", string(rune('a'+i%26))+string(rune('a'+i/26)), searchResultLimit), emptySearchResponse(), 0)
+		h.searchStore(searchCacheKey("lib", audience.Everything, string(rune('a'+i%26))+string(rune('a'+i/26)), searchResultLimit), emptySearchResponse(), 0)
 	}
 	if n := len(h.searchCache); n > absSearchCacheMax {
 		t.Fatalf("cache holds %d entries, bound is %d", n, absSearchCacheMax)

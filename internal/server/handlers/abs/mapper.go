@@ -537,17 +537,20 @@ func (h *Handler) metadata(v *itemView) bookMetadataDTO {
 		Authors:          authorObjs,
 		Description:      b.Description,
 		DescriptionPlain: b.Description,
-		Explicit:         false,
-		Genres:           genreList(b.Genre),
-		ISBN:             firstNonEmpty(b.ISBN13, b.ISBN10),
-		Language:         b.Language,
-		NarratorName:     strings.Join(narrators, ", "),
-		Narrators:        narrators,
-		PublishedDate:    nil,
-		PublishedYear:    yearString(b),
-		Publisher:        b.Publisher,
-		Series:           seriesRefs,
-		SeriesName:       seriesName,
+		// The book's explicit flag (Book.Explicit; nil = not reported), so the
+		// app can badge it. Who may see an explicit book at all is decided
+		// server-side before anything is rendered (internal/audience).
+		Explicit:      b.Explicit != nil && *b.Explicit,
+		Genres:        genreList(b.Genre),
+		ISBN:          firstNonEmpty(b.ISBN13, b.ISBN10),
+		Language:      b.Language,
+		NarratorName:  strings.Join(narrators, ", "),
+		Narrators:     narrators,
+		PublishedDate: nil,
+		PublishedYear: yearString(b),
+		Publisher:     b.Publisher,
+		Series:        seriesRefs,
+		SeriesName:    seriesName,
 		// Book has no Subtitle column (spec §1). The key still has to EXIST —
 		// requirement 14 — so it is emitted as an explicit null rather than dropped.
 		Subtitle:          nil,

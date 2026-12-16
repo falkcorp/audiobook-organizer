@@ -156,6 +156,7 @@ func CandidateMetadata(candidate MetadataCandidate) metadata.BookMetadata {
 		// Content-matcher SIGNAL fields — carried so a manual apply persists them
 		// too, matching the auto-fetch path.
 		Abridged:                candidate.Abridged,
+		Explicit:                candidate.Explicit,
 		Subtitle:                candidate.Subtitle,
 		PageCount:               candidate.PageCount,
 		SeriesSecondary:         candidate.SeriesSecondary,

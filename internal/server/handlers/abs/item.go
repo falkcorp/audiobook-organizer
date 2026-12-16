@@ -229,7 +229,7 @@ func coverContentType(path string) string {
 // width/raw/format are ACCEPTED and never error (§1.8.8 item 7). See the note on
 // resizing below.
 func (h *Handler) ItemCover(c *gin.Context) {
-	book := h.resolveItem(c)
+	book, _ := h.resolveItemUngated(c)
 	if book == nil {
 		return
 	}

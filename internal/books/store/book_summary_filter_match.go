@@ -41,6 +41,9 @@ func bookMatchesSummaryFilter(book *Book, f BookSummaryFilter) bool {
 	if f.ExcludeQuarantined && book.QuarantinedAt != nil {
 		return false
 	}
+	if audienceExcludes(book, f) {
+		return false
+	}
 	if f.LibraryState != "" {
 		ls := ""
 		if book.LibraryState != nil {
@@ -64,3 +67,18 @@ func bookMatchesSummaryFilter(book *Book, f BookSummaryFilter) bool {
 	}
 	return true
 }
+
+// audienceExcludes reports whether f's audience predicates drop book: the
+// owner hid it from others, or it is flagged explicit. One definition for the
+// summary walk, the memdb list and count, and the filtered search, so no two
+// of them can disagree about who sees a book.
+func audienceExcludes(book *Book, f BookSummaryFilter) bool {
+	if f.ExcludeHiddenFromOthers && book.HiddenFromOthers {
+		return true
+	}
+	return f.ExcludeExplicit && book.Explicit != nil && *book.Explicit
+}
+
+// ExplicitSetByOwner is Book.ExplicitSetBy once the library owner set the
+// explicit flag by hand. A metadata fetch never overwrites it.
+const ExplicitSetByOwner = "owner"

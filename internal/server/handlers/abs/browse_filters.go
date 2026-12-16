@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -57,13 +58,14 @@ const (
 // shared cached grouping and must not be modified.
 func (h *Handler) filterGroupBookIDs(c *gin.Context, group, value string) ([]string, filterGroupStatus, error) {
 	value = strings.TrimSpace(value)
+	aud := h.audienceOf(c)
 	switch group {
 	case "series":
 		seriesID, err := strconv.Atoi(value)
 		if err != nil {
 			return nil, filterBadValue, nil
 		}
-		bySeries, err := h.seriesBooksCached()
+		bySeries, err := h.seriesBooksCached(aud)
 		if err != nil {
 			return nil, filterResolved, err
 		}
@@ -76,7 +78,7 @@ func (h *Handler) filterGroupBookIDs(c *gin.Context, group, value string) ([]str
 		if err != nil {
 			return nil, filterBadValue, nil
 		}
-		idx, err := h.contributorsCached(c.Request.Context())
+		idx, err := h.contributorsCached(c.Request.Context(), aud)
 		if err != nil {
 			return nil, filterResolved, err
 		}
@@ -85,19 +87,19 @@ func (h *Handler) filterGroupBookIDs(c *gin.Context, group, value string) ([]str
 		// Narrators are addressed by NAME: narratorID is base64 of the name, so the
 		// decoded token is the name. Verified against the live client, which sent
 		// narrators.<id from /narrators> and prod logged the decoded name.
-		idx, err := h.contributorsCached(c.Request.Context())
+		idx, err := h.contributorsCached(c.Request.Context(), aud)
 		if err != nil {
 			return nil, filterResolved, err
 		}
 		return idx.narratorBooks[value], filterResolved, nil
 	case "genres":
-		return h.visibleBooksMatching(func(b *visibleBookAttrs) bool { return genreMatches(b.genre, value) })
+		return h.visibleBooksMatching(aud, func(b *visibleBookAttrs) bool { return genreMatches(b.genre, value) })
 	case "languages":
-		return h.visibleBooksMatching(func(b *visibleBookAttrs) bool {
+		return h.visibleBooksMatching(aud, func(b *visibleBookAttrs) bool {
 			return b.language != nil && strings.EqualFold(strings.TrimSpace(*b.language), value)
 		})
 	case "publishers":
-		return h.visibleBooksMatching(func(b *visibleBookAttrs) bool {
+		return h.visibleBooksMatching(aud, func(b *visibleBookAttrs) bool {
 			return b.publisher != nil && strings.EqualFold(strings.TrimSpace(*b.publisher), value)
 		})
 	case "publishedDecades", "decades":
@@ -105,11 +107,11 @@ func (h *Handler) filterGroupBookIDs(c *gin.Context, group, value string) ([]str
 		if err != nil {
 			return nil, filterBadValue, nil
 		}
-		return h.visibleBooksMatching(func(b *visibleBookAttrs) bool {
+		return h.visibleBooksMatching(aud, func(b *visibleBookAttrs) bool {
 			return b.year != 0 && b.year/10*10 == decade
 		})
 	case "tags":
-		return h.visibleTaggedBooks(value)
+		return h.visibleTaggedBooks(aud, value)
 	case "progress":
 		return h.progressFilterBookIDs(c, value)
 	}
@@ -181,26 +183,26 @@ const absAttrIndexTTL = absSeriesBooksCacheTTL
 // organized or deleted) invalidates the index on the next request instead of
 // serving a stale drill-down for up to the TTL. The TTL remains as the bound
 // for writes that do not bump the counter.
-func (h *Handler) visibleAttrs() (*visibleAttrIndex, error) {
+func (h *Handler) visibleAttrs(aud audience.Audience) (*visibleAttrIndex, error) {
 	gen, _ := database.LibraryGenerationOf(h.library)
 	genNow := gen.Value()
 	h.attrIndexMu.Lock()
-	idx, at, builtGen := h.attrIndex, h.attrIndexAt, h.attrIndexGen
+	idx, at, builtGen := h.attrIndex[aud], h.attrIndexAt[aud], h.attrIndexGen[aud]
 	h.attrIndexMu.Unlock()
 	if idx != nil && builtGen == genNow && h.now().Sub(at) < absAttrIndexTTL {
 		return idx, nil
 	}
-	v, err, _ := h.attrIndexSF.Do("attr-index", func() (any, error) {
+	v, err, _ := h.attrIndexSF.Do("attr-index/"+aud.String(), func() (any, error) {
 		// Read the generation BEFORE building: a write racing the build then
 		// leaves the published index keyed to the older value, so the next
 		// request rebuilds rather than trusting a possibly-stale index.
 		startGen := gen.Value()
-		built, err := h.buildVisibleAttrs()
+		built, err := h.buildVisibleAttrs(aud)
 		if err != nil {
 			return nil, err
 		}
 		h.attrIndexMu.Lock()
-		h.attrIndex, h.attrIndexAt, h.attrIndexGen = built, h.now(), startGen
+		h.attrIndex[aud], h.attrIndexAt[aud], h.attrIndexGen[aud] = built, h.now(), startGen
 		h.attrIndexMu.Unlock()
 		return built, nil
 	})
@@ -213,8 +215,8 @@ func (h *Handler) visibleAttrs() (*visibleAttrIndex, error) {
 // buildVisibleAttrs makes one visible-summary pass and one chunked BookCore
 // walk. The per-row work is a map lookup and a copy of four fields — no DB,
 // network or hashing per item — so it is a plain loop, not a worker pool.
-func (h *Handler) buildVisibleAttrs() (*visibleAttrIndex, error) {
-	summaries, err := h.visibleBookSummaries(absItemFilterBase())
+func (h *Handler) buildVisibleAttrs(aud audience.Audience) (*visibleAttrIndex, error) {
+	summaries, err := h.visibleBookSummaries(absItemFilterBase(aud))
 	if err != nil {
 		return nil, err
 	}
@@ -250,12 +252,30 @@ func (h *Handler) buildVisibleAttrs() (*visibleAttrIndex, error) {
 	return idx, nil
 }
 
+// visibleGenreCounts counts the genre field over the books aud sees, in the
+// shape GetGenreCounts reports for the whole library (raw field -> books). The
+// /filterdata document uses it for every audience but the owner's, so a genre
+// count never says how many hidden or explicit books exist.
+func (h *Handler) visibleGenreCounts(aud audience.Audience) (map[string]int, error) {
+	idx, err := h.visibleAttrs(aud)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for i := range idx.books {
+		if g := idx.books[i].genre; g != nil && *g != "" {
+			counts[*g]++
+		}
+	}
+	return counts, nil
+}
+
 // visibleIDs returns the ids of every book the ABS surface shows, in summary
 // order (from the cached index). Same predicate as /items (absItemFilterBase),
 // so a filter can never surface a book the library tab hides. The slice is
 // shared and must not be modified.
-func (h *Handler) visibleIDs() ([]string, error) {
-	idx, err := h.visibleAttrs()
+func (h *Handler) visibleIDs(aud audience.Audience) ([]string, error) {
+	idx, err := h.visibleAttrs(aud)
 	if err != nil {
 		return nil, err
 	}
@@ -263,8 +283,8 @@ func (h *Handler) visibleIDs() ([]string, error) {
 }
 
 // visibleBooksMatching returns the visible books match accepts, from the index.
-func (h *Handler) visibleBooksMatching(match func(b *visibleBookAttrs) bool) ([]string, filterGroupStatus, error) {
-	idx, err := h.visibleAttrs()
+func (h *Handler) visibleBooksMatching(aud audience.Audience, match func(b *visibleBookAttrs) bool) ([]string, filterGroupStatus, error) {
+	idx, err := h.visibleAttrs(aud)
 	if err != nil {
 		return nil, filterResolved, err
 	}
@@ -281,7 +301,7 @@ func (h *Handler) visibleBooksMatching(match func(b *visibleBookAttrs) bool) ([]
 // renders `tags: []` and /filterdata offers no tags today, so no client picker
 // currently produces this filter; it is answered from the real tag index so
 // that a client that sends one gets the right books rather than none.
-func (h *Handler) visibleTaggedBooks(tag string) ([]string, filterGroupStatus, error) {
+func (h *Handler) visibleTaggedBooks(aud audience.Audience, tag string) ([]string, filterGroupStatus, error) {
 	if tag == "" {
 		return nil, filterBadValue, nil
 	}
@@ -293,7 +313,7 @@ func (h *Handler) visibleTaggedBooks(tag string) ([]string, filterGroupStatus, e
 	for _, id := range tagged {
 		set[id] = struct{}{}
 	}
-	visible, err := h.visibleIDs()
+	visible, err := h.visibleIDs(aud)
 	if err != nil {
 		return nil, filterResolved, err
 	}
@@ -363,7 +383,7 @@ func (h *Handler) progressFilterBookIDs(c *gin.Context, state string) ([]string,
 	default:
 		return nil, filterBadValue, nil
 	}
-	visible, err := h.visibleIDs()
+	visible, err := h.visibleIDs(h.audienceOf(c))
 	if err != nil {
 		return nil, filterResolved, err
 	}

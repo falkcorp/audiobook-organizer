@@ -5,6 +5,7 @@ package server
 
 import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	"github.com/gin-gonic/gin"
 )
@@ -89,6 +90,14 @@ func (s *Server) wireAudiobooksRoutes(
 	protected.GET("/audiobooks/:id/user-tags", s.perm(auth.PermLibraryView), audiobooksH.GetBookUserTags)
 	protected.GET("/audiobooks/:id/tags-detailed", s.perm(auth.PermLibraryView), audiobooksH.GetBookTagsDetailed)
 	protected.POST("/audiobooks/batch-tags", s.perm(auth.PermLibraryEditMetadata), audiobooksH.BatchUpdateTags)
+	// Who may see a book (internal/audience). Hiding a book from everyone else
+	// or marking it explicit is the owner's call, so users.manage, not an
+	// editor's library.edit_metadata. The opt-in is each user's own.
+	if audienceH := handlers.NewAudienceHandler(s.Ops()); audienceH != nil {
+		protected.POST("/audiobooks/audience", s.perm(auth.PermUsersManage), audienceH.SetBookAudience)
+		protected.GET("/content-preferences", s.perm(auth.PermLibraryView), audienceH.GetContentPreferences)
+		protected.PUT("/content-preferences", s.perm(auth.PermLibraryView), audienceH.PutContentPreferences)
+	}
 	// Retired (01-P81d, owner decision D9): no caller in the repo. The stubs are
 	// removed after one release; auth and each route's permission guard run first.
 	protected.GET("/audiobooks/:id/alternative-titles", s.perm(auth.PermLibraryView), gone(""))

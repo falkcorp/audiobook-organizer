@@ -10,6 +10,7 @@ package abs
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"testing"
 )
 
@@ -40,10 +41,10 @@ func TestSearchCacheKey_VariesByLimit(t *testing.T) {
 	// Without the limit in the key, whichever caller arrived first would have
 	// its document replayed to a caller asking for a different size, for the
 	// whole 2-minute TTL.
-	if searchCacheKey("lib", "dune", 12) == searchCacheKey("lib", "dune", 25) {
+	if searchCacheKey("lib", audience.Everything, "dune", 12) == searchCacheKey("lib", audience.Everything, "dune", 25) {
 		t.Fatal("cache key ignores the limit; two different requests would share one document")
 	}
-	if searchCacheKey("lib", "Dune ", 12) != searchCacheKey("lib", "dune", 12) {
+	if searchCacheKey("lib", audience.Everything, "Dune ", 12) != searchCacheKey("lib", audience.Everything, "dune", 12) {
 		t.Fatal("cache key stopped folding case/space; that fold is deliberate")
 	}
 }

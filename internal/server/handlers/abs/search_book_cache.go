@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sort"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
@@ -29,8 +30,12 @@ func (h *Handler) searchGeneration() uint64 {
 // search applies to the query: lowercase, '_' to space, space runs collapsed,
 // ends NOT trimmed. "_foo" and "foo" match different books (the first needs
 // a space before "foo"), so they must not share an entry.
-func absBookSearchKey(query string) string {
-	return "abs\x00" + database.SearchQueryKey(query)
+//
+// The audience is part of the key: each audience's entry ranks only the books
+// it may see (internal/audience), so the owner's list is never served to anyone
+// else.
+func absBookSearchKey(aud audience.Audience, query string) string {
+	return "abs\x00" + aud.String() + "\x00" + database.SearchQueryKey(query)
 }
 
 // absLookup is what an ABS search accepts from the result cache. ABS clients
@@ -52,16 +57,16 @@ func (h *Handler) absLookup() searchcache.LookupOptions {
 //
 // complete=false keeps the document out of the document cache: a stale list,
 // a page with unreadable rows skipped, or the direct fallback.
-func (h *Handler) searchBookHits(ctx context.Context, query string, limit int) (books []database.Book, complete bool, gen uint64, err error) {
+func (h *Handler) searchBookHits(ctx context.Context, aud audience.Audience, query string, limit int) (books []database.Book, complete bool, gen uint64, err error) {
 	direct := func() ([]database.Book, bool, uint64, error) {
-		b, err := h.library.SearchBooksFiltered(query, limit, 0, absItemFilterBase())
+		b, err := h.library.SearchBooksFiltered(query, limit, 0, absItemFilterBase(aud))
 		return b, true, 0, err
 	}
 	if h.bookSearch == nil {
 		return direct()
 	}
-	ev := &absBookSearchEvaluator{lib: h.library, query: query}
-	res, err := h.bookSearch.Lookup(ctx, absBookSearchKey(query), ev, h.absLookup())
+	ev := &absBookSearchEvaluator{lib: h.library, query: query, aud: aud}
+	res, err := h.bookSearch.Lookup(ctx, absBookSearchKey(aud, query), ev, h.absLookup())
 	if errors.Is(err, searchcache.ErrBusy) {
 		// The build queue is full: answer this request the way it was
 		// answered before the cache, at its own limit.
@@ -100,10 +105,11 @@ func (h *Handler) searchBookHits(ctx context.Context, query string, limit int) (
 type absBookSearchEvaluator struct {
 	lib   LibraryStore
 	query string
+	aud   audience.Audience
 }
 
 func (e *absBookSearchEvaluator) Build(ctx context.Context, progress func(int)) ([]string, error) {
-	ids, err := e.lib.SearchBookIDsFiltered(e.query, 0, 0, absItemFilterBase())
+	ids, err := e.lib.SearchBookIDsFiltered(e.query, 0, 0, absItemFilterBase(e.aud))
 	if err == nil {
 		progress(len(ids))
 	}
@@ -111,7 +117,7 @@ func (e *absBookSearchEvaluator) Build(ctx context.Context, progress func(int)) 
 }
 
 func (e *absBookSearchEvaluator) Match(ctx context.Context, ids []string) ([]string, bool, error) {
-	ranks, err := e.lib.SearchBookRanksFiltered(e.query, ids, absItemFilterBase())
+	ranks, err := e.lib.SearchBookRanksFiltered(e.query, ids, absItemFilterBase(e.aud))
 	if err != nil {
 		return nil, false, err
 	}
@@ -125,7 +131,7 @@ func (e *absBookSearchEvaluator) Match(ctx context.Context, ids []string) ([]str
 
 // Less compares the two books' SubstringSearchRank: two point lookups.
 func (e *absBookSearchEvaluator) Less(ctx context.Context, a, b string) (bool, error) {
-	ranks, err := e.lib.SearchBookRanksFiltered(e.query, []string{a, b}, absItemFilterBase())
+	ranks, err := e.lib.SearchBookRanksFiltered(e.query, []string{a, b}, absItemFilterBase(e.aud))
 	if err != nil {
 		return false, err
 	}
