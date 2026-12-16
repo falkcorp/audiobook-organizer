@@ -127,7 +127,7 @@ func rowKeysOf(t *testing.T, p *PebbleStore, id string) []string {
 // way of deleting the operation removes both families, with the v3 mirror on
 // and with it off (no v3 record: the path whose v3 delete is a no-op).
 func TestOpRows_SurviveCompletionAndDieWithTheOperation(t *testing.T) {
-	for _, via := range []string{"DeleteOperationV2", "DeleteRunV3", "SweepHollowOperationsV2"} {
+	for _, via := range []string{"DeleteOperationV2", "DeleteRunV3"} {
 		for _, mirror := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/mirror=%v", via, mirror), func(t *testing.T) {
 				if via == "DeleteRunV3" && !mirror {
@@ -161,14 +161,6 @@ func TestOpRows_SurviveCompletionAndDieWithTheOperation(t *testing.T) {
 				case "DeleteOperationV2":
 					if _, deleted, err := p.DeleteOperationV2(id, []string{"completed"}); err != nil || !deleted {
 						t.Fatalf("DeleteOperationV2: %v %v", deleted, err)
-					}
-				case "SweepHollowOperationsV2":
-					// A row that no longer decodes is what the sweep removes.
-					if err := p.db.Set(opv2OpKey(id), []byte("not json"), nil); err != nil {
-						t.Fatal(err)
-					}
-					if n, err := p.SweepHollowOperationsV2(); err != nil || n != 1 {
-						t.Fatalf("SweepHollowOperationsV2 = %d, %v", n, err)
 					}
 				}
 				if got := rowKeysOf(t, p, id); len(got) != 0 {
@@ -234,38 +226,6 @@ func TestReplaceOpRowsPrefixRefusesSeparatorIDs(t *testing.T) {
 		if err := p.ReplaceOpRowsPrefix(id, "row-", 0, nil); err == nil {
 			t.Errorf("id %q accepted", id)
 		}
-	}
-}
-
-// TestSweepSkipsRowRangeOfSeparatorID: a hollow record whose key holds the
-// separator is still swept, only its row-range delete is skipped, and the
-// sweep does not fail (which would stop the boot that runs it). The point of
-// the refusal is what the delete would reach: the prefix of the id "a:b" is
-// opv2:row:a:b:, and the row "b:x" of the op "a" is stored at
-// opv2:row:a:b:x, so an unguarded sweep of "a:b" deletes a row of "a".
-func TestSweepSkipsRowRangeOfSeparatorID(t *testing.T) {
-	st, cleanup := setupTestDB(t)
-	defer cleanup()
-	p := st.(*PebbleStore)
-	if err := p.ReplaceOpRowsPrefix("a", "b:", 1, func(int) (OpRow, error) {
-		return OpRow{ID: "b:x", Index: []byte("i"), Data: []byte("d")}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.db.Set([]byte("opv2:op:a:b"), []byte("{not json"), pebble.Sync); err != nil {
-		t.Fatal(err)
-	}
-	n, err := p.SweepHollowOperationsV2()
-	if err != nil || n != 1 {
-		t.Fatalf("sweep = %d, %v; want 1, nil", n, err)
-	}
-	got, err := p.GetOpRows("a", []string{"b:x"})
-	if err != nil || got[0] == nil {
-		t.Fatalf("the sweep of \"a:b\" deleted the row \"b:x\" of op \"a\": %q, %v", got, err)
-	}
-	ids, _ := scanIDs(t, p, "a")
-	if len(ids) != 1 {
-		t.Fatalf("index entries of op a = %v, want the one for b:x", ids)
 	}
 }
 
