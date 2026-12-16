@@ -1,7 +1,7 @@
 // file: core/web/packages/shell/src/testing/FakeRealtime.ts
 // guid: 4f8c2a91-7d36-4e05-b1a9-3c6e0d8f2b57
 
-import type { CloseReason, RealtimeListener, RealtimeSource, ResetReason } from '../contracts';
+import type { CloseReason, RealtimeListener, RealtimeSource, ResetReason, StreamState } from '../contracts';
 
 /**
  * A RealtimeSource a test drives by hand (07 §7.4.4). The control vocabulary
@@ -42,5 +42,9 @@ export class FakeRealtime implements RealtimeSource {
   /** A transport error, not a control frame. */
   fail(status?: number): void {
     for (const l of [...this.listeners]) l.onError?.(status);
+  }
+  /** The stream's link state: `reconnecting` (it dropped) or `open` (the server accepted it). */
+  connection(state: StreamState): void {
+    for (const l of [...this.listeners]) l.onConnection?.(state);
   }
 }

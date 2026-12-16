@@ -1,13 +1,14 @@
 // file: core/web/packages/shell/src/app/routes.tsx
 // guid: 3c7a0e58-9b26-4f41-a6d3-8e2f5b1c0d79
 
-import { useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { Outlet, useNavigate, type RouteObject } from 'react-router';
 import { DataState } from '@mediacore/ui-kit';
 import { AuthProvider, InvitePage, LoginPage, ModulesHintsContext, RequireAuth, SetupPage, TempLoginPage, useAuth, useGrants } from '../auth';
 import { RealtimeProvider } from '../realtime';
 import type { RealtimeSource } from '../contracts';
 import type { ModuleManifest, ModuleUI, RouteContribution } from '../types';
+import { ConnectionFeedContext, createConnectionFeed } from './connectionFeed';
 import { useMountedModules, useShellContext } from './context';
 import { LazySlot } from './LazySlot';
 import { ModulesGate } from './ModulesGate';
@@ -28,17 +29,38 @@ function shellPage(name: keyof ShellPages): Pick<RouteObject, 'lazy'> {
 /** A source that never connects: the realtime provider of a signed-out tab. */
 const INERT_SOURCE: RealtimeSource = { subscribe: () => () => {}, setTopics() {}, start() {}, stop() {} };
 
-/** Opens the realtime stream only for a signed-in user (the stream needs a session). */
+/**
+ * Opens the realtime stream only for a signed-in user (the stream needs a session), and
+ * publishes its link state to the top bar's connection chip (ConnectionFeedContext).
+ */
 function SessionRealtime({ source, children }: { source: RealtimeSource; children: ReactNode }) {
   const auth = useAuth();
+  const [feed] = useState(createConnectionFeed);
+  const live = auth.status === 'authenticated';
+  // A signed-out tab has no stream to lose: the chip goes back to its quiet state.
+  useEffect(() => {
+    if (!live) feed.set('open');
+  }, [live, feed]);
   return (
-    <RealtimeProvider key={auth.status === 'authenticated' ? 'live' : 'inert'} source={auth.status === 'authenticated' ? source : INERT_SOURCE}>
-      {children}
-    </RealtimeProvider>
+    <ConnectionFeedContext.Provider value={feed}>
+      {/* No key: swapping the source restarts the stream in RealtimeProvider's effect. A key here
+          remounted every page when the session resolved, so a signed-in visitor's invite or
+          temp-login page lost the token it had already taken out of the address bar. */}
+      <RealtimeProvider source={live ? source : INERT_SOURCE} onConnection={feed.set}>
+        {children}
+      </RealtimeProvider>
+    </ConnectionFeedContext.Provider>
   );
 }
 
-/** Module-wide providers, outermost first in module ID order (07 §7.4.2). */
+/**
+ * Module-wide providers, outermost first in module ID order (07 §7.4.2), around the
+ * signed-in routes only. Which providers there are changes when the intersection
+ * loads, and a new provider remounts everything inside it: around the sign-in pages
+ * that remounted /invite and /login/temp at the moment they signed the visitor in,
+ * dropping the token they had already taken out of the address bar and the
+ * invite page's once-only result (a module's inviteAccepted content).
+ */
 function ModuleProviders({ children }: { children: ReactNode }) {
   const { modules } = useMountedModules();
   const providers = useMemo(
@@ -51,8 +73,8 @@ function ModuleProviders({ children }: { children: ReactNode }) {
 /**
  * The root route element: the providers that navigate or read the location
  * sit inside the data router (AuthProvider sends a signed-out session to
- * /login), then the realtime stream, the intersection and the module
- * providers. Everything that needs neither (client, theme, toasts, tasks) is
+ * /login), then the realtime stream and the intersection; the module
+ * providers wrap the signed-in routes below it (ModuleProviders). Everything that needs neither (client, theme, toasts, tasks) is
  * outside the router (createShell).
  */
 export function ShellFrame({ realtime }: { realtime: RealtimeSource }) {
@@ -63,11 +85,9 @@ export function ShellFrame({ realtime }: { realtime: RealtimeSource }) {
       <ModulesHintsContext.Provider value={registry}>
         <SessionRealtime source={realtime}>
           <ModulesGate>
-            <ModuleProviders>
-              {/* Above every route, the sign-in pages included: a stale tab learns it at /login too. */}
-              <StaleBuildBanner />
-              <Outlet />
-            </ModuleProviders>
+            {/* Above every route, the sign-in pages included: a stale tab learns it at /login too. */}
+            <StaleBuildBanner />
+            <Outlet />
           </ModulesGate>
         </SessionRealtime>
       </ModulesHintsContext.Provider>
@@ -118,11 +138,26 @@ export function shellRouteObjects(registry: readonly ModuleUI[], realtime: Realt
         { path: '/login/temp', element: <TempLoginPage /> },
         { path: '/setup', element: <SetupPage /> },
         { path: '/invite', element: <InvitePage /> },
-        ...(barePages.length > 0 ? [{ element: <RequireAuth><Outlet /></RequireAuth>, children: barePages }] : []),
+        ...(barePages.length > 0
+          ? [
+              {
+                element: (
+                  <RequireAuth>
+                    <ModuleProviders>
+                      <Outlet />
+                    </ModuleProviders>
+                  </RequireAuth>
+                ),
+                children: barePages,
+              },
+            ]
+          : []),
         {
           element: (
             <RequireAuth>
-              <ShellLayout />
+              <ModuleProviders>
+                <ShellLayout />
+              </ModuleProviders>
             </RequireAuth>
           ),
           children: [

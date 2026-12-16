@@ -32,6 +32,7 @@ import PeopleIcon from '@mui/icons-material/People';
 import WavesIcon from '@mui/icons-material/Waves';
 import { Typography } from '@mui/material';
 import { defineModule } from '@mediacore/shell';
+import { booksThemeExtend } from '../../theme';
 import type { Lazy } from '@mediacore/shell';
 import { BooksBanners } from './layout/banners';
 import { useReviewCount } from './layout/useReviewCount';
@@ -78,6 +79,9 @@ const libraryOf =
   };
 
 export const booksModule = defineModule(booksManifest, {
+  // The theme the books pages need on top of the shell's (signal palette, Drawer/Menu exit fixes).
+  themeExtend: booksThemeExtend,
+
   routes: [
     { id: 'library', path: 'library', lazy: libraryOf('standard'), title: 'Library' },
     { id: 'fingerprints', path: 'fingerprints', lazy: libraryOf('fingerprints'), title: 'Fingerprints' },

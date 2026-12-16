@@ -51,7 +51,7 @@ test.describe('Authentication Flow', () => {
     await page.goto(paths.dashboard);
     await expect(page).toHaveURL(urlEndsWith(paths.login));
     await expect(
-      page.getByRole('heading', { name: 'Login' })
+      page.getByRole('heading', { name: 'Sign in' })
     ).toBeVisible();
   });
 
@@ -64,21 +64,26 @@ test.describe('Authentication Flow', () => {
       },
     });
 
+    // The shell sends a server with no user to its setup page (SetupPage.tsx): step 1
+    // takes the bootstrap token (empty here; the mock asks for none), step 2 the account.
+    // Setup opens no session, so the page then signs in with the same credentials.
     await page.goto(paths.login);
+    await expect(page).toHaveURL(urlEndsWith(paths.setup));
+    await expect(page.getByRole('heading', { name: 'Set up' })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue' }).click();
     await expect(
-      page.getByRole('heading', { name: 'Create Admin Account' })
+      page.getByRole('heading', { name: 'Create the administrator' })
     ).toBeVisible();
 
     await page.getByLabel('Username').fill('first-admin');
     await page.getByLabel('Email (optional)').fill('admin@example.com');
-    await page.getByLabel('Password').fill('very-strong-password');
-    await page.getByRole('button', { name: 'Create And Login' }).click();
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('very-strong-password');
+    await page.getByRole('textbox', { name: 'Confirm password' }).fill('very-strong-password');
+    await page.getByRole('button', { name: 'Create account' }).click();
 
     await expect(page).toHaveURL(urlEndsWith(paths.dashboard));
-    // The logout control moved into UserMenu: the header now shows a Chip
-    // labelled with the username (UserMenu.tsx:134-146) that opens a menu whose
-    // Logout entry is a MenuItem, not a labelled button. Assert the same thing
-    // the old locator stood for — the user is signed in and can sign out.
+    // The shell's user menu (UserMenuFrame.tsx): a Chip labelled with the username
+    // opens a menu whose Logout entry is a MenuItem.
     const userChip = page.getByRole('button', { name: 'first-admin' });
     await expect(userChip).toBeVisible();
     await userChip.click();
@@ -101,11 +106,11 @@ test.describe('Authentication Flow', () => {
     await page.goto(paths.login);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('wrong-password');
-    await page.getByRole('button', { name: 'Login' }).click();
+    await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByText('invalid credentials')).toBeVisible();
 
     await page.getByLabel('Password').fill('secretpass123');
-    await page.getByRole('button', { name: 'Login' }).click();
+    await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page).toHaveURL(urlEndsWith(paths.dashboard));
   });
 });
@@ -146,14 +151,13 @@ test.describe('Authentication — Real Server Smoke', () => {
     const bootstrapToken = readFileSync(BOOTSTRAP_TOKEN_FILE, 'utf8').trim();
 
     await page.goto(paths.login);
-    await expect(
-      page.getByRole('heading', { name: 'Create Admin Account' })
-    ).toBeVisible({ timeout: 10000 });
-
+    await expect(page).toHaveURL(urlEndsWith(paths.setup), { timeout: 10000 });
+    await page.getByLabel('Bootstrap token').fill(bootstrapToken);
+    await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByLabel('Username').fill('e2e-smoke-admin');
-    await page.getByLabel(/Bootstrap token/).fill(bootstrapToken);
-    await page.getByLabel('Password').fill('e2e-smoke-pass-9');
-    await page.getByRole('button', { name: 'Create And Login' }).click();
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('e2e-smoke-pass-9');
+    await page.getByRole('textbox', { name: 'Confirm password' }).fill('e2e-smoke-pass-9');
+    await page.getByRole('button', { name: 'Create account' }).click();
 
     // Real session cookie must be set — the redirect only works with a valid cookie.
     await expect(page).toHaveURL(urlEndsWith(paths.dashboard), { timeout: 10000 });

@@ -18,6 +18,7 @@ import { UserMenu } from '../layout/UserMenu';
 import { buildGoTable, buildNav } from '../nav/navModel';
 import { toSidebarItems } from '../nav/sidebarItems';
 import type { Lazy, Permission } from '../types';
+import { useConnectionFeed } from './connectionFeed';
 import { useMountedModules, useShellContext } from './context';
 import { LazySlot } from './LazySlot';
 import { ShellErrorBoundary } from './ShellErrorBoundary';
@@ -45,6 +46,7 @@ export function ShellLayout() {
   const { modules } = useMountedModules();
   const navigate = useNavigate();
   const grants = useGrants();
+  const connection = useConnectionFeed();
   const items = useMemo(() => buildNav(modules, grants), [modules, grants]);
   const goTable = useMemo(() => buildGoTable(items).map((e) => ({ key: e.key, run: () => navigate(e.href) })), [items, navigate]);
   useKeyboardShortcuts(goTable);
@@ -72,6 +74,7 @@ export function ShellLayout() {
             drawerWidth={drawerWidth}
             title={displayName}
             onTitleClick={() => navigate('/')}
+            connection={connection}
             actions={topBar.map((t) => (
               <LazySlot key={`${t.moduleId}.${t.id}`} load={t.lazy} label={`${t.moduleId} ${t.id}`} />
             ))}

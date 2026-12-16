@@ -47,6 +47,7 @@ test.describe('paths: the shell-era addresses (F9-03)', () => {
     expect(paths.home).toBe('/');
     expect(paths.dashboard).toBe('/');
     expect(paths.login).toBe('/login');
+    expect(paths.setup).toBe('/setup');
     expect(paths.library).toBe('/books/library');
     expect(paths.settings).toBe('/settings');
     expect(paths.diagnostics).toBe('/system');
@@ -106,6 +107,7 @@ test.describe('paths: the shell-era addresses (F9-03)', () => {
     const shared = {
       dashboard: pagePaths.dashboard,
       login: pagePaths.login,
+      setup: pagePaths.setup,
       tempLogin: pagePaths.tempLogin,
       invite: pagePaths.invite,
       settings: pagePaths.settings,

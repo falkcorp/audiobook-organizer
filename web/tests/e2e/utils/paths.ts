@@ -23,6 +23,8 @@ export const paths = {
   // ABO's Dashboard is the shell's Home.
   dashboard: '/',
   login: '/login',
+  // The shell's first-run page: creates the first administrator while no user exists.
+  setup: '/setup',
   library: `${BOOKS_BASE}/library`,
   settings: '/settings',
   // ABO's Diagnostics page is widgets on the shell's System page.

@@ -6,7 +6,7 @@
 // BroadcastChannel network. They are test doubles only (no timers of their own;
 // delivery is by microtask, or held back by FakeBroadcastNetwork.hold).
 
-import type { CloseReason, RealtimeEvent, RealtimeListener, ResetReason } from '../contracts';
+import type { CloseReason, RealtimeEvent, RealtimeListener, ResetReason, StreamState } from '../contracts';
 import type { DocumentTarget, PageTarget } from './client';
 
 /** A RealtimeListener that writes down everything it is told. */
@@ -15,13 +15,15 @@ export function recordingListener() {
   const resets: ResetReason[] = [];
   const closed: CloseReason[] = [];
   const errors: (number | undefined)[] = [];
+  const links: StreamState[] = [];
   const listener: RealtimeListener = {
     onEvent: (e) => void events.push(e),
     onReset: (r) => void resets.push(r),
     onClosed: (r) => void closed.push(r),
     onError: (s) => void errors.push(s),
+    onConnection: (state) => void links.push(state),
   };
-  return { listener, events, resets, closed, errors };
+  return { listener, events, resets, closed, errors, links };
 }
 
 // fetch --------------------------------------------------------------------

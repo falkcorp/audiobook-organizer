@@ -13,7 +13,7 @@ test.describe('Core Functionality', () => {
     // Dashboard loads
     await page.goto(paths.home);
     await page.waitForLoadState('domcontentloaded');
-    await expect(page.getByText('Audiobook Organizer')).toBeVisible();
+    await expect(page.getByRole('banner').getByText('Audiobook Organizer')).toBeVisible();
   });
 
   test('app initializes without errors', async ({ page }) => {
