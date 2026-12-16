@@ -8,8 +8,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 249
-	slogRatchetCallCeiling = 1383
+	slogRatchetFileCeiling = 240
+	slogRatchetCallCeiling = 1289
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -74,7 +74,7 @@ var slogRatchet = map[string]int{
 	"internal/dedup/collectors_acoustid.go":                      10,
 	"internal/dedup/collectors_metadata.go":                      3,
 	"internal/dedup/engine.go":                                   35,
-	"internal/dedup/lifecycle.go":                                11,
+	"internal/dedup/lifecycle.go":                                8,
 	"internal/dedup/merge_journaled.go":                          1,
 	"internal/deluge/discovery.go":                               4,
 	"internal/deluge/integration.go":                             5,
@@ -162,7 +162,6 @@ var slogRatchet = map[string]int{
 	"internal/plugins/acoustid/backfill.go":                      6,
 	"internal/plugins/acoustid/register.go":                      1,
 	"internal/plugins/dedup/emb_reencode.go":                     1,
-	"internal/plugins/dedup/register.go":                         1,
 	"internal/plugins/dedup/rescore_op.go":                       1,
 	"internal/plugins/deluge/register.go":                        1,
 	"internal/plugins/maintenance/itunes_playlist_import.go":     4,
@@ -237,11 +236,10 @@ var slogRatchet = map[string]int{
 	"internal/server/plugins_init.go":                            1,
 	"internal/server/provider_throttle_wire.go":                  3,
 	"internal/server/quarantine_known_bad.go":                    3,
-	"internal/server/registry_wire.go":                           7,
 	"internal/server/search_coverage.go":                         10,
 	"internal/server/search_reconciler.go":                       1,
 	"internal/server/series_rename_ops.go":                       1,
-	"internal/server/server.go":                                  16,
+	"internal/server/server.go":                                  9,
 	"internal/server/server_helpers.go":                          3,
 	"internal/server/server_lifecycle.go":                        35,
 	"internal/server/server_maintenance_deps.go":                 8,
