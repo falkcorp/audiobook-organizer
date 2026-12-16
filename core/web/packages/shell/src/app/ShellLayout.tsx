@@ -21,6 +21,7 @@ import type { Lazy, Permission } from '../types';
 import { useMountedModules, useShellContext } from './context';
 import { LazySlot } from './LazySlot';
 import { ShellErrorBoundary } from './ShellErrorBoundary';
+import { SetupGate } from './setupWizard';
 
 /** The shell's own sidebar entries; Users and System need core:admin. */
 const SHELL_ENTRIES: readonly { item: SidebarItem; permission?: Permission }[] = [
@@ -37,7 +38,7 @@ type Slot = { id: string; lazy: Lazy; permission?: string; order?: number; modul
  * The signed-in frame (07 §7.4.2): MainLayoutFrame over SidebarFrame with the
  * shell's entries then the modules' nav (groups, match rules, badges), the top
  * bar's module items, module banners above the page, and the "g <key>"
- * shortcuts. The one layout ABO's sidebar and top bar are bound to as well.
+ * shortcuts, and the first-run setup gate. The one layout ABO's sidebar and top bar are bound to as well.
  */
 export function ShellLayout() {
   const { displayName } = useShellContext();
@@ -61,31 +62,34 @@ export function ShellLayout() {
   const topBar = collect((m) => m.topBarItems);
 
   return (
-    <MainLayoutFrame
-      navItems={navItems}
-      topBar={({ onMenuClick, drawerWidth }) => (
-        <TopBarFrame
-          onMenuClick={onMenuClick}
-          drawerWidth={drawerWidth}
-          title={displayName}
-          onTitleClick={() => navigate('/')}
-          actions={topBar.map((t) => (
-            <LazySlot key={`${t.moduleId}.${t.id}`} load={t.lazy} label={`${t.moduleId} ${t.id}`} />
-          ))}
-          account={<UserMenu />}
-        />
-      )}
-      banners={
-        <Box data-testid="shell-layout-banners">
-          {banners.map((b) => (
-            <LazySlot key={`${b.moduleId}.${b.id}`} load={b.lazy} label={`${b.moduleId} banner ${b.id}`} />
-          ))}
-        </Box>
-      }
-    >
-      <ShellErrorBoundary label="This page">
-        <Outlet />
-      </ShellErrorBoundary>
-    </MainLayoutFrame>
+    <>
+      <SetupGate />
+      <MainLayoutFrame
+        navItems={navItems}
+        topBar={({ onMenuClick, drawerWidth }) => (
+          <TopBarFrame
+            onMenuClick={onMenuClick}
+            drawerWidth={drawerWidth}
+            title={displayName}
+            onTitleClick={() => navigate('/')}
+            actions={topBar.map((t) => (
+              <LazySlot key={`${t.moduleId}.${t.id}`} load={t.lazy} label={`${t.moduleId} ${t.id}`} />
+            ))}
+            account={<UserMenu />}
+          />
+        )}
+        banners={
+          <Box data-testid="shell-layout-banners">
+            {banners.map((b) => (
+              <LazySlot key={`${b.moduleId}.${b.id}`} load={b.lazy} label={`${b.moduleId} banner ${b.id}`} />
+            ))}
+          </Box>
+        }
+      >
+        <ShellErrorBoundary label="This page">
+          <Outlet />
+        </ShellErrorBoundary>
+      </MainLayoutFrame>
+    </>
   );
 }

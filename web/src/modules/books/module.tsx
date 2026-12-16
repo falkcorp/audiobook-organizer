@@ -21,6 +21,7 @@
 // - Page links inside the pages, widgets and LibrarySearch come from lib/pagePaths.ts, whose
 //   BOOKS_BASE is still '': F9-03 sets it to '/books' when it mounts this module.
 
+import { BooksAppProviders } from './BooksAppProviders';
 import type { ComponentType } from 'react';
 import BookmarksIcon from '@mui/icons-material/Bookmarks';
 import CollectionsBookmarkIcon from '@mui/icons-material/CollectionsBookmark';
@@ -232,4 +233,5 @@ export const booksModule = defineModule(booksManifest, {
     ],
   },
   taskKinds: booksTaskKinds,
+  providers: [BooksAppProviders],
 });

@@ -1,9 +1,9 @@
 // file: web/src/App.tsx
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-import { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
+import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { STORAGE_KEYS } from './lib/storageKeys';
 import { Routes, Route, Navigate, useLocation } from 'react-router';
-import { Box, Backdrop, CircularProgress, Typography, Stack } from '@mui/material';
+import { Box, CircularProgress } from '@mui/material';
 import { MainLayout } from './components/layout/MainLayout';
 import { WelcomeWizard } from './components/wizard/WelcomeWizard';
 import { booksSetup } from './modules/books/pages/booksSetup';
@@ -17,12 +17,11 @@ import { TempLogin } from './pages/TempLogin';
 import { NotFound } from './pages/NotFound';
 import { ABS_REDIRECTS } from './utils/absRedirects';
 import { isMobilePath } from './mobile/paths';
-import { useServerShutdown } from './services/coreEvents';
+import { ServerShutdown } from './components/ServerShutdown';
 import { useAuth } from './contexts/AuthContext';
 import { useOperationsStore } from './stores/useOperationsStore';
 import { useReviewStore } from './stores/useReviewStore';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
-import { apiFetch, isAuthRedirectError } from './utils/apiFetch';
 import { pagePaths, LEGACY_DEDUP_PATHS } from './lib/pagePaths';
 
 // Lazy-loaded pages (code-split for smaller initial bundle)
@@ -71,28 +70,14 @@ const ReviewWorkspace = lazy(() =>
 // chunk, rendered outside MainLayout.
 const MobileApp = lazy(() => import('./mobile/MobileApp'));
 
-/**
- * Tells App when the server announces it is going down (core.stream.closed.v1 with
- * reason "shutdown"). It is a component, not a hook call in App, because it must mount
- * only once a session exists: it holds the shared stream open, and the stream is
- * authenticated, so on the login page it would be refused in a loop. It renders nothing.
- */
-function ServerShutdownWatcher({ onShutdown }: { onShutdown: () => void }) {
-  useServerShutdown(onShutdown);
-  return null;
-}
-
 function App() {
   const auth = useAuth();
   const location = useLocation();
   const [showWizard, setShowWizard] = useState(false);
   const [wizardCheckComplete, setWizardCheckComplete] = useState(false);
-  const [serverShutdown, setServerShutdown] = useState(false);
-  const [reconnectAttempts, setReconnectAttempts] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const handleShowShortcuts = useCallback(() => setShortcutsOpen(true), []);
-  const handleServerShutdown = useCallback(() => setServerShutdown(true), []);
   useKeyboardShortcuts({ onShowHelp: handleShowShortcuts });
 
   useEffect(() => {
@@ -155,51 +140,6 @@ function App() {
     return () => review.stopPolling();
   }, [auth.initialized, auth.isAuthenticated, auth.requiresAuth]);
 
-  // Reconnect attempts when server is down
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const isUnmountedRef = useRef(false);
-
-  useEffect(() => {
-    return () => {
-      isUnmountedRef.current = true;
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!serverShutdown) return;
-
-    if (intervalRef.current) clearInterval(intervalRef.current);
-    intervalRef.current = setInterval(async () => {
-      if (isUnmountedRef.current) return;
-      try {
-        const response = await apiFetch('/health');
-        if (response.ok) {
-          // Server is back, reload the page
-          window.location.reload();
-        }
-      } catch (e) {
-        if (isAuthRedirectError(e)) {
-          // The server is up, but the Cloudflare Access session expired while
-          // it was restarting, so every request is bounced to the login page.
-          // Counting this as "still down" would strand the user behind the
-          // reconnect overlay forever; a full reload hands the browser to the
-          // identity provider's sign-in page.
-          window.location.reload();
-          return;
-        }
-        // Server still down, increment attempts
-        if (!isUnmountedRef.current) {
-          setReconnectAttempts((prev) => prev + 1);
-        }
-      }
-    }, 5000); // Try every 5 seconds
-
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [serverShutdown]);
-
   const handleWizardComplete = () => {
     setShowWizard(false);
     // Force a full reload so dashboard fetches fresh data after setup
@@ -233,36 +173,8 @@ function App() {
           position, so it sits over the login page and the app alike. */}
       <StaleBuildBanner />
 
-      {/* The backdrop below waits for the server's shutdown frame. Once it has come the
-          watcher is unmounted, which lets go of the stream (the overlay's poll takes over). */}
-      {!requiresLogin && !serverShutdown && <ServerShutdownWatcher onShutdown={handleServerShutdown} />}
-
-      {/* Shutdown/Restart Overlay */}
-      <Backdrop
-        open={serverShutdown}
-        sx={(theme) => ({
-          color: '#fff',
-          zIndex: theme.zIndex.drawer + 9999,
-        })}
-      >
-        <Stack
-          spacing={3}
-          sx={{
-            alignItems: 'center',
-          }}
-        >
-          <CircularProgress color="inherit" size={60} />
-          <Typography variant="h5">Server Shutting Down</Typography>
-          <Typography variant="body1" sx={{ opacity: 0.8 }}>
-            Attempting to reconnect...
-          </Typography>
-          {reconnectAttempts > 0 && (
-            <Typography variant="caption" sx={{ opacity: 0.6 }}>
-              Attempt {reconnectAttempts}
-            </Typography>
-          )}
-        </Stack>
-      </Backdrop>
+      {/* The "Server Shutting Down" overlay and its reconnect poll. */}
+      <ServerShutdown watch={!requiresLogin} />
 
       {!requiresLogin && <WelcomeWizard open={showWizard} onComplete={handleWizardComplete} />}
 
