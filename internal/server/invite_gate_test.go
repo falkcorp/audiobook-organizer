@@ -46,7 +46,7 @@ func newInviteLimitHarness(t *testing.T, localPeer bool) *inviteLimitHarness {
 	gin.SetMode(gin.TestMode)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	limits := newInviteRateLimits(ctx, time.Now)
+	limits := newInviteRateLimits(func(l *servermiddleware.IPRateLimiter) { l.Start(ctx) }, time.Now)
 	limits.isLocalPeer = func(string) bool { return localPeer }
 
 	r := gin.New()

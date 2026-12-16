@@ -53,6 +53,7 @@ import (
 	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	diagflight "github.com/falkcorp/mediacore/health"
@@ -524,8 +525,13 @@ type Server struct {
 	// fpWorkerHub is the remote fingerprint worker lease manager; nil when
 	// the acoustid plugin is absent. See wire_fpworker_routes.go.
 	fpWorkerHub fpworker.Hub
-	// ollamaDaemon starts/stops the Ollama binary on demand.
-	ollamaDaemon *tools.OllamaDaemon
+	// ollamaDaemon starts/stops the Ollama binary on demand. Nil until
+	// StartHook resolves the binary (resolveTools), and nil after it when the
+	// tool is disabled or not found.
+	ollamaDaemon atomic.Pointer[tools.OllamaDaemon]
+	// sweepers are the rate limiters the routes built, whose idle sweepers
+	// StartHook starts on bgCtx: NewServer starts no goroutine (06 §6.4.1).
+	sweepers []*servermiddleware.IPRateLimiter
 	// embedQueue debounces re-embedding requests.
 	embedQueue *tools.EmbedQueue
 	// hnswPersistDir is the directory where HNSW snapshots are saved/loaded.
@@ -1274,9 +1280,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	}
 
 	// --- Managed tool lifecycle ---
-	// Wire ToolRegistry, OllamaDaemon, EmbedQueue, and HNSW persist dir.
-	// This block runs after adoptServices so server.embedClient
-	// is already populated.
+	// Wire ToolRegistry, EmbedQueue, and HNSW persist dir. This block runs
+	// after adoptServices so server.embedClient is already populated. The
+	// binaries (fpcalc, the Ollama daemon) are looked up on disk by
+	// StartHook (resolveTools): NewServer touches no file (06 §6.4.1).
 	{
 		toolsCfg := &config.AppConfig.Tools
 		server.toolRegistry = tools.NewToolRegistry(toolsCfg)
@@ -1292,24 +1299,6 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		// resolve it (system mode, PATH) for fingerprint.ResolveWindowTools,
 		// and lists it in /tools status alongside fpcalc.
 		server.toolRegistry.Register(tools.ToolDef{Name: "ffmpeg"})
-
-		// Wire fingerprint package so fpcalc resolves via the registry.
-		if fpcalcPath, err := server.toolRegistry.Resolve("fpcalc"); err == nil {
-			fingerprint.SetResolvedFpcalcPath(fpcalcPath)
-		} else {
-			slog.Info("fpcalc: not available via registry, fingerprinting disabled", "reason", err)
-		}
-
-		// Wire Ollama daemon (only when mode is not disabled).
-		if toolsCfg.Ollama.Mode != tools.ToolModeDisabled {
-			if ollamaBin, err := server.toolRegistry.Resolve("ollama"); err == nil {
-				server.ollamaDaemon = tools.NewOllamaDaemon(tools.OllamaDaemonConfig{
-					BinPath: ollamaBin,
-					PIDFile: toolsCfg.ManagedDir + "/ollama.pid",
-					Port:    11434,
-				})
-			}
-		}
 
 		// Wire embed queue with debounce drain.
 		server.embedQueue = tools.NewEmbedQueue(tools.EmbedQueueConfig{
@@ -1519,14 +1508,49 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	return server, nil
 }
 
+// resolveTools looks the managed binaries up on disk, once, at the start
+// (StartHook), never in NewServer, which touches no file (06 §6.4.1): fpcalc
+// for the fingerprint package, and the Ollama binary the daemon runs (only
+// when its mode is not disabled). A tool that is not found leaves its feature
+// off, as before.
+func (s *Server) resolveTools() {
+	if s.toolRegistry == nil {
+		return
+	}
+	if fpcalcPath, err := s.toolRegistry.Resolve("fpcalc"); err == nil {
+		fingerprint.SetResolvedFpcalcPath(fpcalcPath)
+	} else {
+		slog.Info("fpcalc: not available via registry, fingerprinting disabled", "reason", err)
+	}
+	toolsCfg := &config.AppConfig.Tools
+	if toolsCfg.Ollama.Mode == tools.ToolModeDisabled {
+		return
+	}
+	if ollamaBin, err := s.toolRegistry.Resolve("ollama"); err == nil {
+		s.ollamaDaemon.Store(tools.NewOllamaDaemon(tools.OllamaDaemonConfig{
+			BinPath: ollamaBin,
+			PIDFile: toolsCfg.ManagedDir + "/ollama.pid",
+			Port:    11434,
+		}))
+	}
+}
+
+// deferSweeper records a route's rate limiter, whose idle sweeper StartHook
+// starts on bgCtx (NewServer starts no goroutine, 06 §6.4.1). Until then an
+// idle key is reclaimed by the limiter's entry bound or refreshed on its next
+// lookup (IPRateLimiter.AllowKey).
+func (s *Server) deferSweeper(l *servermiddleware.IPRateLimiter) {
+	s.sweepers = append(s.sweepers, l)
+}
+
 // drainEmbedQueue is the EmbedQueue DrainFn: ensures Ollama is running,
 // signals the embedding backfill, then stops Ollama when idle.
 func (s *Server) drainEmbedQueue(ctx context.Context) error {
-	if s.ollamaDaemon != nil {
-		if err := s.ollamaDaemon.EnsureRunningOrAdopt(ctx); err != nil {
+	if d := s.ollamaDaemon.Load(); d != nil {
+		if err := d.EnsureRunningOrAdopt(ctx); err != nil {
 			return fmt.Errorf("drain embed queue: start ollama: %w", err)
 		}
-		defer s.ollamaDaemon.StopWhenIdle(ctx) //nolint:errcheck
+		defer d.StopWhenIdle(ctx) //nolint:errcheck
 	}
 	return nil
 }

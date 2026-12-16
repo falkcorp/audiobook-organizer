@@ -44,6 +44,10 @@ type activityMirror struct {
 	stop     chan struct{}
 	done     chan struct{}
 	stopOnce sync.Once
+	// runOnce starts the drain goroutine, on the first Record or at Stop, so
+	// building a registry (the server's constructor) starts no goroutine (06
+	// §6.4.1).
+	runOnce sync.Once
 
 	dropped atomic.Uint64
 	// lastDropWarn / lastErrWarn hold UnixNano of the last WARN of each kind,
@@ -79,14 +83,17 @@ func newActivityMirror(inner ActivityRecorder, logger *slog.Logger, size int) *a
 		stop:   make(chan struct{}),
 		done:   make(chan struct{}),
 	}
-	go m.run()
 	return m
 }
+
+// start starts the drain goroutine, once.
+func (m *activityMirror) start() { m.runOnce.Do(func() { go m.run() }) }
 
 // Record enqueues entry for the drain goroutine and returns immediately. It
 // never blocks and always returns nil: the only caller discards the error, and
 // a failure to mirror is reported by the drain goroutine, not the op.
 func (m *activityMirror) Record(entry database.ActivityEntry) error {
+	m.start()
 	select {
 	case <-m.stop:
 		// After Stop nothing drains the queue, so do not fill it.
@@ -115,6 +122,9 @@ func (m *activityMirror) Dropped() uint64 { return m.dropped.Load() }
 // bounded by the store's own busy timeout, and the drain loop checks its
 // budget between records, so the wait is finite.
 func (m *activityMirror) Stop() {
+	// A mirror that never recorded starts its drain here, which finds the
+	// queue empty and closes done.
+	m.start()
 	m.stopOnce.Do(func() { close(m.stop) })
 	slow := time.NewTimer(activityMirrorDrainBudget + 5*time.Second)
 	defer slow.Stop()

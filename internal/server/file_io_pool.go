@@ -72,6 +72,11 @@ func withRenameDecision(rename bool) fileIOJobOption {
 type FileIOPool struct {
 	ch chan fileIOJobEntry
 	wg sync.WaitGroup
+	// workers is the worker count; startWorkers starts them once, on the first
+	// queued job, so building the pool (NewServer) starts no goroutine (06
+	// §6.4.1).
+	workers      int
+	startWorkers sync.Once
 
 	// submitMu serialises submitters against Stop. Submitters hold it for
 	// reading across their whole check-and-act; Stop takes it for writing to
@@ -132,17 +137,26 @@ func lookupFileOpRecovery(opType string) (FileOpRecoveryFunc, bool) {
 	return fn, ok
 }
 
-// NewFileIOPool creates a pool with the given number of workers.
+// NewFileIOPool creates a pool with the given number of workers, which start
+// on the first queued job (start).
 func NewFileIOPool(workers int) *FileIOPool {
-	p := &FileIOPool{
+	return &FileIOPool{
 		ch:       make(chan fileIOJobEntry, 500),
 		overflow: make(chan struct{}, workers),
+		workers:  workers,
 	}
-	for i := range workers {
-		p.wg.Go(func() { p.worker(i) })
-	}
-	slog.Info("file I/O pool started with workers, buffer 500", "workers", workers)
-	return p
+}
+
+// start starts the workers, once. Callers hold submitMu for reading and have
+// read stopped as false, so Stop cannot have reached wg.Wait (the same
+// argument as the overflow path's wg.Go).
+func (p *FileIOPool) start() {
+	p.startWorkers.Do(func() {
+		for i := range p.workers {
+			p.wg.Go(func() { p.worker(i) })
+		}
+		slog.Info("file I/O pool started with workers, buffer 500", "workers", p.workers)
+	})
 }
 
 // worker drains p.ch until it is closed. It does NOT touch p.wg: the pool's
@@ -282,6 +296,7 @@ func (p *FileIOPool) tryQueue(bookID, opType string, intent metafetch.FetchInten
 	}
 	p.pending.Store(pendingKey(bookID, opType), job)
 	p.storePendingFileOp(job)
+	p.start()
 
 	select {
 	case p.ch <- fileIOJobEntry{bookID: bookID, opType: opType, fn: fn}:

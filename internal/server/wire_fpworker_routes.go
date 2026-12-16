@@ -28,7 +28,7 @@ const (
 // scoped to alone.
 func (s *Server) wireFingerprintWorkerRoutes(api *gin.RouterGroup, authMiddleware gin.HandlerFunc) {
 	limiter := servermiddleware.NewIPRateLimiter(fpWorkerRatePerMinute, fpWorkerRateBurst)
-	limiter.Start(s.bgCtx)
+	s.deferSweeper(limiter)
 	h := fpworker.New(s.fpWorkerHub, func() bool { return config.AppConfig.FingerprintRemoteWorkersEnabled })
 	h.Register(api, limiter.Middleware(), authMiddleware, s.perm(auth.PermFingerprintWorker))
 }
