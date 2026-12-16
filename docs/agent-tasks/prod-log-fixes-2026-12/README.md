@@ -5,7 +5,7 @@
 
 Task files built from the 2026-12-16 prod log inventory (thread "Inventory prod
 logs and errors"). Each is self-contained for another agent. Summary of the
-inventory: `/mnt/project-files/log-inventory/2026-12-16-prod-log-inventory.md`.
+inventory: [`INVENTORY.md`](INVENTORY.md).
 
 | Task | TODO id | Priority | Effort |
 | --- | --- | --- | --- |
