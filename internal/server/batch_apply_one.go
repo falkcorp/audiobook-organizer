@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -560,6 +561,27 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 		gateErr = nil // the owner saw this candidate on its row: the folder query is explained
 	}
 	v := evaluate(gateErr)
+	// An owner-reviewed apply of a row fetched by the book's transcribed title,
+	// whose transcription reads the candidate's series around its title
+	// ("Battlemage Farmer Book 5 Transformation" for "Transformation", #5).
+	// MainTranscriptionMatch's exact title refuses that, so the row stays
+	// identity_stale however often it is refetched (the source hash is the
+	// transcript query's), and no button on the review page could apply it:
+	// 2026-12-16, 91 of the owner's 99 picks. The owner saw this candidate, the
+	// row is proven to differ from the book in its query only
+	// (ts.ExplainsStaleIdentity, which a candidate naming another record has
+	// already cleared above), and the transcription names this record by series,
+	// volume and title (util.TitleAgreesWithSeries), with the heard author when
+	// one was heard. Then the identity question is answered and every other leg
+	// still runs. Unattended and unpinned applies are unchanged.
+	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && pin != nil && pin.IsOwnerReview() && !unseen &&
+		reviewedTranscriptExplains(ts, &cand) {
+		if lifted := evaluate(nil); lifted.Allowed || lifted.OwnerReviewOverridable() {
+			lifted.Detail = strings.TrimSpace(lifted.Detail + " (owner-reviewed: the transcription " +
+				strconv.Quote(ts.Query) + " names this candidate by series and title)")
+			v = lifted
+		}
+	}
 
 	// Any owner-review pin (row, bulk, or the hashless marker) lifts the
 	// certainty gate -- the marker short of review_only_source (below). A single-row pin is an approval that overwrites
@@ -726,6 +748,26 @@ func cachedFolderSearchExplains(svc cachedApplyReader, books bookReader, entry *
 		return false
 	}
 	return svc.CachedQueryMatchesIdentity(entry, book, authors, cur.Title)
+}
+
+// reviewedTranscriptExplains reports whether an owner-reviewed candidate is
+// the record the book's transcribed-title search names: the row was fetched
+// for that query and the current author (ts.ExplainsStaleIdentity), the
+// candidate's title agrees with the query once its series and volume are read
+// out of it (util.TitleAgreesWithSeries), and a heard author (more than three
+// characters, as MainTranscriptionMatch) agrees with the candidate's.
+func reviewedTranscriptExplains(ts applygate.TranscribedSearch, c *metafetch.MetadataCandidate) bool {
+	q := strings.TrimSpace(ts.Query)
+	if !ts.ExplainsStaleIdentity || q == "" || c == nil {
+		return false
+	}
+	if !util.TitleAgreesWithSeries(c.Title, c.Series, c.SeriesPosition, q) {
+		return false
+	}
+	if a := strings.TrimSpace(ts.Author); len(a) > 3 && !util.AuthorAgrees(c.Author, a) {
+		return false
+	}
+	return true
 }
 
 // transcribedFirstFile is the book's first present file path for
