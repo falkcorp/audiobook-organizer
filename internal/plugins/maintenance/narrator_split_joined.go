@@ -185,7 +185,6 @@ func (p *Plugin) splitJoinedNarratorsDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.split-joined-narrators",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runSplitJoinedNarrators,

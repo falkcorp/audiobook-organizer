@@ -125,7 +125,6 @@ func (s *Server) libraryAIParseDef() opsregistry.OperationDef {
 		Description:     "Parses titles, authors, series and narrators out of filenames using the configured LLM, for books the metadata extractor could not fill in.",
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
-		Isolate:         false,
 		// ResumeRequeue (it was ResumeDrop until 2026-12-07): an interrupted batch
 		// re-runs from the start with the same candidates. Its writes only fill
 		// empty fields, so a re-run is idempotent; the cost is repeat LLM calls for

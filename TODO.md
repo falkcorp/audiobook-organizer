@@ -12,7 +12,7 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
-- [ ] **R3-CHILD-MODE-DEAD** Child mode (`Isolate: true`, `RunOperationRunner` in
+- [x] **R3-CHILD-MODE-DEAD** (done in R4: child mode, the subprocess runner and the `Isolate` field deleted; owner picked delete) Child mode (`Isolate: true`, `RunOperationRunner` in
       `cmd/`) cannot run anything since the R3 upgrade floor: every store that
       opens has its identity cutover done, so `refuseChildOverIdentityStore`
       refuses it. No operation sets `Isolate: true` today, so nothing breaks.
@@ -1791,7 +1791,7 @@ into one of the curated sections below, is a normal direct edit.
       four labels from `aboUnreachedLabels`, and the matrix then breaks
       ABO's swap-back writers too (hello's matrix breaks them today).
 
-- [ ] **PLATFORM-CORE-R1-25-CHILD-PENDING-SWAP** The op runner's child
+- [x] **PLATFORM-CORE-R1-25-CHILD-PENDING-SWAP** (moot: child mode deleted in R4) The op runner's child
       (`cmd/child_mode.go` `initializeChildStore`) opens through the
       standalone opener with the state directory, so it refuses a pending
       swap as well as an in-flight one. A pending intent is harmless to a
@@ -4415,7 +4415,7 @@ into one of the curated sections below, is a normal direct edit.
       /metadata/candidate-feedback?book_id=` if the owner wants marks to
       survive a reload.
 
-- [ ] **FALLBACK-BUDGET-XPROC** The shared Google Books daily budget (`metadata/dailyquota`) is guarded by an in-process mutex only. A child-mode process (`cmd/child_mode.go`, `Isolate: true`) would read, increment and save the same key under its own mutex and could lose counts. No production op sets `Isolate: true` today. Move the read-increment-save into one store transaction, or refuse Google Books calls from child mode.
+- [x] **FALLBACK-BUDGET-XPROC** (moot: child mode deleted in R4, so no second process writes the budget) The shared Google Books daily budget (`metadata/dailyquota`) is guarded by an in-process mutex only. A child-mode process (`cmd/child_mode.go`, `Isolate: true`) would read, increment and save the same key under its own mutex and could lose counts. No production op sets `Isolate: true` today. Move the read-increment-save into one store transaction, or refuse Google Books calls from child mode.
 - [ ] **FALLBACK-UNSETTLED-GOOGLE-ERR** A Google Books error that is neither deferrable nor a 4xx (for example a decode failure) is recorded as unsettled, so the book stays owed and is retried each quota day in its rotation turn. That contradicts the `fallbackDeferrable` comment. Either settle every non-deferrable error, or correct the comment and keep the bounded retry.
 
 - [ ] **ITWB-1** Follow-ups from the iTunes write-back drop fix (docs/plans/2026-10-07-itunes-writeback-drops.md):

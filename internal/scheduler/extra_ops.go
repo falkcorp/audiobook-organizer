@@ -81,7 +81,6 @@ func (r *ExtraOpsRegistrar) metadataUpgradeDef() opsregistry.OperationDef {
 		Description:     "Replace metadata from lower-ranked sources (Open Library, Google Books, Wikipedia) with a higher-ranked source's (Hardcover, Audible) when its match passes the bulk-apply gate. User-locked fields are kept.",
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRequeue: an upgraded book is no longer eligible and the sweep persists its
 		// own cursor, so a re-run after a restart just continues the sweep.

@@ -12,7 +12,7 @@ plugin authors.
 1. [Core concepts](#1-core-concepts)
 2. [Lifecycle: Plugin.Register → Registry.RegisterOp](#2-lifecycle)
 3. [Picking a ResumePolicy](#3-resumepolicy-decision-tree)
-4. [When to set Isolate: true](#4-isolation)
+4. [Timeouts](#4-timeouts)
 5. [Capability declarations](#5-capability-declarations)
 6. [Schedules, triggers, and ad-hoc invocation](#6-schedules-triggers-and-ad-hoc-invocation)
 7. [Testing your plugin](#7-testing-your-plugin)
@@ -131,23 +131,13 @@ Is the operation idempotent?
 
 ---
 
-## 4. Isolation
+## 4. Timeouts
 
-`Isolate: true` runs the operation as a subprocess. Use it when:
-
-- The operation runs for hours (e.g., full library re-encode).
-- It spawns external processes (ffmpeg, AtomicParsley) that can leak file
-  descriptors.
-- A memory leak or panic in the operation must not affect the main server.
-- You declare `CapSubprocessSpawn` — ops with that capability should be isolated.
-
-`Isolate: false` (default) runs the `Run` function as an in-process goroutine.
-This is appropriate for most operations: database scans, API calls, quick
-maintenance tasks.
-
-When `Isolate: true`, the default timeout increases from 120 minutes to 6 hours.
-Both are capped at 24 hours. Set an explicit `Timeout` if your operation has
-tighter bounds.
+Every operation runs its `Run` function as an in-process goroutine. The default
+timeout is 120 minutes, capped at 24 hours. Set an explicit `Timeout` if your
+operation has tighter or longer bounds. (The old `Isolate` flag, which ran an
+operation as a re-exec'd child process, was removed in R4: no operation used
+it, and a child could no longer open a post-floor store.)
 
 ---
 
@@ -392,7 +382,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
         DefaultPriority: sdk.PriorityLow,
         ConcurrencyKey:  "importcounter.scan",
         Cancellable:     true,
-        Isolate:         false,
         Timeout:         30 * time.Minute,
         Schedule:        &sched,
         Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapScheduleCron},

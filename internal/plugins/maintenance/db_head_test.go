@@ -40,7 +40,6 @@ func (p *Plugin) dbOptimizeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.db-optimize",
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Schedule:        &sched,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

@@ -163,7 +163,6 @@ func (p *Plugin) purgeEmptyNarratorsDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-empty-narrators",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runPurgeEmptyNarrators,

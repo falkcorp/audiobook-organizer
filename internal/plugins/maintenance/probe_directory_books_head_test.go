@@ -85,7 +85,6 @@ func (p *Plugin) probeDirectoryBooksDef() sdk.OperationDef {
 		// a half-repaired library.
 		ConcurrencyKey: "maintenance.relink-unlinked-books",
 		Cancellable:    true,
-		Isolate:        false,
 		Timeout:        120 * time.Minute,
 		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
 		Run:            p.runProbeDirectoryBooks,

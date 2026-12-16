@@ -85,7 +85,6 @@ func (p *Plugin) itunesRegroupDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "itunes.regroup",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

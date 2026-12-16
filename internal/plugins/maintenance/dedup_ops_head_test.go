@@ -30,7 +30,6 @@ func (p *Plugin) aiDedupBatchDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.ai-dedup-batch",
 		Cancellable:     true,
-		Isolate:         false,
 		// Submission only; collection and apply belong to the batch poller.
 		Timeout:      30 * time.Minute,
 		Schedule:     &sched,

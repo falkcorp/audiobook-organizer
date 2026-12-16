@@ -124,7 +124,6 @@ func (s *Server) olDownloadDef() opsregistry.OperationDef {
 		Description:     "Download OpenLibrary data dump files (editions, authors, works).",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         8 * time.Hour,
 		// ResumeRequeue: a re-run overwrites the same target file and the downloader resumes
 		// the bytes with a Range request.
@@ -163,7 +162,6 @@ func (s *Server) olImportDef() opsregistry.OperationDef {
 		Description:     "Import OpenLibrary data dump files into the local search store.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         12 * time.Hour,
 		// ResumeRequeue: ImportDump skips lines already processed and upserts, so a re-run
 		// continues the import.

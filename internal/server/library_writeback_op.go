@@ -162,7 +162,6 @@ func (s *Server) bulkWriteBackDef() opsregistry.OperationDef {
 		Description:     "Write metadata from the database back to audio file tags for a set of audiobooks.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		// RESUME AUDIT 2026-09-11 (a): keep ResumeRestart, and back it with a
 		// real checkpoint. Until now the only checkpoint on this path was the v1

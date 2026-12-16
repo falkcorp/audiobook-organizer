@@ -27,7 +27,6 @@ func (p *Plugin) purgeEmptyAuthorsDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-empty-authors",
 		Cancellable:     true,
-		Isolate:         false,
 		// 2h, not 30m. Each delete sweeps the whole book_authors junction (see
 		// the loop below), measured on production on 2026-09-12 at about one
 		// delete per second; a 3,958-author apply hit a 30m timeout after 1,742

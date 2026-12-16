@@ -96,7 +96,6 @@ func (s *Server) aiAuthorReviewDef() opsregistry.OperationDef {
 		Description:     "Uses AI to review and identify duplicate author entries in the library.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: the review writes no store row, so a re-run after a restart only
 		// repeats the AI calls.
@@ -364,7 +363,6 @@ func (s *Server) aiMergeApplyDef() opsregistry.OperationDef {
 		Description:     "Applies AI-suggested author merge, rename, alias, and split actions to the library.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// Re-run from the start after a restart (the native kind derives
 		// ResumeFromZero): a rename writes the same name again, a merge or

@@ -326,7 +326,6 @@ func (s *Server) seriesRenameDef() opsregistry.OperationDef {
 		Description:     "Rename a series. Undoable from the operation's revert.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         5 * time.Minute,
 		// Interactive: a person clicked this and a single write is all it does, so it
 		// does not wait out the post-restart startup warmup (see NoWarmupWait).

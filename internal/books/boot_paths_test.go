@@ -219,7 +219,7 @@ func TestStateFilesCarryNoEncryptionKey(t *testing.T) {
 func TestStandaloneOptionsOpenAFlippedStore(t *testing.T) {
 	dbPath := r2StoreDB(copyR2Store(t))
 
-	st, err := database.OpenStandalone(dbPath, StandaloneOptions(database.StandaloneOptions{}))
+	st, err := database.OpenStandalone(dbPath, StandaloneOptionsForTest(database.StandaloneOptions{}))
 	require.NoError(t, err, "the flip's levels were not planned")
 	require.NoError(t, st.Close())
 

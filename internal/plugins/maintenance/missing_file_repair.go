@@ -100,7 +100,6 @@ func (p *Plugin) missingFileRepairDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.missing-file-repair",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// 🔴 CapLibraryWrite REMOVED 2026-08-19. This op reports; it does not write.
 		// Declaring the capability it no longer needs would leave the door open for

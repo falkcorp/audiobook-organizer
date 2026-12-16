@@ -24,7 +24,6 @@ func (p *Plugin) orphanBookFilesRepointPlanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.orphan-book-files-repoint-plan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
 		Run:             p.runOrphanBookFilesRepointPlan,

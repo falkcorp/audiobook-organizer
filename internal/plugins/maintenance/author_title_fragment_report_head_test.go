@@ -24,7 +24,6 @@ func (p *Plugin) authorTitleFragmentScanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-title-fragment-scan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         10 * time.Minute,
 		// No Schedule: manual trigger only.
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead},

@@ -51,7 +51,6 @@ func (p *Plugin) relinkUnlinkedBooksDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.relink-unlinked-books",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
 		Run:             p.runRelinkUnlinkedBooks,

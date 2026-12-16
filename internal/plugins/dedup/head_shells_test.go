@@ -54,7 +54,6 @@ func (p *Plugin) autoResolveDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "dedup.auto-resolve",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -136,7 +135,6 @@ func (p *Plugin) bookfileSegDropDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.bookfile-seg-drop",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -216,7 +214,6 @@ func (p *Plugin) buildCandidateStatusIndexDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.build-candidate-status-index",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -254,7 +251,6 @@ func (p *Plugin) buildISBNIndexDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "dedup.build-isbn-index",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -411,7 +407,6 @@ func (p *Plugin) checkBookDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.check-book",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         checkBookDefaultTimeout, // what a def with none got from the registry
 
 		Capabilities: []sdk.Capability{
@@ -633,7 +628,6 @@ func (p *Plugin) embReencodeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow, // background maintenance
 		ConcurrencyKey:  "dedup.emb-reencode",
 		Cancellable:     true,
-		Isolate:         false,
 		// Re-encoding 50K × 3KB blobs at ~10K rows/s is a ~5-second op; 30 min is generous.
 		Timeout: 30 * time.Minute,
 		Capabilities: []sdk.Capability{
@@ -680,7 +674,6 @@ func (p *Plugin) embedAsyncDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.embed-async",
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         10 * time.Minute,
 		Schedule:        nil, // manual invocation only — nightly cron retired; OpenAI Batch API is quota-dead under the Ollama cutover, see docs/status/2026-07-02-local-cutover-and-matching.md
 		Run:             p.runEmbedAsync,
@@ -707,7 +700,6 @@ func (p *Plugin) embedScanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.embed-scan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Run:             p.runEmbedScan,
 	}
@@ -756,7 +748,6 @@ func (p *Plugin) fullScanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.full-scan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -900,7 +891,6 @@ func (p *Plugin) lshIndexBuildDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.lsh-index",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -992,7 +982,6 @@ func (p *Plugin) purgeLegacyFPDef() sdk.OperationDef {
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-legacy-fp-candidates",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -1052,7 +1041,6 @@ func (p *Plugin) purgeStaleDef() sdk.OperationDef {
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-stale",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         10 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -1167,7 +1155,6 @@ func (p *Plugin) reembedEmbeddingsDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.reembed-embeddings",
 		Cancellable:     true,
-		Isolate:         false,
 		// Re-embedding the full corpus through a CPU-bound local backend can run
 		// for hours; allow generous headroom. Cancellation + resume cover the
 		// case where it genuinely needs longer.
@@ -1260,7 +1247,6 @@ func (p *Plugin) rescoreDef() sdk.OperationDef {
 		// its start. Sharing the key serializes them.
 		ConcurrencyKey: "dedup.full-scan",
 		Cancellable:    true,
-		Isolate:        false,
 		Timeout:        60 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -1301,7 +1287,6 @@ func (p *Plugin) runAllDef() sdk.OperationDef {
 		ConcurrencyKey:  RunAllDefID,
 		DefaultPriority: sdk.PriorityLow,
 		Cancellable:     true,
-		Isolate:         false,
 		// Sum of the children's own timeouts (2h + 6h + 2h + 2h) plus time
 		// queued behind other work on their concurrency keys.
 		Timeout:         24 * time.Hour,
@@ -1423,7 +1408,6 @@ func (p *Plugin) splitBookBulkMergeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.split-book-merge",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Writes:          []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
@@ -1477,7 +1461,6 @@ func (p *Plugin) splitBookScanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.split-book-scan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,

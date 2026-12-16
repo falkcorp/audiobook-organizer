@@ -103,7 +103,7 @@ func TestCleanStopClaimWaitsForTheStoreLock(t *testing.T) {
 	// keeps it open: the opener this boot runs beside.
 	hold := func(t *testing.T, path string) *database.PebbleStore {
 		t.Helper()
-		store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
+		store, err := database.OpenStandalone(path, StandaloneOptionsForTest(database.StandaloneOptions{}))
 		require.NoError(t, err)
 		seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
 		return store
@@ -172,8 +172,8 @@ func TestSwapBootVoidsTheCleanStopClaim(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := newOfflineABO(t)
 			// The harness booted serve over this path, so the store carries the
-			// flip's level: a standalone open plans it (StandaloneSpec).
-			store, err := database.OpenStandalone(h.path, StandaloneOptions(database.StandaloneOptions{}))
+			// flip's level: a standalone open plans it (StandaloneSpecForTest).
+			store, err := database.OpenStandalone(h.path, StandaloneOptionsForTest(database.StandaloneOptions{}))
 			require.NoError(t, err)
 			seedCleanStopRows(t, store, h.path)
 			require.NoError(t, store.Close())
@@ -219,7 +219,7 @@ func TestServedBootHandsTheCleanStopMarkerToTheImport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			work := copyR2Store(t)
 			path := r2StoreDB(work)
-			store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
+			store, err := database.OpenStandalone(path, StandaloneOptionsForTest(database.StandaloneOptions{}))
 			require.NoError(t, err)
 			seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
 			require.NoError(t, store.Close())
@@ -396,7 +396,7 @@ func TestServedBootAModelChangeRebuildsTheVectorIndex(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			work := copyR2Store(t)
 			path := r2StoreDB(work)
-			store, err := database.OpenStandalone(path, StandaloneOptions(database.StandaloneOptions{}))
+			store, err := database.OpenStandalone(path, StandaloneOptionsForTest(database.StandaloneOptions{}))
 			require.NoError(t, err)
 			seedCleanStopRowsDims(t, store, path, r2StoreEmbeddingDims)
 			require.NoError(t, store.Close())

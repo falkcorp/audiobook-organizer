@@ -38,21 +38,22 @@ func flipConfigNames() (retired []coreconfig.RetiredName, bindings []coreconfig.
 // ahead of the level step that has already shipped.
 const booksLevelStepVersion = database.LegacyCap + 3
 
-// StandaloneSpec is books' storage spec for the openers that plan no manifest
-// (the op-runner child's store, the restore stager's verify of an archive): the
-// R1 spec with the level step and the level the serve boot raises the store to
-// (flipShape); base carries books' upgrade floor (database.BooksSpec). Without
-// it those opens refuse a flipped store as written by a newer build.
-func StandaloneSpec(base storage.Spec) storage.Spec {
+// StandaloneSpecForTest is books' storage spec for a test's open that plans
+// no manifest (OpenStandalone over a store a serve boot raised): the R1 spec
+// with the level step and the level the serve boot raises the store to
+// (flipShape); base carries books' upgrade floor (database.BooksSpec).
+// Without it such an open refuses a flipped store as written by a newer
+// build. No production path opens a store this way since child mode went.
+func StandaloneSpecForTest(base storage.Spec) storage.Spec {
 	return flipShape().Spec(base)
 }
 
-// StandaloneOptions is o with the flip's storage declarations added for an open
-// that plans no manifest: books' spec through StandaloneSpec and core's level
-// owner (kernel.CoreOwners), so a store the serve boot raised opens at both of
-// its levels.
-func StandaloneOptions(o database.StandaloneOptions) database.StandaloneOptions {
-	o.Spec = StandaloneSpec
+// StandaloneOptionsForTest is o with the flip's storage declarations added
+// for a test's open that plans no manifest: books' spec through
+// StandaloneSpecForTest and core's level owner (kernel.CoreOwners), so a
+// store the serve boot raised opens at both of its levels.
+func StandaloneOptionsForTest(o database.StandaloneOptions) database.StandaloneOptions {
+	o.Spec = StandaloneSpecForTest
 	m := Module().(*booksModule)
 	m.dbPath = "standalone" // declaresFlip needs a database named; only the declaration is read
 	o.ExtraOwners = append(slices.Clone(o.ExtraOwners), kernel.CoreOwners(m)...)

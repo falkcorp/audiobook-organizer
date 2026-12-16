@@ -33,7 +33,7 @@ import (
 func TestIdentityBoot_ABooksStagedRestoreServesTheRestoredStore(t *testing.T) {
 	h := newOfflineABO(t)
 	openStore := func() *database.PebbleStore {
-		store, err := database.OpenStandalone(h.path, StandaloneOptions(database.StandaloneOptions{}))
+		store, err := database.OpenStandalone(h.path, StandaloneOptionsForTest(database.StandaloneOptions{}))
 		require.NoError(t, err)
 		return store
 	}

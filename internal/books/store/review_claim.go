@@ -38,7 +38,7 @@ import (
 // left by a process that has since exited (a crash, or a restart while an apply was
 // unrecorded), so nothing can still be running it and the next approve of the SAME
 // action takes it over at once. Production opens the store once per process
-// (InitializeStoreWith), so "this handle" and "this process" are the same thing. If the
+// (the kernel's open), so "this handle" and "this process" are the same thing. If the
 // store is ever reopened inside a running server, drain in-flight review applies first:
 // the new handle would treat the old handle's claims as dead.
 type ReviewItemApplyClaimer interface {

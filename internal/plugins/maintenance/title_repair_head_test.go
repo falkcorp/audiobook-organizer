@@ -32,7 +32,6 @@ func (p *Plugin) titleRepairDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.title-repair",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

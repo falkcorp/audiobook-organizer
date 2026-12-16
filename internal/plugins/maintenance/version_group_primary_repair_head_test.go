@@ -32,7 +32,6 @@ func (p *Plugin) versionGroupPrimaryRepairDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.version-group-primary-repair",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runVersionGroupPrimaryRepair,

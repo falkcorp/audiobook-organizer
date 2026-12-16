@@ -72,9 +72,9 @@ func TestManifest_DeclaresTheUpgradeFloor(t *testing.T) {
 		req = append(req, storage.StepRef{Owner: "books", DataMigration: id})
 	}
 	for name, spec := range map[string]storage.Spec{
-		"manifest":       flipOn().Manifest().Storage,
-		"no database":    (&booksModule{}).Manifest().Storage,
-		"StandaloneSpec": StandaloneSpec(database.BooksSpec(nil)),
+		"manifest":              flipOn().Manifest().Storage,
+		"no database":           (&booksModule{}).Manifest().Storage,
+		"StandaloneSpecForTest": StandaloneSpecForTest(database.BooksSpec(nil)),
 	} {
 		f := spec.UpgradeFloor
 		if f == nil {

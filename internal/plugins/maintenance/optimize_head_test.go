@@ -26,7 +26,6 @@ func (p *Plugin) optimizeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.library-optimize",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         36 * time.Hour,
 		// The sweep reports progress only by relaying what its running child
 		// writes (see relayChildProgress), so its own watchdog budget must be at

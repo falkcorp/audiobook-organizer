@@ -77,9 +77,8 @@ type OpsV3ReconcileReport struct {
 // the lock and skips a record a live write has synced since detection, so
 // the reconcile is correct alongside live writers, not only before them.
 //
-// WHEN. InitializeStoreWith runs it synchronously after the migrations, before
-// the server and the operations registry exist, because the registry's boot
-// resume acts on opv3 records (bootSweepV3 and retireForRequeue read
+// WHEN. It must run after the migrations and before the operations
+// registry's boot resume, because that resume acts on opv3 records (bootSweepV3 and retireForRequeue read
 // GetRunV3 and compare-and-set the stored state), so they must be current
 // before it runs. A failure is logged and boot continues: opv2: is still the
 // source of truth the registry runs from, and a record the reconcile could
@@ -95,11 +94,17 @@ type OpsV3ReconcileReport struct {
 // it only removes a run that was synced with an opv2 row, and a run created
 // with the mirror off never was.) The guard below returns early when the
 // switch is off, but the switch is in-memory, not persisted, and reads "on"
-// at every process start, so at InitializeStoreWith it is ALWAYS on: the guard
+// at every process start, so at a boot-time call it is ALWAYS on: the guard
 // only covers a caller that flipped it earlier in the same process. 05-PR16
-// MUST therefore delete the InitializeStoreWith call (and this reconcile) in the
-// same change that turns the mirror off; leaving the call in place would run
-// it with the mirror "on" against a store whose opv2 rows have gone stale.
+// MUST therefore delete any boot-time call (and this reconcile) in the same
+// change that turns the mirror off; leaving the call in place would run it
+// with the mirror "on" against a store whose opv2 rows have gone stale.
+//
+// No production path calls it today: its one caller was the standalone opener
+// InitializeStoreWith, which only the operation-runner child still used, and
+// both went with child mode (R4). The serve boot has not called it since the
+// kernel owns the open; todo.d/2026-12-16-opsv3-boot-reconcile.md asks
+// whether it should.
 func (p *PebbleStore) ReconcileOpsV3WithV2(ctx context.Context) (rep OpsV3ReconcileReport, err error) {
 	defer recoverPebbleClosed("ReconcileOpsV3WithV2", &err)
 	start := time.Now()

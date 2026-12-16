@@ -29,7 +29,6 @@ func (p *Plugin) authorSplitScanDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-split-scan",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Schedule:        &sched,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
@@ -70,7 +69,6 @@ func (p *Plugin) resolveProductionAuthorsDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.resolve-production-authors",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Schedule:        nil,
 		Capabilities: []sdk.Capability{

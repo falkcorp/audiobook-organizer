@@ -23,7 +23,6 @@ func (p *Plugin) unknownAuthorAuditDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.unknown-author-audit",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		// 🔴 READ ONLY. No CapLibraryWrite is ever requested.
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead},

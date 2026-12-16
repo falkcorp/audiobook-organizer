@@ -54,7 +54,6 @@ func (p *Plugin) regroupShatteredAIDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.regroup-shattered-ai",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		// Never writes books or files; with dry_run=false it writes review-queue
 		// rows (upsert and delete), which are library data, hence CapLibraryWrite.

@@ -86,34 +86,6 @@ func TestWorker_PanicSetsFailed(t *testing.T) {
 	}
 }
 
-// TestWorker_IsolateReturnsSentinelError verifies that Isolate=true ops are
-// rejected with ErrSubprocessNotImplemented until UOS-03.
-func TestWorker_IsolateReturnsSentinelError(t *testing.T) {
-	ctx := t.Context()
-
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
-
-	def := makeValidDef("test.w-isolate")
-	def.Isolate = true
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		return nil // Never called for Isolate=true in UOS-02.
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
-
-	opID, _ := r.EnqueueOp(ctx, "test.w-isolate", nil)
-	awaitStatus(t, store, opID, "failed", 5*time.Second)
-
-	row, _ := store.GetOperationV2(opID)
-	if row == nil {
-		t.Fatal("op row not found")
-	}
-	if row.ErrorMessage == nil {
-		t.Error("expected error_message for Isolate=true op")
-	}
-}
-
 // --- Property test ---
 
 // TestPropertyPluginRunningNeverNegative uses rapid to verify that for any

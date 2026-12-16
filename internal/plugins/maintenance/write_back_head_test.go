@@ -23,7 +23,6 @@ func (p *Plugin) bulkWriteBackDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.bulk-write-back",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         240 * time.Minute,
 		Schedule:        nil,
 		Capabilities: []sdk.Capability{

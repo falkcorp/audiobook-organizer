@@ -30,7 +30,7 @@ import (
 //     resolves it first. The queued run and run handle built from such a row
 //     carry the CANONICAL ID, so the watchdog, the scan stand-down check,
 //     DependsOn and the per-type metrics never see the alias.
-//   - The isolated-op subprocess handshake, and Def() for API callers.
+//   - Def() for API callers.
 //
 // Whether a string names an alias is decided only by this table, so label
 // values for the deprecation metric can never come from a raw request string.
@@ -44,7 +44,7 @@ import (
 // queued old-ID row on every cycle, which would flood the log. The counter is
 // cheap, bounded (the alias table is a fixed, code-defined set) and survives in
 // Prometheus history. The entry label (enqueue | stored_row | retry |
-// subprocess | timeline_filter | activity_filter) recovers the one thing a log line would have
+// timeline_filter | activity_filter) recovers the one thing a log line would have
 // added -- which door the old ID came through. For stored_row the count is
 // lookups, not rows: a queued row waiting behind a gate is re-counted each
 // dispatch cycle. Zero versus non-zero is the signal, not the magnitude.
@@ -52,10 +52,9 @@ import (
 // Entry names for the deprecation metric's "entry" label. A fixed set; never
 // pass a caller-supplied string.
 const (
-	aliasEntryEnqueue    = "enqueue"
-	aliasEntryStoredRow  = "stored_row"
-	aliasEntryRetry      = "retry"
-	aliasEntrySubprocess = "subprocess"
+	aliasEntryEnqueue   = "enqueue"
+	aliasEntryStoredRow = "stored_row"
+	aliasEntryRetry     = "retry"
 
 	// AliasEntryTimelineFilter is used by the HTTP timeline handler, which
 	// resolves a ?def_id= filter outside this package.

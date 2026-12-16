@@ -41,7 +41,6 @@ func (p *Plugin) purgeOldLogsDef() sdk.OperationDef {
 		// left for the next run. It was false while one batch could not be
 		// interrupted.
 		Cancellable:  true,
-		Isolate:      false,
 		Timeout:      30 * time.Minute,
 		Schedule:     &sched,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

@@ -26,7 +26,6 @@ func (p *Plugin) filePathCollisionReportDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.filepath-collision-report",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		// 🔴 READ ONLY. No CapLibraryWrite is ever requested, so the op cannot
 		// write even if a future edit tried to.

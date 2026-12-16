@@ -238,7 +238,7 @@ func r2StoreWithForeignKeys(t *testing.T, path string, rogue map[string]string) 
 // this build's standalone options.
 func r2StoreSeed(t *testing.T, work string, seed func(*database.PebbleStore)) {
 	t.Helper()
-	st, err := database.OpenStandalone(r2StoreDB(work), StandaloneOptions(database.StandaloneOptions{}))
+	st, err := database.OpenStandalone(r2StoreDB(work), StandaloneOptionsForTest(database.StandaloneOptions{}))
 	require.NoError(t, err)
 	seed(st)
 	require.NoError(t, st.Close())

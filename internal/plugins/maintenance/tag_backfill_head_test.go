@@ -44,7 +44,6 @@ func (p *Plugin) tagBackfillDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.tag-backfill",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         120 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runTagBackfill,

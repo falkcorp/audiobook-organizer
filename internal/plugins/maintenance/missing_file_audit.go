@@ -287,7 +287,6 @@ func (p *Plugin) missingFileAuditDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.missing-file-audit",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// 🔴 READ ONLY. The op cannot write even if a future edit tried to: it never
 		// requests CapLibraryWrite. That is the guarantee that makes it safe to run

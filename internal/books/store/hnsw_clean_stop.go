@@ -45,9 +45,7 @@ import (
 //
 // Not covered: (1) a write to those keys from a process that opens Pebble
 // without a GatedDB (no production path does; the raw-pebble tools under cmd/
-// write settings or only read); (2) a verdict write by an operation-runner
-// child, which counts in the child's process, not the parent's (no production
-// op runs in a child); (3) a graph whose rows were indexed by a rule the
+// write settings or only read); (2) a graph whose rows were indexed by a rule the
 // reconcile does not share (the open question in todo.d about EmbedBook
 // mirroring non-primary books). The marker also refuses more than it must:
 // any verdict write in a run, an embedding upsert included, means no marker,
@@ -62,22 +60,6 @@ const hnswCleanStopFile = "hnsw.clean-stop"
 // it (takeCleanStopClaim).
 func HNSWSnapshotDir(dbPath string) string {
 	return filepath.Join(filepath.Dir(dbPath), "hnsw")
-}
-
-// hnswCleanStopClaimOff stops store opens from taking the marker
-// (DisableHNSWCleanStopClaim).
-var hnswCleanStopClaimOff atomic.Bool
-
-// DisableHNSWCleanStopClaim stops every later store open in this process, and
-// PebbleStore.ClaimHNSWCleanStop, from taking the HNSW clean-stop marker,
-// until restore runs. An operation-runner child calls it before it opens the store, because
-// the marker belongs to its parent, and defers restore, so the switch is
-// scoped to the function that needs it rather than left on for the rest of
-// the process (R1-15 round-2 review, N5). restore puts back the setting from
-// before the call, so nested calls unwind in order.
-func DisableHNSWCleanStopClaim() (restore func()) {
-	prev := hnswCleanStopClaimOff.Swap(true)
-	return func() { hnswCleanStopClaimOff.Store(prev) }
 }
 
 // cleanStopClaim is the marker an open took from dir (an absolute, clean
@@ -175,14 +157,10 @@ func (d *GatedDB) adoptCleanStop(c *cleanStopClaim, void string) {
 // anything through the store. void, when not empty, is why the marker must
 // not vouch for this boot (a books migration step ran, the pre-boot swap
 // may have replaced the store): the marker is still taken off the disk, and
-// the import reconciles. With claims off (DisableHNSWCleanStopClaim, an
-// operation-runner child) nothing is taken. A marker that may still vouch
+// the import reconciles. A marker that may still vouch
 // (ErrCleanStopNotDiscarded) is the error, and Register fails the boot on
 // it (takeCleanStopClaim).
 func (p *PebbleStore) ClaimHNSWCleanStop(dbPath, void string) error {
-	if hnswCleanStopClaimOff.Load() {
-		return nil
-	}
 	c, err := takeCleanStopClaim(HNSWSnapshotDir(dbPath))
 	if err != nil {
 		return err
@@ -606,7 +584,7 @@ var ErrCleanStopNotDiscarded = errors.New("clean-stop marker may still vouch")
 // a snapshot the run lets fall behind. Every open of a database on disk takes
 // the marker beside it already (takeCleanStopClaim); this covers a directory the
 // open did not, and the server calls it when the HNSW store is not in use.
-// An operation-runner child calls neither: the marker belongs to the parent. A marker that cannot be removed is emptied instead, so it vouches
+// A marker that cannot be removed is emptied instead, so it vouches
 // for nothing (discardCleanStop); one that can be neither is reported absent
 // (the snapshot is then reconciled, the safe direction) with an error saying
 // it is still there.

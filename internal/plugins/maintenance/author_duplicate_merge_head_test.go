@@ -54,7 +54,6 @@ func (p *Plugin) authorDuplicateMergeDef() sdk.OperationDef {
 		Writes:          []sdk.Resource{sdk.ResBooks},
 		Reads:           []sdk.Resource{sdk.ResBooks},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runAuthorDuplicateMerge,

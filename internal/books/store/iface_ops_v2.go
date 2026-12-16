@@ -23,7 +23,6 @@ type OpDefinitionV2Row struct {
 	Capabilities   string // JSON array
 	Permissions    string // JSON array
 	Cancellable    bool
-	Isolate        bool
 	ResumePolicy   string
 	ScheduleCron   *string
 	Triggers       string // JSON array

@@ -632,7 +632,6 @@ func (p *Plugin) creditCensusDef() sdk.OperationDef {
 		ConcurrencyKey:  "maintenance.credit-census",
 		Reads:           []sdk.Resource{sdk.ResBooks, sdk.ResAuthors},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
 		Run:             p.runCreditCensus,

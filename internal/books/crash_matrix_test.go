@@ -261,7 +261,7 @@ type booksStorage struct{}
 
 func (booksStorage) Manifest() module.Manifest {
 	m := flipOn().Manifest()
-	spec := StandaloneSpec(database.BooksSpec(nil))
+	spec := StandaloneSpecForTest(database.BooksSpec(nil))
 	spec.Migrations = append(slices.Clone(spec.Migrations), nextBooksStep(spec.Migrations))
 	return module.Manifest{ID: m.ID, Version: m.Version, DisplayName: m.DisplayName, MinCoreVersion: m.MinCoreVersion,
 		DefaultEnabled: true, Storage: spec, Rewrite: m.Rewrite}

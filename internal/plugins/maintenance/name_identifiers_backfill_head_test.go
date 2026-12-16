@@ -38,7 +38,6 @@ func (p *Plugin) nameIdentifiersBackfillDef() sdk.OperationDef {
 		ConcurrencyKey:  nameIdentifiersBackfillID,
 		Writes:          []sdk.Resource{sdk.ResBooks},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		ProgressTimeout: 10 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

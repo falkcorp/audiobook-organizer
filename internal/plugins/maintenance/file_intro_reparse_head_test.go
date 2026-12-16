@@ -53,7 +53,6 @@ func (p *Plugin) reparseFileIntrosDef() sdk.OperationDef {
 		// batch paths that take no file stripe (moves, deletes) have not been checked
 		// against this field, so the op does not run alongside them.
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		ProgressTimeout: 10 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

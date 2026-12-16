@@ -351,7 +351,6 @@ func (s *Server) batchApplyDef() opsregistry.OperationDef {
 		Description:     "Apply the highest-scored cached metadata candidate to each of a set of books, optionally writing tags back into the audio files.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		ResumePolicy:    opsregistry.ResumeRestart,
 		// Non-zero is REQUIRED alongside ResumeRestart, not optional decoration
