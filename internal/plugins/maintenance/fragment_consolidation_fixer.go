@@ -411,6 +411,12 @@ const (
 	fragEvNameSizeFolder = "original filename and size equal the parent row's, imported from the parent row's folder"
 	fragEvNameSize       = "original filename and size equal the parent row's"
 	fragEvDone           = "parent row already points at the fragment's file (finished step)"
+	// fragEvBookHash: the fragment's file row carries no hash, but a hash the
+	// fragment's BOOK recorded (file_hash, original_file_hash or
+	// organized_file_hash) equals the parent row's. It names the file the
+	// fragment was made from, not necessarily the bytes now on disk (an
+	// organized copy may be retagged), so it proves a copy, never a repoint.
+	fragEvBookHash = "book-level hash equals the parent row's (the fragment's file row carries none)"
 	// fragEvTwinPrefix opens the evidence of a fragment that matched no parent
 	// row itself but shares its exact path with a fragment that did: two
 	// single-row books registered for one file. The twin's evidence follows.
@@ -552,6 +558,13 @@ type fragBook struct {
 	Primary   bool
 	ITunesPID string // the book-level iTunes persistent id
 	ASIN      string // for the iTunes-parent rule's identity gate (dcJudge)
+	// Hashes are the book-level hashes (file_hash, original_file_hash,
+	// organized_file_hash), non-empty and distinct. A fragment whose file
+	// row carries no hash is matched by these (fragEvBookHash): on prod
+	// 2026-12-16, 3,319 lone-chapter fragments had a book hash but no file
+	// row hash, and all 50 Gaiman organized fragments matched their full
+	// book this way and no other.
+	Hashes []string
 	// MergedInto is merged_into_book_id ("" unset): which book a retired
 	// fragment was folded into.
 	MergedInto string
@@ -581,6 +594,7 @@ func fragBookOf(b *database.Book) fragBook {
 		b.IsPrimaryVersion, b.ITunesPersistentID, b.MergedIntoBookID)
 	fb.ASIN = dcStr(b.ASIN)
 	fb.VersionGroup = dcStr(b.VersionGroupID)
+	fb.Hashes = uniqueNonEmpty(dcStr(b.FileHash), dcStr(b.OriginalFileHash), dcStr(b.OrganizedFileHash))
 	fb.carry = carryFactsOf(b)
 	return fb
 }
@@ -818,6 +832,22 @@ func (ix *fragIndex) match(c *fragCandidate) []fragMatch {
 	if len(out) > 0 {
 		return out
 	}
+	if c.File.Hash == "" && c.File.OrigHash == "" {
+		for _, h := range c.Book.Hashes {
+			if h == fragEmptySHA256 {
+				continue // every empty file shares it
+			}
+			for _, r := range ix.byHash[h] {
+				if r.BookID != own && !seen[r.ID] {
+					seen[r.ID] = true
+					out = append(out, fragMatch{Row: r, Evidence: fragEvBookHash})
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
 	if c.OrigName == "" || c.File.Size <= 0 {
 		return nil
 	}
@@ -991,6 +1021,10 @@ func provenMatch(kind, evidence string) bool {
 	switch evidence {
 	case fragEvImportPath, fragEvHash, fragEvDone:
 		return true
+	case fragEvBookHash:
+		// The file it was made from, not its own bytes: a copy (or a ghost
+		// the parent row already records), never a repoint of a gone file.
+		return kind != fragClassMoved && kind != fragRowMovedUnproven
 	case fragEvNameSizeFolder:
 		return kind == fragClassMoved
 	}
@@ -1400,6 +1434,7 @@ func (f *fragmentFixer) loadLibraryFrom(store OpsStore, list func(limit, offset 
 		// The folder chapter sets' version-group test reads it at plan time
 		// (a re-plan reads it through fragBookOf).
 		fb.VersionGroup = dcStr(b.VersionGroupID)
+		fb.Hashes = uniqueNonEmpty(dcStr(b.FileHash), dcStr(b.OriginalFileHash), dcStr(b.OrganizedFileHash))
 		fb.carry = carryFactsOfCore(b)
 		lib.books[b.ID] = fb
 	}
