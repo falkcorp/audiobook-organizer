@@ -17,6 +17,7 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/ui"
 	"github.com/gin-gonic/gin"
 )
 
@@ -135,7 +136,7 @@ func newBasicAuthGatedABS(t *testing.T) (engine *gin.Engine, stack http.Handler,
 	if err := r.MountLegacy(httpapi.LegacyMount{
 		Owner: "abs", Handler: engine, Auth: httpapi.LegacyAuthCore,
 		Routes: slices.Values(manifest), TopSegments: top, BasicGate: server.LegacyBasicGate(),
-		BasicExemptAssets: server.LegacyBasicExemptAssets,
+		BasicExemptAssets: ui.BasicExemptAssets,
 	}); err != nil {
 		t.Fatalf("mount: %v", err)
 	}
