@@ -5,7 +5,16 @@
 
 package main
 
-import "embed"
+import (
+	"embed"
+
+	"github.com/falkcorp/mediacore/ui"
+)
 
 //go:embed web/dist
 var WebFS embed.FS
+
+// UIBundle is the embedded web UI (07 §7.6.3): the kernel's ui.Handler
+// serves it as the "/" owner. It panics on a bundle without the mediacore
+// vite preset's metas, which the build would have to have dropped.
+func UIBundle() ui.Bundle { return ui.MustFromFS(WebFS, "web/dist") }

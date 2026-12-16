@@ -675,23 +675,20 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		},
 		Stop: func(context.Context) error { return m.closeStore() },
 	})
-	// Stage 5's values for the mount's responses (R1-17): HEAD's
-	// per-response CSP, its report URL and the embedded bundle's build ID.
-	csp, cspReport, buildID := srv.LegacyPerimeter()
+	// Since the F9 shell flip the mount serves no web UI: the kernel's
+	// ui.Handler owns "/" (app.Options.UI), with its own CSP, build ID and
+	// Basic-gate asset exemption, so the mount's responses get core's default
+	// stage 5 policy. TopSegments reach the router's NonSPA, so a probe
+	// variant of a mount path never answers HTML.
 	mount := httpapi.LegacyMount{
 		Handler:     srv.LegacyHandler(),
 		Auth:        httpapi.LegacyAuthCore,
-		ServesSPA:   true,
 		Routes:      slices.Values(routes),
 		Redirects:   srv.LegacyRedirects(),
 		TopSegments: server.LegacyTopSegments(),
 		SPAShared:   server.LegacySPAShared(),
-		DefaultCSP:  csp,
-		CSPReport:   cspReport,
-		BuildID:     buildID,
 		// Stage 8: the Basic gate that was gin's middleware (F3-07 e4).
-		BasicGate:         server.LegacyBasicGate(),
-		BasicExemptAssets: server.LegacyBasicExemptAssets,
+		BasicGate: server.LegacyBasicGate(),
 	}
 	// The mount's authentication is the literal's, LegacyAuthCore, and nothing
 	// writes it after: reachMountAuth (internal/books/cutover) accepts the

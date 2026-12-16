@@ -38,8 +38,8 @@ import (
 // gzipped with Vary: Origin, Accept-Encoding; an error status is sent
 // uncompressed with no Vary at all, CORS's Origin included. internal/server's
 // TestPerimeter_ParityWithHEAD diffs the other headers against HEAD's frozen
-// perimeter. The CSP and Reporting-Endpoints are books' stage 5 values, which
-// only this test sees wired through books' module.
+// perimeter. The CSP and Reporting-Endpoints are checked here, through books'
+// module: core's default on every answer since the F9 shell flip.
 func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 	r := runComposed(t)
 	c, addr := r.composed, r.addr
@@ -51,7 +51,6 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 		Timeout:       10 * time.Second,
 	}
 	t.Cleanup(client.CloseIdleConnections)
-	legacyCSP, _, _ := c.srv.LegacyPerimeter()
 	// The routed case compares /health from the reference handler with the
 	// live answer, and the store's warmup can finish between the two requests
 	// (ready, memdb_ready and degraded flip). Wait for warmup first so both
@@ -132,16 +131,11 @@ func TestPerimeter_ThroughTheRunningApp(t *testing.T) {
 			// Core's stages wrote the rest of the perimeter on this answer.
 			assert.Equal(t, "nosniff", resp.Header.Get("X-Content-Type-Options"), "security headers")
 			assert.Equal(t, "dev", resp.Header.Get("X-App-Build"), "X-App-Build")
-			if tc.coreBody {
-				// Core owns /api/core/: its default policy, no report URL.
-				assert.Equal(t, "default-src 'none'; frame-ancestors 'self'", resp.Header.Get("Content-Security-Policy"), "CSP")
-				assert.Empty(t, resp.Header.Get("Reporting-Endpoints"), "Reporting-Endpoints")
-			} else {
-				// Books' stage 5 values (module.go's MountLegacy: DefaultCSP
-				// and CSPReport from LegacyPerimeter) on the mount's answers.
-				assert.Equal(t, legacyCSP(req), resp.Header.Get("Content-Security-Policy"), "CSP")
-				assert.Equal(t, `csp="/api/v1/csp-report"`, resp.Header.Get("Reporting-Endpoints"), "Reporting-Endpoints")
-			}
+			// Core's default policy and no report URL, on core's group and,
+			// since the F9 shell flip, on the books mount's answers too: the
+			// UI's policy is ui.Handler's, on index.html only.
+			assert.Equal(t, "default-src 'none'; frame-ancestors 'self'", resp.Header.Get("Content-Security-Policy"), "CSP")
+			assert.Empty(t, resp.Header.Get("Reporting-Endpoints"), "Reporting-Endpoints")
 		})
 	}
 }

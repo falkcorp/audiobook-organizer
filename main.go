@@ -107,7 +107,7 @@ func currentVersionInfo() (versionInfo, error) {
 	if err != nil {
 		return versionInfo{}, err
 	}
-	ui := server.BuildIDFromFS(WebFS)
+	ui := UIBundle().BuildID()
 	if ui == "" {
 		ui = uiBuildDev
 	}
@@ -176,7 +176,7 @@ func run() int {
 	setFromRelease(embeddedPrefreezeTag())
 	server.SetVersion(version)
 	telemetry.SetVersion(version)
-	server.SetEmbeddedFS(WebFS)
+	cmd.SetUIBundle(UIBundle())
 
 	// `make rollback` asks the previous binary which storage format it
 	// supports. Handled before cobra parses (like the child-mode sentinel

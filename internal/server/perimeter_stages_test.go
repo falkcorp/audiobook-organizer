@@ -59,11 +59,9 @@ func stagesOver(t *testing.T, engine http.Handler, d httpapi.Deps, routes ...htt
 			require.NoError(t, r.Claim("books", c))
 		}
 	}
-	csp, report, build := (&Server{}).LegacyPerimeter()
 	require.NoError(t, r.MountLegacy(httpapi.LegacyMount{
-		Owner: "books", Handler: engine, Auth: httpapi.LegacyAuthCore, ServesSPA: true,
+		Owner: "books", Handler: engine, Auth: httpapi.LegacyAuthCore,
 		Routes: slices.Values(routes), TopSegments: tops,
-		DefaultCSP: csp, CSPReport: report, BuildID: build,
 	}))
 	h, err := r.Build()
 	require.NoError(t, err)
@@ -101,9 +99,10 @@ func headSetSecurityHeaders(h http.Header, r *http.Request) {
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	h.Set("X-XSS-Protection", "0")
-	h.Set("Content-Security-Policy", contentSecurityPolicy())
-	h.Set("Reporting-Endpoints", cspReportGroup+"=\""+cspReportPath+"\"")
-	h.Set("Permissions-Policy", permissionsPolicy)
+	// Since the F9 shell flip the mount's responses carry core's default
+	// policy: the SPA's policy is ui.Handler's, on index.html only.
+	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'self'")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
 	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
 		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}

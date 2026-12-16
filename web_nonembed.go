@@ -5,7 +5,8 @@
 
 package main
 
-import "embed"
+import "github.com/falkcorp/mediacore/ui"
 
-// WebFS is an empty embed.FS when not embedding frontend
-var WebFS embed.FS
+// UIBundle is the zero Bundle in a build without the embedded frontend: the
+// kernel then answers "/" with core's placeholder page.
+func UIBundle() ui.Bundle { return ui.Bundle{} }

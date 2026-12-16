@@ -6,6 +6,7 @@ package cfaccess
 import (
 	"errors"
 	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -140,8 +141,8 @@ func IsBrowserNavigation(r *http.Request) bool {
 // Inspect classifies the request for the WEB UI, which shares paths with fetch
 // and XHR and therefore requires browser-navigation Sec-Fetch headers. It never
 // mutates the request or response.
-func (b *CFServiceTokenBouncer) Inspect(c *gin.Context) CFNavInspection {
-	return b.inspect(c, true)
+func (b *CFServiceTokenBouncer) Inspect(r *http.Request) CFNavInspection {
+	return b.inspect(r, true)
 }
 
 // InspectBrowserHop classifies a request to a route only ever opened by a browser
@@ -151,14 +152,16 @@ func (b *CFServiceTokenBouncer) Inspect(c *gin.Context) CFNavInspection {
 // and AppleCoreMedia exclusions still apply, and a service-token assertion is
 // still required.
 func (b *CFServiceTokenBouncer) InspectBrowserHop(c *gin.Context) CFNavInspection {
-	return b.inspect(c, false)
-}
-
-func (b *CFServiceTokenBouncer) inspect(c *gin.Context, requireNav bool) CFNavInspection {
-	if b == nil || b.verifier == nil || c == nil || c.Request == nil {
+	if c == nil {
 		return CFNavInspection{}
 	}
-	r := c.Request
+	return b.inspect(c.Request, false)
+}
+
+func (b *CFServiceTokenBouncer) inspect(r *http.Request, requireNav bool) CFNavInspection {
+	if b == nil || b.verifier == nil || r == nil {
+		return CFNavInspection{}
+	}
 	mode := cfSecFetchLogValue(r.Header.Get("Sec-Fetch-Mode"))
 	dest := cfSecFetchLogValue(r.Header.Get("Sec-Fetch-Dest"))
 	// Same test as CloudflareAccessAuth: a key authenticates the request, an
@@ -172,7 +175,7 @@ func (b *CFServiceTokenBouncer) inspect(c *gin.Context, requireNav bool) CFNavIn
 		// Sec-Fetch headers at all) say so, so a device test can tell whether a
 		// client that needed recovery was passed over for want of the headers.
 		if mode == "" && dest == "" && strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
-			if raw := strings.TrimSpace(c.GetHeader(CFAccessHeader)); raw != "" {
+			if raw := strings.TrimSpace(r.Header.Get(CFAccessHeader)); raw != "" {
 				if _, err := b.verifier.Verify(r.Context(), raw); errors.Is(err, ErrNonIdentityAssertion) {
 					return CFNavInspection{SkippedNoSecFetch: true, CommonName: strings.TrimSpace(CFAssertionCommonName(err))}
 				}
@@ -180,7 +183,7 @@ func (b *CFServiceTokenBouncer) inspect(c *gin.Context, requireNav bool) CFNavIn
 		}
 		return CFNavInspection{}
 	}
-	raw := strings.TrimSpace(c.GetHeader(CFAccessHeader))
+	raw := strings.TrimSpace(r.Header.Get(CFAccessHeader))
 	if raw == "" {
 		return CFNavInspection{}
 	}
@@ -196,8 +199,8 @@ func (b *CFServiceTokenBouncer) inspect(c *gin.Context, requireNav bool) CFNavIn
 		Kind: CFNavServiceToken, CommonName: strings.TrimSpace(CFAssertionCommonName(err)),
 		SecFetchMode: mode, SecFetchDest: dest,
 	}
-	if ck, cerr := c.Cookie(CFAuthorizationCookie); cerr == nil && strings.TrimSpace(ck) != "" {
-		_, verr := b.verifier.Verify(ctx, strings.TrimSpace(ck))
+	if ck, cerr := r.Cookie(CFAuthorizationCookie); cerr == nil && strings.TrimSpace(ck.Value) != "" {
+		_, verr := b.verifier.Verify(ctx, strings.TrimSpace(ck.Value))
 		out.CookiePoisoned = errors.Is(verr, ErrNonIdentityAssertion)
 		out.CookieIsPerson = verr == nil
 	}
@@ -273,13 +276,22 @@ func CFRecoveryURL(u *url.URL, marker bool) (string, bool) {
 	return p, true
 }
 
-func setCFRecoveryHeaders(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	c.Header("Pragma", "no-cache")
-	c.Header("Referrer-Policy", "same-origin")
-	c.Header("X-Frame-Options", "DENY")
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Content-Security-Policy", cfRecoveryCSP)
+func setCFRecoveryHeaders(h http.Header) {
+	h.Set("Cache-Control", "no-store")
+	h.Set("Pragma", "no-cache")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", cfRecoveryCSP)
+}
+
+// writeCFPage writes a recovery page: the recovery headers, then body.
+func writeCFPage(w http.ResponseWriter, status int, body string) {
+	h := w.Header()
+	setCFRecoveryHeaders(h)
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
 }
 
 // WriteCFBouncePage answers a service-token browser navigation with the static
@@ -288,9 +300,13 @@ func setCFRecoveryHeaders(c *gin.Context) {
 // CF_Authorization cookie. target is escaped into the page; callers pass only
 // same-origin URLs they built themselves.
 func WriteCFBouncePage(c *gin.Context, target string, expireCookie bool) {
-	setCFRecoveryHeaders(c)
+	writeCFBouncePage(c.Writer, target, expireCookie)
+	c.Abort()
+}
+
+func writeCFBouncePage(w http.ResponseWriter, target string, expireCookie bool) {
 	if expireCookie {
-		c.Writer.Header().Add("Set-Cookie", cfExpireCookie)
+		w.Header().Add("Set-Cookie", cfExpireCookie)
 	}
 	esc := html.EscapeString(target)
 	body := `<!doctype html>
@@ -298,8 +314,7 @@ func WriteCFBouncePage(c *gin.Context, target string, expireCookie bool) {
 		`<meta http-equiv="refresh" content="0;url=` + esc + `"><title>Signing in</title><style>` + cfRecoveryPageStyle + `</style></head>
 <body><p>Signing you in&hellip;</p><p><a href="` + esc + `">Continue</a></p></body></html>
 `
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(body))
-	c.Abort()
+	writeCFPage(w, http.StatusOK, body)
 }
 
 // cfLogoutPath is Cloudflare Access's logout path on the host the browser is
@@ -309,8 +324,7 @@ const cfLogoutPath = "/cdn-cgi/access/logout"
 // WriteCFLoopErrorPage is the terminal answer when a navigation that already went
 // through the one-shot bounce STILL arrives as a service token: no redirect, just
 // instructions with a host-relative logout link. 403 and no-store.
-func WriteCFLoopErrorPage(c *gin.Context) {
-	setCFRecoveryHeaders(c)
+func writeCFLoopErrorPage(w http.ResponseWriter) {
 	esc := html.EscapeString(cfLogoutPath)
 	body := `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -318,72 +332,75 @@ func WriteCFLoopErrorPage(c *gin.Context) {
 <body><p>Cloudflare signed this browser in with a device token instead of your account.</p>` +
 		`<p>Open <a href="` + esc + `">` + esc + `</a>, then reload.</p></body></html>
 `
-	c.Data(http.StatusForbidden, "text/html; charset=utf-8", []byte(body))
-	c.Abort()
+	writeCFPage(w, http.StatusForbidden, body)
 }
 
 // cfLogPath is the request path as it may be logged here: invite-token segments
 // redacted (a page navigation to /invite/<token> is an eligible recovery path, so
 // a person with a Cloudflare session opening an invite link reaches these lines)
 // and control characters escaped.
-func cfLogPath(c *gin.Context) string {
-	return logger.SanitizeLogValue(logging.RedactInvitePath(c.Request.URL.Path))
+func cfLogPath(r *http.Request) string {
+	return logger.SanitizeLogValue(logging.RedactInvitePath(r.URL.Path))
 }
 
-// CFServiceTokenRecovery is the web-UI middleware: place it where page
-// navigations are served (the SPA fallback), next to CloudflareAccessAuth's
-// position in the chain. eligible decides which URL paths are SPA page routes;
-// anything it rejects -- the API, the ABS surface, static assets, the SSO hop --
-// passes through untouched. A nil bouncer is a pass-through.
-func CFServiceTokenRecovery(b *CFServiceTokenBouncer, eligible func(path string) bool) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if b == nil || c.Request == nil || c.Request.URL == nil || eligible == nil || !eligible(c.Request.URL.Path) {
-			c.Next()
-			return
-		}
-		ins := b.Inspect(c)
-		if ins.Kind == CFNavSkip {
-			if ins.SkippedNoSecFetch {
-				cfBounceLog.Info("cfaccess: page-like request with a service-token assertion left alone: no Sec-Fetch headers (sec_fetch_mode=- sec_fetch_dest=-) service_token=%s path=%s",
-					CFLogName(ins.CommonName), cfLogPath(c))
-			}
-			c.Next()
-			return
-		}
-		marked := c.Request.URL.Query().Has(CFResetParam)
-		switch ins.Kind {
-		case CFNavPerson:
-			if !marked {
-				c.Next()
+// CFServiceTokenRecovery is the web-UI middleware: wrap the handler that
+// serves page navigations with it (since the F9 shell flip, the kernel's
+// ui.Handler through app.Options.UIOptions.PageMiddleware, which runs it on
+// index.html responses only). eligible decides which URL paths are page
+// routes; anything it rejects -- the API, the ABS surface, static assets, the
+// SSO hop -- passes through untouched. A nil bouncer is a pass-through.
+func CFServiceTokenRecovery(b *CFServiceTokenBouncer, eligible func(path string) bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if b == nil || r == nil || r.URL == nil || eligible == nil || !eligible(r.URL.Path) {
+				next.ServeHTTP(w, r)
 				return
 			}
-			// Recovered: drop the one-shot marker so it never lingers in the URL
-			// bar or a bookmark.
-			clean, ok := CFRecoveryURL(c.Request.URL, false)
-			if !ok {
-				c.Next()
+			ins := b.Inspect(r)
+			if ins.Kind == CFNavSkip {
+				if ins.SkippedNoSecFetch {
+					cfBounceLog.Info("cfaccess: page-like request with a service-token assertion left alone: no Sec-Fetch headers (sec_fetch_mode=- sec_fetch_dest=-) service_token=%s path=%s",
+						CFLogName(ins.CommonName), cfLogPath(r))
+				}
+				next.ServeHTTP(w, r)
 				return
 			}
-			c.Redirect(http.StatusFound, clean)
-			c.Abort()
-		case CFNavServiceToken:
-			if marked {
-				// The bounce already happened and Cloudflare STILL admitted this
-				// navigation on a service token. Another bounce would loop.
-				cfBounceLog.Warn("cfaccess: browser still presents a service-token session after recovery bounce: service_token=%s cookie_poisoned=%t path=%s",
-					CFLogName(ins.CommonName), ins.CookiePoisoned, cfLogPath(c))
-				WriteCFLoopErrorPage(c)
-				return
+			marked := r.URL.Query().Has(CFResetParam)
+			switch ins.Kind {
+			case CFNavPerson:
+				if !marked {
+					next.ServeHTTP(w, r)
+					return
+				}
+				// Recovered: drop the one-shot marker so it never lingers in the URL
+				// bar or a bookmark.
+				clean, ok := CFRecoveryURL(r.URL, false)
+				if !ok {
+					next.ServeHTTP(w, r)
+					return
+				}
+				http.Redirect(w, r, clean, http.StatusFound)
+			case CFNavServiceToken:
+				if marked {
+					// The bounce already happened and Cloudflare STILL admitted this
+					// navigation on a service token. Another bounce would loop.
+					cfBounceLog.Warn("cfaccess: browser still presents a service-token session after recovery bounce: service_token=%s cookie_poisoned=%t path=%s",
+						CFLogName(ins.CommonName), ins.CookiePoisoned, cfLogPath(r))
+					writeCFLoopErrorPage(w)
+					return
+				}
+				target, ok := CFRecoveryURL(r.URL, true)
+				if !ok {
+					next.ServeHTTP(w, r)
+					return
+				}
+				cfBounceLog.Info("cfaccess: bouncing browser navigation that carries a service-token session: service_token=%s cookie_poisoned=%t sec_fetch_mode=%s sec_fetch_dest=%s path=%s",
+					CFLogName(ins.CommonName), ins.CookiePoisoned, CFLogHeader(ins.SecFetchMode), CFLogHeader(ins.SecFetchDest),
+					cfLogPath(r))
+				writeCFBouncePage(w, target, ins.CookiePoisoned)
+			default:
+				next.ServeHTTP(w, r)
 			}
-			target, ok := CFRecoveryURL(c.Request.URL, true)
-			if !ok {
-				c.Next()
-				return
-			}
-			cfBounceLog.Info("cfaccess: bouncing browser navigation that carries a service-token session: service_token=%s cookie_poisoned=%t sec_fetch_mode=%s sec_fetch_dest=%s path=%s",
-				CFLogName(ins.CommonName), ins.CookiePoisoned, CFLogHeader(ins.SecFetchMode), CFLogHeader(ins.SecFetchDest),
-				cfLogPath(c))
-			WriteCFBouncePage(c, target, ins.CookiePoisoned)
-		}
+		})
 	}
 }

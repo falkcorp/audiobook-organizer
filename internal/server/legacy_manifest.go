@@ -669,7 +669,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPut, "/api/v1/config", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/covers/local/:filename", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/covers/proxy", pAtom("library.view"), fRated},
-		{http.MethodPost, "/api/v1/csp-report", pPublic, 0},
 		{http.MethodGet, "/api/v1/dashboard", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/dedup/candidates", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates", pAtom("library.edit_metadata"), fRated},
