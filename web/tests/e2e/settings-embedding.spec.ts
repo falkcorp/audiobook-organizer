@@ -17,6 +17,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { setupMockApi } from './utils/test-helpers';
 import { paths } from './utils/paths';
+import { openSettingsPanel } from './utils/settingsPanels';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -29,7 +30,7 @@ const openSettingsDedupTab = async (
   await setupMockApi(page, options);
   await page.goto(paths.settings);
   await page.waitForLoadState('networkidle');
-  await page.getByRole('tab', { name: 'Dedup' }).click();
+  await openSettingsPanel(page, 'dedup');
 };
 
 // ---------------------------------------------------------------------------
@@ -62,7 +63,7 @@ test.describe('Settings — Embedding toggle round-trip', () => {
     // Reload the page and navigate back to Dedup tab
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
 
     // The switch should still be checked after reload
     await expect(page.getByLabel('Enable embedding generation')).toBeChecked();
@@ -86,7 +87,7 @@ test.describe('Settings — Embedding toggle round-trip', () => {
       await expect(page.getByText('Settings saved successfully!')).toBeVisible();
       await page.reload();
       await page.waitForLoadState('networkidle');
-      await page.getByRole('tab', { name: 'Dedup' }).click();
+      await openSettingsPanel(page, 'dedup');
     }
 
     // Now toggle off
@@ -99,7 +100,7 @@ test.describe('Settings — Embedding toggle round-trip', () => {
     // Reload and verify persisted
     await page.reload();
     await page.waitForLoadState('networkidle');
-    await page.getByRole('tab', { name: 'Dedup' }).click();
+    await openSettingsPanel(page, 'dedup');
 
     await expect(page.getByLabel('Enable embedding generation')).not.toBeChecked();
   });
