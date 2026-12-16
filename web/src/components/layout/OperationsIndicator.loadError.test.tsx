@@ -10,6 +10,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { ToastProvider } from '@mediacore/shell/testing';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
 import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
@@ -38,7 +39,9 @@ const runningOp: ActiveOperation = {
 function renderBell() {
   return render(
     <MemoryRouter>
-      <OperationsIndicator />
+      <ToastProvider>
+        <OperationsIndicator />
+      </ToastProvider>
     </MemoryRouter>
   );
 }
@@ -111,7 +114,9 @@ describe('OperationsIndicator load error', () => {
     useOperationsStore.setState({ loadError: 'HTTP 503' });
     rerender(
       <MemoryRouter>
-        <OperationsIndicator />
+        <ToastProvider>
+          <OperationsIndicator />
+        </ToastProvider>
       </MemoryRouter>
     );
     expect(dot()).not.toHaveClass('MuiBadge-invisible');

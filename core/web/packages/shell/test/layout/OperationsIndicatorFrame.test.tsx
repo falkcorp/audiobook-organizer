@@ -16,6 +16,7 @@ import {
   type RunStatusModel,
 } from '../../src/layout/OperationsIndicatorFrame';
 import { setShellAppId } from '../../src/app/appId';
+import { ToastProvider } from '../../src/toast';
 
 const navigateSpy = vi.fn();
 vi.mock('react-router', async () => {
@@ -44,16 +45,18 @@ function mount(over: Partial<React.ComponentProps<typeof OperationsIndicatorFram
   const onCancel = vi.fn().mockResolvedValue(undefined);
   render(
     <MemoryRouter>
-      <OperationsIndicatorFrame
-        useFeed={useFeed}
-        status={coreStatus}
-        nameOf={(op) => `Run ${op.id}`}
-        onCancel={onCancel}
-        renderActivity={(t) => <div data-testid="pane">{`${t.id}|${(t.memberIds ?? []).join(',')}`}</div>}
-        allOperationsPath="/batcave/ops"
-        activityPath="/batcave/log"
-        {...over}
-      />
+      <ToastProvider>
+        <OperationsIndicatorFrame
+          useFeed={useFeed}
+          status={coreStatus}
+          nameOf={(op) => `Run ${op.id}`}
+          onCancel={onCancel}
+          renderActivity={(t) => <div data-testid="pane">{`${t.id}|${(t.memberIds ?? []).join(',')}`}</div>}
+          allOperationsPath="/batcave/ops"
+          activityPath="/batcave/log"
+          {...over}
+        />
+      </ToastProvider>
     </MemoryRouter>,
   );
   return { onCancel };
@@ -122,6 +125,45 @@ describe('OperationsIndicatorFrame', () => {
     expect(onCancel).toHaveBeenCalledExactlyOnceWith('a');
     fireEvent.click(within(pop).getByRole('button', { name: 'View merged activity' }));
     expect(screen.getByTestId('pane')).toHaveTextContent('g|m1,m2');
+  });
+
+  it('toasts an accepted cancel and reloads the feed so the row shows it now', async () => {
+    rows = [row({ id: 'a', status: 'running' })];
+    mount();
+    fireEvent.click(bell());
+    fireEvent.click(within(screen.getByRole('presentation')).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Cancel accepted: Run a is stopping.')).toBeInTheDocument();
+    expect(screen.getByRole('alert', { hidden: true })).toHaveClass('MuiAlert-colorSuccess');
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it('shows a stopping run as Stopping, with no second Cancel', () => {
+    rows = [row({ id: 's', status: 'running', stopping: true }), row({ id: 'r', status: 'running' })];
+    mount();
+    fireEvent.click(bell());
+    const pop = screen.getByRole('presentation');
+    expect(within(pop).getByText('Stopping…')).toBeInTheDocument();
+    expect(within(pop).getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
+  });
+
+  it('says a queued run is cancelled outright, since it never started', async () => {
+    rows = [row({ id: 'q', status: 'queued' })];
+    mount();
+    fireEvent.click(bell());
+    fireEvent.click(within(screen.getByRole('presentation')).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('Cancelled Run q.')).toBeInTheDocument();
+  });
+
+  it("toasts a refused cancel with the server's reason, reloads, and re-enables the button", async () => {
+    rows = [row({ id: 'q', status: 'queued' })];
+    mount({ onCancel: vi.fn().mockRejectedValue(new Error('run already finished')) });
+    fireEvent.click(bell());
+    const pop = screen.getByRole('presentation');
+    fireEvent.click(within(pop).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText("Couldn't cancel Run q: run already finished")).toBeInTheDocument();
+    expect(screen.getByRole('alert', { hidden: true })).toHaveClass('MuiAlert-colorError');
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    await waitFor(() => expect(within(pop).getByRole('button', { name: 'Cancel' })).toBeEnabled());
   });
 
   it('renders renderDetails under a running row and rowActions on a completed one, with a working closePopover', async () => {
