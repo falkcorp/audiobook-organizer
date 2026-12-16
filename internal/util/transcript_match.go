@@ -686,3 +686,53 @@ func AuthorAgrees(candidateAuthor, transcribedAuthor string) bool {
 	}
 	return false
 }
+
+// TitleAgreesWithSeries is TitleAgrees that also accepts a transcription
+// which reads the candidate's series name around its title, as audiobook
+// intros do: "Battlemage Farmer Book 5 Transformation" for "Transformation"
+// (Battlemage Farmer #5), "The Medici manuscript. The Glass Library Book 2"
+// for "The Medici Manuscript" (The Glass Library #2). The series name is cut
+// from the transcription once, with a volume phrase ("book N", or a bare N)
+// right after it, and what is left must equal the candidate title exactly as
+// TitleAgrees compares. A heard volume number must equal the candidate's
+// series position, and a candidate with no position does not agree with one.
+//
+// Like TitleAgrees it is for an OWNER-REVIEWED apply only (the owner saw the
+// candidate on the review page); unattended paths keep MainTranscriptionMatch.
+func TitleAgreesWithSeries(candidateTitle, candidateSeries, candidateSeriesPosition, transcribedTitle string) bool {
+	if TitleAgrees(candidateTitle, candidateSeriesPosition, transcribedTitle) {
+		return true
+	}
+	s, t, c := titleTokens(candidateSeries), titleTokens(transcribedTitle), titleTokens(candidateTitle)
+	if len(s) == 0 || len(c) == 0 || len(t) <= len(s) {
+		return false
+	}
+	at := -1
+	for i := 0; i+len(s) <= len(t); i++ {
+		if hasPrefixSeq(t[i:], s) {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return false
+	}
+	rest := append(append([]string{}, t[:at]...), t[at+len(s):]...)
+	heard := ""
+	switch {
+	case at+1 < len(rest) && volumeWords[rest[at]] && isNumeric(rest[at+1]):
+		heard = rest[at+1]
+		rest = append(rest[:at:at], rest[at+2:]...)
+	case at < len(rest) && isNumeric(rest[at]):
+		heard = rest[at]
+		rest = append(rest[:at:at], rest[at+1:]...)
+	}
+	if len(rest) == 0 || numbersConflict(c, rest) || !titleSeqEqual(c, rest) {
+		return false
+	}
+	if heard == "" {
+		return true
+	}
+	pos := canonicalSeriesNumber(candidateSeriesPosition)
+	return pos != "" && pos == canonicalSeriesNumber(heard)
+}

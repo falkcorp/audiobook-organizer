@@ -22,6 +22,7 @@ export {
   type ActivityTarget,
   type OperationsFeed,
   type OperationsFrameRow,
+  type OperationResult,
   type OperationsIndicatorFrameProps,
   type RunStatusModel,
 } from './OperationsIndicatorFrame';

@@ -388,3 +388,27 @@ func TestMainTranscriptionMatch_ReportsLegAndValues(t *testing.T) {
 		})
 	}
 }
+
+func TestTitleAgreesWithSeries(t *testing.T) {
+	cases := []struct {
+		name, title, series, pos, heard string
+		want                            bool
+	}{
+		{"series before title", "Transformation", "Battlemage Farmer", "5", "Battlemage Farmer Book 5 Transformation", true},
+		{"series after title", "The Medici Manuscript", "The Glass Library", "2", "The Medici manuscript. The Glass Library Book 2", true},
+		{"plain title still agrees", "Dark Whispers", "", "", "Dark Whispers", true},
+		{"wrong volume", "Transformation", "Battlemage Farmer", "4", "Battlemage Farmer Book 5 Transformation", false},
+		{"no position with a heard volume", "Transformation", "Battlemage Farmer", "", "Battlemage Farmer Book 5 Transformation", false},
+		{"another title", "Ascension", "Battlemage Farmer", "5", "Battlemage Farmer Book 5 Transformation", false},
+		{"series not heard", "Transformation", "Other Series", "5", "Battlemage Farmer Book 5 Transformation", false},
+		{"no volume phrase", "Transformation", "Battlemage Farmer", "5", "Battlemage Farmer Transformation", true},
+		{"only the series heard", "Battlemage Farmer", "Battlemage Farmer", "1", "Battlemage Farmer", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := TitleAgreesWithSeries(tc.title, tc.series, tc.pos, tc.heard); got != tc.want {
+				t.Fatalf("TitleAgreesWithSeries(%q, %q, %q, %q) = %v, want %v", tc.title, tc.series, tc.pos, tc.heard, got, tc.want)
+			}
+		})
+	}
+}
