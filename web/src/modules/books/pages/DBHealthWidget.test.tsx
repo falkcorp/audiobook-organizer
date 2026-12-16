@@ -1,22 +1,21 @@
-// file: web/src/pages/Diagnostics.dbhealth.test.tsx
+// file: web/src/modules/books/pages/DBHealthWidget.test.tsx
 // guid: f8487a85-3b15-4508-bef2-89cc3d3e84c9
 
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { Diagnostics } from './Diagnostics';
-import * as api from '../services/api';
+// Ported at F9-03 from pages/Diagnostics.dbhealth.test.tsx (ABO's Diagnostics page, deleted):
+// the Database Health card is books' `db-health` widget on the shell's System page
+// (placement "diagnostics"), rendered here through the module's own widget entry. The AI jobs
+// and cache panels are widgets of their own now, so they are no longer on the page to mock.
 
-vi.mock('../services/api', async () => ({
-  ...(await vi.importActual('../services/api')),
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as api from '../../../services/api';
+import { renderBooksWidget } from '../../../test/booksWidget';
+
+vi.mock('../../../services/api', async () => ({
+  ...(await vi.importActual('../../../services/api')),
   getDBHealthStats: vi.fn(),
 }));
-
-// Both panels poll their own endpoints on mount; the DB-health card does not
-// depend on them.
-vi.mock('../components/AIJobsPanel', () => ({ AIJobsPanel: () => null }));
-vi.mock('../components/CacheStatsPanel', () => ({ CacheStatsPanel: () => null }));
 
 const mockGetDBHealth = vi.mocked(api.getDBHealthStats);
 
@@ -38,18 +37,25 @@ function health(
 }
 
 async function openCard(user: ReturnType<typeof userEvent.setup>) {
-  render(
-    <MemoryRouter>
-      <Diagnostics />
-    </MemoryRouter>
-  );
+  await renderBooksWidget('db-health');
   await user.click(screen.getByText('Database Health'));
   await screen.findByText('Metadata Cache');
 }
 
-describe('Diagnostics DB-health expired count', () => {
+describe('books db-health widget: expired count', () => {
   beforeEach(() => {
     mockGetDBHealth.mockReset();
+  });
+
+  // From components/diagnostics/diagnosticsSplit.test.tsx (F9-04 slice 3).
+  it('loads on first open and nothing else', async () => {
+    mockGetDBHealth.mockResolvedValue(health({ total_entries: 7, estimated: false }));
+    await renderBooksWidget('db-health');
+    expect(mockGetDBHealth).not.toHaveBeenCalled();
+    await userEvent.setup().click(screen.getByText('Database Health'));
+    await screen.findByText('Metadata Cache');
+    expect(mockGetDBHealth).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Select Category')).toBeNull();
   });
 
   it('offers a Count expired button and shows the count with its walk measurements', async () => {

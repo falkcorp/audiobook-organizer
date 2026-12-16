@@ -1,21 +1,25 @@
 // file: web/tests/e2e/utils/paths.spec.ts
 // guid: e2e97a2a-7fe7-4997-84cd-91b2144fbc3d
 
-// Two checks on ./paths, neither of which opens a browser.
+// Three checks on ./paths, none of which opens a browser.
 //
-// 1. Every helper returns the value the specs spelled out before they were
-//    re-pointed to it (the literals below are copied from those specs, so they
-//    stay literal on purpose: this file is exempt from the guard).
-// 2. No spec spells out a page path in goto, toHaveURL, waitForURL or
-//    expectFinalUrl, so F9-03's move of the pages under /books/ is a change to
-//    paths.ts only. The guard's own samples show what it catches and allows.
+// 1. Every helper returns the shell-era address (F9-03, spec 07 section 7.11):
+//    the literals below are spelled out on purpose, so this file is exempt from
+//    the guard. Before F9-03 they were the pre-shell addresses the specs used.
+// 2. Each page path is the app's own (src/lib/pagePaths.ts), so the specs and
+//    the SPA cannot drift apart.
+// 3. No spec spells out a page path in goto, toHaveURL, waitForURL or
+//    expectFinalUrl, so a page move is a change to paths.ts only. The guard's
+//    own samples show what it catches and allows.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { BOOKS_BASE as APP_BOOKS_BASE, pagePaths, settingsPanelPath } from '../../../src/lib/pagePaths';
 import { findRawPagePaths } from './pathLiteralGuard';
 import {
+  BOOKS_BASE,
   bookPath,
   collectionPath,
   dedupPath,
@@ -37,20 +41,21 @@ import {
 
 const E2E_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-test.describe('paths: values the specs used before', () => {
+test.describe('paths: the shell-era addresses (F9-03)', () => {
   test('page paths', () => {
+    expect(BOOKS_BASE).toBe('/books');
     expect(paths.home).toBe('/');
-    expect(paths.dashboard).toBe('/dashboard');
+    expect(paths.dashboard).toBe('/');
     expect(paths.login).toBe('/login');
-    expect(paths.library).toBe('/library');
+    expect(paths.library).toBe('/books/library');
     expect(paths.settings).toBe('/settings');
-    expect(paths.diagnostics).toBe('/diagnostics');
-    expect(paths.collections).toBe('/collections');
-    expect(paths.series).toBe('/series');
-    expect(paths.authors).toBe('/authors');
-    expect(paths.operations).toBe('/operations');
+    expect(paths.diagnostics).toBe('/system');
+    expect(paths.collections).toBe('/books/collections');
+    expect(paths.series).toBe('/books/series');
+    expect(paths.authors).toBe('/books/authors');
+    expect(paths.operations).toBe('/activity');
     expect(paths.activity).toBe('/activity');
-    expect(paths.review).toBe('/review');
+    expect(paths.review).toBe('/books/review');
     expect(paths.dedup).toBe('/dedup');
     expect(paths.dedupLabels).toBe('/dedup/labels');
     expect(paths.authorsDedup).toBe('/authors/dedup');
@@ -68,71 +73,81 @@ test.describe('paths: values the specs used before', () => {
   });
 
   test('library list and book detail', () => {
-    expect(libraryPath()).toBe('/library');
-    expect(libraryPath('sort=title&order=asc')).toBe('/library?sort=title&order=asc');
-    expect(libraryPath('sort=author&order=desc')).toBe('/library?sort=author&order=desc');
-    expect(libraryPath('sort=created_at&order=desc')).toBe('/library?sort=created_at&order=desc');
-    expect(libraryPath('search=read_status:finished')).toBe('/library?search=read_status:finished');
-    expect(libraryPath('tag=scifi')).toBe('/library?tag=scifi');
-    expect(libraryPath('state=imported')).toBe('/library?state=imported');
-    expect(libraryPath('limit=50000')).toBe('/library?limit=50000');
-    expect(libraryPath(`limit=${1000}`)).toBe('/library?limit=1000');
+    expect(libraryPath()).toBe('/books/library');
+    expect(libraryPath('sort=title&order=asc')).toBe('/books/library?sort=title&order=asc');
+    expect(libraryPath('search=read_status:finished')).toBe('/books/library?search=read_status:finished');
+    expect(libraryPath(`limit=${1000}`)).toBe('/books/library?limit=1000');
     expect(libraryPath(`search=${encodeURIComponent('tag:"Robin"')}`)).toBe(
-      `/library?search=${encodeURIComponent('tag:"Robin"')}`,
+      `/books/library?search=${encodeURIComponent('tag:"Robin"')}`,
     );
-    expect(bookPath('book-1')).toBe('/library/book-1');
-    expect(bookPath('test-book-id')).toBe('/library/test-book-id');
-    expect(bookPath('does-not-exist')).toBe('/library/does-not-exist');
-    expect(bookPath('01ABC', 'tab=files')).toBe('/library/01ABC?tab=files');
+    expect(bookPath('book-1')).toBe('/books/library/book-1');
+    expect(bookPath('01ABC', 'tab=files')).toBe('/books/library/01ABC?tab=files');
   });
 
   test('settings, review, dedup, collections', () => {
     expect(settingsPath()).toBe('/settings');
-    expect(settingsPath('paths')).toBe('/settings#paths');
-    expect(settingsPath('security')).toBe('/settings#security');
-    expect(reviewLanePath('dupes')).toBe('/review?lane=dupes');
-    expect(reviewLanePath('authors')).toBe('/review?lane=authors');
-    expect(reviewLanePath('metadata')).toBe('/review?lane=metadata');
-    expect(reviewPath('lane=authors&view=ai')).toBe('/review?lane=authors&view=ai');
-    expect(reviewPath('lane=authors&view=series')).toBe('/review?lane=authors&view=series');
-    expect(reviewPath('lane=dupes&layer=exact')).toBe('/review?lane=dupes&layer=exact');
-    expect(reviewPath('lane=dupes&view=labels')).toBe('/review?lane=dupes&view=labels');
+    expect(settingsPath('paths')).toBe('/settings/books.paths');
+    expect(settingsPath('security')).toBe('/settings/books.security');
+    expect(reviewLanePath('dupes')).toBe('/books/review?lane=dupes');
+    expect(reviewLanePath('authors')).toBe('/books/review?lane=authors');
+    expect(reviewPath('lane=authors&view=ai')).toBe('/books/review?lane=authors&view=ai');
+    expect(reviewPath('lane=dupes&layer=exact')).toBe('/books/review?lane=dupes&layer=exact');
     expect(reviewPath('lane=repairs&fixer=reconcile.missing-files')).toBe(
-      '/review?lane=repairs&fixer=reconcile.missing-files',
+      '/books/review?lane=repairs&fixer=reconcile.missing-files',
     );
-    expect(reviewPath('book=01ABC')).toBe('/review?book=01ABC');
+    expect(reviewPath('book=01ABC')).toBe('/books/review?book=01ABC');
     expect(dedupPath()).toBe('/dedup');
     expect(dedupPath('tab=authors')).toBe('/dedup?tab=authors');
-    expect(dedupPath('tab=split-books')).toBe('/dedup?tab=split-books');
-    expect(dedupPath('tab=unified&book=01ABCDEFGHIJKLMNOPQRSTUV01&foo=1')).toBe(
-      '/dedup?tab=unified&book=01ABCDEFGHIJKLMNOPQRSTUV01&foo=1',
-    );
-    expect(collectionPath('c-static')).toBe('/collections/c-static');
+    expect(collectionPath('c-static')).toBe('/books/collections/c-static');
   });
 
-  // Same source and flags as the regex literals the specs passed before.
+  test('each page path is the one the SPA uses (src/lib/pagePaths.ts)', () => {
+    expect(BOOKS_BASE).toBe(APP_BOOKS_BASE);
+    const shared = {
+      dashboard: pagePaths.dashboard,
+      login: pagePaths.login,
+      tempLogin: pagePaths.tempLogin,
+      invite: pagePaths.invite,
+      settings: pagePaths.settings,
+      diagnostics: pagePaths.diagnostics,
+      operations: pagePaths.operations,
+      activity: pagePaths.activity,
+      library: pagePaths.library,
+      series: pagePaths.series,
+      authors: pagePaths.authors,
+      collections: pagePaths.collections,
+      review: pagePaths.review,
+    } as const;
+    for (const [key, value] of Object.entries(shared)) {
+      expect(paths[key as keyof typeof shared], `paths.${key}`).toBe(value);
+    }
+    expect(settingsPath('paths')).toBe(settingsPanelPath('paths'));
+  });
+
+  // Same source and flags as the regex literals a spec would write by hand.
   test('URL patterns', () => {
     const same = (actual: RegExp, expected: RegExp) => {
       expect(actual.source).toBe(expected.source);
       expect(actual.flags).toBe(expected.flags);
     };
-    same(urlEndsWith(paths.dashboard), /\/dashboard$/);
+    same(urlEndsWith(paths.dashboard), /\/$/);
     same(urlEndsWith(paths.login), /\/login$/);
-    same(urlEndsWith(paths.library), /\/library$/);
-    same(urlEndsWith(collectionPath('c-static')), /\/collections\/c-static$/);
-    same(urlEndsWith(collectionPath('c-dynamic')), /\/collections\/c-dynamic$/);
-    same(urlReaches(paths.library), /.*\/library/);
+    same(urlEndsWith(paths.library), /\/books\/library$/);
+    same(urlEndsWith(collectionPath('c-static')), /\/books\/collections\/c-static$/);
+    same(urlReaches(paths.library), /.*\/books\/library/);
     same(urlReaches(paths.settings), /.*\/settings/);
-    same(urlContains(bookPath('b1')), /\/library\/b1/);
-    same(urlContainsAny([paths.operations, paths.activity]), /\/(operations|activity)/);
+    same(urlContains(bookPath('b1')), /\/books\/library\/b1/);
+    same(urlContainsAny([paths.operations, paths.activity]), /\/(activity|activity)/);
     expect(urlGlob(paths.login)).toBe('**/login');
   });
 
-  test('URL patterns still match and refuse what the literals did', () => {
-    expect(urlEndsWith(paths.dashboard).test('http://x.test/dashboard')).toBe(true);
-    expect(urlEndsWith(paths.dashboard).test('http://x.test/dashboard?a=1')).toBe(false);
+  test('URL patterns match and refuse the right addresses', () => {
+    expect(urlEndsWith(paths.dashboard).test('http://x.test/')).toBe(true);
+    expect(urlEndsWith(paths.dashboard).test('http://x.test/books/library')).toBe(false);
+    expect(urlEndsWith(paths.library).test('http://x.test/books/library')).toBe(true);
+    expect(urlEndsWith(paths.library).test('http://x.test/library')).toBe(false);
     expect(urlContainsAny([paths.operations, paths.activity]).test('http://x.test/activity')).toBe(true);
-    expect(urlContainsAny([paths.operations, paths.activity]).test('http://x.test/library')).toBe(false);
+    expect(urlContainsAny([paths.operations, paths.activity]).test('http://x.test/books/library')).toBe(false);
   });
 });
 

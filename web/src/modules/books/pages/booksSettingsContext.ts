@@ -10,6 +10,6 @@ export const BooksSettingsContext = createContext<BooksSettingsState | null>(nul
 
 export function useBooksSettings(): BooksSettingsState {
   const value = useContext(BooksSettingsContext);
-  if (!value) throw new Error('useBooksSettings must be used inside BooksSettingsProvider');
+  if (!value) throw new Error('useBooksSettings must be used inside BooksSettingsSessionProvider');
   return value;
 }
