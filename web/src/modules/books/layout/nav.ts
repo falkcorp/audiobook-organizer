@@ -20,6 +20,7 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import WavesIcon from '@mui/icons-material/Waves';
 import type { SidebarItem } from '../../../components/layout/SidebarFrame';
 import { useReviewCount } from './useReviewCount';
+import { pagePaths } from '../../../lib/pagePaths';
 
 const librarySubItems: readonly SidebarItem[] = [
   // path carries ?reset=1 so Library.tsx does a true full reset (page,
@@ -35,39 +36,39 @@ const librarySubItems: readonly SidebarItem[] = [
   {
     text: 'All Books',
     icon: LibraryBooksIcon,
-    path: '/library?reset=1',
-    matchPath: '/library',
+    path: `${pagePaths.library}?reset=1`,
+    matchPath: pagePaths.library,
     matchSearch: '',
   },
   {
     text: 'In Progress',
     icon: MenuBookIcon,
-    path: '/library?search=read_status:in_progress',
+    path: `${pagePaths.library}?search=read_status:in_progress`,
     matchSearch: 'read_status:in_progress',
   },
   {
     text: 'Finished',
     icon: LibraryBooksIcon,
-    path: '/library?search=read_status:finished',
+    path: `${pagePaths.library}?search=read_status:finished`,
     matchSearch: 'read_status:finished',
   },
-  { text: 'Fingerprints', icon: WavesIcon, path: '/fingerprints' },
-  { text: 'Series', icon: CollectionsBookmarkIcon, path: '/series' },
-  { text: 'Authors', icon: PeopleIcon, path: '/authors' },
+  { text: 'Fingerprints', icon: WavesIcon, path: pagePaths.fingerprints },
+  { text: 'Series', icon: CollectionsBookmarkIcon, path: pagePaths.series },
+  { text: 'Authors', icon: PeopleIcon, path: pagePaths.authors },
 ];
 
 /** Dashboard, the Library group, then the rest, in sidebar order. */
 export const booksNavItems: readonly SidebarItem[] = [
-  { text: 'Dashboard', icon: DashboardIcon, path: '/dashboard' },
-  { text: 'Library', icon: LibraryBooksIcon, path: '/library', children: librarySubItems },
-  { text: 'File Browser', icon: FolderOpenIcon, path: '/files' },
-  { text: 'Works', icon: MenuBookIcon, path: '/works' },
-  { text: 'Playlists', icon: MenuBookIcon, path: '/playlists' },
-  { text: 'Collections', icon: BookmarksIcon, path: '/collections' },
-  { text: 'Activity', icon: TimelineIcon, path: '/activity' },
-  { text: 'Review', icon: FactCheckIcon, path: '/review', useBadge: useReviewCount },
-  { text: 'Diagnostics', icon: BugReportIcon, path: '/diagnostics' },
-  { text: 'System', icon: MonitorIcon, path: '/system' },
-  { text: 'Users', icon: PeopleIcon, path: '/users' },
-  { text: 'Settings', icon: SettingsIcon, path: '/settings' },
+  { text: 'Dashboard', icon: DashboardIcon, path: pagePaths.dashboard },
+  { text: 'Library', icon: LibraryBooksIcon, path: pagePaths.library, children: librarySubItems },
+  { text: 'File Browser', icon: FolderOpenIcon, path: pagePaths.files },
+  { text: 'Works', icon: MenuBookIcon, path: pagePaths.works },
+  { text: 'Playlists', icon: MenuBookIcon, path: pagePaths.playlists },
+  { text: 'Collections', icon: BookmarksIcon, path: pagePaths.collections },
+  { text: 'Activity', icon: TimelineIcon, path: pagePaths.activity },
+  { text: 'Review', icon: FactCheckIcon, path: pagePaths.review, useBadge: useReviewCount },
+  { text: 'Diagnostics', icon: BugReportIcon, path: pagePaths.diagnostics },
+  { text: 'System', icon: MonitorIcon, path: pagePaths.system },
+  { text: 'Users', icon: PeopleIcon, path: pagePaths.users },
+  { text: 'Settings', icon: SettingsIcon, path: pagePaths.settings },
 ];

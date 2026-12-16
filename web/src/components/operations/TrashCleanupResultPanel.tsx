@@ -13,6 +13,7 @@ import {
   type TrashCleanupResult,
   type TrashCleanupSet,
 } from '../../utils/trashCleanupResult';
+import { bookPath } from '../../lib/pagePaths';
 
 /** How many books and file paths are listed before the rest is left to the versions page. */
 const LIST_CAP = 10;
@@ -54,7 +55,7 @@ function SetLine({ opId, set, count, children, result }: SetLineProps) {
           {shown.map((id, i) => (
             <span key={id}>
               {i > 0 && ', '}
-              <Link component={RouterLink} to={`/library/${encodeURIComponent(id)}`}>
+              <Link component={RouterLink} to={bookPath(id)}>
                 {id.slice(0, 12)}
               </Link>
             </span>
@@ -160,7 +161,7 @@ function SweepFileList({ files, label, reasonLead, testId }: SweepFileListProps)
                 {f.book_id !== '' && (
                   <>
                     {', book '}
-                    <Link component={RouterLink} to={`/library/${encodeURIComponent(f.book_id)}`}>
+                    <Link component={RouterLink} to={bookPath(f.book_id)}>
                       {f.book_id.slice(0, 12)}
                     </Link>
                   </>

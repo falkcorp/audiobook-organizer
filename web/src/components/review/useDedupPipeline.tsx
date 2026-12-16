@@ -44,6 +44,7 @@ import {
   startDedupRun,
   type DedupRunKind,
 } from './dedupPipeline';
+import { pagePaths } from '../../lib/pagePaths';
 
 type Toast = (message: string, severity?: 'success' | 'error' | 'info' | 'warning') => void;
 
@@ -368,7 +369,7 @@ export function useDedupPipeline(options: UseDedupPipelineOptions) {
             </ul>
             {previewSummary(state.preview)}
             To review everything yourself instead, turn these off in{' '}
-            <Link component={RouterLink} to={{ pathname: '/settings', hash: '#dedup' }}>
+            <Link component={RouterLink} to={{ pathname: pagePaths.settings, hash: '#dedup' }}>
               Settings → Dedup
             </Link>{' '}
             first.

@@ -43,6 +43,7 @@ import { describeBlockOutcome, describeDeleteBookError } from '../utils/deleteBo
 import { apiFetch } from '../utils/apiFetch';
 import { unwrapData } from '../utils/apiResponse';
 import { parseSnapshotTs } from './bookDetailUrl';
+import { pagePaths } from '../lib/pagePaths';
 
 // seriesNumberOf is the series number the edit dialog opens with: the raw
 // position as entered when it parses (it keeps a decimal like 2.5), else the
@@ -292,7 +293,7 @@ export const BookDetail = () => {
           }
           if (error.status === 401) {
             toast('Session expired.', 'error');
-            navigate('/login');
+            navigate(pagePaths.login);
             return;
           }
         }
@@ -607,7 +608,7 @@ export const BookDetail = () => {
     try {
       await api.deleteBook(book.id, { softDelete: false, blockHash: false });
       toast('Audiobook permanently deleted.', 'success');
-      navigate('/library');
+      navigate(pagePaths.library);
     } catch (error) {
       console.error('Failed to purge audiobook', error);
       toast(
@@ -1081,7 +1082,7 @@ export const BookDetail = () => {
         }
         if (error.status === 401) {
           toast('Session expired.', 'error');
-          navigate('/login');
+          navigate(pagePaths.login);
           return;
         }
       }
@@ -1165,7 +1166,7 @@ export const BookDetail = () => {
           sx={{ mt: 2 }}
           onClick={() => {
             const returnUrl =
-              sanitizeReturn(sessionStorage.getItem('library_return_url')) || '/library';
+              sanitizeReturn(sessionStorage.getItem('library_return_url')) || pagePaths.library;
             navigate(returnUrl);
           }}
         >
@@ -1204,7 +1205,7 @@ export const BookDetail = () => {
         activeTab={activeTab}
         onBack={() => {
           const returnUrl =
-            sanitizeReturn(sessionStorage.getItem('library_return_url')) || '/library';
+            sanitizeReturn(sessionStorage.getItem('library_return_url')) || pagePaths.library;
           navigate(returnUrl);
         }}
         onSetActiveTab={setActiveTab}

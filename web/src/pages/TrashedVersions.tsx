@@ -46,6 +46,7 @@ import {
   ColumnPicker,
   type ColumnDef,
 } from '../components/common/ConfigurableTable';
+import { bookPath } from '../lib/pagePaths';
 
 const API_BASE = '/api/v1';
 
@@ -98,7 +99,7 @@ const COLUMNS: ColumnDef<BookVersion>[] = [
     render: (v) => (
       <Link
         component={RouterLink}
-        to={`/library/${encodeURIComponent(v.book_id)}`}
+        to={bookPath(v.book_id)}
         variant="caption"
         sx={{
           fontFamily: 'monospace',

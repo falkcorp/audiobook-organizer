@@ -48,6 +48,7 @@ import { isPrimaryKind, signalLabel } from '../evidence/signalLabels';
 import { FileInfoCompare } from './FileInfoCompare';
 import { AudioSamplePair } from './AudioSamplePair';
 import { FingerprintPair } from './FingerprintCanvas';
+import { bookPath } from '../../../lib/pagePaths';
 
 interface CandidateCompareDrawerProps {
   /** Candidate ID to load breakdown for, or null to close. */
@@ -737,7 +738,7 @@ export function CandidateCompareDrawer({
                 <Tooltip title={`Open "${bookA.title}" in library`}>
                   <IconButton
                     size="small"
-                    onClick={() => navigate(`/library/${bookA.id}`)}
+                    onClick={() => navigate(bookPath(bookA.id))}
                     aria-label={`Open book A: ${bookA.title}`}
                   >
                     <OpenInNewIcon fontSize="small" />

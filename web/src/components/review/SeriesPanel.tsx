@@ -53,6 +53,7 @@ import { AuthorsSubViewSwitch } from './AuthorsSubViewSwitch';
 import { SERIES_PAGE_SIZES, SERIES_SHORTCUTS, type AuthorsLane } from './lanes/useAuthorsLane';
 import type { SeriesKindFilter } from './lanes/seriesGroups';
 import { SeriesGroupSpine } from './spine/SeriesGroupSpine';
+import { pagePaths } from '../../lib/pagePaths';
 
 const KIND_CHIPS: ReadonlyArray<{ value: SeriesKindFilter; label: string }> = [
   { value: 'all', label: 'All groups' },
@@ -86,7 +87,7 @@ export function SeriesPanel({ authors }: { authors: AuthorsLane }) {
   };
 
   const totalLink = (
-    <Link component={RouterLink} to="/series" data-testid="series-total-link">
+    <Link component={RouterLink} to={pagePaths.series} data-testid="series-total-link">
       {series.totalSeries} series in the library
     </Link>
   );

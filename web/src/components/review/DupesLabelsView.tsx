@@ -53,6 +53,7 @@ import {
   type LabeledExample,
   type SuspiciousExample,
 } from './lanes/useDupesLabels';
+import { bookPath } from '../../lib/pagePaths';
 
 const labelColor = (l: string): 'success' | 'error' | 'warning' | 'default' =>
   l === 'true_dup' ? 'success' : l === 'not_dup' ? 'error' : l === 'unsure' ? 'warning' : 'default';
@@ -309,7 +310,7 @@ export interface DupesLabelsViewProps {
 export function DupesLabelsView({ view, labels, onSelectView }: DupesLabelsViewProps) {
   const navigate = useNavigate();
   const pathVars = usePathVars();
-  const openBook = useCallback((bookId: string) => navigate(`/library/${bookId}`), [navigate]);
+  const openBook = useCallback((bookId: string) => navigate(bookPath(bookId)), [navigate]);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const { override, pending } = labels;
 

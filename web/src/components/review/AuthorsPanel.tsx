@@ -71,6 +71,7 @@ import { AuthorsSubViewSwitch } from './AuthorsSubViewSwitch';
 import { SeriesPanel } from './SeriesPanel';
 import { AIScansPanel } from './AIScansPanel';
 import type { AIScansLane } from './lanes/useAIScans';
+import { bookPath } from '../../lib/pagePaths';
 
 const KIND_CHIPS: ReadonlyArray<{ value: AuthorKindFilter; label: string }> = [
   { value: 'all', label: 'All groups' },
@@ -194,12 +195,12 @@ export function AuthorBooksPopover({
                   tabIndex={0}
                   onClick={() => {
                     onClose();
-                    navigate(`/library/${book.id}`);
+                    navigate(bookPath(book.id));
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       onClose();
-                      navigate(`/library/${book.id}`);
+                      navigate(bookPath(book.id));
                     }
                   }}
                   sx={{

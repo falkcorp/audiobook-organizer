@@ -1,3 +1,4 @@
+import { pagePaths } from '../lib/pagePaths';
 // file: web/src/utils/trashCleanupResult.ts
 // guid: dfb540be-d220-4087-9ed6-56cdd16b0e8c
 
@@ -208,7 +209,7 @@ export function cleanupBookIds(r: TrashCleanupResult, set: TrashCleanupSet): str
  * their books are listed in the Unfinished swaps tab.
  */
 export function cleanupVersionsLink(opId: string, set: TrashCleanupSet): string {
-  return `/versions?op=${encodeURIComponent(opId)}&set=${set}`;
+  return `${pagePaths.versions}?op=${encodeURIComponent(opId)}&set=${set}`;
 }
 
 /** Which Version Management tab lists the versions of a group. */
