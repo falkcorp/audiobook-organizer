@@ -37,6 +37,7 @@ import { getUndoPreflight } from '../services/versionApi';
 // module itself is mocked; this one is not.
 import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
+import { pagePaths } from '../lib/pagePaths';
 
 // The page makes TWO kinds of /activity request: the paged feed, and the
 // daily-digest list (tier=digest, no "since"). Route them to separate mocks so
@@ -1200,11 +1201,11 @@ describe('Trash cleanup result on an expanded operation', () => {
     expect(getOperationResult).toHaveBeenCalledWith('op-night');
     expect(within(panel).getByRole('link', { name: '1 version' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night&set=kept'
+      `${pagePaths.versions}?op=op-night&set=kept`
     );
     expect(within(panel).getByRole('link', { name: '2 versions' })).toHaveAttribute(
       'href',
-      '/versions?op=op-night&set=needs_attention'
+      `${pagePaths.versions}?op=op-night&set=needs_attention`
     );
     expect(panel).toHaveTextContent('Stopped early: a merge or combine was running');
   });

@@ -4,7 +4,9 @@
 // The booted SPA (main.tsx itself, not a test harness) has a shell app ID, so
 // the shell's saved state works. Before it did, storageKey() threw inside the
 // operations bell, the throw was swallowed, and the collapse state was never
-// saved in the running app.
+// saved in the running app. Since F9-03 main.tsx is createShell(...).mount(), so
+// the bell checked here is the books module's top-bar item as the real shell
+// draws it, not a stand-in for the old App.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
@@ -35,20 +37,44 @@ function unloadPage() {
   });
 }
 
-vi.mock('./App', async () => {
-  const { OperationsIndicator } = await import('./components/layout/OperationsIndicator');
-  return { default: () => <OperationsIndicator /> };
-});
-
 const KEY = 'abo.operations.indicatorCollapse';
 const done = { id: 'c1', type: 'scan', status: 'completed', progress: 1, total: 1, message: '' };
 
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+/**
+ * The server, as far as the shell needs one to draw its layout: auth is disabled (so
+ * the shell signs nobody in and asks for no /me), /modules mounts the books module
+ * under ABO's app ID, and books' setup is done. Everything else fails, as a server
+ * that is not there would.
+ */
+async function serverFetch(input: RequestInfo | URL): Promise<Response> {
+  const path = new URL(urlOf(input), 'http://localhost').pathname;
+  if (path === '/api/core/v1/auth/status') return json({ setup_required: false, auth_disabled: true });
+  if (path === '/api/core/v1/modules') {
+    const { serverModulesFor } = await import('@mediacore/shell/testing');
+    const { booksModule } = await import('./modules/books/module');
+    return json(serverModulesFor('abo', [booksModule]));
+  }
+  if (path === '/api/v1/config') return json({ root_dir: '/library', setup_complete: true });
+  throw new Error('no network in this test');
+}
+
+/** Loads the page: main.tsx mounts the real shell, which draws the books module's bell in its top bar. */
 async function boot() {
   unloadPage(); // a fresh page load replaces the previous page's React root
   vi.resetModules();
   document.body.innerHTML = '<div id="root"></div>';
   await import('./main');
-  await act(async () => {});
+  // The bell is a lazy top-bar item, drawn once auth and /modules have answered.
+  await screen.findByTestId('operations-bell', {}, { timeout: 5000 });
   // vi.resetModules gave main a fresh store module too; seed the one it renders from.
   const { useOperationsStore: store } = await import('./stores/useOperationsStore');
   await act(async () => {
@@ -64,7 +90,7 @@ async function boot() {
 
 beforeEach(() => {
   localStorage.clear();
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('no network in this test'))));
+  vi.stubGlobal('fetch', vi.fn(serverFetch));
 });
 afterEach(() => {
   unloadPage();
