@@ -56,7 +56,7 @@ func TestStage2SpansCarryNoQueryCredentials(t *testing.T) {
 // that lives in the request PATH, reaches no span: stage 2 records url.path
 // through log.Redactor and names the span after the route's pattern. It runs
 // core's stages over a gin engine, for each invite route plus the SPA page
-// served by NoRoute, and checks every attribute of every span and the span
+// served by the "/" owner, and checks every attribute of every span and the span
 // name, while the handler still sees the real token.
 func TestStage2SpansCarryNoInviteToken(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -86,8 +86,13 @@ func TestStage2SpansCarryNoInviteToken(t *testing.T) {
 			r.DELETE("/api/v1/users/invites/:token", h)
 			r.POST("/api/v1/users/invites/:token/resend", h)
 			r.GET("/api/v1/users/invites", h)
-			r.NoRoute(h) // the SPA page /invite/:token is not a registered route
-			_, stack := stagesOver(t, r, httpapi.Deps{TracerProvider: tp},
+			// The page /invite/:token is no route: since the F9-03 shell flip
+			// the "/" owner (the kernel's ui.Handler) serves it.
+			page := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				sawPath, sawParam = req.URL.Path, ""
+				w.WriteHeader(http.StatusOK)
+			})
+			_, stack := stagesOverRoot(t, r, page, httpapi.Deps{TracerProvider: tp},
 				httpapi.LegacyRoute{Method: http.MethodGet, GinPath: "/api/v1/auth/invite/:token", Perm: rbac.Public, Public: true},
 				httpapi.LegacyRoute{Method: http.MethodDelete, GinPath: "/api/v1/users/invites/:token"},
 				httpapi.LegacyRoute{Method: http.MethodPost, GinPath: "/api/v1/users/invites/:token/resend"},

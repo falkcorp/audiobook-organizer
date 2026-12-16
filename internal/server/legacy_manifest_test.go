@@ -326,8 +326,9 @@ func booksMount(t *testing.T, f *credGuardFixture) (*httpapi.Router, http.Handle
 }
 
 // mountBooks is books' legacy mount over srv's engine, as books.Module
-// registers it: the manifest, the perimeter values and stage 8's inputs
-// (BasicGate, BasicExemptAssets), built into the kernel's root handler.
+// registers it: the manifest, the redirects and stage 8's BasicGate, beside
+// the kernel's "/" owner (the shell, with its BasicExemptAssets), built into
+// the kernel's root handler.
 func mountBooks(t *testing.T, srv *Server) (*httpapi.Router, http.Handler) {
 	t.Helper()
 	return mountBooksWith(t, srv, httpapi.Deps{})
@@ -354,8 +355,12 @@ func mountBooksWith(t *testing.T, srv *Server, deps httpapi.Deps) (*httpapi.Rout
 		SPAShared:   LegacySPAShared(),
 		BasicGate:   LegacyBasicGate(),
 	}))
+	// What the kernel registers for "/" since the F9-03 shell flip
+	// (shell_root_test.go): ui.Handler with books' page middleware.
+	bind := mountFixtureShell(t, r, shellAppOptions(srv))
 	h, err := r.Build()
 	require.NoError(t, err)
+	bind()
 	return r, h
 }
 
@@ -399,11 +404,16 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 480 // 483 and 562 until the F8-04b flip deleted the 3 gin update routes, 489 and 568 until the F7-09 flip deleted the 6 /api/v1/plugins routes
+			// 480 and 559 until the F9-03 shell flip deleted POST
+			// /api/v1/csp-report (the UI's report URL is core's, ui.Handler's),
+			// 483 and 562 until the F8-04b flip deleted the 3 gin update routes,
+			// 489 and 568 until the F7-09 flip deleted the 6 /api/v1/plugins
+			// routes.
+			want := 479
 			if abs {
-				want = 559
+				want = 558
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (481 and 560 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)
@@ -524,7 +534,8 @@ func TestLegacyMount_MuxAndGinAgreeOnEncodedSlash(t *testing.T) {
 
 // TestLegacyMount_UnmatchedMethodMatchesGin: a request gin answers from its
 // NoRoute chain (no route for that method and path) gets the same status,
-// Content-Type and body through the mount. HEAD's gin has
+// Content-Type and body through the mount (the page HEAD's NoRoute served is
+// the shell's since the F9-03 flip, headPageFallback). HEAD's gin has
 // HandleMethodNotAllowed off, so a wrong method on a manifest path is gin's
 // 404, never core's problem 405; GET /login, whose only route is POST, is the
 // SPA's page (06 §6.10 TestReservedSegmentsDisjointFromNonSPA, request half).
@@ -537,7 +548,11 @@ func TestLegacyMount_UnmatchedMethodMatchesGin(t *testing.T) {
 	for _, abs := range absModes() {
 		t.Run(absName(abs), func(t *testing.T) {
 			f := legacyEngine(t, abs, false)
-			_, h := booksMount(t, f)
+			router, h := booksMount(t, f)
+			// HEAD's gin with its NoRoute page restored as the shell, which
+			// serves the page since the F9-03 shell flip (headPageFallback).
+			nonSPA := router.NonSPA()
+			engine := headPageFallback(f.srv.router, fixtureShell(t, shellAppOptions(f.srv), &nonSPA))
 			manifest, err := f.srv.LegacyManifest()
 			require.NoError(t, err)
 			routed := map[string]bool{}
@@ -557,9 +572,9 @@ func TestLegacyMount_UnmatchedMethodMatchesGin(t *testing.T) {
 						continue
 					}
 					n++
-					ref := http.Handler(f.srv.router)
+					ref := engine
 					if m == http.MethodOptions {
-						ref = headPerimeter(f.srv.router)
+						ref = headPerimeter(engine)
 					}
 					g, mt := probe(ref, m, p, ""), probe(h, m, p, "")
 					assert.Equal(t, g.Code, mt.Code, "%s %s", m, p)
@@ -568,8 +583,10 @@ func TestLegacyMount_UnmatchedMethodMatchesGin(t *testing.T) {
 				}
 			}
 			assert.Greater(t, n, 1000, "too few unrouted method/path pairs; the scan is broken")
-			// The SPA-shared segment: gin serves GET /login from NoRoute.
-			assert.Equal(t, probe(f.srv.router, http.MethodGet, "/login", "").Code, probe(h, http.MethodGet, "/login", "").Code)
+			// The SPA-shared segment: HEAD's gin served GET /login from
+			// NoRoute, the page; the shell serves it now.
+			assert.Equal(t, http.StatusOK, probe(engine, http.MethodGet, "/login", "").Code)
+			assert.Equal(t, probe(engine, http.MethodGet, "/login", "").Code, probe(h, http.MethodGet, "/login", "").Code)
 		})
 	}
 }
@@ -601,7 +618,7 @@ func TestLegacyMount_FallbackNeverRunsARouteHandler(t *testing.T) {
 	for _, abs := range absModes() {
 		t.Run(absName(abs), func(t *testing.T) {
 			f := legacyEngine(t, abs, false)
-			_, h := booksMount(t, f)
+			router, h := booksMount(t, f)
 			manifest, err := f.srv.LegacyManifest()
 			require.NoError(t, err)
 			n := 0
@@ -624,11 +641,14 @@ func TestLegacyMount_FallbackNeverRunsARouteHandler(t *testing.T) {
 				}
 			}
 			assert.Greater(t, n, 300, "too few parameterised routes; the scan is broken")
-			// Books has no GET route under /login, so gin answers these from
-			// its NoRoute chain (the Cloudflare-recovery redirect); the mount
-			// must give that answer, not a handler's.
+			// Books has no GET route under /login, so HEAD's gin answered these
+			// from its NoRoute chain, the SPA page; since the F9-03 shell flip
+			// the shell serves that page (headPageFallback is HEAD's engine with
+			// it). The mount must give that answer, not a handler's.
+			nonSPA := router.NonSPA()
+			ref := headPageFallback(f.srv.router, fixtureShell(t, shellAppOptions(f.srv), &nonSPA))
 			for _, p := range []string{"/login/joker%2Friddler", "/login%2Fjoker"} {
-				g, mt := probe(f.srv.router, http.MethodGet, p, ""), probe(h, http.MethodGet, p, "")
+				g, mt := probe(ref, http.MethodGet, p, ""), probe(h, http.MethodGet, p, "")
 				assert.Equal(t, g.Code, mt.Code, "GET %s", p)
 				assert.Equal(t, g.Header().Get("Location"), mt.Header().Get("Location"), "GET %s", p)
 				assert.Equal(t, g.Body.String(), mt.Body.String(), "GET %s", p)
@@ -637,8 +657,13 @@ func TestLegacyMount_FallbackNeverRunsARouteHandler(t *testing.T) {
 				for _, p := range []string{"/public/session/../track/1", "/public%2Fsession%2Fx%2Ftrack%2F1"} {
 					g, mt := probe(f.srv.router, http.MethodGet, p, ""), probe(h, http.MethodGet, p, "")
 					assert.False(t, notARouteHandler(g), "gin alone no longer routes %s; the hole this test guards is gone from the fixture", p)
+					// Since the F9-03 shell flip an unclean path outside /api/
+					// goes to the shell, which cleans it to the server-side
+					// /public/... and answers core's problem 404 (NonSPA);
+					// before, the "/" owner was the gin mount's legacy 404.
+					// Either way a 404 no route handler wrote.
 					assert.Equal(t, http.StatusNotFound, mt.Code, p)
-					assert.Equal(t, legacyNotFoundBody, mt.Body.String(), p)
+					assert.True(t, notARouteHandler(mt), "%s reached a handler: %q", p, mt.Body.String())
 				}
 			}
 		})

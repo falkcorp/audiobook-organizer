@@ -80,7 +80,8 @@ type ServeInputs struct {
 	LogOut io.Writer
 	// UI is the embedded web UI (main's UIBundle, 07 §7.6.3): the kernel's
 	// ui.Handler serves it as the "/" owner. The zero Bundle (a build without
-	// embed_frontend) gets core's placeholder page at "/".
+	// embed_frontend) mounts nothing at "/" yet: the kernel mounts ui.Handler,
+	// whose zero-Bundle answer is the placeholder page, only for a non-zero UI.
 	UI ui.Bundle
 }
 

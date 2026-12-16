@@ -687,7 +687,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		Redirects:   srv.LegacyRedirects(),
 		TopSegments: server.LegacyTopSegments(),
 		SPAShared:   server.LegacySPAShared(),
-		// Stage 8: the Basic gate that was gin's middleware (F3-07 e4).
+		// Stage 8: the Basic gate that was gin's middleware (F3-07 e4). The
+		// asset exemption is the "/" owner's (ui.BasicExemptAssets, the same
+		// predicate); the engine's own routes no longer take it, so a gin
+		// route ending in ".png" is gated like any other (05-http-api §12,
+		// TestBasicGate_ExemptsHEADStaticAssets "Router.SPA owns the root").
 		BasicGate: server.LegacyBasicGate(),
 	}
 	// The mount's authentication is the literal's, LegacyAuthCore, and nothing

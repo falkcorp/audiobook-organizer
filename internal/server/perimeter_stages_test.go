@@ -28,11 +28,19 @@ import (
 // the stages on ABO's own routes.
 
 // stagesOver serves engine as a legacy mount of its own routes behind core's
-// stages, with books' stage 5 values (LegacyPerimeter), as the kernel serves
-// books' engine; the mount serves the SPA, so an unrouted path reaches the
-// engine's NoRoute. A route with no Perm needs AnyAuthenticated. The rate
-// limit is off until the caller turns it on with SetPerimeter.
+// stages, as the kernel serves books' engine, with the fixture shell as the
+// "/" owner (since the F9-03 shell flip the mount serves no page): an
+// unrouted page path reaches the shell, an unrouted path under a claim gets
+// the legacy 404. A route with no Perm needs AnyAuthenticated. The rate limit
+// is off until the caller turns it on with SetPerimeter.
 func stagesOver(t *testing.T, engine http.Handler, d httpapi.Deps, routes ...httpapi.LegacyRoute) (*httpapi.Router, http.Handler) {
+	t.Helper()
+	return stagesOverRoot(t, engine, nil, d, routes...)
+}
+
+// stagesOverRoot is stagesOver with root as the "/" owner in the shell's
+// place; nil is the fixture shell.
+func stagesOverRoot(t *testing.T, engine, root http.Handler, d httpapi.Deps, routes ...httpapi.LegacyRoute) (*httpapi.Router, http.Handler) {
 	t.Helper()
 	r := httpapi.NewRouter(httpapi.Options{}, d)
 	wireSignedIn(t, r)
@@ -63,8 +71,15 @@ func stagesOver(t *testing.T, engine http.Handler, d httpapi.Deps, routes ...htt
 		Owner: "books", Handler: engine, Auth: httpapi.LegacyAuthCore,
 		Routes: slices.Values(routes), TopSegments: tops,
 	}))
+	bind := func() {}
+	if root == nil {
+		bind = mountFixtureShell(t, r, shellAppOptions(nil))
+	} else {
+		mountShellRoot(t, r, root)
+	}
 	h, err := r.Build()
 	require.NoError(t, err)
+	bind()
 	return r, h
 }
 

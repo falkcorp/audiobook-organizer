@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/ui"
 )
 
 // TestOldLinkFormsNotServed pins the identity flip's one-way link change. The
@@ -20,12 +23,23 @@ import (
 // are retired (410). None starts a session, carries its token into a redirect,
 // or exposes its bearer token in the access log.
 //
-// The page fallback is the build's own (oldInviteFallbackStatus): the SPA
-// document with the embedded frontend, whose router has no /invite/:token page,
-// and without it (how CI runs) the placeholder's 302 to "/". Either way the old
-// link opens no invite; only the bare root may be a Location.
+// Since the F9-03 shell flip the page fallback is the kernel's ui.Handler,
+// the "/" owner whenever app.Options.UI holds the embedded bundle (serve's
+// ServeInputs.UI): the app boots here with a shell bundle fixture, as a
+// production build does, so the old link gets the shell document, 200 and no
+// Location, whose router has no /invite/:token page. The old link opens no
+// invite and carries its token nowhere.
 func TestOldLinkFormsNotServed(t *testing.T) {
-	c := bootComposed(t, false, func(cfg *config.Config) { cfg.EnableAuth = true }, nil)
+	bundle, err := ui.FromFS(fstest.MapFS{
+		"dist/index.html": {Data: []byte(`<!doctype html><html><head>` +
+			`<meta name="mediacore-build" content="a1b2c3d-1767225600">` +
+			`<meta name="mediacore-app" content="` + AppID + `">` +
+			`<meta name="mediacore-theme" content="app-theme-mode dark">` +
+			`</head><body><div id="root"></div></body></html>`)},
+	}, "dist")
+	require.NoError(t, err)
+	c := bootComposedWith(t, false, "", func(cfg *config.Config) { cfg.EnableAuth = true }, nil,
+		func(o *app.Options) { o.UI = bundle })
 
 	for ri := range c.app.Routes() {
 		if ri.Kind == httpapi.RouteKindLegacy && (ri.Name == "/auth/temp-login" || strings.HasPrefix(ri.Name, "/invite/")) {
@@ -43,11 +57,10 @@ func TestOldLinkFormsNotServed(t *testing.T) {
 		location string
 	}{
 		{"temp-login query link", http.MethodGet, "/auth/temp-login?token=" + token, http.StatusNotFound, ""},
-		// The server answers a navigation path with its page fallback. App.tsx
-		// deliberately routes /invite but not /invite/:token, so with the SPA
-		// embedded the old form lands on the client-side not-found page instead
-		// of opening an invite; without it, on the placeholder home page.
-		{"invite path link", http.MethodGet, "/invite/" + token, oldInviteFallbackStatus, oldInviteFallbackLocation},
+		// The server answers a navigation path with the shell document. The
+		// shell routes /invite but not /invite/:token, so the old form lands
+		// on the client-side not-found page instead of opening an invite.
+		{"invite path link", http.MethodGet, "/invite/" + token, http.StatusOK, ""},
 		{"legacy invite lookup", http.MethodGet, "/api/v1/auth/invite/" + token, http.StatusGone, ""},
 		{"legacy invite acceptance", http.MethodPost, "/api/v1/auth/accept-invite", http.StatusGone, ""},
 	}
@@ -55,6 +68,9 @@ func TestOldLinkFormsNotServed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := c.serve(tc.method, tc.path, nil)
 			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			if tc.want == http.StatusOK {
+				require.Contains(t, rec.Body.String(), `<div id="root">`, "the old link must get the shell document")
+			}
 			loc := rec.Header().Get("Location")
 			require.Equal(t, tc.location, loc, "an old link must not redirect into a compatibility window")
 			require.NotContains(t, loc, token, "a redirect carried the old link's token")
