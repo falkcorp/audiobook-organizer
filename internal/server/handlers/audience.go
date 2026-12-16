@@ -213,24 +213,3 @@ func SeesEverything(c *gin.Context) bool {
 	}
 	return held
 }
-
-// AudienceOf resolves the caller's audience for the web API's book reads, the
-// same rule the Audiobookshelf surface applies (abs.Handler.audienceOf).
-// Errors reading the preference resolve to audience.Clean.
-func AudienceOf(c *gin.Context, prefs audience.PrefReader) audience.Audience {
-	if c != nil && c.Request != nil && audience.HasResolver(c.Request.Context()) {
-		return audience.FromContext(c.Request.Context())
-	}
-	if SeesEverything(c) {
-		return audience.Everything
-	}
-	u, ok := servermiddleware.CurrentUser(c)
-	if !ok || u == nil {
-		return audience.Clean
-	}
-	on, err := audience.ShowsExplicit(prefs, u.ID)
-	if err != nil {
-		return audience.Clean
-	}
-	return audience.For(false, on)
-}
