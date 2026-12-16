@@ -518,7 +518,7 @@ func TestIndexPushdownPrunedRowDoesNotConsumeAPageSlot(t *testing.T) {
 // Since or Until (or push the bounds into the index scan). This comment is the
 // only place that dependency is written down.
 func TestActivityFilterFieldCountIsPinned(t *testing.T) {
-	const classified = 19
+	const classified = 20
 	got := reflect.TypeFor[ActivityFilter]().NumField()
 	require.Equal(t, classified, got,
 		"ActivityFilter gained or lost a field. pactIndexPushdownEligible is an ALLOW-LIST "+
@@ -541,7 +541,8 @@ func TestActivityFilterFieldCountIsPinned(t *testing.T) {
 		"Since", "Until", // in pactPushdownDecidable ONLY because both paths ignore them
 		"Tags", "TagAliases", "Search", "Source", // refused: not in the index key
 		"ExcludeSources", "ExcludeTiers", "ExcludeTags", "ExcludeTagAliases", // refused: not in the index key
-		"ExcludeEntry", // refused: a caller-supplied predicate over every row, not the index key
+		"ExcludeEntry",    // refused: a caller-supplied predicate over every row, not the index key
+		"ExcludeEntryKey", // refused when set: it only ever names an ExcludeEntry, which refuses anyway
 	}, names, "ActivityFilter's fields changed; re-read pactIndexPushdownEligible")
 
 	// The gate's ALLOW-LIST is pinned too, symmetric with the field list above.

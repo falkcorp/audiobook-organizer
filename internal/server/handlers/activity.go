@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"runtime"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -123,6 +125,9 @@ type ActivityHandler struct {
 	// flip a run is core's, and its activity entries (the Activity Log mirror's)
 	// carry its run id. nil: no core lookup (off the flip).
 	coreRuns ActivityCoreRuns
+	// facts remembers what never changes about an operation id across requests
+	// (activity_opfacts.go). nil remembers nothing.
+	facts *opFactCache
 }
 
 // ActivityCoreRuns is what the activity handler asks core of a run id under the
@@ -262,6 +267,9 @@ type opVisibility struct {
 	// warning per operation on the page.
 	failed map[string]struct{}
 	warned bool
+	// coreKinds holds the core run kinds this request has seen a run of
+	// (ActivityCoreRunKinds): every run of one is visible to the caller.
+	coreKinds map[string]struct{}
 	// resolve says operations can be looked up at all (the handler was given a
 	// reader); without it no operation is looked up, and an entry is judged by
 	// its own type and tags (looksRepairs) as one with no record, besides user
@@ -278,7 +286,7 @@ type opVisibility struct {
 func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
 	return &opVisibility{
 		h: h, ctx: requestContext(c), reader: h.repairsAccess.For(c), seen: map[string]opVerdict{}, failed: map[string]struct{}{},
-		resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
+		coreKinds: map[string]struct{}{}, resolve: h.opRows != nil, seeAll: h.mayReadOthersUserData(c),
 	}
 }
 
@@ -286,10 +294,36 @@ func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
 // gone, its v3 run record (the two are mirrors, and a pruned or never-mirrored
 // half must not decide for the other). known is false only when neither exists.
 // A lookup that fails is an error and is asked again next time.
+//
+// What never changes is remembered across requests (h.facts): an operation
+// whose record names a definition that is not Repairs is readable by everyone,
+// and a core run's kind is fixed, so a run of a kind this request already saw
+// one of is visible without being read.
 func (v *opVisibility) verdict(id string) (opVerdict, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if r, ok := v.seen[id]; ok {
+		return r, nil
+	}
+	fact, cached := v.h.facts.get(id)
+	switch {
+	case cached && fact.kind == opFactPlain:
+		r := opVerdict{known: true, ok: true}
+		v.seen[id] = r
+		return r, nil
+	case cached && fact.kind == opFactCore:
+		if _, ok := v.coreKinds[fact.coreKind]; ok {
+			r := opVerdict{known: true, ok: true}
+			v.seen[id] = r
+			return r, nil
+		}
+		// Neither record existed when the run was first resolved; a core run
+		// never gains one, so only core is asked.
+		r, err := v.coreVerdict(id)
+		if err != nil {
+			return opVerdict{}, err
+		}
+		v.seen[id] = r
 		return r, nil
 	}
 	var r opVerdict
@@ -299,6 +333,9 @@ func (v *opVisibility) verdict(id string) (opVerdict, error) {
 	}
 	if row != nil {
 		r = opVerdict{known: true, ok: v.reader.MayRead(row)}
+		if !opaccess.IsRepairsOp(row.DefID) {
+			v.h.facts.put(id, opFact{kind: opFactPlain})
+		}
 	} else {
 		if v.h.opRuns != nil {
 			rec, err := v.h.opRuns.GetRunV3(id)
@@ -307,22 +344,64 @@ func (v *opVisibility) verdict(id string) (opVerdict, error) {
 			}
 			if rec != nil {
 				r = opVerdict{known: true, ok: v.reader.MayReadRun(rec)}
+				if !opaccess.IsRepairsOp(rec.DefID) {
+					v.h.facts.put(id, opFact{kind: opFactPlain})
+				}
 			}
 		}
-		if !r.known && v.h.coreRuns != nil {
-			switch err := v.h.coreRuns.Visible(v.ctx, id); {
-			case err == nil:
-				r = opVerdict{known: true, ok: true}
-			case errors.Is(err, tasks.ErrNotPermitted):
-				r = opVerdict{known: true}
-			case errors.Is(err, tasks.ErrRunNotFound):
-			default:
+		if !r.known {
+			if r, err = v.coreVerdict(id); err != nil {
 				return opVerdict{}, err
 			}
 		}
 	}
 	v.seen[id] = r
 	return r, nil
+}
+
+// coreVerdict asks core about a run id neither record holds, as the request's
+// caller (v.mu held). A run core shows names its kind when the handle can
+// (ActivityCoreRunKinds); the kind is remembered for good and, for this request,
+// as one the caller may view.
+func (v *opVisibility) coreVerdict(id string) (opVerdict, error) {
+	if v.h.coreRuns == nil {
+		return opVerdict{}, nil
+	}
+	var err error
+	if kinds, ok := v.h.coreRuns.(ActivityCoreRunKinds); ok {
+		var kind string
+		kind, err = kinds.VisibleKind(v.ctx, id)
+		if err == nil && kind != "" {
+			v.coreKinds[kind] = struct{}{}
+			v.h.facts.put(id, opFact{kind: opFactCore, coreKind: kind})
+		}
+	} else {
+		err = v.h.coreRuns.Visible(v.ctx, id)
+	}
+	switch {
+	case err == nil:
+		return opVerdict{known: true, ok: true}, nil
+	case errors.Is(err, tasks.ErrNotPermitted):
+		return opVerdict{known: true}, nil
+	case errors.Is(err, tasks.ErrRunNotFound):
+		return opVerdict{}, nil
+	default:
+		return opVerdict{}, err
+	}
+}
+
+// cacheKey names the verdicts of v.excludes for a cache shared between
+// requests (ActivityFilter.ExcludeEntryKey): the caller's user id, because
+// core's view rule reads the caller's own roles, plus everything the books side
+// decides by (the permissions the Repairs reader holds, seeAll, and whether
+// operations are resolved at all). "" when there is no user to key by, which is
+// never cached.
+func (v *opVisibility) cacheKey(c *gin.Context) string {
+	u, ok := auth.UserFromContext(requestContext(c))
+	if !ok || u == nil || u.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("user=%s;scope=%s;seeAll=%t;resolve=%t", u.ID, v.reader.ScopeKey(), v.seeAll, v.resolve)
 }
 
 // looksRepairs reports whether an entry says it belongs to the Repairs lane: its
@@ -608,7 +687,7 @@ func (v *opVisibility) require(c *gin.Context, id string) bool {
 // NewActivityHandler constructs an ActivityHandler.
 // opsStore may be nil when the backing store does not implement OpsV2.
 func NewActivityHandler(svc ActivityService, opsStore ActivityOpsStore, opts ...ActivityHandlerOption) *ActivityHandler {
-	h := &ActivityHandler{svc: svc, opsStore: opsStore}
+	h := &ActivityHandler{svc: svc, opsStore: opsStore, facts: newOpFactCache()}
 	for _, o := range opts {
 		o(h)
 	}
@@ -866,7 +945,12 @@ func (h *ActivityHandler) ListActivitySources(c *gin.Context) {
 	}
 	// Counts are of what the list would show this caller: Repairs operations they
 	// may not read, and other users' data, are not counted.
-	filter.ExcludeEntry = h.visibility(c).excludes
+	vis := h.visibility(c)
+	filter.ExcludeEntry = vis.excludes
+	// The page polls this every few seconds; keyed by caller, the counts are
+	// reused for the store's cache TTL instead of rescanning and re-judging
+	// up to activityQueryScanBudget rows each time.
+	filter.ExcludeEntryKey = vis.cacheKey(c)
 	sources, err := h.svc.GetDistinctSources(c.Request.Context(), filter)
 	if err != nil {
 		if abortIfClientGone(c, err, "ListActivitySources") {
