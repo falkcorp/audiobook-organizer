@@ -22,7 +22,8 @@ const relayTimeoutSlack = 5 * time.Minute
 // intake rows and cursors, so restarting from zero is exact), one relay at a
 // time, PrioritySystem, Every(1m).OnStart().Live() (the one kind allowed
 // Every), Timeout = relay_rotate + 5 minutes (capped at tasks.MaxTimeout) read
-// once, at registration.
+// once, at registration. Background: it is plumbing that runs all the time,
+// so it is kept out of a person's job lists and a person cannot cancel it.
 //
 // Perms.Start is core:tasks.manage, not core:system.manage: the relay is
 // started by core's own system actor (the nudge, and the scheduler's Every
@@ -43,6 +44,7 @@ func (o *Outbox) RelayDefinition() tasks.Definition {
 		Resume:         tasks.ResumeFromZero,
 		ConcurrencyKey: tasks.Key(RelayKind),
 		Priority:       tasks.PrioritySystem,
+		Background:     true,
 		Timeout:        min(o.config().RelayRotate+relayTimeoutSlack, tasks.MaxTimeout),
 		Schedule:       tasks.Every(time.Minute).OnStart().Live(),
 		Run:            o.relayBody,
