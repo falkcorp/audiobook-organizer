@@ -8,10 +8,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -338,5 +340,94 @@ func TestActivityRepairsAccess_CoreRunDecidesWhenNeitherRecordExists(t *testing.
 	}
 	if w := activityGet(r, http.MethodGet, "/operations/gone/activity", viewerPerms, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), plainMarker) {
 		t.Fatalf("an id core does not know stays judged by its entries: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// coreFailing is ActivityCoreRuns whose every lookup fails with err, counting
+// how often it was asked.
+type coreFailing struct {
+	err   error
+	asked *atomic.Int64
+}
+
+func (f coreFailing) Visible(context.Context, string) error {
+	f.asked.Add(1)
+	return f.err
+}
+
+// coreFailingRouter lists n extra operations that name no record, so each is
+// asked of core.
+func coreFailingRouter(n int, core coreFailing) *gin.Engine {
+	return activityRouterFor(func(log *fakeActivityLog) *ActivityHandler {
+		for i := range n {
+			log.entries = append(log.entries, database.ActivityEntry{
+				Summary: plainMarker + " many", Type: "books.metadata.batch-apply-cached", OperationID: fmt.Sprintf("many-%02d", i),
+			})
+		}
+		rows := v2Rows{}
+		return NewActivityHandler(log, nil, WithActivityRepairsAccess(
+			opaccess.NewRepairs(activityFixers{"needs.users": activityFixer{}}, rows, func(c *gin.Context, p auth.Permission) bool {
+				return auth.Can(c.Request.Context(), p)
+			}), rows, v3Runs{}), WithActivityCoreRuns(core))
+	})
+}
+
+func captureWarnings(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logged bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &logged
+}
+
+// A request whose client has gone logs no lookup warning: on prod one abandoned
+// activity page wrote 58,410 "context canceled" warnings in seven minutes, one
+// per operation on the page.
+func TestActivityRepairsAccess_CancelledLookupsAreNotWarned(t *testing.T) {
+	logged := captureWarnings(t)
+	for _, err := range []error{context.Canceled, fmt.Errorf("core run lookup: %w", context.DeadlineExceeded)} {
+		logged.Reset()
+		r := coreFailingRouter(30, coreFailing{err: err, asked: new(atomic.Int64)})
+		if w := activityGet(r, http.MethodGet, "/activity", adminPerms, ""); w.Code != http.StatusOK {
+			t.Fatalf("%v: /activity = %d %s", err, w.Code, w.Body.String())
+		}
+		if strings.Contains(logged.String(), "operation lookup failed") {
+			t.Fatalf("%v: a cancelled lookup was logged: %q", err, logged.String())
+		}
+	}
+}
+
+// Once the request's context is done no operation is looked up at all.
+func TestActivityRepairsAccess_LookupStopsOnceTheRequestIsGone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	asked := new(atomic.Int64)
+	h := &ActivityHandler{opRows: v2Rows{}, opRuns: v3Runs{}, coreRuns: coreFailing{err: errors.New("unreachable"), asked: asked}}
+	v := &opVisibility{h: h, ctx: ctx, seen: map[string]opVerdict{}, failed: map[string]struct{}{}, resolve: true}
+	for i := range 10 {
+		if _, err := v.lookup(fmt.Sprintf("op-%d", i)); err == nil {
+			t.Fatalf("lookup under a cancelled request succeeded")
+		}
+	}
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("core was asked %d times after the request was gone, want 0", n)
+	}
+}
+
+// A store fault is still reported, once per request however many operations it
+// breaks; the rest go to debug.
+func TestActivityRepairsAccess_StoreFaultWarnsOncePerRequest(t *testing.T) {
+	logged := captureWarnings(t)
+	asked := new(atomic.Int64)
+	r := coreFailingRouter(30, coreFailing{err: errors.New("core run store unreadable"), asked: asked})
+	if w := activityGet(r, http.MethodGet, "/activity", adminPerms, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), plainMarker+" many") {
+		t.Fatalf("/activity = %d %s, want the rows judged by their own type", w.Code, w.Body.String())
+	}
+	if asked.Load() < 30 {
+		t.Fatalf("core was asked %d times, want each of the 30 operations", asked.Load())
+	}
+	if n := strings.Count(logged.String(), "operation lookup failed"); n != 1 {
+		t.Fatalf("store fault warned %d times, want once per request: %q", n, logged.String())
 	}
 }
