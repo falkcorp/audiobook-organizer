@@ -23,6 +23,7 @@ import { useOperationsStore } from './stores/useOperationsStore';
 import { useReviewStore } from './stores/useReviewStore';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { apiFetch, isAuthRedirectError } from './utils/apiFetch';
+import { pagePaths, LEGACY_DEDUP_PATHS } from './lib/pagePaths';
 
 // Lazy-loaded pages (code-split for smaller initial bundle)
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })));
@@ -211,11 +212,11 @@ function App() {
   // Both links carry their one-time token in the URL fragment (/invite#token=...,
   // /login/temp#token=...), never the path or query (07 section 7.4.3): the old
   // /invite/:token form is not routed.
-  if (location.pathname === '/invite' || location.pathname === '/login/temp') {
+  if (location.pathname === pagePaths.invite || location.pathname === pagePaths.tempLogin) {
     return (
       <Routes>
-        <Route path="/invite" element={<AcceptInvite />} />
-        <Route path="/login/temp" element={<TempLogin />} />
+        <Route path={pagePaths.invite} element={<AcceptInvite />} />
+        <Route path={pagePaths.tempLogin} element={<TempLogin />} />
       </Routes>
     );
   }
@@ -267,12 +268,12 @@ function App() {
 
       {requiresLogin ? (
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path={pagePaths.login} element={<Login />} />
           <Route
             path="*"
             element={
               <Navigate
-                to="/login"
+                to={pagePaths.login}
                 replace
                 // Only /m carries its path through login, so the installed
                 // home-screen app returns to itself. The desktop redirect is
@@ -303,9 +304,9 @@ function App() {
         <MainLayout>
           <Suspense fallback={<CircularProgress sx={{ m: 4 }} />}>
             <Routes>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/" element={<Navigate to={pagePaths.dashboard} replace />} />
               <Route
-                path="/dashboard"
+                path={pagePaths.dashboard}
                 element={
                   <ErrorBoundary>
                     <Dashboard />
@@ -313,7 +314,7 @@ function App() {
                 }
               />
               <Route
-                path="/library"
+                path={pagePaths.library}
                 element={
                   <ErrorBoundary>
                     <Library defaultPreset="standard" />
@@ -321,7 +322,7 @@ function App() {
                 }
               />
               <Route
-                path="/fingerprints"
+                path={pagePaths.fingerprints}
                 element={
                   <ErrorBoundary>
                     <Library defaultPreset="fingerprints" />
@@ -329,7 +330,7 @@ function App() {
                 }
               />
               <Route
-                path="/library/:id"
+                path={`${pagePaths.library}/:id`}
                 element={
                   <ErrorBoundary>
                     <BookDetail />
@@ -337,7 +338,7 @@ function App() {
                 }
               />
               <Route
-                path="/works"
+                path={pagePaths.works}
                 element={
                   <ErrorBoundary>
                     <Works />
@@ -345,7 +346,7 @@ function App() {
                 }
               />
               <Route
-                path="/system"
+                path={pagePaths.system}
                 element={
                   <ErrorBoundary>
                     <System />
@@ -353,16 +354,16 @@ function App() {
                 }
               />
               <Route
-                path="/settings"
+                path={pagePaths.settings}
                 element={
                   <ErrorBoundary>
                     <Settings />
                   </ErrorBoundary>
                 }
               />
-              <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+              <Route path={pagePaths.login} element={<Navigate to={pagePaths.dashboard} replace />} />
               <Route
-                path="/files"
+                path={pagePaths.files}
                 element={
                   <ErrorBoundary>
                     <FileBrowser />
@@ -372,14 +373,14 @@ function App() {
               {/* /operations carries its query across: /operations?op=<id> is a link
                   to one operation. /maintenance was a Maintenance tab before the
                   System page grew tabs, so it lands on that tab. */}
-              <Route path="/operations" element={<RedirectKeepingSearch to="/activity" />} />
+              <Route path={pagePaths.operations} element={<RedirectKeepingSearch to={pagePaths.activity} />} />
               <Route
                 path="/maintenance"
-                element={<Navigate to="/system?tab=maintenance" replace />}
+                element={<Navigate to={`${pagePaths.system}?tab=maintenance`} replace />}
               />
               {/* One redirect element for all four legacy dedup paths: it maps
                   ?tab= to a Review lane and keeps ?book= and ?band=. */}
-              {['/authors/dedup', '/books/dedup', '/dedup', '/dedup/labels'].map((path) => (
+              {LEGACY_DEDUP_PATHS.map((path) => (
                 <Route
                   key={path}
                   path={path}
@@ -391,7 +392,7 @@ function App() {
                 />
               ))}
               <Route
-                path="/series"
+                path={pagePaths.series}
                 element={
                   <ErrorBoundary>
                     <Series />
@@ -399,7 +400,7 @@ function App() {
                 }
               />
               <Route
-                path="/authors"
+                path={pagePaths.authors}
                 element={
                   <ErrorBoundary>
                     <Authors />
@@ -410,7 +411,7 @@ function App() {
                   ranking applies in react-router too: a static segment beats the
                   :id wildcard, so the redirect keeps working. */}
               <Route
-                path="/authors/:id"
+                path={`${pagePaths.authors}/:id`}
                 element={
                   <ErrorBoundary>
                     <AuthorDetail />
@@ -418,7 +419,7 @@ function App() {
                 }
               />
               <Route
-                path="/diagnostics"
+                path={pagePaths.diagnostics}
                 element={
                   <ErrorBoundary>
                     <Diagnostics />
@@ -426,7 +427,7 @@ function App() {
                 }
               />
               <Route
-                path="/activity"
+                path={pagePaths.activity}
                 element={
                   <ErrorBoundary>
                     <ActivityLog />
@@ -434,7 +435,7 @@ function App() {
                 }
               />
               <Route
-                path="/playlists"
+                path={pagePaths.playlists}
                 element={
                   <ErrorBoundary>
                     <Playlists />
@@ -442,7 +443,7 @@ function App() {
                 }
               />
               <Route
-                path="/playlists/:id"
+                path={`${pagePaths.playlists}/:id`}
                 element={
                   <ErrorBoundary>
                     <PlaylistDetail />
@@ -450,7 +451,7 @@ function App() {
                 }
               />
               <Route
-                path="/collections"
+                path={pagePaths.collections}
                 element={
                   <ErrorBoundary>
                     <Collections />
@@ -458,7 +459,7 @@ function App() {
                 }
               />
               <Route
-                path="/collections/:id"
+                path={`${pagePaths.collections}/:id`}
                 element={
                   <ErrorBoundary>
                     <CollectionDetail />
@@ -466,7 +467,7 @@ function App() {
                 }
               />
               <Route
-                path="/setup"
+                path={pagePaths.setup}
                 element={
                   <ErrorBoundary>
                     <Setup />
@@ -474,7 +475,7 @@ function App() {
                 }
               />
               <Route
-                path="/users"
+                path={pagePaths.users}
                 element={
                   <ErrorBoundary>
                     <Users />
@@ -482,7 +483,7 @@ function App() {
                 }
               />
               <Route
-                path="/versions"
+                path={pagePaths.versions}
                 element={
                   <ErrorBoundary>
                     <TrashedVersions />
@@ -490,7 +491,7 @@ function App() {
                 }
               />
               <Route
-                path="/review"
+                path={pagePaths.review}
                 element={
                   <ErrorBoundary>
                     <ReviewWorkspace />

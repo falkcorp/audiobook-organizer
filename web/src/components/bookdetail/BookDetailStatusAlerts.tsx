@@ -6,6 +6,7 @@ import { Link as RouterLink } from 'react-router';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import type { Book } from '../../services/api';
 import { formatDateTime } from './bookDetailUtils';
+import { pagePaths } from '../../lib/pagePaths';
 
 export interface BookDetailStatusAlertsProps {
   book: Book;
@@ -109,7 +110,7 @@ export const BookDetailStatusAlerts = ({
           */}
           <Link
             component={RouterLink}
-            to={`/review?lane=dupes&book=${encodeURIComponent(book.id)}`}
+            to={`${pagePaths.review}?lane=dupes&book=${encodeURIComponent(book.id)}`}
             sx={{ color: 'inherit', fontWeight: 'bold' }}
           >
             View duplicates

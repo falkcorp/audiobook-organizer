@@ -36,6 +36,7 @@ import {
   createPlaylist,
   deletePlaylist,
 } from '../services/playlistApi';
+import { playlistPath } from '../lib/pagePaths';
 
 const PLAYLIST_TABS = ['all', 'static', 'smart'] as const;
 type PlaylistTab = (typeof PLAYLIST_TABS)[number];
@@ -123,7 +124,7 @@ export default function Playlists() {
                 </IconButton>
               }
             >
-              <ListItemButton onClick={() => navigate(`/playlists/${pl.id}`)}>
+              <ListItemButton onClick={() => navigate(playlistPath(pl.id))}>
                 <ListItemText
                   primary={
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

@@ -63,6 +63,7 @@ import { useSettledSearch } from '../hooks/useDebouncedSearch';
 import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
 import * as api from '../services/api';
+import { bookPath } from '../lib/pagePaths';
 
 /** How long the search box waits after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -316,7 +317,7 @@ function AuthorRow({
                         key={book.id}
                         hover
                         sx={{ cursor: 'pointer' }}
-                        onClick={() => navigate(`/library/${book.id}`)}
+                        onClick={() => navigate(bookPath(book.id))}
                       >
                         <TableCell>
                           <Typography

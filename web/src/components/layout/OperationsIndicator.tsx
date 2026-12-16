@@ -8,6 +8,7 @@ import { cancelOperation } from '../../services/api';
 import { OperationActivityPanel } from '../OperationActivityPanel';
 import { operationDisplayName } from './operationsFormat';
 import { OperationsIndicatorFrame } from './OperationsIndicatorFrame';
+import { pagePaths } from '../../lib/pagePaths';
 
 /** The operations bell bound to the legacy store, the books op labels, cancel, the activity panel and the Review/Undo row actions; F9-03 re-points importers to the shell and deletes this file. */
 export function OperationsIndicator() {
@@ -23,8 +24,8 @@ export function OperationsIndicator() {
       )}
       renderDetails={(op) => <BooksOperationDetails op={op} />}
       rowActions={rowActions}
-      allOperationsPath="/operations"
-      activityPath="/activity"
+      allOperationsPath={pagePaths.operations}
+      activityPath={pagePaths.activity}
     />
   );
 }

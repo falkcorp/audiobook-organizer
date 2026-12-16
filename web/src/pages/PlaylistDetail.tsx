@@ -32,6 +32,7 @@ import {
   deletePlaylist,
 } from '../services/playlistApi';
 import { type Book, getBook } from '../services/api';
+import { pagePaths, playlistPath } from '../lib/pagePaths';
 
 export default function PlaylistDetail() {
   const { id } = useParams<{ id: string }>();
@@ -76,7 +77,7 @@ export default function PlaylistDetail() {
       }
       setBooks(bookMap);
     } catch {
-      navigate('/playlists');
+      navigate(pagePaths.playlists);
     }
   }, [id, navigate]);
 
@@ -115,14 +116,14 @@ export default function PlaylistDetail() {
   const handleMaterialize = useCallback(async () => {
     if (!id) return;
     const snapshot = await materializePlaylist(id);
-    navigate(`/playlists/${snapshot.id}`);
+    navigate(playlistPath(snapshot.id));
   }, [id, navigate]);
 
   const handleDelete = useCallback(async () => {
     if (!id) return;
     if (!confirm('Delete this playlist?')) return;
     await deletePlaylist(id);
-    navigate('/playlists');
+    navigate(pagePaths.playlists);
   }, [id, navigate]);
 
   if (!playlist) return <Typography sx={{ p: 3 }}>Loading...</Typography>;

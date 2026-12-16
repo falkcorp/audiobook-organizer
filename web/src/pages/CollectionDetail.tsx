@@ -50,6 +50,7 @@ import {
   type SortChoice,
   usesPerUserField,
 } from '../components/collections/queryHelpData';
+import { pagePaths, bookPath } from '../lib/pagePaths';
 
 const PAGE_SIZE = 50;
 
@@ -81,7 +82,7 @@ export default function CollectionDetail() {
         >
           {error ?? 'Collection not found'}
         </Alert>
-        <Button component={RouterLink} to="/collections" sx={{ mt: 2 }}>
+        <Button component={RouterLink} to={pagePaths.collections} sx={{ mt: 2 }}>
           Back to collections
         </Button>
       </Box>
@@ -440,7 +441,7 @@ function CollectionEditor({ collection, ctl, notice, onNotice, onSaved }: Editor
                 return (
                   <TableRow key={bid}>
                     <TableCell>
-                      <Link component={RouterLink} to={`/library/${bid}`}>
+                      <Link component={RouterLink} to={bookPath(bid)}>
                         {titleOf(bid, book)}
                       </Link>
                     </TableCell>
@@ -513,7 +514,7 @@ function CollectionEditor({ collection, ctl, notice, onNotice, onSaved }: Editor
               setConfirmDelete(false);
               void run(async () => {
                 await remove();
-                navigate('/collections');
+                navigate(pagePaths.collections);
               });
             }}
           >

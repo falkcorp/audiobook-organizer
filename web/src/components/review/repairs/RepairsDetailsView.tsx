@@ -40,6 +40,7 @@ import {
   rowMembers,
   rowReason,
 } from './rowHelpers';
+import { bookPath } from '../../../lib/pagePaths';
 
 /** How long a book or file fetch may take before it is reported as failed. */
 export const FETCH_TIMEOUT_MS = 30_000;
@@ -240,7 +241,7 @@ function MemberLine({
   const counts = memberCounts(member);
   return (
     <Box component="li" sx={{ mb: 0.5 }} data-testid={`repairs-member-${row.row_id}-${member.book_id}`}>
-      <Link component={RouterLink} to={`/library/${encodeURIComponent(member.book_id)}`}>
+      <Link component={RouterLink} to={bookPath(member.book_id)}>
         {member.title || book?.title || member.book_id}
       </Link>
       {counts && (

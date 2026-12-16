@@ -20,6 +20,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { sanitizeReturn } from '../utils/safeReturn';
 import { listAuthProviders, oidcStartPath } from '../services/coreIdentity';
 import { setupErrorMessage } from '../utils/setupErrorMessage';
+import { pagePaths } from '../lib/pagePaths';
 
 type AuthMode = 'login' | 'setup';
 
@@ -78,7 +79,7 @@ export function Login() {
 
   const redirectTo = useMemo(() => {
     const state = location.state as { from?: string } | null;
-    return sanitizeReturn(state?.from) || '/dashboard';
+    return sanitizeReturn(state?.from) || pagePaths.dashboard;
   }, [location.state]);
 
   useEffect(() => {

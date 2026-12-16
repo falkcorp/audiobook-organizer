@@ -54,6 +54,7 @@ import {
   type TrackedKind,
   type TrackedOpDescriptor,
 } from '../../../utils/trackedOperations';
+import { activityOpPath } from '../../../lib/pagePaths';
 
 /** Shown wherever a merge or combine is blocked because its books are in flight. */
 export const BOOK_OP_PENDING_REASON =
@@ -154,7 +155,7 @@ export function OperationTrackerProvider({ children }: { children: ReactNode }):
   const viewOperation = useCallback(
     (operationId: string) => ({
       label: 'View operation',
-      onClick: () => navigateRef.current(`/activity?op=${encodeURIComponent(operationId)}`),
+      onClick: () => navigateRef.current(activityOpPath(operationId)),
     }),
     []
   );

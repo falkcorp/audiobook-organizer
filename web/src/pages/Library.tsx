@@ -84,6 +84,7 @@ import {
 import { usePurgeRun, type PurgeRunEnd } from '../hooks/usePurgeRun';
 import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
 import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';
+import { activityOpPath, pagePaths, bookPath } from '../lib/pagePaths';
 
 // Types ImportPath, BulkActionResult, BulkActionProgress, DuplicateAction,
 // DuplicateDialogState, OrganizeErrorState imported from './libraryTypes'
@@ -1348,7 +1349,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       // so this was already a takeover; navigating is strictly less trapping,
       // and Library keeps its filters and page in the URL, so coming back
       // restores them.
-      navigate('/review');
+      navigate(pagePaths.review);
       toast('Metadata fetch complete — review results.', 'success');
     } else {
       toast('Metadata fetch failed.', 'error');
@@ -1512,7 +1513,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   // The toast action that opens a background operation in the Activity view.
   const viewOperationAction = (operationId: string) => ({
     label: 'View operation',
-    onClick: () => navigate(`/activity?op=${encodeURIComponent(operationId)}`),
+    onClick: () => navigate(activityOpPath(operationId)),
   });
 
   // What to reload once a background merge or combine ended. A ref, so an
@@ -1795,7 +1796,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         'library_return_url',
         window.location.pathname + window.location.search
       );
-      navigate(`/library/${audiobook.id}`);
+      navigate(bookPath(audiobook.id));
     },
     [navigate]
   );
@@ -2424,7 +2425,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         );
         return;
       }
-      navigate('/review');
+      navigate(pagePaths.review);
       toast(`${cached.total} book${cached.total === 1 ? '' : 's'} ready for review.`, 'info');
     } catch {
       toast('Failed to load pending review', 'error');

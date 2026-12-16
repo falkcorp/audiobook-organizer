@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Box, IconButton, InputBase, Tooltip } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
+import { pagePaths } from '../../../lib/pagePaths';
 
 /**
  * The top bar's library search: a box from the md breakpoint up, an icon
@@ -18,7 +19,7 @@ export function LibrarySearch() {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    if (!location.pathname.startsWith('/library')) {
+    if (!location.pathname.startsWith(pagePaths.library)) {
       return;
     }
     const params = new URLSearchParams(location.search);
@@ -31,7 +32,7 @@ export function LibrarySearch() {
       params.set('search', searchQuery.trim());
     }
     navigate({
-      pathname: '/library',
+      pathname: pagePaths.library,
       search: params.toString() ? `?${params.toString()}` : '',
     });
   };

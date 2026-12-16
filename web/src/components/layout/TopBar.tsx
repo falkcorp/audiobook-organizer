@@ -9,6 +9,7 @@ import { LibrarySearch } from '../../modules/books/layout/LibrarySearch';
 import { OperationsIndicator } from './OperationsIndicator';
 import { TopBarFrame } from './TopBarFrame';
 import { UserMenu } from './UserMenu';
+import { pagePaths } from '../../lib/pagePaths';
 
 interface TopBarProps {
   onMenuClick: () => void;
@@ -23,14 +24,18 @@ export function TopBar({ onMenuClick, drawerWidth }: TopBarProps) {
       onMenuClick={onMenuClick}
       drawerWidth={drawerWidth}
       title="Audiobook Organizer"
-      onTitleClick={() => navigate('/dashboard')}
+      onTitleClick={() => navigate(pagePaths.dashboard)}
       connection={coreEventsConnection}
       center={<LibrarySearch />}
       actions={
         <>
           <OperationsIndicator />
           <Tooltip title="Settings">
-            <IconButton color="inherit" aria-label="settings" onClick={() => navigate('/settings')}>
+            <IconButton
+              color="inherit"
+              aria-label="settings"
+              onClick={() => navigate(pagePaths.settings)}
+            >
               <SettingsIcon />
             </IconButton>
           </Tooltip>

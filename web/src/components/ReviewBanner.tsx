@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { Alert, Box } from '@mui/material';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import { useReviewStore } from '../stores/useReviewStore';
+import { pagePaths } from '../lib/pagePaths';
 
 /**
  * ReviewBanner is the single, glanceable "You have N items to review" banner
@@ -27,7 +28,7 @@ export function ReviewBanner() {
         severity="info"
         icon={<FactCheckIcon fontSize="inherit" />}
         sx={{ cursor: 'pointer' }}
-        onClick={() => navigate('/review')}
+        onClick={() => navigate(pagePaths.review)}
       >
         You have {count} item{count === 1 ? '' : 's'} to review
       </Alert>

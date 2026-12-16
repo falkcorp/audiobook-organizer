@@ -42,6 +42,7 @@ import type { DupeCluster } from '../lanes/dupesClusters';
 import { otherPagesLabel, recommendedPrimary } from '../lanes/dupesClusters';
 import type { ClusterOverflow } from '../lanes/useDupesClusterData';
 import { BookSide } from './DupesSpine';
+import { pagePaths, bookPath } from '../../../lib/pagePaths';
 
 export interface DupesClusterSpineProps {
   clusters: readonly DupeCluster[];
@@ -420,7 +421,7 @@ export function DupesClusterSpine({
                 <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 2 }} data-testid="cluster-detail-books">
                   {detailCluster.members.map((m) => (
                     <li key={m.bookId}>
-                      <Link component={RouterLink} to={`/library/${m.bookId}`} underline="hover">
+                      <Link component={RouterLink} to={bookPath(m.bookId)} underline="hover">
                         {titleOf(detailCluster, m.bookId)}
                       </Link>
                       {m.book?.author_name ? ` — ${m.book.author_name}` : ''}
@@ -464,7 +465,7 @@ export function DupesClusterSpine({
                       <li key={b.bookId}>
                         <Link
                           component={RouterLink}
-                          to={`/review?lane=dupes&book=${encodeURIComponent(b.bookId)}${bookLinkQuery}`}
+                          to={`${pagePaths.review}?lane=dupes&book=${encodeURIComponent(b.bookId)}${bookLinkQuery}`}
                           underline="hover"
                           onClick={() => setDetail(null)}
                         >

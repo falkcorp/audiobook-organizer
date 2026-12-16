@@ -27,6 +27,7 @@ import { listRetiredVersions, type RetiredVersion } from '../../services/version
 import { describeRequestError } from '../../utils/apiResponse';
 import { useCanOrganizeLibrary } from '../../hooks/useCanOrganizeLibrary';
 import { formatBytes, formatDateTime, formatDuration } from './bookDetailUtils';
+import { bookPath } from '../../lib/pagePaths';
 
 interface RetiredVersionsPanelProps {
   /** The book being viewed: the holder the retired versions were moved onto. */
@@ -151,7 +152,7 @@ export function RetiredVersionsPanel({ bookId, refreshKey = 0 }: RetiredVersions
                       <TableRow data-testid={`retired-version-${v.id}`}>
                         <TableCell sx={{ wordBreak: 'break-all' }}>
                           {v.shell_exists && v.retired_from_book_id ? (
-                            <MuiLink component={RouterLink} to={`/library/${v.retired_from_book_id}`}>
+                            <MuiLink component={RouterLink} to={bookPath(v.retired_from_book_id)}>
                               {v.retired_from_title || v.retired_from_book_id}
                             </MuiLink>
                           ) : (

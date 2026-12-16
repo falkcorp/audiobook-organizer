@@ -9,6 +9,7 @@ import { Add as AddIcon } from '@mui/icons-material';
 import { ServerFileBrowser } from '../components/common/ServerFileBrowser';
 import * as api from '../services/api';
 import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
+import { pagePaths } from '../lib/pagePaths';
 
 export function FileBrowser() {
   const navigate = useNavigate();
@@ -62,7 +63,7 @@ export function FileBrowser() {
     try {
       await api.addImportPath(selectedPath, selectedPath.split('/').pop() || '');
       setNotice('Import path added successfully.');
-      navigate('/settings');
+      navigate(pagePaths.settings);
     } catch (error) {
       if (!gate.refuse(error)) {
         const message = error instanceof Error ? error.message : 'Failed to add import path';

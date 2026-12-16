@@ -56,6 +56,7 @@ import {
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { Link as RouterLink } from 'react-router';
 import { useAdvancedSettings } from '../../hooks/useAdvancedSettings';
+import { pagePaths } from '../../lib/pagePaths';
 
 /**
  * Where a command's effect lands.
@@ -204,7 +205,12 @@ function CommandMenuButton({ menu }: { menu: CommandMenu }) {
           >
             <Typography variant="caption" color="text.secondary">
               More options:{' '}
-              <Link component={RouterLink} to="/settings" underline="hover" onClick={close}>
+              <Link
+                component={RouterLink}
+                to={pagePaths.settings}
+                underline="hover"
+                onClick={close}
+              >
                 Settings → Show advanced settings
               </Link>
             </Typography>

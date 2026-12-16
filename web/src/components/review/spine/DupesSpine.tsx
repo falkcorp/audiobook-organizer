@@ -47,6 +47,7 @@ import { FolderFilesChip } from '../compare/FolderFilesChip';
 import { metadataQuality, qualityBand, recommendedKeepSide } from '../lanes/keepDecision';
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
+import { bookPath } from '../../../lib/pagePaths';
 
 export interface DupesSpineContext {
   isSelected: (id: number) => boolean;
@@ -264,7 +265,7 @@ export const BookSide = memo(function BookSide({
           ) : (
             <Link
               component={RouterLink}
-              to={`/library/${id}`}
+              to={bookPath(id)}
               underline="hover"
               onClick={stopPropagation}
               sx={isGarbageTitle ? SX_TITLE_LINK_GARBAGE : SX_TITLE_LINK}

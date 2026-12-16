@@ -18,6 +18,7 @@ import type { SecretStatus } from '../../../services/configView';
 import { defaultMetadataSources, uiSourcesFromInstances } from '../../../utils/metadataSources';
 import { listInstances, type IntegrationInstance } from '../../../services/coreIntegrations';
 import type { SettingsState } from './settingsState';
+import { pagePaths } from '../../../lib/pagePaths';
 
 export function useBooksSettingsState() {
   const navigate = useNavigate();
@@ -372,7 +373,7 @@ export function useBooksSettingsState() {
       setConfigLoaded(true);
     } catch (error) {
       if (error instanceof api.ApiError && error.status === 401) {
-        navigate('/login');
+        navigate(pagePaths.login);
         return;
       }
       console.error('Failed to load config:', error);

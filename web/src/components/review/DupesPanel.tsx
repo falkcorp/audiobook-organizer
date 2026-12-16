@@ -57,6 +57,7 @@ import { useSeriesPairs } from './lanes/useDupesClusterData';
 import { buildClusters } from './lanes/dupesClusters';
 import { DupesLabelsView } from './DupesLabelsView';
 import type { DupesLabels, DupesSubView } from './lanes/useDupesLabels';
+import { bookPath } from '../../lib/pagePaths';
 
 const STATUSES: { value: DedupStatusFilter; label: string }[] = [
   { value: 'pending', label: 'Pending' },
@@ -233,7 +234,7 @@ function SeriesList({ dupes }: { dupes: DupesLane }) {
                 .flatMap((cl) => cl.members)
                 .map((m) => (
                   <li key={m.bookId}>
-                    <Link component={RouterLink} to={`/library/${m.bookId}`} underline="hover">
+                    <Link component={RouterLink} to={bookPath(m.bookId)} underline="hover">
                       {m.book?.title ?? m.bookId}
                     </Link>
                   </li>

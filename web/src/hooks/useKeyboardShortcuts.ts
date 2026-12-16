@@ -3,6 +3,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router';
+import { pagePaths } from '../lib/pagePaths';
 
 export interface ShortcutDefinition {
   keys: string;
@@ -71,12 +72,12 @@ export function useKeyboardShortcuts({ onShowHelp }: UseKeyboardShortcutsOptions
         clearPending();
         if (e.key === 'l') {
           e.preventDefault();
-          navigate('/library');
+          navigate(pagePaths.library);
           return;
         }
         if (e.key === 's') {
           e.preventDefault();
-          navigate('/settings');
+          navigate(pagePaths.settings);
           return;
         }
         return;

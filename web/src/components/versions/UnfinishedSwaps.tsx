@@ -26,6 +26,7 @@ import {
   type ResumeSwapResult,
   type SwapIncompleteBook,
 } from '../../services/versionApi';
+import { bookPath } from '../../lib/pagePaths';
 
 /** How many file paths of a version are listed before the rest is summarised. */
 const FILE_CAP = 3;
@@ -181,7 +182,7 @@ export default function UnfinishedSwaps({ onlyVersionIds }: UnfinishedSwapsProps
               {listed.map((b) => (
                 <TableRow key={b.book_id} data-testid={`unfinished-swap-${b.book_id}`}>
                   <TableCell sx={{ verticalAlign: 'top' }}>
-                    <Link component={RouterLink} to={`/library/${encodeURIComponent(b.book_id)}`}>
+                    <Link component={RouterLink} to={bookPath(b.book_id)}>
                       {b.title || b.book_id}
                     </Link>
                     <Typography
