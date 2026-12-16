@@ -29,7 +29,6 @@ func (p *Plugin) itunesHealDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "itunes.heal",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
 		Run:             p.runITunesHeal,

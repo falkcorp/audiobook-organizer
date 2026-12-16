@@ -28,7 +28,6 @@ func (p *Plugin) dedupeBookFileRowsDef() sdk.OperationDef {
 		// looks a path up and then creates a row for it.
 		Writes:      []sdk.Resource{sdk.ResBookFiles},
 		Cancellable: true,
-		Isolate:     false,
 		Timeout:     2 * time.Hour,
 		// The registry watchdog cancels an op that goes ProgressTimeout without an
 		// UpdateProgress stamp (default 5m — see

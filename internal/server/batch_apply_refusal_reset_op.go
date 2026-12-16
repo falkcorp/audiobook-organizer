@@ -160,7 +160,6 @@ func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
 		Description:     "Forget the structural refusals the cached-metadata batch apply remembers, so those books are evaluated again. dry_run (default) only counts them; book_ids limits the reset.",
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		// ResumeRequeue: a delete-only pass; a re-run pages the keys that are left.
 		ResumePolicy:   opsregistry.ResumeRequeue,

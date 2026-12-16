@@ -769,7 +769,6 @@ func (p *Plugin) creditsBackfillDef() sdk.OperationDef {
 		// apply takes the scan stand-down.
 		Writes:      []sdk.Resource{sdk.ResBooks},
 		Cancellable: true,
-		Isolate:     false,
 		// A full apply rewrites ~55k book rows (one synced batch each); the
 		// read pass alone is the census's cost. Generous, and a timeout loses
 		// nothing: the re-run is idempotent.

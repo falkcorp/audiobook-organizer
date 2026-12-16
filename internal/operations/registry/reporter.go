@@ -69,10 +69,6 @@ func ReporterOpID(rep Reporter) string {
 // would defeat the watchdog for exactly the ops it exists to catch.
 //
 // Separate from Reporter for the same reason OpID is (see above).
-//
-// Not effective in subprocess mode: the child's reporter is built with a nil
-// touchProgressFn (subprocess.go), because there is no runHandle in that
-// process to stamp, so an Isolate op's TouchLiveness is a no-op.
 type LivenessToucher interface {
 	TouchLiveness()
 }

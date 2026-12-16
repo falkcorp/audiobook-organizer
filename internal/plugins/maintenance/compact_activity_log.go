@@ -102,7 +102,6 @@ func (p *Plugin) compactActivityLogDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         6 * time.Hour,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runCompactActivityLog,

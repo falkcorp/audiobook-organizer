@@ -76,7 +76,6 @@ func (p *Plugin) fsRegroupXMLDef() sdk.OperationDef {
 		// book write with its UpdateBook calls.
 		Writes:       []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
 		Cancellable:  true,
-		Isolate:      false,
 		Timeout:      120 * time.Minute,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:          p.runFSRegroupXML,

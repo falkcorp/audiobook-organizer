@@ -28,7 +28,6 @@ func (p *Plugin) authorStripMergeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-strip-merge",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
 		Run:             p.runAuthorStripMerge,

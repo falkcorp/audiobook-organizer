@@ -1489,7 +1489,6 @@ func defToResponse(d opsregistry.OperationDef) OpDefResponse {
 		DisplayName:  d.DisplayName,
 		Description:  d.Description,
 		Cancellable:  d.Cancellable,
-		Isolate:      d.Isolate,
 		ResumePolicy: rp,
 		Triggers:     triggers,
 		DependsOn:    depends,

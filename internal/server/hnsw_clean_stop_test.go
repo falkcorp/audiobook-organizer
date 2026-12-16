@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall/aicalltest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -148,102 +146,6 @@ func TestImportHNSWSnapshot_TakesTheMarkerFromTheHNSWStore(t *testing.T) {
 	}
 	if cleanStopMarkerExists(t, prev.hnswPersistDir) {
 		t.Error("the boot did not consume the marker")
-	}
-}
-
-// childModeFixture is a snapshot directory written by a previous parent
-// process, and an empty Pebble embedding store standing in for the truth
-// source. The snapshot records that store's count, so only the clean-stop
-// marker can make a parent boot reconcile it.
-type childModeFixture struct {
-	dir string
-	es  *database.EmbeddingStore
-}
-
-func newChildModeFixture(t *testing.T, cleanStop bool) childModeFixture {
-	t.Helper()
-	db, err := pebble.Open(t.TempDir(), &pebble.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	f := childModeFixture{dir: t.TempDir(), es: database.NewEmbeddingStore(database.NewGatedDB(db))}
-
-	prev := database.NewHNSWEmbeddingStore(4)
-	if err := prev.Upsert(context.Background(), "book", "the-court-of-owls", []float32{1, 0, 0, 0}, nil); err != nil {
-		t.Fatal(err)
-	}
-	prev.SetComplete(true)
-	bindFreshTruth(t, prev)
-	if err := prev.ExportWithTruth(f.dir, f.es.CountByType); err != nil {
-		t.Fatal(err)
-	}
-	if cleanStop {
-		if written, reason, err := prev.MarkCleanStop(f.dir); err != nil || !written {
-			t.Fatalf("MarkCleanStop = %v, %q, %v", written, reason, err)
-		}
-	}
-	return f
-}
-
-// boot runs importHNSWSnapshot as a process of the given kind would at
-// NewServer, and returns the store it loaded into.
-func (f childModeFixture) boot(t *testing.T, child bool) *database.HNSWEmbeddingStore {
-	t.Helper()
-	old := isChildProcess
-	isChildProcess = func() bool { return child }
-	t.Cleanup(func() { isChildProcess = old })
-
-	store := database.NewHNSWEmbeddingStore(4)
-	importHNSWSnapshot(store, f.es, nil, f.dir)
-	isChildProcess = old
-	return store
-}
-
-// TestImportHNSWSnapshot_ChildNeitherConsumesNorNeedsTheMarker: an
-// operation-runner child loads the snapshot as is. It leaves the parent's
-// marker where it is, and without one it does not reconcile, which would
-// otherwise repeat a full Pebble classification in every op subprocess.
-func TestImportHNSWSnapshot_ChildNeitherConsumesNorNeedsTheMarker(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		cleanStop bool
-	}{
-		{"marker present", true},
-		{"no marker", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newChildModeFixture(t, tc.cleanStop)
-			store := f.boot(t, true)
-
-			if store.NeedsReconcile() {
-				t.Error("an operation-runner child must not reconcile the snapshot")
-			}
-			if n, _ := store.CountByType(context.Background(), "book"); n != 1 {
-				t.Errorf("the child did not load the snapshot: CountByType(book) = %d", n)
-			}
-			if got := cleanStopMarkerExists(t, f.dir); got != tc.cleanStop {
-				t.Errorf("marker on disk after the child's boot = %v, want %v (the child must leave it alone)", got, tc.cleanStop)
-			}
-		})
-	}
-}
-
-// TestImportHNSWSnapshot_ParentReconcilesAfterAChildWithoutAMarker: a child
-// loading the snapshot does not stand in for a clean stop. With no marker on
-// disk, the parent's next boot still reconciles, though the counts match.
-func TestImportHNSWSnapshot_ParentReconcilesAfterAChildWithoutAMarker(t *testing.T) {
-	f := newChildModeFixture(t, false)
-	if child := f.boot(t, true); child.NeedsReconcile() {
-		t.Fatal("the child reconciled; the child-mode import is not in use")
-	}
-
-	parent := f.boot(t, false)
-	if !parent.NeedsReconcile() {
-		t.Error("with no clean-stop marker the parent's boot must reconcile, whatever a child did before it")
-	}
-	if cleanStopMarkerExists(t, f.dir) {
-		t.Error("a marker appeared on disk although no process stopped cleanly")
 	}
 }
 
@@ -530,23 +432,5 @@ func TestHNSWCleanStop_AToolRunBetweenTheStopAndTheBoot(t *testing.T) {
 	next.postInit(t)
 	if got := primaryNearest(t, next.hnsw, f.vecs["venom"]); slices.Contains(got, "venom") {
 		t.Errorf("primary matches for venom's vector after the boot = %v; the tool made it non-primary", got)
-	}
-}
-
-// TestImportHNSWSnapshot_AChildReconcilesWhenTheCountsMoved (MINOR-3): a
-// child imports by the row counts alone, so a snapshot whose Pebble rows
-// moved since it was written is reconciled in the child, and the parent's
-// marker stays where it is.
-func TestImportHNSWSnapshot_AChildReconcilesWhenTheCountsMoved(t *testing.T) {
-	f := newChildModeFixture(t, true)
-	if err := f.es.Upsert(database.Embedding{EntityType: "book", EntityID: "the-black-mirror", Vector: []float32{0, 1, 0, 0}, Model: "bge-m3"}); err != nil {
-		t.Fatal(err)
-	}
-	store := f.boot(t, true)
-	if !store.NeedsReconcile() {
-		t.Error("a child whose snapshot's row counts moved must reconcile it")
-	}
-	if !cleanStopMarkerExists(t, f.dir) {
-		t.Error("the child took the parent's marker")
 	}
 }

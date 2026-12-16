@@ -202,7 +202,7 @@ func (s *Server) releaseUnstarted() {
 }
 
 // startupStepsFor stores the table Start runs its steps through, a
-// standalone one when books handed none (tests, child mode), and returns it.
+// standalone one when books handed none (tests), and returns it.
 func (s *Server) startupStepsFor(cfg ServerConfig) (*health.Startup, error) {
 	steps := cfg.StartupSteps
 	if steps == nil {
@@ -1819,17 +1819,6 @@ const hnswUnmeasuredExport = 5 * time.Second
 // The store open already took the marker beside the database
 // (database.HNSWSnapshotDir); the import gets what it took, and takes whatever
 // marker is in hnswDir when the open took none there.
-//
-// An operation-runner child (opsregistry.IsChildMode) neither takes the marker
-// nor needs it (R1-15 follow-up review, MINOR-3): it imports with the row
-// counts alone (ImportCountChecked), so a snapshot whose Pebble rows moved
-// since it was written is reconciled, and one whose counts match loads as is.
-// The marker is the parent's, written by its clean stop for its own next boot
-// (cmd/child_mode.go turns the open's take off), and the child can never write
-// the snapshot or a marker (it has no snapshotter and runs no StopHook), so
-// whatever its graph lacks ends with the child. Requiring the marker would
-// only cost: the parent took it at its own boot, so every child would find
-// none and run a full reconcile against Pebble for each op it runs.
 func importHNSWSnapshot(vec database.VectorANNStore, embStore *database.EmbeddingStore, engine *dedup.Engine, hnswDir string) {
 	hnswStore := hnswVectorStore(vec)
 	var truthCount func(string) (int, error)
@@ -1837,19 +1826,6 @@ func importHNSWSnapshot(vec database.VectorANNStore, embStore *database.Embeddin
 	if embStore != nil {
 		truthCount = embStore.CountByType
 		truthDB = embStore.PebbleDB()
-	}
-	if isChildProcess() {
-		if hnswStore == nil {
-			return
-		}
-		if err := hnswStore.ImportCountChecked(hnswDir, truthCount); err != nil {
-			if !errors.Is(err, database.ErrNoHNSWSnapshot) {
-				lifecycleLog.Warn("hnsw: import failed in an operation-runner child, will hydrate from PebbleDB: %v", err)
-			}
-			return
-		}
-		lifecycleLog.Info("hnsw: operation-runner child loaded the on-disk snapshot in %s by its row counts (reconcile_pending=%t)", hnswDir, hnswStore.NeedsReconcile())
-		return
 	}
 	if hnswStore == nil {
 		if _, err := database.TakeHNSWCleanStop(hnswDir); err != nil {
@@ -1903,7 +1879,7 @@ type deferredHNSWLoad struct {
 // for a trusted snapshot, never for a stale one (even when its background
 // reconcile ends before this returns) or an empty store. It runs once, and a
 // later call reports the first one's outcome; a server that deferred nothing
-// (no HNSW store, no derived builds, an operation-runner child) imports
+// (no HNSW store, no derived builds) imports
 // nothing and reports whether the dedup engine's store is ready.
 func (s *Server) LoadVectorANN(ctx context.Context) (trusted bool) {
 	if s == nil {

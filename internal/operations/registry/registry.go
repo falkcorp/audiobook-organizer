@@ -964,7 +964,6 @@ func (r *Registry) upsertDefToDB(def OperationDef) error {
 		Capabilities:   string(capsJSON),
 		Permissions:    string(permsJSON),
 		Cancellable:    def.Cancellable,
-		Isolate:        def.Isolate,
 		ResumePolicy:   resumePolicyName(def.ResumePolicy),
 		ScheduleCron:   schedCron,
 		Triggers:       string(triggersJSON),
@@ -1401,7 +1400,7 @@ func (r *Registry) publishOpCreated(row database.OperationV2Row, resumed bool) {
 // nil-safe; publishOpTerminal is a no-op when no bus is wired.
 //
 // This is also the single choke point every terminal-transition call site
-// (worker.go's canceled/subprocess/abandoned/normal paths, deps_scheduler.go,
+// (worker.go's canceled/abandoned/normal paths, deps_scheduler.go,
 // and Cancel below) already routes through, so it doubles as the cleanup
 // point for the OPS-5 per-op progress gauges (metrics.SetOpProgress): without
 // deleting them here, audiobook_organizer_op_items_processed/_total would

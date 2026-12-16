@@ -29,7 +29,6 @@ func (p *Plugin) integrityCheckDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "maintenance.file-integrity-check",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Schedule:        &sched,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},

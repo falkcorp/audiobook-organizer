@@ -1108,16 +1108,6 @@ func (s *HNSWEmbeddingStore) ImportWithStalenessCheck(dir string, truth func(ent
 	})
 }
 
-// ImportCountChecked is ImportWithStalenessCheck without the clean-stop
-// marker: it neither takes a marker nor needs one, and the row counts alone
-// decide whether the snapshot is installed complete or pending a reconcile.
-// An operation-runner child imports this way (R1-15 follow-up review,
-// MINOR-3): the marker is its parent's, and the counts still catch a snapshot
-// whose Pebble rows moved since it was written.
-func (s *HNSWEmbeddingStore) ImportCountChecked(dir string, truth func(entityType string) (int, error)) error {
-	return s.importChecked(dir, truth, nil)
-}
-
 // importChecked loads the snapshot in dir and installs it complete when
 // markerReason (nil: no marker check) returns "" and every entity type's
 // recorded Pebble row count matches truth's; otherwise it installs it pending

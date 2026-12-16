@@ -666,9 +666,7 @@ func (s *Server) libraryGeneration() *cache.Generation {
 	return gen
 }
 
-// OpRegistry returns the operations registry. Used by the operation-runner
-// child mode (cmd.RunOperationRunner) to dispatch a single op without
-// starting workers or the HTTP server.
+// OpRegistry returns the operations registry.
 func (s *Server) OpRegistry() *opsregistry.Registry {
 	return s.opRegistry
 }
@@ -854,8 +852,7 @@ func WithBookIndexMarks(mark func(ctx context.Context, ids []string) error) Serv
 // derived hnsw and chromem builds (F7-09): the dedup engine's PostInit then
 // starts no hydrate of an empty store (dedup.Engine.DeferHydrateToBuild), and
 // the build runs it once HEAD's own load (the snapshot import below, a stale
-// snapshot's reconcile) has ended. Without it PostInit hydrates, as HEAD did;
-// the operation-runner child builds its server without it.
+// snapshot's reconcile) has ended. Without it PostInit hydrates, as HEAD did.
 func WithDerivedBuilds() ServerOption {
 	return func(o *serverOptions) { o.derivedBuilds = true }
 }
@@ -1209,7 +1206,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	if config.AppConfig.DatabasePath != "" {
 		hnswDir := database.HNSWSnapshotDir(config.AppConfig.DatabasePath)
 		server.hnswPersistDir = hnswDir
-		if so.derivedBuilds && !isChildProcess() && hnswVectorStore(svcs.vectorANN) != nil {
+		if so.derivedBuilds && hnswVectorStore(svcs.vectorANN) != nil {
 			server.hnswLoad = &deferredHNSWLoad{}
 			svcs.dedup.DeferANNLoad()
 		} else {
@@ -1234,10 +1231,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// was built with, through any decorator's Unwrap chain. If that
 	// lookup misses on a Pebble-backed server, every v3 path (stopping runs,
 	// the boot sweep, requeue successors) silently degrades to "no record".
-	// Refuse to construct such a server instead. The operation-runner child
-	// (cmd/child_mode.go) builds its server here without ever calling Start,
-	// so a Start-time gate such as opRegistrationGate would miss it: return
-	// the error, as for a nil store above.
+	// Refuse to construct such a server instead: return the error, as for a
+	// nil store above.
 	if err := opRegistryRunStateGate(database.AsPebbleStore(store), server.opRegistry); err != nil {
 		return fail(fmt.Errorf("NewServer: %w", err))
 	}

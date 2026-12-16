@@ -187,19 +187,23 @@ func TestReconcileOpsV3NoWritesAfterEveryWriter(t *testing.T) {
 
 // TestReconcileOpsV3RepairsOldBinaryWritesOnReboot simulates a rollback: a
 // binary without the opv3 projection writes, creates and deletes opv2 rows
-// directly (no opv3 change); the next boot of this binary (InitializeStoreWith:
-// version already 65, so migration 065 does not run) must rebuild every
+// directly (no opv3 change); the next reconcile (version already 65, so
+// migration 065 does not run) must rebuild every
 // stale record, create the missing one, remove the orphan, and leave the
 // untouched runs alone. A further reconcile then writes nothing.
 func TestReconcileOpsV3RepairsOldBinaryWritesOnReboot(t *testing.T) {
 	dir := t.TempDir() + "/pebble"
 	open := func() *PebbleStore {
 		t.Helper()
-		s, err := InitializeStoreWith("pebble", dir, StandaloneOptions{})
+		s, err := OpenStandalone(dir, StandaloneOptions{})
 		if err != nil {
-			t.Fatalf("InitializeStoreWith: %v", err)
+			t.Fatalf("OpenStandalone: %v", err)
 		}
-		return s.(*PebbleStore)
+		SetGlobalStore(s)
+		if _, err := s.ReconcileOpsV3WithV2(context.Background()); err != nil {
+			t.Fatalf("ReconcileOpsV3WithV2: %v", err)
+		}
+		return s
 	}
 	closeGlobal := func() error {
 		s := GetGlobalStore()

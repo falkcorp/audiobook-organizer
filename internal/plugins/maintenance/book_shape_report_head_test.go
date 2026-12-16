@@ -23,7 +23,6 @@ func (p *Plugin) bookShapeReportDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.book-shape-report",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// 🔴 READ ONLY. CapLibraryWrite is never requested, so a write cannot be
 		// authorized even if a future edit tried to make one.

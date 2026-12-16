@@ -59,7 +59,6 @@ func (p *Plugin) dbCensusExactDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  dbCensusExactOpID,
 		Cancellable:     true,
-		Isolate:         false,
 		// The budget counts UNCOMPRESSED key and value bytes, which came to
 		// 2.4-6x the on-disk size on test stores; at 50 MB/s the production
 		// store (~50 GB on disk) should take roughly 40-100 minutes. The

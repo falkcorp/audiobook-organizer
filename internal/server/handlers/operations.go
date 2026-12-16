@@ -58,7 +58,6 @@ type OpDefResponse struct {
 	DisplayName  string   `json:"display_name"`
 	Description  string   `json:"description"`
 	Cancellable  bool     `json:"cancellable"`
-	Isolate      bool     `json:"isolate"`
 	ResumePolicy string   `json:"resume_policy"`
 	Triggers     []string `json:"triggers"`
 	DependsOn    []string `json:"depends_on"`

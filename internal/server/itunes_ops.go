@@ -96,7 +96,6 @@ func (s *Server) itunesImportDef() opsregistry.OperationDef {
 		Description:     "Import audiobooks from an iTunes XML library file into the database.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRequeue: the importer links instead of creating for anything already
 		// imported, and its own checkpoint (keyed by the run id) lets a re-run skip ahead.

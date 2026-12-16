@@ -35,7 +35,6 @@ func (p *Plugin) bookSigRecoveryAuditDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  t6g2BookSigRecoveryAuditID,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         60 * time.Minute,
 		Schedule:        nil,
 		// Apply mode (dryRun=false) writes recovered fields back, so this op

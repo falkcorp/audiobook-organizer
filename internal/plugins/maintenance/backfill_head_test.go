@@ -38,7 +38,6 @@ func (p *Plugin) externalIDBackfillDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.external-id-backfill",
 		Cancellable:     true, // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false,
 		Timeout:         30 * time.Minute,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
@@ -76,8 +75,7 @@ func (p *Plugin) movementAtomCleanupDef() sdk.OperationDef {
 		ResumePolicy:    sdk.ResumeRestart, // 04-P6: checkpoints a file-path cursor and yields near its deadline
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.movement-atom-cleanup",
-		Cancellable:     true,  // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
+		Cancellable:     true, // honours ctx at every book/file; a cancelled run leaves its done flag unset
 		Timeout:         60 * time.Minute,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite, sdk.CapSubprocessSpawn},
@@ -104,8 +102,7 @@ func (p *Plugin) malformedM4BRemuxDef() sdk.OperationDef {
 		ResumePolicy:    sdk.ResumeRestart, // 04-P6: checkpoints a file-path cursor and yields near its deadline
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.malformed-m4b-remux",
-		Cancellable:     true,  // honours ctx at every book/file; a cancelled run leaves its done flag unset
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
+		Cancellable:     true, // honours ctx at every book/file; a cancelled run leaves its done flag unset
 		Timeout:         120 * time.Minute,
 		Schedule:        nil,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite, sdk.CapSubprocessSpawn},
@@ -133,7 +130,6 @@ func (p *Plugin) malformedM4BTranscodeDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.malformed-m4b-transcode",
 		Cancellable:     true,
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
 		Timeout:         6 * time.Hour,
 		// C2: a full AAC re-encode can take minutes per file, so the every-25
 		// -files progress cadence can leave a long gap between UpdateProgress

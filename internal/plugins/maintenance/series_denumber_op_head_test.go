@@ -35,7 +35,6 @@ func (p *Plugin) seriesDenumberDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.series-denumber",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		ProgressTimeout: 30 * time.Minute,
 		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},

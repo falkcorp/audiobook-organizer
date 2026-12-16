@@ -15,7 +15,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/cmd"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/mediacore/app"
@@ -179,8 +178,7 @@ func run() int {
 	cmd.SetUIBundle(UIBundle())
 
 	// `make rollback` asks the previous binary which storage format it
-	// supports. Handled before cobra parses (like the child-mode sentinel
-	// below) because cobra's PersistentPreRun prints "Using config file: ..."
+	// supports. Handled before cobra parses because cobra's PersistentPreRun prints "Using config file: ..."
 	// to stdout, and this output must be exactly one line.
 	if len(os.Args) == 2 && os.Args[1] == "--print-storage-format" {
 		fmt.Println(database.SupportedStorageFormat)
@@ -212,18 +210,6 @@ func run() int {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
-		return 0
-	}
-
-	// MAYDEPLOY-A: operation-runner child mode must be detected BEFORE
-	// cobra parses os.Args, because --operation-runner is a sentinel arg
-	// (not a registered cobra flag) and would otherwise cause cobra to
-	// exit with "unknown flag". cmd.RunOperationRunner builds a minimal
-	// server (registers all OperationDefs) and then hands off to
-	// registry.RunChildMode, which never returns.
-	if registry.IsChildMode() {
-		cmd.RunOperationRunner()
-		// Unreachable — RunOperationRunner calls os.Exit.
 		return 0
 	}
 

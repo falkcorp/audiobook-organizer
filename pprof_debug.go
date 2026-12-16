@@ -33,9 +33,6 @@ import (
 // functions. That registration is inert because nothing in this binary serves
 // DefaultServeMux and the listener below uses its own mux;
 // TestPprofGuard_NothingServesDefaultServeMux enforces the first half.
-//
-// Child processes (isolated operations re-exec this binary) do not inherit
-// ABK_PPROF_ADDR: registry.childBaseEnv strips it.
 const pprofAddrEnv = "ABK_PPROF_ADDR"
 
 // newPprofMux returns a dedicated mux with the pprof handlers mounted

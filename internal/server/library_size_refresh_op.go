@@ -77,7 +77,6 @@ func (s *Server) librarySizeRefreshDef() opsregistry.OperationDef {
 		Description:     "Walk the library + import-path trees to refresh on-disk size cache.",
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: read-only, and the cache it fills is in memory, so a re-run after a
 		// restart is exactly what is wanted.

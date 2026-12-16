@@ -88,7 +88,6 @@ func (p *headPlugin) centralizationDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "deluge.centralize",
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         24 * time.Hour,
 		Run:             p.runCentralization,
 		Capabilities: []sdk.Capability{
@@ -132,7 +131,6 @@ func (p *headPlugin) pathUpdateDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "deluge.path-update",
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         1 * time.Minute,
 		Run:             p.runPathUpdate,
 		// CapFilesWrite: core.move_storage relocates the torrent's files on
@@ -228,7 +226,6 @@ func (p *headPlugin) linkBackfillDef() sdk.OperationDef {
 		Writes:          []sdk.Resource{sdk.ResBookFiles},
 		Permissions:     []auth.Permission{auth.PermIntegrationsManage},
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		Run:             p.runLinkBackfill,
 		// Manual only: no Schedule, no Triggers.
@@ -315,7 +312,6 @@ func (p *headPlugin) protectedPathsSyncDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "deluge.protected-paths-sync",
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         5 * time.Minute,
 		Run:             p.runProtectedPathsSync,
 		// Scheduled to run every 30 minutes (matches the TTL of the cache).

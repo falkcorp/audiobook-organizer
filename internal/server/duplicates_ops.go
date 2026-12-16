@@ -259,7 +259,6 @@ func (s *Server) bookDedupScanDef() opsregistry.OperationDef {
 		Description:     "Scan all audiobooks for duplicates using hash, folder, and metadata-based matching.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
 		ResumePolicy:   opsregistry.ResumeRequeue,
@@ -368,7 +367,6 @@ func (s *Server) bookMergeDef() opsregistry.OperationDef {
 		Description:     "Merge a set of duplicate audiobooks, keeping one and deleting the others.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRequeue: built for replay; a loser already trashed into this merge's group is
 		// admitted untouched, so a re-run never merges twice.
@@ -570,7 +568,6 @@ func (s *Server) bookCombineDef() opsregistry.OperationDef {
 		Description:     "Combine several single-file books into one multi-file book on the kept book; the absorbed books go to the trash and the combine can be undone.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     false,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRequeue: a re-run after a partial combine is refused before any write
 		// (SoftDeletedInputError), so it fails cleanly, never moves files twice, and the
@@ -1028,7 +1025,6 @@ func (s *Server) authorDedupScanDef() opsregistry.OperationDef {
 		Description:     "Scan all authors for duplicates using fuzzy name matching.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
 		ResumePolicy:   opsregistry.ResumeRequeue,
@@ -1165,7 +1161,6 @@ func (s *Server) seriesDedupScanDef() opsregistry.OperationDef {
 		Description:     "Scan all series for duplicates using exact and sub-series matching.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
 		ResumePolicy:   opsregistry.ResumeRequeue,
@@ -1290,7 +1285,6 @@ func (s *Server) seriesDedupDef() opsregistry.OperationDef {
 			"pass dry_run=false to apply.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: groups are recomputed each run, so series already merged no longer
 		// group and a half-finished group is regrouped and finished.
@@ -1519,7 +1513,6 @@ func (s *Server) seriesPruneDef() opsregistry.OperationDef {
 		Description:     "Merge duplicate series and delete orphan series with no books.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         2 * time.Hour,
 		// ResumeRequeue: groups and orphans are recomputed from current rows each run, so a
 		// re-run never merges or repoints the same series twice.
@@ -1633,7 +1626,6 @@ func (s *Server) seriesMergeDef() opsregistry.OperationDef {
 		Description:     "Merge multiple series into one, reassigning all books and optionally renaming.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         1 * time.Hour,
 		// ResumeRestart with a checkpoint (seriesMergeCheckpoint): the
 		// authors to link are read from the series rows the merge deletes, so
@@ -1855,7 +1847,6 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 		Description:     "Strip contamination from series names, merge sub-series, and re-organize affected books.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
-		Isolate:         false,
 		Timeout:         4 * time.Hour,
 		// ResumeRestart with a checkpoint (seriesNormalizeCheckpoint): the
 		// renames commit before the organize and write-back, and a run from

@@ -371,24 +371,6 @@ func TestWireScanApplyClaims_AClaimOfARunThatIsNotRunningDoesNotHoldTheScan(t *t
 	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-next"), "op-crashed is not running, so it holds nothing")
 }
 
-// An operation-runner child's registry knows only the op the child runs. Its
-// wiring must not clear, or judge, the claims the parent's runs hold.
-func TestWireScanApplyClaims_AChildProcessLeavesTheParentsClaimsAlone(t *testing.T) {
-	old := isChildProcess
-	isChildProcess = func() bool { return true }
-	t.Cleanup(func() { isChildProcess = old })
-	f := newApplyFixture(t)
-	require.NoError(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-running-in-the-parent"))
-	reg := opsregistry.New(dbmocks.NewMockStore(t), slog.New(slog.DiscardHandler), 1, nil)
-
-	wireScanApplyClaims(f.scanStore, reg)
-
-	got, err := f.scanStore.GetScan(f.scan.ID)
-	require.NoError(t, err)
-	require.Equal(t, "op-running-in-the-parent", got.ApplyingOpID, "not cleared")
-	require.Error(t, f.scanStore.ClaimScanForApply(f.scan.ID, "op-other"), "and it still holds the scan")
-}
-
 // noMergeDeleteStore is a Store without the AuthorMergeDeleter capability:
 // embedding the interface hides *PebbleStore's MergeDeleteAuthor, and it does
 // not unwrap to the store underneath.

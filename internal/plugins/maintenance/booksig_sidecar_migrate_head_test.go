@@ -42,13 +42,10 @@ func (p *Plugin) bookSigSidecarMigrateDef() sdk.OperationDef {
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  t6g2BookSigSidecarMigrateID,
 		Cancellable:     true,
-		// Isolate means out-of-process, and Pebble is single-writer: a child
-		// cannot reopen the database. Must stay false.
-		Isolate:      false,
-		Timeout:      90 * time.Minute,
-		Schedule:     nil,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runBookSigSidecarMigrate,
+		Timeout:         90 * time.Minute,
+		Schedule:        nil,
+		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
+		Run:             p.runBookSigSidecarMigrate,
 	}
 }
 
