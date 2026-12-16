@@ -10,6 +10,10 @@ import { expect, Page } from '@playwright/test';
  */
 export const HEALTH_URL = /^https?:\/\/[^/]+\/health(?:\?.*)?$/;
 import { BOOKS_PERMISSIONS } from '../../../src/generated/permissions';
+import { manifest as booksManifest } from '../../../src/modules/books/manifest.gen';
+import { SHELL_APP_ID } from '../../../src/shellAppId';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   CORE_TASKS,
   coreRunBody,
@@ -2216,6 +2220,13 @@ export async function setupMockApiRoutes(
       return route.fulfill(jsonResponse({ message: 'data deleted' }));
     }
 
+    // The shell's module manifest (F9-03). The real server answers it only to a
+    // signed-in caller, and the mocked session is not one, so the mock serves the
+    // books module as the server declares it.
+    if (pathname === '/api/core/v1/modules' && method === 'GET') {
+      return route.fulfill(jsonResponse(mockServerModules()));
+    }
+
     // Default: pass through to real server (don't 404 - let it fail naturally)
     console.log(`[Mock API] WARNING: Unhandled endpoint ${method} ${pathname}`);
     return route.continue();
@@ -2388,8 +2399,12 @@ export const signedInAdminAuth = (): MockAuthState => ({
 const buildAuthState = (
   overrides?: MockAuthState
 ): ResolvedMockAuthState => {
-  const hasUsers = overrides?.has_users ?? false;
-  const authEnabled = overrides?.auth_enabled ?? true;
+  // The default world is a set-up server with authentication off. Core reports
+  // setup_required whenever no user exists (auth off included), and since F9-03 the
+  // shell answers that with its Set up page, so a spec that wants first run asks for
+  // has_users: false itself.
+  const hasUsers = overrides?.has_users ?? true;
+  const authEnabled = overrides?.auth_enabled ?? false;
   const requiresAuth = overrides?.requires_auth ?? (authEnabled && hasUsers);
   const bootstrapReady = overrides?.bootstrap_ready ?? (authEnabled && !hasUsers);
   return {
@@ -2516,4 +2531,42 @@ export async function setupLibraryWithBooks(
   options: Omit<MockApiOptions, 'books'> = {}
 ) {
   await setupMockApi(page, { ...options, books });
+}
+
+/**
+ * The /api/core/v1/modules document for the books module, built from the generated
+ * manifest the server declares and the shell package's version (the shell refuses a
+ * server whose core version is not compatible with its own).
+ */
+function mockServerModules() {
+  const shellPkg = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('../../../../core/web/packages/shell/package.json', import.meta.url)),
+      'utf8'
+    )
+  ) as { version: string };
+  const m = booksManifest;
+  return {
+    core: { version: shellPkg.version },
+    app: { id: SHELL_APP_ID, display_name: 'Audiobook Organizer', version: '0.0.0', ui_build_id: '' },
+    restart_required: false,
+    modules: [
+      {
+        id: m.id,
+        version: m.version,
+        display_name: m.displayName,
+        ui: {
+          pages: [...m.pages],
+          nav: [...m.nav],
+          settings_panels: [...m.settingsPanels],
+          widgets: [...m.widgets],
+          banners: [...m.banners],
+          top_bar_items: [...m.topBarItems],
+          user_page: [...m.userPage],
+          activity_panes: [...m.activityPanes],
+          setup_steps: [...m.setupSteps],
+        },
+      },
+    ],
+  };
 }
