@@ -227,6 +227,8 @@ func (m *booksModule) Manifest() module.Manifest {
 		DisplayName:    "Audiobooks",
 		MinCoreVersion: minCoreVersion,
 		DefaultEnabled: true,
+		// The books web module's pages and slot items (ui_manifest.go).
+		UI:             booksUI(),
 		LegacyPrefixes: server.LegacyPrefixes(m.abs),
 		// Books' claims on HEAD's key families, its legacy migrations and
 		// its versioned ones, and the projection HEAD's guard reads
