@@ -15,6 +15,7 @@ import { labelForKind } from '../../lib/reviewKinds';
 import { actionSpec, defaultActionFor, labelForAction, memberIDs, parsePayload } from '../../lib/reviewPayload';
 import { ConfirmDialog, LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
+import { MOBILE_BASE } from '../paths';
 
 const PAGE = 25;
 
@@ -68,7 +69,7 @@ function ReviewCard(props: { item: ReviewItem; onDone: (msg: string) => void; on
           Reject
         </Button>
         {firstBook && (
-          <Button sx={{ ml: 'auto' }} onClick={() => navigate(`/m/book/${encodeURIComponent(firstBook)}`)}>
+          <Button sx={{ ml: 'auto' }} onClick={() => navigate(`${MOBILE_BASE}/book/${encodeURIComponent(firstBook)}`)}>
             Book
           </Button>
         )}

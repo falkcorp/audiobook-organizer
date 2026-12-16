@@ -2,7 +2,7 @@
 // guid: ce305731-acb4-4aa5-a38e-b2ec69b167e9
 
 // F9-05: the old web paths of the components that moved to @mediacore/ui-kit.
-// ConfigurableTable re-exports two pieces. Four are thin wrappers that supply what ui-kit no
+// ConfigurableTable re-exports two pieces. Three are thin wrappers that supply what ui-kit no
 // longer knows: ABO's shortcut table, its announcements endpoint and dismissed
 // key, its table_config_ prefix and its folder browse and exclusion calls. Each wrapper
 // is checked for exactly that, since the ui-kit tests cannot see it.
@@ -17,7 +17,6 @@ import * as api from '../services/api';
 import { browseLibrary } from '../services/libraryBrowse';
 import { AnnouncementBanner } from './AnnouncementBanner';
 import { ColumnPicker, ResizableHeaderCell, useConfigurableTable, type ColumnDef } from './common/ConfigurableTable';
-import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { ServerFileBrowser } from './common/ServerFileBrowser';
 
 vi.mock('../services/api', async (orig) => ({
@@ -34,14 +33,6 @@ describe('ConfigurableTable re-exports', () => {
   it('are the ui-kit components', () => {
     expect(ColumnPicker).toBe(uiKit.ColumnPicker);
     expect(ResizableHeaderCell).toBe(uiKit.ResizableHeaderCell);
-  });
-});
-
-describe('KeyboardShortcutsDialog wrapper', () => {
-  it("shows ABO's shortcut table", () => {
-    renderWithProviders(<KeyboardShortcutsDialog open onClose={() => {}} />);
-    expect(screen.getByText('Go to Library')).toBeInTheDocument();
-    expect(screen.getByText('Go to Settings')).toBeInTheDocument();
   });
 });
 

@@ -19,7 +19,7 @@ func booksUI() module.UIDescriptor {
 	return module.UIDescriptor{
 		Pages: []string{
 			"library", "fingerprints", "book", "works", "files", "series", "authors", "author",
-			"playlists", "playlist", "collections", "collection", "versions", "review",
+			"playlists", "playlist", "collections", "collection", "versions", "review", "mobile",
 		},
 		Nav: []string{
 			"library", "library-all", "library-in-progress", "library-finished", "fingerprints",
@@ -34,7 +34,7 @@ func booksUI() module.UIDescriptor {
 			"ai-diagnostics", "ai-jobs", "db-health", "cache-stats",
 		},
 		Banners:       []string{"books-banners"},
-		TopBarItems:   []string{"library-search"},
+		TopBarItems:   []string{"library-search", "operations"},
 		UserPage:      []string{"accounts"},
 		ActivityPanes: []string{"operations"},
 		SetupSteps:    []string{"library-path", "tools", "ai", "itunes", "import-folders"},

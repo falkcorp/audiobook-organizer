@@ -9,9 +9,9 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createShell } from '@mediacore/shell';
-import { booksNavItems } from './layout/nav';
 import { booksManifest } from './manifest';
 import { BOOKS_MODULE_MARKER, booksModule } from './module';
+import { useReviewCount } from './layout/useReviewCount';
 
 vi.mock('../../pages/Library', () => ({
   Library: ({ defaultPreset }: { defaultPreset?: string }) => <div>Library page, preset {defaultPreset}</div>,
@@ -60,6 +60,25 @@ declare const MEDIACORE_CORE_VERSION: string;
 
 // The entries the shell owns after the flip: books does not contribute them.
 const SHELL_OWNED = new Set(['Dashboard', 'Activity', 'Diagnostics', 'System', 'Users', 'Settings']);
+// ABO's sidebar before the flip (layout/nav.ts, deleted with ABO's layout at F9-03), in order.
+type LegacyNavItem = { text: string; children?: readonly LegacyNavItem[] };
+const booksNavItems: readonly LegacyNavItem[] = [
+  { text: 'Dashboard' },
+  {
+    text: 'Library',
+    children: [{ text: 'All Books' }, { text: 'In Progress' }, { text: 'Finished' }, { text: 'Fingerprints' }, { text: 'Series' }, { text: 'Authors' }],
+  },
+  { text: 'File Browser' },
+  { text: 'Works' },
+  { text: 'Playlists' },
+  { text: 'Collections' },
+  { text: 'Activity' },
+  { text: 'Review' },
+  { text: 'Diagnostics' },
+  { text: 'System' },
+  { text: 'Users' },
+  { text: 'Settings' },
+];
 
 function setMeta(name: string, content: string) {
   const m = document.createElement('meta');
@@ -237,7 +256,7 @@ describe('booksModule on createShell', () => {
 
   it('sets the Review badge hook on the Review entry', () => {
     const review = booksModule.nav.find((n) => n.id === 'review');
-    expect(review?.useBadge).toBe(booksNavItems.find((i) => i.text === 'Review')?.useBadge);
+    expect(review?.useBadge).toBe(useReviewCount);
   });
 });
 
