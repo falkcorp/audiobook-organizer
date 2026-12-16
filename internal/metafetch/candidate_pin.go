@@ -74,9 +74,9 @@ func NormalizeBulkApplyMode(mode string) (normalized string, ok bool) {
 // source and the same title would otherwise satisfy each other's pin. The
 // identity fields are kept alongside so a refusal can say what changed.
 //
-// A refetch replaces the cache row wholesale, so strict equality is the right
-// test: a different record, or the same record with any field changed, is not
-// what the owner reviewed.
+// A refetch replaces the cache row wholesale. A different record is not what
+// the owner reviewed; the same provider record (same source and identifiers)
+// with refreshed fields is (Matches).
 type CandidatePin struct {
 	Origin      string `json:"origin,omitempty"`
 	ContentHash string `json:"content_hash,omitempty"`
@@ -163,17 +163,34 @@ func (p CandidatePin) IsUnseenOwnerReview() bool {
 	return p.Origin == PinOriginReviewBulk && p.ContentHash == ""
 }
 
-// Matches reports whether c is the candidate p was taken from: the content
-// hash must be present and equal, and so must every identity field
-// (whitespace at the ends ignored). A pin without a hash never matches.
+// Matches reports whether c is the candidate p was taken from. A pin without
+// a hash never matches.
+//
+// Two ways to match:
+//   - The content hash and every identity field are equal (whitespace at the
+//     ends ignored): the very row the reviewer saw.
+//   - The row was refetched since, but it is the SAME provider record: same
+//     source, and the same non-empty ASIN, ISBN-13, ISBN-10 or ISBN, with
+//     every identifier on both sides equal. A refetch rewrites volatile
+//     fields (score, description, cover URL, search ladder), which changed
+//     the hash; that is not a different book, and refusing it meant one
+//     forced refetch while the review page was open refused every pinned row
+//     as stale_candidate (2026-12-16: 90 of 99, the owner's apply did
+//     nothing). Without an identifier on both sides the record cannot be
+//     told from another with the same title, so the hash stays required.
 func (p CandidatePin) Matches(c MetadataCandidate) bool {
 	q := PinOf(c)
-	if p.ContentHash == "" || p.ContentHash != q.ContentHash {
+	if p.ContentHash == "" {
 		return false
 	}
 	eq := func(a, b string) bool { return strings.TrimSpace(a) == strings.TrimSpace(b) }
-	return eq(p.Source, q.Source) && eq(p.Title, q.Title) && eq(p.Author, q.Author) &&
-		eq(p.ASIN, q.ASIN) && eq(p.ISBN, q.ISBN) && eq(p.ISBN10, q.ISBN10) && eq(p.ISBN13, q.ISBN13)
+	sameIDs := eq(p.ASIN, q.ASIN) && eq(p.ISBN, q.ISBN) && eq(p.ISBN10, q.ISBN10) && eq(p.ISBN13, q.ISBN13)
+	if p.ContentHash == q.ContentHash {
+		return sameIDs && eq(p.Source, q.Source) && eq(p.Title, q.Title) && eq(p.Author, q.Author)
+	}
+	hasID := strings.TrimSpace(p.ASIN) != "" || strings.TrimSpace(p.ISBN13) != "" ||
+		strings.TrimSpace(p.ISBN10) != "" || strings.TrimSpace(p.ISBN) != ""
+	return hasID && sameIDs && eq(p.Source, q.Source)
 }
 
 // ApplyOptions adjusts how ApplyMetadataCandidateWithOptions records an apply.

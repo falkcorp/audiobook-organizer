@@ -94,12 +94,25 @@ export interface OperationsIndicatorFrameProps {
   renderActivity: (target: ActivityTarget) => ReactNode;
   /** Extra lines under a running row's progress counts (parsed message details). */
   renderDetails?: (op: OperationsFrameRow) => ReactNode;
+  /**
+   * A completed row's own result, when its status alone would mislead: a run
+   * that "completed" but did nothing reads as success otherwise. `label`
+   * replaces the status chip, `tone` its color, `detail` shows under the name.
+   */
+  resultOf?: (op: OperationsFrameRow) => OperationResult | null;
   /** Buttons at the end of a completed row. `closePopover` closes the bell's popover. */
   rowActions?: (op: OperationsFrameRow, ctx: { closePopover: () => void }) => ReactNode;
   /** Where "View All" goes. */
   allOperationsPath: string;
   /** Where "Show all N in Activity" goes. */
   activityPath: string;
+}
+
+/** What resultOf answers for a completed row. */
+export interface OperationResult {
+  label: string;
+  tone: 'success' | 'warning' | 'error' | 'default';
+  detail?: string;
 }
 
 function formatETA(op: OperationsFrameRow): string | null {
@@ -241,6 +254,7 @@ export function OperationsIndicatorFrame({
   renderActivity,
   renderDetails,
   rowActions,
+  resultOf,
   allOperationsPath,
   activityPath,
 }: OperationsIndicatorFrameProps) {
@@ -692,9 +706,15 @@ export function OperationsIndicatorFrame({
               />
               <Collapse in={collapse.completed} unmountOnExit>
                 {terminalShown.map((op: OperationsFrameRow) => {
-                  const statusLabel = status.isSuccess(op.status) ? 'success' : op.status;
-                  const statusColor =
-                    status.isSuccess(op.status)
+                  const result = resultOf?.(op) ?? null;
+                  const statusLabel = result
+                    ? result.label
+                    : status.isSuccess(op.status)
+                      ? 'success'
+                      : op.status;
+                  const statusColor = result
+                    ? result.tone
+                    : status.isSuccess(op.status)
                       ? ('success' as const)
                       : status.isFailure(op.status)
                         ? ('error' as const)
@@ -732,6 +752,16 @@ export function OperationsIndicatorFrame({
                       >
                         {nameOf(op)}
                         {op.group ? ` ×${op.group.count}` : ''}
+                        {result?.detail && (
+                          <Typography
+                            component="span"
+                            variant="caption"
+                            data-testid="operations-row-result"
+                            sx={{ display: 'block', fontWeight: 'normal', color: 'text.secondary', whiteSpace: 'normal' }}
+                          >
+                            {result.detail}
+                          </Typography>
+                        )}
                       </Typography>
                       <Chip
                         label={statusLabel}

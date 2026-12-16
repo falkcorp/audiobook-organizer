@@ -51,3 +51,37 @@ func TestCandidateHash_AgreesAcrossIndependentDecodes(t *testing.T) {
 		t.Fatal("hash is not stable across a serve round-trip")
 	}
 }
+
+// A forced refetch rewrites the cached row (score, description, cover URL), so
+// the reviewed hash no longer matches, but it is the same provider record. The
+// owner's 2026-12-16 apply refused 90 of 99 rows this way.
+func TestCandidatePin_MatchesSameRecordAfterRefetch(t *testing.T) {
+	seen := MetadataCandidate{Source: "Audible", Title: "Dark Whispers", Author: "A", ASIN: "B0ABC", Description: "old"}
+	pin := PinOf(seen)
+	refetched := seen
+	refetched.Description = "new"
+	refetched.CoverURL = "https://x/y.jpg"
+	if !pin.Matches(refetched) {
+		t.Fatal("same source + ASIN after a refetch must match")
+	}
+	other := refetched
+	other.ASIN = "B0XYZ"
+	if pin.Matches(other) {
+		t.Fatal("another ASIN is another record")
+	}
+	otherSource := refetched
+	otherSource.Source = "Google Books"
+	if pin.Matches(otherSource) {
+		t.Fatal("another source is another record")
+	}
+	noID := MetadataCandidate{Source: "Open Library", Title: "T", Author: "A", Description: "old"}
+	noIDPin := PinOf(noID)
+	noIDRefetched := noID
+	noIDRefetched.Description = "new"
+	if noIDPin.Matches(noIDRefetched) {
+		t.Fatal("without an identifier the hash stays required")
+	}
+	if (CandidatePin{Source: "Audible", ASIN: "B0ABC"}).Matches(seen) {
+		t.Fatal("a pin without a hash never matches")
+	}
+}
