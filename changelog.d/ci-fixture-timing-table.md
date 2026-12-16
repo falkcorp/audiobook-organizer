@@ -1,4 +1,0 @@
-### Changed
-
-- CI fixture tests: the planner now cuts split packages by measured per-test times (`scripts/ci/fixture_test_timings.json`, from GitHub runs 49222395682 and 49225427891) and the package weights are recalibrated from the same runs (`internal/books` 4,149 -> 5,227 s, now 16 slices at a 330 s split target). `internal/server` keeps its 1,174 s weight for the macOS nightly. The A/B/O flip crash matrix runs as twelve tests instead of six: one sixth measured up to 668 s under `-race`, more than a 10-minute fixture job on its own. Parts 7-12 are estimated at half of their six-part twin until the next harvest. Predicted heaviest slice drops from 933 s to about 334 s.
-- CI short tests: `scripts/ci/go_test_timings.json` gains per-test seconds for `core/internal/executor` and `core/archtest/tasklint` (local `go test -short -race -json`), so executor's slices are cut by time instead of by name hash (two of them ran 608 s and 649 s).
