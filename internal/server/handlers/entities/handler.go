@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -805,10 +806,7 @@ func (h *Handler) GetAuthorBooks(c *gin.Context) {
 	// widening that shared response-building code (out of scope for
 	// STOREFID P3-W2). The heavy fields it would enrich with were already
 	// absent from this SLIM getter before this change; no behavior change.
-	books := make([]database.Book, len(booksCore))
-	for i := range booksCore {
-		books[i] = booksCore[i].ToBook()
-	}
+	books := visibleBooks(c, booksCore)
 
 	enriched := h.enrichBooks(books)
 	httputil.RespondWithOK(c, gin.H{"items": enriched, "count": len(enriched)})
@@ -1016,10 +1014,7 @@ func (h *Handler) GetSeriesBooks(c *gin.Context) {
 	// STOREFID W4, matching the GetAuthorBooks convention above). The heavy
 	// fields it would enrich with were already absent from this SLIM getter
 	// before this change; no behavior change.
-	books := make([]database.Book, len(booksCore))
-	for i := range booksCore {
-		books[i] = booksCore[i].ToBook()
-	}
+	books := visibleBooks(c, booksCore)
 
 	enriched := h.enrichBooks(books)
 	httputil.RespondWithOK(c, gin.H{"items": enriched, "count": len(enriched)})
@@ -1293,4 +1288,18 @@ func (h *Handler) refuseDeleteWhileLinked(c *gin.Context, authorID int) bool {
 	}
 	httputil.InternalError(c, "failed to re-check author links before delete", err)
 	return true
+}
+
+// visibleBooks converts rows to books, keeping only those the caller's
+// audience may see (internal/audience).
+func visibleBooks(c *gin.Context, rows []database.BookCore) []database.Book {
+	aud := audience.FromContext(c.Request.Context())
+	books := make([]database.Book, 0, len(rows))
+	for i := range rows {
+		b := rows[i].ToBook()
+		if aud.Allows(&b) {
+			books = append(books, b)
+		}
+	}
+	return books
 }

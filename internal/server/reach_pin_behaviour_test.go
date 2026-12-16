@@ -76,6 +76,7 @@ var reachSharedChain = []string{
 	"server.(*Server).setupRoutes.func*",
 	"middleware.MaxRequestBodySize.func*",
 	"middleware.RequireAuth.func*",
+	"server.newAudienceMiddleware.func*",
 }
 
 func reachPinnedRoutes() []reachPinnedRoute {

@@ -4,6 +4,7 @@
 package audience_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
@@ -111,5 +112,21 @@ func TestShowsExplicitRoundTrip(t *testing.T) {
 	}
 	if on, _ := audience.ShowsExplicit(nil, "u"); on {
 		t.Fatal("no preference store reads as opted in")
+	}
+}
+
+func TestFromContext(t *testing.T) {
+	if got := audience.FromContext(context.Background()); got != audience.Clean {
+		t.Fatalf("no resolver: got %s, want clean", got)
+	}
+	calls := 0
+	ctx := audience.WithResolver(context.Background(), func() audience.Audience { calls++; return audience.Everything })
+	for range 3 {
+		if got := audience.FromContext(ctx); got != audience.Everything {
+			t.Fatalf("got %s, want everything", got)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("resolver ran %d times, want 1", calls)
 	}
 }

@@ -75,6 +75,12 @@ export interface Audiobook {
   // restore. Absent on a live book.
   pre_trash_library_state?: string;
   quarantine_reason?: string;
+  // Only the owner (users.manage) sees a book hidden from others.
+  hidden_from_others?: boolean;
+  // Explicit content (Audible's adult flag, or the owner's own setting).
+  explicit?: boolean;
+  // "owner" once the owner set explicit by hand; Audible refreshes then leave it alone.
+  explicit_set_by?: string;
   quarantined_at?: string;
   organize_error?: string;
   metadata_review_status?: string; // null, "pending", "matched", "no_match", "audio_confirmed", "auto_filled"

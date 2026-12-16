@@ -58,6 +58,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
@@ -750,6 +751,12 @@ func (h *Handler) parseListRequest(c *gin.Context) (listRequest, bool) {
 	if caller, ok := servermiddleware.CurrentUser(c); ok && caller != nil {
 		filters.UserID = caller.ID
 	}
+	// Only the books the caller's audience may see (internal/audience): no
+	// book the owner hid from others, and no explicit book unless the caller
+	// opted in. The owner's view is unfiltered.
+	aud := audience.FromContext(c.Request.Context())
+	filters.ExcludeHiddenFromOthers = aud.ExcludesHidden()
+	filters.ExcludeExplicit = aud.ExcludesExplicit()
 
 	return listRequest{params: params, authorID: authorID, seriesID: seriesID, filters: filters}, true
 }
@@ -773,7 +780,9 @@ func (h *Handler) ListAudiobooks(c *gin.Context) {
 	// per-user filters are active because the cache key doesn't
 	// encode userID — a hit could leak User A's filtered list
 	// to User B.
-	cacheKey := h.libraryGeneration().Key("list:", c.Request.URL.RawQuery)
+	// The audience is in the key: one audience's page must never answer
+	// another's request.
+	cacheKey := h.libraryGeneration().Key("list:", ListCacheRaw(audience.FromContext(c.Request.Context()), c.Request.URL.RawQuery))
 	// The response cache is keyed on the library generation, which author and
 	// series renames, tag writes and the store's inner aggregate writes do not
 	// advance. A search is instead served from the search result cache, which
@@ -876,6 +885,14 @@ func (h *Handler) ListAudiobooks(c *gin.Context) {
 		return
 	}
 	httputil.RespondWithOK(c, resp)
+}
+
+// ListCacheRaw is the raw part of a list-cache key: the caller's audience and
+// the query string. The audience is in it so one audience's page never answers
+// another's request; the library warmer builds the owner's view
+// (audience.Everything).
+func ListCacheRaw(aud audience.Audience, rawQuery string) string {
+	return aud.String() + "\x00" + rawQuery
 }
 
 // statusClientClosedRequest is nginx's 499: the client went away before the
@@ -1509,9 +1526,33 @@ func (h *Handler) RestoreAudiobook(c *gin.Context) {
 	})
 }
 
+// filteredCounter is the concrete service's filtered count, used by
+// CountAudiobooks for callers who may not see every book.
+type filteredCounter interface {
+	CountAudiobooksFiltered(ctx context.Context, filters audiobookspkg.ListFilters) (int, error)
+}
+
 // CountAudiobooks handles GET /audiobooks/count.
 func (h *Handler) CountAudiobooks(c *gin.Context) {
-	count, err := h.audiobookService.CountAudiobooks(c.Request.Context())
+	ctx := c.Request.Context()
+	fc, canFilter := h.audiobookService.(filteredCounter)
+	if aud := audience.FromContext(ctx); aud != audience.Everything && canFilter {
+		// The same set CountPrimaryBooks counts (primary versions, not
+		// soft-deleted), less what this caller may not see.
+		primary := true
+		count, err := fc.CountAudiobooksFiltered(ctx, audiobookspkg.ListFilters{
+			IsPrimaryVersion:        &primary,
+			ExcludeHiddenFromOthers: aud.ExcludesHidden(),
+			ExcludeExplicit:         aud.ExcludesExplicit(),
+		})
+		if err != nil {
+			httputil.InternalError(c, "failed to count audiobooks", err)
+			return
+		}
+		httputil.RespondWithOK(c, gin.H{"count": count})
+		return
+	}
+	count, err := h.audiobookService.CountAudiobooks(ctx)
 	if err != nil {
 		httputil.InternalError(c, "failed to count audiobooks", err)
 		return

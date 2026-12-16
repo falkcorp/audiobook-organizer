@@ -192,7 +192,8 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 	// BookSummaryFilter, and the store walkers short-circuit on an ID set
 	// (memdb_summaries.go, pebble_store.go), so the restricted query stays a
 	// page-sized walk.
-	hasHeavyPostFilters := f.LibraryState != "" || f.Tag != "" || len(f.Tags) > 0 || len(f.FieldFilters) > 0 || hasPerUser || heavySorting || hasFingerprintingFilters || f.RestrictToIDs != nil
+	hasHeavyPostFilters := f.LibraryState != "" || f.Tag != "" || len(f.Tags) > 0 || len(f.FieldFilters) > 0 || hasPerUser || heavySorting || hasFingerprintingFilters || f.RestrictToIDs != nil ||
+		f.ExcludeHiddenFromOthers || f.ExcludeExplicit
 	hasPostFilters := hasHeavyPostFilters || f.IsPrimaryVersion != nil || sortPushdownable
 
 	// When heavy post-filters are active, fetch all and filter in memory.
@@ -580,7 +581,12 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 				// signal that the fallback fired.
 				slog.Warn("GetAudiobooks: pushdown filter construction failed; falling back to full fetch",
 					"tag", f.Tag, "tags", f.Tags, "library_state", f.LibraryState)
-				summaries, _, sErr := svc.summariesPushdownFiltered(storeLimit, storeOffset, database.BookSummaryFilter{})
+				summaries, _, sErr := svc.summariesPushdownFiltered(storeLimit, storeOffset, database.BookSummaryFilter{
+					// These summaries carry no audience flags, so the store has
+					// to drop those books here; the post-filter cannot.
+					ExcludeHiddenFromOthers: f.ExcludeHiddenFromOthers,
+					ExcludeExplicit:         f.ExcludeExplicit,
+				})
 				if sErr == nil && summaries != nil {
 					books = bookSummariesToBooks(summaries)
 				}
@@ -663,6 +669,9 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 			// returns, so without this check a page came back short and the
 			// total counted books the listing never shows.
 			if f.ExcludeQuarantined && b.QuarantinedAt != nil {
+				continue
+			}
+			if f.audienceDrops(&b) {
 				continue
 			}
 			if f.IsPrimaryVersion != nil {
@@ -1072,6 +1081,12 @@ func (svc *AudiobookService) CountAudiobooksFiltered(ctx context.Context, filter
 			continue
 		}
 		if filters.CoveragePercentMax != nil && b.CoveragePercent > *filters.CoveragePercentMax {
+			continue
+		}
+		if filters.ExcludeHiddenFromOthers && b.HiddenFromOthers {
+			continue
+		}
+		if filters.ExcludeExplicit && b.Explicit != nil && *b.Explicit {
 			continue
 		}
 		count++

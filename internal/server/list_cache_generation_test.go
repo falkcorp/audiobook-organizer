@@ -9,9 +9,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
+	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -184,7 +186,7 @@ func TestListWarmerKeyMatchesRequestKeyAndRetiresOnMutation(t *testing.T) {
 	raw := buildListCacheRawQuery(50, 0, audiobookspkg.ListFilters{})
 	listTitles(t, server, raw)
 
-	warmerKey := server.libraryGeneration().Key("list:", raw)
+	warmerKey := server.libraryGeneration().Key("list:", audiobookshandler.ListCacheRaw(audience.Everything, raw))
 	_, hit := server.listCache.Get(warmerKey)
 	require.True(t, hit,
 		"warmer key %q does not resolve to the entry the request path wrote — "+
@@ -193,7 +195,7 @@ func TestListWarmerKeyMatchesRequestKeyAndRetiresOnMutation(t *testing.T) {
 	require.NoError(t, store.DeleteBook(victim.ID))
 
 	staleKey := warmerKey
-	freshKey := server.libraryGeneration().Key("list:", raw)
+	freshKey := server.libraryGeneration().Key("list:", audiobookshandler.ListCacheRaw(audience.Everything, raw))
 	assert.NotEqual(t, staleKey, freshKey,
 		"generation did not advance on delete, so the warmer would keep skipping")
 

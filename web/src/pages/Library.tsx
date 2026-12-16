@@ -2443,6 +2443,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     >
       <LibraryToolbar
         hasSelection={hasSelection}
+        onAudienceChanged={() => void loadAudiobooksRef.current()}
         selectedAudiobooks={selectedAudiobooks}
         batchRestoreInProgress={batchRestoreInProgress}
         selectedHasActive={selectedHasActive}

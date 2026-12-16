@@ -202,6 +202,11 @@ func SeesEverything(c *gin.Context) bool {
 		return false
 	}
 	ctx := c.Request.Context()
+	// The web API's audience middleware already placed the caller, with the
+	// same gate the routes use (auth off and first run included); agree with it.
+	if audience.HasResolver(ctx) {
+		return audience.FromContext(ctx) == audience.Everything
+	}
 	held, bridged := legacyauth.HeldOrAuthOff(ctx, string(auth.PermUsersManage))
 	if !bridged {
 		held = auth.Can(ctx, auth.PermUsersManage)
@@ -213,6 +218,9 @@ func SeesEverything(c *gin.Context) bool {
 // same rule the Audiobookshelf surface applies (abs.Handler.audienceOf).
 // Errors reading the preference resolve to audience.Clean.
 func AudienceOf(c *gin.Context, prefs audience.PrefReader) audience.Audience {
+	if c != nil && c.Request != nil && audience.HasResolver(c.Request.Context()) {
+		return audience.FromContext(c.Request.Context())
+	}
 	if SeesEverything(c) {
 		return audience.Everything
 	}

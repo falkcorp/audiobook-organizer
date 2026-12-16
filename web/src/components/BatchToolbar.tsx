@@ -1,6 +1,7 @@
 // file: web/src/components/BatchToolbar.tsx
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b5c6d7e8f9a0b
 
+import type { ReactNode } from 'react';
 import { Button, Chip, Box, Stack, Tooltip } from '@mui/material';
 import {
   LIBRARY_DELETE_PERMISSION,
@@ -29,6 +30,8 @@ export interface BatchToolbarProps {
   selectedHasDeleted: boolean;
   selectedHasImport: boolean;
   selectedAudiobooksLength: number;
+  /** Extra controls after Rate (the owner's Visibility menu). */
+  extraActions?: ReactNode;
 }
 
 export const BatchToolbar = ({
@@ -51,6 +54,7 @@ export const BatchToolbar = ({
   selectedHasDeleted,
   selectedHasImport,
   selectedAudiobooksLength,
+  extraActions,
 }: BatchToolbarProps) => {
   // Trashing needs books:delete and restoring books:organize on the server.
   // Advisory: the buttons are disabled with the reason instead of failing after
@@ -152,6 +156,7 @@ export const BatchToolbar = ({
       <Button size="small" variant="outlined" onClick={onRateClick} disabled={!selectedCount}>
         Rate
       </Button>
+      {extraActions}
       <Box sx={{ flex: 1 }} />
       {/* A disabled MUI Button has pointer-events: none, so neither a title
           attribute on it nor a Tooltip around it ever sees the pointer; the

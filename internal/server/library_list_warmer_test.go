@@ -18,9 +18,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
+	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
 )
 
 // trickleTestBacklog returns n distinct list queries, each its own cache entry.
@@ -44,7 +46,7 @@ func trickleTestBacklog(n int) []qry {
 
 // trickleQueryCached reports whether the trickle published q's response.
 func trickleQueryCached(s *Server, q qry) bool {
-	key := s.libraryGeneration().Key("list:", buildListCacheRawQuery(q.limit, q.offset, q.filters))
+	key := s.libraryGeneration().Key("list:", audiobookshandler.ListCacheRaw(audience.Everything, buildListCacheRawQuery(q.limit, q.offset, q.filters)))
 	_, ok := s.listCache.Get(key)
 	return ok
 }
