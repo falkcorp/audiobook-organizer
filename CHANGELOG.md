@@ -5,6 +5,964 @@
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-v0.235.0'></a>
+## v0.235.0 — 2026-12-16
+
+### Added
+
+#### Hide books from other users, and hide explicit books by default
+
+Books carry two new flags. **Hidden from others** is set by the owner (anyone
+who can manage users) and removes the book from every other user's view.
+**Explicit** comes from Audible's adult-product flag on the next metadata
+refresh, and an owner can set or clear it by hand; an owner's choice sticks
+and later Audible refreshes leave it alone.
+
+Who sees what: the owner sees everything. Other users never see hidden books,
+and see explicit books only after turning on "Show explicit content" for
+themselves, which still never reveals a hidden book. The rule is enforced on
+every Audiobookshelf-compatible endpoint (library items, search, series,
+authors, narrators, filter data, personalized shelves, collections,
+playlists, batch get and single-item routes, which answer 404). The library
+caches are kept per audience so one user's view can never leak into
+another's.
+
+New routes: `POST /api/v1/audiobooks/audience` (owner; set or reset the flags
+on up to 1000 books) and `GET`/`PUT /api/v1/content-preferences` (each
+user's own explicit-content switch). Web controls and web-UI filtering follow
+in a second PR.
+
+Known lag: the authors, series and filter-data caches can show a newly hidden
+book's name for up to five minutes; item lists, search and item routes apply
+the change immediately.
+
+#### Hidden and explicit books leave the filter panel and author/series pages
+
+For anyone but the owner, the Library filter panel's genre, language and tag
+counts, the author and series lists, a single author's book count, and the
+author and series totals no longer count hidden books (or explicit ones until
+the user opts in). A value whose only books are hidden drops out of the panel.
+
+#### "Update explicit flags from Audible" task
+
+A new task (`books.metafetch.explicit-backfill`) looks up each book with an
+ASIN on Audible and stores its explicit flag, so books imported before the
+flag existed get it without a full metadata refresh. It never overwrites a
+flag the owner set by hand, keeps each book's updated time, and runs as a
+preview first. Run it once after the release that carries it.
+
+#### Visibility controls in the web UI, and the web UI honours them
+
+The owner gets a **Visibility** menu on each book page and in the Library's
+selection toolbar: hide from others, show to others, mark explicit, mark not
+explicit, or go back to Audible's explicit flag. The book page shows the
+book's current state. Every other user gets a **Show explicit content**
+switch on the Library page.
+
+The web API now applies the same rule as the Audiobookshelf API: for anyone
+but the owner, the library list, its count, search, and the author and series
+book lists leave out hidden books (and explicit ones until the user opts in),
+and every `/api/v1/audiobooks/:id/...` and `/api/v1/books/:id/...` route
+answers 404 for such a book. The list cache is keyed per audience.
+
+- mediacore builder docs: a hand-written guide for writing modules and apps (`core/docs/README.md`), a generated reference of every config key, permission, storage owner, task kind, event topic, metric family and route core registers (`core/docs/reference/`, written by `make -C core coredoc`), READMEs for core and the three `@mediacore/*` packages, and a package comment for `core/log`. `make -C core ci` now fails when the reference is stale (`coredoc-gate`), and the nightly split-readiness report's SC6 measures it instead of reporting "not applicable".
+
+### Changed
+
+#### Test follow-ups to the child-mode deletion
+
+- `internal/books/configkeys/testdata/rename_table.golden` no longer lists the `UOS_DB_PATH`, `UOS_DB_TYPE`, `UOS_ROOT_DIR` and `UOS_SOCKET` reads, which went with child mode.
+- The tasks-flip guard's own self-test (`TestTasksFlipGuard_CatchesEachBypass`) now includes coredoc in its clean tree, matching the guard's list of known `TasksBoot: true` writers.
+
+- E2E specs ported to the shell UI: the sign-in, setup, invite and temp-login pages, the
+  module list for specs that mock by patching `window.fetch` (`utils/mockModules.ts`).
+
+- Old page addresses (for example `/library/42`, `/review`, `/operations`, `/diagnostics`, `/m`, `/settings?tab=paths` and the former `/dedup` addresses) now redirect to their new shell addresses instead of showing Not found, so bookmarks and links keep working.
+- Books settings have a Discard Changes button again under the shell.
+- A build without the embedded frontend answers `/` with core's API-only placeholder page instead of a 404.
+
+- The web UI now runs on the shared mediacore shell (F9-03). Audiobook pages moved under `/books/` (for example `/books/library`, `/books/review`); Home is `/`, System is `/system`, Activity is `/activity`, and books settings panels are `/settings/books.<panel>`. The phone app moved to `/books/m`. Old page addresses are not redirected and show the shell's Not found page; the Audiobookshelf web-client addresses (`/config`, `/config/api-keys`, `/audiobookshelf/...`) still redirect, now server-side.
+- The server no longer serves the UI from its gin engine: core's UI handler owns `/`, with its own Content-Security-Policy and build ID. `POST /api/v1/csp-report` is removed (reports go to core's `/api/core/v1/ui/csp-report`). Cloudflare service-token recovery runs on page loads through the UI handler.
+- A guest's one-time phone-app key is still shown once after accepting an invite, on the shell's invite page.
+
+#### Two CI guards green again after the shell flip and coredoc
+
+- `server.LegacyBasicExemptAssets` is deleted: since the F9-03 shell flip core's UI mount owns "/" and the Basic gate's static-asset exemption is core's `ui.BasicExemptAssets` (the same rule), so the books copy was dead and failed the Deadcode Ratchet. The gate tests now read core's rule; the exempt-set golden is unchanged.
+- The tasks flip's on-for-good guard (`internal/arch`) lists `core/internal/cmd/coredoc` as a known `TasksBoot: true` writer, beside core's hello example: it is core's reference generator, a separate binary in core's module that boots core over an in-memory store, reads its registries and exits.
+
+#### R3: books' Register does no I/O; `audiobook-organizer openapi`
+
+- Books' `Register` now keeps the SDK's side-effect rule (06 §6.4.1): it
+  writes nothing through the store, touches no file and starts no goroutine.
+  `TestRegisterDoesNoIO` pins it around a real boot.
+- What it used to do there moves to the start: the HNSW clean-stop marker is
+  taken by a new first start hook, `books.hnsw-claim`; the server's
+  rate-limiter sweepers start and the managed binaries (fpcalc, Ollama) are
+  looked up in `Server.StartHook`; the file I/O pool's workers and the ops
+  registry's activity-mirror drain start with their first job.
+- A clean-stop marker that may still vouch now fails the start (the first
+  hook) rather than `app.New`; the outcome for the operator is the same.
+- New `audiobook-organizer openapi [--out file]` writes books' OpenAPI
+  document from `app.Describe`, which runs over books with no store and no
+  I/O (`TestDescribeOverBooksDoesNoIO`). Books serves no native route yet, so
+  the document has no paths.
+- NewServer still builds HEAD's services in `Register`: the task definitions
+  registered there at P6 are built over them, so moving the construction
+  into a start hook would need lazy lookups, which the R3-05 brief rules out.
+
+- Core version 0.2.0 (`version.Version` and the three `@mediacore/*` packages in lockstep), so the next production release records the first core checkpoint since R2 (`refs/core-checkpoints/v0.2.0`). SC1 counts from 0.2.0 (`SC1_FIRST_CHECKPOINT`).
+
+### Removed
+
+#### Operation child mode and the `Isolate` flag (R4)
+
+The operation-runner child mode is gone: `--operation-runner`, `cmd.RunOperationRunner`, the registry's subprocess runner (`internal/operations/registry/subprocess.go`, `IsChildMode`, `RunChildMode`, `ChildEnvFunc`, the `UOS_*` environment) and `OperationDef.Isolate`. Since the R3 upgrade floor every store has its identity cutover done, so the child refused every run, and no operation set `Isolate: true`. Every op now runs in process; the default timeout is 120 minutes for all of them.
+
+Also removed with it, because only the child reached them: `store.InitializeStoreWith`, `store.ValidateDatabaseType`, `StandaloneOptions.Admit`, `database.DisableHNSWCleanStopClaim`, `HNSWEmbeddingStore.ImportCountChecked`, the child branch of the HNSW snapshot import and of the scan-apply claim wiring, and `cmd`'s `resolveChildPaths`. `books.StandaloneOptions` and `books.StandaloneSpec` are now `StandaloneOptionsForTest` and `StandaloneSpecForTest`: only tests open a flipped store that way.
+
+`/api/v1/op-defs` no longer returns an `isolate` field, the "operation started" log line no longer carries `isolated`, and "operation finished" no longer carries `subprocess`. Old `opv2:def:` rows that still hold `Isolate` decode as before (the extra JSON field is ignored).
+
+### Fixed
+
+#### Audiobookshelf shows Audible genres and separate authors
+
+- The Audible provider set no genre: its categories were kept only as
+  lower-cased book tags, and the Audiobookshelf feed lists the book's genre
+  field, so 34,152 of 34,166 books showed no genre. Audible (and the ASIN
+  identity lookup, which now requests `category_ladders`) now report the top
+  of each category ladder as the genre, stored in `Book.Genre` as a
+  `"; "`-joined list (`util.JoinGenres` / `util.SplitGenres`), because
+  Audible's "Mystery, Thriller & Suspense" carries a comma. The
+  Audiobookshelf item mapper, the genre filter and `filterdata` read the
+  field through `util.SplitGenres`; `filterdata` now offers each genre once
+  with its books summed, not each stored combination.
+- New task `books.metafetch.genre-backfill` ("Update book genres from
+  Audible"): looks each book up by its own ASIN and sets its genre to
+  Audible's genres, replacing any other value and filling empty ones. Skips
+  books with no ASIN, a locked genre, trashed, merged and manual-only books,
+  replaced ASINs and products with no category. Records history per book;
+  preview first; resumes from a page checkpoint.
+- Combined author credits ("J.N. Chaney, Terry Maggert", "Alexey Osadchuk,
+  Andrew Schmitt - translator"; 691 books on production) came from the
+  metadata apply re-splitting a provider's ", "-joined author string, which
+  only splits into authors that already exist. Audible, Audnexus, Google
+  Books, Open Library and Hardcover now also return the author list
+  (`BookMetadata.Authors`, carried on `MetadataCandidate.Authors`), with
+  contributor credits ("- translator") dropped, and the apply credits each
+  listed author on their own.
+- `maintenance.repair-combined-author-credits` now splits a combined record
+  whose extra names are contributor credits written "Name - role" (Audible's
+  form) into its authors and drops the contributor credits, as a review row
+  (class `contributor_role`), instead of holding it.
+
+#### Activity page no longer floods the log with "operation lookup failed" warnings
+
+When an activity request was abandoned (the page polled again or the user
+navigated away), every operation left on the page failed its permission
+lookup with `context canceled` and logged its own warning: 58,410 lines in
+seven minutes on prod on 2026-12-16. A request whose client has gone now stops
+looking operations up and logs nothing, and a real store fault is warned once
+per request (the rest at debug).
+
+#### Activity page loads fast again on a library with many jobs
+
+To decide which rows a caller may see, the activity page read the record of
+every job behind every row, on every load and every few-second poll of the
+source counts. With 12,000+ batch-metadata jobs on a page that was a 28-second
+digest load and a 5-second sources poll. Facts about a job that never change
+(it is not a Repairs job; a core run's kind) are now remembered across
+requests, core is asked once per run kind per request instead of once per run,
+and the sources counts are cached per caller for the store's usual five
+minutes instead of never.
+
+- Audible descriptions no longer keep store chrome from the publisher summary: a leading "Brought to you by <publisher>." credit and a trailing "Watch a Video" link label are stripped.
+
+#### Main's red layering guard and jobs-writes allowance check
+
+`internal/audience` now has its layer (3, domain) in the layering guard, and
+the jobs-writes oracle drops its `prometheus.Counter.Inc` allowance, which no
+job reaches now that the reporter's own activity mirror is not walked.
+
+#### Main's red deadcode ratchet
+
+Removed `handlers.AudienceOf`, which nothing called: the web API's audience
+middleware resolves the caller's audience for every book read.
+
+#### Book contract golden for the audience fields
+
+`web/src/types/contract/testdata/database_book_core.json` gains the three
+fields #5377 added to `BookCore`; the frontend type check failed on main
+without it.
+
+- Core's errcheck ratchet is back to zero: the coredoc generator now checks every write and no longer discards a `json.Marshal` error.
+
+- Core CI's `go fix` gate passes again: the coredoc generator now iterates with `strings.SplitSeq`.
+
+- Core's architecture guards pass again after the coredoc generator landed: the generator is an allowed boot-seam caller, has a layer entry, and keeps no package-level variable.
+
+#### Four web shell regressions the E2E port found (F9-03)
+
+- Reloading or opening a Settings panel address (`/settings/books.library`) answered a
+  JSON 404: `core/ui` took the dot in `<module>.<panel>` for a file extension. Paths under
+  `/settings/` now always get the page. The old `/settings?tab=` addresses redirect there,
+  so they were broken too.
+- The books module never handed its theme to the shell, so the Review drawer's score
+  breakdown crashed (`theme.vars.palette.signal` undefined) and the Drawer/Menu exit fixes
+  were gone. `booksModule.themeExtend` now carries them (`web/src/theme.ts` `booksThemeExtend`).
+- The top bar's "Connection lost" / "Connection restored" chip was never wired. The
+  realtime client now reports the stream's link state (`RealtimeListener.onConnection`,
+  relayed to follower tabs) and the shell passes it to `TopBarFrame`.
+- The invite and temp-login pages remounted the moment they signed the visitor in (the
+  module providers wrapped every route, and the realtime provider was keyed on sign-in),
+  losing the token and the invite page's once-only phone key. Module providers now wrap
+  the signed-in routes only, and the realtime provider is no longer keyed.
+
+#### E2E mocks render the shell again
+
+Since the F9-03 shell switch every E2E test stopped at the shell's first-run
+"Set up" page or its module gate. The mocks now default to a set-up server with
+authentication off (core reports `setup_required` whenever no user exists), and
+they serve `/api/core/v1/modules` from the books module's generated manifest.
+
+#### Main's red jobs-writes oracle and split-readiness fold test
+
+The jobs-writes SSA oracle no longer flags the operations registry's activity
+mirror as an unclassified job write. Since R3-05b the mirror's drain starts on its
+first Record, so the walk reached it; the reporter's own persistence is now exempt
+there too, and an exempt call's implementations are not walked. The
+split-readiness fold test now empties the real document's history before counting
+rows, so the nightly job's real rows no longer break it.
+
+#### The upgrade-floor refusal no longer says "below" for a store past the floor
+
+- A store whose version is already past its upgrade floor but which never ran
+  a data migration the floor requires was refused with "at version 71, below
+  its upgrade floor 66". It now reads "at version 71 but has not applied what
+  its upgrade floor 66 requires (missing: ...)"; the "below" wording is kept
+  for a store that really is below the floor (`core/storage/spec.go`).
+
+- ASIN backfill: a book's title is now read the way the candidate search reads it before Audible is searched and the match gate compares it, so a stored "Abyssal Arcanist - Shami Stovall - read by narrator" or "Jack Reacher 17: A Wanted Man" is matched as the book's own name. Compared raw, those titles matched no Audible product: a 2026-12-16 prod dry run rejected 2,241 candidates on title and wrote 1 ASIN. The author rule, the vetoes and corroboration are unchanged; a trailing "(Book 2)" is still checked against the product's series position, and a series slot read from the title vetoes another volume when the book has no series row.
+
+- Repairs "Merge chapter files into their book" (fragment-consolidation) no longer treats two versions of one book as rival parents. When every parent a chapter fragment matches is in one version group and exactly one of them is the primary (and every other version is the same work by title or ASIN), the primary is the parent and the other versions are listed but never written. Re-decided at apply. On prod 2026-12-16, 2,248 of 2,987 ambiguous rows had this shape (Neil Gaiman's Anansi Boys among them).
+- The same repair now matches a chapter fragment whose file row has no hash by the hashes its book recorded (file_hash, original_file_hash, organized_file_hash). That evidence proves a copy, never a repoint. On prod 2026-12-16, 668 of 3,319 such lone-chapter fragments matched a full book this way, including all 50 Neil Gaiman organized chapter copies (Anansi Boys, The Graveyard Book), and no other evidence matched them.
+
+- Nightly bot PRs (split readiness, ratchet lowering) are opened again. Both jobs looked their branch up with `gh pr view`, which also finds the merged PR of an earlier night, so every run since the first merge edited that closed PR (#4514, #4420) and its new push had no PR. They now reuse only an open PR. The split-readiness record is folded up to 2026-12-15.
+- SC8: the check that builds `web/` against the packed `@mediacore/*` tarballs now gives the temp copy `scripts/ci/ensure_core_web.sh` (with no `core/web` beside it, so it builds nothing); the build failed before on the missing script, not on the packages.
+- SC5: the SDK test kits (`authtest`, `rbactest`, `indextest` ...) have no tests of their own by design and were reported at 0 %. The readiness coverage now measures them through the tests that run them (`core/scripts/ci/core_kit_coverage.py`, `-coverpkg`); the total is unchanged.
+
+### Security
+
+- Go toolchain pinned to go1.27.5 everywhere (Makefiles, `.envrc`, both Dockerfiles with re-pinned `golang:1.27.5-alpine` digests, Woodpecker, every workflow). Fixes the six standard-library findings govulncheck reported for core (SC9), among them GO-2026-7037 in net/http and mime/multipart.
+
+- `golang.org/x/net` v0.64.0 in core and the root module (GO-2026-7051, IDNA CPU exhaustion reachable from net/http). Last finding of the split-readiness govulncheck run (SC9) after the go1.27.5 toolchain bump.
+
+<a id='changelog-v0.234.0'></a>
+## v0.234.0 — 2026-12-15
+
+Collected after the fact on 2026-12-16: v0.233.x and v0.234.0 were released
+without collecting `changelog.d/`, so this section holds every change since
+v0.232.2 up to v0.234.0 (the R2 and R3 releases). v0.234.1's two fixes (the
+ASIN title match and the Audible description strip) are listed under v0.235.0.
+
+### Added
+
+#### Book descriptions are updated from Audible's full text
+
+- New task `books.metafetch.description-backfill` ("Update book descriptions
+  from Audible"). Before #5323 the Audible provider stored
+  `merchandising_summary`, a one- or two-sentence teaser, as the description,
+  and a fill-only fetch never replaces a non-empty one. Per the owner, Audible
+  is the description source for every book it carries: the task looks each
+  book up by its own ASIN and sets the description to Audible's full
+  description, replacing the teaser or any other text and filling empty ones.
+  It skips books with no ASIN, a locked description, trashed or merged books,
+  the manual-only libraries, books Audible answers with a different product,
+  and books already holding Audible's text. Each write records a
+  metadata-history row. Preview lists what would change (marking old
+  teasers); it resumes from a page checkpoint after a restart
+  (`internal/plugins/metafetch/description_backfill.go`).
+- `metafetch.asin-backfill` now also writes the matched product's full
+  description on a book it writes an ASIN or ISBN to, unless the description
+  is locked.
+- `metadata.AudibleIdentity` now carries `Description` and `Teaser`.
+
+- Books' start hook `books.legacy-file-cleanup` (R3-03) deletes HEAD's leftovers at every boot: `library.bleve` and `library.bleve.rebuilding` (beside the store and in the state directory) always, and `.encryption_key` (state directory and the store's directory) only once core's keyring is exported. While `secrets_keyring_not_exported` is raised the key is kept and the hook logs why. When it deletes the key it logs that the off-host copy taken before R2 is now the only one. Each deletion runs through the labelled state filesystem (`books.legacy-file-cleanup.encryption_key`, `books.legacy-file-cleanup.library_bleve`) and is covered by a crash-matrix scenario; a failed deletion is logged and retried at the next boot, never a failed boot.
+
+- `docs/system/r3-release-note.md`: the R3 release note (upgrade floor v0.233.0, exit 78 on launchd and Docker, the `.encryption_key` and search index deletion, restoring a pre-R2 backup, the removed `--db-type` and SQLite flags). Prepended to the generated notes when R3 is cut. The web shell (F9) moved to R4.
+
+### Changed
+
+- CI: the Woodpecker fixture pipeline (`.woodpecker/fixtures-pr.yaml`) no
+  longer starts on pull requests and no longer runs on U1. It runs only when
+  started by hand with `RUN_FIXTURES=1`, on whichever Mac agent has a free
+  slot. U1 is often napped or powered off for fan noise, and automatic runs
+  queued up behind it.
+
+#### R3 prep: the config rename table moves out of the cutover package
+
+- The rename table, HEAD's config key data, the OAuth fold and the retired
+  env-name list moved from `internal/books/cutover` to a new package,
+  `internal/books/configkeys`. The live config view (`internal/books/appconfig`)
+  uses them every day, while the rest of the cutover package only ran once,
+  during the R2 upgrade. Moving them first lets R3-02 delete the cutover code
+  without touching the config view. No behaviour change: the rename-table
+  golden, the core projection and `deploy/retired-env-names.txt` differ only in
+  the package path they name.
+- The OAuth fold no longer runs M2's whole config planner to build provider
+  entries: `configkeys.OIDCFold` builds them, and M2's planner calls it.
+
+- R3 cleanup: the kind-rename map, the cutover step shape and the key-scope tables moved out of the retiring cutover packages into their own packages (`internal/books/kindrename`, `flipshape`, `keyscope`), so the cutover code can be deleted behind the R3 upgrade floor without losing what the running server still reads.
+
+#### The service registry is replaced by explicit construction (R3-05)
+
+- `internal/serviceregistry` (the name-keyed service container NewServer
+  built its ~30 services through) is deleted. `buildServices`
+  (`internal/server/services.go`) constructs them in one explicit sequence,
+  in the order the container resolved; `services.postInit` wires them to each
+  other; a small `serviceLifecycle` starts the ops registry, the iTunes
+  service and the activity writer in that order and stops those plus the dedup
+  engine and the metafetch plugin in reverse. `TestServices_LifecycleOrder`
+  pins all three orders to the container's recorded resolution.
+- Every package's `ServiceDefs()` and container-shaped `PostInit(ctx, c)` is
+  gone: `dedup.Engine.PostInit` takes the vector ANN store,
+  `metafetch.Service.Wire` takes a `metafetch.Deps`, the dedup plugin has
+  `NewForServer` and `RegisterScoreHook`, `activity.OpenStore` opens the
+  activity store, `audiobooks.NewOrganizeService` replaces the organize def,
+  and `config.GetConfig(c)` is deleted. `opsregistry.NewService` returns the
+  `*Registry` (the `RegistryWrapper` that adapted it to the container's
+  Starter/Stopper is gone).
+- The startup table's `container.Start` row is now `services.Start`, and a
+  stop that abandons the services' step reports `services`.
+
+- Fixture slices run with `-v` and print a `::testtime::<pkg>::<test>=<seconds>` line per passing top-level test; a passing slice's log shows only its per-test result lines and summary. A split package whose tests are listed in `scripts/ci/fixture_test_timings.json` is cut by those times (longest first, into the lightest slice) instead of by name hash, which let a few long tests share one slice (internal/books#2/14 ran 817 s beside 60 s slices).
+
+- CI fixture tests: the planner now cuts split packages by measured per-test times (`scripts/ci/fixture_test_timings.json`, from GitHub runs 49222395682 and 49225427891) and the package weights are recalibrated from the same runs (`internal/books` 4,149 -> 5,227 s, now 16 slices at a 330 s split target). `internal/server` keeps its 1,174 s weight for the macOS nightly. The A/B/O flip crash matrix runs as twelve tests instead of six: one sixth measured up to 668 s under `-race`, more than a 10-minute fixture job on its own. Parts 7-12 are estimated at half of their six-part twin until the next harvest. Predicted heaviest slice drops from 933 s to about 334 s.
+- CI short tests: `scripts/ci/go_test_timings.json` gains per-test seconds for `core/internal/executor` and `core/archtest/tasklint` (local `go test -short -race -json`), so executor's slices are cut by time instead of by name hash (two of them ran 608 s and 649 s).
+
+- CI: pull requests run the fixture suite (`Fixture Tests (no -short, race)`) on GitHub-hosted runners again by default. The plan's included Actions minutes cover it, and U1's nightly pause had been holding PR fixture results until morning. Woodpecker's `fixtures-pr` on U1 is now a manual, extra-capacity pipeline. Setting the repository variable `FIXTURES_ON_GITHUB` to `false` sends PRs back to U1.
+- CI: staticcheck (`make staticcheck`) is a ci.yml job on GitHub-hosted runners for every pull request that touches Go. Woodpecker's `checks-lint` on U0 is manual-only.
+- CI fans out to about 32 GitHub-hosted test jobs: 14 root shards, 6 core shards and 12 fixture shards (were 8, 4 and 7).
+- On a stacked pull request, only the top of the stack runs the Go and web jobs; lower layers skip them, since the top's run covers their commits.
+- New `Stack Guard` workflow: on a lower layer of a pull-request stack it cancels every PR workflow except ci.yml and extraction-gates.yml, and extraction-gates.yml now skips its gates there the way ci.yml does, so one restack push runs CI once (on the top) instead of on all six layers.
+
+- Repo Guards runs the Python script tests one process per module, several at once (`scripts/ci/run_unittests_parallel.py`), instead of one serial `unittest discover` (552 s of a 17-minute job).
+
+- Go test shards read top-level test names from the test sources (`go list` picks the files with the shard's build flags) instead of `go test -list`, which compiled every split package under `-race` on every shard before the first test ran: 6 to 9 minutes of each shard (GitHub run 49204167608). A package with an Example function or an unusual test signature still falls back to `go test -list`.
+- Core packages are now split by test name like root ones (core/kernel and core/internal/executor each ran whole in one shard).
+- Wider fan-out toward every CI job finishing in under 10 minutes: 20 root and 8 core short shards (were 14 and 6), 16 fixture shards (were 12), and fixture packages split at 300 s instead of 600 s.
+
+- CI: fixture shards 6 to 7 and core short shards 3 to 4, with the fixture and core weights re-measured from run 49129463651 (internal/books 4,149 s, books/cutover 1,690 s; core kernel 1,171 s and executor 1,110 s, which stale weights had put in one shard). Fixture shards now run two slices at a time beside the whole packages at -p 1 (`FIXTURE_SLICES`, still three test binaries at once), where shard 5/6 used to run its three heavy slices back to back for 29 minutes. Expected critical path: about 21 minutes (the root short shards), down from 33.5.
+
+- On a lower layer of a pull-request stack, every PR workflow now skips its jobs (skipped checks count as passing) instead of the old Stack Guard cancelling them, so lower layers show green rather than red cancelled checks. Each workflow got a small `Stack layer` job that the rest of its jobs wait on; Stack Guard is gone.
+
+- CI: `Frontend Unit Tests` runs the vitest suite as four shards (`vitest --run --shard=K/4`, jobs `Frontend Unit Tests K/4`) and reports their result under the old name. One job took 12.5 minutes (696 s of tests); the timeout goes back to 15 minutes.
+
+- CI: the `Staticcheck` job keeps staticcheck's own analysis cache between runs (saved by main pushes, restored by pull requests), so unchanged packages are not re-analysed (768 s of a 13-minute job before).
+
+- CI fixture tests: the A/B/O flip crash matrix runs as six tests (`TestBootCrashMatrix_ABOFlip_Part1`..`6`) instead of three, and the fixture slicer sends a test named `..._Part<N>` to slice `(N-1) % slices` instead of hashing its name, so the pieces land in six different slices of internal/books. With three hashed pieces, two pieces and a MidM3 test shared one slice and timed it out at 25 minutes; one piece now takes about 370 s under -race.
+- Crash matrix `KillAt` now clones the store only at the kill point it asks for. It used to keep a full in-memory copy of the store at every kill point of the boot, and under the flip `TestMidM3_HalfStoreIsNeverServed` grew past 7 GB and ran Fixture 5/6's runner out of memory. Peak is now about 1 GB.
+- Crash matrix: writes no longer count toward an operation's ordinal (they carry `Event.Write` instead), and only the first write of a run gets an injected error. How many writes an SST takes follows the size of the data, which carries the boot's clock, so the ordinal of every later operation in the store-rewrite copy step could differ between the census boot and its rerun ("the operation was not reached on the rerun: the boot is not deterministic", seen on flip Part 6).
+
+#### Integrations on core: the kernel and books wiring (F7-09 flip, stage 1)
+
+ABO now boots core's integrations services. A new switch,
+`app.Options.IntegrationsBoot` (books: `integrationsFlipOn`, on), claims the
+`c/integrations/`, providerhttp, `c/ai/`, `c/notify/`, `c/library/` and index
+keyspaces, builds the integrations Registry, the AI router, the library, the
+download pool, notify and the full-text index engine at boot, and hands them to
+every module as `Deps.Library`, `HTTP`, `Integrations`, `Downloads`, `AI`,
+`Notify` and `Storage.Indexes`/`Derived`. ABO enables the Deluge, email,
+webhook and OpenAI-compatible core adapters, registers its six metadata
+adapters, the whisper server adapter and its 13 AI capabilities, and declares
+the integration kinds it uses (none required) and its library roles.
+`/api/core/v1/integrations*` and `/api/core/v1/library/browse` are mounted (the
+404 of a probe ABO still answers names `/api/v1/ai/test-connection`,
+`/api/v1/deluge/status` and `/api/v1/deluge/test-connection`), and the OpenAPI
+document and the generated API client carry them.
+
+Core registers `core.integrations.health` (every instance probed on
+`core.integrations.schedules.health`; a successful probe clears an AI
+endpoint's transient bench, ruling R7, and its capabilities are refreshed),
+`core.library.transfer-recover` and `core.index.rebuild`, and runs
+`core.integrations.release-holds` and `core.ai.batch-poll` on their native
+bodies: HEAD's interim backends are deleted. Release-holds' `provider` param
+now names an instance (`metadata/audible`, or a bare ID for a metadata
+instance) and releases only its holds (ruling R6). M6's importers are bound at
+P4b over a validation Registry built for the cutover only (ruling R3).
+
+HEAD's own AI, metadata, Deluge and notify paths still run beside the new
+services until the later stages of the flip move their callers.
+
+#### Integrations on core: M6 and books.level-4 run at boot (F7-09 flip, stage 2)
+
+The boot now runs M6, the integrations cutover, and raises books' storage level
+to 4 (`books.level-4`, before every data step; M6 after it and M5, M8 after
+M6). M6 moves HEAD's metadata sources, AI endpoints, OpenAI key, Deluge client,
+webhook plugin, import paths, AI jobs and provider holds into core's
+integrations, library, AI and notify stores and drains the legacy rows. At the
+flip `aijob:`, `aijob_batch:`, `aijob_payload:`, `import_path:`,
+`provider_daily_budget:`, `provider_throttle:`, `counter:import_path` and
+`idx:sidx:dirty:` are retired claims and `rootscan:` is books' new read-write
+family; the settings blob stays read-write (M2 and M6 both drain it, so both
+name it as a residual key).
+
+M6's inputs come from the boot: `enable_ai_parsing` and the operator's
+effective values through `Importers.Lookup`, which now applies the stored
+`c/config/` layer at P4b (it read only the operator layers before). After the
+data steps each cutover catalog's `Repair` hook runs (books':
+`m6.RepairMetadataCredentials`). `storage migrate --dry-run` binds the
+integrations importers and prints each cutover step's preview (M6's plan),
+ruling R15.
+
+A build at books level 3 refuses a store level 4 raised (exit 78, nothing
+written). The ABO flip crash matrix seeds M6 rows and breaks the level-4 stamp
+and M6's plan, chunk and state records; the instance importer's audit sequence
+lease is labelled with the chunk's crash-matrix region and the Repair hook has
+its own (`integrations.cutover.repair`).
+
+#### Crash-matrix labels for the task executor's boot writes; R2 corpus cases for M6 (F7-09 flip, stage 2b)
+
+With the tasks and events switches on, the scheduler fires `core.outbox.relay`
+on start (Run step 6), and that run's insert, claim and finish can commit
+before the readiness record. The executor now runs each `WriteRuns` commit
+inside an optional crash-matrix region (`executor.Options.CommitRegion`,
+`kernel.LabelTaskRunWrite` = `tasks.run.write`, a no-op in production), the
+writer table has a row for it, and the ABO flip matrix breaks it
+(`tasks-run-write`). Whether a fire lands before readiness differs between
+boots, so the kit gains `crashmatrix.KillAtWithin`, which boots until one
+reaches the kill point. Schedule fires are not held back: production
+behaviour does not change.
+
+The R2 corpus manifest gains `stage1_quarantines`: stage-1 rows a cutover step
+quarantines by its own rule. Its one case is hardcover's `credentials.apiKey`
+in the settings blob, which HEAD never sent (its client read
+`hardcover_api_token` first) and which M6 quarantines by secret name. The
+shaped R2 tests repoint the library root through `core.library.roots` (M6
+drains the blob's `root_dir`), the shaped generator's pinned `setting:`
+deviation counts the drained blob, and the mid-M3 crash cells boot the tasks
+and integrations switches M6 needs.
+
+#### Class-i settings read from their native stores (F7-09 flip, stage 3)
+
+The 16 class-i settings left `config.Config`: `root_dir`, `path_aliases`,
+`protected_paths`, `deluge_path_mappings`, `itunes.path_mappings`,
+`metadata_sources`, `ai_endpoints`, `openai_base_url`, `deluge_web_url`,
+`download_client` and `plugins`. Each is read through a reader the books
+module installs at Register over its native store: the library root and its
+aliases from `core.library.roots` (the `books-library` entry,
+`internal/libroot`), protected paths from `core.library.protected_paths`, the
+Deluge and iTunes path mappings from `core.library.mappings`, and the Deluge,
+OpenAI, AI endpoint and metadata settings from their integrations instances
+(metadata credentials from the secrets M6 bound under each instance's
+declared field). The Facade's residual branch (`config_residual.go`,
+`appconfig.Residual`) and the five `ai_backend.*` view keys are deleted; a
+`root_dir` write, the first-run wizard's key, now writes the `books-library`
+entry of `core.library.roots` (R13). New arch guards keep the fields and the
+residual branch from coming back. The webhook plugin and the AI callers stay
+on HEAD until stage 4; plugins are not configured in the meantime.
+
+#### Import paths are books' import roots; the watcher runs on core library (F7-09 flip, stage 3b)
+
+Import paths are now books' import roots (ruling R19). They live in
+`core.library.roots`, and each root's scan statistics live in its
+`rootscan:<root ID>` row.
+
+- `POST` and `DELETE /api/v1/import-paths` write the key as the request's
+  config actor. The key is admin-protected, so these routes now need an
+  interactive admin, and with auth off they answer 403. Before, they needed
+  `settings.manage`.
+- The store's import-path CRUD is gone, along with the `ImportPathStore`
+  interface.
+- The path allow-list is now books' library scope, so HEAD's default
+  prefixes (`/home`, `/media`, `/mnt` and so on) no longer pass.
+- HEAD's `GET /api/v1/filesystem/home` and `/filesystem/browse` routes are
+  deleted, as are the fileops browse service and the import-path service.
+  The browse route is now core's `/api/core/v1/library/browse`.
+- The auto-scan watcher now runs on core library's `Manager.Watch` (through
+  `roots.Watcher`), and `internal/watcher` is deleted.
+
+#### Derived indexes at boot, Deluge's default password, env-only integration settings (F7-09 flip, stage 3c)
+
+- The kernel now runs derived indexes at Run step (3a). A module can name a
+  core task that rebuilds its index (`Registrar.DerivedIndexRebuiltBy`), and
+  core's full-text rebuild is queued at boot for every index that owes one.
+- A books index mark that conflicts at commit is retried with fresh marks
+  instead of failing the write.
+- Books has an index stager that marks changed book rows dirty and touches
+  the embedding indexes. It is not installed yet.
+- The core Deluge adapter logs in with Deluge's default password `deluge`
+  when no password is set (ruling R22).
+- Env-only integration settings, such as
+  `ABO_INTEGRATIONS_DOWNLOAD_DELUGE_URL`, now take effect through ABO's
+  operator-instance table.
+
+#### Book search runs on core's full-text index (F7-09 flip, stage 3d)
+
+- Book search, playlists, collections, facets and the search metrics now
+  read books' index on core's engine
+  (`<db parent>/index/books/books.bleve`) instead of HEAD's
+  `library.bleve`. Every book write marks the book dirty in its own
+  commit, and core's reconciler indexes it. The index is rebuilt from the
+  store on the first boot. Until the rebuild finishes, search uses the
+  store scan, as HEAD did while its index rebuilt.
+- HEAD's Bleve index, its write queue, the dirty set and the background
+  backfill are deleted (ruling R20). `library.bleve` is left on disk, and
+  R3 deletes it.
+- The description length limit
+  (`modules.books.search.bleve_description_max_chars`) is read for each
+  document. A change takes effect without a restart.
+- An author or series rename marks the renamed books dirty in batches of
+  256.
+- A search can now page past 10,000 results. Results past that point are
+  not ordered by score.
+- The metrics `search_index_dropped_total` and
+  `search_index_dirty_backlog` are removed with the queue that fed them.
+  No dashboard or alert reads them.
+- Release note (ruling R26): the `search_index_dirty_backlog` gauge is
+  gone and nothing replaces it yet. It counted the books waiting to be
+  indexed. That backlog is now core's dirty set for `books/books`, which a
+  module cannot read, so a replacement needs a per-index backlog in core.
+  Remove any local panel or alert that charts it.
+- A paused task executor still runs the derived-index builds
+  (`<module>.derived.<name>.build`) and the full-text rebuild
+  (`core.index.rebuild`) (ruling R24). They are upkeep that readiness and
+  search wait on; HEAD ran them outside its task system. A store that was
+  paused when it upgraded now becomes ready without an unpause. Every
+  other task kind is still held while paused.
+- `tools/cmd/reconcile-book-counts` reads the native books index
+  (`-index <copy of index/books/books.bleve>`, opened read-only) and
+  refuses `library.bleve`, which nothing writes after the flip (ruling
+  R25). The `-bleve` flag is gone.
+
+#### AI runs on core's router (F7-09 flip, stage 4a)
+
+- Every AI feature (filename and audiobook parsing, cover art and cover
+  text, author and metadata review, dedup embeddings and review, AI scan
+  pipelines, diagnostics, transcription batches) calls books' AI layer
+  (`internal/books/aicall`) on core's AI router, built from the
+  integrations registry. Batch results are applied by registered batch
+  apply tasks with declared effects; the batch poller is gone.
+- `internal/aidispatch`, `internal/ai`'s client half and
+  `internal/ai/aijobs` are deleted. `internal/ai/resultjournal` stays.
+  Transcription's endpoint health and slot tracking moved into
+  `internal/transcribe`.
+- `/ai/capabilities`, `/ai/endpoints/status`, `/ai/backends/status`,
+  `/ai/backends/pull-model` and `/ai/test-connection` read the core router
+  and registry (ruling R8). Without a router they answer 503.
+  `/ai/backends/status` now returns one row per enabled local
+  `core.openai_compat` instance (`{backends:[{ref,name,url,reachable,...}]}`);
+  the SPA follows in stage 4c.
+- Diagnostics AI submission and `HasAIParsing` gate on the AI layer being
+  enabled, not on an OpenAI key.
+
+#### Book events, notifications and provider gates on core (F7-09 flip, stage 4b)
+
+- Books announces its book events through core: each one is published on
+  books' events scope (dedup's on-import check is now a bus subscription) and
+  handed to core notify, so webhook and email rules deliver it in core's
+  signed `mediacore.notification.v1` format. Books declares all twelve
+  notifiable topics (ruling R10); the seven with an emitter publish.
+- Removed `internal/plugin`, the webhook plugin, the plugin event bus service
+  and every `/api/v1/plugins` route, including `/plugins/:id/settings` and
+  `/plugins/:id/health` (ruling R9). Core's
+  `/api/core/v1/integrations/notify` instance routes replace them; M6 already
+  migrated HEAD's webhook settings to core webhook instances and a rule.
+  `GET /api/v1/system/status` no longer carries `plugin_health`.
+- Metadata providers are leased through core's provider gate. The metafetch
+  source chain is the enabled `metadata/<id>` integration instances, ordered
+  by priority, each one through its books adapter. HEAD's per-provider
+  HTTP layer, the Google Books daily counter, the throttle registry and the
+  circuit breaker are gone, so the daily quota, the holds and the breaker
+  are all core's.
+  - `GET /api/v1/metadata/providers/throttles` still answers, and reads
+    core's holds.
+  - To release a hold, use
+    `DELETE /api/core/v1/integrations/metadata/instances/{id}/hold`.
+  - The Google Books fallback reads the instance's remaining quota from
+    core.
+  - `google_books_daily_limit` is no longer read; the instance's daily
+    limit is the quota.
+  - Core's breaker opens after five failures in a row, where HEAD held a
+    provider after one 5xx.
+  - A disabled Audible instance can no longer be used for ASIN lookups.
+- `PUT /api/v1/config` refuses the credentials integration instances own
+  (ruling R12). This covers `openai_api_key`, `google_books_api_key`,
+  `hardcover_api_token`, `deluge_web_password`, `smtp_password`, the Deluge
+  daemon password and the webhook secret. The field error names the
+  instance PUT (`PUT /api/core/v1/integrations/<kind>/instances/<id>`) to
+  use instead. An operator-environment lock on one of them is still
+  reported as locked.
+
+#### Settings page on core's integration instances and library browse (F7-09 flip, stage 4c)
+
+- The Settings page writes every integration credential through core's
+  instance routes (`/api/core/v1/integrations/{kind}/instances/{id}`), never
+  through `PUT /api/v1/config` (ruling R12): the OpenAI key (`ai/openai`),
+  each metadata source's key (`metadata/<id>`), the Deluge Web URL and
+  password (`download/deluge`), and webhook and email settings (`notify`).
+  The first-run wizard stores its OpenAI key the same way.
+- The Plugins tab is replaced by a Notifications tab that lists, edits, adds
+  and deletes the `notify` webhook and email instances. The AI backends
+  section edits the `ai` instances and reads the per-instance
+  `/ai/backends/status` shape.
+- The throttle panel releases a held provider with
+  `DELETE /api/core/v1/integrations/metadata/instances/{id}/hold`.
+- The server folder picker lists through `GET /api/core/v1/library/browse`
+  (`/filesystem/home` and `/filesystem/browse` are deleted): it shows what is
+  inside the registered roots (the library and each import path), and no
+  longer lists anything outside those roots.
+- Protected paths are shown read-only: they are a core library setting now
+  and no route edits them yet.
+
+#### Release note: what behaves differently after the F7-09 integrations flip
+
+The F7-09 flip moves metadata sources, AI endpoints, Deluge, webhooks,
+library roots and the full-text index onto mediacore. Each change an operator
+or API client can see is listed here. Rulings are numbered as in the PR.
+
+- **Releasing provider holds takes an instance.** The release-holds task and
+  `DELETE /api/core/v1/integrations/metadata/instances/{id}/hold` filter by
+  instance Ref (R6). A bare ID is read as `metadata/<id>`. That matches HEAD's
+  provider IDs, because M6 keeps them.
+- **Changing import paths needs an interactive admin.** `POST` and `DELETE
+  /api/v1/import-paths` write `core.library.roots`, which is protect admin.
+  Holding `settings.manage` is no longer enough. With auth off both answer
+  403.
+  - A new import root may still be any absolute directory an admin names
+    (R23).
+  - An import-root ID can be reused after a full remove, because
+    `counter:import_path` is retired.
+- **HEAD's default path prefixes are gone.** Exclusion markers and other
+  path-taking books routes accept only paths inside a registered root (the
+  library or an import path). `/home`, `/media` and `/mnt` no longer pass on
+  their own. Browsing outside the roots is operator-only, and no route serves
+  it yet (R23).
+- **The folder picker browses inside the roots only.** Inside them it works
+  as before (R33): the "Import Audiobook File" dialog lists and picks files
+  with their size, excluded folders are marked and can be included again, and
+  the root's free space and access are shown. HEAD's "Library <size>" chip is
+  gone: HEAD's own browse route never filled it.
+- **The breaker opens after 5 failures in a row.** HEAD held a provider
+  after a single 5xx. Core holds it after 5 consecutive failures (R31). A
+  Hardcover "200 with errors" refusal no longer sets a hold. Webhook
+  receivers keep core's rule: one 5xx holds a receiver for 30 minutes.
+- **Google Books daily limits are carried onto the google-books instance.**
+  M6 writes `google_books_daily_limit`, `google_books_background_daily_limit`
+  and `google_books_fallback_daily_limit` into the instance's
+  `Limits.Daily`, applying HEAD's rules (R32):
+  - unset means 1000 total and 800 background;
+  - a negative value means 0;
+  - a positive fallback can only lower the background cap;
+  - the background cap never exceeds the total.
+
+  The quota day still starts at midnight America/Los_Angeles. The three
+  settings keys are no longer read after the flip. Change the instance's
+  limits instead.
+- **The embedding URL and the OpenAI key are set separately.** `PUT
+  /api/v1/config` refuses instance credentials (`openai_api_key`, metadata
+  source keys, the Deluge password) with 422, so a key is changed with the
+  instance PUT (R12, R30).
+  - A key-only instance PUT moves no destination, so it needs no destination
+    check.
+  - Core's egress guard still applies when the request is sent: a
+    private-address endpoint without `Local` or `lan_allow` is refused.
+  - Moving an instance's URL drops its stored key, and the operator
+    re-enters it. A test pins this
+    (`TestOpenAICompat_KeyOnlyPutStaysUnderTheEgressGuard`).
+- **The `search_index_dirty_backlog` metric is removed.** Nothing read it.
+  The native index rebuild replaces the dirty-marker backlog (R26).
+- **`POST /api/v1/ai/scans` answers 503** when no AI endpoint serves both
+  author review and author discovery. This is HEAD's "pipeline not
+  configured" check, done on the router. The kept AI status routes also
+  answer 503 when there is no router (R8).
+- **Derived index builds run while the executor is paused.** The memdb
+  warmup, derived-index builds and `core.index.rebuild` are system upkeep
+  that readiness needs, so pausing does not hold them. Pause still holds
+  user-facing jobs (R24).
+- **Prompt cache key and user tag are sent again.** Core's `TextRequest`
+  carries `PromptCacheKey` and `User`, and the openai-compatible adapter
+  sends them, so HEAD's prompt caching is kept (R28). Embedding requests
+  have no user tag yet; that is filed as F7-09-EMBED-USER.
+- **Deluge's default password is still "deluge".** When no password is
+  stored, core's Deluge adapter logs in with "deluge", as HEAD did (R22).
+  M6 writes no extra secret.
+- **Upgrading is one-way.** M6 raises the books level. An older build
+  refuses the flipped store with nothing written. Roll back with `make
+  rollback-restore`, not a plain rollback.
+
+#### The core updater is wired; HEAD's gin update routes are gone (F8-04b)
+
+- The kernel builds core's updater from `app.Options.Updater` on a boot with
+  the identity flip and the tasks switch on: the `core.updater.check`,
+  `core.updater.apply` and `core.updater.rollback` task kinds, the
+  `c/updater/` storage owner, the `core.update.found.v1` topic, the
+  `core.updater` health component and the `/api/core/v1/updater` routes
+  (status, check, apply, rollback). Books hands it `CoreOptions()` (the
+  published `audiobook-organizer_<OS>_<arch>` asset, the long download
+  timeout and the self-test of #5307 are unchanged). Found-update
+  notifications go through `Deps.Notify`; `Deps.HTTP` stays nil until
+  05-updater §5U.13 item 7 is decided.
+- Unattended apply stays check-only (05-updater §5U.3, §5U.8, A-6): the
+  scheduled task only checks; apply and rollback are owner-started.
+- An apply or rollback on a host whose binary the service cannot replace
+  (for example a root-owned `/usr/local/bin` binary under `User=audiobook`)
+  is refused `409 binary_not_writable` before any download or run, leaving
+  nothing behind; Settings says to install updates with the deploy tooling.
+- Deleted: `internal/updater` (its scheduler, registration and the options,
+  which moved to `internal/books/updater_options.go`), the gin
+  `GET /api/v1/update/status` and `POST /api/v1/update/{check,apply}`
+  routes (they now answer 404), `updater.Install` and
+  `updater.LegacySkipSelfTest`.
+- Settings' update panel uses the core updater routes; the OpenAPI document
+  and the generated api client carry them.
+
+- Updater: the core updater now downloads through its own client, built by the kernel on core's guarded outbound transport (private-address guard, https-only redirects, 30 s to response headers, no whole-request deadline). The updater's idle, total-time and size bounds still cap a download, so a ~150 MB release isn't cut off the way the shared 32 MiB / 30 s policy would cut it. Closes 05-updater §5U.13 item 7 (owner ruling 2026-12-13).
+
+- F9-03 prep: the platform shell now runs each module's first-run setup
+  (`SetupGate` in the shell layout), and the books module brings ABO's app-wide
+  providers to the shell (`BooksAppProviders`: its auth context, toasts,
+  operation tracker, URL-state flush, the operations feed, the review-count
+  poll, the server-shutdown overlay and the `/`, Ctrl+K and `?` shortcuts). The
+  shutdown overlay moved out of `App.tsx` into `components/ServerShutdown.tsx`,
+  shared by both. Dark until the flip: nothing renders the shell yet.
+
+- Web (not yet mounted): the books module now fills every shell slot ABO's own pages need, so the shell flip (F9-03) loses nothing: the twelve Settings panels share one settings session (save, discard, banners, footer, dialogs); ABO's Activity page is the books operations pane; first-run setup gives the shell wizard its five steps, the library-path Next rule and a finish that reports a failed save; and the Dashboard, System, Diagnostics and Users pages come in as widgets and an Accounts tab, in today's order.
+
+- Books now declares its web UI (pages, nav entries, settings panels, widgets, the Accounts tab, the Activity pane and the setup steps) in its server manifest, and `/api/core/v1/modules` lists those IDs. The web module's `manifest.gen.ts` is generated from that declaration (`TestBooksManifestTS_Fresh`), so the shell, which drops any item the server did not declare, will mount every books piece at the F9-03 flip. Nothing is served differently yet.
+
+- F9-03 prep: the 20 one-line re-export files that F9-02/04/05 left at the old
+  `web/src/` paths of code that moved into `@mediacore/shell`, `@mediacore/ui-kit`,
+  `@mediacore/api-client` and `modules/books/activity/` are deleted, and their
+  ~100 importers import from the package or the books path directly. The
+  `ConfigurableTable` wrapper stays (it adds ABO's storage-key prefix).
+
+- Web: every in-app page link, `navigate()` call and route path now takes its URL from one table, `web/src/lib/pagePaths.ts`, and a guard test fails on a new hand-written page path. No URL changes yet: this prepares the web shell flip (F9-03), where moving the audiobook pages under `/books/` becomes a one-file change.
+
+- Releases now have three tracks built by promotion: every push to `main`
+  publishes the next plain version (`v0.232.N`) as a GitHub prerelease
+  (bleeding-edge); a green Nightly Full CI run moves the nightly track to the
+  newest release it covers; a nightly that holds for `STABLE_PROMOTE_DAYS`
+  (default 3) with nothing reverted becomes stable, which clears its prerelease
+  flag and marks it Latest. No build is ever rebuilt, and there are no more
+  `-rc.N` tags or stray draft releases. Each track has a manifest on the
+  `release-channels` branch (`docs/process/release-tracks.md`). The every-10-RCs
+  stable rebuild is gone.
+
+### Removed
+
+- The `--db-type` and `--enable-sqlite3-i-know-the-risks` command-line flags are gone. Both did nothing (PebbleDB is the only backend); the second was kept hidden and deprecated so an old unit file or script that still passed it kept starting. A command line that carries either now fails with `unknown flag`, so remove them from any systemd unit, launchd plist, script or alias before upgrading. The `database_type` setting and its removal message are unchanged.
+
+#### R3 upgrade floor: the R2 cutover code is gone
+
+- Books declares an upgrade floor: a store that did not finish R2's cutover
+  (every step in `flipshape.CutoverStepIDs` done) is refused before anything is
+  written, with exit 78 and "install v0.233.0 first". A fresh install records
+  those steps done and passes.
+- `internal/books/cutover` (M2-M6, about 70k lines), the config.yaml gap-fill
+  strip, the cutover view, the M6 credential repair hook and the R0
+  production-shaped generator are deleted. v0.233.0 ran the strip and the
+  repair on every boot, so every store past the floor already has their result.
+- CI drops the R0 shaped-store and cutover-suite jobs; the crash-matrix gate
+  runs the floor tests instead. viper, cast and their indirect dependencies
+  leave `go.mod`.
+- `diagnostics user-state` reports a store below the floor as
+  `users_strict_err: "below_floor"` (was `"unmigrated"`, from its own identity
+  cutover check, which the floor makes unreachable and which is deleted).
+
+#### R3: books' legacy migration steps 1..66 are gone
+
+- Books' 66 HEAD-style migration steps (`internal/books/store/migrations.go`)
+  are deleted. The R3 upgrade floor already refuses any store that has not
+  applied them, and a fresh install records them applied.
+- Core storage drops `storage.LegacyMigration` and `Spec.Legacy`. An owner
+  with an `UpgradeFloor` may now register its steps from `Floor.Version+1`;
+  a fresh install records the versions through the floor as applied
+  (`storage.FloorStepName`).
+- Books' upgrade floor moves into `store.BooksSpec`, so every opener of a
+  books store applies it, standalone opens included.
+- Store-package tests that wrote HEAD-shaped rows before the first core open
+  now install the store first; `rewindToR0` became `rewindToFloor`.
+
+#### R3: store methods only the legacy steps called
+
+- With books' legacy steps gone (R3-02b3), six store methods had no caller:
+  `SweepHollowOperationsV2` (step 62), `RepairJunctionBookIDs` (63),
+  `MigrateOpsV2ToV3` (65), `StripLegacyPlanRows` (66), and the entity-index
+  backfills `BackfillEntityIndex` / `BackfillCandidateEntityIndex` /
+  `BackfillLabelEntityIndex` (64). They are deleted with the helpers only they
+  used and their tests. The boot's ops-v3 reconcile, which shares the
+  migration's batch code, stays.
+
+#### R3: the generated web run-status table
+
+- `tools/cmd/opsgen`, `web/src/generated/ops.ts` and `make generate-ops` /
+  `make ops-check` (and its CI step) are deleted. Nothing imported `ops.ts`
+  since F5-18: the SPA's run statuses come from `web/src/utils/runStatus.ts`.
+  `internal/operations/state` stays; the live registry and ops-v3 handler use it.
+
+- R3: the R2 deploy-day cutover-blockers tooling is gone: `deploy/owner/cutover-blockers-{list,apply}.sh`,
+  `deploy/owner/install-step0-helpers.sh`, `scripts/cutover_blockers_offhost.py`, the
+  `cutover-blockers-{list,apply}` root helpers and their sudoers lines, and the
+  `make cutover-blockers-list/apply` targets. Since the R3 upgrade floor no store can reach them
+  (a pre-flip store is refused at open). Core's generic `storage cutover-blockers` command stays.
+
+- HEAD's settings encryption key is retired (R3-03). Books' boot no longer runs the key guard or loads `.encryption_key`, the two startup rows `guardAgainstKeyRegeneration` and `initEncryption` are gone from core's startup table, the pre-migration checkpoint no longer copies the key, and a settings row can no longer be stored as a secret (`SetSetting(..., isSecret=true)` returns `ErrSecretSettingsRetired`; secrets live in core's keyring). Nothing had decrypted a settings row since F3-07.
+
+#### HEAD's AI metric families
+
+- `ai_requests_total`, `ai_request_duration_seconds`, `ai_tokens_total`,
+  `ai_failures_total`, every `ai_dispatch_*` family and
+  `ai_backend_available` are gone. Core's `audiobook_organizer_ai_*`
+  families replace them; `ai_parse_results_total` stays.
+- Release note: `AudiobookOrganizerAIFailureRatioHigh` now groups by
+  `capability` and counts every non-`ok` class, including `bad_output`
+  (ruling R11). `AudiobookOrganizerBackendUnavailable` fires on
+  `audiobook_organizer_ai_endpoint_benched == 1` for 10 minutes. The AI
+  Grafana dashboard reads the new families. Update any local panel or
+  alert that charts the old names.
+
+### Fixed
+
+#### Book descriptions from Audible are no longer cut short
+
+- The Audible provider read `merchandising_summary`, Audible's one- or
+  two-sentence store teaser, as the book's description, so every description
+  filled from Audible (and served to Audiobookshelf clients) looked truncated.
+  It now reads the full `publisher_summary` from the same `product_desc`
+  response group and falls back to the teaser only when that is empty. The
+  HTML is converted to plain text with paragraph breaks and decoded entities
+  instead of having its tags deleted inline (`internal/metadata/audible.go`).
+- Descriptions already stored are not rewritten by this change: a fill-only
+  fetch keeps an existing description, so books filled before the fix keep
+  the teaser until their metadata is re-fetched.
+
+- Audible lookups now request the `product_extended_attrs` response group, which is the only group that returns `publisher_summary` (the full description). Without it Audible sends just the merchandising teaser, so descriptions kept coming back short even after the earlier fix. The description backfill and the ASIN backfill now write only Audible's full text and never fall back to the teaser.
+
+#### A fresh install now stamps its storage format at the raised value
+
+- Core's fresh-install batch stages the legacy projection rows at the level it
+  stamps, as a level step does. Before, a store installed at a raised level had
+  no `storage_format` row and books' open-time repair wrote 1, so a checkpoint
+  or backup archive (which carries no sidecar) read as a store every pre-guard
+  build would open.
+
+#### Guest-policy test harness ignored by proxies
+
+- The fake Cloudflare client in the guest-policy boot tests no longer follows
+  `HTTPS_PROXY`, which sent it to the real api.cloudflare.com behind a proxy.
+
+#### Cache-stats snapshotter no longer holds a typed-nil store
+
+- Without a database path the metrics store was a typed-nil
+  `*PebbleMetricsStore` boxed in `Server.metricsStore`, which passed the
+  snapshotter's nil check and would have dereferenced nil on its first tick.
+  `adoptServices` now leaves the interface nil.
+
+- Cloudflare Access token check parses tokens with go-jose's `ParseSignedCompact` (a JWT is always compact). The `ParseSigned` call has been deprecated since the go-jose 4.1.8 bump, which put staticcheck (Woodpecker checks-lint) red on main.
+
+- CI: `scripts/ci/apt_install.sh` moves the runner's `packages.microsoft.com` apt source aside before `apt-get update`. That repo began answering 403 on the hosted ubuntu-26.04 image, which failed every attempt of the libtag install and with it boot-crash-matrix-abo, CodeQL Go and every other job that installs through the script. A file that also holds the Ubuntu archive is left alone; `APT_DROP_SOURCE_HOSTS=""` turns it off.
+
+- A test-scoped libroot setter now settles a pending baseline first, so a
+  stale baseline from an earlier test no longer overwrites the test's
+  library settings.
+
+- Loading the library now reloads core's library registry after the
+  commit (`Bind`). Without this, a fresh store did not see its first saved
+  root.
+
+#### AI flip follow-ups (F7-09 flip, stage 4a.2)
+
+- The HNSW snapshot import moved from books' Register into the derived
+  `hnsw` index's Load, which runs at the kernel's Run step (3a) after the
+  integration instances load (ruling R27). The clean-stop marker is now
+  checked against the router's embedding model, so a change of embedding
+  model between boots is detected: the snapshot is reconciled and the
+  index's build is owed. The kernel asks for start time for step (3a)
+  itself ("kernel: run derived indexes").
+- Core's AI `TextRequest` gained optional `PromptCacheKey` and `User`,
+  which the OpenAI-compatible adapter sends as `prompt_cache_key` and
+  `user` (ruling R28). Books' synchronous AI features send HEAD's keys and
+  user tags again (`audiobook-filename-parser-v1` ... with `ao-metadata`,
+  and `audiobook-metadata-score-v1` with `ao-metadata-review`).
+- Books registers the `books.whisper_local` AI adapter over HEAD's
+  uv/openai-whisper launcher (`transcribe.LocalRunner`), so the instance M6
+  writes for a HEAD `local_process` endpoint now builds.
+- Deluge's centralize and link-backfill tasks read the library root from
+  their dependencies (`KindDeps.RootDir`) again, and centralize hands it to
+  the import (`ImportOptions.Root`), instead of reading the process-global
+  root that stage 3 switched them to. `TestDelugeKinds_WritesThroughShell`
+  passes again.
+
+#### F7-09 stage 5: the Google Books limit carry and CI fixes
+
+- M6 carries HEAD's Google Books daily limits into the google-books
+  instance. Before this fix the instance fell back to the adapter's default
+  of 1000/800 whatever the operator had set (R32).
+- The last `metadata.Sources()` readers read from the installed providers:
+  the per-provider search semaphore and the marketplace question key. The
+  `provider_throttle:` and `provider_daily_budget:` store methods are
+  deleted. Their key families are documented as retired, and M6 drains them.
+
+#### Folder picker parity over core's library browse (F7-09 flip, stage 5b, R33)
+
+- Core's `GET /api/core/v1/library/browse` lists the regular files of a
+  directory on request (`files=true`), with `size` and `mod_time`, through the
+  same guarded root view and under the same operator requirement; links are
+  never listed. A listed directory holding one of the app's exclusion markers
+  (`app.Options.LibraryExclusionMarkers`; books declares `.jabexclude`) is
+  `excluded: true`, and a listing carries the root's `disk` block (readable,
+  writable, and total/free bytes from `Root.Usage`). The OpenAPI document and
+  the generated api client are regenerated.
+- The SPA picker asks for files when it shows them, so the "Import Audiobook
+  File" dialog lists and picks files again, marks excluded folders (offering
+  "Include in scan") and shows the disk chips. The six `test.fixme` e2e cases
+  pass. `roots.ExcludedAmong`, kept for a books route this replaces, is
+  deleted.
+- `TestBootCrashMatrix_ABOFlipCoversEveryWriter` and the `tasks-run-write`
+  cell no longer retry up to 40 boots hoping the executor's run write lands
+  before the readiness record: the new `crashmatrix.Injector.HoldReadyUntil`
+  (over `bootseamtest.Recorder.Written`) holds the record until the write is
+  made, so one boot always reaches `tasks.run.write`. `KillAtWithin` is
+  deleted.
+
+- A metadata search whose request was cancelled before it started now reports
+  every provider as cancelled, not only the first, so callers always get one
+  outcome per provider.
+
+- The nightly production-shaped boot test no longer reads the settings blob
+  after the boot. Since F7-09 the first boot imports the library root into core
+  and deletes the blob, so the test failed with "setting not found:
+  config_blob". The test now reads the blob's root from the store copy before
+  the boot. Also fixed two shellcheck warnings that turned the nightly Workflow
+  Lint red.
+
+- Nightly Full CI can go green again. The production-shaped store generator
+  wrote its cloned plan rows, plan-row indexes and run events under fresh IDs
+  that no run owned, so the tasks cutover quarantined about 320,000 of them and
+  the shaped cutover suite failed. Those families are now keyed under the
+  store's real runs, and each cloned event gets its own sequence number. The
+  shaped suite now also expects stage 1's own known quarantine (the shadowed
+  hardcover credential). Core's nightly tests get a 75-minute job cap instead of
+  30, which cancelled them before they finished.
+
+- `TestPerimeter_ThroughTheRunningApp` waits for the store's warmup before comparing `/health`, so warmup finishing between the reference and live requests no longer fails the routed case.
+
+- The prerelease workflow failed to start after release tracks landed: its
+  bleeding-edge call to `release-channels.yml` did not grant the
+  `issues: write` permission that workflow's core-checkpoint job asks for.
+
+- `scripts/release/assemble_r2_notes.py` quotes the reworded 09 §9.2.6 auth-off sentence again: the real run had stopped at that phrase. A new test runs the assembler on the repository itself, so a spec edit that breaks a quote now fails CI.
+
+- Search result cache: a book's change is now recorded after the reconciler writes its new document to the index (new core `index.Spec.Applied` hook), not when it loads the document. Before, a search answered in the gap between load and write read the old document and was stamped current, so it could keep serving a renamed book under its old title.
+- Test helpers that drain the books index (`searchindextest`, `coretest.IndexEngine`) now call the new `Settle`, which repeats reconcile passes until none yields its 10 s budget. A single pass could stop partway on a loaded CI runner (10,240 of 10,300 documents), which made the playlist snapshot and search cache tests fail intermittently on main after the F7-09 flip.
+
+- Settings > Updates: the "Check now" poll no longer leaves a timer and status reads running after the panel closes. The wait between status reads is cleared on unmount and the poll stops there (memory-leak scan finding on #5324).
+
+### Documentation
+
+- R2 cutover runbook: Path A (the production host) now deploys `main`'s tip through the infra-docs pipeline and its rehearsal gate instead of an RC tag, and Keep cuts the release from the deployed commit (owner rules of 2026-12-12: no RC tags, full releases only). Preconditions P1, P2 and P7 are recorded from rehearsal 1 of the F7-09 + F8-04b pair. The backup page's Download button closes gap 1, and the measured Path A boot time (READY in 37.5 s) closes gap 3 for Path A. The draft banner is gone.
+- R2 executive summary added.
+
 <a id='changelog-v0.232.2'></a>
 ## v0.232.2 — 2026-12-12
 
