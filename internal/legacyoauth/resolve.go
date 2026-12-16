@@ -124,7 +124,7 @@ func (c *Config) ResolveUser(store UserStore, claims IdentityClaims) (*database.
 // uniqueUsername returns the verified email address itself as the username.
 //
 // The username IS the email, deliberately. A username derived from the local part
-// ("owner.admin" out of owner@example.com) is ambiguous the moment a second
+// ("owner" out of owner@example.com) is ambiguous the moment a second
 // identity provider or a second domain is in play — two different people can own the
 // same local part — and it leaves an SSO-provisioned account whose name matches nothing
 // the owner ever typed. The verified email is already unique, already proven to belong
@@ -153,7 +153,7 @@ func (c *Config) uniqueUsername(store UserStore, claims IdentityClaims) string {
 // sanitizeUsername reduces an identity string to a conservative username charset.
 //
 // '@' and '+' are permitted so that a full email address survives intact — without '@'
-// an address would silently collapse to "owner.admingmail.com", which looks like a
+// an address would silently collapse to "ownerexample.com", which looks like a
 // typo and is not the address anyone would type. Everything outside the allowlist is
 // dropped rather than escaped: usernames are compared and displayed in a lot of places,
 // and a restricted charset is the cheap way to keep them boring.

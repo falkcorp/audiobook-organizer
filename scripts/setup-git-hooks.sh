@@ -72,6 +72,19 @@ if [[ -n "$ADDED_SECRETS" ]]; then
     exit 1
 fi
 
+# Private hosts, owner home paths and internal IPs (hash-based deny list, so
+# the script does not republish the names). See scripts/check_private_info.py.
+REPO_ROOT=$(git rev-parse --show-toplevel)
+if [[ -f "$REPO_ROOT/scripts/check_private_info.py" ]]; then
+    if ! python3 "$REPO_ROOT/scripts/check_private_info.py" --staged; then
+        echo ""
+        echo "Replace with placeholders (/path/to/audiobook-organizer, /Users/owner,"
+        echo "u0-host, books.example.com, 192.0.2.x). Bypass a false positive once"
+        echo "with: git commit --no-verify"
+        exit 1
+    fi
+fi
+
 exit 0
 EOF
 
@@ -90,6 +103,7 @@ echo ""
 echo "Staged-content scan also blocks diffs that ADD:"
 echo "  - API tokens matching abk_<16+ alphanumerics>"
 echo "  - internal IPs matching 172.16.x.x"
+echo "  - private host names, owner home paths, owner email (scripts/check_private_info.py)"
 echo "(bypass a false positive with: git commit --no-verify)"
 echo ""
 echo "The hook is installed in the COMMON git dir, so it fires for the main"
