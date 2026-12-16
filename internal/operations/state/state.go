@@ -106,8 +106,7 @@ type entry struct {
 	props Props
 }
 
-// table is the one definition. Order is the stable order All returns and the
-// generator emits.
+// table is the one definition, in a stable order.
 var table = []entry{
 	{Queued, Props{Resumable: true}},
 	{WaitingDeps, Props{}},
@@ -134,11 +133,6 @@ var byName = func() map[string]Props {
 // in the table: a future ResumePolicy is covered the day it is minted.
 var unknownInterrupted = Props{Retryable: true, Discardable: true, Settled: true}
 
-// UnknownInterrupted returns the Props Classify gives an "interrupted_*"
-// status that is not in the table. Exported for the TypeScript generator so
-// both sides share one fallback.
-func UnknownInterrupted() Props { return unknownInterrupted }
-
 // Classify returns the properties of a status string. An unknown string is
 // treated as live (not terminal, not settled): the safe direction for a cancel,
 // see Props. Any string with the prefix "interrupted_" that is not in the table
@@ -153,15 +147,6 @@ func Classify(s string) Props {
 		return unknownInterrupted
 	}
 	return Props{}
-}
-
-// All returns every known status in a stable order (for the generator and tests).
-func All() []State {
-	out := make([]State, len(table))
-	for i, e := range table {
-		out[i] = e.state
-	}
-	return out
 }
 
 // IsInterrupted reports whether s belongs to the interrupted family: the
