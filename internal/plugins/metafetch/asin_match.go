@@ -39,6 +39,7 @@ package metafetch
 // ambiguous and nothing is written.
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
@@ -60,8 +61,15 @@ const (
 
 // asinBookFacts is what the gate knows about one of our books.
 type asinBookFacts struct {
-	Title   string
-	Authors []string
+	// Title is the book's own name (metafetch.ParseBookTitle: credits, rip
+	// details and a release year a file name packs around it removed); it is
+	// what Audible is searched by and what the title rule compares.
+	Title string
+	// RawTitle is the title as stored. A trailing "(Book 2)" volume is read
+	// from it (rule 6) because the parse drops that parenthetical. "" means
+	// the same as Title.
+	RawTitle string
+	Authors  []string
 	// ISBNs are the book's ISBN-10/13 values as stored (normalized inside).
 	ISBNs []string
 	// RuntimeSec is the book's COMPLETE runtime (database.BookRuntime
@@ -137,6 +145,9 @@ func evaluateASINCandidate(b asinBookFacts, c metadata.AudibleIdentity) asinVerd
 	// (by name) when the product lists it, so a universe series ("Cosmere
 	// 2") cannot stand in for the book's own ("Mistborn 1").
 	parenVol, hasParenVol := titleParenVolume(b.Title)
+	if !hasParenVol && b.RawTitle != "" {
+		parenVol, hasParenVol = titleParenVolume(b.RawTitle)
+	}
 	if hasParenVol {
 		agree := false
 		rel := relevantSeries(b, c)
@@ -147,7 +158,7 @@ func evaluateASINCandidate(b asinBookFacts, c metadata.AudibleIdentity) asinVerd
 			}
 		}
 		if !agree {
-			return reject(rejectVolume, "book title %q names volume %g; audible series %s", b.Title, parenVol, seriesRefsLabel(rel))
+			return reject(rejectVolume, "book title %q names volume %g; audible series %s", cmp.Or(b.RawTitle, b.Title), parenVol, seriesRefsLabel(rel))
 		}
 	}
 	// A series-note subtitle is exact only when its number (if any) is the

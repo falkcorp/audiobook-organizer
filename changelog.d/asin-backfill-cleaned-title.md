@@ -1,0 +1,3 @@
+### Fixed
+
+- ASIN backfill: a book's title is now read the way the candidate search reads it before Audible is searched and the match gate compares it, so a stored "Abyssal Arcanist - Shami Stovall - read by narrator" or "Jack Reacher 17: A Wanted Man" is matched as the book's own name. Compared raw, those titles matched no Audible product: a 2026-12-16 prod dry run rejected 2,241 candidates on title and wrote 1 ASIN. The author rule, the vetoes and corroboration are unchanged; a trailing "(Book 2)" is still checked against the product's series position, and a series slot read from the title vetoes another volume when the book has no series row.
