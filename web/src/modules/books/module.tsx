@@ -21,6 +21,7 @@
 // - Page links inside the pages, widgets and LibrarySearch come from lib/pagePaths.ts, whose
 //   BOOKS_BASE is still '': F9-03 sets it to '/books' when it mounts this module.
 
+import { PhoneKeyOnAccept } from './invite/PhoneKeyOnAccept';
 import { BooksAppProviders } from './BooksAppProviders';
 import type { ComponentType } from 'react';
 import BookmarksIcon from '@mui/icons-material/Bookmarks';
@@ -166,6 +167,8 @@ export const booksModule = defineModule(booksManifest, {
     { id: 'temp-login', label: 'Temp Login', lazy: page(() => import('../../components/settings/TempLoginTab'), 'TempLoginTab'), order: 120 },
   ],
   settingsSession: booksSettingsSession,
+  // The guest's one-time phone-app key, on the shell's invite page after the accept.
+  inviteAccepted: PhoneKeyOnAccept,
   permissionsHints: { view: [] },
 
   // Home is ABO's Dashboard (announcements, then the library widget); System is ABO's System
