@@ -1526,6 +1526,64 @@ func (h *Handler) RestoreAudiobook(c *gin.Context) {
 	})
 }
 
+// facetsNarrower is the concrete service's facet counts less a set of books.
+type facetsNarrower interface {
+	FacetCountsExcluding(ex *audiobookspkg.Excluded) (genres, languages, tags map[string]int, err error)
+}
+
+// narrowFacets is the owner's facets response as aud sees it: counts without
+// the books aud may not see, and the genres and languages only those books
+// carry left out. base (the shared cached map) is not modified. When the
+// narrowing cannot be computed the counts are dropped rather than served
+// whole: the filter panel still works from the plain lists.
+func (h *Handler) narrowFacets(base gin.H, aud audience.Audience) gin.H {
+	out := make(gin.H, len(base))
+	maps.Copy(out, base)
+	ex, err := audiobookspkg.ExcludedFrom(h.store, aud)
+	if err == nil && (ex == nil || len(ex.Books) == 0) {
+		return out
+	}
+	fn, ok := h.audiobookService.(facetsNarrower)
+	var g, l, t map[string]int
+	if err == nil && ok {
+		g, l, t, err = fn.FacetCountsExcluding(ex)
+	}
+	if err != nil || !ok || g == nil {
+		delete(out, "genre_counts")
+		delete(out, "language_counts")
+		delete(out, "tag_counts")
+		return out
+	}
+	if all, ok := base["genre_counts"].(map[string]int); ok {
+		out["genres"] = dropGone(base["genres"], all, g)
+	}
+	if all, ok := base["language_counts"].(map[string]int); ok {
+		out["languages"] = dropGone(base["languages"], all, l)
+	}
+	out["genre_counts"], out["language_counts"], out["tag_counts"] = g, l, t
+	return out
+}
+
+// dropGone filters a plain value list to those the narrowed counts still
+// hold, removing only values the owner's counts had (a value the index never
+// counted stays).
+func dropGone(list any, all, narrowed map[string]int) any {
+	vals, ok := list.([]string)
+	if !ok {
+		return list
+	}
+	kept := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if _, had := all[v]; had {
+			if _, still := narrowed[v]; !still {
+				continue
+			}
+		}
+		kept = append(kept, v)
+	}
+	return kept
+}
+
 // filteredCounter is the concrete service's filtered count, used by
 // CountAudiobooks for callers who may not see every book.
 type filteredCounter interface {
@@ -1605,6 +1663,9 @@ func (h *Handler) AudiobookFacets(c *gin.Context) {
 		}
 		h.facetsCache.Set(facetsCacheKey, result)
 		base = result
+	}
+	if aud := audience.FromContext(c.Request.Context()); aud != audience.Everything {
+		base = h.narrowFacets(base, aud)
 	}
 	if !scoped {
 		httputil.RespondWithOK(c, base)

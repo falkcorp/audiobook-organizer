@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -157,6 +158,9 @@ func newCtx(method, path, body string, params gin.Params) (*gin.Context, *httpte
 	c, _ := gin.CreateTestContext(w)
 	c.Request = req
 	c.Params = params
+	// The server's audience middleware puts the caller's audience on every
+	// request; these tests are the owner's, who sees every book.
+	c.Request = c.Request.WithContext(audience.WithResolver(c.Request.Context(), func() audience.Audience { return audience.Everything }))
 	return c, w
 }
 

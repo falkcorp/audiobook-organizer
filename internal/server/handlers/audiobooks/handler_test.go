@@ -29,6 +29,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -177,6 +178,9 @@ func newCtx(method, target string, body any, params gin.Params) (*gin.Context, *
 	}
 	c.Request = r
 	c.Params = params
+	// The server's audience middleware puts the caller's audience on every
+	// request; these tests are the owner's, who sees every book.
+	c.Request = c.Request.WithContext(audience.WithResolver(c.Request.Context(), func() audience.Audience { return audience.Everything }))
 	return c, w
 }
 
@@ -282,6 +286,35 @@ func TestAudiobookFacets_WithIndexShape(t *testing.T) {
 		if !strings.Contains(body, key) {
 			t.Errorf("body missing %q: %s", key, body)
 		}
+	}
+}
+
+// TestAudiobookFacets_NonOwnerNeverGetsTheOwnersCounts: when the counts
+// cannot be narrowed to what a non-owner may see (here the store cannot list
+// the books they may not see), they are dropped, never served whole.
+func TestAudiobookFacets_NonOwnerNeverGetsTheOwnersCounts(t *testing.T) {
+	h, d := newHandler(t)
+	d.rec.facetsResp = gin.H{
+		"genres":          []string{"Fantasy"},
+		"languages":       []string{"en"},
+		"genre_counts":    map[string]int{"Fantasy": 3},
+		"language_counts": map[string]int{"en": 3},
+		"tag_counts":      map[string]int{},
+	}
+	c, w := newCtx("GET", "/audiobooks/facets", nil, nil)
+	c.Request = c.Request.WithContext(audience.WithResolver(context.Background(), func() audience.Audience { return audience.Clean }))
+	h.AudiobookFacets(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, key := range []string{"genre_counts", "language_counts", "tag_counts"} {
+		if strings.Contains(body, key) {
+			t.Errorf("non-owner body carries the owner's %q: %s", key, body)
+		}
+	}
+	if !strings.Contains(body, "Fantasy") {
+		t.Errorf("the plain genre list should still be served: %s", body)
 	}
 }
 
