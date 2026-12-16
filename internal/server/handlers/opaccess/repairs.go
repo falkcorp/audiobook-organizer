@@ -363,6 +363,27 @@ func (r *Reader) MayReadEveryRepairsOp() bool {
 	return r != nil && r.wired() && r.fixerPermitted("")
 }
 
+// ScopeKey names what this reader lets the caller read, for a cache shared
+// between requests: two readers with the same key give every MayRead*, and
+// MayReadFixer, the same answer, because those depend on the caller only
+// through the permissions they hold. It lists every permission there is
+// (auth.All()) as held or not, so a caller whose role changes gets a new key at
+// once. "" for a nil or unwired reader, whose answers are fixed.
+func (r *Reader) ScopeKey() string {
+	if r == nil || !r.wired() {
+		return ""
+	}
+	all := auth.All()
+	b := make([]byte, len(all))
+	for i, p := range all {
+		b[i] = '0'
+		if r.held(p) {
+			b[i] = '1'
+		}
+	}
+	return string(b)
+}
+
 // MayReadFixer is the verdict for an operation of definition defID that belongs
 // to fixerID ("" when it states none): always true for an operation that is not
 // a Repairs one, and false for a Repairs one with no fixer, when the check is

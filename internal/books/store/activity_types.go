@@ -131,7 +131,7 @@ type ActivityFilter struct {
 	// is called from the scan, so it must be cheap (memoise a lookup) and safe to
 	// call from one goroutine at a time. Query, QueryWithPartial and GetDistinctSources
 	// honour it; GetDistinctSources skips its result cache for a filter that
-	// carries one (a function cannot be keyed). A non-nil value is a live predicate, so it refuses the id-index
+	// carries one, unless ExcludeEntryKey names it (a function cannot be keyed). A non-nil value is a live predicate, so it refuses the id-index
 	// pushdown (see pactPushdownDecidable): it needs the decoded row, and the
 	// pushdown counts total from the index. A read on operation_id or book_id
 	// alone still never walks a tier: queryByIndexPrefixExcluding decodes and
@@ -141,6 +141,12 @@ type ActivityFilter struct {
 	// (ActivityQueryResult.Partial).
 	// Every other read applies it to every candidate row of the scan.
 	ExcludeEntry func(e ActivityEntry) bool
+	// ExcludeEntryKey names ExcludeEntry's verdicts for a result cache: two
+	// filters with the same non-empty key promise predicates that hide the same
+	// entries, so GetDistinctSources may serve one's counts to the other for its
+	// TTL. Empty (the default) means the predicate cannot be keyed and such a
+	// filter is never cached. Ignored without ExcludeEntry.
+	ExcludeEntryKey string
 }
 
 // TypeValues returns every type value f accepts: Type followed by TypeAliases,
