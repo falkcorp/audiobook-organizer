@@ -139,7 +139,7 @@ jobs:
                 internal/books/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
               esac
               case "$f" in
-                # Generated from Go (tools/cmd/opsgen); the Go job's ops-check
+                # Generated from Go (cmd/permsgen); the Go job's permissions-check
                 # must run when only the generated file changed.
                 web/src/generated/*) go=true ;;
                 # Generated from Go by tygo (tygo.yaml); the Go job's types-check
