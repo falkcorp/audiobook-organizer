@@ -45,7 +45,7 @@ func TestStartupSteps_KernelRunsOnlyTableRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	appRun := map[string]bool{
-		"config.Validate": true,
+		"config.Validate":    true,
 		"opRegistrationGate": true, "http": true,
 	}
 	for _, f := range findings {
