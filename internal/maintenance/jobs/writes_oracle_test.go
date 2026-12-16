@@ -69,9 +69,13 @@ var oracleNotAWrite = regexp.MustCompile(`Reporter|LivenessToucher|hash\.Hash|Ac
 // F5-18's fences must not be built from them (seams.d/F5-18m.md). Exempt only in
 // these functions: the same store methods called from anywhere else, job code
 // included, are still noted (TestOracleWalk_ReporterOwnIsScopedToItsFunctions).
+// An exempt call's implementations are not walked either. The activity mirror's
+// write is listed because its drain goroutine starts on the first Record (R3-05b),
+// so the walk reaches it from dbReporter.recordActivity.
 var oracleReporterOwn = map[string]bool{
 	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.dbReporter).Log store.OpsV2Store.InsertOpErrorV2":                            true,
 	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.dbReporter).recordActivity registry.ActivityRecorder.Record":                 true,
+	"(*github.com/falkcorp/audiobook-organizer/internal/operations/registry.activityMirror).write registry.ActivityRecorder.Record":                      true,
 	"(github.com/falkcorp/audiobook-organizer/internal/operations/registry.prodSchedulerStore).InsertOpErrorV2 registry.opRegistryStore.InsertOpErrorV2": true,
 	"(github.com/falkcorp/audiobook-organizer/internal/operations/registry.OpsV2DepAdapter).InsertOpErrorV2 store.OpsV2Store.InsertOpErrorV2":            true,
 }
@@ -1652,6 +1656,13 @@ func derivedWrites(op *oracleProgram, runFn *ssa.Function) (kinds []string, evid
 					verb := oracleVerb.MatchString(name)
 					if verb && !oracleNotAWrite.MatchString(recv) && !own {
 						note(oracleResource(recv, name), recv+"."+name+" in "+f.String())
+					}
+					// Nor are its implementations walked: what persists the
+					// reporter's own rows (the activity mirror's drain, the
+					// activity service behind it) is the reporter's write all
+					// the way down, not the job's.
+					if own {
+						continue
 					}
 					// A method named like no write whose bodies the walk
 					// cannot read: of an interface declared outside the module
