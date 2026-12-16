@@ -83,7 +83,7 @@ func calculateLibrarySizes(rootDir string, importFolders []roots.ImportRoot) (li
 
 	// appdirs.Current() is resolved here, in the function body, rather than
 	// threaded as a parameter: this function is passed as a VALUE to
-	// sysinfo.NewSystemService (registry_wire.go), so widening its signature
+	// sysinfo.NewSystemService (services.go), so widening its signature
 	// would ripple into a file this change must not touch.
 	app := appdirs.Current()
 

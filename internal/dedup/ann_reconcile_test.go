@@ -18,7 +18,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
 // Review B2: PostInit reconciles a stale HNSW snapshot instead of rebuilding
@@ -179,12 +178,8 @@ func (f *annFixture) boot(t *testing.T) *database.HNSWEmbeddingStore {
 	if err := store.ImportWithStalenessCheck(f.dir, f.es.CountByType); err != nil {
 		t.Fatal(err)
 	}
-	c := serviceregistry.NewContainerFrom().Override("chromemstore", store)
-	if err := c.Build(ctx); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { _ = f.engine.Stop(context.Background()) })
-	if err := f.engine.PostInit(ctx, c); err != nil {
+	if err := f.engine.PostInit(ctx, store); err != nil {
 		t.Fatal(err)
 	}
 	f.engine.bgWg.Wait()

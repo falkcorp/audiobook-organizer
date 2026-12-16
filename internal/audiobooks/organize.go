@@ -34,10 +34,10 @@ type OrganizeStats = organizer.Stats
 // metafetch.NewService still took the union until the four-layer forwarding
 // chain beneath it was narrowed first.
 //
-// It is what a store in the container's "store" slot is guaranteed to be: that
-// slot holds whatever database.Store NewServer was given (a wrapper that embeds
-// the interface, a generated mock), which does not have
-// CreateBookWithRelocation, so the registry's Build cannot require it.
+// It is what NewServer's store is guaranteed to be: whatever database.Store
+// NewServer was given (a wrapper that embeds the interface, a generated mock),
+// which does not have CreateBookWithRelocation, so NewOrganizeService cannot
+// require it.
 type organizeServiceBase interface {
 	organizer.Store
 	metafetch.Store
@@ -47,7 +47,7 @@ type organizeServiceBase interface {
 // which is on it and not on database.Store (which may not grow:
 // TestStoreFlattenedWidth). The production store
 // is books' *database.PebbleStore (database.NewBooksStore returns the concrete
-// type, so the assertion below is the proof); a container built over a store
+// type, so the assertion below is the proof); a service built over a store
 // without it (a test's wrapper or mock) wires no creator, and the single-book
 // organize copy then refuses (organizer.ErrRelocatingCopyCreatorNotWired)
 // instead of creating a copy that moves no torrent.
@@ -65,7 +65,7 @@ var _ organizeServiceStore = (*database.PebbleStore)(nil)
 // follow-up. Books' module Register calls it with the store it hands NewServer,
 // so a wrapper that dropped the method would stop the boot instead of silently
 // losing every Deluge move. (Tests build servers over mocks and wrappers and do
-// not pass through it: the container wires the creator only when present.)
+// not pass through it: NewOrganizeService wires the creator only when present.)
 func RequireRelocatingCopyCreator(store any) error {
 	if _, ok := store.(organizer.RelocatingCopyCreator); !ok {
 		return fmt.Errorf("audiobooks: the store %T does not implement organizer.RelocatingCopyCreator (CreateBookWithRelocation, RelocationOutboxInstalled): the single-book organize copy could not stage its Deluge follow-up", store)
@@ -93,9 +93,16 @@ func RequireRelocationOutbox(store any) error {
 	return nil
 }
 
+// NewOrganizeService builds the organize service over store, the way NewServer
+// does. The single-book organize copy's row writer is store itself when it
+// implements organizer.RelocatingCopyCreator, and none otherwise.
+func NewOrganizeService(store organizeServiceBase) *OrganizeService {
+	creator, _ := store.(organizer.RelocatingCopyCreator)
+	return newOrganizeService(store, creator)
+}
+
 // newOrganizeService creates a new organizer.Service and wires up
-// server-specific callbacks (isProtectedPath, iTunes discovery, etc.). It is
-// called only by the KeyOrganize ServiceDef in register.go. creator is the writer
+// server-specific callbacks (isProtectedPath, iTunes discovery, etc.). creator is the writer
 // of the single-book organize copy's row; it may be nil (a store without
 // CreateBookWithRelocation, see organizeServiceBase), in which case that copy
 // refuses with organizer.ErrRelocatingCopyCreatorNotWired.

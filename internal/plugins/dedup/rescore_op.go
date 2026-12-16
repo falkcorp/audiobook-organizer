@@ -193,7 +193,7 @@ func rescoreCore(ctx context.Context, env rescoreEnv) (rescoreResult, error) {
 const dedupRescoreOpKey = "dedup_rescore_op_id"
 
 // dedupScoreHook is the config Facade's UpdateHook for dedup.signals
-// (registered in PostInit). After an Update commits, a changed score ladder is
+// (registered by RegisterScoreHook). After an Update commits, a changed score ladder is
 // handed to dedupScoreSink, which swaps it into the live engine and queues the
 // re-band of the stored candidates; the queued op's id comes back under
 // dedupRescoreOpKey. A prior ladder that failed to convert counts as changed:

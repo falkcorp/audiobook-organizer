@@ -39,7 +39,7 @@ import (
 // whose deferred cleanup restores the process config first; restoring a whole
 // snapshot here afterwards re-installed the test server's config (its temp
 // DatabasePath and stores), and the next test to build a server exited the
-// process from serviceregistry.Build.
+// process from the activity store build.
 func backupsOn(t *testing.T) {
 	t.Helper()
 	prev := config.Snapshot().CreateBackups

@@ -6,12 +6,9 @@ package server
 import (
 	"testing"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
 // organizeTestStore is the store a test hands to newOrganizeServiceForTest: a
@@ -25,21 +22,8 @@ type organizeTestStore interface {
 }
 
 // newOrganizeServiceForTest builds the organize service the way production
-// does: through the audiobooks package's own ServiceDef for KeyOrganize, over
-// the given store in the "store" slot. It is the only way a test outside
-// package audiobooks gets one, because the package's constructor is
-// unexported and has no production caller outside that def.
+// does: through audiobooks.NewOrganizeService, over the given store.
 func newOrganizeServiceForTest(t testing.TB, store organizeTestStore) *OrganizeService {
 	t.Helper()
-	var defs []serviceregistry.ServiceDef
-	for _, def := range audiobooks.ServiceDefs() {
-		if def.Name == serviceregistry.KeyOrganize {
-			defs = append(defs, def)
-		}
-	}
-	require.Len(t, defs, 1, "audiobooks.ServiceDefs must define %q exactly once", serviceregistry.KeyOrganize)
-	c := serviceregistry.NewContainerFrom(defs...).Override(serviceregistry.KeyStore, store)
-	require.NoError(t, c.Resolve())
-	require.NoError(t, c.Build(t.Context()))
-	return serviceregistry.Get[*OrganizeService](c, serviceregistry.KeyOrganize)
+	return audiobooks.NewOrganizeService(store)
 }

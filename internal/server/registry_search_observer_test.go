@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
 // Regression for search serving stale titles: NewServer handed the service
@@ -21,10 +20,12 @@ import (
 // wrong side of: the registry, the server and the global store are one raw
 // store, and every write through any of them reaches the index.
 //
+// Since R3-05 there is no registry: buildServices is handed NewServer's own
+// store value, so the services and the server hold one object by construction.
 // These tests build the server through NewServer over books' store on core
 // storage with the index open (newLiveServer), switch search live through
 // startSearchIndexing, the same method Start calls, then write through the
-// store the REGISTRY hands its services.
+// store the services were built over.
 
 // isRawStore reports whether s is not a decorator: it exposes no Unwrap, so a
 // plain type assertion sees everything the store implements.
@@ -33,16 +34,13 @@ func isRawStore(s database.Store) bool {
 	return !wrapped
 }
 
+// registryStore is the store NewServer built its services over: its own.
 func registryStore(t *testing.T, srv *Server) database.Store {
 	t.Helper()
-	if srv.container == nil {
-		t.Fatal("NewServer did not build a service registry container")
+	if srv.store == nil {
+		t.Fatal("NewServer built a server with no store")
 	}
-	st, ok := serviceregistry.TryGet[database.Store](srv.container, serviceregistry.KeyStore)
-	if !ok || st == nil {
-		t.Fatal("registry has no store under KeyStore")
-	}
-	return st
+	return srv.store
 }
 
 func TestRegistryStore_UpdateBookReindexesTitle(t *testing.T) {
@@ -51,11 +49,8 @@ func TestRegistryStore_UpdateBookReindexesTitle(t *testing.T) {
 	srv, live := newLiveServer(t)
 	regStore := registryStore(t, srv)
 
-	// The registry, the server and (after Start) the global store must be one
+	// The services, the server and (after Start) the global store must be one
 	// object: any copy is a store some component writes through un-indexed.
-	if regStore != srv.store {
-		t.Fatalf("registry store %T is not the server's store %T", regStore, srv.store)
-	}
 	if !isRawStore(regStore) {
 		t.Fatalf("registry store %T is a decorator; the server's store must be the raw store", regStore)
 	}

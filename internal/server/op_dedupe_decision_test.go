@@ -83,8 +83,8 @@ var selectionCarryingDefs = []string{
 // registry anyway, the loop below asserts it in full, so the exemption cannot
 // quietly outlive its cause.
 //
-// The acoustid plugin's Build returns a nil *Plugin unless the container can
-// supply both a dedup engine and an embedding store (register.go:28-36), and
+// buildServices builds no acoustid plugin unless it has both a dedup engine and
+// an embedding store (services.go), and
 // Register's nil-engine guard (plugin.go:42-44) then registers zero ops. A
 // NewServer over a mock store supplies neither, so the whole acoustid.* family
 // is absent from this harness. Its dedupe decision is asserted where the def is

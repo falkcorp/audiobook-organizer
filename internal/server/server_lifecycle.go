@@ -36,7 +36,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/storage/index"
@@ -116,8 +115,8 @@ const deferredActivityFlushBudget = 5 * time.Second
 // flushDeferredActivity is for a failed Start. It waits, at most
 // deferredActivityFlushBudget, for the flush goroutine to write every entry
 // still queued by Service.RecordDeferred. It deliberately does not close the
-// store: on the listener failure ("http" step) the container, and with it the
-// activity Writer, is still running and may still write through the store,
+// store: on the listener failure ("http" step) the services, and with them the
+// activity Writer, are still running and may still write through the store,
 // so closing here would open exactly the write-after-close race Shutdown
 // avoids. Start's caller exits right after, and SQLite recovers the WAL on the
 // next open. Entries not confirmed by the deadline are logged with a count.
@@ -626,7 +625,7 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 		return err
 	}
 
-	// Start the runtime flight recorder before the container starts the ops
+	// Start the runtime flight recorder before the services start the ops
 	// registry's watchdog, so its first strike already has a trace to save.
 	s.startFlightRecorder()
 	// A failed start must not leave the runtime recorder tracing in the
@@ -644,13 +643,12 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 	// right after boot already has the lists. A no-op with the flag off.
 	s.authorityEvidence.Prime()
 
-	// SERVER-LIFECYCLE-FLIP: drive Starter services via the container.
-	// Container.Start runs services in resolved dep order; failures
-	// abort startup and roll back already-started services.
-	if s.container != nil {
-		if err := steps.Run(ctx, "container.Start", func(context.Context) error {
-			if err := s.container.Start(s.bgCtx); err != nil {
-				return fmt.Errorf("container start: %w", err)
+	// Start the services NewServer built, in build order (services.go); a
+	// failure aborts startup and stops the ones already started.
+	if s.services != nil {
+		if err := steps.Run(ctx, "services.Start", func(context.Context) error {
+			if err := s.services.start(s.bgCtx); err != nil {
+				return fmt.Errorf("services start: %w", err)
 			}
 			return nil
 		}); err != nil {
@@ -666,14 +664,14 @@ func (s *Server) StartHook(ctx context.Context, cfg ServerConfig) (err error) {
 		purgeLegacyITunesWriteBackKeys(st, s.startExtend)
 	}
 
-	// Start embed queue debounce timer (activated after container start so
+	// Start embed queue debounce timer (activated after the services start so
 	// Ollama daemon wiring is complete before any drain fires).
 	if s.embedQueue != nil {
 		s.embedQueue.Start(s.bgCtx)
 	}
 
 	// Pull the now-open Bleve index out of the searchindex service
-	// (opened above by Container.Start) and switch indexing live (create the
+	// (opened above) and switch indexing live (create the
 	// queue the store's change observer feeds) BEFORE any background
 	// goroutines or HTTP handlers
 	// start writing through s.store, so no write made after Start can
@@ -1054,7 +1052,7 @@ func stopWithin(ctx context.Context, d, reserve time.Duration, step string, fn f
 // 05-health §5H.4), and every wait is clamped to it with a reserve for the
 // steps after it (budgeted): a step that takes a context gets one that ends
 // at its share, and a step whose API takes none (the background goroutines,
-// the file I/O pool, the container's Stoppers, the scheduler's tasks) runs
+// the file I/O pool, the services' Stops, the scheduler's tasks) runs
 // under stopWithin, which leaves it running at its share. The reserves never
 // increase down the order and the last is zero. Only the flight recorder's
 // own 5s cap and the plugins' Shutdown(ctx) are not clamped here. It closes
@@ -1184,19 +1182,18 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 	// released by identity, so neither removes what a newer server registered.
 	s.releaseSearchAndAuthority()
 
-	// SERVER-LIFECYCLE-FLIP: drive remaining Stoppers via the container, in
-	// reverse resolved order (the search index, the activity writer, the
-	// update scheduler, the ops registry, ...). Container.Stop is idempotent
-	// on services already stopped above. The Stoppers that take a context get
-	// one ending at the container's share; the activity Writer, the dedup
-	// engine and the search index's close do not read it, so the whole stop
-	// also runs under stopWithin.
-	if c := s.container; c != nil {
+	// Stop the services NewServer built, in reverse build order (the activity
+	// writer, the metafetch plugin, the dedup engine, the ops registry); each
+	// Stop is idempotent on a service already stopped above. The ones that take
+	// a context get one ending at this step's share; the activity Writer and
+	// the dedup engine do not read it, so the whole stop also runs under
+	// stopWithin.
+	if svcs := s.services; svcs != nil {
 		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), budgeted(ctx, 30*time.Second, 3*time.Second))
 		var stopErr error
-		finished := stopWithin(ctx, 30*time.Second, 3*time.Second, "container", func() {
-			if stopErr = c.Stop(cctx); stopErr != nil {
-				slog.Warn("container stop", "err", stopErr)
+		finished := stopWithin(ctx, 30*time.Second, 3*time.Second, "services", func() {
+			if stopErr = svcs.stop(cctx); stopErr != nil {
+				slog.Warn("services stop", "err", stopErr)
 			}
 		})
 		ccancel()
@@ -1204,15 +1201,15 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 		// may still write it.
 		switch {
 		case !finished:
-			abandoned = append(abandoned, "container")
+			abandoned = append(abandoned, "services")
 		case stopErr != nil:
-			abandoned = append(abandoned, "container ("+stopErr.Error()+")")
+			abandoned = append(abandoned, "services ("+stopErr.Error()+")")
 		}
 	}
 
 	// Close the activity log store, after writing anything still queued by
 	// RecordDeferred (a stop that lands right after boot would otherwise lose
-	// the startup entry). Container.Stop above has normally stopped the
+	// the startup entry). The services' stop above has normally stopped the
 	// activity Writer, so the deferred flush is the only writer left; when it
 	// was left running, the store's close is a no-op over the main GatedDB
 	// anyway (closeActivityStore).
@@ -1785,8 +1782,8 @@ const hnswStopExportMargin = 3 * time.Second
 // this process has not exported yet (buffered: about 1-3 s at prod's size).
 const hnswUnmeasuredExport = 5 * time.Second
 
-// importHNSWSnapshot loads the HNSW snapshot in hnswDir into the container's
-// vector store, at boot and BEFORE PostInit, so dedup.Engine.PostInit can see
+// importHNSWSnapshot loads the HNSW snapshot in hnswDir into the vector
+// ANN store, at boot and BEFORE PostInit, so dedup.Engine.PostInit can see
 // the populated store and skip HydrateChromem (with books' derived builds it
 // runs at the kernel's Run step (3a) instead, after PostInit wired the store
 // empty: LoadVectorANN). Loading after PostInit caused a
@@ -1825,11 +1822,11 @@ const hnswUnmeasuredExport = 5 * time.Second
 // whatever its graph lacks ends with the child. Requiring the marker would
 // only cost: the parent took it at its own boot, so every child would find
 // none and run a full reconcile against Pebble for each op it runs.
-func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
-	hnswStore := hnswVectorStore(c)
+func importHNSWSnapshot(vec database.VectorANNStore, embStore *database.EmbeddingStore, engine *dedup.Engine, hnswDir string) {
+	hnswStore := hnswVectorStore(vec)
 	var truthCount func(string) (int, error)
 	var truthDB *database.GatedDB
-	if embStore, ok := serviceregistry.TryGet[*database.EmbeddingStore](c, serviceregistry.KeyEmbeddingStore); ok && embStore != nil {
+	if embStore != nil {
 		truthCount = embStore.CountByType
 		truthDB = embStore.PebbleDB()
 	}
@@ -1852,7 +1849,7 @@ func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
 		}
 		return
 	}
-	hnswStore.BindTruthSource(truthDB, annEmbeddingModel(c))
+	hnswStore.BindTruthSource(truthDB, engine.EmbeddingModel())
 	if err := hnswStore.ImportWithStalenessCheck(hnswDir, truthCount); err != nil {
 		if !errors.Is(err, database.ErrNoHNSWSnapshot) {
 			lifecycleLog.Warn("hnsw: import failed, will hydrate from PebbleDB: %v", err)
@@ -1864,14 +1861,9 @@ func importHNSWSnapshot(c *serviceregistry.Container, hnswDir string) {
 	lifecycleLog.Info("hnsw: loaded from on-disk snapshot in %s (reconcile_pending=%t)", hnswDir, hnswStore.NeedsReconcile())
 }
 
-// hnswVectorStore is the container's vector ANN store when it is the HNSW
-// store, nil otherwise.
-func hnswVectorStore(c *serviceregistry.Container) *database.HNSWEmbeddingStore {
-	raw, ok := serviceregistry.TryGet[database.VectorANNStore](c, "chromemstore")
-	if !ok || raw == nil {
-		return nil
-	}
-	s, _ := raw.(*database.HNSWEmbeddingStore)
+// hnswVectorStore is vec when it is the HNSW store, nil otherwise.
+func hnswVectorStore(vec database.VectorANNStore) *database.HNSWEmbeddingStore {
+	s, _ := vec.(*database.HNSWEmbeddingStore)
 	return s
 }
 
@@ -1913,42 +1905,28 @@ func (s *Server) LoadVectorANN(ctx context.Context) (trusted bool) {
 		return s.dedupEngine.ANNReady()
 	}
 	s.hnswLoad.once.Do(func() {
-		importHNSWSnapshot(s.container, s.hnswPersistDir)
+		importHNSWSnapshot(s.vectorANN, s.embeddingStore, s.dedupEngine, s.hnswPersistDir)
 		s.hnswLoad.trusted = s.dedupEngine.SettleANNLoad(ctx)
 	})
 	return s.hnswLoad.trusted
-}
-
-// annEmbeddingModel is the embedding model the dedup engine classifies
-// embedding rows against (dedup.Engine.EmbeddingModel), "" without an engine
-// or an embedding client.
-func annEmbeddingModel(c *serviceregistry.Container) string {
-	if e, ok := serviceregistry.TryGet[*dedup.Engine](c, serviceregistry.KeyDedup); ok && e != nil {
-		return e.EmbeddingModel()
-	}
-	return ""
 }
 
 // hnswSnapshotStore returns the HNSW vector store and its truth-count source
 // when the snapshot is persisted (a database path is set and the vector
 // backend is HNSW).
 func (s *Server) hnswSnapshotStore() (*database.HNSWEmbeddingStore, func(string) (int, error), bool) {
-	if s.hnswPersistDir == "" || s.container == nil {
+	if s.hnswPersistDir == "" {
 		return nil, nil, false
 	}
-	raw, ok := serviceregistry.TryGet[database.VectorANNStore](s.container, "chromemstore")
-	if !ok || raw == nil {
-		return nil, nil, false
-	}
-	hnswStore, ok := raw.(*database.HNSWEmbeddingStore)
-	if !ok {
+	hnswStore := hnswVectorStore(s.vectorANN)
+	if hnswStore == nil {
 		return nil, nil, false
 	}
 	// Record the Pebble truth count alongside the graph. Without it the next
 	// boot cannot tell a fresh snapshot from a stale one and must discard it.
 	var truthCount func(string) (int, error)
-	if embStore, ok := serviceregistry.TryGet[*database.EmbeddingStore](s.container, serviceregistry.KeyEmbeddingStore); ok && embStore != nil {
-		truthCount = embStore.CountByType
+	if s.embeddingStore != nil {
+		truthCount = s.embeddingStore.CountByType
 	}
 	return hnswStore, truthCount, true
 }
@@ -2064,17 +2042,10 @@ func (s *Server) markHNSWCleanStop(abandoned []string) {
 // restore passed the swapper's checks, before the intent: the next boot swaps
 // in Pebble files behind the GatedDB the store counts writes through (R1-15
 // round-2 review, B1; R1-25 and F8-04a for the staged restore). Resolved at
-// call time: the container is the one the server holds when the restore is
+// call time: the store is the one the server holds when the restore is
 // staged.
 func (s *Server) MarkHNSWSnapshotDiverged(reason string) {
-	if s.container == nil {
-		return
-	}
-	raw, ok := serviceregistry.TryGet[database.VectorANNStore](s.container, "chromemstore")
-	if !ok || raw == nil {
-		return
-	}
-	if d, ok := raw.(database.SnapshotDivergence); ok {
+	if d, ok := s.vectorANN.(database.SnapshotDivergence); ok {
 		d.MarkDiverged(reason)
 	}
 }
@@ -3466,7 +3437,7 @@ func (s *Server) startMergeUserStateRepair() {
 
 // stopASINBackfillQueue stops the metafetch ASIN backfill queue's debounce
 // timer. Idempotent and nil-safe; the metafetch plugin's Stop (run later by
-// Container.Stop) calls the same Stop as a backstop.
+// the services' stop) calls the same Stop as a backstop.
 func (s *Server) stopASINBackfillQueue() {
 	if s.metadataFetchService == nil {
 		return

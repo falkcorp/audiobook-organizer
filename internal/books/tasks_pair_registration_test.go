@@ -100,7 +100,7 @@ func (p *pairRegistration) Register(r *module.Registrar) error {
 		return err
 	}
 	// A server with a dedup plugin (since stage 4a, any boot with books' AI
-	// layer: registry_wire.go's KeyDedup) has its real lists register the dedup
+	// layer: services.go's buildDedupEngine) has its real lists register the dedup
 	// kinds already; the cell judges those and registers no second copy.
 	// Without one, the cell registers the plugin's kinds itself.
 	var register []tasks.Definition

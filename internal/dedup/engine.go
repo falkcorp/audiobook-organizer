@@ -313,7 +313,7 @@ func (de *Engine) windowAcoustIDConfig() WindowAcoustIDConfig {
 // therefore takes the WORSE reachability of the two and fails on any decorator,
 // and nothing in the inline spelling says which half is the weak one.
 //
-// de.bookStore is the registry's KeyStore, which from 2026-09-13
+// de.bookStore is the server's store, which from 2026-09-13
 // until 07-S3 was the server's indexedStore decorator (NewServer wrapped before
 // Container.Build), and a decorator can sit there again, so the inline form WOULD
 // fail then. It was written as hardening on 2026-08-19,
@@ -2727,11 +2727,11 @@ func (de *Engine) EmbedBook(ctx context.Context, bookID string) (EmbedStatus, er
 
 // EmbeddingModel returns the model name the wired embedding client is pinned
 // to (e.g. "text-embedding-3-large" or "bge-m3"), or "" if no client is
-// configured. This is the authoritative target model for the re-embed op:
+// configured or the engine is nil. This is the authoritative target model for the re-embed op:
 // vectors Upserted by EmbedBooks are tagged with exactly this value, so the
 // op can skip books already stored at this model (resumable re-embed).
 func (de *Engine) EmbeddingModel() string {
-	if de.embedClient == nil {
+	if de == nil || de.embedClient == nil {
 		return ""
 	}
 	return de.embedClient.Model()

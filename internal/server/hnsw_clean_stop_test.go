@@ -21,12 +21,11 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 )
 
 // R1-15 follow-up (MAJOR-1): the server's half of the HNSW clean-stop marker.
 
-// cleanStopServer returns a Server whose container holds a complete HNSW
+// cleanStopServer returns a Server whose vector ANN store is a complete HNSW
 // store with one book, persisting to a temp directory.
 func cleanStopServer(t *testing.T) (*Server, *database.HNSWEmbeddingStore) {
 	t.Helper()
@@ -36,11 +35,7 @@ func cleanStopServer(t *testing.T) (*Server, *database.HNSWEmbeddingStore) {
 	}
 	store.SetComplete(true)
 	bindFreshTruth(t, store)
-	c := serviceregistry.NewContainerFrom().Override("chromemstore", store)
-	if err := c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	return &Server{hnswPersistDir: t.TempDir(), container: c}, store
+	return &Server{hnswPersistDir: t.TempDir(), vectorANN: store}, store
 }
 
 // bindFreshTruth binds s to a Pebble database of its own (in memory, no
@@ -133,11 +128,7 @@ func TestImportHNSWSnapshot_NonHNSWStoreTakesTheMarker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "hnsw.clean-stop"), []byte("clean stop\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := serviceregistry.NewContainerFrom()
-	if err := c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	importHNSWSnapshot(c, dir)
+	importHNSWSnapshot(nil, nil, nil, dir)
 	if cleanStopMarkerExists(t, dir) {
 		t.Error("a boot without the HNSW store left the clean-stop marker")
 	}
@@ -151,11 +142,7 @@ func TestImportHNSWSnapshot_TakesTheMarkerFromTheHNSWStore(t *testing.T) {
 	prev.markHNSWCleanStop(nil)
 
 	next := database.NewHNSWEmbeddingStore(4)
-	c := serviceregistry.NewContainerFrom().Override("chromemstore", next)
-	if err := c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	importHNSWSnapshot(c, prev.hnswPersistDir)
+	importHNSWSnapshot(next, nil, nil, prev.hnswPersistDir)
 	if n, _ := next.CountByType(context.Background(), "book"); n != 1 {
 		t.Errorf("the snapshot was not loaded: CountByType(book) = %d", n)
 	}
@@ -208,13 +195,7 @@ func (f childModeFixture) boot(t *testing.T, child bool) *database.HNSWEmbedding
 	t.Cleanup(func() { isChildProcess = old })
 
 	store := database.NewHNSWEmbeddingStore(4)
-	c := serviceregistry.NewContainerFrom().
-		Override("chromemstore", store).
-		Override(serviceregistry.KeyEmbeddingStore, f.es)
-	if err := c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	importHNSWSnapshot(c, f.dir)
+	importHNSWSnapshot(store, f.es, nil, f.dir)
 	isChildProcess = old
 	return store
 }
@@ -270,7 +251,7 @@ func TestImportHNSWSnapshot_ParentReconcilesAfterAChildWithoutAMarker(t *testing
 // storylines and their embedding rows, and the snapshot directory the server
 // derives beside it. Each open is one process: the store, the embedding store
 // sharing its database, a dedup engine reading both, and a fresh HNSW store,
-// wired into a container the way NewServer wires them.
+// wired the way NewServer wires them.
 type pebbleCleanStopFixture struct {
 	dbPath  string
 	hnswDir string
@@ -283,7 +264,6 @@ type pebbleCleanStopProcess struct {
 	es     *database.EmbeddingStore
 	engine *dedup.Engine
 	hnsw   *database.HNSWEmbeddingStore
-	c      *serviceregistry.Container
 }
 
 const pebbleCleanStopDims = 8
@@ -346,14 +326,17 @@ func (f *pebbleCleanStopFixture) open(t *testing.T, model string) *pebbleCleanSt
 		t.Fatal(err)
 	}
 	p.hnsw = database.NewHNSWEmbeddingStore(pebbleCleanStopDims)
-	p.c = serviceregistry.NewContainerFrom().
-		Override("chromemstore", p.hnsw).
-		Override(serviceregistry.KeyEmbeddingStore, p.es).
-		Override(serviceregistry.KeyDedup, p.engine)
-	if err := p.c.Build(context.Background()); err != nil {
-		t.Fatal(err)
-	}
 	return p
+}
+
+// server is a Server over this process's stores, as adoptServices sets them.
+func (p *pebbleCleanStopProcess) server(hnswDir string) *Server {
+	return &Server{hnswPersistDir: hnswDir, vectorANN: p.hnsw, embeddingStore: p.es, dedupEngine: p.engine}
+}
+
+// importSnapshot runs NewServer's snapshot import in this process.
+func (p *pebbleCleanStopProcess) importSnapshot(dir string) {
+	importHNSWSnapshot(p.hnsw, p.es, p.engine, dir)
 }
 
 // close ends the process: the engine's background work, then the store.
@@ -383,7 +366,7 @@ func (p *pebbleCleanStopProcess) buildGraph(t *testing.T, f *pebbleCleanStopFixt
 // started to finish.
 func (p *pebbleCleanStopProcess) postInit(t *testing.T) {
 	t.Helper()
-	if err := p.engine.PostInit(context.Background(), p.c); err != nil {
+	if err := p.engine.PostInit(context.Background(), p.hnsw); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(30 * time.Second)
@@ -430,8 +413,8 @@ func TestHNSWCleanStop_APebbleOnlyMerge(t *testing.T) {
 			// The previous process: the boot path (no snapshot yet), a
 			// complete graph, a periodic snapshot, the merge, and its stop.
 			prev := f.open(t, "bge-m3")
-			s := &Server{hnswPersistDir: f.hnswDir, container: prev.c}
-			importHNSWSnapshot(prev.c, f.hnswDir)
+			s := prev.server(f.hnswDir)
+			prev.importSnapshot(f.hnswDir)
 			prev.buildGraph(t, f)
 			s.exportHNSWSnapshot("periodic")
 			if tc.merged {
@@ -451,7 +434,7 @@ func TestHNSWCleanStop_APebbleOnlyMerge(t *testing.T) {
 
 			next := f.open(t, "bge-m3")
 			t.Cleanup(func() { next.close(t) })
-			importHNSWSnapshot(next.c, f.hnswDir)
+			next.importSnapshot(f.hnswDir)
 			if got := next.hnsw.NeedsReconcile(); got != tc.merged {
 				t.Errorf("the next boot's NeedsReconcile = %v, want %v", got, tc.merged)
 			}
@@ -479,8 +462,8 @@ func TestHNSWCleanStop_AnotherEmbeddingModelAfterTheRestart(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPebbleCleanStopFixture(t)
 			prev := f.open(t, "bge-m3")
-			s := &Server{hnswPersistDir: f.hnswDir, container: prev.c}
-			importHNSWSnapshot(prev.c, f.hnswDir)
+			s := prev.server(f.hnswDir)
+			prev.importSnapshot(f.hnswDir)
 			prev.buildGraph(t, f)
 			s.stopHNSWSnapshot(context.Background())
 			s.markHNSWCleanStop(nil)
@@ -491,7 +474,7 @@ func TestHNSWCleanStop_AnotherEmbeddingModelAfterTheRestart(t *testing.T) {
 
 			next := f.open(t, tc.next)
 			t.Cleanup(func() { next.close(t) })
-			importHNSWSnapshot(next.c, f.hnswDir)
+			next.importSnapshot(f.hnswDir)
 			if got := next.hnsw.NeedsReconcile(); got != tc.stale {
 				t.Errorf("the boot's NeedsReconcile = %v, want %v", got, tc.stale)
 			}
@@ -508,8 +491,8 @@ func TestHNSWCleanStop_AnotherEmbeddingModelAfterTheRestart(t *testing.T) {
 func TestHNSWCleanStop_AToolRunBetweenTheStopAndTheBoot(t *testing.T) {
 	f := newPebbleCleanStopFixture(t)
 	prev := f.open(t, "bge-m3")
-	s := &Server{hnswPersistDir: f.hnswDir, container: prev.c}
-	importHNSWSnapshot(prev.c, f.hnswDir)
+	s := prev.server(f.hnswDir)
+	prev.importSnapshot(f.hnswDir)
 	prev.buildGraph(t, f)
 	s.stopHNSWSnapshot(context.Background())
 	s.markHNSWCleanStop(nil)
@@ -540,7 +523,7 @@ func TestHNSWCleanStop_AToolRunBetweenTheStopAndTheBoot(t *testing.T) {
 
 	next := f.open(t, "bge-m3")
 	t.Cleanup(func() { next.close(t) })
-	importHNSWSnapshot(next.c, f.hnswDir)
+	next.importSnapshot(f.hnswDir)
 	if !next.hnsw.NeedsReconcile() {
 		t.Error("the boot after a tool's run must reconcile the snapshot")
 	}

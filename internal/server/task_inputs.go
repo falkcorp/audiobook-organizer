@@ -22,7 +22,6 @@ import (
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
-	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
@@ -88,12 +87,11 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 		upgrader = metabatch.NewMetadataUpgradeService(store, mfs)
 	}
 
-	// The registered AcoustID plugin shares its worker hub, scan probe and tool
-	// resolver with the window kind; a build without one (embedding off, the
-	// service not registered) gets a plugin with no engine, whose kinds no-op
-	// as they did.
-	acoustid, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](s.container, "acoustidplugin")
-	if !ok || acoustid == nil {
+	// The server's AcoustID plugin shares its worker hub, scan probe and tool
+	// resolver with the window kind; a server without one (embedding off)
+	// gets a plugin with no engine, whose kinds no-op as they did.
+	acoustid := s.acoustidPlugin
+	if acoustid == nil {
 		acoustid = acoustidplugin.New()
 	}
 

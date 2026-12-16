@@ -222,7 +222,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 
 	// Guard typed-nil boxing of the operations registry and event hub. Both are
 	// concrete pointers on Server (*opsregistry.Registry / *opsregistry.EventHub)
-	// that can legitimately be nil (e.g. container without an opregistry entry;
+	// that can legitimately be nil (e.g. a Server not built by NewServer;
 	// see server_queue_test.go). Boxing a nil pointer into an interface yields a
 	// non-nil interface, which would defeat the handlers' `h.registry == nil` /
 	// `h.hub == nil` guards (they mirror the old `s.opRegistry == nil` checks on
@@ -270,7 +270,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// handler's in-method nil guards (which mirror the old `s.opRegistry == nil` /
 	// `s.pipelineManager != nil && s.aiScanStore != nil` checks). opRegistry,
 	// pipelineManager and aiScanStore are all wired before setupRoutes
-	// (wireServerFromContainer) and aiScanStore is only re-nilled during
+	// (adoptServices) and aiScanStore is only re-nilled during
 	// shutdown, so snapshotting them here is safe. s.scheduler is the exception:
 	// it is assigned in afterListen AFTER this runs (atomically), so it is passed as a lazy
 	// provider closure (below) instead of a snapshot.
@@ -325,7 +325,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// registry's gate sees no core writer.
 		WithRevertRunner(s.operationsRevertRunner()).
 		// The tombstone sweep unlinks a file only with the book purge's own checks.
-		// Resolved per request: s.audiobookService is set from the container, and
+		// Resolved per request: s.audiobookService is set by adoptServices, and
 		// the closure must not box a nil *AudiobookService into the interface
 		// (it would pass the sweep's nil-guard test and panic in Check).
 		WithTombstoneSweepGuard(func() sweep.FileGuard {
@@ -412,7 +412,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// `s.mergeService == nil` checks) hold: boxing a nil concrete pointer into an
 	// interface yields a non-nil interface and would defeat them. s.opRegistry,
 	// s.mergeService and s.dedupEngine are all wired before setupRoutes
-	// (wireServerFromContainer) and never swapped post-wire, so snapshotting them
+	// (adoptServices) and never swapped post-wire, so snapshotting them
 	// here is safe. The store and the embedding store are passed as LAZY provider
 	// closures (not snapshots): the original handlers read s.Ops() / s.embeddingStore
 	// at request time, and a router-integration test swaps server.store post-wire to
