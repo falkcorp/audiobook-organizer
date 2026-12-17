@@ -1,0 +1,240 @@
+// file: internal/scanner/fast_scan.go
+// guid: f3505e22-ec3a-4d67-9147-833918a65a6d
+
+package scanner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"golang.org/x/sync/errgroup"
+)
+
+type FastScanResult struct {
+	TotalOnDisk    int      `json:"total_on_disk"`
+	KnownUnchanged int      `json:"known_unchanged"`
+	New            int      `json:"new"`
+	Changed        int      `json:"changed"`
+	Dirty          int      `json:"dirty"`
+	Leftover       int      `json:"leftover"`
+	Missing        int      `json:"missing"`
+	PendingFolders int      `json:"pending_folders"`
+	RootUnreadable []string `json:"root_unreadable,omitempty"`
+	IDs            []string `json:"-"`
+}
+
+func fastReason(cache map[string]database.ScanCacheEntry, path string, size, mtime int64, full bool) string {
+	entry, ok := cache[path]
+	switch {
+	case full:
+		return "changed"
+	case !ok:
+		return "new"
+	case entry.NeedsRescan:
+		return "dirty"
+	case entry.Size != size || entry.Mtime != mtime:
+		return "changed"
+	default:
+		return ""
+	}
+}
+
+// Walk each top-level subtree with one worker. No store mutations until the
+// entire root succeeds. A missing mount must never look like mass removal.
+func walkFastRoot(ctx context.Context, root string, cache map[string]database.ScanCacheEntry, full bool, skip func(string) bool, log logger.Logger) (map[string]database.ScanPendingFile, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	exts := map[string]bool{}
+	for _, ext := range config.Snapshot().SupportedExtensions {
+		exts[strings.ToLower(ext)] = true
+	}
+	app := appdirs.Current()
+	files := map[string]database.ScanPendingFile{}
+	var mu sync.Mutex
+	var count, left atomic.Int64
+	group, work := errgroup.WithContext(ctx)
+	group.SetLimit(min(8, runtime.NumCPU()))
+	visit := func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := work.Err(); err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if isExcludedPath(path) || pathutil.ShouldSkipDir(root, path, app) || skip(path) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || !exts[strings.ToLower(filepath.Ext(path))] || isExcludedPath(path) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		f := database.ScanPendingFile{Path: path, Size: info.Size(), Mtime: info.ModTime().Unix()}
+		f.Reason = fastReason(cache, path, f.Size, f.Mtime, full)
+		mu.Lock()
+		files[path] = f
+		mu.Unlock()
+		if f.Reason != "" {
+			left.Add(1)
+		}
+		if n := count.Add(1); n%1000 == 0 {
+			log.UpdateProgress(0, 0, fmt.Sprintf("Walked %d files (%d new or changed)", n, left.Load()))
+		}
+		return nil
+	}
+	for _, entry := range entries {
+		if work.Err() != nil {
+			break
+		}
+		path := filepath.Join(root, entry.Name())
+		group.Go(func() error {
+			if entry.IsDir() {
+				return filepath.WalkDir(path, visit)
+			}
+			return visit(path, entry, nil)
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	return files, ctx.Err()
+}
+
+func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, log logger.Logger) (FastScanResult, error) {
+	var out FastScanResult
+	queue, ok := ss.db.(database.ScanPendingStore)
+	if !ok {
+		return out, errors.New("pending scan store unavailable")
+	}
+	full := req.ForceUpdate != nil && *req.ForceUpdate
+	roots, err := ss.determineFoldersToScan(req.FolderPath, full, req.IncludeRootDir != nil && *req.IncludeRootDir, log)
+	if err != nil {
+		return out, err
+	}
+	cache, err := ss.db.GetScanCacheMapContext(ctx)
+	if err != nil {
+		return out, err
+	}
+	if !full {
+		dirty, err := ss.db.GetDirtyBookFoldersContext(ctx)
+		if err != nil {
+			return out, err
+		}
+		if len(dirty) > 0 {
+			roots = ss.mergeDirtyFolders(roots, dirty, log)
+		}
+	}
+	ctx, deferrals, own := withScanDeferrals(ctx)
+	if own {
+		defer deferrals.reportSummary(log)
+	}
+	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(log) })
+	roots = orderFoldersForResume(roots)
+	checkpoint := folderDoneCheckpointer(req.Checkpoint, roots)
+	// Collapse overlapping dirty and import roots to avoid duplicate work.
+	covered := map[string]bool{}
+	for i, root := range roots {
+		if err := startupCanceled(ctx, log, "fast walk"); err != nil {
+			return out, err
+		}
+		root = filepath.Clean(root)
+		if covered[root] {
+			continue
+		}
+		nested := false
+		for parent := filepath.Dir(root); parent != root; parent = filepath.Dir(parent) {
+			if covered[parent] {
+				nested = true
+				break
+			}
+			if filepath.Dir(parent) == parent {
+				break
+			}
+		}
+		if nested {
+			continue
+		}
+		covered[root] = true
+		if resumeSkips(req, root) || deferrals.skipFolder(root) {
+			continue
+		}
+		files, err := walkFastRoot(ctx, root, cache, full, deferrals.skipFolder, log)
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		missing := 0
+		prefix := root + string(filepath.Separator)
+		if root == string(filepath.Separator) {
+			prefix = root
+		}
+		for path := range cache {
+			if !strings.HasPrefix(path, prefix) {
+				continue
+			}
+			if _, ok := files[path]; !ok && !isExcludedPath(path) && !deferrals.skipFolder(filepath.Dir(path)) {
+				missing++
+			}
+		}
+		if err != nil || len(files) == 0 && missing > 0 {
+			log.Error("Cannot verify scan root %s (walk error: %v, audio files: %d)", root, err, len(files))
+			out.RootUnreadable = append(out.RootUnreadable, root)
+			continue
+		}
+		out.Missing += missing
+		out.TotalOnDisk += len(files)
+		groups := map[string][]database.ScanPendingFile{}
+		for _, file := range files {
+			switch file.Reason {
+			case "":
+				out.KnownUnchanged++
+				continue
+			case "new":
+				out.New++
+			case "changed":
+				out.Changed++
+			case "dirty":
+				out.Dirty++
+			}
+			out.Leftover++
+			folder := filepath.Dir(file.Path)
+			groups[folder] = append(groups[folder], file)
+		}
+		for folder, group := range groups {
+			if err := queue.UpsertScanPending(ctx, database.ScanPending{Folder: folder, Root: root, Files: group}); err != nil {
+				if errors.Is(err, database.ErrScanPendingBusy) {
+					continue
+				}
+				return out, err
+			}
+			out.IDs = append(out.IDs, database.ScanPendingID(folder))
+		}
+		if checkpoint != nil {
+			checkpoint(i)
+		}
+	}
+	slices.Sort(out.IDs)
+	out.PendingFolders = len(out.IDs)
+	log.UpdateProgress(out.TotalOnDisk, out.TotalOnDisk, fmt.Sprintf("Found %d new or changed files of %d; processing queued", out.Leftover, out.TotalOnDisk))
+	return out, nil
+}
