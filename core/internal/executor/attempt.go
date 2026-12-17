@@ -886,12 +886,28 @@ func errText(err error) string {
 // the shutdown path's.
 func (a *attempt) supervise() {
 	defer a.e.bg.Done()
-	select {
-	case <-a.done:
-		return
-	case <-a.ctx.Done():
-	case <-a.e.bgCtx.Done():
-		return
+	var report <-chan time.Time
+	if !a.d.c.Background {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		report = ticker.C
+	}
+watch:
+	for {
+		select {
+		case <-a.done:
+			return
+		case <-a.ctx.Done():
+			break watch
+		case <-a.e.bgCtx.Done():
+			return
+		case <-report:
+			a.pmu.Lock()
+			done, total := a.pDone, a.pTotal
+			a.pmu.Unlock()
+			// Do not call Note here. Only the body may reset the watchdog.
+			a.appendNote(fmt.Sprintf("Running for %s", a.e.now().Sub(a.start).Round(time.Second)) + progressCounts(done, total))
+		}
 	}
 	cause := context.Cause(a.ctx)
 	if errors.Is(cause, tasks.ErrShutdown) {
@@ -908,4 +924,14 @@ func (a *attempt) supervise() {
 	}
 	state, reason := a.outcome(cause)
 	a.e.abandon(a, state, reason)
+}
+
+func progressCounts(done, total int) string {
+	if total > 0 {
+		return fmt.Sprintf(" (%d/%d)", done, total)
+	}
+	if done > 0 {
+		return fmt.Sprintf(" (%d done)", done)
+	}
+	return ""
 }

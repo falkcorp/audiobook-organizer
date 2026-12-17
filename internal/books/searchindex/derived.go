@@ -57,12 +57,14 @@ type BuildRuns struct {
 // managing a run needs what every books kind needs (taskmanage).
 func BuildTasks(r BuildRuns) map[string]tasks.Definition {
 	def := func(name, title string, run func(*tasks.RC) error) tasks.Definition {
-		return datamigrate.DerivedBuildTask(Module, name, datamigrate.DerivedBuildSpec{
+		build := datamigrate.DerivedBuildTask(Module, name, datamigrate.DerivedBuildSpec{
 			Title:     title,
 			PermStart: "books:settings.manage",
 			Manage:    taskmanage.Requirement(),
 			Run:       run,
 		})
+		// Derived registrations bypass the ordinary books notification defaults.
+		return tasks.WithNotify(build, tasks.NotifyAlert)
 	}
 	return map[string]tasks.Definition{
 		DerivedMemDB:   def(DerivedMemDB, "Rebuild the in-memory book tables", r.MemDB),

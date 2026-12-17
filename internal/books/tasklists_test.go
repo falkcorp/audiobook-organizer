@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -425,8 +426,23 @@ func registeredByTheRealModule(t *testing.T) {
 		return registrationTap{Module: m, rec: &rec}
 	})
 
+	// Check the actual registrations, including builds and AI callbacks
+	// that are not returned by bookTaskLists.
+	checkNotice := func(d tasks.Definition) {
+		common := tasks.CommonOf(d)
+		if !common.Background {
+			require.NotZero(t, common.Notify, "%s lacks a notification policy", d.Kind())
+			t.Logf("| %s | %v | %s |", d.Kind(), d.Shape(), common.Notify)
+		}
+	}
+	for _, index := range rec.Derived {
+		if index.Build != nil {
+			checkNotice(index.Build)
+		}
+	}
 	reg := map[tasks.Kind]tasks.Definition{}
 	for _, d := range rec.Tasks {
+		checkNotice(d)
 		require.NotContains(t, reg, d.Kind(), "kind %s registered twice", d.Kind())
 		reg[d.Kind()] = d
 		require.Empty(t, tasks.Problems(d), d.Kind())
@@ -898,4 +914,69 @@ func TestF5_NoHEADScheduledKindIsNotYetBuilt(t *testing.T) {
 	}
 	slices.Sort(left)
 	require.Empty(t, left, "the tasks flip is on and %d kind(s) HEAD runs today are not registered", len(left))
+}
+
+func TestMemDBBootRunLogAndRelayRestart(t *testing.T) {
+	if parent, output := inFreshProcess(t); parent {
+		for line := range strings.SplitSeq(output, "\n") {
+			if strings.Contains(line, ": registered ") {
+				t.Log(line)
+			}
+		}
+		return
+	}
+	r := runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, nil, nil, nil)
+	admin := newCoreAdmin(t, r)
+	request := func(method, path string) string {
+		req := httptest.NewRequest(method, "/api/core/v1/tasks/"+path, nil)
+		req.AddCookie(admin.cookie)
+		w := httptest.NewRecorder()
+		r.app.Handler().ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Errorf("task request %s returned %d", path, w.Code)
+		}
+		return w.Body.String()
+	}
+	var catalog struct {
+		Definitions []struct{ Kind, Shape string }
+	}
+	require.NoError(t, json.Unmarshal([]byte(request("GET", "definitions")), &catalog))
+	for _, d := range catalog.Definitions {
+		t.Logf("registered %s %s", d.Kind, d.Shape)
+	}
+	var id string
+	require.Eventually(t, func() bool {
+		var page struct {
+			Runs []struct{ ID, State, Notify string }
+		}
+		if json.Unmarshal([]byte(request("GET", "runs?kind=books.derived.memdb.build")), &page) != nil || len(page.Runs) == 0 {
+			return false
+		}
+		run := page.Runs[0]
+		id = run.ID
+		return run.State == string(tasks.StateSucceeded) && run.Notify == "alert"
+	}, 15*time.Second, 200*time.Millisecond)
+	log := request("GET", "runs/"+id+"/log")
+	require.Contains(t, log, "Started books.derived.memdb.build")
+	require.Contains(t, log, "books.derived.memdb.build: "+string(tasks.StateSucceeded))
+	activeRelay := func() string {
+		var page struct{ Runs []struct{ ID, State string } }
+		if err := json.Unmarshal([]byte(request("GET", "runs?kind=core.outbox.relay")), &page); err != nil {
+			t.Error(err)
+			return ""
+		}
+		for _, run := range page.Runs {
+			if run.State == string(tasks.StateRunning) {
+				return run.ID
+			}
+		}
+		return ""
+	}
+	old := activeRelay()
+	require.NotEmpty(t, old)
+	request("POST", "runs/"+old+"/cancel")
+	require.Eventually(t, func() bool {
+		next := activeRelay()
+		return next != "" && next != old
+	}, 90*time.Second, 2*time.Second)
 }

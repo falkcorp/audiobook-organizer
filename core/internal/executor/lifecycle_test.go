@@ -1220,3 +1220,19 @@ func TestEnqueue_SystemActorParentIsBoundedByBothModules(t *testing.T) {
 		})
 	}
 }
+
+func TestSilentRunHasLifecycleLog(t *testing.T) {
+	h := newHarness(t, []tasks.Definition{taskDef("gotham.signal", okBody)}, nil)
+	id := h.start("gotham.signal", tasks.StartRequest{})
+	h.waitState(id, tasks.StateSucceeded)
+	var lines []string
+	for l, err := range h.x.Log(context.Background(), id, tasks.PageQuery{}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, l.Message)
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], "Started") || !strings.Contains(lines[1], string(tasks.StateSucceeded)) {
+		t.Fatalf("expected start and success in run log, got %q", lines)
+	}
+}

@@ -459,3 +459,35 @@ func TestExecutor_ARepeatCancelThatSkippedAgainIsAudited(t *testing.T) {
 		t.Fatalf("the repeat's record = %+v, want skipped [%s]", g.aud.recorded[1], vaultID)
 	}
 }
+
+func TestBackgroundRelayThroughHTTP(t *testing.T) {
+	const kind = "core.outbox.relay"
+	def := tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
+		Title: "Relay", Background: true, Resume: tasks.ResumeFromZero,
+		Effects: tasks.ReadOnly(tasks.Res("core", "outbox")),
+		Perms:   tasks.Permissions{Start: rbac.Need(scopeManage), Manage: rbac.Need(scopeManage)},
+		Run: func(rc *tasks.RC, _ struct{}) (struct{}, error) {
+			<-rc.Context().Done()
+			return struct{}{}, rc.Context().Err()
+		},
+	})
+	g := realRigWith(t, []tasks.Definition{def})
+	admin := session("alfred", scopeManage, scopeView, "core:system.manage")
+	var run runDTO
+	decodeAsync(t, g.do(req{method: "POST", path: "/definitions/" + kind + "/runs", as: admin}), &run)
+	for path, want := range map[string]int{"/runs": 0, "/runs?kind=" + kind: 1} {
+		var page struct {
+			Runs []runDTO `json:"runs"`
+		}
+		decode(t, g.do(req{method: "GET", path: path, as: admin}), &page)
+		if len(page.Runs) != want || (want == 1 && page.Runs[0].ID != run.ID) {
+			t.Fatalf("%s returned unexpected runs %v", path, page.Runs)
+		}
+	}
+	if rec := g.do(cancelOf(run.ID, session("bruce", scopeManage, scopeView))); rec.Code != http.StatusForbidden {
+		t.Fatalf("ordinary manager cancel = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := g.do(cancelOf(run.ID, admin)); rec.Code != http.StatusOK {
+		t.Fatalf("admin cancel = %d: %s", rec.Code, rec.Body)
+	}
+}
