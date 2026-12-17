@@ -103,6 +103,7 @@ func serializeBookForIndex(book *Book) ([]byte, error) {
 // - author_tombstone:<old_id>        -> canonical_id (merged author redirect)
 
 type PebbleStore struct {
+	scanPendingMu sync.Mutex // serializes pending folder transitions
 	// db is the only handle to the engine. Every access through it holds a
 	// lease that Close waits for before closing the engine (pebble_gate.go).
 	db *GatedDB
