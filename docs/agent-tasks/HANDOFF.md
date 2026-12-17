@@ -135,7 +135,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 4 | [x] Nightly automatic stale-candidate refetch + lift the 200-book metadata-upgrade cap | [metadata-refresh/TASK-01](metadata-refresh/TASK-01-nightly-stale-refetch-and-upgrade-cap.md) | Has a do-not-edit file list |
 | 5a | [x] Library scan split: pending-files store | [library-scan-split/TASK-01](library-scan-split/TASK-01-pending-store.md) | Read [README](library-scan-split/README.md) first (design, 12 known holes). No deps |
 | 5b | [x] Library scan split: deep-process kind | [library-scan-split/TASK-02](library-scan-split/TASK-02-deep-process-kind.md) | Needs 5a merged |
-| 5c | Library scan split: fast scan | [library-scan-split/TASK-03](library-scan-split/TASK-03-fast-scan.md) | Needs 5a + 5b merged |
+| 5c | [x] Library scan split: fast scan | [library-scan-split/TASK-03](library-scan-split/TASK-03-fast-scan.md) | Needs 5a + 5b merged |
 | 5d | Library scan split: pending list in the Library page (P2) | [library-scan-split/TASK-04](library-scan-split/TASK-04-library-pending-ui.md) | Needs 5a; can run beside 5b/5c |
 | 6a | Save-first apply: a real "needs write-back" flag | [save-first-apply/TASK-01](save-first-apply/TASK-01-writeback-flag.md) | Read [README](save-first-apply/README.md) first. No deps; parallel with 6c |
 | 6b | Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
