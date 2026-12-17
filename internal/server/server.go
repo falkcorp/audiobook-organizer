@@ -214,6 +214,7 @@ type Server struct {
 	workService            *work.WorkService
 	authorSeriesService    *audiobookspkg.AuthorSeriesService
 	importService          *importer.ImportService
+	pendingBatchSize       func() int
 	scanService            *scanner.ScanService
 	organizeService        *OrganizeService
 	metadataFetchService   *metafetch.Service

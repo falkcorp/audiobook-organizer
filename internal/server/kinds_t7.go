@@ -982,6 +982,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.catalogHarvestNative(deps, sched),
 		s.libraryScanNative(deps, sched),
 		s.libraryScanFullNative(deps, sched),
+		s.scanProcessNative(deps, sched),
 		s.libraryImportNative(deps, sched),
 		s.libraryOrganizeNative(deps, sched),
 		s.libraryTranscodeNative(deps, sched),

@@ -182,6 +182,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.library.purge-soft-deleted", Need: floorScan},
 	{Kind: "books.library.scan", None: reasonStartCarriesScan},
 	{Kind: "books.library.scan-full", None: reasonStartCarriesScan},
+	{Kind: "books.library.scan-process", None: reasonNoHEADStart},
 	{Kind: "books.library.size-refresh", None: reasonSettingsRoute},
 	{Kind: "books.library.transcode", Need: floorScan},
 	{Kind: "books.maintenance.activity-filter-index-backfill", None: reasonScheduledResidueBooks},

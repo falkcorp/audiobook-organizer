@@ -42,6 +42,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	if err != nil {
 		return taskListInputs{}, fmt.Errorf("books: %w", err)
 	}
+	srv.SetPendingBatchSize((ScheduleDeps{Config: deps.Config}).intAt("modules.books.scan.pending_batch_size"))
 	hooks := srv.ScheduleHooks()
 	in := taskListInputs{
 		Schedules: NewSchedules(ScheduleDeps{
@@ -50,6 +51,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 			HasDedupPlugin:            hooks.HasDedupPlugin,
 			HasActivitySvc:            hooks.HasActivitySvc,
 			HasMetadataFetchSvc:       hooks.HasMetadataFetchSvc,
+			ScanPending:               srv.HasPendingScans,
 			IdentificationPending:     hooks.IdentificationPending,
 			CollectionsRefreshPending: hooks.CollectionsRefreshPending,
 			BootStart:                 hooks.BootStart,
