@@ -30,7 +30,10 @@ import (
 // that are not columns of the book row.
 func bookFieldSkip(f reflect.StructField) bool {
 	switch f.Name {
-	case "ID", "CreatedAt", "UpdatedAt":
+	// MetadataUpdatedAt and LastWrittenAt are the write-back bookkeeping pair
+	// (MarkTagChanges, SetLastWrittenAt): they move with an edit or a file
+	// write, they are not edits themselves, and undoing one would be meaningless.
+	case "ID", "CreatedAt", "UpdatedAt", "MetadataUpdatedAt", "LastWrittenAt":
 		return true
 	}
 	return f.Tag.Get("db") == "-" || !f.IsExported()
