@@ -4,6 +4,7 @@
 package server
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -67,11 +68,29 @@ func TestLibraryScanKinds_UseScanSubjects(t *testing.T) {
 			continue
 		}
 		got, err := c.Subjects(nil)
-		if err != nil || len(got) != 1 || got[0] != tasks.Res("books", string(ops.ResLibraryScan)) {
-			t.Errorf("%s: Subjects = %v, %v; want only books/library_scan", def.Kind(), got, err)
+		want := 2
+		if def.Kind() == "books.library.folder-auto-scan" {
+			want = 1
+		}
+		if err != nil || len(got) != want || got[0] != tasks.Res("books", string(ops.ResLibraryScan)) || (want == 2 && got[1] != tasks.Res("books", string(ops.ResScanPending))) {
+			t.Errorf("%s: Subjects = %v, %v; want scan and discovery claims", def.Kind(), got, err)
 		}
 		if !tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(ops.ResLibraryScan))) {
 			t.Errorf("%s: Effects.Writes does not declare library_scan; the executor would refuse the run", def.Kind())
 		}
+	}
+}
+
+func TestLibraryScanEnqueuesEveryFolder(t *testing.T) {
+	var got []string
+	err := enqueueScanFolders([]string{"a", "b", "c", "d", "e"}, 2, func(p processParams) error {
+		if len(p.IDs) > 2 {
+			t.Fatal("batch too large")
+		}
+		got = append(got, p.IDs...)
+		return nil
+	})
+	if err != nil || !slices.Equal(got, []string{"a", "b", "c", "d", "e"}) {
+		t.Fatalf("got %v err %v", got, err)
 	}
 }

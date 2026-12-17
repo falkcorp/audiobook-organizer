@@ -159,6 +159,14 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 			out["files_failed"] = n
 			out["files_failed_sample"] = sample
 		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }}
+		// A full sweep marks even cache hits changed. Force the deep
+		// pipeline to honor that decision instead of skipping those files.
+		for _, row := range batch.Rows {
+			if row.FullSweep {
+				req.ForceUpdate = new(true)
+				break
+			}
+		}
 		return s.scanService.ProcessPending(ctx, req, log, batch)
 	})
 	out["folders_done"], out["folders_released"], out["folders_failed"], out["files"] = state.Done, state.Released, state.Failed, state.Files
