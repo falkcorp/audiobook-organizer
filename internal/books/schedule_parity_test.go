@@ -641,16 +641,20 @@ func headLines(recs []headRecord) []string {
 
 // ---- core's side ----
 
+// The frozen scheduler predates stale refetch. Keep native-only timers
+// out of both sides of the comparison, but in the declaration tests below.
+func legacyScheduledKinds() []tasks.Kind {
+	return slices.DeleteFunc(slices.Clone(ScheduledKinds()), func(k tasks.Kind) bool {
+		return k == "books.metadata.stale-refetch"
+	})
+}
+
 // stubDefs is one stub definition per scheduled kind with NewSchedules'
 // schedule over deps.
 func stubDefs(deps ScheduleDeps) []tasks.Definition {
 	sched := NewSchedules(deps)
 	var defs []tasks.Definition
-	for _, k := range ScheduledKinds() {
-		// The frozen legacy scheduler predates this native-only timer.
-		if k == "books.metadata.stale-refetch" {
-			continue
-		}
+	for _, k := range legacyScheduledKinds() {
 		defs = append(defs, tasks.Task(k, tasks.TaskSpec[struct{}, struct{}]{
 			Title: string(k), Effects: tasks.ReadOnly(), Resume: tasks.ResumeDrop,
 			Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:run")}, Schedule: sched(k),
@@ -785,7 +789,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		AwaitingDecision: func(tasks.Kind) (bool, error) { return false, nil },
 	}
 	defs := stubDefs(deps)
-	finish := slices.Clone(ScheduledKinds())
+	finish := legacyScheduledKinds()
 	finish = append(finish, tasks.WindowKind("nightly"))
 
 	res := parityResult{headParams: map[tasks.Kind][]json.RawMessage{}, known: map[string]int{}, headTasks: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
@@ -856,7 +860,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		byStep[i] = append(byStep[i], e)
 	}
 	declared := map[tasks.Kind]bool{}
-	for _, k := range ScheduledKinds() {
+	for _, k := range legacyScheduledKinds() {
 		declared[k] = true
 	}
 	// rephase is difference (l): the kinds whose interval core re-anchored at
@@ -1229,7 +1233,7 @@ func TestScheduleParity_AllDefinitions(t *testing.T) {
 		}
 	}
 	never := map[tasks.Kind]bool{"books.dedup.series-normalize": true, "books.acoustid.lookup-online": true}
-	for _, k := range ScheduledKinds() {
+	for _, k := range legacyScheduledKinds() {
 		if never[k] {
 			if coreFired[k] {
 				t.Errorf("core started %s", k)
