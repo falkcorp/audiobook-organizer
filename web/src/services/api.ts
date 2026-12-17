@@ -8921,3 +8921,42 @@ export async function getRepairApplyResult(opId: string): Promise<RepairApplyRes
   }
   return r as RepairApplyResult;
 }
+
+export interface PendingFolder {
+ id:string;
+ title:string;
+ author:string;
+ folder:string;
+ file_count:number;
+ total_bytes:number;
+ first_seen:string;
+ state:'pending'|'processing'|'failed';
+ attempts:number;
+ last_error:string;
+}
+
+export interface PendingPage {
+ total:number;
+ total_files:number;
+ next:string;
+ items:PendingFolder[];
+}
+
+export async function listPendingScans(after='',limit=50,signal?:AbortSignal):Promise<PendingPage>{
+ const query=new URLSearchParams({after,limit:String(limit)});
+ const response=await apiFetch(`${API_BASE}/library/pending?${query}`,{signal});
+ if(!response.ok)throw new Error('Could not load pending folders.');
+ return response.json();
+}
+
+export async function retryPendingScan(id: string): Promise<void> {
+  const response = await apiFetch(`${API_BASE}/library/pending/${encodeURIComponent(id)}/retry`, {
+    method: 'POST',
+  });
+  if (!response.ok)
+    throw new Error(
+      response.status === 409
+        ? 'This folder is no longer failed.'
+        : 'Could not start the scan. Refresh to check its status.'
+    );
+}
