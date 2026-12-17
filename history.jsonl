@@ -29,3 +29,4 @@
 {"channel": "bleeding-edge", "tag": "v0.235.7", "commit": "69f5ca1288475b370d184f4fe3e8ff6541696c86", "at": "2026-12-17T03:11:39+00:00"}
 {"channel": "bleeding-edge", "tag": "v0.235.8", "commit": "3c1d944f4a33ecf1a58c5b4323b988ea0e186046", "at": "2026-12-17T03:25:19+00:00"}
 {"channel": "bleeding-edge", "tag": "v0.235.9", "commit": "ce4060c04ea6d270b3d36a0006792279088d1faa", "at": "2026-12-17T16:48:40+00:00"}
+{"channel": "bleeding-edge", "tag": "v0.235.10", "commit": "40da6a7206084fb39b22706c2c0e302fd31ddaf5", "at": "2026-12-17T17:09:58+00:00"}
