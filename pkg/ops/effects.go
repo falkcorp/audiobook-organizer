@@ -122,6 +122,8 @@ const (
 	// and never hold unrelated jobs in the queue (internal/server
 	// libraryScanSubjects). No store method stamps it.
 	ResLibraryScan Resource = "library_scan"
+	// ResScanPending holds folder claims separate from catalog book writes.
+	ResScanPending Resource = "scan_pending"
 	// ResMetafetchBackfill is the per-book metafetch backfills' claim on
 	// themselves, not a table: the one ref books.metafetch.asin-backfill,
 	// description-backfill, genre-backfill and explicit-backfill put in their
@@ -169,6 +171,7 @@ func Resources() []Resource {
 		ResAuthCredentials,
 		ResAuthSessions,
 		ResLibraryScan,
+		ResScanPending,
 		ResMetafetchBackfill,
 	}
 }

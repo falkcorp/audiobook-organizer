@@ -32,6 +32,7 @@ var _ FileHashHolderLookup = (*PebbleStore)(nil)
 
 // MockStore is a simple mock implementation for testing services
 type MockStore struct {
+	ScanPendingStore
 	// BooksByFileHashFunc backs BooksByFileHash (the FileHashHolderLookup
 	// capability, not a Store method). Unset, BooksByFileHash answers with what
 	// GetBookByFileHash answers, as a one-element list, so a test that stubs

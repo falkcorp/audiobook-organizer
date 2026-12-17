@@ -5517,6 +5517,80 @@ func (_c *MockStore_ClaimBookFilePathKey_Call) RunAndReturn(run func(bookID stri
 	return _c
 }
 
+// ClaimScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) ClaimScanPending(context1 context.Context, strings []string, s string) ([]store.ScanPending, error) {
+	ret := _mock.Called(context1, strings, s)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ClaimScanPending")
+	}
+
+	var r0 []store.ScanPending
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string, string) ([]store.ScanPending, error)); ok {
+		return returnFunc(context1, strings, s)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string, string) []store.ScanPending); ok {
+		r0 = returnFunc(context1, strings, s)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.ScanPending)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string, string) error); ok {
+		r1 = returnFunc(context1, strings, s)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_ClaimScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ClaimScanPending'
+type MockStore_ClaimScanPending_Call struct {
+	*mock.Call
+}
+
+// ClaimScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - strings []string
+//   - s string
+func (_e *MockStore_Expecter) ClaimScanPending(context1 any, strings any, s any) *MockStore_ClaimScanPending_Call {
+	return &MockStore_ClaimScanPending_Call{Call: _e.mock.On("ClaimScanPending", context1, strings, s)}
+}
+
+func (_c *MockStore_ClaimScanPending_Call) Run(run func(context1 context.Context, strings []string, s string)) *MockStore_ClaimScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ClaimScanPending_Call) Return(scanPendings []store.ScanPending, err error) *MockStore_ClaimScanPending_Call {
+	_c.Call.Return(scanPendings, err)
+	return _c
+}
+
+func (_c *MockStore_ClaimScanPending_Call) RunAndReturn(run func(context1 context.Context, strings []string, s string) ([]store.ScanPending, error)) *MockStore_ClaimScanPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ClearBatchBucket provides a mock function for the type MockStore
 func (_mock *MockStore) ClearBatchBucket(opType string, subs []store.OpSubject) error {
 	ret := _mock.Called(opType, subs)
@@ -6345,6 +6419,72 @@ func (_c *MockStore_CountRunningByPluginV2_Call) Return(n int, err error) *MockS
 }
 
 func (_c *MockStore_CountRunningByPluginV2_Call) RunAndReturn(run func(plugin string) (int, error)) *MockStore_CountRunningByPluginV2_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) CountScanPending(context1 context.Context) (int, int, error) {
+	ret := _mock.Called(context1)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountScanPending")
+	}
+
+	var r0 int
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (int, int, error)); ok {
+		return returnFunc(context1)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) int); ok {
+		r0 = returnFunc(context1)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) int); ok {
+		r1 = returnFunc(context1)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context) error); ok {
+		r2 = returnFunc(context1)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockStore_CountScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountScanPending'
+type MockStore_CountScanPending_Call struct {
+	*mock.Call
+}
+
+// CountScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+func (_e *MockStore_Expecter) CountScanPending(context1 any) *MockStore_CountScanPending_Call {
+	return &MockStore_CountScanPending_Call{Call: _e.mock.On("CountScanPending", context1)}
+}
+
+func (_c *MockStore_CountScanPending_Call) Run(run func(context1 context.Context)) *MockStore_CountScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_CountScanPending_Call) Return(n int, n1 int, err error) *MockStore_CountScanPending_Call {
+	_c.Call.Return(n, n1, err)
+	return _c
+}
+
+func (_c *MockStore_CountScanPending_Call) RunAndReturn(run func(context1 context.Context) (int, int, error)) *MockStore_CountScanPending_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9545,6 +9685,63 @@ func (_c *MockStore_DeleteRole_Call) Return(err error) *MockStore_DeleteRole_Cal
 }
 
 func (_c *MockStore_DeleteRole_Call) RunAndReturn(run func(id string) error) *MockStore_DeleteRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) DeleteScanPending(context1 context.Context, s string) error {
+	ret := _mock.Called(context1, s)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteScanPending")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(context1, s)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_DeleteScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteScanPending'
+type MockStore_DeleteScanPending_Call struct {
+	*mock.Call
+}
+
+// DeleteScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+func (_e *MockStore_Expecter) DeleteScanPending(context1 any, s any) *MockStore_DeleteScanPending_Call {
+	return &MockStore_DeleteScanPending_Call{Call: _e.mock.On("DeleteScanPending", context1, s)}
+}
+
+func (_c *MockStore_DeleteScanPending_Call) Run(run func(context1 context.Context, s string)) *MockStore_DeleteScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_DeleteScanPending_Call) Return(err error) *MockStore_DeleteScanPending_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_DeleteScanPending_Call) RunAndReturn(run func(context1 context.Context, s string) error) *MockStore_DeleteScanPending_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -19249,6 +19446,74 @@ func (_c *MockStore_GetScanFailCount_Call) RunAndReturn(run func(pathHash string
 	return _c
 }
 
+// GetScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) GetScanPending(context1 context.Context, s string) (*store.ScanPending, error) {
+	ret := _mock.Called(context1, s)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetScanPending")
+	}
+
+	var r0 *store.ScanPending
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (*store.ScanPending, error)); ok {
+		return returnFunc(context1, s)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) *store.ScanPending); ok {
+		r0 = returnFunc(context1, s)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*store.ScanPending)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(context1, s)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_GetScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetScanPending'
+type MockStore_GetScanPending_Call struct {
+	*mock.Call
+}
+
+// GetScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+func (_e *MockStore_Expecter) GetScanPending(context1 any, s any) *MockStore_GetScanPending_Call {
+	return &MockStore_GetScanPending_Call{Call: _e.mock.On("GetScanPending", context1, s)}
+}
+
+func (_c *MockStore_GetScanPending_Call) Run(run func(context1 context.Context, s string)) *MockStore_GetScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_GetScanPending_Call) Return(scanPending *store.ScanPending, err error) *MockStore_GetScanPending_Call {
+	_c.Call.Return(scanPending, err)
+	return _c
+}
+
+func (_c *MockStore_GetScanPending_Call) RunAndReturn(run func(context1 context.Context, s string) (*store.ScanPending, error)) *MockStore_GetScanPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSeriesByID provides a mock function for the type MockStore
 func (_mock *MockStore) GetSeriesByID(id int) (*store.Series, error) {
 	ret := _mock.Called(id)
@@ -22839,6 +23104,86 @@ func (_c *MockStore_ListRoles_Call) RunAndReturn(run func() ([]store.Role, error
 	return _c
 }
 
+// ListScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) ListScanPending(context1 context.Context, s string, s1 string, n int) ([]store.ScanPending, error) {
+	ret := _mock.Called(context1, s, s1, n)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListScanPending")
+	}
+
+	var r0 []store.ScanPending
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, int) ([]store.ScanPending, error)); ok {
+		return returnFunc(context1, s, s1, n)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string, int) []store.ScanPending); ok {
+		r0 = returnFunc(context1, s, s1, n)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.ScanPending)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string, int) error); ok {
+		r1 = returnFunc(context1, s, s1, n)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_ListScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListScanPending'
+type MockStore_ListScanPending_Call struct {
+	*mock.Call
+}
+
+// ListScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+//   - s1 string
+//   - n int
+func (_e *MockStore_Expecter) ListScanPending(context1 any, s any, s1 any, n any) *MockStore_ListScanPending_Call {
+	return &MockStore_ListScanPending_Call{Call: _e.mock.On("ListScanPending", context1, s, s1, n)}
+}
+
+func (_c *MockStore_ListScanPending_Call) Run(run func(context1 context.Context, s string, s1 string, n int)) *MockStore_ListScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ListScanPending_Call) Return(scanPendings []store.ScanPending, err error) *MockStore_ListScanPending_Call {
+	_c.Call.Return(scanPendings, err)
+	return _c
+}
+
+func (_c *MockStore_ListScanPending_Call) RunAndReturn(run func(context1 context.Context, s string, s1 string, n int) ([]store.ScanPending, error)) *MockStore_ListScanPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ListSoftDeletedBooks provides a mock function for the type MockStore
 func (_mock *MockStore) ListSoftDeletedBooks(limit int, offset int, olderThan *time.Time) ([]store.Book, error) {
 	ret := _mock.Called(limit, offset, olderThan)
@@ -25558,6 +25903,63 @@ func (_c *MockStore_ReassignExternalIDs_Call) RunAndReturn(run func(oldBookID st
 	return _c
 }
 
+// ReclaimStaleScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) ReclaimStaleScanPending(context1 context.Context, fn func(string) bool) error {
+	ret := _mock.Called(context1, fn)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReclaimStaleScanPending")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, func(string) bool) error); ok {
+		r0 = returnFunc(context1, fn)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_ReclaimStaleScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReclaimStaleScanPending'
+type MockStore_ReclaimStaleScanPending_Call struct {
+	*mock.Call
+}
+
+// ReclaimStaleScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - fn func(string) bool
+func (_e *MockStore_Expecter) ReclaimStaleScanPending(context1 any, fn any) *MockStore_ReclaimStaleScanPending_Call {
+	return &MockStore_ReclaimStaleScanPending_Call{Call: _e.mock.On("ReclaimStaleScanPending", context1, fn)}
+}
+
+func (_c *MockStore_ReclaimStaleScanPending_Call) Run(run func(context1 context.Context, fn func(string) bool)) *MockStore_ReclaimStaleScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 func(string) bool
+		if args[1] != nil {
+			arg1 = args[1].(func(string) bool)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ReclaimStaleScanPending_Call) Return(err error) *MockStore_ReclaimStaleScanPending_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_ReclaimStaleScanPending_Call) RunAndReturn(run func(context1 context.Context, fn func(string) bool) error) *MockStore_ReclaimStaleScanPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RecomputeBookAggregates provides a mock function for the type MockStore
 func (_mock *MockStore) RecomputeBookAggregates(bookID string) error {
 	ret := _mock.Called(bookID)
@@ -25827,6 +26229,69 @@ func (_c *MockStore_RecordPathChange_Call) Return(err error) *MockStore_RecordPa
 }
 
 func (_c *MockStore_RecordPathChange_Call) RunAndReturn(run func(change *store.BookPathChange) error) *MockStore_RecordPathChange_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ReleaseScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) ReleaseScanPending(context1 context.Context, s string, err error) error {
+	ret := _mock.Called(context1, s, err)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReleaseScanPending")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, error) error); ok {
+		r0 = returnFunc(context1, s, err)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_ReleaseScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReleaseScanPending'
+type MockStore_ReleaseScanPending_Call struct {
+	*mock.Call
+}
+
+// ReleaseScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+//   - err error
+func (_e *MockStore_Expecter) ReleaseScanPending(context1 any, s any, err any) *MockStore_ReleaseScanPending_Call {
+	return &MockStore_ReleaseScanPending_Call{Call: _e.mock.On("ReleaseScanPending", context1, s, err)}
+}
+
+func (_c *MockStore_ReleaseScanPending_Call) Run(run func(context1 context.Context, s string, err error)) *MockStore_ReleaseScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 error
+		if args[2] != nil {
+			arg2 = args[2].(error)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ReleaseScanPending_Call) Return(err1 error) *MockStore_ReleaseScanPending_Call {
+	_c.Call.Return(err1)
+	return _c
+}
+
+func (_c *MockStore_ReleaseScanPending_Call) RunAndReturn(run func(context1 context.Context, s string, err error) error) *MockStore_ReleaseScanPending_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -30387,6 +30852,63 @@ func (_c *MockStore_UpsertReviewItem_Call) Return(reviewItem store.ReviewItem, e
 }
 
 func (_c *MockStore_UpsertReviewItem_Call) RunAndReturn(run func(item store.ReviewItem) (store.ReviewItem, error)) *MockStore_UpsertReviewItem_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpsertScanPending provides a mock function for the type MockStore
+func (_mock *MockStore) UpsertScanPending(context1 context.Context, scanPending store.ScanPending) error {
+	ret := _mock.Called(context1, scanPending)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpsertScanPending")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, store.ScanPending) error); ok {
+		r0 = returnFunc(context1, scanPending)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_UpsertScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpsertScanPending'
+type MockStore_UpsertScanPending_Call struct {
+	*mock.Call
+}
+
+// UpsertScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - scanPending store.ScanPending
+func (_e *MockStore_Expecter) UpsertScanPending(context1 any, scanPending any) *MockStore_UpsertScanPending_Call {
+	return &MockStore_UpsertScanPending_Call{Call: _e.mock.On("UpsertScanPending", context1, scanPending)}
+}
+
+func (_c *MockStore_UpsertScanPending_Call) Run(run func(context1 context.Context, scanPending store.ScanPending)) *MockStore_UpsertScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 store.ScanPending
+		if args[1] != nil {
+			arg1 = args[1].(store.ScanPending)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_UpsertScanPending_Call) Return(err error) *MockStore_UpsertScanPending_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_UpsertScanPending_Call) RunAndReturn(run func(context1 context.Context, scanPending store.ScanPending) error) *MockStore_UpsertScanPending_Call {
 	_c.Call.Return(run)
 	return _c
 }

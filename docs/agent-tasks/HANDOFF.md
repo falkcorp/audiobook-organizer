@@ -133,7 +133,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 2 | [x] Auto-organize fails every run | [prod-log-fixes-2026-12/TASK-03](prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md) | |
 | 3 | [x] Activity op lookup logged as failure when the request is canceled | [prod-log-fixes-2026-12/TASK-02](prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md) | |
 | 4 | Nightly automatic stale-candidate refetch + lift the 200-book metadata-upgrade cap | [metadata-refresh/TASK-01](metadata-refresh/TASK-01-nightly-stale-refetch-and-upgrade-cap.md) | Has a do-not-edit file list |
-| 5a | Library scan split: pending-files store | [library-scan-split/TASK-01](library-scan-split/TASK-01-pending-store.md) | Read [README](library-scan-split/README.md) first (design, 12 known holes). No deps |
+| 5a | [x] Library scan split: pending-files store | [library-scan-split/TASK-01](library-scan-split/TASK-01-pending-store.md) | Read [README](library-scan-split/README.md) first (design, 12 known holes). No deps |
 | 5b | Library scan split: deep-process kind | [library-scan-split/TASK-02](library-scan-split/TASK-02-deep-process-kind.md) | Needs 5a merged |
 | 5c | Library scan split: fast scan | [library-scan-split/TASK-03](library-scan-split/TASK-03-fast-scan.md) | Needs 5a + 5b merged |
 | 5d | Library scan split: pending list in the Library page (P2) | [library-scan-split/TASK-04](library-scan-split/TASK-04-library-pending-ui.md) | Needs 5a; can run beside 5b/5c |
