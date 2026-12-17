@@ -1,0 +1,202 @@
+// file: internal/server/scan_process.go
+// guid: 5f5a0219-1bc5-4fd7-8b26-2b3a11143224
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/tasks"
+)
+
+const scanProcessKind tasks.Kind = "books.library.scan-process"
+
+type processParams struct {
+	IDs []string `json:"ids,omitempty"`
+}
+
+func processKey(raw json.RawMessage) (string, error) {
+	p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+	if err != nil || len(p.IDs) > 0 {
+		return "", err
+	}
+	return "oldest", nil
+}
+
+// The empty coordinator enqueues concrete ids before any scanning. This lets
+// dispatch compute the batch's subjects before its first write. Include the
+// unchanged siblings too, since a new chapter may belong to their book.
+func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
+	p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.IDs) == 0 {
+		return t7Res(ops.ResScanPending), nil
+	}
+	db, ok := s.storeForWiring().(database.ScanPendingStore)
+	if !ok {
+		return nil, errors.New("pending scans unavailable")
+	}
+	var refs []entity.Ref
+	seen := map[string]bool{}
+	for _, id := range p.IDs {
+		if id == "" {
+			return nil, errors.New("empty folder id")
+		}
+		refs = append(refs, tasks.ResID("books", string(ops.ResScanPending), id))
+		row, err := db.GetScanPending(context.Background(), id)
+		if err != nil {
+			return nil, err
+		}
+		if row == nil {
+			continue
+		}
+		entries, err := os.ReadDir(row.Folder)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			files, err := database.BookFileRowsAtPath(s.storeForWiring(), filepath.Join(row.Folder, entry.Name()))
+			if err != nil {
+				return nil, err
+			}
+			for _, file := range files {
+				if file.BookID != "" && !seen[file.BookID] {
+					seen[file.BookID] = true
+					refs = append(refs, tasks.ResID("books", string(ops.ResBooks), file.BookID))
+				}
+			}
+		}
+	}
+	return refs, nil
+}
+
+func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	head := s.libraryScanDef()
+	head.ID = "library.scan-process"
+	head.ConcurrencyKey = head.ID
+	head.DedupeQueuedRuns = false
+	c := t7Common(head, sched)
+	c.Title = "Process pending scan folders"
+	c.Help = "Read tags and process new or changed files in small folder batches."
+	c.Dedupe.Key = processKey
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending)
+	c.Subjects = s.processSubjects
+	c.Yields = true
+	c.Enqueues = []tasks.Kind{scanProcessKind}
+	return tasks.Task(scanProcessKind, tasks.TaskSpec[json.RawMessage, map[string]any]{Common: c, Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
+		if err := t7LiveOnly(rc, scanProcessKind); err != nil {
+			return nil, err
+		}
+		p, err := t7DecodeNative[processParams](scanProcessKind, raw)
+		if err != nil {
+			return nil, err
+		}
+		w, err := t7NewWriter(scanProcessKind, deps, rc)
+		if err != nil {
+			return nil, err
+		}
+		live, ok := w.(*booksT7Writer)
+		if !ok {
+			return nil, errors.New("pending scan writer unavailable")
+		}
+		result := map[string]any{}
+		err = live.gate.Err(rc.Context(), "ProcessPending", live.subject(), func() error { return s.runPending(rc, p, result) })
+		return result, err
+	}})
+}
+
+func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) error {
+	db, ok := s.storeForWiring().(database.ScanPendingStore)
+	if !ok || s.scanService == nil {
+		return errors.New("pending scanner unavailable")
+	}
+	ctx := rc.Context()
+	// This kind owns every claim and has a single exclusive concurrency key.
+	// Reclaim our own interrupted attempt. Preserve unknown or live owners.
+	if err := db.ReclaimStaleScanPending(ctx, func(owner string) bool {
+		if owner == string(rc.RunID()) {
+			return false
+		}
+		if s.taskClient == nil || s.taskClient() == nil {
+			return true
+		}
+		view, e := s.taskClient().Get(ctx, tasks.RunID(owner))
+		return e != nil || !view.State.Terminal()
+	}); err != nil {
+		return err
+	}
+	var state scanner.PendingProgress
+	if _, err := rc.Restore(&state); err != nil {
+		return err
+	}
+	env := t7NativeEnv(rc)
+	log := operations.LoggerFromReporter(env.reporter())
+	err := scanner.DrainPending(ctx, db, string(rc.RunID()), p.IDs, &state, func(folder string) error {
+		env.progress(state.Files, state.Total, fmt.Sprintf("Processed %d of %d new or changed files (folder: %s)", state.Files, state.Total, filepath.Base(folder)))
+		return rc.Checkpoint(state)
+	}, func(batch scanner.PendingBatch) error {
+		req := &scanner.ScanRequest{OnFileFailures: func(n int, sample []scanner.FileFailure) {
+			out["files_failed"] = n
+			out["files_failed_sample"] = sample
+		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }}
+		return s.scanService.ProcessPending(ctx, req, log, batch)
+	})
+	out["folders_done"], out["folders_released"], out["folders_failed"], out["files"] = state.Done, state.Released, state.Failed, state.Files
+	counts := log.ChangeCounters()
+	out["book_create"], out["book_update"] = counts["book_create"], counts["book_update"]
+	if err != nil {
+		return err
+	}
+	// Avoid immediately retrying a still-changing folder in a tight loop.
+	if len(p.IDs) > 0 && state.Done == 0 {
+		return nil
+	}
+	skip := map[string]bool{}
+	for _, id := range p.IDs {
+		skip[id] = true
+	}
+	limit := 200
+	if s.pendingBatchSize != nil {
+		limit = s.pendingBatchSize()
+	}
+	ids, err := scanner.PendingIDs(ctx, db, limit, skip)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids})
+	return err
+}
+
+// SetPendingBatchSize binds the live configuration reader at registration.
+func (s *Server) SetPendingBatchSize(read func() int) { s.pendingBatchSize = read }
+
+// HasPendingScans includes abandoned claims so a crash can be recovered even
+// when no new files have appeared since the last batch.
+func (s *Server) HasPendingScans() (bool, error) {
+	db, ok := s.storeForWiring().(database.ScanPendingStore)
+	if !ok {
+		return false, nil
+	}
+	n, _, err := db.CountScanPending(context.Background())
+	return n > 0, err
+}

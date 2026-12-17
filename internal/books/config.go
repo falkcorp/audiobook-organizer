@@ -420,6 +420,7 @@ type scanSettings struct {
 	AutoScanDebounceSeconds   int      `json:"auto_scan_debounce_seconds"`
 	AutoScanEnabled           bool     `json:"auto_scan_enabled"`
 	CoalesceShatteredSiblings bool     `json:"coalesce_shattered_siblings"`
+	PendingBatchSize          int      `json:"pending_batch_size"`
 	ConcurrentScans           int      `json:"concurrent_scans"`
 	ExcludePatterns           []string `json:"exclude_patterns"`
 	MinBookSizeBytes          int64    `json:"min_book_size_bytes"`
@@ -448,6 +449,7 @@ type schedulerSchedules struct {
 	DedupRefresh             tasks.ScheduleConfig `json:"dedup_refresh"`
 	LabelRefinement          tasks.ScheduleConfig `json:"label_refinement"`
 	LibraryScan              tasks.ScheduleConfig `json:"library_scan"`
+	ScanProcess              tasks.ScheduleConfig `json:"scan_process"`
 	LibraryScanFull          tasks.ScheduleConfig `json:"library_scan_full"`
 	MetadataRefresh          tasks.ScheduleConfig `json:"metadata_refresh"`
 	MetadataUpgrade          tasks.ScheduleConfig `json:"metadata_upgrade"`
@@ -899,6 +901,7 @@ func scanDefaults() scanSettings {
 		AutoScanDebounceSeconds:   30,
 		AutoScanEnabled:           false,
 		CoalesceShatteredSiblings: false,
+		PendingBatchSize:          200,
 		ConcurrentScans:           max(runtime.NumCPU(), 4),
 		ExcludePatterns:           []string{},
 		MinBookSizeBytes:          0,
@@ -926,6 +929,7 @@ func schedulerDefaults() schedulerSettings {
 			DedupRefresh:             nightly("dedup_refresh", tasks.ScheduleConfig{Enabled: false, Every: dur(6 * time.Hour)}),
 			LabelRefinement:          tasks.ScheduleConfig{Enabled: false, Every: dur(168 * time.Hour)},
 			LibraryScan:              nightly("library_scan", tasks.ScheduleConfig{Enabled: true, Every: dur(6 * time.Hour)}),
+			ScanProcess:              tasks.ScheduleConfig{Enabled: true, Every: dur(15 * time.Minute)},
 			LibraryScanFull:          tasks.ScheduleConfig{Enabled: true, Every: dur(168 * time.Hour)},
 			MetadataRefresh:          tasks.ScheduleConfig{Enabled: false},
 			MetadataUpgrade:          tasks.ScheduleConfig{Enabled: false},

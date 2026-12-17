@@ -193,7 +193,7 @@ func TestT7ServerKinds_MatchHEADDefs(t *testing.T) {
 	}
 	for _, d := range defs {
 		k := d.Kind()
-		if k == t7ScanFullKind || k == operationRevertKind || k == staleRefetchKind {
+		if k == t7ScanFullKind || k == operationRevertKind || k == staleRefetchKind || k == scanProcessKind {
 			continue // core-only kinds with no HEAD def (scan-full: TestT7ServerKinds_ScanFullBesideScan; revert: operation_revert_on_core_test.go)
 		}
 		require.True(t, wantKinds[k], "native kind %s has no row in t7ServerRows", k)

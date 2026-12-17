@@ -50,6 +50,7 @@ type ScheduleDeps struct {
 	// IdentificationPending reports whether the identification dirty set
 	// holds a book (HEAD's identDirtySetNonEmpty: true when the store has no
 	// dirty pager). nil is "pending".
+	ScanPending           func() (bool, error)
 	IdentificationPending func() (bool, error)
 	// CollectionsRefreshPending reports whether a relative-date dynamic
 	// collection exists and the search index is open. nil is "pending", as
@@ -144,6 +145,10 @@ var scheduleDecls = []scheduleDecl{
 			return s.IntervalWhen(periodic).
 				OnStartWhen(sos).
 				WindowWhen(func() bool { return maint() && (periodic() || sos()) })
+		}},
+	{task: "scan_process", kind: "books.library.scan-process", key: "scan_process", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
 		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
 	{task: "library_organize", kind: "books.library.organize", key: "library_organize", mode: modeLive,

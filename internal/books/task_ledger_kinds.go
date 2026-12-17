@@ -91,6 +91,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.library.purge-soft-deleted",
 	"books.library.scan",
 	"books.library.scan-full",
+	"books.library.scan-process",
 	"books.library.size-refresh",
 	"books.library.transcode",
 	"books.maintenance.activity-filter-index-backfill",
