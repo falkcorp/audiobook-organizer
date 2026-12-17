@@ -3423,10 +3423,7 @@ type ConfigPatch<T> = {
 
 /** What a page may change: the plain settings (a section by the keys in it that change), and the secrets by name. */
 export type ConfigUpdate = ConfigPatch<
-  Omit<
-    Config,
-    'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens'
-  >
+  Omit<Config, 'env_locked' | 'setting_locks' | 'secret_status' | 'naming_pattern_tokens'>
 > &
   SecretWrites;
 
@@ -8923,30 +8920,51 @@ export async function getRepairApplyResult(opId: string): Promise<RepairApplyRes
 }
 
 export interface PendingFolder {
- id:string;
- title:string;
- author:string;
- folder:string;
- file_count:number;
- total_bytes:number;
- first_seen:string;
- state:'pending'|'processing'|'failed';
- attempts:number;
- last_error:string;
+  id: string;
+  title: string;
+  author: string;
+  folder: string;
+  file_count: number;
+  total_bytes: number;
+  first_seen: string;
+  state: 'pending' | 'processing' | 'failed';
+  attempts: number;
+  last_error: string;
 }
 
 export interface PendingPage {
- total:number;
- total_files:number;
- next:string;
- items:PendingFolder[];
+  total: number;
+  total_files: number;
+  next: string;
+  items: PendingFolder[];
 }
 
-export async function listPendingScans(after='',limit=50,signal?:AbortSignal):Promise<PendingPage>{
- const query=new URLSearchParams({after,limit:String(limit)});
- const response=await apiFetch(`${API_BASE}/library/pending?${query}`,{signal});
- if(!response.ok)throw new Error('Could not load pending folders.');
- return response.json();
+export async function listPendingScans(
+  after = '',
+  limit = 50,
+  signal?: AbortSignal
+): Promise<PendingPage> {
+  const query = new URLSearchParams({ after, limit: String(limit) });
+  const response = await apiFetch(`${API_BASE}/library/pending?${query}`, { signal });
+  if (!response.ok) throw new Error('Could not load pending folders.');
+  // The chip renders on every Library visit, so a body that is not a pending
+  // page (a proxy error page, an older server) must fail here as a load error
+  // rather than crash the Library page on a missing count.
+  const page = (await response.json()) as Partial<PendingPage> | null;
+  if (
+    !page ||
+    typeof page.total !== 'number' ||
+    typeof page.total_files !== 'number' ||
+    !Array.isArray(page.items)
+  ) {
+    throw new Error('Could not load pending folders.');
+  }
+  return {
+    total: page.total,
+    total_files: page.total_files,
+    next: page.next ?? '',
+    items: page.items,
+  };
 }
 
 export async function retryPendingScan(id: string): Promise<void> {
