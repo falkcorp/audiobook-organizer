@@ -291,7 +291,7 @@ func registerTaskLists(r *module.Registrar, srv *server.Server, extra ...tasks.D
 	if defs, err = withRouteArms(defs); err != nil {
 		return err
 	}
-	r.Tasks(append(withHEADNotify(defs), extra...)...)
+	r.Tasks(withHEADNotify(append(defs, extra...))...)
 	return nil
 }
 

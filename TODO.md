@@ -41,7 +41,7 @@ into one of the curated sections below, is a normal direct edit.
       whether the cancel succeeded or failed, and update the job's row in the
       drop-down.
 
-- [ ] **JOB-LOGS-NOTICES-AUDIT** (owner, 2026-12-16) Jobs in the bell and Activity list
+- [x] **JOB-LOGS-NOTICES-AUDIT** (owner, 2026-12-16) Jobs in the bell and Activity list
       with no log lines and no completion notice (`memdb.build`; `core.outbox.relay` was
       the first and is now hidden as a Background kind). Audit every kind, give every
       user job progress logs and a success/failure notice, add an archtest. Task file:

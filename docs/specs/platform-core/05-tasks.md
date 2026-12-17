@@ -1320,6 +1320,13 @@ type Executor interface {
 | `GET /pause`, `POST /pause`, `POST /unpause` | `GET\|POST /api/v1/operations/pause`, `POST /api/v1/operations/resume` | `core:tasks.view` (GET) / `core:tasks.manage` |
 | (no tasks route: events) | `GET /api/v3/ops/events`, `GET /api/v1/operations/events` | not routes of `/api/core/v1/tasks` (FE2-18): the bus topics `core.task.run-changed.v1` and `core.task.log-appended.v1` are streamed by the one realtime endpoint `/api/core/v1/events` ([05-events](05-events.md) 5E.3.2, [05-realtime](05-realtime.md)); topic permission `AnyAuthenticated`, per-envelope visibility = the definition's `View` (COR-20), payload through `RedactRunView` |
 
+**Restarting the outbox relay.** Background runs are hidden from ordinary lists,
+counts and timelines. Use `GET /api/core/v1/tasks/runs?kind=core.outbox.relay`
+to find the active run. With the usual cancellation permissions and
+`core:system.manage`, send `POST /api/core/v1/tasks/runs/{id}/cancel` for its ID.
+The relay's one-minute schedule starts a replacement on the next eligible tick.
+Repeat the filtered lookup to verify the new run ID.
+
 **The flip deletes HEAD's run routes and moves their callers in the same PR (D10).** The F5 flip PR
 (5T.8.2) deletes every HEAD route the table names, together with the engine behind them, and in that PR
 moves the SPA's Activity page, `useOperationsStore` and MaintenanceTab to the native routes ([07](07-ui-shell.md);

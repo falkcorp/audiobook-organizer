@@ -33,6 +33,8 @@ func TestTasksRegister_TheBellMatchesHEAD(t *testing.T) {
 	for _, d := range defs {
 		require.Empty(t, tasks.Problems(d), "%s", d.Kind())
 		n := tasks.CommonOf(d).Notify
+		require.NotZero(t, n, "%s has no explicit notification policy", d.Kind())
+		t.Logf("| %s | %v | %s |", d.Kind(), d.Shape(), n)
 		want := tasks.NotifyAlert
 		if slices.Contains(headQuietKinds, d.Kind()) {
 			want = tasks.NotifyActivity
