@@ -28,6 +28,7 @@ import {
 } from '../hooks/useLibraryFilters';
 import { scopeColumnSorts } from '../config/columnDefinitions';
 import { FilterTagBar } from '@mediacore/ui-kit';
+import { PendingScanList } from '../components/library/PendingScanList';
 import {
   useLibraryQuery,
   buildLibraryListOptions,
@@ -2505,6 +2506,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         onStorageDrawerClose={() => setStorageDrawerOpen(false)}
         navigate={navigate}
       />
+      <PendingScanList />
       {/* The series_id filter (book-detail series link) has no control in the
           filter drawer, so it gets its own removable chip. Removing it clears
           only series_id; the URL-write effect then drops the param. */}
