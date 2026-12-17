@@ -1520,6 +1520,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.maintenance.transcode-temp-cleanup",
 	"books.maintenance.trash-cleanup",
 	"books.metadata.candidate-fetch",
+	"books.metadata.stale-refetch",
 	"books.metafetch.asin-backfill",
 	"books.reconcile.scan",
 	"books.scheduler.metadata-upgrade",
@@ -1674,4 +1675,15 @@ func kindDeclarations(t *testing.T, root string, dirs ...string) map[tasks.Kind]
 		}
 	}
 	return out
+}
+
+func TestStaleRefetchNightlyOnly(t *testing.T) {
+	cfg := schedulerDefaults().Schedules.StaleRefetch
+	if !cfg.Enabled || cfg.DailyAt != "02:00" || cfg.Every != 0 {
+		t.Fatalf("unexpected nightly defaults: %+v", cfg)
+	}
+	s := NewSchedules(ScheduleDeps{})("books.metadata.stale-refetch")
+	if s == nil || s.OnMissed() != tasks.SkipMissed {
+		t.Fatal("daytime boots must not replay missed candidate refreshes")
+	}
 }

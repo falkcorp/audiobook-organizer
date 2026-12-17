@@ -968,6 +968,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.catalogCoverageNative(deps, sched),
 		s.seriesRenameNative(deps, sched),
 		s.candidateFetchNative(deps, sched),
+		s.fetchNative(deps, sched, staleRefetchKind),
 		s.batchSaveNative(deps, sched),
 		s.bulkApplyPreviewNative(deps, sched),
 		s.applyWhenScannedNative(deps, sched),

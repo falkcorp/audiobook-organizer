@@ -106,7 +106,7 @@ func TestRunUpgrade_LimitExactlyTheCapRuns(t *testing.T) {
 	}
 }
 
-// The default limit (200, applied when the caller passes 0) must itself fit
+// The configured limit (applied when the caller passes 0) must itself fit
 // under the default cap — otherwise every scheduled upgrade would be refused.
 func TestRunUpgrade_DefaultLimitFitsTheDefaultCap(t *testing.T) {
 	withUpgradeBulkApplyCap(t, 0)

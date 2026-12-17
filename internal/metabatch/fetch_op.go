@@ -39,6 +39,8 @@ type FetchOpParams struct {
 	// registry overlays checkpoint keys onto the row's params, and an omitted
 	// key would let the original true show through).
 	Unfetched bool `json:"unfetched"`
+	// Stale selects expired candidates once. Persist false even on an empty tail.
+	Stale bool `json:"stale"`
 	// Interactive marks a fetch a person started for ONE book ("Search
 	// again" on a single selected book): its provider lookups are
 	// interactive for the daily quota budgets (dailyquota), so it may use the

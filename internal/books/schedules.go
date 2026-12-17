@@ -166,6 +166,9 @@ var scheduleDecls = []scheduleDecl{
 	// the key's default is off.
 	{task: "series_normalize", kind: "books.dedup.series-normalize", key: "series_normalize", mode: modeLive},
 	{task: "asin_backfill", kind: "books.metafetch.asin-backfill", key: "asin_backfill", mode: modeLive},
+	// Native only. A daytime boot must not catch up and invalidate reviews.
+	{task: "stale_refetch", kind: "books.metadata.stale-refetch", key: "stale_refetch", mode: modeLive,
+		gates: func(_ ScheduleDeps, s *tasks.Schedule) *tasks.Schedule { return s.Missed(tasks.SkipMissed) }},
 	{task: "candidate_fetch", kind: "books.metadata.candidate-fetch", key: "candidate_fetch", mode: modeLive,
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			markDirty := d.flag(gateIdentificationAdvance)

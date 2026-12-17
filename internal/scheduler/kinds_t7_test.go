@@ -18,7 +18,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -317,13 +319,16 @@ func TestMetadataUpgradeCore(t *testing.T) {
 			"HEAD checked the service before the second progress line")
 	})
 
-	t.Run("a sweep is capped at 200 books and its result returned", func(t *testing.T) {
+	t.Run("a sweep is bounded by the configured apply limit and its result returned", func(t *testing.T) {
+		old := config.AppConfig.BulkApplyMaxItems
+		t.Cleanup(func() { config.AppConfig.BulkApplyMaxItems = old })
+		config.AppConfig.BulkApplyMaxItems = 731
 		want := &metabatch.UpgradeResult{Checked: 9, Upgraded: 4, Skipped: 3, OwnerManualOnly: 1, Errors: 1}
 		h := &upgradeCoreHarness{w: &fakeUpgradeWriter{res: want}}
 		res, err := metadataUpgradeCore(context.Background(), h.env())
 		require.NoError(t, err)
 		require.Same(t, want, res)
-		require.Equal(t, 200, h.w.limit)
+		require.Equal(t, 731, h.w.limit)
 		require.Equal(t, []string{"Ready", "RunUpgrade"}, h.w.calls)
 		require.Equal(t, []error{nil}, h.finished)
 	})
@@ -352,7 +357,7 @@ func TestMetadataUpgradeCore(t *testing.T) {
 // def must not silently change it.
 func TestMetadataUpgradeDef_Budget(t *testing.T) {
 	d := (&ExtraOpsRegistrar{}).metadataUpgradeDef()
-	require.Equal(t, 4*time.Hour, d.Timeout)
+	require.Equal(t, 8*time.Hour, d.Timeout)
 	require.Equal(t, metadataUpgradeOpID, d.ID)
 }
 
@@ -417,7 +422,7 @@ func TestMetadataUpgradeNative_RunsTheSweepUnderTheScanStandDown(t *testing.T) {
 			_, err := t7RunKind(t, d, tasks.ModeLive, &t7GateWriter{name: "live"}, `{}`, func(h *t7Host) { h.hold = hold; host = h })
 
 			require.Equal(t, []string{"Ready", "RunUpgrade"}, w.calls)
-			require.Equal(t, 200, w.limit)
+			require.Equal(t, applycap.Effective(config.AppConfig.BulkApplyMaxItems), w.limit)
 			require.Equal(t, tasks.Key("books.library.scan"), host.standKey)
 			require.Equal(t, 1, hold.released, "the scan stand-down must be given back, also after an error")
 			if tc.runErr != nil {

@@ -225,10 +225,10 @@ func (s *MetadataUpgradeService) RunUpgrade(ctx context.Context, limit int, prog
 		return nil, fmt.Errorf("metadata fetch service not configured")
 	}
 	if limit <= 0 {
-		limit = 200
+		limit = applycap.Effective(config.AppConfig.BulkApplyMaxItems)
 	}
 	// Fail-safe cap (internal/applycap): `limit` bounds how many books this run
-	// may re-fetch AND apply. Callers pass 200 today; a caller asking for more
+	// may re-fetch AND apply. An explicit caller asking for more
 	// than the cap is refused up front rather than applying the first cap-many.
 	if err := applycap.Check("metadata.upgrade", limit, config.AppConfig.BulkApplyMaxItems); err != nil {
 		return nil, err
