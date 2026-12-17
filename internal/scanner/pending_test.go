@@ -109,3 +109,47 @@ func TestPendingQueueRecovery(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, remaining)
 }
+
+func TestPendingChapterJoinsExistingBook(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	now := time.Now().Add(-time.Hour)
+	first := f.write(t, "01 Chapter One.mp3", "A Novel", "Press", now)
+	second := f.write(t, "02 Chapter Two.mp3", "A Novel", "Press", now)
+	owner := f.book(t, "A Novel", f.dir, first, second)
+	added := f.write(t, "03 Chapter Three.mp3", "A Novel", "Press", now)
+	info, err := os.Stat(added)
+	require.NoError(t, err)
+	row := database.ScanPending{Folder: f.dir, Root: f.dir, Files: []database.ScanPendingFile{{Path: added, Size: info.Size(), Mtime: info.ModTime().Unix()}}}
+	var done bool
+	err = NewScanService(f.store).ProcessPending(t.Context(), &ScanRequest{}, nil, PendingBatch{Rows: []database.ScanPending{row}, Finish: func(_ database.ScanPending, ok bool, err error) error { done = ok; return err }})
+	require.NoError(t, err)
+	require.True(t, done)
+	books, owners := f.state(t)
+	require.Len(t, books, 1)
+	require.Equal(t, owner, owners[added])
+}
+
+func TestPendingMoveRelinksTaggedBook(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	old := filepath.Join(t.TempDir(), "gone", "moved.mp3")
+	id := f.book(t, "Moved", old)
+	path := f.write(t, "moved.mp3", "Moved", "Press", time.Now())
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	batch := PendingBatch{Rows: []database.ScanPending{{Folder: f.dir, Files: []database.ScanPendingFile{{Path: path, Size: info.Size(), Mtime: info.ModTime().Unix()}}}}, Finish: func(_ database.ScanPending, done bool, err error) error {
+		if !done {
+			return os.ErrInvalid
+		}
+		return err
+	}}
+	require.NoError(t, batch.process(t.Context(), func(ctx context.Context, i int) (bool, error) {
+		book := &Book{Title: "Moved", FilePath: batch.Rows[i].Files[0].Path, Format: ".mp3", BookOrganizerID: id}
+		_, err := saveBookToDatabase(ctx, book)
+		return err == nil, err
+	}))
+	all, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, id, all[0].ID)
+	require.Equal(t, path, all[0].FilePath)
+}
