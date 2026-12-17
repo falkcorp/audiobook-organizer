@@ -390,6 +390,11 @@ func TestDerivedCatalog(t *testing.T) {
 func TestDerivedCatalog_ValidatesUnderR17(t *testing.T) {
 	run := func(*tasks.RC) error { return nil }
 	builds := searchindex.BuildTasks(searchindex.BuildRuns{MemDB: run, HNSW: run, Chromem: run})
+	for name, build := range builds {
+		if got := tasks.CommonOf(build).Notify; got != tasks.NotifyAlert {
+			t.Errorf("%s build notification = %v, want alert even at boot", name, got)
+		}
+	}
 	cat := searchindex.Catalog(nil)
 	if len(builds) != len(cat)-1 {
 		t.Errorf("%d build tasks for %d indexes, want one for each but the full-text index", len(builds), len(cat))

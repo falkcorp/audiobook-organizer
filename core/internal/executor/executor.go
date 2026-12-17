@@ -479,6 +479,22 @@ func (e *executor) move(ctx context.Context, id tasks.RunID, edit editFunc,
 					return err
 				}
 			}
+			// Reserve the first and third-last sequence slots for lifecycle
+			// lines. The last two hold cascade and notification failures. Stage with the
+			// transition so a lost race cannot announce the wrong outcome.
+			if def := e.defs[next.Kind]; def != nil && !def.c.Background && (terminal || ev.Event == "claim") {
+				seq := uint64(next.Attempt) << 32
+				msg := fmt.Sprintf("Started %s (attempt %d)", next.Kind, next.Attempt)
+				if terminal {
+					seq |= math.MaxUint32 - 2
+					msg = fmt.Sprintf("%s: %s", next.Kind, next.State) + progressCounts(next.Done, next.Total)
+				}
+				line := tasks.LogLine{At: ev.At, Level: "info", Message: msg}
+				if err := e.runs.AppendLog(ctx, b, id, seq, line); err != nil {
+					return err
+				}
+				e.emitLog(ctx, id, line, seq)
+			}
 			switch {
 			case terminal && notifyErr != nil:
 				if err := e.stageNotifyFailed(ctx, b, next, notifyErr); err != nil {

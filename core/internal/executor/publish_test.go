@@ -267,8 +267,8 @@ func TestExecutor_LogAppendedKeyedByRunID(t *testing.T) {
 	h.drained()
 	for id, tag := range map[tasks.RunID]string{a: "signal", b: "cipher"} {
 		got := p.of(emitLogAppended, id)
-		if len(got) != lines {
-			t.Fatalf("run %s: %d log-appended, want %d", id, len(got), lines)
+		if len(got) != lines+2 {
+			t.Fatalf("run %s: %d log-appended, want %d", id, len(got), lines+2)
 		}
 		var stored []string
 		for e, err := range h.stores.Runs.Pages(context.Background(), id, tasks.PageQuery{Page: tasks.PageLog, Limit: 1000}) {
@@ -277,7 +277,7 @@ func TestExecutor_LogAppendedKeyedByRunID(t *testing.T) {
 			}
 			stored = append(stored, e.Log.Message)
 		}
-		for i, em := range got {
+		for i, em := range got[1 : len(got)-1] {
 			want := fmt.Sprintf("%s %02d", tag, i+1)
 			if em.line.RunID != string(id) {
 				t.Errorf("run %s line %d names run %q in its payload", id, i, em.line.RunID)
@@ -289,7 +289,7 @@ func TestExecutor_LogAppendedKeyedByRunID(t *testing.T) {
 				t.Errorf("run %s published %q, another run's line", id, em.line.Message)
 			}
 		}
-		if len(stored) < lines || !slices.Equal(stored[:lines], func() []string {
+		if !slices.Equal(stored, func() []string {
 			var m []string
 			for _, em := range got {
 				m = append(m, em.line.Message)
@@ -391,7 +391,7 @@ func TestExecutor_FinishedOncePerTerminalRun(t *testing.T) {
 			t.Errorf("run %s: %d terminal run-changed, want 1", id, terminal)
 		}
 	}
-	if lines := p.of(emitLogAppended, riddle); len(lines) != 1 || lines[0].line.Level != "error" || !strings.Contains(lines[0].line.Message, "notification was not sent") {
+	if lines := p.of(emitLogAppended, riddle); len(lines) != 3 || lines[2].line.Level != "error" || !strings.Contains(lines[2].line.Message, "notification was not sent") {
 		t.Errorf("riddle run's log-appended = %+v, want the one notify_failed error line", lines)
 	}
 }
@@ -581,7 +581,7 @@ func TestExecutor_PublishesOnTheRealBus(t *testing.T) {
 	eventually(t, "the bus to deliver finished", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		return len(got[tasks.FinishedTopicName]) == 1 && len(got[tasks.LogAppendedTopicName]) == 1 && len(got[tasks.RunChangedTopicName]) >= 3
+		return len(got[tasks.FinishedTopicName]) == 1 && len(got[tasks.LogAppendedTopicName]) == 3 && len(got[tasks.RunChangedTopicName]) >= 3
 	})
 	mu.Lock()
 	defer mu.Unlock()
@@ -597,8 +597,8 @@ func TestExecutor_PublishesOnTheRealBus(t *testing.T) {
 		t.Errorf("finished payload %s (%v), want the succeeded run %s", got[tasks.FinishedTopicName][0].Payload, err, id)
 	}
 	var line tasks.LogAppended
-	if err := json.Unmarshal(got[tasks.LogAppendedTopicName][0].Payload, &line); err != nil || line.Message != "Bat-Signal lit" {
-		t.Errorf("log-appended payload %s (%v)", got[tasks.LogAppendedTopicName][0].Payload, err)
+	if err := json.Unmarshal(got[tasks.LogAppendedTopicName][1].Payload, &line); err != nil || line.Message != "Bat-Signal lit" {
+		t.Errorf("log-appended payload %s (%v)", got[tasks.LogAppendedTopicName][1].Payload, err)
 	}
 }
 
@@ -780,6 +780,9 @@ func TestExecutor_PerRunOrderUnderConcurrentWorkers(t *testing.T) {
 		}
 		next := 1
 		for _, em := range p.of(emitLogAppended, id) {
+			if strings.HasPrefix(em.line.Message, "Started ") || strings.HasPrefix(em.line.Message, "gotham.patrol") {
+				continue
+			}
 			if want := fmt.Sprintf("step %02d", next); em.line.Message != want {
 				t.Errorf("run %s: log line %q, want %q", id, em.line.Message, want)
 			}
