@@ -346,7 +346,7 @@ func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 		}
 	}
 	require.Contains(t, valid, string(ops.ResBooks), "the enumeration found no Resource constants")
-	require.Len(t, valid, 33, "pkg/ops declares a different number of Resource constants; update the count with the new constant")
+	require.Len(t, valid, 34, "pkg/ops declares a different number of Resource constants; update the count with the new constant")
 	return valid
 }
 
