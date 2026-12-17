@@ -274,12 +274,13 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	return nil
 }
 
-// serialisedParents are every real kind that declares Enqueues: the seven parents
+// serialisedParents are every real kind that declares Enqueues: the parents
 // the fold rule is judged over (F5-18 B1 fold fix, analysis (a)). The cell below
 // fails when a parent joins or leaves, so the analysis cannot go stale unseen.
 var serialisedParents = []tasks.Kind{
 	"books.dedup.label-refinement", "books.dedup.lsh-index-build", "books.dedup.run-all",
-	"books.library.bulk-metadata-fetch", "books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
+	"books.library.bulk-metadata-fetch", "books.library.scan", "books.library.scan-full", "books.library.scan-process",
+	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
 	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",
 }
 
@@ -294,7 +295,7 @@ func effectiveKey(k tasks.Kind, c tasks.Common) tasks.Key {
 
 // checkParentSerialisation is the per-class cell behind the fold rule's claim that
 // a start the rule does not fold inserts a run the kind's ConcurrencyKey serialises
-// behind the first. For each of the seven real parents it checks, over the real
+// behind the first. For each real parent it checks, over the real
 // definitions: no declared
 // child (the closure included) shares the parent's key or a NotWhile naming it
 // (the executor refuses to await such a child, awaitSelfBlock). Every kind has an

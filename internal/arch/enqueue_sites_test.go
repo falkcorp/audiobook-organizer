@@ -35,7 +35,8 @@ var enqueueSites = map[string]int{
 	"internal/plugins/dedup/kinds_chain.go":       3,
 	"internal/plugins/maintenance/batch_sweep.go": 1,
 	"internal/plugins/maintenance/optimize.go":    1,
-	"internal/server/books_t7_deps.go":            1,
+	"internal/server/books_t7_deps.go":            2,
+	"internal/server/scan_process.go":             1,
 }
 
 const (

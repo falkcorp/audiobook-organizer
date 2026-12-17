@@ -170,13 +170,23 @@ func TestBooksT7Writer_ContinuationIsAChildOfTheSameKind(t *testing.T) {
 	require.Equal(t, []tasks.Kind{kind}, tasks.CommonOf(t7ByKind(t, defs, kind)).Enqueues)
 }
 
-// The kit cell over the one server kind that enqueues. Its body enqueues only
+// The kit cell over the server kinds that enqueue. Its body enqueues only
 // at the end of a chain link that left work behind, which the cell's zero
 // params and absent store never reach, so the declaration is Unseen here and
 // TestBooksT7Writer_ContinuationIsAChildOfTheSameKind is its hand pin.
 func TestEnqueues_ServerKindsDeclareWhatTheirBodiesEnqueue(t *testing.T) {
 	kind := t7KindFor(bulkMetadataFetchOpID)
 	defs, _ := booksT7Lists(t7BooksInputs())
-	rep := enqtest.Check(t, t7ByKind(t, defs, kind))
-	enqtest.AssertUnseen(t, rep, map[tasks.Kind][]tasks.Kind{kind: {kind}})
+	scan := t7KindFor(libraryScanOpID)
+	rep := enqtest.Check(t, t7ByKind(t, defs, kind), t7ByKind(t, defs, scan), t7ByKind(t, defs, libraryScanFullKind), t7ByKind(t, defs, scanProcessKind))
+	// The scan kinds enqueue books.library.scan-process only after discovery
+	// staged pending folders in a real store, which the cell's host lacks. Both
+	// sites (PerformFastScan's enqueue and runPending's next batch) pass the
+	// scanProcessKind constant, and internal/arch's enqueueSites pins their count.
+	enqtest.AssertUnseen(t, rep, map[tasks.Kind][]tasks.Kind{
+		kind:                {kind},
+		scan:                {scanProcessKind},
+		libraryScanFullKind: {scanProcessKind},
+		scanProcessKind:     {scanProcessKind},
+	})
 }
