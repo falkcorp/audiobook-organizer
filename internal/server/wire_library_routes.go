@@ -32,6 +32,8 @@ func (s *Server) wireLibraryRoutes(
 	userH *handlers.UserHandler,
 	versionsH *handlers.VersionsHandler,
 ) {
+	protected.GET("/library/pending", s.perm(auth.PermLibraryView), s.listPendingFolders)
+	protected.POST("/library/pending/:id/retry", s.perm(auth.PermScanTrigger), s.retryPendingFolder)
 	// Cache stats (operational metrics — auth-gated per SEC-7)
 	protected.GET("/cache/stats", s.perm(auth.PermLibraryView), cacheH.HandleCacheStats)
 	protected.GET("/cache/stats/history", s.perm(auth.PermLibraryView), cacheH.HandleCacheStatsHistory)

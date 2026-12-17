@@ -652,6 +652,8 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/books/:id/versions/:vid/purge-now", pAtom("library.delete"), fRated},
 		{http.MethodPost, "/api/v1/books/:id/versions/:vid/restore", pAtom("library.organize"), fRated},
 		{http.MethodPost, "/api/v1/cache/invalidate", pNeed("core:admin"), fRated},
+		{http.MethodGet, "/api/v1/library/pending", pAtom("library.view"), fRated},
+		{http.MethodPost, "/api/v1/library/pending/:id/retry", pAtom("scan.trigger"), fRated},
 		{http.MethodGet, "/api/v1/cache/stats", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/cache/stats/history", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/cache/stats/keys", pNeed("books:admin.view"), fRated},
