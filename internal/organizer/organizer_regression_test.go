@@ -582,6 +582,7 @@ func TestOrganizeBookDirectory_DstSameSizeDifferentContent_NotAdopted(t *testing
 	_, pathMap, err := organizeDirTriple(org, book, segsFor(srcPaths...))
 	require.Error(t, err, "an occupant not proven to be this book's fails the whole book — a version row must never claim a directory it shares")
 	assert.Contains(t, err.Error(), "not proven to be this book's")
+	require.ErrorIs(t, err, ErrDestinationConflictUnresolved)
 	assert.Empty(t, pathMap,
 		"a same-size but different-content occupant must NOT be adopted: doing so points this book's row at another book's audio")
 

@@ -618,6 +618,18 @@ func formatOrganizeSummary(stats *Stats) string {
 	return line
 }
 
+// AutoSummary separates the scan input from the filtered work and actual move outcomes.
+func (s *Stats) AutoSummary(submitted int) string {
+	held := s.heldTotal()
+	moved := s.Organized + s.ReOrganized
+	line := fmt.Sprintf("%d submitted, %d held, %d filtered, %d candidates, %d skipped, %d unchanged, %d attempted, %d organized, %d failed",
+		submitted, held, max(0, submitted-held-s.Total), s.Total, s.Skipped, s.AlreadyCorrect, moved+s.Failed, moved, s.Failed)
+	if reasons := formatCollisionTally(s.Collisions); reasons != "" {
+		line += " (" + reasons + ")"
+	}
+	return line
+}
+
 // heldTotal is the number of books the filter held back, over every reason.
 func (s *Stats) heldTotal() int {
 	n := 0
@@ -2393,6 +2405,15 @@ func (orgSvc *Service) organizeDirectoryBookRows(org *Organizer, book *database.
 	log.Info("Organizing %d segment file(s) for %s (from book_files)", presentCount, book.Title)
 
 	landing, err := org.organizeBookDirectory(book, segments)
+	if conflict, ok := errors.AsType[*DestinationConflictError](err); ok {
+		src, _ := os.Stat(conflict.Source)
+		dst, _ := os.Lstat(conflict.Target)
+		if src != nil && dst != nil && !OrganizeCollisionBlocked(orgSvc.db, book.ID, conflict.Target, conflict.Source, func() string {
+			return orgSvc.skipEvidence(book, conflict.Source, conflict.Target, src.Size(), dst.Size())
+		}) {
+			orgSvc.recordOrganizeSkip(book, conflict.Category, conflict.Reason, conflict.Source, src, conflict.Target, dst)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
