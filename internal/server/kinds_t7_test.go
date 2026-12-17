@@ -302,6 +302,11 @@ type t7ScanCapture struct {
 	req *scanner.ScanRequest
 }
 
+func (c *t7ScanCapture) PerformFastScan(_ context.Context, req *scanner.ScanRequest, _ logger.Logger) (scanner.FastScanResult, error) {
+	c.req = req
+	return scanner.FastScanResult{}, nil
+}
+
 func (c *t7ScanCapture) PerformScan(_ context.Context, req *scanner.ScanRequest, _ logger.Logger) error {
 	c.req = req
 	return nil

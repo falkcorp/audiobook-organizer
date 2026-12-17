@@ -25,6 +25,7 @@ type ScanPendingFile struct {
 }
 
 type ScanPending struct {
+	FullSweep  bool              `json:"full_sweep,omitempty"`
 	ID         string            `json:"id"`
 	Folder     string            `json:"folder"`
 	Root       string            `json:"root"`

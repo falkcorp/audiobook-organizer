@@ -614,6 +614,7 @@ type t7WriterLibraryFiles interface {
 	purgeSoftDeletedWriter
 	folderAutoScanWriter
 	libraryScanWriter
+	fastScanWriter
 	libraryOrganizeWriter
 	libraryTranscodeWriter
 }

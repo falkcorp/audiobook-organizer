@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"sync"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -117,25 +116,8 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		// to 2026-08-16 ended that way, and not one library.scan has ever reached
 		// `completed`. They were not crashing; they were being discarded by policy.
 		//
-		// This now genuinely continues mid-scan. resumeRestart() merges the saved
-		// checkpoint blob into params; scanner.LibraryScanParams carries matching
-		// resume_folder_path / resume_item_offset fields, and the scan path calls
-		// Checkpoint() after every completed chunk of books and every completed
-		// folder. The position is a folder PATH in the sorted folder list, not an
-		// index: until 2026-12-07 it was an index guarded by a folder-list hash,
-		// and because the list changes on every production run (organize moves
-		// books, dirty folders come and go) the guard discarded nearly every
-		// checkpoint and the scan restarted from the first folder.
-		//
-		// Until 2026-08-17 this comment read "⚠️ THIS RE-RUNS THE SCAN FROM THE
-		// START" — accurate at the time, because nothing in the scan path called
-		// Checkpoint() and there was no state to merge. A 3h50m production scan
-		// that day made the cost concrete.
-		//
-		// Resume granularity is one chunk (scanChunkSize books), NOT one book:
-		// a restart repeats at most the chunk that was in flight. Per-folder
-		// granularity would have been useless here — one production folder holds
-		// ~14,000 items, so a whole folder is hours of work on its own.
+		// Discovery checkpoints only after persisting a root. A restart
+		// may safely repeat the partial root because folder IDs are stable.
 		ResumePolicy:   opsregistry.ResumeRestart,
 		ConcurrencyKey: "library.scan",
 		// ConcurrencyKey alone serializes RUNS but does not stop a second row
@@ -156,9 +138,10 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		// metadata.batch-apply-cached ran) was a set-parameterized def whose
 		// params ARE the work list; dropping a request there loses books.
 		// library.scan carries no such list, so there is nothing to lose.
-		DedupeQueuedRuns: true,
-		Permissions:      []auth.Permission{auth.PermScanTrigger},
-		Capabilities:     []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
+		DedupeQueuedRuns:    true,
+		DedupeSameActorOnly: true, // Children must inherit the requesting actor’s grants.
+		Permissions:         []auth.Permission{auth.PermScanTrigger},
+		Capabilities:        []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p scanner.LibraryScanParams
 			if len(rawParams) > 0 {
@@ -183,11 +166,13 @@ type libraryScanWriter interface {
 	PerformScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) error
 }
 
-// libraryScanEnv is what the shared scan core takes from its shell (rules R2,
-// R10). Checkpoint is the scan's own resume save: HEAD's reporter or the run's.
+type fastScanWriter interface {
+	PerformFastScan(context.Context, *scanner.ScanRequest, logger.Logger) (scanner.FastScanResult, error)
+}
+
 type libraryScanEnv struct {
 	t7Env
-	Writer libraryScanWriter
+	Writer fastScanWriter
 }
 
 // headLibraryScan is HEAD's scan side: the server's scan service, called as
@@ -198,121 +183,65 @@ func (h headLibraryScan) PerformScan(ctx context.Context, req *scanner.ScanReque
 	return h.s.scanService.PerformScan(ctx, req, log)
 }
 
-// libraryScanCore is the body of library.scan, shared by HEAD's shell and the
-// native kinds (books.library.scan and books.library.scan-full). It returns the
-// merged result map; a shell with SetResult also gets it persisted as the scan
-// goes, exactly as HEAD did.
-func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libraryScanEnv) (map[string]any, error) {
-	// Create operation context for structured logging
-	op := &opContext{
-		ID:     ulid.Make().String(),
-		Type:   "library.scan",
-		Status: "pending",
-	}
-	ctx = logging.WithAttrs(ctx, slog.Any("", op))
-
-	folderPath := ""
-	if p.FolderPath != nil {
-		folderPath = *p.FolderPath
-	}
-	logger.InfoCtx(ctx, "library scan starting", "folder_path", folderPath)
-
-	if p.ResumeFolderPath != "" || p.ResumeItemOffset > 0 {
-		logger.InfoCtx(ctx, "library scan resuming from checkpoint",
-			"folder_path", p.ResumeFolderPath, "item_offset", p.ResumeItemOffset)
-	}
-
-	// SetResult REPLACES the result payload and two callbacks below write
-	// to it (file failures, organize outcomes), so both go through one
-	// merged map and neither erases the other.
-	var resultMu sync.Mutex
-	result := map[string]any{}
-	setResult := func(kv map[string]any) error {
-		resultMu.Lock()
-		defer resultMu.Unlock()
-		maps.Copy(result, kv)
-		if env.SetResult == nil {
-			return nil
+func (h headLibraryScan) PerformFastScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) (scanner.FastScanResult, error) {
+	return h.s.discoverAndQueue(ctx, req, log, func(p processParams) error {
+		if h.s.taskClient == nil || h.s.taskClient() == nil {
+			return errors.New("scan queue client unavailable")
 		}
-		return env.SetResult(maps.Clone(result))
-	}
+		raw, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		_, err = h.s.taskClient().Start(ctx, scanProcessKind, tasks.StartRequest{Params: raw})
+		return err
+	})
+}
 
-	scanReq := &scanner.ScanRequest{
-		FolderPath:       p.FolderPath,
-		ForceUpdate:      p.ForceUpdate,
-		IncludeRootDir:   p.IncludeRootDir,
-		ResumeFolderPath: p.ResumeFolderPath,
-		ResumeItemOffset: p.ResumeItemOffset,
-		Checkpoint: func(cp scanner.ScanCheckpoint) {
-			// Errors are deliberately swallowed: a checkpoint is an
-			// optimisation for the NEXT run, and failing the scan
-			// because we could not record where it got to would trade a
-			// working scan for a lost one.
-			if env.Checkpoint != nil {
-				_ = env.Checkpoint(scanner.LibraryScanCheckpoint{
-					ResumeFolderPath: cp.FolderPath,
-					ResumeItemOffset: cp.ItemOffset,
-				})
-			}
-		},
-		// SF-02: a fully-aborted inline AI-parse phase (revoked API key,
-		// exhausted quota, 3+ batch failures) used to leave library.scan
-		// reporting COMPLETED with nothing but a journalctl line as
-		// evidence. The run log writes into this run's own op record
-		// (distinct from UpdateProgress, so it cannot clobber the
-		// progress bar's current/total -- see AIPhaseSummary.ReportTo),
-		// deliberately non-fatal: an LLM outage must not fail an
-		// otherwise-good scan chunk (scanner.ProcessBooksParallel keeps
-		// returning nil either way).
-		OnAIPhaseWarning: func(msg string) {
-			env.Log(slog.LevelWarn, msg)
-		},
-		// Per-file failures are already in this op's log (a bounded
-		// sample plus a summary with the total). Persisting them as the
-		// result too makes a finished scan's failures machine-readable.
-		// Non-fatal for the same reason as OnAIPhaseWarning: a few
-		// unreadable files must not fail -- and so retry -- a scan.
-		OnFileFailures: func(total int, sample []scanner.FileFailure) {
-			if err := setResult(map[string]any{
-				"files_failed":        total,
-				"files_failed_sample": sample,
-			}); err != nil {
-				env.Log(slog.LevelWarn, "library.scan: could not persist the file-failure result",
-					slog.String("error", err.Error()), slog.Int("files_failed", total))
-			}
-		},
-		// Post-scan auto-organize outcome counts (adopted, suffixed,
-		// fragment_collapse, ...). Organize runs as a hook inside this op,
-		// so without this they would exist only as log lines.
-		OnOrganizeTally: func(counts map[string]int) {
-			if err := setResult(map[string]any{"organize_outcomes": counts}); err != nil {
-				env.Log(slog.LevelWarn, "library.scan: could not persist the organize outcome counts",
-					slog.String("error", err.Error()))
-			}
-		},
-		// What the run left for a later scan (torrents still downloading,
-		// files held back while Deluge could not be asked, new files that
-		// could not be read). Not failures; the counts are on the result so
-		// "my torrent never showed up" is answerable without the log.
-		OnDeferrals: func(t scanner.DeferralTally) {
-			if err := setResult(map[string]any{"deferred": t}); err != nil {
-				env.Log(slog.LevelWarn, "library.scan: could not persist the deferred-file counts",
-					slog.String("error", err.Error()))
-			}
-		},
-	}
-	err := env.Writer.PerformScan(ctx, scanReq, operations.LoggerFromReporter(env.reporter()))
-	resultMu.Lock()
-	out := maps.Clone(result)
-	resultMu.Unlock()
+func (s *Server) discoverAndQueue(ctx context.Context, req *scanner.ScanRequest, log logger.Logger, enqueue func(processParams) error) (scanner.FastScanResult, error) {
+	result, err := s.scanService.PerformFastScan(ctx, req, log)
 	if err != nil {
-		op.SetStatus("failed")
-		logger.ErrorCtx(ctx, "library scan failed", "err", err)
-		return out, err
+		return result, err
 	}
-	op.SetStatus("success")
-	logger.InfoCtx(ctx, "library scan complete")
-	return out, nil
+	limit := 200
+	if s.pendingBatchSize != nil {
+		if n := s.pendingBatchSize(); n > 0 {
+			limit = n
+		}
+	}
+	return result, enqueueScanFolders(result.IDs, limit, enqueue)
+}
+
+func enqueueScanFolders(ids []string, limit int, enqueue func(processParams) error) error {
+	if limit <= 0 {
+		return errors.New("invalid scan batch size")
+	}
+	for len(ids) > 0 {
+		n := min(limit, len(ids))
+		if err := enqueue(processParams{IDs: ids[:n:n]}); err != nil {
+			return err
+		}
+		ids = ids[n:]
+	}
+	return nil
+}
+
+// Only discovery runs here. The queue is durable before enqueue, so the
+// periodic pending check can recover a crash after a root checkpoint.
+func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libraryScanEnv) (map[string]any, error) {
+	req := &scanner.ScanRequest{FolderPath: p.FolderPath, ForceUpdate: p.ForceUpdate, IncludeRootDir: p.IncludeRootDir, ResumeFolderPath: p.ResumeFolderPath}
+	if env.Checkpoint != nil {
+		req.Checkpoint = func(cp scanner.ScanCheckpoint) {
+			if err := env.Checkpoint(scanner.LibraryScanCheckpoint{ResumeFolderPath: cp.FolderPath}); err != nil {
+				env.Log(slog.LevelWarn, "Could not save scan root checkpoint", slog.Any("error", err))
+			}
+		}
+	}
+	r, err := env.Writer.PerformFastScan(ctx, req, operations.LoggerFromReporter(env.reporter()))
+	result := map[string]any{"total_on_disk": r.TotalOnDisk, "known_unchanged": r.KnownUnchanged, "new": r.New, "changed": r.Changed, "dirty": r.Dirty, "leftover": r.Leftover, "missing": r.Missing, "pending_folders": r.PendingFolders, "root_unreadable": r.RootUnreadable}
+	if env.SetResult != nil {
+		err = errors.Join(err, env.SetResult(result))
+	}
+	return result, err
 }
 
 // libraryScanNativeParams are books.library.scan's params: HEAD's without the
@@ -330,19 +259,12 @@ func libraryScanEffects() tasks.Effects {
 	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
 }
 
-// libraryScanSubjects narrows a scan run's DISPATCH write set to the scan's own
-// claim (books/library_scan). Effects.Writes stays the full table list, so the
-// run-time write fence still admits every write the scan makes; only the
-// dispatcher's conflict gate sees the narrow set.
-//
-// Why: with the full list as its write set, core's dispatcher deferred every
-// queued task that writes a book, file, author or series for as long as a scan
-// ran (reason "writeset"), and a full scan of the production library runs for
-// hours. That broke the standing rule (owner, 2026-09-30) that a library scan
-// never blocks anything. The scan and the jobs beside it coordinate per BOOK
-// through internal/scanlock, the same way HEAD's registry ran them, and an apply
-// that must not run beside a scan still stands it down (libraryScanYields).
-// Scans still serialize with each other: every scan kind returns this same ref.
+// The inline folder scan retains its own scan claim. Discovery also
+// publishes pending records but does not write catalog tables.
+func fastScanSubjects(json.RawMessage) ([]entity.Ref, error) {
+	return t7Res(ops.ResLibraryScan, ops.ResScanPending), nil
+}
+
 func libraryScanSubjects(json.RawMessage) ([]entity.Ref, error) {
 	return t7Res(ops.ResLibraryScan), nil
 }
@@ -390,8 +312,9 @@ func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	kind := t7KindFor(libraryScanOpID)
 	c := t7Common(s.libraryScanDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = libraryScanEffects()
-	c.Subjects = libraryScanSubjects
+	c.Effects = t7Writes(ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity)
+	c.Subjects = fastScanSubjects
+	c.Enqueues = []tasks.Kind{scanProcessKind}
 	c.Yields = libraryScanYields
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
@@ -417,10 +340,11 @@ func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := t7Common(s.libraryScanDef(), nil)
 	c.Title = "Full Library Scan"
-	c.Help = "Scan the whole library root and every import path, re-hashing every file: the periodic full sweep. Never runs beside a regular library scan."
+	c.Help = "Discover every supported file under the library root and import paths for background processing."
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = libraryScanEffects()
-	c.Subjects = libraryScanSubjects
+	c.Effects = t7Writes(ops.ResLibraryScan, ops.ResScanPending, ops.ResActivity)
+	c.Subjects = fastScanSubjects
+	c.Enqueues = []tasks.Kind{scanProcessKind}
 	c.Yields = libraryScanYields
 	taskkit.SetSchedule(&c, libraryScanFullKind, sched)
 	return tasks.Task(libraryScanFullKind, tasks.TaskSpec[json.RawMessage, map[string]any]{

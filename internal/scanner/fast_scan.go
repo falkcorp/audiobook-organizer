@@ -221,7 +221,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			groups[folder] = append(groups[folder], file)
 		}
 		for folder, group := range groups {
-			if err := queue.UpsertScanPending(ctx, database.ScanPending{Folder: folder, Root: root, Files: group}); err != nil {
+			if err := queue.UpsertScanPending(ctx, database.ScanPending{FullSweep: full, Folder: folder, Root: root, Files: group}); err != nil {
 				if errors.Is(err, database.ErrScanPendingBusy) {
 					continue
 				}

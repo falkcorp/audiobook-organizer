@@ -567,6 +567,15 @@ func (w *booksT7Writer) RecordImportScan(ctx context.Context, n, bookCount int, 
 	return w.gate.Err(ctx, "RecordImportScan", w.subject(), func() error { return w.folderAutoScan().RecordImportScan(ctx, n, bookCount, at) })
 }
 
+func (w *booksT7Writer) PerformFastScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) (scanner.FastScanResult, error) {
+	return writer.Value(ctx, w.gate, "PerformFastScan", writer.Ref(string(ops.ResScanPending), ""), func() (scanner.FastScanResult, error) {
+		return w.s.discoverAndQueue(ctx, req, log, func(p processParams) error {
+			_, err := w.rc.Enqueue(scanProcessKind, p)
+			return err
+		})
+	})
+}
+
 func (w *booksT7Writer) PerformScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) error {
 	return w.gate.Err(ctx, "PerformScan", w.subject(), func() error { return headLibraryScan{s: w.s}.PerformScan(ctx, req, log) })
 }
