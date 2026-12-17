@@ -649,7 +649,8 @@ func TestUpdateAudiobook_TitleOnlyPutTouchesNothingButTitle(t *testing.T) {
 	after, err := store.GetBookByID(before.ID)
 	require.NoError(t, err)
 	require.Equal(t, "Good Omens!", after.Title)
-	after.Title, after.UpdatedAt = before.Title, before.UpdatedAt
+	require.NotNil(t, after.MetadataUpdatedAt, "a title edit must mark the book for write-back")
+	after.Title, after.UpdatedAt, after.MetadataUpdatedAt = before.Title, before.UpdatedAt, before.MetadataUpdatedAt
 	wantJSON, err := json.Marshal(before)
 	require.NoError(t, err)
 	gotJSON, err := json.Marshal(after)

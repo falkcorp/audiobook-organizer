@@ -1216,12 +1216,12 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 			fresh.IsPrimaryVersion = &isPrimary
 			if i == bestIdx && opts.CarryITunesFields {
 				old := *fresh
-				defer database.MarkTagChanges(&old, fresh, false)
 				for j, from := range books {
 					if j != bestIdx {
 						TransferITunesMetadataFirstWin(fresh, from)
 					}
 				}
+				database.MarkTagChanges(&old, fresh, false)
 			}
 			return nil
 		})
