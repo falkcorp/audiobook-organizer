@@ -46,7 +46,7 @@ into one of the curated sections below, is a normal direct edit.
       the first and is now hidden as a Background kind). Audit every kind, give every
       user job progress logs and a success/failure notice, add an archtest. Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-01-job-logs-and-notices.md`.
-- [ ] **ACTIVITY-OPLOOKUP-CANCELED** 127k WARN `operation lookup failed ... context
+- [x] **ACTIVITY-OPLOOKUP-CANCELED** 127k WARN `operation lookup failed ... context
       canceled` from the activity handler in 14 days, 124,906 on 2026-12-16 alone.
       Task file: `docs/agent-tasks/prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md`.
 - [x] **AUTO-ORGANIZE-ALWAYS-FAILS** Post-scan auto-organize logs an ERROR on every run
