@@ -381,16 +381,20 @@ func captureWarnings(t *testing.T) *bytes.Buffer {
 	return &logged
 }
 
-// A request whose client has gone logs no lookup warning: on prod one abandoned
+// A lookup can be canceled independently of the live HTTP request. One abandoned
 // activity page wrote 58,410 "context canceled" warnings in seven minutes, one
 // per operation on the page.
 func TestActivityRepairsAccess_CancelledLookupsAreNotWarned(t *testing.T) {
 	logged := captureWarnings(t)
-	for _, err := range []error{context.Canceled, fmt.Errorf("core run lookup: %w", context.DeadlineExceeded)} {
+	for _, err := range []error{context.Canceled, context.DeadlineExceeded, fmt.Errorf("core run lookup: %w", context.Canceled), fmt.Errorf("core run lookup: %w", context.DeadlineExceeded)} {
 		logged.Reset()
-		r := coreFailingRouter(30, coreFailing{err: err, asked: new(atomic.Int64)})
+		asked := new(atomic.Int64)
+		r := coreFailingRouter(30, coreFailing{err: err, asked: asked})
 		if w := activityGet(r, http.MethodGet, "/activity", adminPerms, ""); w.Code != http.StatusOK {
 			t.Fatalf("%v: /activity = %d %s", err, w.Code, w.Body.String())
+		}
+		if asked.Load() == 0 {
+			t.Fatalf("%v: test did not exercise a lookup", err)
 		}
 		if strings.Contains(logged.String(), "operation lookup failed") {
 			t.Fatalf("%v: a cancelled lookup was logged: %q", err, logged.String())

@@ -528,8 +528,8 @@ func (v *opVisibility) lookup(id string) (opVerdict, error) {
 	return opVerdict{}, errOpLookupFailed
 }
 
-// isRequestGone reports whether err is the request's own cancellation or
-// deadline rather than a fault in the store.
+// isRequestGone recognizes cancellation and expiry anywhere in the error chain,
+// including a lookup deadline while the HTTP request is still active.
 func isRequestGone(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
