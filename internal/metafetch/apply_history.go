@@ -565,6 +565,7 @@ func (mfs *Service) undoBatch(bookID, batchID, source string, history []database
 		res.Reverted, res.ChangedSince, res.AlreadyRestored = nil, nil, nil
 		res.Failed = slices.Clone(res.authorRefused)
 		var lockErr error
+		beforeUndo := *row
 		restoredLocked, lockErr = database.ApplyRespectingLocks(mfs.db, row, func(b *database.Book) {
 			res.FailedReasons = nil
 			env := undoEnv{seriesExists: mfs.seriesExists, pair: batchSeriesRow(rows)}
@@ -601,6 +602,7 @@ func (mfs *Service) undoBatch(bookID, batchID, source string, history []database
 		if len(res.Reverted) == 0 {
 			return database.ErrSkipBookWrite
 		}
+		database.MarkTagChanges(&beforeUndo, row, false)
 		return nil
 	})
 	if err != nil {
@@ -1040,7 +1042,11 @@ func (mfs *Service) commitApplyUnderStripe(id string, before, book *database.Boo
 				}
 			}
 			var mergeErr error
+			old := *fresh
 			mergedFields, mergeErr = database.MergeBookChanges(fresh, before, book)
+			if mergeErr == nil {
+				database.MarkTagChanges(&old, fresh, credits != nil)
+			}
 			return mergeErr
 		})
 		if mErr == nil && u != nil && underStripe != nil {

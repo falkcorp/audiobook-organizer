@@ -879,7 +879,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	totalTracks := len(activeFiles)
 	// Counted from several writers at once (runFileWrites); read back into the
 	// plain ints below once every writer has returned.
-	var writtenN, skippedN, failedN atomic.Int64
+	var writtenN, skippedN, failedN, matchedN atomic.Int64
 
 	// Embed cover art via TagLib (independent of tag writes — no ordering constraint).
 	pt.Since(PhaseTagPrep, prepStart)
@@ -929,6 +929,9 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 			}
 			// curErr != nil keeps the historical safe fallback: write everything.
 			if len(tagMap) == 0 {
+				if !mfs.isProtectedPath(bf.FilePath) {
+					matchedN.Add(1)
+				}
 				slog.Debug("write-back file tags already match, skipping", "path", bf.FilePath)
 				return
 			}
@@ -991,6 +994,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 					}
 					fm := FilterUnchangedTags(f, fullTagMap)
 					if len(fm) == 0 {
+						matchedN.Add(1)
 						slog.Debug("write-back all tags match, skipping", "value", f)
 						return
 					}
@@ -1014,6 +1018,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				pt.AddFiles(1)
 				fm := FilterUnchangedTags(book.FilePath, fullTagMap)
 				if len(fm) == 0 {
+					matchedN.Add(1)
 					slog.Debug("write-back all tags match, skipping", "path", book.FilePath)
 				} else if err := mfs.writeFileTagsSafe(ctx, book.FilePath, fm, mfs.bookFileWriteOpts(book.FilePath), opConfig); errors.Is(err, tagger.ErrProtectedPathWrite) {
 					logProtectedWriteSkip(book.FilePath, err)
@@ -1103,11 +1108,15 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		})
 	}
 
-	// Stamp last_written_at
-	if writtenCount > 0 {
-		if err := mfs.db.SetLastWrittenAt(book.ID, now); err != nil {
-			slog.Warn("failed to stamp last_written_at for book", "id", book.ID, "error", err)
+	// Acknowledge the snapshot we read, never a newer edit committed during
+	// file I/O. An unchanged file counts only after actual tag comparison.
+	failedCount += int(failedN.Load())
+	if len(segmentFilter) == 0 && ctx.Err() == nil {
+		if err := acknowledgeTags(mfs.db, book.ID, originalID, prepStart, writtenCount, int(matchedN.Load()), failedCount, skippedProtected); err != nil {
+			return writtenCount, err
 		}
+	}
+	if writtenCount > 0 {
 		// Flag for rescan so the next incremental scan re-reads the updated tags.
 		// Not fatal to the write-back (the tags are already on disk), but a
 		// lost flag means the next incremental scan keeps the pre-write tags,
@@ -1118,7 +1127,6 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		}
 	}
 
-	failedCount += int(failedN.Load())
 	if skippedProtected > 0 || failedCount > 0 {
 		// writtenCount already excludes skips; it used to be logged as
 		// writtenCount-skippedProtected, under-reporting the files written.
@@ -1153,4 +1161,19 @@ func (mfs *Service) dropProtectedRenameEntries(bookID string, entries []FileRena
 		kept = append(kept, e)
 	}
 	return kept
+}
+
+// acknowledgeTags is called only for a whole-book operation. A successful
+// comparison is evidence even when the writer had nothing to change.
+func acknowledgeTags(db interface{ SetLastWrittenAt(string, time.Time) error }, target, original string, at time.Time, written, matched, failed, protected int) error {
+	if failed != 0 || protected != 0 || written+matched == 0 {
+		return nil
+	}
+	if err := db.SetLastWrittenAt(target, at); err != nil {
+		return fmt.Errorf("acknowledge tag write: %w", err)
+	}
+	if target != original {
+		return db.SetLastWrittenAt(original, at)
+	}
+	return nil
 }

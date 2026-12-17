@@ -271,7 +271,7 @@ var columnProvenance = map[string]string{
 // bookkeepingColumns change on every apply but are not provider values.
 var bookkeepingColumns = map[string]bool{
 	"MetadataReviewStatus": true, "MetadataSource": true, "MetadataSourceHash": true,
-	"VersionNotes": true,
+	"VersionNotes": true, "MetadataUpdatedAt": true,
 }
 
 // End to end: every Book column the apply changed has a fetched_value row. The
@@ -282,6 +282,8 @@ func TestApplyMetadataCandidate_ProvenanceForEveryWrittenField(t *testing.T) {
 	h := &applyHarness{book: &before}
 	h.run(t, candidateFrom(fullMeta()), nil)
 
+	require.NotNil(t, h.updated.MetadataUpdatedAt)
+	require.Nil(t, h.updated.LastWrittenAt)
 	bv, av := reflect.ValueOf(before), reflect.ValueOf(*h.updated)
 	changed := 0
 	for i := 0; i < bv.NumField(); i++ {
