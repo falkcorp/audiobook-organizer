@@ -647,6 +647,10 @@ func stubDefs(deps ScheduleDeps) []tasks.Definition {
 	sched := NewSchedules(deps)
 	var defs []tasks.Definition
 	for _, k := range ScheduledKinds() {
+		// The frozen legacy scheduler predates this native-only timer.
+		if k == "books.metadata.stale-refetch" {
+			continue
+		}
 		defs = append(defs, tasks.Task(k, tasks.TaskSpec[struct{}, struct{}]{
 			Title: string(k), Effects: tasks.ReadOnly(), Resume: tasks.ResumeDrop,
 			Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:run")}, Schedule: sched(k),
