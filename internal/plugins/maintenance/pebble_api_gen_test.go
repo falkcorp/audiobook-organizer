@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (794). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (802). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -81,6 +81,7 @@ type pebbleAPI interface {
 	ClaimHNSWCleanStop(dbPath string, void string) error
 	ClaimRetiredBookFilePathKey(bookID string, fileID string, path string) (claimed bool, err error)
 	ClaimReviewItemForApply(id string, action string, ifUpdatedAt time.Time) (*database.ReviewApplyClaim, error)
+	ClaimScanPending(ctx context.Context, ids []string, runID string) ([]database.ScanPending, error)
 	ClearAllAcoustIDFingerprints(ctx context.Context, batchSize int, progress func(processed int, cleared int, total int)) (int, int, error)
 	ClearBatchBucket(opType string, subs []database.OpSubject) (err error)
 	ClearBookFileIntro(bookID string, fileID string, runOpID string) (before *database.BookFile, cleared bool, err error)
@@ -114,6 +115,7 @@ type pebbleAPI interface {
 	CountRetiredRowsHeldFor(shellID string) (int, error)
 	CountReviewItems(status string) (int, error)
 	CountRunningByPluginV2(plugin string) (int, error)
+	CountScanPending(ctx context.Context) (int, int, error)
 	CountSeries() (int, error)
 	CountSoftDeletedBooks(olderThan *time.Time) (int, error)
 	CountTagsForBookIDs(ids map[string]struct{}) (map[string]int, error)
@@ -201,6 +203,7 @@ type pebbleAPI interface {
 	DeleteReviewItemIfPending(id string) (bool, error)
 	DeleteRole(id string) error
 	DeleteRunV3(id string, allowed []state.V3) (deleted bool, err error)
+	DeleteScanPending(ctx context.Context, id string) error
 	DeleteSeries(id int) error
 	DeleteSeriesFromMemDB(id int)
 	DeleteSeriesIfUnreferenced(id int, expectName string, expectAuthorID *int) (bool, error)
@@ -420,6 +423,7 @@ type pebbleAPI interface {
 	GetScanCacheMap() (map[string]database.ScanCacheEntry, error)
 	GetScanCacheMapContext(ctx context.Context) (map[string]database.ScanCacheEntry, error)
 	GetScanFailCount(pathHash string) (int, error)
+	GetScanPending(ctx context.Context, id string) (*database.ScanPending, error)
 	GetSchedV3(defID string) (*database.SchedState, error)
 	GetSeriesBookRefCount(seriesID int) (int, error)
 	GetSeriesByID(id int) (*database.Series, error)
@@ -527,6 +531,7 @@ type pebbleAPI interface {
 	ListRoles() ([]database.Role, error)
 	ListRunEventsV3(id string, limit int) ([]database.Transition, error)
 	ListRunsV3(q database.RunQuery) (database.RunPage, error)
+	ListScanPending(ctx context.Context, state string, after string, limit int) ([]database.ScanPending, error)
 	ListSoftDeletedBooks(limit int, offset int, olderThan *time.Time) ([]database.Book, error)
 	ListSwappingBookVersions() ([]database.BookVersion, error)
 	ListSyncAliasUses(userID string) ([]string, bool, error)
@@ -625,6 +630,7 @@ type pebbleAPI interface {
 	RebuildIdentIndex(ctx context.Context) (database.IdentRebuildStats, error)
 	RebuildOpChangeByBookIndex(ctx context.Context, progress database.OpChangeIndexProgress) (database.OpChangeByBookBackfillResult, error)
 	RebuildReviewStatusIndex(apply bool) (database.ReviewStatusIndexRepair, error)
+	ReclaimStaleScanPending(ctx context.Context, alive func(string) bool) error
 	RecomputeBookAggregates(bookID string) error
 	ReconcileAuthorBooksIndex(ctx context.Context) (database.AuthorBooksIndexReport, error)
 	ReconcileNarratorFoldIndex(ctx context.Context) (database.NarratorFoldIndexReport, error)
@@ -646,6 +652,7 @@ type pebbleAPI interface {
 	RehomeRetiredVersion(versionID string, newHolderID string) error
 	ReleaseDeepCoverageScan()
 	ReleaseReviewItemClaim(id string, token string) (*database.ReviewItem, error)
+	ReleaseScanPending(ctx context.Context, id string, cause error) error
 	RelocationOutboxInstalled() bool
 	RemoveAuthorTag(authorID int, tag string) error
 	RemoveAuthorTagsByPrefix(authorID int, prefix string, source string) error
@@ -802,6 +809,7 @@ type pebbleAPI interface {
 	UpsertOpDefinitionV2(row database.OpDefinitionV2Row) error
 	UpsertOpStateV2(row database.OpStateV2Row) error
 	UpsertReviewItem(item database.ReviewItem) (database.ReviewItem, error)
+	UpsertScanPending(ctx context.Context, row database.ScanPending) error
 	UpsertSeriesToMemDB(s *database.Series)
 	UpsertWorkToMemDB(w *database.Work)
 	UserDirectoryRequired() bool
