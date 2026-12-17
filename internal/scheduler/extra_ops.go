@@ -158,7 +158,7 @@ func metadataUpgradeCore(ctx context.Context, env metadataUpgradeEnv) (res *meta
 	// M7 (2026-07 error-correction sweep): thread progress through so
 	// this 8-hour-timeout op reports books processed/total every 25
 	// books instead of going silent between start and result.
-	result, err := env.Writer.RunUpgrade(ctx, applycap.Effective(config.AppConfig.BulkApplyMaxItems), progress)
+	result, err := env.Writer.RunUpgrade(ctx, applycap.Effective(config.Snapshot().BulkApplyMaxItems), progress)
 	if err != nil {
 		return nil, err
 	}
