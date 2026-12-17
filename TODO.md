@@ -49,7 +49,7 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **ACTIVITY-OPLOOKUP-CANCELED** 127k WARN `operation lookup failed ... context
       canceled` from the activity handler in 14 days, 124,906 on 2026-12-16 alone.
       Task file: `docs/agent-tasks/prod-log-fixes-2026-12/TASK-02-activity-op-lookup-canceled.md`.
-- [ ] **AUTO-ORGANIZE-ALWAYS-FAILS** Post-scan auto-organize logs an ERROR on every run
+- [x] **AUTO-ORGANIZE-ALWAYS-FAILS** Post-scan auto-organize logs an ERROR on every run
       (426 in 14 days) with three contradicting counts ("failed for 996 book(s): ...
       all 2 books attempted (of 26 total)"). Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md`.

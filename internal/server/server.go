@@ -1781,11 +1781,21 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 		scanner.AddOrganizeTally(ctx, stats.Collisions)
 	}
 	if err != nil {
-		l.Error("Auto-organize failed for %d book(s): %v", len(ids), err)
+		if stats == nil {
+			l.Error("Auto-organize could not process %d submitted books: %v", len(ids), err)
+		} else if stats.Canceled {
+			l.Info("Auto-organize canceled: %s", stats.AutoSummary(len(ids)))
+		} else {
+			l.Error("Auto-organize: %s; see organize_summary for per-book errors", stats.AutoSummary(len(ids)))
+		}
 		return
 	}
-	l.Info("Auto-organize complete: %d handed to the organize pipeline, %d book_file rows backfilled, %d not in DB, %d lookup errors (of %d scanned)",
-		len(ids), backfilledFiles, notInDB, lookupErrors, len(books))
+	if stats == nil {
+		l.Info("Auto-organize: no work for %d submitted books", len(ids))
+		return
+	}
+	l.Info("Auto-organize complete: %s, %d book_file rows backfilled, %d not in DB, %d lookup errors (of %d scanned)",
+		stats.AutoSummary(len(ids)), backfilledFiles, notInDB, lookupErrors, len(books))
 }
 
 // ensureSingleFileBookFile gives a single-file book the one book_file row the

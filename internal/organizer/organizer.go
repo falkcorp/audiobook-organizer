@@ -1015,10 +1015,10 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 		// proven by hashing both sides. See destinationIsSameContent for what
 		// that does and does not establish.
 		if dstInfo, statErr := os.Stat(dstPath); statErr == nil {
-			if adoptExistingDestination(book, srcPath, dstPath, dstInfo) {
+			if same, known := directoryMatch(srcPath, dstPath, dstInfo); same {
 				pathMap[srcPath] = dstPath
 			} else {
-				unlanded = append(unlanded, unlandedFile{Source: srcPath, Target: dstPath, Reason: "destination is occupied by a file not proven to be this book's"})
+				unlanded = append(unlanded, unlandedFile{Source: srcPath, Target: dstPath, Occupied: known, Reason: "destination is occupied by a file not proven to be this book's"})
 			}
 			continue
 		}
@@ -1070,6 +1070,16 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 
 	if len(unlanded) > 0 {
 		leftover := unlinkCreated(created, targetDir, targetDir)
+		// A mixed failure or incomplete rollback still needs an error.
+		occupied := len(leftover) == 0
+		for _, file := range unlanded {
+			occupied = occupied && file.Occupied
+		}
+		if occupied {
+			first := unlanded[0]
+			return nil, &DestinationConflictError{Category: OutcomeUnresolvedConflict, Source: first.Source, Target: first.Target,
+				Reason: fmt.Sprintf("did not land %d of %d file(s); nothing was kept: %s", len(unlanded), len(planned), joinUnlanded(unlanded))}
+		}
 		return nil, fmt.Errorf("organize of %q (id=%s) did not land %d of %d file(s); nothing was kept: %s%s",
 			book.Title, book.ID, len(unlanded), len(planned), joinUnlanded(unlanded), leftoverSuffix(leftover))
 	}
@@ -1081,6 +1091,7 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 // with the reason, so the error that fails the book can name every one.
 type unlandedFile struct {
 	Source, Target, Reason string
+	Occupied               bool
 }
 
 // unlinkCreated removes the files an organize wrote and then dir — the
@@ -1275,23 +1286,40 @@ func sizesWithinOnePercent(a, b int64) bool {
 // multi-GB pair it is two sequential streaming reads and no allocation beyond
 // the hash buffer — the price of not silently swapping the user's audio.
 func destinationIsSameContent(srcPath, dstPath string, srcSize, dstSize int64) bool {
+	same, _ := compareContent(srcPath, dstPath, srcSize, dstSize)
+	return same
+}
+
+// directoryMatch distinguishes a confirmed conflict from unreadable or changing files.
+func directoryMatch(src, dst string, dest os.FileInfo) (same, known bool) {
+	source, err := os.Stat(src)
+	if err != nil || !source.Mode().IsRegular() || !dest.Mode().IsRegular() {
+		return false, false
+	}
+	if os.SameFile(source, dest) {
+		return true, true
+	}
+	return compareContent(src, dst, source.Size(), dest.Size())
+}
+
+func compareContent(srcPath, dstPath string, srcSize, dstSize int64) (same, known bool) {
 	// Free pre-filter: different lengths can never be the same bytes, and this
 	// rejects the overwhelming majority of occupied destinations without I/O.
 	if srcSize != dstSize {
-		return false
+		return false, true
 	}
 
 	srcHash, srcHashedSize, err := fileops.ComputeFileHashAndSize(srcPath)
 	if err != nil {
 		slog.Warn("destinationIsSameContent cannot hash source — not adopting the destination",
 			"source_path", srcPath, "dest_path", dstPath, "error", err)
-		return false
+		return false, false
 	}
 	dstHash, dstHashedSize, err := fileops.ComputeFileHashAndSize(dstPath)
 	if err != nil {
 		slog.Warn("destinationIsSameContent cannot hash destination — not adopting it",
 			"source_path", srcPath, "dest_path", dstPath, "error", err)
-		return false
+		return false, false
 	}
 
 	// ComputeFileHashAndSize stats the open descriptor, so each size describes
@@ -1302,10 +1330,10 @@ func destinationIsSameContent(srcPath, dstPath string, srcSize, dstSize int64) b
 			"source_path", srcPath, "dest_path", dstPath,
 			"source_size_before", srcSize, "source_size_hashed", srcHashedSize,
 			"dest_size_before", dstSize, "dest_size_hashed", dstHashedSize)
-		return false
+		return false, false
 	}
 
-	return srcHash == dstHash
+	return srcHash == dstHash, true
 }
 
 // organizeFile copies/links a single file using the configured strategy.
