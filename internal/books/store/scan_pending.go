@@ -258,3 +258,23 @@ func (p *PebbleStore) ReclaimStaleScanPending(ctx context.Context, alive func(st
 		}
 	}
 }
+
+// RetryPendingFolder resets only failed claims under the same lock as the
+// scanner. A concurrent claim or successful retry must never be overwritten.
+func RetryPendingFolder(ctx context.Context, store ScanPendingStore, id string) error {
+	p, ok := store.(*PebbleStore)
+	if !ok {
+		return errors.New("pending retry unavailable")
+	}
+	p.scanPendingMu.Lock()
+	defer p.scanPendingMu.Unlock()
+	row, err := p.GetScanPending(ctx, id)
+	if err != nil {
+		return err
+	}
+	if row == nil || row.State != "failed" {
+		return ErrScanPendingBusy
+	}
+	row.State, row.Attempts, row.RunID, row.LastError = "pending", 0, "", ""
+	return p.writeScanPending(ctx, *row)
+}

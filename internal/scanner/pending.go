@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -92,4 +93,19 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	}
 	wg.Wait()
 	return errors.Join(result, ctx.Err())
+}
+
+// PendingFolderGuess supplies a synthetic extension so a dot in a folder
+// name survives the filename parser. It reads no tags.
+func PendingFolderGuess(folder, root string) (string, string) {
+	book := Book{FilePath: folder + ".mp3"}
+	extractInfoFromPath(&book)
+	if book.Title == "" {
+		book.Title = filepath.Base(folder)
+	}
+	parent := filepath.Dir(folder)
+	if parent != root && filepath.Dir(parent) == root {
+		return book.Title, filepath.Base(parent)
+	}
+	return book.Title, ""
 }
