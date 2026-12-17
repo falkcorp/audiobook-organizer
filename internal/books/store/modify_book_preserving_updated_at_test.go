@@ -39,14 +39,16 @@ func TestModifyBookPreservingUpdatedAt_WritesTheFieldAndKeepsUpdatedAt(t *testin
 	seed := preservingTestBook(t, s, "/preserve/a")
 
 	// batch-save wrote the book's files: LastWrittenAt is after the row's
-	// UpdatedAt. (SetLastWrittenAt stamps UpdatedAt itself, so the written time
-	// is set ahead of it rather than read off the clock.)
+	// UpdatedAt. The acknowledgment must preserve that edit timestamp.
 	tick()
-	written := time.Now().Add(time.Minute)
+	written := time.Now()
 	if err := s.SetLastWrittenAt(seed.ID, written); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := s.GetBookByID(seed.ID)
+	if !before.UpdatedAt.Equal(*seed.UpdatedAt) {
+		t.Fatal("acknowledging files changed the edit time")
+	}
 	if before.LastWrittenAt == nil || before.UpdatedAt.After(*before.LastWrittenAt) {
 		t.Fatalf("precondition: the book must read as already written: updated %v, last written %v", before.UpdatedAt, before.LastWrittenAt)
 	}

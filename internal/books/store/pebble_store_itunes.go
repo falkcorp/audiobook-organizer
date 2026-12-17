@@ -14,7 +14,7 @@ import (
 // SetLastWrittenAt stamps the last_written_at timestamp for book id.
 // A missing book is not an error (ModifyBook returns nil, nil for it).
 func (p *PebbleStore) SetLastWrittenAt(id string, t time.Time) error {
-	_, err := p.ModifyBook(id, func(book *Book) error {
+	_, err := p.ModifyBookPreservingUpdatedAt(id, func(book *Book) error {
 		book.LastWrittenAt = &t
 		return nil
 	})
