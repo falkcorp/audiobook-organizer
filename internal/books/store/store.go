@@ -116,7 +116,6 @@ type enrichmentStore interface {
 // operationsStore is background work -- ops v1/v2, maintenance jobs, the activity
 // feed, AI jobs, and the human review queue.
 type operationsStore interface {
-	ScanPendingStore
 	OperationStore
 	OpsV2Store
 	MaintenanceStore

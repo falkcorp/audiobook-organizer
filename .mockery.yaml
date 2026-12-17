@@ -17,6 +17,7 @@ packages:
   github.com/falkcorp/audiobook-organizer/internal/books/store:
     interfaces:
       Store:
+      ScanPendingStore:
       OperationStore:
       OpsV2Store:
   github.com/falkcorp/audiobook-organizer/internal/metadata:
