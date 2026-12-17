@@ -161,3 +161,18 @@ func TestFormatOrganizeSummaryDistinguishesCancellation(t *testing.T) {
 		t.Errorf("a cancelled run should say so; got %q", canceled)
 	}
 }
+
+func TestAutoOrganizeCounts(t *testing.T) {
+	for _, tc := range []struct {
+		stats Stats
+		want  string
+	}{
+		{Stats{Total: 26, Skipped: 24, Failed: 2, Held: map[string]int{OutcomeUnreadableAudio: 970}}, "996 submitted, 970 held, 0 filtered, 26 candidates, 24 skipped, 0 unchanged, 2 attempted, 0 organized, 2 failed"},
+		{Stats{Total: 26, AlreadyCorrect: 24, Skipped: 2}, "996 submitted, 0 held, 970 filtered, 26 candidates, 2 skipped, 24 unchanged, 0 attempted, 0 organized, 0 failed"},
+		{Stats{Total: 3, Organized: 1, ReOrganized: 1, Failed: 1}, "3 attempted, 2 organized, 1 failed"},
+	} {
+		if got := tc.stats.AutoSummary(996); !strings.Contains(got, tc.want) {
+			t.Errorf("got %s, want %s", got, tc.want)
+		}
+	}
+}
