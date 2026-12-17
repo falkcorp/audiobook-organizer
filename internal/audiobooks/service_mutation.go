@@ -868,6 +868,9 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 		}
 		pre = snap
 		_, mErr := database.MergeBookChanges(fresh, before, payload.Book)
+		if mErr == nil {
+			database.MarkTagChanges(pre, fresh, false)
+		}
 		return mErr
 	}
 	var updatedBook *database.Book
@@ -885,10 +888,12 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 			// The book_authors join resolved above.
 			if pendingAuthors != nil {
 				credits.Authors = append([]database.BookAuthor(nil), pendingAuthors...)
+				database.MarkTagChanges(pre, fresh, true)
 			}
 			if narratorPlan != nil {
 				if rows, write := narratorPlan.rowsFor(pre, fresh, id); write {
 					credits.Narrators = rows
+					database.MarkTagChanges(pre, fresh, true)
 				}
 			}
 			return nil

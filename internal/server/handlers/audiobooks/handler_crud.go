@@ -132,6 +132,7 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 				opConfig := fileops.OperationConfig{VerifyChecksums: true}
 				// The request's ctx, as the per-book write-back passes it, so
 				// the create_backups decision follows the caller's context.
+				snapshot := time.Now()
 				if writeErr := writeMetadataBack(c.Request.Context(), updatedBook.FilePath, tagMap, opConfig); writeErr != nil {
 					slog.Warn("write-back failed for", "updatedBook", logger.SanitizeLogValue(updatedBook.FilePath), "writeErr", logger.SanitizeLogValue(fmt.Sprint(writeErr)))
 					// The edit is committed, so this stays a 200; the warning
@@ -139,7 +140,7 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 					warnings = append(warnings, writeBackWarning(writeErr))
 				} else {
 					// Stamp last_written_at after successful write-back.
-					if stampErr := store.SetLastWrittenAt(updatedBook.ID, time.Now()); stampErr != nil {
+					if stampErr := store.SetLastWrittenAt(updatedBook.ID, snapshot); stampErr != nil {
 						slog.Warn("failed to stamp last_written_at for book", "updatedBook", logger.SanitizeLogValue(updatedBook.ID), "stampErr", logger.SanitizeLogValue(fmt.Sprint(stampErr)))
 					}
 				}

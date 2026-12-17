@@ -791,10 +791,6 @@ func (w *booksT7Writer) OrganizeAfterWriteBack(bookID string, operationID string
 	return writer.Value(context.Background(), w.gate, "OrganizeAfterWriteBack", w.subject(), func() (bool, error) { return headBatchSave{s: w.s}.OrganizeAfterWriteBack(bookID, operationID) })
 }
 
-func (w *booksT7Writer) SetLastWrittenAt(bookID string, at time.Time) error {
-	return w.gate.Err(context.Background(), "SetLastWrittenAt", w.subject(), func() error { return headBatchSave{s: w.s}.SetLastWrittenAt(bookID, at) })
-}
-
 func (w *booksT7Writer) WriteBackBook(ctx context.Context, bookID string) (int, error) {
 	return writer.Value(ctx, w.gate, "WriteBackBook", w.subject(), func() (int, error) { return headBatchSave{s: w.s}.WriteBackBook(ctx, bookID) })
 }

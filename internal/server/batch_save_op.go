@@ -132,7 +132,6 @@ type batchSaveWriter interface {
 	// WriteBackBook rewrites bookID's audio tags from its row and returns how
 	// many files it wrote (writeBackBookFiles).
 	WriteBackBook(ctx context.Context, bookID string) (int, error)
-	SetLastWrittenAt(bookID string, at time.Time) error
 	// OrganizeAfterWriteBack organizes one book and commits the landing,
 	// reporting whether it moved (organizeAfterWriteBack).
 	OrganizeAfterWriteBack(bookID, operationID string) (bool, error)
@@ -180,7 +179,11 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 		}
 
 		// Skip if already written and metadata hasn't changed since last write
-		if !p.Force && book.LastWrittenAt != nil && !book.UpdatedAt.After(*book.LastWrittenAt) {
+		edit := book.MetadataUpdatedAt
+		if edit == nil {
+			edit = book.UpdatedAt
+		} // Older rows predate metadata markers.
+		if !p.Force && book.LastWrittenAt != nil && edit != nil && !edit.After(*book.LastWrittenAt) {
 			skipped.Add(1)
 			return nil
 		}
@@ -205,7 +208,7 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 		// and with the book lock now inside the call it would be
 		// path-then-book, the reverse of every apply's order: a deadlock
 		// against an apply of the same book.
-		wroteFiles, wbErr := env.Writer.WriteBackBook(ctx, id)
+		_, wbErr := env.Writer.WriteBackBook(ctx, id)
 		if wbErr != nil {
 			failed.Add(1)
 			detail := wbErr.Error()
@@ -213,13 +216,8 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 			return nil
 		}
 		written.Add(1)
-		// Stamp last_written_at on the book the user sees (may differ from
-		// library copy) -- only when a file was written. A write-back
-		// that skipped every file (protected, or tags already matching)
-		// was stamped as written until 2026-09-14.
-		if wroteFiles > 0 {
-			_ = env.Writer.SetLastWrittenAt(id, time.Now())
-		}
+		// The write service acknowledges the snapshot and its library copy
+		// together. A second timestamp here could mask a concurrent edit.
 
 		// Organize in the file work's lock order: organizeAfterWriteBack
 		// takes the book's lock, then the lock on the path it re-reads
@@ -290,10 +288,6 @@ func (h headBatchSave) GetBookByID(id string) (*database.Book, error) {
 
 func (h headBatchSave) WriteBackBook(ctx context.Context, bookID string) (int, error) {
 	return writeBackBookFiles(h.s.metadataFetchService, ctx, bookID, metafetch.Unattended)
-}
-
-func (h headBatchSave) SetLastWrittenAt(bookID string, at time.Time) error {
-	return h.s.storeForWiring().SetLastWrittenAt(bookID, at)
 }
 
 // OrganizeAfterWriteBack builds the per-item activity logger and organizes. The

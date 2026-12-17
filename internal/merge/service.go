@@ -1215,6 +1215,8 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 			fresh.VersionGroupID = &versionGroupID
 			fresh.IsPrimaryVersion = &isPrimary
 			if i == bestIdx && opts.CarryITunesFields {
+				old := *fresh
+				defer database.MarkTagChanges(&old, fresh, false)
 				for j, from := range books {
 					if j != bestIdx {
 						TransferITunesMetadataFirstWin(fresh, from)
