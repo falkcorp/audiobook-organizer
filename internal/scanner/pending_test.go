@@ -66,3 +66,46 @@ func TestPendingBatchDisposesEveryClaim(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, map[string]bool{"stable": true, "changed": false}, results)
 }
+
+func TestPendingQueueRecovery(t *testing.T) {
+	db, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	root, ctx := t.TempDir(), t.Context()
+	var ids []string
+	for _, name := range []string{"first", "second", "third"} {
+		folder := filepath.Join(root, name)
+		require.NoError(t, db.UpsertScanPending(ctx, database.ScanPending{Folder: folder, Root: root, Files: []database.ScanPendingFile{{Path: filepath.Join(folder, "chapter")}}}))
+		ids = append(ids, database.ScanPendingID(folder))
+	}
+	first, err := PendingIDs(ctx, db, 2, nil)
+	require.NoError(t, err)
+	require.Equal(t, ids[:2], first)
+	state := new(PendingProgress)
+	save := func(string) error { return nil }
+	err = DrainPending(ctx, db, "one", ids, state, save, func(batch PendingBatch) error {
+		require.Len(t, batch.Rows, 3)
+		require.NoError(t, batch.Finish(batch.Rows[0], true, nil))
+		return context.Canceled
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, state.Finished[ids[0]])
+	require.NoError(t, DrainPending(ctx, db, "two", ids, state, save, func(batch PendingBatch) error {
+		require.Len(t, batch.Rows, 2)
+		require.NoError(t, DrainPending(ctx, db, "three", ids, new(PendingProgress), save, func(PendingBatch) error {
+			t.Fatal("double claim")
+			return nil
+		}))
+		for _, row := range batch.Rows {
+			require.Zero(t, row.Attempts)
+			require.NoError(t, batch.Finish(row, true, nil))
+		}
+		return nil
+	}))
+	require.Equal(t, 3, state.Done)
+	require.Equal(t, 3, state.Files)
+	require.Equal(t, 3, state.Total)
+	remaining, err := PendingIDs(ctx, db, 0, nil)
+	require.NoError(t, err)
+	require.Empty(t, remaining)
+}
