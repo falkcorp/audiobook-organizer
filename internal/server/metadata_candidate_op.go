@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/time/rate"
@@ -160,6 +161,7 @@ type candidateFetchReads interface {
 	// SelectUnfetched resolves an Unfetched run's books (unfetchedCandidateBookIDs),
 	// leaving out books another candidate fetch is already fetching.
 	SelectUnfetched(ctx context.Context) (unfetchedSelection, error)
+	SelectStale(ctx context.Context) ([]string, map[string]bool, error)
 	// NewFolderMemo is one folder memo for a pass over the library.
 	NewFolderMemo() *metabatch.FolderMemo
 }
@@ -235,6 +237,24 @@ func candidateFetchSelect(ctx context.Context, env candidateFetchEnv) (unfetched
 // worker over a channel of book ids): HEAD never ran this loop on
 // registry.RunItems, and changing a definition's parallelism is a separate PR.
 func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, env candidateFetchEnv) error {
+	if p.Stale {
+		if p.Interactive || p.Unfetched || p.MarkDirtyOnly || len(p.BookIDs) != 0 {
+			return fmt.Errorf("stale selection cannot include interactive, unfetched, dirty-only or explicit books")
+		}
+		ids, busy, err := env.Store.SelectStale(ctx)
+		if err != nil {
+			return fmt.Errorf("select stale books: %w", err)
+		}
+		for _, id := range ids {
+			if !busy[id] {
+				p.BookIDs = append(p.BookIDs, id)
+			}
+		}
+		p.Stale, p.Force, p.TotalBooks = false, true, len(p.BookIDs)
+		if err := env.Checkpoint(p); err != nil {
+			return fmt.Errorf("checkpoint stale selection: %w", err)
+		}
+	}
 	if p.Interactive {
 		// Interactive is one book a person asked for (singleBookSearch). It
 		// widens two things at once: the reserved interactive share of the
@@ -557,6 +577,32 @@ func (h headCandidateFetch) FetchCandidate(ctx context.Context, limiter *rate.Li
 	return h.s.fetchCandidateForBook(ctx, h.s.metadataFetchService, h.s.storeForWiring(), limiter, opID, bookID, force, googleCapped, memo, interactive)
 }
 
+// SelectStale uses the Review summary predicate and the same retirement
+// check as manual batch fetch. Keep the adapter beside the native kind.
+func (r booksT7Reads) SelectStale(ctx context.Context) ([]string, map[string]bool, error) {
+	return headCandidateFetch{s: r.s}.SelectStale(ctx)
+}
+
+func (h headCandidateFetch) SelectStale(ctx context.Context) ([]string, map[string]bool, error) {
+	s := h.s
+	if s.metadataFetchService == nil {
+		return nil, nil, fmt.Errorf("metadata service not initialized")
+	}
+	store := s.storeForWiring()
+	ids, err := handlers.StaleCachedBookIDs(ctx, store, s.metadataFetchService)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids, _, err = dropRetiredBookIDs(ctx, store, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	busy, err := s.activeCandidateFetchBookIDs(ctx)
+	return ids, busy, err
+}
+
+const staleRefetchKind tasks.Kind = "books.metadata.stale-refetch"
+
 // candidateFetchKind is the native metadata.candidate-fetch.
 var candidateFetchKind = t7KindFor(candidateFetchOpID)
 
@@ -567,8 +613,18 @@ var candidateFetchKind = t7KindFor(candidateFetchOpID)
 // and the capped list replace the params', and Unfetched is false so a resumed run
 // never re-selects (candidateFetchOverlay).
 func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	kind := candidateFetchKind
-	c := t7Common(s.candidateFetchDef(), sched)
+	return s.fetchNative(deps, sched, candidateFetchKind)
+}
+
+func (s *Server) fetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule, kind tasks.Kind) tasks.Definition {
+	head := s.candidateFetchDef()
+	if kind == staleRefetchKind {
+		// Keep the original concurrency key to serialize both selectors.
+		head.ID = "metadata.stale-refetch"
+		head.DisplayName = "Refresh stale metadata candidates"
+		head.Description = "Refresh expired candidate rows using background provider budgets."
+	}
+	c := t7Common(head, sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
@@ -580,6 +636,9 @@ func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
 				return struct{}{}, err
+			}
+			if kind == staleRefetchKind {
+				p.Stale = true
 			}
 			var ck metadataCandidateFetchOpParams
 			if ok, rerr := rc.Restore(&ck); rerr != nil {
@@ -604,6 +663,8 @@ func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks
 // the remaining ids, the total and "unfetched": false; the capped list only when
 // non-empty (omitempty), so an absent one leaves the params' list standing.
 func candidateFetchOverlay(p, ck metadataCandidateFetchOpParams) metadataCandidateFetchOpParams {
+	p.Force = p.Force || p.Stale || ck.Force
+	p.Stale = false
 	p.BookIDs, p.TotalBooks, p.Unfetched = ck.BookIDs, ck.TotalBooks, ck.Unfetched
 	if len(ck.GoogleCappedBookIDs) > 0 {
 		p.GoogleCappedBookIDs = ck.GoogleCappedBookIDs

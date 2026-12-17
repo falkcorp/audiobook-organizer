@@ -20,7 +20,9 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -81,7 +83,7 @@ func (r *ExtraOpsRegistrar) metadataUpgradeDef() opsregistry.OperationDef {
 		Description:     "Replace metadata from lower-ranked sources (Open Library, Google Books, Wikipedia) with a higher-ranked source's (Hardcover, Audible) when its match passes the bulk-apply gate. User-locked fields are kept.",
 		DefaultPriority: opsregistry.PriorityLow,
 		Cancellable:     true,
-		Timeout:         4 * time.Hour,
+		Timeout:         8 * time.Hour,
 		// ResumeRequeue: an upgraded book is no longer eligible and the sweep persists its
 		// own cursor, so a re-run after a restart just continues the sweep.
 		ResumePolicy:   opsregistry.ResumeRequeue,
@@ -154,9 +156,9 @@ func metadataUpgradeCore(ctx context.Context, env metadataUpgradeEnv) (res *meta
 	}
 	_ = progress.Log("info", "Scanning for books with upgradeable metadata sources...", nil)
 	// M7 (2026-07 error-correction sweep): thread progress through so
-	// this 4-hour-timeout op reports books processed/total every 25
+	// this 8-hour-timeout op reports books processed/total every 25
 	// books instead of going silent between start and result.
-	result, err := env.Writer.RunUpgrade(ctx, 200, progress)
+	result, err := env.Writer.RunUpgrade(ctx, applycap.Effective(config.AppConfig.BulkApplyMaxItems), progress)
 	if err != nil {
 		return nil, err
 	}

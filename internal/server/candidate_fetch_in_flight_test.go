@@ -61,7 +61,7 @@ func TestActiveCandidateFetchBookIDs_ReadsCoreRunsAndClaims(t *testing.T) {
 	got, err := s.activeCandidateFetchBookIDs(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, map[string]bool{"b1": true, "b2": true, "b3": true}, got)
-	require.Equal(t, []tasks.Kind{"books.metadata.candidate-fetch"}, rows.q.Kinds)
+	require.Equal(t, []tasks.Kind{"books.metadata.candidate-fetch", "books.metadata.stale-refetch"}, rows.q.Kinds)
 	require.ElementsMatch(t, []tasks.RunState{tasks.StateQueued, tasks.StateWaitingDeps, tasks.StateRunning}, rows.q.States)
 
 	s.candidateFetchRuns.release("u1")
@@ -75,4 +75,45 @@ func TestActiveCandidateFetchBookIDs_ListErrorRefuses(t *testing.T) {
 	s := flipServerWithRows(&fetchRows{err: errors.New("store down")})
 	_, err := s.activeCandidateFetchBookIDs(context.Background())
 	require.ErrorContains(t, err, "store down")
+}
+
+type staleSelectionFixture struct {
+	candidateFetchReads
+	ids  []string
+	busy map[string]bool
+}
+
+func (f staleSelectionFixture) SelectStale(context.Context) ([]string, map[string]bool, error) {
+	return f.ids, f.busy, nil
+}
+
+func TestStaleCandidateSelection(t *testing.T) {
+	stop := errors.New("checkpoint failed")
+	var saved metadataCandidateFetchOpParams
+	env := candidateFetchEnv{Store: staleSelectionFixture{ids: []string{"busy", "free"}, busy: map[string]bool{"busy": true}}, t7Env: t7Env{Checkpoint: func(v any) error {
+		saved = v.(metadataCandidateFetchOpParams)
+		return stop
+	}}}
+	p := metadataCandidateFetchOpParams{Stale: true}
+	require.ErrorIs(t, candidateFetchCore(t.Context(), p, env), stop)
+	require.Equal(t, []string{"free"}, saved.BookIDs)
+	require.True(t, saved.Force)
+	require.False(t, saved.Stale)
+	require.Equal(t, 1, saved.TotalBooks)
+	resumed := candidateFetchOverlay(p, metadataCandidateFetchOpParams{TotalBooks: 1})
+	require.False(t, resumed.Stale)
+	require.True(t, resumed.Force)
+	require.NoError(t, candidateFetchCore(t.Context(), resumed, env))
+	p.Interactive = true
+	require.ErrorContains(t, candidateFetchCore(t.Context(), p, env), "interactive")
+}
+
+func TestStaleRefetchSerializesWithCandidateFetch(t *testing.T) {
+	defs := t7ServerDefs(t, t7TestDeps(t))
+	regular := tasks.CommonOf(t7ByKind(t, defs, candidateFetchKind))
+	stale := tasks.CommonOf(t7ByKind(t, defs, staleRefetchKind))
+	require.NotEmpty(t, stale.ConcurrencyKey)
+	require.Equal(t, regular.ConcurrencyKey, stale.ConcurrencyKey)
+	require.Equal(t, regular.Resume, stale.Resume)
+	require.Equal(t, regular.Timeout, stale.Timeout)
 }

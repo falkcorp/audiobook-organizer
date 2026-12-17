@@ -73,7 +73,7 @@ func (s *Server) activeCandidateFetchBookIDs(ctx context.Context) (map[string]bo
 	out := map[string]bool{}
 	s.candidateFetchRuns.addTo(out)
 	for rec, err := range rows.List(ctx, tasks.RunQuery{
-		Kinds: []tasks.Kind{candidateFetchKind},
+		Kinds: []tasks.Kind{candidateFetchKind, staleRefetchKind},
 		RunFilter: tasks.RunFilter{
 			States: []tasks.RunState{tasks.StateQueued, tasks.StateWaitingDeps, tasks.StateRunning},
 			Limit:  1000,
