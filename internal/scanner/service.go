@@ -205,6 +205,12 @@ func (ss *ScanService) PerformScan(ctx context.Context, req *ScanRequest, log lo
 // performScanInternal is the shared implementation behind PerformScan.
 // opID may be empty when called without a tracked operation (activity batching is skipped).
 func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req *ScanRequest, log logger.Logger) error {
+	return ss.withScanSetup(ctx, opID, req, log, nil)
+}
+
+// withScanSetup holds the same caches and tallies for the lifetime of either
+// an ordinary scan or one batch of exclusively claimed folders.
+func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *ScanRequest, log logger.Logger, batch *PendingBatch) error {
 	// Set the active embedding store for dedup detection during this scan
 	setActiveEmbeddingStore(ss.embedStore)
 
@@ -259,11 +265,19 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		log.Debug("ScanService: Force update enabled - will update all book file paths in database")
 	}
 
-	// Determine which folders to scan
-	includeRootDir := req.IncludeRootDir != nil && *req.IncludeRootDir
-	foldersToScan, err := ss.determineFoldersToScan(req.FolderPath, forceUpdate, includeRootDir, log)
-	if err != nil {
-		return err
+	var foldersToScan []string
+	if batch != nil {
+		for _, row := range batch.Rows {
+			foldersToScan = append(foldersToScan, row.Folder)
+		}
+	} else {
+		var err error
+		// Determine which folders to scan
+		includeRootDir := req.IncludeRootDir != nil && *req.IncludeRootDir
+		foldersToScan, err = ss.determineFoldersToScan(req.FolderPath, forceUpdate, includeRootDir, log)
+		if err != nil {
+			return err
+		}
 	}
 
 	if len(foldersToScan) == 0 {
@@ -292,7 +306,7 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	}
 
 	// Add any folders that have books flagged needs_rescan.
-	if !forceUpdate && scanCache != nil {
+	if batch == nil && !forceUpdate && scanCache != nil {
 		loadStart := time.Now()
 		dirtyFolders, err := ss.db.GetDirtyBookFoldersContext(ctx)
 		if cerr := startupCanceled(ctx, log, "dirty folders"); cerr != nil {
@@ -376,6 +390,18 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	deferrals.ensureFetched(ctx, log, func() []string {
 		return unfinishedGuardRoots(log)
 	})
+
+	if batch != nil {
+		defer activity.FlushOperation(ss.activityWriter, opID)
+		return batch.process(ctx, func(ctx context.Context, i int) (bool, error) {
+			folder := foldersToScan[i]
+			if deferrals.skipFolder(folder) {
+				return false, nil
+			}
+			err := ss.scanFolder(ctx, i, folder, foldersToScan, &discoveredBooks, &atomic.Int32{}, &ScanStats{}, opID, 0, nil, req.OnAIPhaseWarning, log)
+			return err == nil, err
+		})
+	}
 
 	// Scan each folder, in sorted order: the resume cursor is a folder path
 	// and means "every folder before this one is done" (scan_resume.go).

@@ -1226,6 +1226,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// counter walks a subtree discovery skips, the progress denominator counts
 	// files that will never be scanned and the bar can never reach 100%.
 	app := appdirs.Current()
+	directOnly, _ := ctx.Value(pendingDirectOnly{}).(bool)
 	err := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
 		// Abort discovery promptly on cancellation. This walk visits every
 		// directory under an import root (11,998 of them under one prod root),
@@ -1245,6 +1246,14 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			walkErrCount.Add(1)
 			scanLog.Warn("scan walk: error at %s: %v (subtree skipped)", path, err)
 			return nil
+		}
+		if directOnly && path != rootDir {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return nil
+			}
 		}
 		info, err := d.Info()
 		if err != nil {

@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // pendingStable runs after claiming, before reading tags. A changed snapshot
@@ -33,4 +35,61 @@ func pendingStable(ctx context.Context, row database.ScanPending, now time.Time)
 		}
 	}
 	return len(row.Files) > 0, nil
+}
+
+type pendingDirectOnly struct{}
+
+// PendingBatch contains claimed folders. Finish is serialized so the caller
+// can persist a single ordered progress snapshot after each disposition.
+type PendingBatch struct {
+	Rows   []database.ScanPending
+	Finish func(row database.ScanPending, done bool, cause error) error
+}
+
+func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log logger.Logger, batch PendingBatch) error {
+	if batch.Finish == nil {
+		return errors.New("missing pending disposition handler")
+	}
+	if len(batch.Rows) == 0 {
+		return nil
+	}
+	return ss.withScanSetup(ctx, "", req, log, &batch)
+}
+
+func (b PendingBatch) process(ctx context.Context, scan func(context.Context, int) (bool, error)) error {
+	ctx, cancel := context.WithCancel(context.WithValue(ctx, pendingDirectOnly{}, true))
+	defer cancel()
+	// Claims are unique by folder. Direct children only keeps a parent's walk
+	// out of a child's claim. The scanlock still serializes existing book updates
+	// against concurrent applies and ownership matches across moved files.
+	jobs := make(chan int, len(b.Rows))
+	for i := range b.Rows {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var result error
+	for range min(3, len(b.Rows)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				row := b.Rows[i]
+				done := false
+				stable, err := pendingStable(ctx, row, time.Now())
+				if stable && err == nil {
+					done, err = scan(ctx, i)
+				}
+				mu.Lock()
+				if err := b.Finish(row, done, err); err != nil {
+					result = errors.Join(result, err)
+					cancel()
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	return errors.Join(result, ctx.Err())
 }
