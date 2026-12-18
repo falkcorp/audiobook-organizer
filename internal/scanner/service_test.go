@@ -80,7 +80,7 @@ func TestMissingRootWarningResetsAfterRecovery(t *testing.T) {
 	s := new(ScanService)
 	w := new(missingWarnings)
 	for range 50 {
-		if !s.missingRoot(path, w) {
+		if !s.missingRoot(path, scanRootOrigin{}, w) {
 			t.Fatal("missing root reported available")
 		}
 	}
@@ -90,13 +90,31 @@ func TestMissingRootWarningResetsAfterRecovery(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if s.missingRoot(path, w) {
+	if s.missingRoot(path, scanRootOrigin{}, w) {
 		t.Fatal("restored root reported missing")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if !s.missingRoot(path, w) || w.count != 2 {
+	if !s.missingRoot(path, scanRootOrigin{}, w) || w.count != 2 {
 		t.Fatal("new outage not reported")
+	}
+}
+
+func TestMissingRootSource(t *testing.T) {
+	path := "/import"
+	roots := []string{path}
+	for _, tc := range []struct {
+		origin     scanRootOrigin
+		path, want string
+	}{
+		{rootOrigin(roots, nil, false), "/import/", "configured"},
+		{rootOrigin(roots, &path, false), path, "explicit"},
+		{rootOrigin(roots, nil, true), path, "pending"},
+		{rootOrigin(roots, nil, false), "/import/book", "dirty"},
+	} {
+		if got := tc.origin.source(tc.path); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }
