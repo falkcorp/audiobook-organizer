@@ -48,6 +48,7 @@ const (
 
 	userMetadata       = "ao-metadata"
 	userMetadataReview = "ao-metadata-review"
+	userEmbeddings     = "ao-embeddings"
 )
 
 // tagged is req with HEAD's prompt cache key and user tag for its feature.

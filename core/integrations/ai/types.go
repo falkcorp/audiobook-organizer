@@ -167,6 +167,10 @@ type TextResponse struct {
 type EmbedRequest struct {
 	Inputs     []string
 	Dimensions int // 0 = model default
+	// User, when set, is the caller's stable end-user tag (OpenAI's user),
+	// as on TextRequest. Optional; an adapter whose wire has no such field
+	// ignores it.
+	User string
 }
 
 // EmbedResponse is its answer.

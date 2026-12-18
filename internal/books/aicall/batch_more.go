@@ -211,7 +211,7 @@ func (l *Layer) SubmitEmbedBatch(ctx context.Context, model string, items []aity
 	batch := make([]ai.BatchItem, 0, len(items))
 	for _, it := range items {
 		p.Hashes[it.BookID] = aitypes.TextHash(it.Text)
-		batch = append(batch, ai.EmbedItem(embedCustomIDPrefix+it.BookID, ai.EmbedRequest{Inputs: []string{it.Text}}))
+		batch = append(batch, ai.EmbedItem(embedCustomIDPrefix+it.BookID, ai.EmbedRequest{Inputs: []string{it.Text}, User: userEmbeddings}))
 	}
 	payload, err := json.Marshal(p)
 	if err != nil {
