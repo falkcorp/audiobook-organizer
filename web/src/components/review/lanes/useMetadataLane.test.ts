@@ -1083,6 +1083,39 @@ describe('an optimistic apply must be correctable by the server', () => {
     } as Awaited<ReturnType<typeof api.batchApplyFromCache>>);
   });
 
+  it.each(['failed', 'completed', 'unmounted'])('reports apply results for %s', async (status) => {
+    serveList(reviewPayload([makeResult('b1')]));
+    type Result = Awaited<ReturnType<typeof api.pollOperationV2>>;
+    let finish!: (op: Result) => void;
+    vi.mocked(api.pollOperationV2).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const notify = vi.fn();
+    const { result, unmount } = renderHook(() => useMetadataLane(notify));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      result.current.dispatch({ lane: 'metadata', type: 'applySelected', ids: ['b1'] });
+    });
+    await waitFor(() => expect(finish).toBeDefined());
+    notify.mockClear();
+    if (status === 'unmounted') unmount();
+    await act(async () => {
+      finish({
+        status,
+        progress_message: 'complete: applied 0 of 99 (refused by certainty gate 99)',
+      } as Result);
+    });
+    if (status === 'unmounted') expect(notify).not.toHaveBeenCalled();
+    else if (status === 'failed') expect(notify).toHaveBeenCalledWith(expect.any(String), 'error');
+    else
+      expect(notify).toHaveBeenCalledWith(
+        'Applied 0 of 99 — refused by certainty gate: 99',
+        'warning'
+      );
+  });
+
   it('restores a row the background apply did not actually apply', async () => {
     const rows = [makeResult('b1'), makeResult('b2')];
     // The server keeps reporting both as `matched` -- i.e. still pending. That
