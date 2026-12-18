@@ -2,17 +2,16 @@
 // guid: 669502f2-afd2-4a52-87d8-6217164a7fe3
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Backdrop, CircularProgress, Stack, Typography } from '@mui/material';
-import { useServerShutdown } from '../services/coreEvents';
+import { useSessionEvents } from '@mediacore/shell';
 import { apiFetch, isAuthRedirectError } from '../utils/apiFetch';
 
-/**
- * Tells ServerShutdown when the server announces it is going down (core.stream.closed.v1
- * with reason "shutdown"). It is a component, not a hook call, because it must mount
- * only once a session exists: it holds the shared stream open, and the stream is
- * authenticated, so on the login page it would be refused in a loop. It renders nothing.
- */
+/** Observe the signed-in shell session without retaining another stream. */
 function ServerShutdownWatcher({ onShutdown }: { onShutdown: () => void }) {
-  useServerShutdown(onShutdown);
+  useSessionEvents({
+    onClosed(reason) {
+      if (reason === 'shutdown') onShutdown();
+    },
+  });
   return null;
 }
 

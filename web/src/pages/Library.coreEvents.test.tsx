@@ -13,8 +13,7 @@ import { Library } from './Library';
 import { OperationTrackerProvider } from '../modules/books/activity/OperationTrackerProvider';
 import { ToastProvider } from '../components/toast/ToastProvider';
 import * as api from '../services/api';
-import { resetSharedEventStream, TOPIC_OPENED, TOPIC_RESET } from '../services/coreEvents';
-import { sseStream, type FakeStream } from '../test/eventStreamFake';
+import { FakeRealtime, RealtimeProvider } from '@mediacore/shell/testing';
 
 const book = (id: string, title: string) => ({
   id,
@@ -50,44 +49,25 @@ vi.mock('../services/api', async (importOriginal) => {
   };
 });
 
-// Every stream the app opened on the events path, oldest first.
-let opened: FakeStream[] = [];
-
-function stubStream() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).includes('/api/core/v1/events')) {
-        const s = sseStream(init?.signal);
-        opened.push(s);
-        s.control(TOPIC_OPENED, { topics: ['*'] }); // the server writes it first
-        return s.response;
-      }
-      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }),
-  );
-}
+let stream: FakeRealtime;
 
 function renderLibrary() {
   return render(
     <MemoryRouter initialEntries={['/library']}>
       <ToastProvider>
         <OperationTrackerProvider>
-          <Library />
+          <RealtimeProvider source={stream}><Library /></RealtimeProvider>
         </OperationTrackerProvider>
       </ToastProvider>
     </MemoryRouter>,
   );
 }
 
-const shared = () => opened[0];
-const changed = (s: FakeStream, id: string, kind: string, n: string) =>
-  s.event(n, 'books.book.changed.v1', { kind, id }, id);
+const changed = (id: string, kind: string) =>
+  stream.emit('books.book.changed.v1', { kind, id }, id);
 
 beforeEach(() => {
-  opened = [];
-  resetSharedEventStream();
-  stubStream();
+  stream = new FakeRealtime();
   vi.mocked(api.getBooks).mockResolvedValue({
     items: [book('id-1', 'Test Book'), book('id-2', 'Second Book')],
     count: 2,
@@ -97,14 +77,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  resetSharedEventStream();
   vi.unstubAllGlobals();
 });
 
 async function loaded() {
   const view = renderLibrary();
+
+  await waitFor(() => expect(stream.topics).toContain('books.book.changed.v1'));
+  // A cached list can mount without issuing a request. Model the shell's
+  // initial reset explicitly before measuring subsequent refreshes.
+  act(() => stream.reset('restart'));
   await waitFor(() => expect(api.getBooks).toHaveBeenCalled());
-  await waitFor(() => expect(opened.length).toBeGreaterThan(0));
   await view.findByText('Test Book');
   // A stream with no id to resume from raises a "reconnect" resync on its first open (the
   // REST load may have missed what was sent before the stream existed), so Library reloads
@@ -118,9 +101,9 @@ describe('Library on the core event stream', () => {
   it('refetches only the on-screen rows an updated frame names, batched into one call', async () => {
     await loaded();
     await act(async () => {
-      changed(shared(), 'id-1', 'updated', 'n-1');
-      changed(shared(), 'id-2', 'updated', 'n-2');
-      changed(shared(), 'not-on-screen', 'updated', 'n-3');
+      changed('id-1', 'updated');
+      changed('id-2', 'updated');
+      changed('not-on-screen', 'updated');
     });
     await waitFor(() => expect(api.getBooksByIds).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.getBooksByIds).mock.calls[0][0]).toEqual(['id-1', 'id-2']);
@@ -130,7 +113,7 @@ describe('Library on the core event stream', () => {
     const view = await loaded();
     const loads = vi.mocked(api.getBooks).mock.calls.length;
     await act(async () => {
-      changed(shared(), 'id-1', 'deleted', 'n-1');
+      changed('id-1', 'deleted');
     });
     await waitFor(() => expect(view.queryByText('Test Book')).toBeNull());
     expect(view.getByText('Second Book')).toBeInTheDocument();
@@ -141,7 +124,7 @@ describe('Library on the core event stream', () => {
     await loaded();
     const loads = vi.mocked(api.getBooks).mock.calls.length;
     await act(async () => {
-      shared().control(TOPIC_RESET, { reason: 'gap' });
+      stream.reset('gap');
     });
     await waitFor(() => expect(vi.mocked(api.getBooks).mock.calls.length).toBe(loads + 1));
     // Merged and paced by useResync: one reload, not a storm.
@@ -152,9 +135,10 @@ describe('Library on the core event stream', () => {
   it('toasts a lost connection and its restoration, and only for the shared stream', async () => {
     const view = await loaded();
     await act(async () => {
-      shared().end();
+      stream.connection('reconnecting');
     });
     await view.findByText('Connection lost. Reconnecting...');
+    act(() => stream.connection('open'));
     await view.findByText('Connection restored.', undefined, { timeout: 15_000 });
   }, 25_000);
 });

@@ -4,7 +4,7 @@
 // Unit test for the e2e event-stream mock (web/tests/e2e/utils/mockCoreEvents.ts). It
 // lives under src/ because vitest excludes tests/e2e and tsc only includes src. The shim
 // is installed the way Playwright installs an init script (from its source text), and
-// driven with the real coreEvents client, so the mock speaks the protocol the app parses.
+// driven with the real shell client, so the mock speaks the protocol the app parses.
 
 import type { Page, Route } from '@playwright/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,9 +16,9 @@ import {
   type CoreEventsShimConfig,
   type CoreEventsShimController,
 } from '../../tests/e2e/utils/mockCoreEvents';
-import { createEventStream, type EventStream } from '../services/coreEvents/manager';
-import { StreamRefusedError, TOPIC_RESET } from '../services/coreEvents/types';
+import { createRealtimeClient } from '@mediacore/shell/testing';
 
+const TOPIC_RESET = 'core.stream.reset.v1';
 const RUN = 'core.task.run-changed.v1';
 const BOOK = 'books.book.changed.v1';
 const LOG = 'core.task.log-appended.v1';
@@ -36,7 +36,7 @@ function installFromSource(config: CoreEventsShimConfig) {
 
 let originalFetch: typeof fetch;
 let passthrough: ReturnType<typeof vi.fn>;
-let es: EventStream | undefined;
+let es: ReturnType<typeof createRealtimeClient> | undefined;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -45,19 +45,37 @@ beforeEach(() => {
   w.fetch = passthrough as unknown as typeof fetch;
 });
 afterEach(() => {
-  es?.dispose();
+  es?.stop();
   es = undefined;
   w.fetch = originalFetch;
   delete w.__coreEventsMock;
   vi.useRealTimers();
 });
 
-function client() {
-  es = createEventStream({
-    visibility: { visible: true, onChange: () => () => {} },
-    deps: { fetch: (...a) => w.fetch(...a), random: () => 0 },
+function client(topic = RUN) {
+  const source = createRealtimeClient({
+    appId: 'fixture',
+    locks: null,
+    channel: () => null,
+    fetch: (...a) => w.fetch(...a),
+    random: () => 0,
   });
-  return es;
+  es = source;
+  const events: unknown[] = [];
+  const resets: string[] = [];
+  const closed: string[] = [];
+  const errors: (number | undefined)[] = [];
+  let state = 'connecting';
+  source.subscribe({
+    onEvent: (e) => events.push(e),
+    onReset: (reason) => resets.push(reason),
+    onClosed: (reason) => closed.push(reason),
+    onError: (status) => errors.push(status),
+    onConnection: (next) => { state = next; },
+  });
+  source.setTopics([topic]);
+  source.start();
+  return { events, resets, closed, errors, getStatus: () => ({ state }), dispose: () => source.stop() };
 }
 
 describe('installCoreEventsShim', () => {
@@ -68,11 +86,7 @@ describe('installCoreEventsShim', () => {
 
   it('serves the shared stream to the real client: opened first, then filtered event frames', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
-    const stream = client();
-    const books: unknown[] = [];
-    const resyncs: string[] = [];
-    stream.subscribe(BOOK, (e) => books.push({ id: e.id, key: e.key, data: e.data }));
-    stream.onResync((i) => resyncs.push(i.reason), { coalesceMs: 0, minIntervalMs: 0 });
+    const stream = client(BOOK);
     await tick();
     expect(ctl.requests).toEqual([
       {
@@ -86,44 +100,42 @@ describe('installCoreEventsShim', () => {
       },
     ]);
     expect(stream.getStatus().state).toBe('open');
-    expect(resyncs).toEqual(['reconnect']);
+    expect(stream.resets).toEqual([]);
     expect(ctl.event(BOOK, { kind: 'updated', id: 'bk-hush' }, { key: 'bk-hush' })).toBe(1);
     expect(ctl.event(LOG, { line: 'excluded' }, { key: 'run-1' })).toBe(0);
     await tick();
-    expect(books).toEqual([{ id: 'mock-1', key: 'bk-hush', data: { kind: 'updated', id: 'bk-hush' } }]);
+    expect(stream.events).toEqual([{ topic: BOOK, key: 'bk-hush', data: { kind: 'updated', id: 'bk-hush' } }]);
     expect(passthrough).not.toHaveBeenCalled();
   });
 
   it('narrows a keyed stream to its topics and key, as the server does', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
-    const stream = client();
-    const lines: string[] = [];
-    stream.subscribe(LOG, (e) => lines.push(e.key), { stream: 'keyed', key: 'run-joker-1' });
+    const res = await w.fetch(`${CORE_EVENTS_PATH}?topic=${LOG}&key=run-joker-1`);
     await tick();
     expect(ctl.requests[0]).toMatchObject({ topics: [LOG], exclude: [], key: 'run-joker-1' });
     expect(ctl.event(LOG, {}, { key: 'run-joker-1' })).toBe(1);
     expect(ctl.event(LOG, {}, { key: 'run-joker-2' })).toBe(0);
     expect(ctl.event(RUN, {}, { key: 'run-joker-1' })).toBe(0);
     await tick();
-    expect(lines).toEqual(['run-joker-1']);
+    ctl.endAll();
+    expect(await res.text()).toContain('run-joker-1');
   });
 
   it('heartbeats, so the real client keeps a quiet stream open past its idle deadline', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
     const stream = client();
-    stream.subscribe(RUN, () => {});
     await tick();
     await tick(120000);
     expect(ctl.requests).toHaveLength(1);
     expect(stream.getStatus().state).toBe('open');
   });
 
-  it('with the heartbeat off a quiet stream is dropped by the client, and an ended stream leaves no timer', async () => {
+  it('with heartbeats off an ended stream reconnects and shutdown leaves no timer', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [], heartbeatMs: 0 });
     const stream = client();
-    stream.subscribe(RUN, () => {});
     await tick();
-    await tick(50000);
+    ctl.endAll();
+    await tick(3000);
     expect(ctl.requests.length).toBeGreaterThan(1);
     stream.dispose();
     await tick();
@@ -141,7 +153,6 @@ describe('installCoreEventsShim', () => {
   it('autoOpened false leaves the open to the test', async () => {
     const ctl = installFromSource({ autoOpened: false, refusals: [] });
     const stream = client();
-    stream.subscribe(RUN, () => {});
     await tick();
     expect(stream.getStatus().state).toBe('connecting');
     ctl.control('core.stream.opened.v1', { topics: ['*'] });
@@ -160,16 +171,13 @@ describe('installCoreEventsShim', () => {
   it('closed{shutdown} reaches the client and ends the streams; the reconnect resumes from the last id', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
     const stream = client();
-    const closed: string[] = [];
-    stream.subscribe(RUN, () => {});
-    stream.onClosed((i) => closed.push(i.reason));
     await tick();
     ctl.event(RUN, { id: 'run-1' }, { key: 'run-1', id: 'n-7' });
     await tick();
     expect(ctl.shutdown()).toBe(1);
     expect(ctl.openCount()).toBe(0);
     await tick();
-    expect(closed).toEqual(['shutdown']);
+    expect(stream.closed).toEqual(['shutdown']);
     await tick(3000);
     expect(ctl.requests).toHaveLength(2);
     expect(ctl.requests[1].lastEventId).toBe('n-7');
@@ -178,25 +186,19 @@ describe('installCoreEventsShim', () => {
   it('a reset control frame reaches the resync handlers, the first one right after the open included', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
     const stream = client();
-    const reasons: string[] = [];
-    stream.subscribe(RUN, () => {});
-    stream.onResync((i) => reasons.push(i.reason), { coalesceMs: 0, minIntervalMs: 0 });
     await tick();
     expect(ctl.reset('gap')).toBe(1);
     expect(ctl.control(TOPIC_RESET, { reason: 'overflow' })).toBe(1);
     await tick();
-    expect(reasons).toEqual(['reconnect', 'gap', 'overflow']);
+    expect(stream.resets).toEqual(['gap', 'overflow']);
   });
 
   it('a 429 with Retry-After is a refusal the client honours', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
     ctl.refuseNext({ status: 429, code: 'rate_limited', retryAfterSeconds: 30 });
     const stream = client();
-    stream.subscribe(RUN, () => {});
     await tick();
-    const err = stream.getStatus().error as StreamRefusedError;
-    expect(err).toBeInstanceOf(StreamRefusedError);
-    expect(err).toMatchObject({ status: 429, code: 'rate_limited', retryAfterMs: 30000 });
+    expect(stream.errors).toEqual([429]);
     expect(ctl.requests[0]).toMatchObject({ answer: 429, open: false });
     await tick(29999);
     expect(ctl.requests).toHaveLength(1);
@@ -223,7 +225,6 @@ describe('installCoreEventsShim', () => {
   it('an abort closes the stream and marks the request closed', async () => {
     const ctl = installFromSource({ autoOpened: true, refusals: [] });
     const stream = client();
-    stream.subscribe(RUN, () => {});
     await tick();
     expect(ctl.openCount()).toBe(1);
     stream.dispose();
@@ -281,8 +282,7 @@ describe('mockCoreEvents(page)', () => {
         arg: { autoOpened: false, refusals: [{ status: 429, retryAfterSeconds: 9 }], heartbeatMs: 15000 },
       },
     ]);
-    const stream = client();
-    stream.subscribe(BOOK, () => {});
+    client(BOOK);
     await tick();
     expect(await mock.requests()).toMatchObject([{ answer: 429 }]);
     await mock.refuseNext({ status: 503 });
@@ -338,8 +338,7 @@ describe('mockCoreEvents(page)', () => {
     expect(third).toBe(first);
     expect(routes).toHaveLength(1);
     expect(initScripts).toHaveLength(1);
-    const stream = client();
-    stream.subscribe(BOOK, () => {});
+    client(BOOK);
     await tick();
     expect(await second.requests()).toMatchObject([{ answer: 429 }]); // the first call's refusals
   });

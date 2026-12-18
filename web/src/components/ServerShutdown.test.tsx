@@ -10,46 +10,29 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerShutdown } from './ServerShutdown';
 import { loginPageResponse } from '../test/loginRedirect';
-import { sseStream, type FakeStream } from '../test/eventStreamFake';
-import { resetSharedEventStream, TOPIC_CLOSED } from '../services/coreEvents';
+import { FakeRealtime, RealtimeProvider } from '@mediacore/shell/testing';
 
+let stream: FakeRealtime;
 
-// The streams the app opened on /api/core/v1/events, newest last. The shutdown the
-// overlay waits for is the server's own frame on one of them, so these tests send it
-// the way core's hub does (core.stream.closed.v1, reason "shutdown") rather than
-// calling into the client.
-let opened: FakeStream[] = [];
-
-/** The app's fetch: the event stream is a live fake, everything else answers `other`. */
 function appFetch(other: (url: string) => Response | Promise<Response>) {
-  return vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).includes('/api/core/v1/events')) {
-      const stream = sseStream(init?.signal);
-      opened.push(stream);
-      return stream.response;
-    }
-    return other(url);
-  });
+  return vi.fn(other);
 }
 
 async function announceShutdown() {
-  await vi.waitFor(() => expect(opened.length).toBeGreaterThan(0));
   vi.useFakeTimers();
   await act(async () => {
-    opened.forEach((s) => s.control(TOPIC_CLOSED, { reason: 'shutdown' }));
+    stream.close('shutdown');
     await vi.advanceTimersByTimeAsync(0);
   });
 }
 
 beforeEach(() => {
-  opened = [];
-  resetSharedEventStream();
+  stream = new FakeRealtime();
 });
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  resetSharedEventStream();
 });
 
 describe('ServerShutdown reconnect poll', () => {
@@ -67,7 +50,7 @@ describe('ServerShutdown reconnect poll', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
-      render(<ServerShutdown watch />);
+      render(<RealtimeProvider source={stream}><ServerShutdown watch /></RealtimeProvider>);
 
       await announceShutdown();
       await act(async () => {
@@ -96,7 +79,7 @@ describe('ServerShutdown reconnect poll', () => {
       });
       vi.stubGlobal('fetch', fetchMock);
 
-      render(<ServerShutdown watch />);
+      render(<RealtimeProvider source={stream}><ServerShutdown watch /></RealtimeProvider>);
 
       await announceShutdown();
       await act(async () => {

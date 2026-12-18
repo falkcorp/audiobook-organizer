@@ -18,6 +18,7 @@ interface TopicSub {
 
 /** What the hooks register with; outlives re-renders and source swaps. */
 class Registry {
+  readonly lifecycle = new Set<StreamHandlers>();
   private readonly subs = new Set<TopicSub>();
   private readonly resyncs = new Set<() => void>();
   /** Set by the provider while a source is attached. */
@@ -103,9 +104,15 @@ export function RealtimeProvider({ source, children, onClosed, onError, onConnec
     const unsubscribe = source.subscribe({
       onEvent: (e) => registry.dispatch(e),
       onReset: () => registry.resync(),
-      onClosed: (reason) => handlers.current.onClosed?.(reason),
+      onClosed: (reason) => {
+        handlers.current.onClosed?.(reason);
+        for (const sub of registry.lifecycle) sub.onClosed?.(reason);
+      },
       onError: (status) => handlers.current.onError?.(status),
-      onConnection: (state) => handlers.current.onConnection?.(state),
+      onConnection: (state) => {
+        handlers.current.onConnection?.(state);
+        for (const sub of registry.lifecycle) sub.onConnection?.(state);
+      },
     });
     source.start();
     return () => {
@@ -143,4 +150,39 @@ export function useResync(onResync: () => void): void {
     latest.current = onResync;
   });
   useEffect(() => registry.addResync(() => latest.current()), [registry]);
+}
+
+
+type StreamHandlers = Pick<RealtimeProviderProps, 'onConnection' | 'onClosed'>;
+
+/** Observe the session transport without starting a second connection.
+ * Standalone views outside the shell stay offline. */
+export function useSessionEvents(handlers: StreamHandlers & {
+  topic?: string;
+  onEvent?: (data: unknown) => void;
+  onResync?: () => void;
+}): void {
+  const registry = useContext(RealtimeContext);
+  const latest = useRef(handlers);
+  useEffect(() => {
+    latest.current = handlers;
+  });
+  const { topic } = handlers;
+  useEffect(() => {
+    if (!registry) return;
+    const observer: StreamHandlers = {
+      onClosed: (reason) => latest.current.onClosed?.(reason),
+      onConnection: (state) => latest.current.onConnection?.(state),
+    };
+    registry.lifecycle.add(observer);
+    const offReset = registry.addResync(() => latest.current.onResync?.());
+    const offTopic = topic
+      ? registry.addTopic({ topic, key: undefined, deliver: (data) => latest.current.onEvent?.(data) })
+      : undefined;
+    return () => {
+      registry.lifecycle.delete(observer);
+      offReset();
+      offTopic?.();
+    };
+  }, [registry, topic]);
 }

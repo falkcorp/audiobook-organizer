@@ -111,9 +111,7 @@ const (
 	ProblemInvalidRegistration // coined in R1-13, appended: a registration that breaks a rule no kind above names (a hook name not "<ID>.<name>" or used twice, a nil worker Run, a second LogOtherUserData, a route httpapi refuses for its shape: binding, schema, JSON name, duplicate or conflicting pattern, Public outside PublicRoutes, no auth service)
 	ProblemStartCoRequirement  // app.Options.TaskStartCoRequirements: a row is malformed, or a registered kind has no row (tasks.CheckStartCoRequirements)
 
-	// ProblemUIAppIDMismatch is appended with ui (06 §6.4.7), after
-	// ProblemInvalidRegistration, so adding it renumbers no built kind; the
-	// deferred-build facade kinds follow it when arrfacade lands (SIMP3-11).
+	ProblemUIAppIDMismatch // P8: the shell bundle was built for another application.
 )
 
 // Sentinels for errors.Is(err, module.ErrCoreTooOld) etc.: one per ProblemKind.
@@ -154,6 +152,7 @@ var (
 	ErrImportedRole             = errors.New("module: imported role")
 	ErrResetHook                = errors.New("module: reset hook")
 	ErrInvalidRegistration      = errors.New("module: invalid registration")
+	ErrUIAppIDMismatch          = errors.New("module: UI application ID mismatch")
 	ErrStartCoRequirement       = errors.New("module: task start co-requirement")
 )
 
@@ -234,6 +233,8 @@ func (k ProblemKind) String() string {
 		return "InvalidRegistration"
 	case ProblemStartCoRequirement:
 		return "StartCoRequirement"
+	case ProblemUIAppIDMismatch:
+		return "UIAppIDMismatch"
 	default:
 		return fmt.Sprintf("ProblemKind(%d)", int(k))
 	}
@@ -316,6 +317,8 @@ func (k ProblemKind) sentinel() error {
 		return ErrInvalidRegistration
 	case ProblemStartCoRequirement:
 		return ErrStartCoRequirement
+	case ProblemUIAppIDMismatch:
+		return ErrUIAppIDMismatch
 	default:
 		return nil
 	}
