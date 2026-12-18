@@ -285,13 +285,16 @@ func TestRetiredFetch_StaleListDropsRetiredBooks(t *testing.T) {
 	defer cleanup()
 	quietFetchService(s)
 	fx := newRetiredServerFixture(t, s)
+	// Select before the request: the handler enqueues a real refetch, and once
+	// that run searches the live book its cache row is fresh, so a selection
+	// read after it raced the run and came back empty in loaded CI shards.
+	ids, err := handlers.StaleCachedBookIDs(t.Context(), s.storeForWiring(), s.metadataFetchService)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{fx.live}, ids, "stale refetch list")
 	params, _ := fetchHandlerParams(t, s, `{"stale":true}`)
 	require.True(t, params.Stale)
 	require.True(t, params.Force)
 	require.Empty(t, params.BookIDs)
-	ids, err := handlers.StaleCachedBookIDs(t.Context(), s.storeForWiring(), s.metadataFetchService)
-	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{fx.live}, ids, "stale refetch list")
 }
 
 // The review rail's stale count and the refetch-all-stale set come from one
