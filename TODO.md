@@ -55,8 +55,10 @@ into one of the curated sections below, is a normal direct edit.
       (426 in 14 days) with three contradicting counts ("failed for 996 book(s): ...
       all 2 books attempted (of 26 total)"). Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md`.
-- [ ] **SCAN-FOLDER-MISSING-FLOOD** ~20k WARN a day `Folder does not exist: <path>`: a
-      missing folder is scanned every few seconds. Task file:
+- [ ] **SCAN-FOLDER-MISSING-FLOOD** After #5433, check the first missing-folder
+      warning for the source and compare the path with enabled roots. Confirm
+      whether a stale setting or an incorrect caller caused the original loop.
+      Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md`.
 - [x] **SCANNER-LOG-NOISE** Per-file scanner WARNs (suspicious file 89k, tag-read
       failures ~30k, parser fallbacks 17k) become per-scan summaries; files with no book
