@@ -160,7 +160,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 7 | Small log fixes: version at boot, 500 on a dropped metadata review request, canceled scan logged as ERROR, R4 boot warnings | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | Missing scan folder handling | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 9 | Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
-| 10 | Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
+| 10 | [x] Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
 | 11 | Web shell follow-ups: unwritten F9-03 spec tests, duplicate SSE stream, `theme.ts`, connection chip | [post-r4/TASK-02](post-r4/TASK-02-f9-shell-followups.md) |
 | 12 | Port the first-boot "no catch-up storm" scheduler test onto the R2 fixture | [post-r4/TASK-03](post-r4/TASK-03-no-catchup-storm-port.md) |
 | 12a | Merge-chapter repair: close the title-guard gaps (junk titles, subtitle-only overlap); plan an audio hash for retagged copies | [post-r4/TASK-05](post-r4/TASK-05-fragment-fixer-guard-gaps.md) |
