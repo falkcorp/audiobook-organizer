@@ -573,6 +573,7 @@ export interface ITunesImportStatus {
 }
 
 export interface ImportPath {
+  missing?: boolean;
   id: number;
   path: string;
   name: string;

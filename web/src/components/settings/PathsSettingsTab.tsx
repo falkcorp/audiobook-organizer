@@ -246,7 +246,14 @@ export function PathsSettingsTab(props: PathsSettingsTabProps) {
                     <ListItemIcon>
                       <FolderIcon />
                     </ListItemIcon>
-                    <ListItemText primary={folder.path} secondary={secondaryText} />
+                    <ListItemText
+                      primary={folder.path}
+                      secondary={
+                        folder.missing
+                          ? 'Folder missing. Check the path or reconnect the drive.'
+                          : secondaryText
+                      }
+                    />
                   </ListItem>
                 );
               })}

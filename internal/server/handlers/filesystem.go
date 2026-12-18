@@ -206,7 +206,12 @@ func (h *FilesystemHandler) ListImportPaths(c *gin.Context) {
 	}
 	folders := make([]ImportPathView, 0, len(all))
 	for _, ir := range all {
-		folders = append(folders, importPathView(ir))
+		folder := importPathView(ir)
+		if folder.Enabled {
+			_, err := os.Stat(folder.Path)
+			folder.Missing = os.IsNotExist(err)
+		}
+		folders = append(folders, folder)
 	}
 
 	// Refresh BookCount with the live value from the cached LibraryStats.
@@ -489,6 +494,7 @@ type libraryOrganizeParams struct {
 // ImportPathView is an import root in the shape HEAD's /api/v1/import-paths
 // answered (roots.ImportRoot's JSON), so the SPA reads it unchanged.
 type ImportPathView struct {
+	Missing   bool       `json:"missing,omitempty"`
 	ID        int        `json:"id"`
 	Path      string     `json:"path"`
 	Name      string     `json:"name"`

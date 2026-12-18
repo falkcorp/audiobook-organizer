@@ -179,6 +179,10 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if resumeSkips(req, root) || deferrals.skipFolder(root) {
 			continue
 		}
+		if ss.missingRoot(root, log) {
+			out.RootUnreadable = append(out.RootUnreadable, root)
+			continue
+		}
 		files, err := walkFastRoot(ctx, root, cache, full, deferrals.skipFolder, log)
 		if ctx.Err() != nil {
 			return out, ctx.Err()
