@@ -85,11 +85,12 @@ COPY --from=frontend-builder /build/web/dist ./web/dist
 
 # Accept version from build arg (since .git is excluded via .dockerignore)
 ARG APP_VERSION=dev
+ARG APP_COMMIT=unknown
 
 # Build statically-linked binary with CGO (for FTS5 + native TagLib) and embedded frontend
 RUN CGO_ENABLED=1 go build \
     -tags "embed_frontend fts5 native_taglib" \
-    -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION}" \
+    -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION} -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit=${APP_COMMIT} -X github.com/falkcorp/audiobook-organizer/cmd.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     -o audiobook-organizer \
     .
 

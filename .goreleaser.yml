@@ -30,6 +30,7 @@ builds:
       - -s -w
       - -X main.version={{.Version}}
       - -X github.com/falkcorp/audiobook-organizer/cmd.buildDate={{.Date}}
+      - -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit={{.FullCommit}}
     tags:
       - embed_frontend
 
