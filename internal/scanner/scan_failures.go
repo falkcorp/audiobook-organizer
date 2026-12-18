@@ -62,6 +62,7 @@ type FileFailures struct {
 	mu      sync.Mutex
 	total   int
 	samples []FileFailure
+	notices map[string]*scanNotice
 }
 
 // Record counts f and, while fewer than MaxFileFailureSamples have been
@@ -110,9 +111,48 @@ func (c *FileFailures) Samples() []FileFailure {
 	return append([]FileFailure(nil), c.samples...)
 }
 
+// Notices describe recoverable scan conditions separately from file failures.
+type scanNotice struct {
+	count int
+	paths []string
+}
+
+func (c *FileFailures) notice(reason, path string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.notices == nil {
+		c.notices = make(map[string]*scanNotice)
+	}
+	n := c.notices[reason]
+	if n == nil {
+		n = &scanNotice{}
+		c.notices[reason] = n
+	}
+	n.count++
+	if len(n.paths) < 3 {
+		n.paths = append(n.paths, logger.SanitizeLogValue(path))
+	}
+}
+func (c *FileFailures) reportNotices(log logger.Logger) {
+	if log == nil {
+		log = logger.New("scanner")
+	}
+	c.mu.Lock()
+	notices := c.notices
+	c.notices = nil
+	c.mu.Unlock()
+	for reason, n := range notices {
+		log.Warn("scan summary: %s: %d files; examples: %q", reason, n.count, n.paths)
+	}
+}
+
 // ReportSummary writes one warn line carrying the total when any file failed.
 // A run with no failures writes nothing.
 func (c *FileFailures) ReportSummary(scanLog logger.Logger) {
+	c.reportNotices(scanLog)
 	total, samples := c.Total(), c.Samples()
 	if total == 0 {
 		return

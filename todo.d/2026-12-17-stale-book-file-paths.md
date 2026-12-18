@@ -1,0 +1,1 @@
+- [ ] **STALE-BOOK-FILE-PATHS** Compare missing metadata paths against book file rows and mount availability on a library copy. Report stale references separately from offline roots before proposing repairs.

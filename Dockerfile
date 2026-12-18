@@ -77,7 +77,7 @@ RUN mkdir -p third_party/taglib/lib third_party/taglib/include \
     && cp /tmp/taglib-build/install/lib/libtag.a third_party/taglib/lib/ \
     && cp /tmp/taglib-build/install/lib/libtag_c.a third_party/taglib/lib/ \
     && cp /usr/lib/libz.a third_party/taglib/lib/ \
-    && cp /tmp/taglib-build/install/include/taglib/tag_c.h third_party/taglib/include/ \
+    && cp /tmp/taglib-build/install/include/taglib/*.h third_party/taglib/include/ \
     && rm -rf /tmp/taglib-build
 
 # Copy built frontend into web/dist so go:embed picks it up

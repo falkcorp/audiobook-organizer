@@ -300,6 +300,8 @@ testdata/series_fix.json
 
 # Static libraries for native taglib CGO build (built locally)
 third_party/taglib/lib/*.a
+third_party/taglib/include/*.h
+!third_party/taglib/include/tag_c.h
 # Private reports with local file paths — never commit these
 docs/private/
 docs/reports/

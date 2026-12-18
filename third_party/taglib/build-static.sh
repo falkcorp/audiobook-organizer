@@ -1,5 +1,6 @@
 #!/bin/bash
 # file: third_party/taglib/build-static.sh
+# guid: 64a336f6-fef9-4160-8197-13669fb68170
 #
 # Cross-compiles TagLib 2.0.2 + zlib as static libraries for musl-linux-amd64.
 # Requires: brew install filosottile/musl-cross/musl-cross cmake
@@ -79,7 +80,7 @@ echo "    libtag_c.a: $(wc -c < "$INSTALL_DIR/lib/libtag_c.a") bytes"
 echo "--- Installing to $SCRIPT_DIR ---"
 mkdir -p "$SCRIPT_DIR/lib" "$SCRIPT_DIR/include"
 cp "$INSTALL_DIR/lib/libtag.a" "$INSTALL_DIR/lib/libtag_c.a" "$INSTALL_DIR/lib/libz.a" "$SCRIPT_DIR/lib/"
-cp "$INSTALL_DIR/include/taglib/tag_c.h" "$SCRIPT_DIR/include/"
+cp "$INSTALL_DIR/include/taglib/"*.h "$SCRIPT_DIR/include/"
 
 # Cleanup
 rm -rf "$WORKDIR"
