@@ -530,7 +530,7 @@ func TestEmbed_Wire(t *testing.T) {
 				map[string]any{"object": "embedding", "index": 0, "embedding": []float64{1, 2}},
 			}})
 	})
-	got, err := r.inst.Embed(context.Background(), "embed-bat", ai.EmbedRequest{Inputs: []string{"first", "second"}, Dimensions: 2})
+	got, err := r.inst.Embed(context.Background(), "embed-bat", ai.EmbedRequest{Inputs: []string{"first", "second"}, Dimensions: 2, User: "tagged"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -539,7 +539,7 @@ func TestEmbed_Wire(t *testing.T) {
 	}
 	req := r.only()
 	body := req.json(t)
-	if req.Path != "/v1/embeddings" || body["model"] != "embed-bat" || body["dimensions"] != float64(2) || fmt.Sprint(body["input"]) != "[first second]" {
+	if req.Path != "/v1/embeddings" || body["model"] != "embed-bat" || body["dimensions"] != float64(2) || fmt.Sprint(body["input"]) != "[first second]" || body["user"] != "tagged" {
 		t.Errorf("request = %s %v", req.Path, body)
 	}
 }

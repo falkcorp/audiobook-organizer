@@ -175,6 +175,9 @@ func embedParams(model string, req ai.EmbedRequest) oai.EmbeddingNewParams {
 	if req.Dimensions > 0 {
 		p.Dimensions = param.NewOpt(int64(req.Dimensions))
 	}
+	if req.User != "" {
+		p.User = param.NewOpt(req.User)
+	}
 	return p
 }
 

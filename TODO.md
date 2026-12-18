@@ -23,22 +23,22 @@ into one of the curated sections below, is a normal direct edit.
       the registry's boot resume (and how that fits 05-PR16's mirror-off
       change), or delete it and its tests.
 
-- [ ] **SCAN-FAST-THEN-FOLLOWUP** (owner, 2026-12-16) Split library scans in two.
+- [x] **SCAN-FAST-THEN-FOLLOWUP** (done: library-scan-split rows 5a-5d, #5417/#5419/#5420/#5421) (owner, 2026-12-16) Split library scans in two.
       The scan job does only a fast file walk, compares it against the paths
       and imports the library already knows, puts every new or changed file in
       a pending holding area, and exits. All follow-up work (tag reads,
       metadata, dedup, organize) runs in separate jobs started when the fast
       scan finishes, so nothing else waits on a long scan.
-  - [ ] Pending files are visible in the library right away with what the walk
+  - [x] Pending files are visible in the library right away with what the walk
         knows (file name, title guess, size, folder), marked pending until the
         deep scan fills them in.
-  - [ ] Lock only the files being processed, not the library, so other jobs
+  - [x] Lock only the files being processed, not the library, so other jobs
         keep running around them.
 - [ ] **SCAN-PROGRESS-ESTIMATE** (owner, 2026-12-16) Make the "items left"
       estimate a plain count: total files in the directory minus files the
       library already knows = files left to process; progress is processed /
       that number. Count the walk first, then report against it.
-- [ ] **BELL-CANCEL-FEEDBACK** (owner, 2026-12-16) Cancelling a job from the
+- [x] **BELL-CANCEL-FEEDBACK** (done: the shell bell toasts success/failure and reloads the feed, `OperationsIndicatorFrame.handleCancel`) (owner, 2026-12-16) Cancelling a job from the
       bell drop-down looks like it does nothing. Show a notification saying
       whether the cancel succeeded or failed, and update the job's row in the
       drop-down.
@@ -103,7 +103,7 @@ into one of the curated sections below, is a normal direct edit.
       seeded at the first poll. Add it back to `make test-schedparity`'s `-run` and
       `internal/arch/schedparity_runs_test.go`'s list.
 
-- [ ] **F7-09-EMBED-USER** Restore the `User: "ao-embeddings"` tag on embedding
+- [x] **F7-09-EMBED-USER** (done 2026-12-18: core `EmbedRequest.User`, books tags `ao-embeddings`) Restore the `User: "ao-embeddings"` tag on embedding
       requests. HEAD sent it, but core's `EmbedRequest` has no `User` field.
       R28 added `PromptCacheKey` and `User` to `TextRequest` only. Add an
       optional `User` to core's `EmbedRequest`, have the openai-compatible

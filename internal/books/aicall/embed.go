@@ -87,7 +87,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) ([][]float32,
 	if len(miss) == 0 {
 		return out, nil
 	}
-	resp, err := e.l.r.Embed(ctx, e.l.caps.EmbedText, ai.EmbedRequest{Inputs: miss}, ai.WithPinnedModel(model))
+	resp, err := e.l.r.Embed(ctx, e.l.caps.EmbedText, ai.EmbedRequest{Inputs: miss, User: userEmbeddings}, ai.WithPinnedModel(model))
 	if err != nil {
 		return nil, err
 	}
