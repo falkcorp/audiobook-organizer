@@ -14,20 +14,20 @@ import (
 	"time"
 )
 
-// TestSettingsRefuseSecretRows: HEAD's settings key is retired (R3-03), so a
-// secret row is refused and nothing is written, while a plain row round-trips.
-func TestSettingsRefuseSecretRows(t *testing.T) {
+// New settings are plain. Legacy sealed rows must still be identifiable by reset.
+func TestSettingsLegacySecretRows(t *testing.T) {
 	store, cleanup := setupPebbleTestDB(t)
 	defer cleanup()
 	pebbleStore := store.(*PebbleStore)
-	if err := pebbleStore.SetSetting("plain", "value", "string", false); err != nil {
+	if err := pebbleStore.SetSetting("plain", "value", "string"); err != nil {
 		t.Fatalf("SetSetting failed: %v", err)
 	}
-	if err := pebbleStore.SetSetting("secret", "shh", "string", true); !errors.Is(err, ErrSecretSettingsRetired) {
-		t.Fatalf("SetSetting(isSecret) = %v, want ErrSecretSettingsRetired", err)
+	if err := pebbleStore.db.Set([]byte("setting:secret"), []byte(`{"key":"secret","value":"legacy","type":"string","is_secret":true}`), nil); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := pebbleStore.GetSetting("secret"); !errors.Is(err, ErrSettingNotFound) {
-		t.Fatalf("the refused secret row was written: %v", err)
+	legacy, err := pebbleStore.GetSetting("secret")
+	if err != nil || legacy == nil || !legacy.IsSecret {
+		t.Fatalf("legacy setting: %+v, %v", legacy, err)
 	}
 	setting, err := pebbleStore.GetSetting("plain")
 	if err != nil || setting == nil || setting.Value != "value" || setting.IsSecret {
@@ -37,8 +37,8 @@ func TestSettingsRefuseSecretRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAllSettings failed: %v", err)
 	}
-	if len(all) != 1 {
-		t.Fatalf("GetAllSettings = %d rows, want 1", len(all))
+	if len(all) != 2 || all[1].Key != "secret" || !all[1].IsSecret {
+		t.Fatalf("legacy row lost: %+v", all)
 	}
 	if err := pebbleStore.DeleteSetting("plain"); err != nil {
 		t.Fatalf("DeleteSetting failed: %v", err)
@@ -209,7 +209,7 @@ func TestMockStore_AllMethods(t *testing.T) {
 	if setting, err := mock.GetSetting("key"); err != nil || setting != nil {
 		t.Errorf("GetSetting() = %v, %v; want nil, nil", setting, err)
 	}
-	if err := mock.SetSetting("key", "value", "string", false); err != nil {
+	if err := mock.SetSetting("key", "value", "string"); err != nil {
 		t.Errorf("SetSetting() returned error: %v", err)
 	}
 	if settings, err := mock.GetAllSettings(); err != nil || settings != nil {

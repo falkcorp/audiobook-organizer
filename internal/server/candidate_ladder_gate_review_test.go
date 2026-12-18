@@ -130,7 +130,7 @@ func TestBatchPrimaryQuery_FlagOffReachesThroughTheImportRootsWrapper(t *testing
 	wrapped := withCachedImportPaths(f.store)
 	require.Equal(t, metabatch.SearchQuerySourceTranscribedTitle, batchPrimaryQuery(wrapped, b).Source, "fixture: flag on")
 
-	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptFirstSearch, "off", "string", false))
+	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptFirstSearch, "off", "string"))
 	got := batchPrimaryQuery(wrapped, b)
 	assert.NotEqual(t, metabatch.SearchQuerySourceTranscribedTitle, got.Source, "the flag is off but the wrapper read it as on")
 	assert.Equal(t, "Year One", got.Title)

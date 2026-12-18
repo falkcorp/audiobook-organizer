@@ -91,7 +91,7 @@ type OpStore interface {
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // Handler serves the repairs routes.
@@ -778,7 +778,7 @@ func (h *Handler) enqueue(c *gin.Context, defID, fixerID, lastKey string, params
 		resp.Status, resp.Deduped = status, true
 	}
 	if h.ops != nil {
-		if err := h.ops.SetSetting(lastKey, opID, "string", false); err != nil {
+		if err := h.ops.SetSetting(lastKey, opID, "string"); err != nil {
 			logger.New("repairs").Warn("repairs: last-run pointer not recorded: key=%s op_id=%s err=%s",
 				logger.SanitizeLogValue(lastKey), logger.SanitizeLogValue(opID), logger.SanitizeLogValue(err.Error()))
 		}

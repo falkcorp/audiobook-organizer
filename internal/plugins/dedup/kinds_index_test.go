@@ -115,7 +115,7 @@ func (s *indexSpy) SweepBookFileSegDrop(context.Context, int, func(rewrite, tota
 	}
 	return s.sweepLive, nil
 }
-func (s *indexSpy) SetSetting(key, value, dataType string, internal bool) error {
+func (s *indexSpy) SetSetting(key, value, dataType string) error {
 	s.rec("SetSetting " + key + "=" + value)
 	return nil
 }

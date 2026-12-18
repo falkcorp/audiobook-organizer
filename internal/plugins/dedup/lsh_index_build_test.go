@@ -88,7 +88,7 @@ func (m *mockLSHStore) SetLSHIndexBuilt() error {
 func (m *mockLSHStore) GetSetting(_ string) (*database.Setting, error) {
 	return nil, nil
 }
-func (m *mockLSHStore) SetSetting(_, _, _ string, _ bool) error {
+func (m *mockLSHStore) SetSetting(_, _, _ string) error {
 	return nil
 }
 
@@ -153,8 +153,8 @@ func (a *mockLSHStoreAdapter) SetLSHIndexBuilt() error {
 func (a *mockLSHStoreAdapter) GetSetting(key string) (*database.Setting, error) {
 	return a.inner.GetSetting(key)
 }
-func (a *mockLSHStoreAdapter) SetSetting(k, v, dt string, internal bool) error {
-	return a.inner.SetSetting(k, v, dt, internal)
+func (a *mockLSHStoreAdapter) SetSetting(k, v, dt string) error {
+	return a.inner.SetSetting(k, v, dt)
 }
 
 // TestLSHIndexBuild_OpIndexesAllWithFingerprints verifies that the op:

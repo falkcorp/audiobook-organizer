@@ -70,6 +70,6 @@ func (h headPurgeLegacyFP) GetSetting(key string) (*database.Setting, error) {
 func (h headPurgeLegacyFP) ReclassifyCandidate(id int64, fromStatus, toStatus string) error {
 	return h.emb.ReclassifyCandidate(id, fromStatus, toStatus)
 }
-func (h headPurgeLegacyFP) SetSetting(key, value, dataType string, internal bool) error {
-	return h.store.SetSetting(key, value, dataType, internal)
+func (h headPurgeLegacyFP) SetSetting(key, value, dataType string) error {
+	return h.store.SetSetting(key, value, dataType)
 }

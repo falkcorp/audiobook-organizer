@@ -146,7 +146,7 @@ type ownerRejectedRerankStore interface {
 	rerankStore
 	ScanPrefixPage(prefix, after string, limit int) (pairs []database.KVPair, next string, err error)
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // ownerRejectedRerankResult reports one rerankOwnerRejectedRows call.
@@ -206,7 +206,7 @@ func rerankOwnerRejectedRows(ctx context.Context, store ownerRejectedRerankStore
 		ownerRejectedLog.Warn("one-time re-order: %d books failed; not marking done, will retry next start", atomic.LoadInt64(&res.Counts.Errors))
 		return res, nil
 	}
-	if err := store.SetSetting(ownerRejectedRerankDoneKey, now.UTC().Format(time.RFC3339), "string", false); err != nil {
+	if err := store.SetSetting(ownerRejectedRerankDoneKey, now.UTC().Format(time.RFC3339), "string"); err != nil {
 		return res, fmt.Errorf("record owner-rejected re-order done flag: %w", err)
 	}
 	res.FlagSet = true

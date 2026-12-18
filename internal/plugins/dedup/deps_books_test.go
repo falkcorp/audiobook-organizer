@@ -147,7 +147,7 @@ func bwCalls(w *booksWriter) map[string]func() error {
 	ctx := context.Background()
 	cfg := unified.DefaultScoreConfig()
 	return map[string]func() error{
-		"SetSetting": func() error { return w.SetSetting("dedup.test.key", "v", "string", false) },
+		"SetSetting": func() error { return w.SetSetting("dedup.test.key", "v", "string") },
 		"ModifyBook": func() error {
 			_, err := w.ModifyBook("bruce", func(*database.Book) error { return nil })
 			return err

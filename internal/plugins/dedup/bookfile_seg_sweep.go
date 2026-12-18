@@ -60,7 +60,7 @@ type BookfileSegDropStore interface {
 
 	// GetSetting / SetSetting manage the versioned completion flag.
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, dataType string, internal bool) error
+	SetSetting(key, value, dataType string) error
 }
 
 // bookfileSegDropKind is rule R3's native kind for dedup.bookfile-seg-drop.
@@ -84,7 +84,7 @@ type bookfileSegDropStore interface {
 // completion flag.
 type bookfileSegDropWriter interface {
 	SweepBookFileSegDrop(ctx context.Context, batchSize int, progress func(rewrite, total int)) (database.SweepBookFileSegDropResult, error)
-	SetSetting(key, value, dataType string, internal bool) error
+	SetSetting(key, value, dataType string) error
 }
 
 // bookfileSegDropEnv is what the core takes from its shell. Live is HEAD's
@@ -172,7 +172,7 @@ func bookfileSegDropCore(ctx context.Context, env bookfileSegDropEnv) (bookfileS
 	if res.Conflicts > 0 {
 		env.Logger.Warn("bookfile-seg-drop: not setting done flag: rows kept changing under the sweep",
 			"conflicts", res.Conflicts, "flag", bookfileSegDropDoneFlag)
-	} else if err := env.Writer.SetSetting(bookfileSegDropDoneFlag, "true", "bool", false); err != nil {
+	} else if err := env.Writer.SetSetting(bookfileSegDropDoneFlag, "true", "bool"); err != nil {
 		env.Logger.Warn("bookfile-seg-drop: could not set done flag",
 			"flag", bookfileSegDropDoneFlag, "error", err)
 	} else {

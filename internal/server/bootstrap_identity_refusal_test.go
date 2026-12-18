@@ -37,7 +37,7 @@ func TestHandleBootstrap_UnderIdentityRefusesBeforeReadingAnything(t *testing.T)
 				t.Fatal(err)
 			}
 			if tc.expires < 0 {
-				if err := s.SetSetting(bootstrapExpiresKey, strconv.FormatInt(time.Now().Add(tc.expires).Unix(), 10), "string", false); err != nil {
+				if err := s.SetSetting(bootstrapExpiresKey, strconv.FormatInt(time.Now().Add(tc.expires).Unix(), 10), "string"); err != nil {
 					t.Fatal(err)
 				}
 			}

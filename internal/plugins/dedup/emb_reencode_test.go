@@ -42,7 +42,7 @@ func newReencodePlugin(t *testing.T) (*Plugin, *database.EmbeddingStore, *pebble
 	})
 	ms := &database.MockStore{
 		GetSettingFunc: func(key string) (*database.Setting, error) { return nil, nil },
-		SetSettingFunc: func(key, value, typ string, isSecret bool) error { return nil },
+		SetSettingFunc: func(key, value, typ string) error { return nil },
 	}
 	p := &Plugin{engine: nil, store: ms, embeddingStore: es}
 	return p, es, db, ms
@@ -147,7 +147,7 @@ func TestEmbReencode_Apply(t *testing.T) {
 	// Apply the re-encode.
 	var flagKey string
 	var flagValue string
-	ms.SetSettingFunc = func(key, value, typ string, isSecret bool) error {
+	ms.SetSettingFunc = func(key, value, typ string) error {
 		flagKey = key
 		flagValue = value
 		return nil
@@ -259,7 +259,7 @@ func TestEmbReencode_DoneFlagGuard(t *testing.T) {
 
 	// Track if SetSetting was called (should NOT be called when flag is set).
 	setSettingCalled := false
-	ms.SetSettingFunc = func(key, value, typ string, isSecret bool) error {
+	ms.SetSettingFunc = func(key, value, typ string) error {
 		setSettingCalled = true
 		return nil
 	}

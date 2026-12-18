@@ -30,7 +30,7 @@ const scanStandDownSettingKey = "registry.scan_standdown"
 // only the two methods it uses. *database.PebbleStore satisfies it in production.
 type standDownPersister interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // defaultScanStandDownLease bounds how long a single acquisition holds the gate
@@ -566,7 +566,7 @@ func (r *Registry) persistScanStandDown(holderOpID, scanOpID string, expiry time
 		r.logger.Warn("registry: failed to marshal scan stand-down marker", "error", err)
 		return
 	}
-	if err := ss.SetSetting(scanStandDownSettingKey, string(blob), "json", false); err != nil {
+	if err := ss.SetSetting(scanStandDownSettingKey, string(blob), "json"); err != nil {
 		r.logger.Warn("registry: failed to persist scan stand-down marker", "error", err)
 	}
 }
@@ -578,7 +578,7 @@ func (r *Registry) clearScanStandDown() {
 	}
 	// Empty value is our cleared sentinel (readScanStandDownMarker treats a blank
 	// or unparseable value as absent), avoiding a dependency on a DeleteSetting.
-	if err := ss.SetSetting(scanStandDownSettingKey, "", "json", false); err != nil {
+	if err := ss.SetSetting(scanStandDownSettingKey, "", "json"); err != nil {
 		r.logger.Warn("registry: failed to clear scan stand-down marker", "error", err)
 	}
 }

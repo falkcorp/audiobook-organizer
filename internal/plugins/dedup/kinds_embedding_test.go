@@ -203,7 +203,7 @@ func (s *embeddingSpy) ReencodeRows(chunk []reencodeTarget) error {
 	return s.reencodeErr
 }
 
-func (s *embeddingSpy) SetSetting(key, value, typ string, isSecret bool) error {
+func (s *embeddingSpy) SetSetting(key, value, typ string) error {
 	s.rec("SetSetting " + key + "=" + value)
 	return nil
 }

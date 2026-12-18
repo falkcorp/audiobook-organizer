@@ -96,8 +96,8 @@ func newClaimFixture(t *testing.T) *claimFixture {
 		}
 		return &database.Setting{Key: key, Value: v, Type: "string"}, nil
 	}).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(key, value, _ string, _ bool) error {
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(key, value, _ string) error {
 			if hook := f.onFirstSetSetter; hook != nil {
 				f.setOnce.Do(hook)
 			}

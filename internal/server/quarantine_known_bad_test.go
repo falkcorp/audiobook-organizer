@@ -83,7 +83,7 @@ func TestQuarantineKnownBadFiles_QuarantinesAMarkedBook(t *testing.T) {
 		}
 		ids[name] = b.ID
 		if name == "marked" {
-			if err := store.SetSetting(remux.TranscodeSkipKey(path), "true", "bool", false); err != nil {
+			if err := store.SetSetting(remux.TranscodeSkipKey(path), "true", "bool"); err != nil {
 				t.Fatal(err)
 			}
 		}

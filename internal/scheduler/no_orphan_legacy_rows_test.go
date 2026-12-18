@@ -76,7 +76,7 @@ func TestScheduledTasksDoNotWriteOrphanLegacyRows(t *testing.T) {
 					Value: time.Now().Add(-365 * 24 * time.Hour).Format(time.RFC3339),
 					Type:  "string",
 				}, nil).Maybe()
-			store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
 				Return(nil).Maybe()
 
 			reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)

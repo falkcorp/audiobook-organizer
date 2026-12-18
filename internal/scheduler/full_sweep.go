@@ -112,7 +112,7 @@ func (ts *TaskScheduler) setFullSweepTimestamp(t time.Time) error {
 	if store == nil {
 		return nil
 	}
-	return store.SetSetting(fullSweepLastRunSetting, t.UTC().Format(time.RFC3339), "string", false)
+	return store.SetSetting(fullSweepLastRunSetting, t.UTC().Format(time.RFC3339), "string")
 }
 
 // seedFullSweepClock records the current time WITHOUT running a sweep, on the

@@ -142,7 +142,7 @@ func (m *MockBackfillStore) GetSetting(key string) (*database.Setting, error) {
 	return &database.Setting{Key: key, Value: v, Type: "string"}, nil
 }
 
-func (m *MockBackfillStore) SetSetting(key, value, dataType string, internal bool) error {
+func (m *MockBackfillStore) SetSetting(key, value, dataType string) error {
 	if m.hasError {
 		return errMockFailure
 	}

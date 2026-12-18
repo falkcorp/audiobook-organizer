@@ -194,9 +194,9 @@ func TestHandleBootstrap_ExpiredOrUndatedTokenCreatesNothing(t *testing.T) {
 		"unreadable": "soon",
 	} {
 		s := newBootstrapAdminStore(t)
-		_ = s.SetSetting(bootstrapTokenKey, hashBootstrapToken("abbs_live"), "string", false)
+		_ = s.SetSetting(bootstrapTokenKey, hashBootstrapToken("abbs_live"), "string")
 		if exp != "" {
-			_ = s.SetSetting(bootstrapExpiresKey, exp, "string", false)
+			_ = s.SetSetting(bootstrapExpiresKey, exp, "string")
 		}
 		w := postBootstrap(t, &Server{store: s}, map[string]string{"token": "abbs_live"})
 		if w.Code != http.StatusUnauthorized {
@@ -273,8 +273,8 @@ func TestRedeemBootstrapToken_Steps(t *testing.T) {
 	t.Run("an expired token is cleared", func(t *testing.T) {
 		st := newFakeSettingsStore()
 		dir := t.TempDir()
-		_ = st.SetSetting(bootstrapTokenKey, hashBootstrapToken("abbs_live"), "string", false)
-		_ = st.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", time.Now().Add(-time.Second).Unix()), "string", false)
+		_ = st.SetSetting(bootstrapTokenKey, hashBootstrapToken("abbs_live"), "string")
+		_ = st.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", time.Now().Add(-time.Second).Unix()), "string")
 		_ = os.WriteFile(BootstrapTokenPath(dir), []byte("abbs_live\n"), 0o600)
 		if valid, err := RedeemBootstrapToken(st, dir, "abbs_live", nil); valid || err != nil {
 			t.Fatalf("valid=%v err=%v", valid, err)

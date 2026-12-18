@@ -142,7 +142,7 @@ func TestBooksConstructorWritesNothing(t *testing.T) {
 	var before uint64
 	runComposedWith(t, nil,
 		func(s *database.PebbleStore) {
-			require.NoError(t, s.SetSetting("config_blob", flatEmbeddingBlob, "json", false))
+			require.NoError(t, s.SetSetting("config_blob", flatEmbeddingBlob, "json"))
 			before = s.CommittedWrites()
 		},
 		nil,

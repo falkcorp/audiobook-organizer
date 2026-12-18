@@ -280,7 +280,7 @@ func (h *Handler) setPointer(key, value string) {
 	if h.ops == nil {
 		return
 	}
-	if err := h.ops.SetSetting(key, value, "string", false); err != nil {
+	if err := h.ops.SetSetting(key, value, "string"); err != nil {
 		logger.New("repairs").Warn("repairs: pointer not recorded: key=%s err=%s",
 			logger.SanitizeLogValue(key), logger.SanitizeLogValue(err.Error()))
 	}

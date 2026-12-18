@@ -42,11 +42,6 @@ func EncryptionKeyPath(dir string) string {
 	return filepath.Join(dir, encryptionKeyFileName)
 }
 
-// ErrSecretSettingsRetired is what SetSetting returns for isSecret: a settings
-// row can no longer be sealed. HEAD's settings key is retired (R3-03); a
-// secret belongs in core's keyring (module.Deps.Secrets).
-var ErrSecretSettingsRetired = errors.New("secret settings rows are retired: store the secret in core's keyring (module.Deps.Secrets)")
-
 // PebbleDB implementation
 func (s *PebbleStore) GetSetting(key string) (*Setting, error) {
 	data, closer, err := s.db.Get([]byte("setting:" + key))
@@ -66,15 +61,12 @@ func (s *PebbleStore) GetSetting(key string) (*Setting, error) {
 	return &setting, nil
 }
 
-func (s *PebbleStore) SetSetting(key, value, typ string, isSecret bool) error {
-	if isSecret {
-		return fmt.Errorf("setting %s: %w", key, ErrSecretSettingsRetired)
-	}
+func (s *PebbleStore) SetSetting(key, value, typ string) error {
 	setting := Setting{
 		Key:      key,
 		Value:    value,
 		Type:     typ,
-		IsSecret: isSecret,
+		IsSecret: false,
 	}
 
 	data, err := json.Marshal(setting)
@@ -87,11 +79,7 @@ func (s *PebbleStore) SetSetting(key, value, typ string, isSecret bool) error {
 
 // GetAllSettings returns every row under the "setting:" prefix.
 //
-// It fails rather than returning a partial list, because its caller acts on
-// what is ABSENT from the result: books' guardAgainstKeyRegeneration uses the
-// list to decide whether any encrypted secret exists before generating a new
-// key, so a dropped secret row there means a new key and the loss of every
-// stored secret.
+// Return a read error rather than present a partial settings snapshot.
 //
 // Every writer under the prefix (SetSetting, EmbeddingStore's index flag)
 // stores the JSON Setting envelope, so a row that does

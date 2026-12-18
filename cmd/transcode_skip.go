@@ -42,7 +42,7 @@ func runTranscodeSkip(cmd *cobra.Command, files []string) error {
 	defer closeCLIStore()
 	for _, f := range files {
 		key := remux.TranscodeSkipKey(f)
-		if err := store.SetSetting(key, "true", "bool", false); err != nil {
+		if err := store.SetSetting(key, "true", "bool"); err != nil {
 			return fmt.Errorf("set %s for %s: %w", key, f, err)
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "set %s for %s\n", key, f)

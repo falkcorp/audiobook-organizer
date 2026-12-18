@@ -37,7 +37,7 @@ import (
 // convergence rather than once — a single pass would have stopped at seven again.
 type SchedulerStore interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	// DeleteSetting removes the maintenance window's once-a-day claim when a
 	// failed enqueue releases a claim that replaced no earlier value.
 	DeleteSetting(key string) error

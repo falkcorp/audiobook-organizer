@@ -257,7 +257,7 @@ func persistPause() error {
 	if err != nil {
 		return err
 	}
-	return ss.SetSetting(pauseSettingKey, string(blob), "json", false)
+	return ss.SetSetting(pauseSettingKey, string(blob), "json")
 }
 
 // RestorePauseState re-applies a persisted pause at boot.

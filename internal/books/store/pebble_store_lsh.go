@@ -53,7 +53,7 @@ func (s *PebbleStore) IsLSHIndexBuilt() bool {
 // SetLSHIndexBuilt marks the lsh-index-build op complete. Called by
 // lsh_index_build.go when the full scan finishes without error.
 func (s *PebbleStore) SetLSHIndexBuilt() error {
-	return s.SetSetting(lshIndexBuiltFlagKey, "true", "bool", false)
+	return s.SetSetting(lshIndexBuiltFlagKey, "true", "bool")
 }
 
 // PutLSHEntries writes the fpidx: secondary-index rows and the

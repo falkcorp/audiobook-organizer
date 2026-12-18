@@ -746,7 +746,7 @@ type pebbleAPI interface {
 	SetRelocationOutbox(w outbox.Writer)
 	SetRootDir(rootDir string)
 	SetSeriesTags(seriesID int, tags []string) error
-	SetSetting(key string, value string, typ string, isSecret bool) error
+	SetSetting(key string, value string, typ string) error
 	SetUserBookState(state *database.UserBookState) error
 	SetUserDirectory(dir database.UserDirectory)
 	SetUserEmailAsAdmin(userID string, email string) (string, error)

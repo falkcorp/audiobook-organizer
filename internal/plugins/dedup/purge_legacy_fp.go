@@ -73,7 +73,7 @@ type purgeLegacyFPStore interface {
 // the completion flag.
 type purgeLegacyFPWriter interface {
 	ReclassifyCandidate(id int64, fromStatus, toStatus string) error
-	SetSetting(key, value, dataType string, internal bool) error
+	SetSetting(key, value, dataType string) error
 }
 
 // purgeLegacyFPEnv is what the core takes from its shell. Live is HEAD's
@@ -312,7 +312,7 @@ func purgeLegacyFPCore(ctx context.Context, env purgeLegacyFPEnv) (purgeLegacyFP
 	res.Marked, res.SkippedAtWrite = marked, skippedAtWrite
 
 	// --- Set versioned completion flag ---
-	if err := env.Writer.SetSetting(purgeLegacyFPDoneFlag, "true", "bool", false); err != nil {
+	if err := env.Writer.SetSetting(purgeLegacyFPDoneFlag, "true", "bool"); err != nil {
 		env.Logger.Warn("purge-legacy-fp: could not set done flag", "flag", purgeLegacyFPDoneFlag, "error", err)
 	} else {
 		env.Logger.Info("purge-legacy-fp: set done flag", "flag", purgeLegacyFPDoneFlag)

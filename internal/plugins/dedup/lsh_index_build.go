@@ -48,7 +48,7 @@ type LSHIndexStore interface {
 	// GetSetting / SetSetting are used to read and write the completion flag
 	// via the standard settings key-value store.
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, dataType string, internal bool) error
+	SetSetting(key, value, dataType string) error
 }
 
 // lshIndexBuildKind is rule R3's native kind for dedup.lsh-index-build.

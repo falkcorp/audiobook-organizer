@@ -50,8 +50,8 @@ func (a *isbnIndexStoreAdapter) IsISBNIndexBuilt() bool {
 func (a *isbnIndexStoreAdapter) GetSetting(key string) (*database.Setting, error) {
 	return a.pebble.GetSetting(key)
 }
-func (a *isbnIndexStoreAdapter) SetSetting(key, value, dataType string, internal bool) error {
-	return a.pebble.SetSetting(key, value, dataType, internal)
+func (a *isbnIndexStoreAdapter) SetSetting(key, value, dataType string) error {
+	return a.pebble.SetSetting(key, value, dataType)
 }
 
 // newPebbleForISBNIndexTest opens a fresh PebbleStore in a temp dir.
@@ -178,8 +178,8 @@ func (e *errWriteISBNStore) IsISBNIndexBuilt() bool {
 func (e *errWriteISBNStore) GetSetting(key string) (*database.Setting, error) {
 	return e.pebble.GetSetting(key)
 }
-func (e *errWriteISBNStore) SetSetting(key, value, dataType string, internal bool) error {
-	return e.pebble.SetSetting(key, value, dataType, internal)
+func (e *errWriteISBNStore) SetSetting(key, value, dataType string) error {
+	return e.pebble.SetSetting(key, value, dataType)
 }
 
 // TestBuildISBNIndex_EndToEnd_PartialFailureDoesNotSetFlag is the regression

@@ -155,7 +155,7 @@ func (ts *TaskScheduler) claimMaintenanceDayLocked(store SchedulerStore, tolerat
 		if existed {
 			prevValue = prevSetting.Value
 		}
-		if werr := store.SetSetting(maintenanceLastRunSetting, now.Format(maintenanceDateLayout), "string", false); werr != nil {
+		if werr := store.SetSetting(maintenanceLastRunSetting, now.Format(maintenanceDateLayout), "string"); werr != nil {
 			err = fmt.Errorf("write %s: %w", maintenanceLastRunSetting, werr)
 		} else {
 			persisted = true
@@ -174,7 +174,7 @@ func (ts *TaskScheduler) claimMaintenanceDayLocked(store SchedulerStore, tolerat
 		if persisted {
 			var rerr error
 			if existed {
-				rerr = store.SetSetting(maintenanceLastRunSetting, prevValue, "string", false)
+				rerr = store.SetSetting(maintenanceLastRunSetting, prevValue, "string")
 			} else {
 				rerr = store.DeleteSetting(maintenanceLastRunSetting)
 			}

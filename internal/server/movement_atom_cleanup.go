@@ -189,7 +189,7 @@ func (s *Server) stripMovementAtoms(ctx context.Context, opts ...walkresume.Opti
 		slog.Warn("movement atom cleanup: walk did not complete — done flag not written, will re-run next startup", "err", derr)
 		return res
 	}
-	if serr := store.SetSetting(movementAtomCleanupKey, "true", "bool", false); serr != nil {
+	if serr := store.SetSetting(movementAtomCleanupKey, "true", "bool"); serr != nil {
 		// Previously swallowed: a failed write meant a silent full re-walk
 		// on every boot. Do not claim completion.
 		slog.Error("movement atom cleanup: failed to persist done flag — cleanup will re-run on next startup",

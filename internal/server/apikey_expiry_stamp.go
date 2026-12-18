@@ -25,7 +25,7 @@ type apiKeyExpiryStampStore interface {
 	ListAllAPIKeys() ([]database.APIKey, error)
 	SetAPIKeyExpiry(id string, at time.Time) error
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // apiKeyExpiryStampResult reports what one stampNeverExpiringAPIKeys call did.
@@ -108,7 +108,7 @@ func stampNeverExpiringAPIKeys(store apiKeyExpiryStampStore, now time.Time) (api
 	if failed > 0 {
 		return res, nil
 	}
-	if err := store.SetSetting(apiKeyExpiryStampDoneKey, now.UTC().Format(time.RFC3339), "string", false); err != nil {
+	if err := store.SetSetting(apiKeyExpiryStampDoneKey, now.UTC().Format(time.RFC3339), "string"); err != nil {
 		return res, fmt.Errorf("record expiry stamp done flag: %w", err)
 	}
 	res.FlagSet = true

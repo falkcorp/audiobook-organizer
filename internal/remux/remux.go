@@ -30,7 +30,7 @@ const RemuxKey = "malformed_m4b_remux_v2_done"
 // Store interface for setting persistence.
 type Store interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // BookFileStore keeps a rewritten file's book_file row describing the bytes
@@ -306,7 +306,7 @@ func (r *Remuxer) RemuxMalformedFiles(ctx context.Context, progress func(process
 		log.Info("Malformed M4B remux not marked done (%s); it runs again next time", why)
 		return nil
 	}
-	_ = r.store.SetSetting(RemuxKey, "true", "bool", false)
+	_ = r.store.SetSetting(RemuxKey, "true", "bool")
 	return nil
 }
 

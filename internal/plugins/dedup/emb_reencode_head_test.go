@@ -86,7 +86,7 @@ func (h headReencodeStore) ScanEmbeddingRows(fn func(key, value []byte) error) e
 type headReencodeWriter struct {
 	emb      *database.EmbeddingStore
 	settings interface {
-		SetSetting(key, value, typ string, isSecret bool) error
+		SetSetting(key, value, typ string) error
 	}
 }
 
@@ -98,6 +98,6 @@ func (h headReencodeWriter) ReencodeRows(chunk []reencodeTarget) error {
 	return reencodeChunkOn(db, chunk)
 }
 
-func (h headReencodeWriter) SetSetting(key, value, typ string, isSecret bool) error {
-	return h.settings.SetSetting(key, value, typ, isSecret)
+func (h headReencodeWriter) SetSetting(key, value, typ string) error {
+	return h.settings.SetSetting(key, value, typ)
 }

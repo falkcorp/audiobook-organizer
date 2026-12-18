@@ -269,7 +269,7 @@ func TestLadder_ReaskCapSelectsExactlyNAndFlagOffSelectsNone(t *testing.T) {
 		return sel.IDs, sel
 	}
 
-	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "2", "string", false))
+	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "2", "string"))
 	got, sel := sort()
 	assert.Len(t, got, 2, "the cap is exact")
 	assert.Equal(t, 2, sel.ReaskPrimaryChanged)
@@ -278,11 +278,11 @@ func TestLadder_ReaskCapSelectsExactlyNAndFlagOffSelectsNone(t *testing.T) {
 	slices.Sort(want)
 	assert.Equal(t, want[:2], got, "the lowest ids go first, deterministically")
 
-	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "0", "string", false))
+	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "0", "string"))
 	got, _ = sort()
 	assert.Len(t, got, 5, "0 is no cap")
 
-	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptFirstSearch, "off", "string", false))
+	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptFirstSearch, "off", "string"))
 	got, sel = sort()
 	assert.Zero(t, sel.ReaskPrimaryChanged+sel.ReaskDeferred, "the rollback flag turns the whole re-ask off")
 	_ = got

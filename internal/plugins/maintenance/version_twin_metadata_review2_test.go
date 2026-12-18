@@ -283,7 +283,7 @@ func TestVersionTwinFixer_Review2_N2_UncopiedASINDoesNotHold(t *testing.T) {
 	require.True(t, row.Applicable(), "%s: %s", row.Skipped, row.SkipReason)
 	require.Empty(t, row.Proposed["primary_asin"])
 
-	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool", false))
+	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool"))
 	_, rows = l.plan()
 	require.True(t, rows["gn2"].Applicable(), "an unbuilt index holds only a row that copies an identifier: %s",
 		rows["gn2"].SkipReason)
@@ -461,7 +461,7 @@ func TestVersionTwinFixer_Review4_UnbuiltIndexAtReplanIsRetryLater(t *testing.T)
 	require.True(t, rows["gr4a"].Applicable(), rows["gr4a"].SkipReason)
 	require.Equal(t, "B0SYNTH041", rows["gr4a"].Proposed["primary_asin"])
 
-	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool", false))
+	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool"))
 	res := l.apply(plan, false, "gr4a")
 	require.Equal(t, 1, res.RetryLater, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
 	require.Zero(t, res.ChangedSincePlan)
@@ -485,7 +485,7 @@ func TestVersionTwinFixer_Review4_PreWriteUnbuiltIndexIsRetryLater(t *testing.T)
 	fresh := l.vtFresh("gr4b")
 	require.Equal(t, "B0SYNTH042", vtDetailOf(t, fresh).ids.asin)
 
-	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool", false))
+	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool"))
 	err := l.fixer.Apply(context.Background(), l.writer(), fresh)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, repairs.ErrRetryLater), err.Error())
@@ -542,7 +542,7 @@ func TestVersionTwinFixer_Review5_UnbuiltIndexDoesNotMaskRefreshedRecord(t *test
 	})
 	require.NoError(t, err)
 	l.putCache(tid, []metafetch.MetadataCandidate{fresh}, "")
-	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool", false))
+	require.NoError(t, l.st.SetSetting("book_isbn_index_v1_done", "false", "bool"))
 
 	held, err := l.fixer.Replan(context.Background(), nil, rows["gr5a"], &fakeReporter{})
 	require.NoError(t, err)

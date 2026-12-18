@@ -374,7 +374,7 @@ type MockStore struct {
 
 	// Settings
 	GetSettingFunc     func(key string) (*Setting, error)
-	SetSettingFunc     func(key, value, typ string, isSecret bool) error
+	SetSettingFunc     func(key, value, typ string) error
 	GetAllSettingsFunc func() ([]Setting, error)
 	DeleteSettingFunc  func(key string) error
 
@@ -1963,9 +1963,9 @@ func (m *MockStore) GetSetting(key string) (*Setting, error) {
 	return nil, nil
 }
 
-func (m *MockStore) SetSetting(key, value, typ string, isSecret bool) error {
+func (m *MockStore) SetSetting(key, value, typ string) error {
 	if m.SetSettingFunc != nil {
-		return m.SetSettingFunc(key, value, typ, isSecret)
+		return m.SetSettingFunc(key, value, typ)
 	}
 	return nil
 }

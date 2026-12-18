@@ -37,7 +37,7 @@ type cliStore interface {
 	diagnosticsCLIStore // diagnostics query and cleanup-invalid
 	benchAuthorReader   // the dedup bench (built with -tags bench)
 	// transcode-skip's one setting per file.
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // benchAuthorReader is what the dedup bench's extractAuthorData reads. It is

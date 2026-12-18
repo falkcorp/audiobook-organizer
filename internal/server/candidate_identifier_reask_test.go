@@ -43,7 +43,7 @@ func TestUnfetched_IdentifierQuestionReaskIsCapped(t *testing.T) {
 		_, err = f.store.UpdateBook(got.ID, got)
 		require.NoError(t, err)
 	}
-	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "2", "string", false))
+	require.NoError(t, f.store.SetSetting(metabatch.SettingTranscriptReaskPerTick, "2", "string"))
 	s := sel()
 	assert.Len(t, s.IDs, 2, "the cap holds the identifier re-ask too")
 	assert.Equal(t, 2, s.ReaskPrimaryChanged)

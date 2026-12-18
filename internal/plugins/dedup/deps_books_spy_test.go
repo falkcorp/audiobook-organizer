@@ -72,8 +72,8 @@ type recSourceSpy struct {
 	rec *recLog
 }
 
-func (s *recSourceSpy) SetSetting(key, value, typ string, secret bool) error {
-	s.rec.add("src.SetSetting(%s,%s,%s,%t)", key, value, typ, secret)
+func (s *recSourceSpy) SetSetting(key, value, typ string) error {
+	s.rec.add("src.SetSetting(%s,%s,%s)", key, value, typ)
 	return nil
 }
 func (s *recSourceSpy) ModifyBook(id string, _ func(*database.Book) error) (*database.Book, error) {
@@ -94,7 +94,7 @@ func TestBooksWriter_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *testin
 	calls := bwCalls(w)
 
 	want := map[string]string{
-		"SetSetting":            "src.SetSetting(dedup.test.key,v,string,false)",
+		"SetSetting":            "src.SetSetting(dedup.test.key,v,string)",
 		"ModifyBook":            "src.ModifyBook(bruce)",
 		"SetISBNIndexBuilt":     "idx.SetISBNIndexBuilt",
 		"WriteISBNIndexForBook": "idx.WriteISBNIndexForBook(bruce,,,B0TEST)",

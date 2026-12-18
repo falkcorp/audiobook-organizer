@@ -111,7 +111,7 @@ func (q *refreshOps) ListActiveOperationsV2() ([]database.OperationV2Row, error)
 	return append([]database.OperationV2Row(nil), q.active...), nil
 }
 
-func (q *refreshOps) SetSetting(key, value, _ string, _ bool) error {
+func (q *refreshOps) SetSetting(key, value, _ string) error {
 	q.amu.Lock()
 	defer q.amu.Unlock()
 	q.settings[key] = value

@@ -220,7 +220,7 @@ func TestPurgeLegacyFP(t *testing.T) {
 				GetSettingFunc: func(key string) (*database.Setting, error) {
 					return nil, nil // flag not set
 				},
-				SetSettingFunc: func(key, value, typ string, isSecret bool) error {
+				SetSettingFunc: func(key, value, typ string) error {
 					return nil
 				},
 			}
@@ -271,7 +271,7 @@ func TestPurgeLegacyFP_FlagSkip(t *testing.T) {
 			}
 			return nil, nil
 		},
-		SetSettingFunc: func(key, value, typ string, isSecret bool) error { return nil },
+		SetSettingFunc: func(key, value, typ string) error { return nil },
 	}
 
 	// Plant a stale candidate.
@@ -333,7 +333,7 @@ func purgeFPStore() *database.MockStore {
 	return &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) { return nil, nil },
 		GetSettingFunc:          func(key string) (*database.Setting, error) { return nil, nil },
-		SetSettingFunc:          func(key, value, typ string, isSecret bool) error { return nil },
+		SetSettingFunc:          func(key, value, typ string) error { return nil },
 	}
 }
 
