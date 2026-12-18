@@ -254,6 +254,16 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 		if err := env.Checkpoint(p); err != nil {
 			return fmt.Errorf("checkpoint stale selection: %w", err)
 		}
+		msg := fmt.Sprintf("stale selection: %d of %d stale books to refetch (%d left to a fetch already running)",
+			len(p.BookIDs), len(ids), len(ids)-len(p.BookIDs))
+		if env.Log != nil {
+			env.Log(slog.LevelInfo, msg)
+		}
+		candidateFetchLog.Info("%s", msg)
+		if len(p.BookIDs) == 0 {
+			env.progress(0, 0, "completed: no stale books to refetch")
+			return nil
+		}
 	}
 	if p.Interactive {
 		// Interactive is one book a person asked for (singleBookSearch). It

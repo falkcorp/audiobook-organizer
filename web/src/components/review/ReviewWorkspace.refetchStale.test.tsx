@@ -161,6 +161,29 @@ describe('refetching stale rows from /review', () => {
     ).toBeInTheDocument();
   });
 
+  // 2026-12-17: resolving the stale set in the request timed out on prod, so
+  // the server now starts the run at once and the run picks the books. Its
+  // answer carries no count; the toast must say what the server said, not
+  // "Refetching metadata for 0 books".
+  it("shows the server's message when a started stale refetch has no count yet", async () => {
+    const user = userEvent.setup();
+    seed([makeResult('a', { is_fresh: false })] as api.CandidateResult[], 3511);
+    vi.mocked(api.batchFetchCandidates).mockResolvedValue({
+      operation_id: 'op-2',
+      total_books: 0,
+      book_count: 0,
+      skipped: 0,
+      message: 'Refetching every stale book. The run picks the books itself.',
+    });
+    await openWorkspace();
+
+    await user.click(screen.getByLabelText(/Refetch 3,511 stale books/i));
+    await user.click(screen.getByTestId('refetch-stale-confirm'));
+
+    expect(await screen.findByText(/Refetching every stale book/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Refetching metadata for 0 books/i)).not.toBeInTheDocument();
+  });
+
   // Regression, 2026-09-07. `batchFetchCandidates` returned the raw `{data:...}`
   // envelope, so `resp.operation_id` was ALWAYS undefined and this success path
   // fell into the `if (!resp.operation_id)` branch. Every refetch that the
