@@ -224,6 +224,27 @@ class Stable(Repo):
         )
         self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW), "v1.0.2")
 
+    def test_a_commit_lost_to_a_history_rewrite_resolves_through_the_tag(self):
+        self.history(("nightly", "v1.0.2", "2026-12-10T00:00:00+00:00"))
+        lines = (self.chan / "history.jsonl").read_text().splitlines()
+        entry = json.loads(lines[0])
+        entry["commit"] = "0" * 40
+        (self.chan / "history.jsonl").write_text(json.dumps(entry) + "\n")
+        self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW), "v1.0.2")
+
+    def test_an_entry_with_no_tag_and_no_commit_is_skipped(self):
+        self.history(
+            ("nightly", "v1.0.1", "2026-12-01T00:00:00+00:00"),
+            ("nightly", "v1.0.2", "2026-12-10T00:00:00+00:00"),
+        )
+        lines = (self.chan / "history.jsonl").read_text().splitlines()
+        entry = json.loads(lines[1])
+        entry["commit"] = "0" * 40
+        git(self.repo, "tag", "-d", "v1.0.2")
+        lines[1] = json.dumps(entry)
+        (self.chan / "history.jsonl").write_text("\n".join(lines) + "\n")
+        self.assertEqual(rc.stable_target(self.chan, self.repo, "main", 3, self.NOW), "v1.0.1")
+
 
 class Cli(Repo):
     def test_output_reports_the_change(self):
