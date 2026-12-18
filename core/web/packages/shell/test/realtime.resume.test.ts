@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RealtimeEvent, RealtimeListener, RealtimeSource, ResetReason } from '../src/contracts';
 import { createRealtimeClient, RealtimeProvider, useResync, useTopic, type RealtimeClientOptions } from '../src/realtime';
+import { useSessionEvents } from '../src/realtime/react';
 import { backoffDelay, retryAfterMs } from '../src/realtime/backoff';
 import { closedFrame, FakeFetch, frame, openedFrame, recordingListener, resetFrame } from '../src/realtime/testing-fakes';
 
@@ -456,6 +457,42 @@ const provider = (source: RealtimeSource, ...children: ReturnType<typeof createE
   createElement(RealtimeProvider, { source }, ...children);
 
 describe('hooks', () => {
+  it('shares one session connection, refreshes callbacks and detaches unmounted listeners', () => {
+    const source = new StubSource();
+    const seen: unknown[] = [];
+    function Consumer({ tag }: { tag: string }) {
+      useSessionEvents({
+        topic: GADGETS,
+        onEvent: (data) => seen.push([tag, data]),
+        onClosed: (reason) => seen.push(reason),
+        onConnection: (state) => seen.push(state),
+        onResync: () => seen.push('reset'),
+      });
+      return null;
+    }
+    const view = render(provider(source, createElement(Consumer, { tag: 'first' })));
+    view.rerender(provider(source, createElement(Consumer, { tag: 'next' })));
+    expect(source.starts).toBe(1);
+    expect(source.listeners.size).toBe(1);
+    expect(source.topicCalls.at(-1)).toEqual([GADGETS]);
+    const notify = () => {
+      source.emit({ topic: COWL, data: 'ignored' });
+      source.emit({ topic: GADGETS, data: 'change' });
+      source.reset('gap');
+      for (const listener of source.listeners) {
+        listener.onConnection?.('open');
+        listener.onClosed('shutdown');
+      }
+    };
+    notify();
+    view.rerender(provider(source));
+    expect(source.topicCalls.at(-1)).toEqual([]);
+    notify();
+    expect(seen).toEqual([['next', 'change'], 'reset', 'open', 'shutdown']);
+    view.unmount();
+    expect(source.stops).toBe(1);
+  });
+
   it('useTopic delivers only its topic, and only its key when it has one', () => {
     const source = new StubSource();
     const all: unknown[] = [];
