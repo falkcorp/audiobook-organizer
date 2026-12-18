@@ -115,3 +115,8 @@ describe('PathsSettingsTab — main database', () => {
     expect(screen.queryByText(/Move the existing database/i)).toBeNull();
   });
 });
+
+it('shows missing import folders in settings', () => {
+  renderTab({ importPaths: [{ id: 1, path: '/missing', enabled: true, missing: true }] });
+  expect(screen.getByText(/Folder missing/)).toBeInTheDocument();
+});

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -57,6 +58,7 @@ func startupCanceled(ctx context.Context, log logger.Logger, phase string) error
 
 // ScanService orchestrates multi-folder audiobook scanning.
 type ScanService struct {
+	missingRoots   sync.Map // cleaned path -> struct{}, cleared when accessible again
 	db             scanServiceStore
 	embedStore     *database.EmbeddingStore
 	PostScanFn     func() // optional hook called after each full scan completes
@@ -563,6 +565,23 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 	return foldersToScan, nil
 }
 
+// missingRoot reports one warning per outage across discovery and inline scans.
+// Other I/O failures must still reach the normal error handling.
+func (ss *ScanService) missingRoot(path string, log logger.Logger) bool {
+	path = filepath.Clean(path)
+	_, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		if _, seen := ss.missingRoots.LoadOrStore(path, struct{}{}); !seen {
+			log.Warn("Folder does not exist: %s", path)
+		}
+		return true
+	}
+	if err == nil {
+		ss.missingRoots.Delete(path)
+	}
+	return false
+}
+
 func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath string, foldersToScan []string, discoveredBooks *atomic.Int64, processedFiles *atomic.Int32, stats *ScanStats, opID string, itemOffset int, checkpoint func(folderIdx, itemOffset int), onAIPhaseWarning func(string), log logger.Logger) error {
 	// Folder-transition update: current = books processed so far (global,
 	// monotonic), total = books discovered so far (previous folders; this
@@ -580,8 +599,7 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	log.Info("Scanning folder: %s", folderPath)
 
 	// Check if folder exists
-	if _, err := os.Stat(folderPath); os.IsNotExist(err) {
-		log.Warn("Folder does not exist: %s", folderPath)
+	if ss.missingRoot(folderPath, log) {
 		return nil
 	}
 

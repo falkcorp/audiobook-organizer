@@ -5,6 +5,8 @@ package scanner
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
@@ -64,5 +66,37 @@ func TestScanService_PerformScan_NoFolders(t *testing.T) {
 
 	if err != nil {
 		t.Errorf("expected no error for empty folders, got %v", err)
+	}
+}
+
+type missingWarnings struct {
+	logger.Logger
+	count int
+}
+
+func (w *missingWarnings) Warn(string, ...any) { w.count++ }
+func TestMissingRootWarningResetsAfterRecovery(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "import")
+	s := new(ScanService)
+	w := new(missingWarnings)
+	for range 50 {
+		if !s.missingRoot(path, w) {
+			t.Fatal("missing root reported available")
+		}
+	}
+	if w.count != 1 {
+		t.Fatal(w.count)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if s.missingRoot(path, w) {
+		t.Fatal("restored root reported missing")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !s.missingRoot(path, w) || w.count != 2 {
+		t.Fatal("new outage not reported")
 	}
 }
