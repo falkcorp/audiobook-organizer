@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-17 (rows 1-6a done; next up is 6b). When a task here
+Last refreshed 2026-12-17 (rows 1-6b done; next up is 6c). When a task here
 is done, check it off in this file as part of the same PR.
 
 **Resuming after an interruption (usage limit, crash):** run
@@ -149,7 +149,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 5c | [x] Library scan split: fast scan | [library-scan-split/TASK-03](library-scan-split/TASK-03-fast-scan.md) | Needs 5a + 5b merged |
 | 5d | [x] Library scan split: pending list in the Library page (P2) | [library-scan-split/TASK-04](library-scan-split/TASK-04-library-pending-ui.md) | Needs 5a; can run beside 5b/5c |
 | 6a | [x] Save-first apply: a real "needs write-back" flag (#5425) | [save-first-apply/TASK-01](save-first-apply/TASK-01-writeback-flag.md) | Read [README](save-first-apply/README.md) first. No deps; parallel with 6c |
-| 6b | Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
+| 6b | [x] Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
 | 6c | Save-first apply: result toast when a review-page Apply finishes | [save-first-apply/TASK-03](save-first-apply/TASK-03-apply-result-toast.md) | No deps |
 | 6d | Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | 6a is merged: a book needs write-back when `MetadataUpdatedAt` is after `LastWrittenAt` (both are bookkeeping, never history rows). Not at the same time as 6b |
 

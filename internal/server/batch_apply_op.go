@@ -27,6 +27,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -47,7 +48,9 @@ type batchApplyOpParams struct {
 	// BookIDs is the work REMAINING. A checkpoint rewrites it to the unfinished
 	// tail, so a resumed run is shaped exactly like a smaller fresh run and
 	// needs no special-case decoding anywhere.
-	BookIDs []string `json:"book_ids"`
+	BookIDs       []string          `json:"book_ids"`
+	WriteBackOwed []string          `json:"write_back_owed"`
+	Targets       map[string]string `json:"rename_targets"`
 	// WriteBack mirrors the handler's body.WriteBack: when true (the default at
 	// the handler) the applied metadata is also written into the audio files and
 	// enqueued for iTunes sync. When false only the database rows change.
@@ -154,46 +157,30 @@ func summarizeBatchApplyQueued(params json.RawMessage) (int, int, string) {
 // bookIDs is this attempt's work; watermark indexes into it. pins, mode and
 // rename are the run's own (batchApplyOpParams.Pins, .Mode and .Rename).
 //
-// deferred is the books the write-back gate never let through. They sit BELOW
-// the watermark — runOne returned nil for them so the loop could keep going —
-// so the suffix alone would drop them, and nothing was applied for them, not
-// even the database half. Re-appending them keeps the work owed across a
-// restart. Order does not matter to a resumed run, so they go on the end.
+// Saved books above a gap in the watermark need only their file pass.
 func batchApplyCheckpointState(
 	bookIDs []string,
 	writeBack bool,
 	originalTotal, watermark int,
-	deferred []string,
+	owed []string,
 	pins map[string]metafetch.CandidatePin,
 	mode string,
 	rename *bool,
 ) batchApplyOpParams {
 	watermark = min(max(watermark, 0), len(bookIDs))
 	remaining := bookIDs[watermark:]
-	if len(deferred) > 0 {
-		// Clone first: appending to bookIDs[watermark:] in place would write
-		// past the subslice into the caller's own backing array.
-		seen := make(map[string]struct{}, len(remaining)+len(deferred))
-		for _, id := range remaining {
-			seen[id] = struct{}{}
+	if len(owed) > 0 {
+		saved := map[string]bool{}
+		for _, id := range owed {
+			saved[id] = true
 		}
-		owed := slices.Clone(remaining)
-		for _, id := range deferred {
-			// A book can be deferred AND sit above the watermark when a gap
-			// held the prefix back. Carrying it twice would apply it twice.
-			if _, dup := seen[id]; dup {
-				continue
-			}
-			seen[id] = struct{}{}
-			owed = append(owed, id)
-		}
-		remaining = owed
+		remaining = slices.DeleteFunc(slices.Clone(remaining), func(id string) bool { return saved[id] })
 	}
 	// The owner's pins travel with the books still owed (a resumed run
 	// without them would hard-gate every one), and so does the bulk mode (a
 	// resumed replace run without it would quietly fall back to fill).
 	return batchApplyOpParams{
-		BookIDs:       remaining,
+		BookIDs: remaining, WriteBackOwed: owed,
 		WriteBack:     writeBack,
 		OriginalTotal: originalTotal,
 		Pins:          pinsFor(remaining, pins),
@@ -235,7 +222,11 @@ func mergeBatchApplyQueuedParams(existing, incoming json.RawMessage) (json.RawMe
 	if err := json.Unmarshal(incoming, &next); err != nil {
 		return nil, false, err
 	}
+	if len(current.WriteBackOwed)+len(next.WriteBackOwed) > 0 {
+		return nil, false, nil
+	}
 	if current.WriteBack != next.WriteBack {
+
 		return nil, false, nil
 	}
 	// A request that may rename and one that may not are different requests:
@@ -377,8 +368,54 @@ func (s *Server) batchApplyDef() opsregistry.OperationDef {
 	}
 }
 
-// batchApplyArgs is what one book's apply needs beyond its id.
+// batchWrites tracks phase-one reservations and phase-two work across concurrent items.
+type batchWrites struct {
+	mu       sync.Mutex
+	owed     []string
+	finished map[string]bool
+	targets  map[string]string
+}
+
+func (b *batchWrites) reserve(id string, paths []string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, path := range paths {
+		if owner, ok := b.targets[path]; ok && owner != id {
+			return fmt.Errorf("%w: destination reserved by %s", metafetch.ErrApplyFileWorkWouldFail, owner)
+		}
+	}
+	for _, path := range paths {
+		b.targets[path] = id
+	}
+	return nil
+}
+func (b *batchWrites) release(id string, paths []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, path := range paths {
+		if b.targets[path] == id {
+			delete(b.targets, path)
+		}
+	}
+}
+func (b *batchWrites) add(id string)  { b.mu.Lock(); defer b.mu.Unlock(); b.owed = append(b.owed, id) }
+func (b *batchWrites) done(id string) { b.mu.Lock(); defer b.mu.Unlock(); b.finished[id] = true }
+func (b *batchWrites) snapshot() ([]string, map[string]string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var ids []string
+	seen := map[string]bool{}
+	for _, id := range b.owed {
+		if !seen[id] && !b.finished[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	return ids, maps.Clone(b.targets)
+}
+
 type batchApplyArgs struct {
+	Batch *batchWrites
 	// WriteBack also writes the applied metadata into the audio files.
 	WriteBack bool
 	// Check is the scan stand-down beat, re-run before each file-writing step.
@@ -407,6 +444,7 @@ type batchApplyRun interface {
 	// with the verdict. Every per-book outcome is the returned applyOutcome;
 	// none is an error.
 	Apply(ctx context.Context, id string, a batchApplyArgs) applyOutcome
+	WriteFiles(context.Context, string, func() error, *metafetch.ApplyPhaseTimings) error
 }
 
 // batchApplyWriter is the write side of metadata.batch-apply-cached.
@@ -527,36 +565,22 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// historyFailed counts owner-reviewed books written without their
 	// change history (the only record of the override).
 	var historyFailed atomic.Int64
-	// gateDeferred holds the IDS — not a count — of books never
-	// ATTEMPTED because the write-back gate stayed saturated past this
-	// item's own timeout. Kept separate from writeFailed: nothing was
-	// applied for these, not even the database half, so the summary must
-	// not let them read as partial successes.
-	//
-	// It is a list rather than a counter because these books are still
-	// OWED. A count could only be reported; the IDs can be retried at the
-	// end of the run and carried in the checkpoint across a restart. Gate
-	// saturation is a load condition affecting the whole batch, so
-	// deferring is expected under load and must not quietly drop work.
-	var gateDeferredMu sync.Mutex
-	var gateDeferred []string
-	noteGateDeferred := func(id string) {
-		gateDeferredMu.Lock()
-		gateDeferred = append(gateDeferred, id)
-		gateDeferredMu.Unlock()
+	var written atomic.Int64
+	batch := &batchWrites{owed: slices.Clone(p.WriteBackOwed), targets: maps.Clone(p.Targets), finished: map[string]bool{}}
+	if batch.targets == nil {
+		batch.targets = map[string]string{}
 	}
-	snapshotGateDeferred := func() []string {
-		gateDeferredMu.Lock()
-		defer gateDeferredMu.Unlock()
-		return slices.Clone(gateDeferred)
+	checkpoint := func(mark int) error {
+		owed, targets := batch.snapshot()
+		st := batchApplyCheckpointState(bookIDs, p.WriteBack, originalTotal, mark, owed, p.Pins, p.Mode, p.Rename)
+		st.Targets = targets
+		return env.Checkpoint(st)
 	}
-	takeGateDeferred := func() []string {
-		gateDeferredMu.Lock()
-		defer gateDeferredMu.Unlock()
-		out := gateDeferred
-		gateDeferred = nil
-		return out
-	}
+	defer func() {
+		if ctx.Err() != nil || (env.Canceled != nil && env.Canceled()) {
+			env.Log(slog.LevelInfo, "apply canceled; unwritten saves remain marked for the write-back sweep")
+		}
+	}()
 	// skippedLocked counts BOOKS where at least one user-locked field was
 	// left alone. It is not subtracted from applied: the unlocked fields
 	// landed. It exists so the summary cannot read "applied 500 of 500"
@@ -568,21 +592,10 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// applied and write-back failed.
 	var notApplied atomic.Int64
 	label := newBatchApplyLabel(func() string {
-		return fmt.Sprintf("applying cached metadata — applied %d, not applied %d, write-back failed %d",
+		return fmt.Sprintf("saving cached metadata — saved %d, not applied %d, file write failed %d",
 			applied.Load(), notApplied.Load(), writeFailed.Load())
 	})
 
-	// The file work runs inline in the op's own worker, NOT via
-	// fileIOPool.Submit as the old handler did. That is deliberate and is
-	// the whole point of the change: Submit returns immediately, so an op
-	// using it would report 100% complete while tags were still being
-	// written to disk — which defeats the status the op exists to provide.
-	// Running it here makes the progress bar mean what it says, and brings
-	// the work under the same path lock the batch-save op uses.
-	//
-	// Concurrency is writeBackWorkers() (disk/TagLib-bound), NOT the old
-	// batchApplyConcurrency=4, because this loop now does the file I/O
-	// rather than delegating it.
 	// The certainty gate's partial_book check needs every sibling claim
 	// before the first apply. The index covers EVERY book with cached
 	// candidates, not bookIDs, so a subset batch or a resumed run (whose
@@ -622,46 +635,11 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 				slog.String("detail", logger.SanitizeLogValue(prior.Detail)))
 			return nil
 		}
-		// One timer per book, from before the gate wait to the end of
-		// its file work; FinishApplyFileWorkTimed logs it as the
-		// "apply phase durations" line.
 		pt := metafetch.NewApplyPhaseTimings()
-		if p.WriteBack {
-			gateStart := time.Now()
-			releaseFileWrite, gateErr := writeBackFileGate.acquire(ctx)
-			pt.Since(metafetch.PhaseGateWait, gateStart)
-			if gateErr != nil {
-				// ctx here is the PER-ITEM context (PerItemTimeout: 3m),
-				// not the run context, so gateErr is DeadlineExceeded
-				// whenever the write-back gate stays saturated for three
-				// minutes. That is a load condition affecting the whole
-				// batch, not a property of this book.
-				//
-				// Returning it would end the run: ErrModeCollect still
-				// joins per-item errors and RunItems returns the join, so
-				// ONE gate timeout out of 699 books marks the op failed
-				// and terminal, and the summary naming every successful
-				// apply never prints. Record it as a per-book outcome
-				// instead — but as an ID, not a count, because unlike the
-				// other non-apply reasons this book still needs applying.
-				//
-				// Genuine cancellation is unaffected: RunItems checks the
-				// RUN context itself and stops the loop, so swallowing
-				// this per-item deadline cannot make a cancelled batch
-				// look like a completed one.
-				noteGateDeferred(id)
-				// Not read yet, so the book is named by its id.
-				env.Log(slog.LevelWarn, fmt.Sprintf("deferred: book %s — write-back gate unavailable, retried at the end of the run: %s",
-					opLogQuoted(id), logger.SanitizeLogValue(gateErr.Error())),
-					slog.String("book_id", logger.SanitizeLogValue(id)),
-					slog.String("reason", "write-back gate unavailable"),
-					slog.String("error", logger.SanitizeLogValue(gateErr.Error())))
-				return nil
-			}
-			defer releaseFileWrite()
-		}
+
 		out := run.Apply(ctx, id, batchApplyArgs{
 			WriteBack: p.WriteBack,
+			Batch:     batch,
 			Check:     func() error { return hold.Check(ctx) },
 			Timings:   pt,
 			Pin:       pin,
@@ -733,6 +711,9 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		}
 
 		applied.Add(1)
+		if p.WriteBack {
+			batch.add(id)
+		}
 		if out.OwnerReviewed {
 			ownerReviewed.Add(1)
 		}
@@ -789,22 +770,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// one op_logs_v2 row per DISTINCT progress message, so a label carrying
 	// the book id would write one DB row per book.
 	//
-	// CHECKPOINTING. runOne returns nil for every per-book outcome
-	// (failures land in the counters), and RunItems only advances the
-	// watermark on a nil return — so every book examined here leaves the
-	// remaining set, whether it applied or was skipped. That is
-	// deliberate and is the user's requirement verbatim: "don't let one
-	// bad item constantly make it fail." A book with no cached candidate
-	// would otherwise be retried on every restart, forever.
-	//
-	// The cost is accepted knowingly: a book whose write-back failed on a
-	// transient fault (a NAS blip) also leaves the set and is not retried
-	// by the resume. It is not lost — the database apply is durable and
-	// the failure is counted and logged as writeFailed — but recovering
-	// the file write needs a fresh apply, not this checkpoint. Note this
-	// inverts RunItems' documented default rationale ("a FAILED item never
-	// advances the watermark"), which is why it is spelled out here rather
-	// than left to read as an oversight.
+
 	runErr := t7ForEach(ctx, env.t7Env, bookIDs, t7ItemsOptions{
 		Concurrency:   writeBackWorkers(),
 		ItemTimeout:   3 * time.Minute,
@@ -847,17 +813,14 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		// through, re-applying the entire batch. That is why BookIDs
 		// carries no omitempty and OriginalTotal does.
 		CheckpointState: func(_ context.Context, watermark int) error {
-			st := batchApplyCheckpointState(
-				bookIDs, p.WriteBack, originalTotal, watermark,
-				snapshotGateDeferred(), p.Pins, p.Mode, p.Rename)
-			return env.Checkpoint(st)
+			return checkpoint(watermark)
 		},
 	}, runOne)
 	// Return BEFORE the "complete" row, so a canceled batch does not report
 	// success on its way out.
 	//
 	// runOne returns nil on EVERY path — every per-book outcome, including
-	// a write-back gate timeout, lands in a counter instead. That is load
+	// a preflight refusal, lands in a counter instead. That is load
 	// bearing rather than incidental: ErrModeCollect does not suppress
 	// errors, it joins them and RunItems returns the join, so any non-nil
 	// return from runOne would fail the whole op. With that invariant,
@@ -868,58 +831,58 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		return runErr
 	}
 
-	// Second pass over the books the gate deferred. Without it the
-	// checkpoint carry above only helps a run that gets RESTARTED: a run
-	// that finishes normally reaches terminal success, its checkpoint
-	// becomes moot, and the deferred books are never applied by anything.
-	//
-	// This is not a generic retry loop and must not become one — it
-	// exists because gate saturation is a property of the MOMENT, not of
-	// the book, and the biggest consumer of that gate is this op's own
-	// workers, which have now finished. So the second look is the one
-	// most likely to succeed, and one is enough: a book deferred twice is
-	// contending with something outside this batch, which another lap
-	// here would not resolve.
-	//
-	// Same concurrency as the main pass, deliberately: the worst case is
-	// that the retry takes as long as the portion of the batch it covers
-	// would have, which is the cost of the work rather than an extra one.
-	// No CheckpointEvery — a restart during this pass resumes from the
-	// checkpoint the main pass already wrote, which still owes these
-	// books because CheckpointStateFn folded them back in.
-	if deferred := takeGateDeferred(); len(deferred) > 0 {
-		env.Log(slog.LevelInfo, "retrying books the write-back gate deferred",
-			slog.Int("count", len(deferred)))
-		retryErr := t7ForEach(ctx, env.t7Env, deferred, t7ItemsOptions{
-			Concurrency:   writeBackWorkers(),
-			ItemTimeout:   3 * time.Minute,
-			CollectErrors: true,
-			Label:         func(int, int) string { return "retrying deferred books" },
-			// Progress stays pinned at the batch's own end: these books
-			// were already counted as examined by the main pass, so
-			// letting this pass advance the bar would drive it past 100%.
-			ProgressBase:  originalTotal,
-			ProgressTotal: originalTotal,
-		}, runOne)
-		if retryErr != nil {
-			return retryErr
+	pending, _ := batch.snapshot()
+	if len(pending) > 0 && p.WriteBack {
+		if ctx.Err() != nil || (env.Canceled != nil && env.Canceled()) {
+			return context.Canceled
+		}
+		msg := fmt.Sprintf("saved %d of %d; writing files for %d", applied.Load(), total, len(pending))
+		env.progress(originalTotal, originalTotal, msg)
+		if err := checkpoint(total); err != nil {
+			return err
+		}
+		err := t7ForEach(ctx, env.t7Env, pending, t7ItemsOptions{
+			Concurrency: writeBackWorkers(), ItemTimeout: 3 * time.Minute, CollectErrors: true,
+			ProgressBase: originalTotal, ProgressTotal: originalTotal,
+			Label:           func(int, int) string { return msg },
+			CheckpointEvery: batchApplyCheckpointEvery, CheckpointState: func(context.Context, int) error { return checkpoint(total) },
+		}, func(item context.Context, id string) error {
+			pt := metafetch.NewApplyPhaseTimings()
+			start := time.Now()
+			release, err := writeBackFileGate.acquire(item)
+			pt.Since(metafetch.PhaseGateWait, start)
+			if err != nil {
+				return nil
+			}
+			defer release()
+			if err := run.WriteFiles(item, id, func() error { return hold.Check(item) }, pt); err != nil {
+				writeFailed.Add(1)
+				env.Log(slog.LevelWarn, "file write failed", slog.String("book_id", id), slog.String("error", err.Error()))
+			} else {
+				written.Add(1)
+			}
+			batch.done(id)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if err := checkpoint(total); err != nil {
+			return err
 		}
 	}
-
-	// The counters cover THIS attempt only; they are not carried across a
-	// restart. So the resumed wording reports them against the books this
-	// attempt examined and names the earlier work separately, rather than
-	// printing "applied 120 of 699" — which would read as 579 failures.
-	// Read AFTER the retry pass: whatever is still here was deferred
-	// twice, so this counts books that genuinely need a fresh apply,
-	// not books that merely waited once.
-	stillDeferred := len(snapshotGateDeferred())
+	left, _ := batch.snapshot()
+	stillDeferred := len(left)
 	summary := fmt.Sprintf(
 		"applied %d of %d (owner-reviewed over the certainty gate %d, refused by certainty gate %d, reviewed candidate changed since it was shown %d, marked no match %d, already applied %d, retired %d, skipped because an earlier run refused them for a structural reason and nothing changed %d, authors unreadable %d, refused because the rename could not land %d, no candidates %d, book not found %d, decode failed %d, apply failed %d, write-back failed %d, owner-reviewed change history not recorded %d, gate unavailable %d, kept user-locked fields on %d, sibling-part index could not read %d books)",
 		applied.Load(), total, ownerReviewed.Load(), gateBlocked.Load(), staleCandidate.Load(), markedNoMatch.Load(), alreadyApplied.Load(), retired.Load(), refusalSkipped.Load(), authorsUnreadable.Load(), fileWorkBlocked.Load(), noCandidates.Load(), bookMissing.Load(), decodeFailed.Load(),
 		applyFailed.Load(), writeFailed.Load(), historyFailed.Load(), stillDeferred,
 		skippedLocked.Load(), run.Unreadable())
+	if p.WriteBack {
+		summary += fmt.Sprintf("; saved %d, not applied %d, files written %d, file write failed %d", applied.Load(), notApplied.Load(), written.Load(), writeFailed.Load())
+	}
 	if n := refusalSkipped.Load(); n > 0 {
+
 		env.Log(slog.LevelInfo, fmt.Sprintf("skipped %d books with unchanged structural refusals (their files, path, tags and candidate are what they were when an earlier run refused them; %s forgets these)", n, batchApplyRefusalsResetOpID),
 			slog.Int64("skipped", n))
 	}
@@ -993,6 +956,10 @@ type headBatchApplyRun struct {
 	outcomes outcomes.Recorder
 }
 
+func (r *headBatchApplyRun) WriteFiles(ctx context.Context, id string, check func() error, pt *metafetch.ApplyPhaseTimings) error {
+	ctx = outcomes.WithOpID(ctx, maintenanceplugin.OpIDFromContext(ctx))
+	return r.svc.FinishApplyFileWorkTimed(tagger.WithoutBackup(ctx), id, "", true, true, metafetch.Unattended, check, pt)
+}
 func (r *headBatchApplyRun) Unreadable() int { return r.claims.Unreadable() }
 
 func (r *headBatchApplyRun) Skip(id string, pin *metafetch.CandidatePin) (applyRefusalRecord, bool, bool) {
@@ -1003,7 +970,8 @@ func (r *headBatchApplyRun) Apply(ctx context.Context, id string, a batchApplyAr
 	// Stamp the running operation on every ledger entry this book's apply writes
 	// (candidate_apply here, tag_write/cover/rename in the file work below).
 	ctx = outcomes.WithOpID(ctx, maintenanceplugin.OpIDFromContext(ctx))
-	out := applyCachedCandidateForBookTimed(ctx, r.svc, r.books, id, a.WriteBack, a.Check, a.Timings, r.claims, a.Pin, a.Mode)
+	out := applyCachedCandidateForBookPhased(ctx, r.svc, r.books, id, a.WriteBack, a.Check, a.Timings, r.claims, a.Pin, a.Mode, a.Batch)
+
 	r.refusals.Settle(id, out, a.HadPrior, a.Pin)
 	recordApplyOutcome(ctx, r.outcomes, id, out)
 	return out
@@ -1024,6 +992,7 @@ func sameRenameDecision(a, b *bool) bool {
 // only when non-empty (omitempty), so an absent key leaves the params' value standing.
 func batchApplyOverlay(p, ck batchApplyOpParams) batchApplyOpParams {
 	p.BookIDs, p.WriteBack = ck.BookIDs, ck.WriteBack
+	p.WriteBackOwed, p.Targets = ck.WriteBackOwed, ck.Targets
 	if ck.OriginalTotal != 0 {
 		p.OriginalTotal = ck.OriginalTotal
 	}

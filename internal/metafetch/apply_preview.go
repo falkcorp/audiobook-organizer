@@ -105,16 +105,26 @@ func (mfs *Service) RenamePreflight(id string, candidate MetadataCandidate, fiel
 // RenamePreflightWithOptions is RenamePreflight for
 // ApplyMetadataCandidateWithOptions(id, candidate, fields, opts).
 func (mfs *Service) RenamePreflightWithOptions(id string, candidate MetadataCandidate, fields []string, opts ApplyOptions) error {
+	_, err := mfs.RenamePreflightTargets(id, candidate, fields, opts)
+	return err
+}
+
+// RenamePreflightTargets returns destinations from the same preview used to reject blocked moves.
+func (mfs *Service) RenamePreflightTargets(id string, candidate MetadataCandidate, fields []string, opts ApplyOptions) ([]string, error) {
 	pv, err := mfs.previewMetadataCandidate(id, candidate, fields, opts, true)
 	if err != nil {
 		preflightLog.Warn("rename preflight could not preview book %s; leaving the decision to the apply: %s",
 			logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
-		return nil
+		return nil, nil
 	}
 	if pv.Rename.Blocking != "" {
-		return fmt.Errorf("%w: %s", ErrApplyFileWorkWouldFail, pv.Rename.Blocking)
+		return nil, fmt.Errorf("%w: %s", ErrApplyFileWorkWouldFail, pv.Rename.Blocking)
 	}
-	return nil
+	var targets []string
+	for _, move := range pv.Rename.Moves {
+		targets = append(targets, move.To)
+	}
+	return targets, nil
 }
 
 var preflightLog = logger.New("metafetch.preflight")

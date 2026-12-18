@@ -496,3 +496,22 @@ func TestApplyCachedCandidate_ReportsSkippedLockedFields(t *testing.T) {
 		}
 	})
 }
+
+type collisionService struct{ *fakeApplySvc }
+
+func (s collisionService) RenamePreflightTargets(string, metafetch.MetadataCandidate, []string, metafetch.ApplyOptions) ([]string, error) {
+	return []string{"/same"}, nil
+}
+func TestBatchApplyCollision(t *testing.T) {
+	svc := collisionService{&fakeApplySvc{candidates: oneCandidate(t)}}
+	batch := &batchWrites{targets: map[string]string{}}
+	apply := func(id string) applyOutcome {
+		return applyCachedCandidateForBookPhased(context.Background(), svc, fakeBooks{}, id, true, nil, metafetch.NewApplyPhaseTimings(), nil, nil, "", batch)
+	}
+	if first := apply("b1"); !first.Applied {
+		t.Fatal(first)
+	}
+	if second := apply("b2"); second.Reason != applySkipFileWorkWouldFail || len(svc.appliedIDs) != 1 {
+		t.Fatal(second, svc.appliedIDs)
+	}
+}
