@@ -157,7 +157,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | Small log fixes: version at boot, 500 on a dropped metadata review request, canceled scan logged as ERROR, R4 boot warnings | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 7 | Boot diagnostics and cancellation fixes in #5432. Still open: classify R4 boot warnings from the original log samples | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | Missing scan folder handling | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 9 | [x] Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
 | 10 | [x] Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
