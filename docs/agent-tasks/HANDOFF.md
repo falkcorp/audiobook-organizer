@@ -169,7 +169,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 
 | # | Task | File |
 | --- | --- | --- |
-| 13 | Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
+| 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
 
 ### Backlog: older packages (verify against HEAD before starting any of them)
 
