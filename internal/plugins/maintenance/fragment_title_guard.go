@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -23,19 +24,26 @@ const fragSkipTitleMismatch = "held_title_mismatch"
 
 // fragTitleStopWords are words two unrelated titles share all the time.
 var fragTitleStopWords = map[string]bool{
+
 	"the": true, "and": true, "for": true, "with": true, "from": true, "that": true, "this": true,
 	"book": true, "part": true, "chapter": true, "volume": true, "vol": true, "disc": true, "track": true,
 	"unabridged": true, "abridged": true, "audiobook": true, "edition": true, "copy": true, "intro": true,
 }
 
+var fragGenreWords = map[string]bool{"litrpg": true, "gamelit": true, "novel": true, "series": true, "saga": true, "adventure": true}
+
 // fragTitleWords is the set of a title's words that can name a work: three or
 // more letters or digits, not a stop word, not a bare number.
 func fragTitleWords(title string) map[string]bool {
+	return fragTokens(title, true)
+}
+
+func fragTokens(title string, filterGenre bool) map[string]bool {
 	out := map[string]bool{}
 	for _, w := range strings.FieldsFunc(strings.ToLower(title), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
-		if len(w) < 3 || fragTitleStopWords[w] || strings.IndexFunc(w, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
+		if len(w) < 3 || fragTitleStopWords[w] || (filterGenre && fragGenreWords[w]) || strings.IndexFunc(w, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
 			continue
 		}
 		out[w] = true
@@ -43,29 +51,93 @@ func fragTitleWords(title string) map[string]bool {
 	return out
 }
 
-// fragTitleMismatch says why fragment c's title is another work than parent
-// p's ("" when they agree or c's title names no work). A title that is only
-// a chapter number, a placeholder ("read by narrator") or boilerplate
-// ("Opening Credits") names no work and never holds: the audio match is the
-// whole evidence for those.
+func fragMainTitle(title string) string {
+	title, _, _ = strings.Cut(title, ": ")
+	title = strings.TrimSpace(title)
+	for len(title) > 0 {
+		var start int
+		switch title[len(title)-1] {
+		case ')':
+			start = strings.LastIndex(title, "(")
+		case ']':
+			start = strings.LastIndex(title, "[")
+		default:
+			return title
+		}
+		if start <= 0 {
+			return title
+		}
+		title = strings.TrimSpace(title[:start])
+	}
+	return title
+}
+
+func fragWorkWords(title string) map[string]bool {
+	if metadata.IsChapterOnlyTitle(title) || metadata.IsUnsearchableTitle(title) || boilerplate.IsBoilerplateTitle(title) {
+		return nil
+	}
+	return fragTitleWords(fragMainTitle(title))
+}
+
+func fragWordsOverlap(a, b map[string]bool) bool {
+	for word := range a {
+		if b[word] {
+			return true
+		}
+	}
+	return false
+}
+
+// Treat only positive contradictions as evidence against an unnamed chapter.
+// A generic storage folder or an absent credit cannot identify another work.
 func fragTitleMismatch(lib *fragLibrary, c *fragCandidate, parentID string) string {
-	ft := c.Book.Title
-	if metadata.IsChapterOnlyTitle(ft) || metadata.IsUnsearchableTitle(ft) || boilerplate.IsBoilerplateTitle(ft) {
-		return ""
-	}
-	fw := fragTitleWords(ft)
-	if len(fw) == 0 {
-		return ""
-	}
 	p, ok := lib.books[parentID]
 	if !ok {
 		return ""
 	}
-	for w := range fragTitleWords(p.Title) {
-		if fw[w] {
+	pw := fragTitleWords(fragMainTitle(p.Title))
+	ft := c.Book.Title
+	if fw := fragWorkWords(ft); len(fw) > 0 {
+		if fragWordsOverlap(fw, pw) {
 			return ""
 		}
+		return fmt.Sprintf("fragment %s is titled %q and its parent %s %q: the titles share no word, so check the parent before folding the fragment in", c.Book.ID, ft, parentID, p.Title)
 	}
-	return fmt.Sprintf("fragment %s is titled %q and its parent %s %q: the titles share no word, so the parent may be another work assembled around this file; check the parent before folding the fragment in",
-		c.Book.ID, ft, parentID, p.Title)
+	// A suffix or genre filter can erase every token. Preserve an existing
+	// mismatch rather than silently making a formerly held row applicable.
+	if !metadata.IsChapterOnlyTitle(ft) && !metadata.IsUnsearchableTitle(ft) && !boilerplate.IsBoilerplateTitle(ft) {
+		if original := fragTokens(ft, false); len(original) > 0 && !fragWordsOverlap(original, fragTokens(p.Title, false)) {
+			return fmt.Sprintf("fragment %q and parent %q share no word", ft, p.Title)
+		}
+	}
+	if lib.authorName(c.Book) != "" && lib.authorName(p) != "" && !lib.sameFragAuthor(lib.realAuthorID(c.Book, filepath.Dir(c.File.Path)), lib.realAuthorID(p, "")) {
+		return fmt.Sprintf("fragment %s credits %q but parent %s credits %q", c.Book.ID, lib.authorName(c.Book), parentID, lib.authorName(p))
+	}
+	if len(pw) == 0 {
+		return ""
+	}
+	if a := fragWorkWords(c.File.Album); len(a) > 0 {
+		if !fragWordsOverlap(a, pw) {
+			return fmt.Sprintf("fragment album %q and parent %q share no word", c.File.Album, p.Title)
+		}
+		return ""
+	}
+	for _, path := range []string{c.ImportPath, c.File.Path} {
+		folder := filepath.Base(filepath.Dir(path))
+		if fragNameKey(folder) == fragNameKey(lib.authorName(c.Book)) || fragNameKey(folder) == fragNameKey(lib.authorName(p)) {
+			continue
+		}
+		words := fragWorkWords(folder)
+		for _, generic := range []string{"audio", "books", "audiobooks", "library", "downloads", "incoming", "import", "unknown", "files", "music", "complete"} {
+			delete(words, generic)
+		}
+		if len(words) < 2 {
+			continue
+		}
+		if !fragWordsOverlap(words, pw) {
+			return fmt.Sprintf("fragment folder %q and parent %q share no word", folder, p.Title)
+		}
+		return ""
+	}
+	return ""
 }
