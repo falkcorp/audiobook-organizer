@@ -29,6 +29,7 @@ builds:
     ldflags:
       - -s -w
       - -X main.version={{.Version}}
+      - -X github.com/falkcorp/audiobook-organizer/cmd.buildDate={{.Date}}
     tags:
       - embed_frontend
 

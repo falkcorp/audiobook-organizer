@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"context"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/mediacore/buildid"
 	"os/signal"
 	"syscall"
 
@@ -16,6 +18,9 @@ import (
 
 // serveLog logs the composed serve path.
 var serveLog = logger.New("serve")
+
+// buildDate is injected by release and make builds.
+var buildDate = "unknown"
 
 // runComposedApp is serve's composition root (06 §6.11.1 step 2): it builds
 // app.New(ctx, opts, books.Module()), installs the App's process defaults
@@ -61,6 +66,7 @@ func runComposedApp(ctx context.Context, in books.ServeInputs) error {
 		return err
 	}
 	defer restore()
+	serveLog.Info("starting audiobook organizer version=%s commit=%s build_date=%s release_track=%s", opts.Version, buildid.Commit(), buildDate, config.Snapshot().AutoUpdate.Channel)
 	if err := books.Attach(mod, a); err != nil {
 		return err
 	}
