@@ -1015,7 +1015,8 @@ func deleteAPIKey(t *testing.T, fx Fixture) {
 	must(t, "DeleteAPIKey", commit(t, fx, func(b *storage.Batch) error { return fx.Store.DeleteAPIKey(b, k) }))
 	_, err := fx.Store.APIKeyByToken(bg(), raw)
 	errIs(t, "APIKeyByToken(deleted)", err, auth.ErrNotFound)
-	for range fx.Store.ScanAPIKeys(bg(), "01JLUCIUS") {
+	for _, err := range fx.Store.ScanAPIKeys(bg(), "01JLUCIUS") {
+		must(t, "ScanAPIKeys", err)
 		t.Fatal("ScanAPIKeys(owner) yields a deleted key")
 	}
 }
@@ -1194,7 +1195,8 @@ func identityRoundTrip(t *testing.T, fx Fixture) {
 	must(t, "DeleteIdentity", commit(t, fx, func(b *storage.Batch) error { return fx.Store.DeleteIdentity(b, id) }))
 	_, err = fx.Store.IdentityBySubject(bg(), "wayne-sso", "sub-1939")
 	errIs(t, "IdentityBySubject(deleted)", err, auth.ErrNotFound)
-	for range fx.Store.ScanIdentities(bg(), "01JBRUCE") {
+	for _, err := range fx.Store.ScanIdentities(bg(), "01JBRUCE") {
+		must(t, "ScanIdentities", err)
 		t.Fatal("ScanIdentities(user) yields a deleted link")
 	}
 }
@@ -1204,7 +1206,8 @@ func identityRelink(t *testing.T, fx Fixture) {
 	putUser(t, fx, user("01JTERRY", "terry", 1))
 	must(t, "PutIdentity", commit(t, fx, func(b *storage.Batch) error { return fx.Store.PutIdentity(b, identity("01JBRUCE")) }))
 	must(t, "relink", commit(t, fx, func(b *storage.Batch) error { return fx.Store.PutIdentity(b, identity("01JTERRY")) }))
-	for range fx.Store.ScanIdentities(bg(), "01JBRUCE") {
+	for _, err := range fx.Store.ScanIdentities(bg(), "01JBRUCE") {
+		must(t, "ScanIdentities", err)
 		t.Fatal("the old user still lists the relinked identity")
 	}
 	var n int
@@ -1274,7 +1277,8 @@ func stageMerge(t *testing.T, fx Fixture) {
 	if k.Owner != "01JNIGHTWING" {
 		t.Fatalf("merged key owner = %s", k.Owner)
 	}
-	for range fx.Store.ScanAPIKeys(bg(), "01JDICK") {
+	for _, err := range fx.Store.ScanAPIKeys(bg(), "01JDICK") {
+		must(t, "ScanAPIKeys", err)
 		t.Fatal("the source still lists the merged key")
 	}
 	id, err := fx.Store.IdentityBySubject(bg(), "wayne-sso", "sub-1939")
