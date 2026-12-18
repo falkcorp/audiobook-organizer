@@ -97,7 +97,7 @@ ROLLBACK_GUARD ?= scripts/storage_format_guard.py
 # build-linux, the deploy artifact, adds GO_STRIP_LDFLAGS.
 GO_BUILD_TAGS := pprof
 GO_BUILD_FLAGS := -trimpath
-GO_LDFLAGS := -X main.version=$(VERSION)
+GO_LDFLAGS := -X main.version=$(VERSION) -X github.com/falkcorp/audiobook-organizer/cmd.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 GO_STRIP_LDFLAGS := -s -w
 
 # Include local overrides (not committed — see Makefile.local.example)
