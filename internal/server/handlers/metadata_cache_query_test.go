@@ -1948,3 +1948,23 @@ func TestReviewQuery_ThresholdsMonotonicWithHideMultiBook(t *testing.T) {
 	require.Equal(t, []string{"hush"}, list(map[string]string{"min_confidence": "190"}))
 	require.ElementsMatch(t, []string{"hush", "penguin"}, list(nil))
 }
+
+func TestReviewList_ClientGone(t *testing.T) {
+	store, svc := goldenReviewStore(t)
+	h := NewMetadataCacheHandler(store, svc, nil, nil, nil)
+	for _, q := range []string{"view=page", "view=page&ids=all", "all=true"} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		ctx, cancel := context.WithCancel(context.Background())
+		c.Request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/review?"+q, nil)
+		cancel()
+		h.GetCacheReviewResults(c)
+		require.Equal(t, 499, w.Code)
+		require.Empty(t, w.Body.String())
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/review", nil)
+	reviewReadError(c, "snapshot expired", context.DeadlineExceeded)
+	require.Equal(t, 500, w.Code)
+}
