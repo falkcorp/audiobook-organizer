@@ -33,6 +33,7 @@
 // background op had done anything yet. docs/port-inventory.md records this as a
 // deliberate drop rather than leaving the row to rot.
 
+import { describeApplyResult, parseApplyResult } from '../../../utils/applyResult';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ApplyPin,
@@ -2054,29 +2055,80 @@ export function useMetadataLane(
       // are silently hidden forever, so it is bounded rather than left open.
       // Measured reference: 250 books took 2m0s in production.
       let boundTimeout: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
+      const saved = new Set<string>();
+      const polls = opIds.map(async (id) => {
+        try {
+          return await api.pollOperationV2(id, (op) => {
+            if (
+              settled ||
+              !aliveRef.current ||
+              saved.has(id) ||
+              !/^saved \d+ of \d+; writing files for /.test(op.progress_message ?? '')
+            )
+              return;
+            saved.add(id);
+            if (saved.size === opIds.length) {
+              releaseInFlight(requestedIds);
+              refresh();
+            }
+          });
+        } catch {
+          return null;
+        }
+      });
       void Promise.race([
-        Promise.all(opIds.map((opId) => api.pollOperationV2(opId).catch(() => undefined))),
-        new Promise((resolve) => {
-          boundTimeout = setTimeout(resolve, APPLY_INFLIGHT_MAX_MS);
+        Promise.all(polls),
+        new Promise<null>((resolve) => {
+          boundTimeout = setTimeout(() => resolve(null), APPLY_INFLIGHT_MAX_MS);
           boundTimeoutsRef.current.add(boundTimeout);
         }),
-      ]).finally(() => {
-        // Cancelled on the ordinary path. The race settles as soon as the poll
-        // returns, but an uncancelled timer still holds its closure for the
-        // full hour, and each per-row apply arms its own. The unmount cleanup
-        // clears any that are still armed when the hook goes away.
-        if (boundTimeout !== undefined) {
-          clearTimeout(boundTimeout);
-          boundTimeoutsRef.current.delete(boundTimeout);
-        }
-        // Released BEFORE the refresh, so the refresh it triggers is the one
-        // that gets to correct these rows. Releasing after would let the
-        // reconcile skip them and the stale `applied` would survive the very
-        // refresh that exists to fix it.
-        releaseInFlight(requestedIds);
-        if (!aliveRef.current) return;
-        refresh();
-      });
+      ])
+        .then((results) => {
+          settled = true;
+          if (!results || !aliveRef.current) return;
+          if (results.some((op) => op === null || op?.status === 'failed')) {
+            toastRef.current(
+              'Could not confirm a successful metadata apply. Check operations for details.',
+              'error'
+            );
+            return;
+          }
+          const counts = new Map<string, number>();
+          let applied = 0,
+            total = 0;
+          for (const op of results) {
+            const result = parseApplyResult(op?.progress_message);
+            if (!result) return;
+            applied += result.applied;
+            total += result.total;
+            for (const { label, count } of result.reasons)
+              counts.set(label, (counts.get(label) ?? 0) + count);
+          }
+          const reasons = Array.from(counts, ([label, count]) => ({ label, count }));
+          if (results.length)
+            toastRef.current(
+              describeApplyResult({ applied, total, reasons }),
+              applied ? 'success' : 'warning'
+            );
+        })
+        .finally(() => {
+          // Cancelled on the ordinary path. The race settles as soon as the poll
+          // returns, but an uncancelled timer still holds its closure for the
+          // full hour, and each per-row apply arms its own. The unmount cleanup
+          // clears any that are still armed when the hook goes away.
+          if (boundTimeout !== undefined) {
+            clearTimeout(boundTimeout);
+            boundTimeoutsRef.current.delete(boundTimeout);
+          }
+          // Released BEFORE the refresh, so the refresh it triggers is the one
+          // that gets to correct these rows. Releasing after would let the
+          // reconcile skip them and the stale `applied` would survive the very
+          // refresh that exists to fix it.
+          if (saved.size !== opIds.length) releaseInFlight(requestedIds);
+          if (!aliveRef.current) return;
+          refresh();
+        });
     },
     [refresh, releaseInFlight]
   );
