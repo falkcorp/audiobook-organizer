@@ -368,6 +368,17 @@ func TestOperatorSpellings_EveryAcceptedSpellingIsMappedOrRefused(t *testing.T) 
 			t.Errorf("the refused family %s has %d cases (%d of them _FILE)", rp.Path, n, nFile)
 		}
 	}
+	// Inherited direct settings (for example LOG_FORMAT) can mask their
+	// _FILE spelling when the file group runs first. Save ambient values for
+	// cleanup before observeSpellings unsets them, regardless of group order.
+	for _, c := range cases {
+		if _, present := os.LookupEnv(c.name); present {
+			t.Setenv(c.name, "")
+			if err := os.Unsetenv(c.name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	// One load per group: names that cannot share a load are those two spellings
 	// of one path (the canonical name and its _FILE form, or a binding and the
 	// canonical name of its path), so each of those spellings is its own group.
