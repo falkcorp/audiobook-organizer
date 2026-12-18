@@ -92,3 +92,22 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestConfigDefaultIsPortable(t *testing.T) {
+	for _, c := range []struct {
+		path, value string
+		cpus        int
+		want        string
+	}{
+		{"core.index.reconcile.workers", "2", 2, "runtime.NumCPU()"},
+		{"core.tasks.cpu_slots", "10", 10, "runtime.NumCPU()"},
+		{"core.backup.hash_workers", "2", 2, "min(4, runtime.NumCPU())"},
+		{"core.library.hash.workers_per_device", "4", 10, "min(4, runtime.NumCPU())"},
+		{"core.tasks.cpu_slots", "8", 10, "8"},
+		{"other", "4", 4, "4"},
+	} {
+		if got := configDefault(c.path, c.value, c.cpus); got != c.want {
+			t.Errorf("%s at %d CPUs: got %s, want %s", c.path, c.cpus, got, c.want)
+		}
+	}
+}

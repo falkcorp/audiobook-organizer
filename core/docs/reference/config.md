@@ -66,7 +66,7 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.backup.compression_level` | integer | `0` | live | none |  |
 | `core.backup.dir` | string | `"backups"` | restart | admin |  |
 | `core.backup.enabled` | boolean | `true` | live | admin |  |
-| `core.backup.hash_workers` | integer | `4` | live | none |  |
+| `core.backup.hash_workers` | integer | `min(4, runtime.NumCPU())` | live | none |  |
 | `core.backup.include_derived` | boolean | `false` | live | admin |  |
 | `core.backup.include_recreatable` | boolean | `false` | live | admin |  |
 | `core.backup.restore.rehash_on_boot` | boolean | `false` | live | none |  |
@@ -113,7 +113,7 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.http.trusted_proxies` | null or array | `[]` | live | admin |  |
 | `core.index.max_term_searchers` | integer | `1024` | restart | operator |  |
 | `core.index.reconcile.interval` | string | `"5s"` | live | operator |  |
-| `core.index.reconcile.workers` | integer | `4` | live | operator |  |
+| `core.index.reconcile.workers` | integer | `runtime.NumCPU()` | live | operator |  |
 | `core.integrations.disabled` | boolean | `false` | live | admin |  |
 | `core.integrations.drain_timeout` | string | `"30s"` | live | none |  |
 | `core.integrations.egress.lan_allow` | null or array | `[]` | live | admin |  |
@@ -124,7 +124,7 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.library.free_space.default_min_bytes` | integer | `5368709120` | live | interactive |  |
 | `core.library.free_space.warn_percent` | integer | `10` | live | none |  |
 | `core.library.hash.max_bytes_per_sec` | integer | `0` | live | none |  |
-| `core.library.hash.workers_per_device` | integer | `4` | live | none |  |
+| `core.library.hash.workers_per_device` | integer | `min(4, runtime.NumCPU())` | live | none |  |
 | `core.library.mappings` | null or array | `[]` | live | interactive |  |
 | `core.library.protected_paths` | null or array | `[]` | live | admin |  |
 | `core.library.quarantine.retention` | string | `"0s"` | live | interactive |  |
@@ -213,7 +213,7 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.storage.swap.intent_ttl` | string | `"24h"` | live | operator |  |
 | `core.storage.swap.keep_previous` | string | `"168h"` | live | operator |  |
 | `core.storage.swap.reset_hook_timeout` | string | `"30m"` | restart | operator |  |
-| `core.tasks.cpu_slots` | integer | `4` | live | none |  |
+| `core.tasks.cpu_slots` | integer | `runtime.NumCPU()` | live | none |  |
 | `core.tasks.history_retention` | string | `"2160h"` | live | none |  |
 | `core.tasks.idempotency_ttl` | string | `"168h"` | live | none |  |
 | `core.tasks.kinds` | object | `{}` | live | none |  |
