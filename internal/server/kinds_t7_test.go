@@ -346,3 +346,24 @@ func TestT7ServerKinds_ScanFullBesideScan(t *testing.T) {
 	require.Nil(t, cap.req.IncludeRootDir)
 	require.Equal(t, "/batcave/import", *cap.req.FolderPath)
 }
+
+type canceledDiscovery struct{ t7ScanCapture }
+
+func (*canceledDiscovery) PerformFastScan(ctx context.Context, _ *scanner.ScanRequest, _ logger.Logger) (scanner.FastScanResult, error) {
+	return scanner.FastScanResult{}, ctx.Err()
+}
+
+func TestLibraryScanCancellationSource(t *testing.T) {
+	for cause, source := range map[error]string{tasks.ErrCanceled: "operator", tasks.ErrShutdown: "shutdown", tasks.ErrQuiesced: "stand-down", context.Canceled: "unknown"} {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		cancel(cause)
+		var got string
+		_, err := libraryScanCore(ctx, scanner.LibraryScanParams{}, libraryScanEnv{Writer: &canceledDiscovery{}, t7Env: t7Env{Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
+			require.Equal(t, slog.LevelInfo, level)
+			require.Equal(t, "library scan canceled", msg)
+			got = attrs[0].Value.String()
+		}}})
+		require.ErrorIs(t, err, context.Canceled)
+		require.Equal(t, source, got)
+	}
+}

@@ -237,6 +237,18 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 		}
 	}
 	r, err := env.Writer.PerformFastScan(ctx, req, operations.LoggerFromReporter(env.reporter()))
+	if errors.Is(err, context.Canceled) && env.Log != nil {
+		source := "unknown"
+		switch cause := context.Cause(ctx); {
+		case errors.Is(cause, tasks.ErrCanceled):
+			source = "operator"
+		case errors.Is(cause, tasks.ErrShutdown):
+			source = "shutdown"
+		case errors.Is(cause, tasks.ErrQuiesced):
+			source = "stand-down"
+		}
+		env.Log(slog.LevelInfo, "library scan canceled", slog.String("source", source))
+	}
 	result := map[string]any{"total_on_disk": r.TotalOnDisk, "known_unchanged": r.KnownUnchanged, "new": r.New, "changed": r.Changed, "dirty": r.Dirty, "leftover": r.Leftover, "missing": r.Missing, "pending_folders": r.PendingFolders, "root_unreadable": r.RootUnreadable}
 	if env.SetResult != nil {
 		err = errors.Join(err, env.SetResult(result))
