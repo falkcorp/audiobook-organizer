@@ -291,6 +291,8 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		return err
 	}
 
+	ctx = context.WithValue(ctx, scanRootOriginKey{}, rootOrigin(foldersToScan, req.FolderPath, batch != nil))
+
 	// Pre-load scan cache for incremental skip checks.
 	var scanCache map[string]database.ScanCacheEntry
 	if !forceUpdate {
@@ -565,14 +567,51 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 	return foldersToScan, nil
 }
 
+// Record the source before dirty folders are merged and resume ordering
+// sorts the list. Only the first warning for an outage carries this evidence.
+type scanRootOrigin struct {
+	explicit bool
+	pending  bool
+	roots    map[string]struct{}
+}
+
+type scanRootOriginKey struct{}
+
+func rootOrigin(paths []string, explicit *string, pending bool) scanRootOrigin {
+	origin := scanRootOrigin{explicit: explicit != nil && *explicit != "", pending: pending}
+	if !pending {
+		origin.roots = make(map[string]struct{}, len(paths))
+		for _, path := range paths {
+			origin.roots[filepath.Clean(path)] = struct{}{}
+		}
+	}
+	return origin
+}
+
+func (o scanRootOrigin) source(path string) string {
+	if o.pending {
+		return "pending"
+	}
+	if o.roots == nil {
+		return "unknown"
+	}
+	if _, ok := o.roots[filepath.Clean(path)]; !ok {
+		return "dirty"
+	}
+	if o.explicit {
+		return "explicit"
+	}
+	return "configured"
+}
+
 // missingRoot reports one warning per outage across discovery and inline scans.
 // Other I/O failures must still reach the normal error handling.
-func (ss *ScanService) missingRoot(path string, log logger.Logger) bool {
+func (ss *ScanService) missingRoot(path string, origin scanRootOrigin, log logger.Logger) bool {
 	path = filepath.Clean(path)
 	_, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		if _, seen := ss.missingRoots.LoadOrStore(path, struct{}{}); !seen {
-			log.Warn("Folder does not exist: %s", path)
+			log.Warn("Folder does not exist: %s (source=%s)", path, origin.source(path))
 		}
 		return true
 	}
@@ -599,7 +638,8 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	log.Info("Scanning folder: %s", folderPath)
 
 	// Check if folder exists
-	if ss.missingRoot(folderPath, log) {
+	origin, _ := ctx.Value(scanRootOriginKey{}).(scanRootOrigin)
+	if ss.missingRoot(folderPath, origin, log) {
 		return nil
 	}
 

@@ -132,6 +132,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 	if err != nil {
 		return out, err
 	}
+	origin := rootOrigin(roots, req.FolderPath, false)
 	cache, err := ss.db.GetScanCacheMapContext(ctx)
 	if err != nil {
 		return out, err
@@ -179,7 +180,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if resumeSkips(req, root) || deferrals.skipFolder(root) {
 			continue
 		}
-		if ss.missingRoot(root, log) {
+		if ss.missingRoot(root, origin, log) {
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue
 		}
