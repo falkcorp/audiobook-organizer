@@ -279,14 +279,19 @@ func TestRetiredFetch_InteractiveSingleBookSearchStillRuns(t *testing.T) {
 	}
 }
 
-// handleBatchFetchCandidates with the stale flag (StaleCachedBookIDs).
+// The handler defers selection to the run, which must exclude retired books.
 func TestRetiredFetch_StaleListDropsRetiredBooks(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
 	quietFetchService(s)
 	fx := newRetiredServerFixture(t, s)
 	params, _ := fetchHandlerParams(t, s, `{"stale":true}`)
-	assert.ElementsMatch(t, []string{fx.live}, params.BookIDs, "stale refetch list")
+	require.True(t, params.Stale)
+	require.True(t, params.Force)
+	require.Empty(t, params.BookIDs)
+	ids, err := handlers.StaleCachedBookIDs(t.Context(), s.storeForWiring(), s.metadataFetchService)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{fx.live}, ids, "stale refetch list")
 }
 
 // The review rail's stale count and the refetch-all-stale set come from one

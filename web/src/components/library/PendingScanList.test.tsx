@@ -6,7 +6,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { PendingScanList } from './PendingScanList';
 import { retryPendingScan } from '../../services/api';
 vi.mock('../../hooks/useLibraryPermission', () => ({ useHasPermission: () => true }));
-vi.mock('../../services/api', () => ({
+vi.mock('../../services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/api')>()),
   listPendingScans: vi.fn(async () => ({
     total: 3,
     total_files: 12,
