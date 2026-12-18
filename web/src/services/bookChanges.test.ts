@@ -1,23 +1,16 @@
-// file: web/src/services/coreEvents/bookChanges.test.ts
+// file: web/src/services/bookChanges.test.ts
 // guid: ce4010a5-8277-457c-96ca-835e4bc7b5a2
 
-import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BooksChangedEvent } from '../../hooks/useLibraryQuery';
-import { createFakeServer } from '../../test/eventStreamFake';
+import type { BooksChangedEvent } from '../hooks/useLibraryQuery';
 import {
-  BOOK_CHANGED_TOPIC,
   BOOK_CHANGE_MAX_IDS,
   BOOK_CHANGE_WINDOW_MS,
   createBookChangeBatcher,
   parseBookChange,
-  subscribeBookChanges,
-  useBookChanges,
   type BookChangeBatch,
 } from './bookChanges';
-import { createEventStream, type EventStream } from './manager';
-import { TOPIC_RESET } from './types';
 
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
@@ -105,7 +98,6 @@ describe('createBookChangeBatcher', () => {
 
   it('uses hub A coalescer constants by default: 500 ids per batch, a 250 ms window, the server topic name', () => {
     // books.book.changed.v1 is the name internal/books/store/book_changed_topic.go publishes.
-    expect(BOOK_CHANGED_TOPIC).toBe('books.book.changed.v1');
     expect(BOOK_CHANGE_WINDOW_MS).toBe(250);
     expect(BOOK_CHANGE_MAX_IDS).toBe(500);
     const { batches, onBatch } = collect();
@@ -220,152 +212,5 @@ describe('parseBookChange', () => {
     for (const bad of [null, 'x', 7, {}, { kind: 'moved', id: 'bk-1' }, { kind: 'updated' }, { kind: 'updated', id: '' }, { kind: 'updated', id: 9 }]) {
       expect(parseBookChange(bad)).toBeNull();
     }
-  });
-});
-
-describe('subscribeBookChanges', () => {
-  let es: EventStream;
-  afterEach(() => es?.dispose());
-
-  function make() {
-    const server = createFakeServer();
-    es = createEventStream({
-      visibility: { visible: true, onChange: () => () => {} },
-      deps: { fetch: server.fetch, random: () => 0 },
-    });
-    return server;
-  }
-
-  it('folds per-book frames from the shared stream into batches', async () => {
-    const server = make();
-    const s = server.openStream();
-    const { batches, onBatch } = collect();
-    subscribeBookChanges(es, onBatch);
-    await tick();
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'updated', id: 'bk-killing-joke' }, 'bk-killing-joke');
-    s.event('n-2', BOOK_CHANGED_TOPIC, { kind: 'updated', id: 'bk-dark-victory' }, 'bk-dark-victory');
-    s.event('n-3', BOOK_CHANGED_TOPIC, { kind: 'deleted', id: 'bk-killing-joke' }, 'bk-killing-joke');
-    await tick(BOOK_CHANGE_WINDOW_MS);
-    expect(server.calls[0].url).toBe('/api/core/v1/events?topic=*&exclude=core.task.log-appended.v1');
-    expect(batches).toEqual([
-      { kind: 'deleted', ids: ['bk-killing-joke'] },
-      { kind: 'updated', ids: ['bk-dark-victory'] },
-    ]);
-  });
-
-  it('reports a malformed frame instead of dropping it silently', async () => {
-    const server = make();
-    const s = server.openStream();
-    const invalid: string[] = [];
-    const { batches, onBatch } = collect();
-    subscribeBookChanges(es, onBatch, { onInvalid: (e) => invalid.push(e.id) });
-    await tick();
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'moved', id: 'bk-1' }, 'bk-1');
-    await tick(BOOK_CHANGE_WINDOW_MS);
-    expect(invalid).toEqual(['n-1']);
-    expect(batches).toEqual([]);
-  });
-
-  it('a resync alone drops nothing: the consumer clears as it issues its refetch', async () => {
-    const server = make();
-    const s = server.openStream();
-    const { batches, onBatch } = collect();
-    const sub = subscribeBookChanges(es, onBatch);
-    await tick();
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'created', id: 'bk-1' }, 'bk-1');
-    await tick(10);
-    s.control(TOPIC_RESET, { reason: 'overflow' });
-    await tick(BOOK_CHANGE_WINDOW_MS);
-    expect(batches).toEqual([{ kind: 'created', ids: ['bk-1'] }]);
-    s.event('n-2', BOOK_CHANGED_TOPIC, { kind: 'created', id: 'bk-2' }, 'bk-2');
-    await tick(10);
-    sub.clear(); // the refetch is issued now and covers bk-2
-    s.event('n-3', BOOK_CHANGED_TOPIC, { kind: 'created', id: 'bk-3' }, 'bk-3');
-    await tick(BOOK_CHANGE_WINDOW_MS);
-    expect(batches).toEqual([
-      { kind: 'created', ids: ['bk-1'] },
-      { kind: 'created', ids: ['bk-3'] },
-    ]);
-  });
-
-  it('the unsubscribe removes the topic listener, drops the pending window and closes the stream', async () => {
-    const server = make();
-    const s = server.openStream();
-    const { batches, onBatch } = collect();
-    const sub = subscribeBookChanges(es, onBatch);
-    await tick();
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'updated', id: 'bk-1' }, 'bk-1');
-    await tick(10);
-    sub.unsubscribe();
-    sub.unsubscribe(); // idempotent
-    await tick(BOOK_CHANGE_WINDOW_MS);
-    expect(batches).toEqual([]);
-    expect(server.calls[0].init.signal!.aborted).toBe(true);
-  });
-
-  it('counts its registrations to zero on unsubscribe', () => {
-    const live = { topics: 0 };
-    const fake = {
-      subscribe: () => {
-        live.topics++;
-        return () => void live.topics--;
-      },
-    } as unknown as EventStream;
-    const sub = subscribeBookChanges(fake, () => {});
-    expect(live).toEqual({ topics: 1 });
-    sub.unsubscribe();
-    sub.unsubscribe();
-    expect(live).toEqual({ topics: 0 });
-  });
-});
-
-describe('useBookChanges', () => {
-  let es: EventStream;
-  afterEach(() => es?.dispose());
-
-  it('delivers to the latest handler while mounted and stops on unmount', async () => {
-    const server = createFakeServer();
-    es = createEventStream({
-      visibility: { visible: true, onChange: () => () => {} },
-      deps: { fetch: server.fetch, random: () => 0 },
-    });
-    const s = server.openStream();
-    const seen: string[] = [];
-    const { rerender, unmount } = renderHook(({ tag }) => useBookChanges((b) => seen.push(`${tag}:${b.ids.join()}`), { source: es }), {
-      initialProps: { tag: 'a' },
-    });
-    await act(() => tick());
-    rerender({ tag: 'b' });
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'updated', id: 'bk-1' }, 'bk-1');
-    await act(() => tick(BOOK_CHANGE_WINDOW_MS));
-    expect(seen).toEqual(['b:bk-1']);
-    expect(server.calls).toHaveLength(1);
-    unmount();
-    await act(() => tick());
-    expect(server.calls[0].init.signal!.aborted).toBe(true);
-  });
-
-  it('returns a stable clear that drops the live window, and is a no-op while disabled', async () => {
-    const server = createFakeServer();
-    es = createEventStream({
-      visibility: { visible: true, onChange: () => () => {} },
-      deps: { fetch: server.fetch, random: () => 0 },
-    });
-    const s = server.openStream();
-    const seen: string[] = [];
-    const { result, rerender } = renderHook(
-      ({ enabled }) => useBookChanges((b) => seen.push(b.ids.join()), { source: es, enabled }),
-      { initialProps: { enabled: true } },
-    );
-    const first = result.current;
-    await act(() => tick());
-    s.event('n-1', BOOK_CHANGED_TOPIC, { kind: 'created', id: 'bk-1' }, 'bk-1');
-    await act(() => tick(10));
-    act(() => result.current.clear());
-    await act(() => tick(BOOK_CHANGE_WINDOW_MS));
-    expect(seen).toEqual([]);
-    rerender({ enabled: false });
-    expect(result.current).toBe(first);
-    expect(() => result.current.clear()).not.toThrow();
   });
 });

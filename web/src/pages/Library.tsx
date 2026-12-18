@@ -47,12 +47,8 @@ import { SortField, SortOrder } from '../types';
 import { listFieldFilters, parseSearch, type ParsedSearch } from '../utils/searchParser';
 import * as api from '../services/api';
 import type { SavedFilterPreset } from '../services/api';
-import {
-  getEventStream,
-  useBookChanges,
-  useResync,
-  type StreamState,
-} from '../services/coreEvents';
+import { useSessionEvents } from '@mediacore/shell';
+import { BOOK_CHANGED_TOPIC, createBookChangeBatcher, parseBookChange, type BookChangeBatcher } from '../services/bookChanges';
 import { pollOperation } from '../utils/operationPolling';
 import { useOperationsStore } from '../stores/useOperationsStore';
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
@@ -430,7 +426,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   // auto-open the review dialog when it completes.
   const [pendingFetchOpId, setPendingFetchOpId] = useState<string | null>(null);
   const [mergeInProgress, setMergeInProgress] = useState(false);
-  const streamStateRef = useRef<StreamState | null>(null);
+  const streamStateRef = useRef<'open' | 'reconnecting' | null>(null);
 
   const [importFileDialogOpen, setImportFileDialogOpen] = useState(false);
   const [importFilePath, setImportFilePath] = useState('');
@@ -536,28 +532,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     })();
   }, []);
 
-  // The connection toasts. Only the shared stream's own state counts: a keyed stream
-  // is another view's, and idle, hidden and connecting say nothing about the link.
-  useEffect(
-    () =>
-      getEventStream().onStatus((status) => {
-        if (status.streamKey !== '') return;
-        const previous = streamStateRef.current;
-        if (status.state !== 'open' && status.state !== 'reconnecting') return;
-        streamStateRef.current = status.state;
-        if (status.state === 'reconnecting' && previous !== 'reconnecting') {
-          toast('Connection lost. Reconnecting...', 'warning');
-          if (status.delayMs) {
-            console.warn(
-              `Event stream connection lost (attempt ${status.attempt}), reconnecting in ${Math.round(status.delayMs / 1000)}s...`
-            );
-          }
-        } else if (status.state === 'open' && previous === 'reconnecting') {
-          toast('Connection restored.', 'success');
-        }
-      }),
-    [toast]
-  );
 
   // Reset loading states when operations complete (reload handled after loadAudiobooks definition)
   useEffect(() => {
@@ -1043,7 +1017,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   });
 
   // Live row updates: core's books.book.changed.v1 carries one {kind, id} frame per
-  // committed book write, and useBookChanges folds them into the 250 ms batches
+  // committed book write, and the batcher folds them into the 250 ms batches
   // applyBooksChanged takes, so the Library patches the affected rows in place instead
   // of reloading the page. Changes sent while the stream was down (a server restart, a
   // network blip) are lost, and the server may reset a subscriber that fell behind
@@ -1055,14 +1029,41 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   useEffect(() => {
     loadAudiobooksRef.current = loadAudiobooks;
   }, [loadAudiobooks]);
-  const { clear: clearBookChanges } = useBookChanges((batch) => {
-    void applyBooksChanged(batch);
-    if (batch.kind === 'deleted') dropSelectedIds(batch.ids);
+  const batches = useRef<BookChangeBatcher | null>(null);
+  const updateRows = useRef({ applyBooksChanged, dropSelectedIds });
+  useEffect(() => {
+    updateRows.current = { applyBooksChanged, dropSelectedIds };
   });
-  useResync(() => {
-    clearBookChanges();
-    clearLibraryCache();
-    void loadAudiobooksRef.current();
+  useEffect(() => {
+    const batcher = createBookChangeBatcher((batch) => {
+      void updateRows.current.applyBooksChanged(batch);
+      if (batch.kind === 'deleted') updateRows.current.dropSelectedIds(batch.ids);
+    });
+    batches.current = batcher;
+    return () => {
+      batcher.dispose();
+      batches.current = null;
+    };
+  }, []);
+  useSessionEvents({
+    topic: BOOK_CHANGED_TOPIC,
+    onEvent(data) {
+      const change = parseBookChange(data);
+      if (change) batches.current?.add(change.kind, change.id);
+      else console.warn('Invalid book change event');
+    },
+    onResync() {
+      batches.current?.clear();
+      clearLibraryCache();
+      void loadAudiobooksRef.current();
+    },
+    onConnection(state) {
+      const previous = streamStateRef.current;
+      streamStateRef.current = state;
+      if (state === previous) return;
+      if (state === 'reconnecting') toast('Connection lost. Reconnecting...', 'warning');
+      else if (previous === 'reconnecting') toast('Connection restored.', 'success');
+    },
   });
 
   // Return the user to where they were after a reload or a trip to a book.

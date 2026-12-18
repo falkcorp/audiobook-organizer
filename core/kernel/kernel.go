@@ -946,6 +946,9 @@ func (k *Kernel) checkMountSegments(owner module.ID, declared []string, m httpap
 // owns "/".
 func (k *Kernel) handlerPhase() error {
 	var probs []module.Problem
+	if !k.cfg.UI.IsZero() && k.cfg.UI.AppID() != k.cfg.AppID {
+		probs = append(probs, module.Problem{Kind: module.ProblemUIAppIDMismatch, Detail: fmt.Sprintf("bundle app ID %q differs from configured app ID %q", k.cfg.UI.AppID(), k.cfg.AppID)})
+	}
 	var spaPred func(*http.Request) bool
 	// An app that asked for it (UIPlaceholder) with no bundle and no ServesSPA
 	// mount still gets ui.Handler at "/": over the zero Bundle it is the

@@ -131,3 +131,13 @@ func TestUIBundle_WithServesSPAMountIsP7Problem(t *testing.T) {
 		t.Fatalf("New = %v, %v; want ProblemSPAOwner", k, err)
 	}
 }
+
+func TestUIAppIDMismatch(t *testing.T) {
+	c := testConfig(t, mod("batcave", nil))
+	c.AppID = "arkham"
+	c.UI = shellBundle(t)
+	_, err := newK(t, c)
+	if !hasKind(err, module.ProblemUIAppIDMismatch) {
+		t.Fatalf("unexpected boot result: %v", err)
+	}
+}

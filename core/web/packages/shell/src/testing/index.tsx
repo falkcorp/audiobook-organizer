@@ -21,7 +21,8 @@ import { intersect, type ServerModules } from '../version';
 import { FakeRealtime } from './FakeRealtime';
 import { CORE_VERSION } from '../version/coreVersion';
 
-export { FakeRealtime };
+export { FakeRealtime, RealtimeProvider };
+export { createRealtimeClient } from '../realtime';
 
 /** The shell's toast provider, for a test that renders a toasting component without renderInShell. */
 export { ToastProvider } from '../toast';
