@@ -131,7 +131,7 @@ func TestScheduleParityTag_RunsWhereItBlocks(t *testing.T) {
 			}
 			all.Write(c)
 		}
-		for _, name := range []string{"TestScheduleParity_AllDefinitions"} {
+		for _, name := range []string{"TestScheduleParity_AllDefinitions", "TestCutover_NoCatchUpStorm"} {
 			if !strings.Contains(all.String(), "func "+name+"(t *testing.T)") {
 				t.Errorf("internal/books has no test %s: the oracle's test was renamed or removed", name)
 			}
