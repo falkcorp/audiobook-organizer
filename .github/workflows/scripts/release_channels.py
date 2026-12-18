@@ -207,6 +207,20 @@ def reverted_in(repo: Path, commit: str, head: str) -> list[str]:
     return hits
 
 
+def nightly_commit(repo: Path, h: dict) -> str | None:
+    """The commit a history entry's tag names now, else its recorded commit.
+
+    The tag comes first: a history rewrite (2026-12-16) moved every tag onto
+    its rewritten commit, so a commit recorded before it is no longer in the
+    repo and `git log <old>..main` fails. None when neither resolves.
+    """
+    for ref in (f"refs/tags/{h['tag']}^{{commit}}", f"{h['commit']}^{{commit}}"):
+        out = git(repo, "rev-parse", "--verify", "--quiet", ref, check=False).stdout.strip()
+        if out:
+            return out
+    return None
+
+
 def stable_target(d: Path, repo: Path, head: str, days: int, now: dt.datetime) -> str | None:
     """The newest nightly that has held for `days` with nothing in it reverted since."""
     cutoff = now - dt.timedelta(days=days)
@@ -219,7 +233,11 @@ def stable_target(d: Path, repo: Path, head: str, days: int, now: dt.datetime) -
             continue
         if not advances(d, "stable", h["tag"]):
             return None
-        hits = reverted_in(repo, h["commit"], head)
+        commit = nightly_commit(repo, h)
+        if commit is None:
+            print(f"stable: skipping {h['tag']}: neither its tag nor its recorded commit is in this repo")
+            continue
+        hits = reverted_in(repo, commit, head)
         if hits:
             print(f"stable: skipping {h['tag']}: {'; '.join(hits)}")
             continue
