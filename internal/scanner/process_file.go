@@ -201,7 +201,7 @@ func ProcessFile(filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, str
 	var mi *mediainfo.MediaInfo
 
 	if tagErr != nil {
-		defaultLog.Warn("scanner.ProcessFile: tag read failed for %s: %v; using filename fallback", filePath, tagErr)
+		defaultLog.Debug("scanner.ProcessFile: tag read failed for %s: %v; trying metadata fallback", filePath, tagErr)
 		meta, err = metadata.ExtractMetadata(filePath, nil) // opens file again — rare error path
 		if err != nil {
 			defaultLog.Warn("scanner.ProcessFile: filename fallback also failed for %s: %v", filePath, err)
@@ -215,7 +215,7 @@ func ProcessFile(filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, str
 	// No seek needed: BookFileHashFromFile positions the handle itself. Kept as
 	// a comment rather than a call because an explicit Seek here would read as
 	// the thing that makes the hash correct, and it is not.
-	hash, err := computeHashFromReader(f, fileSize)
+	hash, err := incrementalDigest(f, dfi, computeHashFromReader)
 	if err != nil {
 		return &meta, mi, "", fmt.Errorf("ProcessFile: hash %q: %w", filePath, err)
 	}

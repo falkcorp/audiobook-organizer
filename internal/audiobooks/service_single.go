@@ -230,6 +230,10 @@ func (svc *AudiobookService) extractBookFileMetadata(book *database.Book, author
 	}
 
 	m, err := metadata.ExtractMetadata(book.FilePath, nil)
+	if errors.Is(err, fs.ErrNotExist) {
+		singleLog.Debug("book %s has a missing media path: %s", book.ID, book.FilePath)
+		return meta
+	}
 	if err != nil {
 		slog.Warn("audiobook_service failed to extract metadata for", "book", book.FilePath, "err", err)
 		return meta

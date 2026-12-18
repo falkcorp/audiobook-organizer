@@ -47,7 +47,7 @@ UTFCPP_SHA256 = "6920a6a5d6a04b9a89b2a89af7132f8acefd46e0c2a7b190350539e9213816c
 UTFCPP_URL = f"https://github.com/nemtrif/utfcpp/archive/refs/tags/v{UTFCPP_VERSION}.tar.gz"
 
 # What the build must leave behind, relative to the install root.
-REQUIRED_FILES = ("lib/libtag.a", "lib/libtag_c.a", "lib/libz.a", "include/tag_c.h")
+REQUIRED_FILES = ("lib/libtag.a", "lib/libtag_c.a", "lib/libz.a", "include/tag_c.h", "include/tdebuglistener.h")
 
 
 def cache_key() -> str:
@@ -149,7 +149,7 @@ def build(stage: Path, work: Path) -> None:
     for lib in ("libtag.a", "libtag_c.a"):
         shutil.copy2(install / "lib" / lib, stage / "lib" / lib)
     shutil.copy2(find_static_zlib(), stage / "lib" / "libz.a")
-    shutil.copy2(install / "include" / "taglib" / "tag_c.h", stage / "include" / "tag_c.h")
+    shutil.copytree(install / "include" / "taglib", stage / "include", dirs_exist_ok=True)
     if not is_complete(stage):
         raise SystemExit(f"TagLib build left {stage} incomplete")
 
@@ -187,6 +187,7 @@ def ensure_cached(cache_root: Path) -> Path:
 
 def install_into(src: Path, dest: Path) -> None:
     """Copy the cached libraries and header to dest/lib and dest/include."""
+    shutil.copytree(src / "include", dest / "include", dirs_exist_ok=True)
     for rel in REQUIRED_FILES:
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)

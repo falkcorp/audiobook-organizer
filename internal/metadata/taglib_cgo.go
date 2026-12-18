@@ -10,6 +10,8 @@
 package metadata
 
 /*
+#cgo CXXFLAGS: -std=c++17 -I${SRCDIR}/../../third_party/taglib/include
+void installTagDebugListener(void);
 #cgo CFLAGS: -I${SRCDIR}/../../third_party/taglib/include
 #cgo LDFLAGS: -L${SRCDIR}/../../third_party/taglib/lib -ltag_c -ltag -lz -lstdc++ -lm -lgcc -lgcc_eh
 #include <stdlib.h>
@@ -20,6 +22,7 @@ import "C"
 import (
 	"context"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"path/filepath"
 	"unsafe"
 
@@ -328,4 +331,11 @@ func readTagsWithTaglib(filePath string) (map[string][]string, error) {
 	}
 
 	return tags, nil
+}
+
+func init() { C.installTagDebugListener() }
+
+//export goTagDebug
+func goTagDebug(message *C.char) {
+	logger.New("metadata.taglib").Debug("%s", logger.SanitizeLogValue(C.GoString(message)))
 }

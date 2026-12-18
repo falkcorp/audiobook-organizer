@@ -1036,6 +1036,10 @@ func callScanFailStore(op, filePath string, scanLog logger.Logger, errCount, pan
 // self-perpetuating, and it selects for exactly the files that are most
 // expensive to process.
 func writeBackScanCache(filePath string, fi os.FileInfo, scanLog logger.Logger) {
+	writeBackScanCacheForRun(filePath, fi, scanLog, nil)
+}
+
+func writeBackScanCacheForRun(filePath string, fi os.FileInfo, scanLog logger.Logger, notices *FileFailures) {
 	// Recover guard: getStore() may return a non-nil interface wrapping a nil
 	// concrete pointer (happens in tests).
 	defer func() {
@@ -1073,6 +1077,8 @@ func writeBackScanCache(filePath string, fi os.FileInfo, scanLog logger.Logger) 
 		// many duplicate files this is the common case, not the exception. The
 		// count lands in the run summary instead.
 		scanCacheNoRowCount.Add(1)
+		notices.notice("no book row for scan-cache update", filePath)
+		scanLog.Debug("scan cache: no book row for %s", filePath)
 		return
 	}
 
@@ -1582,7 +1588,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	scanFailResetPanicStart := scanFailResetPanicCount.Load()
 	scanCacheStatErrStart := scanCacheStatErrCount.Load()
 	scanCacheLookupErrStart := scanCacheLookupErrCount.Load()
-	scanCacheNoRowStart := scanCacheNoRowCount.Load()
+
 	scanCachePanicStart := scanCachePanicCount.Load()
 	scanCacheRearmStart := scanCacheRearmCount.Load()
 	scanCacheRearmErrStart := scanCacheRearmErrCount.Load()
@@ -1805,8 +1811,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					}
 					scanLog.Warn("failed to save suspicious book %s: %v", filePath, saveErr)
 				}
-				scanLog.Warn("suspicious file (%d bytes, threshold %d): %s", fi.Size(), threshold, filePath)
-				writeBackScanCache(filePath, fi, scanLog)
+				failures.notice("suspicious file size", filePath)
+				scanLog.Debug("suspicious file (%d bytes, threshold %d): %s", fi.Size(), threshold, filePath)
+				writeBackScanCacheForRun(filePath, fi, scanLog, failures)
 				return
 			}
 		}
@@ -1983,6 +1990,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				resetScanFailCount(filePath, scanLog)
 				if meta != nil {
 					fallbackUsed = meta.UsedFilenameFallback
+					if fallbackUsed {
+						failures.notice("filename fallback", filePath)
+					}
 					if meta.Title != "" {
 						books[idx].Title = meta.Title
 					}
@@ -2191,7 +2201,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// which clears itself once the DB row has a title and an author
 			// -- decides whether to queue it again.
 			if !nominatedForAI {
-				writeBackScanCache(books[idx].FilePath, nil, scanLog)
+				writeBackScanCacheForRun(books[idx].FilePath, nil, scanLog, failures)
 			}
 		}
 	}
@@ -2327,14 +2337,6 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	}
 	if d := scanCacheLookupErrCount.Load() - scanCacheLookupErrStart; d > 0 {
 		scanLog.Warn("scan summary: %d scan-cache write-backs skipped because the book lookup failed (store errors)", d)
-	}
-	if d := scanCacheNoRowCount.Load() - scanCacheNoRowStart; d > 0 {
-		// Not a store failure: these paths have no book row at all, so there is
-		// nowhere to record that they were scanned. They will be re-read and
-		// re-hashed on EVERY scan until either a row exists for them or the
-		// scan cache learns to key on paths rather than book rows.
-		scanLog.Warn("scan summary: %d scan-cache write-backs skipped because no book row exists at the path "+
-			"(these files are re-read and re-hashed on every scan)", d)
 	}
 	if d := scanCachePanicCount.Load() - scanCachePanicStart; d > 0 {
 		scanLog.Warn("scan summary: %d scan-cache write-backs recovered from a panic", d)

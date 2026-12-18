@@ -167,3 +167,25 @@ func TestProcessBooksParallelSurfacesUnreadableFile(t *testing.T) {
 	require.Len(t, summary, 1)
 	assert.EqualValues(t, 1, summary[0].attrs["files_failed"])
 }
+
+type noticeCapture struct {
+	*logger.StandardLogger
+	messages []string
+}
+
+func (c *noticeCapture) Warn(format string, args ...any) {
+	c.messages = append(c.messages, fmt.Sprintf(format, args...))
+}
+func TestScanNoticesBoundedPerRun(t *testing.T) {
+	var failures FileFailures
+	log := &noticeCapture{StandardLogger: logger.New("test")}
+	for i := range 10 {
+		failures.notice("filename fallback", fmt.Sprintf("book-%d", i))
+	}
+	failures.notice("suspicious", "other")
+	failures.ReportSummary(log)
+	require.Len(t, log.messages, 2)
+	require.Zero(t, failures.Total())
+	require.Contains(t, fmt.Sprint(log.messages), "10 files")
+	require.NotContains(t, fmt.Sprint(log.messages), "book-3")
+}

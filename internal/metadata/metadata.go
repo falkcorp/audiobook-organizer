@@ -154,15 +154,15 @@ func ExtractMetadata(filePath string, metaLog logger.Logger) (Metadata, error) {
 		// its static libs for tag writing. TagLib's output is folded
 		// into a Metadata via BuildMetadataFromTaglibMap so everything
 		// downstream sees the same shape.
-		metaLog.Warn("dhowden/tag failed for %s: %v; trying taglib fallback", filePath, err)
+		metaLog.Debug("dhowden/tag failed for %s: %v; trying taglib fallback", filePath, err)
 		if tagMap, tlErr := readTagsWithTaglib(filePath); tlErr == nil && len(tagMap) > 0 {
 			result := BuildMetadataFromTaglibMap(tagMap, filePath, metaLog)
-			metaLog.Info("taglib fallback succeeded for %s (%d keys)", filePath, len(tagMap))
+			metaLog.Debug("taglib fallback succeeded for %s (%d keys)", filePath, len(tagMap))
 			return result, nil
 		} else if tlErr != nil {
-			metaLog.Warn("taglib fallback also failed for %s: %v", filePath, tlErr)
+			metaLog.Debug("taglib fallback also failed for %s: %v", filePath, tlErr)
 		}
-		metaLog.Warn("both parsers failed for %s; falling back to filename parsing", filePath)
+		metaLog.Debug("both parsers failed for %s; falling back to filename parsing", filePath)
 		metadata = extractFromFilename(filePath)
 		metadata.UsedFilenameFallback = true
 		if metadata.SeriesIndex == 0 {
