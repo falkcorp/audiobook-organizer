@@ -108,6 +108,21 @@ func TestStaleCandidateSelection(t *testing.T) {
 	require.ErrorContains(t, candidateFetchCore(t.Context(), p, env), "interactive")
 }
 
+// Every stale book already held by another fetch: the run checkpoints the
+// empty selection and ends without asking for an op id or a provider.
+func TestStaleCandidateSelection_AllBusyEndsCleanly(t *testing.T) {
+	var saved metadataCandidateFetchOpParams
+	var last string
+	env := candidateFetchEnv{Store: staleSelectionFixture{ids: []string{"busy"}, busy: map[string]bool{"busy": true}}, t7Env: t7Env{
+		Checkpoint: func(v any) error { saved = v.(metadataCandidateFetchOpParams); return nil },
+		Progress:   func(_, _ int, msg string) { last = msg },
+	}}
+	require.NoError(t, candidateFetchCore(t.Context(), metadataCandidateFetchOpParams{Stale: true}, env))
+	require.Empty(t, saved.BookIDs)
+	require.False(t, saved.Stale, "the checkpoint must persist stale=false so a resume never re-selects")
+	require.Contains(t, last, "no stale books")
+}
+
 func TestStaleRefetchSerializesWithCandidateFetch(t *testing.T) {
 	defs := t7ServerDefs(t, t7TestDeps(t))
 	regular := tasks.CommonOf(t7ByKind(t, defs, candidateFetchKind))

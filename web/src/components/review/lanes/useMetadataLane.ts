@@ -3252,9 +3252,11 @@ export function useMetadataLane(
 
   const [refetching, setRefetching] = useState(false);
   // The one request path for both refetch entry points. The toast reports the
-  // server's book_count, not a client count: for {stale: true} the client never
-  // held the set, and for explicit ids the server may have left some to a
-  // fetch already running (`skipped`).
+  // server's book_count, not a client count: for explicit ids the server may
+  // have left some to a fetch already running (`skipped`). For {stale: true}
+  // the run selects the set itself (resolving it in the request timed out on
+  // prod), so the server answers before it knows a count and its message says
+  // so.
   const startRefetch = useCallback(
     async (req: api.BatchFetchRequest): Promise<string | null> => {
       setRefetching(true);
@@ -3268,6 +3270,10 @@ export function useMetadataLane(
           return null;
         }
         const count = resp.book_count ?? resp.total_books ?? 0;
+        if (count === 0) {
+          toast(resp.message ?? 'Metadata refetch started.', 'info');
+          return resp.operation_id;
+        }
         const skipped = resp.skipped ?? 0;
         toast(
           `Refetching metadata for ${count.toLocaleString()} book${count !== 1 ? 's' : ''}` +

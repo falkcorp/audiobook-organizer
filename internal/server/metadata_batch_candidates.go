@@ -30,7 +30,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/querygrammar"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -84,40 +83,14 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 
 	store := s.Ops()
 
-	// Resolve the target book IDs — from an explicit list, a SelectionSpec, or
-	// the stale set.
+	if len(req.BookIDs) == 0 && req.Selection == nil && req.Stale {
+		s.startStaleRefetch(c, req)
+		return
+	}
+
+	// Resolve the target book IDs — from an explicit list or a SelectionSpec.
 	candidateIDs := req.BookIDs
 	force := req.Force
-	if len(candidateIDs) == 0 && req.Selection == nil && req.Stale {
-		// Resolved here, not by the client, because the client only holds the
-		// reviewable bucket: the rail read "3,511 stale" while the button
-		// refetched the 10 stale rows it could see. StaleCachedBookIDs shares
-		// its loader and predicate with the summary count, so the two cannot
-		// drift.
-		if s.metadataFetchService == nil {
-			httputil.RespondWithInternalError(c, "metadata service not initialized")
-			return
-		}
-		staleIDs, err := handlers.StaleCachedBookIDs(c.Request.Context(), s.storeForWiring(), s.metadataFetchService)
-		if err != nil {
-			httputil.InternalError(c, "failed to resolve stale metadata cache rows", err)
-			return
-		}
-		if len(staleIDs) == 0 {
-			// Not a bad request: the backlog is simply clear.
-			httputil.RespondWithOK(c, batchFetchStartResponse{Message: "no stale books to refetch"})
-			return
-		}
-		candidateIDs = staleIDs
-		// Every one of these is past MetadataCacheTTL and is meant to be
-		// re-queried. Without force, a zero-candidate row every provider
-		// answered empty 30-90 days ago is served as known-empty
-		// (MetadataKnownEmptyTTL is 90 days), is not re-dated, and would stay
-		// stale forever. Fresh-candidate rows cannot be in this set: the fetch's
-		// fresh check and cacheRowStale use the same last-checked rule.
-		force = true
-		batchFetchCandidatesLog.Info("stale refetch resolved %d books", len(staleIDs))
-	}
 	if len(candidateIDs) == 0 && req.Selection != nil {
 		// The signed-in user's own listening rows judge a per-user filter; with auth
 		// off there is no one, and such a filter is refused rather than widened.
@@ -269,6 +242,43 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 		Skipped:        skippedCount,
 		RetiredSkipped: retiredSkipped,
 		Message:        "metadata candidate fetch started",
+	})
+}
+
+// startStaleRefetch starts the candidate fetch for every book the review
+// summary counts as stale ({stale: true}) and answers at once.
+//
+// The stale set is NOT resolved here. Resolving it reads every metadata-cache
+// row plus each book and its files, a whole-library read that took over two
+// minutes on prod (2026-12-17) while bulk applies were writing: the browser
+// gave up, the request context was canceled, the route answered 500 and no
+// run was ever queued. The run selects the set itself (candidateFetchCore's
+// Stale branch, the same SelectStale the nightly books.metadata.stale-refetch
+// uses), with the same predicate as the summary count, drops retired books and
+// books another fetch holds, forces the refetch so a known-empty row is
+// re-asked, and checkpoints the selection before its first fetch so a resume
+// never re-selects.
+func (s *Server) startStaleRefetch(c *gin.Context, req batchFetchRequest) {
+	if req.OnlyUnmatched {
+		// The run does not apply the matched filter, and a stale row is stale
+		// whether or not an older candidate matched: refuse the combination
+		// rather than quietly ignore half of it.
+		httputil.RespondWithBadRequest(c, "stale cannot be combined with only_unmatched")
+		return
+	}
+	if s.metadataFetchService == nil {
+		httputil.RespondWithInternalError(c, "metadata service not initialized")
+		return
+	}
+	opID, err := s.opRegistry.EnqueueOp(c.Request.Context(), "metadata.candidate-fetch", metadataCandidateFetchOpParams{Stale: true, Force: true})
+	if err != nil {
+		httputil.InternalError(c, "failed to enqueue stale metadata refetch", err)
+		return
+	}
+	batchFetchCandidatesLog.Info("stale refetch started as %s; the run selects the stale books", opID)
+	httputil.RespondWithSuccess(c, http.StatusAccepted, batchFetchStartResponse{
+		OperationID: opID,
+		Message:     "Refetching every stale book. The run picks the books itself; watch the operations list for the count and progress.",
 	})
 }
 
