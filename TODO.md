@@ -62,9 +62,10 @@ into one of the curated sections below, is a normal direct edit.
       failures ~30k, parser fallbacks 17k) become per-scan summaries; files with no book
       row stop being re-hashed every scan (19k skipped write-backs). Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md`.
-- [ ] **PROD-LOG-SMALL-FIXES** Log the version at boot; metadata review list answers a
-      client cancel with a 500; a canceled scan is logged as ERROR; R4's identity_stale
-      gate blocks and author-books-index reconcile failure at boot. Task file:
+- [ ] **PROD-LOG-SMALL-FIXES** Boot identity and cancellation changes are in #5432.
+      Obtain the redacted R4 identity_stale examples and author-books-index pass
+      and error before classifying these warnings. Keep the identity gate and
+      index trust checks intact. Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-06-small-log-fixes.md`.
 - [ ] **ORGANIZE-OCCUPIED-AND-PATH-OWNER** 9,077 WARN `organizeFile destination occupied
       by a file not proven to be this book's` and 4,604 book-path-owner "moved onto path
