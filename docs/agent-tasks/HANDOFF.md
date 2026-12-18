@@ -9,8 +9,13 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-17 (rows 1-6c done; next up is 6d). When a task here
-is done, check it off in this file as part of the same PR.
+Last refreshed 2026-12-18 (rows 1-6c and 9-13 done; 6d is a PR waiting on the owner;
+next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md) and 6e). When a
+task here is done, check it off in this file as part of the same PR.
+
+**Model column:** the weakest model that should take the row. Haiku = mechanical, every
+file named; Sonnet = one area, some judgement; Opus = crosses core and books or needs a
+design choice. "Claude" = needs production access or the owner, not for an outside AI.
 
 **Resuming after an interruption (usage limit, crash):** run
 `gh pr list --author @me --state open` and `git branch -r --list 'origin/agent/*'`
@@ -151,14 +156,26 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 6a | [x] Save-first apply: a real "needs write-back" flag (#5425) | [save-first-apply/TASK-01](save-first-apply/TASK-01-writeback-flag.md) | Read [README](save-first-apply/README.md) first. No deps; parallel with 6c |
 | 6b | [x] Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
 | 6c | [x] Save-first apply: result toast when a review-page Apply finishes | [save-first-apply/TASK-03](save-first-apply/TASK-03-apply-result-toast.md) | No deps |
-| 6d | Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | 6a is merged: a book needs write-back when `MetadataUpdatedAt` is after `LastWrittenAt` (both are bookkeeping, never history rows). Not at the same time as 6b |
+| 6d | [x] Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | Built in PR #5431, held for the owner (it rewrites tags on existing installs). Don't redo it |
+| 6e | Save-first apply: an owner-picked match replaces a junk main author (**Opus**) | [save-first-apply/TASK-05](save-first-apply/TASK-05-owner-pick-replaces-junk-author.md) | No deps. Owner decision recorded in the file |
+
+### P1 (2026-12-18): finish the December work
+
+Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.md).
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 14 | ASIN backfill after an apply is refused by core's permission check | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
+| 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Wait for its Part A (owner or Claude fills in the errors) |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | Boot diagnostics and cancellation fixes in #5432. Still open: classify R4 boot warnings from the original log samples | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
-| 8 | Missing roots are reported once and shown in settings (#5433). Still open: confirm the production path and caller | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
+| 7 | **Claude** (needs the production journal). Code fixes merged in #5432; still open: classify R4 boot warnings from the original log samples | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 8 | **Claude** (needs the production journal). Code fixes merged in #5433; still open: confirm the production path and caller | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
+| 16 | **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
+| 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
 | 9 | [x] Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
 | 10 | [x] Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |
 | 11 | [x] Web shell follow-ups: unwritten F9-03 spec tests, duplicate SSE stream, `theme.ts`, connection chip | [post-r4/TASK-02](post-r4/TASK-02-f9-shell-followups.md) |
@@ -170,6 +187,15 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | # | Task | File |
 | --- | --- | --- |
 | 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
+| 18 | **Opus.** Plan: move per-run side records onto core's run storage | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
+
+### P4: smaller follow-ups
+
+| # | Task | File |
+| --- | --- | --- |
+| 19 | **Opus.** Docker image on a stable promotion (after 17; leave unmerged) | [finish-2026-12/TASK-05](finish-2026-12/TASK-05-stable-docker-image.md) |
+| 20 | **Opus.** Core's updater follows the channel manifests (leave unmerged) | [finish-2026-12/TASK-06](finish-2026-12/TASK-06-updater-reads-channels.md) |
+| 21 | **Opus.** Retire the two Google Books daily-limit settings | [finish-2026-12/TASK-07](finish-2026-12/TASK-07-retire-google-books-rows.md) |
 
 ### Backlog: older packages (verify against HEAD before starting any of them)
 
@@ -195,7 +221,14 @@ plan, and say so in the PR.
 | --- | --- |
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
 | `OPSV3-BOOT-RECONCILE` (TODO.md inbox): run `ReconcileOpsV3WithV2` at boot, or delete it | owner decision |
-| `RELEASE-CHANGELOG-UPDATE`, `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | no task file yet |
+| `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
+| PR #5431 (nightly write-back sweep, row 6d) | owner review: it rewrites tags and may rename files on existing installs |
+| Approve [the plugin SDK retirement plan](../plans/2026-12-plugin-sdk-retirement.md) (`SDK-RETIREMENT`) | owner approval |
+| Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
+| `TODO-START-PRECONDITION-UNUSED`, `TODO-R3-HEALTH-ALIAS` (TODO.md inbox) | owner decision; the alias removal also needs a production log check (Claude) |
+| Reflink-preserving source plan (owner's branch, kept out of this repo) | owner approval |
+| Two pre-rewrite patches (a live-logging sink, offline-restore hooks) kept outside this repo | owner or Claude decides if still wanted; if so, Claude writes a task with the patch attached |
+| Infra PRs for the second build host's CI agent and the project dashboard | owner: finish or close (infra work, not in this repo) |
 | [`torrent-relocation/`](torrent-relocation/) | TASK-02 is a STOP-FOR-HUMAN Deluge spike |
 | [`ai-responses-migration/`](ai-responses-migration/), [`responses-api-migration/`](responses-api-migration/) | explicit hold, not lifted |
 | [`community-fingerprint-index/`](community-fingerprint-index/), [`workflow-system/`](workflow-system/) | awaiting approval |
@@ -204,5 +237,7 @@ plan, and say so in the PR.
 
 - **Platform-core** (`platform-core/`, every F/R/OWNER row): all rows through R4 are merged
   and live (v0.235.0). Treat its briefs as history.
-- Quick fixes now in flight in Claude threads (bell-dropdown cancel, Review page refresh
-  after apply): not listed above on purpose.
+- Bell-dropdown cancel feedback and the Review page refresh after apply are both on `main`.
+- 2026-12-18 quick fixes done directly: embedding requests carry their user tag again
+  (`F7-09-EMBED-USER`), the stable-channel promotion no longer crashes on a pre-rewrite
+  history entry, and the flaky `TestRetiredFetch_StaleListDropsRetiredBooks` is fixed.
