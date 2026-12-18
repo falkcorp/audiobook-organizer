@@ -13,9 +13,9 @@ func TestHeadConfigShape(t *testing.T) {
 	if typ.NumField() < 150 {
 		t.Fatalf("HeadConfig has %d fields, want at least 150", typ.NumField())
 	}
-	// 176 since deluge_path_mappings (2026-12-01).
-	if typ.NumField() != 176 {
-		t.Fatalf("HeadConfig has %d fields, HEAD has 176", typ.NumField())
+	// 177 with the pending write-back cap.
+	if typ.NumField() != 177 {
+		t.Fatalf("HeadConfig has %d fields, HEAD has 177", typ.NumField())
 	}
 	dash := 0
 	for f := range typ.Fields() {

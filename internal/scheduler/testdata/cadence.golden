@@ -1,5 +1,6 @@
-library_scan|0s||false|false|19|false
+library_scan|0s||false|false|20|false
 library_scan_full|0s||false|false|-1|false
+library_write_back_pending|0s||false|true|19|true
 library_organize|0s||false|false|18|true
 library_size_refresh|0s||false|false|16|true
 transcode|0s||false|false|-1|false
