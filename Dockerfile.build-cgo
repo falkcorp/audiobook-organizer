@@ -30,6 +30,7 @@ ARG TARGETPLATFORM
 ARG TARGETOS
 ARG TARGETARCH
 ARG APP_VERSION=dev
+ARG APP_COMMIT=unknown
 
 WORKDIR /build
 
@@ -72,7 +73,7 @@ COPY --from=frontend-builder /build/web/dist ./web/dist
 # Build statically-linked binary
 RUN CGO_ENABLED=1 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -tags "embed_frontend fts5 native_taglib" \
-    -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION}" \
+    -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION} -X github.com/falkcorp/audiobook-organizer/cmd.releaseCommit=${APP_COMMIT} -X github.com/falkcorp/audiobook-organizer/cmd.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     -o /out/audiobook-organizer .
 
 # Output stage — just the binary
