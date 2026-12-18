@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/falkcorp/mediacore/httpapi"
@@ -203,6 +204,22 @@ func schemaFacts(raw json.RawMessage) (typ, def, desc string) {
 	return typ, def, s.Description
 }
 
+// Describe CPU-dependent defaults without baking the build host into the
+// reference. Preserve unexpected schema values so drift still fails -check.
+func configDefault(path, value string, cpus int) string {
+	switch path {
+	case "core.index.reconcile.workers", "core.tasks.cpu_slots":
+		if value == fmt.Sprint(cpus) {
+			return "runtime.NumCPU()"
+		}
+	case "core.backup.hash_workers", "core.library.hash.workers_per_device":
+		if value == fmt.Sprint(min(4, cpus)) {
+			return "min(4, runtime.NumCPU())"
+		}
+	}
+	return value
+}
+
 func renderConfig(c kernel.Contributions) []byte {
 	p := newPage("config.md", "Config keys", "Every key core declares, by path. Reload says when a change takes effect "+
 		"(live, on restart, or only at boot); Protection says who may change it. Secrets never carry a default here.")
@@ -219,6 +236,7 @@ func renderConfig(c kernel.Contributions) []byte {
 	p.table(head...)
 	for _, k := range c.ConfigKeys {
 		typ, def, desc := schemaFacts(k.Schema)
+		def = configDefault(string(k.Path), def, runtime.NumCPU())
 		if k.Secret != nil {
 			def = ""
 		}
