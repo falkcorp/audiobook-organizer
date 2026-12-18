@@ -27,7 +27,7 @@ func TestGetAllSettings_ReturnsAllValidRows(t *testing.T) {
 	defer cleanup()
 
 	for _, k := range []string{"a", "b", "config_blob"} {
-		if err := store.SetSetting(k, "v-"+k, "string", false); err != nil {
+		if err := store.SetSetting(k, "v-"+k, "string"); err != nil {
 			t.Fatalf("SetSetting %q: %v", k, err)
 		}
 	}
@@ -59,7 +59,7 @@ func TestGetAllSettings_CorruptConfigBlobFails(t *testing.T) {
 	store, cleanup := setupPebbleTestDB(t)
 	defer cleanup()
 
-	if err := store.SetSetting("good", "1", "int", false); err != nil {
+	if err := store.SetSetting("good", "1", "int"); err != nil {
 		t.Fatal(err)
 	}
 	rawSettingRow(t, store, "config_blob", `{not json SECRETVALUE`)

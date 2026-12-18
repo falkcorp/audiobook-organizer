@@ -71,7 +71,7 @@ func TestShutdownWaitsForAbandonedRunGoroutine_RealStore(t *testing.T) {
 			// write lands on a closed store.
 			close(started)
 			time.Sleep(400 * time.Millisecond)
-			err := store.SetSetting("race_abandoned_marker", "true", "bool", false)
+			err := store.SetSetting("race_abandoned_marker", "true", "bool")
 			if err != nil {
 				writeErr.Store(err)
 			}

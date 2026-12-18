@@ -42,7 +42,7 @@ func p6Mappings(t *testing.T, store *database.PebbleStore, id string) int {
 func TestBackfillExternalIDs_Modes(t *testing.T) {
 	t.Run("if_needed with the done flag set skips", func(t *testing.T) {
 		srv, store, id := p6ExternalIDFixture(t)
-		if err := store.SetSetting(itunes.ExternalIDBackfillDoneKey, "true", "string", false); err != nil {
+		if err := store.SetSetting(itunes.ExternalIDBackfillDoneKey, "true", "string"); err != nil {
 			t.Fatal(err)
 		}
 		skipped, err := srv.backfillExternalIDs(context.Background(), nil, true)
@@ -55,7 +55,7 @@ func TestBackfillExternalIDs_Modes(t *testing.T) {
 	})
 	t.Run("full run ignores the done flag", func(t *testing.T) {
 		srv, store, id := p6ExternalIDFixture(t)
-		if err := store.SetSetting(itunes.ExternalIDBackfillDoneKey, "true", "string", false); err != nil {
+		if err := store.SetSetting(itunes.ExternalIDBackfillDoneKey, "true", "string"); err != nil {
 			t.Fatal(err)
 		}
 		skipped, err := srv.backfillExternalIDs(context.Background(), nil, false)

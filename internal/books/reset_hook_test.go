@@ -243,7 +243,7 @@ func (h *offlineABO) boot() {
 		}
 		blob, err := json.Marshal(map[string]string{"root_dir": h.root})
 		require.NoError(h.t, err)
-		require.NoError(h.t, store.SetSetting("config_blob", string(blob), "json", false))
+		require.NoError(h.t, store.SetSetting("config_blob", string(blob), "json"))
 	}
 	r := runComposedIn(h.t, h.state, h.edit, pre, h.disk, nil)
 	require.NoError(h.t, r.stop())

@@ -80,7 +80,7 @@ func TestMockStore_CustomFuncPaths(t *testing.T) {
 
 	// Settings
 	mock.GetSettingFunc = func(string) (*Setting, error) { return nil, nil }
-	mock.SetSettingFunc = func(string, string, string, bool) error { return nil }
+	mock.SetSettingFunc = func(string, string, string) error { return nil }
 	mock.GetAllSettingsFunc = func() ([]Setting, error) { return nil, nil }
 	mock.DeleteSettingFunc = func(string) error { return nil }
 
@@ -182,7 +182,7 @@ func TestMockStore_CustomFuncPaths(t *testing.T) {
 	_ = mock.SetUserPreference("key", "value")
 	_, _ = mock.GetAllUserPreferences()
 	_, _ = mock.GetSetting("key")
-	_ = mock.SetSetting("key", "value", "string", false)
+	_ = mock.SetSetting("key", "value", "string")
 	_, _ = mock.GetAllSettings()
 	_ = mock.DeleteSetting("key")
 	_, _ = mock.CreatePlaylist("name", nil, "/path")

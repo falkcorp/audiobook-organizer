@@ -132,7 +132,7 @@ func (ts *TaskScheduler) stampIntervalTick(name string, t time.Time) {
 	if store == nil {
 		return
 	}
-	if err := store.SetSetting(intervalLastTickKey(name), t.UTC().Format(time.RFC3339), "string", false); err != nil {
+	if err := store.SetSetting(intervalLastTickKey(name), t.UTC().Format(time.RFC3339), "string"); err != nil {
 		slog.Warn("scheduler: failed to persist the interval clock; this task's cadence will "+
 			"reset on the next restart and can be starved by frequent restarts",
 			"taskName", name, "err", err)

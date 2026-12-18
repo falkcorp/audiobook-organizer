@@ -236,7 +236,7 @@ func (s *scoringSpy) GetBookFiles(id string) ([]database.BookFile, error) {
 
 // writer
 
-func (s *scoringSpy) SetSetting(key, value, typ string, secret bool) error {
+func (s *scoringSpy) SetSetting(key, value, typ string) error {
 	s.recWrite("SetSetting " + key + "=" + value)
 	return s.setErr
 }

@@ -51,6 +51,6 @@ func (h headBookfileSegDrop) SweepBookFileSegDrop(ctx context.Context, batchSize
 func (h headBookfileSegDrop) GetSetting(key string) (*database.Setting, error) {
 	return h.s.GetSetting(key)
 }
-func (h headBookfileSegDrop) SetSetting(key, value, dataType string, internal bool) error {
-	return h.s.SetSetting(key, value, dataType, internal)
+func (h headBookfileSegDrop) SetSetting(key, value, dataType string) error {
+	return h.s.SetSetting(key, value, dataType)
 }

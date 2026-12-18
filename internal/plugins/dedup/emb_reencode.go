@@ -76,7 +76,7 @@ type embReencodeStore interface {
 // the done-flag setting (HEAD: p.store.SetSetting).
 type embReencodeWriter interface {
 	ReencodeRows(chunk []reencodeTarget) error
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // embReencodeEnv is what the core takes from its shell (rules R2 and R10). Live
@@ -276,7 +276,7 @@ func embReencodeCore(ctx context.Context, env embReencodeEnv) (embReencodeResult
 	res.Written = written
 
 	// --- Set versioned completion flag ---
-	if err := env.Writer.SetSetting(embReencodeDoneFlag, "true", "bool", false); err != nil {
+	if err := env.Writer.SetSetting(embReencodeDoneFlag, "true", "bool"); err != nil {
 		env.Logger.Warn("emb-reencode: could not set done flag", "flag", embReencodeDoneFlag, "error", err)
 	} else {
 		env.Logger.Info("emb-reencode: set done flag", "flag", embReencodeDoneFlag)

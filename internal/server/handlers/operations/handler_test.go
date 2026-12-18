@@ -141,7 +141,7 @@ func TestSweepTombstones_Empty(t *testing.T) {
 
 func TestSetInternalFlag_Sets(t *testing.T) {
 	h, store, _, _, _, _ := newTestHandler(t)
-	store.EXPECT().SetSetting("k", "v", "string", false).Return(nil)
+	store.EXPECT().SetSetting("k", "v", "string").Return(nil)
 	w := run(http.MethodPost, "/operations/set-internal-flag", "/operations/set-internal-flag", []byte(`{"key":"k","value":"v"}`), func(r *gin.Engine) {
 		r.POST("/operations/set-internal-flag", h.SetInternalFlag)
 	})

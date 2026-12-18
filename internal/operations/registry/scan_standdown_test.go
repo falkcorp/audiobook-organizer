@@ -40,10 +40,10 @@ func (s *fakeSettingsStore) GetSetting(key string) (*database.Setting, error) {
 	return &cp, nil
 }
 
-func (s *fakeSettingsStore) SetSetting(key, value, typ string, isSecret bool) error {
+func (s *fakeSettingsStore) SetSetting(key, value, typ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.vals[key] = database.Setting{Key: key, Value: value, Type: typ, IsSecret: isSecret}
+	s.vals[key] = database.Setting{Key: key, Value: value, Type: typ, IsSecret: false}
 	return nil
 }
 
@@ -261,7 +261,7 @@ func TestScanStandDown_BootConsultDefersScanResume(t *testing.T) {
 		"scan_op_id":             scanID,
 		"lease_expiry_unix_nano": time.Now().Add(time.Minute).UnixNano(),
 	})
-	_ = settings.SetSetting("registry.scan_standdown", string(marker), "json", false)
+	_ = settings.SetSetting("registry.scan_standdown", string(marker), "json")
 
 	r := registry.New(store, slog.Default(), 4, nil)
 	r.SetScanStandDownStore(settings)

@@ -75,7 +75,7 @@ type retentionOpStateStore interface {
 // "this sweep already ran" marker.
 type retentionFlagStore interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // bookMutator is the read-modify-write slice: change a field on the stored

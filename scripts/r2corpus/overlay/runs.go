@@ -222,7 +222,7 @@ func writeStandDownMarker(w *writer, label string) {
 	w.step(holder, state.EvBootSweep, database.TransitionRequest{InterruptedWhy: state.WhyCrash})
 	blob, err := json.Marshal(scanStandDownMarker{HolderOpID: holder, ScanOpID: scan, LeaseExpiryUTC: time.Now().UnixNano()})
 	must(err, "encode stand-down marker")
-	must(w.db.SetSetting("registry.scan_standdown", string(blob), "json", false), "write stand-down marker")
+	must(w.db.SetSetting("registry.scan_standdown", string(blob), "json"), "write stand-down marker")
 }
 
 // writeDebounceBucket leaves one pending subject in a Batchable op's

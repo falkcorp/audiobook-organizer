@@ -64,7 +64,7 @@ func (p *PebbleStore) IsISBNIndexBuilt() bool {
 // SetISBNIndexBuilt marks the isbn-index-build op complete.
 // Called by the build_isbn_index backfill op when the full scan finishes.
 func (p *PebbleStore) SetISBNIndexBuilt() error {
-	return p.SetSetting(isbnIndexBuiltFlagKey, "true", "bool", false)
+	return p.SetSetting(isbnIndexBuiltFlagKey, "true", "bool")
 }
 
 // isbnIndexKey builds one row key for the ISBN/ASIN secondary index.

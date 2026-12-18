@@ -131,6 +131,6 @@ func (a *externalIDStoreAdapter) BulkCreateExternalIDMappings(mappings []databas
 	return a.eidStore.BulkCreateExternalIDMappings(mappings)
 }
 
-func (a *externalIDStoreAdapter) SetSetting(key, value, dataType string, internal bool) error {
-	return a.store.SetSetting(key, value, dataType, internal)
+func (a *externalIDStoreAdapter) SetSetting(key, value, dataType string) error {
+	return a.store.SetSetting(key, value, dataType)
 }

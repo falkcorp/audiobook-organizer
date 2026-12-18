@@ -42,7 +42,7 @@ type ExternalIDBackfillStore interface {
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
 	BulkCreateExternalIDMappings(mappings []database.ExternalIDMapping) error
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, dataType string, internal bool) error
+	SetSetting(key, value, dataType string) error
 }
 
 // ExternalIDBackfillDoneKey is the settings key that records a completed
@@ -392,7 +392,7 @@ func BackfillExternalIDs(ctx context.Context, store ExternalIDBackfillStore, pro
 	if !itunesXMLConfigured() {
 		doneValue = externalIDBackfillDoneBooksOnly
 	}
-	if err := store.SetSetting(ExternalIDBackfillDoneKey, doneValue, "string", false); err != nil {
+	if err := store.SetSetting(ExternalIDBackfillDoneKey, doneValue, "string"); err != nil {
 		// The data is complete; only the marker failed. The next boot will
 		// rerun (safe, idempotent) — say so instead of dropping the error.
 		slog.Warn("external ID backfill complete but could not record done flag; next boot will rerun", "key", ExternalIDBackfillDoneKey, "err", err)

@@ -15,7 +15,7 @@ import (
 )
 
 // setBlobField rewrites one field of the stored settings blob through HEAD's
-// own writer of the row (SetSetting("config_blob", ..., "json", false), as
+// own writer of the row (SetSetting("config_blob", ..., "json"), as
 // internal/config/persistence.go saves it). The value keeps its JSON type: a
 // type-mismatched field makes R0 refuse to boot (persistence.go:1074), and R0
 // must boot on the overlay to record its answers.
@@ -32,7 +32,7 @@ func (w *writer) setBlobField(field string, value any) {
 	blob[field] = raw
 	out, err := json.Marshal(blob)
 	must(err, "encode config_blob")
-	must(w.db.SetSetting("config_blob", string(out), "json", false), "write config_blob")
+	must(w.db.SetSetting("config_blob", string(out), "json"), "write config_blob")
 }
 
 // ── M2: settings ───────────────────────────────────────────────────────────

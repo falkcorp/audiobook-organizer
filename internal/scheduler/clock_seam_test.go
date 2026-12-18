@@ -96,8 +96,8 @@ func settingsStore(t *testing.T) (*dbmocks.MockStore, map[string]string, *[]data
 		}
 		return &database.Setting{Key: key, Value: v, Type: "string"}, nil
 	}).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(key, value, _ string, _ bool) error {
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(key, value, _ string) error {
 			mu.Lock()
 			defer mu.Unlock()
 			settings[key] = value

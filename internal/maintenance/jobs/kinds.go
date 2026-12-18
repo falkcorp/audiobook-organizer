@@ -153,7 +153,7 @@ type storeOperationStore interface {
 
 type storeKVStore interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	database.RawKVStore
 }
 

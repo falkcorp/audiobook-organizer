@@ -258,7 +258,7 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 				return ctx.Err()
 			}
 			slog.Warn("malformed M4B transcode failed for", "path", path, "err", err)
-			_ = t.store.SetSetting(TranscodeSkipKey(path), "true", "bool", false)
+			_ = t.store.SetSetting(TranscodeSkipKey(path), "true", "bool")
 			failed.Add(1)
 			return nil
 		}
@@ -266,7 +266,7 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 		// Verify the output is now readable.
 		if _, err := taglib.ReadTags(path); err != nil {
 			slog.Warn("malformed M4B transcode produced unreadable file for", "path", path, "err", err)
-			_ = t.store.SetSetting(TranscodeSkipKey(path), "true", "bool", false)
+			_ = t.store.SetSetting(TranscodeSkipKey(path), "true", "bool")
 			failed.Add(1)
 			return nil
 		}
@@ -295,7 +295,7 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 		log.Info("Malformed M4B transcode not marked done (%s); it runs again next time", why)
 		return nil
 	}
-	_ = t.store.SetSetting(TranscodeKey, "true", "bool", false)
+	_ = t.store.SetSetting(TranscodeKey, "true", "bool")
 	return nil
 }
 

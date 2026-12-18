@@ -189,7 +189,7 @@ func TestTranscodeMalformedFiles_MarksUnfixableOnlyFromRecordedState(t *testing.
 	// A recorded skip key is honored; nothing else may appear beside it.
 	recorded := filepath.Join(root, "Synthetic Author", "Gotham Reckoning", "book.m4b")
 	store := &MockStore{}
-	if err := store.SetSetting(TranscodeSkipKey(recorded), "true", "bool", false); err != nil {
+	if err := store.SetSetting(TranscodeSkipKey(recorded), "true", "bool"); err != nil {
 		t.Fatal(err)
 	}
 

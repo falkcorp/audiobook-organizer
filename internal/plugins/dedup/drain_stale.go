@@ -72,7 +72,7 @@ type drainStaleStore interface {
 
 // drainStaleWriter is the one write the core makes: the done-flag.
 type drainStaleWriter interface {
-	SetSetting(key, value, typ string, secret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // drainStaleEnv is what the core takes from its shell. Live is HEAD's apply; a
@@ -172,7 +172,7 @@ func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, e
 	}
 
 	// Apply completed — set the versioned done-flag so a second apply is a no-op.
-	if err := env.Writer.SetSetting(drainStaleDoneFlag, "true", "bool", false); err != nil {
+	if err := env.Writer.SetSetting(drainStaleDoneFlag, "true", "bool"); err != nil {
 		env.Logger.Warn("drain-stale: could not set done flag", "flag", drainStaleDoneFlag, "error", err)
 	} else {
 		out.FlagSet = true

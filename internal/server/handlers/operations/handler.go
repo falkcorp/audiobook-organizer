@@ -570,7 +570,7 @@ func (h *Handler) SetInternalFlag(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "database not initialized")
 		return
 	}
-	if err := h.store.SetSetting(req.Key, req.Value, "string", false); err != nil {
+	if err := h.store.SetSetting(req.Key, req.Value, "string"); err != nil {
 		httputil.InternalError(c, "failed to set flag", err)
 		return
 	}

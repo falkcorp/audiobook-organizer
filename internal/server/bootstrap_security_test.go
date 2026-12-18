@@ -35,7 +35,7 @@ func (f *fakeSettingsStore) GetSetting(key string) (*database.Setting, error) {
 	return &database.Setting{Key: key, Value: v}, nil
 }
 
-func (f *fakeSettingsStore) SetSetting(key, value, _ string, _ bool) error {
+func (f *fakeSettingsStore) SetSetting(key, value, _ string) error {
 	f.m[key] = value
 	return nil
 }
@@ -48,8 +48,8 @@ func (f *fakeSettingsStore) DeleteSetting(key string) error {
 // seedBootstrapToken stores raw as the live bootstrap token, with the expiry
 // InitBootstrapToken would write.
 func seedBootstrapToken(s SettingsReadWriter, raw string) {
-	_ = s.SetSetting(bootstrapTokenKey, hashBootstrapToken(raw), "string", false)
-	_ = s.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", time.Now().Add(bootstrapTokenTTL).Unix()), "string", false)
+	_ = s.SetSetting(bootstrapTokenKey, hashBootstrapToken(raw), "string")
+	_ = s.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", time.Now().Add(bootstrapTokenTTL).Unix()), "string")
 }
 
 // HIGH-4a: once the one-time token is consumed (key deleted), GetSetting returns

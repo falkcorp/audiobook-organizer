@@ -36,7 +36,7 @@ func TestRepairsList_LastRunErrorIsReadThroughTheTextRule(t *testing.T) {
 		Params: `{"fixer_id":"` + f.defaultFixerID + `"}`, ErrorMessage: &msg, QueuedAt: now, CompletedAt: &now,
 	}))
 	// The key the lane records a fixer's newest apply under (lastApplyKey).
-	require.NoError(t, store.SetSetting("repairs_last_apply_op:"+f.defaultFixerID, "op-last-apply-hush", "string", false))
+	require.NoError(t, store.SetSetting("repairs_last_apply_op:"+f.defaultFixerID, "op-last-apply-hush", "string"))
 
 	lastApplyError := func(token string) string {
 		var page struct {

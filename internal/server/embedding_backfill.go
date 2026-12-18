@@ -280,7 +280,7 @@ func (s *Server) runEmbeddingBackfill() {
 	// Writing the marker here makes the expensive part idempotent across
 	// crashes. If FullScan fails, the user can still trigger a Re-scan from
 	// the UI; they just won't re-pay for embedding work that's already done.
-	if err := store.SetSetting(backfillVersionMarker, "true", "bool", false); err != nil {
+	if err := store.SetSetting(backfillVersionMarker, "true", "bool"); err != nil {
 		slog.Warn("failed to persist backfill marker — backfill will re-run next startup", "err", err)
 	} else {
 		slog.Info("Embedding backfill marker persisted ()", "backfillVersionMarker", backfillVersionMarker)

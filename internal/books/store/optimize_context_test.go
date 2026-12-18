@@ -31,7 +31,7 @@ func seedForCompaction(t *testing.T, store *PebbleStore) {
 	t.Helper()
 	for i := range 2000 {
 		require.NoError(t, store.SetSetting(fmt.Sprintf("compact-probe-%05d", i),
-			"padding-so-the-lsm-has-something-to-rewrite-padding-padding", "string", false))
+			"padding-so-the-lsm-has-something-to-rewrite-padding-padding", "string"))
 	}
 }
 

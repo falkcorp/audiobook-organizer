@@ -31,7 +31,7 @@ func (m *MockStore) GetSetting(key string) (*database.Setting, error) {
 }
 
 // SetSetting stores a setting.
-func (m *MockStore) SetSetting(key, value, typ string, isSecret bool) error {
+func (m *MockStore) SetSetting(key, value, typ string) error {
 	if m.settings == nil {
 		m.settings = make(map[string]*database.Setting)
 	}
@@ -39,7 +39,7 @@ func (m *MockStore) SetSetting(key, value, typ string, isSecret bool) error {
 		Key:      key,
 		Value:    value,
 		Type:     typ,
-		IsSecret: isSecret,
+		IsSecret: false,
 	}
 	return nil
 }

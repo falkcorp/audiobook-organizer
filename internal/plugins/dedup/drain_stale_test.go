@@ -62,7 +62,7 @@ func drainMockStore(flagSet *bool) *database.MockStore {
 			}
 			return nil, nil
 		},
-		SetSettingFunc: func(key, value, typ string, isSecret bool) error {
+		SetSettingFunc: func(key, value, typ string) error {
 			if key == drainStaleDoneFlag && value == "true" && flagSet != nil {
 				*flagSet = true
 			}

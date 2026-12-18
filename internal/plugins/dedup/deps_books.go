@@ -284,9 +284,9 @@ var (
 	_ lshIndexBuildWriter = (*booksWriter)(nil)
 )
 
-func (w *booksWriter) SetSetting(key, value, typ string, secret bool) error {
+func (w *booksWriter) SetSetting(key, value, typ string) error {
 	return w.gate.Err(context.Background(), "SetSetting", writer.Ref(string(ops.ResSettings), key), func() error {
-		return w.src.SetSetting(key, value, typ, secret)
+		return w.src.SetSetting(key, value, typ)
 	})
 }
 

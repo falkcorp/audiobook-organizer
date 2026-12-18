@@ -22,12 +22,12 @@ type slowMarkerStore struct {
 	unblockOnce sync.Once
 }
 
-func (s *slowMarkerStore) SetSetting(key, value, typ string, isSecret bool) error {
+func (s *slowMarkerStore) SetSetting(key, value, typ string) error {
 	if key == "registry.scan_standdown" && value == "" {
 		s.enterOnce.Do(func() { close(s.entered) })
 		<-s.unblock
 	}
-	return s.fakeSettingsStore.SetSetting(key, value, typ, isSecret)
+	return s.fakeSettingsStore.SetSetting(key, value, typ)
 }
 
 func (s *slowMarkerStore) release() { s.unblockOnce.Do(func() { close(s.unblock) }) }

@@ -55,7 +55,7 @@ func (m *mockSegDropStore) GetSetting(key string) (*database.Setting, error) {
 	return &database.Setting{Key: key, Value: v}, nil
 }
 
-func (m *mockSegDropStore) SetSetting(key, value, _ string, _ bool) error {
+func (m *mockSegDropStore) SetSetting(key, value, _ string) error {
 	m.settings[key] = value
 	return nil
 }
@@ -77,8 +77,8 @@ func (a *segDropStoreAdapter) GetSetting(key string) (*database.Setting, error) 
 	return a.inner.GetSetting(key)
 }
 
-func (a *segDropStoreAdapter) SetSetting(k, v, dt string, internal bool) error {
-	return a.inner.SetSetting(k, v, dt, internal)
+func (a *segDropStoreAdapter) SetSetting(k, v, dt string) error {
+	return a.inner.SetSetting(k, v, dt)
 }
 
 // newSegDropPlugin creates a Plugin with the mock store adapter.

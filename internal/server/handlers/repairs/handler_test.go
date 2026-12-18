@@ -140,7 +140,7 @@ func (o *fakeOps) GetSetting(key string) (*database.Setting, error) {
 	}
 	return &database.Setting{Key: key, Value: v}, nil
 }
-func (o *fakeOps) SetSetting(key, value, _ string, _ bool) error {
+func (o *fakeOps) SetSetting(key, value, _ string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.settings[key] = value

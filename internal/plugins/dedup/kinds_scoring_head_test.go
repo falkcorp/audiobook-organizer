@@ -59,8 +59,8 @@ func (h headScoringReads) GetBookFiles(bookID string) ([]database.BookFile, erro
 // exactly what the HEAD body called.
 type headScoringWriter struct{ store pluginStore }
 
-func (h headScoringWriter) SetSetting(key, value, typ string, secret bool) error {
-	return h.store.SetSetting(key, value, typ, secret)
+func (h headScoringWriter) SetSetting(key, value, typ string) error {
+	return h.store.SetSetting(key, value, typ)
 }
 
 func (h headScoringWriter) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {

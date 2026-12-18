@@ -655,9 +655,9 @@ func (w *booksJobsStore) SetBookFileHash(id, hash string) error {
 	})
 }
 
-func (w *booksJobsStore) SetSetting(key, value, typ string, isSecret bool) error {
+func (w *booksJobsStore) SetSetting(key, value, typ string) error {
 	return w.gate.do(runless(), "SetSetting", kindRef(ops.ResSettings), func(context.Context) error {
-		return w.src.SetSetting(key, value, typ, isSecret)
+		return w.src.SetSetting(key, value, typ)
 	})
 }
 

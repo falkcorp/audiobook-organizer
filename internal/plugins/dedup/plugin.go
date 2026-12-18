@@ -69,7 +69,7 @@ func New(engine *dedupengine.Engine, store pluginStore, embeddingStore *database
 // the maintenance kinds keep (emb_reencode, kinds_scoring, purge_legacy_fp).
 type pluginStore interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	// dedupengine.DetectSplitBookCandidates.
 	dedupengine.Store
 

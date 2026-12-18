@@ -73,7 +73,7 @@ func (s *PebbleStore) IsWindowIndexBuilt() bool {
 // SetWindowIndexBuilt marks the window index complete. Called by the build op
 // only after a pass that indexed every file with windows.
 func (s *PebbleStore) SetWindowIndexBuilt() error {
-	return s.SetSetting(windowIndexBuiltFlagKey, "true", "bool", false)
+	return s.SetSetting(windowIndexBuiltFlagKey, "true", "bool")
 }
 
 // WindowIndexMembers returns fileID's indexed bands from its member list.

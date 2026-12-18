@@ -181,7 +181,7 @@ func TestFullSweepEnqueuesForceUpdateParams(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().GetSetting(fullSweepLastRunSetting).Return(pastSweepSetting(2*testWeek), nil).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	ts, inserted := fullSweepHarness(t, store)
 	task, ok := ts.GetTask("library_scan_full")
@@ -235,7 +235,7 @@ func TestFullSweepManualTriggerBypassesDueCheck(t *testing.T) {
 	store := dbmocks.NewMockStore(t)
 	// Swept one minute ago: nowhere near due.
 	store.EXPECT().GetSetting(fullSweepLastRunSetting).Return(pastSweepSetting(time.Minute), nil).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	ts, inserted := fullSweepHarness(t, store)
 	task, ok := ts.GetTask("library_scan_full")
@@ -274,8 +274,8 @@ func TestFullSweepSeedsOnErrSettingNotFound(t *testing.T) {
 		Maybe()
 
 	var seeded []string
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(k, v, typ string, secret bool) error {
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(k, v, typ string) error {
 			seeded = append(seeded, k)
 			return nil
 		}).Maybe()
@@ -307,7 +307,7 @@ func TestFullSweepRefusesToEnqueueWhenTheClockCannotBePersisted(t *testing.T) {
 
 	store := dbmocks.NewMockStore(t)
 	store.EXPECT().GetSetting(fullSweepLastRunSetting).Return(pastSweepSetting(2*testWeek), nil).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("pebble: read-only")).Maybe()
 
 	ts, inserted := fullSweepHarness(t, store)

@@ -43,7 +43,7 @@ var bootstrapLog = logger.New("server.bootstrap")
 // SettingsReadWriter is the minimal store surface needed by the bootstrap subsystem.
 type SettingsReadWriter interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	DeleteSetting(key string) error
 }
 
@@ -109,8 +109,8 @@ func InitStartupReadOnlyKey(store startupKeyStore, dataDir string) error {
 		return fmt.Errorf("startup readonly key: create: %w", err)
 	}
 
-	_ = store.SetSetting(readonlyKeyNameSetting, created.ID, "string", false)
-	_ = store.SetSetting(readonlyKeyExpiresSetting, fmt.Sprintf("%d", expiresAt.Unix()), "string", false)
+	_ = store.SetSetting(readonlyKeyNameSetting, created.ID, "string")
+	_ = store.SetSetting(readonlyKeyExpiresSetting, fmt.Sprintf("%d", expiresAt.Unix()), "string")
 
 	// Never log the raw key — logs are retained by aggregators and would grant
 	// anyone with log access a live read-only credential (pen-test finding
@@ -159,10 +159,10 @@ func InitBootstrapToken(store SettingsReadWriter, dataDir string) error {
 	}
 
 	expiresAt := time.Now().Add(bootstrapTokenTTL)
-	if err := store.SetSetting(bootstrapTokenKey, hash, "string", false); err != nil {
+	if err := store.SetSetting(bootstrapTokenKey, hash, "string"); err != nil {
 		return fmt.Errorf("bootstrap: persist token hash: %w", err)
 	}
-	if err := store.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", expiresAt.Unix()), "string", false); err != nil {
+	if err := store.SetSetting(bootstrapExpiresKey, fmt.Sprintf("%d", expiresAt.Unix()), "string"); err != nil {
 		return fmt.Errorf("bootstrap: persist token expiry: %w", err)
 	}
 
@@ -226,7 +226,7 @@ func RedeemBootstrapToken(store SettingsReadWriter, dataDir, plaintext string, o
 	if onValid != nil {
 		if err := onValid(); err != nil {
 			// The token matched, so its hash is the stored one: put it back.
-			if rerr := store.SetSetting(bootstrapTokenKey, hashBootstrapToken(plaintext), "string", false); rerr != nil {
+			if rerr := store.SetSetting(bootstrapTokenKey, hashBootstrapToken(plaintext), "string"); rerr != nil {
 				return true, fmt.Errorf("%w (and the token could not be restored, so it is spent: %v)", err, rerr)
 			}
 			return true, err

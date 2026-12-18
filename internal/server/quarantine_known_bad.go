@@ -92,7 +92,7 @@ func (s *Server) quarantineKnownBadFiles(ctx context.Context) (quarantined int, 
 	}
 
 	slog.Info("quarantineKnownBadFiles quarantined books", "quarantined", quarantined)
-	if err := store.SetSetting(quarantineKnownBadKey, "true", "bool", false); err != nil {
+	if err := store.SetSetting(quarantineKnownBadKey, "true", "bool"); err != nil {
 		return quarantined, false, fmt.Errorf("quarantine known-bad files: set done flag: %w", err)
 	}
 	return quarantined, false, nil

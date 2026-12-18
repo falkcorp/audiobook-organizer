@@ -309,7 +309,7 @@ func (s *remuxMemStore) GetSetting(key string) (*database.Setting, error) {
 	return nil, nil
 }
 
-func (s *remuxMemStore) SetSetting(key, value, _ string, _ bool) error {
+func (s *remuxMemStore) SetSetting(key, value, _ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings[key] = value

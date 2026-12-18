@@ -396,7 +396,7 @@ func isDeadPrefixSweepDone(store retentionFlagStore, flagName string) (bool, err
 
 // setDeadPrefixSweepDone sets the completion flag.
 func setDeadPrefixSweepDone(store retentionFlagStore, flagName string) error {
-	return store.SetSetting(flagName, "true", "boolean", false)
+	return store.SetSetting(flagName, "true", "boolean")
 }
 
 // Policy: ResumeRestart because this job checkpoints via

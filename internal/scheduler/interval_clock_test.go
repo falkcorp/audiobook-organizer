@@ -34,8 +34,8 @@ func settingsBackedScheduler(t *testing.T, settings map[string]string) *TaskSche
 		}
 		return &database.Setting{Key: key, Value: v, Type: "string"}, nil
 	}).Maybe()
-	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(key, value, _ string, _ bool) error {
+	store.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(key, value, _ string) error {
 			settings[key] = value
 			return nil
 		}).Maybe()

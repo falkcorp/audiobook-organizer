@@ -169,7 +169,7 @@ func (p *Plugin) recordCompletedPlan(fixerID, planOpID string, params repairs.Pl
 	if st, err := rec.GetSetting(key); err == nil && st != nil {
 		prev = st.Value
 	}
-	if err := rec.SetSetting(key, planOpID, "string", false); err != nil {
+	if err := rec.SetSetting(key, planOpID, "string"); err != nil {
 		reporter.Logger().Warn("repairs.plan: last completed plan pointer not recorded", "fixer", fixerID, "plan_op_id", planOpID, "err", err)
 		return
 	}
@@ -412,7 +412,7 @@ func (p *Plugin) replanAfterApply(ctx context.Context, f repairs.Fixer, plan *re
 			}
 		}
 	}
-	if err := rec.SetSetting(repairs.LastPlanKey(f.ID()), planID, "string", false); err != nil {
+	if err := rec.SetSetting(repairs.LastPlanKey(f.ID()), planID, "string"); err != nil {
 		reporter.Logger().Warn("repairs.apply: last plan pointer not recorded",
 			"fixer", f.ID(), "plan_op_id", planID, "err", err)
 	}

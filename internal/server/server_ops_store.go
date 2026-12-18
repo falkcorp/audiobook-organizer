@@ -355,7 +355,7 @@ type serverSettingsStore interface {
 	GetSetting(key string) (*database.Setting, error)
 	SetRaw(key string, value []byte) error
 	SetRootDir(rootDir string)
-	SetSetting(key string, value string, typ string, isSecret bool) error
+	SetSetting(key string, value string, typ string) error
 }
 
 // Compile-time proof that the concrete store satisfies the narrow view. If a

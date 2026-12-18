@@ -348,8 +348,8 @@ func newHeadRig(t *testing.T, setup paritySetup) *headRig {
 		}
 		return &database.Setting{Key: key, Value: v, Type: "string"}, nil
 	}).Maybe()
-	st.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(key, value, _ string, _ bool) error {
+	st.EXPECT().SetSetting(mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(key, value, _ string) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.settings[key] = value

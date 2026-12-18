@@ -28738,16 +28738,16 @@ func (_c *MockStore_SetSeriesTags_Call) RunAndReturn(run func(seriesID int, tags
 }
 
 // SetSetting provides a mock function for the type MockStore
-func (_mock *MockStore) SetSetting(key string, value string, typ string, isSecret bool) error {
-	ret := _mock.Called(key, value, typ, isSecret)
+func (_mock *MockStore) SetSetting(key string, value string, typ string) error {
+	ret := _mock.Called(key, value, typ)
 
 	if len(ret) == 0 {
 		panic("no return value specified for SetSetting")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, string, string, bool) error); ok {
-		r0 = returnFunc(key, value, typ, isSecret)
+	if returnFunc, ok := ret.Get(0).(func(string, string, string) error); ok {
+		r0 = returnFunc(key, value, typ)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -28763,12 +28763,11 @@ type MockStore_SetSetting_Call struct {
 //   - key string
 //   - value string
 //   - typ string
-//   - isSecret bool
-func (_e *MockStore_Expecter) SetSetting(key any, value any, typ any, isSecret any) *MockStore_SetSetting_Call {
-	return &MockStore_SetSetting_Call{Call: _e.mock.On("SetSetting", key, value, typ, isSecret)}
+func (_e *MockStore_Expecter) SetSetting(key any, value any, typ any) *MockStore_SetSetting_Call {
+	return &MockStore_SetSetting_Call{Call: _e.mock.On("SetSetting", key, value, typ)}
 }
 
-func (_c *MockStore_SetSetting_Call) Run(run func(key string, value string, typ string, isSecret bool)) *MockStore_SetSetting_Call {
+func (_c *MockStore_SetSetting_Call) Run(run func(key string, value string, typ string)) *MockStore_SetSetting_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -28782,15 +28781,10 @@ func (_c *MockStore_SetSetting_Call) Run(run func(key string, value string, typ 
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
-		var arg3 bool
-		if args[3] != nil {
-			arg3 = args[3].(bool)
-		}
 		run(
 			arg0,
 			arg1,
 			arg2,
-			arg3,
 		)
 	})
 	return _c
@@ -28801,7 +28795,7 @@ func (_c *MockStore_SetSetting_Call) Return(err error) *MockStore_SetSetting_Cal
 	return _c
 }
 
-func (_c *MockStore_SetSetting_Call) RunAndReturn(run func(key string, value string, typ string, isSecret bool) error) *MockStore_SetSetting_Call {
+func (_c *MockStore_SetSetting_Call) RunAndReturn(run func(key string, value string, typ string) error) *MockStore_SetSetting_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -30,5 +30,5 @@ func LastCompletedPlanKey(fixerID string) string { return "repairs_last_complete
 // queue store, like OpReader.
 type LastRunRecorder interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }

@@ -426,7 +426,7 @@ type jobOperationStore interface {
 // hand-copied subset stops satisfying it the moment RawKVStore grows.
 type jobKVStore interface {
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	database.RawKVStore
 }
 

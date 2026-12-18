@@ -23,7 +23,7 @@ type externalIDBackfillStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetAllBookFilesCore() ([]database.BookFileCore, error)
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 }
 
 // userPreferenceReader: loadDismissedDedupGroups. Nothing writes the
@@ -72,7 +72,7 @@ type startupKeyStore interface {
 
 	CreateAPIKey(key *database.APIKey) (*database.APIKey, error)
 	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string, isSecret bool) error
+	SetSetting(key, value, typ string) error
 	DeleteSetting(key string) error
 }
 
