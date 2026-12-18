@@ -848,12 +848,8 @@ func fetchTimeIdentity(fetchedTitle, fetchedAuthor, searchQuery string, book *da
 	return fmt.Errorf("%w: book %s author changed since the fetch (%q -> %q)", metafetch.ErrStaleMetadataCache, book.ID, fetchedAuthor, strings.Join(forms, " | "))
 }
 
-// applyCachedCandidateForBookTimed applies the highest-scored cached candidate
-// for one book — only if the certainty gate allows it — and, when writeBack is
-// true, writes the result into the audio files. It records its phases into pt
-// (which the caller may already have started, e.g. with the write-back gate
-// wait). The file-side sequel logs the one per-book "apply phase durations"
-// line; a book that is not applied logs none.
+// applyCachedCandidateForBookPhased applies one eligible cached candidate.
+// A batch reserves destinations here and performs audio writes in phase two.
 //
 // FILE I/O — KEEP IN STEP WITH THE SINGLE-BOOK PATH. The sibling is
 // applyAudiobookMetadataImpl in internal/server/handlers/metadata/handler.go.
@@ -877,21 +873,6 @@ func fetchTimeIdentity(fetchedTitle, fetchedAuthor, searchQuery string, book *da
 // mode is the request's normalized bulk mode (metafetch.NormalizeBulkApplyMode;
 // "" is fill). It reaches the plan through withBulkMode only, so the dry-run
 // preview, which calls planCachedApply directly, can never honour it.
-func applyCachedCandidateForBookTimed(
-	ctx context.Context,
-	svc cachedApplyService,
-	books bookReader,
-	id string,
-	writeBack bool,
-	checkpoint func() error,
-	pt *metafetch.ApplyPhaseTimings,
-	claims *applygate.ClaimIndex,
-	pin *metafetch.CandidatePin,
-	mode string,
-) applyOutcome {
-	return applyCachedCandidateForBookPhased(ctx, svc, books, id, writeBack, checkpoint, pt, claims, pin, mode, nil)
-}
-
 func applyCachedCandidateForBookPhased(
 	ctx context.Context,
 	svc cachedApplyService,

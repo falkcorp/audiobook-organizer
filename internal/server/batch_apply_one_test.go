@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -514,4 +515,20 @@ func TestBatchApplyCollision(t *testing.T) {
 	if second := apply("b2"); second.Reason != applySkipFileWorkWouldFail || len(svc.appliedIDs) != 1 {
 		t.Fatal(second, svc.appliedIDs)
 	}
+}
+
+// Legacy single-book tests exercise the inline file path.
+func applyCachedCandidateForBookTimed(
+	ctx context.Context,
+	svc cachedApplyService,
+	books bookReader,
+	id string,
+	writeBack bool,
+	checkpoint func() error,
+	pt *metafetch.ApplyPhaseTimings,
+	claims *applygate.ClaimIndex,
+	pin *metafetch.CandidatePin,
+	mode string,
+) applyOutcome {
+	return applyCachedCandidateForBookPhased(ctx, svc, books, id, writeBack, checkpoint, pt, claims, pin, mode, nil)
 }
