@@ -280,6 +280,7 @@ var taskV2DefIDs = map[string]string{
 	// look idle while a scan was in flight, which is the exact defect this map
 	// replaced.
 	"library_scan_full":           "library.scan",
+	"library_write_back_pending":  "library.write-back-pending",
 	"library_organize":            "library.organize",
 	"library_size_refresh":        "library.size-refresh",
 	"dedup_refresh":               "dedup.author-scan",
@@ -334,6 +335,7 @@ var legacyTaskNames = map[string]string{
 	"dedup.series-normalize":                   "series_normalize",
 	"dedup.series-prune":                       "series_prune",
 	"identification.advance":                   "identification_advance",
+	"library.write-back-pending":               "library_write_back_pending",
 	"library.organize":                         "library_organize",
 	"library.scan":                             "library_scan",
 	"library.size-refresh":                     "library_size_refresh",

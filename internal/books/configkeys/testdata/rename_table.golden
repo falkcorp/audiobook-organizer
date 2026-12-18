@@ -3,8 +3,8 @@
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
-# top-level rows: 176 (k=137 s=11 i=10 o=16 x=2); rows with two targets: 2
-# sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 358
+# top-level rows: 177 (k=138 s=11 i=10 o=16 x=2); rows with two targets: 2
+# sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 359
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 11
 #   getenv ABK_DISABLE_MEDIAINFO
 #   getenv ABK_HASH_BACKFILL_WORKERS
@@ -999,6 +999,12 @@ target key modules.books.review.review_apply_enabled convert=- env=ABO_BOOKS_REV
 retired file review_apply_enabled -> modules.books.review.review_apply_enabled warn
 retired env REVIEW_APPLY_ENABLED -> modules.books.review.review_apply_enabled warn
 
+## pending_write_back_limit
+top=true stored=blob class=k blob=pending_write_back_limit admin=false fail-closed=false url=false
+target key modules.books.review.pending_write_back_limit convert=- env=ABO_BOOKS_REVIEW_PENDING_WRITE_BACK_LIMIT
+retired file pending_write_back_limit -> modules.books.review.pending_write_back_limit warn
+retired env PENDING_WRITE_BACK_LIMIT -> modules.books.review.pending_write_back_limit warn
+
 ## bulk_apply_max_items
 top=true stored=blob class=k blob=bulk_apply_max_items admin=false fail-closed=false url=false
 target key modules.books.review.bulk_apply_max_items convert=- env=ABO_BOOKS_REVIEW_BULK_APPLY_MAX_ITEMS
@@ -1701,7 +1707,7 @@ retired env SCHEDULED_LIBRARY_SCAN_ENABLED -> modules.books.scan.periodic_enable
 
 ## scheduled.library_scan
 top=false stored=blob class=k blob=scheduled admin=false fail-closed=false url=false
-target key modules.books.scheduler.schedules.library_scan convert=schedule-library-scan window=nightly order=19 env=ABO_BOOKS_SCHEDULER_SCHEDULES_LIBRARY_SCAN
+target key modules.books.scheduler.schedules.library_scan convert=schedule-library-scan window=nightly order=20 env=ABO_BOOKS_SCHEDULER_SCHEDULES_LIBRARY_SCAN
 retired env SCHEDULED.LIBRARY_SCAN -> modules.books.scheduler.schedules.library_scan warn
 retired env SCHEDULED_LIBRARY_SCAN_INTERVAL -> modules.books.scheduler.schedules.library_scan warn
 

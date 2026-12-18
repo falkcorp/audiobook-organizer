@@ -151,6 +151,7 @@ var scheduleDecls = []scheduleDecl{
 			return s.OnStart().When(d.pending("scan_process", d.ScanPending))
 		}},
 	{task: "library_scan_full", kind: "books.library.scan-full", key: "library_scan_full", mode: modeLive},
+	{task: "library_write_back_pending", kind: "books.library.write-back-pending", key: "library_write_back_pending", mode: modeLive},
 	{task: "library_organize", kind: "books.library.organize", key: "library_organize", mode: modeLive,
 		gates: windowToggle(gateMaintLibraryOrganize)},
 	{task: "library_size_refresh", kind: "books.library.size-refresh", key: "library_size_refresh", mode: modeNone,

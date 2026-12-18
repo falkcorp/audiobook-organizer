@@ -74,6 +74,10 @@ const knownRephase = "an on-start kind's interval re-anchored at a restart"
 // (transcode). db_optimize is books' half of the split def,
 // books.maintenance.aux-store-compact (core.storage.compact is core's).
 func taskKind(task string) (tasks.Kind, bool) {
+	// This task postdates the frozen HEAD scheduler map.
+	if task == "library_write_back_pending" {
+		return "books.library.write-back-pending", true
+	}
 	if task == "db_optimize" {
 		return "books.maintenance.aux-store-compact", true
 	}
@@ -1526,6 +1530,7 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.library.scan-full",
 	"books.library.scan-process",
 	"books.library.size-refresh",
+	"books.library.write-back-pending",
 	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
