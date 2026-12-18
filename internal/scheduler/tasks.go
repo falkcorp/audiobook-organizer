@@ -519,7 +519,7 @@ func (ts *TaskScheduler) registerAllTasks() {
 			if store == nil {
 				return nil, fmt.Errorf("database not initialized")
 			}
-			v2ID, enqErr := ts.deps.OpRegistry.EnqueueOp(context.Background(), "library.write-back-pending", struct{}{})
+			v2ID, enqErr := ts.deps.OpRegistry.EnqueueOp(context.Background(), "library.write-back-pending", map[string]bool{"dry_run": false})
 			if enqErr != nil {
 				return nil, fmt.Errorf("failed to enqueue library.write-back-pending: %w", enqErr)
 			}

@@ -49,7 +49,7 @@ var t7ServerRows = []t7Row{
 	{id: collectionRefreshOpID},
 	{id: entities.AuthorReclassifyOpID, liveOnly: true},
 	{id: bulkWriteBackOpID, liveOnly: true},
-	{id: pendingWriteBackID, liveOnly: true},
+	{id: pendingWriteBackID},
 	{id: purgeSoftDeletedOpID},
 	{id: folderAutoScanOpID, liveOnly: true},
 	{id: libraryAIParseOpID, liveOnly: true},

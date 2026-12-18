@@ -68,6 +68,7 @@ library.organize-when-scanned	preview
 library.purge-soft-deleted	preview
 library.scan	no-mode
 library.transcode	no-mode
+library.write-back-pending	preview
 metadata.apply-when-scanned	preview
 metadata.batch-apply-cached	preview
 metadata.batch-apply-refusals-reset	preview

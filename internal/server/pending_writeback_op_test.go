@@ -73,6 +73,10 @@ func TestPendingWriteBackResume(t *testing.T) {
 			return nil
 		}}
 	run := func() error { return pendingCore(context.Background(), ck, env, stand, p, 2) }
+	require.NoError(t, run())
+	require.Empty(t, p.writes)
+	require.False(t, ck.Selected)
+	env.Live = true
 	require.ErrorIs(t, run(), context.Canceled)
 	require.False(t, held)
 	require.Equal(t, []string{"blocked"}, ck.Remaining)

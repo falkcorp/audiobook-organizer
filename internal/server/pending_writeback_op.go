@@ -17,6 +17,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -24,6 +25,11 @@ import (
 )
 
 const pendingWriteBackID = "library.write-back-pending"
+
+type pendingParams struct {
+	DryRun      *bool `json:"dry_run,omitempty"`
+	DryRunCamel *bool `json:"dryRun,omitempty"`
+}
 
 // Selected distinguishes a completed checkpoint from a new nightly run.
 type pendingCheckpoint struct {
@@ -92,6 +98,15 @@ func pendingIDs(books []database.BookCore, ck pendingCheckpoint, limit int, day 
 }
 
 func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7StandDown, w pendingWriteBackWriter, limit int) (retErr error) {
+	if !env.Live {
+		books, err := w.PendingBooks()
+		if err != nil {
+			return err
+		}
+		n := len(pendingIDs(books, ck, limit, time.Now().Unix()/86400))
+		env.progress(n, n, fmt.Sprintf("Preview: would write metadata to %d books", n))
+		return nil
+	}
 	hold, err := stand(ctx, pendingWriteBackID)
 	if err != nil {
 		return err
@@ -162,6 +177,7 @@ func (s *Server) pendingWriteBackDef() opsregistry.OperationDef {
 	return opsregistry.OperationDef{
 		ID:              pendingWriteBackID,
 		Plugin:          "library",
+		Preview:         opsregistry.PreviewSpec{Params: pendingParams{}},
 		Liveness:        opsregistry.LivenessManual,
 		DisplayName:     "Write pending metadata",
 		Description:     "Write changed metadata to audiobook files during maintenance.",
@@ -173,13 +189,17 @@ func (s *Server) pendingWriteBackDef() opsregistry.OperationDef {
 		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize},
 		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, raw json.RawMessage, rep opsregistry.Reporter) error {
-			var ck pendingCheckpoint
+			var params pendingParams
 			if len(raw) > 0 {
-				if err := json.Unmarshal(raw, &ck); err != nil {
+				if err := json.Unmarshal(raw, &params); err != nil {
 					return err
 				}
 			}
-			return pendingCore(ctx, ck, t7HeadCheckpointing(t7HeadEnv(rep, true), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, config.Snapshot().PendingWriteBackLimit)
+			dry, err := opmode.ResolveDryRun(pendingWriteBackID, params.DryRun, params.DryRunCamel)
+			if err != nil {
+				return err
+			}
+			return pendingCore(ctx, pendingCheckpoint{}, t7HeadCheckpointing(t7HeadEnv(rep, !dry), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, config.Snapshot().PendingWriteBackLimit)
 		},
 	}
 }
@@ -191,9 +211,6 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
-			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
-			}
 			if _, err := t7DecodeNative[struct{}](kind, raw); err != nil {
 				return struct{}{}, err
 			}
