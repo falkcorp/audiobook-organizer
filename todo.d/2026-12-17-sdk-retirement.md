@@ -1,1 +1,0 @@
-- [ ] **SDK-RETIREMENT** owner: approve plan [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md).

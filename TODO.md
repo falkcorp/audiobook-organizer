@@ -12,6 +12,8 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **SDK-RETIREMENT** owner: approve plan [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md).
+
 - [ ] **OPSV3-BOOT-RECONCILE** `PebbleStore.ReconcileOpsV3WithV2` (rebuild the
       opv3 records a rolled-back binary left stale) has no production caller.
       Its one caller was the standalone opener `InitializeStoreWith`, which
