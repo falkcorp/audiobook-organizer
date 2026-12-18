@@ -58,7 +58,7 @@ into one of the curated sections below, is a normal direct edit.
 - [ ] **SCAN-FOLDER-MISSING-FLOOD** ~20k WARN a day `Folder does not exist: <path>`: a
       missing folder is scanned every few seconds. Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md`.
-- [ ] **SCANNER-LOG-NOISE** Per-file scanner WARNs (suspicious file 89k, tag-read
+- [x] **SCANNER-LOG-NOISE** Per-file scanner WARNs (suspicious file 89k, tag-read
       failures ~30k, parser fallbacks 17k) become per-scan summaries; files with no book
       row stop being re-hashed every scan (19k skipped write-backs). Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md`.
