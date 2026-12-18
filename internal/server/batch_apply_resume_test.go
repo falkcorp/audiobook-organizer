@@ -380,44 +380,10 @@ func TestBatchApplyCheckpointState_IsAlwaysAValidResumePoint(t *testing.T) {
 	}
 }
 
-// TestBatchApplyCheckpointState_GateDeferredBooksStayOwed pins the one case
-// where the remaining set is NOT just the suffix. A book the write-back gate
-// never let through had nothing applied for it — not even the database half —
-// but runOne returned nil so the loop could keep going, which puts it below the
-// watermark. The suffix alone would drop it silently, which is the exact
-// failure this whole PR exists to prevent, one layer down.
-func TestBatchApplyCheckpointState_GateDeferredBooksStayOwed(t *testing.T) {
+func TestBatchApplyCheckpointState_SavedAboveGap(t *testing.T) {
 	ids := []string{"a", "b", "c", "d"}
-
-	t.Run("a deferred book below the watermark is carried", func(t *testing.T) {
-		// Watermark 3 means a, b and c left the set; b was deferred.
-		got := batchApplyCheckpointState(ids, true, 4, 3, []string{"b"}, nil, "", nil)
-		want := []string{"d", "b"}
-		if !slices.Equal(got.BookIDs, want) {
-			t.Fatalf("remaining = %v, want %v", got.BookIDs, want)
-		}
-	})
-
-	t.Run("a deferred book still in the suffix is not duplicated", func(t *testing.T) {
-		// A gap can hold the watermark behind a book that was deferred, so the
-		// same id arrives from both sources. Carrying it twice would apply it
-		// twice on resume.
-		got := batchApplyCheckpointState(ids, true, 4, 1, []string{"c"}, nil, "", nil)
-		want := []string{"b", "c", "d"}
-		if !slices.Equal(got.BookIDs, want) {
-			t.Fatalf("remaining = %v, want %v", got.BookIDs, want)
-		}
-	})
-
-	t.Run("the caller's slice is not written through", func(t *testing.T) {
-		// remaining is a SUBSLICE of ids, so appending to it without cloning
-		// would overwrite ids' own backing array past the watermark. Nothing
-		// downstream would report that; the corruption would just show up as a
-		// wrong resume set on the next checkpoint.
-		src := []string{"a", "b", "c", "d"}
-		_ = batchApplyCheckpointState(src[:3], true, 4, 2, []string{"a"}, nil, "", nil)
-		if src[3] != "d" {
-			t.Fatalf("caller's slice was written through: src = %v", src)
-		}
-	})
+	got := batchApplyCheckpointState(ids, true, 4, 1, []string{"a", "c"}, nil, "", nil)
+	if !slices.Equal(got.BookIDs, []string{"b", "d"}) || !slices.Equal(got.WriteBackOwed, []string{"a", "c"}) || ids[2] != "c" {
+		t.Fatalf("bad checkpoint %+v, source %v", got, ids)
+	}
 }

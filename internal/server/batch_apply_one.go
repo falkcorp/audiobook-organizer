@@ -889,6 +889,21 @@ func applyCachedCandidateForBookTimed(
 	pin *metafetch.CandidatePin,
 	mode string,
 ) applyOutcome {
+	return applyCachedCandidateForBookPhased(ctx, svc, books, id, writeBack, checkpoint, pt, claims, pin, mode, nil)
+}
+
+func applyCachedCandidateForBookPhased(
+	ctx context.Context,
+	svc cachedApplyService,
+	books bookReader,
+	id string,
+	writeBack bool,
+	checkpoint func() error,
+	pt *metafetch.ApplyPhaseTimings,
+	claims *applygate.ClaimIndex,
+	pin *metafetch.CandidatePin,
+	mode string, batch *batchWrites,
+) (result applyOutcome) {
 	// Only the batch apply op runs this, so every file write it starts is a
 	// bulk write: no .bak-* sibling per file (owner decision D69).
 	ctx = tagger.WithoutBackup(ctx)
@@ -909,7 +924,26 @@ func applyCachedCandidateForBookTimed(
 	// overwriting apply can rename to different targets.
 	opts := plan.applyOptions()
 	if writeBack {
-		if err := svc.RenamePreflightWithOptions(id, *plan.Candidate, nil, opts); err != nil {
+		var err error
+		if planner, ok := svc.(interface {
+			RenamePreflightTargets(string, metafetch.MetadataCandidate, []string, metafetch.ApplyOptions) ([]string, error)
+		}); batch != nil && ok {
+			var paths []string
+			paths, err = planner.RenamePreflightTargets(id, *plan.Candidate, nil, opts)
+			if err == nil {
+				err = batch.reserve(id, paths)
+			}
+			if err == nil {
+				defer func() {
+					if !result.Applied {
+						batch.release(id, paths)
+					}
+				}()
+			}
+		} else {
+			err = svc.RenamePreflightWithOptions(id, *plan.Candidate, nil, opts)
+		}
+		if err != nil {
 			return applyOutcome{Reason: applySkipFileWorkWouldFail, Err: err, Gate: plan.Gate, OwnerReviewed: plan.OwnerReviewed}.withPlan(plan)
 		}
 	}
@@ -970,7 +1004,7 @@ func applyCachedCandidateForBookTimed(
 		pendingCover = resp.PendingCoverURL
 	}
 
-	if !writeBack {
+	if !writeBack || batch != nil {
 		// No file I/O and no tags were asked for, but the new cover is still
 		// downloaded: ApplyMetadataCandidate kept the previous cover_url until
 		// the image is on disk, and until 2026-09-12 nothing on this path ever

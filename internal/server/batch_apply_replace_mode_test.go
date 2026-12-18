@@ -239,8 +239,9 @@ func TestReplaceMode_CheckpointCarriesModeAndPins(t *testing.T) {
 	var back batchApplyOpParams
 	require.NoError(t, json.Unmarshal(raw, &back))
 	require.Equal(t, replace, back.Mode)
-	require.Equal(t, []string{"b", "c", "a"}, back.BookIDs)
-	require.Len(t, back.Pins, 2, "deferred a and owed c keep their pins")
+	require.Equal(t, []string{"b", "c"}, back.BookIDs)
+	require.Equal(t, []string{"a"}, back.WriteBackOwed)
+	require.Len(t, back.Pins, 1, "only unsaved c keeps its pin")
 
 	fill := batchApplyCheckpointState([]string{"a"}, true, 1, 0, nil, nil, "", nil)
 	raw, _ = json.Marshal(fill)

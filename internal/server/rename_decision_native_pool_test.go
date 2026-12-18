@@ -119,8 +119,11 @@ func TestBatchApplyCheckpoint_CarriesTheRenameDecision(t *testing.T) {
 // batchApplyCtxProbe is a batchApplyWriter whose Apply records the rename
 // decision on the context the apply path receives, per book.
 type batchApplyCtxProbe struct {
-	mu   sync.Mutex
-	seen map[string][2]bool
+	mu       sync.Mutex
+	seen     map[string][2]bool
+	writes   []string
+	held     bool
+	badOrder bool
 }
 
 func (p *batchApplyCtxProbe) Ready() error { return nil }
@@ -138,8 +141,11 @@ func (p *batchApplyCtxProbe) Skip(string, *metafetch.CandidatePin) (applyRefusal
 func (p *batchApplyCtxProbe) Apply(ctx context.Context, id string, _ batchApplyArgs) applyOutcome {
 	allowed, decided := metafetch.RenameDecision(ctx)
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.seen[id] = [2]bool{allowed, decided}
-	p.mu.Unlock()
+	if id == "refused" {
+		return applyOutcome{Reason: applySkipNoCachedCandidates}
+	}
 	return applyOutcome{Applied: true}
 }
 
@@ -187,5 +193,43 @@ func TestBatchApplyCore_NativePoolItemsSeeTheRunsRenameDecision(t *testing.T) {
 				require.Equal(t, [2]bool{tc.wantAllowed, tc.wantDecided}, got, "book %s: (allowed, decided) inside the item", id)
 			}
 		})
+	}
+}
+
+func (p *batchApplyCtxProbe) WriteFiles(_ context.Context, id string, _ func() error, _ *metafetch.ApplyPhaseTimings) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.held || (id != "resume" && len(p.seen) != 3) {
+		p.badOrder = true
+	}
+	p.writes = append(p.writes, id)
+	return nil
+}
+
+func TestBatchApplyCore_SaveBeforeFiles(t *testing.T) {
+	withBulkApplyCapServer(t, 100)
+	for _, resume := range []bool{false, true} {
+		probe := &batchApplyCtxProbe{seen: map[string][2]bool{}}
+		holds := 0
+		h := &t7Host{FakeRun: taskstest.NewFakeRun(context.Background(), "books.metadata.batch-apply-cached"), mode: tasks.ModeLive}
+		env := batchApplyEnv{t7Env: t7Env{Live: true, Log: func(slog.Level, string, ...slog.Attr) {}, Progress: func(int, int, string) {}, Canceled: func() bool { return false }, Touch: func() {}, Checkpoint: func(any) error { return nil }, Items: t7NativeItems(tasks.NewRC(h), tasks.Fixed(4, "test"))}, Writer: probe, StandDown: func(context.Context, string) (t7Hold, error) {
+			holds++
+			probe.held = true
+			return t7Hold{Finish: func(err error) error { probe.held = false; return err }}, nil
+		}}
+		params := batchApplyOpParams{WriteBack: true, BookIDs: []string{"a", "refused", "b"}}
+		if resume {
+			params = batchApplyOverlay(params, batchApplyOpParams{WriteBack: true, OriginalTotal: 1, WriteBackOwed: []string{"resume"}})
+		}
+		require.NoError(t, batchApplyCore(context.Background(), params, env))
+		require.Equal(t, 1, holds)
+		require.False(t, probe.held)
+		require.False(t, probe.badOrder)
+		if resume {
+			require.Empty(t, probe.seen)
+			require.Equal(t, []string{"resume"}, probe.writes)
+		} else {
+			require.ElementsMatch(t, []string{"a", "b"}, probe.writes)
+		}
 	}
 }
