@@ -704,6 +704,9 @@ type parityScenario struct {
 	sweepLag bool
 	// settings are HEAD's settings rows before its first boot.
 	settings map[string]string
+	// Replay the legacy timeline before booting over the R2 clocks.
+	pre    []time.Time
+	clocks map[tasks.Kind]tasks.Clock
 }
 
 // hourly is the steps every hour from parityStart for n hours.
@@ -717,6 +720,8 @@ func hourly(n int) []parityStep {
 
 // parityResult is what the scenario showed on each side, per step.
 type parityResult struct {
+	settings   map[string]string
+	imported   map[tasks.Kind]tasks.Clock
 	head, core [][]string
 	headParams map[tasks.Kind][]json.RawMessage
 	headTasks  map[string]int // HEAD fires by task name
@@ -794,6 +799,21 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 
 	res := parityResult{headParams: map[tasks.Kind][]json.RawMessage{}, known: map[string]int{}, headTasks: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
 	coreClock := map[tasks.Kind]time.Time{}
+	if len(sc.pre) > 0 {
+		rig.boot(sc.pre[0])
+		for _, at := range sc.pre {
+			rig.step(at)
+		}
+		rig.take()
+		rig.stop()
+		rig.mu.Lock()
+		res.settings = maps.Clone(rig.settings)
+		rig.mu.Unlock()
+		res.imported = sc.clocks
+		for k, c := range res.imported {
+			coreClock[k] = c.LastDue
+		}
+	}
 	var steps []schedule.Step
 	headClocks := make([]map[tasks.Kind]time.Time, len(sc.steps))
 	stepViews := make([]coreView, len(sc.steps))
@@ -829,6 +849,9 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		res.head = append(res.head, headLines(recs))
 		headClocks[i] = rig.clocks()
 		step := schedule.Step{At: st.at, Edit: edit, Finish: finish, Boot: boot && i > 0}
+		if i == 0 && res.imported != nil {
+			step.Clocks = maps.Clone(res.imported)
+		}
 		steps = append(steps, step)
 	}
 	rig.stop()
@@ -888,12 +911,12 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		if boot {
 			for _, e := range byStep[i] {
 				_, headHas := headClocks[i][e.Kind]
-				if i == 0 && headHas {
+				if i == 0 && len(sc.pre) == 0 && headHas {
 					continue
 				}
 				if e.Type == schedule.EventEnqueue && e.Trigger == tasks.TriggerOnStart && coreClock[e.Kind].Equal(st.at) {
 					rephase[e.Kind] = st.at
-					if i > 0 {
+					if i > 0 || len(sc.pre) > 0 {
 						res.known[knownRephase]++
 					} else {
 						res.known["a first-boot start run stamped a clock HEAD never writes"]++

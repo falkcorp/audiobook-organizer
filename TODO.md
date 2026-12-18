@@ -88,7 +88,7 @@ into one of the curated sections below, is a normal direct edit.
       and whether core keeps the generic command (05-storage §5S.3.6) for a future
       cutover or drops it.
 
-- [ ] **R3-NO-CATCHUP-PORT** Port the first-boot no-catch-up-storm check onto the
+- [x] **R3-NO-CATCHUP-PORT** Port the first-boot no-catch-up-storm check onto the
       frozen R2 store. `TestCutover_NoCatchUpStorm` went with M4 in R3-02b2, but
       `internal/books/r2store_fixture_test.go` already carries the scheduler clocks
       that scenario imported (window run 23:30 Tuesday 2030-03-05, db_optimize on,
