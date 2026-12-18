@@ -78,6 +78,7 @@ func init() {
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibrarySizeRefreshOp(reg) })
 	// library_writeback_op.go
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBulkWriteBackOp(reg) })
+	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return reg.RegisterOp(s.pendingWriteBackDef()) })
 	// metadata_candidate_op.go
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
 		return s.RegisterMetadataCandidateFetchOp(reg)

@@ -239,6 +239,7 @@
   "OutcomeRecentDays": 0,
   "OutcomeRecentPerStage": 0,
   "OwnerEmail": "",
+  "PendingWriteBackLimit": 2000,
   "PlaylistDir": "",
   "PublicBaseURL": "",
   "PurgeSoftDeletedAfterDays": 30,

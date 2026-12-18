@@ -314,6 +314,7 @@ func NewTaskScheduler(deps SchedulerDeps) *TaskScheduler {
 		// dedup work when the window closes. It stays gated behind its own config
 		// toggle, so adding it here does not by itself start moving files.
 		"library_organize",
+		"library_write_back_pending",
 		// library_scan is LAST on purpose. It was missing from this list
 		// entirely, which made maintenance.library_scan unreachable dead
 		// config: the window op iterates MaintenanceOrder(), so a user who

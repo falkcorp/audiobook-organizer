@@ -1030,3 +1030,11 @@ func (r t7RunReporter) Trigger(context.Context, string, any) error {
 func (r t7RunReporter) SetCurrentItem(label string) { r.rc.Progress().Note(label) }
 
 func (r t7RunReporter) TouchLiveness() { r.rc.Progress().Tick() }
+
+func (w *booksT7Writer) PendingBooks() ([]database.BookCore, error) {
+	return pendingHead{w.s}.PendingBooks()
+}
+
+func (w *booksT7Writer) WritePending(ctx context.Context, id string, check func() error) error {
+	return w.gate.Err(ctx, "WritePending", w.subject(), func() error { return pendingHead{w.s}.WritePending(ctx, id, check) })
+}

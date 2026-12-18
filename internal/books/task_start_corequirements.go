@@ -184,6 +184,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.library.scan-full", None: reasonStartCarriesScan},
 	{Kind: "books.library.scan-process", None: reasonNoHEADStart},
 	{Kind: "books.library.size-refresh", None: reasonSettingsRoute},
+	{Kind: "books.library.write-back-pending", None: reasonNoHEADStart},
 	{Kind: "books.library.transcode", Need: floorScan},
 	{Kind: "books.maintenance.activity-filter-index-backfill", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.ai-dedup-batch", None: reasonSettingsRoute},

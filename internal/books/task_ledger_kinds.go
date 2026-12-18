@@ -94,6 +94,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.library.scan-process",
 	"books.library.size-refresh",
 	"books.library.transcode",
+	"books.library.write-back-pending",
 	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-books-legacy-retire",

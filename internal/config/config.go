@@ -1439,6 +1439,7 @@ type Config struct {
 	// handlers, not just regroup.
 	ReviewApplyEnabled bool `json:"review_apply_enabled"`
 
+	PendingWriteBackLimit int `json:"pending_write_back_limit"`
 	// BulkApplyMaxItems is the fail-safe ceiling on how many books ONE bulk apply
 	// (metadata review apply, review-queue bulk approve/replay, auto-match,
 	// batch update, reconcile apply, diagnostics suggestions) may touch. Exceeding

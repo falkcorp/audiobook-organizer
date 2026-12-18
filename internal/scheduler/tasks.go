@@ -511,6 +511,27 @@ func (ts *TaskScheduler) registerAllTasks() {
 	})
 
 	ts.registerTask(TaskDefinition{
+		Name:        "library_write_back_pending",
+		Description: "Write pending metadata to audiobook files",
+		Category:    "library",
+		TriggerFn: func(source string) (*database.Operation, error) {
+			store := ts.deps.Store()
+			if store == nil {
+				return nil, fmt.Errorf("database not initialized")
+			}
+			v2ID, enqErr := ts.deps.OpRegistry.EnqueueOp(context.Background(), "library.write-back-pending", struct{}{})
+			if enqErr != nil {
+				return nil, fmt.Errorf("failed to enqueue library.write-back-pending: %w", enqErr)
+			}
+			return v2ScheduledOp(v2ID, "write-back-pending"), nil
+		},
+		IsEnabled:              func() bool { return true },
+		GetInterval:            func() time.Duration { return 0 },
+		RunOnStart:             func() bool { return false },
+		RunInMaintenanceWindow: func() bool { return true },
+	})
+
+	ts.registerTask(TaskDefinition{
 		Name:        "library_organize",
 		Description: "Organize audiobooks into folder structure",
 		Category:    "library",

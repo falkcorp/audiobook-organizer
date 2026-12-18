@@ -1,0 +1,212 @@
+// file: internal/server/pending_writeback_op.go
+// guid: 3461c814-0e47-40ef-ba2d-84b91acff0bd
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/tasks"
+)
+
+const pendingWriteBackID = "library.write-back-pending"
+
+// Selected distinguishes a completed checkpoint from a new nightly run.
+type pendingCheckpoint struct {
+	Selected  bool     `json:"selected"`
+	Remaining []string `json:"remaining"`
+}
+
+type pendingWriteBackWriter interface {
+	PendingBooks() ([]database.BookCore, error)
+	WritePending(context.Context, string, func() error) error
+}
+type pendingHead struct{ s *Server }
+
+func (h pendingHead) PendingBooks() ([]database.BookCore, error) {
+	store := h.s.storeForWiring()
+	if store == nil || h.s.metadataFetchService == nil {
+		return nil, fmt.Errorf("pending write-back requires storage and metadata service")
+	}
+	return store.GetAllBooksCore(0, 0)
+}
+
+func (h pendingHead) WritePending(ctx context.Context, id string, check func() error) error {
+	return h.s.metadataFetchService.FinishApplyFileWorkTimed(tagger.WithoutBackup(ctx), id, "", true, true, metafetch.Unattended, check, metafetch.NewApplyPhaseTimings())
+}
+
+// Intersect a restored checkpoint with current markers. A manual write between
+// attempts can settle a book. Never add fresh work to a resumed night's budget.
+func pendingIDs(books []database.BookCore, ck pendingCheckpoint, limit int, day int64) []string {
+	if limit <= 0 {
+		limit = 2000
+	}
+	dirty := map[string]bool{}
+	for i := range books {
+		b := &books[i]
+		if (b.MarkedForDeletion != nil && *b.MarkedForDeletion) || (b.MergedIntoBookID != nil && *b.MergedIntoBookID != "") {
+			continue
+		}
+		if b.MetadataUpdatedAt != nil && (b.LastWrittenAt == nil || b.LastWrittenAt.Before(*b.MetadataUpdatedAt)) {
+			dirty[b.ID] = true
+		}
+	}
+	var ids []string
+	if ck.Selected {
+		for _, id := range ck.Remaining {
+			if dirty[id] {
+				ids = append(ids, id)
+				delete(dirty, id)
+			}
+		}
+		return ids[:min(limit, len(ids))]
+	}
+	for id := range dirty {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	if len(ids) <= limit {
+		return ids
+	}
+	// Rotate through stable IDs so persistent failures cannot monopolize the cap.
+	offset := int(day * int64(limit) % int64(len(ids)))
+	end := offset + limit
+	if end <= len(ids) {
+		return ids[offset:end]
+	}
+	return append(ids[offset:], ids[:end-len(ids)]...)
+}
+
+func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7StandDown, w pendingWriteBackWriter, limit int) (retErr error) {
+	hold, err := stand(ctx, pendingWriteBackID)
+	if err != nil {
+		return err
+	}
+	defer func() { retErr = hold.Finish(retErr) }()
+	ctx, env = t7Rebind(ctx, env, hold)
+	books, err := w.PendingBooks()
+	if err != nil {
+		return err
+	}
+	ids := pendingIDs(books, ck, limit, time.Now().Unix()/86400)
+	var mu sync.Mutex
+	done := map[string]bool{}
+	save := func(context.Context, int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		state := pendingCheckpoint{Selected: true}
+		for _, id := range ids {
+			if !done[id] {
+				state.Remaining = append(state.Remaining, id)
+			}
+		}
+		return env.Checkpoint(state)
+	}
+	if err := save(ctx, 0); err != nil {
+		return err
+	}
+	var failed atomic.Int64
+	err = t7ForEach(ctx, env, ids, t7ItemsOptions{
+		Concurrency:     writeBackWorkers(),
+		ItemTimeout:     3 * time.Minute,
+		CheckpointEvery: bulkWriteBackCheckpointEvery,
+		CheckpointState: save,
+		Label:           func(int, int) string { return "Writing pending audiobook metadata" },
+	}, func(item context.Context, id string) error {
+		if err := hold.Check(item); err != nil {
+			return err
+		}
+		release, err := writeBackFileGate.acquire(item)
+		if err == nil {
+			defer release()
+			err = w.WritePending(item, id, func() error { return hold.Check(item) })
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			failed.Add(1)
+			env.Log(slog.LevelWarn, "pending write-back failed", slog.String("book_id", id), slog.String("reason", err.Error()))
+		}
+		mu.Lock()
+		done[id] = true
+		mu.Unlock()
+		return nil
+	})
+	saveErr := save(ctx, 0)
+	if err != nil {
+		return err
+	}
+	if saveErr != nil {
+		return saveErr
+	}
+	env.progress(len(ids), len(ids), fmt.Sprintf("pending write-back: written %d, failed %d", int64(len(ids))-failed.Load(), failed.Load()))
+	return nil
+}
+
+func (s *Server) pendingWriteBackDef() opsregistry.OperationDef {
+	return opsregistry.OperationDef{
+		ID:              pendingWriteBackID,
+		Plugin:          "library",
+		Liveness:        opsregistry.LivenessManual,
+		DisplayName:     "Write pending metadata",
+		Description:     "Write changed metadata to audiobook files during maintenance.",
+		DefaultPriority: opsregistry.PriorityNormal,
+		Cancellable:     true,
+		Timeout:         6 * time.Hour,
+		ResumePolicy:    opsregistry.ResumeRestart,
+		ConcurrencyKey:  pendingWriteBackID,
+		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize},
+		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		Run: func(ctx context.Context, raw json.RawMessage, rep opsregistry.Reporter) error {
+			var ck pendingCheckpoint
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &ck); err != nil {
+					return err
+				}
+			}
+			return pendingCore(ctx, ck, t7HeadCheckpointing(t7HeadEnv(rep, true), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, config.Snapshot().PendingWriteBackLimit)
+		},
+	}
+}
+
+func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	kind := t7KindFor(pendingWriteBackID)
+	c := t7Common(s.pendingWriteBackDef(), sched)
+	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+			if err := t7LiveOnly(rc, kind); err != nil {
+				return struct{}{}, err
+			}
+			if _, err := t7DecodeNative[struct{}](kind, raw); err != nil {
+				return struct{}{}, err
+			}
+			var ck pendingCheckpoint
+			if _, err := rc.Restore(&ck); err != nil {
+				return struct{}{}, err
+			}
+			w, err := t7NewWriter(kind, deps, rc)
+			if err != nil {
+				return struct{}{}, err
+			}
+			env := t7NativeEnv(rc)
+			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "bounded audiobook file writes"))
+			return struct{}{}, pendingCore(rc.Context(), ck, env, t7NativeStandDown(rc, deps.StandDownKey), w, config.Snapshot().PendingWriteBackLimit)
+		}})
+}

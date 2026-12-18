@@ -643,6 +643,7 @@ type t7WriterLibraryBatch interface {
 // t7WriterFiles is the writes of the file-writing definitions.
 type t7WriterFiles interface {
 	bulkWriteBackWriter
+	pendingWriteBackWriter
 }
 
 // t7WriterAI is the writes of the AI definitions.
@@ -959,6 +960,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.collectionRefreshNative(deps, sched),
 		s.authorReclassifyNative(deps, sched),
 		s.bulkWriteBackNative(deps, sched),
+		s.pendingWriteBackNative(deps, sched),
 		s.purgeSoftDeletedNative(deps, sched),
 		s.folderAutoScanNative(deps, sched),
 		s.libraryAIParseNative(deps, sched),

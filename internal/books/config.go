@@ -410,6 +410,7 @@ type quotaSettings struct {
 }
 
 type reviewSettings struct {
+	PendingWriteBackLimit int  `json:"pending_write_back_limit"`
 	BulkApplyMaxItems     int  `json:"bulk_apply_max_items"`
 	ReviewApplyEnabled    bool `json:"review_apply_enabled"`
 	OutcomeRecentDays     int  `json:"outcome_recent_days"`
@@ -468,6 +469,7 @@ type schedulerSchedules struct {
 	DedupLLMReview            tasks.ScheduleConfig `json:"dedup_llm_review"`
 	FileIntegrityCheck        tasks.ScheduleConfig `json:"file_integrity_check"`
 	IdentificationAdvance     tasks.ScheduleConfig `json:"identification_advance"`
+	LibraryWriteBackPending   tasks.ScheduleConfig `json:"library_write_back_pending"`
 	LibraryOrganize           tasks.ScheduleConfig `json:"library_organize"`
 	LibrarySizeRefresh        tasks.ScheduleConfig `json:"library_size_refresh"`
 	NightlyActivityCompaction tasks.ScheduleConfig `json:"nightly_activity_compaction"`
@@ -888,6 +890,7 @@ func quotaDefaults() quotaSettings {
 // review
 func reviewDefaults() reviewSettings {
 	return reviewSettings{
+		PendingWriteBackLimit: 2000,
 		BulkApplyMaxItems:     5000,
 		ReviewApplyEnabled:    false,
 		OutcomeRecentDays:     0,
@@ -945,6 +948,7 @@ func schedulerDefaults() schedulerSettings {
 			DedupLLMReview:            nightly("dedup_llm_review", tasks.ScheduleConfig{Enabled: true}),
 			FileIntegrityCheck:        nightly("file_integrity_check", tasks.ScheduleConfig{Enabled: true}),
 			IdentificationAdvance:     tasks.ScheduleConfig{Enabled: true, Every: dur(5 * time.Minute)},
+			LibraryWriteBackPending:   nightly("library_write_back_pending", tasks.ScheduleConfig{Enabled: true}),
 			LibraryOrganize:           nightly("library_organize", tasks.ScheduleConfig{Enabled: true}),
 			LibrarySizeRefresh:        nightly("library_size_refresh", tasks.ScheduleConfig{Enabled: true}),
 			NightlyActivityCompaction: tasks.ScheduleConfig{Enabled: true, DailyAt: "00:10"},
