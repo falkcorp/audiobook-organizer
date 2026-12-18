@@ -1657,7 +1657,7 @@ func (h *MetadataCacheHandler) ReviewSelectionCheck(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		httputil.InternalError(c, "failed to query the review set", err)
+		reviewReadError(c, "failed to query the review set", err)
 		return
 	}
 	httputil.RespondWithOK(c, classifySelection(l, q.Bucket, body.IDs))
@@ -1757,7 +1757,7 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		httputil.InternalError(c, "failed to query the review set", err)
+		reviewReadError(c, "failed to query the review set", err)
 		return
 	}
 	if q.IDsAll {
@@ -1818,4 +1818,20 @@ func respondSearchLimit(c *gin.Context, err error) bool {
 		return true
 	}
 	return false
+}
+
+// Only the request context establishes that the browser went away. A shared
+// snapshot build may expire while this request is still live.
+func reviewRequestGone(c *gin.Context) bool {
+	if !isRequestGone(c.Request.Context().Err()) {
+		return false
+	}
+	c.AbortWithStatus(statusClientClosedRequest)
+	return true
+}
+
+func reviewReadError(c *gin.Context, msg string, err error) {
+	if !reviewRequestGone(c) {
+		httputil.InternalError(c, msg, err)
+	}
 }

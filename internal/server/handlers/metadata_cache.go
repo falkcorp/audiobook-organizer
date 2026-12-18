@@ -634,6 +634,9 @@ func (h *MetadataCacheHandler) cachedListingFields(ids []string) map[string]data
 // whole-cache load measured 119 s on production; a request served from the
 // snapshot does none of it.
 func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
+	if reviewRequestGone(c) {
+		return
+	}
 	if h.store == nil || h.svc == nil {
 		httputil.RespondWithInternalError(c, "metadata service not initialized")
 		return
@@ -721,13 +724,13 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	var phase struct{ snapshot, overlay, prepare, encode time.Duration }
 	snap, err := h.reviewSnapshot(c.Request.Context())
 	if err != nil {
-		httputil.InternalError(c, "failed to list metadata cache", err)
+		reviewReadError(c, "failed to list metadata cache", err)
 		return
 	}
 	phase.snapshot = time.Since(began)
 	set, err := overlayLiveBooks(snap, h.store, wantIDs, h.booksChangedSince)
 	if err != nil {
-		httputil.InternalError(c, "failed to read the review books", err)
+		reviewReadError(c, "failed to read the review books", err)
 		return
 	}
 	phase.overlay = time.Since(began) - phase.snapshot
