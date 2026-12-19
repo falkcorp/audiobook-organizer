@@ -19,3 +19,15 @@ Owner (2026-12-19): move the books whose only copy is in the iTunes folder into 
 5. Record the numbers in this file and check TASK-01 off in `HANDOFF.md`.
 
 Rollback: `rollback: true` with `group_ids` reverses a clone from its record.
+
+## Results (2026-12-19, prod v0.235.17)
+
+- Dry run 01MA7PKMQG8YRFHCYZ4C268KNM: 4,472 candidate groups, 49 to clone (20.6 GB).
+  Reflink works (library and iTunes on one ZFS dataset, block cloning on).
+- Applied all 49 (01MA7PW0TVA2XMTRNCAHZAE7NY 20 groups, 01MA7PZ57MGCE628MNE8E9NGCK 29):
+  43 version clones, 6 mixed, 172 files, sizes verified on disk. None rolled back.
+- The 6 mixed books each now have a cloned "- 02" file the same size as their existing
+  library file but not byte-identical (likely the same audio, different tags): a dedup
+  review item, not something to delete by hand.
+- Census of what the op leaves: ~1,136 books whose only copy is still the iTunes file
+  (156 skipped groups + 980 books the op never discovers). TASK-01b extends the op.
