@@ -20,11 +20,12 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (802). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (804). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
 	ActiveVersionIDs() (map[string]string, error)
+	AddAuthorASIN(id int, asin string) (bool, error)
 	AddAuthorTagWithSource(authorID int, tag string, source string) error
 	AddBlockedHash(hash string, reason string) error
 	AddBookTag(bookID string, tag string) error
@@ -220,6 +221,7 @@ type pebbleAPI interface {
 	ExactCensusInProgress() (*database.ExactCensusProgress, error)
 	ExtendABSSession(id string, now time.Time, expiresAt time.Time, minAdvance time.Duration) (bool, error)
 	FillBookMediaInfo(id string, patch database.BookMediaInfoPatch) (*database.Book, error)
+	FindAuthorByASIN(asin string) (*database.Author, error)
 	FindAuthorByAlias(aliasName string) (*database.Author, error)
 	FindFileEventsByHash(hash string) ([]database.FileEvent, error)
 	FinishReviewItemApply(id string, token string) (*database.ReviewItem, error)

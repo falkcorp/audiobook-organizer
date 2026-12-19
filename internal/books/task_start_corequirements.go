@@ -188,6 +188,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.library.transcode", Need: floorScan},
 	{Kind: "books.maintenance.activity-filter-index-backfill", None: reasonScheduledResidueBooks},
 	{Kind: "books.maintenance.ai-dedup-batch", None: reasonSettingsRoute},
+	{Kind: "books.maintenance.author-asin-backfill", None: reasonNoHEADStart},
 	{Kind: "books.maintenance.author-books-legacy-retire", Need: floorScan},
 	{Kind: "books.maintenance.author-conjunction-repair", Need: floorScan},
 	{Kind: "books.maintenance.author-duplicate-merge", Need: floorScan},

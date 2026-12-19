@@ -47,6 +47,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.itunes.regroup":                                 {writes: "authors book_files books embeddings external_ids field_states indexes metadata_cache sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.activity-filter-index-backfill":     {writes: "activity", reads: "", deletes: ""},
 	"books.maintenance.ai-dedup-batch":                     {writes: "review_items", reads: "", deletes: ""},
+	"books.maintenance.author-asin-backfill":               {writes: "authors", reads: "authors catalog"},
 	"books.maintenance.author-books-legacy-retire":         {writes: "authors", reads: "authors books", deletes: ""},
 	"books.maintenance.author-conjunction-repair":          {writes: "authors books indexes metadata_cache operations", reads: "", deletes: ""},
 	"books.maintenance.author-duplicate-merge":             {writes: "authors books indexes metadata_cache operations", reads: "", deletes: ""},

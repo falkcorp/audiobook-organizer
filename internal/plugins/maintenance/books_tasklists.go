@@ -176,6 +176,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	if err != nil {
 		return nil, fmt.Errorf("maintenance group 1: %w", err)
 	}
+	out = append(out, authorASINBackfillNative(in.Ops, in.G1.InvalidateAuthorsCache, in.Schedules))
 	out = append(out, p.t6g1Kinds(g1, in.Schedules)...)
 
 	out = append(out, p.t6g2Kinds(newT6G2Deps(in.G2Source, in.G2Host, in.RootDir), in.Schedules)...)
