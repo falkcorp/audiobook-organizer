@@ -40,4 +40,14 @@ edit. If something a task asks for already exists on `main`, check the task off 
 | [TASK-05](TASK-05-stable-docker-image.md) Docker image on a stable promotion | Opus | TASK-04 merged | none of 04 |
 | [TASK-06](TASK-06-updater-reads-channels.md) Core updater reads the channel manifests | Opus | none | all |
 | [TASK-07](TASK-07-retire-google-books-rows.md) Retire the two Google Books limit rows | Opus | none | all |
-| [TASK-08](TASK-08-side-records-to-core-plan.md) Plan: per-run side records onto core storage (plan only) | Opus | none | all |
+| [TASK-08](TASK-08-side-records-to-core-plan.md) Plan: per-run side records onto core storage: **written, waiting on the owner** | Opus | none | all |
+| [TASK-08a](TASK-08a-side-records-census.md) Census of side records on a prod copy (read-only) | Claude | none | all |
+| [TASK-08b](TASK-08b-core-run-records-api.md) Core: row payload, one-row put, run-record reader, named checkpoints | Opus | owner approval | 08c, 08f, 08g |
+| [TASK-08c](TASK-08c-review-decisions-family.md) Review decisions in their own books family | Sonnet | owner approval | 08b, 08f, 08g |
+| [TASK-08d](TASK-08d-results-on-core-rows.md) Per-book results as core run rows | Sonnet | 08b, 08c | 08e (rebase) |
+| [TASK-08e](TASK-08e-state-on-core-checkpoints.md) Job state as named core checkpoints | Sonnet | 08b | 08d (rebase) |
+| [TASK-08f](TASK-08f-summaries-as-run-result.md) Summaries become the run Result | Sonnet | owner approval | 08b, 08c, 08g |
+| [TASK-08g](TASK-08g-upgrade-cursor-own-key.md) Metadata-upgrade cursor on its own key | Haiku | owner approval | all |
+| [TASK-08h](TASK-08h-rows-by-subject.md) Rows-by-subject index (only if 08a says the scan is slow) | Opus | 08d, 08a | 08e-08g |
+| [TASK-08i](TASK-08i-retire-side-record-families.md) Convert and retire the families (store level) | Opus | 08c-08g deployed | none |
+| [TASK-08j](TASK-08j-side-records-rehearsal.md) Prod-copy rehearsal, then release | Claude | 08i | none |
