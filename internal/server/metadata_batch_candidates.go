@@ -859,7 +859,7 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 		return
 	}
 
-	allRaw, err := store.GetOperationResults(opID)
+	allRaw, err := metabatch.ReviewedResults(store, opID)
 	if err != nil {
 		httputil.InternalError(c, "failed to get operation results", err)
 		return
@@ -1007,7 +1007,7 @@ func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 		if op.Status != "completed" && op.Status != "running" {
 			continue
 		}
-		results, err := store.GetOperationResults(op.ID)
+		results, err := metabatch.ReviewedResults(store, op.ID)
 		if err != nil {
 			slog.Warn("list-metadata-fetches get results for", "op", op.ID, "err", err)
 			continue
@@ -1195,7 +1195,7 @@ func renameSkippedReason(allowRename bool) string {
 }
 
 // handleRejectCandidates stores rejected candidates so future fetches exclude them.
-// The rejection is stored as an operation_result with status "rejected", and
+// The rejection is stored as a review decision, and
 // as the owner's rejection key (metafetch.RejectedCandidateStoreKey), which
 // every apply path refuses whatever op or pin it comes from; the book's
 // cached row is then re-ordered so the rejected candidate leaves slot 0.
@@ -1215,7 +1215,7 @@ func (s *Server) handleRejectCandidates(c *gin.Context) {
 
 	store := s.Ops()
 
-	// For each book, update the stored result status to "rejected"
+	// Read the original candidate for the owner rejection key.
 	results, err := store.GetOperationResults(req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
@@ -1233,21 +1233,15 @@ func (s *Server) handleRejectCandidates(c *gin.Context) {
 		if !rejectSet[r.BookID] {
 			continue
 		}
-		// Update the result JSON to set status to rejected
 		var cr CandidateResult
 		if err := json.Unmarshal([]byte(r.ResultJSON), &cr); err != nil {
 			continue
 		}
-		cr.Status = "rejected"
-		updatedJSON, _ := json.Marshal(cr)
-
-		// Store as a new result with rejected status (overwrites by key in PebbleDB)
-		_ = store.CreateOperationResult(&database.OperationResult{
-			OperationID: req.OperationID,
-			BookID:      r.BookID,
-			ResultJSON:  string(updatedJSON),
-			Status:      "rejected",
-		})
+		if err := store.SetReviewDecision(req.OperationID, r.BookID, reviewDecision(c.Request.Context(), "rejected")); err != nil {
+			s.rerankAfterRejection(c, "reject", touched)
+			httputil.InternalError(c, "failed to save rejection", err)
+			return
+		}
 
 		// Store the owner's rejection: the batch fetch's pick skips it, the
 		// apply gate refuses it (applygate.ReasonOwnerRejected), and the
@@ -1290,7 +1284,17 @@ func (s *Server) handleUnrejectCandidates(c *gin.Context) {
 
 	store := s.Ops()
 
-	results, err := store.GetOperationResults(req.OperationID)
+	original, err := store.GetOperationResults(req.OperationID)
+	if err != nil {
+		httputil.InternalError(c, "failed to load results", err)
+		return
+	}
+	decisions, err := store.ReviewDecisions(req.OperationID)
+	if err != nil {
+		httputil.InternalError(c, "failed to load review decisions", err)
+		return
+	}
+	results, err := metabatch.WithReviewDecisions(original, decisions)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return
@@ -1303,7 +1307,7 @@ func (s *Server) handleUnrejectCandidates(c *gin.Context) {
 
 	unrejected := 0
 	var touched []string
-	for _, r := range results {
+	for i, r := range results {
 		if !unrejectSet[r.BookID] {
 			continue
 		}
@@ -1314,15 +1318,18 @@ func (s *Server) handleUnrejectCandidates(c *gin.Context) {
 		if cr.Status != "rejected" {
 			continue
 		}
-		cr.Status = "matched"
-		updatedJSON, _ := json.Marshal(cr)
-
-		_ = store.CreateOperationResult(&database.OperationResult{
-			OperationID: req.OperationID,
-			BookID:      r.BookID,
-			ResultJSON:  string(updatedJSON),
-			Status:      "matched",
-		})
+		// A legacy rejection lives in the fetch row itself. Removing the
+		// decision would expose it again, so explicitly restore matched.
+		if original[i].Status == "matched" {
+			err = store.DeleteReviewDecision(req.OperationID, r.BookID)
+		} else {
+			err = store.SetReviewDecision(req.OperationID, r.BookID, reviewDecision(c.Request.Context(), "matched"))
+		}
+		if err != nil {
+			s.rerankAfterRejection(c, "unreject", touched)
+			httputil.InternalError(c, "failed to clear review rejection", err)
+			return
+		}
 
 		// Remove the rejection: every stored key that matches it, whatever
 		// case it was written in (metafetch.RemoveRejection), or the
@@ -1436,7 +1443,7 @@ func latestMetadataResultsByBook(store metadataResultsReader) (map[string]databa
 	// helper backs the review endpoints, so those books would read as never
 	// fetched and be re-fetched.
 	for _, op := range metabatch.CandidateFetchOps(store, 5000) {
-		results, err := store.GetOperationResults(op.ID)
+		results, err := metabatch.ReviewedResults(store, op.ID)
 		if err != nil {
 			continue
 		}
@@ -1581,4 +1588,12 @@ func (s *Server) rerankAfterRejection(c *gin.Context, what string, bookIDs []str
 	}
 	counts := rerankCachedRows(context.WithoutCancel(c.Request.Context()), s.storeForWiring(), s.metadataFetchService, bookIDs)
 	ownerRejectedLog.Info("%s: re-ranked cached rows: %s", what, counts)
+}
+
+func reviewDecision(ctx context.Context, status string) database.ReviewDecision {
+	d := database.ReviewDecision{Status: status, At: time.Now().UTC()}
+	if u, ok := auth.UserFromContext(ctx); ok {
+		d.Actor = u.ID
+	}
+	return d
 }

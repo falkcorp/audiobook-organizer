@@ -22,6 +22,7 @@ import (
 type operationResultReader interface {
 	GetRecentOperations(limit int) ([]database.Operation, error)
 	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
+	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 

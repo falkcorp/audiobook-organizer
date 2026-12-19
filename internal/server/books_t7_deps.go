@@ -396,6 +396,10 @@ func (r booksT7Reads) GetSeriesByID(id int) (*database.Series, error) {
 	return r.store().GetSeriesByID(id)
 }
 
+func (r booksT7Reads) ReviewDecisions(runID string) (map[string]database.ReviewDecision, error) {
+	return r.s.Ops().ReviewDecisions(runID)
+}
+
 func (r booksT7Reads) GetOperationResults(operationID string) ([]database.OperationResult, error) {
 	return headCandidateFetch{s: r.s}.GetOperationResults(operationID)
 }

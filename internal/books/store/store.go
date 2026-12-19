@@ -119,6 +119,7 @@ type operationsStore interface {
 	OperationStore
 	GetMetadataUpgradeCursor() ([]byte, error)
 	SaveMetadataUpgradeCursor(data []byte) error
+	ReviewDecisionStore
 	OpsV2Store
 	MaintenanceStore
 	SystemActivityStore

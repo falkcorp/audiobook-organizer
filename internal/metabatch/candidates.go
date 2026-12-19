@@ -9,7 +9,9 @@
 package metabatch
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -275,7 +277,7 @@ func LatestMatchedBookIDs(store operationResultReader) map[string]bool {
 	// so a v2-only scan would report every historically-matched book as
 	// unmatched and re-fetch the lot.
 	for _, op := range CandidateFetchOps(store, 5000) {
-		results, err := store.GetOperationResults(op.ID)
+		results, err := ReviewedResults(store, op.ID)
 		if err != nil {
 			continue
 		}
@@ -494,4 +496,50 @@ func applyRuntimeInfo(info *CandidateBookInfo, rt database.BookRuntime, readErr 
 			info.RuntimeUpperBoundSec = upper
 		}
 	}
+}
+
+// ReviewedResults returns the current review view. The raw fetch rows remain
+// available to run history and migration callers, including legacy decisions.
+func ReviewedResults(store interface {
+	database.ReviewDecisionReader
+	GetOperationResults(string) ([]database.OperationResult, error)
+}, runID string) ([]database.OperationResult, error) {
+	rows, err := store.GetOperationResults(runID)
+	if err != nil || len(rows) == 0 {
+		return rows, err
+	}
+	decisions, err := store.ReviewDecisions(runID)
+	if err != nil {
+		return nil, err
+	}
+	return WithReviewDecisions(rows, decisions)
+}
+
+// WithReviewDecisions keeps list counts and the JSON used by apply in sync.
+// Copy on write and preserve fields unknown to CandidateResult.
+func WithReviewDecisions(rows []database.OperationResult, decisions map[string]database.ReviewDecision) ([]database.OperationResult, error) {
+	if len(decisions) == 0 {
+		return rows, nil
+	}
+	out := slices.Clone(rows)
+	for i, r := range out {
+		d, ok := decisions[r.BookID]
+		if !ok {
+			continue
+		}
+		out[i].Status = d.Status
+		// A row whose JSON does not decode keeps its JSON: the readers already
+		// skip such rows, and one bad row must not hide the whole run.
+		var payload map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(r.ResultJSON), &payload); err != nil || payload == nil {
+			continue
+		}
+		payload["status"], _ = json.Marshal(d.Status)
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		out[i].ResultJSON = string(data)
+	}
+	return out, nil
 }

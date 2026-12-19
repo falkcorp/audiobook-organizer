@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (809). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -201,6 +201,7 @@ type pebbleAPI interface {
 	DeleteRaw(key string) error
 	DeleteRawBatch(keys []string) error
 	DeleteRetiredShellForTest(id string) error
+	DeleteReviewDecision(runID string, bookID string) error
 	DeleteReviewItemIfPending(id string) (bool, error)
 	DeleteRole(id string) error
 	DeleteRunV3(id string, allowed []state.V3) (deleted bool, err error)
@@ -694,6 +695,7 @@ type pebbleAPI interface {
 	RetireMergedUser(r database.UserRetirement) error
 	RetiredBookFilesWithHash(hash string) (retired []database.RetiredRowRef, liveHolds bool, err error)
 	RevertBookToVersion(id string, ts time.Time) (*database.Book, error)
+	ReviewDecisions(runID string) (map[string]database.ReviewDecision, error)
 	ReviewStatsByKind() ([]database.ReviewKindStat, error)
 	RevokeABSSession(id string) error
 	RevokeAPIKey(id string) error
@@ -748,6 +750,7 @@ type pebbleAPI interface {
 	SetOperationV2Result(id string, resultData string) (err error)
 	SetRaw(key string, value []byte) error
 	SetRelocationOutbox(w outbox.Writer)
+	SetReviewDecision(runID string, bookID string, decision database.ReviewDecision) error
 	SetRootDir(rootDir string)
 	SetSeriesTags(seriesID int, tags []string) error
 	SetSetting(key string, value string, typ string) error
