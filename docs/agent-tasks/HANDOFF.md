@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-18 (rows 1-6c and 9-13 done; 6d is a PR waiting on the owner;
+Last refreshed 2026-12-18 (rows 1-6d and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md) and 6e). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -156,7 +156,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 6a | [x] Save-first apply: a real "needs write-back" flag (#5425) | [save-first-apply/TASK-01](save-first-apply/TASK-01-writeback-flag.md) | Read [README](save-first-apply/README.md) first. No deps; parallel with 6c |
 | 6b | [x] Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
 | 6c | [x] Save-first apply: result toast when a review-page Apply finishes | [save-first-apply/TASK-03](save-first-apply/TASK-03-apply-result-toast.md) | No deps |
-| 6d | [x] Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | Built in PR #5431, held for the owner (it rewrites tags on existing installs). Don't redo it |
+| 6d | [x] Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | Merged in #5431. Scheduled runs can rewrite tags and rename files on existing installs. |
 | 6e | Save-first apply: an owner-picked match replaces a junk main author (**Opus**) | [save-first-apply/TASK-05](save-first-apply/TASK-05-owner-pick-replaces-junk-author.md) | No deps. Owner decision recorded in the file |
 
 ### P1 (2026-12-18): finish the December work
@@ -222,7 +222,6 @@ plan, and say so in the PR.
 | mediacore repo split cutover (`docs/specs/platform-core/12-repo-split.md`) | owner claims the npm org; the cutover is done by Claude with the owner |
 | `OPSV3-BOOT-RECONCILE` (TODO.md inbox): run `ReconcileOpsV3WithV2` at boot, or delete it | owner decision |
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
-| PR #5431 (nightly write-back sweep, row 6d) | owner review: it rewrites tags and may rename files on existing installs |
 | Approve [the plugin SDK retirement plan](../plans/2026-12-plugin-sdk-retirement.md) (`SDK-RETIREMENT`) | owner approval |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
 | `TODO-START-PRECONDITION-UNUSED`, `TODO-R3-HEALTH-ALIAS` (TODO.md inbox) | owner decision; the alias removal also needs a production log check (Claude) |
