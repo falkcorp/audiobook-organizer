@@ -139,3 +139,6 @@ func Merge(tables ...Rows) (Rows, error) {
 func sameSet(a, b []ops.Resource) bool {
 	return slices.Equal(resources.Union(a), resources.Union(b))
 }
+
+// AuthorASINRows covers the author row and its reverse ASIN index.
+func AuthorASINRows() Rows { return Rows{"AddAuthorASIN": {ops.ResAuthors}} }

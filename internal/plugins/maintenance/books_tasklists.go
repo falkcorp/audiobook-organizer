@@ -179,6 +179,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	out = append(out, p.t6g1Kinds(g1, in.Schedules)...)
 
 	out = append(out, p.t6g2Kinds(newT6G2Deps(in.G2Source, in.G2Host, in.RootDir), in.Schedules)...)
+	out = append(out, authorASINBackfillKind(in.Ops, in.Schedules))
 	out = append(out, p.t6g3Kinds(newT6G3Deps(in.G3Source, in.G3Host, in.GuardTags, in.StandDownKey, in.Runs), in.Schedules)...)
 
 	g4deps := newT6G4Deps(in.Ops, in.G4Host, in.StandDownKey)
