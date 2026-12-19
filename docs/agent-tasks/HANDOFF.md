@@ -168,6 +168,22 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | 14 | [x] ASIN backfill after an apply is refused by core's permission check (new held kind `books.metafetch.asin-backfill-books`) | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
 | 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Part A done 2026-12-19: all 10 were retired books; see the file |
 
+### P1 (2026-12-19): remove iTunes support
+
+Owner: "Stop caring about iTunes and rip all of the iTunes code out." Read the
+[plan](../plans/2026-12-remove-itunes.md) and the [index](remove-itunes/README.md) first:
+the phase order keeps books whose only copy is in `books/itunes/**` from being lost.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 19 | Clone iTunes-only books into the library on prod, then a disk census | Claude | [remove-itunes/TASK-01](remove-itunes/TASK-01-clone-itunes-only-books.md) | In progress in the "Remove all iTunes support" thread |
+| 19a | Remove the iTunes features in Go (kinds, routes, importer, ITL code) | Opus | [remove-itunes/TASK-02a](remove-itunes/TASK-02a-retire-itunes-kinds-and-routes.md) | No deps; beside 19b |
+| 19b | Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
+| 19c | Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
+| 19d | Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
+| 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19's census shows 0 at-risk books** |
+| 19f | Drop iTunes fields, indexes, keyspaces (store level; leave unmerged) | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys and the owner's OK |
+
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
