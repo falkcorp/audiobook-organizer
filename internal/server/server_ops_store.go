@@ -73,6 +73,7 @@ type serverTagStore interface {
 
 // serverOperationStore: v1 operation rows plus the v2 registry row.
 type serverOperationStore interface {
+	database.ReviewDecisionStore
 	serverOperationReader
 	serverOperationWriter
 	serverOperationV2Store

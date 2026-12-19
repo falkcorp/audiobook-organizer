@@ -928,3 +928,52 @@ func (p *PebbleStore) markOperationChangesRevertedWith(operationID string, chang
 	}
 	return nil
 }
+
+// ReviewDecision records a later review without changing the fetch run.
+type ReviewDecision struct {
+	Status string    `json:"status"`
+	At     time.Time `json:"at"`
+	Actor  string    `json:"actor"`
+}
+
+type ReviewDecisionReader interface {
+	ReviewDecisions(runID string) (map[string]ReviewDecision, error)
+}
+
+type ReviewDecisionStore interface {
+	ReviewDecisionReader
+	SetReviewDecision(runID, bookID string, decision ReviewDecision) error
+	DeleteReviewDecision(runID, bookID string) error
+}
+
+func reviewPrefix(runID string) string { return "candreview:" + runID + ":" }
+
+func (p *PebbleStore) SetReviewDecision(runID, bookID string, decision ReviewDecision) error {
+	data, err := json.Marshal(decision)
+	if err != nil {
+		return err
+	}
+	return p.db.Set([]byte(reviewPrefix(runID)+bookID), data, pebble.Sync)
+}
+
+func (p *PebbleStore) DeleteReviewDecision(runID, bookID string) error {
+	return p.db.Delete([]byte(reviewPrefix(runID)+bookID), pebble.Sync)
+}
+
+func (p *PebbleStore) ReviewDecisions(runID string) (map[string]ReviewDecision, error) {
+	prefix := reviewPrefix(runID)
+	iter, err := p.db.NewIter(prefixIterOptions(prefix))
+	if err != nil {
+		return nil, err
+	}
+	defer iter.Close()
+	decisions := make(map[string]ReviewDecision)
+	for iter.First(); iter.Valid(); iter.Next() {
+		var d ReviewDecision
+		if err := json.Unmarshal(iter.Value(), &d); err != nil {
+			return nil, fmt.Errorf("decode review %q: %w", iter.Key(), err)
+		}
+		decisions[string(iter.Key()[len(prefix):])] = d
+	}
+	return decisions, iter.Error()
+}

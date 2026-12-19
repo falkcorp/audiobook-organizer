@@ -293,6 +293,7 @@ var keyFamilies = []KeyFamily{
 	{"opstest:", "scratch keys of the pkg/ops/opstest harness's in-memory worlds (the DirtySet example drains opstest:dirty:); no production code writes it. Registered rather than given a test-only claim option on the standalone opener so the opener has no test-only surface (R1-23 seams note D20)", "pkg/ops/opstest/world.go"},
 	{"opsummary:", "v1 operation summaries (retired by the tasks flip; new summaries go to tasksummary:)", "internal/books/store/pebble_store_operations.go"},
 	{"opv2:", "operations v2", "internal/books/store/pebble_store_ops_v2.go"},
+	{"candreview:", "candidate review decisions by fetch run and book", "internal/books/store/pebble_store_operations.go"},
 	{"taskresult:", "per-book task run results (taskresult:<run id>:<book id>): what HEAD kept under op_result:, written here since the tasks flip retired that claim", "internal/books/store/pebble_store_operations.go"},
 	{"taskstate:", "task run state blobs (taskstate:<run id>[:params]; the :params suffix is the backfill-file-hashes chunk journal, a crash-recovery record): what HEAD kept under opstate:", "internal/books/store/pebble_store_operations.go"},
 	{"tasksummary:", "task run summaries (tasksummary:<run id>): what HEAD kept under opsummary:", "internal/books/store/pebble_store_operations.go"},

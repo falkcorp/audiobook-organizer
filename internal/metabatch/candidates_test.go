@@ -389,3 +389,23 @@ func TestCandidateResult_WithCandidate(t *testing.T) {
 		t.Errorf("expected score %.2f, got %.2f", score, cr.Candidate.Score)
 	}
 }
+
+func TestReviewDecisionsPreserveFetchAndLegacyRows(t *testing.T) {
+	const raw = `{"status":"matched","extra":9007199254740993}`
+	rows := []database.OperationResult{
+		{BookID: "a", Status: "matched", ResultJSON: raw},
+		{BookID: "b", Status: "rejected", ResultJSON: `{"status":"rejected"}`},
+	}
+	got, err := metabatch.WithReviewDecisions(rows, map[string]database.ReviewDecision{
+		"a": {Status: "applied"}, "missing": {Status: "rejected"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Status != "applied" || got[0].ResultJSON != `{"extra":9007199254740993,"status":"applied"}` || got[1].ResultJSON != rows[1].ResultJSON || got[1].Status != "rejected" {
+		t.Fatalf("unexpected review results: %+v", got)
+	}
+	if rows[0].Status != "matched" || rows[0].ResultJSON != raw {
+		t.Fatal("overlay changed the source row")
+	}
+}

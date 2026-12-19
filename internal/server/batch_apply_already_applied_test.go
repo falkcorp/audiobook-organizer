@@ -285,3 +285,7 @@ func TestRunBulkApplyPreview_AllCachedReportsAlreadyApplied(t *testing.T) {
 		t.Fatalf("summary %q must count the applied book as skipped, not would-apply", last)
 	}
 }
+
+func (*previewResults) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
+	return nil, nil
+}

@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -337,7 +338,7 @@ type opResultApplyOutcome struct {
 // same siblings. A book the index cannot read is recorded with what is still
 // known; only a cancelled ctx fails.
 func (s *Server) loadOpResultApplyInputs(ctx context.Context, opID string) (map[string]database.OperationResult, *applygate.ClaimIndex, error) {
-	results, err := s.Ops().GetOperationResults(opID)
+	results, err := metabatch.ReviewedResults(s.Ops(), opID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("load operation results: %w", err)
 	}
@@ -532,7 +533,7 @@ func (s *Server) applyOpResultCandidateLocked(ctx context.Context, books bookRea
 	// in the file-IO job queued further down. That is the order in which
 	// three books got new metadata and old file names on 2026-09-13. When the
 	// rename is known to fail, refuse here, before any write -- no apply, no
-	// "applied" op-result row, no file job -- with the same read-only
+	// "applied" review decision, no file job -- with the same read-only
 	// preflight the cached batch apply (#3385) and the single-book apply
 	// (#3389) run. Gated exactly as the file job is: a pool means a rename
 	// follows. Reported as blocked, not as an error: nothing was written.
@@ -567,15 +568,7 @@ func (s *Server) applyOpResultCandidateLocked(ctx context.Context, books bookRea
 
 	// Persist "applied" status so re-opens of the dialog don't show this
 	// book as still needing review. Mirrors the reject handler.
-	cr.Status = "applied"
-	if updatedJSON, err := json.Marshal(cr); err == nil {
-		errhandling.MustLog(s.Ops().CreateOperationResult(&database.OperationResult{
-			OperationID: opID,
-			BookID:      bookID,
-			ResultJSON:  string(updatedJSON),
-			Status:      "applied",
-		}), "applied status not saved; the review dialog may list this book again", "op_id", opID, "book_id", bookID)
-	}
+	errhandling.MustLog(s.Ops().SetReviewDecision(opID, bookID, reviewDecision(ctx, "applied")), "applied status not saved; the review dialog may list this book again", "op_id", opID, "book_id", bookID)
 
 	s.submitOpResultFileWork(ctx, bookID, pendingCover)
 	return opResultApplyOutcome{applied: true}

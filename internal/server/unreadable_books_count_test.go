@@ -90,3 +90,7 @@ func TestBulkApplyPreview_IndexRowSavesUnreadableBooks(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(rows[0].ResultJSON), &asReportRow))
 	require.Empty(t, asReportRow.Verdict, "the index row must carry no verdict")
 }
+
+func (*memResults) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
+	return nil, nil
+}

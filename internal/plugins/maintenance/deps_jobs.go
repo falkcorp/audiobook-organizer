@@ -105,6 +105,7 @@ type jobsReadUserState interface {
 type jobsReadOperations interface {
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationV2(id string) (*database.OperationV2Row, error)
+	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	GetOperationState(opID string) ([]byte, error)

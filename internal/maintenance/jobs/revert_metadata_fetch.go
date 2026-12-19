@@ -13,6 +13,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
 
 func init() { maintenance.Register(&revertMetadataFetchJob{}) }
@@ -162,7 +163,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			revertAfter = ts
 		}
 
-		results, err := store.GetOperationResults(fetchOpID)
+		results, err := metabatch.ReviewedResults(store, fetchOpID)
 		if err != nil {
 			return fmt.Errorf("failed to load results for %s: %w", fetchOpID, err)
 		}

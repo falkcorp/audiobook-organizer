@@ -192,7 +192,10 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	}
 
+	before, err := store.GetOperationResults("op-rej")
+	require.NoError(t, err)
 	post("/api/v1/metadata/batch-reject-candidates")
+	assertReviewReload(t, server, before, "rejected")
 	entry, err := store.GetMetadataCache(book.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Synthetic Field Notes 3 (Unabridged)", "Synthetic Field Notes 3"}, candidateTitles(t, entry.Candidates),
@@ -200,6 +203,10 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 	require.Equal(t, "h1", entry.SourceHash, "a re-order touches nothing but the order")
 
 	post("/api/v1/metadata/batch-unreject-candidates")
+	assertReviewReload(t, server, before, "matched")
+	decisions, err := store.ReviewDecisions("op-rej")
+	require.NoError(t, err)
+	require.Empty(t, decisions)
 	entry, err = store.GetMetadataCache(book.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Synthetic Field Notes 3", "Synthetic Field Notes 3 (Unabridged)"}, candidateTitles(t, entry.Candidates),
@@ -458,4 +465,22 @@ func TestUnrejectCandidate_BookScoped(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, post(map[string]any{"book_id": book.ID}).Code)
 	require.Equal(t, http.StatusNotFound, post(map[string]any{"book_id": "no-such-book", "candidate": unabridged}).Code)
+}
+
+func TestUnrejectLegacyDecisionLeavesFetchIntact(t *testing.T) {
+	s, cleanup := setupTestServer(t)
+	defer cleanup()
+	store := s.storeForWiring()
+	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
+		OperationID: "legacy", BookID: "book", Status: "rejected", ResultJSON: `{"status":"rejected"}`,
+	}))
+	before, err := store.GetOperationResults("legacy")
+	require.NoError(t, err)
+	assertReviewReload(t, s, before, "rejected")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-unreject-candidates", strings.NewReader(`{"operation_id":"legacy","book_ids":["book"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assertReviewReload(t, s, before, "matched")
 }

@@ -36,9 +36,9 @@ type preflightFixture struct {
 	store *database.MockStore
 	files []string
 
-	mu            sync.Mutex
-	updates       int
-	appliedResult int
+	mu              sync.Mutex
+	updates         int
+	appliedDecision int
 }
 
 func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPattern string) *preflightFixture {
@@ -86,7 +86,7 @@ func newPreflightFixture(t *testing.T, store *database.MockStore, fileNamingPatt
 }
 
 // countWrites records the two writes the apply path makes: the book update
-// and the "applied" op-result row.
+// and the "applied" review decision.
 func (f *preflightFixture) countWrites() {
 	f.store.UpdateBookFunc = func(_ string, b *database.Book) (*database.Book, error) {
 		f.mu.Lock()
@@ -94,10 +94,10 @@ func (f *preflightFixture) countWrites() {
 		f.mu.Unlock()
 		return b, nil
 	}
-	f.store.CreateOperationResultFunc = func(r *database.OperationResult) error {
+	f.store.SetReviewDecisionFunc = func(_, _ string, r database.ReviewDecision) error {
 		if r.Status == "applied" {
 			f.mu.Lock()
-			f.appliedResult++
+			f.appliedDecision++
 			f.mu.Unlock()
 		}
 		return nil
@@ -128,7 +128,7 @@ func runBatchApplyCandidates(t *testing.T, store *database.MockStore, pool *File
 }
 
 // The 2026-09-13 shape: the rename after the apply is known to fail. The book
-// is refused before ANY store write -- no metadata, no "applied" op-result row
+// is refused before ANY store write -- no metadata, no "applied" review decision
 // -- and reported as blocked with the shared reason, not as an error.
 func TestBatchApplyCandidates_RenamePreflightRefusesBeforeAnyWrite(t *testing.T) {
 	store := failOnWriteStore(t) // every write method fails the test
@@ -148,7 +148,7 @@ func TestBatchApplyCandidates_RenamePreflightRefusesBeforeAnyWrite(t *testing.T)
 }
 
 // A passing preflight changes nothing: the book is applied and its "applied"
-// op-result row written, as before.
+// review decision written, as before.
 func TestBatchApplyCandidates_PassingPreflightApplies(t *testing.T) {
 	store := &database.MockStore{}
 	f := newPreflightFixture(t, store, "{title} - {track:02d}")
@@ -162,7 +162,7 @@ func TestBatchApplyCandidates_PassingPreflightApplies(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	require.Positive(t, f.updates, "the apply must write the book")
-	require.Equal(t, 1, f.appliedResult, "the applied op-result row must be written")
+	require.Equal(t, 1, f.appliedDecision, "the applied review decision must be written")
 }
 
 // With no file-IO pool no file job is queued, so no rename follows and the
@@ -180,5 +180,5 @@ func TestBatchApplyCandidates_NoFilePoolSkipsRenamePreflight(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	require.Positive(t, f.updates)
-	require.Equal(t, 1, f.appliedResult)
+	require.Equal(t, 1, f.appliedDecision)
 }

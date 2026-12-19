@@ -41,6 +41,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -254,6 +255,7 @@ func previewBulkApplyRow(svc previewService, id string, plan cachedApplyPlan, wr
 // previewResultStore is where the op writes its report.
 type previewResultStore interface {
 	CreateOperationResult(result *database.OperationResult) error
+	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 
@@ -271,6 +273,7 @@ type previewSummarySvc interface {
 type bulkApplyPreviewStore interface {
 	previewSummarySvc
 	claimBookReader
+	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 
@@ -329,7 +332,7 @@ func bulkApplyPreviewCore(ctx context.Context, p bulkApplyPreviewParams, env bul
 		if p.OperationID == "" {
 			return fmt.Errorf("bulk-apply-preview: source %q needs operation_id", source)
 		}
-		rows, err := env.Store.GetOperationResults(p.OperationID)
+		rows, err := metabatch.ReviewedResults(env.Store, p.OperationID)
 		if err != nil {
 			return fmt.Errorf("bulk-apply-preview: load results of %s: %w", p.OperationID, err)
 		}

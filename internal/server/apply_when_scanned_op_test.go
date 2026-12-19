@@ -18,6 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
@@ -300,4 +302,48 @@ func TestApplyWhenScanned_EachDefRefusesTheOthersKinds(t *testing.T) {
 		require.Error(t, orgDef.Run(context.Background(),
 			json.RawMessage(`{"kind":"`+kind+`","book_id":"b9","dry_run":false}`), &sdReporter{id: "op-2"}), kind)
 	}
+}
+
+func assertReviewReload(t *testing.T, s *Server, before []database.OperationResult, status string) {
+	t.Helper()
+	require.Len(t, before, 1)
+	id := before[0].OperationID
+	after, err := s.Ops().GetOperationResults(id)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	rows, _, err := s.loadOpResultApplyInputs(context.Background(), id)
+	require.NoError(t, err)
+	row := rows[before[0].BookID]
+	require.Equal(t, status, row.Status)
+	var result CandidateResult
+	require.NoError(t, json.Unmarshal([]byte(row.ResultJSON), &result))
+	require.Equal(t, status, result.Status)
+}
+
+func TestApplyWhenScanned_ReviewLeavesFetchIntact(t *testing.T) {
+	s, cleanup := setupTestServer(t)
+	defer cleanup()
+	store := s.storeForWiring()
+	s.metadataFetchService = metafetch.NewService(store)
+	s.fileIOPool = nil
+	duration := 36000
+	book, err := store.CreateBook(&database.Book{Title: "A Title", Format: "m4b", Duration: &duration, FilePath: "/lib/An Author/A Title/A Title.m4b"})
+	require.NoError(t, err)
+	cr := opResultFixture()
+	cr.Book.ID = book.ID
+	cr.Candidate.DurationSec = duration
+	cr.Candidate.Author = "An Author"
+	raw, err := json.Marshal(cr)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateOperationResult(&database.OperationResult{OperationID: "queued", BookID: book.ID, Status: "matched", ResultJSON: string(raw)}))
+	before, err := store.GetOperationResults("queued")
+	require.NoError(t, err)
+	q := metadatahandler.QueuedApply{OperationID: "queued", BookID: book.ID}
+	ctx := auth.WithUser(context.Background(), &database.User{ID: "reviewer"})
+	require.NoError(t, s.runQueuedOpResultCandidate(ctx, q, func(string) {}))
+	assertReviewReload(t, s, before, "applied")
+	decisions, err := store.ReviewDecisions("queued")
+	require.NoError(t, err)
+	require.Equal(t, "reviewer", decisions[book.ID].Actor)
+	require.False(t, decisions[book.ID].At.IsZero())
 }

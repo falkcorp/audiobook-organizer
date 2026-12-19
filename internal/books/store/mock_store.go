@@ -389,6 +389,9 @@ type MockStore struct {
 	DeleteRawBatchFunc               func(keys []string) error
 	CountPrefixFunc                  func(prefix string) (int64, error)
 	CreateOperationResultFunc        func(result *OperationResult) error
+	ReviewDecisionsFunc              func(string) (map[string]ReviewDecision, error)
+	SetReviewDecisionFunc            func(string, string, ReviewDecision) error
+	DeleteReviewDecisionFunc         func(string, string) error
 	GetOperationResultsFunc          func(operationID string) ([]OperationResult, error)
 	GetOperationResultsPageFunc      func(operationID string, limit, offset int) ([]OperationResult, int, error)
 	GetRecentCompletedOperationsFunc func(limit int) ([]Operation, error)
@@ -4195,4 +4198,23 @@ func (m *MockStore) ReviewStatsByKind() ([]ReviewKindStat, error) {
 		return m.ReviewStatsByKindFunc()
 	}
 	return nil, nil
+}
+
+func (m *MockStore) ReviewDecisions(runID string) (map[string]ReviewDecision, error) {
+	if m.ReviewDecisionsFunc != nil {
+		return m.ReviewDecisionsFunc(runID)
+	}
+	return nil, nil
+}
+func (m *MockStore) SetReviewDecision(runID, bookID string, d ReviewDecision) error {
+	if m.SetReviewDecisionFunc != nil {
+		return m.SetReviewDecisionFunc(runID, bookID, d)
+	}
+	return nil
+}
+func (m *MockStore) DeleteReviewDecision(runID, bookID string) error {
+	if m.DeleteReviewDecisionFunc != nil {
+		return m.DeleteReviewDecisionFunc(runID, bookID)
+	}
+	return nil
 }

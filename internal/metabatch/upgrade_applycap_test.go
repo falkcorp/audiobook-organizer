@@ -117,3 +117,7 @@ func TestRunUpgrade_DefaultLimitFitsTheDefaultCap(t *testing.T) {
 		t.Fatalf("default limit under default cap must run, got %v", err)
 	}
 }
+
+func (*capStubStore) ReviewDecisions(string) (map[string]database.ReviewDecision, error) {
+	return nil, nil
+}

@@ -10056,6 +10056,63 @@ func (_c *MockStore_DeleteRawBatch_Call) RunAndReturn(run func(keys []string) er
 	return _c
 }
 
+// DeleteReviewDecision provides a mock function for the type MockStore
+func (_mock *MockStore) DeleteReviewDecision(runID string, bookID string) error {
+	ret := _mock.Called(runID, bookID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteReviewDecision")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, string) error); ok {
+		r0 = returnFunc(runID, bookID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_DeleteReviewDecision_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteReviewDecision'
+type MockStore_DeleteReviewDecision_Call struct {
+	*mock.Call
+}
+
+// DeleteReviewDecision is a helper method to define mock.On call
+//   - runID string
+//   - bookID string
+func (_e *MockStore_Expecter) DeleteReviewDecision(runID any, bookID any) *MockStore_DeleteReviewDecision_Call {
+	return &MockStore_DeleteReviewDecision_Call{Call: _e.mock.On("DeleteReviewDecision", runID, bookID)}
+}
+
+func (_c *MockStore_DeleteReviewDecision_Call) Run(run func(runID string, bookID string)) *MockStore_DeleteReviewDecision_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_DeleteReviewDecision_Call) Return(err error) *MockStore_DeleteReviewDecision_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_DeleteReviewDecision_Call) RunAndReturn(run func(runID string, bookID string) error) *MockStore_DeleteReviewDecision_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteRole provides a mock function for the type MockStore
 func (_mock *MockStore) DeleteRole(id string) error {
 	ret := _mock.Called(id)
@@ -27371,6 +27428,68 @@ func (_c *MockStore_RevertBookToVersion_Call) RunAndReturn(run func(id string, t
 	return _c
 }
 
+// ReviewDecisions provides a mock function for the type MockStore
+func (_mock *MockStore) ReviewDecisions(runID string) (map[string]store.ReviewDecision, error) {
+	ret := _mock.Called(runID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReviewDecisions")
+	}
+
+	var r0 map[string]store.ReviewDecision
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) (map[string]store.ReviewDecision, error)); ok {
+		return returnFunc(runID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) map[string]store.ReviewDecision); ok {
+		r0 = returnFunc(runID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]store.ReviewDecision)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(runID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_ReviewDecisions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReviewDecisions'
+type MockStore_ReviewDecisions_Call struct {
+	*mock.Call
+}
+
+// ReviewDecisions is a helper method to define mock.On call
+//   - runID string
+func (_e *MockStore_Expecter) ReviewDecisions(runID any) *MockStore_ReviewDecisions_Call {
+	return &MockStore_ReviewDecisions_Call{Call: _e.mock.On("ReviewDecisions", runID)}
+}
+
+func (_c *MockStore_ReviewDecisions_Call) Run(run func(runID string)) *MockStore_ReviewDecisions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_ReviewDecisions_Call) Return(stringToReviewDecision map[string]store.ReviewDecision, err error) *MockStore_ReviewDecisions_Call {
+	_c.Call.Return(stringToReviewDecision, err)
+	return _c
+}
+
+func (_c *MockStore_ReviewDecisions_Call) RunAndReturn(run func(runID string) (map[string]store.ReviewDecision, error)) *MockStore_ReviewDecisions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReviewStatsByKind provides a mock function for the type MockStore
 func (_mock *MockStore) ReviewStatsByKind() ([]store.ReviewKindStat, error) {
 	ret := _mock.Called()
@@ -28742,6 +28861,69 @@ func (_c *MockStore_SetRaw_Call) Return(err error) *MockStore_SetRaw_Call {
 }
 
 func (_c *MockStore_SetRaw_Call) RunAndReturn(run func(key string, value []byte) error) *MockStore_SetRaw_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SetReviewDecision provides a mock function for the type MockStore
+func (_mock *MockStore) SetReviewDecision(runID string, bookID string, decision store.ReviewDecision) error {
+	ret := _mock.Called(runID, bookID, decision)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SetReviewDecision")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(string, string, store.ReviewDecision) error); ok {
+		r0 = returnFunc(runID, bookID, decision)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_SetReviewDecision_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetReviewDecision'
+type MockStore_SetReviewDecision_Call struct {
+	*mock.Call
+}
+
+// SetReviewDecision is a helper method to define mock.On call
+//   - runID string
+//   - bookID string
+//   - decision store.ReviewDecision
+func (_e *MockStore_Expecter) SetReviewDecision(runID any, bookID any, decision any) *MockStore_SetReviewDecision_Call {
+	return &MockStore_SetReviewDecision_Call{Call: _e.mock.On("SetReviewDecision", runID, bookID, decision)}
+}
+
+func (_c *MockStore_SetReviewDecision_Call) Run(run func(runID string, bookID string, decision store.ReviewDecision)) *MockStore_SetReviewDecision_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 store.ReviewDecision
+		if args[2] != nil {
+			arg2 = args[2].(store.ReviewDecision)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SetReviewDecision_Call) Return(err error) *MockStore_SetReviewDecision_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_SetReviewDecision_Call) RunAndReturn(run func(runID string, bookID string, decision store.ReviewDecision) error) *MockStore_SetReviewDecision_Call {
 	_c.Call.Return(run)
 	return _c
 }
