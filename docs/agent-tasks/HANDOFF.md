@@ -174,7 +174,7 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | --- | --- | --- |
 | 7 | **Claude** (needs the production journal). Code fixes merged in #5432; still open: classify R4 boot warnings from the original log samples | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | **Claude** (needs the production journal). Code fixes merged in #5433; still open: confirm the production path and caller | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
-| 16 | **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
+| 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
 | 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
 | 9 | [x] Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
 | 10 | [x] Remove the dead `isSecret` parameter from `SetSetting` (~95 files, mechanical) | [post-r4/TASK-01](post-r4/TASK-01-retire-setsetting-issecret.md) |

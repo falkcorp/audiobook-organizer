@@ -34,7 +34,7 @@ into one of the curated sections below, is a normal direct edit.
         deep scan fills them in.
   - [x] Lock only the files being processed, not the library, so other jobs
         keep running around them.
-- [ ] **SCAN-PROGRESS-ESTIMATE** (owner, 2026-12-16) Make the "items left"
+- [x] **SCAN-PROGRESS-ESTIMATE** (done 2026-12-19: the deep run shows files left in the whole scan queue and records `files_left_after`) (owner, 2026-12-16) Make the "items left"
       estimate a plain count: total files in the directory minus files the
       library already knows = files left to process; progress is processed /
       that number. Count the walk first, then report against it.

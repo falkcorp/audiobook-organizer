@@ -42,11 +42,26 @@ Effect: the follow-on never runs, so applied books wait for the scheduled walk.
 5. `wireDedupRescoreStarter` in the same file uses `startLiveOnCore` for
    `books.dedup.rescore` the same way. Check whether it has the same failure.
 
+## Finding (2026-12-19): Debounce cannot go on the existing kind
+
+`core/tasks/definition.go` refuses **Debounce with a Schedule**, and
+`books.metafetch.asin-backfill` is scheduled (the nightly walk). So the steps below
+apply to a **new, unscheduled kind**, e.g. `books.metafetch.asin-backfill-books`,
+that runs the same body (`asinBackfillCore`) on the held book ids. Copy
+`checkBookNative` in `internal/plugins/dedup/kinds_check_book.go`: it uses
+`taskkit.SetDebounce` (sets `Debounce` and the reviewed `DebouncedStartReason`
+together) with `ParseSubjects`, and reads the ids from `params.Subjects`. Params are
+`tasks.DebounceParams{Subjects: []entity.Ref}` with book refs. Adding a kind touches the
+hand-kept kind tables (grep the repo for `dedup.check-book` to find every list a kind
+appears in: about 40 files, mostly goldens and tests). Budget for that. Then point
+`asinBackfillOnCore.start` at the new kind (Live only: a Debounce start is Live-only)
+and drop the books-side status check, since a held start makes no run.
+
 ## What to build (the intended design; review it adversarially first)
 
 Move the debounce into core instead of keeping a books-side timer:
 
-1. On the asin-backfill definition (`asinBackfillNative` in
+1. On the new kind's definition (`asinBackfillNative` in
    `internal/plugins/metafetch/kinds.go`) set `c.Debounce` (read
    `core/tasks/definition.go` for the field and its rules; the window is 30 s,
    `metafetch.DefaultASINBackfillDebounce`) and `c.Perms.SystemStart` to a reviewed reason
