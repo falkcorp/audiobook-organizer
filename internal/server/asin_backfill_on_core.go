@@ -18,22 +18,63 @@ import (
 // client is not up yet (the ASIN queue retries on its next flush).
 var errNoTaskClientForASIN = errors.New("server: the module's task client is not available")
 
-// asinBackfillOnCore is the metafetch ASIN backfill queue's start and status
-// over core runs (F5-18 step 4b): a flush starts one live
-// books.metafetch.asin-backfill run for the collected books, and the queue
-// holds its next flush while that run is still queued. HEAD's PostInit did
-// both through HEAD's registry and op table.
+// asinBackfillOnCore is the metafetch ASIN backfill queue's start and its
+// "is one still waiting" check over core runs. A flush starts the
+// books.metafetch.asin-backfill-books follow-on for the collected books; core
+// holds that start (a Debounce kind) and its flush enqueues the run. The queue
+// holds its next flush while a run of the kind is still queued.
+//
+// It is not the walk kind (books.metafetch.asin-backfill): this start carries
+// no request, so it is the books system actor's, which can never hold the
+// kinds' settings.manage Start. Core admits that actor only on the arrival of a
+// Debounce kind (2026-12-17 prod: "actor not permitted ... start requirement").
 type asinBackfillOnCore struct {
 	client func() tasks.Client
 }
 
+// start returns no run id: a held start makes none (RunRef.Debounced).
 func (a asinBackfillOnCore) start(ctx context.Context, bookIDs []string) (string, error) {
-	return startLiveOnCore(ctx, a.client, metafetchplugin.ASINBackfillKind, metafetchplugin.ASINBackfillParams(bookIDs))
+	c := a.client()
+	if c == nil {
+		return "", errNoTaskClientForASIN
+	}
+	ref, err := c.Start(ctx, metafetchplugin.ASINBackfillBooksKind, tasks.StartRequest{
+		Mode:    tasks.ModeRequestLive,
+		Params:  metafetchplugin.ASINBackfillBooksParams(bookIDs),
+		Trigger: tasks.TriggerManual,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(ref.ID), nil
+}
+
+// waiting reports whether a run of the follow-on kind is queued (the
+// executor's flush enqueued it and it has not started, e.g. behind the
+// nightly walk that shares its ConcurrencyKey).
+func (a asinBackfillOnCore) waiting() (bool, error) {
+	c := a.client()
+	if c == nil {
+		return false, errNoTaskClientForASIN
+	}
+	q := tasks.RunQuery{Kinds: []tasks.Kind{metafetchplugin.ASINBackfillBooksKind}}
+	q.States = []tasks.RunState{tasks.StateQueued}
+	q.Limit = 1
+	for _, err := range c.Runs(context.Background(), q) {
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // startLiveOnCore starts one live run of kind with params through the
 // module's task client and returns its run id: the follow-on starts HEAD's
-// plugins made through registry.EnqueueOp (F5-18 step 4b).
+// plugins made through registry.EnqueueOp (F5-18 step 4b). Only a start made
+// inside a request acts as that request's person; one made from a background
+// goroutine is the books system actor's and passes only for a kind core lets
+// that actor start (see asinBackfillOnCore).
 func startLiveOnCore(ctx context.Context, client func() tasks.Client, kind tasks.Kind, params json.RawMessage) (string, error) {
 	c := client()
 	if c == nil {
@@ -62,21 +103,6 @@ func (s *Server) wireDedupRescoreStarter(p *dedupplugin.Plugin) {
 	})
 }
 
-// status is the run's state; core's "queued" is the status the queue holds on.
-// Anything else (and an unreadable run) lets the queue start a new one, as
-// HEAD's status did.
-func (a asinBackfillOnCore) status(id string) (string, error) {
-	c := a.client()
-	if c == nil {
-		return "", errNoTaskClientForASIN
-	}
-	v, err := c.Get(context.Background(), tasks.RunID(id))
-	if err != nil {
-		return "", err
-	}
-	return string(v.State), nil
-}
-
 // wireASINBackfillQueue hands the metafetch plugin the core-backed queue.
 // Without the tasks flip's task client there is nothing to start, and the
 // service keeps no queue (a metadata apply then only skips the enqueue).
@@ -85,5 +111,5 @@ func (s *Server) wireASINBackfillQueue(p *metafetchplugin.Plugin) {
 		return
 	}
 	a := asinBackfillOnCore{client: s.taskClient}
-	p.WireASINBackfillQueue(a.start, a.status)
+	p.WireASINBackfillQueue(a.start, a.waiting)
 }

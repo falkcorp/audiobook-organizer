@@ -165,7 +165,7 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 14 | ASIN backfill after an apply is refused by core's permission check | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
+| 14 | [x] ASIN backfill after an apply is refused by core's permission check (new held kind `books.metafetch.asin-backfill-books`) | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
 | 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Wait for its Part A (owner or Claude fills in the errors) |
 
 ### P2: production log cleanups and post-R4 follow-ups

@@ -14,9 +14,9 @@ package metafetch
 // Bursts coalesce. A bulk apply of N books must not enqueue N ops, so Add only
 // records the id; one timer, debounce after the first Add, flushes every id
 // collected so far into ONE op. And queued runs must not pile up behind a
-// long run sharing the op's ConcurrencyKey (a full-library walk): while the
-// last op this queue enqueued has not started yet, a flush keeps collecting
-// ids and re-arms instead of enqueuing a second one. So at most one run from
+// long run sharing the op's ConcurrencyKey (a full-library walk): while a
+// run of the follow-on kind is still waiting to start, a flush keeps
+// collecting ids and re-arms instead of enqueuing a second one. So at most one run from
 // this queue is ever waiting, and every id that arrives meanwhile goes into
 // the next one. A flush takes at most maxASINBackfillRunIDs ids; the rest stay
 // pending and go out in later runs, one at a time under the same rule. Ids
@@ -46,19 +46,16 @@ const maxASINBackfillRunIDs = 500
 // book of a burst before enqueuing the run.
 const DefaultASINBackfillDebounce = 30 * time.Second
 
-// asinBackfillQueuedStatus is the operations_v2 status of a run that has not
-// started.
-const asinBackfillQueuedStatus = "queued"
-
 var asinQueueLog = logger.New("metafetch.asin-backfill-queue")
 
-// ASINBackfillEnqueueFunc enqueues one metafetch.asin-backfill run, live, for
-// exactly these books, and returns its operation id.
+// ASINBackfillEnqueueFunc starts the ASIN follow-on, live, for exactly these
+// books. On core the start is held (a Debounce kind) and makes no run id, so
+// it returns none; the queue only logs what it returns.
 type ASINBackfillEnqueueFunc func(ctx context.Context, bookIDs []string) (string, error)
 
-// ASINBackfillStatusFunc returns an operation's status ("queued", "running",
-// ...). An error or an unknown id is treated as "not waiting".
-type ASINBackfillStatusFunc func(opID string) (string, error)
+// ASINBackfillWaitingFunc reports whether a run of the follow-on kind is
+// still waiting to start (queued). An error is treated as "not waiting".
+type ASINBackfillWaitingFunc func() (bool, error)
 
 // ASINBackfillClearFunc deletes a book's stored "searched, no match"
 // markers so the next scheduled walk looks at it again. Called synchronously
@@ -68,7 +65,7 @@ type ASINBackfillClearFunc func(bookID string)
 // ASINBackfillQueue coalesces per-book backfill requests into runs.
 type ASINBackfillQueue struct {
 	enqueue  ASINBackfillEnqueueFunc
-	status   ASINBackfillStatusFunc
+	waiting  ASINBackfillWaitingFunc
 	clear    ASINBackfillClearFunc
 	debounce time.Duration
 	// afterFunc is time.AfterFunc; tests replace it to fire flushes by hand.
@@ -76,24 +73,23 @@ type ASINBackfillQueue struct {
 
 	mu sync.Mutex
 	// pending dedups ids; order holds them in arrival order (FIFO).
-	pending  map[string]struct{}
-	order    []string
-	armed    bool
-	timer    *time.Timer
-	stopped  bool
-	lastOpID string
+	pending map[string]struct{}
+	order   []string
+	armed   bool
+	timer   *time.Timer
+	stopped bool
 }
 
 // NewASINBackfillQueue builds a queue. debounce <= 0 uses
-// DefaultASINBackfillDebounce. status may be nil (then a new run is enqueued
+// DefaultASINBackfillDebounce. waiting may be nil (then a new run is enqueued
 // on every flush that has ids). clearMarkers may be nil (then markers are left alone
 // and a lost queue waits out the markers' retry window).
-func NewASINBackfillQueue(enqueue ASINBackfillEnqueueFunc, status ASINBackfillStatusFunc, clearMarkers ASINBackfillClearFunc, debounce time.Duration) *ASINBackfillQueue {
+func NewASINBackfillQueue(enqueue ASINBackfillEnqueueFunc, waiting ASINBackfillWaitingFunc, clearMarkers ASINBackfillClearFunc, debounce time.Duration) *ASINBackfillQueue {
 	if debounce <= 0 {
 		debounce = DefaultASINBackfillDebounce
 	}
 	return &ASINBackfillQueue{
-		enqueue: enqueue, status: status, clear: clearMarkers, debounce: debounce,
+		enqueue: enqueue, waiting: waiting, clear: clearMarkers, debounce: debounce,
 		afterFunc: time.AfterFunc, pending: map[string]struct{}{},
 	}
 }
@@ -160,7 +156,7 @@ func (q *ASINBackfillQueue) pendingLocked() []string {
 }
 
 // flush enqueues up to maxASINBackfillRunIDs pending ids (oldest first) as
-// one run, unless the previous run from this queue is still waiting to start:
+// one run, unless a run of the follow-on kind is still waiting to start:
 // then the ids stay pending and the timer is re-armed. Ids beyond the cap stay
 // pending and the timer is re-armed for them.
 func (q *ASINBackfillQueue) flush() {
@@ -171,8 +167,8 @@ func (q *ASINBackfillQueue) flush() {
 		q.mu.Unlock()
 		return
 	}
-	if q.lastOpID != "" && q.status != nil {
-		if st, err := q.status(q.lastOpID); err == nil && st == asinBackfillQueuedStatus {
+	if q.waiting != nil {
+		if w, err := q.waiting(); err == nil && w {
 			q.armLocked()
 			q.mu.Unlock()
 			return
@@ -195,14 +191,11 @@ func (q *ASINBackfillQueue) flush() {
 		// Dropped, not retried: an enqueue that fails (op not registered,
 		// registry shutting down) would fail again. The scheduled
 		// asin_backfill walk still reaches every book missing an ASIN.
-		asinQueueLog.Warn("enqueue metafetch.asin-backfill for %d book(s) failed; they wait for the scheduled walk: %s",
+		asinQueueLog.Warn("start the ASIN follow-on for %d book(s) failed; they wait for the scheduled walk: %s",
 			len(ids), logger.SanitizeLogValue(err.Error()))
 		return
 	}
-	q.mu.Lock()
-	q.lastOpID = opID
-	q.mu.Unlock()
-	asinQueueLog.Info("enqueued metafetch.asin-backfill %s for %d book(s) after metadata apply", opID, len(ids))
+	asinQueueLog.Info("started the ASIN follow-on for %d book(s) after metadata apply (run %q; empty while core holds it)", len(ids), opID)
 }
 
 // needsIdentifierBackfill reports whether a book lacks an ASIN or any ISBN.

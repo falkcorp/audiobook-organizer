@@ -11,8 +11,6 @@ package metafetch
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 
@@ -22,13 +20,13 @@ import (
 var registerLog = logger.New("metafetch.plugin")
 
 // WireASINBackfillQueue gives the metafetch service its ASIN backfill queue:
-// a metadata apply adds the book, and the queue starts one
-// books.metafetch.asin-backfill run for the books it collected (start), unless
-// the run it started last is still queued (status reports "queued"). A store
+// a metadata apply adds the book, and the queue starts the
+// books.metafetch.asin-backfill-books follow-on for the books it collected
+// (start), unless a run of it is still waiting to start (waiting). A store
 // that can delete raw keys also gets each added book's no-match markers
 // cleared, so the next scheduled walk looks at it again. Safe on a nil plugin
 // or one without a metafetch service.
-func (p *Plugin) WireASINBackfillQueue(start metafetch.ASINBackfillEnqueueFunc, status metafetch.ASINBackfillStatusFunc) {
+func (p *Plugin) WireASINBackfillQueue(start metafetch.ASINBackfillEnqueueFunc, waiting metafetch.ASINBackfillWaitingFunc) {
 	if p == nil || p.mfs == nil {
 		return
 	}
@@ -38,23 +36,8 @@ func (p *Plugin) WireASINBackfillQueue(start metafetch.ASINBackfillEnqueueFunc, 
 	} else {
 		registerLog.Warn("store cannot delete raw keys; a metadata apply will not clear asin-backfill no-match markers")
 	}
-	p.mfs.SetASINBackfillQueue(metafetch.NewASINBackfillQueue(start, status, clearMarkers, 0))
+	p.mfs.SetASINBackfillQueue(metafetch.NewASINBackfillQueue(start, waiting, clearMarkers, 0))
 }
-
-// ASINBackfillParams are the params of the books.metafetch.asin-backfill run
-// the queue starts: the collected books, re-checked now whatever their
-// no-match markers say.
-func ASINBackfillParams(bookIDs []string) json.RawMessage {
-	zero := 0
-	b, err := json.Marshal(asinBackfillNativeParams{BookIDs: bookIDs, RetryAfterDays: &zero})
-	if err != nil {
-		panic(fmt.Sprintf("metafetch: marshal ASIN backfill params: %v", err)) // strings and an int cannot fail
-	}
-	return b
-}
-
-// ASINBackfillKind is the native kind the queue starts.
-const ASINBackfillKind = asinBackfillKind
 
 // Stop stops the backfill queue when the server stops its services. It is a
 // backstop: the server stops the queue itself before draining the op registry

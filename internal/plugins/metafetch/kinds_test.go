@@ -97,7 +97,7 @@ func metafetchRows() []kindRow {
 
 // nativeOnlyKinds are kinds added after the tasks flip: they never had a HEAD
 // definition, so the HEAD-parity rows do not cover them (their own tests do).
-var nativeOnlyKinds = map[tasks.Kind]bool{descBackfillKind: true, genreBackfillKind: true, explicitBackfillKind: true}
+var nativeOnlyKinds = map[tasks.Kind]bool{asinBackfillBooksKind: true, descBackfillKind: true, genreBackfillKind: true, explicitBackfillKind: true}
 
 // kindHeadPriority maps HEAD's three priorities onto the native ones.
 func kindHeadPriority(p sdk.Priority) tasks.Priority {
