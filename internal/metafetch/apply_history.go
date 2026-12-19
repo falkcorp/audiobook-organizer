@@ -253,11 +253,75 @@ func creditedElsewhere(history []database.MetadataChangeRecord, self *database.M
 	return false
 }
 
-// undoAuthorCredits removes the credits an author row's apply added, and
-// nothing else, inside ModifyBookAuthors so it cannot race another credit
-// write. It never overwrites the join with the row's PreviousRef: that list
-// was the join at the apply's moment, and writing it back deleted every credit
-// added since. A failure is logged and reported as AuthorCreditsLeft.
+// droppedAuthorIDs is the set of author ids an author row's apply dropped
+// from the join (PreviousRef minus NewRef): only an owner-picked apply that
+// replaced junk credits drops any (applyAuthorCredit).
+func droppedAuthorIDs(prev, next []database.BookAuthor) map[int]bool {
+	have := make(map[int]bool, len(next))
+	for _, ba := range next {
+		have[ba.AuthorID] = true
+	}
+	out := map[int]bool{}
+	for _, ba := range prev {
+		if !have[ba.AuthorID] {
+			out[ba.AuthorID] = true
+		}
+	}
+	return out
+}
+
+// rewindCredits takes cur back across one apply that turned prev into next:
+// it removes the ids in remove and puts back every credit the apply dropped
+// that cur does not hold again. When the result credits exactly prev's
+// authors, prev is returned as it was, so a junk replacement's reorder is
+// undone too; otherwise the restored credits go after the others. Credits
+// added since the apply stay either way.
+func rewindCredits(cur, prev, next []database.BookAuthor, remove map[int]bool) ([]database.BookAuthor, bool) {
+	kept := make([]database.BookAuthor, 0, len(cur)+len(prev))
+	have := map[int]bool{}
+	for _, ba := range cur {
+		if remove[ba.AuthorID] {
+			continue
+		}
+		kept = append(kept, ba)
+		have[ba.AuthorID] = true
+	}
+	dropped := droppedAuthorIDs(prev, next)
+	nextPos := 0
+	for _, ba := range kept {
+		if ba.Position >= nextPos {
+			nextPos = ba.Position + 1
+		}
+	}
+	for _, ba := range prev {
+		if dropped[ba.AuthorID] && !have[ba.AuthorID] {
+			ba.Position = nextPos
+			nextPos++
+			kept = append(kept, ba)
+			have[ba.AuthorID] = true
+		}
+	}
+	if len(dropped) > 0 && len(kept) == len(prev) {
+		same := true
+		for _, ba := range prev {
+			if !have[ba.AuthorID] {
+				same = false
+				break
+			}
+		}
+		if same {
+			kept = append([]database.BookAuthor(nil), prev...)
+		}
+	}
+	return kept, !sameAuthorCredits(cur, kept)
+}
+
+// undoAuthorCredits removes the credits an author row's apply added and puts
+// back the ones it dropped (an owner-picked junk replacement), and nothing
+// else, inside ModifyBookAuthors so it cannot race another credit write. It
+// never overwrites the join with the row's PreviousRef wholesale: that list
+// was the join at the apply's moment, and writing it back deleted every
+// credit added since. A failure is logged and reported as AuthorCreditsLeft.
 func (mfs *Service) undoAuthorCredits(bookID string, r *database.MetadataChangeRecord, history []database.MetadataChangeRecord, res *UndoApplyResult) {
 	remove := addedAuthorIDs(r)
 	for id := range remove {
@@ -265,36 +329,35 @@ func (mfs *Service) undoAuthorCredits(bookID string, r *database.MetadataChangeR
 			delete(remove, id)
 		}
 	}
-	if len(remove) == 0 {
+	var prev, next []database.BookAuthor
+	if r.PreviousRef != nil && r.NewRef != nil {
+		prev, next = r.PreviousRef.BookAuthors, r.NewRef.BookAuthors
+	}
+	if len(remove) == 0 && len(droppedAuthorIDs(prev, next)) == 0 {
 		return
 	}
 	_, err := mfs.db.ModifyBookAuthors(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
-		kept := make([]database.BookAuthor, 0, len(cur))
-		for _, ba := range cur {
-			if !remove[ba.AuthorID] {
-				kept = append(kept, ba)
-			}
-		}
-		if len(kept) == len(cur) {
+		out, changed := rewindCredits(cur, prev, next, remove)
+		if !changed {
 			return nil, database.ErrSkipBookAuthorsWrite
 		}
-		return kept, nil
+		return out, nil
 	})
 	if err != nil {
-		applyHistoryLog.Error("undo: removing author credits added by %s on %s failed: %v",
+		applyHistoryLog.Error("undo: rewinding author credits changed by %s on %s failed: %v",
 			logger.SanitizeLogValue(r.BatchID), logger.SanitizeLogValue(bookID), err)
 		res.AuthorCreditsLeft = true
 	}
 }
 
 // revertAuthorCredits takes back the author credits an apply wrote
-// (credits.After minus credits.Before) when its commit wrote nothing (why).
-// Author apply is add-only, so those are exactly the authors it added; a
-// later apply naming one of them found it already credited and added
-// nothing, so removing it takes nothing of another apply's. Each one still
-// in the join is removed under the book_authors lock, as undo does
-// (undoAuthorCredits). A failure is logged at Error: the credit stays with
-// no history row naming it.
+// (credits.After minus credits.Before) and puts back any it dropped, when its
+// commit wrote nothing (why). Author apply adds only, except an owner-picked
+// junk replacement, which also drops; a later apply naming an added author
+// found it already credited and added nothing, so removing it takes nothing
+// of another apply's. The rewind runs under the book_authors lock, as undo
+// does (undoAuthorCredits). A failure is logged at Error: the credits stay
+// with no history row naming them.
 func (mfs *Service) revertAuthorCredits(bookID string, credits *AuthorCredits, why error) {
 	if !credits.Changed() {
 		return
@@ -309,28 +372,24 @@ func (mfs *Service) revertAuthorCredits(bookID string, credits *AuthorCredits, w
 			remove[ba.AuthorID] = true
 		}
 	}
-	if len(remove) == 0 {
+	dropped := droppedAuthorIDs(credits.Before, credits.After)
+	if len(remove) == 0 && len(dropped) == 0 {
 		return
 	}
 	_, err := mfs.db.ModifyBookAuthors(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
-		kept := make([]database.BookAuthor, 0, len(cur))
-		for _, ba := range cur {
-			if !remove[ba.AuthorID] {
-				kept = append(kept, ba)
-			}
-		}
-		if len(kept) == len(cur) {
+		out, changed := rewindCredits(cur, credits.Before, credits.After, remove)
+		if !changed {
 			return nil, database.ErrSkipBookAuthorsWrite
 		}
-		return kept, nil
+		return out, nil
 	})
 	if err != nil {
-		applyHistoryLog.Error("apply on %s was not committed (%v), and the author credits it added could not be taken back; they stay with no history row: %v",
+		applyHistoryLog.Error("apply on %s was not committed (%v), and the author credits it changed could not be taken back; they stay with no history row: %v",
 			logger.SanitizeLogValue(bookID), why, err)
 		return
 	}
-	applyHistoryLog.Info("apply on %s was not committed (%v); took back the %d author credit(s) it added",
-		logger.SanitizeLogValue(bookID), why, len(remove))
+	applyHistoryLog.Info("apply on %s was not committed (%v); took back the %d author credit(s) it added and restored %d it dropped",
+		logger.SanitizeLogValue(bookID), why, len(remove), len(dropped))
 }
 
 // sameAuthorCredits reports whether two book_authors joins credit the same

@@ -344,6 +344,15 @@ type ApplyOptions struct {
 // AllowRetired.
 func (o ApplyOptions) automatic() bool { return o.FillOnly || o.UnseenCandidate }
 
+// ownerPicked reports an apply of a match the owner picked for this one book:
+// the single-book apply (not automatic, not a review-page bulk replace) or a
+// batch row carrying the owner's review pin (OwnerReviewed). Only such an
+// apply may replace a junk main author (owner decision 2026-12-16); a bulk
+// replace, the rank upgrade and every automatic apply stay add-only.
+func (o ApplyOptions) ownerPicked() bool {
+	return o.OwnerReviewed || (!o.automatic() && !o.OwnerReplace && o.RankUpgrade == "")
+}
+
 // ErrNothingToApply is returned by an apply with RefuseEmptyWrite when no
 // field would change. Nothing was written.
 var ErrNothingToApply = errors.New("metadata apply: no field left to write")
