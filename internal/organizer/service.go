@@ -2745,6 +2745,22 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 		orgSvc.rollbackOrganizedVersion("", landing, log)
 		return nil, fmt.Errorf("read book files for %s: %w", book.ID, bfErr)
 	}
+	if landing.cloneSources != nil {
+		// Select only the rows that actually landed, before checking single-file
+		// cardinality and pairing listener identities. Never update missing siblings.
+		selected := make([]database.BookFile, 0, len(landing.cloneSources))
+		for _, bf := range bookFiles {
+			if path, ok := landing.cloneSources[bf.ID]; ok && path == bf.FilePath {
+				bf.Missing = false // the clone has a verified file, even if the source flag was stale
+				selected = append(selected, bf)
+			}
+		}
+		if len(selected) != len(landing.cloneSources) {
+			orgSvc.rollbackOrganizedVersion("", landing, log)
+			return nil, fmt.Errorf("organize: clone source rows changed for %s", book.ID)
+		}
+		bookFiles = selected
+	}
 	if !isDir && len(bookFiles) > 1 {
 		// A single-file landing for a multi-row book would stamp every row
 		// with the one path. Nothing here can say which row that path belongs

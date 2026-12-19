@@ -311,12 +311,20 @@ func (o *Organizer) OrganizeBook(book *database.Book) (string, string, error) {
 // still use exclusive destination creation so a concurrent organizer cannot
 // overwrite a file created after this check.
 func nextAvailableTargetPath(targetPath string) (string, error) {
+	return nextUnreservedTargetPath(targetPath, nil)
+}
+
+// A multi-file plan can reserve a sibling before it exists on disk.
+func nextUnreservedTargetPath(targetPath string, reserved map[string]bool) (string, error) {
 	dir, name := filepath.Dir(targetPath), filepath.Base(targetPath)
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 
 	for copyNumber := 1; ; copyNumber++ {
 		candidate := filepath.Join(dir, fmt.Sprintf("%s_copy%d%s", stem, copyNumber, ext))
+		if reserved[candidate] {
+			continue
+		}
 		if _, err := os.Lstat(candidate); err != nil {
 			if os.IsNotExist(err) {
 				return candidate, nil

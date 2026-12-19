@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -52,7 +53,7 @@ type G5Settings interface {
 // metadata cache and the authors cache. Every write through it is a gated call.
 type G5WriteHost interface {
 	MergeBooks(opID string, bookIDs []string, primaryID string) (mergedCount int, err error)
-	CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error)
+	CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error)
 	MergeUserStateStore() merge.UserStateRepairStore
 	MetadataCacheStore() database.MetadataCacheStore
 	InvalidateAuthorsCache()
@@ -475,7 +476,7 @@ func (w *booksT6G5Writer) MergeBooks(opID string, bookIDs []string, primaryID st
 	})
 }
 
-func (w *booksT6G5Writer) CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error) {
+func (w *booksT6G5Writer) CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error) {
 	return gatedValue(w.gate, "CloneBookIntoLibrary", kindRef(ops.ResBooks), func() (string, error) {
 		return w.host.CloneBookIntoLibrary(book, files, opID)
 	})

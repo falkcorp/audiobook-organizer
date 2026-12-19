@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 )
 
 const g5TestKey = tasks.Key("books.test.library-scan")
@@ -58,7 +59,7 @@ func (h *g5TestHost) MergeBooks(string, []string, string) (int, error) {
 	h.merges.Add(1)
 	return 1, nil
 }
-func (h *g5TestHost) CloneBookIntoLibrary(*database.Book, []database.BookFile, string) (string, error) {
+func (h *g5TestHost) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, string) (string, error) {
 	h.clones.Add(1)
 	return "clone-id", nil
 }
