@@ -151,8 +151,16 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	env := t7NativeEnv(rc)
 	log := operations.LoggerFromReporter(env.reporter())
+	// One read of the whole queue per run: each run drains one batch and
+	// chains the next, so the batch total alone restarts at every run and
+	// never says how much of the scan is left (SCAN-PROGRESS-ESTIMATE). A
+	// failed count only drops the overall figure from the message.
+	queued := -1
+	if _, files, cerr := db.CountScanPending(ctx); cerr == nil {
+		queued = files
+	}
 	err := scanner.DrainPending(ctx, db, string(rc.RunID()), p.IDs, &state, func(folder string) error {
-		env.progress(state.Files, state.Total, fmt.Sprintf("Processed %d of %d new or changed files (folder: %s)", state.Files, state.Total, filepath.Base(folder)))
+		env.progress(state.Files, state.Total, pendingProgressMessage(state.Files, state.Total, queued, filepath.Base(folder)))
 		return rc.Checkpoint(state)
 	}, func(batch scanner.PendingBatch) error {
 		req := &scanner.ScanRequest{OnFileFailures: func(n int, sample []scanner.FileFailure) {
@@ -170,6 +178,9 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 		return s.scanService.ProcessPending(ctx, req, log, batch)
 	})
 	out["folders_done"], out["folders_released"], out["folders_failed"], out["files"] = state.Done, state.Released, state.Failed, state.Files
+	if _, files, cerr := db.CountScanPending(ctx); cerr == nil {
+		out["files_left_after"] = files
+	}
 	counts := log.ChangeCounters()
 	out["book_create"], out["book_update"] = counts["book_create"], counts["book_update"]
 	if err != nil {
@@ -193,6 +204,17 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids})
 	return err
+}
+
+// pendingProgressMessage is the deep run's progress line: this batch's count
+// and, when the queue could be read at the run's start (queued >= 0), the
+// files still waiting across the whole scan queue, this batch's rest included.
+func pendingProgressMessage(done, batchTotal, queued int, folder string) string {
+	msg := fmt.Sprintf("Processed %d of %d new or changed files in this batch (folder: %s)", done, batchTotal, folder)
+	if queued >= 0 {
+		msg += fmt.Sprintf("; %d files left in the scan queue", max(queued-done, 0))
+	}
+	return msg
 }
 
 // SetPendingBatchSize binds the live configuration reader at registration.
