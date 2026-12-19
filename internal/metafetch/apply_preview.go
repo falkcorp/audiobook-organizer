@@ -149,6 +149,7 @@ func CandidateMetadata(candidate MetadataCandidate) metadata.BookMetadata {
 		Title:          candidate.Title,
 		Author:         candidate.Author,
 		Authors:        candidate.Authors,
+		AuthorASINs:    candidate.AuthorASINs,
 		Narrator:       candidate.Narrator,
 		Series:         candidate.Series,
 		SeriesPosition: candidate.SeriesPosition,

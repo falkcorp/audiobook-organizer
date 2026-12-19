@@ -296,6 +296,10 @@ type MetadataCandidate struct {
 	// on rows cached before 2026-12-16 and from providers that return only a
 	// string; the apply then resolves Author as before.
 	Authors []string `json:"authors,omitempty"`
+	// AuthorASINs maps an entry of Authors to its Audible author ASIN
+	// (metadata.BookMetadata.AuthorASINs). Absent on rows cached before
+	// 2026-12-19; the apply then matches those authors by name.
+	AuthorASINs map[string]string `json:"author_asins,omitempty"`
 
 	Narrator       string `json:"narrator,omitempty"`
 	Series         string `json:"series,omitempty"`

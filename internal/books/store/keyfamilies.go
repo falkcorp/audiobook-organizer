@@ -87,6 +87,7 @@ var keyFamilies = []KeyFamily{
 	{"author_books:", "author to books index, credit-row source (one key per author and book)", "internal/books/store/pebble_store_author_books_index.go"},
 	{"author_books_legacy:", "author to books index, Book.AuthorID source (one key per author and book)", "internal/books/store/pebble_store_author_books_index.go"},
 	{"author_alias:", "author aliases and their indexes", "internal/books/store/pebble_store_authors.go"},
+	{"author_asin:", "author index by Audible author ASIN, one key per ASIN", "internal/books/store/pebble_store_author_asin.go"},
 	{"author_tag:", "author tags", "internal/books/store/pebble_store.go"},
 	{"author_tag_idx:", "author tag reverse index", "internal/books/store/pebble_store.go"},
 	{"author_tombstone:", "merged-away author id redirects", "internal/books/store/pebble_store_authors.go"},

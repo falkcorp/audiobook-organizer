@@ -146,7 +146,10 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 	}
 	// listed: the provider gave one entry per person; the gate below then
 	// runs per name (resolveListedAuthors), not on the joined string.
-	listed := len(meta.Authors) > 1 && extractedAuthor != "" && !IsGarbageValue(extractedAuthor)
+	// One listed author with an Audible author ASIN goes this way too, so the
+	// ASIN is matched before the name (resolveListedAuthors).
+	listed := (len(meta.Authors) > 1 || (len(meta.Authors) == 1 && meta.AuthorASINs[meta.Authors[0]] != "")) &&
+		extractedAuthor != "" && !IsGarbageValue(extractedAuthor)
 	// The shared creation gate runs BEFORE the lookup: IsGarbageValue is a
 	// 15-word list, and a provider returning "Epigraph" (ASIN B0BYTJ23J7,
 	// 2026-09-15) must neither mint that row nor link an existing one. A junk
@@ -176,7 +179,7 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 	// Terry Maggert from a split, and stored the pair as one combined author
 	// (691 books on prod, 2026-12-16).
 	if listed {
-		authors := mfs.resolveListedAuthors(book.ID, meta.Authors)
+		authors := mfs.resolveListedAuthors(book.ID, meta.Authors, meta.AuthorASINs)
 		if len(authors) > 0 {
 			c, aerr := mfs.applyAuthorCredit(book, authors, junk)
 			if aerr != nil {
@@ -476,17 +479,37 @@ func (mfs *Service) junkCreditIDs(book *database.Book, ctx *authorcredit.JunkCon
 }
 
 // resolveListedAuthors resolves a provider's per-person author list
-// (BookMetadata.Authors) to authors, in order and without repeats. Each name
-// passes the same creation gate as a single credit and is resolved on its own
-// (authorcredit.ResolveBook), so an existing author or alias is linked and a
-// new person is created. A name that fails the gate, names several people
-// itself, or cannot be resolved is logged and left out; the others are still
-// credited.
-func (mfs *Service) resolveListedAuthors(bookID string, names []string) []database.Author {
+// (BookMetadata.Authors) to authors, in order and without repeats. A name the
+// provider gave an Audible author ASIN for (asins, BookMetadata.AuthorASINs)
+// is first looked up by it: the author holding that ASIN is credited, whatever
+// name it is stored under (a pen name, a spelling variant). Otherwise, and
+// when no author holds the ASIN, each name passes the same creation gate as a
+// single credit and is resolved on its own (authorcredit.ResolveBook), so an
+// existing author or alias is linked and a new person is created. A name that
+// fails the gate, names several people itself, or cannot be resolved is logged
+// and left out; the others are still credited.
+//
+// The ASIN is only read here, never attached: an author found by name is not
+// given the credit's ASIN, because a name shared by two people would hand one
+// of them the other's id. ASINs are attached by the backfill, from evidence.
+func (mfs *Service) resolveListedAuthors(bookID string, names []string, asins map[string]string) []database.Author {
 	log := logger.New("metafetch")
 	seen := map[int]bool{}
 	var out []database.Author
 	for _, raw := range names {
+		if asin := asins[raw]; asin != "" {
+			a, err := authorcredit.FindByASIN(mfs.db, asin)
+			if err != nil {
+				log.Info("applyMetadataToBook: book %s: %v; matching %q by name",
+					bookID, err, logger.SanitizeLogValue(raw))
+			} else if a != nil {
+				if !seen[a.ID] {
+					seen[a.ID] = true
+					out = append(out, *a)
+				}
+				continue
+			}
+		}
 		if IsGarbageValue(raw) {
 			continue
 		}

@@ -397,6 +397,14 @@ func (p *PebbleStore) deleteAuthor(id, intoID int) (*AuthorMergeDeleteResult, er
 		batch.Close()
 		return nil, fmt.Errorf("delete author aliases: %w", err)
 	}
+	if !merge {
+		// A merge keeps the ASIN index on the merged-away id: the tombstone
+		// resolves it to the survivor (pebble_store_author_asin.go).
+		if err := p.deleteAuthorASINs(batch, author); err != nil {
+			batch.Close()
+			return nil, fmt.Errorf("delete author asins: %w", err)
+		}
+	}
 
 	// Drop this author from the book_authors junction table.
 	//

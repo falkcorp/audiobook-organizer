@@ -684,6 +684,7 @@ func newSearchCandidate(r metadata.BookMetadata, source string, score float64, b
 		Title:                   r.Title,
 		Author:                  r.Author,
 		Authors:                 r.Authors,
+		AuthorASINs:             r.AuthorASINs,
 		Narrator:                r.Narrator,
 		Series:                  r.Series,
 		SeriesPosition:          r.SeriesPosition,

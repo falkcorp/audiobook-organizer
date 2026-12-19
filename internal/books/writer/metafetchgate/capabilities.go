@@ -70,6 +70,7 @@ var (
 	_ authorcredit.TitleSource       = (*Store)(nil)
 	_ authorcredit.HistorySource     = (*Store)(nil)
 	_ authorcredit.AliasFinder       = (*Store)(nil)
+	_ authorcredit.ASINFinder        = (*Store)(nil)
 	_ authorcredit.AuthorBooksSource = (*Store)(nil)
 	_ authorcredit.TitleCacheKeyer   = (*Store)(nil)
 )
@@ -82,6 +83,16 @@ func (s *Store) FindAuthorByAlias(aliasName string) (*database.Author, error) {
 		return nil, nil
 	}
 	return f.FindAuthorByAlias(aliasName)
+}
+
+// FindAuthorByASIN is the inner store's Audible author ASIN lookup; (nil,
+// nil), a miss, when it has none: the apply then matches the credit by name.
+func (s *Store) FindAuthorByASIN(asin string) (*database.Author, error) {
+	f, ok := database.AsCapability[authorcredit.ASINFinder](s.innerStore)
+	if !ok {
+		return nil, nil
+	}
+	return f.FindAuthorByASIN(asin)
 }
 
 // GetAllSeries is the inner store's series listing; empty when it has none.

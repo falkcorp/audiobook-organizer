@@ -156,6 +156,14 @@ type BookAlternativeTitle struct {
 type Author struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
+	// ASINs are the Audible author ids (contributor ASINs) attached to this
+	// author, sorted. More than one is normal: Audible keeps duplicate author
+	// pages for one person, and a pen name merged into its author keeps its
+	// own page. Written only through AddAuthorASIN, which keeps the
+	// author_asin: index in step; FindAuthorByASIN reads the index, not this
+	// list (an id whose author was merged away resolves to the survivor
+	// through the tombstone, while the survivor's list does not name it).
+	ASINs []string `json:"asins,omitempty"`
 }
 
 // AuthorAlias represents a pen name, handle, or alternative name for an author
