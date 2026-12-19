@@ -88,6 +88,8 @@ var capabilities = []capability{
 
 	{name: "authorcredit alias lookup", class: forwardedRead, has: has[authorcredit.AliasFinder],
 		sinks: []string{"AsCapability[AliasFinder]"}, methods: []string{"FindAuthorByAlias"}},
+	{name: "authorcredit Audible author ASIN lookup", class: forwardedRead, has: has[authorcredit.ASINFinder],
+		sinks: []string{"AsCapability[ASINFinder]"}, methods: []string{"FindAuthorByASIN"}},
 	{name: "authorcredit.TitleSource", class: forwardedRead, has: has[authorcredit.TitleSource],
 		sinks: []string{"AsCapability[TitleSource]"}, methods: []string{"GetAllBooksCore", "GetAllSeries"}},
 	{name: "authorcredit.HistorySource", class: forwardedRead, has: has[authorcredit.HistorySource],
@@ -656,6 +658,10 @@ func (c *capInner) FindAuthorByAlias(n string) (*database.Author, error) {
 	c.rec("FindAuthorByAlias", n)
 	return c.author, c.fail
 }
+func (c *capInner) FindAuthorByASIN(a string) (*database.Author, error) {
+	c.rec("FindAuthorByASIN", a)
+	return c.author, c.fail
+}
 func (c *capInner) GetAllSeries() ([]database.Series, error) {
 	c.rec("GetAllSeries")
 	return c.series, c.fail
@@ -709,6 +715,7 @@ type readCall struct {
 func readCalls() []readCall {
 	return []readCall{
 		{"FindAuthorByAlias", func(g *metafetchgate.Store) (any, error) { return g.FindAuthorByAlias("a1") }, []any{"a1"}, func(c *capInner) any { return c.author }},
+		{"FindAuthorByASIN", func(g *metafetchgate.Store) (any, error) { return g.FindAuthorByASIN("B000APZOQA") }, []any{"B000APZOQA"}, func(c *capInner) any { return c.author }},
 		{"GetAllSeries", func(g *metafetchgate.Store) (any, error) { return g.GetAllSeries() }, nil, func(c *capInner) any { return c.series }},
 		{"GetMetadataChangeHistory", func(g *metafetchgate.Store) (any, error) { return g.GetMetadataChangeHistory("b1", "author", 7) }, []any{"b1", "author", 7}, func(c *capInner) any { return c.hist }},
 		{"GetBooksByAuthorIDWithRoleCore", func(g *metafetchgate.Store) (any, error) { return g.GetBooksByAuthorIDWithRoleCore(42) }, []any{42}, func(c *capInner) any { return c.books }},
@@ -769,6 +776,9 @@ func TestForwardedReadsOverAStoreWithoutTheCapabilityAreAMiss(t *testing.T) {
 	g := gatedOver(t, bareInner{})
 
 	a, err := g.FindAuthorByAlias("x")
+	require.NoError(t, err)
+	require.Nil(t, a)
+	a, err = g.FindAuthorByASIN("B000APZOQA")
 	require.NoError(t, err)
 	require.Nil(t, a)
 	series, err := g.GetAllSeries()

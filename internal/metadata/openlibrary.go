@@ -213,6 +213,11 @@ type BookMetadata struct {
 	// more names the apply credits each one on its own rather than
 	// re-splitting Author. Empty for providers that only return a string.
 	Authors []string
+
+	// AuthorASINs maps an entry of Authors to the Audible author id (contributor
+	// ASIN) the provider gave for that person (AuthorASINsByName). An entry
+	// without one is absent. The apply matches an author by it before any name.
+	AuthorASINs map[string]string
 }
 
 // unambiguousValue returns the single distinct (case-insensitive) value in

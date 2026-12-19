@@ -264,6 +264,11 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	if authors, _ := PartitionCredits(authorNames); len(authors) > 0 {
 		meta.Authors = authors
 		meta.Author = strings.Join(authors, ", ")
+		credits := make([]Contributor, 0, len(p.Authors))
+		for _, a := range p.Authors {
+			credits = append(credits, Contributor{Name: a.Name, ASIN: a.ASIN})
+		}
+		meta.AuthorASINs = AuthorASINsByName(credits)
 	}
 
 	// Narrators

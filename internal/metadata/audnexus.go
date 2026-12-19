@@ -311,6 +311,11 @@ func (c *AudnexusClient) bookToMetadata(book *audnexusBook) *BookMetadata {
 	if authors, _ := PartitionCredits(authorNames); len(authors) > 0 {
 		meta.Authors = authors
 		meta.Author = strings.Join(authors, ", ")
+		credits := make([]Contributor, 0, len(book.Authors))
+		for _, a := range book.Authors {
+			credits = append(credits, Contributor{Name: a.Name, ASIN: a.ASIN})
+		}
+		meta.AuthorASINs = AuthorASINsByName(credits)
 	}
 
 	// Narrators

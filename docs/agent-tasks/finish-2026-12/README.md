@@ -51,3 +51,4 @@ edit. If something a task asks for already exists on `main`, check the task off 
 | [TASK-08h](TASK-08h-rows-by-subject.md) Rows-by-subject index (only if 08a says the scan is slow) | Opus | 08d, 08a | 08e-08g |
 | [TASK-08i](TASK-08i-retire-side-record-families.md) Convert and retire the families (store level) | Opus | 08c-08g deployed | none |
 | [TASK-08j](TASK-08j-side-records-rehearsal.md) Prod-copy rehearsal, then release | Claude | 08i | none |
+| [TASK-09](TASK-09-author-asin-backfill.md) Backfill Audible author ids onto authors | Sonnet | none | all but other author-repair kinds |

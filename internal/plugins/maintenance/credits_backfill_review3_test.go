@@ -5,6 +5,7 @@ package maintenance
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -429,7 +430,7 @@ func TestCreditsBackfill_SnapshotWithoutAResolvableIDIsComparedByName(t *testing
 		if len(st.Authors) != 0 {
 			t.Errorf("%s was written: join %v", id, cbAuthorIDs(st.Authors))
 		}
-		if st.Author == nil || *st.Author != want {
+		if st.Author == nil || !reflect.DeepEqual(*st.Author, want) {
 			t.Errorf("%s snapshot = %+v, want it left as %+v", id, st.Author, want)
 		}
 	}

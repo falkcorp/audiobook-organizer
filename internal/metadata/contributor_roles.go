@@ -108,3 +108,43 @@ func PartitionCredits(credits []string) (authors, narrators []string) {
 	}
 	return authors, narrators
 }
+
+// Contributor is one provider credit: the name as the provider wrote it (role
+// suffix included) and the provider's contributor id (Audible's author ASIN),
+// empty when the provider gave none.
+type Contributor struct {
+	Name string
+	ASIN string
+}
+
+// AuthorASINsByName maps each author credit's bare name, as PartitionCredits
+// returns it, to its contributor ASIN (upper-cased). A credit with no ASIN, or
+// not in the author role, is left out; so is a name that two credits give
+// different ASINs (which one is this book's is not known). nil when none.
+func AuthorASINsByName(credits []Contributor) map[string]string {
+	var out map[string]string
+	conflict := map[string]bool{}
+	for _, c := range credits {
+		asin := strings.ToUpper(strings.TrimSpace(c.ASIN))
+		if asin == "" {
+			continue
+		}
+		name, role := ClassifyContributor(c.Name)
+		if name == "" || role != RoleAuthor || conflict[name] {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		if prev, ok := out[name]; ok && prev != asin {
+			delete(out, name)
+			conflict[name] = true
+			continue
+		}
+		out[name] = asin
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}

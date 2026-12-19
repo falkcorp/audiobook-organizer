@@ -51,6 +51,7 @@ func StripLockedFields(meta metadata.BookMetadata, locked map[string]bool) (meta
 			if meta.Author != "" {
 				meta.Author = ""
 				meta.Authors = nil
+				meta.AuthorASINs = nil
 				skip(f.Key)
 			}
 		case database.FieldKeySeriesName:

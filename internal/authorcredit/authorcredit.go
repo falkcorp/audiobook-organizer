@@ -607,6 +607,32 @@ type AliasFinder interface {
 	FindAuthorByAlias(aliasName string) (*database.Author, error)
 }
 
+// ASINFinder is the optional lookup of an author by Audible author ASIN.
+// Exported so a decorator can assert at compile time that it still offers it.
+type ASINFinder interface {
+	FindAuthorByASIN(asin string) (*database.Author, error)
+}
+
+// FindByASIN returns the author an Audible author ASIN belongs to, through the
+// store's optional ASIN lookup (nil when the store has none, the ASIN is
+// empty, or no author holds it). A provider credit that carries an ASIN is
+// matched by it before any name or alias: the ASIN names one Audible person,
+// a name can name two.
+func FindByASIN(store any, asin string) (*database.Author, error) {
+	if strings.TrimSpace(asin) == "" {
+		return nil, nil
+	}
+	f, ok := database.AsCapability[ASINFinder](store)
+	if !ok {
+		return nil, nil
+	}
+	a, err := f.FindAuthorByASIN(asin)
+	if err != nil {
+		return nil, fmt.Errorf("look up author asin %q: %w", asin, err)
+	}
+	return a, nil
+}
+
 // lookupExisting returns the existing author a part names: by name (the
 // store's lookup ignores case and spacing), else by alias when the store has
 // aliases; nil when there is none.
