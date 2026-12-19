@@ -29,10 +29,11 @@ task with the shared start block in [`../finish-2026-12/README.md`](../finish-20
 | Task | Model | Depends on | Can run beside |
 | --- | --- | --- | --- |
 | [TASK-01](TASK-01-clone-itunes-only-books.md) Clone iTunes-only books into the library on prod, then a disk census | Claude | #5455 deployed | all |
+| [TASK-01b](TASK-01b-clone-remaining-itunes-only-books.md) Extend the clone op to the ~1,136 iTunes-only books it skips | Opus | none | 02a-02d |
 | [TASK-02a](TASK-02a-retire-itunes-kinds-and-routes.md) Remove the iTunes features in Go: kinds, routes, importer, ITL code | Opus | none | 02b |
 | [TASK-02b](TASK-02b-remove-itunes-web-ui.md) Remove the iTunes settings pages and UI bits | Sonnet | none | 02a |
 | [TASK-02c](TASK-02c-retire-itunes-config.md) Retire the `itunes.*` config keys | Opus | 02a merged | 02b |
 | [TASK-02d](TASK-02d-remove-itunes-tools-and-tests.md) Remove `cmd/itl-*`, `tools/cmd/itunes-group-preview`, iTunes e2e specs and testdata | Haiku | 02a, 02b merged | none |
-| [TASK-03](TASK-03-lift-itunes-guards.md) Lift every iTunes guard | Opus | TASK-01 census = 0 at risk | none |
+| [TASK-03](TASK-03-lift-itunes-guards.md) Lift every iTunes guard | Opus | TASK-01b applied, census = 0 at risk | none |
 | [TASK-04](TASK-04-drop-itunes-data.md) Drop iTunes fields, indexes, keyspaces and the clone op (store level) | Opus | TASK-03 deployed, owner OK | none |
 | TASK-05 Prod-copy rehearsal of TASK-04, then release | Claude | TASK-04 | none |
