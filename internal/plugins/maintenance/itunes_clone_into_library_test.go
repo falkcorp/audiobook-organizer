@@ -449,6 +449,24 @@ func TestITunesClone_SkipsBookAlreadyInLibrary(t *testing.T) {
 	}
 }
 
+// A "library copy" in another group whose row is not flagged Missing but whose
+// file is gone from disk is no copy: the iTunes file is the only real one, so
+// the group is cloned, not skipped as already_in_library (2026-12-12 survey:
+// 67 of 300 sampled library twins of iTunes books were absent on disk).
+func TestITunesClone_GhostLibraryCopyDoesNotBlockTheClone(t *testing.T) {
+	f := newICFixture(t)
+	a7 := 7
+	ghost := filepath.Join(f.root, "Elsewhere", "Chaos Vector.m4b")
+	f.bookBy(t, "S", "vg-s", "Chaos Vector", &a7, "", []string{f.itunes("Chaos Vector.m4b")})
+	f.bookBy(t, "L", "vg-l", "Chaos Vector", &a7, "", []string{ghost})
+	require.NoError(t, os.Remove(ghost))
+
+	rep := f.run(t, icParams{Apply: true, GroupIDs: []string{"vg-s"}})
+	g := icGroup(t, rep, "vg-s")
+	require.Equal(t, icOutcomeApplied, g.Outcome, g.Reason+g.Error)
+	require.Empty(t, g.LibraryCopies)
+}
+
 // A held group whose primary's files are gone and whose iTunes source is NOT
 // the primary: the clone must still be crowned (ABS lists only a primary),
 // and rollback must give the old primary its flag back.
