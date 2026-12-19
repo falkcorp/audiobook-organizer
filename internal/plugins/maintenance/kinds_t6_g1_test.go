@@ -366,16 +366,17 @@ func t6AllNativeKinds(t *testing.T) []tasks.Definition {
 	g4, err := t6g4Kinds(g4deps, nil)
 	require.NoError(t, err)
 	groups := map[string][]tasks.Definition{
-		"g1": p.t6g1Kinds(fakeT6G1Deps(t), nil),
-		"g2": p.t6g2Kinds(newT6G2Fakes(t).deps(), nil),
-		"g3": p.t6g3Kinds(fakeT6G3Deps(t), nil),
-		"g4": g4,
-		"g5": p.t6g5Kinds(fakeT6G5Deps(t), nil),
-		"g6": p.t6g6Kinds(fakeT6G6Deps(t), nil),
-		"g7": p.t6g7Kinds(fakeT6G7Deps(t), nil),
+		"native": {authorASINBackfillNative(nil, nil, nil)},
+		"g1":     p.t6g1Kinds(fakeT6G1Deps(t), nil),
+		"g2":     p.t6g2Kinds(newT6G2Fakes(t).deps(), nil),
+		"g3":     p.t6g3Kinds(fakeT6G3Deps(t), nil),
+		"g4":     g4,
+		"g5":     p.t6g5Kinds(fakeT6G5Deps(t), nil),
+		"g6":     p.t6g6Kinds(fakeT6G6Deps(t), nil),
+		"g7":     p.t6g7Kinds(fakeT6G7Deps(t), nil),
 	}
 	seen := map[tasks.Kind]string{}
-	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7"} {
+	for _, name := range []string{"g1", "g2", "g3", "g4", "g5", "g6", "g7", "native"} {
 		require.NotEmpty(t, groups[name], "group %s lists no native kind", name)
 		for _, d := range groups[name] {
 			if prev, dup := seen[d.Kind()]; dup {

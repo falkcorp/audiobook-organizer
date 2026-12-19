@@ -192,6 +192,7 @@ func Table() map[string][]ops.Resource {
 		"CreateNarrator":   {ops.ResBooks},
 		"DeleteNarrator":   {ops.ResBooks},
 		"SetBookNarrators": {ops.ResBooks},
+		"AddAuthorASIN":    {ops.ResAuthors}, // author row and author_asin reverse index
 		"CreateAuthor":     {ops.ResAuthors},
 		// CreateSeries writes series:<id> and its series:name: index row in one batch
 		// (and the in-memory series index); it takes no book lock and writes no book.

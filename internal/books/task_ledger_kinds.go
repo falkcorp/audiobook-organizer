@@ -97,6 +97,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.library.write-back-pending",
 	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
+	"books.maintenance.author-asin-backfill",
 	"books.maintenance.author-books-legacy-retire",
 	"books.maintenance.author-conjunction-repair",
 	"books.maintenance.author-duplicate-merge",

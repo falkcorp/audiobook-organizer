@@ -37,6 +37,7 @@ var rowsPinned = map[string]string{
 	"CollapseHealDuplicates":              "books external_ids indexes metadata_cache operations sync_identity user_state",
 	"CompactActivityEntries":              "activity",
 	"CopyBookmarkIfAbsent":                "user_state",
+	"AddAuthorASIN":                       "authors",
 	"CreateAuthor":                        "authors",
 	"CreateBook":                          "books indexes authors",
 	"CreateBookFile":                      "book_files books indexes metadata_cache",
