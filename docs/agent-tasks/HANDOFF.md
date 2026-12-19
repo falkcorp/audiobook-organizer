@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-18 (rows 1-6e and 9-13 done;
+Last refreshed 2026-12-19 (prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -166,14 +166,14 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
 | 14 | [x] ASIN backfill after an apply is refused by core's permission check (new held kind `books.metafetch.asin-backfill-books`) | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
-| 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Wait for its Part A (owner or Claude fills in the errors) |
+| 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Part A done 2026-12-19: all 10 were retired books; see the file |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | **Claude** (needs the production journal). Code fixes merged in #5432; still open: classify R4 boot warnings from the original log samples | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
-| 8 | **Claude** (needs the production journal). Code fixes merged in #5433; still open: confirm the production path and caller | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
+| 7 | **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). Left: why 74 owner-reviewed picks on v0.235.15 are still refused as identity_stale after `80f209b52`. The author-index credits backfill is the owner's call (see below) | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 8 | **Sonnet.** Prod check done 2026-12-19 ("Production findings" in the file): ~20k stale `needs_rescan` book folders per daily scan, now also ERROR in `fast_scan.go`. Do steps 1-3 of that section | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
 | 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
 | 9 | [x] Scanner log noise | [prod-log-fixes-2026-12/TASK-05](prod-log-fixes-2026-12/TASK-05-scanner-log-noise.md) |
@@ -188,16 +188,17 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | --- | --- | --- |
 | 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
 | 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written and approved by the owner 2026-12-19 (D1-D3 yes); 18a-18j are unblocked: [plan](../plans/2026-12-side-records-to-core.md) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
-| 18a | **Claude** (prod copy, read-only). Census of side records | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
+| 18a | [x] **Claude** (prod copy, read-only). Census of side records: [plan, "Census (TASK-08a)"](../plans/2026-12-side-records-to-core.md). Found 4.06 GB of `head-v1-result:` checkpoints no code reads, and 18k | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
 | 18b | **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
 | 18c | **Sonnet.** Review decisions in their own books family | [finish-2026-12/TASK-08c](finish-2026-12/TASK-08c-review-decisions-family.md) |
 | 18d | **Sonnet.** Per-book results as core run rows (after 18b, 18c) | [finish-2026-12/TASK-08d](finish-2026-12/TASK-08d-results-on-core-rows.md) |
 | 18e | **Sonnet.** Job state as named core checkpoints (after 18b) | [finish-2026-12/TASK-08e](finish-2026-12/TASK-08e-state-on-core-checkpoints.md) |
 | 18f | **Sonnet.** Summaries become the run Result | [finish-2026-12/TASK-08f](finish-2026-12/TASK-08f-summaries-as-run-result.md) |
 | 18g | **Haiku.** Metadata-upgrade cursor on its own key | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
-| 18h | **Opus.** Rows-by-subject index, only if 18a measures the scan over 2 s | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
+| 18h | **Opus.** Rows-by-subject index: needed per 18a's census (item 4) if v1 results are to count | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
 | 18i | **Opus.** Convert and retire the families; raises the store level (after 18c-18g deploy) | [finish-2026-12/TASK-08i](finish-2026-12/TASK-08i-retire-side-record-families.md) |
 | 18j | **Claude.** Prod-copy rehearsal of 18i, then release | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
+| 18k | **Opus.** Bug: `metabatch.CandidateFetchOps` lists runs only from the books `opv2:` families, which are empty since M4, so `OnlyUnmatched`, Resume Review and the active-fetch guard see no fetch runs on prod. Make it read core runs (do before or with 18d) | [plan, "Census (TASK-08a)" item 4](../plans/2026-12-side-records-to-core.md) |
 
 ### P4: smaller follow-ups
 
@@ -234,6 +235,7 @@ plan, and say so in the PR.
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
 | Approve [the plugin SDK retirement plan](../plans/2026-12-plugin-sdk-retirement.md) (`SDK-RETIREMENT`) | owner approval |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
+| Run `maintenance.credits-backfill` on prod (~16.7k books whose AuthorID has no credit row keep the author-books index untrusted on every boot; [TASK-06 step 4 findings](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md)) | owner decision; Claude runs it |
 | `TODO-START-PRECONDITION-UNUSED`, `TODO-R3-HEALTH-ALIAS` (TODO.md inbox) | owner decision; the alias removal also needs a production log check (Claude) |
 | Reflink-preserving source plan (owner's branch, kept out of this repo) | owner approval |
 | Two pre-rewrite patches (a live-logging sink, offline-restore hooks) kept outside this repo | owner or Claude decides if still wanted; if so, Claude writes a task with the patch attached |
