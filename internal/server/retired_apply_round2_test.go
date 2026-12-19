@@ -271,3 +271,19 @@ func opResultRows(t *testing.T, cr CandidateResult) map[string]database.Operatio
 	require.NoError(t, err)
 	return map[string]database.OperationResult{"b1": {BookID: "b1", ResultJSON: string(blob), Status: "matched"}}
 }
+
+func TestBatchApplyReviewedRetiredBeforeSave(t *testing.T) {
+	for _, shape := range retiredShapes {
+		for _, planned := range []retiredShape{liveShape, shape} {
+			t.Run(shape.name+"/"+planned.name, func(t *testing.T) {
+				raw, cand := retiredCandidateRows(t)
+				store, updated := retiredStore(shape)
+				svc := realApplySvc{fakeApplySvc: &fakeApplySvc{candidates: raw}, real: metafetch.NewService(store)}
+				out := applyCachedCandidateForBookPhased(context.Background(), svc, retiredBooks(planned), "b1", true, nil, metafetch.NewApplyPhaseTimings(), nil, rowPin(cand), "", &batchWrites{})
+				require.Equal(t, applySkipBookRetired, out.Reason)
+				require.ErrorIs(t, out.Err, metafetch.ErrBookRetired)
+				require.Nil(t, *updated)
+			})
+		}
+	}
+}

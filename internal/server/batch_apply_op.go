@@ -10,10 +10,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -457,8 +460,34 @@ type batchApplyWriter interface {
 	OpenBatchApply(ctx context.Context) (batchApplyRun, error)
 }
 
+type batchApplyResult struct {
+	WriteBackFailures map[string]int `json:"write_back_failures"`
+}
+
+func writeBackCause(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, fs.ErrNotExist):
+		return "missing_file"
+	case errors.Is(err, fs.ErrPermission):
+		return "permission_denied"
+	case errors.Is(err, tagger.ErrProtectedListNotLoaded):
+		return "protected_paths_unavailable"
+	case errors.Is(err, fs.ErrExist):
+		return "destination_exists"
+	case err != nil && strings.Contains(err.Error(), "write tags for book"):
+		return "tag_write"
+	default:
+		return "other"
+	}
+}
+
 // batchApplyEnv is what the shared core takes from its shell (rules R2, R10).
 type batchApplyEnv struct {
+	Result *batchApplyResult
 	t7Env
 	Writer    batchApplyWriter
 	StandDown t7StandDown
@@ -550,8 +579,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// (applySkipAlreadyApplied).
 	var alreadyApplied atomic.Int64
 	// retired counts books left alone because they are retired (in
-	// the trash, or merged into another book) and the owner did not
-	// approve them on their own review row (applySkipBookRetired).
+	// the trash, or merged into another book) including owner-reviewed rows (applySkipBookRetired).
 	var retired atomic.Int64
 	// refusalSkipped counts books left out WITHOUT being evaluated because
 	// an earlier run refused them for a structural reason and nothing the
@@ -566,6 +594,25 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// change history (the only record of the override).
 	var historyFailed atomic.Int64
 	var written atomic.Int64
+
+	var causeMu sync.Mutex
+	causes := make(map[string]int)
+	if env.Result != nil {
+		env.Result.WriteBackFailures = causes
+	}
+	recordFailure := func(id string, err error) bool {
+		if errors.Is(err, metafetch.ErrBookRetired) {
+			retired.Add(1)
+			env.Log(slog.LevelInfo, "file write skipped: book is retired", slog.String("book_id", logger.SanitizeLogValue(id)))
+			return false
+		}
+		cause := writeBackCause(err)
+		causeMu.Lock()
+		causes[cause]++
+		causeMu.Unlock()
+		writeFailed.Add(1)
+		return true
+	}
 	batch := &batchWrites{owed: slices.Clone(p.WriteBackOwed), targets: maps.Clone(p.Targets), finished: map[string]bool{}}
 	if batch.targets == nil {
 		batch.targets = map[string]string{}
@@ -694,7 +741,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 				// Applied before; nobody asked to re-apply it.
 				alreadyApplied.Add(1)
 			case applySkipBookRetired:
-				// Trashed or merged away; nobody confirmed this book.
+				// Trashed or merged away, including after review.
 				retired.Add(1)
 			}
 			notApplied.Add(1)
@@ -745,7 +792,9 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			// applied: the database change is real and durable. Reporting
 			// it as unapplied would send someone re-applying work that
 			// succeeded.
-			writeFailed.Add(1)
+			if !recordFailure(id, out.WriteBackErr) {
+				return nil
+			}
 			env.Log(slog.LevelWarn, fmt.Sprintf("write-back failed: %s — applied to database but writing the files failed: %s",
 				batchApplyBookLabel(id, out), logger.SanitizeLogValue(errText(out.WriteBackErr))),
 				slog.String("book_id", logger.SanitizeLogValue(id)))
@@ -856,7 +905,10 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			}
 			defer release()
 			if err := run.WriteFiles(item, id, func() error { return hold.Check(item) }, pt); err != nil {
-				writeFailed.Add(1)
+				if !recordFailure(id, err) {
+					batch.done(id)
+					return nil
+				}
 				env.Log(slog.LevelWarn, "file write failed", slog.String("book_id", id), slog.String("error", err.Error()))
 			} else {
 				written.Add(1)
@@ -1026,36 +1078,38 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 	t7GuardFileMoves(&c.Perms, kind)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7ApplyPathWrites()
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, batchApplyResult]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (batchApplyResult, error) {
 			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
+				return batchApplyResult{}, err
 			}
 			p, err := t7DecodeNative[batchApplyOpParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return batchApplyResult{}, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
-				return struct{}{}, err
+				return batchApplyResult{}, err
 			}
 			var ck batchApplyOpParams
 			if ok, rerr := rc.Restore(&ck); rerr != nil {
-				return struct{}{}, fmt.Errorf("batch-apply-cached: restore checkpoint: %w", rerr)
+				return batchApplyResult{}, fmt.Errorf("batch-apply-cached: restore checkpoint: %w", rerr)
 			} else if ok {
 				p = batchApplyOverlay(p, ck)
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return batchApplyResult{}, err
 			}
 			env := t7NativeEnv(rc)
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "HEAD's file-write worker count (metadata_scoring.write_back_workers, capped): disk and TagLib bound"))
-			return struct{}{}, batchApplyCore(rc.Context(), p, batchApplyEnv{
-				t7Env:     env,
+			var result batchApplyResult
+			err = batchApplyCore(rc.Context(), p, batchApplyEnv{
+				Result: &result, t7Env: env,
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
 			})
+			return result, err
 		},
 	})
 }
