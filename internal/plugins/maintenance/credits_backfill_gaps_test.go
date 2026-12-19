@@ -51,7 +51,7 @@ var cbDispositions = []string{
 	cbAuthorFillFromAuthorID, cbNarratorFillFromColumn, cbNarratorFillFromNarratorsJSON,
 	cbCanceledNotWritten, cbLimitReached, cbNarratorWaitingOnCreator,
 	cbNarratorNewFromSplit, cbReadError, cbChangedSincePlan, cbWriteFailed,
-	cbHeldOwnerManual, cbHeldITunes, cbHeldUserLocked, cbHeldNarratorLocked,
+	cbHeldOwnerManual, cbHeldUserLocked, cbHeldNarratorLocked,
 }
 
 // cbAssertOneDisposition fails unless every id is in exactly one disposition

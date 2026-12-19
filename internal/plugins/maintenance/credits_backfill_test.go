@@ -588,34 +588,38 @@ func TestCreditsBackfill_PlanReviewsTombstonedIDs(t *testing.T) {
 	}
 }
 
-func TestCreditsBackfill_ITunesHeldUnlessAllowed(t *testing.T) {
+// A file under books/itunes/** is not hands-off (owner, 2026-12-19): the book
+// is written like any other, with no opt-in, and the retired "itunes" allow key
+// is still accepted (a run saved with it resumes) and changes nothing. A Doctor
+// Who / Big Finish / Torchwood file under books/itunes/** stays held: the old
+// guard returned at the iTunes check and never reached that path rule.
+func TestCreditsBackfill_ITunesBooksWrittenLikeAnyOther(t *testing.T) {
 	f := newCBFixture(t)
 	bruce := f.author("Bruce Wayne")
 	f.book("cbi-01", "Hush", func(b *database.Book) {
 		b.AuthorID = new(bruce)
 		b.FilePath = "/lib/Gotham/books/itunes/Hush/Hush.m4b"
 	}, nil, nil)
+	f.book("cbi-02", "The Dark Knight", func(b *database.Book) {
+		b.AuthorID = new(bruce)
+		b.FilePath = "/lib/Gotham/books/itunes/Doctor Who/The Dark Knight.m4b"
+	}, nil, nil)
 
-	res, err := f.run(creditsBackfillParams{Apply: true}, 2)
+	res, err := f.run(creditsBackfillParams{Apply: true, Allow: []string{cbAllowITunesRetired}}, 2)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if st := f.state("cbi-01"); len(st.Authors) != 0 {
-		t.Fatalf("iTunes book written without the opt-in: %+v", st.Authors)
-	}
-	if got := cbClassIDs(res, cbHeldITunes); !slices.Equal(got, []string{"cbi-01"}) {
-		t.Fatalf("%s = %v", cbHeldITunes, got)
-	}
-
-	res, err = f.run(creditsBackfillParams{Apply: true, Allow: []string{cbAllowITunes}}, 2)
-	if err != nil {
-		t.Fatalf("run with allow: %v", err)
-	}
 	if st := f.state("cbi-01"); !slices.Equal(cbAuthorIDs(st.Authors), []int{bruce}) {
-		t.Fatalf("iTunes book with allow = %+v", st.Authors)
+		t.Fatalf("iTunes book = %+v, want credited", st.Authors)
 	}
-	if got := cbClassIDs(res, cbITunesDatabaseOnly); !slices.Equal(got, []string{"cbi-01"}) {
-		t.Fatalf("%s = %v", cbITunesDatabaseOnly, got)
+	if got := cbClassIDs(res, cbAuthorFillFromAuthorID); !slices.Equal(got, []string{"cbi-01"}) {
+		t.Fatalf("%s = %v", cbAuthorFillFromAuthorID, got)
+	}
+	if st := f.state("cbi-02"); len(st.Authors) != 0 {
+		t.Fatalf("Doctor Who book under books/itunes written: %+v", st.Authors)
+	}
+	if got := cbClassIDs(res, cbHeldOwnerManual); !slices.Equal(got, []string{"cbi-02"}) {
+		t.Fatalf("%s = %v", cbHeldOwnerManual, got)
 	}
 }
 
@@ -1044,7 +1048,7 @@ func TestCreditsBackfill_ClassKeysAreUnique(t *testing.T) {
 	}
 	sort.Strings(keys)
 	for _, k := range creditsBackfillAllowKeys {
-		if k != cbAllowITunes && !seen[k] {
+		if k != cbAllowITunesRetired && !seen[k] {
 			t.Fatalf("allow key %s has no class", k)
 		}
 	}
@@ -1107,11 +1111,11 @@ func TestCreditsBackfill_CensusResidualIsHeldAndReviewBooks(t *testing.T) {
 	if got := censusClassIDs(census, ccNarratorColumnDiffers); len(got) != 0 {
 		t.Fatalf("%s after apply = %v: a written book must plan clean (the fold-linked narrator's column follows the record)", ccNarratorColumnDiffers, got)
 	}
-	if got := censusClassIDs(census, ccAuthorIDJoinEmpty); !slices.Equal(got, []string{"cbz-itunes", "cbz-manual"}) {
-		t.Fatalf("%s after apply = %v, want the iTunes and owner-manual books held", ccAuthorIDJoinEmpty, got)
+	if got := censusClassIDs(census, ccAuthorIDJoinEmpty); !slices.Equal(got, []string{"cbz-manual"}) {
+		t.Fatalf("%s after apply = %v, want only the owner-manual book held (iTunes books are written)", ccAuthorIDJoinEmpty, got)
 	}
 
-	if _, err := f.run(creditsBackfillParams{Apply: true, Allow: []string{cbAllowNewFromSplit, cbAllowITunes}}, 2); err != nil {
+	if _, err := f.run(creditsBackfillParams{Apply: true, Allow: []string{cbAllowNewFromSplit}}, 2); err != nil {
 		t.Fatalf("apply with allow: %v", err)
 	}
 	census, err = runCreditCensusScan(context.Background(), f.s, &fakeReporter{}, 2)
