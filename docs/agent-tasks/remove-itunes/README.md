@@ -16,7 +16,7 @@ task with the shared start block in [`../finish-2026-12/README.md`](../finish-20
 - **Don't touch** `internal/plugins/maintenance/itunes_clone_into_library.go`,
   `internal/maintenance/jobs/relink_missing_to_itunes.go`, `BookFile.ITunesPath`,
   `BookFile.ITunesPersistentID`, `Book.ITunesPersistentID` or the `book_file_pid:` index
-  before TASK-04. Phase 1 needs them.
+  at all. The stored data stays (owner, 2026-12-19); only TASK-04 may stop code reading it.
 - **Don't lift a guard** (anything that skips or holds a book because it is an iTunes book)
   outside TASK-03.
 - A removed task kind is retired through `internal/books/kindrename` (`books.retired.<id>`),
@@ -35,5 +35,4 @@ task with the shared start block in [`../finish-2026-12/README.md`](../finish-20
 | [TASK-02c](TASK-02c-retire-itunes-config.md) Retire the `itunes.*` config keys | Opus | 02a merged | 02b |
 | [TASK-02d](TASK-02d-remove-itunes-tools-and-tests.md) Remove `cmd/itl-*`, `tools/cmd/itunes-group-preview`, iTunes e2e specs and testdata | Haiku | 02a, 02b merged | none |
 | [TASK-03](TASK-03-lift-itunes-guards.md) Lift every iTunes guard | Opus | TASK-01b applied, census = 0 at risk | none |
-| [TASK-04](TASK-04-drop-itunes-data.md) Drop iTunes fields, indexes, keyspaces and the clone op (store level) | Opus | TASK-03 deployed, owner OK | none |
-| TASK-05 Prod-copy rehearsal of TASK-04, then release | Claude | TASK-04 | none |
+| [TASK-04](TASK-04-drop-itunes-data.md) Last iTunes code cleanup; stored iTunes data is kept | Opus | TASK-03 deployed | none |

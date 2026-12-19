@@ -184,7 +184,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19c | Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
 | 19d | Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
 | 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |
-| 19f | Drop iTunes fields, indexes, keyspaces (store level; leave unmerged) | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys and the owner's OK |
+| 19f | Last iTunes code cleanup; stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
