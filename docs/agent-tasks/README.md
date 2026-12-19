@@ -107,6 +107,102 @@ See [`ORCHESTRATION.md`](ORCHESTRATION.md) and run [`run-sweep.sh`](run-sweep.sh
 It creates one git worktree per task and emits a ready-to-paste prompt file for
 each, so you can fan several agents out at once without them colliding.
 
+## Claude drives Codex CLI (no hand-off)
+
+Piloted 2026-12-19 on [TASK-09](finish-2026-12/TASK-09-author-asin-backfill.md)
+(codex-cli 0.179.0, signed in with ChatGPT). Claude starts Codex non-interactively,
+watches its JSON event stream, reviews the diff, sends fixes back on the same Codex
+thread, then opens and merges the PR. Nobody pastes a task file anywhere.
+
+### Commands
+
+```bash
+REPO=/path/to/audiobook-organizer
+TOPIC=author-asin-backfill            # the task's Topic
+TASK=docs/agent-tasks/finish-2026-12/TASK-09-author-asin-backfill.md
+RUN=~/ai/codex-runs/$TOPIC-$(date +%Y%m%d-%H%M); mkdir -p "$RUN"
+
+# 1. Clean worktree off main (the task's shared start block, done for Codex).
+git -C "$REPO" fetch origin
+git -C "$REPO" worktree add "$REPO/.worktrees/$TOPIC" -b agent/$TOPIC origin/main
+W="$REPO/.worktrees/$TOPIC"
+
+# 2. Prompt = a short rules preamble + the task file.
+#    codex/preamble.md: work only in this worktree, skip the start block, no push/PR/prod,
+#    no `go work init`, ONE local commit when tests pass, final message lists
+#    files, tests run and any deviation.
+{ cat "$W/docs/agent-tasks/codex/preamble.md"; cat "$W/$TASK"; } > "$RUN/prompt.md"
+
+# 3. Run in the background. `- < prompt.md` feeds the prompt on stdin AND closes it.
+cd "$W" && nohup codex exec -C "$W" -s workspace-write \
+  --add-dir "$(go env GOCACHE)" --add-dir "$(go env GOMODCACHE)" \
+  -c model_reasoning_effort=medium \
+  --json -o "$RUN/last-message.md" - < "$RUN/prompt.md" \
+  > "$RUN/events.jsonl" 2> "$RUN/stderr.log" & echo $! > "$RUN/pid"
+
+# 4. Watch: one line per command / message / file change, plus token totals.
+python3 "$W/docs/agent-tasks/codex/summarize.py" "$RUN/events.jsonl" 15
+kill -0 "$(cat "$RUN/pid")" && echo RUNNING      # kill it if it stalls or wanders
+
+# 5. Review, then send fixes back on the same thread (keeps all its context).
+TID=$(head -1 "$RUN/events.jsonl" | python3 -c 'import json,sys;print(json.load(sys.stdin)["thread_id"])')
+codex exec resume "$TID" --json -o "$RUN/last-message-2.md" - < "$RUN/followup.md" \
+  > "$RUN/events-2.jsonl"
+```
+
+[`codex/summarize.py`](codex/summarize.py) reads `item.completed` events (`command_execution` with its exit code,
+`agent_message`, `file_change`) and sums `turn.completed` usage. Then Claude re-runs
+build, vet and the tests itself, pushes, and opens the PR. Codex never pushes.
+
+### Pitfalls
+
+- **stdin.** `codex exec "prompt"` with stdin left open prints "Reading additional input
+  from stdin" and waits. Pass the prompt as `-` with `< file`, or redirect `</dev/null`.
+- **Go caches are outside the worktree.** `workspace-write` only lets Codex write in the
+  worktree, so add `--add-dir` for `GOCACHE` and `GOMODCACHE` or builds fail. Codex also
+  sets `GOPROXY=off` itself, so a missing module fails fast instead of hanging.
+- **Loopback is sandboxed.** Tests that open local listeners fail under `workspace-write`.
+  Codex re-ran them outside the sandbox. That goes through `approval_policy` in
+  `~/.codex/config.toml`: `on-request` with `approvals_reviewer = "auto_review"` means an
+  AI reviewer, not a person, approves the escalation, and the `--json` stream does not
+  show it. Pass `-c approval_policy=never` if no command should leave the sandbox (then
+  expect loopback tests to fail and say so).
+- **`make ci` needs web deps** (`make web-deps`, network). Codex skips it. Run it yourself
+  before merging if the change touches anything CI-only.
+- **Duplicate runs.** The ChatGPT Codex app may already be working the same HANDOFF row
+  in `~/.codex/worktrees/<row>/`. Check `git worktree list` and
+  `~/.codex/sessions/**/rollout-*.jsonl` (recent `cwd`) before starting.
+- **Scratch files.** Codex writes its test output to dotfiles in the worktree
+  (`.asin-tests` and similar) and cleaned them up before committing this time. Check
+  `git status` before pushing.
+- **Commit trailer.** Codex's commit has no `Co-Authored-By` line. Add one on review if
+  you want it.
+- **`exec resume` takes no `-s`/`--add-dir`.** It reuses the thread's settings.
+
+### Cost (TASK-09, Sonnet-sized)
+
+| Step | Wall time | Input tokens (cached) | Output tokens |
+| --- | --- | --- | --- |
+| Smoke test (read-only, one command) | 10 s | 43k (33k) | 98 |
+| TASK-09 implementation, 59 commands | 29 min | 6.40M (6.31M) | 13.4k |
+| Review follow-up via `resume` (2 fixes) | 101 s | 7.06M (6.96M) | 15.1k |
+
+Most of the 29 minutes was the `internal/books` test suite (about 10 minutes a run, and
+it ran it three times). Claude's own time was the review: reading about 400 lines of
+diff and writing one follow-up.
+
+### What review caught
+
+Codex's first commit built, vetted and passed its tests. Review still found two real
+gaps, both fixed through `resume`:
+
+- `NotWhile` was missing `books.ai.author-scan-apply`, which also merges authors.
+- Live mode checkpointed every 250 ASINs, so a crash could drop writes from the
+  `written` audit on resume. It now checkpoints after every write.
+
+Treat Codex output like any outside contributor's PR: read the whole diff, check each
+"must not" in the task, and re-run the tests yourself.
+
 ## Generic subagent roster (portable — no project-specific agent names)
 
 Every task names a **recommended subagent by capability**, so it works with any
