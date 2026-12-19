@@ -125,11 +125,11 @@ func TestCreditsBackfill_StoredResultSizeDoesNotGrowWithTheIDLists(t *testing.T)
 		ids[i] = fmt.Sprintf("01J0000000000000000%07d", i)
 	}
 	res := &creditsBackfillResult{
-		Counts: map[string]int{cbNarratorFillFromColumn: n, cbHeldITunes: 3},
+		Counts: map[string]int{cbNarratorFillFromColumn: n, cbHeldOwnerManual: 3},
 		Classes: []cbClass{
 			{Key: cbNarratorFillFromColumn, Kind: cbKindWrite, Definition: "d", Count: n, BookIDs: ids,
 				Samples: []*cbSample{{BookID: ids[0]}}},
-			{Key: cbHeldITunes, Kind: cbKindHeld, Definition: "d", Count: 3, BookIDs: ids[:3]},
+			{Key: cbHeldOwnerManual, Kind: cbKindHeld, Definition: "d", Count: 3, BookIDs: ids[:3]},
 		},
 	}
 	full, err := json.Marshal(res)
@@ -162,7 +162,7 @@ func TestCreditsBackfill_StoredResultSizeDoesNotGrowWithTheIDLists(t *testing.T)
 func TestCreditsBackfill_FailedResultWriteClearsTheClassListRows(t *testing.T) {
 	f := newCBFixture(t)
 	res := &creditsBackfillResult{Classes: []cbClass{
-		{Key: cbHeldITunes, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
+		{Key: cbHeldOwnerManual, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
 	}}
 	rep := &failingResultReporter{cbReporter{id: cbTestOpID}}
 	if err := cbPersistResult(rep, f.s, cbTestOpID, res); err == nil {
@@ -207,7 +207,7 @@ func TestCreditsBackfill_StoringTheResultLeavesTheOperationsOtherRowsIntact(t *t
 		t.Fatal(err)
 	}
 	res := &creditsBackfillResult{Classes: []cbClass{
-		{Key: cbHeldITunes, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
+		{Key: cbHeldOwnerManual, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
 	}}
 	if err := cbPersistResult(&cbReporter{id: cbTestOpID}, f.s, cbTestOpID, res); err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestCreditsBackfill_StoringTheResultLeavesTheOperationsOtherRowsIntact(t *t
 	if err := cbPersistResult(&cbReporter{id: cbTestOpID}, f.s, cbTestOpID, res); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{database.ClassListRowPrefix + "held_itunes/000000", planRow}
+	want := []string{database.ClassListRowPrefix + "held_owner_manual/000000", planRow}
 	if rows := opRowIDs(t, f.s, cbTestOpID); !slices.Equal(rows, want) {
 		t.Fatalf("rows after two stores = %v, want %v", rows, want)
 	}
@@ -233,20 +233,20 @@ func TestCreditsBackfill_StoringTheResultLeavesTheOperationsOtherRowsIntact(t *t
 func TestCreditsBackfill_StoredSummaryRefusesRowsOfAnUnfinishedLaterAttempt(t *testing.T) {
 	f := newCBFixture(t)
 	res := &creditsBackfillResult{Classes: []cbClass{
-		{Key: cbHeldITunes, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
+		{Key: cbHeldOwnerManual, Kind: cbKindHeld, Definition: "d", Count: 2, BookIDs: []string{"b1", "b2"}},
 	}}
 	rep := &cbReporter{id: cbTestOpID}
 	if err := cbPersistResult(rep, f.s, cbTestOpID, res); err != nil {
 		t.Fatal(err)
 	}
 	stored := rep.result.(*creditsBackfillResult)
-	if got, err := stored.ClassLists.Page(f.s, cbTestOpID, cbHeldITunes, 0, 10); err != nil || !slices.Equal(got, []string{"b1", "b2"}) {
+	if got, err := stored.ClassLists.Page(f.s, cbTestOpID, cbHeldOwnerManual, 0, 10); err != nil || !slices.Equal(got, []string{"b1", "b2"}) {
 		t.Fatalf("before the second attempt: %v %v", got, err)
 	}
-	if _, err := database.SaveClassLists(f.s, cbTestOpID, map[string][]string{cbHeldITunes: {"b8", "b9"}}); err != nil {
+	if _, err := database.SaveClassLists(f.s, cbTestOpID, map[string][]string{cbHeldOwnerManual: {"b8", "b9"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := stored.ClassLists.Page(f.s, cbTestOpID, cbHeldITunes, 0, 10); !errors.Is(err, database.ErrClassListIncomplete) {
+	if got, err := stored.ClassLists.Page(f.s, cbTestOpID, cbHeldOwnerManual, 0, 10); !errors.Is(err, database.ErrClassListIncomplete) {
 		t.Fatalf("old summary over a later attempt's rows: ids %v, err %v; want ErrClassListIncomplete", got, err)
 	}
 }

@@ -197,9 +197,10 @@ func TestCreateBook_AuthorBooksTrustFollowsTheStagedCredit(t *testing.T) {
 // The derived fill honours the owner's hands-off rules, through the same
 // functions the credits backfill's guard calls (internal/handsoff): Doctor Who
 // / Big Finish / Torchwood books by path, series, title,
-// publisher, author or narrator, and files under books/itunes/** (no opt-in
-// exists at create time). Each is created without a credit row, and a neutral
-// book beside it is credited, so the refusal is not the fill being off.
+// publisher, author or narrator. Each is created without a credit row, and a
+// neutral book beside it is credited, so the refusal is not the fill being off.
+// A file under books/itunes/** is not hands-off (owner, 2026-12-19) and is
+// credited like the neutral book.
 func TestCreateBook_DerivedFillHoldsTheOwnersHandsOffBooks(t *testing.T) {
 	s := newNarratorSyncTestStore(t)
 	bruce := cbcAuthor(t, s, "Bruce Wayne")
@@ -214,7 +215,6 @@ func TestCreateBook_DerivedFillHoldsTheOwnersHandsOffBooks(t *testing.T) {
 		"big finish publisher":  {Title: "The Dark Knight", FilePath: "/tmp/ho-pub.m4b", AuthorID: &bruce.ID, Publisher: new("Big Finish Productions")},
 		"big finish author":     {Title: "The Dark Knight", FilePath: "/tmp/ho-author.m4b", AuthorID: &bf.ID},
 		"big finish narrator":   {Title: "The Dark Knight", FilePath: "/tmp/ho-narr.m4b", AuthorID: &bruce.ID, Narrator: new("Big Finish Productions")},
-		"itunes path":           {Title: "The Dark Knight", FilePath: "/lib/Gotham/books/itunes/Dark Knight/Dark Knight.m4b", AuthorID: &bruce.ID},
 		"author snapshot named": {Title: "The Dark Knight", FilePath: "/tmp/ho-snap.m4b", AuthorID: &bf.ID, Author: &Author{ID: bf.ID, Name: bf.Name}},
 	}
 	for name, in := range cases {
@@ -237,6 +237,10 @@ func TestCreateBook_DerivedFillHoldsTheOwnersHandsOffBooks(t *testing.T) {
 	neutral, err := s.CreateBook(&Book{Title: "The Dark Knight", FilePath: "/tmp/ho-neutral.m4b", AuthorID: &bruce.ID})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, neutral.ID))
+
+	itunes, err := s.CreateBook(&Book{Title: "The Dark Knight", FilePath: "/lib/Gotham/books/itunes/Dark Knight/Dark Knight.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, itunes.ID), "an iTunes book is credited like any other")
 }
 
 // A person's lock on the author field holds the derived fill; a repair's bare

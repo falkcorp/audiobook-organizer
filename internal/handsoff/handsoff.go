@@ -108,13 +108,3 @@ func ManualOnly(f Fields) (field, value string, ok bool) {
 // books/itunes/** (pathutil.UnderFrozenITunesTree, the rule every iTunes-aware
 // guard shares). The test is lexical: a symlink that leads there is not seen.
 func ITunesPath(p string) bool { return pathutil.UnderFrozenITunesTree(p) }
-
-// AnyITunesPath reports whether any of paths is ITunesPath.
-func AnyITunesPath(paths []string) bool {
-	for _, p := range paths {
-		if ITunesPath(p) {
-			return true
-		}
-	}
-	return false
-}

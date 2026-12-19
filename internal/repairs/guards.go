@@ -60,6 +60,15 @@ func GuardBookPathsFor(f Fixer, res *PathResolver, bookID string, paths []string
 	return guardBookPaths(res, bookID, paths, seriesName, AllowsITunesDatabaseOnly(f))
 }
 
+// GuardBookPathsIgnoringITunes is GuardBookPathsWith without the books/itunes
+// path check: a file under books/itunes/** is treated like any other file.
+// Doctor Who / Big Finish / Torchwood and an unreadable path stay guarded.
+// The credits backfill uses it (owner, 2026-12-19: stop treating iTunes books
+// differently).
+func GuardBookPathsIgnoringITunes(res *PathResolver, bookID string, paths []string, seriesName string) (kind, reason string) {
+	return guardBookPaths(res, bookID, paths, seriesName, true)
+}
+
 // ITunesDatabaseOnly is implemented by a fixer the owner has cleared to write
 // the DATABASE rows of books whose files sit under books/itunes/** (owner
 // decisions 2026-10-01, folder-books; 2026-10-08, fragment consolidation). For such a fixer the guard skips

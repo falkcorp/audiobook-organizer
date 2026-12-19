@@ -52,7 +52,4 @@ func TestITunesPath(t *testing.T) {
 	if ITunesPath("/lib/Gotham/books/Hush/Hush.m4b") || ITunesPath("") {
 		t.Fatal("a plain library path is not iTunes")
 	}
-	if !AnyITunesPath([]string{"/lib/a.m4b", "/lib/Gotham/books/itunes/b.m4b"}) || AnyITunesPath(nil) {
-		t.Fatal("AnyITunesPath must be true for any member and false for none")
-	}
 }

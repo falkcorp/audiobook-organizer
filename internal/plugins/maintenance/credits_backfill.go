@@ -94,8 +94,7 @@ import (
 //     filing_author_changes.
 //   - It never writes Doctor Who / Big Finish / Torchwood books (owner rule:
 //     author and narrator are often swapped there and the owner applies those
-//     by hand), books with a file under books/itunes/** unless the owner opts
-//     in (allow: ["itunes"]; the write is database-only), a book whose author
+//     by hand), a book whose author
 //     field a person locked (the whole author side is held, not only the
 //     writes that move the filing author), or a book whose narrator field a
 //     person locked (narrator side). Repair locks do not hold.
@@ -242,12 +241,14 @@ const (
 	// cbAllowSelfRead lets a column that names only the book's own authors
 	// (a self-read, or a mis-tag) become the narrator credit.
 	cbAllowSelfRead = "narrator_self_read"
-	// cbAllowITunes lets the op write (database only) books with a file under
-	// books/itunes/**.
-	cbAllowITunes = "itunes"
+	// cbAllowITunesRetired is the retired opt-in for books with a file under
+	// books/itunes/**. Those books are planned like any other since
+	// 2026-12-19 (owner: stop treating iTunes books differently). The key is
+	// still accepted, and ignored, so a run saved with it resumes.
+	cbAllowITunesRetired = "itunes"
 )
 
-var creditsBackfillAllowKeys = []string{cbAllowNewFromSplit, cbAllowSelfRead, cbAllowITunes}
+var creditsBackfillAllowKeys = []string{cbAllowNewFromSplit, cbAllowSelfRead, cbAllowITunesRetired}
 
 // Class kinds in the result.
 const (
@@ -306,7 +307,6 @@ const (
 	cbNarratorNameAmbiguous = "narrator_name_ambiguous"
 	// held
 	cbHeldOwnerManual     = "held_owner_manual"
-	cbHeldITunes          = "held_itunes"
 	cbHeldGuardUnreadable = "held_guard_unreadable"
 	cbHeldUserLocked      = "held_user_locked"
 	cbHeldNarratorLocked  = "held_narrator_user_locked"
@@ -315,7 +315,6 @@ const (
 	cbNarratorCreatesRecord      = "narrator_creates_record"
 	cbNarratorCleanDroppedAuthor = "narrator_clean_dropped_author"
 	cbSearchIdentityChanges      = "search_identity_changes"
-	cbITunesDatabaseOnly         = "itunes_database_only"
 	cbLimitReached               = "limit_reached"
 	cbCanceledNotWritten         = "canceled_not_written"
 	cbJournalUnverified          = "journal_unverified"
@@ -481,9 +480,6 @@ var creditsBackfillClasses = []cbClassDef{
 	{cbHeldOwnerManual, cbKindHeld,
 		"Doctor Who / Big Finish / Torchwood (path, series, title, credits, transcription or franchise tag): the owner " +
 			"applies author/narrator fixes on these by hand. Not written."},
-	{cbHeldITunes, cbKindHeld,
-		"A file of the book is under books/itunes/**. Not written unless the run allows \"itunes\" (the write is " +
-			"database-only; no file, tag or ITL is touched)."},
 	{cbHeldGuardUnreadable, cbKindHeld,
 		"The guard could not settle where a file of the book lives (fail closed). Not written."},
 	{cbHeldUserLocked, cbKindHeld,
@@ -510,8 +506,6 @@ var creditsBackfillClasses = []cbClassDef{
 			"different name): the store marks the book's cached candidates stale and queues it for re-identification " +
 			"(database.SearchIdentityChanged, the same predicate the write path uses). Each such book costs provider " +
 			"lookups; Google Books allows 1,000 a day. The count is in books_to_reidentify."},
-	{cbITunesDatabaseOnly, cbKindInformational,
-		"Written (or would be) although a file is under books/itunes/**: the run allowed \"itunes\". Database only."},
 	{cbLimitReached, cbKindInformational,
 		"Eligible but outside the run's cohort: the limit was reached. The cohort is the first limit eligible book ids " +
 			"in sorted order (after planning every book), in a dry run and an apply alike, so a dry run with limit N " +
@@ -568,7 +562,7 @@ type creditsBackfillParams struct {
 	// run and an apply alike (earlier attempts' written books count toward it).
 	Limit int `json:"limit,omitempty"`
 	// Allow opts review classes in: narrator_new_from_split,
-	// narrator_self_read, itunes.
+	// narrator_self_read ("itunes" is retired and ignored).
 	Allow []string `json:"allow,omitempty"`
 	// Attempt counts runs of this operation (the checkpoint carries it, so
 	// a resumed run knows it is one).
@@ -743,7 +737,7 @@ func (p *Plugin) creditsBackfillDef() sdk.OperationDef {
 			"missing AuthorID or stale snapshot is set from the join. Never creates an author; creates a narrator from a " +
 			"split credit only with allow:[\"narrator_new_from_split\"]. Dangling, tombstoned and combined ids, non-people " +
 			"narrator credits and junction/column disagreements are listed for review, not written. Doctor Who / Big " +
-			"Finish / Torchwood books are held; iTunes books are held unless allow:[\"itunes\"]. Every write is journaled " +
+			"Finish / Torchwood books are held. Every write is journaled " +
 			"(pre-image of both lists and the four flat fields) and undone by the operation's revert. book_ids and limit " +
 			"apply a cohort first (the first limit eligible ids in sorted order, dry run and apply alike; a book_ids run still plans the whole library, so spellings are counted over all of it). The result " +
 			"(GET /operations/:id/result) carries every class's count and before/after samples, and each class's book ids " +
@@ -2530,8 +2524,6 @@ func (r *cbRun) finishPlan(id string, in *cbBookRead, willCreate func(name strin
 		switch {
 		case g.holdAll != "":
 			plan.holdAll(g.holdAll)
-		case g.itunes && !r.allow[cbAllowITunes]:
-			plan.holdAll(cbHeldITunes)
 		default:
 			if g.authorLocked || g.narratorLocked {
 				// Re-plan with the locked side held: the other side is planned
@@ -2548,9 +2540,6 @@ func (r *cbRun) finishPlan(id string, in *cbBookRead, willCreate func(name strin
 					r.failPlan(id, fmt.Errorf("book %s: plan: %w", id, err))
 					return
 				}
-			}
-			if g.itunes && plan.hasWrite() {
-				plan.infos = append(plan.infos, cbITunesDatabaseOnly)
 			}
 		}
 	}
@@ -3189,8 +3178,7 @@ var narratorSideClasses = map[string]bool{
 // half as it was: the state planNarratorSide leaves when it refuses a spelling
 // (the narrator write, its slots, the column and NarratorsJSON it would set, the
 // names it would create, and the write and informational classes only it
-// files). The classes the author side filed (and the book-level ones, such as
-// the iTunes note) stay. Slot names settleNewSpellings renamed in place go with
+// files). The classes the author side filed (and the book-level ones) stay. Slot names settleNewSpellings renamed in place go with
 // the slots.
 func (pl *cbPlan) dropNarratorSide() {
 	pl.narratorWrite = false
@@ -3237,8 +3225,6 @@ func (r *cbRun) fail(id, class string, err error) {
 type cbGuardDecision struct {
 	// holdAll, when set, holds the whole book under that class.
 	holdAll string
-	// itunes: a file of the book is under books/itunes/**.
-	itunes bool
 	// authorLocked: the author field carries a user lock and the plan has an
 	// author-side write.
 	authorLocked bool
@@ -3264,10 +3250,12 @@ func (r *cbRun) guard(book *database.Book, plan *cbPlan) (cbGuardDecision, error
 	if book.SeriesID != nil && r.series != nil {
 		seriesName = r.series(*book.SeriesID)
 	}
-	switch kind, _ := repairs.GuardBookPathsWith(r.resolver, book.ID, paths, seriesName); kind {
+	// A file under books/itunes/** is not hands-off (owner, 2026-12-19): the
+	// path check skips it, so a Doctor Who / Big Finish / Torchwood file there
+	// is still seen. (GuardBookPathsWith returned SkipITunes before reaching
+	// the owner-manual path check, so allow:["itunes"] let such a book through.)
+	switch kind, _ := repairs.GuardBookPathsIgnoringITunes(r.resolver, book.ID, paths, seriesName); kind {
 	case "":
-	case repairs.SkipITunes:
-		g.itunes = true
 	case repairs.SkipOwnerManual:
 		g.holdAll = cbHeldOwnerManual
 		return g, nil
@@ -3276,7 +3264,7 @@ func (r *cbRun) guard(book *database.Book, plan *cbPlan) (cbGuardDecision, error
 		return g, nil
 	}
 	// The owner-manual rules beyond the path (title, credits, transcription,
-	// franchise tag); the iTunes path check is lifted here and decided above.
+	// franchise tag).
 	kind, _, err := repairs.GuardOwnerManualBooks(r.env.store, r.env.tags, r.series, r.resolver, []string{book.ID})
 	if err != nil {
 		return g, err

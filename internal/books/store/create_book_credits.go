@@ -61,9 +61,10 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 //     class author_fill_from_author_id), with the same refusals (see
 //     creditableAuthorID): a dangling or tombstoned author, the placeholder
 //     ("Unknown Author"), a Book.Author snapshot naming another author, the
-//     owner's hands-off books (Doctor Who / Big Finish / Torchwood, files under
-//     books/itunes/**, via internal/handsoff, the same functions the backfill's
-//     guard calls) and a person-locked author field. A refused fill writes
+//     owner's hands-off books (Doctor Who / Big Finish / Torchwood, via
+//     internal/handsoff, the same functions the backfill's guard calls) and a
+//     person-locked author field. A file under books/itunes/** is credited like
+//     any other (owner, 2026-12-19). A refused fill writes
 //     nothing; the book stays an empty join the backfill's review and held
 //     classes list. A read the check needs that fails refuses the fill too (and
 //     warns): a create is never failed for a credit it only derives.
@@ -201,11 +202,6 @@ func (p *PebbleStore) creditableAuthorID(book *Book, minted bool) (int, bool) {
 		}
 	}
 	if _, _, held := handsoff.ManualOnly(fields); held {
-		return 0, false
-	}
-	// No opt-in exists at create time, so a file under books/itunes/** is held,
-	// as the backfill holds it without allow: ["itunes"].
-	if handsoff.AnyITunesPath(fields.Paths) {
 		return 0, false
 	}
 	// A person's lock on the author field says the person owns it. A repair's
