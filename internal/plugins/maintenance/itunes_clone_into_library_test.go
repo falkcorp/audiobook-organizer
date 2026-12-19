@@ -44,31 +44,17 @@ func (d icTestDeps) PlanLibraryClone(book *database.Book, files []database.BookF
 	return d.plan(book, files), nil
 }
 
-func (d icTestDeps) CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error) {
-	dests := d.plan(book, files)
-	landing := &organizer.Landing{Files: map[string]string{}}
-	for i, f := range files {
-		b, err := os.ReadFile(f.FilePath)
-		if err != nil {
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Dir(dests[i]), 0o755); err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(dests[i], b, 0o644); err != nil {
-			return "", err
-		}
-		landing.Files[f.FilePath] = dests[i]
-		landing.Created = append(landing.Created, dests[i])
+func (d icTestDeps) CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error) {
+	log := logger.New("test")
+	landing, err := organizer.LandCloneFiles(files, fileops.CopyFileIngestExclusive, log)
+	if err != nil {
+		return "", err
 	}
 	src := *book
 	if len(files) == 1 {
-		src.FilePath = files[0].FilePath
-		landing.Path, landing.Files = dests[0], nil
-	} else {
-		landing.Path = filepath.Dir(dests[0])
+		src.FilePath = files[0].Source.FilePath
 	}
-	created, err := organizer.NewService(d.s).CreateOrganizedVersion(&src, landing, opID, logger.New("test"))
+	created, err := organizer.NewService(d.s).CreateOrganizedVersion(&src, landing, opID, log)
 	if err != nil {
 		return "", err
 	}
@@ -352,7 +338,7 @@ func TestITunesClone_Refusals(t *testing.T) {
 	f.book(t, "D", "vg-d", "Doctor Who - The Daleks", []string{f.itunes("Doctor Who - The Daleks.m4b")})
 
 	rep := f.run(t, icParams{Apply: true, GroupIDs: []string{"vg-e", "vg-d"}})
-	require.Equal(t, "destination_exists", icGroup(t, rep, "vg-e").Reason)
+	require.Equal(t, "destination_conflict_cloned_beside", icGroup(t, rep, "vg-e").Reason)
 	require.Equal(t, "owner_manual_only", icGroup(t, rep, "vg-d").Reason)
 	b, err := os.ReadFile(occupied)
 	require.NoError(t, err)
@@ -587,4 +573,185 @@ func TestITunesClone_RepairFinishesAnOldClone(t *testing.T) {
 	require.ErrorContains(t, err, "group_ids")
 	_, err = pl.itunesCloneIntoLibrary(context.Background(), icParams{Repair: true, Apply: true, GroupIDs: []string{"vg-p"}}, f.root, &opIDReporter{id: "x"})
 	require.ErrorContains(t, err, "exclusive")
+}
+
+func TestITunesClone_DiscoveryUsesFilesInAnyState(t *testing.T) {
+	f := newICFixture(t)
+	states := []string{"imported", "organized_source", "suspicious", "organized", ""}
+	var ids []string
+	for i, state := range states {
+		id := fmt.Sprintf("source-%d", i)
+		gid := "vg-" + id
+		ids = append(ids, gid)
+		f.book(t, id, gid, id, []string{f.itunes(id + ".m4b")})
+		_, err := f.s.ModifyBook(id, func(b *database.Book) error {
+			b.LibraryState = &state
+			if state == "" {
+				b.LibraryState = nil
+			}
+			b.FilePath = filepath.Join(f.base, "stale", id)
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	// A stale Missing flag on an existing library sibling still protects it.
+	f.book(t, "already", "protected", "Already", []string{f.itunes("already.m4b")})
+	f.book(t, "lib", "protected", "Existing", []string{filepath.Join(f.root, "library.m4b")})
+	_, err := f.s.ModifyBookFile("lib", "lib-f0", func(row *database.BookFile) error { row.Missing = true; return nil })
+	require.NoError(t, err)
+	gone := f.itunes("gone.m4b")
+	f.book(t, "absent", "absent", "Absent", []string{gone})
+	require.NoError(t, os.Remove(gone))
+	f.book(t, "outside", "outside", "Outside", []string{filepath.Join(f.base, "newbooks", "title.m4b")})
+	preview := f.run(t, icParams{})
+	require.Equal(t, len(ids), preview.Candidates, "%+v", preview.Groups)
+	for _, id := range ids {
+		require.Equal(t, icDecisionClone, icGroup(t, preview, id).Decision)
+	}
+	applied := f.run(t, icParams{Apply: true, GroupIDs: ids})
+	for _, id := range ids {
+		g := icGroup(t, applied, id)
+		require.Equal(t, icOutcomeApplied, g.Outcome, g.Error)
+		clone, err := f.s.GetBookByID(g.CloneBookID)
+		require.NoError(t, err)
+		require.Equal(t, "organized", derefString(clone.LibraryState))
+		require.Equal(t, g.SourceBookID, clone.Title)
+	}
+	require.Zero(t, f.run(t, icParams{}).Candidates)
+}
+
+func TestITunesClone_BestPresentVersionWithoutOrganizedMember(t *testing.T) {
+	f := newICFixture(t)
+	for _, id := range []string{"other.mp3", "best.m4b", "ghost.m4b"} {
+		f.book(t, id, "group", id, []string{f.itunes(id)})
+		_, err := f.s.ModifyBook(id, func(b *database.Book) error { state := "imported"; b.LibraryState = &state; return nil })
+		require.NoError(t, err)
+	}
+	require.NoError(t, os.Remove(f.itunes("ghost.m4b")))
+	g := icGroup(t, f.run(t, icParams{}), "group")
+	require.Equal(t, "best.m4b", g.SourceBookID)
+	require.Equal(t, icDecisionClone, g.Decision, g.Error)
+}
+
+func TestITunesClone_SingletonGetsGroupAndRollsBack(t *testing.T) {
+	f := newICFixture(t)
+	f.book(t, "solo", "", "Solo", []string{f.itunes("solo.m4b")})
+	_, err := f.s.ModifyBook("solo", func(b *database.Book) error {
+		b.VersionGroupID, b.LibraryState, b.IsPrimaryVersion = nil, nil, nil
+		return nil
+	})
+	require.NoError(t, err)
+	preview := f.run(t, icParams{})
+	require.Len(t, preview.Groups, 1)
+	key := preview.Groups[0].GroupID
+	require.Equal(t, "book:solo", key)
+	ids := []string{key}
+	g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: ids}), key)
+	require.Equal(t, icOutcomeApplied, g.Outcome, g.Error)
+	require.NotEmpty(t, g.NewGroupID)
+	for _, id := range []string{"solo", g.CloneBookID} {
+		b, err := f.s.GetBookByID(id)
+		require.NoError(t, err)
+		require.Equal(t, g.NewGroupID, derefString(b.VersionGroupID))
+	}
+	require.Zero(t, f.run(t, icParams{}).Candidates)
+	require.Equal(t, icDecisionSkip, icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: ids}), key).Decision)
+	require.Equal(t, icOutcomeFixed, icGroup(t, f.run(t, icParams{Repair: true, GroupIDs: ids}), key).Outcome)
+	undo := icGroup(t, f.run(t, icParams{Rollback: true, GroupIDs: ids}), key)
+	require.Equal(t, icOutcomeRolled, undo.Outcome, undo.Error)
+	require.Empty(t, undo.Error)
+	b, err := f.s.GetBookByID("solo")
+	require.NoError(t, err)
+	require.Nil(t, b.VersionGroupID)
+	require.Nil(t, b.LibraryState)
+	require.Nil(t, b.IsPrimaryVersion)
+	require.Equal(t, icDecisionClone, icGroup(t, f.run(t, icParams{}), key).Decision)
+}
+
+func TestITunesClone_MissingSiblingsStayOnSource(t *testing.T) {
+	f := newICFixture(t)
+	paths := []string{f.itunes("01.mp3"), f.itunes("02.mp3"), f.itunes("03.mp3")}
+	f.book(t, "S", "group", "Parts", paths)
+	require.NoError(t, os.Remove(paths[0]))
+	require.NoError(t, os.Remove(paths[2]))
+	for _, id := range []string{"S-f0", "S-f1"} {
+		_, err := f.s.ModifyBookFile("S", id, func(row *database.BookFile) error { row.Missing = true; return nil })
+		require.NoError(t, err)
+	}
+	preview := f.run(t, icParams{})
+	require.Equal(t, 2, preview.MissingRows)
+	g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: []string{"group"}}), "group")
+	require.Equal(t, icOutcomeApplied, g.Outcome, g.Error)
+	require.Equal(t, 2, g.MissingRows)
+	rows, err := f.s.GetBookFiles(g.CloneBookID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.False(t, rows[0].Missing)
+	require.Equal(t, "PID-S1", rows[0].ITunesPersistentID)
+	src, err := f.s.GetBookFiles("S")
+	require.NoError(t, err)
+	require.Len(t, src, 3)
+	require.True(t, src[0].Missing)
+	require.True(t, src[1].Missing)
+	require.Equal(t, "PID-S0", src[0].ITunesPersistentID)
+	require.Equal(t, "PID-S2", src[2].ITunesPersistentID)
+}
+
+func TestITunesClone_AdoptsOnlyEqualHashesAndRollsBackCreatedFiles(t *testing.T) {
+	f := newICFixture(t)
+	paths := []string{f.itunes("01.mp3"), f.itunes("02.mp3"), f.itunes("03.mp3")}
+	f.book(t, "S", "group", "Parts", paths)
+	_, err := f.s.ModifyBookFile("S", "S-f0", func(row *database.BookFile) error { row.ITunesPersistentID = ""; return nil })
+	require.NoError(t, err)
+	dir := filepath.Join(f.root, "Author", "Parts")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	originals := map[string]string{"01.mp3": "audio-01.mp3", "02.mp3": "other-02.mp3", "02_copy1.mp3": "occupied", "03.mp3": "different size"}
+	for name, data := range originals {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644))
+	}
+	adopted := filepath.Join(dir, "01.mp3")
+	before, err := os.Stat(adopted)
+	require.NoError(t, err)
+	beside := []string{filepath.Join(dir, "02_copy2.mp3"), filepath.Join(dir, "03_copy1.mp3")}
+	preview := f.run(t, icParams{})
+	require.Equal(t, 1, preview.Adopted)
+	require.Equal(t, int64(2*len("audio-02.mp3")), preview.Bytes)
+	require.Equal(t, append([]string{adopted}, beside...), icGroup(t, preview, "group").Destinations)
+	for _, p := range beside {
+		require.NoFileExists(t, p)
+	}
+	g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: []string{"group"}}), "group")
+	require.Equal(t, icOutcomeApplied, g.Outcome, g.Error)
+	require.Equal(t, "destination_conflict_cloned_beside", g.Reason)
+	rec, err := (&icRunner{store: icStore{OpsStore: f.s}}).loadRecord("group")
+	require.NoError(t, err)
+	require.Len(t, rec.Pairs, 3)
+	for _, pair := range rec.Pairs {
+		require.Equal(t, pair.ClonePath == adopted, pair.Adopted)
+		require.FileExists(t, pair.ClonePath)
+	}
+	undo := icGroup(t, f.run(t, icParams{Rollback: true, GroupIDs: []string{"group"}}), "group")
+	require.Equal(t, icOutcomeRolled, undo.Outcome, undo.Error)
+	after, err := os.Stat(adopted)
+	require.NoError(t, err)
+	require.True(t, os.SameFile(before, after))
+	for name, data := range originals {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		require.Equal(t, data, string(got))
+	}
+	for _, p := range beside {
+		require.NoFileExists(t, p)
+	}
+}
+
+func TestITunesClone_RefusesDestinationThroughSymlinkIntoITunes(t *testing.T) {
+	f := newICFixture(t)
+	src := f.itunes("book.m4b")
+	f.book(t, "S", "group", "Escape", []string{src})
+	require.NoError(t, os.Symlink(filepath.Dir(src), filepath.Join(f.root, "Author")))
+	g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: []string{"group"}}), "group")
+	require.Equal(t, icDecisionSkip, g.Decision)
+	require.Contains(t, g.Error, "unsafe clone destination")
+	require.NoFileExists(t, f.itunes("Escape/book.m4b"))
 }

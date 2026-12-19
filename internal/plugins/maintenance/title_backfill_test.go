@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
@@ -115,7 +116,7 @@ func (d fakeDeps) MergeBooks(opID string, bookIDs []string, primaryID string) (i
 func (d fakeDeps) PlanLibraryClone(*database.Book, []database.BookFile) ([]string, error) {
 	return nil, errors.New("fakeDeps: no library cloner")
 }
-func (d fakeDeps) CloneBookIntoLibrary(*database.Book, []database.BookFile, string) (string, error) {
+func (d fakeDeps) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, string) (string, error) {
 	return "", errors.New("fakeDeps: no library cloner")
 }
 func (d fakeDeps) LibraryITunesPath(string) string { return "" }

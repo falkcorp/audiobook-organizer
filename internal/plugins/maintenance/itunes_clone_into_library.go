@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -34,22 +35,11 @@ import (
 
 // --- itunes-clone-into-library ---
 //
-// WHY THIS EXISTS. After the 2026-09-24 version-group repair, 552 held groups
-// had a live `organized` member whose files are all (513) or partly (55) in
-// the iTunes library under books/itunes/**, outside the library root. ABS
-// lists only a copy under the root, so those books are invisible. The owner
-// chose (2026-09-24) to CLONE them into the library rather than move them:
-// iTunes files are never mutated.
-//
-//   - kind "version" (every active file under iTunes): reflink the files into
-//     the organize destination and create the library copy as a new version
-//     row through the organize service (CreateOrganizedVersion: the iTunes PID
-//     moves to the new rows, the source becomes organized_source, the group's
-//     primary is handed on). Owner: the library copy owns the PID.
-//   - kind "mixed" (some files already in the library folder): reflink only
-//     the iTunes-side files into that same folder and repoint those rows.
-//     Any conflict (the planned folder is not the book's library folder, a
-//     destination exists) and the group is reported, never written.
+// Discover by active file rows on disk, regardless of book state or group.
+// A version clone uses the organize service: the copy is organized, the
+// source becomes organized_source and only landed rows transfer their PIDs.
+// An identical destination is adopted and never owned by rollback. Existing
+// mixed groups can still be completed in place by explicit ID only.
 //
 // REFLINK ONLY. No copy fallback (copy_file_range full-copies silently across
 // datasets), no hardlink (it would share the iTunes file's inode).
@@ -116,6 +106,7 @@ type icPair struct {
 	CloneFileID  string `json:"clone_file_id,omitempty"`
 	PID          string `json:"pid,omitempty"`
 	SourcePath   string `json:"source_path"`
+	Adopted      bool   `json:"adopted,omitempty"`
 	ClonePath    string `json:"clone_path"`
 	// OldITunesPath is the mixed repoint's prior ITunesPath.
 	OldITunesPath string `json:"old_itunes_path,omitempty"`
@@ -123,10 +114,15 @@ type icPair struct {
 
 // icRecord is the durable undo record of one group's clone.
 type icRecord struct {
-	GroupID            string `json:"group_id"`
-	Kind               string `json:"kind"`
-	SourceBookID       string `json:"source_book_id"`
-	CloneBookID        string `json:"clone_book_id,omitempty"`
+	GroupID      string `json:"group_id"`
+	Kind         string `json:"kind"`
+	SourceBookID string `json:"source_book_id"`
+	CloneBookID  string `json:"clone_book_id,omitempty"`
+	// For a singleton GroupID stays the dry-run key. The organizer assigns
+	// the actual version group, which repair needs and undo must detach.
+	NewGroupID         string `json:"new_group_id,omitempty"`
+	PriorGroupEmpty    bool   `json:"prior_group_empty,omitempty"`
+	PriorStateNil      bool   `json:"prior_state_nil,omitempty"`
 	SourcePriorState   string `json:"source_prior_state"`
 	SourcePriorPrimary string `json:"source_prior_primary"`
 	// PriorPrimaries is every planned member's stored primary flag ("true",
@@ -146,6 +142,9 @@ type icGroupReport struct {
 	Reason       string   `json:"reason,omitempty"`
 	SourceBookID string   `json:"source_book_id,omitempty"`
 	Title        string   `json:"title,omitempty"`
+	NewGroupID   string   `json:"new_group_id,omitempty"`
+	MissingRows  int      `json:"missing_rows,omitempty"`
+	Adopted      int      `json:"adopted,omitempty"`
 	Files        int      `json:"files,omitempty"`
 	Bytes        int64    `json:"bytes,omitempty"`
 	Destinations []string `json:"destinations,omitempty"`
@@ -158,21 +157,23 @@ type icGroupReport struct {
 }
 
 type icReport struct {
-	DryRun     bool            `json:"dry_run"`
-	Rollback   bool            `json:"rollback"`
-	Candidates int             `json:"candidates"`
-	ByDecision map[string]int  `json:"by_decision"`
-	ByKind     map[string]int  `json:"by_kind"`
-	BySkip     map[string]int  `json:"by_skip_reason"`
-	ByOutcome  map[string]int  `json:"by_outcome"`
-	Bytes      int64           `json:"bytes_to_clone"`
-	Aborted    string          `json:"aborted,omitempty"`
-	Groups     []icGroupReport `json:"groups"`
+	DryRun      bool            `json:"dry_run"`
+	Rollback    bool            `json:"rollback"`
+	MissingRows int             `json:"missing_rows"`
+	Adopted     int             `json:"adopted"`
+	Candidates  int             `json:"candidates"`
+	ByDecision  map[string]int  `json:"by_decision"`
+	ByKind      map[string]int  `json:"by_kind"`
+	BySkip      map[string]int  `json:"by_skip_reason"`
+	ByOutcome   map[string]int  `json:"by_outcome"`
+	Bytes       int64           `json:"bytes_to_clone"`
+	Aborted     string          `json:"aborted,omitempty"`
+	Groups      []icGroupReport `json:"groups"`
 }
 
 func (r *icReport) summary() string {
-	s := fmt.Sprintf("dry_run=%v rollback=%v candidates=%d decisions=%v kinds=%v skips=%v outcomes=%v bytes=%d",
-		r.DryRun, r.Rollback, r.Candidates, r.ByDecision, r.ByKind, r.BySkip, r.ByOutcome, r.Bytes)
+	s := fmt.Sprintf("dry_run=%v rollback=%v candidates=%d decisions=%v kinds=%v skips=%v outcomes=%v bytes=%d missing_rows=%d adopted=%d",
+		r.DryRun, r.Rollback, r.Candidates, r.ByDecision, r.ByKind, r.BySkip, r.ByOutcome, r.Bytes, r.MissingRows, r.Adopted)
 	if r.Aborted != "" {
 		s += " ABORTED: " + r.Aborted
 	}
@@ -191,9 +192,10 @@ func (p *Plugin) itunesCloneIntoLibraryDef() sdk.OperationDef {
 		Liveness:    sdk.LivenessManual,
 		Plugin:      "maintenance",
 		DisplayName: "Clone iTunes-only books into the library",
-		Description: "For held version groups whose only organized copy lives in the iTunes library, reflinks the " +
-			"files into the library root (reflink only: never a copy or hardlink; iTunes files are never " +
-			"modified) and makes the library copy primary. Books with some files already in the library get " +
+		Description: "Finds groups and ungrouped books with active iTunes files but no library file on disk. " +
+			"Creates an organized version by reflink, reuses byte-identical files and clones beside conflicts. " +
+			"Use the reported group_ids (including book:<id> for singletons) for both apply and rollback. " +
+			"Explicit mixed books get " +
 			"only the iTunes-side files cloned into that folder. DRY-RUN BY DEFAULT: apply=true needs group_ids " +
 			"and refuses while library.scan runs; rollback=true with group_ids reverses a clone from its record; " +
 			"repair=true with group_ids copies a missing chapter table onto an existing clone and re-runs the " +
@@ -348,6 +350,7 @@ type icRunner struct {
 	rootDir    string
 	opID       string
 	apply      bool
+	discover   bool
 	library    *icLibraryIndex
 	// stat checks that a library copy's file is really on disk (nil =
 	// os.Stat). A row not flagged Missing whose file is gone is not a copy:
@@ -448,7 +451,7 @@ type icCloneReader interface {
 type icCloneWriter interface {
 	// CloneBookIntoLibrary reflinks the files and creates the organized version
 	// (LibraryCloner.CloneBookIntoLibrary).
-	CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error)
+	CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error)
 	// Reflink clones one file for the mixed kind (Plugin.reflinkFile).
 	Reflink(src, dst string) error
 	// RemoveClonePath removes one file, or one empty directory, the clone put
@@ -682,10 +685,10 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 		}
 		run.library = newICLibraryIndex(books, unknown)
 		if len(work) == 0 {
+			run.discover = true
 			work = discoverITunesCloneGroups(books)
 		}
 	}
-	report.Candidates = len(work)
 
 	lease := t6g5Lease{Lost: func() bool { return false }, Release: func() {}}
 	if writes {
@@ -731,6 +734,9 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 			g = run.repair(gctx, gid)
 		default:
 			g = run.planAndApply(gctx, gid)
+			if run.discover && (g.Reason == "group_has_library_file" || g.Reason == "no_itunes_file") {
+				return nil
+			}
 		}
 		mu.Lock()
 		groups = append(groups, g)
@@ -742,6 +748,8 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 	for i := range groups {
 		g := &groups[i]
 		report.ByDecision[g.Decision]++
+		report.MissingRows += g.MissingRows
+		report.Adopted += g.Adopted
 		if g.Kind != "" {
 			report.ByKind[g.Kind]++
 		}
@@ -755,6 +763,7 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 			report.Bytes += g.Bytes
 		}
 	}
+	report.Candidates = len(groups)
 	report.Groups = groups
 	if lost.Load() {
 		report.Aborted = errVGRepairStandDownLost.Error()
@@ -783,29 +792,39 @@ func unknownAuthorIDs(store interface {
 	return []int{a.ID}, nil
 }
 
-// discoverITunesCloneGroups lists groups with a live organized member that
-// is iTunes-linked (a PID, an iTunes import source, or a path under
-// books/itunes). The plan then reads each one's files and decides.
+// A book's top-level path and iTunes metadata can both be stale. Enumerate
+// every live group here, then check file rows and disk in the bounded workers.
+const icBookPrefix = "book:"
+
 func discoverITunesCloneGroups(books []database.BookCore) []string {
-	seen := map[string]bool{}
-	var out []string
+	var keys []string
 	for i := range books {
 		b := &books[i]
-		if b.VersionGroupID == nil || *b.VersionGroupID == "" || b.IsSoftDeleted() || seen[*b.VersionGroupID] {
+		if b.IsSoftDeleted() {
 			continue
 		}
-		if b.LibraryState == nil || *b.LibraryState != "organized" {
-			continue
+		gid := derefString(b.VersionGroupID)
+		if gid == "" {
+			gid = icBookPrefix + b.ID
 		}
-		linked := (b.ITunesPersistentID != nil && *b.ITunesPersistentID != "") ||
-			(b.ITunesImportSource != nil && *b.ITunesImportSource != "") || pathutil.UnderFrozenITunesTree(b.FilePath)
-		if linked {
-			seen[*b.VersionGroupID] = true
-			out = append(out, *b.VersionGroupID)
-		}
+		keys = append(keys, gid)
 	}
-	sort.Strings(out)
-	return out
+	return normalizeGroupIDs(keys)
+}
+
+func (r *icRunner) members(gid string) ([]database.Book, error) {
+	id, single := strings.CutPrefix(gid, icBookPrefix)
+	if !single {
+		return r.store.GetBooksByVersionGroup(gid)
+	}
+	b, err := r.store.GetBookByID(id)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil || b.IsSoftDeleted() || derefString(b.VersionGroupID) != "" {
+		return nil, nil
+	}
+	return []database.Book{*b}, nil
 }
 
 // icLeadingNumber is a track or series number an iTunes title often carries
@@ -1005,7 +1024,7 @@ func (r *icRunner) libraryCopies(book *database.Book, gid string) ([]string, boo
 			stat = os.Stat
 		}
 		for _, f := range files {
-			if f.Missing || pathutil.UnderFrozenITunesTree(f.FilePath) || !pathutil.IsWithin(f.FilePath, r.rootDir) {
+			if f.Retired || pathutil.UnderFrozenITunesTree(f.FilePath) || !pathutil.IsWithin(f.FilePath, r.rootDir) {
 				continue
 			}
 			if fi, err := stat(f.FilePath); err == nil && fi.Mode().IsRegular() {
@@ -1025,6 +1044,7 @@ type icPlan struct {
 	files   []database.BookFile // the source's active rows
 	dests   []string            // planned library path per files[i]
 	kind    string
+	clone   []organizer.CloneFile
 }
 
 func skipped(g icGroupReport, reason string) icGroupReport {
@@ -1032,62 +1052,104 @@ func skipped(g icGroupReport, reason string) icGroupReport {
 	return g
 }
 
+// Rank only files we can actually rescue. A stale Missing flag must
+// neither hide a source nor turn an absent sibling into a tier penalty.
+type icPresentFiles []database.BookFile
+
+func (files icPresentFiles) GetBookFiles(string) ([]database.BookFile, error) { return files, nil }
+
 func (r *icRunner) plan(ctx context.Context, gid string) (icGroupReport, *icPlan) {
 	g := icGroupReport{GroupID: gid}
-	members, err := r.store.GetBooksByVersionGroup(gid)
+	members, err := r.members(gid)
 	if err != nil {
 		g.Decision, g.Error = icDecisionSkip, "read group: "+err.Error()
 		return g, nil
 	}
-	loader := versionprimary.Loader{Files: r.store, Chapters: r.store, RootDir: r.rootDir}
 	alive := func(id string) bool {
-		// A read error counts as alive, as vgStoreAlive does: the group is left
-		// as it is rather than crowning a book that may still be merged away.
 		b, err := r.store.GetBookByID(id)
 		return err != nil || (b != nil && !b.IsSoftDeleted())
 	}
-	ms, err := loader.LoadMembers(ctx, members, alive)
-	if err != nil {
-		g.Decision, g.Error = icDecisionSkip, "load signals: "+err.Error()
-		return g, nil
-	}
-	d := versionprimary.Elect(ms)
-	if d.Kind != versionprimary.DecisionHeld {
-		return skipped(g, "group_not_held"), nil
-	}
-	// The source: the best-tier live organized member whose only reason for
-	// being ineligible is files outside the library root.
-	var src *versionprimary.MemberEval
-	for i := range d.Members {
-		e := &d.Members[i]
-		if !e.Live || e.LibraryState != "organized" || e.Ineligible != versionprimary.IneligibleOutsideLibrary {
+	var book *database.Book
+	var active icPresentFiles
+	var live []*database.Book
+	bestTier, bestScore := 0, 0
+	mixed := false
+	for i := range members {
+		b := &members[i]
+		if !versionprimary.Electable(b, alive) {
 			continue
 		}
-		if src == nil || e.Tier > src.Tier || (e.Tier == src.Tier && e.MetadataScore > src.MetadataScore) {
-			src = e
+		live = append(live, b)
+		rows, err := r.store.GetBookFiles(b.ID)
+		if err != nil {
+			g.Decision, g.Error = icDecisionSkip, "read files: "+err.Error()
+			return g, nil
+		}
+		var present icPresentFiles
+		hasITunes, hasLibrary := false, false
+		missing := 0
+		for _, f := range rows {
+			if f.Retired {
+				continue
+			}
+			itunes := pathutil.UnderFrozenITunesTree(f.FilePath)
+			if !itunes && !pathutil.IsWithin(f.FilePath, r.rootDir) {
+				continue
+			}
+			info, err := os.Stat(f.FilePath)
+			if err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) {
+				g.Decision, g.Error = icDecisionSkip, err.Error()
+				return g, nil
+			}
+			if err != nil || !info.Mode().IsRegular() {
+				missing++
+				continue
+			}
+			f.Missing = false
+			f.FileSize = info.Size()
+			present = append(present, f)
+			if itunes {
+				hasITunes = true
+			} else {
+				hasLibrary = true
+			}
+		}
+		if hasLibrary {
+			// Preserve the explicit in-place operation for existing mixed books.
+			// Never clone a different member into a group with a library copy.
+			if r.discover || !hasITunes || derefString(b.LibraryState) != "organized" || derefString(b.VersionGroupID) == "" || mixed {
+				return skipped(g, "group_has_library_file"), nil
+			}
+			mixed = true
+		}
+		if !hasITunes || (mixed && !hasLibrary) {
+			continue
+		}
+		loader := versionprimary.Loader{Files: present, Chapters: r.store, RootDir: r.rootDir}
+		signals, err := loader.Load(ctx, b, true)
+		if err != nil {
+			g.Decision, g.Error = icDecisionSkip, "load signals: "+err.Error()
+			return g, nil
+		}
+		tier, score := versionprimary.Tier(signals), versionprimary.MetadataScore(b)
+		if book == nil || hasLibrary || tier > bestTier || (tier == bestTier && (score > bestScore || (score == bestScore && b.ID < book.ID))) {
+			book, active, bestTier, bestScore, g.MissingRows = b, present, tier, score, missing
 		}
 	}
-	if src == nil {
-		return skipped(g, "no_organized_member_outside_library"), nil
-	}
-	if d.BestTier > src.Tier {
-		return skipped(g, "better_copy_elsewhere"), nil
-	}
-	var book *database.Book
-	for i := range members {
-		if members[i].ID == src.BookID {
-			book = &members[i]
-		}
+	if book == nil {
+		return skipped(g, "no_itunes_file"), nil
 	}
 	g.SourceBookID, g.Title = book.ID, book.Title
 	// The whole-book owner-manual check (row, series, credits, tags, every
 	// book_file path and its transcribed fields), not the row alone. A read
 	// failure skips the group (fail closed) under its own reason.
-	if held, _, err := applygate.BookManualOnly(applygate.ManualOnlyReaders{Files: r.store, Series: r.store, Authors: r.store, Tags: r.tags}, book); err != nil {
-		g.Decision, g.Reason, g.Error = icDecisionSkip, applygate.ReasonOwnerManualCheckFailed, "owner-manual check: "+err.Error()
-		return g, nil
-	} else if held {
-		return skipped(g, applygate.ReasonOwnerManualOnly), nil
+	for _, member := range live {
+		if held, _, err := applygate.BookManualOnly(applygate.ManualOnlyReaders{Files: r.store, Series: r.store, Authors: r.store, Tags: r.tags}, member); err != nil {
+			g.Decision, g.Reason, g.Error = icDecisionSkip, applygate.ReasonOwnerManualCheckFailed, "owner-manual check: "+err.Error()
+			return g, nil
+		} else if held {
+			return skipped(g, applygate.ReasonOwnerManualOnly), nil
+		}
 	}
 	copies, strong, err := r.libraryCopies(book, gid)
 	if err != nil {
@@ -1101,35 +1163,13 @@ func (r *icRunner) plan(ctx context.Context, gid string) (icGroupReport, *icPlan
 		}
 		return skipped(g, "possibly_in_library"), nil
 	}
-	all, err := r.store.GetBookFiles(book.ID)
-	if err != nil {
-		g.Decision, g.Error = icDecisionSkip, "read files: "+err.Error()
-		return g, nil
-	}
-	var active []database.BookFile
-	nITunes, nRoot := 0, 0
-	for _, f := range all {
-		if f.Missing {
-			return skipped(g, "has_missing_rows"), nil
-		}
-		active = append(active, f)
-		switch {
-		case pathutil.UnderFrozenITunesTree(f.FilePath):
-			nITunes++
-		case pathutil.IsWithin(f.FilePath, r.rootDir):
-			nRoot++
-		}
-	}
-	if len(active) == 0 || nITunes == 0 || nITunes+nRoot != len(active) {
-		return skipped(g, "files_not_itunes_or_library"), nil
-	}
 	dests, err := r.cloner.PlanLibraryClone(book, active)
 	if err != nil {
 		g.Decision, g.Error = icDecisionSkip, "plan destinations: "+err.Error()
 		return g, nil
 	}
 	p := &icPlan{members: members, source: book, files: active, dests: dests, kind: icKindVersion}
-	if nRoot > 0 {
+	if mixed {
 		p.kind = icKindMixed
 		if reason := mixedConflict(active, dests, r.rootDir); reason != "" {
 			g.Kind = icKindMixed
@@ -1137,17 +1177,36 @@ func (r *icRunner) plan(ctx context.Context, gid string) (icGroupReport, *icPlan
 		}
 	}
 	g.Kind, g.Files, g.Destinations = p.kind, len(active), dests
-	for i, f := range active {
-		if !pathutil.UnderFrozenITunesTree(f.FilePath) {
-			continue
+	if !mixed {
+		p.clone, err = organizer.PlanCloneFiles(active, dests, r.rootDir)
+		if err != nil {
+			g.Decision, g.Error = icDecisionSkip, "plan clone: "+err.Error()
+			return g, nil
 		}
-		if !pathutil.IsWithin(dests[i], r.rootDir) {
-			return skipped(g, "destination_outside_root"), nil
+		for i, f := range p.clone {
+			if f.Adopted {
+				g.Adopted++
+				continue
+			}
+			if f.Destination != dests[i] {
+				g.Reason = "destination_conflict_cloned_beside"
+				dests[i] = f.Destination
+			}
+			g.Bytes += f.Source.FileSize
 		}
-		if _, err := os.Lstat(dests[i]); err == nil {
-			return skipped(g, "destination_exists"), nil
+	} else {
+		for i, f := range active {
+			if !pathutil.UnderFrozenITunesTree(f.FilePath) {
+				continue
+			}
+			if !organizer.SafeCloneDestination(dests[i], r.rootDir) {
+				return skipped(g, "destination_outside_root"), nil
+			}
+			if _, err := os.Lstat(dests[i]); !os.IsNotExist(err) {
+				return skipped(g, "destination_exists"), nil
+			}
+			g.Bytes += f.FileSize
 		}
-		g.Bytes += f.FileSize
 	}
 	g.Decision = icDecisionClone
 	return g, p
@@ -1185,7 +1244,7 @@ func (r *icRunner) planAndApply(ctx context.Context, gid string) icGroupReport {
 	if p == nil || !r.apply {
 		return g
 	}
-	fresh, err := r.store.GetBooksByVersionGroup(gid)
+	fresh, err := r.members(gid)
 	if err != nil {
 		g.Outcome, g.Error = icOutcomeFailed, "re-read group: "+err.Error()
 		return g
@@ -1212,36 +1271,43 @@ func (r *icRunner) applyVersion(ctx context.Context, g icGroupReport, p *icPlan)
 	rec := icRecord{GroupID: g.GroupID, Kind: icKindVersion, SourceBookID: p.source.ID,
 		SourcePriorState: derefString(p.source.LibraryState), SourcePriorPrimary: storedPrimaryFlag(p.source.IsPrimaryVersion),
 		PriorPrimaries: priorPrimaryFlags(p.members), OpID: r.opID, At: time.Now()}
-	byPID := map[string]database.BookFile{}
-	for _, f := range p.files {
-		if f.ITunesPersistentID != "" {
-			byPID[f.ITunesPersistentID] = f
-		}
-	}
-	newID, err := r.cloner.CloneBookIntoLibrary(p.source, p.files, r.opID)
+	rec.PriorStateNil = p.source.LibraryState == nil
+	singleton := derefString(p.source.VersionGroupID) == ""
+	rec.PriorGroupEmpty = singleton && p.source.VersionGroupID != nil
+	newID, err := r.cloner.CloneBookIntoLibrary(p.source, p.clone, r.opID)
 	if err != nil {
 		g.Outcome, g.Error = icOutcomeFailed, err.Error()
 		return g
 	}
-	g.CloneBookID = newID
-	rec.CloneBookID = newID
+	g.CloneBookID, rec.CloneBookID = newID, newID
+	if singleton {
+		clone, err := r.store.GetBookByID(newID)
+		if err != nil || clone == nil || derefString(clone.VersionGroupID) == "" {
+			g.Outcome, g.Error = icOutcomeNoUndo, fmt.Sprintf("cannot read assigned group of %s: %v", newID, err)
+			return g
+		}
+		rec.NewGroupID = *clone.VersionGroupID
+		g.NewGroupID = rec.NewGroupID
+	}
 	landed, err := r.store.GetBookFiles(newID)
 	if err != nil {
 		g.Outcome, g.Error = icOutcomeNoUndo, "read clone rows: "+err.Error()
 		return g
 	}
-	want := map[string]bool{}
-	for _, d := range p.dests {
-		want[filepath.Clean(d)] = true
+	want := make(map[string]organizer.CloneFile, len(p.clone))
+	for _, f := range p.clone {
+		want[f.Destination] = f
 	}
-	offPlan := len(landed) != len(p.dests)
+	offPlan := len(landed) != len(want)
 	for _, f := range landed {
-		pair := icPair{CloneFileID: f.ID, ClonePath: f.FilePath, PID: f.ITunesPersistentID}
-		if src, ok := byPID[f.ITunesPersistentID]; ok && f.ITunesPersistentID != "" {
-			pair.SourceFileID, pair.SourcePath = src.ID, src.FilePath
-		}
-		rec.Pairs = append(rec.Pairs, pair)
-		if !want[filepath.Clean(f.FilePath)] {
+		path := filepath.Clean(f.FilePath)
+		planned, ok := want[path]
+		delete(want, path)
+		// A path outside our exact plan is never ours to unlink, even when
+		// immediately unwinding a bad landing. PID-less rows need ownership too.
+		rec.Pairs = append(rec.Pairs, icPair{SourceFileID: planned.Source.ID, SourcePath: planned.Source.FilePath,
+			CloneFileID: f.ID, ClonePath: f.FilePath, PID: f.ITunesPersistentID, Adopted: !ok || planned.Adopted})
+		if !ok {
 			offPlan = true
 		}
 	}
@@ -1270,7 +1336,7 @@ func (r *icRunner) applyVersion(ctx context.Context, g icGroupReport, p *icPlan)
 			g.Error = "copy chapters: " + err.Error()
 		}
 	}
-	if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, g.GroupID, versionprimary.Env{RootDir: r.rootDir}); err != nil {
+	if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, rec.versionGroup(), versionprimary.Env{RootDir: r.rootDir}); err != nil {
 		g.Error = strings.TrimSpace(g.Error + " hand-off: " + err.Error())
 	}
 	g.Outcome = icOutcomeApplied
@@ -1340,6 +1406,13 @@ func (r *icRunner) applyMixed(ctx context.Context, g icGroupReport, p *icPlan) i
 	return g
 }
 
+func (rec *icRecord) versionGroup() string {
+	if rec.NewGroupID != "" {
+		return rec.NewGroupID
+	}
+	return rec.GroupID
+}
+
 func (r *icRunner) saveRecord(rec *icRecord) error {
 	blob, err := json.Marshal(rec)
 	if err != nil {
@@ -1380,7 +1453,7 @@ func (r *icRunner) repair(ctx context.Context, gid string) icGroupReport {
 	}
 	g.Kind, g.SourceBookID, g.CloneBookID = rec.Kind, rec.SourceBookID, rec.CloneBookID
 	if rec.PriorPrimaries == nil {
-		members, err := r.store.GetBooksByVersionGroup(gid)
+		members, err := r.store.GetBooksByVersionGroup(rec.versionGroup())
 		if err != nil {
 			g.Outcome, g.Error = icOutcomeFailed, "read group: "+err.Error()
 			return g
@@ -1413,7 +1486,7 @@ func (r *icRunner) repair(ctx context.Context, gid string) icGroupReport {
 			}
 		}
 	}
-	if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, gid, versionprimary.Env{RootDir: r.rootDir}); err != nil {
+	if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, rec.versionGroup(), versionprimary.Env{RootDir: r.rootDir}); err != nil {
 		g.Outcome, g.Error = icOutcomeFailed, "hand-off: "+err.Error()
 		return g
 	}
@@ -1515,7 +1588,7 @@ func (r *icRunner) undo(ctx context.Context, rec *icRecord) icGroupReport {
 	}
 	var leftover, kept []string
 	for _, pr := range rec.Pairs {
-		if pr.ClonePath == "" || !pathutil.IsWithin(pr.ClonePath, r.rootDir) {
+		if pr.Adopted || !organizer.SafeCloneDestination(pr.ClonePath, r.rootDir) {
 			continue
 		}
 		// The clone's own rows are gone by now. A row that still names the path
@@ -1538,6 +1611,9 @@ func (r *icRunner) undo(ctx context.Context, rec *icRecord) icGroupReport {
 			// Only if now empty: a folder that still holds something is not the
 			// clone's to remove, so "not empty" (and already gone) is the normal
 			// answer, not a failure.
+			if filepath.Clean(r.rootDir) == filepath.Dir(pr.ClonePath) {
+				continue
+			}
 			if err := r.removePath(filepath.Dir(pr.ClonePath)); err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTEMPTY) {
 				leftover = append(leftover, filepath.Dir(pr.ClonePath)+" (folder: "+err.Error()+")")
 			}
@@ -1554,8 +1630,10 @@ func (r *icRunner) undo(ctx context.Context, rec *icRecord) icGroupReport {
 	if err := r.restorePriorPrimaries(rec); err != nil {
 		g.Error = strings.TrimSpace(g.Error + " restore primary flags: " + err.Error())
 	}
-	if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, rec.GroupID, versionprimary.Env{RootDir: r.rootDir}); err != nil {
-		g.Error = strings.TrimSpace(g.Error + " hand-off: " + err.Error())
+	if rec.NewGroupID == "" {
+		if _, err := versionprimary.EnsureSinglePrimary(ctx, r.store, rec.GroupID, versionprimary.Env{RootDir: r.rootDir}); err != nil {
+			g.Error = strings.TrimSpace(g.Error + " hand-off: " + err.Error())
+		}
 	}
 	if err := r.store.SetUserPreferenceForUser("_system", icRecordPrefix+rec.GroupID, ""); err != nil {
 		g.Error = strings.TrimSpace(g.Error + " record not cleared: " + err.Error())
@@ -1611,12 +1689,29 @@ func (r *icRunner) checkUndoSource(rec *icRecord) error {
 // to what the source held when this ran), for a rollback refused right after.
 // Safe to repeat.
 func (r *icRunner) restoreSourceState(rec *icRecord) (func() error, error) {
-	var prevState *string
+	// A singleton moves between the no-group sentinel and its new group.
+	if rec.NewGroupID != "" {
+		defer versionprimary.LockGroups("", rec.NewGroupID)()
+	}
+	var prevState, prevGroup *string
 	var prevPrimary *bool
 	_, err := r.store.ModifyBook(rec.SourceBookID, func(b *database.Book) error {
-		prevState, prevPrimary = b.LibraryState, b.IsPrimaryVersion
+		prevState, prevPrimary, prevGroup = b.LibraryState, b.IsPrimaryVersion, b.VersionGroupID
+		if rec.NewGroupID != "" {
+			if gid := derefString(b.VersionGroupID); gid != "" && gid != rec.NewGroupID {
+				return errVGChangedSincePlan
+			}
+			b.VersionGroupID = nil
+			if rec.PriorGroupEmpty {
+				empty := ""
+				b.VersionGroupID = &empty
+			}
+		}
 		st := rec.SourcePriorState
 		b.LibraryState = &st
+		if rec.PriorStateNil {
+			b.LibraryState = nil
+		}
 		switch rec.SourcePriorPrimary {
 		case "true", "false":
 			v := rec.SourcePriorPrimary == "true"
@@ -1630,7 +1725,16 @@ func (r *icRunner) restoreSourceState(rec *icRecord) (func() error, error) {
 		return nil, err
 	}
 	return func() error {
+		if rec.NewGroupID != "" {
+			defer versionprimary.LockGroups("", rec.NewGroupID)()
+		}
 		_, err := r.store.ModifyBook(rec.SourceBookID, func(b *database.Book) error {
+			if rec.NewGroupID != "" {
+				if derefString(b.VersionGroupID) != "" {
+					return errVGChangedSincePlan
+				}
+				b.VersionGroupID = prevGroup
+			}
 			b.LibraryState, b.IsPrimaryVersion = prevState, prevPrimary
 			return nil
 		})

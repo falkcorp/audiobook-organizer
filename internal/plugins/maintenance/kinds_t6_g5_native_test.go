@@ -31,6 +31,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
@@ -269,7 +270,7 @@ func (s *t6g5Spy) SetUserPreferenceForUser(userID, key, value string) error {
 	return s.inner.SetUserPreferenceForUser(userID, key, value)
 }
 
-func (s *t6g5Spy) CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error) {
+func (s *t6g5Spy) CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error) {
 	defer s.note("CloneBookIntoLibrary")()
 	return s.inner.CloneBookIntoLibrary(book, files, opID)
 }

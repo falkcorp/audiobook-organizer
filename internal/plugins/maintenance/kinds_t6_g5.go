@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
@@ -1087,7 +1088,7 @@ func (w headT6g5Writer) SaveChaptersForBook(bookID string, chapters []database.C
 	return cp.SaveChaptersForBook(bookID, chapters)
 }
 
-func (w headT6g5Writer) CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error) {
+func (w headT6g5Writer) CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error) {
 	return w.p.deps.CloneBookIntoLibrary(book, files, opID)
 }
 

@@ -30,6 +30,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	svcmetafetch "github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
@@ -122,7 +123,7 @@ func (h listsG5Host) BookTagReader() maintenance.BookTagReader             { ret
 func (h listsG5Host) VersionPrimaryStore() maintenance.VersionPrimaryStore { return h.s }
 func (h listsG5Host) PlaylistStore() database.UserPlaylistStore            { return h.s }
 func (listsG5Host) MergeBooks(string, []string, string) (int, error)       { return 0, nil }
-func (listsG5Host) CloneBookIntoLibrary(*database.Book, []database.BookFile, string) (string, error) {
+func (listsG5Host) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, string) (string, error) {
 	return "", nil
 }
 func (h listsG5Host) MergeUserStateStore() merge.UserStateRepairStore { return h.s }

@@ -15,6 +15,10 @@ package organizer
 // pointed the loser's book_file row at the winner's audio, counted as success.
 // Threading the landing through instead of re-deriving it removes the seam.
 type Landing struct {
+	// cloneSources pins the exact source row IDs and paths for a partial
+	// library clone. Ordinary organizes still require a full landing.
+	cloneSources map[string]string
+
 	// Path is the book's new path: the target directory for a multi-file book,
 	// the organized file otherwise.
 	Path string

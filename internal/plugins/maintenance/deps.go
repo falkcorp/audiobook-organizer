@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -998,7 +999,7 @@ type LibraryCloner interface {
 	// version (CreateOrganizedVersion: the iTunes PID moves to the new rows,
 	// the source becomes organized_source, the group's primary is handed on).
 	// Returns the new book's id; on error nothing it made is left behind.
-	CloneBookIntoLibrary(book *database.Book, files []database.BookFile, opID string) (string, error)
+	CloneBookIntoLibrary(book *database.Book, files []organizer.CloneFile, opID string) (string, error)
 	// LibraryITunesPath is the iTunes path the organize service records for a
 	// library file.
 	LibraryITunesPath(path string) string

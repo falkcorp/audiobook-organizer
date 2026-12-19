@@ -99,7 +99,9 @@ func TestCloneBookIntoLibrary(t *testing.T) {
 				require.True(t, os.IsNotExist(statErr), "planning wrote %s", p)
 			}
 
-			cloneID, err := srv.CloneBookIntoLibrary(book, files, "op-clone-test")
+			plan, err := organizer.PlanCloneFiles(files, planned, root)
+			require.NoError(t, err)
+			cloneID, err := srv.CloneBookIntoLibrary(book, plan, "op-clone-test")
 			require.NoError(t, err)
 			require.NotEqual(t, book.ID, cloneID)
 			require.Equal(t, "copy", config.Get().OrganizationStrategy, "the reflink override leaked into AppConfig")
@@ -130,11 +132,11 @@ func TestCloneBookIntoLibrary(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "organized_source", *src.LibraryState)
 
-			// A second clone refuses before writing anything: no _copyN
+			// Replaying a stale plan refuses before overwriting anything: no _copyN
 			// sibling, no book adopting the first clone's files.
 			nBefore, err := store.GetAllBooksCore(0, 0)
 			require.NoError(t, err)
-			_, err = srv.CloneBookIntoLibrary(book, files, "op-clone-test-2")
+			_, err = srv.CloneBookIntoLibrary(book, plan, "op-clone-test-2")
 			require.ErrorIs(t, err, fs.ErrExist)
 			nAfter, err := store.GetAllBooksCore(0, 0)
 			require.NoError(t, err)
@@ -146,32 +148,27 @@ func TestCloneBookIntoLibrary(t *testing.T) {
 	}
 }
 
-// The pre-check cannot see a writer that races in between it and the
-// organize; freshLanding is what catches that, from the Landing alone.
-func TestFreshLanding(t *testing.T) {
-	a, b := "/lib/A/01.m4b", "/lib/A/02.m4b"
-	cases := []struct {
-		name    string
-		landing organizer.Landing
-		planned []string
-		ok      bool
-	}{
-		{"single written", organizer.Landing{Path: a, Created: []string{a}}, []string{a}, true},
-		{"single adopted", organizer.Landing{Path: a}, []string{a}, false},
-		{"single copyN", organizer.Landing{Path: "/lib/A/01_copy1.m4b", Created: []string{"/lib/A/01_copy1.m4b"}}, []string{a}, false},
-		{"dir written", organizer.Landing{Path: "/lib/A", Files: map[string]string{"s1": a, "s2": b}, Created: []string{a, b}}, []string{a, b}, true},
-		{"dir one adopted", organizer.Landing{Path: "/lib/A", Files: map[string]string{"s1": a, "s2": b}, Created: []string{a}}, []string{a, b}, false},
-		{"dir short", organizer.Landing{Path: "/lib/A", Files: map[string]string{"s1": a}, Created: []string{a}}, []string{a, b}, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			l := c.landing
-			err := freshLanding(&l, c.planned)
-			if c.ok {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, errLandingNotFresh)
-			}
-		})
-	}
+// A changed occupant must abort without adopting, replacing, or cleaning
+// it up. Only the exclusive reflink before it belongs to this attempt.
+func TestCloneBookIntoLibrary_ChangedAdoption(t *testing.T) {
+	srv, store, book, files, root := cloneFixture(t, 2)
+	paths, err := srv.PlanLibraryClone(book, files)
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(paths[1]), 0o755))
+	data, err := os.ReadFile(files[1].FilePath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(paths[1], data, 0o644))
+	plan, err := organizer.PlanCloneFiles(files, paths, root)
+	require.NoError(t, err)
+	require.True(t, plan[1].Adopted)
+	require.NoError(t, os.WriteFile(paths[1], []byte("changed occupant"), 0o644))
+	_, err = srv.CloneBookIntoLibrary(book, plan, "op-stale")
+	require.ErrorContains(t, err, "clone plan changed")
+	require.NoFileExists(t, paths[0])
+	got, err := os.ReadFile(paths[1])
+	require.NoError(t, err)
+	require.Equal(t, "changed occupant", string(got))
+	owner, err := store.GetBookFileByPID(files[1].ITunesPersistentID)
+	require.NoError(t, err)
+	require.Equal(t, book.ID, owner.BookID)
 }
