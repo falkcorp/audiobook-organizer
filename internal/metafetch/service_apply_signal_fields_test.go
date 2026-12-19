@@ -38,7 +38,7 @@ func TestApplyMetadataUnguarded_SignalFields(t *testing.T) {
 		DurationSec:             3600,
 	}
 	book := &database.Book{ID: "b1", Title: "Book"}
-	_, _ = svc.applyMetadataUnguarded(book, meta)
+	_, _ = svc.applyMetadataUnguarded(book, meta, false)
 
 	assertStrPtr(t, "ISBN10", book.ISBN10, "1111111111")
 	assertStrPtr(t, "ISBN13", book.ISBN13, "9781111111111")
@@ -69,14 +69,14 @@ func TestApplyMetadataUnguarded_SingleISBNFallback(t *testing.T) {
 	svc := NewService(&database.MockStore{})
 
 	book13 := &database.Book{ID: "b13", Title: "B"}
-	_, _ = svc.applyMetadataUnguarded(book13, metadata.BookMetadata{ISBN: "9782222222222"})
+	_, _ = svc.applyMetadataUnguarded(book13, metadata.BookMetadata{ISBN: "9782222222222"}, false)
 	assertStrPtr(t, "ISBN13 from single", book13.ISBN13, "9782222222222")
 	if book13.ISBN10 != nil {
 		t.Errorf("ISBN10 should be unset, got %v", *book13.ISBN10)
 	}
 
 	book10 := &database.Book{ID: "b10", Title: "B"}
-	_, _ = svc.applyMetadataUnguarded(book10, metadata.BookMetadata{ISBN: "2222222222"})
+	_, _ = svc.applyMetadataUnguarded(book10, metadata.BookMetadata{ISBN: "2222222222"}, false)
 	assertStrPtr(t, "ISBN10 from single", book10.ISBN10, "2222222222")
 	if book10.ISBN13 != nil {
 		t.Errorf("ISBN13 should be unset, got %v", *book10.ISBN13)

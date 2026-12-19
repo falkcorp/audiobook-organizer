@@ -202,7 +202,7 @@ func (mfs *Service) guardedApplyWith(book *database.Book, meta metadata.BookMeta
 	// then refused. Callers record with RecordApplyHistory after the write.
 	var bodyErr error
 	var credits *AuthorCredits
-	restored := locks.Apply(book, func(b *database.Book) { credits, bodyErr = mfs.applyMetadataUnguardedFor(b, meta, ownerPick) })
+	restored := locks.Apply(book, func(b *database.Book) { credits, bodyErr = mfs.applyMetadataUnguarded(b, meta, ownerPick) })
 	if bodyErr != nil {
 		return meta, nil, nil, nil, fmt.Errorf("apply metadata to %s: %w", book.ID, bodyErr)
 	}
