@@ -141,6 +141,30 @@ storage `TestSwapLockNonOwnerChangesNothing`, and the Python
 Pick from the top. Tasks in the same tier with no shared files can run in parallel.
 Each file is self-contained: it says which files it owns, how to verify, and what not to do.
 
+### Paused 2026-12-19 at the owner's request
+
+Resume at **row 15**, then **22**, then **19g**. Both code branches are based on
+`36c0a0747` and pushed without PRs. Neither is merged. Keep the rows open until verified.
+
+- **15** — [agent/bulk-apply-writeback-failures](https://github.com/falkcorp/audiobook-organizer/tree/agent/bulk-apply-writeback-failures)
+  (`4c0831f93`). Reviewed batch picks now use the unattended retirement checks
+  at planning, preflight and save. Late retirement skips file work. Native results
+  count failures by cause. The metadata service race tests passed. The server run
+  was interrupted at pause. Rerun the full TASK-02 race selection and architecture
+  tests, including the new file-phase test, before opening a PR.
+- **22** — [agent/author-asin-backfill](https://github.com/falkcorp/audiobook-organizer/tree/agent/author-asin-backfill)
+  (`0874d30b3`). Native preview and gated live writes group cached evidence by ASIN.
+  The first suite hit a progress total type error, fixed with `tasks.Known`.
+  The focused `TestAuthorASINBackfill` passed. Rerun
+  `go test ./internal/plugins/maintenance/ ./internal/books/...` and `make ci`.
+  Check registration, checkpoint recovery and audit completeness. Leave the
+  backfill for owner review under section 4. No production run.
+- **19g** — Investigation only. The existing clone path refuses occupied destinations
+  and rollback removes unclaimed paths. Persist adoption status before rollback
+  can touch an existing file. Account for the organizer rejecting single-file
+  landings when missing siblings still have rows, and for new group IDs on
+  previously ungrouped books. No code changed.
+
 ### P1: the owner's current asks (2026-12-16)
 
 | # | Task | File | Notes |
