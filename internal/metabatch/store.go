@@ -34,10 +34,11 @@ type ownerManualReader interface {
 }
 
 // upgradeCursorStore is the metadata upgrade's persisted sweep cursor
-// (upgradeCursorKey).
+// and legacy reader for migration.
 type upgradeCursorStore interface {
 	GetOperationState(opID string) ([]byte, error)
-	SaveOperationState(opID string, state []byte) error
+	GetMetadataUpgradeCursor() ([]byte, error)
+	SaveMetadataUpgradeCursor(data []byte) error
 }
 
 // Store is the metabatch consumer slice. Exported so a caller that constructs a

@@ -48,8 +48,9 @@ func (s *capStubStore) GetSeriesByID(int) (*database.Series, error) {
 func (s *capStubStore) GetBookTagsDetailed(string) ([]database.BookTag, error) {
 	return nil, errors.New("must not be reached")
 }
-func (s *capStubStore) GetOperationState(string) ([]byte, error) { return nil, nil }
-func (s *capStubStore) SaveOperationState(string, []byte) error  { return nil }
+func (s *capStubStore) GetOperationState(string) ([]byte, error)  { return nil, nil }
+func (s *capStubStore) GetMetadataUpgradeCursor() ([]byte, error) { return nil, nil }
+func (s *capStubStore) SaveMetadataUpgradeCursor([]byte) error    { return nil }
 func (s *capStubStore) GetBooksByTag(string) ([]string, error) {
 	s.tagLookups++
 	return nil, nil

@@ -275,11 +275,13 @@ type MockStore struct {
 	UpdateOperationResultDataFunc func(id string, resultData string) error
 
 	// Operation State Persistence
-	SaveOperationStateFunc       func(opID string, state []byte) error
-	GetOperationStateFunc        func(opID string) ([]byte, error)
-	DeleteOperationStateFunc     func(opID string) error
-	DeleteOperationWithLogsFunc  func(id string) error
-	GetInterruptedOperationsFunc func() ([]Operation, error)
+	GetMetadataUpgradeCursorFunc  func() ([]byte, error)
+	SaveMetadataUpgradeCursorFunc func([]byte) error
+	SaveOperationStateFunc        func(opID string, state []byte) error
+	GetOperationStateFunc         func(opID string) ([]byte, error)
+	DeleteOperationStateFunc      func(opID string) error
+	DeleteOperationWithLogsFunc   func(id string) error
+	GetInterruptedOperationsFunc  func() ([]Operation, error)
 
 	// Operation Logs
 	AddOperationLogFunc          func(operationID, level, message string, details *string) error
@@ -1854,6 +1856,20 @@ func (m *MockStore) UpdateOperationError(id, errorMessage string) error {
 func (m *MockStore) UpdateOperationResultData(id string, resultData string) error {
 	if m.UpdateOperationResultDataFunc != nil {
 		return m.UpdateOperationResultDataFunc(id, resultData)
+	}
+	return nil
+}
+
+func (m *MockStore) GetMetadataUpgradeCursor() ([]byte, error) {
+	if m.GetMetadataUpgradeCursorFunc != nil {
+		return m.GetMetadataUpgradeCursorFunc()
+	}
+	return nil, nil
+}
+
+func (m *MockStore) SaveMetadataUpgradeCursor(data []byte) error {
+	if m.SaveMetadataUpgradeCursorFunc != nil {
+		return m.SaveMetadataUpgradeCursorFunc(data)
 	}
 	return nil
 }

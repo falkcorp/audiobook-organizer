@@ -340,6 +340,25 @@ func (p *PebbleStore) ListOperationSummaryLogs(limit, offset int) ([]OperationSu
 	return logs, nil
 }
 
+const metadataUpgradeCursorKey = "metaupgrade:cursor"
+
+func (p *PebbleStore) SaveMetadataUpgradeCursor(data []byte) error {
+	return p.db.Set([]byte(metadataUpgradeCursorKey), data, pebble.Sync)
+}
+
+// GetMetadataUpgradeCursor returns nil when no sweep position has been saved.
+func (p *PebbleStore) GetMetadataUpgradeCursor() ([]byte, error) {
+	value, closer, err := p.db.Get([]byte(metadataUpgradeCursorKey))
+	if err == pebble.ErrNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer closer.Close()
+	return append([]byte{}, value...), nil
+}
+
 func (p *PebbleStore) SaveOperationState(opID string, state []byte) error {
 	return p.db.Set([]byte(taskStatePrefix+opID), state, pebble.Sync)
 }

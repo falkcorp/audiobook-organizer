@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // Owner rule: Doctor Who / Big Finish / Torchwood are never touched by an
@@ -46,7 +48,7 @@ func TestTryUpgradeBook_SkipsOwnerManualOnlyBeforeSearch(t *testing.T) {
 }
 
 // sweepFixture is rankFixture with n eligible books and an in-memory
-// operation-state store, so the cursor persists between runs.
+// cursor store, so the cursor persists between runs.
 func sweepFixture(n int) (*rankFixture, []string) {
 	f := newRankFixture()
 	ids := make([]string, n)
@@ -63,16 +65,16 @@ func sweepFixture(n int) (*rankFixture, []string) {
 		return nil, nil
 	}
 	var mu sync.Mutex
-	state := map[string][]byte{}
-	f.store.GetOperationStateFunc = func(key string) ([]byte, error) {
+	var state []byte
+	f.store.GetMetadataUpgradeCursorFunc = func() ([]byte, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		return state[key], nil
+		return state, nil
 	}
-	f.store.SaveOperationStateFunc = func(key string, data []byte) error {
+	f.store.SaveMetadataUpgradeCursorFunc = func(data []byte) error {
 		mu.Lock()
 		defer mu.Unlock()
-		state[key] = data
+		state = data
 		return nil
 	}
 	return f, ids
@@ -130,4 +132,40 @@ func TestRunUpgrade_SweepNeverRepeatsABookInOneRun(t *testing.T) {
 	require.Equal(t, 5, res.Checked)
 	require.Equal(t, ids, fetcher2.searchedIDs())
 	require.Len(t, fetcher.searchedIDs(), 4)
+}
+
+func TestUpgradeCursorRoundTrip(t *testing.T) {
+	db, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	svc := NewMetadataUpgradeService(db, nil)
+	svc.saveUpgradeCursor("book-1")
+	rows, err := db.ScanPrefix("metaupgrade:")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "metaupgrade:cursor", rows[0].Key)
+	require.Equal(t, "book-1", svc.loadUpgradeCursor())
+	old, err := db.GetOperationState(upgradeCursorKey)
+	require.NoError(t, err)
+	require.Nil(t, old)
+}
+
+func TestUpgradeCursorMigratesOnce(t *testing.T) {
+	f, _ := sweepFixture(0)
+	legacy := []byte(`{"after_id":"book-2","updated_at":"2026-12-19T00:00:00Z"}`)
+	reads := 0
+	f.store.GetOperationStateFunc = func(key string) ([]byte, error) {
+		require.Equal(t, upgradeCursorKey, key)
+		reads++
+		return legacy, nil
+	}
+	svc := NewMetadataUpgradeService(f.store, nil)
+	require.Equal(t, "book-2", svc.loadUpgradeCursor())
+	data, err := f.store.GetMetadataUpgradeCursor()
+	require.NoError(t, err)
+	require.Equal(t, legacy, data)
+	require.Equal(t, "book-2", svc.loadUpgradeCursor())
+	svc.saveUpgradeCursor("book-3")
+	require.Equal(t, "book-3", svc.loadUpgradeCursor())
+	require.Equal(t, 1, reads)
 }

@@ -117,6 +117,8 @@ type enrichmentStore interface {
 // feed, AI jobs, and the human review queue.
 type operationsStore interface {
 	OperationStore
+	GetMetadataUpgradeCursor() ([]byte, error)
+	SaveMetadataUpgradeCursor(data []byte) error
 	OpsV2Store
 	MaintenanceStore
 	SystemActivityStore
