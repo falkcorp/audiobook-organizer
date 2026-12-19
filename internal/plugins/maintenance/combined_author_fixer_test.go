@@ -231,7 +231,7 @@ func TestCombinedAuthorFixer_PlanDecisions(t *testing.T) {
 		"primary-only": combinedClassOnly, "new-author": combinedClassNewAuthors, "keep-primary": combinedClassPartial,
 		"narrator-too": combinedClassOnly, "single-word": combinedClassSingleWord,
 		"single-provider": combinedClassSingleWord, "by-prefix": combinedClassByPrefix,
-		"role": combinedClassContributorRole,
+		"role": combinedClassContributorRole, "itunes": combinedClassOnly,
 	}
 	for key, class := range want {
 		r, ok := rows[key]
@@ -242,7 +242,7 @@ func TestCombinedAuthorFixer_PlanDecisions(t *testing.T) {
 	held := map[string]string{
 		"refused": combinedSkipSplitRefused, "refused-manual": combinedSkipSplitRefused, "title-part": combinedSkipImplausiblePart, "title": combinedSkipTitle,
 		"doubled": combinedSkipDoubled, "anthology": combinedSkipAnthology,
-		"ambiguous": swapSkipAmbiguousAuthor, "locked": junkSkipUserLocked, "itunes": repairs.SkipITunes,
+		"ambiguous": swapSkipAmbiguousAuthor, "locked": junkSkipUserLocked,
 		"dw": repairs.SkipOwnerManual,
 	}
 	for key, kind := range held {
@@ -284,8 +284,8 @@ func TestCombinedAuthorFixer_ApplyAndRevert(t *testing.T) {
 		sel = append(sel, rows[k].RowID)
 	}
 	out := l.apply(plan, sel)
-	require.Equal(t, 7, out.Applied, "outcomes %v", out.ByOutcome)
-	require.Equal(t, 2, out.ByOutcome[repairs.OutcomeNotApplicable], "held rows are never written")
+	require.Equal(t, 8, out.Applied, "outcomes %v", out.ByOutcome)
+	require.Equal(t, 1, out.ByOutcome[repairs.OutcomeNotApplicable], "held rows are never written")
 
 	require.Equal(t, []string{"J. N. Chaney@0/author", "Jonathan P. Brazee@1/author"}, l.credits("duplicate"))
 	require.Equal(t, "J. N. Chaney", l.primary("duplicate"))
@@ -301,9 +301,9 @@ func TestCombinedAuthorFixer_ApplyAndRevert(t *testing.T) {
 	require.Equal(t, "J. N. Chaney", l.primary("keep-primary"))
 	require.Equal(t, []string{"J. N. Chaney@0/author", "Jonathan P. Brazee@1/author", "J.N. Chaney, Jonathan P. Brazee@2/narrator"},
 		l.credits("narrator-too"), "a narrator credit is left alone")
-	for _, k := range []string{"refused", "itunes"} {
-		require.Equal(t, before[k], l.credits(k), "%s untouched", k)
-	}
+	require.Equal(t, before["refused"], l.credits("refused"), "refused untouched")
+	require.Equal(t, []string{"Turner Tellborn@0/author", "Marcus Sloss@1/author"}, l.credits("itunes"),
+		"an iTunes book is split like any other (owner, 2026-12-19)")
 	// No combined record is deleted by the fixer.
 	a, err := l.store.GetAuthorByName("Turner Tellborn, Marcus Sloss")
 	require.NoError(t, err)

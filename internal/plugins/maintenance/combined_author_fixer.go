@@ -82,9 +82,10 @@ import (
 //   - the user locked the book's author (skipped_user_locked);
 //   - the primary would move but the book row still embeds a stale series
 //     object (skipped_relink_series_first), which the primary write would drop;
-//   - books/itunes/** and Doctor Who / Big Finish / Torchwood: the framework
-//     guards (skipped_itunes, skipped_owner_manual). This fixer does NOT
-//     implement repairs.ITunesDatabaseOnly: iTunes books wait for the owner.
+//   - Doctor Who / Big Finish / Torchwood: the framework guard
+//     (skipped_owner_manual). A book with a file under books/itunes/** is
+//     planned like any other (owner, 2026-12-19: stop treating iTunes books
+//     differently); the apply writes only credit rows (ITunesDatabaseOnly).
 //
 // ROLES. Only author-role credits ("", author, co-author) are read or
 // rewritten; a narrator-role credit is left exactly as it is, even one on a
@@ -125,8 +126,7 @@ const (
 	combinedClassContributorRole = "contributor_role"
 )
 
-// Skip kinds of this fixer (the framework adds skipped_itunes and
-// skipped_owner_manual; skipped_ambiguous_author, skipped_user_locked,
+// Skip kinds of this fixer (the framework adds skipped_owner_manual; skipped_ambiguous_author, skipped_user_locked,
 // skipped_relink_series_first and skipped_gone are shared with the swapped
 // and junk-title fixers so they read the same in the Repairs tab).
 const (
@@ -181,8 +181,13 @@ func newCombinedAuthorFixer(p *Plugin) *combinedAuthorFixer {
 
 var _ repairs.Fixer = (*combinedAuthorFixer)(nil)
 
-func (f *combinedAuthorFixer) ID() string    { return combinedAuthorFixerID }
-func (f *combinedAuthorFixer) Title() string { return "Split combined author credits" }
+func (f *combinedAuthorFixer) ID() string { return combinedAuthorFixerID }
+
+// ITunesDatabaseOnly: the apply writes only the book's author credit rows and
+// primary author, never a file, so a book under books/itunes/** is planned
+// like any other (owner, 2026-12-19).
+func (f *combinedAuthorFixer) ITunesDatabaseOnly() bool { return true }
+func (f *combinedAuthorFixer) Title() string            { return "Split combined author credits" }
 func (f *combinedAuthorFixer) Description() string {
 	return "Books credited to an author record whose name joins several authors (\"J.N. Chaney, Jonathan P. " +
 		"Brazee\"). Where the separate authors are already credited the combined credit is removed and the " +
@@ -194,8 +199,8 @@ func (f *combinedAuthorFixer) Description() string {
 		"\"Name - translator\" (Audible's form) splits into its authors and drops the contributor credits. All three " +
 		"are always review rows. " +
 		"Names the shared splitter will not split, parts that look like titles or junk, " +
-		"other contributor-role forms, a doubled name, credits of more than three names, user-locked authors, iTunes " +
-		"books and Doctor Who / Big Finish / Torchwood are listed, not changed. Only author credits are " +
+		"other contributor-role forms, a doubled name, credits of more than three names, user-locked authors " +
+		"and Doctor Who / Big Finish / Torchwood are listed, not changed. Only author credits are " +
 		"touched; narrator credits stay. The emptied records are left for maintenance.purge-empty-authors. " +
 		"Undo with the apply operation's revert."
 }
