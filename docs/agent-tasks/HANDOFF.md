@@ -9,8 +9,8 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-18 (rows 1-6d and 9-13 done;
-next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md) and 6e). When a
+Last refreshed 2026-12-18 (rows 1-6e and 9-13 done;
+next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
 **Model column:** the weakest model that should take the row. Haiku = mechanical, every
@@ -157,7 +157,7 @@ Each file is self-contained: it says which files it owns, how to verify, and wha
 | 6b | [x] Save-first apply: two-phase batch apply (save all, then write files) in one job | [save-first-apply/TASK-02](save-first-apply/TASK-02-two-phase-batch-apply.md) | No deps (uses 6a's flag if merged); not at the same time as 6d |
 | 6c | [x] Save-first apply: result toast when a review-page Apply finishes | [save-first-apply/TASK-03](save-first-apply/TASK-03-apply-result-toast.md) | No deps |
 | 6d | [x] Save-first apply: nightly write-back sweep | [save-first-apply/TASK-04](save-first-apply/TASK-04-nightly-writeback-sweep.md) | Merged in #5431. Scheduled runs can rewrite tags and rename files on existing installs. |
-| 6e | Save-first apply: an owner-picked match replaces a junk main author (**Opus**) | [save-first-apply/TASK-05](save-first-apply/TASK-05-owner-pick-replaces-junk-author.md) | No deps. Owner decision recorded in the file |
+| 6e | [x] Save-first apply: an owner-picked match replaces a junk main author (**Opus**) | [save-first-apply/TASK-05](save-first-apply/TASK-05-owner-pick-replaces-junk-author.md) | No deps. Owner decision recorded in the file |
 
 ### P1 (2026-12-18): finish the December work
 
