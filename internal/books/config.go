@@ -365,16 +365,14 @@ type metadataScoring struct {
 }
 
 type metadataSettings struct {
-	AuthorityEvidenceEnabled        bool            `json:"authority_evidence_enabled"`
-	CandidateFetchWorkers           int             `json:"candidate_fetch_workers"`
-	Fetch                           metadataFetch   `json:"fetch"`
-	FetchCacheTTLDays               int             `json:"fetch_cache_ttl_days"`
-	GoogleBooksBackgroundDailyLimit int             `json:"google_books_background_daily_limit"`
-	GoogleBooksDailyLimit           int             `json:"google_books_daily_limit"`
-	GoogleBooksFallbackDailyLimit   int             `json:"google_books_fallback_daily_limit"`
-	IdentificationAdvanceEnabled    bool            `json:"identification_advance_enabled"`
-	ReviewModel                     string          `json:"review_model"`
-	Scoring                         metadataScoring `json:"scoring"`
+	AuthorityEvidenceEnabled      bool            `json:"authority_evidence_enabled"`
+	CandidateFetchWorkers         int             `json:"candidate_fetch_workers"`
+	Fetch                         metadataFetch   `json:"fetch"`
+	FetchCacheTTLDays             int             `json:"fetch_cache_ttl_days"`
+	GoogleBooksFallbackDailyLimit int             `json:"google_books_fallback_daily_limit"`
+	IdentificationAdvanceEnabled  bool            `json:"identification_advance_enabled"`
+	ReviewModel                   string          `json:"review_model"`
+	Scoring                       metadataScoring `json:"scoring"`
 }
 
 type openlibrarySettings struct {
@@ -801,15 +799,13 @@ func metadataFetchDefaults() metadataFetch {
 // metadata
 func metadataDefaults() metadataSettings {
 	return metadataSettings{
-		AuthorityEvidenceEnabled:        false,
-		CandidateFetchWorkers:           0,
-		Fetch:                           metadataFetchDefaults(),
-		FetchCacheTTLDays:               180,
-		GoogleBooksBackgroundDailyLimit: 0,
-		GoogleBooksDailyLimit:           0,
-		GoogleBooksFallbackDailyLimit:   0,
-		IdentificationAdvanceEnabled:    false,
-		ReviewModel:                     "gpt-5-mini",
+		AuthorityEvidenceEnabled:      false,
+		CandidateFetchWorkers:         0,
+		Fetch:                         metadataFetchDefaults(),
+		FetchCacheTTLDays:             180,
+		GoogleBooksFallbackDailyLimit: 0,
+		IdentificationAdvanceEnabled:  false,
+		ReviewModel:                   "gpt-5-mini",
 		Scoring: metadataScoring{
 			BulkFetchWorkers:              4,
 			CompilationPenalty:            new(0.15),

@@ -13,9 +13,10 @@ func TestHeadConfigShape(t *testing.T) {
 	if typ.NumField() < 150 {
 		t.Fatalf("HeadConfig has %d fields, want at least 150", typ.NumField())
 	}
-	// 177 with the pending write-back cap.
-	if typ.NumField() != 177 {
-		t.Fatalf("HeadConfig has %d fields, HEAD has 177", typ.NumField())
+	// 177 with the pending write-back cap, 175 since the two Google Books
+	// daily limits left for headRemovedKeys (F7-09-GB-ROWS).
+	if typ.NumField() != 175 {
+		t.Fatalf("HeadConfig has %d fields, want 175", typ.NumField())
 	}
 	dash := 0
 	for f := range typ.Fields() {

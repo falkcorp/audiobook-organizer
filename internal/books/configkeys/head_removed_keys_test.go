@@ -9,7 +9,7 @@ import (
 )
 
 func TestHeadRemovedKeys(t *testing.T) {
-	if len(headRemovedKeys) != 23 {
+	if len(headRemovedKeys) != 25 {
 		t.Fatalf("len = %d", len(headRemovedKeys))
 	}
 	if msg, ok := headRemovedKeyMessage("enable_sqlite"); !ok || !strings.Contains(msg, "PebbleDB is the only backend") {

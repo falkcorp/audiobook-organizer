@@ -48,6 +48,11 @@ const removedGuestServiceTokenRemovedMessage = "the shared guest Cloudflare serv
 	"accepting an invitation adds the invitee's email to the guest Access policy (CF_ACCOUNT_ID, " +
 	"CF_GUESTS_POLICY_ID, CF_POLICY_API_TOKEN). Delete both variables, and revoke the service token in Cloudflare"
 
+const removedGoogleBooksDailyLimitRemovedMessage = "this Google Books daily-limit setting was removed: the daily total " +
+	"and the background cap are the google-books integration instance's daily limit now (Limits.Daily: total and " +
+	"background), set with PUT /api/core/v1/integrations/metadata/instances/google-books; the upgrade that moved " +
+	"them there carried any value this setting held"
+
 // removedKeys are the retired settings, in the order a refusal names them.
 var removedKeys = []struct{ key, reason string }{
 	{"enable_sqlite", removedSqliteRemovedMessage},
@@ -73,6 +78,8 @@ var removedKeys = []struct{ key, reason string }{
 	{"activity_db_move_on_change", removedActivityDBRemovedMessage},
 	{"invite_cf_access_client_id", removedGuestServiceTokenRemovedMessage},
 	{"invite_cf_access_client_secret", removedGuestServiceTokenRemovedMessage},
+	{"google_books_daily_limit", removedGoogleBooksDailyLimitRemovedMessage},
+	{"google_books_background_daily_limit", removedGoogleBooksDailyLimitRemovedMessage},
 }
 
 // removedKeyReason is the removal text for head, or false when head was never a

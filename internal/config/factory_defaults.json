@@ -123,8 +123,6 @@
   "FolderNamingPattern": "{author}/{series}/{title} ({print_year})",
   "FragmentWindowContainmentMin": 0.5,
   "GoogleBooksAPIKey": "",
-  "GoogleBooksBackgroundDailyLimit": 0,
-  "GoogleBooksDailyLimit": 0,
   "GoogleBooksFallbackDailyLimit": 0,
   "HardcoverAPIToken": "",
   "ITunes.Libraries.AO.Frozen": false,

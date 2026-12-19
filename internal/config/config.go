@@ -1287,33 +1287,12 @@ type Config struct {
 	// fetches exactly as before and nothing enqueues the driver; the marks
 	// writers leave are inert keys.
 	IdentificationAdvanceEnabled bool `json:"identification_advance_enabled"`
-	// GoogleBooksDailyLimit is the ONE Google Books daily lookup counter's
-	// total (quota day: midnight Pacific). Since the F7-09 integrations flip
-	// this field is not read: the google-books instance's Limits.Daily at
-	// core's gate (core/integrations/providerhttp) is the counter's total;
-	// M6 carried this value into it. The field stays only because the books
-	// schema row modules.books.metadata.google_books_daily_limit still
-	// projects here (appconfig refuses a row naming no field) and M6 reads
-	// that row at cutover: it goes when the row is retired, after the flip
-	// has run. Before the flip it was the counter
-	// shared by every Google Books caller: the candidate fetch's fallback, the
-	// interactive search dialog, the bulk fetch and any other. An interactive
-	// lookup (a person waiting) may use the count up to this. Owner decision
-	// 2026-10-06: the key's 1,000 queries/day. 0 (unset) means 1,000; a
-	// negative value refuses every Google Books lookup.
-	GoogleBooksDailyLimit int `json:"google_books_daily_limit"`
-	// GoogleBooksBackgroundDailyLimit is where BACKGROUND Google Books lookups
-	// (every one no person is waiting on) stop on the same counter, so the
-	// rest of GoogleBooksDailyLimit stays reserved for interactive ones.
-	// Owner decision 2026-10-06: 800. 0 (unset) means 800; a negative value
-	// refuses every background lookup. Never above GoogleBooksDailyLimit.
-	GoogleBooksBackgroundDailyLimit int `json:"google_books_background_daily_limit"`
 	// GoogleBooksFallbackDailyLimit turns the batch candidate fetch's Google
-	// Books fallback step off when negative. Its count is the shared counter
-	// above (it capped a fallback-only count until 2026-10-06); a positive
-	// value set from that time can only LOWER the background cap
-	// (GoogleBooksBackgroundDailyLimit unset: min of the two), never raise
-	// it past 800.
+	// Books fallback step off when negative; any other value leaves it on.
+	// The count itself is the google-books integration instance's
+	// Limits.Daily at core's gate (core/integrations/providerhttp) since the
+	// F7-09 flip, which also retired the google_books_daily_limit and
+	// google_books_background_daily_limit settings that set it before.
 	GoogleBooksFallbackDailyLimit int `json:"google_books_fallback_daily_limit"`
 	// CoalesceShatteredSiblings enables a scan-time post-pass that merges
 	// single-file books shattered across "<prefix> - N" sibling chapter subdirs
