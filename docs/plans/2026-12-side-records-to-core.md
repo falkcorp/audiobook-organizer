@@ -188,3 +188,129 @@ Steps 2, 5 and 6 can run beside step 1. Steps 3 and 4 need step 1. Step 8 needs 
 - **D2** Convert and retire (recommended) vs. leave the families to age out.
 - **D3** Delete `tasksummary:` / `opsummary:` rows instead of converting them. They
   are never read. Recommended.
+
+## Census (TASK-08a)
+
+Measured 2026-12-19 by Claude on a **copy** of the production store taken from a ZFS
+snapshot at 16:02Z (snapshot destroyed after the copy, copy deleted after the census),
+opened read-only. Production was not touched.
+
+### Item 1: the six families
+
+| Family | Keys | Value bytes | Distinct runs | Largest value | Run with most rows |
+| --- | --- | --- | --- | --- | --- |
+| `taskresult:` | 39,609 | 130,915,643 | 50 | 8,888 B | `01M9YNRJ613J8FJ18DP6C9DBKT` (bulk-apply-preview, 2026-12-16): 13,371 rows |
+| `taskstate:` | 1 | 92 | 0 (the one key is `taskstate:metabatch:metadata-upgrade-cursor`) | 92 B | — |
+| `tasksummary:` | 1 | 495 | 1 | 495 B | `01M9DWEBPB3M08V22TAM700WY3` (backfill-file-hashes): 1 |
+| `op_result:` | 0 | 0 | 0 | — | — |
+| `opstate:` | 0 | 0 | 0 | — | — |
+| `opsummary:` | 0 | 0 | 0 | — | — |
+
+`taskresult:` rows by run kind: 40 `candidate-fetch` runs, 8 `bulk-apply-preview`, 2
+`stale-refetch`. The oldest run is 2026-12-09. Every row has the same six JSON fields:
+`id, operation_id, book_id, status, result_json, created_at`. The largest `stale-refetch`
+run (`01MA3Z74THENKVFJB3Z8QWWX63`) has 8,259 rows, 34.7 MB.
+
+### Item 2: those runs in core's run store
+
+| Family | Runs | In core | Terminal | Open | Not in core |
+| --- | --- | --- | --- | --- | --- |
+| `taskresult:` | 50 | 50 | 50 (all `succeeded`) | 0 | 0 |
+| `taskstate:` | 0 (1 key, not a run) | — | — | — | the cursor key |
+| `tasksummary:` | 1 | 1 | 1 (`succeeded`) | 0 | 0 |
+| `op_*` | 0 | — | — | — | — |
+
+Core's run store holds 47,164 runs; 1 is not terminal (a `schedule`-triggered run).
+
+### Item 3: where M4's imported v1 per-book results are
+
+**`head-v1-result:` exists.** It is a checkpoint name in core's run store, one checkpoint
+per book: `c/tasks/ckpt/<run>/head-v1-result:<book id>` (for composer-tag scans the
+suffix is the **file path**, not a book id).
+
+| | Keys | Value bytes | Runs |
+| --- | --- | --- | --- |
+| `head-v1-result:*` checkpoints, total | **2,527,381** | **4,060,450,002 (≈4.06 GB)** | **526** |
+
+By run kind (all 526 runs are in core and terminal):
+
+| Kind | State | Keys | Bytes | Runs |
+| --- | --- | --- | --- | --- |
+| books.retired.metadata-candidate-fetch | succeeded | 876,568 | 1,389,284,932 | 115 |
+| books.metadata.candidate-fetch | succeeded | 397,870 | 850,957,096 | 292 |
+| books.metadata.candidate-fetch | timed_out | 88,386 | 235,708,660 | 3 |
+| books.metadata.candidate-fetch | interrupted_dropped | 14,369 | 23,311,886 | 1 |
+| books.metadata.candidate-fetch | canceled | 5,048 | 6,005,516 | 3 |
+| books.maintenance.scan-composer-tags | succeeded | 465,477 (path-named) | 376,032,762 | 1 |
+| books.retired.composer-tag-scan | succeeded / failed | 230,538 / 148,285 (path-named) | 180,463,152 / 122,412,034 | 2 / 1 |
+| books.metadata.bulk-apply-preview | succeeded | 134,003 | 760,839,958 | 92 |
+| books.retired.missing-file-repair | succeeded | 75,174 | 54,308,216 | 8 |
+| books.retired.maintenance.repair-missing-files | succeeded | 71,876 | 54,830,844 | 1 |
+| books.retired.bulk-metadata-fetch | failed | 19,731 | 6,264,258 | 5 |
+| books.maintenance.backfill-merge-undo-pointers | succeeded | 56 | 30,688 | 2 |
+
+Largest single `head-v1-result:` value: 1,097,034 B (run `01M2HFCNTWDACMPDWF1BK1K38H`).
+
+All checkpoint names in `c/tasks/ckpt/` (count, bytes): `head-v1-result:*` 2,527,381 /
+4.06 GB; `head-run-extras` 31,679 / 4.0 MB; `head-v1-summary` 7,496 / 2.9 MB; `v1` 1,041 /
+9.0 MB; `head-v2-state` 503 / 5.9 MB; `head-v1-type` 414; `core.rc` 91; `core.zero` 15;
+`head-v1-operation` 6; `core.approved` 2. Total 2,568,628 checkpoint keys (4.08 GB).
+
+Core **rows** (`c/tasks/row/`): 46 runs, 343 MB, all `books.repairs.*` kinds (row ids
+`plan/…`, `plan:…`, and fragment-consolidation's class prefixes). No per-book v1 results
+live in rows.
+
+**Can the review screen see them today? No.** No code on `main` names `head-v1-result`
+(or any `head-v1-*` / `head-run-extras` checkpoint). The review screen and every other
+reader of per-book results read only `taskresult:`, with `op_result:` as fallback, and
+`op_result:` is empty. So the candidate results of 414 candidate-fetch runs (299 core
+`candidate-fetch` + 115 retired v1 fetch runs; ≈1.38 M values) are stored but invisible.
+TASK-08d's reader has to read these checkpoints, and TASK-08i must decide what to do with
+the 4 GB of them. 844,056 of these checkpoint **names** embed absolute file paths.
+
+### Item 4: timing `CandidateFetchOps` plus the per-run `GetOperationResults` loop
+
+Opened the copy read-only through core storage (books owner with the flip's level step,
+plus core's level owner), built the books store over its legacy range, and timed the real
+functions (`metabatch.CandidateFetchOps(store, 5000)`, then `GetOperationResults` per run,
+and `metabatch.LatestMatchedBookIDs`), 3 repetitions, 4 CPUs:
+
+| Rep | CandidateFetchOps | Runs found | Results loop | LatestMatchedBookIDs |
+| --- | --- | --- | --- | --- |
+| 0 | 3.8 ms | **0** | 0.2 µs | 86 µs (0 books) |
+| 1 | 79 µs | 0 | 0.1 µs | 74 µs |
+| 2 | 69 µs | 0 | 0.1 µs | 91 µs |
+
+**It is fast because it finds nothing, and that is very likely a bug.**
+`CandidateFetchOps` lists runs through `ListOperationsV2Since`, which reads the books
+families `opv2:op:` / `opv2:open:` / `opv2:done:`. On the prod copy every `opv2:` key and
+every `operation:` key is gone (M4 moved them into core). So on production data:
+
+- `LatestMatchedBookIDs` returns an empty set, so `OnlyUnmatched` excludes nothing
+  (`internal/server/metadata_ops.go:651`, `internal/server/metadata_batch_candidates.go:146`).
+- Every other `CandidateFetchOps` caller (the Resume Review picker, the active-fetch dedup
+  guard, latest results per book) sees no fetch runs.
+
+Limit of the test: the books store was opened bare over the copy, without the served boot
+wiring. By code, every non-mock implementation of `ListOperationsV2Since` on `main` ends at
+`PebbleStore.ListOperationsV2Since` (`internal/books/store/pebble_store_ops_v2.go:994`,
+`opv2:` keys only); the two maintenance adapters (`internal/plugins/maintenance/kinds_t6_g3.go:453`,
+`deps_t6g3.go:219`) only delegate to it. No implementation reads core runs, so the served
+app should see the same 0.
+
+Raw cost of the work a correct version would do, same copy (read-only scan, wall time
+including the Pebble open and ~3 s WAL replay): all `taskresult:` rows (39,609, 131 MB)
+**3.7–3.8 s**; all core checkpoints (2,568,628 keys, 4.08 GB) **34.6 s**. A "latest result
+per book" over `taskresult:` for 40 fetch runs would cost about 1 s or less; one that also
+reads the `head-v1-result:` checkpoints of 414 fetch runs (≈1.38 M values, ≈2.5 GB) would be
+far over 2 s. **On that basis TASK-08h (rows by subject) is needed** if the v1 results are
+to count. These two numbers are estimates from a raw scan, not a timed run of the fixed
+listing.
+
+### Item 5: `taskresult:` rows with status `applied` or `rejected`
+
+**0.** Status counts over all 39,609 rows: `matched` 13,852; `blocked` 15,468; `skipped`
+6,737; `no_match` 1,908; `apply` 1,636; `index` 8 (`apply` / `blocked` / `skipped` /
+`index` are bulk-apply-preview verdict rows). No review decision is stored as a
+`taskresult:` status today, so TASK-08c has nothing to move from this family. Not checked:
+whether decisions live in another family.

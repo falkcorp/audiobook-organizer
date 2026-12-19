@@ -52,3 +52,53 @@ A bundle of small, independent fixes. Each is one commit.
 ## Done when
 
 - One PR, a test per item where there is behaviour.
+
+## Step 4 findings (production journal, 2026-12-19)
+
+Read by Claude from the production journal, read-only. The R4 boot is process start
+2026-12-16 17:03:20Z. Its first 200 non-INFO lines: 99 `not applied:` gate refusals, 48
+metadata extraction WARNs, 10 config overrides, 1 `author-books-index: reconcile failed`
+(plus its `complete:` WARN), and others.
+
+### identity_stale: not a boot event, and not caused by R4
+
+- All 581 WARN lines naming `identity_stale` since 12-02 come from
+  `books.metadata.batch-apply-cached` runs (owner-started bulk applies), one line per
+  refused book, written by `batchApplyRefusedLine` (`internal/server/batch_apply_log.go:120`)
+  from `internal/server/batch_apply_op.go:709`. Level WARN in the run's own log is as
+  designed; this is not a boot-once message.
+- By run: `01M9YQAMTAR19GXQJ3EBEWBZGS` 29 and `01M9YQAVAZVSFZEG9Y0H6WT3K3` 111 (12-16
+  06:xxZ), `01M9ZWDAQVQE8NP72BDDDRY18Q` 91 (12-16 16:54Z, v0.234.1, before R4),
+  `01M9ZX56NJHPJ5AJCVZE5KG2W9` 91 (12-16 17:07Z, just after the R4 boot: these are "most of
+  the first 124 non-INFO lines"), `01MA076A4XHHYFFVQQ4TJG87VQ` 183 (12-16 20:02Z),
+  `01MA3JYEEH7G2Q273RH7G9WGP8` 56 and `01MA3JYGQF340QX2HF2Y82M00Q` 18 (12-18 03:26Z), and 2
+  single lines. By day: 12-02..12-15 0, 12-16 507, 12-17 0, 12-18 75, 12-19 0.
+- All are `metadata cache stale: source hash mismatch`; 415 of the 441 lines from 12-16
+  14:00Z on add "the candidate … does not match the transcription … it was found by".
+  Sample: `not applied: "Battle Mage Farmer [05] Transformation" → "Transformation" by
+  "Seth Ring" (Audible, score 7.01) — gate_blocked; gate: identity_stale (metadata cache
+  stale: source hash mismatch: book 01KNDBY07F46804F81FRP83QZ0 …; the candidate
+  "Transformation" does not match the transcription "Battlemage Farmer Book 5
+  Transformation" …)`.
+- **Classification: a gate bug that is only partly fixed.** The same 91 books were refused
+  on v0.234.1 minutes before R4. `internal/server/batch_apply_one.go:564-573` documents this
+  case (owner-reviewed row fetched by the transcribed title, whose transcription puts the
+  series around the title). That fix (`80f209b52`) was in v0.235.15, yet the 12-18 runs on
+  v0.235.15 still refused 74 books as identity_stale (71 with the transcription clause).
+  The remaining cases need a code look; the book ids are in the run logs above.
+
+### author-books-index reconcile failure: a real data gap, not R4
+
+- Fires on **every** boot, before and after R4: 1 per boot, 8 boots since 12-16. Written at
+  `internal/server/server_lifecycle.go:3297` (`runAuthorBooksIndexBoot`), after the summary
+  at `internal/books/store/pebble_store_author_books_index.go:606`.
+- Error: `author-books index not trusted: N listable book(s) carry an AuthorID their credit
+  row does not name … maintenance.credits-backfill writes the missing credits`.
+  `written=0`, `trusted=false` every time.
+- N per boot: 17,394 (12-16 14:28, v0.234.1), 17,394 (R4), 17,348, 16,627, 16,606, 16,606,
+  16,731 (12-18 02:03), 16,692 (12-18 03:57, current).
+- `maintenance.credits-backfill` has not run since 12-16. The index stays untrusted (author
+  book lists keep the slow scan) for the life of every process.
+- **Classification: not once-and-INFO.** The fix is to run (or schedule) the credits
+  backfill for ~16.7k books, or have the reconcile repair what it can. Running the backfill
+  on production is the owner's call.
