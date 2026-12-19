@@ -109,7 +109,7 @@ into one of the curated sections below, is a normal direct edit.
       optional `User` to core's `EmbedRequest`, have the openai-compatible
       adapter send it, and have books set it. Source: F7-09 stage 4a2 report.
 
-- [ ] **F7-09-GB-ROWS** Retire the books schema rows
+- [x] **F7-09-GB-ROWS** (done 2026-12-19: both rows are removed keys, a leftover stored row warns at boot) Retire the books schema rows
       `modules.books.metadata.google_books_daily_limit` and
       `google_books_background_daily_limit`, together with `config.Config`'s
       unread `GoogleBooksDailyLimit` and `GoogleBooksBackgroundDailyLimit`.

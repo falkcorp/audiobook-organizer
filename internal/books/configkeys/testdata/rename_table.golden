@@ -3,8 +3,8 @@
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
-# top-level rows: 177 (k=138 s=11 i=10 o=16 x=2); rows with two targets: 2
-# sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 359
+# top-level rows: 175 (k=136 s=11 i=10 o=16 x=2); rows with two targets: 2
+# sub-key rows: 154; virtual rows: 3; removed-key rows: 25; process-name rows: 2; rows: 359
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 11
 #   getenv ABK_DISABLE_MEDIAINFO
 #   getenv ABK_HASH_BACKFILL_WORKERS
@@ -473,18 +473,6 @@ top=true stored=blob class=k blob=identification_advance_enabled admin=false fai
 target key modules.books.metadata.identification_advance_enabled convert=- env=ABO_BOOKS_METADATA_IDENTIFICATION_ADVANCE_ENABLED
 retired file identification_advance_enabled -> modules.books.metadata.identification_advance_enabled warn
 retired env IDENTIFICATION_ADVANCE_ENABLED -> modules.books.metadata.identification_advance_enabled warn
-
-## google_books_daily_limit
-top=true stored=blob class=k blob=google_books_daily_limit admin=false fail-closed=false url=false
-target key modules.books.metadata.google_books_daily_limit convert=- env=ABO_BOOKS_METADATA_GOOGLE_BOOKS_DAILY_LIMIT
-retired file google_books_daily_limit -> modules.books.metadata.google_books_daily_limit warn
-retired env GOOGLE_BOOKS_DAILY_LIMIT -> modules.books.metadata.google_books_daily_limit warn
-
-## google_books_background_daily_limit
-top=true stored=blob class=k blob=google_books_background_daily_limit admin=false fail-closed=false url=false
-target key modules.books.metadata.google_books_background_daily_limit convert=- env=ABO_BOOKS_METADATA_GOOGLE_BOOKS_BACKGROUND_DAILY_LIMIT
-retired file google_books_background_daily_limit -> modules.books.metadata.google_books_background_daily_limit warn
-retired env GOOGLE_BOOKS_BACKGROUND_DAILY_LIMIT -> modules.books.metadata.google_books_background_daily_limit warn
 
 ## google_books_fallback_daily_limit
 top=true stored=blob class=k blob=google_books_fallback_daily_limit admin=false fail-closed=false url=false
@@ -2142,6 +2130,16 @@ retired env INVITE_CF_ACCESS_CLIENT_ID -> - warn message="the shared guest Cloud
 top=true stored=blob class=x blob=invite_cf_access_client_secret admin=false fail-closed=false url=false
 retired file invite_cf_access_client_secret -> - warn message="the shared guest Cloudflare service token (INVITE_CF_ACC..."
 retired env INVITE_CF_ACCESS_CLIENT_SECRET -> - warn message="the shared guest Cloudflare service token (INVITE_CF_ACC..."
+
+## google_books_daily_limit
+top=true stored=blob class=x blob=google_books_daily_limit admin=false fail-closed=false url=false
+retired file google_books_daily_limit -> - warn message="this Google Books daily-limit setting was removed: the d..."
+retired env GOOGLE_BOOKS_DAILY_LIMIT -> - warn message="this Google Books daily-limit setting was removed: the d..."
+
+## google_books_background_daily_limit
+top=true stored=blob class=x blob=google_books_background_daily_limit admin=false fail-closed=false url=false
+retired file google_books_background_daily_limit -> - warn message="this Google Books daily-limit setting was removed: the d..."
+retired env GOOGLE_BOOKS_BACKGROUND_DAILY_LIMIT -> - warn message="this Google Books daily-limit setting was removed: the d..."
 
 ## ABK_STATE_DIR
 top=true stored=env/file class=o blob=- admin=true fail-closed=false url=false

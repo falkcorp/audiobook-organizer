@@ -334,8 +334,6 @@ type HeadConfig struct {
 	FragmentWindowContainmentMin         float64                     `json:"fragment_window_containment_min" mapstructure:"fragment_window_containment_min"`
 	MetadataCandidateFetchWorkers        int                         `json:"metadata_candidate_fetch_workers"`
 	IdentificationAdvanceEnabled         bool                        `json:"identification_advance_enabled"`
-	GoogleBooksDailyLimit                int                         `json:"google_books_daily_limit"`
-	GoogleBooksBackgroundDailyLimit      int                         `json:"google_books_background_daily_limit"`
 	GoogleBooksFallbackDailyLimit        int                         `json:"google_books_fallback_daily_limit"`
 	CoalesceShatteredSiblings            bool                        `json:"coalesce_shattered_siblings"`
 	OperationTimeoutMinutes              int                         `json:"operation_timeout_minutes"`

@@ -1504,8 +1504,8 @@ of M6, `o` operator-only at HEAD (nothing to migrate; its retired names follow Â
 | `fragment_window_containment_min` | blob | `modules.books.chapters.fragment_window_containment_min` | k | |
 | `metadata_candidate_fetch_workers` | blob | `modules.books.metadata.candidate_fetch_workers` | k | |
 | `identification_advance_enabled` | blob | `modules.books.metadata.identification_advance_enabled` | k | |
-| `google_books_daily_limit` | blob | `modules.books.metadata.google_books_daily_limit` | k | |
-| `google_books_background_daily_limit` | blob | `modules.books.metadata.google_books_background_daily_limit` | k | |
+| `google_books_daily_limit` | blob | `modules.books.metadata.google_books_daily_limit` | k | retired 2026-12-19 (F7-09-GB-ROWS): a removed key now; the google-books instance's `Limits.Daily` holds it |
+| `google_books_background_daily_limit` | blob | `modules.books.metadata.google_books_background_daily_limit` | k | retired 2026-12-19 (F7-09-GB-ROWS): a removed key now; the google-books instance's `Limits.Daily` holds it |
 | `google_books_fallback_daily_limit` | blob | `modules.books.metadata.google_books_fallback_daily_limit` | k | |
 | `coalesce_shattered_siblings` | blob | `modules.books.scan.coalesce_shattered_siblings` | k | |
 | `operation_timeout_minutes` | blob | `modules.books.operations.stale_threshold_minutes` | k | read at HEAD only as the staleness threshold of books' `GET /api/v1/operations/stale` |

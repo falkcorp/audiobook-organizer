@@ -41,12 +41,14 @@ func topCounts(t *RenameTable) (top int, byClass map[Class]int, twoTarget int) {
 // (05-config §1.12.3): 175 top-level rows, 137 k, 11 s, 9 i, 16 o, 2 x, and
 // two rows with two targets (oauth_allowed_emails and maintenance), plus
 // deluge_path_mappings (class i, 2026-12-01) and pending_write_back_limit (class k): 177 rows, 10 i, 138 k.
+// The two Google Books daily limits became removed keys (F7-09-GB-ROWS,
+// 2026-12-19): 175 rows, 136 k.
 func TestRenameTable_Counts(t *testing.T) {
 	top, by, two := topCounts(Table())
-	if top != 177 {
-		t.Errorf("top-level rows = %d, want 177", top)
+	if top != 175 {
+		t.Errorf("top-level rows = %d, want 175", top)
 	}
-	for c, want := range map[Class]int{ClassKey: 138, ClassSecret: 11, ClassInput: 10, ClassEnv: 16, ClassDropped: 2} {
+	for c, want := range map[Class]int{ClassKey: 136, ClassSecret: 11, ClassInput: 10, ClassEnv: 16, ClassDropped: 2} {
 		if by[c] != want {
 			t.Errorf("class %s rows = %d, want %d", c, by[c], want)
 		}

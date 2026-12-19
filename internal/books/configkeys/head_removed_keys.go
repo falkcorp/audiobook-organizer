@@ -51,6 +51,14 @@ const headGuestServiceTokenRemovedMessage = "the shared guest Cloudflare service
 	"accepting an invitation adds the invitee's email to the guest Access policy (CF_ACCOUNT_ID, " +
 	"CF_GUESTS_POLICY_ID, CF_POLICY_API_TOKEN). Delete both variables, and revoke the service token in Cloudflare"
 
+// headGoogleBooksDailyLimitRemovedMessage explains the removal of the two Google
+// Books daily-limit settings, which the F7-09 integrations flip moved onto the
+// google-books integration instance (M6 carried any set value across).
+const headGoogleBooksDailyLimitRemovedMessage = "this Google Books daily-limit setting was removed: the daily total " +
+	"and the background cap are the google-books integration instance's daily limit now (Limits.Daily: total and " +
+	"background), set with PUT /api/core/v1/integrations/metadata/instances/google-books; the upgrade that moved " +
+	"them there carried any value this setting held"
+
 // headRemovedKey is a setting that used to exist and no longer does (HEAD:
 // removedConfigKey). HEAD's fileOnly flag, which only decided whether the
 // viper startup scan warned about an environment name, is not carried: the
@@ -120,4 +128,9 @@ var headRemovedKeys = []headRemovedKey{
 	// removal message.
 	{key: "invite_cf_access_client_id", message: headGuestServiceTokenRemovedMessage},
 	{key: "invite_cf_access_client_secret", message: headGuestServiceTokenRemovedMessage},
+	// Retired 2026-12-19 (F7-09-GB-ROWS), one release after the F7-09 flip
+	// whose M6 step read them. Not a HEAD removal: this frozen table is the
+	// rename table's source, so a key leaves HEAD's Config here too.
+	{key: "google_books_daily_limit", message: headGoogleBooksDailyLimitRemovedMessage},
+	{key: "google_books_background_daily_limit", message: headGoogleBooksDailyLimitRemovedMessage},
 }
