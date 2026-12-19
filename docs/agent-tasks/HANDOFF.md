@@ -187,14 +187,14 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | # | Task | File |
 | --- | --- | --- |
 | 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
-| 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written, waiting on the owner: [plan](../plans/2026-12-side-records-to-core.md) (decisions D1-D3) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
-| 18a | **Claude** (prod copy, read-only; may run now). Census of side records | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
-| 18b | **Opus.** Core run-record API (after owner approves the plan) | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
-| 18c | **Sonnet.** Review decisions in their own books family (after approval) | [finish-2026-12/TASK-08c](finish-2026-12/TASK-08c-review-decisions-family.md) |
+| 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written and approved by the owner 2026-12-19 (D1-D3 yes); 18a-18j are unblocked: [plan](../plans/2026-12-side-records-to-core.md) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
+| 18a | **Claude** (prod copy, read-only). Census of side records | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
+| 18b | **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
+| 18c | **Sonnet.** Review decisions in their own books family | [finish-2026-12/TASK-08c](finish-2026-12/TASK-08c-review-decisions-family.md) |
 | 18d | **Sonnet.** Per-book results as core run rows (after 18b, 18c) | [finish-2026-12/TASK-08d](finish-2026-12/TASK-08d-results-on-core-rows.md) |
 | 18e | **Sonnet.** Job state as named core checkpoints (after 18b) | [finish-2026-12/TASK-08e](finish-2026-12/TASK-08e-state-on-core-checkpoints.md) |
-| 18f | **Sonnet.** Summaries become the run Result (after approval) | [finish-2026-12/TASK-08f](finish-2026-12/TASK-08f-summaries-as-run-result.md) |
-| 18g | **Haiku.** Metadata-upgrade cursor on its own key (after approval) | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
+| 18f | **Sonnet.** Summaries become the run Result | [finish-2026-12/TASK-08f](finish-2026-12/TASK-08f-summaries-as-run-result.md) |
+| 18g | **Haiku.** Metadata-upgrade cursor on its own key | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
 | 18h | **Opus.** Rows-by-subject index, only if 18a measures the scan over 2 s | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
 | 18i | **Opus.** Convert and retire the families; raises the store level (after 18c-18g deploy) | [finish-2026-12/TASK-08i](finish-2026-12/TASK-08i-retire-side-record-families.md) |
 | 18j | **Claude.** Prod-copy rehearsal of 18i, then release | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
