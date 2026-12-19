@@ -119,11 +119,12 @@ func TestBatchApplyCheckpoint_CarriesTheRenameDecision(t *testing.T) {
 // batchApplyCtxProbe is a batchApplyWriter whose Apply records the rename
 // decision on the context the apply path receives, per book.
 type batchApplyCtxProbe struct {
-	mu       sync.Mutex
-	seen     map[string][2]bool
-	writes   []string
-	held     bool
-	badOrder bool
+	mu          sync.Mutex
+	seen        map[string][2]bool
+	writes      []string
+	writeErrors map[string]error
+	held        bool
+	badOrder    bool
 }
 
 func (p *batchApplyCtxProbe) Ready() error { return nil }
@@ -203,7 +204,7 @@ func (p *batchApplyCtxProbe) WriteFiles(_ context.Context, id string, _ func() e
 		p.badOrder = true
 	}
 	p.writes = append(p.writes, id)
-	return nil
+	return p.writeErrors[id]
 }
 
 func TestBatchApplyCore_SaveBeforeFiles(t *testing.T) {
@@ -232,4 +233,26 @@ func TestBatchApplyCore_SaveBeforeFiles(t *testing.T) {
 			require.ElementsMatch(t, []string{"a", "b"}, probe.writes)
 		}
 	}
+}
+
+func TestBatchApplyCore_WriteBackFailures(t *testing.T) {
+	withBulkApplyCapServer(t, 100)
+	var result batchApplyResult
+	var summary string
+	probe := &batchApplyCtxProbe{seen: map[string][2]bool{}}
+	holds := 0
+	h := &t7Host{FakeRun: taskstest.NewFakeRun(context.Background(), "books.metadata.batch-apply-cached"), mode: tasks.ModeLive}
+	env := batchApplyEnv{t7Env: t7Env{Live: true, Log: func(slog.Level, string, ...slog.Attr) {}, Progress: func(_, _ int, msg string) { summary = msg }, Canceled: func() bool { return false }, Touch: func() {}, Checkpoint: func(any) error { return nil }, Items: t7NativeItems(tasks.NewRC(h), tasks.Fixed(4, "test"))}, Writer: probe, StandDown: func(context.Context, string) (t7Hold, error) {
+		holds++
+		probe.held = true
+		return t7Hold{Finish: func(err error) error { probe.held = false; return err }}, nil
+	}}
+	params := batchApplyOpParams{WriteBack: true, BookIDs: []string{"a", "c", "b"}}
+
+	env.Result = &result
+	probe.writeErrors = map[string]error{"a": metafetch.ErrBookRetired, "b": context.DeadlineExceeded, "c": context.DeadlineExceeded}
+	require.NoError(t, batchApplyCore(context.Background(), params, env))
+	require.Equal(t, map[string]int{"timeout": 2}, result.WriteBackFailures)
+	require.Contains(t, summary, "retired 1,")
+	require.Contains(t, summary, "write-back failed 2,")
 }

@@ -455,6 +455,12 @@ func (p cachedApplyPlan) applyOptions() metafetch.ApplyOptions {
 // lift a "no match" mark. No pin, or a pin of any other origin, means the
 // ordinary hard gate.
 func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims *applygate.ClaimIndex, pin *metafetch.CandidatePin) cachedApplyPlan {
+	return planCachedApplyForRun(svc, books, id, claims, pin, false)
+}
+
+// A batch writes files unattended even for reviewed rows. Use that same
+// retirement policy at planning time and in the under-lock database check.
+func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, claims *applygate.ClaimIndex, pin *metafetch.CandidatePin, batch bool) cachedApplyPlan {
 	entry, _, err := svc.GetCachedCandidates(id)
 	if err != nil || entry == nil || len(entry.Candidates) == 0 {
 		return cachedApplyPlan{Reason: applySkipNoCachedCandidates, Err: err}
@@ -473,7 +479,11 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 	// A retired book is left alone unless the owner approved it on its own
 	// review row. Checked before the pin and applied tests, so a bulk pin on a
 	// retired book reports book_retired, not stale_candidate or already_applied.
-	if plan, retired := refuseRetired(book, &cand, pin); retired {
+	retirementPin := pin
+	if batch {
+		retirementPin = nil
+	}
+	if plan, retired := refuseRetired(book, &cand, retirementPin); retired {
 		return plan
 	}
 	// An applied book is left alone unless the owner approved this candidate
@@ -590,7 +600,7 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 	// here (stale_candidate above, nothing written).
 	ownerReview := pin != nil && pin.IsOwnerReview()
 	plan := cachedApplyPlan{Book: book, Candidate: &cand, Gate: &v, Pinnable: true, ReviewApproved: pin != nil && pin.IsRowReview(),
-		AllowRetired: metafetch.PinAllowsRetired(pin),
+		AllowRetired: metafetch.PinAllowsRetired(retirementPin),
 		Judged: &applyRefusalInputs{RawCandidate: entry.Candidates[0], SearchFingerprint: entry.SearchFingerprint, CacheStale: entry.Stale,
 			Book: book, Authors: authors, Files: files}}
 	if !v.Allowed && folderExplains && !rowReview {
@@ -889,7 +899,7 @@ func applyCachedCandidateForBookPhased(
 	// bulk write: no .bak-* sibling per file (owner decision D69).
 	ctx = tagger.WithoutBackup(ctx)
 	applyStart := time.Now()
-	plan := planCachedApply(svc, books, id, claims, pin).withBulkMode(pin, mode)
+	plan := planCachedApplyForRun(svc, books, id, claims, pin, batch != nil).withBulkMode(pin, mode)
 	if plan.Reason != "" {
 		return applyOutcome{Reason: plan.Reason, Err: plan.Err, Gate: plan.Gate, OwnerReviewed: plan.OwnerReviewed}.withPlan(plan)
 	}
@@ -923,6 +933,9 @@ func applyCachedCandidateForBookPhased(
 			}
 		} else {
 			err = svc.RenamePreflightWithOptions(id, *plan.Candidate, nil, opts)
+		}
+		if errors.Is(err, metafetch.ErrBookRetired) {
+			return applyOutcome{Reason: applySkipBookRetired, Err: err}.withPlan(plan)
 		}
 		if err != nil {
 			return applyOutcome{Reason: applySkipFileWorkWouldFail, Err: err, Gate: plan.Gate, OwnerReviewed: plan.OwnerReviewed}.withPlan(plan)
