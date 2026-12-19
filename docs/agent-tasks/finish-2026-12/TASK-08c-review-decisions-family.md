@@ -4,11 +4,11 @@
 # TASK-08c: keep review decisions (applied / rejected) in their own books family
 
 **Model:** Sonnet · **Priority:** P3 · **Effort:** S-M · **Topic:** `review-decisions-family`
-**Depends on:** owner approval (decision D1). **Can run beside:** 08b, 08f, 08g.
+**Depends on:** nothing (D1 approved 2026-12-19). **Can run beside:** 08b, 08f, 08g.
 
 Plan: [`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md).
-Read it first, especially section 1 (inventory) and the owner decisions. **Do not start
-until the plan's row in `HANDOFF.md` says the owner approved it.** Start with the shared
+Read it first, especially section 1 (inventory) and the owner decisions. The owner
+approved the plan on 2026-12-19 (D1, D2 and D3: yes to all three). Start with the shared
 start block in [README.md](README.md).
 
 ## Why

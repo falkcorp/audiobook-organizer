@@ -4,11 +4,11 @@
 # TASK-08b: core run-record API (row payload, one-row put, reader, named checkpoints)
 
 **Model:** Opus · **Priority:** P3 · **Effort:** M · **Topic:** `core-run-records-api`
-**Depends on:** owner approval of the plan. **Can run beside:** 08c, 08f, 08g.
+**Depends on:** nothing (plan approved 2026-12-19). **Can run beside:** 08c, 08f, 08g.
 
 Plan: [`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md).
-Read it first, especially section 1 (inventory) and the owner decisions. **Do not start
-until the plan's row in `HANDOFF.md` says the owner approved it.** Start with the shared
+Read it first, especially section 1 (inventory) and the owner decisions. The owner
+approved the plan on 2026-12-19 (D1, D2 and D3: yes to all three). Start with the shared
 start block in [README.md](README.md).
 
 ## Why

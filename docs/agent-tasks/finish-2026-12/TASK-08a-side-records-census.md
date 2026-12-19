@@ -4,7 +4,7 @@
 # TASK-08a: census of per-run side records on a prod copy (read-only)
 
 **Model:** Claude (needs a prod copy) · **Priority:** P3 · **Effort:** S · **Topic:** `side-records-census`
-**Depends on:** nothing. This one may run before the owner approves the plan, because it
+**Depends on:** nothing (plan approved 2026-12-19). It
 only reads.
 
 Plan: [`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md).

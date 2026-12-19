@@ -4,11 +4,11 @@
 # TASK-08g: give the metadata-upgrade sweep cursor its own key
 
 **Model:** Haiku · **Priority:** P3 · **Effort:** XS · **Topic:** `upgrade-cursor-own-key`
-**Depends on:** owner approval. **Can run beside:** everything else in 08.
+**Depends on:** nothing (plan approved 2026-12-19). **Can run beside:** everything else in 08.
 
 Plan: [`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md).
-Read it first, especially section 1 (inventory) and the owner decisions. **Do not start
-until the plan's row in `HANDOFF.md` says the owner approved it.** Start with the shared
+Read it first, especially section 1 (inventory) and the owner decisions. The owner
+approved the plan on 2026-12-19 (D1, D2 and D3: yes to all three). Start with the shared
 start block in [README.md](README.md).
 
 ## Do

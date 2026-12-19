@@ -3,7 +3,7 @@
 
 # TASK-08 (plan only): move per-run side records onto core's run storage
 
-**Status (2026-12-19): plan written, waiting on the owner.** See
+**Status (2026-12-19): plan written and approved by the owner (D1-D3 yes).** See
 [`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md)
 and its follow-up tasks TASK-08a to TASK-08j in [README.md](README.md).
 

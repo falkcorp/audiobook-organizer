@@ -3,7 +3,7 @@
 
 # Moving per-run side records onto core's run storage
 
-Status: **plan written, waiting on the owner.** No code changes in this PR.
+Status: **approved by the owner on 2026-12-19 (D1, D2 and D3: yes to all three).** Follow-up tasks are unblocked.
 Written 2026-12-19 against `main` at f1b3716. TODO id `TASK-SIDE-RECORDS-TO-CORE`.
 Follow-up tasks: [`docs/agent-tasks/finish-2026-12/TASK-08a` to `TASK-08j`](../agent-tasks/finish-2026-12/README.md).
 
@@ -180,7 +180,7 @@ Steps 2, 5 and 6 can run beside step 1. Steps 3 and 4 need step 1. Step 8 needs 
 - **Closed-ledger rule.** Any writer that turns out to write another run's rows is a
   review decision and goes to 08c's family, never into core rows.
 
-## Owner decisions
+## Owner decisions (approved 2026-12-19: yes to D1, D2 and D3)
 
 - **D1** Review decisions (applied/rejected) in a books family keyed by run and book.
   Recommended. The alternative is letting core accept marks on terminal runs, which
