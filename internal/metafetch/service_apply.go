@@ -72,13 +72,9 @@ func (mfs *Service) ApplyMetadataToBook(book *database.Book, meta metadata.BookM
 // caller must not persist it.
 // The returned credits are the author join applyAuthorCredit read and wrote
 // under the store's lock, nil when no author was applied.
-func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.BookMetadata) (*AuthorCredits, error) {
-	return mfs.applyMetadataUnguardedFor(book, meta, false)
-}
-
-// applyMetadataUnguardedFor is applyMetadataUnguarded; ownerPick lets the
-// author step replace junk credits (applyAuthorCredit).
-func (mfs *Service) applyMetadataUnguardedFor(book *database.Book, meta metadata.BookMetadata, ownerPick bool) (*AuthorCredits, error) {
+//
+// ownerPick lets the author step replace junk credits (applyAuthorCredit).
+func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.BookMetadata, ownerPick bool) (*AuthorCredits, error) {
 	var credits *AuthorCredits
 	originalTitle := book.Title
 	// junk is what an owner pick judges existing credits against, taken
