@@ -349,6 +349,12 @@ type icRunner struct {
 	opID       string
 	apply      bool
 	library    *icLibraryIndex
+	// stat checks that a library copy's file is really on disk (nil =
+	// os.Stat). A row not flagged Missing whose file is gone is not a copy:
+	// the 2026-12-12 placement survey found 67 of 300 sampled library twins
+	// of iTunes books absent on disk with no Missing flag, and skipping those
+	// groups as already_in_library left the iTunes file as the only copy.
+	stat func(string) (os.FileInfo, error)
 	// chapters copies the source's chapter table onto a version clone and
 	// removes it on undo. Resolved with database.AsCapability: the chapter
 	// methods are not on database.Store, so a bare assertion fails behind a
@@ -994,8 +1000,15 @@ func (r *icRunner) libraryCopies(book *database.Book, gid string) ([]string, boo
 		if err != nil {
 			return nil, false, fmt.Errorf("read files of %s: %w", id, err)
 		}
+		stat := r.stat
+		if stat == nil {
+			stat = os.Stat
+		}
 		for _, f := range files {
-			if !f.Missing && !pathutil.UnderFrozenITunesTree(f.FilePath) && pathutil.IsWithin(f.FilePath, r.rootDir) {
+			if f.Missing || pathutil.UnderFrozenITunesTree(f.FilePath) || !pathutil.IsWithin(f.FilePath, r.rootDir) {
+				continue
+			}
+			if fi, err := stat(f.FilePath); err == nil && fi.Mode().IsRegular() {
 				out = append(out, id)
 				strong = strong || cands[id] == icMatchStrong
 				break
