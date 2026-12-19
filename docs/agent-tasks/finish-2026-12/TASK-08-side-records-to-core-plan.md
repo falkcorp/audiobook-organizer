@@ -3,6 +3,10 @@
 
 # TASK-08 (plan only): move per-run side records onto core's run storage
 
+**Status (2026-12-19): plan written, waiting on the owner.** See
+[`docs/plans/2026-12-side-records-to-core.md`](../../plans/2026-12-side-records-to-core.md)
+and its follow-up tasks TASK-08a to TASK-08j in [README.md](README.md).
+
 **Model:** Opus · **Priority:** P3 · **Effort:** M (writing) · **Topic:** `side-records-plan`
 **TODO id:** `TASK-SIDE-RECORDS-TO-CORE` · **Output:** one plan document, no code.
 
