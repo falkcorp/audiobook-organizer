@@ -197,6 +197,7 @@ func kindList(p *Plugin, deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 	return []tasks.Definition{
 		p.calibrateScoringNative(deps, sched),
 		p.asinBackfillNative(deps, sched),
+		p.asinBackfillBooksNative(deps, sched),
 		p.pcacheSweepNative(deps, sched),
 		p.descriptionBackfillNative(deps, sched),
 		p.genreBackfillNative(deps, sched),
@@ -356,7 +357,7 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.ConcurrencyKey = tasks.Key("books." + descBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, genreBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, genreBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(descBackfillKind, tasks.TaskSpec[json.RawMessage, descBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (descBackfillResult, error) {
@@ -401,7 +402,7 @@ func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.S
 	c.ConcurrencyKey = tasks.Key("books." + genreBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, descBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(genreBackfillKind, tasks.TaskSpec[json.RawMessage, genreBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (genreBackfillResult, error) {
@@ -446,7 +447,7 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 	c.ConcurrencyKey = tasks.Key("books." + explicitBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, descBackfillKind, genreBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, genreBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(explicitBackfillKind, tasks.TaskSpec[json.RawMessage, explicitBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (explicitBackfillResult, error) {

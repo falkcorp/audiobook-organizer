@@ -34,9 +34,13 @@ import (
 //     requiresKinds with the requirement's Name, and every row is registered.
 
 // debounceParamReaders is the files that name tasks.DebounceParams, each with the
-// kind that reads it. Empty: the one kind that waits (dedup.check-book) reads its
-// own params shape through Debounce.ParseSubjects, which accepts the flush's too.
-var debounceParamReaders = map[string]tasks.Kind{}
+// kind that reads it. dedup.check-book is not here: it reads its own params shape
+// through Debounce.ParseSubjects, which accepts the flush's too.
+var debounceParamReaders = map[string]tasks.Kind{
+	// The metadata-apply ASIN follow-on (finish-2026-12 TASK-01): its starts and
+	// its flushed run both carry the books as DebounceParams subjects.
+	"internal/plugins/metafetch/kinds_asin_backfill_books.go": "books.metafetch.asin-backfill-books",
+}
 
 // requiresKinds is every kind that declares Debounce.Requires, with the
 // requirement's Name. A second row is a reviewed diff: it is a second kind whose

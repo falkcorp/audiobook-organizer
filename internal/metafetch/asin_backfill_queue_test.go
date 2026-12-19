@@ -25,12 +25,12 @@ type manualQueue struct {
 	armed    []func()
 	enqueued [][]string
 	cleared  []string
-	status   map[string]string
+	waiting  bool
 	err      error
 }
 
 func newManualQueue() *manualQueue {
-	m := &manualQueue{status: map[string]string{}}
+	m := &manualQueue{}
 	m.q = NewASINBackfillQueue(
 		func(_ context.Context, ids []string) (string, error) {
 			m.mu.Lock()
@@ -41,10 +41,10 @@ func newManualQueue() *manualQueue {
 			m.enqueued = append(m.enqueued, append([]string(nil), ids...))
 			return fmt.Sprintf("op-%d", len(m.enqueued)), nil
 		},
-		func(opID string) (string, error) {
+		func() (bool, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			return m.status[opID], nil
+			return m.waiting, nil
 		},
 		func(bookID string) {
 			m.mu.Lock()
@@ -90,7 +90,7 @@ func TestASINBackfillQueue_HoldsWhileLastRunQueued(t *testing.T) {
 	m := newManualQueue()
 	m.q.Add("b1")
 	m.fire()
-	m.status["op-1"] = "queued"
+	m.waiting = true
 
 	m.q.Add("b2")
 	m.q.Add("b3")
@@ -99,7 +99,7 @@ func TestASINBackfillQueue_HoldsWhileLastRunQueued(t *testing.T) {
 	assert.Equal(t, []string{"b2", "b3"}, m.q.Pending())
 
 	m.q.Add("b4")
-	m.status["op-1"] = "running"
+	m.waiting = false
 	require.Equal(t, 1, m.fire(), "the held flush re-armed itself; Add must not arm a second")
 	require.Len(t, m.enqueued, 2)
 	assert.Equal(t, []string{"b2", "b3", "b4"}, m.enqueued[1])
@@ -221,16 +221,16 @@ func TestASINBackfillQueue_SplitsLargeBurst(t *testing.T) {
 	assert.Len(t, m.q.Pending(), n-maxASINBackfillRunIDs)
 
 	// Still queued: the re-armed flush holds.
-	m.status["op-1"] = "queued"
+	m.waiting = true
 	require.Equal(t, 1, m.fire())
 	require.Len(t, m.enqueued, 1)
 
-	m.status["op-1"] = "running"
+	m.waiting = false
 	require.Equal(t, 1, m.fire())
 	require.Len(t, m.enqueued, 2)
 	assert.Len(t, m.enqueued[1], maxASINBackfillRunIDs)
 
-	m.status["op-2"] = "succeeded"
+	m.waiting = false
 	require.Equal(t, 1, m.fire())
 	require.Len(t, m.enqueued, 3)
 	assert.Len(t, m.enqueued[2], 201)
