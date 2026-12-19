@@ -166,7 +166,7 @@ Index and shared start block: [finish-2026-12/README.md](finish-2026-12/README.m
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
 | 14 | [x] ASIN backfill after an apply is refused by core's permission check (new held kind `books.metafetch.asin-backfill-books`) | Opus | [finish-2026-12/TASK-01](finish-2026-12/TASK-01-asin-followon-refused.md) | No deps |
-| 15 | Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Part A done 2026-12-19: all 10 were retired books; see the file |
+| 15 | [x] Bulk apply saved metadata but some books' tags weren't written | Sonnet | [finish-2026-12/TASK-02](finish-2026-12/TASK-02-bulk-apply-writeback-failures.md) | Part A done 2026-12-19: all 10 were retired books; see the file |
 | 22 | [x] Backfill Audible author ids onto author records from the cached catalog states (preview first); credits already match by them | Sonnet | [finish-2026-12/TASK-09](finish-2026-12/TASK-09-author-asin-backfill.md) | Store + matching merged first; don't touch the credits backfill |
 
 ### P1 (2026-12-19): remove iTunes support
