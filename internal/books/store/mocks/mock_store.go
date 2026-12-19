@@ -17781,6 +17781,61 @@ func (_c *MockStore_GetMetadataRejections_Call) RunAndReturn(run func(bookID str
 	return _c
 }
 
+// GetMetadataUpgradeCursor provides a mock function for the type MockStore
+func (_mock *MockStore) GetMetadataUpgradeCursor() ([]byte, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetMetadataUpgradeCursor")
+	}
+
+	var r0 []byte
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([]byte, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() []byte); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]byte)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_GetMetadataUpgradeCursor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetMetadataUpgradeCursor'
+type MockStore_GetMetadataUpgradeCursor_Call struct {
+	*mock.Call
+}
+
+// GetMetadataUpgradeCursor is a helper method to define mock.On call
+func (_e *MockStore_Expecter) GetMetadataUpgradeCursor() *MockStore_GetMetadataUpgradeCursor_Call {
+	return &MockStore_GetMetadataUpgradeCursor_Call{Call: _e.mock.On("GetMetadataUpgradeCursor")}
+}
+
+func (_c *MockStore_GetMetadataUpgradeCursor_Call) Run(run func()) *MockStore_GetMetadataUpgradeCursor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_GetMetadataUpgradeCursor_Call) Return(bytes []byte, err error) *MockStore_GetMetadataUpgradeCursor_Call {
+	_c.Call.Return(bytes, err)
+	return _c
+}
+
+func (_c *MockStore_GetMetadataUpgradeCursor_Call) RunAndReturn(run func() ([]byte, error)) *MockStore_GetMetadataUpgradeCursor_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetNarratorByID provides a mock function for the type MockStore
 func (_mock *MockStore) GetNarratorByID(id int) (*store.Narrator, error) {
 	ret := _mock.Called(id)
@@ -27538,6 +27593,57 @@ func (_c *MockStore_SaveLibraryFingerprint_Call) Return(err error) *MockStore_Sa
 }
 
 func (_c *MockStore_SaveLibraryFingerprint_Call) RunAndReturn(run func(path string, size int64, modTime time.Time, crc32 uint32) error) *MockStore_SaveLibraryFingerprint_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SaveMetadataUpgradeCursor provides a mock function for the type MockStore
+func (_mock *MockStore) SaveMetadataUpgradeCursor(data []byte) error {
+	ret := _mock.Called(data)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SaveMetadataUpgradeCursor")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func([]byte) error); ok {
+		r0 = returnFunc(data)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_SaveMetadataUpgradeCursor_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveMetadataUpgradeCursor'
+type MockStore_SaveMetadataUpgradeCursor_Call struct {
+	*mock.Call
+}
+
+// SaveMetadataUpgradeCursor is a helper method to define mock.On call
+//   - data []byte
+func (_e *MockStore_Expecter) SaveMetadataUpgradeCursor(data any) *MockStore_SaveMetadataUpgradeCursor_Call {
+	return &MockStore_SaveMetadataUpgradeCursor_Call{Call: _e.mock.On("SaveMetadataUpgradeCursor", data)}
+}
+
+func (_c *MockStore_SaveMetadataUpgradeCursor_Call) Run(run func(data []byte)) *MockStore_SaveMetadataUpgradeCursor_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 []byte
+		if args[0] != nil {
+			arg0 = args[0].([]byte)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_SaveMetadataUpgradeCursor_Call) Return(err error) *MockStore_SaveMetadataUpgradeCursor_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_SaveMetadataUpgradeCursor_Call) RunAndReturn(run func(data []byte) error) *MockStore_SaveMetadataUpgradeCursor_Call {
 	_c.Call.Return(run)
 	return _c
 }

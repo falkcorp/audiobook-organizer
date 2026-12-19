@@ -73,7 +73,7 @@ func NewMetadataUpgradeService(db Store, fetcher *metafetch.Service) *MetadataUp
 
 // LowQualitySources lists the metadata source slugs whose books are
 // candidates for upgrade (visited in book-ID order from the sweep cursor,
-// upgradeCursorKey, not source by source). It is derived from
+// not source by source). It is derived from
 // the rank table (metafetch.LowQualitySourceSlugs: open_library,
 // google_books, wikipedia); there is no second list. The tag namespace is
 // metadata:source:<slug> (metafetch.MetadataSourceSlug).
@@ -152,12 +152,7 @@ const (
 // errOwnerManualOnly is tryUpgradeBook's skip for an owner-manual-only book.
 var errOwnerManualOnly = errors.New("owner-manual-only book (Doctor Who / Big Finish / Torchwood)")
 
-// upgradeCursorKey is the STABLE operation-state key of the upgrade's sweep
-// position, carried from one run to the next (the pattern the retired
-// isbn-enrichment sweep used; its cursor went with it on 2026-10-02). Without it every run walked the eligible
-// books from the top and stopped at the cap, so books that never upgrade
-// (no higher-ranked candidate, or a gate refusal) were re-searched every
-// night and the rest of the list was never reached.
+// upgradeCursorKey is the legacy operation-state key, read only for migration.
 const upgradeCursorKey = "metabatch:metadata-upgrade-cursor"
 
 // upgradeCursor is the persisted sweep position: the ID of the last book a
@@ -171,7 +166,11 @@ type upgradeCursor struct {
 // loadUpgradeCursor reads the sweep position. Fail-open: an error or a
 // malformed blob starts from the top.
 func (s *MetadataUpgradeService) loadUpgradeCursor() string {
-	data, err := s.DB.GetOperationState(upgradeCursorKey)
+	data, err := s.DB.GetMetadataUpgradeCursor()
+	legacy := err == nil && data == nil
+	if legacy {
+		data, err = s.DB.GetOperationState(upgradeCursorKey)
+	}
 	if err != nil {
 		upgradeLog.Warn("reading sweep cursor failed; starting from the top: err=%s", logger.SanitizeLogValue(err.Error()))
 		return ""
@@ -184,6 +183,9 @@ func (s *MetadataUpgradeService) loadUpgradeCursor() string {
 		upgradeLog.Warn("sweep cursor is malformed; starting from the top: err=%s", logger.SanitizeLogValue(err.Error()))
 		return ""
 	}
+	if legacy {
+		s.persistUpgradeCursor(data)
+	}
 	return cur.AfterID
 }
 
@@ -195,7 +197,11 @@ func (s *MetadataUpgradeService) saveUpgradeCursor(afterID string) {
 		upgradeLog.Warn("marshalling sweep cursor failed: err=%s", logger.SanitizeLogValue(err.Error()))
 		return
 	}
-	if err := s.DB.SaveOperationState(upgradeCursorKey, data); err != nil {
+	s.persistUpgradeCursor(data)
+}
+
+func (s *MetadataUpgradeService) persistUpgradeCursor(data []byte) {
+	if err := s.DB.SaveMetadataUpgradeCursor(data); err != nil {
 		upgradeLog.Warn("persisting sweep cursor failed: err=%s", logger.SanitizeLogValue(err.Error()))
 	}
 }

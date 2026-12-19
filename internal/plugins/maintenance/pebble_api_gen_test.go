@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (804). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -386,6 +386,7 @@ type pebbleAPI interface {
 	GetMetadataChangeHistory(bookID string, field string, limit int) ([]database.MetadataChangeRecord, error)
 	GetMetadataFieldStates(bookID string) ([]database.MetadataFieldState, error)
 	GetMetadataRejections(bookID string) ([]database.MetadataRejection, error)
+	GetMetadataUpgradeCursor() ([]byte, error)
 	GetNarratorByID(id int) (*database.Narrator, error)
 	GetNarratorByName(name string) (*database.Narrator, error)
 	GetNarratorsByBookIDs(ctx context.Context, bookIDs []string) (map[string][]database.Narrator, error)
@@ -704,6 +705,7 @@ type pebbleAPI interface {
 	SaveChaptersForBook(bookID string, chapters []database.Chapter) error
 	SaveCheckpointV3(id string, ck database.Checkpoint) (err error)
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
+	SaveMetadataUpgradeCursor(data []byte) error
 	SaveOperationState(opID string, state []byte) error
 	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
