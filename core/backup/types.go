@@ -248,18 +248,11 @@ type PendingRestore struct {
 	Warnings      []string // e.g. "module tv in backup is not in this build: its data is restored and dormant"
 }
 
-// Ensurer is the handle modules receive (module.Deps.Backup): "archive unless
-// one verified within maxAge" (organizer's pre-organize backup, service.go:697).
-type Ensurer interface {
-	Ensure(ctx context.Context, maxAge time.Duration, reason string) (a Archive, created bool, err error)
-}
-
 // Runner is what the updater's pre-update backup would receive. That consumer
 // is a deferred-build member of 05-updater §5U.3 (R10-8, OPS10-6): the R2
 // updater is HEAD's moved pipeline and takes no backup, so no R0-R3 build
 // passes a Runner to it. Service embeds it.
 type Runner interface {
-	Ensurer
 	Create(ctx context.Context, o CreateOptions) (Archive, error)
 }
 

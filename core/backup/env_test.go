@@ -46,15 +46,15 @@ func (l *eventLog) index(s string) int {
 
 // recStore is a backup.Store over the fixture's admin, logging the checkpoint.
 type recStore struct {
-	admin *storage.Admin
-	log   *eventLog
+	*storage.Admin
+	log *eventLog
 }
 
 func (r recStore) Checkpoint(ctx context.Context, dir string) error {
 	r.log.add("checkpoint")
-	return r.admin.Checkpoint(ctx, dir)
+	return r.Admin.Checkpoint(ctx, dir)
 }
-func (r recStore) InstallID() string { return r.admin.InstallID() }
+func (r recStore) InstallID() string { return r.Admin.InstallID() }
 
 // fakeMarkers stands in for the journal component and the audit store.
 type fakeMarkers struct {
@@ -183,7 +183,7 @@ func (e *env) build() {
 		Dir: e.backupDir, StateDir: e.stateDir, DBPath: e.st.Path(),
 		Settings: func() backup.Settings { return e.settings },
 		Owners:   e.owners, Modules: map[string]string{"books": "1.0.0"},
-		Store: recStore{admin: admin, log: e.log}, Keyring: e.keys, Markers: e.markers, Stager: e.stager,
+		Store: recStore{Admin: admin, log: e.log}, Keyring: e.keys, Markers: e.markers, Stager: e.stager,
 		Inspector: &backup.StorageInspector{
 			Base:  storage.OpenOptions{Owners: e.owners, Build: "test-build", FreeSpaceMargin: 1},
 			Admin: admin, Secrets: e.keys, SecretsOwner: gothamOwner,

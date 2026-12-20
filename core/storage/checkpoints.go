@@ -22,20 +22,21 @@ const statusConsumed = "consumed"
 // (pruned by hand, or swept), so there is nothing to restore.
 var ErrCheckpointGone = errors.New("storage: the checkpoint the pointer names has no record")
 
-// Checkpoint is one pre-migration checkpoint record as storage
+// Checkpoint is one migration or restore-point record as storage
 // restore-offline reads it (§5S.3.12 "How", "Sources", "Loss"), with the
 // store closed.
 type Checkpoint struct {
-	Name        string
-	Dir         string // <checkpoints>/<name>: the store copy in db/, the state files in state/<label>
-	InstallID   string
-	Epoch       uint64
-	Status      string // open, served, completed, restore_left or consumed
-	TakenAt     time.Time
-	ReadyAt     *time.Time
-	CompletedAt *time.Time
-	DeleteAfter *time.Time
-	HooksOwed   bool // the record carries hooks_owed (DATA-7)
+	Kind, RunID, Reason string
+	Name                string
+	Dir                 string // <checkpoints>/<name>: the store copy in db/, the state files in state/<label>
+	InstallID           string
+	Epoch               uint64
+	Status              string // migration status, held, pinned, released or consumed
+	TakenAt             time.Time
+	ReadyAt             *time.Time
+	CompletedAt         *time.Time
+	DeleteAfter         *time.Time
+	HooksOwed           bool // the record carries hooks_owed (DATA-7)
 	// JournalSeq is the revocation journal head seq the checkpoint's store had
 	// seen when it was taken: a restore of it gets that seq as its boundary
 	// (05-backup §5B.3.6 "Coverage at restore").
@@ -59,9 +60,12 @@ func (c Checkpoint) Store() string { return filepath.Join(c.Dir, "db") }
 func (c Checkpoint) StateCopy(label string) string { return filepath.Join(c.Dir, "state", label) }
 
 // Restorable reports a checkpoint whose store copy is still the one the
-// record describes: open, served or completed. A consumed one became a
+// record describes. Callers check a restore point’s deadline separately. A consumed one became a
 // live store, a released or restore_left one is waiting for the sweeper.
 func (c Checkpoint) Restorable() bool {
+	if c.Kind == RestorePointKind {
+		return (c.Status == "held" || c.Status == "pinned") && c.DeleteAfter != nil
+	}
 	switch c.Status {
 	case "open", "served":
 		return c.DeleteAfter == nil // released: the store moved on or was restored
@@ -81,7 +85,7 @@ func (c Checkpoint) NeedsAcceptLoss() bool {
 
 func checkpointOf(dir, name string, r checkpointRecord) Checkpoint {
 	c := Checkpoint{
-		Name: name, Dir: filepath.Join(dir, name), InstallID: r.InstallID, Epoch: r.Epoch, Status: r.Status,
+		Kind: r.Kind, RunID: r.RunID, Reason: r.Reason, Name: name, Dir: filepath.Join(dir, name), InstallID: r.InstallID, Epoch: r.Epoch, Status: r.Status,
 		TakenAt: r.TakenAt, ReadyAt: r.ReadyAt, CompletedAt: r.CompletedAt, DeleteAfter: r.DeleteAfter,
 		HooksOwed: len(r.HooksOwed) > 0 && string(r.HooksOwed) != "null", JournalSeq: r.JournalSeq,
 	}
@@ -193,7 +197,7 @@ func (c *Checkpoints) Consume(name string, now time.Time) error {
 		}
 		now = now.UTC()
 		r.Status = statusConsumed
-		if r.DeleteAfter == nil {
+		if r.Kind == RestorePointKind || r.DeleteAfter == nil {
 			r.DeleteAfter = &now
 		}
 		return true
@@ -207,6 +211,11 @@ func (c *Checkpoints) Consume(name string, now time.Time) error {
 // writes a release.
 func (c *Checkpoints) Release(name string, now time.Time) error {
 	return c.update(name, func(r *checkpointRecord) bool {
+		if r.Kind == RestorePointKind && (r.Status == "held" || r.Status == "pinned") {
+			now = now.UTC()
+			r.Status, r.DeleteAfter = "released", &now
+			return true
+		}
 		if r.DeleteAfter != nil {
 			return false
 		}

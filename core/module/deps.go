@@ -97,12 +97,8 @@ type Deps struct {
 	// from the kernel.
 	SecretsKeyringExported func() bool
 
-	// Backup is core backup's module handle (05-backup §5B.10; 06 §6.4):
-	// Ensure(ctx, maxAge, reason) archives unless an archive verified within
-	// maxAge exists (organizer's pre-organize backup). nil unless the app
-	// declared the backup switch (app.Options.BackupBoot) and the kernel built
-	// the service, so a module nil-checks it, as it does Config.
-	Backup backup.Ensurer
+	// RestorePoints gives write runs a local rollback. Nil without backup boot.
+	RestorePoints backup.RestorePoints
 
 	// Startup is the App's startup table (05-health §5H.3.2): the rows of
 	// health.CoreStartupSteps() and every enabled module's

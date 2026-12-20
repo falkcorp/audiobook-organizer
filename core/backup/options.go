@@ -57,6 +57,9 @@ func defaultHashWorkers() int { return min(4, runtime.NumCPU()) }
 
 // Store is the live store's administration surface: storage.Admin satisfies it.
 type Store interface {
+	TakeRestorePoint(context.Context, string, string, uint64) (storage.Checkpoint, error)
+	UpdateRestorePoint(context.Context, string, time.Duration) error
+	RestorePoints(context.Context) ([]storage.Checkpoint, error)
 	// Checkpoint writes a consistent copy of the store into dir (which must not
 	// exist and must be on the store's filesystem), private: 0700 directories,
 	// 0600 files.
@@ -371,10 +374,11 @@ func (o *Options) validate() error {
 // Verify of other archives run beside each other; Create, Prune, StageRestore
 // and Rewrap hold the one backup resource and refuse with ErrBackupInProgress
 // while another holder has it (§5B.6; the tasks layer holds the same resource
-// by declaration, so this is the guard for direct callers such as Ensure).
+// by declaration, so this is the guard for direct callers).
 type Svc struct {
-	o    Options
-	hold sync.Mutex // the backup resource
+	o        Options
+	pointsMu sync.Mutex // serialize journal trim with restore point publication
+	hold     sync.Mutex // the backup resource
 
 	// hooked: o.Stager runs a per-request BeforeStageFunc (stagehook.go), so a
 	// context that carries one is staged; otherwise StageRestore refuses it
@@ -409,10 +413,9 @@ func New(o Options) (*Svc, error) {
 	return &Svc{o: o, hooked: hooked}, nil
 }
 
-// Compile-time proof that Svc is the Service, the Ensurer and the Runner.
+// Compile-time proof that Svc implements Service and Runner.
 var (
 	_ Service = (*Svc)(nil)
-	_ Ensurer = (*Svc)(nil)
 	_ Runner  = (*Svc)(nil)
 )
 

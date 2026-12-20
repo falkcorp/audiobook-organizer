@@ -196,7 +196,7 @@ func RestoreOffline(ctx context.Context, c Config, req RestoreOfflineRequest) (r
 	var cp storage.Checkpoint
 	loss := true
 	if req.Checkpoint != "" {
-		if cp, err = latestCheckpoint(cps, req.Checkpoint, k.escapedPointer(fs, escape)); err != nil {
+		if cp, err = latestCheckpoint(cps, req.Checkpoint, k.escapedPointer(fs, escape), bootClock(ctx)()); err != nil {
 			return res, err
 		}
 		loss = cp.NeedsAcceptLoss()
@@ -233,10 +233,19 @@ func (k *Kernel) escapedPointer(fs vfs.FS, escape string) string {
 	return moved
 }
 
+// Restore points are addressed directly. For migrations,
 // latestCheckpoint is the checkpoint the store's pointer names, which must
 // be name and still restorable. With no live pointer, escaped (an
 // interrupted escape's copy of it, or "") is read instead.
-func latestCheckpoint(cps *storage.Checkpoints, name, escaped string) (storage.Checkpoint, error) {
+func latestCheckpoint(cps *storage.Checkpoints, name, escaped string, now time.Time) (storage.Checkpoint, error) {
+	if point, found, err := cps.Named(name); err != nil {
+		return point, err
+	} else if found && point.Kind == storage.RestorePointKind {
+		if !point.Restorable() || !now.Before(*point.DeleteAfter) {
+			return point, fmt.Errorf("kernel: restore point %s is unavailable", name)
+		}
+		return point, nil
+	}
 	cp, ok, err := cps.Latest()
 	if err == nil && !ok && escaped != "" {
 		cp, ok, err = cps.LatestFrom(escaped)

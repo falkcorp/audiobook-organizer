@@ -144,6 +144,8 @@ under. The standard `go_*`, `process_*` and `promhttp_*` collector families are 
 | `mediacore_storage_checkpoint_bytes` | gauge | `By` | `mediacore.storage.checkpoint` | Bytes held by pre-migration checkpoints, by state (05-storage §5S.3.12). |
 | `mediacore_storage_claim_violations_total` | observable_counter |  | `mediacore.storage.claim_violations` | Out-of-claim storage accesses by owner and op class: refused under strict claims, allowed by the shadow dial core.storage.claims.mode=shadow (05-storage §5S.8, §5S.9.4 step 2). |
 | `mediacore_storage_level` | gauge |  | `mediacore.storage.level` | Minimum-reader level per owner: the store's committed stamp (kind=store) and the build's supported level (kind=supported) (05-storage §5S.3.7). |
+| `mediacore_storage_restore_point_pinned_bytes` | observable_gauge | `By` | `mediacore.storage.restore_point_pinned` | Bytes retained by restore points beyond the live store, best effort. |
+| `mediacore_storage_restore_points` | observable_gauge |  | `mediacore.storage.restore_points` | Active held and pinned restore points. |
 | `mediacore_ui_csp_reports_total` | counter |  | `mediacore.ui.csp_reports` | Content-Security-Policy violation reports, by directive (07 §7.16). |
 | `mediacore_ui_diagnostics_total` | counter |  | `mediacore.ui.diagnostics` | UI diagnostics the shell reported, by kind and module (07 §7.16). |
 | `mediacore_ui_manifest_requests_total` | counter |  | `mediacore.ui.manifest_requests` | GET /api/core/v1/modules answers, by outcome (07 §7.16). |

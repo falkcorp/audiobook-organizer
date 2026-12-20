@@ -29,7 +29,7 @@ import (
 // G3): the backup.Options the kernel binds from handles it already holds, the
 // service built over them, its routes and its four task definitions. With
 // Config.BackupBoot (the F8 backup switch) boot builds it at P6 before the
-// modules register (buildBackup: Deps.Backup is the service), registers the
+// modules register (buildBackup: Deps.RestorePoints is the service), registers the
 // four kinds with core's own (registerCoreKinds), mounts the routes with the
 // task routes (constructTasks) and builds P0a's swapper with the archive
 // recheck (runP0a). Without the switch none of it is built.
@@ -50,7 +50,6 @@ var (
 	_ backuphttp.Rewrapper = (*backup.Svc)(nil)
 	_ backuphttp.Catalogue = (*backup.Svc)(nil)
 	_ backuphttp.Restorer  = (*backup.Svc)(nil)
-	_ backup.Ensurer       = (*backup.Svc)(nil)
 	_ audit.Logger         = (*audit.Store)(nil)
 	_ backupRecorder       = (*audit.Store)(nil)
 	_ func(string)         = (*Lifecycle)(nil).RequestRestart
@@ -421,8 +420,8 @@ var errBackupBoot = errors.New("kernel: the backup switch (Config.BackupBoot) ne
 
 // buildBackup is P6's first step under the backup switch: core backup over the
 // identity boot's handles (backupWireInput), kept on the kernel so the modules'
-// Deps.Backup, core's task kinds and the routes all hold the one service. It
-// runs before the modules register, so Deps.Backup is never a handle to a
+// Deps.RestorePoints, core's task kinds and the routes all hold the one service. It
+// runs before the modules register, so Deps.RestorePoints is never a handle to a
 // service that does not exist yet. Without the switch it builds nothing; with
 // it and without its inputs the boot fails (fail closed).
 func (k *Kernel) buildBackup(ctx context.Context) error {
@@ -440,13 +439,13 @@ func (k *Kernel) buildBackup(ctx context.Context) error {
 	return nil
 }
 
-// backupEnsurer is module.Deps.Backup: nil (an untyped nil, so a module's nil
+// restorePoints is module.Deps.RestorePoints: nil (an untyped nil, so a module's nil
 // check holds) unless buildBackup built the service.
-func (k *Kernel) backupEnsurer() backup.Ensurer {
+func (k *Kernel) restorePoints() backup.RestorePoints {
 	if k.backup == nil {
 		return nil
 	}
-	return k.backup
+	return k.backup.RestorePoints()
 }
 
 // backupRehashOnBoot is core.backup.restore.rehash_on_boot, read when P0a's
