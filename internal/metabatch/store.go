@@ -16,7 +16,6 @@ import (
 type operationResultReader interface {
 	CandidateFetchOpLister
 	database.ReviewDecisionReader
-	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }
 
 // ownerManualReader is the series name and franchise tags the
@@ -27,10 +26,8 @@ type ownerManualReader interface {
 	GetBookTagsDetailed(bookID string) ([]database.BookTag, error)
 }
 
-// upgradeCursorStore is the metadata upgrade's persisted sweep cursor
-// and legacy reader for migration.
+// upgradeCursorStore is the metadata upgrade's persisted sweep cursor.
 type upgradeCursorStore interface {
-	GetOperationState(opID string) ([]byte, error)
 	GetMetadataUpgradeCursor() ([]byte, error)
 	SaveMetadataUpgradeCursor(data []byte) error
 }

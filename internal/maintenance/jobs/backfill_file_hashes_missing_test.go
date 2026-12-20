@@ -161,7 +161,85 @@ func newHBStore(t *testing.T, files ...database.BookFileCore) *hbStore {
 		recomputes: map[string]int{}, perRowRecomputes: map[string]int{}}
 }
 
+// hbCheckpoints maps each fixture's mock store to its fixture, so a run with
+// an operation ID gets the fixture's checkpoints (hbRunJob).
+var hbCheckpoints sync.Map // *database.MockStore -> *hbStore
+
 func (h *hbStore) store() *database.MockStore {
+	m := h.mock()
+	hbCheckpoints.Store(m, h)
+	return m
+}
+
+// hbCP is the run's named checkpoints over the fixture's state map, under the
+// keys the legacy state family used: books.state is "<op id>", the chunk
+// journal books.state.params "<op id>:params". A JSON null clears the key.
+type hbCP struct {
+	h  *hbStore
+	id string
+}
+
+func (c hbCP) key(name string) (string, bool) {
+	switch name {
+	case "books.state":
+		return c.id, false
+	case "books.state.params":
+		return c.id + ":params", true
+	}
+	c.h.t.Fatalf("unexpected checkpoint name %q", name)
+	return "", false
+}
+
+func (c hbCP) CheckpointAs(name string, v any) error {
+	key, journal := c.key(name)
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	h := c.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if journal && h.journalSaveErr != nil {
+		return h.journalSaveErr
+	}
+	if !journal && h.saveStateErr != nil {
+		return h.saveStateErr
+	}
+	if string(data) == "null" {
+		delete(h.state, key)
+		return nil
+	}
+	if !journal {
+		var st operations.OperationState
+		if err := json.Unmarshal(data, &st); err == nil {
+			h.phases = append(h.phases, fmt.Sprintf("%s@%d", st.Phase, st.PhaseIndex))
+		}
+	}
+	h.state[key] = data
+	return nil
+}
+
+func (c hbCP) RestoreAs(name string, v any) (bool, error) {
+	key, journal := c.key(name)
+	h := c.h
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if journal && h.journalGetErr != nil {
+		return false, h.journalGetErr
+	}
+	if !journal && h.getStateErr != nil {
+		return false, h.getStateErr
+	}
+	data, ok := h.state[key]
+	if !ok {
+		return false, nil
+	}
+	return true, json.Unmarshal(data, v)
+}
+
+func (hbCP) FlushCheckpoints() error { return nil }
+
+func (h *hbStore) mock() *database.MockStore {
 	forbid := func(name string) {
 		h.t.Errorf("the job must not call %s", name)
 	}
@@ -207,47 +285,6 @@ func (h *hbStore) store() *database.MockStore {
 		UpdateBookFunc: func(string, *database.Book) (*database.Book, error) {
 			forbid("UpdateBook")
 			return nil, nil
-		},
-		SaveOperationStateFunc: func(opID string, data []byte) error {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if strings.HasSuffix(opID, ":params") {
-				if h.journalSaveErr != nil {
-					return h.journalSaveErr
-				}
-				h.state[opID] = data
-				return nil
-			}
-			if h.saveStateErr != nil {
-				return h.saveStateErr
-			}
-			var st operations.OperationState
-			if err := json.Unmarshal(data, &st); err == nil {
-				h.phases = append(h.phases, fmt.Sprintf("%s@%d", st.Phase, st.PhaseIndex))
-			}
-			h.state[opID] = data
-			return nil
-		},
-		GetOperationStateFunc: func(opID string) ([]byte, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			if strings.HasSuffix(opID, ":params") {
-				if h.journalGetErr != nil {
-					return nil, h.journalGetErr
-				}
-				return h.state[opID], nil
-			}
-			if h.getStateErr != nil {
-				return nil, h.getStateErr
-			}
-			return h.state[opID], nil
-		},
-		DeleteOperationStateFunc: func(opID string) error {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			delete(h.state, opID)
-			delete(h.state, opID+":params") // the real store removes both keys
-			return nil
 		},
 	}
 }
@@ -326,7 +363,11 @@ func hbRunJob(t *testing.T, store maintenance.JobStore, opts hbRun) (*noopReport
 	j, err := maintenance.Get("backfill-file-hashes")
 	require.NoError(t, err)
 	rep := &noopReporter{}
-	return rep, j.Run(opts.ctx(), store, rep, opts.dryRun)
+	ctx := opts.ctx()
+	if h, ok := hbCheckpoints.Load(store); ok && opts.opID != "" {
+		ctx = operations.WithCheckpoints(ctx, hbCP{h: h.(*hbStore), id: opts.opID})
+	}
+	return rep, j.Run(ctx, store, rep, opts.dryRun)
 }
 
 func runHB(t *testing.T, store maintenance.JobStore, opts hbRun) (*noopReporter, hbCounts, string) {

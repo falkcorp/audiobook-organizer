@@ -4,7 +4,6 @@
 package jobs_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -34,9 +33,6 @@ func rmfLockFixture(t *testing.T, locked func(string) ([]database.MetadataFieldS
 		GetOperationByIDFunc: func(id string) (*database.Operation, error) {
 			return &database.Operation{ID: id, Type: "bulk_metadata_fetch", CreatedAt: started, StartedAt: &started}, nil
 		},
-		GetOperationResultsFunc: func(opID string) ([]database.OperationResult, error) {
-			return []database.OperationResult{{OperationID: opID, BookID: "book-1", Status: "updated"}}, nil
-		},
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
 			return &database.Book{ID: id, Title: "My Title", Publisher: &fetchedPub}, nil
 		},
@@ -63,7 +59,7 @@ func runRevert(t *testing.T, store *database.MockStore) error {
 	t.Helper()
 	j, err := maintenance.Get("revert-metadata-fetch")
 	require.NoError(t, err)
-	ctx := maintenance.WithOperationID(context.Background(), "op-revert-1")
+	ctx := revertCtx("op-revert-1", "fetch-op-a")
 	ctx = maintenance.WithRawParams(ctx, json.RawMessage(`{"fetch_op_ids":["fetch-op-a"]}`))
 	return j.Run(ctx, store, &noopReporter{}, false)
 }

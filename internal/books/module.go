@@ -247,6 +247,8 @@ func (m *booksModule) Manifest() module.Manifest {
 		// rename table maps (config_wire.go).
 		AppConfig: appConfigSpec(),
 		Rewrite:   m.rewriteStep(),
+		// The side-records step behind books.level-5 (TASK-08i, flip.go).
+		Cutover: m.cutoverSteps,
 		// The legacy-auth bridge re-derives the principal stage 12 bound
 		// (after a password reset or a role change), so books receives
 		// Deps.AuthRefresh on an identity boot; the kernel hands it to no

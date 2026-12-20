@@ -110,7 +110,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 			return
 		}
 		resultJSON, _ := json.Marshal(payload)
-		saveErr = runrecords.Save(ctx, store, &database.OperationResult{
+		saveErr = runrecords.Save(ctx, &database.OperationResult{
 			OperationID: opID,
 			BookID:      f.ID,
 			ResultJSON:  string(resultJSON),

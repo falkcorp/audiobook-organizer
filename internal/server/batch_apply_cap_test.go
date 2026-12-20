@@ -220,6 +220,7 @@ func TestHandleBatchApplyCandidates_ExactlyTheCapReachesTheStore(t *testing.T) {
 			return nil, errors.New("synthetic")
 		},
 	}}
+	serveResults(srv, srv.store.(*database.MockStore))
 	w := capCandidatesReq(t, srv, 3)
 	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 	require.Equal(t, int32(1), storeReads.Load())

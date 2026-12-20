@@ -412,9 +412,10 @@ func shapedR2EpochRow(t *testing.T, dir string) []byte {
 
 // TestShapedR2UnopenedProblems pins the B-1 guard on the fixture: a copy no
 // build opened passes, and a copy opened once by this build's standalone opener
-// (what the stage did before 88e2dadfb) fails, by its store generation row. On
-// the fixture that open migrates nothing and takes no checkpoint, so the layout
-// and level checks alone would pass it.
+// (what the stage did before 88e2dadfb) fails, by its store generation row.
+// Since level 5 (TASK-08i) that open also raises the level behind a checkpoint,
+// so the layout and level checks flag it too; the generation row is the check
+// that catches an open that migrates nothing.
 func TestShapedR2UnopenedProblems(t *testing.T) {
 	clean := copyR2Store(t)
 	require.Empty(t, shapedR2UnopenedProblems(t, clean))
@@ -422,6 +423,5 @@ func TestShapedR2UnopenedProblems(t *testing.T) {
 	opened := copyR2Store(t)
 	r2StoreSeed(t, opened, func(*database.PebbleStore) {})
 	problems := shapedR2UnopenedProblems(t, opened)
-	require.Len(t, problems, 1, "%v", problems)
-	require.Contains(t, problems[0], "store generation row")
+	require.True(t, slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, "store generation row") }), "%v", problems)
 }

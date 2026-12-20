@@ -652,7 +652,7 @@ func (s *Server) resolveFilterToBookIDs(ctx context.Context, f operations.Filter
 		ids = append(ids, b.ID)
 	}
 	if f.OnlyUnmatched {
-		matched := metabatch.LatestMatchedBookIDs(ctx, s.Ops(), s.coreTaskClient())
+		matched := metabatch.LatestMatchedBookIDs(ctx, s.Ops(), s.runRowsClient())
 		filtered := ids[:0]
 		for _, id := range ids {
 			if !matched[id] {
@@ -1583,19 +1583,20 @@ func (s *Server) runMetadataRefreshScan(ctx context.Context, progress operations
 
 // Bulk continuations have distinct run IDs. Only a completion marker is
 // shared across runs, in a separate namespace of the books decision family.
-// Old chains have results filed under the chain key in the books store.
+// A chain's first run holds the results it wrote before the markers existed
+// (the side-records step made them core rows of that run).
 func bulkFetchDone(ctx context.Context, store bulkMetadataFetchCommon, chain string) (map[string]bool, error) {
+	rc := runrecords.Current(ctx)
+	if rc == nil {
+		return nil, runrecords.ErrNoRun
+	}
 	done := map[string]bool{}
-	old, err := store.GetOperationResults(chain)
+	old, err := runrecords.New(runrecords.Client(ctx)).Results(ctx, chain)
 	if err != nil {
 		return nil, err
 	}
 	for _, v := range old {
 		done[v.BookID] = true
-	}
-	rc := runrecords.Current(ctx)
-	if rc == nil {
-		return done, nil
 	}
 	key := "bulk-chain/" + chain
 	marks, err := store.ReviewDecisions(key)
@@ -1605,7 +1606,7 @@ func bulkFetchDone(ctx context.Context, store bulkMetadataFetchCommon, chain str
 	for id := range marks {
 		done[id] = true
 	}
-	rows, err := runrecords.New(runrecords.Client(ctx), store).Results(ctx, string(rc.RunID()))
+	rows, err := runrecords.New(runrecords.Client(ctx)).Results(ctx, string(rc.RunID()))
 	if err != nil {
 		return nil, err
 	}
@@ -1624,7 +1625,7 @@ func bulkFetchDone(ctx context.Context, store bulkMetadataFetchCommon, chain str
 func saveBulkFetch(ctx context.Context, store bulkMetadataFetchCommon, v *database.OperationResult) error {
 	rc := runrecords.Current(ctx)
 	if rc == nil {
-		return store.CreateOperationResult(v)
+		return runrecords.ErrNoRun
 	}
 	chain := v.OperationID
 	v.OperationID = string(rc.RunID())

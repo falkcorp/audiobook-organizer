@@ -4,16 +4,19 @@
 package books
 
 import (
+	"log/slog"
 	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/audiobook-organizer/internal/books/flipshape"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
+	"github.com/falkcorp/audiobook-organizer/internal/books/sidecutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
 // What stays of books' R2 cutover (03 section 3.8 rows M2..M8) once R3 deleted
@@ -114,5 +117,26 @@ func flipShape() flipshape.Shape {
 		Identity:         true,
 		Tasks:            true,
 		Integrations:     true,
+		SideRecords:      true,
 	})
+}
+
+// cutoverSteps is Manifest.Cutover: the data steps that run behind a level
+// step this build adds after R3 deleted the R2 ones. Today that is the
+// side-records step (TASK-08i) behind books.level-5. nil unless the flip is
+// declared (a manifest with no database opens no store).
+func (m *booksModule) cutoverSteps(imp module.Importers) []datamigrate.DataMigration {
+	if !m.declaresFlip() {
+		return nil
+	}
+	levels := flipShape().Levels
+	last := levels[len(levels)-1]
+	dm, _, err := sidecutover.New(sidecutover.Config{Tasks: imp.Tasks, Logger: slog.Default()},
+		flipshape.SideRecordsCutoverID, flipshape.BooksSideRecordsLevel, []storage.StepRef{flipshape.BooksLevelStepRef(last.Version)})
+	if err != nil {
+		// Only a nil importer or a bad declaration fails New, both build
+		// defects; the kernel's P1 reports a step with no Step func.
+		return []datamigrate.DataMigration{{ID: flipshape.SideRecordsCutoverID, Owner: flipshape.BooksOwner, Description: err.Error()}}
+	}
+	return []datamigrate.DataMigration{dm}
 }

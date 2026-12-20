@@ -57,20 +57,6 @@ type retentionKVStore interface {
 	DeleteRaw(key string) error
 }
 
-// retentionOpStateStore is the slice needed to drop resume-state rows whose
-// parent operation no longer exists.
-//
-// It reads BOTH operation keyspaces. `opstate:` is keyed by whichever id the
-// writing op had, and since the v1 id minter was retired on 2026-08-23 that is
-// always a v2 id — so a slice holding only GetOperationByID cannot answer
-// "is this operation still live" for any checkpoint written since.
-type retentionOpStateStore interface {
-	ScanPrefix(prefix string) ([]database.KVPair, error)
-	GetOperationByID(id string) (*database.Operation, error)
-	GetOperationV2(id string) (*database.OperationV2Row, error)
-	DeleteOperationState(opID string) error
-}
-
 // retentionFlagStore is the slice needed to read and write the one-shot
 // "this sweep already ran" marker.
 type retentionFlagStore interface {
@@ -187,7 +173,6 @@ var (
 	_ operationLister         = (*database.PebbleStore)(nil)
 	_ operationDeleter        = (*database.PebbleStore)(nil)
 	_ retentionKVStore        = (*database.PebbleStore)(nil)
-	_ retentionOpStateStore   = (*database.PebbleStore)(nil)
 	_ retentionFlagStore      = (*database.PebbleStore)(nil)
 	_ bookMutator             = (*database.PebbleStore)(nil)
 	_ bookFileMutator         = (*database.PebbleStore)(nil)

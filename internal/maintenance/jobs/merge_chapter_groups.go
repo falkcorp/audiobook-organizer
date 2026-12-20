@@ -597,7 +597,7 @@ func (j *mergeChapterGroupsJob) applyOne(ctx context.Context, store maintenance.
 		out.Errors = append(out.Errors, "audit record not written: "+jerr.Error())
 		return
 	}
-	if cerr := runrecords.Save(ctx, store, &database.OperationResult{
+	if cerr := runrecords.Save(ctx, &database.OperationResult{
 		OperationID: opID,
 		BookID:      out.PrimaryBookID,
 		ResultJSON:  string(raw),

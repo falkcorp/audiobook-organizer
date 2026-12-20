@@ -151,35 +151,25 @@ func TestPebbleMetricNamesKeptOnABOsBoot(t *testing.T) {
 	}
 }
 
-// TestTaskSideRecordsWriteOnTheFlippedStore: the per-run results and state blobs
-// the jobs still keep (op_result:, opstate: before
-// the tasks flip retired those claims) are written and read back on the
-// flipped store. On prod fa4c6451 every metadata candidate-fetch result row,
-// the backfill-file-hashes chunk journal and the metadata-upgrade sweep cursor
-// were refused with the retired claim's mode.
-func TestTaskSideRecordsWriteOnTheFlippedStore(t *testing.T) {
+// TestTaskSideRecordsRefusedOnTheFlippedStore: level 5 (TASK-08i) moved the
+// per-run results, state and summaries into core's run store and retired the
+// taskresult:, taskstate: and tasksummary: claims, so the legacy store methods
+// that still write them are refused with the retired claim's mode, and a read
+// finds nothing. (On prod fa4c6451 these writes were refused by mistake when
+// the tasks flip retired op_result:/opstate:; this time it is the point.)
+func TestTaskSideRecordsRefusedOnTheFlippedStore(t *testing.T) {
 	c := bootComposed(t, false, nil, nil)
 	s := c.store
 
 	const run = "01M9DJNG830Q8WT25PSZKAETGN"
-	require.NoError(t, s.SaveOperationState(run, []byte(`{"phase":"hash"}`)), "run state")
-	require.NoError(t, s.SaveOperationState(run+":params", []byte(`{"version":1}`)), "chunk journal")
-	require.NoError(t, s.SaveOperationState("metabatch:metadata-upgrade-cursor", []byte(`"b42"`)), "upgrade sweep cursor")
-	got, err := s.GetOperationState(run + ":params")
+	assert.ErrorIs(t, s.SaveOperationState(run, []byte(`{"phase":"hash"}`)), storage.ErrClaimMode, "run state")
+	assert.ErrorIs(t, s.SaveOperationState("metabatch:metadata-upgrade-cursor", []byte(`"b42"`)), storage.ErrClaimMode, "upgrade sweep cursor")
+	got, err := s.GetOperationState(run)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"version":1}`, string(got))
-	require.NoError(t, s.DeleteOperationState(run))
-	for _, id := range []string{run, run + ":params"} {
-		got, err = s.GetOperationState(id)
-		require.NoError(t, err)
-		assert.Nil(t, got, "DeleteOperationState left %q", id)
-	}
-
-	for _, book := range []string{"b1", "b2"} {
-		require.NoError(t, s.CreateOperationResult(&database.OperationResult{OperationID: run, BookID: book, Status: "matched", ResultJSON: `{}`}), "result row for %s", book)
-	}
+	assert.Nil(t, got)
+	assert.ErrorIs(t, s.CreateOperationResult(&database.OperationResult{OperationID: run, BookID: "b1", Status: "matched", ResultJSON: `{}`}),
+		storage.ErrClaimMode, "result row")
 	results, err := s.GetOperationResults(run)
 	require.NoError(t, err)
-	assert.Len(t, results, 2)
-
+	assert.Empty(t, results)
 }

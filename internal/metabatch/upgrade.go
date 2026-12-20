@@ -152,9 +152,6 @@ const (
 // errOwnerManualOnly is tryUpgradeBook's skip for an owner-manual-only book.
 var errOwnerManualOnly = errors.New("owner-manual-only book (Doctor Who / Big Finish / Torchwood)")
 
-// upgradeCursorKey is the legacy operation-state key, read only for migration.
-const upgradeCursorKey = "metabatch:metadata-upgrade-cursor"
-
 // upgradeCursor is the persisted sweep position: the ID of the last book a
 // run dispatched. The next run resumes strictly after it in book-ID order
 // and wraps to the start once the end is reached.
@@ -167,10 +164,6 @@ type upgradeCursor struct {
 // malformed blob starts from the top.
 func (s *MetadataUpgradeService) loadUpgradeCursor() string {
 	data, err := s.DB.GetMetadataUpgradeCursor()
-	legacy := err == nil && data == nil
-	if legacy {
-		data, err = s.DB.GetOperationState(upgradeCursorKey)
-	}
 	if err != nil {
 		upgradeLog.Warn("reading sweep cursor failed; starting from the top: err=%s", logger.SanitizeLogValue(err.Error()))
 		return ""
@@ -182,9 +175,6 @@ func (s *MetadataUpgradeService) loadUpgradeCursor() string {
 	if err := json.Unmarshal(data, &cur); err != nil {
 		upgradeLog.Warn("sweep cursor is malformed; starting from the top: err=%s", logger.SanitizeLogValue(err.Error()))
 		return ""
-	}
-	if legacy {
-		s.persistUpgradeCursor(data)
 	}
 	return cur.AfterID
 }

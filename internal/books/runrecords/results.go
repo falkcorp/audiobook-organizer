@@ -7,6 +7,7 @@ package runrecords
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -35,75 +36,45 @@ func Put(rc *tasks.RC, r *database.OperationResult) error {
 // every book (tasks.SubjectRowQuery).
 func BookSubject(id string) entity.Ref { return entity.Ref{Module: "books", Kind: "books", ID: id} }
 
-type Legacy interface {
-	GetOperationResults(string) ([]database.OperationResult, error)
-}
-
+// Reader reads a run's per-book results from core's run rows. Since the
+// side-records step (TASK-08i, books.level-5) every result lives there: the
+// taskresult: rows and the imported v1 checkpoints were converted, so there is
+// no other source to fall back to.
 type Reader struct {
-	Core   tasks.RunRecords
-	Legacy Legacy
+	Core tasks.RunRecords
 }
 
-// New accepts the optional RunRecords capability of a tasks client.
-func New(client any, legacy Legacy) Reader {
+// New accepts the optional RunRecords capability of a tasks client. A client
+// without it (nil included) reads no rows.
+func New(client any) Reader {
 	core, _ := client.(tasks.RunRecords)
-	return Reader{core, legacy}
+	return Reader{core}
 }
 
-// Results keeps the first occurrence of each book. The books store already
-// prefers taskresult over op_result. Imported v1 checkpoints come last.
+// Results keeps the first occurrence of each book.
 func (r Reader) Results(ctx context.Context, id string) ([]database.OperationResult, error) {
+	if r.Core == nil {
+		return nil, nil
+	}
 	var out []database.OperationResult
 	seen := make(map[string]bool)
-	add := func(v database.OperationResult) {
+	for row, err := range r.Core.Rows(ctx, tasks.RunID(id)) {
+		if err != nil {
+			return nil, err
+		}
+		if len(row.Data) == 0 {
+			continue
+		}
+		var v database.OperationResult
+		if err := json.Unmarshal(row.Data, &v); err != nil {
+			return nil, fmt.Errorf("run %s result: %w", id, err)
+		}
+		if v.BookID == "" || v.OperationID != id {
+			return nil, fmt.Errorf("invalid result identity in run %s", id)
+		}
 		if !seen[v.BookID] {
 			seen[v.BookID] = true
 			out = append(out, v)
-		}
-	}
-	decode := func(data []byte) error {
-		var v database.OperationResult
-		if err := json.Unmarshal(data, &v); err != nil {
-			return fmt.Errorf("run %s result: %w", id, err)
-		}
-		if v.BookID == "" || v.OperationID != id {
-			return fmt.Errorf("invalid result identity in run %s", id)
-		}
-		add(v)
-		return nil
-	}
-	if r.Core != nil {
-		for row, err := range r.Core.Rows(ctx, tasks.RunID(id)) {
-			if err != nil {
-				return nil, err
-			}
-			if len(row.Data) > 0 {
-				if err := decode(row.Data); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	rows, err := r.Legacy.GetOperationResults(id)
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range rows {
-		add(v)
-	}
-	if reader, ok := r.Core.(tasks.CheckpointReader); ok {
-		for raw, err := range reader.Checkpoints(ctx, tasks.RunID(id), "head-v1-result:") {
-			if err != nil {
-				return nil, err
-			}
-			// Imported v1 history is best effort: M4 copied op_result values
-			// byte for byte, and some kinds keyed them by file path, not book.
-			// A value that is not a result for this run is skipped, never
-			// allowed to fail the run's readable results.
-			var v database.OperationResult
-			if json.Unmarshal(raw, &v) == nil && v.BookID != "" && v.OperationID == id {
-				add(v)
-			}
 		}
 	}
 	return out, nil
@@ -125,14 +96,16 @@ func Client(ctx context.Context) tasks.Client {
 	return v.client
 }
 
-// Save uses the books writer only for pre-core operation shells.
-func Save(ctx context.Context, legacy interface {
-	CreateOperationResult(*database.OperationResult) error
-}, r *database.OperationResult) error {
+// ErrNoRun refuses a result written outside a core run: the books family that
+// once took such writes (taskresult:) is retired.
+var ErrNoRun = errors.New("runrecords: a per-book result is written only from inside a core run")
+
+// Save writes r through the run ctx carries (WithRun).
+func Save(ctx context.Context, r *database.OperationResult) error {
 	if v, ok := ctx.Value(runKey{}).(run); ok {
 		return Put(v.rc, r)
 	}
-	return legacy.CreateOperationResult(r)
+	return ErrNoRun
 }
 
 // Current returns the native attempt, or nil in a legacy operation.

@@ -94,7 +94,7 @@ func TestBulkFetchByIDs_LogsPerBookOutcomes(t *testing.T) {
 	rec := &recordingProgress{}
 
 	ids := []string{"b-real", "b-frag", "b-empty", "b-ph", "b-trans", "b-folder"}
-	if _, err := srv.runBulkMetadataFetchForBookIDs(context.Background(), "op-bulk-log",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-log", store), "op-bulk-log",
 		ids, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestBulkFetchByIDs_SkipsBooksMarkedNoMatch(t *testing.T) {
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
-	if _, err := srv.runBulkMetadataFetchForBookIDs(context.Background(), "op-bulk-nomatch",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-nomatch", store), "op-bulk-nomatch",
 		[]string{"b-marked", "b-plain"}, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -355,7 +355,7 @@ func TestBulkFetchAll_SkipsBooksMarkedNoMatch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	incomplete, err := srv.runBulkMetadataFetchAll(ctx, "op-all-nomatch", operations.BulkMetadataFetchParams{}, store, rec)
+	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-nomatch", store), "op-all-nomatch", operations.BulkMetadataFetchParams{}, store, rec)
 	if err != nil || incomplete {
 		t.Fatalf("run = (%v, %v), want (false, nil): marked books must never reach the worker pool", incomplete, err)
 	}

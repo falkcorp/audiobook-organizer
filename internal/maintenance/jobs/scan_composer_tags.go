@@ -111,7 +111,7 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 	// Skip already-processed files from a prior interrupted run.
 	var existingResults []database.OperationResult
 	if opID != "" {
-		existingResults, err = runrecords.New(runrecords.Client(ctx), store).Results(ctx, opID)
+		existingResults, err = runrecords.New(runrecords.Client(ctx)).Results(ctx, opID)
 		if err != nil {
 			return err
 		}
@@ -181,7 +181,7 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 	var saveOnce sync.Once
 	var saveErr error
 	save := func(row *database.OperationResult) {
-		if err := runrecords.Save(ctx, store, row); err != nil {
+		if err := runrecords.Save(ctx, row); err != nil {
 			saveOnce.Do(func() { saveErr = err })
 		}
 	}

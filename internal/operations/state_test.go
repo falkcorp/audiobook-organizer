@@ -21,40 +21,41 @@ func (s legacyState) DeleteOperationState(id string) error {
 	return nil
 }
 
-func TestCheckpointPrecedenceAndFence(t *testing.T) {
+// TestCheckpointsOnlyAndFence: state lives only in the run's named
+// checkpoints (level 5, TASK-08i, retired the legacy taskstate: family). With
+// no checkpointer a save writes nothing and a load finds nothing; the legacy
+// store is never touched, and a superseded attempt's refused write surfaces.
+func TestCheckpointsOnlyAndFence(t *testing.T) {
 	host := taskstest.NewFakeRun(t.Context(), "books.test")
 	rc := tasks.NewRC(host)
 	ctx := WithCheckpoints(t.Context(), rc)
 	store := legacyState{}
 	const id = "run"
+
 	require.NoError(t, SaveCheckpoint(t.Context(), store, id, "test", "scan", 1, 10))
 	require.NoError(t, SaveJournal(nil, store, id+":params", 1))
-	j, err := LoadJournal[int](rc, store, id+":params")
+	st, err := LoadCheckpoint(t.Context(), store, id)
 	require.NoError(t, err)
-	require.Equal(t, 1, *j)
+	require.Nil(t, st)
+	require.Empty(t, store, "no checkpointer: nothing reaches the legacy store")
+
 	require.NoError(t, SaveCheckpoint(ctx, store, id, "test", "scan", 2, 10))
 	require.NoError(t, SaveJournal(rc, store, id+":params", 2))
-
-	// A superseded attempt cannot redirect a refused write to legacy state.
 	host.FailCheckpoints(tasks.ErrFenced)
 	require.ErrorIs(t, SaveCheckpoint(ctx, store, id, "test", "scan", 3, 10), tasks.ErrFenced)
 	require.ErrorIs(t, SaveJournal(rc, store, id+":params", 3), tasks.ErrFenced)
 	require.ErrorIs(t, ClearState(ctx, store, id), tasks.ErrFenced)
-	st, err := LoadCheckpoint(ctx, store, id)
+	st, err = LoadCheckpoint(ctx, store, id)
 	require.NoError(t, err)
 	require.Equal(t, 2, st.PhaseIndex)
-	j, err = LoadJournal[int](rc, store, id+":params")
+	j, err := LoadJournal[int](rc, store, id+":params")
 	require.NoError(t, err)
 	require.Equal(t, 2, *j)
-	old, err := LoadCheckpoint(t.Context(), store, id)
-	require.NoError(t, err)
-	require.Equal(t, 1, old.PhaseIndex)
-	require.JSONEq(t, "1", string(store[id+":params"]))
+	require.Empty(t, store)
 
 	host.FailCheckpoints(nil)
 	require.NoError(t, ClearState(ctx, store, id))
-	require.Empty(t, store)
-	// Even if the old records reappear, a cleared checkpoint wins.
+	// Legacy rows are never read, even if they reappear.
 	store[id] = []byte("invalid")
 	store[id+":params"] = []byte("invalid")
 	st, err = LoadCheckpoint(ctx, store, id)

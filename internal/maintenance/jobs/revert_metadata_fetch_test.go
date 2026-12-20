@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords/runrecordstest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/stretchr/testify/assert"
@@ -45,9 +46,6 @@ func TestRevertMetadataFetchJob_FetchOpIDsArriveOnRawParams(t *testing.T) {
 				CreatedAt: started, StartedAt: &started,
 			}, nil
 		},
-		GetOperationResultsFunc: func(opID string) ([]database.OperationResult, error) {
-			return []database.OperationResult{{OperationID: opID, BookID: "book-1", Status: "updated"}}, nil
-		},
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
 			return &database.Book{ID: id, Title: "Fetched Title"}, nil
 		},
@@ -66,7 +64,7 @@ func TestRevertMetadataFetchJob_FetchOpIDsArriveOnRawParams(t *testing.T) {
 	j, err := maintenance.Get("revert-metadata-fetch")
 	require.NoError(t, err)
 
-	ctx := maintenance.WithOperationID(context.Background(), "op-revert-1")
+	ctx := revertCtx("op-revert-1", "fetch-op-a")
 	ctx = maintenance.WithRawParams(ctx, json.RawMessage(`{"fetch_op_ids":["fetch-op-a"]}`))
 
 	require.NoError(t, j.Run(ctx, store, &noopReporter{}, false),
@@ -100,9 +98,6 @@ func revertStore(t *testing.T, v2 *database.OperationV2Row, v1 *database.Operati
 	return &database.MockStore{
 		GetOperationV2Func:   func(string) (*database.OperationV2Row, error) { return v2, nil },
 		GetOperationByIDFunc: func(string) (*database.Operation, error) { return v1, nil },
-		GetOperationResultsFunc: func(opID string) ([]database.OperationResult, error) {
-			return []database.OperationResult{{OperationID: opID, BookID: "book-1", Status: "updated"}}, nil
-		},
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
 			return &database.Book{ID: id, Title: "Fetched Title"}, nil
 		},
@@ -119,11 +114,23 @@ func revertStore(t *testing.T, v2 *database.OperationV2Row, v1 *database.Operati
 	}, updated
 }
 
+// revertCtx is the revert's context inside core run id, where each fetch
+// run's result rows say it updated book-1 (results are core rows since
+// level 5).
+func revertCtx(id string, fetchIDs ...string) context.Context {
+	ctx := maintenance.WithOperationID(context.Background(), id)
+	run := runrecordstest.New(ctx, id)
+	for _, f := range fetchIDs {
+		run.Seed(f, database.OperationResult{BookID: "book-1", Status: "updated"})
+	}
+	return run.Ctx(ctx)
+}
+
 func runRevertWithIDs(t *testing.T, store *database.MockStore, ids string) error {
 	t.Helper()
 	j, err := maintenance.Get("revert-metadata-fetch")
 	require.NoError(t, err)
-	ctx := maintenance.WithOperationID(context.Background(), "op-revert-v2")
+	ctx := revertCtx("op-revert-v2", ids)
 	ctx = maintenance.WithRawParams(ctx, json.RawMessage(`{"fetch_op_ids":["`+ids+`"]}`))
 	return j.Run(ctx, store, &noopReporter{}, false)
 }

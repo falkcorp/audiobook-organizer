@@ -40,7 +40,7 @@ func TestBulkFetchByIDs_SkipsRetiredBooks(t *testing.T) {
 	srv := &Server{store: store, metadataFetchService: metafetch.NewService(store)}
 	rec := &recordingProgress{}
 
-	if _, err := srv.runBulkMetadataFetchForBookIDs(context.Background(), "op-bulk-retired",
+	if _, err := srv.runBulkMetadataFetchForBookIDs(withResultRun(context.Background(), "op-bulk-retired", store), "op-bulk-retired",
 		[]string{"b-trashed", "b-merged", "b-plain"}, operations.BulkMetadataFetchParams{}, store, rec); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestBulkFetchAll_SkipsRetiredBooks(t *testing.T) {
 	// returns context.Canceled.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	incomplete, err := srv.runBulkMetadataFetchAll(ctx, "op-all-retired", operations.BulkMetadataFetchParams{}, store, rec)
+	incomplete, err := srv.runBulkMetadataFetchAll(withResultRun(ctx, "op-all-retired", store), "op-all-retired", operations.BulkMetadataFetchParams{}, store, rec)
 	if err != nil || incomplete {
 		t.Fatalf("run = (%v, %v), want (false, nil): retired books must never reach the worker pool", incomplete, err)
 	}

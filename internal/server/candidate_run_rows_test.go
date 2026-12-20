@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"iter"
 	"log/slog"
 	"testing"
@@ -28,15 +29,22 @@ func (h fetchRowHost) Context() context.Context   { return h.ctx }
 func (h fetchRowHost) RunID() tasks.RunID         { return "fetch" }
 func (h fetchRowHost) PutRow(row tasks.Row) error { *h.rows = append(*h.rows, row); return nil }
 
+// fetchRowClient serves rows as every run's rows, or, when runs is set, each
+// run's own.
 type fetchRowClient struct {
 	tasks.Client
 	tasks.RunRecords
 	rows []tasks.Row
+	runs map[tasks.RunID][]tasks.Row
 }
 
-func (c fetchRowClient) Rows(context.Context, tasks.RunID) iter.Seq2[tasks.Row, error] {
+func (c fetchRowClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	rows := c.rows
+	if c.runs != nil {
+		rows = c.runs[id]
+	}
 	return func(yield func(tasks.Row, error) bool) {
-		for _, row := range c.rows {
+		for _, row := range rows {
 			if !yield(row, nil) {
 				return
 			}
@@ -104,14 +112,7 @@ func TestCandidateRunRowsRestart(t *testing.T) {
 	legacy, err := store.GetOperationResults("fetch")
 	require.NoError(t, err)
 	require.Empty(t, legacy)
-
-	// Repeat with the interrupted prefix stored by the old deployment.
-	rows = nil
-	for _, id := range p.BookIDs[:2] {
-		require.NoError(t, store.CreateOperationResult(&database.OperationResult{OperationID: "fetch", BookID: id, Status: "matched"}))
-	}
-	require.Equal(t, []string{"c", "d"}, attempt(0))
-	combined, err := runrecords.New(fetchRowClient{rows: rows}, store).Results(t.Context(), "fetch")
+	combined, err := runrecords.New(fetchRowClient{rows: rows}).Results(t.Context(), "fetch")
 	require.NoError(t, err)
 	require.Len(t, combined, 4)
 }
@@ -122,8 +123,12 @@ func TestBulkFetchChainRows(t *testing.T) {
 	defer store.Close()
 	var rows []tasks.Row
 	rc := tasks.NewRC(fetchRowHost{ctx: t.Context(), rows: &rows})
-	ctx := runrecords.WithRun(t.Context(), rc, fetchRowClient{})
-	require.NoError(t, store.CreateOperationResult(&database.OperationResult{OperationID: "chain", BookID: "prior"}))
+	// The chain's first run wrote "prior" before the markers existed; the
+	// side-records step (level 5) made it a core row of that run.
+	prior, err := json.Marshal(database.OperationResult{OperationID: "chain", BookID: "prior"})
+	require.NoError(t, err)
+	chain := []tasks.Row{{ID: "prior", Data: prior}}
+	ctx := runrecords.WithRun(t.Context(), rc, fetchRowClient{runs: map[tasks.RunID][]tasks.Row{"chain": chain}})
 	require.NoError(t, saveBulkFetch(ctx, store, &database.OperationResult{OperationID: "chain", BookID: "current", Status: "matched"}))
 	require.Len(t, rows, 1)
 	require.Contains(t, string(rows[0].Data), `"operation_id":"fetch"`)
@@ -133,7 +138,7 @@ func TestBulkFetchChainRows(t *testing.T) {
 	require.Equal(t, map[string]bool{"prior": true, "current": true}, done)
 	// A restart repairs the gap if the marker was never committed.
 	require.NoError(t, store.DeleteReviewDecision("bulk-chain/chain", "current"))
-	done, err = bulkFetchDone(runrecords.WithRun(t.Context(), rc, fetchRowClient{rows: rows}), store, "chain")
+	done, err = bulkFetchDone(runrecords.WithRun(t.Context(), rc, fetchRowClient{runs: map[tasks.RunID][]tasks.Row{"chain": chain, "fetch": rows}}), store, "chain")
 	require.NoError(t, err)
 	require.True(t, done["current"])
 	marks, err := store.ReviewDecisions("bulk-chain/chain")

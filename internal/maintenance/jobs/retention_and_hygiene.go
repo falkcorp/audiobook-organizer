@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -103,21 +102,11 @@ func (j *retentionAndHygieneJob) Run(ctx context.Context, store maintenance.JobS
 		}
 	}
 
-	// (3) opstate sweep: clear opstate:<id> / opstate:<id>:params blobs whose
-	// owning operation is finished or gone. Only 2 of the 34 maintenance jobs
-	// call operations.ClearState on completion, so these keys otherwise
-	// accumulate forever. Runs AFTER phase (1) so state orphaned by this very
-	// run's operation-retention pass is caught in the same run.
-	stateCut, err := deleteStaleOperationState(ctx, store, dryRun)
-	if err != nil {
-		slog.Error("retention-and-hygiene: opstate sweep failed", "error", err)
-		return fmt.Errorf("opstate sweep: %w", err)
-	}
-	slog.Info("retention-and-hygiene: stale operation state cleared",
-		"count", stateCut, "dry_run", dryRun)
-
+	// There is no run-state sweep: a run's state lives in core checkpoints,
+	// which core deletes with the run (TASK-08i retired opstate: and
+	// taskstate:).
 	slog.Info("retention-and-hygiene job complete",
-		"operations_deleted", operationsCut, "opstate_cleared", stateCut, "dry_run", dryRun)
+		"operations_deleted", operationsCut, "dry_run", dryRun)
 	return nil
 }
 
@@ -251,130 +240,6 @@ func deleteDeadPrefixes(ctx context.Context, store retentionKVStore, dryRun bool
 	}
 
 	return total, nil
-}
-
-// opStateStillNeeded reports whether the operation owning an `opstate:<id>`
-// blob might still be resumed, and therefore whether the blob must be kept.
-//
-// v2 is checked first because it is where every id minted since 2026-08-23
-// lives; v1 is the fallback for checkpoints written before that. An id present
-// in neither is orphaned, and the caller deletes it.
-//
-// The v2 arm uses database.IsTerminalV2Status rather than adding the v2 status
-// strings to terminalOpStatuses below. The two vocabularies are genuinely
-// different, not two spellings of one thing: v2's interrupted_quiesced,
-// interrupted_ask and interrupted_restart all stamp completed_at, so they read
-// as "finished" to anything keying off that timestamp, yet all three are
-// precisely the states whose checkpoint the resume path is about to load.
-// Folding them into one map is how that distinction gets lost.
-func opStateStillNeeded(store retentionOpStateStore, id string) (bool, error) {
-	v2, err := store.GetOperationV2(id)
-	if err != nil {
-		return false, fmt.Errorf("get operation v2 %s: %w", id, err)
-	}
-	if v2 != nil {
-		return !database.IsTerminalV2Status(v2.Status), nil
-	}
-
-	op, err := store.GetOperationByID(id)
-	if err != nil {
-		return false, fmt.Errorf("get operation %s: %w", id, err)
-	}
-	if op != nil {
-		return !terminalOpStatuses[op.Status], nil
-	}
-	return false, nil // in neither keyspace — orphaned
-}
-
-// terminalOpStatuses are the operation statuses from which the resume path can
-// never pick an operation back up: GetInterruptedOperations selects only
-// "running", "queued", and "interrupted", so state for anything here is dead.
-// "canceled" and "cancelled" are both listed because both spellings exist in
-// the codebase's status literals.
-var terminalOpStatuses = map[string]bool{
-	"completed": true,
-	"failed":    true,
-	"canceled":  true,
-	"cancelled": true,
-}
-
-// deleteStaleOperationState removes opstate:<id> and opstate:<id>:params blobs
-// whose owning operation is gone or terminal. runMaintenanceJob persists a
-// params blob per run so a restart can resume faithfully, but only 2 of the 34
-// jobs clear it on completion — the rest leak one pair of keys per run,
-// forever (small but unbounded growth).
-//
-// The decision is per-operation, and it deliberately fails toward KEEPING:
-//   - operation found in EITHER keyspace and terminal there -> delete
-//   - operation found and not terminal — running, queued, interrupted, or a
-//     status the predicate does not know — -> KEEP. Deleting on "status not
-//     recognized" would silently break resume for any status value added later;
-//     an unknown status keeps its state until the operation itself ages out.
-//   - operation in NEITHER keyspace -> state is orphaned (phase (1) may have
-//     just deleted the op) -> delete
-//
-// Both keyspaces have to be consulted, and that is the 2026-09-07 fix. This
-// used to call GetOperationByID alone, which reads the v1 `operation:` keyspace.
-// The v1 id minter was retired on 2026-08-23, so from that day forward every
-// checkpoint under `opstate:` was written by an operation with a v2 id — and
-// GetOperationByID answers (nil, nil) for a v2 id rather than erroring. That is
-// byte-identical to "this operation was purged", so the orphan branch fired on
-// every live checkpoint in the database. The registry never cleans `opstate:`
-// itself (its resume paths call DeleteOpStateV2, which is the separate v2 state
-// keyspace), so this sweep is the only writer that touches these keys.
-//
-// Latent rather than fired: the job is manual-only — it is not in the
-// maintenance window's task list (scheduler/maintenance.go) — and DefaultParams
-// sets DryRun: true. A real run would have dropped the resume checkpoints of
-// itunes.import, dedup:drain-stale, maintenance:backfill-file-hashes and
-// maintenance:recompute-book-aggregates, each of which reloads its checkpoint at
-// the top of its run and would silently redo a whole-library pass from zero.
-//
-// Returns the number of operations whose state was (or in dry-run, would be)
-// cleared — counting operations, not raw keys, so the dry-run count matches
-// the subsequent real run.
-func deleteStaleOperationState(ctx context.Context, store retentionOpStateStore, dryRun bool) (int, error) {
-	pairs, err := store.ScanPrefix("opstate:")
-	if err != nil {
-		return 0, fmt.Errorf("scan opstate prefix: %w", err)
-	}
-
-	// Collapse opstate:<id> and opstate:<id>:params to one entry per op.
-	// Op IDs are ULIDs (no colons), so trimming the suffix is unambiguous.
-	ids := make(map[string]struct{}, len(pairs))
-	for _, pair := range pairs {
-		id := strings.TrimPrefix(pair.Key, "opstate:")
-		id = strings.TrimSuffix(id, ":params")
-		ids[id] = struct{}{}
-	}
-
-	slog.Info("deleteStaleOperationState: scanned opstate prefix",
-		"keys", len(pairs), "operations", len(ids), "dry_run", dryRun)
-
-	count := 0
-	for id := range ids {
-		if ctx.Err() != nil {
-			return count, ctx.Err()
-		}
-		live, err := opStateStillNeeded(store, id)
-		if err != nil {
-			return count, err
-		}
-		if live {
-			continue // live or unknown status — resume may still need this state
-		}
-		if dryRun {
-			count++
-			continue
-		}
-		// DeleteOperationState removes both opstate:<id> and opstate:<id>:params
-		// in one batch.
-		if err := store.DeleteOperationState(id); err != nil {
-			return count, fmt.Errorf("delete operation state %s: %w", id, err)
-		}
-		count++
-	}
-	return count, nil
 }
 
 // isDeadPrefixSweepDone checks if the dead-prefix sweep completion flag is set.
