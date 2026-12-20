@@ -117,14 +117,20 @@ type enrichmentStore interface {
 // feed, AI jobs, and the human review queue.
 type operationsStore interface {
 	OperationStore
-	GetMetadataUpgradeCursor() ([]byte, error)
-	SaveMetadataUpgradeCursor(data []byte) error
+	MetadataUpgradeCursorStore
 	ReviewDecisionStore
 	OpsV2Store
 	MaintenanceStore
 	SystemActivityStore
 	AIJobsStore
 	ReviewStore
+}
+
+// MetadataUpgradeCursorStore is where the metadata upgrade sweep keeps its
+// resume position between runs.
+type MetadataUpgradeCursorStore interface {
+	GetMetadataUpgradeCursor() ([]byte, error)
+	SaveMetadataUpgradeCursor(data []byte) error
 }
 
 // platformStore is process- and deployment-level concerns rather than library
