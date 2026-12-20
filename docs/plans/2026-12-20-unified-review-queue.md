@@ -160,6 +160,38 @@ card; nothing else changes. That is the "handles all types of objects and jobs" 
   until the dupes fix is live and a 30-pair spot check is clean (Claude, TASK-08).
 - Everything else: what its lane shows as pending today.
 
+### 4.5 Every card says why (owner requirement, 2026-12-20)
+
+> Have it give a reason why it thinks these are actionable for each one. If it's the same
+> exact file but the other file is double in length say that. Say why it thinks what it did
+> so that we can clearly see more than just the numbers but the logic applied.
+
+Every card, in every section, carries a **"Why this is here"** block: one to three plain
+sentences stating the rule that put the item in the queue and the facts it used, then the
+numbers. Numbers alone (a score, a band, a percentage) are not enough.
+
+- **The reasoning comes from the server code that made the decision**, not from the client
+  guessing afterwards. Each source returns `reasons: [{code, text, facts}]`: `code` a stable
+  id (`same_audio_double_length`, `asin_match`, `title_author_match_runtime_off`, ...),
+  `text` the sentence shown, `facts` the values it used (both runtimes, both file counts,
+  which fields matched). Where the classifier, matcher or gate already computes these, expose
+  them; do not re-derive them in a second place that can disagree.
+- **Doubts are reasons too.** If something argues against the suggestion (runtime 2x, one
+  side has a single file, ASIN missing on one side, gate would refuse without an owner pick),
+  the card says so in the same block, marked as a warning.
+- Examples:
+  - Dupes: "Same audio fingerprint on the first 3 files, but B runs 21h 40m and A 10h 50m
+    (2x). B probably holds every file twice; keep A and check B's files."
+  - Dupes: "Same ASIN B07XYZ, same narrator, runtimes within 1% (10h 50m vs 10h 47m)."
+  - Metadata: "Matched by ASIN on Audible. Title and author agree; runtime 10h 50m vs
+    Audible 10h 52m. Adds narrator, series position 3, cover."
+  - Metadata warning: "Found by searching the transcript of chapter 1, not by title; the
+    current title is a folder name. Your pick lifts the stale-identity check."
+  - Folder group: "7 files in one folder named Disc 1..Disc 7 with one title and author;
+    the classifier suggests combining them into one book."
+- The thread "Stop flagging different-length books as exact dupes" is building this for dupe
+  and metadata cards now. TASK-02 and TASK-07 reuse its fields and wording; read its PR first.
+
 ### 4.4 Where it shows
 
 - **Desktop:** a new first lane, **All**, in `LANE_ORDER`, and the page opens on it when

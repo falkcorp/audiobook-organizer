@@ -45,6 +45,10 @@ Read [README.md](README.md) and the plan §4.2 first.
    wire-contract golden if the response type is in it, and `docs/reference` if routes are
    listed there. Add `getReviewSummary()` + types to `web/src/services/api.ts`.
 
+7. Define the shared `Reason` type (`{code, text, facts}`, plan §4.5) in Go and in
+   `web/src/services/api.ts`, next to the summary types, so every source in later tasks
+   uses one shape. If the dupes fix PR already added one, reuse it.
+
 ## Tests
 
 Counts equal the list totals for the same data (metadata and regroup); a source error

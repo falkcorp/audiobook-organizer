@@ -13,4 +13,6 @@
    evidence, true duplicates?). Only if clean, ask the owner to turn on
    `review.queue_dupes_enabled`, then remove the phone Dupes tab (small PR) and say the
    desktop Dupes and Metadata lanes are now the sections' full views.
-4. Write findings into `docs/plans/2026-12-20-unified-review-queue.md` §9 (new).
+4. For every card checked in 2 and 3: does the "Why this is here" text match what you see
+   on the book pages? Any wrong or missing reason is a bug to file.
+5. Write findings into `docs/plans/2026-12-20-unified-review-queue.md` §9 (new).

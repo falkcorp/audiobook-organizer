@@ -18,7 +18,10 @@ rebase the second one).
 2. Authors card: the names in the group, book counts, canonical pick. Merge (confirm)
    calls `api.mergeAuthors` / `api.mergeSeriesGroup` and follows the run; Open goes to the
    Authors lane with `?author=`.
-3. Repairs card: fixer name, row count, "Open in Repairs" only (no inline apply in v1).
+   Reasons (plan §4.5): why these names look like one person (same Audible author id,
+   same name after normalising, shared books) and any doubt (different ids).
+3. Repairs card: fixer name, row count, "Open in Repairs" only (no inline apply in v1), with the
+   fixer's own description of what it found and why it proposes the fix.
 
 ## Tests
 
