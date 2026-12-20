@@ -50,37 +50,11 @@ import type { CandidateDetailState } from '../evidence/adapters';
 import type { RowState } from '../spine/rowState';
 import type { MetadataAction } from '../reviewActions';
 import { compileTitleFilter } from '../../../utils/queryGrammar';
+import { pinOfCandidate } from '../../../lib/candidatePin';
 
 // Upper bound on how long a dispatched apply keeps its rows protected from
 // reconciliation. See runApplyOp for why this is bounded at all.
 const APPLY_INFLIGHT_MAX_MS = 60 * 60 * 1000;
-
-/**
- * The pin for the candidate a row is showing. Every apply button on the review
- * page IS the owner's review (owner ruling 2026-09-27), and the pin is how the
- * server knows the candidate it applies is the one that was shown (see
- * api.CandidatePin). contentHash is the row's server-issued candidate_hash;
- * the identity fields ride along so a refusal can name what changed. origin
- * is 'row' for the single-row Apply and 'review_bulk' for the bulk buttons.
- */
-export function pinOfCandidate(
-  c: MetadataCandidate,
-  contentHash: string,
-  origin: CandidatePin['origin'] = 'row'
-): CandidatePin {
-  const pin: CandidatePin = {
-    origin,
-    content_hash: contentHash,
-    source: c.source,
-    title: c.title,
-  };
-  if (c.author) pin.author = c.author;
-  if (c.asin) pin.asin = c.asin;
-  if (c.isbn) pin.isbn = c.isbn;
-  if (c.isbn10) pin.isbn10 = c.isbn10;
-  if (c.isbn13) pin.isbn13 = c.isbn13;
-  return pin;
-}
 
 /**
  * Ids per request when a bulk action spans more books than one request should

@@ -1,13 +1,15 @@
 // file: web/src/mobile/screens/MobileHome.tsx
 // guid: f343cb27-a75a-4e31-b48d-3fb5c7e3079f
 //
-// At-a-glance counts: what is waiting for review, how many dedup pairs are
+// At-a-glance counts: books with a whole-book metadata match to apply (first:
+// it is the screen used most), what is waiting for review, how many dedup pairs are
 // pending, and what the server is running. Each card links to its tab. The
 // three reads are independent, so one failing does not blank the others.
 
 import { useNavigate } from 'react-router';
 import { Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
-import { getDedupStats, getOperationTimeline, getReviewCount } from '../../services/api';
+import { getDedupStats, getOperationTimeline, getReviewCount, getReviewPage } from '../../services/api';
+import { applyQueueParams } from '../applyQueue';
 import { useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
 
@@ -37,6 +39,7 @@ function StatCard(props: { label: string; value: string; sub?: string; to: strin
 const show = (n: number | undefined, err?: string) => (err ? '!' : n === undefined ? '…' : String(n));
 
 export function MobileHome() {
+  const apply = useLoad((signal) => getReviewPage(applyQueueParams([], [], 1), signal));
   const review = useLoad(() => getReviewCount());
   const dedup = useLoad(() => getDedupStats());
   const ops = useLoad(() => getOperationTimeline());
@@ -49,6 +52,12 @@ export function MobileHome() {
 
   return (
     <Stack spacing={1.5}>
+      <StatCard
+        label="Metadata to apply"
+        value={show(apply.data?.total_count, apply.error)}
+        sub="whole-book matches, best first"
+        to={`${MOBILE_BASE}/apply`}
+      />
       <StatCard
         label="Review queue"
         value={show(review.data?.count, review.error)}
