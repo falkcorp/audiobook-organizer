@@ -304,7 +304,20 @@ including the Pebble open and ~3 s WAL replay): all `taskresult:` rows (39,609, 
 per book" over `taskresult:` for 40 fetch runs would cost about 1 s or less; one that also
 reads the `head-v1-result:` checkpoints of 414 fetch runs (≈1.38 M values, ≈2.5 GB) would be
 far over 2 s. **On that basis TASK-08h (rows by subject) is needed** if the v1 results are
-to count. These two numbers are estimates from a raw scan, not a timed run of the fixed
+to count.
+
+**TASK-08h as built (2026-12-20).** Adversarial review of the design changed three
+things. (1) The index key carries no task kind, because `Importer.RenameKind` would have
+to move every entry; the reader filters by kind from the run record instead. (2) An index
+that only covers rows written after it deployed cannot answer "latest per book" on its
+own, and a mix of indexed and unindexed runs would silently drop books. So the reader
+answers only once a `subjix` mark exists, and only `RebuildSubjectIndex` writes it;
+until then books scans as before. (3) Because an older build writes rows without index
+entries, the rebuild must run only inside 18i's level step. 18i also has to move the
+`taskresult:` rows and the `head-v1-result:` checkpoints into core rows first, or the
+index would miss them. Benchmark (10,000 books, 20 runs, in-memory store): index
+220 ms, reading every run's rows 397 ms; the scan grows with the number of runs and
+rows (about 1.4 M imported values on prod), the index with the number of books. These two numbers are estimates from a raw scan, not a timed run of the fixed
 listing.
 
 ### Item 5: `taskresult:` rows with status `applied` or `rejected`

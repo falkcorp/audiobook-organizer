@@ -137,10 +137,15 @@ func (im *nativeImporter) ImportedRun(ctx context.Context, b *storage.Batch, id 
 // RunData implements Importer.RunData: it records the guard precondition of
 // the run (which must exist as b sees it) and stages every record of d.
 func (im *nativeImporter) RunData(ctx context.Context, b *storage.Batch, id RunID, d RunData) error {
-	if _, found, err := readForUpdate(ctx, im.st, b, taskstore.RunKey(string(id))); err != nil {
+	raw, found, err := readForUpdate(ctx, im.st, b, taskstore.RunKey(string(id)))
+	if err != nil {
 		return err
 	} else if !found {
 		return fmt.Errorf("%w: RunData of %s, which is neither stored nor imported in this batch (an import batch that stages Run and RunData together must be indexed)", ErrRunNotFound, id)
+	}
+	rec, err := decodeRun(string(id), raw)
+	if err != nil {
+		return err
 	}
 	for _, p := range d.Pages {
 		if err := im.stagePage(b, id, p); err != nil {
@@ -163,7 +168,7 @@ func (im *nativeImporter) RunData(ctx context.Context, b *storage.Batch, id RunI
 		}
 	}
 	for _, row := range d.Rows {
-		if err := stageRow(im.st, b, id, row); err != nil {
+		if err := stageRow(ctx, im.st, b, rec, row); err != nil {
 			return err
 		}
 	}

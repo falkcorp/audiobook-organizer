@@ -273,7 +273,7 @@ func TestPutRun_MovesOnlyChangedDerivedKeys(t *testing.T) {
 	if err := st.PutRun(b, nil, &RunIndex{ID: "other"}, RunIndex{ID: "patrol-1"}); err == nil {
 		t.Error("PutRun over another run's index succeeded")
 	}
-	if err := st.DeleteRun(b, RunIndex{}); err == nil {
+	if err := st.DeleteRun(t.Context(), b, RunIndex{}); err == nil {
 		t.Error("DeleteRun without an ID succeeded")
 	}
 }
@@ -305,7 +305,7 @@ func TestDeleteRun_RemovesEveryFamilyOfOneRun(t *testing.T) {
 	if _, _, err := st.ReadForUpdate(ctx, b, RunKey("case-1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteRun(b, idx("case-1")); err != nil {
+	if err := st.DeleteRun(t.Context(), b, idx("case-1")); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.Commit(ctx, storage.Sync); err != nil {

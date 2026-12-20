@@ -33,7 +33,7 @@ type harness struct {
 
 // bootHarness opens path on fs as the kernel's P2, P4a and P4b would, with
 // core/tasks registered by taskstore.StorageSpec, and closes it at cleanup.
-func bootHarness(t *testing.T, fs *vfs.MemFS, path string) *harness {
+func bootHarness(t testing.TB, fs *vfs.MemFS, path string) *harness {
 	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
@@ -61,7 +61,7 @@ func bootHarness(t *testing.T, fs *vfs.MemFS, path string) *harness {
 	}
 	h := &harness{fs: fs, path: path, ks: ks, native: tasks.NativeStores(ks)}
 	h.stores = h.native
-	h.stores.Runs = crashRuns{RunStore: h.native.Runs, RowPutter: h.native.Runs.(tasks.RowPutter), h: h}
+	h.stores.Runs = crashRuns{RunStore: h.native.Runs, RowPutter: h.native.Runs.(tasks.RowPutter), SubjectIndex: h.native.Runs.(tasks.SubjectIndex), h: h}
 	return h
 }
 
@@ -75,6 +75,7 @@ func newHarness(t *testing.T) *harness {
 type crashRuns struct {
 	tasks.RunStore
 	tasks.RowPutter
+	tasks.SubjectIndex
 	h *harness
 }
 

@@ -239,14 +239,38 @@ func stageChunk(st *taskstore.Store, b *storage.Batch, id RunID, c Chunk) error 
 	return putValue(st, b, taskstore.ChunkKey(string(id), uint64(c.N)), c)
 }
 
-func stageRow(st *taskstore.Store, b *storage.Batch, id RunID, row Row) error {
+// stageRow stages row of run rec and files it under each of its subjects
+// (the rows-by-subject index), after dropping the entries a committed row
+// of the same ID was filed under.
+func stageRow(ctx context.Context, st *taskstore.Store, b *storage.Batch, rec RunRecord, row Row) error {
+	id := rec.ID
 	if row.ID == "" {
 		return fmt.Errorf("tasks: row of run %s without an ID", id)
 	}
 	if len(row.Data) > MaxRowDataBytes {
 		return fmt.Errorf("tasks: row %q of run %s has %d bytes of data, limit %d", row.ID, id, len(row.Data), MaxRowDataBytes)
 	}
-	return putValue(st, b, taskstore.RowKey(string(id), row.ID), row)
+	if err := putValue(st, b, taskstore.RowKey(string(id), row.ID), row); err != nil {
+		return err
+	}
+	if err := st.DropRowSubjects(ctx, b, taskstore.SubjRowPrefix(string(id), row.ID)); err != nil {
+		return err
+	}
+	return st.FileRowSubjects(b, string(id), row.ID, rec.Created, rowSubjects(row))
+}
+
+// rowSubjects are row's subjects as taskstore keys them, each once. A ref
+// without a module or a kind names no entity and is not filed.
+func rowSubjects(row Row) []taskstore.Subject {
+	out := make([]taskstore.Subject, 0, len(row.Subjects))
+	for _, ref := range row.Subjects {
+		s := taskstore.Subject{Module: ref.Module, Kind: ref.Kind, ID: ref.ID}
+		if s.Module == "" || s.Kind == "" || s.ID == "" || slices.Contains(out, s) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func stageMark(st *taskstore.Store, b *storage.Batch, id RunID, rowID string) error {
@@ -864,20 +888,24 @@ func (r *nativeRuns) ReplaceRows(ctx context.Context, id RunID, prefix string, n
 	if n < 0 || (n > 0 && at == nil) {
 		return fmt.Errorf("tasks: ReplaceRows of run %s: %d rows and no source", id, n)
 	}
-	commit := func(stage func(b *storage.Batch) error) error {
+	commit := func(stage func(b *storage.Batch, rec RunRecord) error) error {
 		return storage.RetryOnConflict(ctx, maintenanceAttempts, func(ctx context.Context) (err error) {
 			b := r.st.NewBatch()
 			defer func() { err = errors.Join(err, b.Close()) }()
-			if _, err := r.openRun(ctx, b, id, true); err != nil {
+			rec, err := r.openRun(ctx, b, id, true)
+			if err != nil {
 				return err
 			}
-			if err := stage(b); err != nil {
+			if err := stage(b, rec); err != nil {
 				return err
 			}
 			return b.Commit(ctx, storage.Sync)
 		})
 	}
-	if err := commit(func(b *storage.Batch) error {
+	if err := commit(func(b *storage.Batch, _ RunRecord) error {
+		if err := r.st.DropRowSubjects(ctx, b, taskstore.SubjRowIDPrefix(string(id), prefix)); err != nil {
+			return err
+		}
 		return r.st.DeletePrefix(b, taskstore.RowIDPrefix(string(id), prefix))
 	}); err != nil {
 		return err
@@ -895,9 +923,9 @@ func (r *nativeRuns) ReplaceRows(ctx context.Context, id RunID, prefix string, n
 			}
 			rows = append(rows, row)
 		}
-		if err := commit(func(b *storage.Batch) error {
+		if err := commit(func(b *storage.Batch, rec RunRecord) error {
 			for _, row := range rows {
-				if err := stageRow(r.st, b, id, row); err != nil {
+				if err := stageRow(ctx, r.st, b, rec, row); err != nil {
 					return err
 				}
 			}
@@ -911,10 +939,11 @@ func (r *nativeRuns) ReplaceRows(ctx context.Context, id RunID, prefix string, n
 
 // PutRow implements RowPutter with the same guard as ReplaceRows.
 func (r *nativeRuns) PutRow(ctx context.Context, b *storage.Batch, id RunID, row Row) error {
-	if _, err := r.openRun(ctx, b, id, true); err != nil {
+	rec, err := r.openRun(ctx, b, id, true)
+	if err != nil {
 		return err
 	}
-	return stageRow(r.st, b, id, row)
+	return stageRow(ctx, r.st, b, rec, row)
 }
 
 // Row reads one row directly by its key.
@@ -999,7 +1028,7 @@ func (r *nativeRuns) Delete(ctx context.Context, b *storage.Batch, id RunID) err
 	if !rec.State.Terminal() {
 		return fmt.Errorf("%w: run %s is %s", ErrRunActive, id, rec.State)
 	}
-	return r.st.DeleteRun(b, runIndex(rec))
+	return r.st.DeleteRun(ctx, b, runIndex(rec))
 }
 
 // Stamp implements RunStore.Stamp.
@@ -1088,7 +1117,7 @@ func (r *nativeRuns) pruneChunk(ctx context.Context, page []taskstore.DoneEntry,
 			if n == max || !rec.Finished.Before(before) {
 				continue
 			}
-			if err := r.st.DeleteRun(b, x); err != nil {
+			if err := r.st.DeleteRun(ctx, b, x); err != nil {
 				return err
 			}
 			n++

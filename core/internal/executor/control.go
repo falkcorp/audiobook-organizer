@@ -906,3 +906,19 @@ func (e *executor) Checkpoints(ctx context.Context, id tasks.RunID, prefix strin
 		}
 	}
 }
+
+// RowsBySubject implements tasks.SubjectRows: the store's index with the
+// view rule of Get, a hidden run's rows skipped.
+func (e *executor) RowsBySubject(ctx context.Context, q tasks.SubjectRowQuery) iter.Seq2[tasks.RunRow, error] {
+	idx, ok := e.runs.(tasks.SubjectIndex)
+	if !ok {
+		return func(yield func(tasks.RunRow, error) bool) { yield(tasks.RunRow{}, tasks.ErrSubjectIndexIncomplete) }
+	}
+	return idx.RowsBySubject(ctx, q, func(rec tasks.RunRecord) (bool, error) {
+		_, err := e.Get(ctx, rec.ID)
+		if errors.Is(err, tasks.ErrRunNotFound) {
+			return false, nil
+		}
+		return err == nil, err
+	})
+}

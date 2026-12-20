@@ -261,6 +261,57 @@ type RowPutter interface {
 	PutRow(ctx context.Context, b *storage.Batch, id RunID, r Row) error
 }
 
+// RunRow is one stored row with the run it belongs to, as RowsBySubject
+// yields it. Created is the run's creation time, the index's order.
+type RunRow struct {
+	Run     RunID
+	Kind    Kind
+	Created time.Time
+	Row     Row
+}
+
+// SubjectRowQuery selects rows by one of their Subjects.
+type SubjectRowQuery struct {
+	// Subject's Module and Kind are required. An empty ID selects every
+	// subject of that entity kind.
+	Subject entity.Ref
+	// Kinds keeps rows of runs of these kinds; empty keeps every kind.
+	Kinds []Kind
+	// Latest keeps only the first row RowsBySubject would yield for each
+	// subject: a row of its newest run that passes Kinds and the view.
+	Latest bool
+}
+
+// ErrSubjectIndexIncomplete: the store's rows-by-subject index does not yet
+// hold every stored row (RebuildSubjectIndex has not run on it), so the
+// caller must read the rows another way.
+var ErrSubjectIndexIncomplete = errors.New("tasks: the rows-by-subject index is not complete")
+
+// SubjectIndex is an optional RunStore capability implemented by
+// NativeStores (G3 of docs/plans/2026-12-side-records-to-core.md). Every row
+// write (PutRow, ReplaceRows, Importer.RunData) files the row under each of
+// its Subjects in the same batch, and Delete and Prune remove the entries
+// with the run.
+//
+// RowsBySubject yields the rows filed under q.Subject: subject by subject in
+// descending ID order when q.Subject.ID is empty, and within a subject the
+// newest run first (by RunRecord.Created), then row ID descending. A row of
+// a run that no longer reads, of another kind or that accept refuses is
+// skipped, and so is an entry whose row no longer lists the subject. accept
+// may be nil. Until RebuildSubjectIndex has completed on the store, it yields
+// only ErrSubjectIndexIncomplete: rows written before the index existed are
+// not in it.
+//
+// RebuildSubjectIndex clears the index and files every stored row again,
+// then marks the index complete. It is for a time no other writer touches
+// the store (a boot step), and only a step that also raises the store level
+// may run it: an older build writes rows without index entries, so a
+// complete mark must never be readable by one.
+type SubjectIndex interface {
+	RowsBySubject(ctx context.Context, q SubjectRowQuery, accept func(RunRecord) (bool, error)) iter.Seq2[RunRow, error]
+	RebuildSubjectIndex(ctx context.Context) error
+}
+
 // KindCounter is an optional capability of a RunStore: Counts split by kind,
 // the runs of each kind in each state, derived from the kind and state
 // indexes. It is its own interface, found by type assertion, so a RunStore

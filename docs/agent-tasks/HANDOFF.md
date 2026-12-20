@@ -244,7 +244,7 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 | 18e | [x] **Sonnet.** Job state as named core checkpoints (after 18b) | [finish-2026-12/TASK-08e](finish-2026-12/TASK-08e-state-on-core-checkpoints.md) |
 | 18f | [x] **Sonnet.** Summaries become the run Result | [finish-2026-12/TASK-08f](finish-2026-12/TASK-08f-summaries-as-run-result.md) |
 | 18g | [x] **Haiku.** Metadata-upgrade cursor on its own key | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
-| 18h | **Opus.** Rows-by-subject index: needed per 18a's census (item 4) if v1 results are to count | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
+| 18h | [x] **Opus.** Rows-by-subject index (dark until 18i's level step calls `RebuildSubjectIndex`): needed per 18a's census (item 4) if v1 results are to count | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
 | 18i | **Opus.** Convert and retire the families; raises the store level (after 18c-18g deploy) | [finish-2026-12/TASK-08i](finish-2026-12/TASK-08i-retire-side-record-families.md) |
 | 18j | **Claude.** Prod-copy rehearsal of 18i, then release | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
 | 18k | [x] **Opus.** `metabatch.CandidateFetchOps` merges core and legacy runs for OnlyUnmatched, Resume Review and latest results. Checkpoint-only results remain for 18d/18h. | [plan, "Census (TASK-08a)" item 4](../plans/2026-12-side-records-to-core.md) |

@@ -19,6 +19,9 @@
 //	ckpt/<run_id>/<name>                          checkpoints
 //	chunk/<run_id>/<n>                            chunk ledger
 //	row/<run_id>/<row_id>                         Fixer rows
+//	subj/<module>/<kind>/<id>/<created>/<run_id>/<row_id>  rows by subject (keys only)
+//	subjrow/<run_id>/<row_id>/<created>/<module>/<kind>/<id>  its reverse index (keys only)
+//	subjix                                        the rows-by-subject index is complete
 //	mark/<run_id>/<row_id>                        applied row marks
 //	debounce/<kind>/<bucket>                      debounce bucket (Serialized)
 //	strike/<run_id>/<n>                           watchdog strikes
@@ -72,6 +75,12 @@ const (
 	// famRestoreTally is the restore sweep's tally (executor.SweepRestoredRuns): what
 	// the sweep did, written in the batch that did it, under the restore run's key.
 	famRestoreTally = "restoretally"
+	// famSubj is the rows-by-subject index, famSubjRow its per-run reverse
+	// (what a run's or a row's deletion reads to find its subj/ keys) and
+	// famSubjDone the marker that a full rebuild finished (RebuildSubjectIndex).
+	famSubj     = "subj"
+	famSubjRow  = "subjrow"
+	famSubjDone = "subjix"
 
 	ixKind  = "kind"
 	ixState = "state"
@@ -192,6 +201,18 @@ func RowKey(id, rowID string) []byte {
 // RowPrefix is row/<id>/.
 func RowPrefix(id string) []byte { return keys.Prefix(keys.Str(famRow), keys.Str(id)) }
 
+// RowFamilyPrefix is row/.
+func RowFamilyPrefix() []byte { return keys.Prefix(keys.Str(famRow)) }
+
+// ParseRowKey is RowKey's inverse.
+func ParseRowKey(key []byte) (id, rowID string, err error) {
+	segs, err := parse(key, 3, famRow, "")
+	if err != nil {
+		return "", "", err
+	}
+	return string(segs[1]), string(segs[2]), nil
+}
+
 // RowIDPrefix is the start of every row/<id>/<rowID> whose rowID begins with
 // idPrefix: the escaped bytes of idPrefix without the segment terminator.
 // keys.Join escapes byte by byte, so a row ID that begins with idPrefix has
@@ -200,6 +221,82 @@ func RowIDPrefix(id, idPrefix string) []byte {
 	k := keys.Join(keys.Str(famRow), keys.Str(id), keys.Str(idPrefix))
 	return k[:len(k)-2] // drop the terminator 0x00 0x01
 }
+
+// SubjKey is subj/<module>/<kind>/<id>/<created>/<run_id>/<row_id>: one row
+// of a run, filed under one of its subjects. created is the run's Created, so
+// a subject's entries sort oldest run first and a reverse scan reads the
+// newest first.
+func SubjKey(s Subject, created time.Time, runID, rowID string) []byte {
+	return keys.Join(keys.Str(famSubj), keys.Str(s.Module), keys.Str(s.Kind), keys.Str(s.ID),
+		keys.Time(created), keys.Str(runID), keys.Str(rowID))
+}
+
+// SubjPrefix is subj/<module>/<kind>/<id>/, or subj/<module>/<kind>/ for an
+// empty id (every subject of that entity kind).
+func SubjPrefix(s Subject) []byte {
+	if s.ID == "" {
+		return keys.Prefix(keys.Str(famSubj), keys.Str(s.Module), keys.Str(s.Kind))
+	}
+	return keys.Prefix(keys.Str(famSubj), keys.Str(s.Module), keys.Str(s.Kind), keys.Str(s.ID))
+}
+
+// SubjFamilyPrefix is subj/.
+func SubjFamilyPrefix() []byte { return keys.Prefix(keys.Str(famSubj)) }
+
+// ParseSubjKey splits a subj/ key.
+func ParseSubjKey(key []byte) (s Subject, created time.Time, runID, rowID string, err error) {
+	segs, err := parse(key, 7, famSubj, "")
+	if err != nil {
+		return Subject{}, time.Time{}, "", "", err
+	}
+	created, err = parseTimeSeg(segs[4])
+	if err != nil {
+		return Subject{}, time.Time{}, "", "", err
+	}
+	return Subject{string(segs[1]), string(segs[2]), string(segs[3])}, created, string(segs[5]), string(segs[6]), nil
+}
+
+// SubjRowKey is subjrow/<run_id>/<row_id>/<created>/<module>/<kind>/<id>, the
+// reverse of SubjKey: it holds every segment of its subj/ key.
+func SubjRowKey(runID, rowID string, created time.Time, s Subject) []byte {
+	return keys.Join(keys.Str(famSubjRow), keys.Str(runID), keys.Str(rowID), keys.Time(created),
+		keys.Str(s.Module), keys.Str(s.Kind), keys.Str(s.ID))
+}
+
+// SubjRowRunPrefix is subjrow/<run_id>/.
+func SubjRowRunPrefix(runID string) []byte { return keys.Prefix(keys.Str(famSubjRow), keys.Str(runID)) }
+
+// SubjRowPrefix is subjrow/<run_id>/<row_id>/.
+func SubjRowPrefix(runID, rowID string) []byte {
+	return keys.Prefix(keys.Str(famSubjRow), keys.Str(runID), keys.Str(rowID))
+}
+
+// SubjRowIDPrefix is the start of every subjrow/<run_id>/<row_id>/ whose
+// row_id begins with idPrefix (see RowIDPrefix).
+func SubjRowIDPrefix(runID, idPrefix string) []byte {
+	k := keys.Join(keys.Str(famSubjRow), keys.Str(runID), keys.Str(idPrefix))
+	return k[:len(k)-2]
+}
+
+// SubjRowFamilyPrefix is subjrow/.
+func SubjRowFamilyPrefix() []byte { return keys.Prefix(keys.Str(famSubjRow)) }
+
+// SubjKeyOfRow is the subj/ key a subjrow/ key names.
+func SubjKeyOfRow(key []byte) ([]byte, error) {
+	segs, err := parse(key, 7, famSubjRow, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(segs[3]) != 8 {
+		return nil, fmt.Errorf("%w: subject-row time of %q", ErrMalformedKey, key)
+	}
+	// The time segment is copied as bytes, never decoded and re-encoded.
+	return keys.Join(keys.Str(famSubj), segs[4], segs[5], segs[6], segs[3], segs[1], segs[2]), nil
+}
+
+// SubjDoneKey is subjix: present once RebuildSubjectIndex has filed every
+// stored row, so the index is complete.
+func SubjDoneKey() []byte { return keys.Join(keys.Str(famSubjDone)) }
 
 // MarkKey is mark/<id>/<rowID>.
 func MarkKey(id, rowID string) []byte {
@@ -369,6 +466,14 @@ func ParseDoneIndexKey(key []byte) (finished time.Time, id string, err error) {
 		return time.Time{}, "", fmt.Errorf("%w: done-index time of %q", ErrMalformedKey, key)
 	}
 	return time.Unix(0, int64(binary.BigEndian.Uint64(segs[2])^(1<<63))).UTC(), string(segs[3]), nil
+}
+
+// parseTimeSeg is keys.Time's inverse, in UTC.
+func parseTimeSeg(seg keys.Seg) (time.Time, error) {
+	if len(seg) != 8 {
+		return time.Time{}, fmt.Errorf("%w: a time segment is 8 bytes, not %d", ErrMalformedKey, len(seg))
+	}
+	return time.Unix(0, int64(binary.BigEndian.Uint64(seg)^(1<<63))).UTC(), nil
 }
 
 // ParsePageKey is PageKey's inverse: cursor is the raw last segment
