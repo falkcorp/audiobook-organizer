@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -41,7 +44,12 @@ func (s *Server) dedupMergeJobNative() tasks.Definition {
 		Title: "Merge duplicate books",
 		Help: "Merges the duplicate pairs the review queue sent (one pair, a selection, a confirmed filter or a cluster), " +
 			"then clears the library caches and reads every merged-away book back to confirm it is gone.",
-		Effects: t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings),
+		// PerItem(books): every book write happens under that book's ref lock
+		// (lockBooksForMerge, one pair or cluster at a time), so a merge run
+		// dispatches beside a scan-process batch and waits only on the books
+		// the batch holds (HANDOFF row 26f).
+		Effects: t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
+			PerItem(t7Res(ops.ResBooks)...),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),
@@ -102,4 +110,42 @@ func (s *Server) afterDedupMerge(_ []string) {
 	if s.seriesCache != nil {
 		s.seriesCache.InvalidateAll()
 	}
+}
+
+// lockBooksForMerge is the dedup handler's merge lock: every book the merge
+// may write (the given books and their version groups, applyBookLockSet) is
+// locked first as a core ref (books#id, only inside a run: the kind declares
+// PerItem(books)) and then with its scan lock (internal/scanlock), the order
+// the bulk apply uses. The scanner never waits on a core ref while it holds a
+// scan lock, so the order cannot cycle. Each merge takes its locks in one call
+// and releases them before the next, so a run never holds two sets at once.
+func (s *Server) lockBooksForMerge(ctx context.Context, ids []string) (func(), error) {
+	var set []string
+	for _, id := range ids {
+		if id != "" {
+			set = append(set, s.applyBookLockSet(id)...)
+		}
+	}
+	slices.Sort(set)
+	set = slices.Compact(set)
+	refs := make([]entity.Ref, len(set))
+	for i, id := range set {
+		refs[i] = tasks.ResID("books", string(ops.ResBooks), id)
+	}
+	relCore, err := tasks.LockRefs(ctx, refs...)
+	switch {
+	case errors.Is(err, tasks.ErrNoRunContext):
+		relCore = func() {}
+	case err != nil:
+		return nil, err
+	}
+	hold, err := scanlock.Books.LockSet(ctx, set)
+	if err != nil {
+		relCore()
+		return nil, err
+	}
+	return func() {
+		hold.Release()
+		relCore()
+	}, nil
 }
