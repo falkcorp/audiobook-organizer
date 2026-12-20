@@ -367,3 +367,43 @@ afterwards. Code: `internal/books/sidecutover`.
   covers real data.
 - **Known gap.** A fresh install records the step done without Finish, so it has no
   `subjix` mark and readers scan (todo `SUBJIX-FRESH-INSTALL`).
+
+## TASK-08j rehearsal (2026-12-20)
+
+Both rehearsals ran on a ZFS clone of the prod store on the rehearsal host, in containers with no network. Prod was not touched. Previous binary: v0.235.52-1-gf742e047d (store levels books=4, core=1).
+
+### Rehearsal 1: FAIL (main 20b840e2e, tree b731fe88)
+
+The data step was exactly right: counts matched the census prediction and the dry run. Two code defects blocked release:
+
+- **Start deadline.**
+  - Finish extended the start timeout once, at its start, and never reported progress.
+  - Finish plus the subject index rebuild took about 19 minutes, while the deadline after the single extension was 636.6 s.
+  - Under prod's systemd the start would have been killed partway through Finish.
+  - Fixed by #5519: `startprogress.Report` per committed v1 page and during `RebuildSubjectIndex`.
+- **Empty review screen.**
+  - `runrecords.New` reads rows through `tasks.RunRecords`, which the kernel's `Deps.Tasks` forwarder (`*moduleTasks`) did not implement.
+  - Every per-book result read therefore returned empty, with no error. After the boot, recent-fetches went from 10 to 0 runs and results from 7,890 to 0.
+  - The same defect already hid every v1 run's results on the previous binary.
+  - Fixed by #5523: the forwarder now passes Rows, Row, Checkpoint, Checkpoints and RowsBySubject through.
+- Boot 2 was clean and the previous binary exited 78.
+
+### Rehearsal 2: PASS (main 9b2f3a9b = v0.235.61, tree 6a04cb58c888fd5cb286c8619a70ad0baadd00eb)
+
+| Check | Result |
+|---|---|
+| Census before boot | taskresult: 40,872 keys / 55 runs (08a: 39,609 / 50); taskstate: 1; tasksummary: 1; op_*: 0; head-v1-result: 2,527,381 keys / 526 runs (same as 08a); largest value 1,097,034 B stored |
+| Dry run | exit 0; Finish counts equal to the census prediction |
+| Keyed part | read 40,874, written 40,872 (all result-converted), quarantined 0; tasksummary dropped; legacy cursor superseded (metaupgrade:cursor already set) |
+| Finish | runs=526 rows=2,527,210 core_kept=0 invalid=0 **oversize=171** decisions=483 |
+| Start deadline | held: 7,287 extensions, largest gap 36.6 s (limit 300 s); ready about 18 min after start |
+| Retired families | taskresult:, taskstate:, tasksummary:, op_result:, opstate:, opsummary: all 0 keys; 0 head-v1-result checkpoints left |
+| Core rows | 262,732 → 2,830,814 (+40,872 +2,527,210); all 581 converted runs hold exactly the expected rows; other runs unchanged |
+| Marks | metaupgrade:cursor set; subjix mark written; subject index 2,707,368 entries; candreview: 483 |
+| Review screen API (previous vs new) | all 44 runs the previous binary showed are identical; 414 runs it hid now show results (459 visible, 1,390,134 results); 7,901 per-book statuses the same, 0 changed, 0 missing |
+| Store level | books=5 |
+| Boot 2 | clean, ready in 13.6 s, no step re-applied, deadline held |
+| Previous binary | exit 78, level refusal logged, 0 store changes |
+| Interrupted Finish | SIGKILL at 386 s, mid-Finish, on a second fresh clone. The reboot resumed with the 208 runs still holding checkpoints (1,120,143 rows + 92 oversize = the 1,120,235 keys left) and ended with the same counts and empty retired families. |
+
+The 171 oversize values are dropped by design (core's 64 KiB row limit). Each is logged with its run and size.
