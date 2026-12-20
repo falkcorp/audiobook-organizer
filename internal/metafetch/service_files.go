@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -21,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -865,25 +862,9 @@ func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string
 	return tagWriteResult{}, nil
 }
 
-// computeITunesPath converts a local file path to an iTunes file:// URL
-// using the configured path mappings (m.To = Linux prefix, m.From = Windows prefix).
-// Returns an empty string if no mapping matches.
-func ComputeITunesPath(localPath string) string {
-	for _, m := range config.ITunesPathMappings() {
-		if m.To == "" || m.From == "" {
-			continue
-		}
-		// Separator-boundary match: To "/lib" must not rewrite "/lib2/…".
-		if remainder, ok := pathutil.CutPathPrefix(localPath, m.To); ok {
-			windowsPath := m.From + remainder
-			encoded := url.PathEscape(windowsPath)
-			encoded = strings.ReplaceAll(encoded, "%2F", "/")
-			encoded = strings.ReplaceAll(encoded, "%3A", ":")
-			return "file://localhost/" + encoded
-		}
-	}
-	return ""
-}
+// ComputeITunesPath returns the existing no-mapping result for callers
+// that still handle stored iTunes paths. The mapping source has retired.
+func ComputeITunesPath(string) string { return "" }
 
 // removeEmptyDirs removes empty directories walking up from dir until reaching stopAt.
 func removeEmptyDirs(dir, stopAt string) {

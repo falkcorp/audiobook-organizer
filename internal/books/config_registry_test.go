@@ -733,3 +733,29 @@ func TestHeadMaintenanceWindowIsCoresNightly(t *testing.T) {
 		t.Fatalf("configkeys.HeadMaintenanceWindow = %q, core's nightly window is %q", got, want)
 	}
 }
+
+// The kernel logs AttachReport.Unknown once and leaves those rows intact.
+func TestRetiredITunesOverrides(t *testing.T) {
+	b := newBooksStore(t)
+	if keys := b.under("modules.books.itunes"); len(keys) != 0 {
+		t.Fatalf("still registered: %v", keys)
+	}
+	var rows rowsOverrideStore
+	var want []config.Path
+	for _, r := range configkeys.Table().Rows {
+		if !strings.HasPrefix(r.Head, "itunes.") {
+			continue
+		}
+		if r.Class != configkeys.ClassDropped || len(r.Targets) != 0 {
+			t.Fatalf("%s still has a destination", r.Head)
+		}
+		p := config.Path("modules.books." + r.Head)
+		rows = append(rows, config.Override{Path: p, Value: json.RawMessage(`"obsolete"`)})
+		want = append(want, p)
+	}
+	slices.Sort(want)
+	rep, err := b.st.Attach(t.Context(), rows, noCommit{})
+	if err != nil || len(want) != 14 || !slices.Equal(rep.Unknown, want) || len(rep.Quarantined) != 0 {
+		t.Fatalf("retired overrides: report %+v, want ignored %v, error %v", rep, want, err)
+	}
+}

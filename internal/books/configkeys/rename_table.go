@@ -339,6 +339,11 @@ func (g *generator) topField(sf reflect.StructField) {
 	row.Admin = adminClass(name, row.Admin, row.Targets)
 	g.add(row)
 	switch {
+	case name == "itunes":
+		// Keep the frozen leaves for flat aliases and both generations of env names.
+		g.leaves(sf.Type, name, name, func(head, _ string) {
+			g.add(Row{Head: head, Class: ClassDropped, Stored: StoredBlob, BlobField: name, Note: row.Note})
+		})
 	case name == "scheduled":
 		g.scheduledRows(sf.Type)
 	case isStruct && leaf != nil && row.Class != ClassDropped:
@@ -704,6 +709,12 @@ func (g *generator) attachRetired() {
 		}
 		envs := []string{strings.ToUpper(r.Head)} // AutomaticEnv: the upper-cased key (an ABK_ name is its own)
 		envs = append(envs, bound[r.Head]...)
+		if r.Head == "itunes" || isBelow(r.Head, "itunes") {
+			envs = append(envs, CanonicalEnv(config.Path(r.Head)), CanonicalEnv(config.Path("modules.books."+r.Head)))
+			if !r.Top {
+				push(r, RetiredEntry{Name: r.Head, File: true, Verdict: VerdictWarn})
+			}
+		}
 		for _, env := range envs {
 			if eco[env] {
 				if !slices.ContainsFunc(r.Retired, func(e RetiredEntry) bool { return e.Name == env && !e.File }) {

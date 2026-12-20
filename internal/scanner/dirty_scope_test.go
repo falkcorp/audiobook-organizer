@@ -99,7 +99,7 @@ func (f scopeFixture) apply(t *testing.T) *ScanService {
 func (f scopeFixture) source() config.Source {
 	libroot.SetDirForTest(f.libraryRoot)
 	return config.Fixed(&config.Config{
-		ITunes: config.ITunesConfig{MediaRoot: f.itunesRoot},
+		ITunes: config.GuardPaths{MediaRoot: f.itunesRoot},
 	})
 }
 
@@ -403,7 +403,7 @@ func TestScanRoots_WarnsWhenITunesMediaRootIsNotAnAbsoluteLocalPath(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			ss := f.apply(t)
 			libroot.SetForTest(t, f.libraryRoot)
-			ss.cfg = config.Fixed(&config.Config{ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
+			ss.cfg = config.Fixed(&config.Config{ITunes: config.GuardPaths{MediaRoot: tc.mediaRoot}})
 			rec := newInfoRecorder()
 			ss.mergeDirtyFolders(nil, nil, rootOrigin(nil, nil, false), rec)
 

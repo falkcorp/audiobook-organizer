@@ -1,19 +1,11 @@
 // file: internal/config/config_coverage_test.go
+// guid: cd2edbcb-077f-44c3-b913-9125db5ce22e
 
 package config
 
 import (
 	"testing"
 )
-
-func TestCoverage_ITunesConfig(t *testing.T) {
-	d := factoryDefaultConfigForTest()
-
-	// Test ITunes-related defaults exist
-	if d.ITunes.LibraryReadPath != "" {
-		t.Errorf("itunes.library_read_path defaults to %q, want empty", d.ITunes.LibraryReadPath)
-	}
-}
 
 func TestCoverage_AutoUpdateDefaults(t *testing.T) {
 	d := factoryDefaultConfigForTest()
@@ -45,16 +37,6 @@ func TestCoverage_DownloadClientConfig(t *testing.T) {
 			t.Error("Deluge port not set")
 		}
 	})
-}
-
-func TestCoverage_ITunesPathMap(t *testing.T) {
-	m := ITunesPathMap{
-		From: "file://localhost/W:/itunes",
-		To:   "file://localhost/mnt/bigdata",
-	}
-	if m.From == "" || m.To == "" {
-		t.Error("ITunesPathMap fields not set")
-	}
 }
 
 func TestCoverage_MaintenanceWindowDefaults(t *testing.T) {

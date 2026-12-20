@@ -3,7 +3,7 @@
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
-# top-level rows: 175 (k=136 s=11 i=10 o=16 x=2); rows with two targets: 2
+# top-level rows: 175 (k=135 s=11 i=10 o=16 x=3); rows with two targets: 2
 # sub-key rows: 154; virtual rows: 3; removed-key rows: 25; process-name rows: 2; rows: 359
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 11
 #   getenv ABK_DISABLE_MEDIAINFO
@@ -1350,89 +1350,132 @@ retired file log_level -> core.log.level warn
 retired env LOG_LEVEL -> core.log.level warn
 
 ## itunes
-top=true stored=blob class=k blob=itunes admin=false fail-closed=false url=false
-target key modules.books.itunes.* convert=- env=ABO_BOOKS_ITUNES
-retired file itunes -> modules.books.itunes refuse
-retired env ITUNES -> modules.books.itunes refuse
+top=true stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes -> - warn
+retired env ITUNES -> - warn
+retired env ABO_ITUNES -> - warn
+retired env ABO_BOOKS_ITUNES -> - warn
 
 ## itunes.library_write_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.library_write_path convert=- env=ABO_BOOKS_ITUNES_LIBRARY_WRITE_PATH
-retired env ITUNES.LIBRARY_WRITE_PATH -> modules.books.itunes.library_write_path refuse
-retired file itunes_library_itl_path -> modules.books.itunes.library_write_path refuse
-retired env ITUNES_LIBRARY_ITL_PATH -> modules.books.itunes.library_write_path refuse
-retired file itunes_library_write_path -> modules.books.itunes.library_write_path refuse
-retired env ITUNES_LIBRARY_WRITE_PATH -> modules.books.itunes.library_write_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.library_write_path -> - warn
+retired env ITUNES.LIBRARY_WRITE_PATH -> - warn
+retired env ABO_ITUNES_LIBRARY_WRITE_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARY_WRITE_PATH -> - warn
+retired file itunes_library_itl_path -> - warn
+retired env ITUNES_LIBRARY_ITL_PATH -> - warn
+retired file itunes_library_write_path -> - warn
+retired env ITUNES_LIBRARY_WRITE_PATH -> - warn
 
 ## itunes.library_read_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.library_read_path convert=- env=ABO_BOOKS_ITUNES_LIBRARY_READ_PATH
-retired env ITUNES.LIBRARY_READ_PATH -> modules.books.itunes.library_read_path refuse
-retired file itunes_library_read_path -> modules.books.itunes.library_read_path refuse
-retired env ITUNES_LIBRARY_READ_PATH -> modules.books.itunes.library_read_path refuse
-retired file itunes_library_xml_path -> modules.books.itunes.library_read_path refuse
-retired env ITUNES_LIBRARY_XML_PATH -> modules.books.itunes.library_read_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.library_read_path -> - warn
+retired env ITUNES.LIBRARY_READ_PATH -> - warn
+retired env ABO_ITUNES_LIBRARY_READ_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARY_READ_PATH -> - warn
+retired file itunes_library_read_path -> - warn
+retired env ITUNES_LIBRARY_READ_PATH -> - warn
+retired file itunes_library_xml_path -> - warn
+retired env ITUNES_LIBRARY_XML_PATH -> - warn
 
 ## itunes.path_trim_enabled
-top=false stored=blob class=k blob=itunes admin=false fail-closed=false url=false
-target key modules.books.itunes.path_trim_enabled convert=- env=ABO_BOOKS_ITUNES_PATH_TRIM_ENABLED
-retired env ITUNES.PATH_TRIM_ENABLED -> modules.books.itunes.path_trim_enabled warn
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.path_trim_enabled -> - warn
+retired env ITUNES.PATH_TRIM_ENABLED -> - warn
+retired env ABO_ITUNES_PATH_TRIM_ENABLED -> - warn
+retired env ABO_BOOKS_ITUNES_PATH_TRIM_ENABLED -> - warn
 
 ## itunes.windows_root_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.windows_root_path convert=- env=ABO_BOOKS_ITUNES_WINDOWS_ROOT_PATH
-retired env ITUNES.WINDOWS_ROOT_PATH -> modules.books.itunes.windows_root_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.windows_root_path -> - warn
+retired env ITUNES.WINDOWS_ROOT_PATH -> - warn
+retired env ABO_ITUNES_WINDOWS_ROOT_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_WINDOWS_ROOT_PATH -> - warn
 
 ## itunes.media_root
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.media_root convert=- env=ABO_BOOKS_ITUNES_MEDIA_ROOT
-retired env ITUNES.MEDIA_ROOT -> modules.books.itunes.media_root refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.media_root -> - warn
+retired env ITUNES.MEDIA_ROOT -> - warn
+retired env ABO_ITUNES_MEDIA_ROOT -> - warn
+retired env ABO_BOOKS_ITUNES_MEDIA_ROOT -> - warn
 
 ## itunes.path_mappings
-top=false stored=blob class=i blob=itunes admin=false fail-closed=false url=false
-target entry core.library.mappings entries, Source: "itunes" convert=- list=core.library.mappings env=ABO_CORE_LIBRARY_MAPPINGS
-note 05-library §5L.10; core.library.mappings is ProtectInteractive, so its retired name warns although HEAD classed the field FieldServerPath
-retired env ITUNES.PATH_MAPPINGS -> core.library.mappings warn
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.path_mappings -> - warn
+retired env ITUNES.PATH_MAPPINGS -> - warn
+retired env ABO_ITUNES_PATH_MAPPINGS -> - warn
+retired env ABO_BOOKS_ITUNES_PATH_MAPPINGS -> - warn
 
 ## itunes.libraries.original.itl_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.original.itl_path convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_ITL_PATH
-retired env ITUNES.LIBRARIES.ORIGINAL.ITL_PATH -> modules.books.itunes.libraries.original.itl_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.original.itl_path -> - warn
+retired env ITUNES.LIBRARIES.ORIGINAL.ITL_PATH -> - warn
+retired env ABO_ITUNES_LIBRARIES_ORIGINAL_ITL_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_ITL_PATH -> - warn
 
 ## itunes.libraries.original.xml_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.original.xml_path convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_XML_PATH
-retired env ITUNES.LIBRARIES.ORIGINAL.XML_PATH -> modules.books.itunes.libraries.original.xml_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.original.xml_path -> - warn
+retired env ITUNES.LIBRARIES.ORIGINAL.XML_PATH -> - warn
+retired env ABO_ITUNES_LIBRARIES_ORIGINAL_XML_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_XML_PATH -> - warn
 
 ## itunes.libraries.original.frozen
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.original.frozen convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_FROZEN
-retired env ITUNES.LIBRARIES.ORIGINAL.FROZEN -> modules.books.itunes.libraries.original.frozen refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.original.frozen -> - warn
+retired env ITUNES.LIBRARIES.ORIGINAL.FROZEN -> - warn
+retired env ABO_ITUNES_LIBRARIES_ORIGINAL_FROZEN -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_ORIGINAL_FROZEN -> - warn
 
 ## itunes.libraries.ao.itl_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.ao.itl_path convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_AO_ITL_PATH
-retired env ITUNES.LIBRARIES.AO.ITL_PATH -> modules.books.itunes.libraries.ao.itl_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.ao.itl_path -> - warn
+retired env ITUNES.LIBRARIES.AO.ITL_PATH -> - warn
+retired env ABO_ITUNES_LIBRARIES_AO_ITL_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_AO_ITL_PATH -> - warn
 
 ## itunes.libraries.ao.xml_path
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.ao.xml_path convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_AO_XML_PATH
-retired env ITUNES.LIBRARIES.AO.XML_PATH -> modules.books.itunes.libraries.ao.xml_path refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.ao.xml_path -> - warn
+retired env ITUNES.LIBRARIES.AO.XML_PATH -> - warn
+retired env ABO_ITUNES_LIBRARIES_AO_XML_PATH -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_AO_XML_PATH -> - warn
 
 ## itunes.libraries.ao.frozen
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.ao.frozen convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_AO_FROZEN
-retired env ITUNES.LIBRARIES.AO.FROZEN -> modules.books.itunes.libraries.ao.frozen refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.ao.frozen -> - warn
+retired env ITUNES.LIBRARIES.AO.FROZEN -> - warn
+retired env ABO_ITUNES_LIBRARIES_AO_FROZEN -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_AO_FROZEN -> - warn
 
 ## itunes.libraries.pointed_at
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.pointed_at convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_POINTED_AT
-retired env ITUNES.LIBRARIES.POINTED_AT -> modules.books.itunes.libraries.pointed_at refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.pointed_at -> - warn
+retired env ITUNES.LIBRARIES.POINTED_AT -> - warn
+retired env ABO_ITUNES_LIBRARIES_POINTED_AT -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_POINTED_AT -> - warn
 
 ## itunes.libraries.import_source
-top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
-target key modules.books.itunes.libraries.import_source convert=- env=ABO_BOOKS_ITUNES_LIBRARIES_IMPORT_SOURCE
-retired env ITUNES.LIBRARIES.IMPORT_SOURCE -> modules.books.itunes.libraries.import_source refuse
+top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
+note iTunes integration retired
+retired file itunes.libraries.import_source -> - warn
+retired env ITUNES.LIBRARIES.IMPORT_SOURCE -> - warn
+retired env ABO_ITUNES_LIBRARIES_IMPORT_SOURCE -> - warn
+retired env ABO_BOOKS_ITUNES_LIBRARIES_IMPORT_SOURCE -> - warn
 
 ## deluge_web_url
 top=true stored=blob class=i blob=deluge_web_url admin=false fail-closed=false url=true

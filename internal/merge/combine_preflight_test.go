@@ -12,7 +12,7 @@ import (
 )
 
 func TestPreflightCombine_CleanRequestPasses(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "", false),
 		preflightBook("b", "/srv/managed/b.m4b", "", false),
@@ -49,7 +49,7 @@ func TestPreflightCombine_TrashedParticipantIsRefused(t *testing.T) {
 }
 
 func TestPreflightCombine_ITunesBookIsRefused(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "", false),
 		preflightBook("itunes", testITunesMedia+"/Author/b.m4b", "", false))

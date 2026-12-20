@@ -32,8 +32,6 @@ func (c *Config) ConfiguredScanRoots() []string {
 	add(c.ITunes.MediaRoot)
 	for _, f := range []string{
 		c.ITunes.LibraryITLPath, c.ITunes.LibraryReadPath,
-		c.ITunes.Libraries.Original.ITLPath, c.ITunes.Libraries.Original.XMLPath,
-		c.ITunes.Libraries.AO.ITLPath, c.ITunes.Libraries.AO.XMLPath,
 	} {
 		if f != "" {
 			add(filepath.Dir(f))

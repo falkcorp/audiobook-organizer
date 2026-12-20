@@ -7,7 +7,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"testing"
 
@@ -354,11 +353,6 @@ func TestFactoryDefaultsShipped(t *testing.T) {
 		assert.False(t, d.Maintenance.MetadataRefresh)
 	})
 
-	t.Run("iTunes defaults", func(t *testing.T) {
-		assert.Equal(t, "", d.ITunes.LibraryReadPath)
-		assert.Equal(t, "", d.ITunes.LibraryITLPath)
-	})
-
 	t.Run("auto-update defaults", func(t *testing.T) {
 		assert.False(t, d.AutoUpdate.Enabled)
 		assert.Equal(t, "stable", d.AutoUpdate.Channel)
@@ -390,12 +384,6 @@ func TestFactoryDefaultsShipped(t *testing.T) {
 		assert.False(t, d.Tools.AllowPeriodicOllama)
 		assert.Equal(t, 10, d.Tools.OllamaDebounceMin)
 	})
-}
-
-// iTunes write-back was removed on 2026-10-07; the config carries no switch for it.
-func TestITunesConfigHasNoWriteBackSwitch(t *testing.T) {
-	_, ok := reflect.TypeFor[ITunesConfig]().FieldByName("WriteBackEnabled")
-	assert.False(t, ok, "ITunesConfig must carry no write-back switch")
 }
 
 func TestResetToDefaultsPreservesPaths(t *testing.T) {

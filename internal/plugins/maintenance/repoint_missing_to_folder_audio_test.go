@@ -15,7 +15,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 	"github.com/stretchr/testify/require"
@@ -435,13 +434,8 @@ func TestRepointFolderAudio_ITunesLinkedConsolidationRewritesKeptRowITunesPath(t
 	root := t.TempDir()
 	rfStubProbe(t, 3600)
 	store, target := seedITunesConsolidated(t, root)
-	// Through the REAL mapping: a configured path mapping and
-	// metafetch.ComputeITunesPath, as the op wires it in production.
-	prev := config.ITunesPathMappings()
-	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/lib", To: root}})
-	t.Cleanup(func() { config.SetITunesPathMappingsForTest(prev) })
 	env := rfEnv{store: store, rootDir: root, queue: fsQueue{}}
-	env.itunesPathFor = rfProductionITunesPathFor()
+	env.itunesPathFor = rfTestMapping(root)
 	wantITunes := "file://localhost/W:/lib/Author/Book/Book.m4b"
 
 	// Dry run: the report shows old -> new itunes_path, nothing written.

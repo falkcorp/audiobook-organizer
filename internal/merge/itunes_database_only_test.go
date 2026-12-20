@@ -69,7 +69,7 @@ func itunesMediaRoot(t *testing.T) string {
 	t.Helper()
 	media := filepath.Join(t.TempDir(), "iTunes Media")
 	require.NoError(t, os.MkdirAll(media, 0o755))
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = media })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = media })
 	return media
 }
 

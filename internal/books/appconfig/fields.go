@@ -26,7 +26,7 @@ func fieldName(f reflect.StructField) string {
 	if name, _, _ := strings.Cut(f.Tag.Get("json"), ","); name != "" && name != "-" {
 		return name
 	}
-	if name, _, _ := strings.Cut(f.Tag.Get("mapstructure"), ","); name != "" {
+	if name, _, _ := strings.Cut(f.Tag.Get("mapstructure"), ","); name != "" && name != "-" {
 		return name
 	}
 	if f.Tag.Get("json") == "" && !f.Anonymous {

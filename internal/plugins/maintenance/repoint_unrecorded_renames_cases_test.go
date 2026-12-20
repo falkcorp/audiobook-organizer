@@ -18,7 +18,7 @@ func clearITunes(t *testing.T) {
 	t.Helper()
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) { c.ITunes = config.ITunesConfig{} })
+	config.SetForTest(func(c *config.Config) { c.ITunes = config.GuardPaths{} })
 }
 
 func TestRepointUnrecordedRenames_Outcomes(t *testing.T) {

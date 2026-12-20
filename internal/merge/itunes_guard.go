@@ -106,7 +106,7 @@ const frozenITunesSegmentRoot = pathutil.FrozenITunesSegment
 // Until 2026-10-08 the "a library exists" signal was itunes.sync_enabled
 // (default true). The sync and that key were removed when import became
 // manual only; a configured .itl path is the signal that replaced it.
-func ITunesProtectedRoots(cfg config.ITunesConfig) ([]string, error) {
+func ITunesProtectedRoots(cfg config.GuardPaths) ([]string, error) {
 	var roots []string
 	if cfg.LibraryReadPath != "" {
 		roots = append(roots, filepath.Clean(filepath.Dir(cfg.LibraryReadPath)))
