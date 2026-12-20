@@ -2,7 +2,8 @@
 // guid: 5ce65c3a-5ada-4caf-8558-5a5163f9d500
 
 // Package flipshape is the part of books' R2 cutover that stays declared after
-// R3 deletes the cutover's data steps: the level steps books.level-1..4, the
+// R3 deletes the cutover's data steps: the level steps books.level-1..4 (and
+// books.level-5 of the side-records retirement, TASK-08i), the
 // claims the cutover retired, and the M8 rewrite step. A store opens at the
 // level these steps raise it to and keeps the retired key spaces reserved, so
 // the shape is books' storage declaration for good, while M2..M6 survive only
@@ -28,6 +29,7 @@ type Options struct {
 	Identity         bool // F4-08: books.level-2 and M3's retired claims
 	Tasks            bool // F5-18: books.level-3 and M4/M5's retired claims
 	Integrations     bool // F7-09: books.level-4 and M6's claims
+	SideRecords      bool // TASK-08i: books.level-5 and the side-record claims
 }
 
 // Shape is the declaration of the flips Options names: the level steps in
@@ -53,6 +55,10 @@ func New(opts Options) Shape {
 	if opts.Integrations {
 		v := opts.LevelStepVersion + len(s.Levels)
 		s.Levels = append(s.Levels, BooksLevelStep(v, BooksIntegrationsLevel, BooksLevelStepRef(v-1)))
+	}
+	if opts.SideRecords {
+		v := opts.LevelStepVersion + len(s.Levels)
+		s.Levels = append(s.Levels, BooksLevelStep(v, BooksSideRecordsLevel, BooksLevelStepRef(v-1)))
 	}
 	last := s.Levels[len(s.Levels)-1]
 	s.Rewrite = RewriteStep(BooksLevelStepRef(last.Version))
@@ -84,6 +90,9 @@ func (s Shape) Spec(base storage.Spec) storage.Spec {
 	}
 	if s.opts.Integrations {
 		retiredPrefixes = append(retiredPrefixes, IntegrationsRetiredPrefixes...)
+	}
+	if s.opts.SideRecords {
+		retiredPrefixes = append(retiredPrefixes, SideRecordPrefixes...)
 	}
 	for i := range spec.Claims {
 		c := &spec.Claims[i]

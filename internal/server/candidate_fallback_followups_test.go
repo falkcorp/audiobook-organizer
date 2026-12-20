@@ -369,6 +369,7 @@ func TestOperationResults_CountDeferredAndSkipped(t *testing.T) {
 		t.Fatalf("create op: %v", err)
 	}
 	runCandidateFetch(t, f.s, opID, []string{deferredBook.ID, skipped.ID}, false)
+	serveResults(f.s, f.store)
 
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()

@@ -117,6 +117,7 @@ func runBatchApplyCandidates(t *testing.T, store *database.MockStore, pool *File
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool}
+	serveResults(s, store)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-apply-candidates",

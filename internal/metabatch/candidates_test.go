@@ -4,7 +4,10 @@
 package metabatch_test
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"iter"
 	"testing"
 	"time"
 
@@ -220,11 +223,36 @@ func (s *latestMatchedStore) ListOperationsV2Since(since time.Time, limit int) (
 	return s.v2Rows, s.v2Err
 }
 
-func (s *latestMatchedStore) GetOperationResults(opID string) ([]database.OperationResult, error) {
-	if s.results != nil {
-		return s.results[opID], nil
+// resultsClient serves each run's results as core rows (the side-records
+// step converted every pre-core result into one) over a run listing.
+type resultsClient struct {
+	*fetchRunClient
+	results map[string][]database.OperationResult
+}
+
+func (c resultsClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	return func(yield func(tasks.Row, error) bool) {
+		for _, r := range c.results[string(id)] {
+			r.OperationID = string(id)
+			data, err := json.Marshal(r)
+			if !yield(tasks.Row{ID: r.BookID, Data: data}, err) {
+				return
+			}
+		}
 	}
-	return nil, nil
+}
+
+func (c resultsClient) Row(context.Context, tasks.RunID, string) (tasks.Row, bool, error) {
+	return tasks.Row{}, false, nil
+}
+
+func (c resultsClient) Checkpoint(context.Context, tasks.RunID, string) ([]byte, bool, error) {
+	return nil, false, nil
+}
+
+// clientFor is the store's results as core rows, with views as the core runs.
+func clientFor(s *latestMatchedStore, views ...tasks.RunView) resultsClient {
+	return resultsClient{fetchRunClient: &fetchRunClient{views: views}, results: s.results}
 }
 
 func TestLatestMatchedBookIDs_BothKeyspacesErrorYieldsNothing(t *testing.T) {
@@ -232,7 +260,7 @@ func TestLatestMatchedBookIDs_BothKeyspacesErrorYieldsNothing(t *testing.T) {
 		opsErr: fmt.Errorf("db error"),
 		v2Err:  fmt.Errorf("db error"),
 	}
-	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil); len(result) != 0 {
+	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store)); len(result) != 0 {
 		t.Errorf("expected no matches when neither keyspace answers, got %v", result)
 	}
 }
@@ -249,7 +277,7 @@ func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideV2Results(t *testing.T) {
 			"op-v2": {{BookID: "book-a", Status: "matched", CreatedAt: now}},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if !result["book-a"] {
 		t.Errorf("v2-keyed match must survive a v1 listing error, got %v", result)
 	}
@@ -264,14 +292,14 @@ func TestLatestMatchedBookIDs_ListingErrorYieldsNothing(t *testing.T) {
 			"op-v1": {{BookID: "book-old", Status: "matched", CreatedAt: now}},
 		},
 	}
-	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil); len(result) != 0 {
+	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store)); len(result) != 0 {
 		t.Errorf("a failed listing must yield nothing, got %v", result)
 	}
 }
 
 func TestLatestMatchedBookIDs_NoOps(t *testing.T) {
 	store := &latestMatchedStore{}
-	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if len(result) != 0 {
 		t.Errorf("expected empty map with no ops, got %v", result)
 	}
@@ -291,7 +319,7 @@ func TestLatestMatchedBookIDs_MatchedAndUnmatched(t *testing.T) {
 			},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if !result["book-a"] {
 		t.Error("expected book-a in matched set")
 	}
@@ -321,7 +349,7 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 			},
 		},
 	}
-	client := &fetchRunClient{views: []tasks.RunView{{ID: "op-2", Kind: fetchKind, State: tasks.StateSucceeded, Created: late}}}
+	client := clientFor(store, tasks.RunView{ID: "op-2", Kind: fetchKind, State: tasks.StateSucceeded, Created: late})
 	result := metabatch.LatestMatchedBookIDs(t.Context(), store, client)
 	if !result["book-y"] {
 		t.Error("expected the core run's new match")
@@ -347,7 +375,7 @@ func TestLatestMatchedBookIDs_IgnoresNonCandidateFetchOps(t *testing.T) {
 			},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, clientFor(store))
 	if result["book-z"] {
 		t.Error("expected book-z NOT in matched set — it came from a non-candidate-fetch op")
 	}

@@ -251,18 +251,16 @@ func (p *PebbleStore) GetOperationLogs(operationID string) ([]OperationLog, erro
 	return logs, nil
 }
 
-// The tasks flip (F5-18) retired HEAD's v1 per-run side families (op_result:,
-// opstate:): their claims refuse every Set, and M4 moved the rows
-// they held into core's run store. The jobs that still keep a per-run result,
-// state blob write them to these live families instead, under the
-// same key shapes; reads take the live row first and fall back to a legacy row
-// a store that never ran M4 may still hold.
+// taskresult: and taskstate: are the per-run families the jobs wrote between
+// the tasks flip (F5-18, which retired HEAD's op_result: and opstate:) and the
+// side-records step (TASK-08i, books.level-5), which moved them into core's run
+// store and retired their claims too. A served store refuses every Set to
+// them; the methods below stay only for the stores the R1 spec opens (tests,
+// standalone tools) until the iTunes importer, the last caller through
+// internal/operations/state.go, is deleted (HANDOFF row 19a follow-up).
 const (
 	taskResultPrefix = "taskresult:"
 	taskStatePrefix  = "taskstate:"
-
-	legacyResultPrefix = "op_result:"
-	legacyStatePrefix  = "opstate:"
 )
 
 const metadataUpgradeCursorKey = "metaupgrade:cursor"
@@ -289,32 +287,25 @@ func (p *PebbleStore) SaveOperationState(opID string, state []byte) error {
 }
 
 func (p *PebbleStore) GetOperationState(opID string) ([]byte, error) {
-	for _, prefix := range []string{taskStatePrefix, legacyStatePrefix} {
-		value, closer, err := p.db.Get([]byte(prefix + opID))
-		if err == pebble.ErrNotFound {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		out := append([]byte(nil), value...)
-		closer.Close()
-		return out, nil
+	value, closer, err := p.db.Get([]byte(taskStatePrefix + opID))
+	if err == pebble.ErrNotFound {
+		return nil, nil
 	}
-	return nil, nil
+	if err != nil {
+		return nil, err
+	}
+	defer closer.Close()
+	return append([]byte(nil), value...), nil
 }
 
-// DeleteOperationState removes the operation's state and its :params row from
-// the live family and from the legacy one (a retired claim still admits
-// deletes), in one batch.
+// DeleteOperationState removes the operation's state and its :params row in
+// one batch.
 func (p *PebbleStore) DeleteOperationState(opID string) error {
 	batch := p.db.NewBatch()
-	for _, prefix := range []string{taskStatePrefix, legacyStatePrefix} {
-		for _, key := range []string{prefix + opID, prefix + opID + ":params"} {
-			if err := batch.Delete([]byte(key), nil); err != nil {
-				batch.Close()
-				return err
-			}
+	for _, key := range []string{taskStatePrefix + opID, taskStatePrefix + opID + ":params"} {
+		if err := batch.Delete([]byte(key), nil); err != nil {
+			batch.Close()
+			return err
 		}
 	}
 	return batch.Commit(pebble.Sync)
@@ -417,38 +408,22 @@ func (p *PebbleStore) CreateOperationResult(result *OperationResult) error {
 	return p.db.Set(key, data, pebble.Sync)
 }
 
-// GetOperationResults returns the operation's per-book results: the live rows,
-// then any legacy row for a book the live family does not hold.
+// GetOperationResults returns the operation's per-book results.
 func (p *PebbleStore) GetOperationResults(operationID string) ([]OperationResult, error) {
 	var results []OperationResult
-	seen := map[string]bool{}
-	for _, family := range []string{taskResultPrefix, legacyResultPrefix} {
-		prefix := []byte(family + operationID + ":")
-		upperBound := make([]byte, len(prefix))
-		copy(upperBound, prefix)
-		upperBound[len(upperBound)-1]++
-		iter, err := p.db.NewIter(&pebble.IterOptions{
-			LowerBound: prefix,
-			UpperBound: upperBound,
-		})
-		if err != nil {
-			return nil, err
+	iter, err := p.db.NewIter(prefixIterOptions(taskResultPrefix + operationID + ":"))
+	if err != nil {
+		return nil, err
+	}
+	for iter.First(); iter.Valid(); iter.Next() {
+		var r OperationResult
+		if err := json.Unmarshal(iter.Value(), &r); err != nil {
+			continue
 		}
-		for iter.First(); iter.Valid(); iter.Next() {
-			book := string(iter.Key()[len(prefix):])
-			if seen[book] {
-				continue // the live row wins over a legacy one
-			}
-			var r OperationResult
-			if err := json.Unmarshal(iter.Value(), &r); err != nil {
-				continue
-			}
-			seen[book] = true
-			results = append(results, r)
-		}
-		if err := iter.Close(); err != nil {
-			return nil, err
-		}
+		results = append(results, r)
+	}
+	if err := iter.Close(); err != nil {
+		return nil, err
 	}
 	return results, nil
 }

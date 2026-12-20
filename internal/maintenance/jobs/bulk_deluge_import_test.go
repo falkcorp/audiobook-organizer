@@ -26,9 +26,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
 
 // bdiReporter is a maintenance.ProgressReporter that records what it was told.
@@ -41,18 +44,35 @@ func (r *bdiReporter) SetTotal(n int)                    { r.total = n }
 func (r *bdiReporter) Increment()                        { r.increments++ }
 func (r *bdiReporter) Log(_ string, _ string, _ *string) {}
 
-// bdiStore wraps database.MockStore to capture CreateOperationResult calls.
-// MockStore's own CreateOperationResult is a hardcoded no-op with no Func
-// field, so the override has to live here (same shape as sentinelStore in
-// recompute_book_aggregates_sentinel_test.go).
+// bdiStore is a MockStore plus the results the job's run wrote (bdiRunCtx).
 type bdiStore struct {
 	*database.MockStore
 	results []*database.OperationResult
 }
 
-func (s *bdiStore) CreateOperationResult(r *database.OperationResult) error {
-	s.results = append(s.results, r)
+// bdiRun is core run bdiOpID: each result row the job writes is decoded into
+// *sink (since level 5 results are only core rows; runrecords.Save).
+type bdiRun struct {
+	*taskstest.FakeRun
+	sink *[]*database.OperationResult
+}
+
+func (bdiRun) RunID() tasks.RunID { return bdiOpID }
+
+func (r bdiRun) PutRow(row tasks.Row) error {
+	var v database.OperationResult
+	if err := json.Unmarshal(row.Data, &v); err != nil {
+		return err
+	}
+	*r.sink = append(*r.sink, &v)
 	return nil
+}
+
+// bdiRunCtx is the job's context inside run bdiOpID, its results landing in
+// *sink.
+func bdiRunCtx(sink *[]*database.OperationResult) context.Context {
+	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	return runrecords.WithRun(ctx, tasks.NewRC(bdiRun{FakeRun: taskstest.NewFakeRun(ctx, "books.maintenance.bulk-deluge-import"), sink: sink}), nil)
 }
 
 const bdiOpID = "op-bulk-deluge-1"
@@ -114,10 +134,10 @@ func runBDI(
 		},
 	}}
 
-	// The operation ID must be in the context: CreateOperationResult is gated
-	// on opID != "", so without it the job records nothing and every
-	// assertion below would run against an empty slice.
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	// The run must be in the context: results are written only from inside
+	// one, so without it the job records nothing and every assertion below
+	// would run against an empty slice.
+	ctx := bdiRunCtx(&store.results)
 	reporter := &bdiReporter{}
 
 	j := &bulkDelugeImportJob{}
@@ -280,15 +300,11 @@ func TestBulkDelugeImportJob_ExistingDestinationNeverOverwritten(t *testing.T) {
 	})
 }
 
-// bdiPebbleStore is a real Pebble store that records operation results.
+// bdiPebbleStore is a real Pebble store plus the results the job's run wrote
+// (bdiRunCtx).
 type bdiPebbleStore struct {
 	*database.PebbleStore
 	results []*database.OperationResult
-}
-
-func (s *bdiPebbleStore) CreateOperationResult(r *database.OperationResult) error {
-	s.results = append(s.results, r)
-	return nil
 }
 
 // TestBulkDelugeImportJob_LinkedRowMarkedInPlace: a row already at its library
@@ -323,7 +339,7 @@ func TestBulkDelugeImportJob_LinkedRowMarkedInPlace(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, pending, 1, "fixture: the linked row is pending")
 
-			ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+			ctx := bdiRunCtx(&store.results)
 			j := &bulkDelugeImportJob{}
 
 			// Preview: says already_in_library, writes nothing.
@@ -452,7 +468,7 @@ func TestBulkDelugeImportJob_InPlaceProtectedLeftPending(t *testing.T) {
 			row := &database.BookFile{BookID: book.ID, FilePath: filepath.Join(dir, "01.mp3"), DelugeHash: "0123456789abcdef0123456789abcdef01234567"}
 			require.NoError(t, ps.CreateBookFile(row))
 
-			ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+			ctx := bdiRunCtx(&store.results)
 			j := &bulkDelugeImportJob{}
 
 			wantStatus := bdiStatusProtected
@@ -534,7 +550,7 @@ func TestBulkDelugeImportJob_SameBasenameSameBytesSecondRefused(t *testing.T) {
 	}
 	dest := filepath.Join(root, "01.mp3")
 
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	ctx := bdiRunCtx(&store.results)
 	require.NoError(t, (&bulkDelugeImportJob{}).Run(ctx, store, &bdiReporter{}, false))
 
 	require.Len(t, store.results, 2)
@@ -591,7 +607,7 @@ func TestBulkDelugeImportJob_StaticProtectedSourceNotCopied(t *testing.T) {
 	row := &database.BookFile{BookID: book.ID, FilePath: src, DelugeHash: "0123456789abcdef0123456789abcdef01234567"}
 	require.NoError(t, ps.CreateBookFile(row))
 
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	ctx := bdiRunCtx(&store.results)
 	j := &bulkDelugeImportJob{}
 	require.NoError(t, j.Run(ctx, store, &bdiReporter{}, true))
 	require.Len(t, store.results, 1)
@@ -630,7 +646,7 @@ func TestBulkDelugeImportJob_UnloadedListProbedOnce(t *testing.T) {
 			row := &database.BookFile{BookID: book.ID, FilePath: filepath.Join(dir, fmt.Sprintf("%02d.mp3", i+1)), DelugeHash: fmt.Sprintf("%040d", i+1)}
 			require.NoError(t, ps.CreateBookFile(row))
 		}
-		ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+		ctx := bdiRunCtx(&store.results)
 		require.NoError(t, (&bulkDelugeImportJob{}).Run(ctx, store, &bdiReporter{}, dryRun))
 		require.Len(t, store.results, n)
 		for _, r := range store.results {

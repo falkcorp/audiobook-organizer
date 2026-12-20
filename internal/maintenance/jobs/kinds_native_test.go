@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books"
@@ -89,17 +90,15 @@ func (h *logHost) joined() string {
 	return strings.Join(h.logs, "\n")
 }
 
-// stateBytes is what HEAD's operations.SaveCheckpoint writes: the bytes the
-// native Restore must decode.
-type stateBytes struct{ data []byte }
-
-func (s *stateBytes) SaveOperationState(_ string, data []byte) error { s.data = data; return nil }
-
+// headCheckpoint is the bytes HEAD's operations.SaveCheckpoint wrote to the
+// legacy state family (the side-records step moves them to books.state): the
+// bytes the native Restore must decode.
 func headCheckpoint(t *testing.T, opType, phase string, idx, total int) []byte {
 	t.Helper()
-	var w stateBytes
-	require.NoError(t, operations.SaveCheckpoint(t.Context(), &w, "run-1", opType, phase, idx, total))
-	return w.data
+	data, err := json.Marshal(operations.OperationState{OperationID: "run-1", Type: opType, Phase: phase,
+		PhaseIndex: idx, PhaseTotal: total, Status: "running", UpdatedAt: time.Now()})
+	require.NoError(t, err)
+	return data
 }
 
 // markerStore is a MockStore that also carries recompute-book-aggregates'
@@ -188,7 +187,7 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		assert.Len(t, *recomputed, 250)
 	})
 
-	t.Run("recompute-book-aggregates under HEAD's shell still uses the v1 helpers", func(t *testing.T) {
+	t.Run("recompute-book-aggregates outside a core run saves no state", func(t *testing.T) {
 		ids := make([]string, 150)
 		for i := range ids {
 			ids[i] = "selina-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
@@ -199,7 +198,7 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		ctx := maintenance.WithOperationID(context.Background(), "run-1")
 		require.NoError(t, job.Run(ctx, store, nopReporter{}, false))
 		assert.Len(t, *recomputed, 150)
-		assert.Equal(t, []string{"scanning@0", "scanning@1"}, *saves, "checkpoints at books 0 and 100 through SaveOperationState")
+		assert.Empty(t, *saves, "the legacy state family is retired (level 5): nothing goes through SaveOperationState")
 	})
 
 	t.Run("backfill-file-hashes writes its started marker through rc and reads HEAD's", func(t *testing.T) {
@@ -244,11 +243,14 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		assert.JSONEq(t, "null", string(raw))
 		assert.Contains(t, lh.joined(), "started before", "HEAD's marker bytes were not decoded by rc.Restore")
 
-		// And HEAD's own shell keeps the v1 path.
+		// Outside a core run there is nowhere to keep state: the run saves none.
 		root = hbLibrary(t)
 		h = newHBStore(t, database.BookFileCore{ID: "f1", BookID: "b1", FilePath: hbWrite(t, root, "cowl.m4b", "bytes")})
-		_, _, _ = runHB(t, h.store(), hbRun{opID: "run-1"})
-		assert.Equal(t, []string{"started@0"}, h.phases, "HEAD's wrapper path must still save the marker with SaveOperationState")
+		job, err := maintenance.Get("backfill-file-hashes")
+		require.NoError(t, err)
+		require.NoError(t, job.Run(maintenance.WithOperationID(context.Background(), "run-1"), h.store(), nopReporter{}, false))
+		assert.Empty(t, h.phases)
+		assert.Empty(t, h.state)
 	})
 }
 

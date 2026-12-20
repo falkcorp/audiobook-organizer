@@ -125,10 +125,6 @@ func (s *resultStore) ListOperationsV2Since(time.Time, int) ([]database.Operatio
 	return nil, nil
 }
 
-func (s *resultStore) GetOperationResults(string) ([]database.OperationResult, error) {
-	return nil, nil
-}
-
 func (s *resultStore) ReviewDecisions(runID string) (map[string]database.ReviewDecision, error) {
 	return s.decisions[runID], nil
 }

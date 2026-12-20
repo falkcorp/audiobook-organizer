@@ -145,27 +145,4 @@ func TestUpgradeCursorRoundTrip(t *testing.T) {
 	require.Len(t, rows, 1)
 	require.Equal(t, "metaupgrade:cursor", rows[0].Key)
 	require.Equal(t, "book-1", svc.loadUpgradeCursor())
-	old, err := db.GetOperationState(upgradeCursorKey)
-	require.NoError(t, err)
-	require.Nil(t, old)
-}
-
-func TestUpgradeCursorMigratesOnce(t *testing.T) {
-	f, _ := sweepFixture(0)
-	legacy := []byte(`{"after_id":"book-2","updated_at":"2026-12-19T00:00:00Z"}`)
-	reads := 0
-	f.store.GetOperationStateFunc = func(key string) ([]byte, error) {
-		require.Equal(t, upgradeCursorKey, key)
-		reads++
-		return legacy, nil
-	}
-	svc := NewMetadataUpgradeService(f.store, nil)
-	require.Equal(t, "book-2", svc.loadUpgradeCursor())
-	data, err := f.store.GetMetadataUpgradeCursor()
-	require.NoError(t, err)
-	require.Equal(t, legacy, data)
-	require.Equal(t, "book-2", svc.loadUpgradeCursor())
-	svc.saveUpgradeCursor("book-3")
-	require.Equal(t, "book-3", svc.loadUpgradeCursor())
-	require.Equal(t, 1, reads)
 }

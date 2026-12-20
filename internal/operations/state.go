@@ -5,7 +5,6 @@ package operations
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -28,17 +27,17 @@ type BulkMetadataFetchParams struct {
 	SkipCached    bool `json:"skip_cached"`
 }
 
-// The state helpers below take one-method interfaces rather than
-// database.OperationStore (30 methods) or database.Store (398). Each function
-// uses exactly one method, and the parameter type is what propagates width: a
-// caller must hold something satisfying the declared type, so a wide parameter
-// forces every caller — and every interface those callers declare — to carry the
-// whole surface. organizer.Store embedded database.OperationStore for precisely
-// this reason: not because the organizer needs 30 operation methods, but because
-// it passed its store to the params writer and ClearState.
-//
-// Widening any of these back is a decision with a blast radius, not a
-// convenience: prefer adding a new narrow interface beside them.
+// The state helpers below still take the one-method store interfaces they
+// took when a run's state could live in the books store (taskstate:). Since
+// the side-records step (TASK-08i, books.level-5) that family is retired and
+// state lives only in the run's named checkpoints, so the store arguments are
+// no longer read or written. They stay in the signatures until the iTunes
+// importer, their last caller that is not a core kind, is deleted (TODO
+// HANDOFF row 19a); the follow-up drops them with the five store methods.
+
+// Outside a core run there is nothing to resume from (only core's resume
+// sweep restarts a job), so a call with no Checkpointer in ctx keeps no state:
+// saves and clears do nothing and loads find none.
 
 // OperationStateWriter persists the raw checkpoint blob for an operation.
 type OperationStateWriter interface {
@@ -95,15 +94,11 @@ func SaveCheckpoint(ctx context.Context, store OperationStateWriter, opID, opTyp
 	return save(CheckpointerFrom(ctx), store, opID, stateName, state)
 }
 
-func save(c Checkpointer, store OperationStateWriter, opID, name string, state any) error {
-	if c != nil {
-		return c.CheckpointAs(name, state)
+func save(c Checkpointer, _ OperationStateWriter, _ string, name string, state any) error {
+	if c == nil {
+		return nil
 	}
-	data, err := json.Marshal(state)
-	if err != nil {
-		return err
-	}
-	return store.SaveOperationState(opID, data)
+	return c.CheckpointAs(name, state)
 }
 
 // LoadCheckpoint loads an operation's progress checkpoint. Returns nil if none exists.
@@ -111,21 +106,13 @@ func LoadCheckpoint(ctx context.Context, store OperationStateReader, opID string
 	return load[OperationState](CheckpointerFrom(ctx), store, opID, stateName)
 }
 
-// A JSON null is a cleared checkpoint. It must hide any older fallback,
-// even if a crash interrupted deletion of the legacy rows.
-func load[T any](c Checkpointer, store OperationStateReader, id, name string) (*T, error) {
+// A JSON null is a cleared checkpoint.
+func load[T any](c Checkpointer, _ OperationStateReader, _ string, name string) (*T, error) {
+	if c == nil {
+		return nil, nil
+	}
 	var state *T
-	if c != nil {
-		if found, err := c.RestoreAs(name, &state); err != nil || found {
-			return state, err
-		}
-	}
-	// GetOperationState checks taskstate: before opstate:.
-	data, err := store.GetOperationState(id)
-	if err != nil || len(data) == 0 {
-		return nil, err
-	}
-	if err := json.Unmarshal(data, &state); err != nil {
+	if _, err := c.RestoreAs(name, &state); err != nil {
 		return nil, err
 	}
 	return state, nil
@@ -142,30 +129,27 @@ func SaveJournal(c Checkpointer, store OperationStateWriter, id string, journal 
 	return nil
 }
 
-// LoadJournal reads the named journal or the pre-upgrade :params row.
+// LoadJournal reads the named journal.
 func LoadJournal[T any](c Checkpointer, store OperationStateReader, id string) (*T, error) {
 	return load[T](c, store, id, paramsName)
 }
 
 // ClearJournal retires only the chunk journal, leaving progress intact.
-func ClearJournal(c Checkpointer, store OperationStateDeleter, id string) error {
-	if c != nil {
-		if err := SaveJournal(c, nil, id, nil); err != nil {
-			return err
-		}
+func ClearJournal(c Checkpointer, _ OperationStateDeleter, id string) error {
+	if c == nil {
+		return nil
 	}
-	return store.DeleteOperationState(id)
+	return SaveJournal(c, nil, id, nil)
 }
 
-// ClearState clears progress and the journal before deleting both legacy families.
-func ClearState(ctx context.Context, store OperationStateDeleter, opID string) error {
-	if c := CheckpointerFrom(ctx); c != nil {
-		if err := c.CheckpointAs(stateName, nil); err != nil {
-			return err
-		}
-		if err := SaveJournal(c, nil, opID, nil); err != nil {
-			return err
-		}
+// ClearState clears progress and the journal.
+func ClearState(ctx context.Context, _ OperationStateDeleter, opID string) error {
+	c := CheckpointerFrom(ctx)
+	if c == nil {
+		return nil
 	}
-	return store.DeleteOperationState(opID)
+	if err := c.CheckpointAs(stateName, nil); err != nil {
+		return err
+	}
+	return SaveJournal(c, nil, opID, nil)
 }

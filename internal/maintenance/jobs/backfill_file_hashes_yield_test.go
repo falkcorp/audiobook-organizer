@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -118,6 +119,11 @@ func hbRunCtx(t *testing.T, ctx context.Context, store maintenance.JobStore, dry
 	j, err := maintenance.Get("backfill-file-hashes")
 	require.NoError(t, err)
 	rep := &noopReporter{}
+	if h, ok := hbCheckpoints.Load(store); ok {
+		if id := maintenance.OperationIDFromCtx(ctx); id != "" {
+			ctx = operations.WithCheckpoints(ctx, hbCP{h: h.(*hbStore), id: id})
+		}
+	}
 	return rep, j.Run(ctx, store, rep, dryRun)
 }
 

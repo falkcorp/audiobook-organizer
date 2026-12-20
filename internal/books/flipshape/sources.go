@@ -47,6 +47,11 @@ var TasksSourceKeys = []string{
 	"setting:registry.scan_standdown",
 }
 
+// SideRecordPrefixes are the per-run families the side-records step
+// (SideRecordsCutoverID) drains into core's run store: per-book results,
+// run state and journals, and run summaries.
+var SideRecordPrefixes = []string{"taskresult:", "taskstate:", "tasksummary:"}
+
 // LogSourcePrefix is HEAD's system log M5 moved into core's journal.
 const LogSourcePrefix = "syslog:"
 

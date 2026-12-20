@@ -169,6 +169,7 @@ func TestBatchApplyCandidates_QueuesTheBookTheScannerHoldsInsteadOf409(t *testin
 	store.EXPECT().GetOperationResults("op").Return(nil, nil)
 	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
 	s := &Server{store: store, opRegistry: reg}
+	serveResults(s, store)
 	require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
 
 	scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
@@ -324,6 +325,7 @@ func TestApplyWhenScanned_ReviewLeavesFetchIntact(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := s.storeForWiring()
+	serveResults(s, store)
 	s.metadataFetchService = metafetch.NewService(store)
 	s.fileIOPool = nil
 	duration := 36000

@@ -144,7 +144,7 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 
 	// Optionally exclude books already having a "matched" candidate.
 	if req.OnlyUnmatched {
-		matched := metabatch.LatestMatchedBookIDs(c.Request.Context(), store, s.coreTaskClient())
+		matched := metabatch.LatestMatchedBookIDs(c.Request.Context(), store, s.runRowsClient())
 		filtered := candidateIDs[:0]
 		for _, id := range candidateIDs {
 			if !matched[id] {
@@ -870,7 +870,7 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 		return
 	}
 
-	allRaw, err := metabatch.ReviewedResults(c.Request.Context(), s.coreTaskClient(), store, opID)
+	allRaw, err := metabatch.ReviewedResults(c.Request.Context(), s.runRowsClient(), store, opID)
 	if err != nil {
 		httputil.InternalError(c, "failed to get operation results", err)
 		return
@@ -1010,7 +1010,7 @@ func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 		if op.Status != "completed" && op.Status != "running" {
 			continue
 		}
-		results, err := metabatch.ReviewedResults(c.Request.Context(), s.coreTaskClient(), store, op.ID)
+		results, err := metabatch.ReviewedResults(c.Request.Context(), s.runRowsClient(), store, op.ID)
 		if err != nil {
 			slog.Warn("list-metadata-fetches get results for", "op", op.ID, "err", err)
 			continue
@@ -1219,7 +1219,7 @@ func (s *Server) handleRejectCandidates(c *gin.Context) {
 	store := s.Ops()
 
 	// Read the original candidate for the owner rejection key.
-	results, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), req.OperationID)
+	results, err := runrecords.New(s.runRowsClient()).Results(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return
@@ -1287,7 +1287,7 @@ func (s *Server) handleUnrejectCandidates(c *gin.Context) {
 
 	store := s.Ops()
 
-	original, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), req.OperationID)
+	original, err := runrecords.New(s.runRowsClient()).Results(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return

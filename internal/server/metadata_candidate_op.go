@@ -361,7 +361,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 	ctx = metafetch.WithCatalogStageStats(ctx, stageStats)
 	tally := &candidateFetchTally{stage: stageStats}
 
-	existing, rerr := runrecords.New(runrecords.Client(ctx), env.Store).Results(ctx, opID)
+	existing, rerr := runrecords.New(runrecords.Client(ctx)).Results(ctx, opID)
 	if rerr != nil {
 		return rerr
 	}

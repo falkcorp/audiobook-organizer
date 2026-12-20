@@ -168,6 +168,7 @@ func TestRejectCandidates_ReordersCachedRow(t *testing.T) {
 	server, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := database.GetGlobalStore()
+	serveResults(server, store)
 	book, err := store.CreateBook(&database.Book{Title: "Synthetic Field Notes 3", Format: "m4b"})
 	require.NoError(t, err)
 
@@ -471,6 +472,7 @@ func TestUnrejectLegacyDecisionLeavesFetchIntact(t *testing.T) {
 	s, cleanup := setupTestServer(t)
 	defer cleanup()
 	store := s.storeForWiring()
+	serveResults(s, store)
 	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
 		OperationID: "legacy", BookID: "book", Status: "rejected", ResultJSON: `{"status":"rejected"}`,
 	}))

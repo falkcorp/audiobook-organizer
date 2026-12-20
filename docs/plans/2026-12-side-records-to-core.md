@@ -327,3 +327,43 @@ listing.
 `index` are bulk-apply-preview verdict rows). No review decision is stored as a
 `taskresult:` status today, so TASK-08c has nothing to move from this family. Not checked:
 whether decisions live in another family.
+
+## TASK-08i as built (2026-12-20)
+
+One cutover data step, `books.side-records-cutover`, raises the books level to 5
+(`flipshape.BooksSideRecordsLevel`) after the level-5 versioned step; the level-5 spec
+retires `taskresult:`, `taskstate:` and `tasksummary:`, so every Set on them is refused
+afterwards. Code: `internal/books/sidecutover`.
+
+- **Keyed part (shards, resumable).** Each source row is converted or dropped in the same
+  batch that deletes it. `taskresult:` → a core row of its run (`RunData{Rows}`, class =
+  status, subject = the book); a row core already holds is kept as core has it; a run
+  that is gone → deleted; a key/value mismatch, a bad value or a value over 64 KiB is
+  quarantined. `applied`/`rejected` also writes the review decision (set-if-absent).
+  `taskstate:<run>` / `:params` of an open run → checkpoints `books.state` /
+  `books.state.params`; of a terminal or missing run → deleted; the legacy upgrade
+  cursor moves to `metaupgrade:cursor` unless that key is already set. `tasksummary:` →
+  deleted (D3). `op_result:`/`opstate:`/`opsummary:` were already retired and drained by
+  M4 (0 rows on prod, census item 1).
+- **Finish (new `datamigrate.DataMigration.Finish` hook).** Runs once after the last
+  shard, before Verify, on a real run only, and must be idempotent. It converts every
+  run's `head-v1-result:` checkpoints (runs in parallel, each run in bounded batches that
+  delete what they convert), then calls `RebuildSubjectIndex` **last**, which writes the
+  `subjix` mark. A crash anywhere resumes at verifying and reruns Finish.
+- **v1 rules.** A value converts when it decodes, has a book id and names its own run;
+  otherwise it is dropped and counted (`invalid`). The first value per book in key order
+  wins (`core_kept` for the rest). **Values over core's 64 KiB row limit are dropped,
+  logged and counted (`oversize`).** The census saw a largest value of 1,097,034 B, so
+  18j's rehearsal must report the oversize count before release.
+- **Fallbacks removed.** `runrecords` reads core rows only (no `taskresult:`, no
+  `head-v1-result:`), `operations/state.go` uses only the named checkpoints, the
+  metadata-upgrade cursor reads only its own key, and retention no longer sweeps
+  `opstate:`. The five legacy store methods stay until iTunes removal (19a) lands;
+  todo `SIDE-RECORDS-STORE-METHODS`.
+- **Tests.** `internal/books/sidecutover/step_test.go`: answers over a seeded R1 store,
+  a crash matrix (a crash clone after every importer write, reboot, same answers and
+  index), and dry-run counts equal real counts. An r2corpus case is left as todo
+  `SIDE-RECORDS-CORPUS-CASE` (needs the R0 corpus writer); 18j's prod-copy rehearsal
+  covers real data.
+- **Known gap.** A fresh install records the step done without Finish, so it has no
+  `subjix` mark and readers scan (todo `SUBJIX-FRESH-INSTALL`).

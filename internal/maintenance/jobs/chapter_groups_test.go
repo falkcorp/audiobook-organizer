@@ -8,21 +8,44 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords/runrecordstest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
+// chRuns is each store's core run "op-chapter-test": the job writes its audit
+// rows as that run's result rows (runrecords.Save; level 5 retired the books
+// family that held them).
+var chRuns sync.Map // maintenance.JobStore -> *runrecordstest.Run
+
+// chCtx is the job's context inside store's run.
+func chCtx(store maintenance.JobStore) context.Context {
+	ctx := maintenance.WithOperationID(context.Background(), "op-chapter-test")
+	run, _ := chRuns.LoadOrStore(store, runrecordstest.New(ctx, "op-chapter-test"))
+	return run.(*runrecordstest.Run).Ctx(ctx)
+}
+
+// chAudit is the audit rows store's run holds.
+func chAudit(store maintenance.JobStore) []database.OperationResult {
+	run, ok := chRuns.Load(store)
+	if !ok {
+		return nil
+	}
+	return run.(*runrecordstest.Run).Results("op-chapter-test")
+}
+
 // chRun runs job against store with the given raw params and returns the
 // structured result the job persisted.
 func chRun(t *testing.T, job maintenance.MaintenanceJob, store maintenance.JobStore, params string, dryRun bool) chapterGroupsResult {
 	t.Helper()
-	return chRunIn(t, maintenance.WithOperationID(context.Background(), "op-chapter-test"), job, store, params, dryRun)
+	return chRunIn(t, chCtx(store), job, store, params, dryRun)
 }
 
 // chRunIn is chRun on a caller-built context (one with no operation id, say).
@@ -52,8 +75,7 @@ func chRunIn(t *testing.T, ctx context.Context, job maintenance.MaintenanceJob, 
 func chRunRaw(t *testing.T, job maintenance.MaintenanceJob, store maintenance.JobStore, params string, dryRun bool) ([]byte, error) {
 	t.Helper()
 	var got any
-	ctx := maintenance.WithOperationID(context.Background(), "op-chapter-test")
-	ctx = maintenance.WithRawParams(ctx, json.RawMessage(params))
+	ctx := maintenance.WithRawParams(chCtx(store), json.RawMessage(params))
 	ctx = maintenance.WithResultSetter(ctx, func(v any) error { got = v; return nil })
 	if err := job.Run(ctx, store, ddJobReporter{}, dryRun); err != nil {
 		return nil, err
@@ -246,7 +268,7 @@ func TestMergeChapterGroups_DryRunWritesNothing(t *testing.T) {
 			t.Fatalf("dry run moved files of %s: %d left", b.ID, len(files))
 		}
 	}
-	if rows, _ := s.GetOperationResults("op-chapter-test"); len(rows) != 0 {
+	if rows := chAudit(s); len(rows) != 0 {
 		t.Fatalf("dry run wrote %d audit rows", len(rows))
 	}
 }
@@ -292,9 +314,9 @@ func TestMergeChapterGroups_RealMergeIsCorrectAuditedAndUndoable(t *testing.T) {
 	}
 
 	// Audit: one row per group, naming primary, sources, moved files, old titles, journal.
-	rows, err := s.GetOperationResults("op-chapter-test")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("audit rows = %d (%v), want 2", len(rows), err)
+	rows := chAudit(s)
+	if len(rows) != 2 {
+		t.Fatalf("audit rows = %d, want 2", len(rows))
 	}
 	var audit chapterMergeAudit
 	for _, r := range rows {

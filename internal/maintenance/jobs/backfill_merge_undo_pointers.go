@@ -174,7 +174,7 @@ func (j *backfillMergeUndoPointersJob) recordResult(ctx context.Context, store m
 		bmupLog.Error("result not encoded journal=%s err=%s", logger.SanitizeLogValue(item.JournalID), logger.SanitizeLogValue(err.Error()))
 		return
 	}
-	if err := runrecords.Save(ctx, store, &database.OperationResult{
+	if err := runrecords.Save(ctx, &database.OperationResult{
 		OperationID: opID,
 		BookID:      item.SurvivorID,
 		ResultJSON:  string(raw),

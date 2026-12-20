@@ -37,6 +37,7 @@ func asCaller(t *testing.T, store *database.MockStore, pool *FileIOPool, body st
 	store.CountUsersFunc = func() (int, error) { return 2, nil }
 	config.SetForTest(func(c *config.Config) { c.EnableAuth = true })
 	s := &Server{store: store, metadataFetchService: metafetch.NewService(store), fileIOPool: pool}
+	serveResults(s, store)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/metadata/batch-apply-candidates", strings.NewReader(body))
@@ -104,6 +105,7 @@ func TestBatchApplyCandidates_QueuedBookCarriesTheDecidedRename(t *testing.T) {
 			store.EXPECT().CountUsers().Return(2, nil)
 			reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
 			s := &Server{store: store, opRegistry: reg}
+			serveResults(s, store)
 			require.NoError(t, s.RegisterApplyWhenScannedOp(reg))
 			scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
 			require.NoError(t, err)

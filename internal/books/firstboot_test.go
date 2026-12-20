@@ -170,10 +170,10 @@ func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
 	require.NotNil(t, dvAfter.Value)
 	var version database.DatabaseVersion
 	require.NoError(t, json.Unmarshal([]byte(*dvAfter.Value), &version))
-	// The flip's level steps are the four versions after books' last
-	// versioned step (books.level-1..4); the next step is the one after them.
-	assert.Equal(t, booksLevelStepVersion+4, version.Version)
-	assert.Equal(t, database.LatestMigrationVersion()+5, version.Version)
+	// The flip's level steps are the five versions after books' last
+	// versioned step (books.level-1..5); the next step is the one after them.
+	assert.Equal(t, booksLevelStepVersion+5, version.Version)
+	assert.Equal(t, database.LatestMigrationVersion()+6, version.Version)
 	// The step never takes a new row ID for either bookkeeping row.
 	for _, k := range []string{"preference:storage_format", "preference:storage_migration"} {
 		var b, a database.UserPreference

@@ -197,7 +197,7 @@ func (s *Server) handleGetComposerScanResults(c *gin.Context) {
 		return
 	}
 
-	rawResults, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), opID)
+	rawResults, err := runrecords.New(s.runRowsClient()).Results(c.Request.Context(), opID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return

@@ -12,7 +12,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
@@ -315,8 +314,8 @@ func latestFetchResultsScanned(ctx context.Context, store operationResultReader,
 // latestFetchResultsIndexed answers from core's index: the newest fetch row
 // filed under each book. ok is false when the client has no index or the
 // store's index is incomplete (rows from before it exist outside it), and
-// the caller scans instead. Pre-cutover runs still in the books store are
-// not core rows, so they are read and merged the old way.
+// the caller scans instead. Every result is a core row once the side-records
+// step has run (it also writes the index's complete mark).
 func latestFetchResultsIndexed(ctx context.Context, store operationResultReader, client RunLister) (map[string]database.OperationResult, bool) {
 	idx, ok := client.(tasks.SubjectRows)
 	if !ok {
@@ -349,20 +348,6 @@ func latestFetchResultsIndexed(ctx context.Context, store operationResultReader,
 			return nil, false
 		}
 		latest[v.BookID] = reviewed[0]
-	}
-	rows, err := store.ListOperationsV2Since(time.Time{}, math.MaxInt)
-	if err != nil {
-		return nil, false
-	}
-	for _, row := range rows {
-		if row.DefID != CandidateFetchDefID {
-			continue
-		}
-		results, err := ReviewedResults(ctx, nil, store, row.ID)
-		if err != nil {
-			continue
-		}
-		mergeLatest(latest, results)
 	}
 	return latest, true
 }
@@ -579,11 +564,8 @@ func applyRuntimeInfo(info *CandidateBookInfo, rt database.BookRuntime, readErr 
 
 // ReviewedResults returns the current review view. The raw fetch rows remain
 // available to run history and migration callers, including legacy decisions.
-func ReviewedResults(ctx context.Context, client RunLister, store interface {
-	database.ReviewDecisionReader
-	GetOperationResults(string) ([]database.OperationResult, error)
-}, runID string) ([]database.OperationResult, error) {
-	rows, err := runrecords.New(client, store).Results(ctx, runID)
+func ReviewedResults(ctx context.Context, client RunLister, store database.ReviewDecisionReader, runID string) ([]database.OperationResult, error) {
+	rows, err := runrecords.New(client).Results(ctx, runID)
 	if err != nil || len(rows) == 0 {
 		return rows, err
 	}

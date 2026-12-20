@@ -46,17 +46,16 @@ type jobTrace struct {
 var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"BatchCreateBookFiles"}},
 	"backfill-file-hashes": {
 		Methods: []string{
-			"DeleteOperationState", "ModifyBookFile", "ModifyBookFileDeferAggregates",
-			"RecomputeBookAggregates", "SaveOperationState",
+			"ModifyBookFile", "ModifyBookFileDeferAggregates", "RecomputeBookAggregates",
 		},
 		Files: true,
 	},
 	"backfill-itunes-positions":     {Methods: []string{"CreateBookmark", "SetUserBookState", "SetUserPosition"}},
-	"backfill-merge-undo-pointers":  {Methods: []string{"CreateOperationResult", "RecordOperationChange"}},
+	"backfill-merge-undo-pointers":  {Methods: []string{"RecordOperationChange"}},
 	"backfill-metadata-source-hash": {Methods: []string{"ModifyBook"}},
 	"backfill-sync-ids":             {Methods: []string{"MintOrGetSyncFileID", "MintOrGetSyncID"}},
 	"bulk-deluge-import": {
-		Methods: []string{"CreateOperationResult", "ModifyBookFile", "UpdateBookFile"},
+		Methods: []string{"ModifyBookFile", "UpdateBookFile"},
 		Files:   true,
 	},
 	"cleanup-empty-folders":    {Files: true},
@@ -74,7 +73,7 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		// journal (merge:combine-journal:); which family each receiver writes is
 		// traceAliases in writes_trace_test.go.
 		Methods: []string{
-			"ClearUserPositions", "CopyBookmarkIfAbsent", "CreateOperationResult", "DeleteRaw/user_state",
+			"ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteRaw/user_state",
 			"MintOrGetSyncID", "ModifyBook", "MoveBookFilesToBook", "ReassignExternalIDs", "RecordOperationChange",
 			"RecordSyncMerge", "RepointSyncFileToBook", "SetBookAuthors", "SetRaw/merge_journal",
 			"SetRaw/user_state", "SetUserBookState", "SetUserPosition", "SetUserPositionAt", "UpdateBookFile",
@@ -83,19 +82,16 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 	"normalize-primary-flags":         {Methods: []string{"ModifyBook"}},
 	"prune-book-snapshots":            {Methods: []string{"PruneBookSnapshots"}},
 	"purge-unknown-author-duplicates": {Methods: []string{"ModifyBook"}},
-	"recompute-book-aggregates": {Methods: []string{
-		"DeleteOperationState", "MarkBookAggregatesBackfillDone", "RecomputeBookAggregates",
-		"SaveOperationState",
-	}},
-	"recompute-itunes-paths":   {Methods: []string{"UpdateBookFile"}},
-	"refetch-missing-authors":  {Methods: []string{"CreateAuthor", "ModifyBookCredits"}},
-	"relink-missing-to-itunes": {Methods: []string{"ModifyBook", "UpdateBookFile"}},
-	"relink-report":            {},
-	"repoint-version-primary":  {Methods: []string{"ModifyBook"}},
+	"recompute-book-aggregates":       {Methods: []string{"MarkBookAggregatesBackfillDone", "RecomputeBookAggregates"}},
+	"recompute-itunes-paths":          {Methods: []string{"UpdateBookFile"}},
+	"refetch-missing-authors":         {Methods: []string{"CreateAuthor", "ModifyBookCredits"}},
+	"relink-missing-to-itunes":        {Methods: []string{"ModifyBook", "UpdateBookFile"}},
+	"relink-report":                   {},
+	"repoint-version-primary":         {Methods: []string{"ModifyBook"}},
 	// DeleteRaw/dead_book_index: the sweep deletes the dead book:series: and
 	// book:author: prefixes, children of the book: key family (books).
 	"retention-and-hygiene": {Methods: []string{
-		"DeleteOperationState", "DeleteOperationWithLogs", "DeleteRaw/dead_book_index", "SetSetting",
+		"DeleteOperationWithLogs", "DeleteRaw/dead_book_index", "SetSetting",
 	}},
 	"revert-metadata-fetch": {Methods: []string{"ModifyBook"}},
 	"scan-chapter-groups":   {},
@@ -103,7 +99,7 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		// UpdateBookFile is what tagger.LibraryImporter.ImportPath reaches: its one
 		// implementation (deluge.LibraryImporterAdapter) repoints the protected
 		// file's book_file row to the library copy through Store.UpdateBookFile.
-		Methods: []string{"AppendFileEvent", "CreateOperationResult", "UpdateBookFile", "UpdateBookFileHashes"},
+		Methods: []string{"AppendFileEvent", "UpdateBookFile", "UpdateBookFileHashes"},
 		Files:   true,
 	},
 	"scan-duplicate-files":     {},

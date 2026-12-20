@@ -26,9 +26,22 @@ import (
 // views in order.
 type viewClient struct {
 	tasks.Client
+	tasks.RunRecords
 	views  []tasks.RunView
 	denied map[tasks.RunID]bool
 	q      tasks.RunQuery
+	rows   map[tasks.RunID][]tasks.Row // RunRecords.Rows
+}
+
+// Rows streams run id's result rows.
+func (c *viewClient) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	return func(yield func(tasks.Row, error) bool) {
+		for _, row := range c.rows[id] {
+			if !yield(row, nil) {
+				return
+			}
+		}
+	}
 }
 
 func (c *viewClient) Get(_ context.Context, id tasks.RunID) (tasks.RunView, error) {
@@ -117,7 +130,7 @@ func TestCoreRecentRuns_AreTheCallersNewestRuns(t *testing.T) {
 	require.Nil(t, (&Server{}).coreRecentRunsHook())
 }
 
-// A core ID is the taskresult: key even when there is no books operation row.
+// A core ID names its result rows even when there is no books operation row.
 // A checkpoint-only run has no readable rows and must not displace a match.
 func TestCandidateFetchCoreResults(t *testing.T) {
 	resetMetadataResultsCache(t)
@@ -132,9 +145,11 @@ func TestCandidateFetchCoreResults(t *testing.T) {
 	}, denied: map[tasks.RunID]bool{"hidden": true}}
 	s := flipServerWithClient(client, nil)
 	s.store = store
-	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
+	data, err := json.Marshal(database.OperationResult{
 		OperationID: "fetch", BookID: "book", Status: "matched", ResultJSON: `{"book_id":"book","status":"matched"}`,
-	}))
+	})
+	require.NoError(t, err)
+	client.rows = map[tasks.RunID][]tasks.Row{"fetch": {{ID: "book", Class: "matched", Data: data}}}
 	require.Equal(t, map[string]bool{"book": true}, metabatch.LatestMatchedBookIDs(t.Context(), s.Ops(), s.coreTaskClient()))
 	s.warmMetadataResultsCache()
 	latest, counts, err := latestMetadataResultsByBookCached(nil, nil)

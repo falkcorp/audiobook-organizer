@@ -79,6 +79,29 @@ const BooksIntegrationsLevel = 4
 // and M5 name books.level-3.
 const BooksIntegrationsLevelStepID = "books.level-4"
 
+// BooksSideRecordsLevel is the books reader level of the side-records
+// retirement (TASK-08i, docs/plans/2026-12-side-records-to-core.md): the level
+// books.level-5 raises books to before SideRecordsCutoverID moves the
+// taskresult:/taskstate:/tasksummary: families into core's run store and
+// retires their claims. It is the next level after BooksIntegrationsLevel and
+// leaves that constant, and its step, as they were. A build below it still
+// writes those families and writes core rows without rows-by-subject entries,
+// so it must refuse a store this level opened.
+const BooksSideRecordsLevel = 5
+
+// BooksSideRecordsLevelStepID is the ID of books' level step for the
+// side-records retirement: storage.LevelStepName(BooksOwner,
+// BooksSideRecordsLevel). Its version is books.level-4's plus one.
+const BooksSideRecordsLevelStepID = "books.level-5"
+
+// SideRecordsCutoverID is the side-records step (TASK-08i): the per-run
+// families books kept beside core's run records after the tasks flip
+// (taskresult:, taskstate:, tasksummary:) converted into core run rows and
+// named checkpoints or deleted, the v1 result checkpoints M4 imported
+// (head-v1-result:) converted into core run rows, and the rows-by-subject
+// index rebuilt. Unlike the R2 IDs below it is not on books' upgrade floor.
+const SideRecordsCutoverID = "books.side-records-cutover"
+
 // IDs of the cutover data steps.
 const (
 	// ConfigCutoverID is M2, config and secrets (03 §3.8 row M2; 05-config

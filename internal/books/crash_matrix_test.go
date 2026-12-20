@@ -295,8 +295,8 @@ func aboUnreachedLabels() map[string]string {
 		badSlot         = "an unusable pending.json (moved aside at P0a); no ABO stager writes one, every one links a complete intent (restorejournal.CreateIntent)"
 		noDataMigration = "every store past the floor has applied books' only data steps (flipshape.CutoverStepIDs; a fresh install records them done), " +
 			"so no ABO boot runs one; hello's data-migration cells break the writer"
-		noLevelStep = "every store past the floor is at books' last level step (books.level-4; a fresh install records it done), " +
-			"so no ABO boot raises a level; hello's matrix breaks the writer"
+		noLevelRollback = "the R2 store's boot raises books to level 5 (books.level-5, TASK-08i) and that level step never fails, " +
+			"so no ABO boot rolls a level back; hello's matrix breaks the writer"
 		noM8 = "every store past the floor has run books' store rewrite (M8; a fresh install records it done), so no ABO boot runs it; " +
 			"hello's m8-rewrite cells break the writer through the kernel's entry point and restoreswap's P0a"
 		// The config boot's two P0 writers no ABO fixture reaches: every
@@ -309,8 +309,7 @@ func aboUnreachedLabels() map[string]string {
 	maps.Copy(out, map[string]string{
 		"config.statedir.mkdir":        noStateDirFixture,
 		"config.bootrecord.quarantine": noBadBootRecord,
-		"storage.levelstep.sidecars":   noLevelStep,
-		"storage.levelstep.rollback":   noLevelStep,
+		"storage.levelstep.rollback":   noLevelRollback,
 		"storage.dm.plan":              noDataMigration,
 		"storage.dm.chunk":             noDataMigration,
 		"storage.dm.state":             noDataMigration,

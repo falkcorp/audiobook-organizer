@@ -213,7 +213,7 @@ func TestRunBulkMetadataFetchForBookIDs_CountersExactUnderConcurrency(t *testing
 	srv := &Server{store: store.MockStore, metadataFetchService: metafetch.NewService(store)}
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		context.Background(), "op-counters", ids,
+		withResultRun(context.Background(), "op-counters", store), "op-counters", ids,
 		operations.BulkMetadataFetchParams{}, store, fastpathNoopProgress{},
 	)
 	if err != nil {
@@ -247,7 +247,7 @@ func TestRunBulkMetadataFetchForBookIDs_ResumeSkipExact(t *testing.T) {
 	srv := &Server{store: store.MockStore, metadataFetchService: metafetch.NewService(store)}
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		context.Background(), "op-resume", ids,
+		withResultRun(context.Background(), "op-resume", store), "op-resume", ids,
 		operations.BulkMetadataFetchParams{}, store, fastpathNoopProgress{},
 	)
 	if err != nil {
@@ -284,7 +284,7 @@ func TestRunBulkMetadataFetchForBookIDs_CtxCanceledReturnsErr(t *testing.T) {
 	cancel()
 
 	_, err := srv.runBulkMetadataFetchForBookIDs(
-		ctx, "op-cancel", ids,
+		withResultRun(ctx, "op-cancel", store), "op-cancel", ids,
 		operations.BulkMetadataFetchParams{}, store, fastpathNoopProgress{},
 	)
 	if !errors.Is(err, context.Canceled) {

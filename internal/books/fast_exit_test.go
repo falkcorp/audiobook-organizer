@@ -25,9 +25,8 @@ func TestFastExitModule_PrintsTheFlipLevel(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &levels); err != nil {
 		t.Fatalf("output %q: %v", out.String(), err)
 	}
-	// The integrations flip is on (F7-09), so books' level is the integrations
-	// level.
-	if levels[string(ID)] != flipshape.BooksIntegrationsLevel {
-		t.Errorf("printed %s level %d, want the integrations level %d (output %s)", ID, levels[string(ID)], flipshape.BooksIntegrationsLevel, out.String())
+	// The side-records level (18i) is the top books level.
+	if levels[string(ID)] != flipshape.BooksSideRecordsLevel {
+		t.Errorf("printed %s level %d, want the side-records level %d (output %s)", ID, levels[string(ID)], flipshape.BooksSideRecordsLevel, out.String())
 	}
 }

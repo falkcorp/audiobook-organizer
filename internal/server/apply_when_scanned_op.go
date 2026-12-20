@@ -338,7 +338,7 @@ type opResultApplyOutcome struct {
 // same siblings. A book the index cannot read is recorded with what is still
 // known; only a cancelled ctx fails.
 func (s *Server) loadOpResultApplyInputs(ctx context.Context, opID string) (map[string]database.OperationResult, *applygate.ClaimIndex, error) {
-	results, err := metabatch.ReviewedResults(ctx, s.coreTaskClient(), s.Ops(), opID)
+	results, err := metabatch.ReviewedResults(ctx, s.runRowsClient(), s.Ops(), opID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("load operation results: %w", err)
 	}
