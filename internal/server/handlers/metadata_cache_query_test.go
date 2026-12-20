@@ -1968,3 +1968,23 @@ func TestReviewList_ClientGone(t *testing.T) {
 	reviewReadError(c, "snapshot expired", context.DeadlineExceeded)
 	require.Equal(t, 500, w.Code)
 }
+
+// TestReviewQuery_SeveralBooksLeftOut: a pending book whose files are several
+// whole books is not in the list under any filter, is counted in the facet,
+// and does not group with (and so hide) the real book sharing its candidate.
+func TestReviewQuery_SeveralBooksLeftOut(t *testing.T) {
+	shelf := liveRuntimeRow("shelf", 99600, false, nil)
+	real := liveRuntimeRow("real", 33700, false, nil)
+	real.Candidate.ASIN = shelf.Candidate.ASIN // both matched to book 1
+	base := baseFromSnapshot(t, snapshotFromCases(t, []queryCaseRow{shelf, real}))
+	for i := range base.rows.reviewable {
+		if r := &base.rows.reviewable[i]; r.row.sum.BookID == "shelf" {
+			r.row.files.Runtime.SeparateBooks = 3
+		}
+	}
+	for _, params := range []map[string]string{{}, {"hide_multi_book": "true"}} {
+		l := mustEvaluate(t, base, mustReviewQuery(t, params))
+		require.Equal(t, []string{"real"}, listIDs(l), "params %v", params)
+		require.Equal(t, 1, l.severalBooksHidden)
+	}
+}
