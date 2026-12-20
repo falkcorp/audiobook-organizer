@@ -84,6 +84,11 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 	if src.config != nil {
 		acc := src.config
 		undo = append(undo, libroot.InstallProtectedPaths(func() []string { return protectedPaths(acc) }))
+		// A retired iTunes path outside the protected paths is a warning,
+		// not a boot failure (config.ITunesGuardPathWarnings).
+		for _, w := range config.Get().ITunesGuardPathWarnings() {
+			bootLog.Warn("config: %s", w)
+		}
 	}
 	if reg := src.registry; reg != nil {
 		undo = append(undo, deluge.InstallWebURL(func() string { return instanceURL(reg, integrations.KindDownload, "deluge") }))

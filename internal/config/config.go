@@ -2079,23 +2079,35 @@ func (c *Config) Problems() []string {
 	return c.Normalized().problemsNormalized()
 }
 
+// ITunesGuardPathWarnings names each retired iTunes path (itunes.media_root,
+// the folder of itunes.library_read_path) that core.library.protected_paths
+// does not cover, once the library has installed its protected paths. It is a
+// warning, never a config problem: the keys are retired and feed only the
+// filesystem guards, which protect these paths whether or not they are listed,
+// and a leftover key in local.conf must never stop startup (prod, 2026-12-20:
+// 2c66af1 failed to boot on it and rolled back).
+func (c *Config) ITunesGuardPathWarnings() []string {
+	protected, ok := libroot.ProtectedPaths()
+	if c == nil || !ok {
+		return nil
+	}
+	var out []string
+	if file := c.ITunes.LibraryReadPath; file != "" {
+		dir := filepath.Dir(strings.ReplaceAll(file, `\`, "/"))
+		if !pathCoveredByProtected(dir, protected) {
+			out = append(out, fmt.Sprintf("itunes.library_read_path folder %q is not covered by core.library.protected_paths", dir))
+		}
+	}
+	if root := c.ITunes.MediaRoot; !pathCoveredByProtected(root, protected) {
+		out = append(out, fmt.Sprintf("itunes.media_root %q is not covered by core.library.protected_paths", root))
+	}
+	return out
+}
+
 // problemsNormalized is Problems' checks on a config Normalize has already
 // run on. It reads c and never writes it.
 func (c *Config) problemsNormalized() []string {
 	var errs []string
-
-	// Boot validates once before the library installs its protected paths.
-	if protected, ok := libroot.ProtectedPaths(); ok {
-		if file := c.ITunes.LibraryReadPath; file != "" {
-			dir := filepath.Dir(strings.ReplaceAll(file, `\`, "/"))
-			if !pathCoveredByProtected(dir, protected) {
-				errs = append(errs, fmt.Sprintf("itunes.library_read_path folder %q is not covered by core.library.protected_paths", dir))
-			}
-		}
-		if root := c.ITunes.MediaRoot; !pathCoveredByProtected(root, protected) {
-			errs = append(errs, fmt.Sprintf("itunes.media_root %q is not covered by core.library.protected_paths", root))
-		}
-	}
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
