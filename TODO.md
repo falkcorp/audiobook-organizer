@@ -139,7 +139,7 @@ into one of the curated sections below, is a normal direct edit.
       `release-channels/<channel>.json` and takes the asset name and sha256 from it. Edit 05-updater
       5U.12/5U.13 and the config table. After the F8-04b flip.
 
-- [ ] **TODO-R3-HEALTH-ALIAS** Remove the deprecated `/api/health` and
+- [x] **TODO-R3-HEALTH-ALIAS** Remove the deprecated `/api/health` and
       `/api/v1/health` aliases of `/health` in R3, once the logs show no
       callers. F8-04a (#5294) kept them as aliases (same answer as `/health`,
       Basic-exempt, no redirect) and each logs `deprecated health path called`

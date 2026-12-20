@@ -149,7 +149,6 @@ func TestABSRedirectExclusion_LeavesABSPathsAlone(t *testing.T) {
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/") &&
 			!strings.HasPrefix(path, "/api/v1/") &&
-			!healthAliasPath(path) &&
 			!strings.HasPrefix(path, "/api/metrics") &&
 			!absReservedPath(path) {
 			c.Redirect(http.StatusMovedPermanently, strings.Replace(path, "/api/", "/api/v1/", 1))

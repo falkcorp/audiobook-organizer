@@ -49,8 +49,8 @@ func TestBasicGate_ParityWithHEAD(t *testing.T) {
 		"/api/v1/audiobooks",    // a gated API route
 		"/library/riddler",      // the SPA shell
 		"/health",               // exempt: health
-		"/api/health",           // exempt: deprecated health alias
-		"/api/v1/health",        // exempt: deprecated health alias
+		"/api/health",           // gated: the removed /health alias
+		"/api/v1/health",        // gated: the removed /health alias
 		"/assets/cowl.js",       // exempt: asset prefix
 		"/favicon.ico",          // exempt: asset
 		"/api/v1/riddler.js",    // exempt: asset suffix on an unrouted path
@@ -193,7 +193,7 @@ func TestBasicGate_EveryRouteIsGatedOrExempt(t *testing.T) {
 				check(method, path, probe || ui.BasicExemptAssets(path) && ri.Kind == httpapi.RouteKindSPA, "router")
 			}
 			assert.Greater(t, gated, 150, "too few gated routes; the walk is broken")
-			assert.GreaterOrEqual(t, exempt, 3, "too few exempt routes (/health and its two aliases with ABS off); the walk is broken")
+			assert.GreaterOrEqual(t, exempt, 1, "too few exempt routes (/health with ABS off); the walk is broken")
 		})
 	}
 }
