@@ -150,8 +150,10 @@ const displayTags = (tags?: string[]): string[] =>
 const DEFAULT_SINCE_HOURS = 24;
 // How long the typed search must rest before the address bar follows it.
 const URL_SEARCH_SETTLE_MS = 400;
-// Daily digests are one row per UTC day, so 400 covers more than a year.
-const DIGEST_LIMIT = 400;
+// Daily digests are one row per UTC day, listed a month at a time. Asking for
+// all of them (400) made the server judge every operation of every day on each
+// load and poll, past the client's 15s timeout (2026-12-20).
+const DIGEST_PAGE = 30;
 
 /** Format a Date as the `YYYY-MM-DDTHH:mm` local string a datetime-local input wants. */
 const toDateTimeLocal = (d: Date): string => {
@@ -339,8 +341,11 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
   // Daily digests. Fetched separately from the paged feed because they are
   // one row per UTC day stamped at 00:00, so the default 24h "Since" window
   // hid every digest but today's. They ignore "Since" (but honour "Until"),
-  // are never paged, and never count toward `total`.
+  // load DIGEST_PAGE days at a time ("Load older days"), and never count
+  // toward `total`.
   const [digests, setDigests] = useState<ActivityEntry[]>([]);
+  const [digestsHasMore, setDigestsHasMore] = useState(false);
+  const [digestsLoadingMore, setDigestsLoadingMore] = useState(false);
   const [digestsLoading, setDigestsLoading] = useState(false);
   const [digestsError, setDigestsError] = useState<string | null>(null);
 
@@ -397,6 +402,9 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
   const digestsInFlightRef = useRef(false);
   const digestsAbortRef = useRef<AbortController | null>(null);
   const digestsSeqRef = useRef(0);
+  // How many digest days are on screen: a silent poll refreshes that many, a
+  // foreground load (new filters) starts again from one page.
+  const digestsWantRef = useRef(DIGEST_PAGE);
 
   // Cancel anything outstanding on unmount — otherwise navigating away leaves
   // the server finishing a query nobody will ever read.
@@ -729,6 +737,8 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
         digestsInFlightRef.current = false;
         ++digestsSeqRef.current;
         setDigests([]);
+        setDigestsHasMore(false);
+        setDigestsLoadingMore(false);
         setDigestsError(null);
         setDigestsLoading(false);
         return;
@@ -744,12 +754,17 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
       const seq = ++digestsSeqRef.current;
       const isCurrent = () => seq === digestsSeqRef.current;
 
-      if (!silent) setDigestsLoading(true);
+      if (!silent) {
+        digestsWantRef.current = DIGEST_PAGE;
+        setDigestsLoading(true);
+        setDigestsLoadingMore(false);
+      }
+      const limit = digestsWantRef.current;
       try {
         const result = await activity.fetch(
           {
             tier: 'digest',
-            limit: DIGEST_LIMIT,
+            limit,
             until: toRFC3339(untilFilter),
             search: search.trim() || undefined,
             tags: tagFilter.length > 0 ? tagFilter.join(',') : undefined,
@@ -761,6 +776,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
           b.timestamp.localeCompare(a.timestamp)
         );
         setDigests(rows);
+        setDigestsHasMore((result.total ?? 0) > rows.length);
         setDigestsError(null);
       } catch (err) {
         if (isAbortError(err) || !isCurrent()) return;
@@ -783,6 +799,52 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
   useEffect(() => {
     loadDigests();
   }, [loadDigests]);
+
+  // The next DIGEST_PAGE older days, appended. Takes the same in-flight slot
+  // as loadDigests so a poll neither stacks on it nor lands over it.
+  const loadOlderDigests = useCallback(async () => {
+    if (!showDigests || digestsInFlightRef.current) return;
+    const controller = new AbortController();
+    digestsAbortRef.current = controller;
+    digestsInFlightRef.current = true;
+    const seq = ++digestsSeqRef.current;
+    const isCurrent = () => seq === digestsSeqRef.current;
+    const offset = digests.length;
+    setDigestsLoadingMore(true);
+    try {
+      const result = await activity.fetch(
+        {
+          tier: 'digest',
+          limit: DIGEST_PAGE,
+          offset,
+          until: toRFC3339(untilFilter),
+          search: search.trim() || undefined,
+          tags: tagFilter.length > 0 ? tagFilter.join(',') : undefined,
+        },
+        { signal: controller.signal }
+      );
+      if (!isCurrent()) return;
+      const older = result.entries || [];
+      const seen = new Set(digests.map((d) => String(d.id)));
+      const rows = [...digests, ...older.filter((d) => !seen.has(String(d.id)))].sort((a, b) =>
+        b.timestamp.localeCompare(a.timestamp)
+      );
+      digestsWantRef.current = Math.max(DIGEST_PAGE, rows.length);
+      setDigests(rows);
+      setDigestsHasMore((result.total ?? 0) > offset + older.length);
+      setDigestsError(null);
+    } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
+      console.error('Failed to load older digests', err);
+      setDigestsError(describeError(err));
+    } finally {
+      if (isCurrent()) {
+        digestsInFlightRef.current = false;
+        digestsAbortRef.current = null;
+        setDigestsLoadingMore(false);
+      }
+    }
+  }, [activity, showDigests, digests, untilFilter, search, tagFilter]);
 
   // Initial load + polling for active ops (3s when Activity page is mounted or
   // bell is open). The interval was unconditional before — toggling
@@ -3394,8 +3456,9 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
       </Paper>
 
       {/* Daily digests — outside the paged feed. They ignore the "Since"
-          window (one row per UTC day), so every digest is listed, newest
-          first. Paging above applies to the raw feed only. */}
+          window (one row per UTC day), so they are listed newest first,
+          DIGEST_PAGE days at a time. Paging above applies to the raw feed
+          only. */}
       {showDigests && (
         <Paper sx={{ mt: 2 }} data-testid="activity-digests">
           <Typography variant="subtitle2" sx={{ px: 2, pt: 1.5, pb: 1 }}>
@@ -3433,6 +3496,18 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   <TableBody>{digests.map((entry) => renderEntryRow(entry))}</TableBody>
                 </Table>
               </TableContainer>
+              {digestsHasMore && (
+                <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}>
+                  <Button
+                    size="small"
+                    onClick={() => loadOlderDigests()}
+                    disabled={digestsLoadingMore}
+                    data-testid="activity-digests-load-older"
+                  >
+                    {digestsLoadingMore ? 'Loading…' : `Load ${DIGEST_PAGE} older days`}
+                  </Button>
+                </Box>
+              )}
             </>
           )}
         </Paper>
