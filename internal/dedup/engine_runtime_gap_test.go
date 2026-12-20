@@ -239,3 +239,23 @@ func TestDrainStale_FragmentAndLooseDurationTitle(t *testing.T) {
 		t.Fatalf("want the track pair (fragment) and Darkwar/Demonwar drained, Foundation kept; got wouldPurge %d reasons %v", res.WouldPurge, res.ReasonCounts)
 	}
 }
+
+// A book holding one whole-book file twice under two names is measured once,
+// so it neither reads as 2x its twin nor trips the runtime-gap gate.
+func TestRuntimeAndRows_WholeFileTwinsCountedOnce(t *testing.T) {
+	engine, mock, _ := setupTestEngine(t)
+	dir := "/lib/Rachel Spangler/The Long Way Home"
+	mock.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
+		return []database.BookFile{
+			{ID: "a", BookID: "A", FilePath: dir + "/Darlington Romances 1 - The Long Way Home.mp3", FileHash: "h1", FileSize: 217133125, Duration: database.Secs(27130), TrackNumber: 1},
+			{ID: "b", BookID: "A", FilePath: dir + "/The Long Way Home - 01 - 01.mp3", FileHash: "h2", FileSize: 217133125, Duration: database.Secs(27130), TrackNumber: 1},
+		}, nil
+	}
+	book := primaryBook("A", "The Long Way Home")
+	book.FilePath = dir
+	rt, rows, ok := runtimeAndRows(engine.bookStore, newBookRuntimeMemo(), book)
+	sec, known := rt.KnownSeconds()
+	if !ok || !known || sec != 27130 || rows != 1 {
+		t.Fatalf("want 27130 s over 1 counted row, got %d s (known %v) over %d rows", sec, known, rows)
+	}
+}

@@ -44,9 +44,12 @@ func TestIsBookFileCopy_CopySuffixAndUnknownDuration(t *testing.T) {
 		{"one duration unknown, different folders: no evidence",
 			BookFile{FilePath: "/lib/A/B/01.m4a", FileSize: 5000, Duration: Secs(3600)},
 			BookFile{FilePath: "/srv/old/B/01.m4a", FileSize: 5000}, false},
+		// Under an hour, so only the name rule is under test (an hour-plus
+		// same-folder, same-size, same-length pair is a whole-file twin
+		// whatever its names).
 		{"_copy with no number is a different name",
-			BookFile{FilePath: "/lib/A/B/01.m4a", FileSize: 5000, Duration: Secs(3600)},
-			BookFile{FilePath: "/lib/A/B/01_copy.m4a", FileSize: 5000, Duration: Secs(3600)}, false},
+			BookFile{FilePath: "/lib/A/B/01.m4a", FileSize: 5000, Duration: Secs(1800)},
+			BookFile{FilePath: "/lib/A/B/01_copy.m4a", FileSize: 5000, Duration: Secs(1800)}, false},
 		// <Book>/<Book> - N/<same name>: the shared name is the layout.
 		{"chapter folders: same name and size, both unmeasured",
 			BookFile{FilePath: "/lib/A/Steamforged Sorcery/Steamforged Sorcery - 03/32.m4b", FileSize: 9000},
@@ -226,6 +229,37 @@ func TestSplitOwnFolderFiles_Copies(t *testing.T) {
 				{ID: "y", FilePath: "/srv/old/Y/01.mp3", FileSize: 1000, Duration: Secs(100)},
 			},
 			copies: []string{"xc"},
+		},
+		{
+			// The Long Way Home (2026-12-20): one whole-book mp3 kept twice in
+			// one folder under two names, retagged (different hashes), same
+			// size and runtime, both tagged track 1. Counted once.
+			name:     "Long Way Home: same-folder whole-book twins under two names",
+			bookPath: "/lib/Rachel Spangler/The Long Way Home",
+			rows: []BookFile{
+				{ID: "a", FilePath: "/lib/Rachel Spangler/The Long Way Home/Darlington Romances 1 - The Long Way Home.mp3", FileHash: "h1", FileSize: 217133125, Duration: Secs(27130), TrackNumber: 1},
+				{ID: "b", FilePath: "/lib/Rachel Spangler/The Long Way Home/The Long Way Home - 01 - 01.mp3", FileHash: "h2", FileSize: 217133125, Duration: Secs(27130), TrackNumber: 1},
+			},
+			copies: []string{"b"},
+		},
+		{
+			// Equal-size, equal-length hour-plus parts of a numbered split stay
+			// two parts: their track numbers differ.
+			name:     "numbered equal parts are not twins",
+			bookPath: "/lib/A/Split",
+			rows: []BookFile{
+				{ID: "p1", FilePath: "/lib/A/Split/Part 1.mp3", FileHash: "x1", FileSize: 100000, Duration: Secs(7200), TrackNumber: 1},
+				{ID: "p2", FilePath: "/lib/A/Split/Part 2.mp3", FileHash: "x2", FileSize: 100000, Duration: Secs(7200), TrackNumber: 2},
+			},
+		},
+		{
+			// Short equal chapters are never read as twins.
+			name:     "short equal chapters stay counted",
+			bookPath: "/lib/A/Short",
+			rows: []BookFile{
+				{ID: "s1", FilePath: "/lib/A/Short/a.mp3", FileHash: "y1", FileSize: 9000, Duration: Secs(600)},
+				{ID: "s2", FilePath: "/lib/A/Short/b.mp3", FileHash: "y2", FileSize: 9000, Duration: Secs(600)},
+			},
 		},
 		{
 			// CHAPTER-SUBFOLDER-NN-ROWS' layout: every chapter file has the

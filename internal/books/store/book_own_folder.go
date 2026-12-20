@@ -224,6 +224,16 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 	}
 	byHash := map[string][]int{}
 	byName := map[nameSize][]int{}
+	// byDirSize buckets the whole-file twin case of IsBookFileCopy, which
+	// shares no name: same directory, same size, hour-plus measured duration.
+	byDirSize := map[nameSize][]int{}
+	dirSizeKey := func(f BookFile) (nameSize, bool) {
+		sec, known := f.DurationSec()
+		if f.FileSize <= 0 || f.FilePath == "" || !known || sec < wholeFileCopyMinSec {
+			return nameSize{}, false
+		}
+		return nameSize{filepath.Dir(f.FilePath), f.FileSize}, true
+	}
 	copyOfKept := func(f BookFile, kept []int) bool {
 		for _, j := range kept {
 			if !crossDir && filepath.Dir(f.FilePath) != filepath.Dir(files[j].FilePath) {
@@ -245,6 +255,10 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		for n := 0; !matched && n < len(names); n++ {
 			matched = copyOfKept(f, byName[nameSize{names[n], f.FileSize}])
 		}
+		dk, hasDK := dirSizeKey(f)
+		if !matched && hasDK {
+			matched = copyOfKept(f, byDirSize[dk])
+		}
 		if matched {
 			isCopy[i] = true
 			continue
@@ -255,6 +269,9 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		for _, n := range names {
 			k := nameSize{n, f.FileSize}
 			byName[k] = append(byName[k], i)
+		}
+		if hasDK {
+			byDirSize[dk] = append(byDirSize[dk], i)
 		}
 	}
 	return isCopy
@@ -349,6 +366,17 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // chapter folders of one book folder (internal/chaptershape): that layout
 // gives every chapter the same file name (`The Shining - 3/58.MP3`), so there
 // the shared name is the layout, not a copy. A shared hash still counts.
+//
+// A third case needs no shared name (wholeFileTwins): two rows in one
+// directory with the same known size and the same measured duration of at
+// least wholeFileCopyMinSec, whose track numbers do not differ. That is one
+// whole-book file kept twice under different names with retagged contents
+// (2026-12-20, "The Long Way Home": "Darlington Romances 1 - The Long Way
+// Home.mp3" beside "The Long Way Home - 01 - 01.mp3", 217,133,125 bytes and
+// 27,130 s each, both tagged track 1, different hashes); summing them showed
+// a 7h 32m book as 15h 4m and made the dedup queue call it a different
+// recording. Chapters are not hours long to the byte and second each, and a
+// numbered split carries different track numbers.
 func IsBookFileCopy(a, b BookFile) bool {
 	if a.FileHash != "" && a.FileHash == b.FileHash {
 		return !knownSizesConflict(a, b)
@@ -365,6 +393,9 @@ func IsBookFileCopy(a, b BookFile) bool {
 	if aKnown != bKnown && !sameDir {
 		return false
 	}
+	if sameDir && wholeFileTwins(a, b) {
+		return true
+	}
 	if !sameDir && chapterFolderSiblings(a.FilePath, b.FilePath) {
 		return false
 	}
@@ -374,6 +405,27 @@ func IsBookFileCopy(a, b BookFile) bool {
 		}
 	}
 	return false
+}
+
+// wholeFileCopyMinSec is the shortest measured duration at which two
+// same-directory, same-size, same-length rows are read as one file kept twice
+// rather than two parts. Matches the duration backfill's wholeBookCopyMinSec.
+const wholeFileCopyMinSec = 3600
+
+// wholeFileTwins reports whether a and b (already known to share a directory
+// and a size > 0) both carry a measured duration of at least
+// wholeFileCopyMinSec within 1 s of each other, and do not carry two
+// different track numbers.
+func wholeFileTwins(a, b BookFile) bool {
+	aSec, aKnown := a.DurationSec()
+	bSec, bKnown := b.DurationSec()
+	if !aKnown || !bKnown || aSec < wholeFileCopyMinSec || bSec < wholeFileCopyMinSec {
+		return false
+	}
+	if d := aSec - bSec; d > 1 || d < -1 {
+		return false
+	}
+	return a.TrackNumber <= 0 || b.TrackNumber <= 0 || a.TrackNumber == b.TrackNumber
 }
 
 // knownSizesConflict reports whether both rows carry a known size (> 0) and
