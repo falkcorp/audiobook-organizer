@@ -299,8 +299,11 @@ testdata/series_fix.json
 .mtls/
 
 # Static libraries for native taglib CGO build (built locally)
-third_party/taglib/lib/*.a
-third_party/taglib/include/*.h
+# The TagLib install copies its whole include/taglib tree here, including
+# tlist.tcc and tmap.tcc. Ignore everything but the one tracked header, or
+# the untracked .tcc files mark every pipeline build vcs.modified (+dirty).
+third_party/taglib/lib/
+third_party/taglib/include/*
 !third_party/taglib/include/tag_c.h
 # Private reports with local file paths — never commit these
 docs/private/
