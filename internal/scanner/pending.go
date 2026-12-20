@@ -12,6 +12,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -71,7 +72,15 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var result error
-	for range min(3, len(b.Rows)) {
+	// Folders are the unit of parallelism: claims are unique by folder and most
+	// folders hold one book, so the per-folder pool below them is mostly idle.
+	// Three fixed workers left a 36,000-folder backlog at ~50 folders a minute
+	// on a host with far more cores; size it like every other scan pool.
+	workers := config.AppConfig.ConcurrentScans
+	if workers < 1 {
+		workers = 4
+	}
+	for range min(workers, len(b.Rows)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

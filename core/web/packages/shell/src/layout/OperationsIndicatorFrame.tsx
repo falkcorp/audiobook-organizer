@@ -341,7 +341,12 @@ export function OperationsIndicatorFrame({
   // fall, usually at the bottom of the popover where nobody saw it. The Activity
   // page already sorts its own history sections by finishedAt; this is the bell
   // catching up to it, through the same groupTimestamp both folds use.
-  const rows = groupedOperations.filter((op) => !op.parent_id).sort(byNewestFirst);
+  // Only a group's members are hidden: their parent_id names a synthetic group
+  // row in this same list. A run whose parent_id is a REAL run (a continuation
+  // batch started by the batch before it) stays a top-level row, or a chained
+  // job's running batch disappears from the list while the badge counts it.
+  const groupIds = new Set(groupedOperations.filter((op) => op.group).map((op) => op.id));
+  const rows = groupedOperations.filter((op) => !op.parent_id || !groupIds.has(op.parent_id)).sort(byNewestFirst);
   const inProgress = rows.filter((op) => !status.isTerminal(op.status));
   const queued = inProgress.filter((op) => status.isQueued(op.status));
   const running = inProgress.filter((op) => !status.isQueued(op.status));
