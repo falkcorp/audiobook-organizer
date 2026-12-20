@@ -1917,6 +1917,12 @@ func (de *Engine) checkExactTitle(ctx context.Context, book *database.Book, auth
 		if titlesDifferOnlyInDigits(normTitle, otherNormTitle) {
 			continue
 		}
+		// Different track/part/volume numbers on both sides ("008-139 ..."
+		// vs "128-139 ...") are different fragments or volumes, whatever
+		// else the titles share (whole_book_guards.go).
+		if titleNumbersConflict(normTitle, otherNormTitle) {
+			continue
+		}
 		// Same author row on both sides (GetBooksByAuthorIDCore), so the
 		// author half of the refusal was already checked above.
 		if titleEvidenceRefusal(book.Title, other.Title, authorName, authorName) != "" {
@@ -2052,6 +2058,12 @@ func (de *Engine) checkDurationMatch(ctx context.Context, book *database.Book, a
 		if titleDist > durationLevenshteinMax {
 			continue
 		}
+		// Whole-book guards (whole_book_guards.go): numbered fragments of one
+		// set, and an edit distance that is a large share of a short title.
+		if titleNumbersConflict(bookNorm, otherNorm) ||
+			titlesDifferByWordSubstitution(bookNorm, otherNorm) {
+			continue
+		}
 
 		otherDur, otherKnown := knownRuntimeSec(de.bookStore, memo, other)
 		if !otherKnown {
@@ -2176,6 +2188,13 @@ func (de *Engine) upsertExactCandidate(ctx context.Context, a, b *database.Book,
 	if isNonPrimaryVersion(a) || isNonPrimaryVersion(b) {
 		return nil
 	}
+	// A book in the trash or already merged into another is not a book to
+	// pair: the pair can only be acted on through the book it was merged
+	// into, which its own checks reach. Before this gate a merged-away loser
+	// kept producing pending pairs (2026-12-20, "The Long Way Home").
+	if a.IsRetired() || b.IsRetired() {
+		return nil
+	}
 	if identifiersConflict(a, b) {
 		slog.Debug("dedup exact candidate dropped by identifier gate",
 			"book_a", a.ID, "book_b", b.ID, "layer", layer)
@@ -2201,6 +2220,20 @@ func (de *Engine) upsertExactCandidate(ctx context.Context, a, b *database.Book,
 		slog.Debug("dedup exact candidate dropped by part-vs-whole gate",
 			"book_a", a.ID, "book_b", b.ID, "layer", layer)
 		return nil
+	}
+	if titleOnlyRule(ev.rule) && de.fragmentPairMemo(memo, a, b) {
+		slog.Debug("dedup exact candidate dropped by fragment gate",
+			"book_a", a.ID, "book_b", b.ID, "layer", layer, "rule", ev.rule)
+		return nil
+	}
+	if runtimeGapRule(ev.rule) {
+		refuse, note := de.runtimeGapMemo(memo, a, b)
+		if refuse {
+			slog.Debug("dedup exact candidate dropped by runtime-gap gate",
+				"book_a", a.ID, "book_b", b.ID, "layer", layer, "rule", ev.rule)
+			return nil
+		}
+		ev.detail += note
 	}
 	// NOTE: an AcoustID-signature emission veto was intentionally NOT wired here.
 	// A prod dry-run (of the since-removed ReevaluateAcoustIDConflicts
@@ -2295,6 +2328,31 @@ func (de *Engine) isPartVsWholeMismatchMemo(memo *bookRuntimeMemo, a, b *databas
 		return false
 	}
 	return partVsWholeRuntime(rtA, rowsA, rtB, rowsB)
+}
+
+// fragmentPairMemo reports whether either side's canonical runtime is a
+// fragment's (fragmentRuntime).
+func (de *Engine) fragmentPairMemo(memo *bookRuntimeMemo, a, b *database.Book) bool {
+	if de.bookStore == nil {
+		return false
+	}
+	rtA, _, _ := runtimeAndRows(de.bookStore, memo, a)
+	rtB, _, _ := runtimeAndRows(de.bookStore, memo, b)
+	return fragmentRuntime(rtA) || fragmentRuntime(rtB)
+}
+
+// runtimeGapMemo is runtimeGap on a and b's canonical runtimes. A failed
+// file-row read on either side judges nothing.
+func (de *Engine) runtimeGapMemo(memo *bookRuntimeMemo, a, b *database.Book) (bool, string) {
+	if de.bookStore == nil {
+		return false, ""
+	}
+	rtA, _, okA := runtimeAndRows(de.bookStore, memo, a)
+	rtB, _, okB := runtimeAndRows(de.bookStore, memo, b)
+	if !okA || !okB {
+		return false, ""
+	}
+	return runtimeGap(rtA, rtB)
 }
 
 func hasPlausibleAudio(book *database.Book) bool {

@@ -117,6 +117,10 @@ func titleEvidenceRefusal(aTitle, bTitle, aAuthor, bAuthor string) string {
 		return fmt.Sprintf("placeholder title %q", strings.TrimSpace(bTitle))
 	case authorIsPlaceholder(aAuthor) && authorIsPlaceholder(bAuthor):
 		return fmt.Sprintf("placeholder author on both sides (%q, %q)", aAuthor, bAuthor)
+	case titleIsAuthorName(aTitle, aAuthor):
+		return fmt.Sprintf("title %q is the author's name", strings.TrimSpace(aTitle))
+	case titleIsAuthorName(bTitle, bAuthor):
+		return fmt.Sprintf("title %q is the author's name", strings.TrimSpace(bTitle))
 	}
 	return ""
 }

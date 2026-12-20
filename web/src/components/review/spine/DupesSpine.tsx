@@ -48,6 +48,7 @@ import { metadataQuality, qualityBand, recommendedKeepSide } from '../lanes/keep
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
 import { bookPath } from '../../../lib/pagePaths';
+import { pairReason } from '../evidence/pairReason';
 
 export interface DupesSpineContext {
   isSelected: (id: number) => boolean;
@@ -356,7 +357,7 @@ const CandidateRow = memo(function CandidateRow({
         {candidate.score != null && (
           <Chip label={`Score ${candidate.score.toFixed(0)}`} size="small" variant="outlined" />
         )}
-        <Chip label={candidate.layer} size="small" variant="outlined" />
+        <Chip label={pairReason(candidate)} size="small" variant="outlined" />
         {/*
           Why the pair is here, without expanding anything. `layer` above names
           the collector that FOUND it; these name the evidence that justifies

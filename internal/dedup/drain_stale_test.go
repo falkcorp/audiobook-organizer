@@ -36,6 +36,7 @@ type drainBook struct {
 	files            []database.BookFile
 	isPrimaryVersion *bool // nil = unknown/conservative (never non-primary)
 	filePath         string
+	mergedInto       *string
 }
 
 // setupDrainTest wires an Engine whose GetBookByID / GetBookFiles resolve from
@@ -61,6 +62,7 @@ func setupDrainTest(t *testing.T, books []drainBook) (*Engine, *database.Embeddi
 			ISBN13:           b.isbn13,
 			IsPrimaryVersion: b.isPrimaryVersion,
 			FilePath:         b.filePath,
+			MergedIntoBookID: b.mergedInto,
 		}, nil
 	}
 	mock.GetBookFilesFunc = func(bookID string) ([]database.BookFile, error) {

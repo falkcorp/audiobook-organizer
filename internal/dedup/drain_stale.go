@@ -82,12 +82,26 @@ const staleDrainStatus = "stale-drain"
 
 // Reason buckets — which gate first rejected a would-purge candidate.
 const (
-	drainReasonMissingBook        = "missing_book"
-	drainReasonNonPrimaryVersion  = "non_primary_version"
+	drainReasonMissingBook       = "missing_book"
+	drainReasonNonPrimaryVersion = "non_primary_version"
+	// drainReasonRetiredBook (2026-12-20): one side is in the trash or was
+	// merged into another book (Book.IsRetired), the chokepoint's twin gate.
+	drainReasonRetiredBook        = "retired_book"
 	drainReasonIdentifierConflict = "identifier_conflict"
 	drainReasonBoilerplateTitle   = "boilerplate_title"
 	drainReasonShortDuration      = "short_duration"
 	drainReasonPartVsWhole        = "part_vs_whole"
+	// drainReasonRuntimeGap (2026-12-20): an identity-only exact pair whose
+	// runtimes are more than exactRuntimeGapMax apart and not a whole
+	// multiple (runtimeGap): different recordings sharing a name.
+	drainReasonRuntimeGap = "runtime_gap"
+	// drainReasonFragment (2026-12-20): a title-only pair with a side under
+	// titleRuleMinSeconds — a chapter or track, not a whole book.
+	drainReasonFragment = "fragment"
+	// drainReasonDurationTitle (2026-12-20): a same-runtime-and-similar-title
+	// pair the tightened rule no longer emits — different numbers in the
+	// titles, or a word replaced by a different word (whole_book_guards.go).
+	drainReasonDurationTitle = "duration_title_loose"
 	// drainReasonPlaceholderTitle (2026-09-27): the pair's only evidence is a
 	// placeholder title ("Unknown Title", "read by narrator", ...) or a title
 	// shared under placeholder authors on both sides — the pairs the title
@@ -549,6 +563,8 @@ func (de *Engine) fetchDrainBook(ctx context.Context, id string) drainBookMeta {
 		ISBN13:             b.ISBN13,
 		ASIN:               b.ASIN,
 		IsPrimaryVersion:   b.IsPrimaryVersion,
+		MarkedForDeletion:  b.MarkedForDeletion, // for IsRetired
+		MergedIntoBookID:   b.MergedIntoBookID,  // for IsRetired
 		AuthorID:           b.AuthorID,
 		MetadataSourceHash: b.MetadataSourceHash,
 	}
@@ -605,6 +621,9 @@ func (de *Engine) classifyStaleCandidate(c database.DedupCandidate, a, b drainBo
 	if isNonPrimaryVersion(a.stub) || isNonPrimaryVersion(b.stub) {
 		return drainReasonNonPrimaryVersion, true
 	}
+	if a.stub.IsRetired() || b.stub.IsRetired() {
+		return drainReasonRetiredBook, true
+	}
 	if identifiersConflict(a.stub, b.stub) {
 		return drainReasonIdentifierConflict, true
 	}
@@ -620,10 +639,91 @@ func (de *Engine) classifyStaleCandidate(c database.DedupCandidate, a, b drainBo
 		partVsWholeRuntime(a.runtime, a.fileRows, b.runtime, b.fileRows) {
 		return drainReasonPartVsWhole, true
 	}
+	rules := recordedExactRules(c)
+	if a.filesOK && b.filesOK && !recordsScoringSignal(c) &&
+		(allRules(rules, titleOnlyRule) || (len(rules) == 0 && !sharesContentEvidence(a, b))) &&
+		(fragmentRuntime(a.runtime) || fragmentRuntime(b.runtime)) {
+		return drainReasonFragment, true
+	}
+	if len(rules) == 1 && rules[0] == ExactRuleDurationTitle && !recordsScoringSignal(c) {
+		na, nb := normalizeTitle(a.stub.Title), normalizeTitle(b.stub.Title)
+		if titleNumbersConflict(na, nb) || titlesDifferByWordSubstitution(na, nb) {
+			return drainReasonDurationTitle, true
+		}
+	}
+	if a.filesOK && b.filesOK && runtimeGapApplies(c, a, b) {
+		if refuse, _ := runtimeGap(a.runtime, b.runtime); refuse {
+			return drainReasonRuntimeGap, true
+		}
+	}
 	if placeholderOnlyEvidence(c, a, b) {
 		return drainReasonPlaceholderTitle, true
 	}
 	return "", false
+}
+
+// recordedExactRules is every exact rule a candidate's breakdown records (a
+// pair matched by several rules carries one signal per rule).
+func recordedExactRules(c database.DedupCandidate) []string {
+	if c.ScoreBreakdown == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range c.ScoreBreakdown.Signals {
+		if s.Kind == unified.SigExactRule {
+			out = append(out, s.Rule)
+		}
+	}
+	return out
+}
+
+// allRules reports whether rules is non-empty and every rule satisfies pred.
+func allRules(rules []string, pred func(string) bool) bool {
+	if len(rules) == 0 {
+		return false
+	}
+	for _, r := range rules {
+		if !pred(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// recordsScoringSignal reports whether the breakdown carries a scoring
+// (non-provenance) signal: evidence beyond the exact rules, which keeps the
+// pair.
+func recordsScoringSignal(c database.DedupCandidate) bool {
+	if c.ScoreBreakdown == nil {
+		return false
+	}
+	for _, s := range c.ScoreBreakdown.Signals {
+		if s.Kind != unified.SigExactRule && s.Confidence > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// runtimeGapApplies reports whether the runtime-gap gate judges candidate c:
+// it carries no scoring signal and every exact rule it records is one
+// runtimeGapRule names, or, for a row that
+// predates provenance, the books share no file hash (the one content rule
+// the gate exempts besides an organize collision, which always recorded its
+// rule).
+func runtimeGapApplies(c database.DedupCandidate, a, b drainBookMeta) bool {
+	if recordsScoringSignal(c) {
+		return false
+	}
+	if rules := recordedExactRules(c); len(rules) > 0 {
+		return allRules(rules, runtimeGapRule)
+	}
+	for h := range a.hashes {
+		if _, ok := b.hashes[h]; ok {
+			return false
+		}
+	}
+	return true
 }
 
 // placeholderOnlyEvidence reports whether a pending exact pair rests on

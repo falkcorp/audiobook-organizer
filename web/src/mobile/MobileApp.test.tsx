@@ -262,4 +262,30 @@ describe('MobileApp', () => {
     expect(await screen.findByText('Metadata to apply')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
+
+  it('names the rule behind an exact pair and warns when runtimes differ', async () => {
+    const pair = {
+      id: 7,
+      entity_type: 'book',
+      entity_a_id: 'A1',
+      entity_b_id: 'B1',
+      layer: 'exact',
+      similarity: 1,
+      status: 'pending',
+      created_at: '',
+      updated_at: '',
+      score_breakdown: {
+        score: 0,
+        signals: [{ kind: 'exact_rule', rule: 'title_author', confidence: 0, raw: 0 }],
+      },
+      book_a: { id: 'A1', title: 'The Long Way Home', duration: 54260, file_path: '/a' },
+      book_b: { id: 'B1', title: 'The Long Way Home', duration: 27130, file_path: '/b' },
+    } as unknown as DedupCandidate;
+    vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [pair], total: 1 });
+    renderAt(`${MOBILE_BASE}/dupes`);
+    expect(await screen.findByText('Same author and title')).toBeInTheDocument();
+    expect(screen.queryByText('100%')).not.toBeInTheDocument();
+    expect(screen.queryByText('exact')).not.toBeInTheDocument();
+    expect(screen.getByText(/One is 2x the other/)).toBeInTheDocument();
+  });
 });
