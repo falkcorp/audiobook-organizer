@@ -7003,7 +7003,10 @@ export async function getDedupStats(): Promise<{ stats: DedupStats[] }> {
 // linkDedupCandidate links the candidate's two books into a version group.
 // Renamed from mergeDedupCandidate (naming-audit class "merge vs link
 // verbs", docs/audits/2026-09-25-interface-naming-consistency.md class 2).
-export async function linkDedupCandidate(id: number, keepId?: string): Promise<void> {
+export async function linkDedupCandidate(
+  id: number,
+  keepId?: string
+): Promise<MergeJobStart | null> {
   // When keepId is provided, the backend uses it as the link primary
   // (which book is kept). When omitted, the backend falls back to
   // auto-select by format/bitrate/size. keepId must match the candidate's
@@ -7016,10 +7019,94 @@ export async function linkDedupCandidate(id: number, keepId?: string): Promise<v
   const response = await apiFetch(`${API_BASE}/dedup/candidates/${id}/link`, init);
   // 409 = candidate was already linked/stale — the backend already marked it
   // merged and fired the event. Treat as success so the UI drops the row.
-  if (response.status === 409) return;
+  if (response.status === 409) return null;
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to link dedup candidate');
   }
+  return mergeJobStartOf(response);
+}
+
+/**
+ * What a merge route answers once the merge runs as a books.dedup.candidate-merge
+ * run: 202 with the run id. Follow it with awaitMergeJob.
+ */
+export interface MergeJobStart {
+  operation_id: string;
+  scope: string;
+}
+
+/** The merge run's Result (deduphandler.MergeJobResult). */
+export interface MergeJobResult {
+  scope: string;
+  requested: number;
+  merged: number;
+  already_merged: number;
+  refused: number;
+  failed: number;
+  failures?: Array<{ candidate_id?: number; reason: string }>;
+  merged_away_book_ids?: string[];
+  candidates_updated?: number;
+  caches_cleared: boolean;
+  verify: {
+    checked: number;
+    gone: number;
+    still_live?: string[];
+    stale_pairs_closed: number;
+    error?: string;
+  };
+}
+
+/** A merge run's end: its status, its error and its Result when it stored one. */
+export interface MergeJobEnd {
+  operationId: string;
+  status: string;
+  errorMessage?: string | null;
+  result: MergeJobResult | null;
+}
+
+/** The run id of a 202 merge answer, or null for an in-request (200) answer. */
+async function mergeJobStartOf(response: Response): Promise<MergeJobStart | null> {
+  if (response.status !== 202) return null;
+  const body = await response.json();
+  const data = body?.data ?? body;
+  const id = data?.operation_id ?? data?.id;
+  return typeof id === 'string' && id !== '' ? { operation_id: id, scope: data.scope ?? '' } : null;
+}
+
+/** Follows a merge run to its end and reads its Result. */
+export async function awaitMergeJob(
+  operationId: string,
+  onProgress?: (op: OperationV2) => void,
+  opts?: { signal?: AbortSignal }
+): Promise<MergeJobEnd> {
+  const done = await pollOperationV2(operationId, onProgress, 1000, { signal: opts?.signal });
+  let result: MergeJobResult | null = null;
+  try {
+    const { result_data } = await getOperationResult(operationId);
+    if (result_data && typeof result_data === 'object') result = result_data as MergeJobResult;
+  } catch (e) {
+    console.warn('Could not read the merge run result', e);
+  }
+  return { operationId, status: done.status, errorMessage: done.error_message, result };
+}
+
+/**
+ * Merge the listed pairs (the lane's "Merge selected") in ONE run, one pair
+ * after another server-side.
+ */
+export async function linkDedupCandidates(ids: number[]): Promise<MergeJobStart | MergeJobResult> {
+  const response = await apiFetch(`${API_BASE}/dedup/candidates/link-selected`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ candidate_ids: ids }),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to merge the selected pairs');
+  }
+  const start = await mergeJobStartOf(response.clone());
+  if (start) return start;
+  const body = await response.json();
+  return body.data as MergeJobResult;
 }
 
 // rejectDedupCandidate marks a candidate pair as not-duplicates. Renamed
@@ -7064,7 +7151,7 @@ export interface BulkMergeDedupResult {
 // sides.
 export async function bulkLinkDedupCandidates(
   filter: BulkDedupCandidateFilter
-): Promise<BulkMergeDedupResult> {
+): Promise<BulkMergeDedupResult | MergeJobStart> {
   const response = await apiFetch(`${API_BASE}/dedup/candidates/bulk-link`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -7073,6 +7160,8 @@ export async function bulkLinkDedupCandidates(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to bulk-link dedup candidates');
   }
+  const start = await mergeJobStartOf(response.clone());
+  if (start) return start;
   const responseData = await response.json();
   return responseData.data;
 }
@@ -7210,7 +7299,7 @@ export interface ClusterMergeResult {
 export async function linkDedupCluster(
   bookIds: string[],
   primaryBookId?: string
-): Promise<ClusterMergeResult> {
+): Promise<ClusterMergeResult | MergeJobStart> {
   const body: Record<string, unknown> = { book_ids: bookIds };
   if (primaryBookId) {
     body.primary_book_id = primaryBookId;
@@ -7223,6 +7312,8 @@ export async function linkDedupCluster(
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to link dedup cluster');
   }
+  const start = await mergeJobStartOf(response.clone());
+  if (start) return start;
   const responseData = await response.json();
   return responseData.data;
 }

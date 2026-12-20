@@ -683,6 +683,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/dedup/candidates/book-pair-counts", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/bulk-count", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/bulk-link", pAtom("library.edit_metadata"), fRated},
+		{http.MethodPost, "/api/v1/dedup/candidates/link-selected", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/bulk-reject", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/dedup/candidates/bulk-reject/revert", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/dedup/candidates/export", pAtom("library.view"), fRated},

@@ -36,6 +36,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.dedup.build-isbn-index",
 	"books.dedup.calibrate-composite",
 	"books.dedup.calibrate-embedding-thresholds",
+	"books.dedup.candidate-merge",
 	"books.dedup.check-book",
 	"books.dedup.cleanup-orphan-author-embeddings",
 	"books.dedup.cleanup-orphan-embeddings",

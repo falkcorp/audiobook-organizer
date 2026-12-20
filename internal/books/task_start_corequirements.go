@@ -127,6 +127,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.dedup.build-isbn-index", Need: floorScan},
 	{Kind: "books.dedup.calibrate-composite", Need: floorScan},
 	{Kind: "books.dedup.calibrate-embedding-thresholds", Need: floorScan},
+	{Kind: "books.dedup.candidate-merge", None: reasonNoHEADStart},
 	{Kind: "books.dedup.check-book", Need: floorScan},
 	{Kind: "books.dedup.cleanup-orphan-author-embeddings", Need: floorScan},
 	{Kind: "books.dedup.cleanup-orphan-embeddings", Need: floorScan},

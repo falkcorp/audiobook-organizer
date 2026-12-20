@@ -25,7 +25,14 @@ function renderAt(path: string) {
 }
 
 const op = (o: Partial<OperationV2>): OperationV2 =>
-  ({ id: 'x', def_id: 'd', display_name: 'D', status: 'completed', queued_at: '2026-12-06T00:00:00Z', ...o }) as OperationV2;
+  ({
+    id: 'x',
+    def_id: 'd',
+    display_name: 'D',
+    status: 'completed',
+    queued_at: '2026-12-06T00:00:00Z',
+    ...o,
+  }) as OperationV2;
 
 describe('mobile paths', () => {
   it('recognises the mobile base and only the mobile base', () => {
@@ -59,7 +66,12 @@ describe('sortOps', () => {
 describe('MobileApp', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(api.getReviewCount).mockResolvedValue({ count: 7, by_kind: {}, applying: 0, needs_attention: 2 });
+    vi.mocked(api.getReviewCount).mockResolvedValue({
+      count: 7,
+      by_kind: {},
+      applying: 0,
+      needs_attention: 2,
+    });
     vi.mocked(api.getDedupStats).mockResolvedValue({
       stats: [
         { entity_type: 'book', layer: 'exact', status: 'pending', count: 3 },
@@ -91,7 +103,13 @@ describe('MobileApp', () => {
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-02T00:00:00Z',
     };
-    vi.mocked(api.getReviewItems).mockResolvedValue({ items: [item], count: 1, limit: 25, offset: 0, total: 1 });
+    vi.mocked(api.getReviewItems).mockResolvedValue({
+      items: [item],
+      count: 1,
+      limit: 25,
+      offset: 0,
+      total: 1,
+    });
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
     renderAt(`${MOBILE_BASE}/review`);
     expect(await screen.findByText('Two discs of one book')).toBeInTheDocument();
@@ -116,7 +134,7 @@ describe('MobileApp', () => {
       book_b: { id: 'B1', title: 'Book B', file_path: '/b' },
     } as DedupCandidate;
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [pair], total: 1 });
-    vi.mocked(api.linkDedupCandidate).mockResolvedValue();
+    vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
     renderAt(`${MOBILE_BASE}/dupes`);
     await userEvent.click(await screen.findByRole('button', { name: 'Keep B' }));
     expect(api.linkDedupCandidate).not.toHaveBeenCalled();

@@ -49,6 +49,8 @@ func (s *Server) wireDedupRoutes(
 	protected.POST("/dedup/candidates/:id/link", s.perm(auth.PermLibraryEditMetadata), dedupH.LinkDedupCandidate)
 	protected.POST("/dedup/candidates/:id/reject", s.perm(auth.PermLibraryEditMetadata), dedupH.RejectDedupCandidate)
 	protected.POST("/dedup/candidates/bulk-link", s.perm(auth.PermLibraryEditMetadata), dedupH.BulkLinkDedupCandidates)
+	// The lane's "Merge selected": the listed pairs in one books.dedup.candidate-merge run.
+	protected.POST("/dedup/candidates/link-selected", s.perm(auth.PermLibraryEditMetadata), dedupH.LinkSelectedDedupCandidates)
 	// Filter-scoped reject for the review UI's cross-page selection; same filter body as bulk-link.
 	protected.POST("/dedup/candidates/bulk-reject", s.perm(auth.PermLibraryEditMetadata), dedupH.BulkRejectDedupCandidates)
 	protected.POST("/dedup/candidates/bulk-reject/revert", s.perm(auth.PermLibraryEditMetadata), dedupH.RevertBulkRejectDedupCandidates)

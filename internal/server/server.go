@@ -50,6 +50,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
@@ -228,7 +229,10 @@ type Server struct {
 	// releasePebbleMetricsSources undoes registerPebbleMetricsSources; nil until it runs.
 	releasePebbleMetricsSources func()
 	dedupCache                  *cache.Cache[gin.H]
-	listCache                   *cache.Cache[gin.H]
+	// dedupHandler is the dedup domain handler, kept for the
+	// books.dedup.candidate-merge kind's body (dedup_merge_job_on_core.go).
+	dedupHandler *deduphandler.Handler
+	listCache    *cache.Cache[gin.H]
 	// libGenWarnOnce keeps the "store has no generation counter" warning to a
 	// single line instead of one per list request.
 	libGenWarnOnce sync.Once

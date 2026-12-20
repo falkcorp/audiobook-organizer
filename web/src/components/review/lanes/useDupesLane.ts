@@ -29,6 +29,8 @@ import {
 } from './useDupesClusterData';
 import { keepIdForMerge } from './keepDecision';
 import type { Toast } from './useMetadataLane';
+import { describeMergeJob, isMergeJobStart } from '../../../utils/mergeJobOutcome';
+import { activityOpPath } from '../../../lib/pagePaths';
 import { PAGE_SIZE_OPTIONS } from './useMetadataLane';
 
 export { PAGE_SIZE_OPTIONS };
@@ -125,13 +127,7 @@ export type DedupStatusFilter = 'pending' | 'merged' | 'dismissed' | '';
  *  - manual: a pair a human enqueued.
  */
 export type DedupLayer =
-  | 'exact'
-  | 'acoustid'
-  | 'embedding'
-  | 'book_signature'
-  | 'metadata_hash_match'
-  | 'llm'
-  | 'manual';
+  'exact' | 'acoustid' | 'embedding' | 'book_signature' | 'metadata_hash_match' | 'llm' | 'manual';
 export const DEDUP_LAYERS: readonly DedupLayer[] = [
   'exact',
   'acoustid',
@@ -416,10 +412,12 @@ export function useDupesLane(
   // first tab again. Held with the id it was chosen for and read back only while
   // that id is open, so there is no reset to forget (and nothing to clobber a tab
   // the URL asked for).
-  const [drawerTabChoice, setDrawerTabChoice] = useState<{ id: number | null; tab: number }>(() => ({
-    id: urlFilters.compare ?? null,
-    tab: urlFilters.compareTab ?? 0,
-  }));
+  const [drawerTabChoice, setDrawerTabChoice] = useState<{ id: number | null; tab: number }>(
+    () => ({
+      id: urlFilters.compare ?? null,
+      tab: urlFilters.compareTab ?? 0,
+    })
+  );
   const drawerTab = drawerTabChoice.id === drawerCandidateId ? drawerTabChoice.tab : 0;
   const setDrawerTab = useCallback(
     (tab: number) => setDrawerTabChoice({ id: drawerCandidateId, tab }),
@@ -1045,7 +1043,9 @@ export function useDupesLane(
       const sel = selectedRef.current;
       // In all-matching mode every row on screen reads as selected while the
       // explicit set is empty, so the edit starts from the page itself.
-      const base = new Set<number>(sel.allMatching ? visibleRef.current.map((c) => c.id) : sel.selected);
+      const base = new Set<number>(
+        sel.allMatching ? visibleRef.current.map((c) => c.id) : sel.selected
+      );
       for (const id of ids) {
         if (on) base.add(id);
         else base.delete(id);
@@ -1119,6 +1119,48 @@ export function useDupesLane(
   );
 
   /**
+   * Follows a merge run (books.dedup.candidate-merge) to its end. The merge
+   * routes answer at once with the run; the run merges, clears the caches and
+   * reads every merged-away book back. The reviewer hears that it started, then
+   * its counts, each with a link to the run in Activity. Pairs the run did not
+   * merge come back into the list; the refetch drops the ones that went.
+   */
+  const followMergeJob = useCallback(
+    (start: api.MergeJobStart, pairIds: number[]) => {
+      const id = start.operation_id;
+      const view = {
+        label: 'View',
+        onClick: () => window.location.assign(activityOpPath(id)),
+      };
+      toast('Merge started. It runs as a job: see Activity for its progress.', 'info', view);
+      void api
+        .awaitMergeJob(id)
+        .then((end) => {
+          const plan = describeMergeJob(end);
+          if (!end.result || end.status !== 'completed') {
+            unmarkDecided(pairIds);
+          } else {
+            const notMerged = (end.result.failures ?? [])
+              .map((f) => f.candidate_id)
+              .filter((n): n is number => typeof n === 'number' && pairIds.includes(n));
+            if (notMerged.length > 0) unmarkDecided(notMerged);
+          }
+          refresh();
+          toast(plan.message, plan.severity, view);
+        })
+        .catch((err: unknown) => {
+          refresh();
+          toast(
+            `Lost track of the merge (${err instanceof Error ? err.message : 'unknown error'}). It may still be running; see Activity.`,
+            'warning',
+            view
+          );
+        });
+    },
+    [toast, refresh, unmarkDecided]
+  );
+
+  /**
    * One cluster verb: one request over a cluster's BOOK ids.
    *
    * The pairs the verb acts on (`pairIds`) are suppressed the moment it is
@@ -1136,11 +1178,12 @@ export function useDupesLane(
     async (
       pairIds: number[],
       failure: string,
-      op: (expectedPairs: number) => Promise<{ message: string; ok: boolean }>
+      // quiet: the request started a merge run, whose own follower reports.
+      op: (expectedPairs: number) => Promise<{ message: string; ok: boolean; quiet?: boolean }>
     ) => {
       markDecided(pairIds);
       setBusy(true);
-      let outcome: { message: string; ok: boolean };
+      let outcome: { message: string; ok: boolean; quiet?: boolean };
       try {
         outcome = await op(pairIds.length);
       } catch (err) {
@@ -1154,7 +1197,7 @@ export function useDupesLane(
       if (!outcome.ok) unmarkDecided(pairIds);
       clearSelection();
       refresh();
-      toast(outcome.message, outcome.ok ? 'success' : 'warning');
+      if (!outcome.quiet) toast(outcome.message, outcome.ok ? 'success' : 'warning');
     },
     [markDecided, unmarkDecided, clearSelection, refresh, toast]
   );
@@ -1183,9 +1226,13 @@ export function useDupesLane(
           void (async () => {
             setBusy(true);
             try {
-              await api.linkDedupCandidate(action.id, action.keepId);
-              toast('Merged', 'success');
-              refresh();
+              const start = await api.linkDedupCandidate(action.id, action.keepId);
+              if (start) {
+                followMergeJob(start, [action.id]);
+              } else {
+                toast('Merged', 'success');
+                refresh();
+              }
             } catch (err) {
               unmarkDecided([action.id]);
               toast(err instanceof Error ? err.message : 'Merge failed', 'error');
@@ -1214,7 +1261,32 @@ export function useDupesLane(
 
         case 'mergeSelected':
           if (action.ids.length === 0) return;
-          void runSequential(action.ids, (id) => api.linkDedupCandidate(id), 'Merged');
+          // One run for the whole selection; the server merges the pairs one
+          // after another, for the reason runSequential gives.
+          markDecided(action.ids);
+          void (async () => {
+            setBusy(true);
+            try {
+              const r = await api.linkDedupCandidates(action.ids);
+              if (isMergeJobStart(r)) {
+                followMergeJob(r, action.ids);
+              } else {
+                const plan = describeMergeJob({ operationId: '', status: 'completed', result: r });
+                const notMerged = (r.failures ?? [])
+                  .map((f) => f.candidate_id)
+                  .filter((n): n is number => typeof n === 'number');
+                if (notMerged.length > 0) unmarkDecided(notMerged);
+                toast(plan.message, plan.severity);
+                refresh();
+              }
+              clearSelection();
+            } catch (err) {
+              unmarkDecided(action.ids);
+              toast(err instanceof Error ? err.message : 'Merge failed', 'error');
+            } finally {
+              setBusy(false);
+            }
+          })();
           return;
 
         case 'dismissSelected':
@@ -1234,34 +1306,34 @@ export function useDupesLane(
           const expectedPending = visibleRef.current.filter(
             (c) => linkPairIds.includes(c.id) && c.status === 'pending'
           ).length;
-          void runCluster(
-            linkPairIds,
-            'Link cluster failed',
-            async () => {
-              const expectedPairs = expectedPending;
-              const r = await api.linkDedupCluster(action.ids, action.primaryId);
-              const failed = (r.failed_candidate_ids ?? []).length;
-              // The server links the books first and then marks the pairs; what
-              // it reports is the pairs it could not mark (they still read
-              // pending), or that it could not list them at all. Fewer pairs
-              // marked than the card showed is the same trouble from the
-              // other side: the card's pairs are a subset of what it marks.
-              if (failed > 0 || r.candidates_error || r.candidates_updated < expectedPairs) {
-                const unmarked = failed || Math.max(0, expectedPairs - r.candidates_updated);
-                return {
-                  message:
-                    `Linked ${r.merged_books} books, but ${unmarked || 'some'} pair(s) could not be ` +
-                    `marked merged and still read pending` +
-                    (r.candidates_error ? ` (${r.candidates_error})` : ''),
-                  ok: false,
-                };
-              }
+          void runCluster(linkPairIds, 'Link cluster failed', async () => {
+            const expectedPairs = expectedPending;
+            const r = await api.linkDedupCluster(action.ids, action.primaryId);
+            if (isMergeJobStart(r)) {
+              followMergeJob(r, linkPairIds);
+              return { message: 'Merge started for the cluster', ok: true, quiet: true };
+            }
+            const failed = (r.failed_candidate_ids ?? []).length;
+            // The server links the books first and then marks the pairs; what
+            // it reports is the pairs it could not mark (they still read
+            // pending), or that it could not list them at all. Fewer pairs
+            // marked than the card showed is the same trouble from the
+            // other side: the card's pairs are a subset of what it marks.
+            if (failed > 0 || r.candidates_error || r.candidates_updated < expectedPairs) {
+              const unmarked = failed || Math.max(0, expectedPairs - r.candidates_updated);
               return {
-                message: `Linked ${r.merged_books} books into one group (${r.candidates_updated} pair(s) marked merged)`,
-                ok: true,
+                message:
+                  `Linked ${r.merged_books} books, but ${unmarked || 'some'} pair(s) could not be ` +
+                  `marked merged and still read pending` +
+                  (r.candidates_error ? ` (${r.candidates_error})` : ''),
+                ok: false,
               };
             }
-          );
+            return {
+              message: `Linked ${r.merged_books} books into one group (${r.candidates_updated} pair(s) marked merged)`,
+              ok: true,
+            };
+          });
           return;
         }
 
@@ -1269,25 +1341,21 @@ export function useDupesLane(
           if (action.ids.length < 2 || action.candidateIds.length === 0) return;
           // Exactly the pairs the reviewer confirmed: the server dismisses these
           // and no others, so pairs the current filter hides survive.
-          void runCluster(
-            action.candidateIds,
-            'Reject cluster failed',
-            async () => {
-              const r = await api.rejectDedupCluster(action.ids, action.candidateIds);
-              const failed = (r.failed_candidate_ids ?? []).length;
-              const skipped = (r.skipped_candidate_ids ?? []).length;
-              if (failed > 0 || skipped > 0 || r.dismissed < action.candidateIds.length) {
-                return {
-                  message:
-                    `Rejected ${r.dismissed} of ${action.candidateIds.length} pair(s)` +
-                    (failed > 0 ? `; ${failed} could not be written` : '') +
-                    (skipped > 0 ? `; ${skipped} were no longer pending in this cluster` : ''),
-                  ok: false,
-                };
-              }
-              return { message: `Rejected cluster: ${r.dismissed} pair(s) dismissed`, ok: true };
+          void runCluster(action.candidateIds, 'Reject cluster failed', async () => {
+            const r = await api.rejectDedupCluster(action.ids, action.candidateIds);
+            const failed = (r.failed_candidate_ids ?? []).length;
+            const skipped = (r.skipped_candidate_ids ?? []).length;
+            if (failed > 0 || skipped > 0 || r.dismissed < action.candidateIds.length) {
+              return {
+                message:
+                  `Rejected ${r.dismissed} of ${action.candidateIds.length} pair(s)` +
+                  (failed > 0 ? `; ${failed} could not be written` : '') +
+                  (skipped > 0 ? `; ${skipped} were no longer pending in this cluster` : ''),
+                ok: false,
+              };
             }
-          );
+            return { message: `Rejected cluster: ${r.dismissed} pair(s) dismissed`, ok: true };
+          });
           return;
 
         case 'removeFromCluster':
@@ -1337,6 +1405,12 @@ export function useDupesLane(
                 // The count the reviewer confirmed: 409 if the filter moved.
                 expected_total: action.expectedTotal,
               });
+              if (isMergeJobStart(result)) {
+                followMergeJob(result, []);
+                clearSelection();
+                refresh();
+                return;
+              }
               toast(
                 `Bulk merge: ${result.merged} merged, ${result.failed} failed of ${result.attempted}`,
                 result.failed === 0 ? 'success' : 'warning'
@@ -1411,6 +1485,7 @@ export function useDupesLane(
       refresh,
       runSequential,
       runCluster,
+      followMergeJob,
       clearSelection,
       mergeAllFilteredDisabledReason,
       selectAllMatchingDisabledReason,
