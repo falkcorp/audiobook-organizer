@@ -16,7 +16,7 @@
  * surfaces render these same components, so they cannot drift apart in the gap.
  */
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accordion,
   AccordionDetails,
@@ -29,6 +29,7 @@ import {
   Chip,
   CircularProgress,
   Divider,
+  IconButton,
   MenuItem,
   Paper,
   Stack,
@@ -39,6 +40,7 @@ import {
   type Theme,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import AlbumIcon from '@mui/icons-material/Album';
@@ -520,7 +522,17 @@ export function MemberFilesDetail({
 // RegroupSpine -- buckets of holds, each expandable to its members.
 // ---------------------------------------------------------------------------
 
-function BucketHeader({ bucket, lane }: { bucket: RegroupBucket; lane: RegroupLane }) {
+function BucketHeader({
+  bucket,
+  lane,
+  collapsed,
+  onToggle,
+}: {
+  bucket: RegroupBucket;
+  lane: RegroupLane;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
   const busy = lane.isKindBusy(bucket.kind);
   return (
     <Box
@@ -530,11 +542,22 @@ function BucketHeader({ bucket, lane }: { bucket: RegroupBucket; lane: RegroupLa
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 1,
-        mb: 1,
+        mb: collapsed ? 0 : 1,
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Typography variant="h6">{bucket.label}</Typography>
+        <IconButton
+          size="small"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${bucket.label}`}
+          data-testid={`regroup-toggle-${bucket.kind}`}
+        >
+          {collapsed ? <ExpandMoreIcon /> : <ExpandLessIcon />}
+        </IconButton>
+        <Typography variant="h6" onClick={onToggle} sx={{ cursor: 'pointer', userSelect: 'none' }}>
+          {bucket.label}
+        </Typography>
         {/*
           Two numbers, on purpose. "Approve all" is kind-scoped on the server, so
           it acts on every pending hold of this kind -- not on the ones loaded
@@ -625,11 +648,77 @@ function BucketHeader({ bucket, lane }: { bucket: RegroupBucket; lane: RegroupLa
   );
 }
 
-/** Scrolls to a hold's row when it is rendered. A failed item stays in the list, so
- *  it normally is; if it paged out of view the id is still shown in the report. */
-function revealRow(id: string) {
+const REVEAL_EVENT = 'regroup-reveal-row';
+
+function scrollToRow(id: string): boolean {
   const el = document.querySelector(`[data-testid="regroup-row-${id}"]`);
   if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+  return el !== null;
+}
+
+/** Scrolls to a hold's row when it is rendered. A failed item stays in the list, so
+ *  it normally is; if it paged out of view the id is still shown in the report. A
+ *  row inside a collapsed group is not rendered, so the spine is asked to expand
+ *  that group and scroll once it has. */
+function revealRow(id: string) {
+  if (scrollToRow(id)) return;
+  window.dispatchEvent(new CustomEvent<string>(REVEAL_EVENT, { detail: id }));
+}
+
+const COLLAPSED_KEY = 'review.regroup.collapsedKinds';
+
+function readCollapsed(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((k) => typeof k === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Which kind groups the reviewer folded away. Kept across reloads, because a
+ *  714-hold group that has to be re-collapsed on every visit is the problem this
+ *  solves. */
+function useCollapsedKinds(buckets: RegroupBucket[]) {
+  const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
+  // A ref, not state: the scroll waits for the unfold to render, and nothing
+  // needs to re-render because a scroll is pending.
+  const pendingReveal = useRef<string | null>(null);
+
+  const toggle = useCallback((kind: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      try {
+        window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+      } catch {
+        // Storage unavailable: the fold still works for this visit.
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onReveal = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const bucket = buckets.find((b) => b.items.some((it) => it.id === id));
+      if (!bucket || !collapsed.has(bucket.kind)) return;
+      pendingReveal.current = id;
+      toggle(bucket.kind);
+    };
+    window.addEventListener(REVEAL_EVENT, onReveal);
+    return () => window.removeEventListener(REVEAL_EVENT, onReveal);
+  }, [buckets, collapsed, toggle]);
+
+  useEffect(() => {
+    if (pendingReveal.current === null) return;
+    scrollToRow(pendingReveal.current);
+    pendingReveal.current = null;
+  }, [collapsed]);
+
+  return { collapsed, toggle };
 }
 
 function ReportIdButton({ id }: { id: string }) {
@@ -1142,6 +1231,7 @@ export function RegroupSpine({ lane }: { lane: RegroupLane }) {
     }),
     [lane.approveItem, lane.rejectItem, lane.setAction]
   );
+  const { collapsed, toggle } = useCollapsedKinds(lane.buckets);
 
   if (lane.loading && lane.buckets.length === 0) {
     return (
@@ -1197,25 +1287,38 @@ export function RegroupSpine({ lane }: { lane: RegroupLane }) {
     <Stack spacing={2} data-testid="regroup-spine" sx={{ p: 1 }}>
       <ApplyingAlert count={lane.applyingTotal} onChanged={lane.refresh} />
       <NeedsAttentionAlert count={lane.needsAttentionTotal} onChanged={lane.refresh} />
-      {lane.buckets.map((bucket) => (
-        <Paper key={bucket.kind} sx={{ p: 2 }}>
-          <BucketHeader bucket={bucket} lane={lane} />
-          <SkipsAlert kind={bucket.kind} lane={lane} />
-          <Divider sx={{ mb: 1 }} />
-          {bucket.items.map((item) => (
-            // Resolved HERE, once per row, so each row receives plain values it
-            // can be compared on rather than the whole churning lane object.
-            <RegroupRow
-              key={item.id}
-              item={item}
-              handlers={handlers}
-              busy={lane.isItemBusy(item.id)}
-              payload={lane.payloadFor(item)}
-              action={lane.actionFor(item)}
+      {lane.buckets.map((bucket) => {
+        const isCollapsed = collapsed.has(bucket.kind);
+        return (
+          <Paper key={bucket.kind} sx={{ p: 2 }} data-testid={`regroup-bucket-${bucket.kind}`}>
+            <BucketHeader
+              bucket={bucket}
+              lane={lane}
+              collapsed={isCollapsed}
+              onToggle={() => toggle(bucket.kind)}
             />
-          ))}
-        </Paper>
-      ))}
+            {/* The bulk-action report stays visible while folded: it is the answer
+              to the buttons in the header, which stay usable too. Only the rows
+              are folded away, and they are unmounted, not hidden, so a folded
+              700-hold group costs nothing to render. */}
+            <SkipsAlert kind={bucket.kind} lane={lane} />
+            {!isCollapsed && <Divider sx={{ mb: 1 }} />}
+            {!isCollapsed &&
+              bucket.items.map((item) => (
+                // Resolved HERE, once per row, so each row receives plain values it
+                // can be compared on rather than the whole churning lane object.
+                <RegroupRow
+                  key={item.id}
+                  item={item}
+                  handlers={handlers}
+                  busy={lane.isItemBusy(item.id)}
+                  payload={lane.payloadFor(item)}
+                  action={lane.actionFor(item)}
+                />
+              ))}
+          </Paper>
+        );
+      })}
     </Stack>
   );
 }
