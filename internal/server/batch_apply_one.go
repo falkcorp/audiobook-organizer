@@ -342,8 +342,9 @@ type cachedApplyPlan struct {
 	FolderReviewable bool
 	// TranscriptReviewable: the plan is refused only because the candidate was
 	// found by the book's transcribed title (identity_stale with
-	// ts.ExplainsStaleIdentity), which any owner review that SAW the candidate
-	// lifts: a single row or a hash-checked bulk pin, never the hashless
+	// ts.ExplainsStaleIdentity) or by another stand-in the book is searched by
+	// today (cachedStandInExplains: a folder name, a file stem), which any
+	// owner review that SAW the candidate lifts: a single row or a hash-checked bulk pin, never the hashless
 	// marker. Set on a plan without such a pin, so the dry-run preview and the
 	// lane report the book as one a review can apply.
 	TranscriptReviewable bool
@@ -362,10 +363,9 @@ func (p cachedApplyPlan) reviewOnly() bool {
 }
 
 // rowReviewOnly reports whether the book can land only through the single-row
-// Apply: reviewOnly holds, but only because its candidate was found by the
-// book's work folder (FolderReviewable). A review-page bulk button's pin does
-// not lift that (planCachedApply lifts identity_stale for a row pin alone), so
-// a plan for which this is true must not be offered a bulk apply.
+// Apply: reviewOnly holds, but only because of FolderReviewable. Since
+// 2026-12-20 a seen bulk pin lifts a stand-in row too (TranscriptReviewable),
+// so this holds only where the folder lift alone lands the book.
 func (p cachedApplyPlan) rowReviewOnly() bool {
 	return p.reviewOnly() && !p.Gate.OwnerReviewOverridable() && !p.TranscriptReviewable
 }
@@ -530,6 +530,11 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	// book still resolves to exactly that folder query and the row was fetched
 	// for the current author; unattended and bulk paths keep identity_stale.
 	folderExplains := cachedFolderSearchExplains(svc, books, entry, book, authors, idErr)
+	// standInExplains: the row was fetched for whatever stand-in the batch
+	// fetch searches this book by today (a folder name, a file stem, a
+	// transcription), with the current author. Only a seen owner-review pin
+	// acts on it (below); see cachedStandInExplains.
+	standInExplains := cachedStandInExplains(svc, books, entry, book, authors, idErr)
 	// The row is marked stale (the book was retitled or re-credited after the
 	// fetch), or the book's ASIN was replaced or cleared after this row was
 	// fetched and the candidate does not carry the new one
@@ -542,6 +547,7 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	if idStaleErr := metafetch.CandidateIdentityStale(entry, book, &cand); idStaleErr != nil {
 		ts.ExplainsStaleIdentity = false
 		folderExplains = false
+		standInExplains = false
 		if idErr == nil {
 			idErr = idStaleErr
 		} else {
@@ -595,14 +601,25 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	// metadata"). Every other leg still runs and still refuses on its own terms
 	// (partial_book, asin_conflict, an owner rejection, a manual-only book).
 	// Unattended and unpinned applies are unchanged.
+	//
+	// The same holds for a row fetched by any other stand-in the book is
+	// searched by today (standInExplains: a folder name or file stem, for a
+	// book whose own title is junk such as "01 of 14"). 2026-12-20: the
+	// owner's pick for "01 of 14" (The Will of the Empress, fetched by its
+	// folder "Circle Reforged") stayed identity_stale through a forced
+	// refetch, because the apply rechecks the row against the junk title.
+	transcriptLift := ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != ""
 	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && pin != nil && pin.IsOwnerReview() && !unseen &&
-		ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != "" {
+		(transcriptLift || standInExplains) {
 		if lifted := evaluate(nil); lifted.Allowed || lifted.OwnerReviewOverridable() {
-			note := " (owner-reviewed: found by the transcription " + strconv.Quote(ts.Query)
-			if reviewedTranscriptExplains(ts, &cand) {
-				note += ", which names this candidate by series and title)"
-			} else {
-				note += ", which does not confirm it on its own; the owner's review does)"
+			var note string
+			switch {
+			case transcriptLift && reviewedTranscriptExplains(ts, &cand):
+				note = " (owner-reviewed: found by the transcription " + strconv.Quote(ts.Query) + ", which names this candidate by series and title)"
+			case transcriptLift:
+				note = " (owner-reviewed: found by the transcription " + strconv.Quote(ts.Query) + ", which does not confirm it on its own; the owner's review does)"
+			default:
+				note = " (owner-reviewed: found by searching the book's stand-in title " + strconv.Quote(batchPrimaryQuery(books, book).Title) + "; the owner's review confirms it)"
 			}
 			lifted.Detail = strings.TrimSpace(lifted.Detail + note)
 			v = lifted
@@ -626,8 +643,8 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 		lifted := evaluate(nil)
 		plan.FolderReviewable = lifted.Allowed || lifted.OwnerReviewOverridable()
 	}
-	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && !plan.FolderReviewable &&
-		(pin == nil || !pin.IsOwnerReview() || unseen) && ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != "" {
+	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale &&
+		(pin == nil || !pin.IsOwnerReview() || unseen) && (transcriptLift || standInExplains) {
 		// The lift above needs a seen owner-review pin. Say whether one would
 		// land the book, so the preview and the lane agree with the apply.
 		lifted := evaluate(nil)
@@ -778,6 +795,25 @@ func cachedFolderSearchExplains(svc cachedApplyReader, books bookReader, entry *
 	}
 	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || cur.Source != metabatch.SearchQuerySourceFolderPersonTitle {
+		return false
+	}
+	return svc.CachedQueryMatchesIdentity(entry, book, authors, cur.Title)
+}
+
+// cachedStandInExplains reports whether a stale cached row was fetched for the
+// stand-in title the batch fetch searches book by today
+// (batchPrimaryQuery: a transcription, a folder name or a file stem, never
+// the book's own title) and a current author
+// (svc.CachedQueryMatchesIdentity). The row then differs from the book in its
+// query only. It lifts nothing by itself: planCachedApply acts on it only for
+// a hash-checked owner-review pin, which shows the owner saw this candidate.
+// Unattended and bulk paths without one keep identity_stale.
+func cachedStandInExplains(svc cachedApplyReader, books bookReader, entry *metafetch.MetadataCandidateCache, book *database.Book, authors []string, idErr error) bool {
+	if idErr == nil || !errors.Is(idErr, metafetch.ErrStaleMetadataCache) {
+		return false
+	}
+	cur := batchPrimaryQuery(books, book)
+	if !cur.Usable || cur.Source == metabatch.SearchQuerySourceTitle || strings.TrimSpace(cur.Title) == "" {
 		return false
 	}
 	return svc.CachedQueryMatchesIdentity(entry, book, authors, cur.Title)
