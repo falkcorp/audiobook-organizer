@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // BookFilesGetter is the narrow interface needed by BuildCandidateBookInfo
@@ -270,11 +272,33 @@ type BatchApplyRequest struct {
 // metadata_candidate_fetch result has status "matched". Used to exclude
 // already-matched books when OnlyUnmatched is requested.
 func LatestMatchedBookIDs(ctx context.Context, store operationResultReader, client RunLister) map[string]bool {
-	type entry struct {
-		status    string
-		createdAt time.Time
+	latest := LatestFetchResults(ctx, store, client)
+	matched := make(map[string]bool, len(latest))
+	for bookID, r := range latest {
+		if r.Status == "matched" {
+			matched[bookID] = true
+		}
 	}
-	latest := map[string]entry{}
+	return matched
+}
+
+// LatestFetchResults returns each book's most recent candidate-fetch result,
+// with review decisions applied. It reads core's rows-by-subject index when
+// the store's index is complete (TASK-08h), else every fetch run's results.
+// A failed listing yields what was read before it, as it always has: callers
+// treat a missing book as never fetched.
+func LatestFetchResults(ctx context.Context, store operationResultReader, client RunLister) map[string]database.OperationResult {
+	if latest, ok := latestFetchResultsIndexed(ctx, store, client); ok {
+		return latest
+	}
+	return latestFetchResultsScanned(ctx, store, client)
+}
+
+// latestFetchResultsScanned reads every result of up to 5,000 fetch runs and
+// keeps the newest per book. Without an index this is the only complete
+// answer; it reads every pre-index source runrecords knows.
+func latestFetchResultsScanned(ctx context.Context, store operationResultReader, client RunLister) map[string]database.OperationResult {
+	latest := map[string]database.OperationResult{}
 	// Spans both keyspaces — see CandidateFetchOps. This gates OnlyUnmatched,
 	// so a v2-only scan would report every historically-matched book as
 	// unmatched and re-fetch the lot.
@@ -283,20 +307,73 @@ func LatestMatchedBookIDs(ctx context.Context, store operationResultReader, clie
 		if err != nil {
 			continue
 		}
-		for _, r := range results {
-			ex, ok := latest[r.BookID]
-			if !ok || r.CreatedAt.After(ex.createdAt) {
-				latest[r.BookID] = entry{status: r.Status, createdAt: r.CreatedAt}
+		mergeLatest(latest, results)
+	}
+	return latest
+}
+
+// latestFetchResultsIndexed answers from core's index: the newest fetch row
+// filed under each book. ok is false when the client has no index or the
+// store's index is incomplete (rows from before it exist outside it), and
+// the caller scans instead. Pre-cutover runs still in the books store are
+// not core rows, so they are read and merged the old way.
+func latestFetchResultsIndexed(ctx context.Context, store operationResultReader, client RunLister) (map[string]database.OperationResult, bool) {
+	idx, ok := client.(tasks.SubjectRows)
+	if !ok {
+		return nil, false
+	}
+	latest := map[string]database.OperationResult{}
+	decisions := map[tasks.RunID]map[string]database.ReviewDecision{}
+	q := tasks.SubjectRowQuery{
+		Subject: runrecords.BookSubject(""),
+		Kinds:   []tasks.Kind{candidateFetchKind, candidateFetchRetiredKind},
+		Latest:  true,
+	}
+	for rr, err := range idx.RowsBySubject(ctx, q) {
+		if err != nil {
+			return nil, false
+		}
+		var v database.OperationResult
+		if json.Unmarshal(rr.Row.Data, &v) != nil || v.BookID == "" || v.OperationID != string(rr.Run) {
+			continue // ReviewedResults would refuse it too
+		}
+		d, seen := decisions[rr.Run]
+		if !seen {
+			if d, err = store.ReviewDecisions(string(rr.Run)); err != nil {
+				return nil, false
 			}
+			decisions[rr.Run] = d
+		}
+		reviewed, err := WithReviewDecisions([]database.OperationResult{v}, d)
+		if err != nil {
+			return nil, false
+		}
+		latest[v.BookID] = reviewed[0]
+	}
+	rows, err := store.ListOperationsV2Since(time.Time{}, math.MaxInt)
+	if err != nil {
+		return nil, false
+	}
+	for _, row := range rows {
+		if row.DefID != CandidateFetchDefID {
+			continue
+		}
+		results, err := ReviewedResults(ctx, nil, store, row.ID)
+		if err != nil {
+			continue
+		}
+		mergeLatest(latest, results)
+	}
+	return latest, true
+}
+
+// mergeLatest keeps, per book, the result with the latest CreatedAt.
+func mergeLatest(latest map[string]database.OperationResult, results []database.OperationResult) {
+	for _, r := range results {
+		if ex, ok := latest[r.BookID]; !ok || r.CreatedAt.After(ex.CreatedAt) {
+			latest[r.BookID] = r
 		}
 	}
-	matched := make(map[string]bool, len(latest))
-	for bookID, e := range latest {
-		if e.status == "matched" {
-			matched[bookID] = true
-		}
-	}
-	return matched
 }
 
 // BuildCandidateBookInfo builds a CandidateBookInfo from a database.Book.

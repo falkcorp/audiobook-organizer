@@ -1826,6 +1826,7 @@ core type.
 | `c/tasks/pause` | `Pause` |
 | `c/tasks/standdown/<key>` | `StandDown` marker (MOD6-4) |
 | `c/tasks/req/<module>/<kind>/<id>/<taskkind>`, `c/tasks/req-rev/<taskkind>/<module>/<kind>/<id>` | `Requires` stamps and their reverse index |
+| `c/tasks/subj/<module>/<kind>/<id>/<created>/<run_id>/<row_id>`, `c/tasks/subjrow/<run_id>/<row_id>/<created>/<module>/<kind>/<id>`, `c/tasks/subjix` | rows by subject (keys only, written with each row and removed with it or its run), the reverse that removal reads, and the mark that `RebuildSubjectIndex` completed; `SubjectIndex.RowsBySubject` answers only once the mark exists (G3, docs/plans/2026-12-side-records-to-core.md) |
 
 The families marked Serialized are exactly the guard keys, those a method writes under a commit-time
 precondition (the run row, which `Insert` expects absent and every other run write expects unchanged

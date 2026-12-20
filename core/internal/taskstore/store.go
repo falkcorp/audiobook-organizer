@@ -220,9 +220,12 @@ func runFamilies(id string) [][]byte {
 // queue entry and index keys by point deletes, and the pages, checkpoints,
 // chunks, rows, marks and strikes by DeleteRange, which storage allows
 // outside the guard families (5T.6.1).
-func (s *Store) DeleteRun(b *storage.Batch, x RunIndex) error {
+func (s *Store) DeleteRun(ctx context.Context, b *storage.Batch, x RunIndex) error {
 	if x.ID == "" {
 		return errors.New("taskstore: delete of a run without an ID")
+	}
+	if err := s.DropRowSubjects(ctx, b, SubjRowRunPrefix(x.ID)); err != nil {
+		return err
 	}
 	point := [][]byte{RunKey(x.ID), KindIndexKey(x.Kind, x.ID), StateIndexKey(x.State, x.ID)}
 	if x.Queued {
@@ -242,6 +245,49 @@ func (s *Store) DeleteRun(b *storage.Batch, x RunIndex) error {
 		}
 	}
 	return nil
+}
+
+// FileRowSubjects stages the subj/ entries of one row and their subjrow/
+// reverses: a row of run runID (created at created) filed under each subject.
+// Both are keys only. The caller drops the row's earlier entries first
+// (DropRowSubjects) when the row may already exist.
+func (s *Store) FileRowSubjects(b *storage.Batch, runID, rowID string, created time.Time, subjects []Subject) error {
+	for _, subj := range subjects {
+		if err := s.Set(b, SubjKey(subj, created, runID, rowID), nil); err != nil {
+			return err
+		}
+		if err := s.Set(b, SubjRowKey(runID, rowID, created, subj), nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DropRowSubjects stages the removal of the subj/ entries whose committed
+// subjrow/ reverses lie under revPrefix (a run's, a row's or a row-ID
+// prefix's), and of those reverses. It reads committed keys only: an entry
+// staged earlier in b and not yet committed is not found, and stays as a
+// stale entry that RowsBySubject's row check skips and a rebuild removes.
+func (s *Store) DropRowSubjects(ctx context.Context, b *storage.Batch, revPrefix []byte) error {
+	found := false
+	for k, err := range s.Keys(ctx, revPrefix) {
+		if err != nil {
+			return err
+		}
+		found = true
+		fwd, err := SubjKeyOfRow(k)
+		if err != nil {
+			// A reverse that does not parse names no entry; drop it with the prefix.
+			continue
+		}
+		if err := s.Delete(b, fwd); err != nil {
+			return err
+		}
+	}
+	if !found {
+		return nil
+	}
+	return s.DeletePrefix(b, revPrefix)
 }
 
 // Scan yields the committed pairs whose keys start with prefix and sort

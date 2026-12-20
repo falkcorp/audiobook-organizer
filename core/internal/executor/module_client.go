@@ -98,6 +98,7 @@ var _ tasks.Client = moduleClient{}
 
 var _ tasks.PlanApprover = moduleClient{}
 var _ tasks.RunRecords = moduleClient{}
+var _ tasks.SubjectRows = moduleClient{}
 
 func (m moduleClient) ctx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, moduleKey{}, m.module)
@@ -179,4 +180,8 @@ func (m moduleClient) ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.A
 
 func (m moduleClient) Checkpoints(ctx context.Context, id tasks.RunID, prefix string) iter.Seq2[[]byte, error] {
 	return m.e.Checkpoints(m.ctx(ctx), id, prefix)
+}
+
+func (m moduleClient) RowsBySubject(ctx context.Context, q tasks.SubjectRowQuery) iter.Seq2[tasks.RunRow, error] {
+	return m.e.RowsBySubject(m.ctx(ctx), q)
 }

@@ -26,6 +26,14 @@ start block in [README.md](README.md).
      (`:params` → `books.state.params`). Terminal or missing run → deleted.
    - `tasksummary:` / `opsummary:` → deleted (decision D3).
    - Each chunk deletes exactly the source rows it converted, in the same batch.
+   - Last, after every family above is converted (and the imported `head-v1-result:`
+     checkpoints are converted or deleted, so no fetch result lives outside core rows),
+     call `tasks.SubjectIndex.RebuildSubjectIndex` on core's run store in the same
+     level step. It files every row under its subjects and marks the rows-by-subject
+     index complete (TASK-08h). Only then does
+     `metabatch.LatestFetchResults` read the index instead of scanning every fetch
+     run. It must run in the level step and nowhere else: an older build writes rows
+     without index entries, so the complete mark is only safe behind the new level.
 2. After the step, the `taskresult:` / `taskstate:` / `tasksummary:` claims refuse
    every Set, like the HEAD families. Remove the fallback reads added by 08d and 08e,
    the legacy constants in `pebble_store_operations.go`, and the `opstate:` part of the

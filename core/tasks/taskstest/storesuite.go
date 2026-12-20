@@ -114,6 +114,7 @@ func StoresSuite(t *testing.T, newStores func(*testing.T) tasks.Stores) {
 		{"PagesCursorAndOutcome", testPages, false},
 		{"ReplaceRows", testReplaceRows, false},
 		{"PutRow", testPutRow, false},
+		{"RowsBySubject", testRowsBySubject, false},
 		{"NamedCheckpointRestart", testNamedCheckpointRestart, false},
 		{"DebounceMergeAndFlush", testDebounce, false},
 		{"ClockPauseStandDownStamps", testClockPauseStandDownStamps, false},
@@ -1543,6 +1544,114 @@ func testPutRow(t *testing.T, f *fixture) {
 	}
 	if got := collect(t, f.Runs.Rows(ctx, r.ID)); !reflect.DeepEqual(got, []tasks.Row{a, b}) {
 		t.Error("Rows did not return the two committed rows in ID order with the latest data")
+	}
+}
+
+// testRowsBySubject: the G3 rows-by-subject index (docs/plans/2026-12-side-records-to-core.md).
+func testRowsBySubject(t *testing.T, f *fixture) {
+	idx, ok := f.Runs.(tasks.SubjectIndex)
+	putter, okPut := f.Runs.(tasks.RowPutter)
+	if !ok || !okPut {
+		t.Skip("store does not implement tasks.SubjectIndex and tasks.RowPutter")
+	}
+	ctx := t.Context()
+	query := func(q tasks.SubjectRowQuery, accept func(tasks.RunRecord) (bool, error)) []string {
+		t.Helper()
+		var got []string
+		for rr, err := range idx.RowsBySubject(ctx, q, accept) {
+			if err != nil {
+				t.Fatalf("RowsBySubject(%+v): %v", q, err)
+			}
+			got = append(got, string(rr.Run)+"/"+rr.Row.ID)
+		}
+		return got
+	}
+	joker := tasks.SubjectRowQuery{Subject: villain("joker")}
+	for _, err := range idx.RowsBySubject(ctx, joker, nil) {
+		if !errors.Is(err, tasks.ErrSubjectIndexIncomplete) {
+			t.Fatalf("RowsBySubject before a rebuild: %v, want ErrSubjectIndexIncomplete", err)
+		}
+	}
+	at := func(id string, kind tasks.Kind, minutes int) tasks.RunRecord {
+		r := rec(id, kind, tasks.StateRunning)
+		r.Created = base().Add(time.Duration(minutes) * time.Minute)
+		return r
+	}
+	old, mid, other := at("case-old", kindCase, 0), at("case-mid", kindCase, 10), at("patrol-x", kindPatrol, 20)
+	f.insert(t, old, mid, other)
+	put := func(r tasks.RunRecord, id string, refs ...entity.Ref) {
+		t.Helper()
+		if err := f.once(ctx, func(b *storage.Batch) error {
+			return putter.PutRow(ctx, b, r.ID, tasks.Row{ID: id, Subjects: refs})
+		}); err != nil {
+			t.Fatalf("PutRow %s/%s: %v", r.ID, id, err)
+		}
+	}
+	put(old, "j", villain("joker"))
+	put(old, "b", villain("bane"))
+	// Rows written before the rebuild are filed by it.
+	if err := idx.RebuildSubjectIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	put(mid, "j", villain("joker"), villain("joker"), villain("riddler"))
+	put(other, "j", villain("joker"))
+	if err := f.Runs.ReplaceRows(ctx, mid.ID, "plan:", 2, func(i int) (tasks.Row, error) {
+		return tasks.Row{ID: fmt.Sprintf("plan:%d", i), Subjects: []entity.Ref{villain("bane")}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := query(joker, nil), []string{"patrol-x/j", "case-mid/j", "case-old/j"}; !slices.Equal(got, want) {
+		t.Errorf("joker rows = %v, want newest run first %v", got, want)
+	}
+	cases := tasks.SubjectRowQuery{Subject: villain("joker"), Kinds: []tasks.Kind{kindCase}}
+	if got, want := query(cases, nil), []string{"case-mid/j", "case-old/j"}; !slices.Equal(got, want) {
+		t.Errorf("joker case rows = %v, want %v", got, want)
+	}
+	every := tasks.SubjectRowQuery{Subject: entity.Ref{Module: "gotham", Kind: "villains"}, Kinds: []tasks.Kind{kindCase}, Latest: true}
+	if got, want := query(every, nil), []string{"case-mid/j", "case-mid/j", "case-mid/plan:1"}; !slices.Equal(got, want) {
+		// riddler, joker, bane: subjects in descending ID order, newest row of each.
+		t.Errorf("latest case row per villain = %v, want %v", got, want)
+	}
+	hideMid := func(r tasks.RunRecord) (bool, error) { return r.ID != mid.ID, nil }
+	if got, want := query(tasks.SubjectRowQuery{Subject: villain("bane"), Latest: true}, hideMid), []string{"case-old/b"}; !slices.Equal(got, want) {
+		t.Errorf("latest bane row with case-mid refused = %v, want %v", got, want)
+	}
+	// A replaced row leaves the subjects it no longer lists.
+	put(mid, "j", villain("riddler"))
+	if got, want := query(cases, nil), []string{"case-old/j"}; !slices.Equal(got, want) {
+		t.Errorf("joker case rows after case-mid/j dropped joker = %v, want %v", got, want)
+	}
+	if err := f.Runs.ReplaceRows(ctx, mid.ID, "plan:", 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := query(tasks.SubjectRowQuery{Subject: villain("bane")}, nil), []string{"case-old/b"}; !slices.Equal(got, want) {
+		t.Errorf("bane rows after clearing plan: = %v, want %v", got, want)
+	}
+	// Delete and Prune take a run's entries with it.
+	cur := f.get(t, other.ID)
+	if _, err := f.transition(ctx, cur, tasks.StateFailed, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.writeRuns(ctx, func(ctx context.Context, b *storage.Batch) error { return f.Runs.Delete(ctx, b, other.ID) }); err != nil {
+		t.Fatal(err)
+	}
+	cur = f.get(t, old.ID)
+	if _, err := f.transition(ctx, cur, tasks.StateSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Runs.Prune(ctx, base().Add(3*time.Hour), 10); err != nil {
+		t.Fatal(err)
+	}
+	if got := query(joker, nil); len(got) != 0 {
+		t.Errorf("joker rows after Delete and Prune = %v, want none", got)
+	}
+	if got, want := query(tasks.SubjectRowQuery{Subject: villain("riddler")}, nil), []string{"case-mid/j"}; !slices.Equal(got, want) {
+		t.Errorf("riddler rows = %v, want %v", got, want)
+	}
+	for _, err := range idx.RowsBySubject(ctx, tasks.SubjectRowQuery{Subject: entity.Ref{ID: "joker"}}, nil) {
+		if err == nil {
+			t.Error("RowsBySubject without a module and kind: no error")
+		}
 	}
 }
 

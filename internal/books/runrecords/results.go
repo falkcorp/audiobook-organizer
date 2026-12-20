@@ -28,8 +28,12 @@ func Put(rc *tasks.RC, r *database.OperationResult) error {
 	if err != nil {
 		return err
 	}
-	return rc.PutRow(tasks.Row{ID: v.BookID, Subjects: []entity.Ref{{Module: "books", Kind: "books", ID: v.BookID}}, Class: v.Status, Data: data})
+	return rc.PutRow(tasks.Row{ID: v.BookID, Subjects: []entity.Ref{BookSubject(v.BookID)}, Class: v.Status, Data: data})
 }
+
+// BookSubject is the subject a result row is filed under. An empty id is
+// every book (tasks.SubjectRowQuery).
+func BookSubject(id string) entity.Ref { return entity.Ref{Module: "books", Kind: "books", ID: id} }
 
 type Legacy interface {
 	GetOperationResults(string) ([]database.OperationResult, error)

@@ -1427,40 +1427,22 @@ func (s *Server) handleUnrejectCandidate(c *gin.Context) {
 	}{Unrejected: changed, StillRejected: after.HasCandidate(req.Candidate)})
 }
 
-// latestMetadataResultsByBook scans the recent metadata_candidate_fetch
-// operations and returns the LATEST OperationResult per book_id, plus a
-// status histogram across the deduplicated set. The same helper backs both
-// the unified GET /library/metadata-results endpoint and the legacy
-// POST /metadata/pending-review endpoint, so the filter logic stays in
-// one place.
+// latestMetadataResultsByBook returns the LATEST OperationResult per book_id
+// across the metadata_candidate_fetch runs (metabatch.LatestFetchResults:
+// core's rows-by-subject index when complete, else a scan of the recent
+// runs), plus a status histogram across the deduplicated set. The same
+// helper backs both the unified GET /library/metadata-results endpoint and
+// the legacy POST /metadata/pending-review endpoint, so the filter logic
+// stays in one place.
 //
 // Returns (results-by-bookID, status-counts, error).
 func latestMetadataResultsByBook(store metadataResultsReader, client metabatch.RunLister) (map[string]database.OperationResult, map[string]int, error) {
-	type bookEntry struct {
-		result    database.OperationResult
-		createdAt time.Time
-	}
-	latest := map[string]bookEntry{}
 	// The cache is shared by the boot warmer, maintenance, and library
 	// readers. Build as the books module even when a request starts a refresh.
-	for _, op := range metabatch.CandidateFetchOps(context.Background(), store, client, 5000) {
-		results, err := metabatch.ReviewedResults(context.Background(), client, store, op.ID)
-		if err != nil {
-			continue
-		}
-		for _, r := range results {
-			existing, ok := latest[r.BookID]
-			if !ok || r.CreatedAt.After(existing.createdAt) {
-				latest[r.BookID] = bookEntry{result: r, createdAt: r.CreatedAt}
-			}
-		}
-	}
-
-	out := make(map[string]database.OperationResult, len(latest))
+	out := metabatch.LatestFetchResults(context.Background(), store, client)
 	counts := map[string]int{}
-	for bookID, entry := range latest {
-		out[bookID] = entry.result
-		counts[entry.result.Status]++
+	for _, r := range out {
+		counts[r.Status]++
 	}
 	return out, counts, nil
 }

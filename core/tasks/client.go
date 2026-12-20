@@ -361,3 +361,11 @@ type Executor interface { //nolint:interfacebloat // spec-mandated SDK interface
 type CheckpointReader interface {
 	Checkpoints(context.Context, RunID, string) iter.Seq2[[]byte, error]
 }
+
+// SubjectRows is an optional Client capability: SubjectIndex.RowsBySubject
+// with Client.Get's view rule. A run the caller may not view is skipped, not
+// an error. It yields ErrSubjectIndexIncomplete when the store has no
+// complete index.
+type SubjectRows interface {
+	RowsBySubject(ctx context.Context, q SubjectRowQuery) iter.Seq2[RunRow, error]
+}
