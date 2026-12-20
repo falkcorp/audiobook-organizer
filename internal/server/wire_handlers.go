@@ -170,6 +170,12 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// as the request's user with the settings routes' own Actor.
 		func(c *gin.Context) config.Actor { return s.configActor(c) },
 	)
+	filesystemH.SkippedDirtyFolders = func() int64 {
+		if s.scanService == nil {
+			return 0
+		}
+		return s.scanService.SkippedDirtyFolders()
+	}
 	importFolderH := handlers.NewImportFolderHandler(s.importService, s.booksEvents(), s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.

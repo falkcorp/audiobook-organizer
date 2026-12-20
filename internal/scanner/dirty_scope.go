@@ -6,7 +6,9 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
@@ -14,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"golang.org/x/sync/errgroup"
 )
 
 // dirtyScopeSampleSize bounds how many dropped folders the scan log names.
@@ -248,7 +251,7 @@ func (ss *ScanService) config() *config.Config {
 // mergeDirtyFolders appends to foldersToScan every dirty folder that is in
 // scope and not already listed, and logs how many were dropped, by reason, with
 // a sample. It returns the extended list.
-func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, log logger.Logger) []string {
+func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, origin scanRootOrigin, log logger.Logger) []string {
 	scope := newDirtyFolderScope(ss.dirtyScopeRoots(log), log.Warn)
 	kept, dropped := scope.partition(dirtyFolders)
 
@@ -263,15 +266,38 @@ func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, l
 
 	folderSet := make(map[string]bool, len(foldersToScan))
 	for _, f := range foldersToScan {
-		folderSet[f] = true
+		folderSet[filepath.Clean(f)] = true
 	}
-	added := 0
+	// Only probe newly added book folders. Preserve configured and explicit
+	// roots for normal outage reporting. Keep the dirty flag so a temporarily
+	// disconnected library is eligible again when it returns.
+	candidates := kept[:0]
 	for _, df := range kept {
-		if !folderSet[df] {
-			folderSet[df] = true
-			foldersToScan = append(foldersToScan, df)
-			added++
+		key := filepath.Clean(df)
+		if !folderSet[key] {
+			folderSet[key] = true
+			candidates = append(candidates, df)
 		}
+	}
+	missing := make([]bool, len(candidates))
+	var probes errgroup.Group
+	probes.SetLimit(min(8, runtime.NumCPU()))
+	for i, dir := range candidates {
+		probes.Go(func() error {
+			_, err := os.Stat(dir)
+			missing[i] = os.IsNotExist(err)
+			return nil
+		})
+	}
+	_ = probes.Wait()
+	added := 0
+	for i, dir := range candidates {
+		if missing[i] {
+			origin.skipped.Add(1)
+			continue
+		}
+		foldersToScan = append(foldersToScan, dir)
+		added++
 	}
 	log.Info("Found %d folders with dirty books: %d in scope, %d added to this scan", len(dirtyFolders), len(kept), added)
 	return foldersToScan

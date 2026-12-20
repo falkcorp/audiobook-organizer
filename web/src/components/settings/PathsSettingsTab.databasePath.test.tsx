@@ -36,6 +36,11 @@ function renderTab(overrides: Record<string, unknown> = {}) {
   return { handleChange };
 }
 
+it('shows one summary for missing book folders even without import paths', () => {
+  renderTab({ skippedDirtyFolders: 42 });
+  expect(screen.getAllByText(/skipped 42 missing or empty book folders/i)).toHaveLength(1);
+});
+
 const dbField = () => screen.getByLabelText(/^Database Path/i);
 
 describe('PathsSettingsTab — main database', () => {

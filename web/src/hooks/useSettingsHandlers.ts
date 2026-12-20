@@ -165,6 +165,7 @@ export interface UseSettingsHandlersReturn {
   handleBrowserSelect: (path: string, isDir: boolean) => void;
   handleBrowserConfirm: () => void;
   handleBrowserCancel: () => void;
+  skippedDirtyFolders: number;
   loadImportFolders: () => Promise<void>;
   handleAddImportFolder: () => Promise<void>;
   handleRemoveImportFolder: (id: number) => Promise<void>;

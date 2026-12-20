@@ -21,6 +21,7 @@ import (
 type fastFixture struct {
 	scanServiceStore
 	database.ScanPendingStore
+	dirty []string
 	cache map[string]database.ScanCacheEntry
 	rows  []database.ScanPending
 }
@@ -28,7 +29,9 @@ type fastFixture struct {
 func (f *fastFixture) GetScanCacheMapContext(context.Context) (map[string]database.ScanCacheEntry, error) {
 	return f.cache, nil
 }
-func (f *fastFixture) GetDirtyBookFoldersContext(context.Context) ([]string, error) { return nil, nil }
+func (f *fastFixture) GetDirtyBookFoldersContext(context.Context) ([]string, error) {
+	return f.dirty, nil
+}
 func (f *fastFixture) UpsertScanPending(_ context.Context, row database.ScanPending) error {
 	f.rows = append(f.rows, row)
 	return nil
@@ -99,4 +102,25 @@ func TestFastScanWalkLargeTree(t *testing.T) {
 	require.Len(t, files, 20000)
 	t.Logf("20k walk %s", elapsed)
 	require.Less(t, elapsed, 2*time.Second)
+}
+
+func TestFastScanEmptyDirtyFolderIsNotAnUnreadableRoot(t *testing.T) {
+	f := newScopeFixture(t)
+	ss := f.apply(t)
+	dir := mkdir(t, f.libraryRoot, "Empty")
+	ss.db = &fastFixture{
+		dirty: []string{dir},
+		cache: map[string]database.ScanCacheEntry{filepath.Join(dir, "gone.mp3"): {NeedsRescan: true}},
+	}
+	result, err := ss.PerformFastScan(t.Context(), &ScanRequest{}, newInfoRecorder())
+	require.NoError(t, err)
+	require.Empty(t, result.RootUnreadable)
+	require.Zero(t, result.Missing)
+	require.Equal(t, int64(1), ss.SkippedDirtyFolders())
+
+	// The same directory requested explicitly still has root safeguards.
+	result, err = ss.PerformFastScan(t.Context(), &ScanRequest{FolderPath: &dir}, newInfoRecorder())
+	require.NoError(t, err)
+	require.Equal(t, []string{dir}, result.RootUnreadable)
+	require.Zero(t, ss.SkippedDirtyFolders())
 }

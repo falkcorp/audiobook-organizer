@@ -39,6 +39,7 @@ interface PathsSettingsTabProps {
   handleChange: (field: string, value: string | boolean | number | string[]) => void;
   handleBrowseLibraryPath: () => void;
   importPaths: api.ImportPath[];
+  skippedDirtyFolders: number;
   scanStatuses: Record<number, ScanStatus>;
   handleViewScanErrors: (folder: api.ImportPath, status: ScanStatus) => void;
   handleRequestCancelScan: (folder: api.ImportPath) => void;
@@ -72,6 +73,16 @@ export function PathsSettingsTab(props: PathsSettingsTabProps) {
         </Typography>
         <Divider sx={{ mb: 2 }} />
       </Grid>
+
+      {props.skippedDirtyFolders > 0 && (
+        <Grid size={12}>
+          <Alert severity="warning">
+            The last incremental scan skipped {props.skippedDirtyFolders} missing or empty book
+            {props.skippedDirtyFolders === 1 ? ' folder' : ' folders'}. Check that your library
+            drives are connected. Restored folders will be retried on the next incremental scan.
+          </Alert>
+        </Grid>
+      )}
 
       {/* Library Path Section */}
       <Grid size={12}>

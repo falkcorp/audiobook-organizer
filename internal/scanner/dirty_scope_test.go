@@ -124,10 +124,10 @@ func TestMergeDirtyFolders_KeepsInScopeDropsTheRest(t *testing.T) {
 	missing := filepath.Join(f.importPath, "No Mans Land") // never created
 
 	dirty := []string{inImport, inLibrary, inITunes, inDownloads, inDisabled, sibling, missing}
-	got := ss.mergeDirtyFolders(nil, dirty, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, dirty, rootOrigin(nil, nil, false), logger.New("test"))
 
-	assert.Equal(t, []string{inImport, inLibrary, inITunes, missing}, got,
-		"in-scope folders are kept in order; a not-yet-existing one under a root is still in scope")
+	assert.Equal(t, []string{inImport, inLibrary, inITunes}, got,
+		"in-scope folders are kept in order; missing book folders are skipped")
 }
 
 func TestMergeDirtyFolders_SymlinkEscapeDropped(t *testing.T) {
@@ -143,7 +143,7 @@ func TestMergeDirtyFolders_SymlinkEscapeDropped(t *testing.T) {
 		// Lexically under the root, resolves into the download folder.
 		escaping := filepath.Join(link, "Bane")
 		require.DirExists(t, escaping)
-		got := ss.mergeDirtyFolders(nil, []string{escaping, outside}, logger.New("test"))
+		got := ss.mergeDirtyFolders(nil, []string{escaping, outside}, rootOrigin(nil, nil, false), logger.New("test"))
 		assert.Empty(t, got, "a link under %s that points outside it must be dropped", filepath.Base(root))
 	}
 }
@@ -171,7 +171,7 @@ func TestMergeDirtyFolders_SpelledOutsideButResolvesInsideDropped(t *testing.T) 
 	got := ss.mergeDirtyFolders(nil, []string{
 		linkInDownloads,
 		filepath.Join(siblingLink, "Batman Year One"),
-	}, logger.New("test"))
+	}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Empty(t, got)
 }
 
@@ -188,7 +188,7 @@ func TestMergeDirtyFolders_SymlinkedRootStillWorks(t *testing.T) {
 	ss := f.apply(t)
 
 	inside := mkdir(t, realDir, "Batman Beyond")
-	got := ss.mergeDirtyFolders(nil, []string{filepath.Join(linkRoot, "Batman Beyond")}, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, []string{filepath.Join(linkRoot, "Batman Beyond")}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Equal(t, []string{filepath.Join(linkRoot, "Batman Beyond")}, got)
 	require.DirExists(t, inside)
 }
@@ -198,14 +198,14 @@ func TestMergeDirtyFolders_DotDotCannotClimbOut(t *testing.T) {
 	ss := f.apply(t)
 
 	climb := filepath.Join(f.importPath, "Batman Year One", "..", "..", "Joker Downloads", "incomplete")
-	got := ss.mergeDirtyFolders(nil, []string{climb}, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, []string{climb}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Empty(t, got)
 }
 
 func TestMergeDirtyFolders_RelativeAndEmptyDropped(t *testing.T) {
 	f := newScopeFixture(t)
 	ss := f.apply(t)
-	got := ss.mergeDirtyFolders(nil, []string{"", "Batman Year One", "./Batman Year One"}, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, []string{"", "Batman Year One", "./Batman Year One"}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Empty(t, got)
 }
 
@@ -215,7 +215,7 @@ func TestMergeDirtyFolders_NoDuplicateOfAnAlreadyListedFolder(t *testing.T) {
 	listed := mkdir(t, f.importPath, "Batman Year One")
 	fresh := mkdir(t, f.importPath, "Batman Year Two")
 
-	got := ss.mergeDirtyFolders([]string{f.importPath, listed}, []string{listed, fresh, fresh}, logger.New("test"))
+	got := ss.mergeDirtyFolders([]string{f.importPath, listed}, []string{listed, fresh, fresh}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Equal(t, []string{f.importPath, listed, fresh}, got)
 }
 
@@ -230,7 +230,7 @@ func TestMergeDirtyFolders_FilesystemRootAdmitsNothing(t *testing.T) {
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
 	inDownloads := mkdir(t, f.downloads, "Bane")
 
-	got := ss.mergeDirtyFolders(nil, []string{inLibrary, inDownloads}, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, []string{inLibrary, inDownloads}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Equal(t, []string{inLibrary}, got)
 }
 
@@ -242,7 +242,7 @@ func TestMergeDirtyFolders_UnreadableImportPathsFailsNarrow(t *testing.T) {
 	inImport := mkdir(t, f.importPath, "Batman Year One")
 	inLibrary := mkdir(t, f.libraryRoot, "Hush")
 
-	got := ss.mergeDirtyFolders(nil, []string{inImport, inLibrary}, logger.New("test"))
+	got := ss.mergeDirtyFolders(nil, []string{inImport, inLibrary}, rootOrigin(nil, nil, false), logger.New("test"))
 	assert.Equal(t, []string{inLibrary}, got,
 		"with the import paths unreadable only the library and iTunes roots admit folders")
 }
@@ -257,7 +257,7 @@ func TestMergeDirtyFolders_LogsDropCountAndBoundedSample(t *testing.T) {
 	}
 
 	rec := newInfoRecorder()
-	ss.mergeDirtyFolders(nil, dirty, rec)
+	ss.mergeDirtyFolders(nil, dirty, rootOrigin(nil, nil, false), rec)
 
 	var summary string
 	for _, l := range rec.lines() {
@@ -278,7 +278,7 @@ func TestMergeDirtyFolders_NothingDroppedLogsNoDropLine(t *testing.T) {
 	keep := mkdir(t, f.importPath, "Batman Year One")
 
 	rec := newInfoRecorder()
-	ss.mergeDirtyFolders(nil, []string{keep}, rec)
+	ss.mergeDirtyFolders(nil, []string{keep}, rootOrigin(nil, nil, false), rec)
 	for _, l := range rec.lines() {
 		assert.NotContains(t, l, "dropped")
 	}
@@ -372,7 +372,7 @@ func TestMergeDirtyFolders_LogsACountPerDropReason(t *testing.T) {
 	keep := mkdir(t, f.importPath, "Batman Year One")
 
 	rec := newInfoRecorder()
-	got := ss.mergeDirtyFolders(nil, []string{noRoot1, noRoot2, noRoot3, outside, unresolvable1, unresolvable2, keep}, rec)
+	got := ss.mergeDirtyFolders(nil, []string{noRoot1, noRoot2, noRoot3, outside, unresolvable1, unresolvable2, keep}, rootOrigin(nil, nil, false), rec)
 	assert.Equal(t, []string{keep}, got)
 
 	var summary string
@@ -405,7 +405,7 @@ func TestScanRoots_WarnsWhenITunesMediaRootIsNotAnAbsoluteLocalPath(t *testing.T
 			libroot.SetForTest(t, f.libraryRoot)
 			ss.cfg = config.Fixed(&config.Config{ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
 			rec := newInfoRecorder()
-			ss.mergeDirtyFolders(nil, nil, rec)
+			ss.mergeDirtyFolders(nil, nil, rootOrigin(nil, nil, false), rec)
 
 			var warned bool
 			for _, w := range rec.warnLines() {
@@ -459,4 +459,37 @@ func TestConfig_LiveSnapshotIsACopyNotTheGlobal(t *testing.T) {
 	ss := NewScanService(&database.MockStore{})
 	got := ss.config()
 	assert.NotSame(t, &config.AppConfig, got, "config() must not return the legacy global's address")
+}
+
+func TestRemovedDirtyBookFolderSkippedAcrossScans(t *testing.T) {
+	f := newScopeFixture(t)
+	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: f.importPath, Enabled: true})
+	db, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	ss := NewScanService(db)
+	ss.cfg = f.source()
+	dir := mkdir(t, f.libraryRoot, "Removed")
+	book, err := db.CreateBook(&database.Book{Title: "Removed", FilePath: filepath.Join(dir, "book.mp3")})
+	require.NoError(t, err)
+	require.NoError(t, db.MarkNeedsRescan(book.ID))
+	require.NoError(t, os.Remove(dir))
+	for range 2 {
+		rec := newInfoRecorder()
+		require.NoError(t, ss.performScanInternal(t.Context(), "", &ScanRequest{}, rec))
+		assert.NotContains(t, strings.Join(rec.lines(), "\n"), dir)
+		assert.Equal(t, int64(1), ss.SkippedDirtyFolders())
+		assert.Equal(t, 1, strings.Count(strings.Join(rec.lines(), "\n"), "missing or empty book folders"))
+		result, err := ss.PerformFastScan(t.Context(), &ScanRequest{}, rec)
+		require.NoError(t, err)
+		assert.Empty(t, result.RootUnreadable)
+		assert.Equal(t, int64(1), ss.SkippedDirtyFolders())
+		assert.NotContains(t, strings.Join(rec.warnLines(), "\n"), dir)
+	}
+	// A temporary outage must not lose the request to rescan.
+	require.NoError(t, os.Mkdir(dir, 0755))
+	rec := newInfoRecorder()
+	require.NoError(t, ss.performScanInternal(t.Context(), "", &ScanRequest{}, rec))
+	assert.Contains(t, rec.lines(), "Scanning folder: "+dir)
+	assert.Zero(t, ss.SkippedDirtyFolders())
 }
