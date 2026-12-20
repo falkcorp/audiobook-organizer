@@ -190,7 +190,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). Left: why 74 owner-reviewed picks on v0.235.15 are still refused as identity_stale after `80f209b52`. The author-index credits backfill is the owner's call (see below) | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 7 | **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). Cause of the 74 refusals found 2026-12-19 ("Why the 74 picks" in the file): misheard authors and intro words around the title. Left: **Opus** fix that loosens the owner-reviewed lift (spec there). The author-index credits backfill is the owner's call (see below) | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | [x] **Sonnet.** Prod check done 2026-12-19 ("Production findings" in the file): ~20k stale `needs_rescan` book folders per daily scan, now also ERROR in `fast_scan.go`. Do steps 1-3 of that section | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
 | 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
