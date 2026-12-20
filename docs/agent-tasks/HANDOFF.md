@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-20 (rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
+Last refreshed 2026-12-20 (rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -185,6 +185,21 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19d | Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
 | 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |
 | 19f | Last iTunes code cleanup; stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
+
+### P1 (2026-12-20): restore points instead of pre-write archives
+
+Owner's ask: one cheap restore point per write run, with a restore offer on a big failure,
+instead of 18 GB database archives on the write path. Step 0 (drop the pre-organize
+archive) is PR #5487. Read [restore-points/README](restore-points/README.md) first.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 25a | Core restore points: take, release, list, retention, free-space guard | Opus | [restore-points/TASK-01](restore-points/TASK-01-core-restore-points.md) | No deps |
+| 25b | Core: stage an online restore from a restore point | Opus | [restore-points/TASK-02](restore-points/TASK-02-stage-restore-from-point.md) | After 25a |
+| 25c | Books: each write run takes one point; one per scan run | Opus | [restore-points/TASK-03](restore-points/TASK-03-write-runs-take-points.md) | After 25a; beside 25b |
+| 25d | Big-failure threshold, restore offer, file revert before DB restore | Opus | [restore-points/TASK-04](restore-points/TASK-04-failure-restore-offer.md) | After 25b + 25c |
+| 25e | Web "Restore to before this run" action | Sonnet | [restore-points/TASK-05](restore-points/TASK-05-web-restore-action.md) | Stub against 25d's routes |
+| 25f | Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | After all |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
