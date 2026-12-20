@@ -116,80 +116,78 @@ thread, then opens and merges the PR. Nobody pastes a task file anywhere.
 
 ### Commands
 
+The scripts live in [`codex/`](codex/). Run logs go to `~/ai/codex-runs/<topic>-<stamp>/`
+(`prompt.md`, `events.jsonl`, `last-message.md`, `usage-before.txt`, `usage-after.txt`).
+
 ```bash
-REPO=/path/to/audiobook-organizer
-TOPIC=author-asin-backfill            # the task's Topic
-TASK=docs/agent-tasks/finish-2026-12/TASK-09-author-asin-backfill.md
-RUN=~/ai/codex-runs/$TOPIC-$(date +%Y%m%d-%H%M); mkdir -p "$RUN"
+C=/path/to/audiobook-organizer/docs/agent-tasks/codex
 
-# 1. Clean worktree off main (the task's shared start block, done for Codex).
-git -C "$REPO" fetch origin
-git -C "$REPO" worktree add "$REPO/.worktrees/$TOPIC" -b agent/$TOPIC origin/main
-W="$REPO/.worktrees/$TOPIC"
+# 1. Plan budget first: the 5-hour and weekly windows of the ChatGPT plan.
+$C/usage.sh
 
-# 2. Prompt = a short rules preamble + the task file.
-#    codex/preamble.md: work only in this worktree, skip the start block, no push/PR/prod,
-#    no `go work init`, ONE local commit when tests pass, final message lists
-#    files, tests run and any deviation.
-{ cat "$W/docs/agent-tasks/codex/preamble.md"; cat "$W/$TASK"; } > "$RUN/prompt.md"
+# 2. Fresh worktree off origin/main + preamble + task file, Codex in the background.
+#    effort: low (Haiku-sized), medium (Sonnet), high (Opus). Optional 4th arg: extra notes.
+RUN=$($C/launch.sh <topic> docs/agent-tasks/<folder>/TASK-xx.md medium)
 
-# 3. Run in the background. `- < prompt.md` feeds the prompt on stdin AND closes it.
-cd "$W" && nohup codex exec -C "$W" -s workspace-write \
-  --add-dir "$(go env GOCACHE)" --add-dir "$(go env GOMODCACHE)" \
-  -c model_reasoning_effort=medium \
-  --json -o "$RUN/last-message.md" - < "$RUN/prompt.md" \
-  > "$RUN/events.jsonl" 2> "$RUN/stderr.log" & echo $! > "$RUN/pid"
+# 3. Block (in a background shell) until it exits; records usage before/after.
+$C/wait.sh "$RUN"
 
-# 4. Watch: one line per command / message / file change, plus token totals.
-python3 "$W/docs/agent-tasks/codex/summarize.py" "$RUN/events.jsonl" 15
-kill -0 "$(cat "$RUN/pid")" && echo RUNNING      # kill it if it stalls or wanders
+# 4. Peek while it runs: one line per command / message / file change.
+python3 $C/summarize.py "$RUN/events.jsonl" 15
 
-# 5. Review, then send fixes back on the same thread (keeps all its context).
+# 5. Follow-up on the same Codex thread (keeps its context).
 TID=$(head -1 "$RUN/events.jsonl" | python3 -c 'import json,sys;print(json.load(sys.stdin)["thread_id"])')
-codex exec resume "$TID" --json -o "$RUN/last-message-2.md" - < "$RUN/followup.md" \
-  > "$RUN/events-2.jsonl"
+codex exec resume "$TID" --json -o "$RUN/last-message-2.md" - < followup.md > "$RUN/events-2.jsonl"
 ```
 
-[`codex/summarize.py`](codex/summarize.py) reads `item.completed` events (`command_execution` with its exit code,
-`agent_message`, `file_change`) and sums `turn.completed` usage. Then Claude re-runs
-build, vet and the tests itself, pushes, and opens the PR. Codex never pushes.
+`launch.sh` runs `codex exec -s workspace-write -c approval_policy=never` with
+`--add-dir` for `GOCACHE` and `GOMODCACHE`, the prompt on stdin, `--json` to
+`events.jsonl`. Codex leaves its changes uncommitted. Claude then reads the whole diff,
+fixes or resumes, runs build, `go vet ./...` and the task's tests outside the sandbox,
+commits, rebases on main, opens the PR and merges it.
 
 ### Pitfalls
 
 - **stdin.** `codex exec "prompt"` with stdin left open prints "Reading additional input
   from stdin" and waits. Pass the prompt as `-` with `< file`, or redirect `</dev/null`.
-- **Go caches are outside the worktree.** `workspace-write` only lets Codex write in the
-  worktree, so add `--add-dir` for `GOCACHE` and `GOMODCACHE` or builds fail. Codex also
-  sets `GOPROXY=off` itself, so a missing module fails fast instead of hanging.
-- **Loopback is sandboxed.** Tests that open local listeners fail under `workspace-write`.
-  Codex re-ran them outside the sandbox. That goes through `approval_policy` in
-  `~/.codex/config.toml`: `on-request` with `approvals_reviewer = "auto_review"` means an
-  AI reviewer, not a person, approves the escalation, and the `--json` stream does not
-  show it. Pass `-c approval_policy=never` if no command should leave the sandbox (then
-  expect loopback tests to fail and say so).
-- **`make ci` needs web deps** (`make web-deps`, network). Codex skips it. Run it yourself
-  before merging if the change touches anything CI-only.
-- **Duplicate runs.** The ChatGPT Codex app may already be working the same HANDOFF row
-  in `~/.codex/worktrees/<row>/`. Check `git worktree list` and
-  `~/.codex/sessions/**/rollout-*.jsonl` (recent `cwd`) before starting.
-- **Scratch files.** Codex writes its test output to dotfiles in the worktree
-  (`.asin-tests` and similar) and cleaned them up before committing this time. Check
-  `git status` before pushing.
-- **Commit trailer.** Codex's commit has no `Co-Authored-By` line. Add one on review if
-  you want it.
+- **Git is read-only inside the sandbox.** Codex can't write `index.lock` / `HEAD.lock`
+  even with the git dir in `--add-dir`, so it can't commit. The preamble tells it not to;
+  Claude commits.
+- **No escalation.** `approval_policy=never`: nothing leaves the sandbox. Loopback tests
+  (local listeners) fail there; Codex names them and Claude runs them. The owner's
+  `~/.codex/config.toml` now has `approvals_reviewer = "user"` (it was `auto_review`,
+  which let an AI reviewer approve sandbox escapes without asking anyone).
+- **Go caches are outside the worktree:** hence the two `--add-dir`.
+- **`go vet ./...`, not just the task's packages.** A new exported `*PebbleStore` method
+  breaks `internal/plugins/maintenance/pebble_api_gen_test.go` (regenerate with the
+  `go:generate` line in `pebble_api_test.go`) and every test fake embedding it. Codex
+  missed this once.
+- **Parallel runs touch the same generated files** (`store.go`, mocks,
+  `pebble_api_gen_test.go`, `keyfamilies.go`). Merge one, rebase the next, regenerate
+  `pebble_api_gen_test.go` instead of hand-merging it.
+- **`internal/books` tests take ~10 minutes** and hit the default 10m timeout under
+  load. Use `-timeout 25m`.
+- **`make ci` needs web deps** (`make web-deps`, network). Codex skips it.
+- **Duplicate runs.** The ChatGPT Codex app may already be on the same HANDOFF row in
+  `~/.codex/worktrees/<row>/`. Check `git worktree list` before starting.
+- **An old local branch** with the task's topic name (from a merged PR before the history
+  rewrite) makes `worktree add -b` fail. Pick another topic name.
 - **`exec resume` takes no `-s`/`--add-dir`.** It reuses the thread's settings.
 
-### Cost (TASK-09, Sonnet-sized)
+### Cost (2026-12-19)
 
-| Step | Wall time | Input tokens (cached) | Output tokens |
-| --- | --- | --- | --- |
-| Smoke test (read-only, one command) | 10 s | 43k (33k) | 98 |
-| TASK-09 implementation, 59 commands | 29 min | 6.40M (6.31M) | 13.4k |
-| Review follow-up via `resume` (2 fixes) | 101 s | 7.06M (6.96M) | 15.1k |
+| Task (size) | Wall time | Commands | Input tokens (cached) | Output | 5-hour window |
+| --- | --- | --- | --- | --- | --- |
+| TASK-09 author ASIN backfill (Sonnet) | 28 min | 59 | 6.4M (6.3M) | 13.4k | 23% |
+| TASK-01b iTunes clone rest (Opus, effort high) | 16 min | 71 | 9.9M (9.7M) | 22.2k | ~34% |
+| TASK-08g upgrade cursor key (Haiku, effort low) | 7 min | 20 | 1.2M (1.2M) | 5.4k | ~22% with 08c (side by side) |
+| TASK-08c review decisions family (Sonnet) | 11 min | 53 | 4.8M (4.8M) | 11.9k | (see 08g) |
+| TASK-08f summaries as Result (Sonnet) | 11 min | 46 | 4.2M (4.2M) | 10.2k | ~16% |
+| prod-log TASK-04 stale rescan folders (Sonnet, Go + web) | 18 min | 52 | 4.2M (4.1M) | 10.4k | ~15% |
 
-Most of the 29 minutes was the `internal/books` test suite (about 10 minutes a run, and
-it ran it three times). Claude's own time was the review: reading about 400 lines of
-diff and writing one follow-up.
+The binding limit is the plan's 5-hour window: two or three Sonnet-sized tasks, or one
+Opus-sized, per window. A Sonnet task costs about 2% of the weekly window, an Opus one
+about 5%. Check `usage.sh` before each launch and stop starting runs near 90%.
 
 ### What review caught
 
@@ -199,6 +197,10 @@ gaps, both fixed through `resume`:
 - `NotWhile` was missing `books.ai.author-scan-apply`, which also merges authors.
 - Live mode checkpointed every 250 ASINs, so a crash could drop writes from the
   `written` audit on resume. It now checkpoints after every write.
+
+Later runs: Codex missed the generated `pebbleAPI` test interface (TASK-08g), and its
+review-decision overlay failed a whole run on one undecodable row (TASK-08c). Both were
+fixed by Claude before merge.
 
 Treat Codex output like any outside contributor's PR: read the whole diff, check each
 "must not" in the task, and re-run the tests yourself.
