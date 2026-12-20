@@ -242,16 +242,28 @@ describe('MobileApp', () => {
     expect(await screen.findByText(/length doesn't match/)).toBeInTheDocument();
   });
 
-  it('opens the match cover full screen on tap and closes it on tap', async () => {
+  it('shows the current and match covers, each opening full screen on tap', async () => {
+    const r = matched('1');
     vi.mocked(api.getReviewPage).mockResolvedValue(
-      page([matched('1', { candidate: { ...matched('1').candidate!, cover_url: 'https://img/c1.jpg' } })])
+      page([
+        {
+          ...r,
+          book: { ...r.book, cover_url: '/api/v1/covers/1.jpg' },
+          candidate: { ...r.candidate!, cover_url: 'https://m.media-amazon.com/images/I/51abc._SL500_.jpg' },
+        },
+      ])
     );
     renderAt(`${MOBILE_BASE}/apply`);
-    await userEvent.click(await screen.findByRole('button', { name: 'Enlarge Cover of New 1' }));
-    const big = await screen.findByRole('img', { name: 'Cover of New 1' });
-    expect(big).toHaveAttribute('src', 'https://img/c1.jpg');
+    await userEvent.click(await screen.findByRole('button', { name: 'Enlarge Match cover of New 1' }));
+    const big = await screen.findByRole('img', { name: 'Match cover of New 1' });
+    expect(big).toHaveAttribute('src', 'https://m.media-amazon.com/images/I/51abc.jpg');
     await userEvent.click(screen.getByRole('button', { name: 'Close cover' }));
-    await waitFor(() => expect(screen.queryByRole('img', { name: 'Cover of New 1' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Match cover of New 1' })).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Enlarge Current cover of New 1' }));
+    expect(await screen.findByRole('img', { name: 'Current cover of New 1' })).toHaveAttribute(
+      'src',
+      '/api/v1/covers/1.jpg'
+    );
   });
 
   it('skips a book without applying it', async () => {

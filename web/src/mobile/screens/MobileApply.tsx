@@ -52,6 +52,38 @@ interface Result {
   text?: string;
 }
 
+// The book's current cover beside the match's, each tappable to view full
+// screen, so the owner can judge which is better before applying. Shows
+// nothing when neither side has a cover.
+function CoverPair(props: { now?: string; match?: string; title: string }) {
+  const { now, match, title } = props;
+  if (!now && !match) return null;
+  const side = (label: string, src: string | undefined, alt: string) => (
+    <Stack spacing={0.25} sx={{ alignItems: 'center', flexShrink: 0 }}>
+      {src ? (
+        <CoverThumb src={src} label={alt} sx={COVER_SX} />
+      ) : (
+        <Box sx={{ ...COVER_SX, bgcolor: 'action.hover', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Typography variant="caption" color="text.secondary">
+            none
+          </Typography>
+        </Box>
+      )}
+      <Typography variant="caption" color="text.secondary">
+        {label}
+      </Typography>
+    </Stack>
+  );
+  return (
+    <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+      {side('Now', now, `Current cover of ${title}`)}
+      {side('Match', match, `Match cover of ${title}`)}
+    </Stack>
+  );
+}
+
+const COVER_SX = { width: 72, height: 72, objectFit: 'cover', borderRadius: 1 } as const;
+
 function CompareTable({ row }: { row: CandidateResult }) {
   return (
     <Table size="small" sx={{ '& td': { px: 0.5, py: 0.5, verticalAlign: 'top', wordBreak: 'break-word' } }}>
@@ -208,13 +240,11 @@ export function MobileApply() {
           <Card variant="outlined" key={row.book.id}>
             <CardContent sx={{ pb: 1 }}>
               <Stack direction="row" spacing={1.5} sx={{ mb: 1 }}>
-                {row.candidate.cover_url && (
-                  <CoverThumb
-                    src={row.candidate.cover_url}
-                    label={`Cover of ${row.candidate.title || 'the match'}`}
-                    sx={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 1 }}
-                  />
-                )}
+                <CoverPair
+                  now={row.book.cover_url}
+                  match={row.candidate.cover_url}
+                  title={row.candidate.title || row.book.title}
+                />
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
                     <Chip size="small" label={row.candidate.source} />
