@@ -41,7 +41,7 @@ func TestCheckpointRowImporter(t *testing.T) {
 	const prefix = "head-v1-result:"
 	seed := map[tasks.RunID]map[string][]byte{
 		"01A": {prefix + "joker": []byte(`"j"`), prefix + "bane": []byte(`"b"`), "core.rc": []byte(`1`)},
-		"01B": {"core.rc": []byte(`1`), "v1": []byte(`2`)},                  // around the prefix, not under it
+		"01B": {"core.rc": []byte(`1`), "v1": []byte(`2`)},                     // around the prefix, not under it
 		"01C": {"head-v1-summary": []byte(`3`), "head-v1-resulT": []byte(`4`)}, // near misses
 		"01D": {prefix + "riddler": []byte(`"r"`)},
 	}
