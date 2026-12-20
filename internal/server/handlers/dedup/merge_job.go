@@ -115,6 +115,22 @@ func (h *Handler) SetMergeJobStarter(f MergeJobStarter) { h.startMergeJob = f }
 // caches there, so the merged-away books leave every page at once.
 func (h *Handler) SetAfterMerge(f func(mergedAway []string)) { h.afterMerge = f }
 
+// SetMergeBookLocks sets how a merge locks the books it may write: the
+// server takes each book's core ref (inside a merge run) and its scan lock
+// (internal/scanlock), for the books and their version groups, so a merge
+// runs beside the library scan and waits only on the books the scan holds.
+func (h *Handler) SetMergeBookLocks(f func(ctx context.Context, ids []string) (func(), error)) {
+	h.lockBooks = f
+}
+
+// lockForMerge takes the merge's book locks; nil hook, nothing to lock.
+func (h *Handler) lockForMerge(ctx context.Context, ids ...string) (func(), error) {
+	if h.lockBooks == nil {
+		return func() {}, nil
+	}
+	return h.lockBooks(ctx, ids)
+}
+
 // startMergeRun answers a merge request with 202 and the run id, the shape
 // POST /audiobooks/combine answers with. ok is false when no starter is wired
 // and the caller should merge in the request instead.
@@ -170,8 +186,13 @@ func (h *Handler) mergeOneCandidate(ctx context.Context, candidate *database.Ded
 			return candidateMergeOutcome{status: "failed",
 				err: errors.New("dedup engine not available; refusing to merge because the undo journal cannot be written")}
 		}
+		release, lockErr := h.lockForMerge(ctx, candidate.EntityAID, candidate.EntityBID)
+		if lockErr != nil {
+			return candidateMergeOutcome{status: "failed", err: fmt.Errorf("could not lock the pair's books: %w", lockErr)}
+		}
 		res, journalKey, mergeErr := h.dedupEngine.MergeJournaled(
 			id, candidate.EntityAID, candidate.EntityBID, keepID, "dedup:merge-survivor:manual")
+		release()
 		if mergeErr != nil {
 			// MAYDEPLOY-B2: one of the books no longer exists (a previous merge
 			// already absorbed it): the candidate is stale. Typed match only, so a
@@ -256,7 +277,7 @@ type bulkMergeOutcome struct {
 // same-path and manual pairs are review-queue-only, directly and through a chain
 // of other links (linkGuard), and each pair is re-read before its merge.
 // progress (may be nil) hears each pair.
-func (h *Handler) bulkMergeCandidates(candidates []database.DedupCandidate, keepSide string, progress func(done int, msg string)) (bulkMergeOutcome, error) {
+func (h *Handler) bulkMergeCandidates(ctx context.Context, candidates []database.DedupCandidate, keepSide string, progress func(done int, msg string)) (bulkMergeOutcome, error) {
 	es := h.embeddingStore
 	var out bulkMergeOutcome
 	guard, gerr := newLinkGuard(es, h.store)
@@ -287,8 +308,15 @@ func (h *Handler) bulkMergeCandidates(candidates []database.DedupCandidate, keep
 			continue
 		}
 		labelExample := h.snapshotCandidateExample(&cand)
+		release, lockErr := h.lockForMerge(ctx, cand.EntityAID, cand.EntityBID)
+		if lockErr != nil {
+			out.failed++
+			out.failures = append(out.failures, MergeJobFailure{CandidateID: cand.ID, Reason: "could not lock the pair's books: " + lockErr.Error()})
+			continue
+		}
 		// Journaled (DA-02), pairwise, so the undo entry carries the candidate id.
 		mergeRes, _, mergeErr := h.dedupEngine.MergeJournaled(cand.ID, cand.EntityAID, cand.EntityBID, keepIDFor(cand, keepSide), "dedup:merge-source:bulk-filter")
+		release()
 		if mergeErr != nil {
 			out.failed++
 			out.failures = append(out.failures, MergeJobFailure{CandidateID: cand.ID, Reason: mergeErr.Error()})
@@ -323,10 +351,15 @@ type clusterMergeOutcome struct {
 
 // mergeClusterBooks folds a cluster's books into one (journaled, one undo
 // entry per loser) and marks every pending pair inside the cluster merged.
-func (h *Handler) mergeClusterBooks(bookIDs []string, primaryBookID string) (clusterMergeOutcome, error) {
+func (h *Handler) mergeClusterBooks(ctx context.Context, bookIDs []string, primaryBookID string) (clusterMergeOutcome, error) {
 	es := h.embeddingStore
 	var out clusterMergeOutcome
+	release, err := h.lockForMerge(ctx, bookIDs...)
+	if err != nil {
+		return out, fmt.Errorf("could not lock the cluster's books: %w", err)
+	}
 	mergeResult, _, err := h.dedupEngine.MergeBooksJournaled(0, bookIDs, primaryBookID, "dedup:merge-source:cluster")
+	release()
 	if err != nil {
 		return out, err
 	}
@@ -465,7 +498,7 @@ func (h *Handler) RunMergeJob(ctx context.Context, p MergeJobParams, progress fu
 				cands = append(cands, *cand)
 			}
 		}
-		o, err := h.bulkMergeCandidates(cands, p.KeepSide, func(done int, msg string) { progress(done, len(cands)+1, msg) })
+		o, err := h.bulkMergeCandidates(ctx, cands, p.KeepSide, func(done int, msg string) { progress(done, len(cands)+1, msg) })
 		if err != nil {
 			return res, err
 		}
@@ -492,7 +525,7 @@ func (h *Handler) RunMergeJob(ctx context.Context, p MergeJobParams, progress fu
 			primary = ""
 		}
 		progress(0, 2, fmt.Sprintf("Merging %d books into one", len(live)))
-		o, err := h.mergeClusterBooks(live, primary)
+		o, err := h.mergeClusterBooks(ctx, live, primary)
 		if err != nil {
 			res.Failed = 1
 			res.Failures = append(res.Failures, MergeJobFailure{Reason: err.Error()})

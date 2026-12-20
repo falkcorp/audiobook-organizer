@@ -128,6 +128,9 @@ type Handler struct {
 
 	// afterMerge drops the server's caches once a merge run merged anything.
 	afterMerge func(mergedAway []string)
+	// lockBooks takes the locks one merge holds over every book it may write
+	// (SetMergeBookLocks); nil takes none.
+	lockBooks func(ctx context.Context, ids []string) (func(), error)
 }
 
 // SetBulkApplyMax injects the bulk-apply cap accessor (BulkApplyMaxItems).
@@ -1370,7 +1373,7 @@ func (h *Handler) BulkLinkDedupCandidates(c *gin.Context) {
 		}
 	}
 
-	o, err := h.bulkMergeCandidates(candidates, req.keepSide, nil)
+	o, err := h.bulkMergeCandidates(c.Request.Context(), candidates, req.keepSide, nil)
 	if err != nil {
 		httputil.InternalError(c, "failed to load the review-queue-only guard for bulk link", err)
 		return
@@ -2005,7 +2008,7 @@ func (h *Handler) LinkDedupCluster(c *gin.Context) {
 	if h.startMergeRun(c, MergeJobParams{Scope: MergeScopeCluster, BookIDs: body.BookIDs, PrimaryBookID: body.PrimaryBookID}) {
 		return
 	}
-	o, err := h.mergeClusterBooks(body.BookIDs, body.PrimaryBookID)
+	o, err := h.mergeClusterBooks(c.Request.Context(), body.BookIDs, body.PrimaryBookID)
 	if err != nil {
 		httputil.InternalError(c, "failed to merge books in cluster", err)
 		return

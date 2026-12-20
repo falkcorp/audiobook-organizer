@@ -7,6 +7,22 @@
 
 Read [README.md](README.md) first, then TASK-04's "Done" note: it is the pattern.
 
+## Done (2026-12-20)
+
+Built by Claude in the scan-side-by-side thread. Not as separate items: the run
+body is the dedup handler's merge loop, so the handler got a lock hook
+(`SetMergeBookLocks`) and the server's `lockBooksForMerge` takes, for each
+merge (one pair, or one whole cluster), `books#<id>` core refs via
+`tasks.LockRefs` and then `scanlock.Books.LockSet` on the same IDs: the books
+and every member of their version groups (`applyBookLockSet`, groups over 32
+fall back to the book alone, as the bulk apply does). Released before the next
+merge, so a run never holds two sets. Outside a run (merge in the request) only
+the scan lock is taken. A lock that fails (run cancelled while waiting) is a
+counted failure and the pair stays pending. A vanished book was already a stale
+skip (MAYDEPLOY-B2). The kind declares `PerItem(books/books)` only. It takes no
+scan stand-down. Rows a merge writes: keeper, loser, the loser's version-group
+members (group redirect), all inside the set.
+
 ## Goal
 
 `books.dedup.candidate-merge` (the review-queue merge job, `internal/server/dedup_merge_job_on_core.go`)
