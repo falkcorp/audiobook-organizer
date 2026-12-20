@@ -151,8 +151,8 @@ func TestPebbleMetricNamesKeptOnABOsBoot(t *testing.T) {
 	}
 }
 
-// TestTaskSideRecordsWriteOnTheFlippedStore: the per-run results, state blobs
-// and summaries the jobs still keep (op_result:, opstate:, opsummary: before
+// TestTaskSideRecordsWriteOnTheFlippedStore: the per-run results and state blobs
+// the jobs still keep (op_result:, opstate: before
 // the tasks flip retired those claims) are written and read back on the
 // flipped store. On prod fa4c6451 every metadata candidate-fetch result row,
 // the backfill-file-hashes chunk journal and the metadata-upgrade sweep cursor
@@ -185,13 +185,4 @@ func TestTaskSideRecordsWriteOnTheFlippedStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, total)
 	assert.Len(t, page, 1)
-
-	require.NoError(t, s.SaveOperationSummaryLog(&database.OperationSummaryLog{ID: run, Type: "backfill-file-hashes", Status: "completed", CreatedAt: time.Now()}))
-	sum, err := s.GetOperationSummaryLog(run)
-	require.NoError(t, err)
-	require.NotNil(t, sum)
-	assert.Equal(t, "completed", sum.Status)
-	all, err := s.ListOperationSummaryLogs(10, 0)
-	require.NoError(t, err)
-	assert.True(t, slices.ContainsFunc(all, func(l database.OperationSummaryLog) bool { return l.ID == run }))
 }

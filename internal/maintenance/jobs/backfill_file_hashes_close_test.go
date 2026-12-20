@@ -4,7 +4,6 @@
 package jobs
 
 import (
-	"context"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"io/fs"
@@ -57,7 +56,8 @@ func TestBackfillFileHashes_CloseFailureAfterSuccessFailsTheWholeRun(t *testing.
 	t.Cleanup(func() { hbOpenFile = prevOpen })
 
 	state := map[string][]byte{}
-	var summaries []*database.OperationSummaryLog
+	var summaries []any
+	ctx := maintenance.WithResultSetter(t.Context(), func(v any) error { summaries = append(summaries, v); return nil })
 	st := &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) {
 			return []database.BookFileCore{{ID: "f1", BookID: "b1", FilePath: filepath.Join(root, "Gotham", "Year One.m4b")}}, nil
@@ -65,15 +65,11 @@ func TestBackfillFileHashes_CloseFailureAfterSuccessFailsTheWholeRun(t *testing.
 		SaveOperationStateFunc:   func(id string, data []byte) error { state[id] = data; return nil },
 		GetOperationStateFunc:    func(id string) ([]byte, error) { return state[id], nil },
 		DeleteOperationStateFunc: func(id string) error { delete(state, id); return nil },
-		SaveOperationSummaryLogFunc: func(op *database.OperationSummaryLog) error {
-			summaries = append(summaries, op)
-			return nil
-		},
 	}
 	const opID = "01CLOSEFAILS"
 	rep := &closeTestReporter{}
 
-	err := (&backfillFileHashesJob{}).Run(maintenance.WithOperationID(context.Background(), opID), st, rep, true)
+	err := (&backfillFileHashesJob{}).Run(maintenance.WithOperationID(ctx, opID), st, rep, true)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "input/output error")
@@ -110,7 +106,8 @@ func TestBackfillFileHashes_ReportWriteFailureStopsTheRun(t *testing.T) {
 	}
 	t.Cleanup(func() { hbOpenFile = prevOpen })
 
-	var summaries []*database.OperationSummaryLog
+	var summaries []any
+	ctx := maintenance.WithResultSetter(t.Context(), func(v any) error { summaries = append(summaries, v); return nil })
 	st := &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) {
 			return []database.BookFileCore{
@@ -121,14 +118,10 @@ func TestBackfillFileHashes_ReportWriteFailureStopsTheRun(t *testing.T) {
 		SaveOperationStateFunc:   func(string, []byte) error { return nil },
 		GetOperationStateFunc:    func(string) ([]byte, error) { return nil, nil },
 		DeleteOperationStateFunc: func(string) error { return nil },
-		SaveOperationSummaryLogFunc: func(op *database.OperationSummaryLog) error {
-			summaries = append(summaries, op)
-			return nil
-		},
 	}
 	rep := &closeTestReporter{}
 
-	err := (&backfillFileHashesJob{}).Run(maintenance.WithOperationID(context.Background(), "01WRITEFAILS"), st, rep, true)
+	err := (&backfillFileHashesJob{}).Run(maintenance.WithOperationID(ctx, "01WRITEFAILS"), st, rep, true)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "report")

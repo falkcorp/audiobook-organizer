@@ -284,11 +284,8 @@ type MockStore struct {
 	GetInterruptedOperationsFunc  func() ([]Operation, error)
 
 	// Operation Logs
-	AddOperationLogFunc          func(operationID, level, message string, details *string) error
-	GetOperationLogsFunc         func(operationID string) ([]OperationLog, error)
-	SaveOperationSummaryLogFunc  func(op *OperationSummaryLog) error
-	GetOperationSummaryLogFunc   func(id string) (*OperationSummaryLog, error)
-	ListOperationSummaryLogsFunc func(limit, offset int) ([]OperationSummaryLog, error)
+	AddOperationLogFunc  func(operationID, level, message string, details *string) error
+	GetOperationLogsFunc func(operationID string) ([]OperationLog, error)
 
 	// System activity log
 	AddSystemActivityLogFunc  func(source, level, message string) error
@@ -1922,27 +1919,6 @@ func (m *MockStore) AddOperationLog(operationID, level, message string, details 
 func (m *MockStore) GetOperationLogs(operationID string) ([]OperationLog, error) {
 	if m.GetOperationLogsFunc != nil {
 		return m.GetOperationLogsFunc(operationID)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) SaveOperationSummaryLog(op *OperationSummaryLog) error {
-	if m.SaveOperationSummaryLogFunc != nil {
-		return m.SaveOperationSummaryLogFunc(op)
-	}
-	return nil
-}
-
-func (m *MockStore) GetOperationSummaryLog(id string) (*OperationSummaryLog, error) {
-	if m.GetOperationSummaryLogFunc != nil {
-		return m.GetOperationSummaryLogFunc(id)
-	}
-	return nil, nil
-}
-
-func (m *MockStore) ListOperationSummaryLogs(limit, offset int) ([]OperationSummaryLog, error) {
-	if m.ListOperationSummaryLogsFunc != nil {
-		return m.ListOperationSummaryLogsFunc(limit, offset)
 	}
 	return nil, nil
 }

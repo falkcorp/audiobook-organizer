@@ -200,8 +200,7 @@ func DefaultPolicy() ExecutionPolicy {
 // operation id, its params and its per-item results all survive.
 //
 // Choose this when the OPERATION ID is the anchor. For a maintenance job it always
-// is: maintenance_job_op.go keys the activity summary and GetOperationSummaryLog
-// off the run's own v2 id, and the 202 response hands that id to the operator.
+// is: the 202 response hands that id to the operator.
 // One job additionally rebuilds its skip-set from GetOperationResults(id) —
 // scan-composer-tags (bulk-fetch-metadata did too until 04-P14f retired it) — which is the
 // same shape metadata.candidate-fetch uses, and whose comment there calls the
@@ -393,7 +392,6 @@ type jobOperationRecordStore interface {
 	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	CreateOperationResult(result *database.OperationResult) error
-	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	DeleteOperationWithLogs(id string) error
 }

@@ -252,93 +252,18 @@ func (p *PebbleStore) GetOperationLogs(operationID string) ([]OperationLog, erro
 }
 
 // The tasks flip (F5-18) retired HEAD's v1 per-run side families (op_result:,
-// opstate:, opsummary:): their claims refuse every Set, and M4 moved the rows
+// opstate:): their claims refuse every Set, and M4 moved the rows
 // they held into core's run store. The jobs that still keep a per-run result,
-// state blob or summary write them to these live families instead, under the
+// state blob write them to these live families instead, under the
 // same key shapes; reads take the live row first and fall back to a legacy row
 // a store that never ran M4 may still hold.
 const (
-	taskResultPrefix  = "taskresult:"
-	taskStatePrefix   = "taskstate:"
-	taskSummaryPrefix = "tasksummary:"
+	taskResultPrefix = "taskresult:"
+	taskStatePrefix  = "taskstate:"
 
-	legacyResultPrefix  = "op_result:"
-	legacyStatePrefix   = "opstate:"
-	legacySummaryPrefix = "opsummary:"
+	legacyResultPrefix = "op_result:"
+	legacyStatePrefix  = "opstate:"
 )
-
-func (p *PebbleStore) SaveOperationSummaryLog(op *OperationSummaryLog) error {
-	data, err := json.Marshal(op)
-	if err != nil {
-		return err
-	}
-	return p.db.Set([]byte(taskSummaryPrefix+op.ID), data, pebble.Sync)
-}
-
-func (p *PebbleStore) GetOperationSummaryLog(id string) (*OperationSummaryLog, error) {
-	for _, prefix := range []string{taskSummaryPrefix, legacySummaryPrefix} {
-		val, closer, err := p.db.Get([]byte(prefix + id))
-		if err == pebble.ErrNotFound {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		var op OperationSummaryLog
-		uerr := json.Unmarshal(val, &op)
-		closer.Close()
-		if uerr != nil {
-			return nil, uerr
-		}
-		return &op, nil
-	}
-	return nil, nil
-}
-
-func (p *PebbleStore) ListOperationSummaryLogs(limit, offset int) ([]OperationSummaryLog, error) {
-	var logs []OperationSummaryLog
-	seen := map[string]bool{}
-	for _, prefix := range []string{taskSummaryPrefix, legacySummaryPrefix} {
-		lower := []byte(prefix)
-		iter, err := p.db.NewIter(&pebble.IterOptions{
-			LowerBound: lower,
-			UpperBound: append(lower, 0xFF),
-		})
-		if err != nil {
-			return nil, err
-		}
-		for iter.First(); iter.Valid(); iter.Next() {
-			var op OperationSummaryLog
-			if err := json.Unmarshal(iter.Value(), &op); err != nil {
-				continue
-			}
-			if seen[op.ID] {
-				continue // the live row wins over a legacy one
-			}
-			seen[op.ID] = true
-			logs = append(logs, op)
-		}
-		if err := iter.Close(); err != nil {
-			return nil, err
-		}
-	}
-
-	// Sort by created_at descending.
-	sort.SliceStable(logs, func(a, b int) bool {
-		return logs[a].CreatedAt.After(logs[b].CreatedAt)
-	})
-
-	// Apply offset and limit
-	if offset >= len(logs) {
-		return nil, nil
-	}
-	logs = logs[offset:]
-	if limit > 0 && len(logs) > limit {
-		logs = logs[:limit]
-	}
-
-	return logs, nil
-}
 
 const metadataUpgradeCursorKey = "metaupgrade:cursor"
 

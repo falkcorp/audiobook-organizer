@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (809). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -404,7 +404,6 @@ type pebbleAPI interface {
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	GetOperationResultsPage(operationID string, limit int, offset int) ([]database.OperationResult, int, error)
 	GetOperationState(opID string) ([]byte, error)
-	GetOperationSummaryLog(id string) (*database.OperationSummaryLog, error)
 	GetOperationV2(id string) (_ *database.OperationV2Row, err error)
 	GetPendingDeferredITunesUpdates() ([]database.DeferredITunesUpdate, error)
 	GetPlaybackProgress(userID string, bookNumericID int) (*database.PlaybackProgress, error)
@@ -523,7 +522,6 @@ type pebbleAPI interface {
 	ListMarksV3(id string) (marks map[string][]string, err error)
 	ListMetadataCacheKeys() ([]database.MetadataCacheSummary, error)
 	ListNarrators() ([]database.Narrator, error)
-	ListOperationSummaryLogs(limit int, offset int) ([]database.OperationSummaryLog, error)
 	ListOperations(limit int, offset int) ([]database.Operation, int, error)
 	ListOperationsV2Since(since time.Time, limit int) (rows []database.OperationV2Row, err error)
 	ListPlaybackEvents(userID string, bookNumericID int, limit int) ([]database.PlaybackEvent, error)
@@ -709,7 +707,6 @@ type pebbleAPI interface {
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32val uint32) error
 	SaveMetadataUpgradeCursor(data []byte) error
 	SaveOperationState(opID string, state []byte) error
-	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
 	ScanBookFileAcoustIDIndex(after string, limit int) ([]database.BookFileAcoustIDEntry, string, error)
 	ScanBooksUserData(userID string) (*database.UserData, error)
 	ScanChapterSets(fn func(bookID string, chapters []database.Chapter) error) error

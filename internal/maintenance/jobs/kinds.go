@@ -130,7 +130,6 @@ type storeOperationRecordStore interface {
 	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 	CreateOperationResult(result *database.OperationResult) error
-	SaveOperationSummaryLog(op *database.OperationSummaryLog) error
 	ListOperations(limit, offset int) ([]database.Operation, int, error)
 	DeleteOperationWithLogs(id string) error
 }
@@ -456,6 +455,15 @@ func (k kindShell) run(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, erro
 	if merr != nil {
 		return nil, errors.Join(fmt.Errorf("%s: encode result: %w", k.kind, merr), runErr)
 	}
+	if limit, ok := rc.ResultLimit(); ok && out != nil {
+		size := len(out)
+		if runErr != nil {
+			size += len(runErr.Error())
+		}
+		if size > limit {
+			return nil, errors.Join(fmt.Errorf("%s: result and error need %d bytes, run limit is %d", k.kind, size, limit), runErr)
+		}
+	}
 	if runErr != nil && out != nil {
 		// HEAD stores a failed run's result on its row (merge-chapter-groups
 		// persists a cancelled merge's outcomes and journal IDs on purpose),
@@ -537,6 +545,16 @@ func declaresApplyKey(job maintenance.MaintenanceJob) bool {
 		}
 	}
 	return false
+}
+
+// Direct job callers may have no run record. The native shell always
+// supplies a setter, and any failure from that setter must reach the caller.
+func setJobSummary(ctx context.Context, summary any) error {
+	err := maintenance.SetResult(ctx, summary)
+	if errors.Is(err, maintenance.ErrNoResultSetter) {
+		return nil
+	}
+	return err
 }
 
 // resultBox captures the value a job passes to maintenance.SetResult.

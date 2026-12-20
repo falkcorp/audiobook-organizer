@@ -169,7 +169,7 @@ func (c *hashBackfillCounts) valid(bucket string) bool {
 	return scratch.add(bucket)
 }
 
-// summary is the one-line result stored on the operation log. In a dry run the
+// summary is the one-line result returned by the run. In a dry run the
 // same counts are what an apply WOULD do: no hash is stored (the report is still
 // written). note, when set, says the counts do not cover the whole run.
 func (c *hashBackfillCounts) summary(dryRun bool, reportPath, note string) string {
@@ -1443,7 +1443,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		}
 	}
 
-	// Save a lightweight operation summary for the UI and activity feed.
+	// Include any recompute failures in the run summary.
 	if w := run.failedBooksNote(); w != "" {
 		run.log("warn", w, nil)
 		if partialNote != "" {
@@ -1453,21 +1453,8 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	}
 	res := run.counts.summary(dryRun, reportPath, partialNote)
 	run.log("info", res, nil)
-	now := time.Now()
-	opLog := &database.OperationSummaryLog{
-		ID:          opID,
-		Type:        "backfill-file-hashes",
-		Status:      "completed",
-		Progress:    1.0,
-		Result:      &res,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		CompletedAt: &now,
-	}
-	_ = store.SaveOperationSummaryLog(opLog)
-
 	slog.Info("backfill-file-hashes complete")
-	return nil
+	return setJobSummary(ctx, res)
 }
 
 // A row counted busy (its row changed while the file was hashed) is listed in the

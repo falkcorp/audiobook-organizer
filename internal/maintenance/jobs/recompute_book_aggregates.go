@@ -34,7 +34,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -125,8 +124,9 @@ func (j *recomputeBookAggregatesJob) Run(
 	if !dryRun && !force && pebbleStore.IsBookAggregatesBackfillDone() {
 		// Fast sentinel check — this backfill has already run successfully.
 		slog.Info("recompute-book-aggregates: backfill already completed (book_aggregates_v1_done), skipping. Use force=true to override.")
-		reporter.Log("info", "Backfill already completed — skipped. Re-run with {\"force\": true} to override.", nil)
-		return nil
+		const summary = "Backfill already completed — skipped. Re-run with {\"force\": true} to override."
+		reporter.Log("info", summary, nil)
+		return setJobSummary(ctx, summary)
 	}
 	if !dryRun && force {
 		// Say so out loud: a forced run redoes the whole library, and on a clean
@@ -253,26 +253,17 @@ func (j *recomputeBookAggregatesJob) Run(
 		_ = operations.ClearState(store, opID)
 	}
 
+	return setAggregateSummary(ctx, total, updated, skipped, failed, dryRun)
+}
+
+func setAggregateSummary(ctx context.Context, total, updated, skipped, failed int, dryRun bool) error {
 	res := fmt.Sprintf("Processed %d books (updated=%d, skipped=%d, failed=%d, dry_run=%v)",
 		total, updated, skipped, failed, dryRun)
 	slog.Info("recompute-book-aggregates complete",
 		"total", total, "updated", updated, "skipped", skipped, "failed", failed, "dry_run", dryRun,
 	)
 
-	now := time.Now()
-	opLog := &database.OperationSummaryLog{
-		ID:          opID,
-		Type:        "recompute-book-aggregates",
-		Status:      "completed",
-		Progress:    1.0,
-		Result:      &res,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		CompletedAt: &now,
-	}
-	_ = store.SaveOperationSummaryLog(opLog)
-
-	return nil
+	return setJobSummary(ctx, res)
 }
 
 // runViaInterface is the fallback path for non-PebbleStore backends (SQLite,
@@ -290,15 +281,14 @@ func (j *recomputeBookAggregatesJob) runViaInterface(
 	}
 	reporter.SetTotal(len(bookIDs))
 
-	var updated, failed int
+	var updated, skipped, failed int
 	for _, bookID := range bookIDs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		reporter.Increment()
 		if dryRun {
-			skipped := false
-			_ = skipped
+			skipped++
 			continue
 		}
 		if err := store.RecomputeBookAggregates(bookID); err != nil {
@@ -308,8 +298,7 @@ func (j *recomputeBookAggregatesJob) runViaInterface(
 		}
 		updated++
 	}
-	slog.Info("recompute-book-aggregates (fallback) complete", "updated", updated, "failed", failed, "dry_run", dryRun)
-	return nil
+	return setAggregateSummary(ctx, len(bookIDs), updated, skipped, failed, dryRun)
 }
 
 // Policy: ResumeRestart because this job checkpoints via

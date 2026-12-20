@@ -122,7 +122,6 @@ func newRecomputeStore(ids []string) (markerStore, *[]string, *[]string) {
 			mu.Unlock()
 			return nil
 		},
-		SaveOperationSummaryLogFunc: func(*database.OperationSummaryLog) error { return nil },
 		SaveOperationStateFunc: func(opID string, data []byte) error {
 			mu.Lock()
 			defer mu.Unlock()
@@ -371,4 +370,31 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	assert.Equal(t, []string{"relink-report", "scan-chapter-groups", "scan-duplicate-files", "scan-duration-mismatch", "scan-metadata-hash-dups"}, readOnly)
 	assert.Len(t, asked, 34, "the schedule hook is asked once per kind")
 	assert.Equal(t, auth.PermSettingsManage, auth.Permission("settings.manage"))
+}
+
+type limitedSummaryHost struct {
+	*taskstest.FakeRun
+	limit int
+}
+
+func (h limitedSummaryHost) ResultLimit() (int, bool) { return h.limit, true }
+
+func TestBookFilesSummaryResultLimit(t *testing.T) {
+	store := &database.MockStore{}
+	defs, err := jobs.Kinds(jobs.KindDeps{NewStore: func(tasks.Writer) jobs.Store { return store }}, nil)
+	require.NoError(t, err)
+	def := nativeKind(t, defs, "backfill-book-files")
+	host := taskstest.NewFakeRun(t.Context(), def.Kind())
+	run := func(limit int) (json.RawMessage, error) {
+		return runNative(t, def, tasks.NewRC(limitedSummaryHost{host, limit}), "")
+	}
+	result, err := run(1024)
+	require.NoError(t, err)
+	require.NotEmpty(t, result)
+	exact, err := run(len(result))
+	require.NoError(t, err)
+	require.Equal(t, result, exact)
+	over, err := run(len(result) - 1)
+	require.ErrorContains(t, err, "run limit")
+	require.Nil(t, over)
 }

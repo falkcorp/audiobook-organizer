@@ -5,13 +5,11 @@ package jobs
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
-	"time"
 
 	"log/slog"
 
@@ -143,7 +141,15 @@ func (j *backfillBookFilesJob) Run(ctx context.Context, store maintenance.JobSto
 		return err
 	}
 
-	return saveBackfillBookFilesResult(ctx, store, result)
+	if err := setJobSummary(ctx, result); err != nil {
+		return err
+	}
+	slog.Info("backfill-book-files complete", "dry_run", result.DryRun, "books_scanned", result.BooksScanned,
+		"candidate_files", result.CandidateFiles, "created", result.Created, "errors", result.Errors)
+	if result.Errors > 0 {
+		return fmt.Errorf("backfill-book-files: %d book_file row creation error(s)", result.Errors)
+	}
+	return nil
 }
 
 func backfillBookFilePaths(path string) []string {
@@ -167,37 +173,6 @@ func backfillBookFilePaths(path string) []string {
 // books entirely: they got no book_file rows backfilled, silently.
 func isBackfillableAudioFile(path string) bool {
 	return config.SupportedExtensionSet().MatchPath(path)
-}
-
-func saveBackfillBookFilesResult(ctx context.Context, store maintenance.JobStore, result backfillBookFilesResult) error {
-	payload, err := json.Marshal(result)
-	if err != nil {
-		return fmt.Errorf("backfill-book-files: marshal result: %w", err)
-	}
-	encoded := string(payload)
-	now := time.Now()
-	status := "completed"
-	var runErr error
-	if result.Errors > 0 {
-		status = "failed"
-		runErr = fmt.Errorf("backfill-book-files: %d book_file row creation error(s)", result.Errors)
-	}
-	opLog := &database.OperationSummaryLog{
-		ID:          maintenance.OperationIDFromCtx(ctx),
-		Type:        "backfill-book-files",
-		Status:      status,
-		Progress:    1.0,
-		Result:      &encoded,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		CompletedAt: &now,
-	}
-	if err := store.SaveOperationSummaryLog(opLog); err != nil {
-		return fmt.Errorf("backfill-book-files: save summary: %w", err)
-	}
-	slog.Info("backfill-book-files complete", "dry_run", result.DryRun, "books_scanned", result.BooksScanned,
-		"candidate_files", result.CandidateFiles, "created", result.Created, "errors", result.Errors)
-	return runErr
 }
 
 // Policy declares the bridge's existing behaviour verbatim: see DefaultPolicy.
