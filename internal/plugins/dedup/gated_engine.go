@@ -47,7 +47,7 @@ type GateableScans interface {
 	FullScan(ctx context.Context, progress func(phase string, done, total int)) error
 	Rescore(ctx context.Context, apply bool) (dedupengine.RescoreResult, error)
 	BookSignatureScan(ctx context.Context, progress func(done, total int)) error
-	DrainStaleCandidates(ctx context.Context, opID string, apply bool, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error)
+	DrainStaleCandidates(ctx context.Context, opID string, apply bool, reasons []string, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error)
 	CheckBook(ctx context.Context, bookID string) (bool, error)
 	AcoustIDScan(ctx context.Context, progress func(done, total int)) error
 }
@@ -165,8 +165,8 @@ func (g *GatedEngine) BookSignatureScan(ctx context.Context, progress func(done,
 	return g.live.BookSignatureScan(g.ctx(ctx), progress)
 }
 
-func (g *GatedEngine) DrainStaleCandidates(ctx context.Context, opID string, apply bool, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
-	return g.live.DrainStaleCandidates(g.ctx(ctx), opID, apply, progress)
+func (g *GatedEngine) DrainStaleCandidates(ctx context.Context, opID string, apply bool, reasons []string, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
+	return g.live.DrainStaleCandidates(g.ctx(ctx), opID, apply, reasons, progress)
 }
 
 func (g *GatedEngine) CheckBook(ctx context.Context, bookID string) (bool, error) {

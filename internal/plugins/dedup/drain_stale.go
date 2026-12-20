@@ -49,7 +49,12 @@ import (
 // narrator") or a title shared under placeholder authors, which the title
 // rules no longer emit. Bumped so a v2 "done" apply cannot no-op the run that
 // clears them.
-const drainStaleDoneFlag = "dedup_stale_drain_v3_done"
+//
+// v3 -> v4 (2026-12-20): the whole-book reasons (retired_book, fragment,
+// duration_title_loose, runtime_gap) and the shared-file exemption from
+// part_vs_whole. Bumped so a v3 "done" apply cannot no-op the run that
+// clears them.
+const drainStaleDoneFlag = "dedup_stale_drain_v4_done"
 
 // drainStaleCheckpointID is the stable checkpoint key for the op's resumable
 // scan. A constant is safe because ConcurrencyKey serialises runs, so no two
@@ -62,7 +67,7 @@ const drainStaleKind = tasks.Kind("books.dedup.drain-stale")
 // drainStaleEngine is the one engine call the core makes. The engine checkpoints
 // its apply scan under the constant drainStaleCheckpointID (not the run id).
 type drainStaleEngine interface {
-	DrainStaleCandidates(ctx context.Context, opID string, apply bool, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error)
+	DrainStaleCandidates(ctx context.Context, opID string, apply bool, reasons []string, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error)
 }
 
 // drainStaleStore is the read of the versioned done-flag.
@@ -82,6 +87,16 @@ type drainStaleEnv struct {
 	Engine drainStaleEngine
 	Store  drainStaleStore
 	Writer drainStaleWriter
+	// Reasons, when non-empty, limits the run to pairs rejected under these
+	// reasons (dedupengine.DrainStaleReasons). A filtered apply never sets
+	// the done-flag: the reasons it left out still need their own run.
+	Reasons []string
+}
+
+// drainStaleNativeParams is the native kind's input. Preview/live comes from
+// the run mode, not a key.
+type drainStaleNativeParams struct {
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // drainStaleResult is the native run's result.
@@ -92,7 +107,10 @@ type drainStaleResult struct {
 	Kept         int            `json:"kept"`
 	LookupErrors int            `json:"lookup_errors"`
 	ReasonCounts map[string]int `json:"reason_counts,omitempty"`
-	FlagSet      bool           `json:"flag_set"`
+	// Excluded is would-purge pairs the reason filter left pending, by reason.
+	Excluded map[string]int `json:"excluded,omitempty"`
+	Reasons  []string       `json:"reasons,omitempty"`
+	FlagSet  bool           `json:"flag_set"`
 }
 
 // isDrainFlagSet is the done-flag read (HEAD read it through isFlagSetStore).
@@ -107,7 +125,7 @@ func isDrainFlagSet(st drainStaleStore, key string) (bool, error) {
 // drainStaleCore is the body of runDrainStale, shared by both shells. The scan
 // and its worker pool live in the engine.
 func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, error) {
-	env.Logger.Info("dedup.drain-stale start", "apply", env.Live)
+	env.Logger.Info("dedup.drain-stale start", "apply", env.Live, "reasons", env.Reasons)
 
 	// Guard: skip the apply path if it has already completed once.
 	if env.Live {
@@ -122,7 +140,7 @@ func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, e
 
 	env.Progress(0, 1, "Counting pending exact candidates…")
 
-	result, err := env.Engine.DrainStaleCandidates(ctx, drainStaleCheckpointID, env.Live,
+	result, err := env.Engine.DrainStaleCandidates(ctx, drainStaleCheckpointID, env.Live, env.Reasons,
 		func(done, total int, message string) {
 			env.Progress(done, total, message)
 		})
@@ -147,9 +165,18 @@ func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, e
 		"apply", env.Live)
 
 	out := drainStaleResult{Inspected: result.Inspected, WouldPurge: result.WouldPurge, Kept: result.Kept,
-		LookupErrors: result.LookupErrors, ReasonCounts: result.ReasonCounts}
+		LookupErrors: result.LookupErrors, ReasonCounts: result.ReasonCounts,
+		Excluded: result.Excluded, Reasons: env.Reasons}
 	summary := fmt.Sprintf("inspected=%d would_purge=%d kept=%d lookup_errors=%d reasons=%s",
 		result.Inspected, result.WouldPurge, result.Kept, result.LookupErrors, formatReasonCounts(result.ReasonCounts, reasons))
+	if len(result.Excluded) > 0 {
+		excluded := make([]string, 0, len(result.Excluded))
+		for r := range result.Excluded {
+			excluded = append(excluded, r)
+		}
+		sort.Strings(excluded)
+		summary += " left_pending_by_filter=" + formatReasonCounts(result.Excluded, excluded)
+	}
 
 	if !env.Live {
 		env.Progress(1, 1, fmt.Sprintf(
@@ -168,6 +195,14 @@ func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, e
 		env.Progress(1, 1, fmt.Sprintf(
 			"Applied — %d candidate(s) reclassified stale-drain, but %d pair(s) were kept on book read errors; done flag NOT set, re-run apply to cover them. %s",
 			result.WouldPurge, result.LookupErrors, summary))
+		return out, nil
+	}
+
+	// A filtered apply cleared only some reasons; the flag would block the
+	// run that clears the rest.
+	if len(env.Reasons) > 0 {
+		env.Logger.Info("drain-stale: filtered apply; done flag not set", "reasons", env.Reasons)
+		env.Progress(1, 1, fmt.Sprintf("Complete (filtered) — %d candidate(s) reclassified stale-drain. %s", result.WouldPurge, summary))
 		return out, nil
 	}
 

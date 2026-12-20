@@ -27,4 +27,6 @@ type drainStaleParams struct {
 	// Apply, if true, soft-reclassifies would-purge candidates to "stale-drain".
 	// Default false (dry-run) — the op only reports counts/samples.
 	Apply bool `json:"apply"`
+	// Reasons limits the run to these reason buckets (empty: all).
+	Reasons []string `json:"reasons,omitempty"`
 }

@@ -115,7 +115,7 @@ func TestDrainStale_MissingChaptersAreNotAShortBook(t *testing.T) {
 		{id: "BOOK_B", title: "A Real Book", duration: new(36000), files: chapterRows("BOOK_B", 20, 1800, 20)},
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestDrainStale_ReadsEachBooksFilesOnce(t *testing.T) {
 	for _, other := range []string{"B", "C", "D"} {
 		seedDrainCandidate(t, es, "A", other)
 	}
-	if _, err := engine.DrainStaleCandidates(context.Background(), "", false, nil); err != nil {
+	if _, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	for id, n := range reads {

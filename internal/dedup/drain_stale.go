@@ -40,6 +40,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strings"
 
 	"golang.org/x/sync/errgroup"
 
@@ -113,6 +114,36 @@ const (
 	drainReasonPlaceholderTitle = "placeholder_title"
 )
 
+// DrainStaleReasons is every reason bucket DrainStaleCandidates can report, in
+// gate order. A reason filter naming anything else is refused.
+var DrainStaleReasons = []string{
+	drainReasonMissingBook, drainReasonNonPrimaryVersion, drainReasonRetiredBook,
+	drainReasonIdentifierConflict, drainReasonBoilerplateTitle, drainReasonShortDuration,
+	drainReasonPartVsWhole, drainReasonFragment, drainReasonDurationTitle,
+	drainReasonRuntimeGap, drainReasonPlaceholderTitle,
+}
+
+// drainReasonSet turns a reason filter into a lookup set; nil means every
+// reason. An unknown name is an error, so a typo cannot silently select
+// nothing (or, worse, be read as "no filter").
+func drainReasonSet(reasons []string) (map[string]bool, error) {
+	if len(reasons) == 0 {
+		return nil, nil
+	}
+	known := make(map[string]bool, len(DrainStaleReasons))
+	for _, r := range DrainStaleReasons {
+		known[r] = true
+	}
+	set := make(map[string]bool, len(reasons))
+	for _, r := range reasons {
+		if !known[r] {
+			return nil, fmt.Errorf("drain-stale: unknown reason %q (known: %s)", r, strings.Join(DrainStaleReasons, ", "))
+		}
+		set[r] = true
+	}
+	return set, nil
+}
+
 // DrainStaleResult is the report produced by a DrainStaleCandidates run.
 type DrainStaleResult struct {
 	Inspected  int
@@ -129,6 +160,10 @@ type DrainStaleResult struct {
 	LookupErrors int
 	// ReasonCounts buckets WouldPurge by the first gate that rejected the pair.
 	ReasonCounts map[string]int
+	// Excluded counts pairs a gate rejects under a reason the run's reason
+	// filter left out, by reason. They are neither in WouldPurge nor Kept and
+	// are never marked, so a filtered apply leaves them pending for review.
+	Excluded map[string]int
 	// Samples holds up to drainStaleSampleCap examples per reason for the report.
 	Samples map[string][]DrainStaleSample
 }
@@ -182,10 +217,18 @@ type DrainStaleProgressFunc func(done, total int, message string)
 // resumed-and-therefore-partial report would silently undercount the counts a
 // human reviews before greenlighting the destructive apply).
 // apply: false (default) writes nothing; true soft-reclassifies would-purge rows.
+// reasons: when non-empty, only pairs rejected under one of these reasons
+// (DrainStaleReasons) count as would-purge; the rest are reported in Excluded
+// and left pending. Lets the owner clear the safe buckets while a shakier
+// rule's pairs stay in review (2026-12-20).
 // progress: see DrainStaleProgressFunc; may be nil.
-func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply bool, progress DrainStaleProgressFunc) (*DrainStaleResult, error) {
+func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply bool, reasons []string, progress DrainStaleProgressFunc) (*DrainStaleResult, error) {
 	if de.embedStore == nil || de.bookStore == nil {
 		return nil, fmt.Errorf("drain-stale: embedding or book store not available")
+	}
+	only, rerr := drainReasonSet(reasons)
+	if rerr != nil {
+		return nil, rerr
 	}
 	report := func(done, total int, msg string) {
 		if progress != nil {
@@ -195,6 +238,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 
 	result := &DrainStaleResult{
 		ReasonCounts: make(map[string]int),
+		Excluded:     make(map[string]int),
 		Samples:      make(map[string][]DrainStaleSample),
 	}
 
@@ -315,6 +359,10 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 				result.Kept++
 				continue
 			}
+			if only != nil && !only[reason] {
+				result.Excluded[reason]++
+				continue
+			}
 			result.WouldPurge++
 			result.ReasonCounts[reason]++
 			if len(result.Samples[reason]) < drainStaleSampleCap {
@@ -412,7 +460,8 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 		"lookup_errors", result.LookupErrors,
 		"skipped_at_write", result.SkippedAtWrite,
 		"apply", apply,
-		"reason_counts", fmt.Sprintf("%v", result.ReasonCounts))
+		"reason_counts", fmt.Sprintf("%v", result.ReasonCounts),
+		"excluded", fmt.Sprintf("%v", result.Excluded))
 
 	return result, nil
 }
@@ -635,8 +684,11 @@ func (de *Engine) classifyStaleCandidate(c database.DedupCandidate, a, b drainBo
 	if shortRuntime(a.runtime) || shortRuntime(b.runtime) {
 		return drainReasonShortDuration, true
 	}
+	// A shared content hash means one side's file IS the other side's audio,
+	// so the "part" is not a part (part-vs-whole gate, partVsWholeSharesFile).
 	if a.filesOK && b.filesOK && a.fileRows > 0 && b.fileRows > 0 &&
-		partVsWholeRuntime(a.runtime, a.fileRows, b.runtime, b.fileRows) {
+		partVsWholeRuntime(a.runtime, a.fileRows, b.runtime, b.fileRows) &&
+		!sharesContentHash(a.hashes, b.hashes) {
 		return drainReasonPartVsWhole, true
 	}
 	rules := recordedExactRules(c)
@@ -712,18 +764,27 @@ func recordsScoringSignal(c database.DedupCandidate) bool {
 // the gate exempts besides an organize collision, which always recorded its
 // rule).
 func runtimeGapApplies(c database.DedupCandidate, a, b drainBookMeta) bool {
-	if recordsScoringSignal(c) {
+	if recordsScoringSignal(c) || sharesContentHash(a.hashes, b.hashes) {
 		return false
 	}
 	if rules := recordedExactRules(c); len(rules) > 0 {
 		return allRules(rules, runtimeGapRule)
 	}
-	for h := range a.hashes {
-		if _, ok := b.hashes[h]; ok {
-			return false
+	return true
+}
+
+// sharesContentHash reports whether two books' content-hash sets meet: some
+// file of one is byte-for-byte a file of the other.
+func sharesContentHash(a, b map[string]struct{}) bool {
+	if len(b) < len(a) {
+		a, b = b, a
+	}
+	for h := range a {
+		if _, ok := b[h]; ok {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // placeholderOnlyEvidence reports whether a pending exact pair rests on
@@ -780,10 +841,8 @@ func recordsContentEvidence(c database.DedupCandidate) bool {
 // identity the exact content rules pair on: a file hash, an ISBN/ASIN, or a
 // metadata source record.
 func sharesContentEvidence(a, b drainBookMeta) bool {
-	for h := range a.hashes {
-		if _, ok := b.hashes[h]; ok {
-			return true
-		}
+	if sharesContentHash(a.hashes, b.hashes) {
+		return true
 	}
 	if len(isbnASINEvidenceShared(a.stub, b.stub)) > 0 {
 		return true

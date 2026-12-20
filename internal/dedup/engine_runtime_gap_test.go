@@ -140,7 +140,7 @@ func TestDrainStale_RuntimeGap(t *testing.T) {
 	seedRuleCandidate(t, es, "C", "D", ExactRuleFileHash)
 	seedRuleCandidate(t, es, "E", "F", ExactRuleTitleAuthor)
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestDrainStale_RetiredBook(t *testing.T) {
 		{id: "B", title: "Same Title", duration: new(3600)},
 	})
 	seedDrainCandidate(t, es, "A", "B")
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestDrainStale_FragmentAndLooseDurationTitle(t *testing.T) {
 	seedRuleCandidate(t, es, "T1", "T2", ExactRuleDurationTitle)
 	seedRuleCandidate(t, es, "D1", "D2", ExactRuleDurationTitle)
 	seedRuleCandidate(t, es, "K1", "K2", ExactRuleDurationTitle)
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,5 +257,77 @@ func TestRuntimeAndRows_WholeFileTwinsCountedOnce(t *testing.T) {
 	sec, known := rt.KnownSeconds()
 	if !ok || !known || sec != 27130 || rows != 1 {
 		t.Fatalf("want 27130 s over 1 counted row, got %d s (known %v) over %d rows", sec, known, rows)
+	}
+}
+
+// "The Crafting of Chess" (2026-12-20): a folder holding the book four times
+// read 4x the runtime of the one-file copy beside it, so part-vs-whole called
+// the one-file copy a part. A shared file hash means it is the whole book.
+func TestPartVsWhole_SharedFileHashIsNotAPart(t *testing.T) {
+	whole := func(id string) []database.BookFile {
+		out := make([]database.BookFile, 0, 4)
+		for i, h := range []string{"h-m4b", "h-mp3", "h-m4b-2", "h-mp3-2"} {
+			sec := 43620 + 40*(i%2) // the mp3 runs 40 s longer: not whole-file twins of the m4b
+			out = append(out, database.BookFile{ID: id + string(rune('0'+i)), BookID: id, Duration: database.Secs(sec), FileHash: h})
+		}
+		return out
+	}
+	engine, es := setupDrainTest(t, []drainBook{
+		{id: "W", title: "The Crafting of Chess", files: whole("W")},
+		{id: "P", title: "The Crafting of Chess", files: []database.BookFile{{ID: "P0", BookID: "P", Duration: database.Secs(43620), FileHash: "h-m4b"}}},
+		{id: "W2", title: "Other Book", files: whole("W2")},
+		{id: "P2", title: "Other Book", files: []database.BookFile{{ID: "Q0", BookID: "P2", Duration: database.Secs(3600), FileHash: "h-other"}}},
+	})
+	seedRuleCandidate(t, es, "W", "P", ExactRuleTitleAuthor)
+	seedRuleCandidate(t, es, "W2", "P2", ExactRuleTitleAuthor)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.WouldPurge != 1 || res.ReasonCounts[drainReasonPartVsWhole] != 1 {
+		t.Fatalf("want only the pair with no shared file drained as part_vs_whole, got wouldPurge %d reasons %v", res.WouldPurge, res.ReasonCounts)
+	}
+
+	eng, mock, es2 := setupTestEngine(t)
+	mock.GetBookFilesFunc = func(id string) ([]database.BookFile, error) {
+		if id == "W" {
+			return whole("W"), nil
+		}
+		return []database.BookFile{{ID: "P0", BookID: "P", Duration: database.Secs(43620), FileHash: "h-m4b"}}, nil
+	}
+	if err := eng.upsertExactCandidate(context.Background(), primaryBook("W", "The Crafting of Chess"), primaryBook("P", "The Crafting of Chess"), "exact", 1.0, titleAuthorEv); err != nil {
+		t.Fatal(err)
+	}
+	if got := pendingCandidates(t, es2); len(got) != 1 {
+		t.Fatalf("a one-file copy sharing a file with the whole must still pair, got %d", len(got))
+	}
+}
+
+func TestDrainStale_ReasonFilter(t *testing.T) {
+	into := "Z"
+	file := func(id string, sec int) []database.BookFile {
+		return []database.BookFile{{ID: "F" + id, BookID: id, Duration: database.Secs(sec)}}
+	}
+	engine, es := setupDrainTest(t, []drainBook{
+		{id: "A", title: "Same Title", duration: new(3600), mergedInto: &into},
+		{id: "B", title: "Same Title", duration: new(3600)},
+		{id: "C", title: "Gap Title", files: file("C", 3600)},
+		{id: "D", title: "Gap Title", files: file("D", 9000)},
+	})
+	seedDrainCandidate(t, es, "A", "B")
+	seedRuleCandidate(t, es, "C", "D", ExactRuleTitleAuthor)
+
+	if _, err := engine.DrainStaleCandidates(context.Background(), "", false, []string{"no_such_reason"}, nil); err == nil {
+		t.Fatal("an unknown reason must be refused")
+	}
+	res, err := engine.DrainStaleCandidates(context.Background(), "", true, []string{drainReasonRetiredBook}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.WouldPurge != 1 || res.ReasonCounts[drainReasonRetiredBook] != 1 || res.Excluded[drainReasonRuntimeGap] != 1 {
+		t.Fatalf("filtered apply: wouldPurge %d reasons %v excluded %v", res.WouldPurge, res.ReasonCounts, res.Excluded)
+	}
+	if got := pendingCandidates(t, es); len(got) != 1 || got[0].EntityAID != "C" {
+		t.Fatalf("the runtime_gap pair must stay pending, got %+v", got)
 	}
 }
