@@ -38,7 +38,6 @@ var slogRatchet = map[string]int{
 	"internal/audiobooks/service_query.go":                       14,
 	"internal/audiobooks/service_single.go":                      7,
 	"internal/audiobooks/service_tags.go":                        2,
-	"internal/backup/backup.go":                                  1,
 	"internal/config/removed_keys.go":                            1,
 	"internal/config/state_dir.go":                               1,
 	"internal/books/store/aggtest/aggtest.go":                    1,
