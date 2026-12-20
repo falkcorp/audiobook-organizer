@@ -185,6 +185,26 @@ func CheckpointKey(id, name string) []byte {
 // CheckpointPrefix is ckpt/<id>/.
 func CheckpointPrefix(id string) []byte { return keys.Prefix(keys.Str(famCkpt), keys.Str(id)) }
 
+// CheckpointFamilyPrefix is ckpt/.
+func CheckpointFamilyPrefix() []byte { return keys.Prefix(keys.Str(famCkpt)) }
+
+// CheckpointNamePrefix is the start of every ckpt/<id>/<name> whose name
+// begins with namePrefix: the escaped bytes without the segment terminator
+// (see RowIDPrefix).
+func CheckpointNamePrefix(id, namePrefix string) []byte {
+	k := CheckpointKey(id, namePrefix)
+	return k[:len(k)-2] // drop the terminator 0x00 0x01
+}
+
+// ParseCheckpointKey is CheckpointKey's inverse.
+func ParseCheckpointKey(key []byte) (id, name string, err error) {
+	segs, err := parse(key, 3, famCkpt, "")
+	if err != nil {
+		return "", "", err
+	}
+	return string(segs[1]), string(segs[2]), nil
+}
+
 // ChunkKey is chunk/<id>/<n>.
 func ChunkKey(id string, n uint64) []byte {
 	return keys.Join(keys.Str(famChunk), keys.Str(id), keys.U64(n))
