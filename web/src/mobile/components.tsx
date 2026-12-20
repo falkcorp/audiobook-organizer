@@ -4,9 +4,10 @@
 // Shared pieces for the mobile screens: the loading/error/empty frame and a
 // confirm dialog for destructive actions. On a phone a mis-tap is easy, so any
 // action with no inverse (a dedup merge, a review "combine") goes through
-// ConfirmDialog first.
+// ConfirmDialog first. CoverThumb is a cover image that opens full screen
+// when tapped.
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Alert,
   Box,
@@ -19,6 +20,7 @@ import {
   DialogTitle,
   Typography,
 } from '@mui/material';
+import type { SxProps, Theme } from '@mui/material/styles';
 
 export function LoadFrame(props: {
   loading: boolean;
@@ -84,5 +86,62 @@ export function ConfirmDialog(props: {
         </Button>
       </DialogActions>
     </Dialog>
+  );
+}
+
+// A cover thumbnail that opens the image full screen on tap. The viewer fills
+// the screen on a black backdrop with the whole image contained (no crop), and
+// a tap anywhere, Escape, or the back gesture's close closes it.
+export function CoverThumb(props: { src: string; label: string; sx?: SxProps<Theme> }) {
+  const { src, label, sx } = props;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Box
+        component="button"
+        type="button"
+        aria-label={`Enlarge ${label}`}
+        onClick={() => setOpen(true)}
+        sx={{
+          p: 0,
+          border: 0,
+          background: 'none',
+          cursor: 'zoom-in',
+          flexShrink: 0,
+          lineHeight: 0,
+        }}
+      >
+        <Box component="img" src={src} alt="" sx={sx} />
+      </Box>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        fullScreen
+        slotProps={{ paper: { sx: { bgcolor: 'common.black' } } }}
+      >
+        <Box
+          role="button"
+          aria-label="Close cover"
+          onClick={() => setOpen(false)}
+          sx={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'zoom-out',
+            pt: 'env(safe-area-inset-top)',
+            pb: 'env(safe-area-inset-bottom)',
+          }}
+        >
+          <Box
+            component="img"
+            src={src}
+            alt={label}
+            sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+          />
+        </Box>
+      </Dialog>
+    </>
   );
 }

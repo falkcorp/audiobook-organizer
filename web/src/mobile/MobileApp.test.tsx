@@ -242,6 +242,18 @@ describe('MobileApp', () => {
     expect(await screen.findByText(/length doesn't match/)).toBeInTheDocument();
   });
 
+  it('opens the match cover full screen on tap and closes it on tap', async () => {
+    vi.mocked(api.getReviewPage).mockResolvedValue(
+      page([matched('1', { candidate: { ...matched('1').candidate!, cover_url: 'https://img/c1.jpg' } })])
+    );
+    renderAt(`${MOBILE_BASE}/apply`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Enlarge Cover of New 1' }));
+    const big = await screen.findByRole('img', { name: 'Cover of New 1' });
+    expect(big).toHaveAttribute('src', 'https://img/c1.jpg');
+    await userEvent.click(screen.getByRole('button', { name: 'Close cover' }));
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Cover of New 1' })).not.toBeInTheDocument());
+  });
+
   it('skips a book without applying it', async () => {
     vi.mocked(api.getReviewPage).mockResolvedValue(page([matched('1'), matched('2')]));
     renderAt(`${MOBILE_BASE}/apply`);
