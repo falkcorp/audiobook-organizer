@@ -115,9 +115,10 @@ const (
 //     password (SEC-7). Otherwise the sign-in is refused: auth.ErrEmailInUse.
 //  4. Else a user with the policy's default role (which may not grant
 //     core:admin) is created and linked. Accounts that only typed the address
-//     in, unverified, lose it to the verified sign-in, when the provider is
-//     trusted and the account passes the same guard; every such change is
-//     audited as core.identity.displace, with account ids and never the address.
+//     in, unverified, lose it to the verified sign-in when the provider is
+//     trusted, whatever their roles or password (an untrusted provider is
+//     refused instead); every such change is audited as
+//     core.identity.displace, with account ids and never the address.
 //
 // Whoever is returned may sign in: it is active and not SignInRestricted
 // (auth.ErrInactiveUser, auth.ErrResetRequired otherwise).
@@ -397,23 +398,20 @@ func (r *Resolver) create(ctx context.Context, pol Policy, c Claims, email strin
 		DisplayName: strings.TrimSpace(c.Name), Roles: []rbac.RoleName{role},
 		Status: auth.StatusActive, CreatedAt: now, UpdatedAt: now, Version: 1,
 	}
+	// One account per address. A trusted provider's verified sign-in takes the
+	// address back from every account that only typed it in, admins and
+	// password accounts included: displacing clears an unverified field and
+	// grants the new account nothing of the holder's (SEC-7 guards linking,
+	// step 3, not this). Sparing admins here let an invited admin who typed
+	// the owner's address first lock the real owner out of Access sign-in.
+	// An untrusted provider displaces no one, so with a holder it is refused:
+	// the holder signs in and links the provider from the profile.
 	var displaced []*auth.User
-	if pol.LinkExistingByEmail {
-		for _, h := range unverified {
-			admin, err := r.holdsAdmin(ctx, h.Roles)
-			if err != nil {
-				return nil, fmt.Errorf("%w: %w", auth.ErrStoreUnavailable, err)
-			}
-			if !admin && !h.HasPassword {
-				displaced = append(displaced, h)
-			}
+	if len(unverified) > 0 {
+		if !pol.LinkExistingByEmail {
+			return nil, fmt.Errorf("%w: sign in and link %s from your profile", auth.ErrEmailInUse, pol.Provider)
 		}
-	}
-	if len(displaced) < len(unverified) {
-		// One account per address: an unverified holder that is not displaced
-		// keeps the address, so no second account is created beside it. Its
-		// owner signs in and links the provider from the profile.
-		return nil, fmt.Errorf("%w: sign in and link %s from your profile", auth.ErrEmailInUse, pol.Provider)
+		displaced = unverified
 	}
 	err = r.commit(ctx, func(b *storage.Batch) error {
 		if err := r.d.Roles.ClaimRoleSet(b, gen); err != nil {
