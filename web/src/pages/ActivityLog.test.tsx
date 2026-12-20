@@ -477,7 +477,7 @@ describe('Active Operations expand/collapse', () => {
         screen.queryByText('Author Duplicate Scan')
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByText(/^Active \(1\)$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Running \(1\)$/)).toBeInTheDocument();
     expect(screen.getByText(/^Completed \(1\)$/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Expand All' }));
@@ -722,6 +722,64 @@ describe('Active Operations default expansion', () => {
     expect(screen.queryByText('Metadata Fetch')).not.toBeInTheDocument();
     expect(screen.queryByText('Cover Refresh')).not.toBeInTheDocument();
     expect(screen.queryByText('Hash Backfill')).not.toBeInTheDocument();
+  });
+});
+
+// A core run's parent_id is real lineage. Each scan-process batch enqueues the
+// next as its child, so the running batch's parent is the batch before it,
+// which has finished. That parent sits in Completed; the child must still show
+// in Running, not vanish under a parent its section never renders (prod,
+// 2026-12-20: "Operations — 2 active" over a panel showing only Pending (1)).
+describe('Operations whose parent is in another section', () => {
+  const op = (id: string, status: string, displayName: string, parent_id: string | null) => ({
+    id,
+    def_id: 'library.scan-process',
+    type: 'scan-process',
+    displayName,
+    status,
+    progress: 1,
+    total: 2,
+    message: '',
+    parent_id,
+  });
+
+  beforeEach(() => {
+    mockedFetchActivity.mockResolvedValue({ entries: [], total: 0 });
+    operationsStoreState.activeOperations = [
+      op('batch-1', 'completed', 'Batch One', null),
+      op('batch-2', 'completed', 'Batch Two', 'batch-1'),
+      op('batch-3', 'completed', 'Batch Three', 'batch-2'),
+      op('batch-4', 'running', 'Batch Four', 'batch-3'),
+      op('batch-5', 'queued', 'Batch Five', 'batch-4'),
+    ];
+    operationsStoreState.liveOperations = operationsStoreState.activeOperations.slice(3);
+  });
+
+  afterEach(() => {
+    operationsStoreState.activeOperations = [];
+    operationsStoreState.liveOperations = [];
+  });
+
+  it('shows the running child of a finished parent in Running, open by default', async () => {
+    renderPage();
+
+    expect(await screen.findByText('Batch Four')).toBeInTheDocument();
+    expect(screen.getByText(/^Running \(1\)$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Pending \(1\)$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Completed \(3\)$/)).toBeInTheDocument();
+  });
+
+  it('names running and pending apart in the heading', async () => {
+    renderPage();
+
+    expect(await screen.findByText(/Operations — 1 running, 1 pending/)).toBeInTheDocument();
+  });
+
+  it('lists the queued child of a running parent in Pending', async () => {
+    const user = userEvent.setup();
+    await renderPageExpanded(user);
+
+    expect(await screen.findByText('Batch Five')).toBeInTheDocument();
   });
 });
 
