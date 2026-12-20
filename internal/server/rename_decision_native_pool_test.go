@@ -253,6 +253,6 @@ func TestBatchApplyCore_WriteBackFailures(t *testing.T) {
 	probe.writeErrors = map[string]error{"a": metafetch.ErrBookRetired, "b": context.DeadlineExceeded, "c": context.DeadlineExceeded}
 	require.NoError(t, batchApplyCore(context.Background(), params, env))
 	require.Equal(t, map[string]int{"timeout": 2}, result.WriteBackFailures)
-	require.Contains(t, summary, "retired 1")
-	require.Contains(t, summary, "file write failed 2")
+	require.Contains(t, summary, "retired 1,")
+	require.Contains(t, summary, "write-back failed 2,")
 }

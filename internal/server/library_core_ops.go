@@ -170,14 +170,6 @@ type fastScanWriter interface {
 	PerformFastScan(context.Context, *scanner.ScanRequest, logger.Logger) (scanner.FastScanResult, error)
 }
 
-// pendingScanWriter is the write of books.library.scan-process: run drains one
-// batch of pending folders through the deep scan pipeline. It is a t7Writer
-// method so t7KindRows gives it a gate row; a gate call named outside t7Writer
-// has no row and is refused before it runs.
-type pendingScanWriter interface {
-	ProcessPending(ctx context.Context, run func() error) error
-}
-
 type libraryScanEnv struct {
 	t7Env
 	Writer fastScanWriter

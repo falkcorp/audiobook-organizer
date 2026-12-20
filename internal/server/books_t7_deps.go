@@ -580,10 +580,6 @@ func (w *booksT7Writer) PerformFastScan(ctx context.Context, req *scanner.ScanRe
 	})
 }
 
-func (w *booksT7Writer) ProcessPending(ctx context.Context, run func() error) error {
-	return w.gate.Err(ctx, "ProcessPending", w.subject(), run)
-}
-
 func (w *booksT7Writer) PerformScan(ctx context.Context, req *scanner.ScanRequest, log logger.Logger) error {
 	return w.gate.Err(ctx, "PerformScan", w.subject(), func() error { return headLibraryScan{s: w.s}.PerformScan(ctx, req, log) })
 }

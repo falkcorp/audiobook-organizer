@@ -615,7 +615,6 @@ type t7WriterLibraryFiles interface {
 	folderAutoScanWriter
 	libraryScanWriter
 	fastScanWriter
-	pendingScanWriter
 	libraryOrganizeWriter
 	libraryTranscodeWriter
 }

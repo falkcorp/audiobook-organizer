@@ -340,13 +340,6 @@ type cachedApplyPlan struct {
 	// which an owner's single review row lifts. Set on a plan without a row
 	// pin, so the dry-run preview reports the book as review-only.
 	FolderReviewable bool
-	// TranscriptReviewable: the plan is refused only because the candidate was
-	// found by the book's transcribed title (identity_stale with
-	// ts.ExplainsStaleIdentity), which any owner review that SAW the candidate
-	// lifts: a single row or a hash-checked bulk pin, never the hashless
-	// marker. Set on a plan without such a pin, so the dry-run preview and the
-	// lane report the book as one a review can apply.
-	TranscriptReviewable bool
 	// Judged is the inputs the gate evaluated, set once the gate has run
 	// (planCachedApply). The preview ignores it; the batch apply fingerprints
 	// it to remember a structural refusal.
@@ -358,7 +351,7 @@ type cachedApplyPlan struct {
 // only as a review-page apply. Gate is nil on the early skip plans, so it is
 // checked explicitly rather than trusted to Reason.
 func (p cachedApplyPlan) reviewOnly() bool {
-	return p.Pinnable && p.Reason == applySkipGateBlocked && p.Gate != nil && (p.Gate.OwnerReviewOverridable() || p.FolderReviewable || p.TranscriptReviewable)
+	return p.Pinnable && p.Reason == applySkipGateBlocked && p.Gate != nil && (p.Gate.OwnerReviewOverridable() || p.FolderReviewable)
 }
 
 // rowReviewOnly reports whether the book can land only through the single-row
@@ -367,7 +360,7 @@ func (p cachedApplyPlan) reviewOnly() bool {
 // not lift that (planCachedApply lifts identity_stale for a row pin alone), so
 // a plan for which this is true must not be offered a bulk apply.
 func (p cachedApplyPlan) rowReviewOnly() bool {
-	return p.reviewOnly() && !p.Gate.OwnerReviewOverridable() && !p.TranscriptReviewable
+	return p.reviewOnly() && !p.Gate.OwnerReviewOverridable()
 }
 
 // reviewOnlyUnseen is reviewOnly under the hashless owner marker's rule
@@ -578,33 +571,24 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 		gateErr = nil // the owner saw this candidate on its row: the folder query is explained
 	}
 	v := evaluate(gateErr)
-	// An owner-reviewed apply of a row fetched by the book's transcribed title.
-	// The row's source hash is the transcript query's, so it reads as
-	// identity_stale however often it is refetched, and the unattended
-	// confirmation (MainTranscriptionMatch: exact title, heard author inside the
-	// candidate's) fails on ordinary speech-recognition noise: "Robert Green"
-	// for Greene, "Graham McNeel" for McNeill, "Recorded Books presents ..." or
-	// "Book 3" around the title. 2026-12-16: 91 of the owner's 99 picks;
-	// 2026-12-20: 8 of 9 more, after the series-aware check below was added.
-	//
-	// The owner saw this candidate (a hash-checked pin: never the hashless
-	// marker) and the row is proven to differ from the book in its query only
-	// (ts.ExplainsStaleIdentity; a candidate naming another ASIN than the book's
-	// was cleared above). That review answers the identity question the
-	// transcription could not (owner ruling 2026-12-20: "I told it to apply the
-	// metadata"). Every other leg still runs and still refuses on its own terms
-	// (partial_book, asin_conflict, an owner rejection, a manual-only book).
-	// Unattended and unpinned applies are unchanged.
+	// An owner-reviewed apply of a row fetched by the book's transcribed title,
+	// whose transcription reads the candidate's series around its title
+	// ("Battlemage Farmer Book 5 Transformation" for "Transformation", #5).
+	// MainTranscriptionMatch's exact title refuses that, so the row stays
+	// identity_stale however often it is refetched (the source hash is the
+	// transcript query's), and no button on the review page could apply it:
+	// 2026-12-16, 91 of the owner's 99 picks. The owner saw this candidate, the
+	// row is proven to differ from the book in its query only
+	// (ts.ExplainsStaleIdentity, which a candidate naming another record has
+	// already cleared above), and the transcription names this record by series,
+	// volume and title (util.TitleAgreesWithSeries), with the heard author when
+	// one was heard. Then the identity question is answered and every other leg
+	// still runs. Unattended and unpinned applies are unchanged.
 	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && pin != nil && pin.IsOwnerReview() && !unseen &&
-		ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != "" {
+		reviewedTranscriptExplains(ts, &cand) {
 		if lifted := evaluate(nil); lifted.Allowed || lifted.OwnerReviewOverridable() {
-			note := " (owner-reviewed: found by the transcription " + strconv.Quote(ts.Query)
-			if reviewedTranscriptExplains(ts, &cand) {
-				note += ", which names this candidate by series and title)"
-			} else {
-				note += ", which does not confirm it on its own; the owner's review does)"
-			}
-			lifted.Detail = strings.TrimSpace(lifted.Detail + note)
+			lifted.Detail = strings.TrimSpace(lifted.Detail + " (owner-reviewed: the transcription " +
+				strconv.Quote(ts.Query) + " names this candidate by series and title)")
 			v = lifted
 		}
 	}
@@ -625,13 +609,6 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 		// apply (reviewOnly).
 		lifted := evaluate(nil)
 		plan.FolderReviewable = lifted.Allowed || lifted.OwnerReviewOverridable()
-	}
-	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && !plan.FolderReviewable &&
-		(pin == nil || !pin.IsOwnerReview() || unseen) && ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != "" {
-		// The lift above needs a seen owner-review pin. Say whether one would
-		// land the book, so the preview and the lane agree with the apply.
-		lifted := evaluate(nil)
-		plan.TranscriptReviewable = lifted.Allowed || lifted.OwnerReviewOverridable()
 	}
 	if !v.Allowed {
 		// Only an owner-review pin earns the override. A pin of any other
@@ -783,8 +760,7 @@ func cachedFolderSearchExplains(svc cachedApplyReader, books bookReader, entry *
 	return svc.CachedQueryMatchesIdentity(entry, book, authors, cur.Title)
 }
 
-// reviewedTranscriptExplains labels an owner-reviewed lift of identity_stale
-// (it no longer decides it, 2026-12-20). It reports whether the candidate is
+// reviewedTranscriptExplains reports whether an owner-reviewed candidate is
 // the record the book's transcribed-title search names: the row was fetched
 // for that query and the current author (ts.ExplainsStaleIdentity), the
 // candidate's title agrees with the query once its series and volume are read

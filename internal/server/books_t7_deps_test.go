@@ -190,16 +190,3 @@ func TestEnqueues_ServerKindsDeclareWhatTheirBodiesEnqueue(t *testing.T) {
 		scanProcessKind:     {scanProcessKind},
 	})
 }
-
-// books.library.scan-process drains the pending queue through ProcessPending.
-// That call had no gate row while it was named outside t7Writer, so every run
-// on prod failed in ~20ms with "method has no resource row: ProcessPending"
-// and the queue never drained. It must reach the run's writer.
-func TestBooksT7Writer_ScanProcessReachesTheGate(t *testing.T) {
-	rec := &t7RecordingWriter{}
-	w := t7BooksWriterFor(t, scanProcessKind, tasks.ModeLive, rec)
-
-	require.NoError(t, w.ProcessPending(context.Background(), func() error { return nil }))
-	require.Len(t, rec.writes, 1)
-	require.Equal(t, "books.ProcessPending", rec.writes[0].Name)
-}
