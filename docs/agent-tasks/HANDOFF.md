@@ -182,7 +182,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19a | [x] Remove the iTunes features in Go (kinds, routes, importer, ITL code) | Opus | [remove-itunes/TASK-02a](remove-itunes/TASK-02a-retire-itunes-kinds-and-routes.md) | Go tools that imported the parser also removed here. |
 | 19b | [x] Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
 | 19c | Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
-| 19d | Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
+| 19d | [x] Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
 | 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |
 | 19f | Last iTunes code cleanup; stored iTunes data on books is **kept** (owner 2026-12-19), no migration | Opus | [remove-itunes/TASK-04](remove-itunes/TASK-04-drop-itunes-data.md) | After 19e deploys |
 
