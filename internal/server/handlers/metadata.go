@@ -25,8 +25,8 @@ type BulkMetadataFetchV2Params struct {
 	// library". Pass false explicitly to force a full refresh.
 	SkipCached *bool `json:"skip_cached,omitempty"`
 
-	// RunKey identifies a fetch CHAIN. Every OperationResult row is written
-	// under it, so a continuation resumes the same ledger as its predecessor.
+	// RunKey identifies a fetch CHAIN. Continuations share completion
+	// markers under this key. Native results belong to each run.
 	// Empty on a user's first dispatch; the op mints one and carries it forward.
 	//
 	// A fresh dispatch minting a NEW key is load-bearing: it opens a new epoch,

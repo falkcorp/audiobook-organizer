@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -293,7 +294,7 @@ func (j *mergeChapterGroupsJob) apply(ctx context.Context, store maintenance.Job
 			out.SourceBookIDs = append([]string(nil), sel.BookIDs[1:]...)
 		}
 		res.TotalBooksAffected += len(sel.BookIDs)
-		j.applyOne(store, lister, ds, cc, opID, opts, claimed, sel, &out)
+		j.applyOne(ctx, store, lister, ds, cc, opID, opts, claimed, sel, &out)
 		switch out.Status {
 		case "failed":
 			res.GroupsFailed++
@@ -430,7 +431,7 @@ func chapterManualOnlyBlocker(detail string) string {
 	return "owner-manual-only (Doctor Who / Big Finish / Torchwood; the owner merges these by hand): " + detail
 }
 
-func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chapterDirLister, ds dedup.Store, cc *chapterCarryContext, opID string, opts scanner.ChapterDetectOptions, claimed map[string]bool, sel chapterGroupSelection, out *chapterGroupOutcome) {
+func (j *mergeChapterGroupsJob) applyOne(ctx context.Context, store maintenance.JobStore, lister chapterDirLister, ds dedup.Store, cc *chapterCarryContext, opID string, opts scanner.ChapterDetectOptions, claimed map[string]bool, sel chapterGroupSelection, out *chapterGroupOutcome) {
 	if len(sel.BookIDs) < 2 || sel.PrimaryBookID == "" || sel.BookIDs[0] != sel.PrimaryBookID || sel.Fingerprint == "" {
 		out.Status = "failed"
 		out.Errors = append(out.Errors, "malformed group: needs primary_book_id == book_ids[0], at least 2 books, and the preview fingerprint")
@@ -596,7 +597,7 @@ func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chap
 		out.Errors = append(out.Errors, "audit record not written: "+jerr.Error())
 		return
 	}
-	if cerr := store.CreateOperationResult(&database.OperationResult{
+	if cerr := runrecords.Save(ctx, store, &database.OperationResult{
 		OperationID: opID,
 		BookID:      out.PrimaryBookID,
 		ResultJSON:  string(raw),

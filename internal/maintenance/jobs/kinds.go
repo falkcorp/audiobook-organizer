@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -189,6 +190,7 @@ var (
 // KindDeps is what the owner (books, from F5-18) declares for the kinds (rule
 // R10; 05-tasks 5T.8.4 store-capture).
 type KindDeps struct {
+	Client func() tasks.Client
 	// NewStore returns the job's store view for one run: its write methods go
 	// through w (F5-18: internal/books/writer over rc.Writer()), its read
 	// methods to the books store. w is nil for a ReadOnly kind (core hands a
@@ -438,7 +440,11 @@ func (k kindShell) run(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, erro
 	}
 
 	var res resultBox
-	ctx := rc.Context()
+	var client tasks.Client
+	if k.deps.Client != nil {
+		client = k.deps.Client()
+	}
+	ctx := runrecords.WithRun(rc.Context(), rc, client)
 	ctx = maintenance.WithOperationID(ctx, string(rc.RunID()))
 	ctx = maintenance.WithRawParams(ctx, raw)
 	ctx = maintenance.WithResultSetter(ctx, res.set)

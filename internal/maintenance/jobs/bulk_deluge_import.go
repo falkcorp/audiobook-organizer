@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -103,12 +104,13 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 	slog.Info("bulk-deluge-import files pending (dry_run)", "opID", opID, "total", total, "dryRun", dryRun)
 	reporter.SetTotal(total)
 
+	var saveErr error
 	record := func(f *database.BookFileCore, status string, payload map[string]any) {
 		if opID == "" {
 			return
 		}
 		resultJSON, _ := json.Marshal(payload)
-		_ = store.CreateOperationResult(&database.OperationResult{
+		saveErr = runrecords.Save(ctx, store, &database.OperationResult{
 			OperationID: opID,
 			BookID:      f.ID,
 			ResultJSON:  string(resultJSON),
@@ -118,6 +120,9 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 
 	imported, inPlace, protectedN, notLoadedN, failed := 0, 0, 0, 0, 0
 	for i := range pending {
+		if saveErr != nil {
+			return saveErr
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -201,7 +206,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 	slog.Info("bulk-deluge-import done. imported failed", "opID", opID, "imported", imported, "already_in_library", inPlace, "protected", protectedN, "failed", failed)
 	bdiLog.Info("bulk-deluge-import: %d imported, %d already in library, %d protected, %d left pending (protected list not loaded), %d failed, of %d",
 		imported, inPlace, protectedN, notLoadedN, failed, total)
-	return nil
+	return saveErr
 }
 
 // bdi_buildDelugeClient creates a Deluge client from application config.

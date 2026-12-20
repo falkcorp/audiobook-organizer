@@ -260,6 +260,7 @@ var layerOf = map[string]int{
 	"internal/maintenance":                4, // computed: max of imports=4, floored at 3
 	"internal/maintenance/jobs":           4, // family: jobs
 	"internal/maintenance/resources":      3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
+	"internal/books/runrecords":           3, // per-run results over the books store
 	"internal/books/writer":               3, // computed: max of imports=3 (internal/maintenance/resources, pkg/ops), floored at 3; the books module's gated write path (F5-18b)
 	"internal/books/writer/metafetchgate": 3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
 	"internal/books/writer/writertest":    0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)

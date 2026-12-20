@@ -22,6 +22,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -851,7 +852,7 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 	store := s.Ops()
 
 	// A core-listed run may have no books operation row. Resolve it under
-	// the same view rule as the picker, then read taskresult: by run ID.
+	// the same view rule as the picker, then read its results by run ID.
 	view, err := s.coreRunView(c.Request.Context(), opID, metabatch.CandidateFetchDefID)
 	if err != nil {
 		httputil.InternalError(c, "failed to get candidate fetch", err)
@@ -869,7 +870,7 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 		return
 	}
 
-	allRaw, err := metabatch.ReviewedResults(store, opID)
+	allRaw, err := metabatch.ReviewedResults(c.Request.Context(), s.coreTaskClient(), store, opID)
 	if err != nil {
 		httputil.InternalError(c, "failed to get operation results", err)
 		return
@@ -1009,7 +1010,7 @@ func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 		if op.Status != "completed" && op.Status != "running" {
 			continue
 		}
-		results, err := metabatch.ReviewedResults(store, op.ID)
+		results, err := metabatch.ReviewedResults(c.Request.Context(), s.coreTaskClient(), store, op.ID)
 		if err != nil {
 			slog.Warn("list-metadata-fetches get results for", "op", op.ID, "err", err)
 			continue
@@ -1218,7 +1219,7 @@ func (s *Server) handleRejectCandidates(c *gin.Context) {
 	store := s.Ops()
 
 	// Read the original candidate for the owner rejection key.
-	results, err := store.GetOperationResults(req.OperationID)
+	results, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return
@@ -1286,7 +1287,7 @@ func (s *Server) handleUnrejectCandidates(c *gin.Context) {
 
 	store := s.Ops()
 
-	original, err := store.GetOperationResults(req.OperationID)
+	original, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return
@@ -1443,7 +1444,7 @@ func latestMetadataResultsByBook(store metadataResultsReader, client metabatch.R
 	// The cache is shared by the boot warmer, maintenance, and library
 	// readers. Build as the books module even when a request starts a refresh.
 	for _, op := range metabatch.CandidateFetchOps(context.Background(), store, client, 5000) {
-		results, err := metabatch.ReviewedResults(store, op.ID)
+		results, err := metabatch.ReviewedResults(context.Background(), client, store, op.ID)
 		if err != nil {
 			continue
 		}

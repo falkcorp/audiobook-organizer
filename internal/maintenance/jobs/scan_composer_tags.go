@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -110,7 +111,10 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 	// Skip already-processed files from a prior interrupted run.
 	var existingResults []database.OperationResult
 	if opID != "" {
-		existingResults, _ = store.GetOperationResults(opID)
+		existingResults, err = runrecords.New(runrecords.Client(ctx), store).Results(ctx, opID)
+		if err != nil {
+			return err
+		}
 	}
 	done := make(map[string]bool, len(existingResults))
 	for _, r := range existingResults {
@@ -174,6 +178,13 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 	var completed int64 = int64(alreadyDone)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var saveOnce sync.Once
+	var saveErr error
+	save := func(row *database.OperationResult) {
+		if err := runrecords.Save(ctx, store, row); err != nil {
+			saveOnce.Do(func() { saveErr = err })
+		}
+	}
 
 	for range workers {
 		wg.Go(func() {
@@ -183,7 +194,7 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 				}
 				if _, statErr := os.Stat(w.filePath); statErr != nil {
 					if opID != "" {
-						_ = store.CreateOperationResult(&database.OperationResult{
+						save(&database.OperationResult{
 							OperationID: opID,
 							BookID:      w.filePath,
 							ResultJSON:  `{"category":"missing"}`,
@@ -238,7 +249,7 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 
 				if opID != "" {
 					resultJSON, _ := json.Marshal(r)
-					_ = store.CreateOperationResult(&database.OperationResult{
+					save(&database.OperationResult{
 						OperationID: opID,
 						BookID:      w.filePath,
 						ResultJSON:  string(resultJSON),
@@ -259,7 +270,7 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 	finalCount := atomic.LoadInt64(&completed)
 	slog.Info("scan-composer-tags finished / files", "opID", opID, "finalCount", finalCount, "totalFiles", totalFiles)
 	slog.Info("scan complete processed / files", "finalCount", finalCount, "totalFiles", totalFiles)
-	return nil
+	return saveErr
 }
 
 // sct_result describes the COMPOSER field state for one audio file.

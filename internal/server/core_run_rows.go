@@ -43,7 +43,7 @@ func (s *Server) coreRunView(ctx context.Context, id, defID string) (*tasks.RunV
 		return nil, nil
 	case err != nil:
 		return nil, err
-	case v.Kind != t.Kind:
+	case v.Kind != t.Kind && !(t.Kind == "books.metadata.candidate-fetch" && v.Kind == "books.retired.metadata-candidate-fetch"):
 		return nil, nil
 	}
 	return &v, nil

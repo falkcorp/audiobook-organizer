@@ -385,7 +385,7 @@ func TestSQLiteStore_GetBookMetadataHashStats(t *testing.T) {
 	assert.GreaterOrEqual(t, stats.TotalBooks, 1)
 }
 
-// ---- SQLiteStore activity: CountPrefix, GetOperationResultsPage,
+// ---- SQLiteStore activity: CountPrefix,
 //      GetScanFailCount, IncrScanFailCount, ResetScanFailCount ----
 
 func TestSQLiteStore_CountPrefix(t *testing.T) {
@@ -400,39 +400,6 @@ func TestSQLiteStore_CountPrefix(t *testing.T) {
 	n, err := s.CountPrefix("split_book_candidate:")
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), n)
-}
-
-func TestSQLiteStore_GetOperationResultsPage(t *testing.T) {
-	store := setupCoverageDB(t)
-	s := store.(*PebbleStore)
-
-	op, err := store.CreateOperation("page-op-1", "scan", nil)
-	require.NoError(t, err)
-
-	for i := range 5 {
-		require.NoError(t, store.CreateOperationResult(&OperationResult{
-			OperationID: op.ID,
-			BookID:      "book-" + string(rune('A'+i)),
-			ResultJSON:  `{}`,
-			Status:      "success",
-		}))
-	}
-
-	results, total, err := s.GetOperationResultsPage(op.ID, 2, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 5, total)
-	assert.Len(t, results, 2)
-
-	// Page 2
-	results2, total2, err := s.GetOperationResultsPage(op.ID, 2, 2)
-	require.NoError(t, err)
-	assert.Equal(t, 5, total2)
-	assert.Len(t, results2, 2)
-
-	// No limit → all results
-	resultsAll, _, err := s.GetOperationResultsPage(op.ID, 0, 0)
-	require.NoError(t, err)
-	assert.Len(t, resultsAll, 5)
 }
 
 func TestSQLiteStore_ScanFailCounters(t *testing.T) {

@@ -35,6 +35,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -217,10 +218,9 @@ func (s *Server) runBulkMetadataFetchAll(
 
 	maxAge := time.Duration(config.AppConfig.MetadataFetchCacheTTLDays) * 24 * time.Hour
 
-	existingResults, _ := store.GetOperationResults(opID)
-	done := make(map[string]bool, len(existingResults))
-	for _, r := range existingResults {
-		done[r.BookID] = true
+	done, err := bulkFetchDone(ctx, store, opID)
+	if err != nil {
+		return false, err
 	}
 
 	allAuthors, err := store.GetAllAuthors()
@@ -285,8 +285,8 @@ func (s *Server) runBulkMetadataFetchAll(
 		work = append(work, bookWork{book: *b, authorName: author, identity: identity})
 	}
 
-	totalBooks := len(existingResults) + len(work)
-	alreadyDone := len(existingResults)
+	totalBooks := len(done) + len(work)
+	alreadyDone := len(done)
 	logger.InfoCtx(ctx, "bulk-metadata-fetch books total, already cached, to fetch", "totalBooks", totalBooks, "alreadyDone", alreadyDone, "work_count", len(work))
 
 	noMatch.log(ctx, "bulk-metadata-fetch")
@@ -393,12 +393,14 @@ func (s *Server) runBulkMetadataFetchAll(
 		q := resolveBulkFetchQuery(store, bookID, w.book.Title, w.book.FilePath, currentAuthor, w.identity, nil, &w.book, folderMemo)
 		ref := bulkFetchBook{id: bookID, title: w.book.Title, author: currentAuthor, path: w.book.FilePath, query: q.query}
 		if !q.query.Usable {
-			_ = store.CreateOperationResult(&database.OperationResult{
+			if err := saveBulkFetch(ctx, store, &database.OperationResult{
 				OperationID: opID,
 				BookID:      bookID,
 				ResultJSON:  metafetch.LedgerResultJSON(q.skipStatus, "", ""),
 				Status:      q.skipStatus,
-			})
+			}); err != nil {
+				return err
+			}
 			skipped.Add(1)
 			reportOutcome(bookID, "info", bulkFetchSkippedNoTitleLine(ref, q.skipKind))
 			n := atomic.AddInt64(&completed, 1)
@@ -442,12 +444,14 @@ func (s *Server) runBulkMetadataFetchAll(
 			notFound.Add(1)
 		}
 
-		_ = store.CreateOperationResult(&database.OperationResult{
+		if err := saveBulkFetch(ctx, store, &database.OperationResult{
 			OperationID: opID,
 			BookID:      bookID,
 			ResultJSON:  metafetch.LedgerResultJSON(resultStatus, sourceName, out.Variant),
 			Status:      resultStatus,
-		})
+		}); err != nil {
+			return err
+		}
 		outcomeLevel, outcomeMsg := bulkFetchOutcomeLine(ref, out, resultStatus)
 		reportOutcome(bookID, outcomeLevel, outcomeMsg)
 
@@ -832,18 +836,13 @@ func bulkMetadataFetchCore(ctx context.Context, p bulkMetadataFetchV2Params, env
 		return fmt.Errorf("bulk_metadata_fetch: database not initialized")
 	}
 
-	// The ledger key for this fetch CHAIN. Every OperationResult row is
-	// written under it and every continuation carries it forward, so a
-	// successor reads the same ledger its predecessor wrote.
-	//
-	// This was ulid.Make() until 2026-09-02 -- random on every run,
-	// directly beneath a comment asserting it was deterministic "so
-	// OperationResult rows survive restarts". They never did:
-	// GetOperationResults(opID) always missed, the `done` map was always
-	// empty, and this operation has never once resumed anything.
+	// Each native run owns its results. Continuations share only the skip set.
 	runKey := strings.TrimSpace(p.RunKey)
 	if runKey == "" {
-		runKey = ulid.Make().String()
+		runKey = env.OpID
+		if runKey == "" {
+			runKey = ulid.Make().String()
+		}
 	}
 	opID := runKey
 
@@ -983,7 +982,7 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, bulkMetadataFetchCore(rc.Context(), p, bulkMetadataFetchEnv{
+			return struct{}{}, bulkMetadataFetchCore(runrecords.WithRun(rc.Context(), rc, s.coreTaskClient()), p, bulkMetadataFetchEnv{
 				t7Env:     t7NativeEnv(rc),
 				Store:     deps.Store,
 				Writer:    w,
@@ -1018,10 +1017,9 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 
 	maxAge := time.Duration(config.AppConfig.MetadataFetchCacheTTLDays) * 24 * time.Hour
 
-	existingResults, _ := store.GetOperationResults(opID)
-	done := make(map[string]bool, len(existingResults))
-	for _, r := range existingResults {
-		done[r.BookID] = true
+	done, err := bulkFetchDone(ctx, store, opID)
+	if err != nil {
+		return false, err
 	}
 
 	var authorByID map[int]string
@@ -1088,7 +1086,7 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 		work = append(work, bookWork{book: *b, authorName: author, identity: identity})
 	}
 
-	alreadyDone := len(existingResults)
+	alreadyDone := len(done)
 	totalBooks := alreadyDone + len(work)
 	logger.InfoCtx(ctx, "bulk-metadata-fetch-ids total, done, to fetch", "totalBooks", totalBooks, "alreadyDone", alreadyDone, "work_count", len(work))
 	noMatch.log(ctx, "bulk-metadata-fetch-ids")
@@ -1176,12 +1174,14 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 		q := resolveBulkFetchQuery(store, bookID, w.book.Title, w.book.FilePath, w.authorName, w.identity, &w.book, nil, folderMemo)
 		ref := bulkFetchBook{id: bookID, title: w.book.Title, author: w.authorName, path: w.book.FilePath, query: q.query}
 		if !q.query.Usable {
-			_ = store.CreateOperationResult(&database.OperationResult{
+			if err := saveBulkFetch(ctx, store, &database.OperationResult{
 				OperationID: opID,
 				BookID:      bookID,
 				ResultJSON:  metafetch.LedgerResultJSON(q.skipStatus, "", ""),
 				Status:      q.skipStatus,
-			})
+			}); err != nil {
+				return err
+			}
 			skipped.Add(1)
 			reportOutcome(bookID, "info", bulkFetchSkippedNoTitleLine(ref, q.skipKind))
 			n := atomic.AddInt64(&completed, 1)
@@ -1225,12 +1225,14 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 			notFound.Add(1)
 		}
 
-		_ = store.CreateOperationResult(&database.OperationResult{
+		if err := saveBulkFetch(ctx, store, &database.OperationResult{
 			OperationID: opID,
 			BookID:      bookID,
 			ResultJSON:  metafetch.LedgerResultJSON(resultStatus, sourceName, out.Variant),
 			Status:      resultStatus,
-		})
+		}); err != nil {
+			return err
+		}
 		outcomeLevel, outcomeMsg := bulkFetchOutcomeLine(ref, out, resultStatus)
 		reportOutcome(bookID, outcomeLevel, outcomeMsg)
 
@@ -1577,4 +1579,58 @@ func (s *Server) runMetadataRefreshScan(ctx context.Context, progress operations
 	_ = progress.Log("info", resultMsg, nil)
 	_ = progress.UpdateProgress(len(books), len(books), resultMsg)
 	return nil
+}
+
+// Bulk continuations have distinct run IDs. Only a completion marker is
+// shared across runs, in a separate namespace of the books decision family.
+// Old chains have results filed under the chain key in the books store.
+func bulkFetchDone(ctx context.Context, store bulkMetadataFetchCommon, chain string) (map[string]bool, error) {
+	done := map[string]bool{}
+	old, err := store.GetOperationResults(chain)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range old {
+		done[v.BookID] = true
+	}
+	rc := runrecords.Current(ctx)
+	if rc == nil {
+		return done, nil
+	}
+	key := "bulk-chain/" + chain
+	marks, err := store.ReviewDecisions(key)
+	if err != nil {
+		return nil, err
+	}
+	for id := range marks {
+		done[id] = true
+	}
+	rows, err := runrecords.New(runrecords.Client(ctx), store).Results(ctx, string(rc.RunID()))
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range rows {
+		// Repair a crash between committing the row and saving its marker.
+		if _, ok := marks[v.BookID]; !ok {
+			if err := store.SetReviewDecision(key, v.BookID, database.ReviewDecision{Status: v.Status, At: v.CreatedAt}); err != nil {
+				return nil, err
+			}
+		}
+		done[v.BookID] = true
+	}
+	return done, nil
+}
+
+func saveBulkFetch(ctx context.Context, store bulkMetadataFetchCommon, v *database.OperationResult) error {
+	rc := runrecords.Current(ctx)
+	if rc == nil {
+		return store.CreateOperationResult(v)
+	}
+	chain := v.OperationID
+	v.OperationID = string(rc.RunID())
+	v.CreatedAt = time.Now()
+	if err := runrecords.Put(rc, v); err != nil {
+		return err
+	}
+	return store.SetReviewDecision("bulk-chain/"+chain, v.BookID, database.ReviewDecision{Status: v.Status, At: v.CreatedAt})
 }

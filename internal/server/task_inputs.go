@@ -129,6 +129,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 		Dedup:        dedupIn,
 		Maintenance: maintenanceplugin.BooksTaskInputs{
 			Jobs:     store,
+			Client:   s.coreTaskClient,
 			G2Source: store,
 			G2Host:   s,
 			RootDir:  s.RootDir,

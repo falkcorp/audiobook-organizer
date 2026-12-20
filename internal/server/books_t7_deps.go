@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
@@ -769,7 +770,7 @@ func (w *booksT7Writer) ClaimBook(ctx context.Context, bookID string) (func(), e
 }
 
 func (w *booksT7Writer) CreateOperationResult(result *database.OperationResult) error {
-	return w.gate.Err(context.Background(), "CreateOperationResult", w.subject(), func() error { return headCandidateFetch{s: w.s}.CreateOperationResult(result) })
+	return runrecords.Put(w.rc, result)
 }
 
 func (w *booksT7Writer) FetchCandidate(ctx context.Context, limiter *rate.Limiter, opID string, bookID string, force bool, googleCapped bool, memo *metabatch.FolderMemo, interactive bool) CandidateResult {

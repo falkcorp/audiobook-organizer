@@ -34,6 +34,8 @@ type bulkMetadataFetchStore interface {
 // operation-result bookkeeping that gives them their resume semantics, the raw
 // KV cache the fetch helpers read and write, and the author list.
 type bulkMetadataFetchCommon interface {
+	database.ReviewDecisionReader
+	SetReviewDecision(string, string, database.ReviewDecision) error
 	operationResultStore
 	database.RawKVStore
 

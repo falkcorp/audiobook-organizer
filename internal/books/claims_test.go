@@ -181,8 +181,5 @@ func TestTaskSideRecordsWriteOnTheFlippedStore(t *testing.T) {
 	results, err := s.GetOperationResults(run)
 	require.NoError(t, err)
 	assert.Len(t, results, 2)
-	page, total, err := s.GetOperationResultsPage(run, 1, 1)
-	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Len(t, page, 1)
+
 }

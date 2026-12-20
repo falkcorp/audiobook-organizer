@@ -58,9 +58,6 @@ type OperationResultStore interface {
 	// Per-book result rows
 	CreateOperationResult(result *OperationResult) error
 	GetOperationResults(operationID string) ([]OperationResult, error)
-	// GetOperationResultsPage returns one page of results plus the total count for the operation.
-	// limit=0 means no cap (returns everything from offset onward).
-	GetOperationResultsPage(operationID string, limit, offset int) ([]OperationResult, int, error)
 }
 
 // OperationPruner covers retention: pruning and per-run deletion. The

@@ -368,6 +368,22 @@ func TestModuleClient_RunRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	records := client.(tasks.RunRecords)
+	scans := client.(tasks.CheckpointReader)
+	var values []string
+	for data, err := range scans.Checkpoints(t.Context(), id, "gotham.") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		values = append(values, string(data))
+	}
+	if strings.Join(values, ",") != "42" {
+		t.Fatalf("checkpoint values %v", values)
+	}
+	for data, err := range scans.Checkpoints(viewerCtx(), id, "gotham.") {
+		if data != nil || !errors.Is(err, tasks.ErrRunNotFound) {
+			t.Fatalf("hidden checkpoints %q %v", data, err)
+		}
+	}
 	for _, ctx := range []context.Context{t.Context(), adminCtx()} {
 		var ids []string
 		for row, err := range records.Rows(ctx, id) {

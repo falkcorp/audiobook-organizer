@@ -1186,3 +1186,16 @@ func (s nativeStandDown) List(ctx context.Context) iter.Seq2[StandDown, error] {
 func (s nativeStandDown) Set(_ context.Context, b *storage.Batch, key Key, m *StandDown) error {
 	return stageStandDown(s.st, b, key, m)
 }
+
+// ScanCheckpoints streams stored values for one run and name prefix.
+func (r *nativeRuns) ScanCheckpoints(ctx context.Context, id RunID, prefix string) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		key := taskstore.CheckpointKey(string(id), prefix)
+		// Exclude the final tuple terminator to match partial names.
+		for v, err := range scanValues[checkpointValue](ctx, r.st, key[:len(key)-len(keys.Join(keys.Str("")))]) {
+			if !yield(v.Data, err) {
+				return
+			}
+		}
+	}
+}
