@@ -61,7 +61,7 @@ func bootHarness(t *testing.T, fs *vfs.MemFS, path string) *harness {
 	}
 	h := &harness{fs: fs, path: path, ks: ks, native: tasks.NativeStores(ks)}
 	h.stores = h.native
-	h.stores.Runs = crashRuns{RunStore: h.native.Runs, h: h}
+	h.stores.Runs = crashRuns{RunStore: h.native.Runs, RowPutter: h.native.Runs.(tasks.RowPutter), h: h}
 	return h
 }
 
@@ -74,6 +74,7 @@ func newHarness(t *testing.T) *harness {
 // of the harness's file system, booted again.
 type crashRuns struct {
 	tasks.RunStore
+	tasks.RowPutter
 	h *harness
 }
 

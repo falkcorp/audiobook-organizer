@@ -136,6 +136,17 @@ func (a *attempt) Phase(name string) (end func()) {
 	return func() {}
 }
 
+// PutRow uses the per-run writer so a superseded attempt cannot upsert.
+func (a *attempt) PutRow(row tasks.Row) error {
+	store, ok := a.e.runs.(tasks.RowPutter)
+	if !ok {
+		return errors.New("executor: run store does not support PutRow")
+	}
+	return a.ledger(a.ctx, func(ctx context.Context, b *storage.Batch) error {
+		return store.PutRow(ctx, b, a.id, row)
+	})
+}
+
 // Checkpoint stages v under name, throttled by min_checkpoint_interval: the
 // newest value of each name waits in memory until the interval has passed
 // and is flushed with the next write or when the attempt ends. A write
@@ -155,17 +166,39 @@ func (a *attempt) Checkpoint(name string, v any) error {
 		return err
 	}
 	a.pmu.Lock()
+	due := a.e.now().Sub(a.ckptLast) >= a.e.config().MinCheckpointInterval
+	if name != ckptRC && !due {
+		// No flush will check the fence on this call. Reject a superseded
+		// writer before accepting a pending value. The eventual flush still
+		// checks the ledger again in its own batch.
+		a.pmu.Unlock()
+		cur, err := a.e.runs.Get(context.WithoutCancel(a.ctx), a.id)
+		if err != nil {
+			return a.ckptResult(err)
+		}
+		if !a.ownsLedger(cur) {
+			return tasks.ErrFenced
+		}
+		a.pmu.Lock()
+	}
+	if name != ckptRC && (a.pClosed || a.fenced.Load()) {
+		a.pmu.Unlock()
+		return tasks.ErrFenced
+	}
 	if a.pending == nil {
 		a.pending = map[string][]byte{}
 	}
 	a.pending[name] = env
-	due := a.e.now().Sub(a.ckptLast) >= a.e.config().MinCheckpointInterval
 	a.pmu.Unlock()
 	a.ckptd.Store(true)
 	if !due {
 		return nil
 	}
-	return a.ckptResult(a.flushLedger(a.ctx))
+	err = a.flushLedger(a.ctx)
+	if name != ckptRC && errors.Is(err, tasks.ErrFenced) {
+		return err
+	}
+	return a.ckptResult(err)
 }
 
 // storedName maps a run body's checkpoint name to the stored one: "" (the
@@ -173,11 +206,11 @@ func (a *attempt) Checkpoint(name string, v any) error {
 // executor's reserved "core." space is refused, so a body can neither
 // forge nor read the executor's own records (an approval, the zero mark).
 func storedName(name string) (string, error) {
-	switch {
-	case name == "":
+	if name == "" {
 		return ckptRC, nil
-	case strings.HasPrefix(name, "core."):
-		return "", fmt.Errorf("%w: %q", ErrReservedCheckpoint, name)
+	}
+	if err := tasks.ValidateCheckpointName(name); err != nil {
+		return "", err
 	}
 	return name, nil
 }
@@ -583,6 +616,10 @@ var errClosed = errors.New("executor: ledger closed for this attempt")
 // errDrop drops a bare progress tick whose fresh read shows a state change.
 var errDrop = errors.New("executor: progress tick dropped")
 
+func (a *attempt) ownsLedger(cur tasks.RunRecord) bool {
+	return !cur.State.Terminal() && cur.Attempt == a.n && cur.FenceEpoch == a.fence
+}
+
 // ledger runs one ledger write (checkpoint, chunk, row mark, page, item,
 // strike) through the per-run writer: re-staged on a storage conflict while
 // the fresh read is non-terminal under this attempt and fence (stopping
@@ -609,7 +646,7 @@ func (a *attempt) ledgerCur(ctx context.Context, stage func(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		if cur.State.Terminal() || cur.Attempt != a.n || cur.FenceEpoch != a.fence {
+		if !a.ownsLedger(cur) {
 			return errClosed
 		}
 		return stage(ctx, b, cur)

@@ -53,6 +53,17 @@ type Client interface { //nolint:interfacebloat // spec-mandated SDK interface (
 	Discard(ctx context.Context, id RunID) error
 }
 
+// RunRecords is an optional Client capability for reading committed run
+// records. Each call uses Client.Get's view rule, including ErrRunNotFound
+// for a hidden run. Rows yields rows in row-ID order. Row and Checkpoint
+// return false for a missing record. Checkpoint returns the application
+// bytes without the executor envelope and accepts the names of CheckpointAs.
+type RunRecords interface {
+	Rows(ctx context.Context, id RunID) iter.Seq2[Row, error]
+	Row(ctx context.Context, id RunID, rowID string) (Row, bool, error)
+	Checkpoint(ctx context.Context, id RunID, name string) ([]byte, bool, error)
+}
+
 // Decision is the answer to a run awaiting a decision (ResumeAsk).
 // Constant names coined by F2-01.
 type Decision uint8

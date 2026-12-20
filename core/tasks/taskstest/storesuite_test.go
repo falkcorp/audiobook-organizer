@@ -71,7 +71,7 @@ func boot(t *testing.T, fs *vfs.MemFS, path string) tasks.Stores {
 		t.Fatalf("owner %s has no keyspace", taskstore.Owner)
 	}
 	s := tasks.NativeStores(ks)
-	s.Runs = crashRuns{RunStore: s.Runs, fs: fs, path: path}
+	s.Runs = crashRuns{RunStore: s.Runs, RowPutter: s.Runs.(tasks.RowPutter), fs: fs, path: path}
 	return s
 }
 
@@ -79,6 +79,7 @@ func boot(t *testing.T, fs *vfs.MemFS, path string) tasks.Stores {
 // of the file system, booted again.
 type crashRuns struct {
 	tasks.RunStore
+	tasks.RowPutter
 	fs   *vfs.MemFS
 	path string
 }

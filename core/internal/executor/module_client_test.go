@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -330,5 +331,121 @@ func TestModuleClient_ApprovesOnlyForARequest(t *testing.T) {
 	_, err := ap.ApprovePlan(asUser("gordon", "gotham:run"), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}})
 	if errors.Is(err, tasks.ErrNotPermitted) || !errors.Is(err, tasks.ErrRunNotFound) {
 		t.Fatalf("a person's approve of a missing run: %v, want ErrRunNotFound", err)
+	}
+}
+
+// TestModuleClient_RunRecords checks request precedence over the module's
+// own access, including the hidden-run response even for missing records.
+func TestModuleClient_RunRecords(t *testing.T) {
+	const kind = "gotham.cowl"
+	const name = "gotham.state"
+	def := taskDef(kind, func(rc *tasks.RC, _ noParams) (string, error) {
+		for _, reserved := range []string{"", "core.rc", "core.zero", "core.approved", "core.future"} {
+			if err := rc.CheckpointAs(reserved, 99); !errors.Is(err, ErrReservedCheckpoint) {
+				return "", errors.New("reserved checkpoint write allowed")
+			}
+			var n int
+			if ok, err := rc.RestoreAs(reserved, &n); ok || !errors.Is(err, ErrReservedCheckpoint) {
+				return "", errors.New("reserved checkpoint read allowed")
+			}
+		}
+		for _, id := range []string{"joker", "bane"} {
+			if err := rc.PutRow(tasks.Row{ID: id, Data: []byte(`{"seen":true}`)}); err != nil {
+				return "", err
+			}
+		}
+		return "", rc.CheckpointAs(name, 42)
+	}, withView(rbac.Need(scopeSettings)))
+	h := newHarness(t, []tasks.Definition{def}, func(o *Options) {
+		o.Catalog = catalogWith(t, "gotham:run", scopeSettings)
+	})
+	id := h.start(kind, tasks.StartRequest{})
+	if r := h.waitState(id, tasks.StateSucceeded, tasks.StateFailed); r.State != tasks.StateSucceeded {
+		t.Fatalf("run failed: %s", r.Error)
+	}
+	client, err := ModuleClient(h.x, "gotham")
+	if err != nil {
+		t.Fatal(err)
+	}
+	records := client.(tasks.RunRecords)
+	for _, ctx := range []context.Context{t.Context(), adminCtx()} {
+		var ids []string
+		for row, err := range records.Rows(ctx, id) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, row.ID)
+		}
+		if strings.Join(ids, ",") != "bane,joker" {
+			t.Errorf("Rows = %v", ids)
+		}
+		if row, ok, err := records.Row(ctx, id, "joker"); err != nil || !ok || string(row.Data) != `{"seen":true}` {
+			t.Errorf("Row = %+v, %v, %v", row, ok, err)
+		}
+		if _, ok, err := records.Row(ctx, id, "absent"); err != nil || ok {
+			t.Errorf("absent row = %v, %v", ok, err)
+		}
+		if v, ok, err := records.Checkpoint(ctx, id, name); err != nil || !ok || string(v) != "42" {
+			t.Errorf("Checkpoint = %q, %v, %v", v, ok, err)
+		}
+		if _, ok, err := records.Checkpoint(ctx, id, "absent"); err != nil || ok {
+			t.Errorf("absent checkpoint = %v, %v", ok, err)
+		}
+		if _, ok, err := records.Checkpoint(ctx, id, ckptApproved); ok || !errors.Is(err, ErrReservedCheckpoint) {
+			t.Errorf("reserved checkpoint = %v, %v", ok, err)
+		}
+	}
+	ctx := viewerCtx() // core:tasks.view alone does not satisfy this kind's View
+	count := 0
+	for row, err := range records.Rows(ctx, id) {
+		count++
+		if !errors.Is(err, tasks.ErrRunNotFound) || row.ID != "" {
+			t.Errorf("hidden rows = %+v, %v", row, err)
+		}
+	}
+	if count != 1 {
+		t.Errorf("hidden Rows yielded %d results, want one error", count)
+	}
+	if row, ok, err := records.Row(ctx, id, "joker"); ok || row.ID != "" || !errors.Is(err, tasks.ErrRunNotFound) {
+		t.Errorf("hidden row = %+v, %v, %v", row, ok, err)
+	}
+	if data, ok, err := records.Checkpoint(ctx, id, name); ok || data != nil || !errors.Is(err, tasks.ErrRunNotFound) {
+		t.Errorf("hidden checkpoint = %q, %v, %v", data, ok, err)
+	}
+}
+
+// An older store exposes only RunStore. Point reads must still work and a
+// from-zero restart must hide checkpoints written before the restart.
+func TestRunRecords_ImportedAndReset(t *testing.T) {
+	h := reachHarness(t, func(o *Options) {
+		o.NewBatch = o.Keyspace.NewIndexedBatch
+		o.Stores.Runs = struct{ tasks.RunStore }{o.Stores.Runs}
+	})
+	r := doneRun("case-import", "gotham.patrol", tasks.StateSucceeded)
+	importRuns(t, h, []tasks.RunRecord{r})
+	imp := tasks.NativeImporter(h.ks)
+	save := func(data tasks.RunData) {
+		t.Helper()
+		if err := h.e.write(t.Context(), func(ctx context.Context, b *storage.Batch) error {
+			return imp.RunData(ctx, b, r.ID, data)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const name = "legacy:case/1"
+	save(tasks.RunData{
+		Rows:        []tasks.Row{{ID: "a"}, {ID: "b"}},
+		Checkpoints: map[string][]byte{name: []byte("raw")},
+	})
+	reader := h.x.(tasks.RunRecords)
+	if row, ok, err := reader.Row(viewerCtx(), r.ID, "b"); err != nil || !ok || row.ID != "b" {
+		t.Errorf("fallback row = %+v, %v, %v", row, ok, err)
+	}
+	if v, ok, err := reader.Checkpoint(viewerCtx(), r.ID, name); err != nil || !ok || string(v) != "raw" {
+		t.Errorf("imported checkpoint = %q, %v, %v", v, ok, err)
+	}
+	save(tasks.RunData{Checkpoints: map[string][]byte{ckptZero: []byte("2")}})
+	if v, ok, err := reader.Checkpoint(viewerCtx(), r.ID, name); err != nil || ok || v != nil {
+		t.Errorf("void checkpoint = %q, %v, %v", v, ok, err)
 	}
 }
