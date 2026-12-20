@@ -6,6 +6,7 @@ package dedup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -160,4 +161,85 @@ func prefilterOtherDuration(bookDur float64, other *database.Book, threshold flo
 		return false
 	}
 	return durationPct(bookDur, float64(*other.Duration)) < threshold
+}
+
+// exactRuntimeGapMax is the largest symmetric runtime gap an identity-only
+// exact rule (same author and title, shared ISBN/ASIN, same metadata source
+// record) may pair across. Those rules match what the books SAY they are,
+// never the audio, so a 7 h book and a 15 h book with one title used to land
+// in the review queue as "exact" (2026-12-20, "The Long Way Home"). Past 20%
+// two recordings are not the same content even as abridged editions — the
+// same bound checkDurationMatch uses for "completely unrelated durations".
+const exactRuntimeGapMax = durationAbridgedThreshold
+
+// runtimeMultipleTolerance and maxRuntimeMultiple describe the one gap that
+// is NOT a different recording: one runtime a whole multiple of the other,
+// which is a book whose file rows count the same audio more than once (two
+// copies of one mp3 in the book's folder, or a stale row beside a moved
+// file). Measured 2026-12-07: 7 of 24 sampled exact pairs with that shape
+// were real duplicates. They stay in the queue, with the gap named.
+const (
+	runtimeMultipleTolerance = 0.02
+	maxRuntimeMultiple       = 4
+)
+
+// runtimeGapRule reports whether an exact rule is checked against the
+// runtime gap. Identical file content (file_hash) and an organize
+// destination collision are about the files themselves; any runtime
+// disagreement there is a stored-duration error, not a different book.
+func runtimeGapRule(rule string) bool {
+	switch rule {
+	case ExactRuleTitleAuthor, ExactRuleISBNASIN, ExactRuleMetadataHash:
+		return true
+	}
+	return false
+}
+
+// runtimeMultiple returns k (2..maxRuntimeMultiple) when the longer runtime
+// is k times the shorter within runtimeMultipleTolerance, else 0.
+func runtimeMultiple(a, b int) int {
+	lo, hi := a, b
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	if lo <= 0 {
+		return 0
+	}
+	for k := 2; k <= maxRuntimeMultiple; k++ {
+		if durationPct(float64(k*lo), float64(hi)) <= runtimeMultipleTolerance {
+			return k
+		}
+	}
+	return 0
+}
+
+// runtimeGap judges two canonical runtimes for an identity-only exact pair.
+// refuse is true when both runtimes are complete and more than
+// exactRuntimeGapMax apart without being a whole multiple: different
+// recordings that only share a name or an identifier. note is set for the
+// multiple shape, for the pair's evidence text. An unknown or partial runtime
+// on either side judges nothing.
+func runtimeGap(rtA, rtB database.BookRuntime) (refuse bool, note string) {
+	sa, okA := rtA.KnownSeconds()
+	sb, okB := rtB.KnownSeconds()
+	if !okA || !okB || sa <= 0 || sb <= 0 {
+		return false, ""
+	}
+	if durationPct(float64(sa), float64(sb)) <= exactRuntimeGapMax {
+		return false, ""
+	}
+	if k := runtimeMultiple(sa, sb); k > 0 {
+		return false, fmt.Sprintf("; runtimes differ (%s vs %s): one is %dx the other, so one book's files likely count the same audio %d times",
+			formatRuntime(sa), formatRuntime(sb), k, k)
+	}
+	return true, ""
+}
+
+// formatRuntime renders seconds as "7h 32m" for evidence text.
+func formatRuntime(sec int) string {
+	h, m := sec/3600, (sec%3600)/60
+	if h == 0 {
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
 }

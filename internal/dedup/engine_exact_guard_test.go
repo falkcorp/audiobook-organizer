@@ -362,9 +362,12 @@ func TestUpsertExactCandidate_NilDurationConservativeBothGates(t *testing.T) {
 	b := primaryBook("B", "Real Book Title")
 	b.Duration = nil
 
+	// Whole-book file runtimes: a 100 s pair with no recorded rule is now a
+	// fragment pair the drain clears (whole_book_guards.go), which is not
+	// what this test is about.
 	files := map[string][]database.BookFile{
-		"A": {{ID: "FA1", BookID: "A", Duration: database.Secs(100)}},
-		"B": {{ID: "FB1", BookID: "B", Duration: database.Secs(100)}},
+		"A": {{ID: "FA1", BookID: "A", Duration: database.Secs(3600)}},
+		"B": {{ID: "FB1", BookID: "B", Duration: database.Secs(3600)}},
 	}
 	mock.GetBookFilesFunc = func(bookID string) ([]database.BookFile, error) { return files[bookID], nil }
 

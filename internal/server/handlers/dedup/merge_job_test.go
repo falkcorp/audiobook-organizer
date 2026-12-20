@@ -160,6 +160,33 @@ func TestRunMergeJob_MergesClearsCachesAndProvesTheLoserGone(t *testing.T) {
 	assert.Equal(t, "merged", c.Status)
 }
 
+// Linking a pair as versions leaves the loser live but non-primary. It is not
+// "gone", yet a pending pair still naming it can no longer be acted on, so the
+// proof step closes that pair too (2026-12-20: a linked loser kept showing up
+// in the Dupes queue).
+func TestRunMergeJob_ClosesPairsNamingALinkedNonPrimaryLoser(t *testing.T) {
+	h, d := newHandler(t)
+	id, aID, bID := insertCandidate(t, d.es, "book-a", "book-b")
+	leftover, _, _ := insertCandidate(t, d.es, "book-b", "book-z")
+	notPrimary := false
+	d.store.EXPECT().GetBookByID(bID).Return(&database.Book{ID: bID, IsPrimaryVersion: &notPrimary}, nil)
+	allowLabelCaptureReads(d)
+	d.engine.EXPECT().MergeJournaled(id, aID, bID, "", mock.Anything).
+		Return(&merge.Result{PrimaryID: aID}, "journal-1", nil).Once()
+	d.engine.EXPECT().CleanupCandidatesAfterMerge([]string{bID}).Return(0).Once()
+
+	res, err := h.RunMergeJob(context.Background(), deduphandler.MergeJobParams{
+		Scope: deduphandler.MergeScopeCandidates, CandidateIDs: []int64{id},
+	}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 0, res.Verify.Gone)
+	assert.Equal(t, []string{bID}, res.Verify.StillLive)
+	assert.Equal(t, 1, res.Verify.StalePairsClosed)
+	c, err := d.es.GetCandidateByID(leftover)
+	require.NoError(t, err)
+	assert.Equal(t, "merged", c.Status)
+}
+
 // A refusal is counted with its reason and the pair stays pending.
 func TestRunMergeJob_ReportsARefusalWithItsReason(t *testing.T) {
 	h, d := newHandler(t)

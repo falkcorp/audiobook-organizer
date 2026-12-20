@@ -558,6 +558,13 @@ func (h *Handler) verifyMergedAway(ids []string) MergeJobVerify {
 			v.Error = fmt.Sprintf("could not read book %s: %v", id, err)
 			continue
 		}
+		// Linking a pair as versions keeps the loser as a live non-primary
+		// member, and a merge marks it merged-into: neither is in the trash,
+		// but neither is a book a pending pair can act on any more. Before
+		// 2026-12-20 only a trashed loser had its pairs closed, so a linked
+		// loser kept showing up in the Dupes queue ("The Long Way Home").
+		awayNow := b == nil || b.IsSoftDeleted() || b.IsRetired() ||
+			(b.IsPrimaryVersion != nil && !*b.IsPrimaryVersion)
 		if b == nil || b.IsSoftDeleted() {
 			v.Gone++
 		} else {
@@ -573,7 +580,7 @@ func (h *Handler) verifyMergedAway(ids []string) MergeJobVerify {
 			v.Error = fmt.Sprintf("could not list pairs naming book %s: %v", id, err)
 			continue
 		}
-		if b != nil && !b.IsSoftDeleted() {
+		if !awayNow {
 			continue
 		}
 		for _, c := range pending {
