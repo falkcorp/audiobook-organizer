@@ -87,6 +87,42 @@ metadata extraction WARNs, 10 config overrides, 1 `author-books-index: reconcile
   v0.235.15 still refused 74 books as identity_stale (71 with the transcription clause).
   The remaining cases need a code look; the book ids are in the run logs above.
 
+### Why the 74 picks were still refused on v0.235.15 (2026-12-19)
+
+Read from the two 12-18 runs (`01MA3JYEEH7G2Q273RH7G9WGP8`, `01MA3JYGQF340QX2HF2Y82M00Q`,
+74 WARN lines). The lift in `planCachedApply` (`internal/server/batch_apply_one.go`,
+`reviewedTranscriptExplains`) needs both `util.TitleAgreesWithSeries` and
+`util.AuthorAgrees`. Of the 71 lines with the transcription clause:
+
+- **44 fail on the author.** The transcription mishears the name: "Jerry Hill" for Gerri
+  Hill, "Kirill Glavansky" for Kirill Klevanski, "Aaron Dempski-Bauden" for Aaron
+  Dembski-Bowden, "Rick Brown narated by Jeffrey Cafer" for Ryk Brown, a Japanese
+  candidate author against the heard romanized name. `AuthorAgrees` wants an equal surname.
+- **The title fails when the intro adds anything that is not series + volume:** a
+  publisher intro ("Penguin Random House Audio Presents. Rabbits", "Podium audio presents,
+  Apothecary"), a tagline ("Silent Sun, hard science fiction", "Easter Core, a holiday
+  dungeon core novella"), a subtitle ("The Playbook. Suit Up, Score Chicks, Be Awesome"),
+  a roman numeral ("Dragonheart XIX"), or a candidate title with a decoration the
+  transcription lacks ("Empire: The Empire Duet, Part 1", "(2nd Edition)",
+  "[Dramatized Adaptation]").
+- 3 lines have no transcription clause (plain source-hash mismatch): books
+  `01KNDBYAXMYT23M76XC40TFV1J`, `01M106PTZWNFG368YERK983CAK`, `01KZRAEY3XEG4VHX2YWYMRWXXF`.
+
+Every one of the 71 is the right book by eye. A trial rule, run offline over the 71, lifts
+64: the candidate title with any `[...]`, `(...)` and text after `:` removed appears as a
+contiguous token run in the transcription, and some candidate author's surname is at
+least 0.6 similar (difflib ratio) to a heard token. The 7 it misses are a non-Latin
+author (2), a heard surname too far off ("Quarry"/Corey, "Cordren"/Cawdron, "Roos"/Rus,
+"Erky Gere"/Aer-ki Jyr), and one candidate title with extra words ("Midnight Bounties,
+Buch 1 (German Edition)").
+
+**Fix (Opus, owner-reviewed path only):** loosen `reviewedTranscriptExplains` along those
+lines, for an owner-reviewed row pin only. Unattended and bulk paths keep
+`MainTranscriptionMatch`. Watch the risk: a short candidate title ("Drive", "Valor") is
+found inside many transcriptions, so keep `ts.ExplainsStaleIdentity` and every other gate
+leg. The owner still saw this exact candidate on its row. Test with the 71 pairs above
+(titles and authors only, no paths).
+
 ### author-books-index reconcile failure: a real data gap, not R4
 
 - Fires on **every** boot, before and after R4: 1 per boot, 8 boots since 12-16. Written at
