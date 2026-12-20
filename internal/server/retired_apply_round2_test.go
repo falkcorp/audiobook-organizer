@@ -226,8 +226,9 @@ func TestRetiredApply_BatchApplyOpCountsRetiredBooks(t *testing.T) {
 
 			summary := rep.last()
 			assert.Contains(t, summary, "applied 0 of 1")
-			assert.Contains(t, summary, "retired 1,", summary)
-			assert.Contains(t, summary, "apply failed 0", summary)
+			assert.Contains(t, summary, "(retired 1)", summary)
+			assert.NotContains(t, summary, "apply failed", summary)
+			assert.Contains(t, summary, ": trashed or merged away", summary)
 			after, err := store.GetBookByID(got.ID)
 			require.NoError(t, err)
 			assert.Equal(t, fixtureTitle, after.Title)

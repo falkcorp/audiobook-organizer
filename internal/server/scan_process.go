@@ -115,12 +115,8 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		if err != nil {
 			return nil, err
 		}
-		live, ok := w.(*booksT7Writer)
-		if !ok {
-			return nil, errors.New("pending scan writer unavailable")
-		}
 		result := map[string]any{}
-		err = live.gate.Err(rc.Context(), "ProcessPending", live.subject(), func() error { return s.runPending(rc, p, result) })
+		err = w.ProcessPending(rc.Context(), func() error { return s.runPending(rc, p, result) })
 		return result, err
 	}})
 }
