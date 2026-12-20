@@ -19,5 +19,5 @@ Metric families carry the default metric namespace, `mediacore`; an app that set
 | Storage owners | [storage.md](storage.md) | 16 |
 | Task kinds | [tasks.md](tasks.md) | 20 |
 | Event topics | [events.md](events.md) | 10 |
-| Metric families | [metrics.md](metrics.md) | 141 |
+| Metric families | [metrics.md](metrics.md) | 143 |
 | Routes | [routes.md](routes.md) | 119 |

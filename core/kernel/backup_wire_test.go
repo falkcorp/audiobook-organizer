@@ -736,15 +736,15 @@ func (f startFunc) Start(ctx context.Context, k tasks.Kind, r tasks.StartRequest
 }
 
 // TestBuildBackup_SwitchRules: without the switch nothing is built and
-// Deps.Backup is an untyped nil; with it and without identity or tasks the
+// Deps.RestorePoints is an untyped nil; with it and without identity or tasks the
 // boot fails before it reads a handle.
 func TestBuildBackup_SwitchRules(t *testing.T) {
 	k := &Kernel{}
 	if err := k.buildBackup(t.Context()); err != nil || k.backup != nil {
 		t.Fatalf("no switch: err = %v, built = %v", err, k.backup != nil)
 	}
-	if k.backupEnsurer() != nil {
-		t.Fatal("Deps.Backup is a non-nil interface over no service")
+	if k.restorePoints() != nil {
+		t.Fatal("Deps.RestorePoints is a non-nil interface over no service")
 	}
 	k = &Kernel{cfg: Config{BackupBoot: true}}
 	if err := k.buildBackup(t.Context()); !errors.Is(err, errBackupBoot) {

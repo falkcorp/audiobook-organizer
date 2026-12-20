@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/mediacore/backup"
 )
@@ -219,41 +218,5 @@ func TestRewrapRefusesAManifestItsOwnCatalogueCannotRead(t *testing.T) {
 	}
 	if l := leftovers(e); len(l) != 0 {
 		t.Fatalf("leftover %v", l)
-	}
-}
-
-// Ensure returns an archive it finds instead of making one, and then never
-// touches its reason. It judges the reason first all the same: a caller with a
-// reason Create would refuse must learn that on a day when a recent archive
-// exists, not on the day none does.
-func TestEnsureRefusesAReasonTheCatalogueCouldNotRead(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	recent := e.create("manual") // verified, Own and recent: Ensure would hand it back
-	for name, reason := range map[string]string{
-		"257 bytes":               strings.Repeat("x", 257),
-		"a CJK text of 300 bytes": batName(100),
-		"a CR and LF":             "pre-update\r\nERROR forged by the reason",
-	} {
-		t.Run(name, func(t *testing.T) {
-			a, created, err := e.svc.Ensure(ctx, time.Hour, reason)
-			if !errors.Is(err, backup.ErrInvalidReason) || created || a.ID != "" {
-				t.Fatalf("Ensure = %q, created=%v, %v; want ErrInvalidReason and no archive", a.ID, created, err)
-			}
-			if strings.Contains(err.Error(), "ERROR forged") || strings.Contains(err.Error(), "蝙") {
-				t.Errorf("the error quotes the reason: %q", err)
-			}
-		})
-	}
-	if list, err := e.svc.List(ctx); err != nil || len(list) != 1 {
-		t.Fatalf("catalogue = %d archives, %v; the refusals must make none", len(list), err)
-	}
-	// What is legal still finds the archive: a reason of the longest length, and
-	// none at all (Create would default it).
-	for _, reason := range []string{"pre:books.organize", strings.Repeat("x", backup.MaxReasonBytes), ""} {
-		a, created, err := e.svc.Ensure(ctx, time.Hour, reason)
-		if err != nil || created || a.ID != recent.ID {
-			t.Fatalf("Ensure(%d-byte reason) = %s, created=%v, %v; want the recent archive", len(reason), a.ID, created, err)
-		}
 	}
 }

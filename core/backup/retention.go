@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"time"
 
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
@@ -233,33 +232,21 @@ func (s *Svc) trimJournal(ctx context.Context, prot map[ArchiveID]string) error 
 	if !have {
 		return nil
 	}
+	// A run snapshot can outlive the oldest archive. Serialize this read
+	// with Take so its pre-checkpoint boundary cannot fall through the gap.
+	s.pointsMu.Lock()
+	defer s.pointsMu.Unlock()
+	points, err := s.o.Store.RestorePoints(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range points {
+		if p.JournalSeq < min {
+			min = p.JournalSeq
+		}
+	}
 	if err := s.o.PruneJournal(ctx, min); err != nil {
 		return fmt.Errorf("backup: trim the revocation journal: %w", err)
 	}
 	return nil
-}
-
-// Ensure is "archive unless one verified within maxAge" (organizer's
-// pre-organize backup): a verified archive no older than maxAge is returned as
-// is; otherwise a new one is made with reason.
-//
-// The reason is judged first, whether or not it will be used: a caller whose
-// reason Create would refuse is told so now, not on the day no recent archive
-// exists (an empty reason is legal, and Create defaults it).
-func (s *Svc) Ensure(ctx context.Context, maxAge time.Duration, reason string) (Archive, bool, error) {
-	if err := ValidReason(reason); err != nil {
-		return Archive{}, false, err
-	}
-	all, err := s.scan(ctx)
-	if err != nil {
-		return Archive{}, false, err
-	}
-	now := s.o.now()
-	for _, f := range all { // newest first
-		if f.Verified != nil && f.Verified.OK && f.Verified.Level >= VerifyEntries && f.Provenance == Own && now.Sub(f.CreatedAt) <= maxAge {
-			return f.Archive, false, nil
-		}
-	}
-	a, err := s.Create(ctx, CreateOptions{Reason: reason})
-	return a, err == nil, err
 }

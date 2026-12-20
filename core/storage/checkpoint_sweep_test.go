@@ -744,3 +744,34 @@ func TestPruneWithNoCheckpointDirectory(t *testing.T) {
 		t.Fatalf("prune created the checkpoint directory: %v", err)
 	}
 }
+
+func TestRestorePointSweepKeepsRollback(t *testing.T) {
+	clock := newFakeClock()
+	_, db, rollback := servedOpenCheckpoint(t, vfs.NewMem(), clock)
+	admin := db.Admin()
+	ctx := t.Context()
+	if err := admin.UpdateRestorePoint(ctx, rollback, 0); !errors.Is(err, ErrCheckpointGone) {
+		t.Fatalf("released migration: %v", err)
+	}
+	held, err := admin.TakeRestorePoint(ctx, "held", "test", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := admin.TakeRestorePoint(ctx, "pin", "test", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := admin.UpdateRestorePoint(ctx, pinned.Name, 72*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Checkpoint{held, pinned} {
+		clock.set(clock.now().Add(48 * time.Hour))
+		r := sweep(t, db)
+		if !slices.Equal(r.Deleted, []string{p.Name}) {
+			t.Fatalf("deleted %v, want %s", r.Deleted, p.Name)
+		}
+		if c, ok := infoOf(r.CheckpointHealth, rollback); !ok || !c.Rollback || c.DeleteAfter != nil {
+			t.Fatalf("rollback %+v", c)
+		}
+	}
+}

@@ -476,7 +476,7 @@ func (l liveStore) rollback(r namedRecord, all []namedRecord) bool {
 		return false
 	}
 	for _, o := range all {
-		if o.name != r.name && o.rec.CompletedAt != nil && o.rec.InstallID == r.rec.InstallID &&
+		if o.rec.Kind == "" && o.name != r.name && o.rec.CompletedAt != nil && o.rec.InstallID == r.rec.InstallID &&
 			o.rec.Epoch == r.rec.Epoch && o.rec.DirFSID == r.rec.DirFSID && o.rec.DirIno == r.rec.DirIno &&
 			o.rec.TakenAt.After(r.rec.TakenAt) {
 			return false
@@ -610,6 +610,13 @@ func (a *cpArea) sweepDir(ctx context.Context, dir string, failed bool, live liv
 		a.log.Info("storage: checkpoint deleted", "name", r.name, "dir", dir,
 			"delete_after", r.rec.DeleteAfter.Format(time.RFC3339), "status", r.rec.Status)
 		rep.Deleted = append(rep.Deleted, r.name)
+	}
+	if !failed {
+		// Expired records have already been removed and reported above.
+		active := slices.DeleteFunc(recs, func(r namedRecord) bool {
+			return r.rec.Kind != RestorePointKind || r.rec.DeleteAfter == nil || !a.now.Before(*r.rec.DeleteAfter)
+		})
+		return a.trimPoints(active, live.installID, "", rep)
 	}
 	return nil
 }
@@ -914,6 +921,9 @@ func PruneCheckpoints(ctx context.Context, o PruneOptions) (PruneResult, error) 
 			return res, err
 		}
 		for _, r := range recs {
+			if r.rec.Kind == RestorePointKind && (r.rec.Status == "held" || r.rec.Status == "pinned") {
+				continue
+			}
 			if dir == a.cpDir && r.rec.pending() && !o.IncludeOpen {
 				res.KeptOpen = append(res.KeptOpen, r.name)
 				continue

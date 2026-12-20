@@ -87,7 +87,7 @@ type Config struct {
 	DiagnosticsRoots func() []diagnostics.PathRoot
 	// BackupBoot is the F8 backup switch (app.Options.BackupBoot): the kernel
 	// builds core backup over the identity boot's handles (backup_wire.go),
-	// hands it to every module as Deps.Backup, registers the four
+	// hands it to every module as Deps.RestorePoints, registers the four
 	// core.backup.* kinds, mounts /api/core/v1/backups* and builds P0a's
 	// swapper with the archive recheck. It requires IdentityBoot and
 	// TasksBoot; a boot that sets it without both fails (fail closed).
@@ -795,7 +795,7 @@ func (k *Kernel) register(ctx context.Context) error {
 			RequestRestart: k.lifecycle.RequestRestart, Storage: k.storageHandles(id), Secrets: k.secretsScope(id),
 			State: k.moduleState(ctx), SecretsKeyringExported: k.keyringExported(),
 			Config: k.configAccess(e.man), Tasks: e.tasksDep, Health: e.healthDep, TaskRows: e.rowsDep,
-			Backup: k.backupEnsurer(), Startup: k.startup.table()}
+			RestorePoints: k.restorePoints(), Startup: k.startup.table()}
 		k.applyIdentityDeps(&deps, e.man)
 		k.applyIntegrationsDeps(&deps, e.man)
 		r := module.NewRegistrar(module.RegistrarConfig{

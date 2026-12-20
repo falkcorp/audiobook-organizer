@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/internal/backuparchive"
@@ -83,38 +82,6 @@ func TestRewrapKeepsAFloorProtectedOriginal(t *testing.T) {
 	list, _ := e.svc.List(ctx)
 	if len(list) != 2 {
 		t.Fatalf("catalogue = %d archives, want the original kept for the staged restore plus the rewrap (%s)", len(list), re.ID)
-	}
-}
-
-func TestEnsure(t *testing.T) {
-	ctx := context.Background()
-	e := newEnv(t)
-	a, created, err := e.svc.Ensure(ctx, time.Hour, "pre:books.organize")
-	if err != nil || !created || a.Manifest.Reason != "pre:books.organize" {
-		t.Fatalf("first Ensure = %+v, %v, %v", a.Manifest, created, err)
-	}
-	b, created, err := e.svc.Ensure(ctx, time.Hour, "pre:books.organize")
-	if err != nil || created || b.ID != a.ID {
-		t.Fatalf("second Ensure = %s created=%v err=%v, want the first archive", b.ID, created, err)
-	}
-	// Too old for the caller: a new one.
-	c, created, err := e.svc.Ensure(ctx, time.Second, "pre:books.organize")
-	if err != nil || !created || c.ID == a.ID {
-		t.Fatalf("Ensure with a short maxAge = %s created=%v err=%v", c.ID, created, err)
-	}
-	// An archive nobody verified is not a safety net.
-	e2 := newEnv(t)
-	e2.settings.VerifyAfterCreate = false
-	u := e2.create("manual")
-	v, created, err := e2.svc.Ensure(ctx, time.Hour, "pre:books.organize")
-	if err != nil || !created || v.ID == u.ID {
-		t.Fatalf("Ensure over an unverified archive = %s created=%v err=%v", v.ID, created, err)
-	}
-	// A failing Create is reported, with created false.
-	e3 := newEnv(t)
-	e3.settings.Compression = "lz4"
-	if _, created, err := e3.svc.Ensure(ctx, time.Hour, "x"); err == nil || created {
-		t.Fatalf("Ensure with a broken configuration = created=%v err=%v", created, err)
 	}
 }
 

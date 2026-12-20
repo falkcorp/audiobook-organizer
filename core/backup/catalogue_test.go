@@ -329,6 +329,9 @@ func TestBackupTaskExclusive(t *testing.T) {
 			t.Errorf("%s while Create holds the resource: %v, want ErrBackupInProgress", name, err)
 		}
 	}
+	if _, err := e.svc.RestorePoints().Take(ctx, "run", "test"); err != nil {
+		t.Errorf("Take while archiving: %v", err)
+	}
 	if _, err := e.svc.List(ctx); err != nil {
 		t.Errorf("List was blocked: %v", err)
 	}
@@ -370,3 +373,92 @@ func TestCreateCancelRemovesPartial(t *testing.T) {
 }
 
 var _ = restorejournal.PendingName
+
+func TestRestorePoints(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	points := e.svc.RestorePoints()
+	take := func(id string) backup.Point {
+		t.Helper()
+		p, err := points.Take(ctx, id, "pre:run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Status != "held" || p.RunID != id || p.Reason != "pre:run" || p.JournalSeq != 7 || p.DeleteAfter.Sub(p.TakenAt) != 48*time.Hour {
+			t.Fatalf("point %+v", p)
+		}
+		return p
+	}
+	pinned := take("failed")
+	if err := points.Pin(ctx, pinned.Name, 7*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	oldest := take("old")
+	for range 5 {
+		take("run")
+	}
+	e.rebuild()
+	points = e.svc.RestorePoints()
+	all, err := points.List(ctx)
+	if err != nil || len(all) != 6 || all[5].Name != pinned.Name || all[5].Status != "pinned" {
+		t.Fatalf("retained %+v, %v", all, err)
+	}
+	for _, p := range all {
+		if p.Name == oldest.Name {
+			t.Fatal("oldest held point survived")
+		}
+	}
+	if err := points.Release(ctx, all[0].Name); err != nil {
+		t.Fatal(err)
+	}
+	if all, err := points.List(ctx); err != nil || len(all) != 5 {
+		t.Fatalf("after release %+v, %v", all, err)
+	}
+	for _, p := range []backup.Point{oldest, all[0]} {
+		if _, err := os.Stat(filepath.Join(e.dbParent, ".mediacore-checkpoints", p.Name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("deleted point: %v", err)
+		}
+	}
+}
+
+func TestRestorePointSpace(t *testing.T) {
+	e := newEnv(t)
+	e.opts.Disk.Avail = func(path string) (uint64, error) {
+		if path != e.st.Path() {
+			t.Fatalf("guard checked %q", path)
+		}
+		return 1, nil
+	}
+	e.rebuild()
+	p := e.svc.RestorePoints()
+	if _, err := p.Take(t.Context(), "run", "test"); !errors.Is(err, backup.ErrRestorePointSpace) || !strings.Contains(err.Error(), "1 bytes free") {
+		t.Fatalf("space error %v", err)
+	}
+	if all, err := p.List(t.Context()); err != nil || len(all) != 0 {
+		t.Fatalf("points %+v, %v", all, err)
+	}
+}
+
+func TestRestorePointProtectsJournal(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	var trimmed uint64
+	e.opts.PruneJournal = func(_ context.Context, seq uint64) error { trimmed = seq; return nil }
+	e.rebuild()
+	points := e.svc.RestorePoints()
+	p, err := points.Take(ctx, "run", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.markers.head = 19
+	e.create("manual")
+	if err := e.svc.Prune(ctx); err != nil || trimmed != p.JournalSeq {
+		t.Fatalf("trim with point = %d, %v", trimmed, err)
+	}
+	if err := points.Release(ctx, p.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Prune(ctx); err != nil || trimmed != 19 {
+		t.Fatalf("trim after release = %d, %v", trimmed, err)
+	}
+}

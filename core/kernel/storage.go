@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"time"
@@ -466,6 +468,31 @@ func (k *Kernel) storageMetrics(ctx context.Context) error {
 	// out-of-claim accesses storage refused, or the shadow dial allowed
 	// (§5S.9.4 step 2). A series appears from its first access.
 	db := k.store.db
+	admin := db.Admin()
+	livePath := k.cfg.StoragePath
+	for _, g := range []struct {
+		name, unit, description string
+		bytes                   bool
+	}{
+		{"restore_points", "", "Active held and pinned restore points.", false},
+		{"restore_point_pinned", "By", "Bytes retained by restore points beyond the live store, best effort.", true},
+	} {
+		if _, err := scope.Meter().Int64ObservableGauge(scope.Prefix()+"."+g.name, metric.WithUnit(g.unit), metric.WithDescription(g.description),
+			metric.WithInt64Callback(func(ctx context.Context, o metric.Int64Observer) error {
+				points, err := admin.RestorePoints(ctx)
+				if err != nil {
+					return err
+				}
+				if g.bytes {
+					o.Observe(pointBytes(ctx, livePath, points))
+				} else {
+					o.Observe(int64(len(points)))
+				}
+				return nil
+			})); err != nil {
+			return fmt.Errorf("kernel: restore point gauge: %w", err)
+		}
+	}
 	if _, err := scope.Meter().Int64ObservableCounter(scope.Prefix()+".claim_violations",
 		metric.WithDescription("Out-of-claim storage accesses by owner and op class: refused under strict claims, allowed by the shadow dial core.storage.claims.mode=shadow (05-storage §5S.8, §5S.9.4 step 2)."),
 		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
@@ -563,4 +590,47 @@ func (k *Kernel) closeStorage(deadline time.Time) error {
 func journalHeadSeq(ctx context.Context, ks storage.Keyspace) (uint64, error) {
 	h, err := journal.ReadHead(ctx, ks)
 	return h.Seq, err
+}
+
+// pointBytes counts each file once across checkpoints. Pebble hard links
+// immutable files at the same relative path. Compaction or release may
+// remove files during sampling, so missing files are skipped.
+func pointBytes(ctx context.Context, live string, points []storage.Checkpoint) int64 {
+	seen := make(map[string][]os.FileInfo)
+	var total int64
+	for _, p := range points {
+		root := p.Store()
+		if err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil || !info.Mode().IsRegular() {
+				return nil
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return nil
+			}
+			if _, ok := seen[rel]; !ok {
+				if fi, err := os.Stat(filepath.Join(live, rel)); err == nil {
+					seen[rel] = []os.FileInfo{fi}
+				}
+			}
+			for _, fi := range seen[rel] {
+				if os.SameFile(info, fi) {
+					return nil
+				}
+			}
+			seen[rel] = append(seen[rel], info)
+			total += info.Size()
+			return nil
+		}); err != nil {
+			return total // canceled during this sample
+		}
+	}
+	return total
 }

@@ -147,6 +147,9 @@ type stateFileRecord struct {
 // filesystem ID and the inode), the identity its epoch was read against: with
 // Epoch they name the store the copy came from.
 type checkpointRecord struct {
+	Kind      string `json:"kind,omitempty"` // absent for migration checkpoints
+	RunID     string `json:"run_id,omitempty"`
+	Reason    string `json:"reason,omitempty"`
 	InstallID string `json:"install_id"`
 	Epoch     uint64 `json:"epoch"`
 	DirFSID   uint64 `json:"dir_fsid"`
@@ -174,7 +177,7 @@ type checkpointRecord struct {
 // pending reports a record whose attempt is unfinished: open or served, not
 // completed, released or left by a failed restore.
 func (r checkpointRecord) pending() bool {
-	return r.CompletedAt == nil && r.DeleteAfter == nil && r.Status != "restore_left" && r.Status != statusConsumed
+	return r.Kind == "" && r.CompletedAt == nil && r.DeleteAfter == nil && r.Status != "restore_left" && r.Status != statusConsumed
 }
 
 // open reports a pending record no boot has served past: the one kind a

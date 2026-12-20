@@ -1130,3 +1130,50 @@ func TestResetHookRunsBeforeModuleHooks(t *testing.T) {
 		t.Fatalf("events %v, want reset:run before the first start hook and the listener", rec.list())
 	}
 }
+
+func TestRestoreOfflineNamedPoint(t *testing.T) {
+	h := newSwapHost(t)
+	k := h.mustBoot(h.config(nil))
+	p, err := k.store.db.Admin().TakeRestorePoint(h.ctx, "run", "before write", 7)
+	h.close(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := RestoreOfflineRequest{Checkpoint: p.Name}
+	if _, err := RestoreOffline(h.ctx, h.config(nil), req); !errors.Is(err, ErrAcceptLossRequired) {
+		t.Fatalf("without accept-loss: %v", err)
+	}
+	req.AcceptLoss = true
+	if _, err := RestoreOffline(h.ctx, h.config(nil), req); err != nil {
+		t.Fatal(err)
+	}
+	if status, _, err := checkpointStatus(h.db, p.Name); err != nil || status != "consumed" {
+		t.Fatalf("status %q, %v", status, err)
+	}
+}
+
+func TestRestorePointBytes(t *testing.T) {
+	live := t.TempDir()
+	src := filepath.Join(live, "table.sst")
+	if err := os.WriteFile(src, []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	points := []storage.Checkpoint{{Dir: t.TempDir()}, {Dir: t.TempDir()}}
+	for _, p := range points {
+		if err := os.Mkdir(p.Store(), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(src, filepath.Join(p.Store(), "table.sst")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := pointBytes(t.Context(), live, points); n != 0 {
+		t.Fatalf("shared bytes counted: %d", n)
+	}
+	if err := os.Remove(src); err != nil {
+		t.Fatal(err)
+	}
+	if n := pointBytes(t.Context(), live, points); n != 4 {
+		t.Fatalf("pinned bytes %d, want 4", n)
+	}
+}
