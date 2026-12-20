@@ -8,3 +8,5 @@
 mediacore_kernel_boot_phase_seconds
 mediacore_storage_checkpoint_bytes
 mediacore_storage_level
+mediacore_storage_restore_point_pinned_bytes
+mediacore_storage_restore_points
