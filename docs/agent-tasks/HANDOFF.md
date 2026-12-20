@@ -218,7 +218,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 18h | **Opus.** Rows-by-subject index: needed per 18a's census (item 4) if v1 results are to count | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
 | 18i | **Opus.** Convert and retire the families; raises the store level (after 18c-18g deploy) | [finish-2026-12/TASK-08i](finish-2026-12/TASK-08i-retire-side-record-families.md) |
 | 18j | **Claude.** Prod-copy rehearsal of 18i, then release | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
-| 18k | **Opus.** Bug: `metabatch.CandidateFetchOps` lists runs only from the books `opv2:` families, which are empty since M4, so `OnlyUnmatched`, Resume Review and the active-fetch guard see no fetch runs on prod. Make it read core runs (do before or with 18d) | [plan, "Census (TASK-08a)" item 4](../plans/2026-12-side-records-to-core.md) |
+| 18k | [x] **Opus.** `metabatch.CandidateFetchOps` merges core and legacy runs for OnlyUnmatched, Resume Review and latest results. Checkpoint-only results remain for 18d/18h. | [plan, "Census (TASK-08a)" item 4](../plans/2026-12-side-records-to-core.md) |
 
 ### P4: smaller follow-ups
 

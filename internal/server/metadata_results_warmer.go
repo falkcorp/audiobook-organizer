@@ -38,7 +38,7 @@ func (s *Server) warmMetadataResultsCache() {
 	started := time.Now()
 	slog.Info("metadata-results pre-warming cache")
 
-	latest, _, err := latestMetadataResultsByBookCached(store)
+	latest, _, err := latestMetadataResultsByBookCached(store, s.coreTaskClient())
 	if err != nil {
 		// Degrade to a cold cache rather than failing startup — the next request
 		// simply rebuilds, which is the pre-warmer behaviour.

@@ -15,17 +15,18 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
-// coreRunRow is the HEAD route's view of a core task run under the tasks flip:
-// run id as a v2 row of defID, read as the request's caller (ctx), so core's
-// view rule for the run's kind decides. It answers (nil, nil) for a run that
-// does not exist, that the caller may not view, or whose kind is not defID's
-// (rule R3 by kindrename.Lookup), which a route answers as it answers an absent
-// v2 row. Off the flip it is (nil, nil) for every id.
-//
-// The row carries what the HEAD routes read: status (corerun.Status), progress,
-// the current item as the progress message, params, result, error and times.
-func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.OperationV2Row, error) {
-	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil || !corerun.PlainID(id) {
+// coreTaskClient returns the module client only when tasks run on core.
+func (s *Server) coreTaskClient() tasks.Client {
+	if s.tasksOnCore == nil || s.taskClient == nil {
+		return nil
+	}
+	return s.taskClient()
+}
+
+// coreRunView checks the caller's access and the requested definition without
+// reading raw run records. An absent or invisible run has no view.
+func (s *Server) coreRunView(ctx context.Context, id, defID string) (*tasks.RunView, error) {
+	if s.tasksOnCore == nil || s.taskClient == nil || !corerun.PlainID(id) {
 		return nil, nil
 	}
 	t, ok := kindrename.Lookup(defID)
@@ -44,6 +45,26 @@ func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.Op
 		return nil, err
 	case v.Kind != t.Kind:
 		return nil, nil
+	}
+	return &v, nil
+}
+
+// coreRunRow is the HEAD route's view of a core task run under the tasks flip:
+// run id as a v2 row of defID, read as the request's caller (ctx), so core's
+// view rule for the run's kind decides. It answers (nil, nil) for a run that
+// does not exist, that the caller may not view, or whose kind is not defID's
+// (rule R3 by kindrename.Lookup), which a route answers as it answers an absent
+// v2 row. Off the flip it is (nil, nil) for every id.
+//
+// The row carries what the HEAD routes read: status (corerun.Status), progress,
+// the current item as the progress message, params, result, error and times.
+func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.OperationV2Row, error) {
+	if s.taskRows == nil {
+		return nil, nil
+	}
+	v, err := s.coreRunView(ctx, id, defID)
+	if err != nil || v == nil {
+		return nil, err
 	}
 	row := &database.OperationV2Row{
 		ID: id, DefID: defID, Status: corerun.Status(v.State),
@@ -95,10 +116,7 @@ func (s *Server) coreRunRow(ctx context.Context, id, defID string) (*database.Op
 // without the right to see it (RedactRunView). A failed read is an empty list:
 // the panel shows the v2 window rather than failing the status call.
 func (s *Server) coreRecentRuns(ctx context.Context, limit int) []database.Operation {
-	if s.tasksOnCore == nil || s.taskClient == nil {
-		return nil
-	}
-	c := s.taskClient()
+	c := s.coreTaskClient()
 	if c == nil {
 		return nil
 	}

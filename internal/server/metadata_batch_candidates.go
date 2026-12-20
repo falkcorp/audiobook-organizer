@@ -143,7 +143,7 @@ func (s *Server) handleBatchFetchCandidates(c *gin.Context) {
 
 	// Optionally exclude books already having a "matched" candidate.
 	if req.OnlyUnmatched {
-		matched := metabatch.LatestMatchedBookIDs(store)
+		matched := metabatch.LatestMatchedBookIDs(c.Request.Context(), store, s.coreTaskClient())
 		filtered := candidateIDs[:0]
 		for _, id := range candidateIDs {
 			if !matched[id] {
@@ -850,10 +850,20 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 
 	store := s.Ops()
 
-	// Resolve from EITHER keyspace. A v1-only lookup 404s on every run started
-	// since the handler stopped minting a v1 row — the client would hold an id
-	// the results endpoint refuses to acknowledge.
-	op := s.opTextFor(c, metabatch.ResolveCandidateFetch(store, opID))
+	// A core-listed run may have no books operation row. Resolve it under
+	// the same view rule as the picker, then read taskresult: by run ID.
+	view, err := s.coreRunView(c.Request.Context(), opID, metabatch.CandidateFetchDefID)
+	if err != nil {
+		httputil.InternalError(c, "failed to get candidate fetch", err)
+		return
+	}
+	var op *database.Operation
+	if view != nil {
+		op = coreRunAsOperation(*view, "metadata_candidate_fetch")
+	} else {
+		op = metabatch.ResolveCandidateFetch(store, opID)
+	}
+	op = s.opTextFor(c, op)
 	if op == nil {
 		httputil.RespondWithNotFound(c, "operation", opID)
 		return
@@ -969,16 +979,8 @@ func (s *Server) handleGetOperationResults(c *gin.Context) {
 func (s *Server) handleGetLatestMetadataFetch(c *gin.Context) {
 	const maxOps = 10
 	store := s.Ops()
-	// Scan more than maxOps from history because the filter (completed/running
-	// + non-empty results) can reject many rows. The limit is deliberately large:
-	// both listings load into memory and sort anyway, so raising the cap is free,
-	// and without it background maintenance/organize/scan ops push older
-	// metadata-fetch runs out of the window.
-	//
-	// CandidateFetchOps spans BOTH keyspaces. A v2-only scan here would empty this
-	// picker of every fetch that ran before the v1 row was retired — the exact
-	// "results are invisible" failure this endpoint was written to fix.
-	ops := metabatch.CandidateFetchOps(store, 5000)
+	// Look past runs that have no readable results before limiting the picker.
+	ops := metabatch.CandidateFetchOps(c.Request.Context(), store, s.coreTaskClient(), 5000)
 	type fetchOpSummary struct {
 		ID           string    `json:"id"`
 		Type         string    `json:"type"`
@@ -1432,17 +1434,15 @@ func (s *Server) handleUnrejectCandidate(c *gin.Context) {
 // one place.
 //
 // Returns (results-by-bookID, status-counts, error).
-func latestMetadataResultsByBook(store metadataResultsReader) (map[string]database.OperationResult, map[string]int, error) {
+func latestMetadataResultsByBook(store metadataResultsReader, client metabatch.RunLister) (map[string]database.OperationResult, map[string]int, error) {
 	type bookEntry struct {
 		result    database.OperationResult
 		createdAt time.Time
 	}
 	latest := map[string]bookEntry{}
-	// Spans both keyspaces — see metabatch.CandidateFetchOps. A v2-only scan
-	// would hide every result produced before the v1 row was retired, and this
-	// helper backs the review endpoints, so those books would read as never
-	// fetched and be re-fetched.
-	for _, op := range metabatch.CandidateFetchOps(store, 5000) {
+	// The cache is shared by the boot warmer, maintenance, and library
+	// readers. Build as the books module even when a request starts a refresh.
+	for _, op := range metabatch.CandidateFetchOps(context.Background(), store, client, 5000) {
 		results, err := metabatch.ReviewedResults(store, op.ID)
 		if err != nil {
 			continue
@@ -1491,7 +1491,7 @@ func (s *Server) handleListMetadataResults(c *gin.Context) {
 	includeUnfetched := c.Query("include_unfetched") == "true"
 	pp := httputil.ParsePaginationParams(c)
 
-	latest, counts, err := latestMetadataResultsByBookCached(store)
+	latest, counts, err := latestMetadataResultsByBookCached(store, s.coreTaskClient())
 	if err != nil {
 		httputil.InternalError(c, "failed to load metadata results", err)
 		return

@@ -7,12 +7,17 @@ import (
 	"context"
 	"encoding/json"
 	"iter"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
@@ -110,4 +115,81 @@ func TestCoreRecentRuns_AreTheCallersNewestRuns(t *testing.T) {
 	require.Equal(t, "running", got[0].Status)
 	require.Equal(t, "failed", got[1].Status)
 	require.Nil(t, (&Server{}).coreRecentRunsHook())
+}
+
+// A core ID is the taskresult: key even when there is no books operation row.
+// A checkpoint-only run has no readable rows and must not displace a match.
+func TestCandidateFetchCoreResults(t *testing.T) {
+	resetMetadataResultsCache(t)
+	store, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	now := time.Now().UTC()
+	client := &viewClient{views: []tasks.RunView{
+		{ID: "empty", Kind: candidateFetchKind, State: tasks.StateSucceeded, Created: now, Finished: now},
+		{ID: "fetch", Kind: candidateFetchKind, State: tasks.StateSucceeded, Created: now.Add(-time.Hour), Finished: now},
+		{ID: "retired", Kind: "books.retired.bulk-metadata-fetch", State: tasks.StateSucceeded},
+	}, denied: map[tasks.RunID]bool{"hidden": true}}
+	s := flipServerWithClient(client, nil)
+	s.store = store
+	require.NoError(t, store.CreateOperationResult(&database.OperationResult{
+		OperationID: "fetch", BookID: "book", Status: "matched", ResultJSON: `{"book_id":"book","status":"matched"}`,
+	}))
+	require.Equal(t, map[string]bool{"book": true}, metabatch.LatestMatchedBookIDs(t.Context(), s.Ops(), s.coreTaskClient()))
+	s.warmMetadataResultsCache()
+	latest, counts, err := latestMetadataResultsByBookCached(nil, nil)
+	require.NoError(t, err)
+	require.Equal(t, "fetch", latest["book"].OperationID)
+	require.Equal(t, map[string]int{"matched": 1}, counts)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	s.handleGetLatestMetadataFetch(c)
+	require.Equal(t, http.StatusOK, w.Code)
+	var picker struct {
+		Data struct {
+			Operations []struct {
+				ID          string
+				Status      string
+				CompletedAt time.Time `json:"completed_at"`
+				Matched     int       `json:"matched_count"`
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &picker))
+	require.Len(t, picker.Data.Operations, 1)
+	op := picker.Data.Operations[0]
+	require.Equal(t, "fetch", op.ID)
+	require.Equal(t, "completed", op.Status)
+	require.Equal(t, now, op.CompletedAt)
+	require.Equal(t, 1, op.Matched)
+
+	for _, id := range []string{"fetch", "empty", "retired", "hidden"} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: id}}
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/operations/"+id+"/results", nil)
+		s.handleGetOperationResults(c)
+		if id == "retired" || id == "hidden" {
+			require.Equal(t, http.StatusNotFound, w.Code, id)
+			continue
+		}
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var page struct {
+			Data struct {
+				Operation database.Operation
+				Results   []CandidateResult
+			}
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+		require.Equal(t, id, page.Data.Operation.ID)
+		require.Equal(t, "metadata_candidate_fetch", page.Data.Operation.Type)
+		if id == "empty" {
+			require.Empty(t, page.Data.Results)
+		} else {
+			require.Len(t, page.Data.Results, 1)
+			require.Equal(t, "matched", page.Data.Results[0].Status)
+		}
+	}
 }

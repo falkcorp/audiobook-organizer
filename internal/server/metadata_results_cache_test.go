@@ -36,7 +36,7 @@ func TestLatestMetadataResultsByBookCached_ServesAFreshEntryWithoutRebuilding(t 
 	primeMetadataResultsCache(want, map[string]int{"matched": 1}, time.Now())
 
 	// A nil store proves no rebuild happened: any attempt to build would panic.
-	latest, counts, err := latestMetadataResultsByBookCached(nil)
+	latest, counts, err := latestMetadataResultsByBookCached(nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

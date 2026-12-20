@@ -11,6 +11,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // ---------------------------------------------------------------------------
@@ -231,15 +232,12 @@ func TestLatestMatchedBookIDs_BothKeyspacesErrorYieldsNothing(t *testing.T) {
 		opsErr: fmt.Errorf("db error"),
 		v2Err:  fmt.Errorf("db error"),
 	}
-	if result := metabatch.LatestMatchedBookIDs(store); len(result) != 0 {
+	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil); len(result) != 0 {
 		t.Errorf("expected no matches when neither keyspace answers, got %v", result)
 	}
 }
 
-// A failure in ONE keyspace must not hide the other's results. This is the
-// whole reason CandidateFetchOps swallows errors per-keyspace instead of
-// aborting: OnlyUnmatched is gated on this map, so a v1 hiccup that blanked it
-// would re-fetch every book the v2 side already knows is matched.
+// The retired v1 listing is never consulted, even on a books-only store.
 func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideV2Results(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
@@ -251,19 +249,13 @@ func TestLatestMatchedBookIDs_LegacyErrorDoesNotHideV2Results(t *testing.T) {
 			"op-v2": {{BookID: "book-a", Status: "matched", CreatedAt: now}},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(store)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
 	if !result["book-a"] {
 		t.Errorf("v2-keyed match must survive a v1 listing error, got %v", result)
 	}
 }
 
-// The mirror of the above: a v2 failure must not hide history keyed under v1.
-// Was TestLatestMatchedBookIDs_V2ErrorDoesNotHideLegacyResults until 2026-09-07:
-// it asserted that a v1-keyed match survived a v2 listing error. With the v1
-// listing pass removed there is no second source to fall back to, so a listing
-// error now yields an empty set. That is the correct degradation here — callers
-// use this for a dedup guard, where an empty set re-fetches (wasteful but
-// correct) rather than wrongly skipping a book.
+// Without reliable history OnlyUnmatched should leave all books eligible.
 func TestLatestMatchedBookIDs_ListingErrorYieldsNothing(t *testing.T) {
 	now := time.Now()
 	store := &latestMatchedStore{
@@ -272,14 +264,14 @@ func TestLatestMatchedBookIDs_ListingErrorYieldsNothing(t *testing.T) {
 			"op-v1": {{BookID: "book-old", Status: "matched", CreatedAt: now}},
 		},
 	}
-	if result := metabatch.LatestMatchedBookIDs(store); len(result) != 0 {
+	if result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil); len(result) != 0 {
 		t.Errorf("a failed listing must yield nothing, got %v", result)
 	}
 }
 
 func TestLatestMatchedBookIDs_NoOps(t *testing.T) {
 	store := &latestMatchedStore{}
-	result := metabatch.LatestMatchedBookIDs(store)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
 	if len(result) != 0 {
 		t.Errorf("expected empty map with no ops, got %v", result)
 	}
@@ -299,7 +291,7 @@ func TestLatestMatchedBookIDs_MatchedAndUnmatched(t *testing.T) {
 			},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(store)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
 	if !result["book-a"] {
 		t.Error("expected book-a in matched set")
 	}
@@ -316,9 +308,8 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 	early := time.Now().Add(-1 * time.Hour)
 	late := time.Now()
 	store := &latestMatchedStore{
-		ops: []database.Operation{
-			{ID: "op-1", Type: "metadata_candidate_fetch"},
-			{ID: "op-2", Type: "metadata_candidate_fetch"},
+		v2Rows: []database.OperationV2Row{
+			{ID: "op-1", DefID: metabatch.CandidateFetchDefID, QueuedAt: early},
 		},
 		results: map[string][]database.OperationResult{
 			"op-1": {
@@ -326,10 +317,15 @@ func TestLatestMatchedBookIDs_LatestWins(t *testing.T) {
 			},
 			"op-2": {
 				{BookID: "book-x", Status: "rejected", CreatedAt: late},
+				{BookID: "book-y", Status: "matched", CreatedAt: late},
 			},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(store)
+	client := &fetchRunClient{views: []tasks.RunView{{ID: "op-2", Kind: fetchKind, State: tasks.StateSucceeded, Created: late}}}
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, client)
+	if !result["book-y"] {
+		t.Error("expected the core run's new match")
+	}
 	if result["book-x"] {
 		t.Error("expected book-x NOT in matched set — latest result is 'rejected'")
 	}
@@ -351,7 +347,7 @@ func TestLatestMatchedBookIDs_IgnoresNonCandidateFetchOps(t *testing.T) {
 			},
 		},
 	}
-	result := metabatch.LatestMatchedBookIDs(store)
+	result := metabatch.LatestMatchedBookIDs(t.Context(), store, nil)
 	if result["book-z"] {
 		t.Error("expected book-z NOT in matched set — it came from a non-candidate-fetch op")
 	}

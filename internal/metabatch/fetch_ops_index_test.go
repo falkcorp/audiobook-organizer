@@ -4,13 +4,18 @@
 package metabatch_test
 
 import (
+	"context"
 	"fmt"
+	"iter"
+	"slices"
 	"sort"
 	"testing"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/stretchr/testify/require"
 )
 
 // fetchIndexStore answers both listings and nothing else.
@@ -95,8 +100,113 @@ func TestRemainingBooksToFetch_IgnoresUnrelatedResults(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// CandidateFetchOps — the v2 listing
+// CandidateFetchOps — core and books history
 // ---------------------------------------------------------------------------
+
+const fetchKind tasks.Kind = "books.metadata.candidate-fetch"
+
+// Deliberately return unrelated kinds too, so the reader must both scope its
+// query and check the kind before accepting a result.
+type fetchRunClient struct {
+	views   []tasks.RunView
+	err     error
+	queries []tasks.RunQuery
+}
+
+func (c *fetchRunClient) Runs(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
+	c.queries = append(c.queries, q)
+	return func(yield func(tasks.RunView, error) bool) {
+		page := c.views
+		if q.After != "" {
+			i := slices.IndexFunc(page, func(v tasks.RunView) bool { return v.ID == q.After })
+			if i < 0 {
+				yield(tasks.RunView{}, fmt.Errorf("unknown cursor %s", q.After))
+				return
+			}
+			page = page[i+1:]
+		}
+		for _, v := range page[:min(len(page), q.Limit, 1000)] {
+			if !yield(v, nil) {
+				return
+			}
+		}
+		if c.err != nil {
+			yield(tasks.RunView{}, c.err)
+		}
+	}
+}
+
+func TestCandidateFetchOps_MergesByIDAndKeepsCoreTimes(t *testing.T) {
+	now := time.Now()
+	created := now.Add(-time.Hour)
+	client := &fetchRunClient{views: []tasks.RunView{
+		{ID: "retired", Kind: "books.retired.bulk-metadata-fetch", State: tasks.StateSucceeded},
+		{ID: "other", Kind: "books.metadata.stale-refetch", State: tasks.StateRunning},
+		{ID: "live", Kind: fetchKind, State: tasks.StateRunning, Created: now},
+		{ID: "both", Kind: fetchKind, State: tasks.StateSucceeded, Created: created, Finished: now},
+	}}
+	store := &fetchIndexStore{v2Rows: []database.OperationV2Row{
+		{ID: "both", DefID: metabatch.CandidateFetchDefID, Status: "queued", QueuedAt: now},
+		{ID: "legacy", DefID: metabatch.CandidateFetchDefID, Status: "failed", QueuedAt: now.Add(-time.Minute)},
+	}}
+	got := metabatch.CandidateFetchOps(t.Context(), store, client, 0)
+	require.Len(t, client.queries, 1)
+	require.Equal(t, []tasks.Kind{fetchKind}, client.queries[0].Kinds)
+	require.Equal(t, []metabatch.CandidateFetchOp{
+		{ID: "live", Status: "running", CreatedAt: now},
+		{ID: "legacy", Status: "failed", CreatedAt: now.Add(-time.Minute)},
+		{ID: "both", Status: "completed", CreatedAt: created, CompletedAt: &now},
+	}, got)
+}
+
+func TestCandidateFetchOps_CoreStates(t *testing.T) {
+	for state, status := range map[tasks.RunState]string{
+		tasks.StateQueued: "queued", tasks.StateWaitingDeps: "queued",
+		tasks.StateRunning: "running", tasks.StateStopping: "running",
+		tasks.StateInterrupted: "running", tasks.StateInterruptedQuiesced: "running",
+		tasks.StateAwaitingDecision: "running", tasks.StateSucceeded: "completed",
+		tasks.StateFailed: "failed", tasks.StateTimedOut: "failed",
+		tasks.StateCanceled: "canceled", tasks.StateInterruptedDropped: "failed",
+	} {
+		client := &fetchRunClient{views: []tasks.RunView{{ID: "run", Kind: fetchKind, State: state}}}
+		got := metabatch.CandidateFetchOps(t.Context(), &fetchIndexStore{}, client, 1)
+		require.Len(t, got, 1)
+		require.Equal(t, status, got[0].Status, state)
+		require.Equal(t, !state.Terminal(), metabatch.IsActiveFetchStatus(got[0].Status), state)
+	}
+}
+
+func TestCandidateFetchOps_QueuedBeyondCorePageSurvivesLimit(t *testing.T) {
+	now := time.Now()
+	client := &fetchRunClient{}
+	for i := range 1000 {
+		client.views = append(client.views, tasks.RunView{
+			ID: tasks.RunID(fmt.Sprintf("done-%d", i)), Kind: fetchKind, State: tasks.StateSucceeded,
+			Created: now.Add(-time.Duration(i) * time.Second),
+		})
+	}
+	client.views = append(client.views, tasks.RunView{ID: "waiting", Kind: fetchKind, State: tasks.StateWaitingDeps, Created: now.Add(-time.Hour)})
+	store := &fetchIndexStore{v2Rows: []database.OperationV2Row{
+		{ID: "queued", DefID: metabatch.CandidateFetchDefID, Status: "queued", QueuedAt: now.Add(-2 * time.Hour)},
+	}}
+	got := metabatch.CandidateFetchOps(t.Context(), store, client, 3)
+	require.Len(t, client.queries, 2)
+	require.Equal(t, tasks.RunID("done-999"), client.queries[1].After)
+	require.Len(t, got, 3)
+	require.Equal(t, "done-0", got[0].ID)
+	require.Equal(t, "waiting", got[1].ID)
+	require.Equal(t, "queued", got[2].ID)
+	require.Equal(t, got[1:], metabatch.CandidateFetchOps(t.Context(), store, client, 1))
+}
+
+func TestCandidateFetchOps_NoPartialListingOnError(t *testing.T) {
+	client := &fetchRunClient{views: []tasks.RunView{{ID: "core", Kind: fetchKind, State: tasks.StateRunning}}, err: fmt.Errorf("core down")}
+	store := &fetchIndexStore{v2Rows: []database.OperationV2Row{{ID: "legacy", DefID: metabatch.CandidateFetchDefID}}}
+	require.Empty(t, metabatch.CandidateFetchOps(t.Context(), store, client, 10))
+	client.err = nil
+	store.v2Err = fmt.Errorf("v2 down")
+	require.Empty(t, metabatch.CandidateFetchOps(t.Context(), store, client, 10))
+}
 
 func TestCandidateFetchOps_ListsV2NewestFirstAndFiltersOtherDefs(t *testing.T) {
 	now := time.Now()
@@ -108,7 +218,7 @@ func TestCandidateFetchOps_ListsV2NewestFirstAndFiltersOtherDefs(t *testing.T) {
 		},
 	}
 
-	got := metabatch.CandidateFetchOps(store, 100)
+	got := metabatch.CandidateFetchOps(t.Context(), store, nil, 100)
 	if len(got) != 2 {
 		t.Fatalf("expected exactly the 2 candidate fetches, got %d: %+v", len(got), got)
 	}
@@ -125,7 +235,7 @@ func TestCandidateFetchOps_DoesNotDoubleCountAnID(t *testing.T) {
 			{ID: "dup", DefID: metabatch.CandidateFetchDefID, Status: "running", QueuedAt: now},
 		},
 	}
-	got := metabatch.CandidateFetchOps(store, 100)
+	got := metabatch.CandidateFetchOps(t.Context(), store, nil, 100)
 	if len(got) != 1 {
 		t.Fatalf("a repeated id must appear once, got %d", len(got))
 	}
@@ -135,7 +245,7 @@ func TestCandidateFetchOps_DoesNotDoubleCountAnID(t *testing.T) {
 // answer presented as complete.
 func TestCandidateFetchOps_ListingErrorYieldsNothing(t *testing.T) {
 	store := &fetchIndexStore{v2Err: fmt.Errorf("v2 down")}
-	if got := metabatch.CandidateFetchOps(store, 100); len(got) != 0 {
+	if got := metabatch.CandidateFetchOps(t.Context(), store, nil, 100); len(got) != 0 {
 		t.Fatalf("a failed listing must yield nothing, got %+v", got)
 	}
 }
@@ -148,7 +258,7 @@ func TestCandidateFetchOps_ListingErrorYieldsNothing(t *testing.T) {
 // listing could only ever return pre-2026-08-23 history.
 func TestCandidateFetchOps_QueriesTheV2Keyspace(t *testing.T) {
 	store := &fetchIndexStore{}
-	metabatch.CandidateFetchOps(store, 100)
+	metabatch.CandidateFetchOps(t.Context(), store, nil, 100)
 	if store.v2Calls != 1 {
 		t.Errorf("expected 1 v2 listing call, got %d", store.v2Calls)
 	}
@@ -298,8 +408,8 @@ func TestCandidateFetchOps_QueuedRunSurvivesACrowdedOpsTable(t *testing.T) {
 	started := now.Add(-time.Minute)
 
 	var rows []database.OperationV2Row
-	// 300 unrelated ops that have already STARTED, so they sort above anything queued.
-	for i := range 300 {
+	// More than 5000 unrelated ops that have already STARTED, so they sort above anything queued.
+	for i := range 5100 {
 		rows = append(rows, database.OperationV2Row{
 			ID: fmt.Sprintf("other-%d", i), DefID: "library.scan",
 			Status: "running", QueuedAt: now, StartedAt: &started,
@@ -312,7 +422,7 @@ func TestCandidateFetchOps_QueuedRunSurvivesACrowdedOpsTable(t *testing.T) {
 	})
 
 	store := &listCapStore{rows: rows}
-	got := metabatch.CandidateFetchOps(store, 200)
+	got := metabatch.CandidateFetchOps(t.Context(), store, nil, 200)
 
 	if len(got) != 1 || got[0].ID != "queued-fetch" {
 		t.Fatalf("a queued fetch must survive a crowded ops table; got %+v (store was asked for limit=%d)",
@@ -334,7 +444,7 @@ func TestCandidateFetchOps_LimitBoundsTheResult(t *testing.T) {
 			Status: "completed", QueuedAt: now.Add(-time.Duration(i) * time.Minute),
 		})
 	}
-	got := metabatch.CandidateFetchOps(&listCapStore{rows: rows}, 3)
+	got := metabatch.CandidateFetchOps(t.Context(), &listCapStore{rows: rows}, nil, 3)
 	if len(got) != 3 {
 		t.Fatalf("limit must bound the returned fetches, got %d", len(got))
 	}

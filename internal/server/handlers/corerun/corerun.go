@@ -6,25 +6,14 @@
 // check that a run id is plain enough to name a file or a settings key.
 package corerun
 
-import "github.com/falkcorp/mediacore/tasks"
+import (
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/mediacore/tasks"
+)
 
-// Status is the HEAD operation status of a core run state, as the SPA's
-// coreTasks.legacyStatusOf words the terminal ones: succeeded is completed,
-// canceled stays canceled, every other end is failed; queued and waiting_deps
-// read queued, and a running or stopping run reads running.
+// Status is the same operation status used by the candidate-fetch index.
 func Status(st tasks.RunState) string {
-	switch {
-	case st == tasks.StateSucceeded:
-		return "completed"
-	case st == tasks.StateCanceled:
-		return "canceled"
-	case st.Terminal():
-		return "failed"
-	case st == tasks.StateQueued || st == tasks.StateWaitingDeps:
-		return "queued"
-	default:
-		return "running"
-	}
+	return operations.CoreRunStatus(st)
 }
 
 // PlainID admits a run id of letters, digits, '-' and '_' only (at most 128

@@ -41,7 +41,7 @@ func (g *candidateRefetchGate) limiter() *rate.Limiter {
 // LatestCandidateFetchOutcomes implements maintenanceplugin.CandidateRefetcher
 // over the memoised metadata-results set.
 func (s *Server) LatestCandidateFetchOutcomes() (map[string]maintenanceplugin.CandidateFetchOutcome, error) {
-	latest, _, err := latestMetadataResultsByBookCached(s.Ops())
+	latest, _, err := latestMetadataResultsByBookCached(s.Ops(), s.coreTaskClient())
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (s *Server) LatestCandidateFetchOutcomes() (map[string]maintenanceplugin.Ca
 // LatestCandidateFetchOutcome implements maintenanceplugin.CandidateRefetcher
 // for one book, from the same memoised set.
 func (s *Server) LatestCandidateFetchOutcome(bookID string) (maintenanceplugin.CandidateFetchOutcome, bool, error) {
-	latest, _, err := latestMetadataResultsByBookCached(s.Ops())
+	latest, _, err := latestMetadataResultsByBookCached(s.Ops(), s.coreTaskClient())
 	if err != nil {
 		return maintenanceplugin.CandidateFetchOutcome{}, false, err
 	}
