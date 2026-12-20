@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -127,6 +128,20 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 		return errors.New("pending scanner unavailable")
 	}
 	ctx := rc.Context()
+	// The timer and boot start an empty coordinator. While a chain of batches
+	// is already draining the queue (each batch enqueues the next), another
+	// coordinator would only start a second chain racing it for the same
+	// folders, and sit in the queue as an idle run the whole time.
+	if len(p.IDs) == 0 {
+		busy, err := s.otherScanProcessActive(ctx, rc.RunID())
+		if err != nil {
+			return err
+		}
+		if busy {
+			out["skipped"] = "another batch is already processing the scan queue"
+			return nil
+		}
+	}
 	// This kind owns every claim and has a single exclusive concurrency key.
 	// Reclaim our own interrupted attempt. Preserve unknown or live owners.
 	if err := db.ReclaimStaleScanPending(ctx, func(owner string) bool {
@@ -146,7 +161,12 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 		return err
 	}
 	env := t7NativeEnv(rc)
-	log := operations.LoggerFromReporter(env.reporter())
+	// The scan pipeline reports its own (current, total) per folder step, which
+	// would replace the batch's bar with a sub-step's ("done 0 of 189"). Keep the
+	// batch's files done / files claimed as the run's progress, and take only the
+	// pipeline's message.
+	var filesDone, filesTotal atomic.Int64
+	log := operations.LoggerFromReporter(pendingReporter{t7ProgressReporter: env.reporter(), done: &filesDone, total: &filesTotal})
 	// One read of the whole queue per run: each run drains one batch and
 	// chains the next, so the batch total alone restarts at every run and
 	// never says how much of the scan is left (SCAN-PROGRESS-ESTIMATE). A
@@ -156,9 +176,12 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 		queued = files
 	}
 	err := scanner.DrainPending(ctx, db, string(rc.RunID()), p.IDs, &state, func(folder string) error {
+		filesDone.Store(int64(state.Files))
 		env.progress(state.Files, state.Total, pendingProgressMessage(state.Files, state.Total, queued, filepath.Base(folder)))
 		return rc.Checkpoint(state)
 	}, func(batch scanner.PendingBatch) error {
+		filesDone.Store(int64(state.Files))
+		filesTotal.Store(int64(state.Total))
 		req := &scanner.ScanRequest{OnFileFailures: func(n int, sample []scanner.FileFailure) {
 			out["files_failed"] = n
 			out["files_failed_sample"] = sample
@@ -200,6 +223,35 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids})
 	return err
+}
+
+// pendingReporter keeps a deep run's bar on the batch's files done out of files
+// claimed while the scan pipeline's own progress calls supply the message.
+type pendingReporter struct {
+	t7ProgressReporter
+	done, total *atomic.Int64
+}
+
+func (r pendingReporter) UpdateProgress(_, _ int, message string) error {
+	r.env.progress(int(r.done.Load()), int(r.total.Load()), message)
+	return nil
+}
+
+// otherScanProcessActive reports whether a scan-process run other than self is
+// queued or running.
+func (s *Server) otherScanProcessActive(ctx context.Context, self tasks.RunID) (bool, error) {
+	if s.taskClient == nil || s.taskClient() == nil {
+		return false, nil
+	}
+	for view, err := range s.taskClient().Runs(ctx, tasks.RunQuery{Kinds: []tasks.Kind{scanProcessKind}, RunFilter: tasks.RunFilter{Limit: 1000}}) {
+		if err != nil {
+			return false, err
+		}
+		if view.ID != self && !view.State.Terminal() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // pendingProgressMessage is the deep run's progress line: this batch's count
