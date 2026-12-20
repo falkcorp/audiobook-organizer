@@ -573,8 +573,9 @@ func (p *Plugin) drainStaleDef() sdk.OperationDef {
 			"gates (CONS-16 duration-ms, CONS-17 title-leak, and pairs resting only on a placeholder " +
 			"title such as \"Unknown Title\" or \"read by narrator\"), and reports counts/samples by " +
 			"rejection reason. Dry-run by default; pass apply=true " +
-			"to soft-reclassify would-purge rows to stale-drain. Idempotent: a versioned flag prevents " +
-			"re-running after apply.",
+			"to soft-reclassify would-purge rows to stale-drain. Pass reasons=[...] to clear only " +
+			"those reason buckets and leave the rest pending. Idempotent: a versioned flag prevents " +
+			"re-running after an unfiltered apply.",
 		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.drain-stale",
@@ -611,6 +612,7 @@ func (p *Plugin) runDrainStale(ctx context.Context, rawParams json.RawMessage, r
 		Engine:  p.engine,
 		Store:   headScoringReads{store: p.store, emb: p.embeddingStore},
 		Writer:  headScoringWriter{store: p.store},
+		Reasons: params.Reasons,
 	})
 	return err
 }

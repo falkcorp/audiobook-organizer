@@ -2319,6 +2319,9 @@ func (de *Engine) isPartVsWholeMismatchMemo(memo *bookRuntimeMemo, a, b *databas
 	if a == nil || b == nil || de.bookStore == nil {
 		return false
 	}
+	if memo == nil {
+		memo = newBookRuntimeMemo()
+	}
 	rtA, rowsA, okA := runtimeAndRows(de.bookStore, memo, a)
 	if !okA || rowsA == 0 {
 		return false
@@ -2327,7 +2330,17 @@ func (de *Engine) isPartVsWholeMismatchMemo(memo *bookRuntimeMemo, a, b *databas
 	if !okB || rowsB == 0 {
 		return false
 	}
-	return partVsWholeRuntime(rtA, rowsA, rtB, rowsB)
+	if !partVsWholeRuntime(rtA, rowsA, rtB, rowsB) {
+		return false
+	}
+	// The "part" is not a part when one of the whole's files is byte-for-byte
+	// the part's file: the whole then holds the same book more than once
+	// (2026-12-20, "The Crafting of Chess": an m4b and an mp3 of the book,
+	// each kept twice, read 4x the runtime of the one-file copy beside it).
+	if sharesContentHash(contentHashesMemo(de.bookStore, memo, a), contentHashesMemo(de.bookStore, memo, b)) {
+		return false
+	}
+	return true
 }
 
 // fragmentPairMemo reports whether either side's canonical runtime is a

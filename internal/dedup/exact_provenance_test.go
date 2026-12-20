@@ -402,7 +402,7 @@ func TestDrainStale_PlaceholderTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestDrainStale_PlaceholderTitle(t *testing.T) {
 	}
 
 	// Apply reclassifies to stale-drain (a machine status), not "dismissed".
-	res, err = engine.DrainStaleCandidates(context.Background(), "", true, nil)
+	res, err = engine.DrainStaleCandidates(context.Background(), "", true, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +467,7 @@ func TestDrainStale_PlaceholderWithTitleOnlyBreakdownIsDrained(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

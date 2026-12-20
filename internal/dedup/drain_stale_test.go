@@ -92,7 +92,7 @@ func TestDrainStale_BoilerplateTitle(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestDrainStale_ShortDuration(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestDrainStale_IdentifierConflict(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestDrainStale_PartVsWhole(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestDrainStale_NonPrimaryVersion(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestDrainStale_NonPrimaryVersion_ConservativeNilKept(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestDrainStale_MissingBook(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_GONE")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestDrainStale_KeptWhenStillValid(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestDrainStale_DryRunWritesNothing(t *testing.T) {
 	})
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
-	if _, err := engine.DrainStaleCandidates(context.Background(), "", false, nil); err != nil {
+	if _, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil); err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
 
@@ -272,7 +272,7 @@ func TestDrainStale_ApplyReclassifiesOnlyWouldPurge(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates apply: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestDrainStale_PagingAcrossBatches(t *testing.T) {
 		seedDrainCandidate(t, es, "PA"+string(rune('a'+i)), "PB"+string(rune('a'+i)))
 	}
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -358,7 +358,7 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
 
 	cp := &drainCheckpoints{state: map[string][]byte{}}
-	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-123", true, nil)
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-123", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	if err := host.SetCheckpoint("books.state", operations.OperationState{Phase: drainStaleCheckpointPhase, PhaseIndex: int(firstID)}); err != nil {
 		t.Fatal(err)
 	}
-	res, err = engine.DrainStaleCandidates(ctx, "op-123", true, nil)
+	res, err = engine.DrainStaleCandidates(ctx, "op-123", true, nil, nil)
 	if err != nil || res.Inspected != 1 {
 		t.Fatalf("core resume: result=%+v, err=%v", res, err)
 	}
@@ -417,7 +417,7 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	if err := host.SetCheckpoint("books.state", operations.OperationState{Phase: drainStaleCheckpointPhase, PhaseIndex: int(maxID), PhaseTotal: 2}); err != nil {
 		t.Fatal(err)
 	}
-	res3, err := engine.DrainStaleCandidates(ctx, "op-123", true, nil)
+	res3, err := engine.DrainStaleCandidates(ctx, "op-123", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates resume: %v", err)
 	}
@@ -474,7 +474,7 @@ func TestDrainStale_LegacyOffsetCheckpointRestartsFromBeginning(t *testing.T) {
 		"books.state": []byte(`{"operation_id":"op-old","phase":"scanning","phase_index":1,"phase_total":2}`),
 	}}
 
-	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-old", true, nil)
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-old", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -501,7 +501,7 @@ func TestDrainStale_DryRunIgnoresCheckpoint(t *testing.T) {
 		"books.state": fmt.Appendf(nil, `{"operation_id":"op-x","phase":%q,"phase_index":99,"phase_total":99}`, drainStaleCheckpointPhase),
 	}}
 
-	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-x", false, nil)
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-x", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -539,7 +539,7 @@ func TestDrainStale_PinDuringScanIsNotReclassified(t *testing.T) {
 		return inner(id)
 	}
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates apply: %v", err)
 	}
@@ -571,7 +571,7 @@ func TestDrainStale_SamePathPairKept(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", true, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates apply: %v", err)
 	}
@@ -616,7 +616,7 @@ func TestDrainStale_ProgressReportedPerPage(t *testing.T) {
 
 	var calls []drainProgressCall
 	var msgs []string
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, func(done, total int, msg string) {
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, func(done, total int, msg string) {
 		calls = append(calls, drainProgressCall{done, total})
 		msgs = append(msgs, msg)
 	})
@@ -635,7 +635,7 @@ func TestDrainStale_ProgressReportedPerPage(t *testing.T) {
 	}
 
 	calls = nil
-	if _, err := engine.DrainStaleCandidates(context.Background(), "", true, func(done, total int, _ string) {
+	if _, err := engine.DrainStaleCandidates(context.Background(), "", true, nil, func(done, total int, _ string) {
 		calls = append(calls, drainProgressCall{done, total})
 	}); err != nil {
 		t.Fatalf("DrainStaleCandidates apply: %v", err)
@@ -704,7 +704,7 @@ func TestDrainStale_ParallelPrefetchMatchesSerial(t *testing.T) {
 				t.Fatalf("SetCandidateStatusIndexBuilt: %v", err)
 			}
 		}
-		res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+		res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 		if err != nil {
 			t.Fatalf("DrainStaleCandidates(workers=%d): %v", workers, err)
 		}
@@ -768,7 +768,7 @@ func TestDrainStale_ReadErrorKeepsPair(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_FERR", "BOOK_B")
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := engine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}

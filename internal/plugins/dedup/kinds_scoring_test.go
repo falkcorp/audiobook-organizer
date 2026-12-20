@@ -190,7 +190,7 @@ func (s *scoringSpy) BookSignatureScan(_ context.Context, progress func(done, to
 	return s.sigScanErr
 }
 
-func (s *scoringSpy) DrainStaleCandidates(_ context.Context, opID string, apply bool, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
+func (s *scoringSpy) DrainStaleCandidates(_ context.Context, opID string, apply bool, reasons []string, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
 	call := fmt.Sprintf("DrainStaleCandidates id=%s apply=%v", opID, apply)
 	if apply {
 		s.recWrite(call)

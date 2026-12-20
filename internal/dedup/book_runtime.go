@@ -33,6 +33,7 @@ type memoEntry struct {
 	updatedAt time.Time
 	rt        database.BookRuntime
 	rows      int
+	hashes    map[string]struct{}
 	err       error
 }
 
@@ -69,14 +70,31 @@ func runtimeAndRows(store database.BookFilesGetter, memo *bookRuntimeMemo, book 
 	}
 	rt, rows, _ := runtimeFromFiles(book, files, err)
 	if memo != nil {
+		var hashes map[string]struct{}
+		if err == nil {
+			hashes = bookContentHashes(book, files)
+		}
 		memo.mu.Lock()
-		memo.byID[book.ID] = memoEntry{updatedAt: stamp, rt: rt, rows: rows, err: err}
+		memo.byID[book.ID] = memoEntry{updatedAt: stamp, rt: rt, rows: rows, hashes: hashes, err: err}
 		memo.mu.Unlock()
 	}
 	return rt, rows, err == nil
 }
 
 var errNoRuntimeStore = errors.New("no book file store")
+
+// contentHashesMemo is book's content-hash set (bookContentHashes) from the
+// rows runtimeAndRows read into memo, reading them now if it has not. nil
+// when the rows could not be read or there is no memo.
+func contentHashesMemo(store database.BookFilesGetter, memo *bookRuntimeMemo, book *database.Book) map[string]struct{} {
+	if memo == nil {
+		return nil
+	}
+	runtimeAndRows(store, memo, book)
+	memo.mu.Lock()
+	defer memo.mu.Unlock()
+	return memo.byID[book.ID].hashes
+}
 
 // runtimeFromFiles is the compute half of runtimeAndRows, for a caller that
 // already holds the book's file rows (and the error reading them) because it

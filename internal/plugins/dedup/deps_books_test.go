@@ -37,7 +37,7 @@ func (e *booksEngine) AutoResolveCertain(context.Context, bool, int, int, dedupe
 	return dedupengine.AutoResolveResult{}, nil
 }
 func (e *booksEngine) BookSignatureScan(context.Context, func(done, total int)) error { return nil }
-func (e *booksEngine) DrainStaleCandidates(context.Context, string, bool, dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
+func (e *booksEngine) DrainStaleCandidates(context.Context, string, bool, []string, dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error) {
 	return &dedupengine.DrainStaleResult{}, nil
 }
 func (e *booksEngine) FullScan(context.Context, func(phase string, done, total int)) error {

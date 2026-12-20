@@ -239,7 +239,7 @@ func TestUpsertExactCandidateGateParityWithDrain(t *testing.T) {
 				t.Fatalf("seed drain candidate: %v", err)
 			}
 
-			res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil)
+			res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 			if err != nil {
 				t.Fatalf("DrainStaleCandidates: %v", err)
 			}
@@ -310,7 +310,7 @@ func TestExactEmitHappyPathSurvives(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed drain candidate: %v", err)
 	}
-	res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestUpsertExactCandidate_NilDurationConservativeBothGates(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed drain candidate: %v", err)
 	}
-	res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil)
+	res, err := dEngine.DrainStaleCandidates(context.Background(), "", false, nil, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}

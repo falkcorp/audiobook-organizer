@@ -346,8 +346,9 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 		"gates (CONS-16 duration-ms, CONS-17 title-leak, and pairs resting only on a placeholder " +
 		"title such as \"Unknown Title\" or \"read by narrator\"), and reports counts/samples by " +
 		"rejection reason. Dry-run by default; pass apply=true " +
-		"to soft-reclassify would-purge rows to stale-drain. Idempotent: a versioned flag prevents " +
-		"re-running after apply."
+		"to soft-reclassify would-purge rows to stale-drain. Pass reasons=[...] to clear only " +
+		"those reason buckets and leave the rest pending. Idempotent: a versioned flag prevents " +
+		"re-running after an unfiltered apply."
 	// Writes found: Engine.DrainStaleCandidates (apply) -> ReclassifyCandidate
 	// (embeddings) and operations.SaveCheckpoint -> SaveOperationState (opstate:
 	// rows, operations); the done-flag is SetSetting (settings). Reads: books,
@@ -361,10 +362,11 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	return tasks.Task(drainStaleKind, tasks.TaskSpec[json.RawMessage, drainStaleResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (drainStaleResult, error) {
-			if err := refuseKindModeKeys(drainStaleKind, raw); err != nil {
+			in, err := decodeNativeParams[drainStaleNativeParams](drainStaleKind, raw)
+			if err != nil {
 				return drainStaleResult{}, err
 			}
-			env := drainStaleEnv{kindEnv: nativeEnv(rc)}
+			env := drainStaleEnv{kindEnv: nativeEnv(rc), Reasons: in.Reasons}
 			eng, err := scoringEngineFor(drainStaleKind, d, rc, env.Live)
 			if err != nil {
 				return drainStaleResult{}, err
