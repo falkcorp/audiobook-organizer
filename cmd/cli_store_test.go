@@ -375,7 +375,6 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 				"it probes the swap slot first, in every mode (refuseBusySwapSlot); the listing opens read-only",
 			"diagnostics.go|repairReservedPreference|store.RepairReservedPreference": "the same recovery tool's --set and --delete, which run only as the state directory's owner " +
 				"(storage.RefuseNotStateDirOwner); a var only so a test can fail it after a commit",
-			"pid-census/main.go|main|store.NewPebbleStore": "pid-census opens a COPY of the store, never the live one",
 		}
 
 		used := map[string]bool{}
@@ -401,7 +400,7 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 			t.Error("openOfflineStore does not call app.OpenOffline")
 		}
 		// The scan reached the bench-tagged command and the nested tools.
-		for _, f := range []string{"dedup_bench.go", "pid-census/main.go"} {
+		for _, f := range []string{"dedup_bench.go", "mtls-bridge/main.go"} {
 			if !slices.Contains(files, f) {
 				t.Errorf("the scan did not read %s", f)
 			}

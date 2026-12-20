@@ -61,7 +61,7 @@ import (
 // older combine and sibling-move journals the undo pointer POST
 // /operations/:id/revert follows. CanResume()==false, so the resumable count
 // stays 7.
-const wantJobCount = 34
+const wantJobCount = 32
 
 // TestEveryJobDeclaresAUsablePolicy is the reason ExecutionPolicy can be a struct
 // rather than five separate interface methods.
