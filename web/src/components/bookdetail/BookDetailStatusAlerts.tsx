@@ -74,7 +74,7 @@ export const BookDetailStatusAlerts = ({
 
       {!isQuarantined && (
         <Box sx={{ mb: 2, display: 'flex', justifyContent: 'flex-end' }}>
-          <Tooltip title="Move to .failed/ — excludes from scans and iTunes">
+          <Tooltip title="Move to .failed/ — excludes from scans">
             <Button
               size="small"
               color="error"

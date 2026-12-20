@@ -21,7 +21,6 @@ vi.mock('../services/api', async () => {
     ...actual,
     getBook: vi.fn(),
     getBookVersions: vi.fn(),
-    getBookExternalIDs: vi.fn(),
     getBookSegments: vi.fn(),
     getBookFiles: vi.fn(),
     getBookTags: vi.fn(),
@@ -83,11 +82,6 @@ const fileWithoutHashes: api.BookFile = {
 function setup(files: api.BookFile[]) {
   vi.mocked(api.getBook).mockResolvedValue(mockBook);
   vi.mocked(api.getBookVersions).mockResolvedValue([mockBook]);
-  vi.mocked(api.getBookExternalIDs).mockResolvedValue({
-    itunes_linked: false,
-    total: 0,
-    external_ids: [],
-  });
   vi.mocked(api.getBookSegments).mockResolvedValue([]);
   vi.mocked(api.getBookFiles).mockResolvedValue({ files, count: files.length });
   vi.mocked(api.getBookTags).mockResolvedValue({ tags: {} });

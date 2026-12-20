@@ -200,7 +200,7 @@ describe('operations bell equivalence: a running row', () => {
     seed([
       op({
         id: 'r1',
-        type: 'itunes_import',
+        type: 'ol_dump_import',
         message: 'Importing — Batman: Year One (imported 3, skipped 2, failed 1)',
       }),
     ]);

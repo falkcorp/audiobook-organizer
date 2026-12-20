@@ -441,7 +441,7 @@ describe('DupesLabelsView: unlabeled rows and the full filter lists', () => {
     expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
   });
 
-  it('offers every label and source the stats can report', async () => {
+  it('offers supported filters even when stats include retired sources', async () => {
     renderView();
     await screen.findByText('Book One');
 
@@ -451,8 +451,10 @@ describe('DupesLabelsView: unlabeled rows and the full filter lists', () => {
     await waitFor(() => expect(listUrls().at(-1)).toContain('label=unlabeled'));
 
     fireEvent.mouseDown(screen.getByLabelText('Source'));
-    fireEvent.click(await screen.findByRole('option', { name: 'itunes_attr' }));
-    await waitFor(() => expect(listUrls().at(-1)).toContain('label_source=itunes_attr'));
+    expect(screen.queryByText('itunes_attr: 2')).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'itunes_attr' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('option', { name: 'llm_judge' }));
+    await waitFor(() => expect(listUrls().at(-1)).toContain('label_source=llm_judge'));
   });
 });
 

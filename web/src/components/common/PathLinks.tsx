@@ -7,7 +7,7 @@
 // button. See docs/design/2026-08-20-dual-path-display.md.
 //
 // Deliberately not colored info.main and never label-prefixed: CompareSpine
-// already renders a blue "iTunes: ..." line, and these derived rows must stay
+// already renders a blue "Stored path: ..." line, and these derived rows must stay
 // visually distinct from it -- on rows with a corrupt stored path the two
 // will disagree, and that disagreement is a signal worth seeing (spec
 // Decision 3).

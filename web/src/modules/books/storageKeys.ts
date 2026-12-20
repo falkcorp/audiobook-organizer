@@ -9,7 +9,6 @@
  * storageKey() names under the app ID and never live in this file.
  */
 export const BOOKS_STORAGE_KEYS = {
-  ITUNES_IMPORT_SETTINGS: 'itunes_import_settings',
   LIBRARY_PAGE: 'library_page',
   LIBRARY_ITEMS_PER_PAGE: 'library_items_per_page',
   LIBRARY_RECENT_SEARCHES: 'library_recent_searches',

@@ -22,7 +22,6 @@ vi.mock('../services/api', async () => {
     ...actual,
     getBook: vi.fn(),
     getBookVersions: vi.fn(),
-    getBookExternalIDs: vi.fn(),
     getBookSegments: vi.fn(),
     getBookTags: vi.fn(),
   };
@@ -77,11 +76,6 @@ describe('BookDetail Files & History', () => {
     vi.clearAllMocks();
     vi.mocked(api.getBook).mockResolvedValue(mockBook);
     vi.mocked(api.getBookVersions).mockResolvedValue([mockBook]);
-    vi.mocked(api.getBookExternalIDs).mockResolvedValue({
-      itunes_linked: false,
-      total: 0,
-      external_ids: [],
-    });
     vi.mocked(api.getBookSegments).mockResolvedValue(mockSegments);
     vi.mocked(api.getBookTags).mockResolvedValue(mockTags);
   });
@@ -99,6 +93,7 @@ describe('BookDetail Files & History', () => {
 
     await screen.findByText('Overall Metadata');
 
+    expect(screen.getByText('File Path').nextElementSibling).toHaveTextContent(mockBook.file_path);
     expect(screen.getByText('2.0 GB')).toBeInTheDocument();
     expect(screen.getByText('2h 5m')).toBeInTheDocument();
     expect(screen.getByText('1h 1m')).toBeInTheDocument();

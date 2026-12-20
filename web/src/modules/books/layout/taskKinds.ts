@@ -42,8 +42,6 @@ export interface BooksKindLabel {
 }
 
 export const BOOKS_KIND_LABELS: readonly BooksKindLabel[] = [
-  { defId: 'itunes.import', kind: 'books.itunes.import', label: 'iTunes Import' },
-  { defId: 'itunes.sync', kind: 'books.retired.itunes.sync', label: 'iTunes Sync', history: true },
   {
     defId: 'library.scan',
     kind: 'books.library.scan',

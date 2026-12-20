@@ -107,7 +107,6 @@ export function scopeColumnSorts(
 export const COLUMN_CATEGORIES = [
   'Basic',
   'Media',
-  'iTunes',
   'Lifecycle',
   'Fingerprinting',
   'IDs',
@@ -484,11 +483,10 @@ export const ALL_COLUMNS: ColumnDefinition[] = [
     defaultVisible: false,
   },
 
-  // ---- iTunes ----
   {
     id: 'cover_path',
     label: 'Cover Path',
-    category: 'iTunes',
+    category: 'Media',
     accessor: (b) => b.cover_path,
     sortKey: 'cover_path',
     searchKey: 'cover_path',
@@ -500,7 +498,7 @@ export const ALL_COLUMNS: ColumnDefinition[] = [
   {
     id: 'narrators_json',
     label: 'Narrators (JSON)',
-    category: 'iTunes',
+    category: 'Media',
     accessor: (b) => b.narrators_json,
     sortKey: 'narrators_json',
     searchKey: 'narrators_json',

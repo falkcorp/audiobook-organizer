@@ -621,9 +621,9 @@ describe('dual path display (Task 7)', () => {
       ctx,
     });
 
-    // The stored line: still blue, still "iTunes:"-prefixed -- untouched by
+    // The stored line: still blue, still "Stored path:"-prefixed -- untouched by
     // Task 7.
-    expect(await screen.findByText(/iTunes: W:\\itunes\\Old Location/)).toBeInTheDocument();
+    expect(await screen.findByText(/Stored path: W:\\itunes\\Old Location/)).toBeInTheDocument();
     // The derived line: plain, unprefixed, a transform of file_path via the
     // configured alias. Neither line is the other.
     expect(screen.getByText(/^W:\\Author\\Title\\x\.m4b$/)).toBeInTheDocument();

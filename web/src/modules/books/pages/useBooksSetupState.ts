@@ -13,7 +13,7 @@ import { SIGN_IN_REQUIRED_MESSAGE } from '../../../utils/signInRequired';
 import { setInstanceSecret } from '../../../services/coreIntegrations';
 
 /**
- * All of the first-run wizard's books state: the library path, the OpenAI key, the iTunes library,
+ * All of the first-run wizard's books state: the library path, the OpenAI key,
  * the import folders, and the save that applies them. The steps read it through the context the
  * provider offers, so it survives moving between steps.
  */
@@ -35,23 +35,6 @@ export function useBooksSetupState({
   const [importFolderSelection, setImportFolderSelection] = useState('');
   const [showImportBrowser, setShowImportBrowser] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [iTunesPath, setITunesPath] = useState('');
-  const [iTunesPathSelection, setITunesPathSelection] = useState('');
-  const [showITunesBrowser, setShowITunesBrowser] = useState(false);
-  const [iTunesValidating, setITunesValidating] = useState(false);
-  const [iTunesValidation, setITunesValidation] = useState<{
-    valid: boolean;
-    audiobook_count?: number;
-    files_found?: number;
-    error?: string;
-  } | null>(null);
-  const [iTunesEnabled, setITunesEnabled] = useState(false);
-  const [iTunesImportMode, setITunesImportMode] = useState<'import' | 'organize'>('import');
-  const [pathMappings, setPathMappings] = useState<api.PathMapping[]>([]);
-  const [mappingTests, setMappingTests] = useState<
-    Record<number, api.ITunesTestMappingResponse | null>
-  >({});
-  const [testingMapping, setTestingMapping] = useState<number | null>(null);
   // 'skip' is what the Tools step's Skip button sets: nothing is installed. 'custom' shows the tools
   // panel, which installs one tool at a time itself.
   const [toolInstallChoice, setToolInstallChoice] = useState<'recommended' | 'custom' | 'skip'>(
@@ -141,48 +124,8 @@ export function useBooksSetupState({
     setImportFolders(importFolders.filter((_, i) => i !== index));
   };
 
-  const handleOpenITunesBrowser = () => {
-    setITunesPathSelection(iTunesPath || homePath || '/');
-    setShowITunesBrowser(true);
-  };
-
-  const handleConfirmITunesPath = async () => {
-    const trimmed = (iTunesPathSelection || '').trim();
-    if (!trimmed) return;
-    setITunesPath(trimmed);
-    setShowITunesBrowser(false);
-
-    // Validate the iTunes library
-    setITunesValidating(true);
-    setITunesValidation(null);
-    try {
-      const activeMappings = pathMappings.filter((m) => m.from && m.to);
-      const result = await api.validateITunesLibrary({
-        library_path: trimmed,
-        path_mappings: activeMappings.length > 0 ? activeMappings : undefined,
-      });
-      setITunesValidation({
-        valid: true,
-        audiobook_count: result.audiobook_count || result.audiobook_tracks,
-        files_found: result.files_found,
-      });
-      // Auto-populate path mappings from detected prefixes
-      if (result.path_prefixes?.length && pathMappings.length === 0) {
-        setPathMappings(result.path_prefixes.map((p) => ({ from: p, to: '' })));
-      }
-      setITunesEnabled(true);
-    } catch (error) {
-      setITunesValidation({
-        valid: false,
-        error: error instanceof Error ? error.message : 'Validation failed',
-      });
-    } finally {
-      setITunesValidating(false);
-    }
-  };
-
   // Saves the whole setup. Throws when the setup itself was not saved; the optional parts
-  // (the OpenAI key, import folders, the iTunes import) report through toasts instead.
+  // (the OpenAI key and import folders) report through toasts instead.
   const apply = async () => {
     // Step 1: the OpenAI key. Since the F7-09 flip it is the ai/openai
     // integration instance's api_key, written with the instance PUT; PUT
@@ -235,40 +178,6 @@ export function useBooksSetupState({
         `${SIGN_IN_REQUIRED_MESSAGE}. Import folders can be added from Settings once sign-in is on.`,
         'warning'
       );
-    }
-
-    // Step 3: Trigger iTunes import if configured
-    if (iTunesEnabled && iTunesPath) {
-      // Persist iTunes settings so the Settings page can see them
-      const activeMappings = pathMappings.filter((m) => m.from && m.to);
-      try {
-        localStorage.setItem(
-          STORAGE_KEYS.ITUNES_IMPORT_SETTINGS,
-          JSON.stringify({
-            libraryPath: iTunesPath,
-            importMode: iTunesImportMode,
-            preserveLocation: iTunesImportMode === 'import',
-            importPlaylists: true,
-            skipDuplicates: true,
-            pathMappings: activeMappings,
-          })
-        );
-      } catch {
-        // ignore localStorage errors
-      }
-
-      try {
-        await api.importITunesLibrary({
-          library_path: iTunesPath,
-          import_mode: iTunesImportMode,
-          preserve_location: iTunesImportMode === 'import',
-          import_playlists: true,
-          skip_duplicates: true,
-          path_mappings: activeMappings,
-        });
-      } catch (error) {
-        console.error('Failed to start iTunes import:', error);
-      }
     }
 
     // Mark wizard as completed (store in localStorage for now)
@@ -330,25 +239,6 @@ export function useBooksSetupState({
     showImportBrowser,
     setShowImportBrowser,
     saving,
-    iTunesPath,
-    setITunesPath,
-    iTunesPathSelection,
-    setITunesPathSelection,
-    showITunesBrowser,
-    setShowITunesBrowser,
-    iTunesValidating,
-    setITunesValidating,
-    iTunesValidation,
-    setITunesValidation,
-    setITunesEnabled,
-    iTunesImportMode,
-    setITunesImportMode,
-    pathMappings,
-    setPathMappings,
-    mappingTests,
-    setMappingTests,
-    testingMapping,
-    setTestingMapping,
     toolInstallChoice,
     setToolInstallChoice,
     signInGate,
@@ -360,8 +250,6 @@ export function useBooksSetupState({
     handleImportFolderSelect,
     handleConfirmImportFolder,
     handleRemoveImportFolder,
-    handleOpenITunesBrowser,
-    handleConfirmITunesPath,
     complete,
     finish,
     canProceed,

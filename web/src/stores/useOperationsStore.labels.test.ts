@@ -49,7 +49,6 @@ describe('useOperationsStore toast labels', () => {
 
   it('labels the legacy short type codes callers pass', () => {
     expect(started('scan')).toBe('Library Scan started');
-    expect(started('itunes_import')).toBe('iTunes Import started');
     expect(started('ol_dump_import')).toBe('OpenLibrary Dump Import started');
     expect(starting('metadata_candidate_fetch')).toBe('Metadata Fetch (Batch) starting…');
   });
@@ -70,7 +69,7 @@ describe('useOperationsStore toast labels', () => {
   it('keeps no label table of its own', () => {
     const source = readFileSync(resolve(import.meta.dirname, 'useOperationsStore.ts'), 'utf8');
     // Any of the strings the private table held would mean a second copy is back.
-    for (const label of ['Library Scan', 'iTunes Import', 'Metadata Fetch', 'Dedup Scan']) {
+    for (const label of ['Library Scan', 'OpenLibrary Dump Import', 'Metadata Fetch', 'Dedup Scan']) {
       expect(source, label).not.toContain(label);
     }
   });

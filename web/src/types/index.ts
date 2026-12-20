@@ -258,7 +258,6 @@ export interface BookFile {
   file_path: string;
   original_filename?: string;
   itunes_path?: string;
-  itunes_persistent_id?: string;
   track_number?: number;
   track_count?: number;
   disc_number?: number;

@@ -567,7 +567,6 @@ export const DIAGNOSTICS_SECTIONS_OF_CATEGORY: Readonly<Record<string, readonly 
     'books.system',
     'books.library',
     'books.versions',
-    'books.itunes',
   ],
   metadata: [
     'core.system',

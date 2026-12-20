@@ -15,7 +15,6 @@ export interface UserPlaylist {
   sort_json?: string;
   limit?: number;
   materialized_book_ids?: string[];
-  itunes_persistent_id?: string;
   created_at: string;
   updated_at: string;
   created_by_user_id?: string;

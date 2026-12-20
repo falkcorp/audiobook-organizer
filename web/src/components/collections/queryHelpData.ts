@@ -18,9 +18,8 @@ export interface QueryFieldHelp {
  * and so a renamed index field fails QueryHelp.test.tsx (which reads the Go
  * sources) instead of the help quietly describing a field that no longer exists.
  *
- * rating, itunes_last_played and itunes_play_count are NOT here on purpose:
- * they are sort fields only (internal/playlist/evaluator.go) and a query on one
- * would match nothing. They live in SORT_FIELDS.
+ * Rating is omitted here because it is only available for sorting.
+ * See SORT_FIELDS and internal/playlist/evaluator.go.
  */
 export const QUERY_FIELD_HELP: readonly QueryFieldHelp[] = [
   {
@@ -118,8 +117,6 @@ export const SORT_FIELDS: readonly SortField[] = [
   { value: 'rating', label: 'Rating (sort only)', sortOnly: true },
   { value: 'date_added', label: 'Date added', sortOnly: false },
   { value: 'date_modified', label: 'Date modified', sortOnly: false },
-  { value: 'itunes_last_played', label: 'iTunes last played (sort only)', sortOnly: true },
-  { value: 'itunes_play_count', label: 'iTunes play count (sort only)', sortOnly: true },
 ];
 
 export type SortDirection = 'asc' | 'desc';

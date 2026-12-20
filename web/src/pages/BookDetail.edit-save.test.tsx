@@ -15,9 +15,6 @@ vi.mock('../services/api', async () => ({
   updateBook: vi.fn(),
   getBookVersions: vi.fn().mockResolvedValue([]),
   getBookSegments: vi.fn().mockResolvedValue([]),
-  getBookExternalIDs: vi
-    .fn()
-    .mockResolvedValue({ itunes_linked: false, total: 0, external_ids: [] }),
   getAudiobookFieldStates: vi.fn().mockResolvedValue({}),
   getBookTags: vi.fn().mockResolvedValue({ tags: {} }),
 }));

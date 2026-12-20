@@ -697,7 +697,7 @@ export const LibraryDialogs = ({
         {bulkSaveAllEstimate !== null ? (
           <Alert severity="info" sx={{ mb: 2 }}>
             {bulkSaveAllEstimate} book{bulkSaveAllEstimate === 1 ? '' : 's'} will be processed.
-            Books in protected paths (iTunes) will be skipped.
+            Books in protected paths will be skipped.
           </Alert>
         ) : (
           <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}>

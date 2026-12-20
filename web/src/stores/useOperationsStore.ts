@@ -14,15 +14,15 @@ export interface ActiveOperation {
    *  "maintenance.purge-deleted". Use this for equality checks like
    *  `op.def_id === 'scan'`. Kept separate from the legacy `type`
    *  field so existing call sites that match on the old short name
-   *  ('scan', 'itunes_import', 'ol_dump_import') keep working. */
+   *  ('scan', 'ol_dump_import') keep working. */
   def_id?: string;
-  /** Plugin namespace, e.g. "scheduler", "maintenance", "itunes". */
+  /** Plugin namespace, e.g. "scheduler", "maintenance". */
   plugin?: string;
-  /** Legacy short type code (e.g. 'scan', 'itunes_import'). Old call
+  /** Legacy short type code (e.g. 'scan', 'ol_dump_import'). Old call
    *  sites filter on this; keep as-is. For NEW filters prefer def_id. */
   type: string;
   /** Human-readable label for UI display ("Purge soft-deleted books",
-   *  "iTunes Path Repair", etc.). Sourced from the OperationDef
+   *  "Organize", etc.). Sourced from the OperationDef
    *  DisplayName on the backend. Use this in render code instead of
    *  type. */
   displayName?: string;
@@ -81,7 +81,7 @@ interface OperationsState {
   /** groupedOperations is activeOperations with runs of consecutive same-kind
    *  operations folded under synthetic parent rows — see operationGrouping.ts.
    *  It is a SEPARATE array on purpose: Library.tsx, OpenLibraryDumps,
-   *  ITunesImport and OperationActivityPanel all look ops up by id in
+   *  and OperationActivityPanel all look ops up by id in
    *  activeOperations, and a synthetic row (whose id names no server record)
    *  has no business in their results. Read this from anything that RENDERS a
    *  list of operations; read activeOperations from anything that resolves one. */

@@ -180,7 +180,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 19 | [x] Clone iTunes-only books into the library on prod, then a disk census | Claude | [remove-itunes/TASK-01](remove-itunes/TASK-01-clone-itunes-only-books.md) | 49 cloned 2026-12-19; census left ~1,136 books for 19g |
 | 19g | [x] Extend the clone op to the ~1,136 iTunes-only books it skips (any state, no group, existing destination) | Opus | [remove-itunes/TASK-01b](remove-itunes/TASK-01b-clone-remaining-itunes-only-books.md) | Prod applied 2026-12-20: 801 cloned; census 0 at-risk except 10 `owner_manual_only` groups (owner's call; see TASK-01) |
 | 19a | Remove the iTunes features in Go (kinds, routes, importer, ITL code) | Opus | [remove-itunes/TASK-02a](remove-itunes/TASK-02a-retire-itunes-kinds-and-routes.md) | No deps; beside 19b |
-| 19b | Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
+| 19b | [x] Remove the iTunes UI | Sonnet | [remove-itunes/TASK-02b](remove-itunes/TASK-02b-remove-itunes-web-ui.md) | No deps; beside 19a |
 | 19c | Retire the `itunes.*` config keys (accepted and ignored, never deleted) | Opus | [remove-itunes/TASK-02c](remove-itunes/TASK-02c-retire-itunes-config.md) | After 19a |
 | 19d | Remove iTunes tools, e2e specs, testdata | Haiku | [remove-itunes/TASK-02d](remove-itunes/TASK-02d-remove-itunes-tools-and-tests.md) | After 19a, 19b |
 | 19e | Lift every iTunes guard | Opus | [remove-itunes/TASK-03](remove-itunes/TASK-03-lift-itunes-guards.md) | **Not before 19g is applied on prod and the census shows 0 at-risk books** |

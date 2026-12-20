@@ -1,4 +1,4 @@
-// file: src/services/api.test.ts
+// file: web/src/services/api.test.ts
 // guid: 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -415,8 +415,8 @@ describe('getRegisteredTasks', () => {
               schedule: { enabled: true, every: '1h30m0s', window: 'nightly' },
             },
             {
-              kind: 'books.itunes.sync-check',
-              title: 'iTunes check',
+              kind: 'books.audible.sync-check',
+              title: 'Audible check',
               config_key: 'k2',
               schedule: { enabled: false, daily_at: '03:00' },
               locked_by: 'env ABO_X',
@@ -429,7 +429,7 @@ describe('getRegisteredTasks', () => {
           runs: [
             coreRun('a', 'completed', { finished: '2026-12-05T01:00:00Z' }),
             coreRun('b', 'completed', { finished: '2026-12-06T01:00:00Z' }),
-            coreRun('c', 'running', { kind: 'books.itunes.sync-check' }),
+            coreRun('c', 'running', { kind: 'books.audible.sync-check' }),
           ],
         });
       return coreJsonResponse({}, 404);
@@ -451,8 +451,8 @@ describe('getRegisteredTasks', () => {
         locked_by: undefined,
       },
       {
-        name: 'books.itunes.sync-check',
-        description: 'iTunes check',
+        name: 'books.audible.sync-check',
+        description: 'Audible check',
         category: 'sync',
         enabled: false,
         interval_minutes: 0,

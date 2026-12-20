@@ -147,7 +147,6 @@ export const sanitizeSettingsImportWithReport = (
     'embedding',
     'dedup',
     'metadata_scoring',
-    'itunes',
     'maintenance',
     'scheduled',
     'auto_update',
@@ -235,7 +234,6 @@ export const sanitizeSettingsImportWithReport = (
       case 'embedding':
       case 'dedup':
       case 'metadata_scoring':
-      case 'itunes':
       case 'maintenance':
       case 'scheduled':
       case 'auto_update':

@@ -79,7 +79,7 @@ describe('kindForDef against kindrename', () => {
     expect(defIdForRun('books.library.scan-full')).toBe('library.scan');
     expect(defIdForRun('books.repairs.x', 'preview')).toBe('repairs.plan');
     expect(defIdForRun('books.repairs.x', 'live')).toBe('repairs.apply');
-    expect(defIdForRun('books.retired.itunes.sync')).toBe('itunes.sync');
+    expect(defIdForRun('books.retired.maintenance.batch-poller')).toBe('maintenance.batch-poller');
   });
 });
 

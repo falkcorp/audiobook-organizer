@@ -38,7 +38,6 @@ vi.mock('../services/api', async () => {
     ...actual,
     getBook: vi.fn(),
     getBookVersions: vi.fn(),
-    getBookExternalIDs: vi.fn(),
     getBookSegments: vi.fn(),
     getBookTags: vi.fn(),
     getBookFiles: vi.fn(),
@@ -116,11 +115,6 @@ describe('BookDetail deep links', () => {
     vi.clearAllMocks();
     vi.mocked(api.getBook).mockResolvedValue(mockBook);
     vi.mocked(api.getBookVersions).mockResolvedValue([mockBook]);
-    vi.mocked(api.getBookExternalIDs).mockResolvedValue({
-      itunes_linked: false,
-      total: 0,
-      external_ids: [],
-    });
     vi.mocked(api.getBookSegments).mockResolvedValue([]);
     vi.mocked(api.getBookTags).mockResolvedValue({ tags: {} });
     vi.mocked(api.getBookFiles).mockImplementation(async (_id, options) => {

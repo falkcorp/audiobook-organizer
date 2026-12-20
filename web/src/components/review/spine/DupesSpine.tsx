@@ -147,54 +147,21 @@ const SX_EVIDENCE = { mt: 2 } as const;
 
 const stopPropagation = (e: MouseEvent) => e.stopPropagation();
 
-/**
- * Whether a book is an iTunes copy, for the read-only chip.
- *
- * The server decides: the candidate list computes `is_itunes` for each side with
- * itunesguard.OwnershipWhy, which also sees the per-file rows and external ids
- * the candidate payload does not carry. The check below runs only when that
- * field is ABSENT (a payload from a server that predates it, a page whose flag
- * pass ran out of time on a slow mount, or a book that did
- * not come through include_books) and mirrors the book-level part of that
- * predicate: a book under books/itunes/**, or carrying a book iTunes persistent
- * id or iTunes path. A book that is an iTunes copy only through its file rows
- * or external ids shows no chip on that path. The chip is a label for the
- * reviewer and decides nothing.
- */
-export function isITunesBook(book: Book | null | undefined): boolean {
-  if (!book) return false;
-  if (typeof book.is_itunes === 'boolean') return book.is_itunes;
-  if (book.itunes_persistent_id || book.itunes_path) return true;
-  return /(^|[\\/])books[\\/]itunes([\\/]|$)/i.test(book.file_path ?? '');
-}
-
 function SideChips({ book }: { book: Book | null | undefined }) {
   const coverage = book?.book_sig_coverage_pct;
+  if (coverage == null || coverage >= 100) return null;
   return (
-    <>
-      {isITunesBook(book) && (
-        <Chip
-          label="iTunes"
-          size="small"
-          variant="outlined"
-          title="This book came from iTunes (persistent ID, iTunes path or ID, or a file in an iTunes folder)."
-          data-testid="itunes-chip"
-        />
-      )}
-      {coverage != null && coverage < 100 && (
-        <Tooltip
-          title={`Book signature was synthesized from partial audio (${coverage}% real, rest is silence-padded). Similarity matches against this book may be less reliable than full-coverage matches.`}
-        >
-          <Chip
-            label={`partial fp ${coverage}%`}
-            size="small"
-            color="warning"
-            variant="outlined"
-            data-testid="partial-fp-chip"
-          />
-        </Tooltip>
-      )}
-    </>
+    <Tooltip
+      title={`Book signature was synthesized from partial audio (${coverage}% real, rest is silence-padded). Similarity matches against this book may be less reliable than full-coverage matches.`}
+    >
+      <Chip
+        label={`partial fp ${coverage}%`}
+        size="small"
+        color="warning"
+        variant="outlined"
+        data-testid="partial-fp-chip"
+      />
+    </Tooltip>
   );
 }
 

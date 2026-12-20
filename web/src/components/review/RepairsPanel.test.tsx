@@ -49,7 +49,7 @@ function row(id: string, extra: Partial<RepairRow> = {}): RepairRow {
 
 const APPLICABLE = [row('g1'), row('g2', { risk: 'review' })];
 const SKIPPED = [
-  row('g3', { skipped: 'skipped_itunes', skip_reason: 'Lives in the iTunes library' }),
+  row('g3', { skipped: 'skipped_needs_manual', skip_reason: 'Requires manual review' }),
   row('g4', { skipped: 'skipped_fragment', skip_reason: 'chapter file — use "Merge chapter files into their book": 3 books share the folder' }),
 ];
 
@@ -379,7 +379,7 @@ describe('RepairsPanel', () => {
     await screen.findByTestId('repairs-row-g1');
     await user.click(screen.getByTestId('repairs-tab-skipped'));
     const skipped = await screen.findByTestId('repairs-row-g3');
-    expect(within(skipped).getByText('Lives in the iTunes library')).toBeInTheDocument();
+    expect(within(skipped).getByText('Requires manual review')).toBeInTheDocument();
     expect(within(skipped).queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByTestId('repairs-apply-selected')).not.toBeInTheDocument();
   });
@@ -636,8 +636,8 @@ describe('RepairsPanel — classified rows', () => {
 });
 
 describe('RepairsPanel — skip kinds under a selected class', () => {
-  const S_MOVED = row('s-moved', { class: 'moved', skipped: 'skipped_itunes', skip_reason: 'iTunes' });
-  const S_COPY = row('s-copy', { class: 'copy', skipped: 'skipped_itunes', skip_reason: 'iTunes' });
+  const S_MOVED = row('s-moved', { class: 'moved', skipped: 'skipped_needs_manual', skip_reason: 'Manual review' });
+  const S_COPY = row('s-copy', { class: 'copy', skipped: 'skipped_needs_manual', skip_reason: 'Manual review' });
   const A_MOVED = row('a-moved', { class: 'moved' });
 
   beforeEach(() => {
@@ -670,7 +670,7 @@ describe('RepairsPanel — skip kinds under a selected class', () => {
           limit: q.limit,
           total: rows.length,
           applicable: applicableRows.length,
-          skipped_by_kind: { skipped_itunes: 2 },
+          skipped_by_kind: { skipped_needs_manual: 2 },
           by_class: { moved: 2, copy: 1 },
           by_class_in_filter: byClass,
           ...(q.rowClass
@@ -715,13 +715,13 @@ describe('RepairsPanel — skip kinds under a selected class', () => {
     renderPanel();
     await user.click(await screen.findByTestId('repairs-tab-skipped'));
     await screen.findByTestId('repairs-row-s-copy');
-    expect(screen.getByTestId('repairs-skip-kind-skipped_itunes')).toHaveTextContent('(2)');
+    expect(screen.getByTestId('repairs-skip-kind-skipped_needs_manual')).toHaveTextContent('(2)');
     expect(screen.getByTestId('repairs-skip-kind-all')).toHaveTextContent('All skipped (2)');
 
     await user.click(screen.getByTestId('repairs-class-moved'));
     await vi.waitFor(() => expect(screen.queryByTestId('repairs-row-s-copy')).not.toBeInTheDocument());
-    const chip = screen.getByTestId('repairs-skip-kind-skipped_itunes');
-    expect(chip).toHaveTextContent('iTunes library (hands-off) (1)');
+    const chip = screen.getByTestId('repairs-skip-kind-skipped_needs_manual');
+    expect(chip).toHaveTextContent('Needs manual (1)');
     expect(screen.getByTestId('repairs-skip-kind-all')).toHaveTextContent('All skipped (1)');
 
     // The chip opens exactly the one row it counts.
@@ -729,7 +729,7 @@ describe('RepairsPanel — skip kinds under a selected class', () => {
     expect(api.getRepairPlanRows).toHaveBeenLastCalledWith(
       'vg-primary',
       'plan-1',
-      expect.objectContaining({ filter: 'skipped:skipped_itunes', rowClass: 'moved' }),
+      expect.objectContaining({ filter: 'skipped:skipped_needs_manual', rowClass: 'moved' }),
       expect.anything()
     );
     await screen.findByTestId('repairs-row-s-moved');
@@ -827,14 +827,14 @@ describe('RepairsPanel — apply all under a selected class', () => {
 describe('RepairsPanel — owner rows', () => {
   const OWNER = row('own', {
     title: 'Many Parts',
-    skipped: 'skipped_itunes',
-    skip_reason: 'iTunes tracks this library copy',
+    skipped: 'skipped_needs_manual',
+    skip_reason: 'Manual review required',
     owner_applicable: true,
     owner_apply_reason: 'byte-identical to the parent file (content hash); only database rows change',
     owner_writes: ['book-own'],
     evidence: ['content sha256 abc123 = parent'],
   });
-  const PLAIN = row('man', { skipped: 'skipped_itunes', skip_reason: 'iTunes book' });
+  const PLAIN = row('man', { skipped: 'skipped_needs_manual', skip_reason: 'Manual review' });
 
   beforeEach(() => {
     vi.mocked(api.getRepairPlanRows).mockImplementation(
@@ -855,7 +855,7 @@ describe('RepairsPanel — owner rows', () => {
           total: all.length,
           applicable: APPLICABLE.length,
           owner_applicable: 1,
-          skipped_by_kind: { skipped_itunes: 2 },
+          skipped_by_kind: { skipped_needs_manual: 2 },
           rows: all.slice(q.offset, q.offset + q.limit),
         });
       }
@@ -1097,7 +1097,6 @@ describe('SKIP_KIND_LABEL', () => {
       'skipped_ambiguous_author',
       'skipped_user_locked',
       'skipped_relink_series_first',
-      'skipped_itunes',
       'skipped_owner_manual',
     ]) {
       expect(SKIP_KIND_LABEL[kind], kind).toBeTruthy();
@@ -1516,7 +1515,8 @@ describe('RepairsPanel — cluster rows', () => {
     const skipped = await screen.findByTestId('repairs-row-split:b');
     expect(within(skipped).getByText('iTunes')).toBeInTheDocument();
     expect(within(skipped).queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByTestId('repairs-skip-kind-skipped_itunes')).toHaveTextContent('iTunes library (hands-off) (1)');
+    expect(screen.queryByTestId('repairs-skip-kind-skipped_itunes')).not.toBeInTheDocument();
+    expect(screen.getByTestId('repairs-skip-kind-all')).toHaveTextContent('All skipped (1)');
   });
 });
 

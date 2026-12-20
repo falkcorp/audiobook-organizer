@@ -25,8 +25,6 @@ export interface BookDetailHeaderProps {
   book: Book;
   bookFiles: BookFile[];
   segments: BookSegment[];
-  itunesLinked: boolean;
-  itunesPidCount: number;
   /**
    * Every book in this book's version group, as passed to
    * BookDetailVersionGroup below. Used only for the count on the "Version
@@ -36,18 +34,14 @@ export interface BookDetailHeaderProps {
   versions: Book[];
   activeTab: 'info' | 'files' | 'history';
   onBack: () => void;
-  onSetActiveTab: (tab: 'info' | 'files') => void;
 }
 
 export const BookDetailHeader = ({
   book,
   bookFiles,
   segments,
-  itunesLinked,
-  itunesPidCount,
   versions,
   onBack,
-  onSetActiveTab,
 }: BookDetailHeaderProps) => {
   // Match BookDetailVersionGroup's own fallback exactly: it renders
   // `versions.length > 0 ? versions : [book]`, so an empty array still shows
@@ -216,16 +210,6 @@ export const BookDetailHeader = ({
                     />
                   );
                 })()}
-              {itunesLinked && (
-                <Chip
-                  label={`iTunes Linked (${itunesPidCount} PID${itunesPidCount !== 1 ? 's' : ''})`}
-                  color="info"
-                  variant="outlined"
-                  size="small"
-                  clickable
-                  onClick={() => onSetActiveTab('files')}
-                />
-              )}
             </Stack>
           </Stack>
         </Stack>

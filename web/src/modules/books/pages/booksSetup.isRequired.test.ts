@@ -2,7 +2,7 @@
 // guid: 98fdad54-30bf-4015-ad48-a6973b6af7bf
 
 // F9-04 slice 5: books' setup is required exactly when !config.root_dir && !config.setup_complete
-// (a blank root directory counts as unset), and it names the five steps the wizard always had.
+// (a blank root directory counts as unset), and it names the four wizard steps.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../../services/api';
@@ -38,12 +38,11 @@ describe('booksSetup.isRequired', () => {
     await expect(booksSetup.isRequired()).rejects.toThrow('offline');
   });
 
-  it('lists the five steps in the wizard order', () => {
+  it('lists the four steps in the wizard order', () => {
     expect(booksSetup.steps.map((s) => [s.id, s.title])).toEqual([
       ['library-path', 'Library Path'],
       ['tools', 'Tools'],
       ['ai', 'AI Setup (Optional)'],
-      ['itunes', 'iTunes Library'],
       ['import-folders', 'Import Folders'],
     ]);
   });

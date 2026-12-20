@@ -462,7 +462,6 @@ export const SKIP_KIND_LABEL: Record<string, string> = {
   skipped_user_locked: 'User-locked title or author',
   skipped_repair_locked: 'Locked by an earlier repair',
   skipped_provider_title: 'Title from a metadata provider',
-  skipped_itunes: 'iTunes library (hands-off)',
   skipped_owner_manual: 'Doctor Who / Big Finish / Torchwood (manual)',
   skipped_guard_unreadable: 'Could not read for the guard',
   skipped_co_owner: 'Another book owns the same file',
@@ -620,9 +619,12 @@ function FlagChips({ repairs }: RepairsPanelProps) {
 function SkipKindChips({ repairs }: RepairsPanelProps) {
   const counts =
     (repairs.rowClass ? repairs.page?.skipped_by_kind_in_class : repairs.page?.skipped_by_kind) ?? {};
-  const kinds = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
-  if (kinds.length === 0) return null;
+  // Older servers still count protected rows. Keep them accessible under All skipped.
   const total = sumCounts(counts);
+  if (!total) return null;
+  const kinds = Object.keys(counts)
+    .filter((kind) => kind !== 'skipped_itunes')
+    .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
   return (
     <Stack
       direction="row"

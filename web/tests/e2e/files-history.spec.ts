@@ -1,4 +1,4 @@
-// file: tests/e2e/files-history.spec.ts
+// file: web/tests/e2e/files-history.spec.ts
 // guid: bd99e21f-38d1-4976-8ac2-43060c5fc17a
 
 import { expect, test } from '@playwright/test';
@@ -223,14 +223,6 @@ const setupRoutes = async (page: import('@playwright/test').Page) => {
           return Promise.resolve(jsonResponse({ files: [], count: 0 }));
         }
 
-        // External IDs. api.getBookExternalIDs reads the TOP-LEVEL body (no
-        // envelope) and destructures `external_ids` — not `ids`.
-        if (url.includes('/external-ids')) {
-          return Promise.resolve(
-            jsonResponse({ itunes_linked: false, total: 0, external_ids: [] })
-          );
-        }
-
         // Book detail
         if (
           url.includes(`/api/v1/audiobooks/${injectedBookId}`) &&
@@ -238,8 +230,7 @@ const setupRoutes = async (page: import('@playwright/test').Page) => {
           !url.includes('/versions') &&
           !url.includes('/changelog') &&
           !url.includes('/segments') &&
-          !url.includes('/files') &&
-          !url.includes('/external-ids')
+          !url.includes('/files')
         ) {
           return Promise.resolve(jsonResponse(bookData));
         }

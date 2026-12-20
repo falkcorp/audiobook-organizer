@@ -1643,7 +1643,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       bookOps.track({ operationId: started.id, kind: 'combine', bookIds: [keepId, ...mergeIds] });
     } catch (error) {
       // Refused before it was queued (400, 404, or 409 for a trashed or
-      // iTunes-protected book): the reason is in the message, and the dialog
+      // protected book): the reason is in the message, and the dialog
       // stays open so the selection can be fixed.
       console.error('Failed to combine books:', error);
       toast(describeCombineFailure(error).message, 'error');

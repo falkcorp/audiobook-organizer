@@ -11,7 +11,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ToastProvider } from '@mediacore/shell/testing';
+import { setTestShellAppId, ToastProvider } from '@mediacore/shell/testing';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { OperationsIndicator } from './OperationsIndicator';
@@ -35,7 +35,7 @@ function batch(id: string, status: string, message: string, parent: string | nul
     type: 'scan-process',
     displayName: 'Process pending scan folders',
     status,
-    progress: 10,
+    progress: status === 'completed' ? 200 : 10,
     total: 200,
     message,
     parent_id: parent,
@@ -44,6 +44,7 @@ function batch(id: string, status: string, message: string, parent: string | nul
 
 describe('OperationsIndicator continuation runs', () => {
   beforeEach(() => {
+    setTestShellAppId();
     localStorage.clear();
   });
 
@@ -68,6 +69,9 @@ describe('OperationsIndicator continuation runs', () => {
     );
     await userEvent.click(screen.getByRole('button'));
 
-    expect(screen.getByText('Processed 10 of 200 folders')).toBeInTheDocument();
+    // The bell shows the scan's numeric progress. Only imports get message details.
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '5');
+    expect(screen.getByText('Process pending scan folders')).toBeInTheDocument();
+    expect(screen.getByText('10 / 200 (5%)')).toBeInTheDocument();
   });
 });

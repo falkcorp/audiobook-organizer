@@ -11,7 +11,6 @@ import { STORAGE_KEYS } from '../../lib/storageKeys';
 import { BOOKS_STORAGE_KEYS } from './storageKeys';
 
 const BASE_LITERALS: Record<string, string> = {
-  ITUNES_IMPORT_SETTINGS: 'itunes_import_settings',
   LIBRARY_PAGE: 'library_page',
   LIBRARY_ITEMS_PER_PAGE: 'library_items_per_page',
   LIBRARY_RECENT_SEARCHES: 'library_recent_searches',

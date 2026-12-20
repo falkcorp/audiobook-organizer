@@ -306,7 +306,6 @@ export const UNREGISTERED_LABELLED_DEFS: readonly string[] = ['activity.sql-migr
 export const LEGACY_TYPE_DEFS: Readonly<Record<string, string>> = {
   scan: 'library.scan',
   organize: 'library.organize',
-  itunes_import: 'itunes.import',
   ol_dump_import: 'openlibrary.import',
   metadata_candidate_fetch: 'metadata.candidate-fetch',
   export: 'diagnostics.export',
