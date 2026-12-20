@@ -2,7 +2,6 @@
   "name": "@mediacore/api-client",
   "version": "0.2.0",
   "description": "The mediacore fetch runtime and the client generated from core's OpenAPI document",
-  "private": true,
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -33,5 +32,14 @@
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/falkcorp/audiobook-organizer.git",
+    "directory": "core/web/packages/api-client"
   }
 }
