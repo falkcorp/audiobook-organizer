@@ -121,6 +121,13 @@ type Handler struct {
 	// bulkApplyMax reads the configured bulk-apply cap at request time, so a
 	// config change takes effect without re-wiring. Nil means applycap's default.
 	bulkApplyMax func() int
+
+	// startMergeJob, when set, moves every merge endpoint into a MergeJobKind
+	// run (merge_job.go); nil merges in the request.
+	startMergeJob MergeJobStarter
+
+	// afterMerge drops the server's caches once a merge run merged anything.
+	afterMerge func(mergedAway []string)
 }
 
 // SetBulkApplyMax injects the bulk-apply cap accessor (BulkApplyMaxItems).
@@ -1353,81 +1360,33 @@ func (h *Handler) BulkLinkDedupCandidates(c *gin.Context) {
 		return
 	}
 
-	type failure struct {
-		CandidateID int64  `json:"candidate_id"`
-		Reason      string `json:"reason"`
+	if p := (MergeJobParams{Scope: MergeScopeBulk, KeepSide: req.keepSide}); h.startMergeJob != nil {
+		p.CandidateIDs = make([]int64, 0, len(candidates))
+		for _, cand := range candidates {
+			p.CandidateIDs = append(p.CandidateIDs, cand.ID)
+		}
+		if h.startMergeRun(c, p) {
+			return
+		}
 	}
-	var failures []failure
-	merged := 0
 
-	// Same-path pairs and manual (human-pinned) candidates are
-	// review-queue-only by owner decision. This endpoint links a whole
-	// filtered set with no per-pair human look (an empty body links every
-	// pending book candidate), so it refuses them, directly and through a
-	// chain of other links (see linkGuard), and reports each refusal as a
-	// failure rather than dropping it silently.
-	guard, gerr := newLinkGuard(es, h.store)
-	if gerr != nil {
-		httputil.InternalError(c, "failed to load the review-queue-only guard for bulk link", gerr)
+	o, err := h.bulkMergeCandidates(candidates, req.keepSide, nil)
+	if err != nil {
+		httputil.InternalError(c, "failed to load the review-queue-only guard for bulk link", err)
 		return
 	}
-	linked := newLinkComponents()
-	// Each merge's survivor, flag and user-state holder, and whether
-	// Audiobookshelf lists it, as the single link endpoint reports them.
-	type bulkMerge struct {
-		CandidateID int64 `json:"candidate_id"`
-		merge.FlagOutcome
+	failures := o.failures
+	if failures == nil {
+		failures = []MergeJobFailure{}
 	}
-	merges := []bulkMerge{}
-
-	for _, cand := range candidates {
-		if why, refused := guard.pairRefusal(cand); refused {
-			failures = append(failures, failure{CandidateID: cand.ID, Reason: why})
-			continue
-		}
-		if why, refused := guard.setRefusal(linked.joined(cand.EntityAID, cand.EntityBID)); refused {
-			failures = append(failures, failure{CandidateID: cand.ID, Reason: why})
-			continue
-		}
-		// The list above is a snapshot; a human may have pinned or decided
-		// this pair since. Re-read it right before the merge.
-		if why, refused := guard.recheck(cand); refused {
-			failures = append(failures, failure{CandidateID: cand.ID, Reason: why})
-			continue
-		}
-		// Snapshot features before the merge absorbs one side (best-effort).
-		labelExample := h.snapshotCandidateExample(&cand)
-		// Journaled (DA-02). This lane merges one candidate PAIR at a time, so
-		// it uses the pairwise wrapper and the undo entry carries the candidate
-		// id. The tag is journal provenance only; this endpoint applies no
-		// survivor tag.
-		// keep_side picks the survivor by side (the Acoustic tab's Keep A /
-		// Keep B over a cross-page selection); empty lets the merge elect it.
-		mergeRes, _, mergeErr := h.dedupEngine.MergeJournaled(cand.ID, cand.EntityAID, cand.EntityBID, keepIDFor(cand, req.keepSide), "dedup:merge-source:bulk-filter")
-		if mergeErr != nil {
-			failures = append(failures, failure{CandidateID: cand.ID, Reason: mergeErr.Error()})
-			slog.Info("dedup bulk merge candidate failed", "cand", cand.ID, "mergeErr", mergeErr)
-			continue
-		}
-		merges = append(merges, bulkMerge{CandidateID: cand.ID, FlagOutcome: mergeRes.FlagOutcome()})
-		linked.union(cand.EntityAID, cand.EntityBID)
-		if err := es.UpdateCandidateStatus(cand.ID, "merged"); err != nil {
-			// The books were merged on the server side, but we couldn't
-			// update the candidate row — log it and count as merged
-			// since the destructive action already happened.
-			slog.Info("dedup bulk merge candidate merged but status update failed", "cand", cand.ID, "err", err)
-		}
-		merged++
-		// Capture the user's bulk merge as a gold true_dup label (best-effort).
-		h.recordHumanLabel(labelExample, labelTrueDup, labelReasonUserMerge)
+	merges := o.merges
+	if merges == nil {
+		merges = []MergeJobMerge{}
 	}
-
-	slog.Info("dedup bulk merge complete merged, failed out of matched", "merged", merged, "failures_count", len(failures), "total", total)
-
 	httputil.RespondWithOK(c, gin.H{
 		"attempted": total,
-		"merged":    merged,
-		"failed":    len(failures),
+		"merged":    o.merged,
+		"failed":    o.refused + o.failed,
 		"failures":  failures,
 		"merges":    merges,
 	})
@@ -2043,64 +2002,21 @@ func (h *Handler) LinkDedupCluster(c *gin.Context) {
 		}
 	}
 
-	// Journaled (DA-02): the caller supplies a raw book-id list, so there is no
-	// candidate row behind it (hence the zero candidate id) and
-	// MergeBooksJournaled records one undo entry per loser. The tag is journal
-	// provenance only; this endpoint applies no survivor tag.
-	mergeResult, _, err := h.dedupEngine.MergeBooksJournaled(0, body.BookIDs, body.PrimaryBookID, "dedup:merge-source:cluster")
+	if h.startMergeRun(c, MergeJobParams{Scope: MergeScopeCluster, BookIDs: body.BookIDs, PrimaryBookID: body.PrimaryBookID}) {
+		return
+	}
+	o, err := h.mergeClusterBooks(body.BookIDs, body.PrimaryBookID)
 	if err != nil {
 		httputil.InternalError(c, "failed to merge books in cluster", err)
 		return
 	}
-
-	// Mark every candidate whose pair is fully contained in the cluster
-	// as merged. Using a set for O(1) membership so a cluster of N books
-	// checks each row's pair in constant time.
-	inCluster := make(map[string]struct{}, len(body.BookIDs))
-	for _, id := range body.BookIDs {
-		inCluster[id] = struct{}{}
-	}
-	candidates, _, listErr := es.ListCandidates(database.CandidateFilter{
-		EntityType: "book",
-		Status:     "pending",
-		Limit:      100000,
-	})
-	updated := 0
-	// The books are already linked by here, so a failure to mark the pairs
-	// is reported, not turned into a 500: the caller must learn that some
-	// pairs will still read pending, and which.
-	failedIDs := []int64{}
-	candidatesErr := ""
-	if listErr != nil {
-		clusterLog.Warn("dedup cluster merge: listing candidates to mark merged failed: %v", listErr)
-		candidatesErr = "could not list the pairs to mark merged"
-	} else {
-		for _, cand := range candidates {
-			_, aIn := inCluster[cand.EntityAID]
-			_, bIn := inCluster[cand.EntityBID]
-			if !aIn || !bIn {
-				continue
-			}
-			if err := h.writeCandidateStatus(es, cand.ID, "merged"); err != nil {
-				clusterLog.Warn("dedup cluster merge: marking pair %d merged failed: %v", cand.ID, err)
-				failedIDs = append(failedIDs, cand.ID)
-				continue
-			}
-			updated++
-		}
-	}
-	clusterLog.Info("dedup cluster merge: linked %d books, marked %d candidate row(s) merged", len(body.BookIDs), updated)
-
 	httputil.RespondWithOK(c, gin.H{
-		"status":             "merged",
-		"merged_books":       len(body.BookIDs),
-		"candidates_updated": updated,
-		// Pairs the books were linked for but whose status could not be
-		// written (they still read pending), and the list-failure message
-		// when none could be looked up. Empty / absent on a clean run.
-		"failed_candidate_ids": failedIDs,
-		"candidates_error":     candidatesErr,
-		"result":               mergeResult,
+		"status":               "merged",
+		"merged_books":         len(body.BookIDs),
+		"candidates_updated":   o.updated,
+		"failed_candidate_ids": o.failedIDs,
+		"candidates_error":     o.candidatesErr,
+		"result":               o.result,
 	})
 }
 
@@ -2411,106 +2327,35 @@ func (h *Handler) LinkDedupCandidate(c *gin.Context) {
 		return
 	}
 
-	// Snapshot the feature example BEFORE the merge: MergeBooks absorbs/deletes one
-	// side, after which the snapshot can no longer load that book. Best-effort.
-	labelExample := h.snapshotCandidateExample(candidate)
-
-	var result any
-	if candidate.EntityType == "book" && h.mergeService != nil {
-		// Refuse rather than merge irreversibly. Merging through
-		// MergeService.MergeBooks writes no journal entry, so there would be
-		// nothing for UnmergeAuto to revert to -- and a merge a human
-		// dispatched by keystroke is precisely the one most likely to be a
-		// mistake. 503 matches how this handler treats every other endpoint
-		// that needs the engine.
-		if h.dedupEngine == nil {
-			httputil.RespondWithServiceUnavailable(c,
-				"dedup engine not available; refusing to merge because the undo journal cannot be written")
-			return
-		}
-		mergeResult, journalKey, mergeErr := h.dedupEngine.MergeJournaled(
-			id, candidate.EntityAID, candidate.EntityBID, keepID, "dedup:merge-survivor:manual")
-		if mergeErr != nil {
-			// MAYDEPLOY-B2: when one of the source books no longer exists (a previous
-			// merge already absorbed it), the candidate is stale rather than the
-			// request being a server error. Treat that as 409 Conflict and mark the
-			// candidate merged so the UI's next refresh drops it.
-			//
-			// Typed match: only the merge service's own "the store has no such
-			// row" is a stale candidate. A store I/O error whose text happens to
-			// mention "not found" used to take this branch and mark a candidate
-			// merged that never was.
-			if _, ok := errors.AsType[*merge.BookNotFoundError](mergeErr); ok {
-				if statusErr := es.UpdateCandidateStatus(id, "merged"); statusErr != nil {
-					slog.Warn("dedup merge already-merged: failed to update candidate status", "candidate_id", id, "err", statusErr)
-				}
-				h.publishDedupMerged(c.Request.Context(), topics.DedupMergedV1{
-					EntityAID:     candidate.EntityAID,
-					EntityBID:     candidate.EntityBID,
-					EntityType:    candidate.EntityType,
-					CandidateID:   id,
-					AlreadyMerged: true,
-				})
-				slog.Info("dedup merge skipped: source book already merged away",
-					"candidate_id", id,
-					"entity_a", candidate.EntityAID,
-					"entity_b", candidate.EntityBID,
-					"err", logger.SanitizeLogValue(fmt.Sprint(mergeErr)),
-				)
-				c.JSON(http.StatusConflict, gin.H{
-					"status":       "already_merged",
-					"candidate_id": id,
-				})
-				return
-			}
-			// A typed refusal of the caller's choice (file-less keep_id, a
-			// soft-deleted participant, a book awaiting its deep scan) is a
-			// 409 carrying the service's reason — the only place the user
-			// learns why their pick lost. The candidate stays pending.
-			if merge.IsRefusal(mergeErr) {
-				slog.Warn("dedup merge refused", "candidate_id", id, "err", logger.SanitizeLogValue(fmt.Sprint(mergeErr)))
-				httputil.RespondWithConflict(c, mergeErr.Error())
-				return
-			}
-			httputil.InternalError(c, "failed to merge books", mergeErr)
-			return
-		}
-		slog.Info("dedup merge journaled", "candidate_id", id, "journal", journalKey,
-			"winner", mergeResult.PrimaryID)
-		result = mergeResult
-
-		// MAYDEPLOY-B3: sweep orphan candidates. Any *other* pending candidate
-		// row that still references the merged-away book(s) is now stale —
-		// clicking Merge on it would 500 ("book not found") absent the
-		// PR #1160 409-hotfix path. Mark them merged proactively so the UI
-		// drops them on the next refresh rather than the user having to
-		// dismiss each by hand.
-		if h.dedupEngine != nil && mergeResult != nil {
-			var mergedAway []string
-			for _, bid := range []string{candidate.EntityAID, candidate.EntityBID} {
-				if bid != "" && bid != mergeResult.PrimaryID {
-					mergedAway = append(mergedAway, bid)
-				}
-			}
-			h.dedupEngine.CleanupCandidatesAfterMerge(mergedAway)
-		}
+	if candidate.EntityType == "book" && h.mergeService != nil && h.dedupEngine == nil {
+		httputil.RespondWithServiceUnavailable(c,
+			"dedup engine not available; refusing to merge because the undo journal cannot be written")
+		return
 	}
-
-	if err := es.UpdateCandidateStatus(id, "merged"); err != nil {
-		httputil.InternalError(c, "failed to update candidate status", err)
+	if h.startMergeRun(c, MergeJobParams{Scope: MergeScopeCandidates, CandidateIDs: []int64{id}, KeepID: keepID}) {
 		return
 	}
 
-	h.publishDedupMerged(c.Request.Context(), topics.DedupMergedV1{
-		EntityAID:   candidate.EntityAID,
-		EntityBID:   candidate.EntityBID,
-		EntityType:  candidate.EntityType,
-		CandidateID: id,
-	})
-
-	// Capture the user's merge as a gold true_dup label (best-effort).
-	h.recordHumanLabel(labelExample, labelTrueDup, labelReasonUserMerge)
-
+	o := h.mergeOneCandidate(c.Request.Context(), candidate, keepID)
+	switch o.status {
+	case "already_merged":
+		c.JSON(http.StatusConflict, gin.H{
+			"status":       "already_merged",
+			"candidate_id": id,
+		})
+		return
+	case "refused":
+		// The only place the user learns why their pick lost. The candidate stays pending.
+		httputil.RespondWithConflict(c, o.err.Error())
+		return
+	case "failed":
+		httputil.InternalError(c, "failed to merge books", o.err)
+		return
+	}
+	var result any
+	if o.result != nil {
+		result = o.result
+	}
 	httputil.RespondWithOK(c, gin.H{"status": "merged", "result": result, "keep_id": keepID})
 }
 

@@ -102,7 +102,9 @@ describe('mergeAllFiltered is refused when the filter cannot be transmitted', ()
       expect(result.current.mergeAllFilteredDisabledReason).toBe(MERGE_ALL_BLOCKED_REASON)
     );
 
-    act(() => result.current.dispatch({ lane: 'dupes', type: 'mergeAllFiltered', expectedTotal: 2 }));
+    act(() =>
+      result.current.dispatch({ lane: 'dupes', type: 'mergeAllFiltered', expectedTotal: 2 })
+    );
 
     expect(api.bulkLinkDedupCandidates).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(MERGE_ALL_BLOCKED_REASON, 'warning');
@@ -117,7 +119,9 @@ describe('mergeAllFiltered is refused when the filter cannot be transmitted', ()
     await waitFor(() => expect(result.current.filters.bothUnmatched).toBe(true));
 
     // Dispatch directly, bypassing any UI disabled state entirely.
-    act(() => result.current.dispatch({ lane: 'dupes', type: 'mergeAllFiltered', expectedTotal: 2 }));
+    act(() =>
+      result.current.dispatch({ lane: 'dupes', type: 'mergeAllFiltered', expectedTotal: 2 })
+    );
     expect(api.bulkLinkDedupCandidates).not.toHaveBeenCalled();
   });
 
@@ -357,7 +361,7 @@ describe('keyboard shortcuts', () => {
         book_b: { id: 'b1', title: 'Rich', asin: 'B00ABC1234' },
       } as Partial<api.DedupCandidate>),
     ]);
-    vi.mocked(api.linkDedupCandidate).mockResolvedValue(undefined);
+    vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
     await renderLane();
 
     press('m');
@@ -689,8 +693,8 @@ describe('a dispatched decision suppresses its row immediately', () => {
     let release: () => void = () => {};
     vi.mocked(api.linkDedupCandidate).mockImplementation(
       () =>
-        new Promise<void>((resolve) => {
-          release = () => resolve(undefined);
+        new Promise<api.MergeJobStart | null>((resolve) => {
+          release = () => resolve(null);
         })
     );
     await renderLane();
@@ -706,7 +710,9 @@ describe('a dispatched decision suppresses its row immediately', () => {
     // Auto-advance falls out of the suppression rather than being a second
     // mechanism that could disagree with it. focusedIndex never moves.
     mockList([makeCandidate(1), makeCandidate(2)]);
-    vi.mocked(api.linkDedupCandidate).mockReturnValue(new Promise<void>(() => {}));
+    vi.mocked(api.linkDedupCandidate).mockReturnValue(
+      new Promise<api.MergeJobStart | null>(() => {})
+    );
     const { result } = await renderLane();
     expect(result.current.candidates.map((c) => c.id)).toEqual([1, 2]);
 
@@ -724,7 +730,9 @@ describe('a dispatched decision suppresses its row immediately', () => {
     // change removes. Clamping in an effect rather than in the handler is what
     // keeps the keys alive rather than merely safe.
     mockList([makeCandidate(1), makeCandidate(2)]);
-    vi.mocked(api.linkDedupCandidate).mockReturnValue(new Promise<void>(() => {}));
+    vi.mocked(api.linkDedupCandidate).mockReturnValue(
+      new Promise<api.MergeJobStart | null>(() => {})
+    );
     vi.mocked(api.rejectDedupCandidate).mockReturnValue(new Promise<void>(() => {}));
     const { result } = await renderLane();
 
@@ -765,7 +773,7 @@ describe('a dispatched decision suppresses its row immediately', () => {
     // and re-arm the double-merge.
     const stale = [makeCandidate(1), makeCandidate(2)];
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: stale, total: 2 });
-    vi.mocked(api.linkDedupCandidate).mockResolvedValue(undefined);
+    vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
     const { result } = await renderLane();
 
     press('m');
@@ -783,7 +791,7 @@ describe('a dispatched decision suppresses its row immediately', () => {
     vi.mocked(api.getDedupCandidates)
       .mockResolvedValueOnce({ candidates: [makeCandidate(1), makeCandidate(2)], total: 2 })
       .mockResolvedValue({ candidates: [makeCandidate(2)], total: 1 });
-    vi.mocked(api.linkDedupCandidate).mockResolvedValue(undefined);
+    vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
     const { result } = await renderLane();
 
     press('m');
@@ -815,7 +823,9 @@ describe('a and b merge a chosen side rather than the recommended one', () => {
         book_b: { id: 'b1', title: 'Rich', asin: 'B00ABC1234' },
       } as Partial<api.DedupCandidate>),
     ]);
-    vi.mocked(api.linkDedupCandidate).mockReturnValue(new Promise<void>(() => {}));
+    vi.mocked(api.linkDedupCandidate).mockReturnValue(
+      new Promise<api.MergeJobStart | null>(() => {})
+    );
     await renderLane();
 
     press('a');
@@ -1120,9 +1130,7 @@ describe('bulk keep-older / keep-newer', () => {
   ] as const)(
     '%s through a 409 FILTER_CHANGED asks to re-confirm, refreshes, and reports no merge',
     async (type, keepSide) => {
-      vi.mocked(api.bulkLinkDedupCandidates).mockRejectedValue(
-        new Error('the filter moved')
-      );
+      vi.mocked(api.bulkLinkDedupCandidates).mockRejectedValue(new Error('the filter moved'));
       // services/api is auto-mocked, so the real filterChangedOf (unit-tested
       // in filterChangedOf.test.ts) is stubbed to recognise this rejection.
       vi.mocked(api.filterChangedOf).mockReturnValue({ expected: 2, matched: 5 });
@@ -1163,8 +1171,17 @@ describe('bulk keep-older / keep-newer', () => {
 
 describe('mergeSelected outcome report', () => {
   it('mergeSelected keeps partial-failure report after refetch', async () => {
-    vi.mocked(api.linkDedupCandidate).mockImplementation(async (id) => {
-      if (id === 2) throw new Error('boom');
+    // A server merging in the request answers with the run's Result.
+    vi.mocked(api.linkDedupCandidates).mockResolvedValue({
+      scope: 'candidates',
+      requested: 2,
+      merged: 1,
+      already_merged: 0,
+      refused: 0,
+      failed: 1,
+      failures: [{ candidate_id: 2, reason: 'boom' }],
+      caches_cleared: true,
+      verify: { checked: 1, gone: 1, stale_pairs_closed: 0 },
     });
     // After the refetch the server still lists the pair that failed.
     const { result } = await renderLane();
@@ -1173,10 +1190,52 @@ describe('mergeSelected outcome report', () => {
       result.current.dispatch({ lane: 'dupes', type: 'mergeSelected', ids: [1, 2] });
     });
     await waitFor(() => expect(result.current.candidates.map((c) => c.id)).toEqual([2]));
+    expect(api.linkDedupCandidates).toHaveBeenCalledWith([1, 2]);
     // The report was raised once, with both counts, and the refetch did not
     // replace or repeat it; the failed pair is back on screen to retry.
     const reports = toast.mock.calls.filter((c) => String(c[0]).startsWith('Merged'));
-    expect(reports).toEqual([['Merged 1, failed 1', 'warning']]);
+    expect(reports).toEqual([
+      ['Merged 1 of 2 pairs, 1 failed (boom). Checked: the merged-away book is gone.', 'warning'],
+    ]);
+  });
+
+  it('follows a merge run and reports its counts with a link to it', async () => {
+    vi.mocked(api.linkDedupCandidates).mockResolvedValue({
+      operation_id: 'run-7',
+      scope: 'candidates',
+    });
+    vi.mocked(api.awaitMergeJob).mockResolvedValue({
+      operationId: 'run-7',
+      status: 'completed',
+      result: {
+        scope: 'candidates',
+        requested: 2,
+        merged: 2,
+        already_merged: 0,
+        refused: 0,
+        failed: 0,
+        caches_cleared: true,
+        verify: { checked: 2, gone: 2, stale_pairs_closed: 0 },
+      },
+    });
+    const { result } = await renderLane();
+    mockList([]);
+    await act(async () => {
+      result.current.dispatch({ lane: 'dupes', type: 'mergeSelected', ids: [1, 2] });
+    });
+    await waitFor(() => expect(api.awaitMergeJob).toHaveBeenCalledWith('run-7'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        'Merged 2 of 2 pairs. Checked: all 2 merged-away books are gone.',
+        'success',
+        expect.objectContaining({ label: 'View' })
+      )
+    );
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining('Merge started'),
+      'info',
+      expect.objectContaining({ label: 'View' })
+    );
   });
 });
 
@@ -1269,9 +1328,9 @@ describe('useDupesLane Clusters view', () => {
       entity_id: undefined,
     });
     // No per-book entity_id fan-out.
-    expect(
-      vi.mocked(api.getDedupCandidates).mock.calls.filter(([p]) => p?.entity_id)
-    ).toHaveLength(0);
+    expect(vi.mocked(api.getDedupCandidates).mock.calls.filter(([p]) => p?.entity_id)).toHaveLength(
+      0
+    );
   });
 
   it('asks again after a refresh, still in one request', async () => {
@@ -1394,7 +1453,10 @@ describe('useDupesLane Clusters view', () => {
     await act(async () => {
       result.current.dispatch({ lane: 'dupes', type: 'linkCluster', ids: ['b1', 'b2', 'b3'] });
     });
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('could not be marked merged'), 'warning');
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining('could not be marked merged'),
+      'warning'
+    );
   });
 
   it('a decided pair in the cluster (status filter All) is not a false link warning', async () => {
@@ -1417,14 +1479,15 @@ describe('useDupesLane Clusters view', () => {
     await act(async () => {
       result.current.dispatch({ lane: 'dupes', type: 'linkCluster', ids: ['b1', 'b2', 'b3'] });
     });
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Linked 3 books into one group'), 'success');
+    expect(toast).toHaveBeenCalledWith(
+      expect.stringContaining('Linked 3 books into one group'),
+      'success'
+    );
     expect(toast).not.toHaveBeenCalledWith(expect.anything(), 'warning');
   });
 
   it('the ?book= deep link scopes the other-pages counts to that book', async () => {
-    const view = renderHook(() =>
-      useDupesLane(toast, true, { band: null, entityId: 'b1' }, true)
-    );
+    const view = renderHook(() => useDupesLane(toast, true, { band: null, entityId: 'b1' }, true));
     await waitFor(() => expect(view.result.current.loading).toBe(false));
     await waitFor(() => expect(api.getDedupBookPairCounts).toHaveBeenCalled());
     expect(vi.mocked(api.getDedupBookPairCounts).mock.calls[0][0]).toMatchObject({
@@ -1572,7 +1635,13 @@ describe('useDupesLane Clusters view', () => {
 
   it('By series fetches the summary only once the toggle is on, and link-all reports and refetches', async () => {
     vi.mocked(api.listDedupCandidateSeries).mockResolvedValue([
-      { series_id: 7, series_name: 'Series A', cluster_count: 2, book_count: 5, candidate_count: 6 },
+      {
+        series_id: 7,
+        series_name: 'Series A',
+        cluster_count: 2,
+        book_count: 5,
+        candidate_count: 6,
+      },
     ]);
     vi.mocked(api.linkDedupCandidateSeries).mockResolvedValue({
       series_id: 7,

@@ -33,6 +33,7 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { useNavigate } from 'react-router';
 import * as api from '../../../services/api';
+import { mergePairAndWait } from '../../../utils/mergeJobOutcome';
 import type {
   AcoustIDCompareResponse,
   DedupBookDetail,
@@ -393,8 +394,8 @@ function AudioMatchSection({ bookAId, bookBId }: AudioMatchSectionProps) {
           />
           {!hasAnySegments && (
             <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
-              One or both of these books has no stored audio fingerprints, so there is
-              nothing to compare.
+              One or both of these books has no stored audio fingerprints, so there is nothing to
+              compare.
             </Typography>
           )}
           {hasAnySegments && (
@@ -542,7 +543,8 @@ export function CandidateCompareDrawer({
     const key = keepId ? `merge:${keepId}` : 'merge';
     setActionLoading(key);
     try {
-      await api.linkDedupCandidate(candidateId, keepId);
+      // Waits for the merge run, so a refused merge stays on screen here.
+      await mergePairAndWait(candidateId, keepId);
       onMerged?.(candidateId, keepId);
       onClose();
     } catch (err) {

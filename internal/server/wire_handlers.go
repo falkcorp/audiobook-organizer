@@ -458,6 +458,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.markDuplicatesFlaggedDirty,
 	)
 	dedupH.SetBulkApplyMax(bulkApplyMax)
+	dedupH.SetMergeJobStarter(s.dedupMergeJobStarter())
+	dedupH.SetAfterMerge(s.afterDedupMerge)
+	s.dedupHandler = dedupH
 
 	// Duplicates domain handler (SQL-backed author/series duplicate listing,
 	// async link/refresh/dedup/prune triggers, combine and its undo, series

@@ -9,14 +9,25 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Alert, Box, Button, Card, CardActions, CardContent, Chip, Divider, Stack, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardActions,
+  CardContent,
+  Chip,
+  Divider,
+  Stack,
+  Typography,
+} from '@mui/material';
 import {
   getDedupCandidates,
-  linkDedupCandidate,
   rejectDedupCandidate,
   type Book,
   type DedupCandidate,
 } from '../../services/api';
+import { mergePairAndWait } from '../../utils/mergeJobOutcome';
 import { formatDuration } from '../../utils/mediaFormat';
 import { ConfirmDialog, LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
@@ -41,7 +52,12 @@ function Side(props: { label: string; id: string; book?: Book | null }) {
         {book?.title ?? id}
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        {[book?.author_name, book?.narrator, book?.duration ? formatDuration(book.duration) : undefined, book?.format]
+        {[
+          book?.author_name,
+          book?.narrator,
+          book?.duration ? formatDuration(book.duration) : undefined,
+          book?.format,
+        ]
           .filter(Boolean)
           .join(' · ')}
       </Typography>
@@ -54,7 +70,11 @@ function Side(props: { label: string; id: string; book?: Book | null }) {
   );
 }
 
-function PairCard(props: { c: DedupCandidate; onDone: (m: string) => void; onError: (m: string) => void }) {
+function PairCard(props: {
+  c: DedupCandidate;
+  onDone: (m: string) => void;
+  onError: (m: string) => void;
+}) {
   const { c, onDone, onError } = props;
   const [busy, setBusy] = useState(false);
   const [keep, setKeep] = useState<'a' | 'b'>();
@@ -79,7 +99,9 @@ function PairCard(props: { c: DedupCandidate; onDone: (m: string) => void; onErr
         <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
           <Chip size="small" label={c.layer} />
           {c.band && <Chip size="small" variant="outlined" label={c.band} />}
-          {c.similarity != null && <Chip size="small" variant="outlined" label={`${Math.round(c.similarity * 100)}%`} />}
+          {c.similarity != null && (
+            <Chip size="small" variant="outlined" label={`${Math.round(c.similarity * 100)}%`} />
+          )}
         </Stack>
         <Side label="A" id={c.entity_a_id} book={c.book_a} />
         <Divider sx={{ my: 1 }} />
@@ -97,7 +119,10 @@ function PairCard(props: { c: DedupCandidate; onDone: (m: string) => void; onErr
         <Button variant="contained" disabled={busy} onClick={() => setKeep('b')}>
           Keep B
         </Button>
-        <Button disabled={busy} onClick={() => void run(() => rejectDedupCandidate(c.id), 'Marked not duplicates')}>
+        <Button
+          disabled={busy}
+          onClick={() => void run(() => rejectDedupCandidate(c.id), 'Marked not duplicates')}
+        >
           Not dupes
         </Button>
       </CardActions>
@@ -109,7 +134,9 @@ function PairCard(props: { c: DedupCandidate; onDone: (m: string) => void; onErr
         onClose={() => setKeep(undefined)}
         onConfirm={() => {
           setKeep(undefined);
-          void run(() => linkDedupCandidate(c.id, keepId), 'Linked');
+          void run(async () => {
+            await mergePairAndWait(c.id, keepId);
+          }, 'Linked');
         }}
       />
     </Card>
@@ -118,7 +145,10 @@ function PairCard(props: { c: DedupCandidate; onDone: (m: string) => void; onErr
 
 export function MobileDedup() {
   const { data, error, loading, reload } = useLoad((signal) =>
-    getDedupCandidates({ entity_type: 'book', status: 'pending', include_books: true, limit: PAGE }, { signal })
+    getDedupCandidates(
+      { entity_type: 'book', status: 'pending', include_books: true, limit: PAGE },
+      { signal }
+    )
   );
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
   const rows = data?.candidates ?? [];
@@ -135,7 +165,13 @@ export function MobileDedup() {
           {data.total} pending{data.total > rows.length ? `, showing ${rows.length}` : ''}
         </Typography>
       )}
-      <LoadFrame loading={loading} error={error} empty={rows.length === 0} emptyText="No pending pairs." onRetry={reload}>
+      <LoadFrame
+        loading={loading}
+        error={error}
+        empty={rows.length === 0}
+        emptyText="No pending pairs."
+        onRetry={reload}
+      >
         {rows.map((c) => (
           <PairCard
             key={c.id}
