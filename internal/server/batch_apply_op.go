@@ -30,8 +30,10 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -491,6 +493,9 @@ type batchApplyEnv struct {
 	t7Env
 	Writer    batchApplyWriter
 	StandDown t7StandDown
+	// LockSet is the books one book's apply may write: the book and its
+	// version group (applyBookLockSet). nil locks the book alone.
+	LockSet func(id string) []string
 }
 
 // batchApplyCore is the body of metadata.batch-apply-cached, shared by HEAD's
@@ -639,6 +644,44 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// applied and write-back failed.
 	var notApplied atomic.Int64
 	var refusals batchApplyRefusals
+	// scanBusy counts books left alone because the library scan held them
+	// past the item's timeout (scanlock); the next apply picks them up.
+	var scanBusy atomic.Int64
+	lockSet := env.LockSet
+	if lockSet == nil {
+		lockSet = func(id string) []string { return []string{id} }
+	}
+	// bookRefs is an item's core ref locks (the native kind's PerItem(books)
+	// promise): every book its apply may write, taken before the item's clock,
+	// so a scan batch holding one of them is waited for, not written beside.
+	bookRefs := func(id string) []entity.Ref {
+		ids := lockSet(id)
+		refs := make([]entity.Ref, len(ids))
+		for i, b := range ids {
+			refs[i] = tasks.ResID("books", string(ops.ResBooks), b)
+		}
+		return refs
+	}
+	// underScanLock runs fn holding the scan lock of every book the apply may
+	// write, as the single-book apply does (internal/scanlock): the library
+	// scan reads and merges a book under the same lock, books outside its
+	// batch's subjects included, so the two never write one book at once. The
+	// core ref locks come first (ExclusiveRefs, before the item starts); the
+	// scanner never waits on a core lock while it holds a scan lock, so the
+	// order cannot cycle. A wait that outlasts the item is counted and the
+	// book left for the next run.
+	underScanLock := func(ctx context.Context, id string, fn func()) bool {
+		hold, err := scanlock.Books.LockSet(ctx, lockSet(id))
+		if err != nil {
+			scanBusy.Add(1)
+			env.Log(slog.LevelInfo, "skipped: the library scan held the book past the item timeout",
+				slog.String("book_id", logger.SanitizeLogValue(id)))
+			return false
+		}
+		defer hold.Release()
+		fn()
+		return true
+	}
 	label := newBatchApplyLabel(func() string {
 		return fmt.Sprintf("saving cached metadata — saved %d, not applied %d, file write failed %d",
 			applied.Load(), notApplied.Load(), writeFailed.Load())
@@ -664,7 +707,16 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		env.Log(slog.LevelWarn, "sibling-part index could not read some books; rows in a related folder or with the same ASIN are blocked for manual review",
 			slog.Int("unreadable", n))
 	}
+	var applyOne func(ctx context.Context, id string) error
 	runOne := func(ctx context.Context, id string) error {
+		var err error
+		if !underScanLock(ctx, id, func() { err = applyOne(ctx, id) }) {
+			notApplied.Add(1)
+			return nil
+		}
+		return err
+	}
+	applyOne = func(ctx context.Context, id string) error {
 		// A book an earlier run refused for a structural reason, whose
 		// gate inputs are unchanged, is not evaluated again. Checked
 		// before the write-back gate so a skipped book never holds a
@@ -835,7 +887,8 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		// batchApplyLabelEvery books: reporter_db.go writes one op log
 		// row per DISTINCT progress message, and the per-book outcome
 		// lines above are the ones worth the rows.
-		Label: func(int, int) string { return label.get(applied.Load() + notApplied.Load()) },
+		Label:         func(int, int) string { return label.get(applied.Load() + notApplied.Load()) },
+		ExclusiveRefs: func(i int) []entity.Ref { return bookRefs(bookIDs[i]) },
 		// Absolute position in the batch the user started, not in this
 		// attempt's remainder.
 		ProgressBase:    priorDone,
@@ -887,6 +940,28 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		return runErr
 	}
 
+	// writePending writes one owed book's files (the write-back pass).
+	writePending := func(item context.Context, id string) error {
+		pt := metafetch.NewApplyPhaseTimings()
+		start := time.Now()
+		release, err := writeBackFileGate.acquire(item)
+		pt.Since(metafetch.PhaseGateWait, start)
+		if err != nil {
+			return nil
+		}
+		defer release()
+		if err := run.WriteFiles(item, id, func() error { return hold.Check(item) }, pt); err != nil {
+			if !recordFailure(id, err) {
+				batch.done(id)
+				return nil
+			}
+			env.Log(slog.LevelWarn, "file write failed", slog.String("book_id", id), slog.String("error", err.Error()))
+		} else {
+			written.Add(1)
+		}
+		batch.done(id)
+		return nil
+	}
 	pending, _ := batch.snapshot()
 	if len(pending) > 0 && p.WriteBack {
 		if ctx.Err() != nil || (env.Canceled != nil && env.Canceled()) {
@@ -902,26 +977,13 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			ProgressBase: originalTotal, ProgressTotal: originalTotal,
 			Label:           func(int, int) string { return msg },
 			CheckpointEvery: batchApplyCheckpointEvery, CheckpointState: func(context.Context, int) error { return checkpoint(total) },
+			ExclusiveRefs: func(i int) []entity.Ref { return bookRefs(pending[i]) },
 		}, func(item context.Context, id string) error {
-			pt := metafetch.NewApplyPhaseTimings()
-			start := time.Now()
-			release, err := writeBackFileGate.acquire(item)
-			pt.Since(metafetch.PhaseGateWait, start)
-			if err != nil {
-				return nil
+			var err error
+			if !underScanLock(item, id, func() { err = writePending(item, id) }) {
+				return nil // still owed: it stays in batch for the write-back sweep
 			}
-			defer release()
-			if err := run.WriteFiles(item, id, func() error { return hold.Check(item) }, pt); err != nil {
-				if !recordFailure(id, err) {
-					batch.done(id)
-					return nil
-				}
-				env.Log(slog.LevelWarn, "file write failed", slog.String("book_id", id), slog.String("error", err.Error()))
-			} else {
-				written.Add(1)
-			}
-			batch.done(id)
-			return nil
+			return err
 		})
 		if err != nil {
 			return err
@@ -944,6 +1006,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		{"rename could not land", fileWorkBlocked.Load()},
 		{"no candidates", noCandidates.Load()},
 		{"book not found", bookMissing.Load()},
+		{"held by the library scan past the item timeout", scanBusy.Load()},
 		{"candidate unreadable", decodeFailed.Load()},
 		{"apply failed", applyFailed.Load()},
 		{"file write failed", writeFailed.Load()},
@@ -1102,7 +1165,13 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 	c := t7Common(s.batchApplyDef(), sched)
 	t7GuardFileMoves(&c.Perms, kind)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7ApplyPathWrites()
+	// PerItem(books): every book row it writes is written inside an item
+	// holding that book's ref (ExclusiveRefs: the book and its version
+	// group), so it dispatches beside a scan-process batch, which holds its
+	// books as ID subjects, and waits only on the books the batch holds. The
+	// other kind-wide writes stay plain: book_files, files and the rest
+	// conflict with any run that names them, as before.
+	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, batchApplyResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (batchApplyResult, error) {
@@ -1133,8 +1202,42 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 				Result: &result, t7Env: env,
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
+				LockSet:   s.applyBookLockSet,
 			})
 			return result, err
 		},
 	})
+}
+
+// applyBookLockMaxGroup caps the version group an apply locks with its book,
+// as the scanner caps its own (scanner.scanLockMaxGroup): a group past it is
+// bad data, and the book is locked alone.
+const applyBookLockMaxGroup = 32
+
+// applyBookLockSet is the books one cached-candidate apply may write: the book
+// and the members of its version group (an apply of a protected book writes
+// its library copy). Sorted, as both lock tables take them. A read error or an
+// oversized group locks the book alone; the apply then writes the copy as the
+// single-book apply always has.
+func (s *Server) applyBookLockSet(id string) []string {
+	ids := []string{id}
+	st := s.storeForWiring()
+	if st == nil {
+		return ids
+	}
+	b, err := st.GetBookByID(id)
+	if err != nil || b == nil || b.VersionGroupID == nil || *b.VersionGroupID == "" {
+		return ids
+	}
+	members, err := st.GetBooksByVersionGroup(*b.VersionGroupID)
+	if err != nil || len(members) > applyBookLockMaxGroup {
+		return ids
+	}
+	for _, m := range members {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }

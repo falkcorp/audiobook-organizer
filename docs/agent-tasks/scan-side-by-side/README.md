@@ -77,6 +77,36 @@ then TASK-02 (scan) and TASK-03/TASK-04 (one job each, in parallel), then TASK-0
 | H8 | Restarts. Ref locks are in memory. | Nothing to do: every run restarts through the resume sweep and re-claims; `scan_pending` ownership already survives restarts |
 | H9 | The write fence. Narrowing dispatch must never widen what a Writer may touch. | `Effects.Writes` is unchanged; per-item is a dispatch-only marker |
 
+## What the build found (2026-12-20)
+
+- **H2 and H3 were already closed.** The scanner holds the per-book scan lock
+  (`internal/scanlock`, `internal/scanner/scan_book_lock.go`) over every book
+  row it reads and merges, version group and rows discovered mid-save included
+  (`requireHeld` restarts the book with the wider set). Every single-book apply
+  takes the same lock (owner rule 2026-09-30: a scan never blocks anything).
+  Author, series and narrator create is resolve-or-create under the store's
+  name-index lock (`MintAuthor`, `CreateSeries`, `CreateNarrator`). So TASK-02
+  needs no code; a per-item job closes H2 by taking the scan lock of each book
+  it writes, after its core ref locks (order: core refs, then scan lock; the
+  scanner never waits on a core lock while it holds a scan lock).
+- **Self-deadlock (new hole, fixed in #5526).** A run holding its subjects in
+  the shared ref table would wait on itself the first time it locked one of
+  them (a Fixer row, a write choke point). The run's own locks skip its subject
+  hold.
+- **Await stays strict.** `awaitSelfBlock` keeps the old overlap rule: a
+  per-item child of a parent holding subjects would deadlock on them.
+- **Only `books/books` matters for the scan.** A `scan-process` batch's
+  dispatch set is `books#id` plus `scan_pending#id`, so a job's kind-wide
+  `authors`, `book_files` and the rest never conflicted with it. Opting in
+  `books/books` alone is enough, and the others stay exclusive against kinds
+  that name them (the maintenance batch children name `book_files#id`).
+- **Full scan and folder auto-scan already run beside everything.** Since
+  #5396 they dispatch with `books/library_scan` only. The jobs here hold the
+  scan stand-down (`books.library.scan`) for that reason; it does not cover
+  `scan-process`.
+- **Credits backfill is not ready to opt in** (TASK-03 lists why). The bulk
+  apply (TASK-04) is done.
+
 ## Non-goals
 
 - No change to which kinds stay exclusive beyond the two named jobs. Others can
