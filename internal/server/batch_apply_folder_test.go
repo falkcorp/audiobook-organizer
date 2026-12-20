@@ -16,14 +16,14 @@ import (
 // A book titled with its own author's name is searched by its work folder
 // (the folder-parse variant, source folder_person_title), so its cache row
 // hashes the folder's name and reads as a stale query at apply time. The row
-// proves the folder was the question for the current author; only an owner's
-// single review row may apply it -- the review page's bulk button, a script's
-// pin and no pin keep identity_stale, a row fetched for another author or
-// marked stale is refused outright, and so is everything while
+// proves the folder was the question for the current author; an owner review
+// that SAW the candidate (a row or a hash-checked bulk pin) may apply it -- a
+// script's pin and no pin keep identity_stale, a row fetched for another
+// author or marked stale is refused outright, and so is everything while
 // metadata_fetch.folder_parse_person_title is off. The stand-in for a title
-// with nothing to search by (source folder_title) is behind no switch and was
-// identity_stale on every path before the variant: it stays so, even for a row
-// pin. Synthetic names.
+// with nothing to search by (source folder_title) is lifted the same way
+// since 2026-12-20 (cachedStandInExplains: the owner's "01 of 14" pick stayed
+// identity_stale through a refetch). Synthetic names.
 func TestPlanCachedApply_FolderQueryRowAppliesOnlyFromAnOwnerRowPin(t *testing.T) {
 	prev := config.Get().MetadataFetch
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.MetadataFetch = prev }) })
@@ -56,15 +56,17 @@ func TestPlanCachedApply_FolderQueryRowAppliesOnlyFromAnOwnerRowPin(t *testing.T
 	cases := []tc{
 		{name: "owner row pin applies", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: rowPin(cand), wantApplies: true},
 		{name: "no pin is refused but review-only", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, wantReviewer: true},
-		{name: "review bulk button is refused", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: &bulkPin},
+		{name: "review bulk button applies", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: &bulkPin, wantApplies: true},
 		{name: "script pin is refused", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: &scriptPin},
 		{name: "row fetched for another author is refused even for a row pin", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: otherID, switchOn: true, pin: rowPin(cand)},
 		{name: "row hashed with no author is refused for a book with an author", title: "Mara Quill", hashAuthor: "", liveID: authorID, switchOn: true, pin: rowPin(cand)},
 		{name: "row marked stale is refused even for a row pin", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: rowPin(cand), staleRow: true},
 		{name: "row fetched for another ASIN is refused even for a row pin", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: rowPin(cand), bookASIN: "B0NEWASIN1", rowASIN: "B0OLDASIN1"},
 		{name: "switch off: the book is asked by its stored title, the row proves nothing", title: "Mara Quill", hashAuthor: "Mara Quill", liveID: authorID, pin: rowPin(cand)},
-		{name: "the stand-in for a blank title stays identity_stale for a row pin", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: rowPin(cand)},
-		{name: "the stand-in for a blank title is not review-only either", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true},
+		{name: "the stand-in for a blank title applies for a row pin", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: rowPin(cand), wantApplies: true},
+		{name: "the stand-in for a blank title applies for a bulk pin", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: &bulkPin, wantApplies: true},
+		{name: "the stand-in for a blank title is refused for a script pin", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, pin: &scriptPin},
+		{name: "the stand-in for a blank title is review-only", title: "", hashAuthor: "Mara Quill", liveID: authorID, switchOn: true, wantReviewer: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -97,13 +99,12 @@ func TestPlanCachedApply_FolderQueryRowAppliesOnlyFromAnOwnerRowPin(t *testing.T
 			if c.pin == nil && plan.reviewOnly() != c.wantReviewer {
 				t.Errorf("reviewOnly = %v, want %v", plan.reviewOnly(), c.wantReviewer)
 			}
-			// The dry run says so too, and says it is the single-row Apply
-			// alone: a bulk button's pin would not land this book, so the
-			// row must not read as one a bulk apply would.
+			// The dry run says so too. A bulk button's seen pin lands it
+			// as well, so it is never row-review-only.
 			if c.pin == nil {
 				prev := previewBulkApplyRow(fakePreviewSvc{svc.fakeApplySvc}, "b1", plan, false, false)
-				if prev.OwnerReviewedWouldApply != c.wantReviewer || prev.RowReviewOnly != c.wantReviewer {
-					t.Errorf("preview: owner_reviewed_would_apply %v row_review_only %v, want both %v",
+				if prev.OwnerReviewedWouldApply != c.wantReviewer || prev.RowReviewOnly {
+					t.Errorf("preview: owner_reviewed_would_apply %v row_review_only %v, want %v and false",
 						prev.OwnerReviewedWouldApply, prev.RowReviewOnly, c.wantReviewer)
 				}
 				unseen := previewBulkApplyRow(fakePreviewSvc{svc.fakeApplySvc}, "b1", plan, false, true)
