@@ -420,7 +420,7 @@ func init() {
 		"file_size", "bitrate", "codec", "sample_rate", "channels", "bit_depth", "quality",
 		"library_state", "created_at", "updated_at", "isbn10", "isbn13", "asin", "work_id", "tag", "review",
 		"ident",
-		"has_cover", "has_written", "needs_writeback", "has_organized", "itunes_sync_status",
+		"has_cover", "has_written", "needs_writeback", "has_organized",
 		"read_status", "progress_pct", "last_played",
 		"date_added", "added", "date_modified", "modified",
 	} {
