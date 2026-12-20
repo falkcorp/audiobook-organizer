@@ -1779,7 +1779,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// "" for its op ID. Outside a tracked op the ID is "" and no rows are
 	// written.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, BackupInBackground: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
