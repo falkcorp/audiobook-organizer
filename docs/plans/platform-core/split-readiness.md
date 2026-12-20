@@ -26,7 +26,7 @@ not exist yet, so it is unmeasured, not passed) and ERROR (the measurement could
 ## Latest
 
 <!-- readiness:latest:start -->
-Night of 2026-12-19, commit `04e47911b16f`.
+Night of 2026-12-20, commit `306a4696d42d`.
 
 | Criterion | Status | Measured |
 |---|---|---|
@@ -43,6 +43,7 @@ Night of 2026-12-19, commit `04e47911b16f`.
 <!-- readiness:history:start -->
 | Date | Commit | SC1 | SC3 | SC5 | SC6 | SC8 | SC9 |
 |---|---|---|---|---|---|---|---|
+| 2026-12-20 | `306a4696d42d` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-19 | `04e47911b16f` | FAIL | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-16 | `e582f4692a4d` | FAIL | PASS | PASS | PASS | PASS | FAIL |
 | 2026-12-15 | `a38a62f6d986` | FAIL | PASS | FAIL | N/A | FAIL | FAIL |
