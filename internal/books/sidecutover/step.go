@@ -42,6 +42,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/falkcorp/mediacore/tasks"
@@ -455,6 +456,9 @@ func (m *Migration) convertV1Run(ctx context.Context, imp Importer, legacy stora
 		if err := m.convertV1Page(ctx, imp, legacy, id, page); err != nil {
 			return fmt.Errorf("sidecutover: v1 results of run %s: %w", id, err)
 		}
+		// One committed page is one unit of boot progress: on prod's 2.5 M
+		// checkpoints Finish runs ~17 min, far past one start extension.
+		startprogress.Report(ctx)
 	}
 }
 
