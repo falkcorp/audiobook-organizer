@@ -63,7 +63,7 @@ export interface TaskRunWire {
   current?: string;
   /**
    * Why a queued run is not running yet: the dispatch gate's reason token (key,
-   * writeset, ready, module_cap, zombie_cap, standdown, paused, held). Computed
+   * writeset, reflock, ready, module_cap, zombie_cap, standdown, paused, held). Computed
    * by the executor at read time from its last dispatch pass and never stored,
    * so it is absent for a run that is not queued or that pass did not defer.
    */

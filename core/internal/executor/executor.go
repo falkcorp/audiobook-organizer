@@ -45,6 +45,7 @@ type def struct {
 	never    bool // Uninterruptible
 	readOnly bool
 	writes   []entity.Ref
+	perItem  []entity.Ref // Effects.PerItem: kind-wide writes made only under item ref locks
 
 	decode func(json.RawMessage) (any, error)
 	task   *tasks.TaskSpec[any, json.RawMessage]
@@ -125,6 +126,7 @@ func newDef(d tasks.Definition) (*def, error) {
 	}
 	x.readOnly = c.Effects.IsReadOnly()
 	x.writes = c.Effects.WriteSet()
+	x.perItem = c.Effects.PerItemSet()
 	return x, nil
 }
 
@@ -176,6 +178,7 @@ type executor struct {
 	bootQuiet map[tasks.RunID]bool // quiesced by a marker that survived a crash: not resumed this boot
 	waiting   map[string]bool      // Ready sets with a live waiter
 	deferred  map[tasks.RunID]string
+	subjFail  map[tasks.RunID]bool // queued runs whose Subjects failure was logged (subjectsFallback)
 	pass      uint64                 // the dispatch pass in progress (beginPass); passes are serial
 	left      map[tasks.RunID]uint64 // runs that went terminal, by the pass in progress then; pruned at the next pass
 	waits     map[tasks.RunID]wait   // the last dispatch pass's deferrals; replaced whole, never mutated once set
@@ -209,7 +212,7 @@ func New(opts Options) (tasks.Executor, error) {
 		starts: map[string][]tasks.Kind{}, lanes: map[tasks.LaneID]*lane{},
 		cpu: newCPUBudget(cfg.CPUSlots), refs: newRefTable(),
 		running: map[tasks.RunID]*attempt{}, zombies: map[string]int{}, holds: map[tasks.Key]*standHold{}, markerGen: map[tasks.Key]uint64{},
-		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, unended: map[tasks.RunID]*endIntent{}, left: map[tasks.RunID]uint64{},
+		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, subjFail: map[tasks.RunID]bool{}, unended: map[tasks.RunID]*endIntent{}, left: map[tasks.RunID]uint64{},
 		heldCount: map[string]int64{},
 		termCh:    make(chan struct{}), unpaused: make(chan struct{}), wake: make(chan struct{}, 1),
 	}

@@ -541,7 +541,7 @@ func (a *attempt) StandDown(key tasks.Key) (tasks.Hold, error) { return a.e.stan
 // lock still held when it ends (a zombie's only when its goroutine exits).
 func (a *attempt) LockRefs(ctx context.Context, refs ...entity.Ref) (func(), error) {
 	start := a.e.now()
-	release, err := a.e.refs.lock(ctx, refs)
+	release, err := a.e.refs.lock(ctx, a, refs)
 	a.e.ins.refLockWait(a.d.kind, a.e.now().Sub(start))
 	if err != nil {
 		return nil, err
