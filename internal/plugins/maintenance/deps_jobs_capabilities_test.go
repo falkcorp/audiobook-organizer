@@ -114,6 +114,8 @@ var jobCapabilityRows = map[string]capRow{
 	"AsCapability[authorcredit.PersonEvidence]":  {capNoStore, "only a test double carries it (metafetchgate classifies it the same)"},
 	"assert bookfileaudio.warnDemoter":           {capNoStore, "asserted on the logger"},
 	"assert deluge.protectionClassifier":         {capNoStore, "asserted on the path checker"},
+	"assert tasks.RunRecords":                    {capNoStore, "the module tasks client reads committed rows with the run view rule"},
+	"assert tasks.CheckpointReader":              {capNoStore, "the module tasks client reads imported result checkpoints"},
 	"assert operations.Checkpointer":             {capNoStore, "a context value: the running attempt's fenced checkpoints (operations.WithCheckpoints)"},
 	"assert maintenance.ProgressSeeder":          {capNoStore, "asserted on the progress reporter"},
 	"assert tagger.LoadReporter":                 {capNoStore, "asserted on the path checker"},

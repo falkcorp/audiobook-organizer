@@ -176,3 +176,7 @@ func (m moduleClient) ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.A
 	}
 	return m.e.approve(m.ctx(ctx), id, a)
 }
+
+func (m moduleClient) Checkpoints(ctx context.Context, id tasks.RunID, prefix string) iter.Seq2[[]byte, error] {
+	return m.e.Checkpoints(m.ctx(ctx), id, prefix)
+}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -128,7 +129,7 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 			failures = append(failures, fmt.Errorf("journal %s: %w", item.JournalID, berr))
 			bmupLog.Warn("journal failed journal=%s type=%s err=%s",
 				logger.SanitizeLogValue(item.JournalID), item.ChangeType, logger.SanitizeLogValue(berr.Error()))
-			j.recordResult(store, opID, out, "failed", berr.Error())
+			j.recordResult(ctx, store, opID, out, "failed", berr.Error())
 			continue
 		}
 		switch out.Verdict {
@@ -144,7 +145,7 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 		// Every journal gets a result row, so the run lists each one's undo
 		// id: the one written, or the existing pointer's (has_pointer), or
 		// why it has none (not_undoable).
-		j.recordResult(store, opID, out, out.Verdict, "")
+		j.recordResult(ctx, store, opID, out, out.Verdict, "")
 	}
 
 	summary, _ := json.Marshal(counts)
@@ -160,7 +161,7 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 // recordResult writes one operation result: the journal, its survivor, its
 // verdict and, where there is one, the operation id that reverts the merge. A run with
 // no operation id (a direct call outside the registry) records nothing.
-func (j *backfillMergeUndoPointersJob) recordResult(store maintenance.JobStore, opID string, item merge.PointerBackfillItem, status, errMsg string) {
+func (j *backfillMergeUndoPointersJob) recordResult(ctx context.Context, store maintenance.JobStore, opID string, item merge.PointerBackfillItem, status, errMsg string) {
 	if opID == "" {
 		return
 	}
@@ -173,7 +174,7 @@ func (j *backfillMergeUndoPointersJob) recordResult(store maintenance.JobStore, 
 		bmupLog.Error("result not encoded journal=%s err=%s", logger.SanitizeLogValue(item.JournalID), logger.SanitizeLogValue(err.Error()))
 		return
 	}
-	if err := store.CreateOperationResult(&database.OperationResult{
+	if err := runrecords.Save(ctx, store, &database.OperationResult{
 		OperationID: opID,
 		BookID:      item.SurvivorID,
 		ResultJSON:  string(raw),

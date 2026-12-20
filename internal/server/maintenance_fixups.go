@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -196,7 +197,7 @@ func (s *Server) handleGetComposerScanResults(c *gin.Context) {
 		return
 	}
 
-	rawResults, err := store.GetOperationResults(opID)
+	rawResults, err := runrecords.New(s.coreTaskClient(), store).Results(c.Request.Context(), opID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load results", err)
 		return

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -360,7 +361,11 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 	ctx = metafetch.WithCatalogStageStats(ctx, stageStats)
 	tally := &candidateFetchTally{stage: stageStats}
 
-	if existing, rerr := env.Store.GetOperationResults(opID); rerr == nil && len(existing) > 0 {
+	existing, rerr := runrecords.New(runrecords.Client(ctx), env.Store).Results(ctx, opID)
+	if rerr != nil {
+		return rerr
+	}
+	if len(existing) > 0 {
 		for _, row := range existing {
 			var prior CandidateResult
 			if json.Unmarshal([]byte(row.ResultJSON), &prior) != nil {
@@ -662,7 +667,7 @@ func (s *Server) fetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule
 			}
 			run := rc.RunID()
 			defer s.candidateFetchRuns.release(run)
-			return struct{}{}, candidateFetchCore(rc.Context(), p, candidateFetchEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
+			return struct{}{}, candidateFetchCore(runrecords.WithRun(rc.Context(), rc, s.coreTaskClient()), p, candidateFetchEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w,
 				Claim: func(ids []string) { s.candidateFetchRuns.claim(run, ids) }})
 		},
 	})

@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (805). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -402,7 +402,6 @@ type pebbleAPI interface {
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	GetOperationLogs(operationID string) ([]database.OperationLog, error)
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
-	GetOperationResultsPage(operationID string, limit int, offset int) ([]database.OperationResult, int, error)
 	GetOperationState(opID string) ([]byte, error)
 	GetOperationV2(id string) (_ *database.OperationV2Row, err error)
 	GetPendingDeferredITunesUpdates() ([]database.DeferredITunesUpdate, error)

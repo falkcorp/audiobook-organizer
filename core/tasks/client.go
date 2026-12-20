@@ -355,3 +355,9 @@ type Executor interface { //nolint:interfacebloat // spec-mandated SDK interface
 	Run(ctx context.Context) error      // resume sweep, dispatcher, workers (5T.4 step 2)
 	Shutdown(ctx context.Context) error // bounded drain, 5T.4
 }
+
+// CheckpointReader optionally streams application values in checkpoint name
+// order. The prefix must not overlap the reserved core namespace.
+type CheckpointReader interface {
+	Checkpoints(context.Context, RunID, string) iter.Seq2[[]byte, error]
+}

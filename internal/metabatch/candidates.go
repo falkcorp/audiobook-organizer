@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -278,7 +279,7 @@ func LatestMatchedBookIDs(ctx context.Context, store operationResultReader, clie
 	// so a v2-only scan would report every historically-matched book as
 	// unmatched and re-fetch the lot.
 	for _, op := range CandidateFetchOps(ctx, store, client, 5000) {
-		results, err := ReviewedResults(store, op.ID)
+		results, err := ReviewedResults(ctx, client, store, op.ID)
 		if err != nil {
 			continue
 		}
@@ -501,11 +502,11 @@ func applyRuntimeInfo(info *CandidateBookInfo, rt database.BookRuntime, readErr 
 
 // ReviewedResults returns the current review view. The raw fetch rows remain
 // available to run history and migration callers, including legacy decisions.
-func ReviewedResults(store interface {
+func ReviewedResults(ctx context.Context, client RunLister, store interface {
 	database.ReviewDecisionReader
 	GetOperationResults(string) ([]database.OperationResult, error)
 }, runID string) ([]database.OperationResult, error) {
-	rows, err := store.GetOperationResults(runID)
+	rows, err := runrecords.New(client, store).Results(ctx, runID)
 	if err != nil || len(rows) == 0 {
 		return rows, err
 	}

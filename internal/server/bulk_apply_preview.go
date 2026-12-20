@@ -39,6 +39,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
@@ -332,7 +333,7 @@ func bulkApplyPreviewCore(ctx context.Context, p bulkApplyPreviewParams, env bul
 		if p.OperationID == "" {
 			return fmt.Errorf("bulk-apply-preview: source %q needs operation_id", source)
 		}
-		rows, err := metabatch.ReviewedResults(env.Store, p.OperationID)
+		rows, err := metabatch.ReviewedResults(ctx, runrecords.Client(ctx), env.Store, p.OperationID)
 		if err != nil {
 			return fmt.Errorf("bulk-apply-preview: load results of %s: %w", p.OperationID, err)
 		}
@@ -534,7 +535,7 @@ func (s *Server) bulkApplyPreviewNative(deps t7Deps, sched func(tasks.Kind) *tas
 			}
 			env := t7NativeEnv(rc)
 			env.Items = t7NativeItems(rc, tasks.CPU())
-			return struct{}{}, bulkApplyPreviewCore(rc.Context(), p, bulkApplyPreviewEnv{t7Env: env, Store: deps.Store, Writer: w})
+			return struct{}{}, bulkApplyPreviewCore(runrecords.WithRun(rc.Context(), rc, s.coreTaskClient()), p, bulkApplyPreviewEnv{t7Env: env, Store: deps.Store, Writer: w})
 		},
 	})
 }

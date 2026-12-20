@@ -863,3 +863,46 @@ func (e *executor) Discard(ctx context.Context, id tasks.RunID) error {
 		return e.runs.Delete(ctx, b, id)
 	})
 }
+
+// Checkpoints applies the same view and from-zero rules as Checkpoint.
+func (e *executor) Checkpoints(ctx context.Context, id tasks.RunID, prefix string) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		if _, err := e.Get(ctx, id); err != nil {
+			yield(nil, err)
+			return
+		}
+		if err := tasks.ValidateCheckpointName(prefix); err != nil || strings.HasPrefix("core.", prefix) {
+			yield(nil, tasks.ErrReservedCheckpoint)
+			return
+		}
+		scanner, ok := e.runs.(interface {
+			ScanCheckpoints(context.Context, tasks.RunID, string) iter.Seq2[[]byte, error]
+		})
+		if !ok {
+			yield(nil, fmt.Errorf("executor: checkpoint scans unavailable"))
+			return
+		}
+		marker, found, err := e.runs.Checkpoint(ctx, id, ckptZero)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		var zeroFrom int
+		if found {
+			if err := json.Unmarshal(unwrapData(marker), &zeroFrom); err != nil {
+				yield(nil, err)
+				return
+			}
+		}
+		for raw, err := range scanner.ScanCheckpoints(ctx, id, prefix) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			data, attempt, _ := unwrapCkpt(raw)
+			if attempt >= zeroFrom && !yield(data, nil) {
+				return
+			}
+		}
+	}
+}

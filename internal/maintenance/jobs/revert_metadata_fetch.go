@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
@@ -163,7 +164,7 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 			revertAfter = ts
 		}
 
-		results, err := metabatch.ReviewedResults(store, fetchOpID)
+		results, err := metabatch.ReviewedResults(ctx, runrecords.Client(ctx), store, fetchOpID)
 		if err != nil {
 			return fmt.Errorf("failed to load results for %s: %w", fetchOpID, err)
 		}

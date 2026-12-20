@@ -62,7 +62,8 @@ type (
 // refusal nobody reads at boot.
 type BooksTaskInputs struct {
 	// Jobs is the store the maintenance jobs read and write through.
-	Jobs jobs.Store
+	Jobs   jobs.Store
+	Client func() tasks.Client
 	// G2Source and G2Host serve group 2; RootDir confines its report path.
 	G2Source G2Source
 	G2Host   G2BootHost
@@ -166,6 +167,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	if err != nil {
 		return nil, fmt.Errorf("maintenance jobs: %w", err)
 	}
+	jd.Client = in.Client
 	jl, err := jobs.Kinds(jd, in.Schedules)
 	if err != nil {
 		return nil, fmt.Errorf("maintenance jobs: %w", err)

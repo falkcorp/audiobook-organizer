@@ -76,13 +76,11 @@ func CandidateFetchOps(ctx context.Context, store CandidateFetchOpLister, client
 	}
 
 	if client != nil {
-		// TASK-08d/08h: books.retired.* results live in head-v1-result:
-		// checkpoints that ReviewedResults cannot read yet. A native run with
-		// only checkpoints likewise has no readable rows, which is fine.
+		const retired tasks.Kind = "books.retired.metadata-candidate-fetch"
 		const kind tasks.Kind = "books." + CandidateFetchDefID
 		// Core caps a page at 1000. Walk by cursor so older queued runs and
 		// history beyond page one survive even for a small caller limit.
-		q := tasks.RunQuery{Kinds: []tasks.Kind{kind}, RunFilter: tasks.RunFilter{Limit: 1000}}
+		q := tasks.RunQuery{Kinds: []tasks.Kind{kind, retired}, RunFilter: tasks.RunFilter{Limit: 1000}}
 		for {
 			n := 0
 			var last tasks.RunID
@@ -92,7 +90,7 @@ func CandidateFetchOps(ctx context.Context, store CandidateFetchOpLister, client
 				}
 				n++
 				last = v.ID
-				if v.Kind != kind {
+				if v.Kind != kind && v.Kind != retired {
 					continue
 				}
 				op := CandidateFetchOp{

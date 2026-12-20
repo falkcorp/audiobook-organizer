@@ -151,7 +151,7 @@ func TestCandidateFetchOps_MergesByIDAndKeepsCoreTimes(t *testing.T) {
 	}}
 	got := metabatch.CandidateFetchOps(t.Context(), store, client, 0)
 	require.Len(t, client.queries, 1)
-	require.Equal(t, []tasks.Kind{fetchKind}, client.queries[0].Kinds)
+	require.Equal(t, []tasks.Kind{fetchKind, "books.retired.metadata-candidate-fetch"}, client.queries[0].Kinds)
 	require.Equal(t, []metabatch.CandidateFetchOp{
 		{ID: "live", Status: "running", CreatedAt: now},
 		{ID: "legacy", Status: "failed", CreatedAt: now.Add(-time.Minute)},
