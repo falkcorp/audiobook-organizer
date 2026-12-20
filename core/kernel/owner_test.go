@@ -60,6 +60,22 @@ func treeState(t *testing.T, root string) map[string]string {
 func TestOfflineWritesRefuseANonOwner(t *testing.T) {
 	h := newSwapHost(t)
 	h.completedUpgrade()
+	// Run as root (a container, a root CI agent), the state directory is
+	// root's, so euid 0 is its owner and the root rows would test nothing.
+	// Hand the state directory and what is in it (the swap lock's owner
+	// must match) to nobody (65534), the service user's stand-in; root
+	// still opens every file.
+	if os.Geteuid() == 0 {
+		err := filepath.WalkDir(h.state, func(p string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Lchown(p, 65534, 65534)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	saved := filepath.Join(t.TempDir(), "archived.pebble")
 	copyTree(t, h.db, saved)
 	config := func() Config {
