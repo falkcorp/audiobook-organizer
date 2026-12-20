@@ -39,7 +39,7 @@ import {
 import { pinOfCandidate } from '../../lib/candidatePin';
 import { applyQueueParams, compareRows, isApplicable, refusalText } from '../applyQueue';
 import { MatchWhy } from '../../components/review/evidence/MatchWhy';
-import { LoadFrame } from '../components';
+import { CoverThumb, LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
 
@@ -209,11 +209,10 @@ export function MobileApply() {
             <CardContent sx={{ pb: 1 }}>
               <Stack direction="row" spacing={1.5} sx={{ mb: 1 }}>
                 {row.candidate.cover_url && (
-                  <Box
-                    component="img"
+                  <CoverThumb
                     src={row.candidate.cover_url}
-                    alt=""
-                    sx={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 1, flexShrink: 0 }}
+                    label={`Cover of ${row.candidate.title || 'the match'}`}
+                    sx={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 1 }}
                   />
                 )}
                 <Box sx={{ minWidth: 0 }}>
