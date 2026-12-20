@@ -10,6 +10,8 @@ Do not start before; this task makes ~9,574 books reachable by merge, dedup and 
 
 ## Remove
 
+Also retire the guard-only keys `itunes.library_write_path`, `itunes.library_read_path` and `itunes.media_root` and their protected-path validation.
+
 `internal/itunesguard`; `repairs.SkipITunes`, `ITunesDatabaseOnly`,
 `GuardBookPathsIgnoringITunes` (fold into the plain guard); `handsoff.ITunesPath`;
 `merge/itunes_guard.go`; dedup `itunes_flags.go`; the iTunes keeper rules in

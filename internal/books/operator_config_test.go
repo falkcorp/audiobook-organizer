@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
 // operatorEnv isolates OperatorAppConfig from the host: a temporary HOME and
@@ -160,22 +162,20 @@ func TestOperatorAppConfig_PassthroughPortIsANumber(t *testing.T) {
 
 func TestOperatorAppConfigRetiredITunes(t *testing.T) {
 	operatorEnv(t)
-	const old = `itunes_library_itl_path: /obsolete/old.itl
-itunes: &old
-  library_write_path: /obsolete/library.itl
-  library_read_path: /obsolete/library.xml
-  media_root: /obsolete/media
-  windows_root_path: 'W:/music'
-  path_trim_enabled: true
-  path_mappings: [{from: 'W:/music', to: /obsolete}]
-  libraries:
-    original: {itl_path: /books/itunes/original.itl, xml_path: /books/itunes/original.xml, frozen: false}
-    ao: {itl_path: /books/itunes/ao.itl, xml_path: /books/itunes/ao.xml, frozen: false}
-    pointed_at: ao
-    import_source: original
-modules:
+	const old = `modules:
   books:
-    itunes: *old
+    itunes:
+      library_write_path: /archive/library.itl
+      library_read_path: /archive/library.xml
+      media_root: /music
+      windows_root_path: 'W:/music'
+      path_trim_enabled: true
+      path_mappings: [{from: 'W:/music', to: /obsolete}]
+      libraries:
+        original: {itl_path: /obsolete/original.itl, xml_path: /obsolete/original.xml, frozen: false}
+        ao: {itl_path: /books/itunes/ao.itl, xml_path: /books/itunes/ao.xml, frozen: false}
+        pointed_at: ao
+        import_source: original
 core:
   library:
     mappings:
@@ -187,17 +187,37 @@ core:
 	if err := os.WriteFile(file, []byte(old), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ABO_ITUNES_MEDIA_ROOT", "/obsolete/env")
 	t.Setenv("ABO_BOOKS_ITUNES_PATH_TRIM_ENABLED", "not-a-bool")
-	t.Setenv("ABO_BOOKS_ITUNES_LIBRARY_READ_PATH_FILE", "/does/not/exist")
+	t.Setenv("ABO_ITUNES_WINDOWS_ROOT_PATH_FILE", "/does/not/exist")
 	cfg, err := OperatorAppConfig(t.Context(), Module(), BootInputs{ConfigFile: file})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ITunes != (config.GuardPaths{}) {
-		t.Fatal("retired paths reached the live config")
+	want := config.GuardPaths{LibraryITLPath: "/archive/library.itl", LibraryReadPath: "/archive/library.xml", MediaRoot: "/music"}
+	if cfg.ITunes != want {
+		t.Fatalf("guard inputs = %+v, want %+v", cfg.ITunes, want)
+	}
+	roots, err := merge.ITunesProtectedRoots(cfg.ITunes)
+	if err != nil || !slices.Equal(roots, []string{"/archive", "/music"}) {
+		t.Fatalf("protected roots %v, error %v", roots, err)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOperatorAppConfigITunesGuardEnv(t *testing.T) {
+	for _, prefix := range []string{"ABO_BOOKS_ITUNES_", "ABO_ITUNES_"} {
+		t.Run(prefix, func(t *testing.T) {
+			operatorEnv(t)
+			want := config.GuardPaths{LibraryITLPath: "/env/library.itl", LibraryReadPath: "/env/library.xml", MediaRoot: "/env/music"}
+			t.Setenv(prefix+"LIBRARY_WRITE_PATH", want.LibraryITLPath)
+			t.Setenv(prefix+"LIBRARY_READ_PATH", want.LibraryReadPath)
+			t.Setenv(prefix+"MEDIA_ROOT", want.MediaRoot)
+			cfg, err := OperatorAppConfig(t.Context(), Module(), BootInputs{})
+			if err != nil || cfg.ITunes != want {
+				t.Fatalf("guard inputs = %+v, want %+v, error %v", cfg.ITunes, want, err)
+			}
+		})
 	}
 }

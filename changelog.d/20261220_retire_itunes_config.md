@@ -1,6 +1,6 @@
 ### Removed
 
-#### Retired iTunes settings
+#### Retired iTunes import settings
 
-The organizer ignores old iTunes settings and path mappings at startup.
-Existing protected paths remain in effect.
+The organizer ignores old iTunes import settings and path mappings. It still
+uses the library and media paths to protect files and relink missing books.

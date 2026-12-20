@@ -86,12 +86,15 @@ var configFieldRules = map[string]fieldRule{
 	"activity_backend": {FieldDatabase, "names the activity store; only pebble is accepted"},
 
 	// ---- server paths ----
-	"playlist_dir":           {FieldServerPath, "directory the server writes playlists to"},
-	"backup_dir":             {FieldServerPath, "directory backups are written to and restored from"},
-	"openlibrary_dump_dir":   {FieldServerPath, "directory the server reads dumps from"},
-	"whisper_clip_cache_dir": {FieldServerPath, "directory the server writes clips to"},
-	"folder_naming_pattern":  {FieldServerPath, "decides where organize writes files"},
-	"file_naming_pattern":    {FieldServerPath, "decides where organize writes files"},
+	"itunes.library_write_path": {FieldServerPath, "signals a library whose contents must be protected"},
+	"itunes.library_read_path":  {FieldServerPath, "protects the folder containing the library file"},
+	"itunes.media_root":         {FieldServerPath, "protects media and scopes the relink job"},
+	"playlist_dir":              {FieldServerPath, "directory the server writes playlists to"},
+	"backup_dir":                {FieldServerPath, "directory backups are written to and restored from"},
+	"openlibrary_dump_dir":      {FieldServerPath, "directory the server reads dumps from"},
+	"whisper_clip_cache_dir":    {FieldServerPath, "directory the server writes clips to"},
+	"folder_naming_pattern":     {FieldServerPath, "decides where organize writes files"},
+	"file_naming_pattern":       {FieldServerPath, "decides where organize writes files"},
 
 	// ---- looked at and left unprotected (names matched the test's pattern) ----
 	"metadata_fetch.folder_parse_person_title": {FieldUnprotected, "chooses which of a book's own names a metadata search asks; reads no path"},

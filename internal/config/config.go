@@ -15,6 +15,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 )
 
@@ -311,9 +313,26 @@ type DedupBoilerplateConfig struct {
 	ExtraPrefixPatterns []string `json:"extra_prefix_patterns" mapstructure:"extra_prefix_patterns"`
 }
 
-// GuardPaths carries legacy filesystem guard inputs until the guard removal.
+// GuardPaths feeds only the filesystem guards and the relink job.
+// TASK-03 retires these three keys when the guards can be lifted.
 type GuardPaths struct {
-	LibraryITLPath, LibraryReadPath, MediaRoot string
+	LibraryITLPath  string `json:"library_write_path" mapstructure:"library_write_path" protect:"admin"`
+	LibraryReadPath string `json:"library_read_path" mapstructure:"library_read_path" protect:"admin"`
+	MediaRoot       string `json:"media_root" mapstructure:"media_root" protect:"admin"`
+}
+
+func pathCoveredByProtected(p string, protected []string) bool {
+	if p == "" {
+		return true
+	}
+	clean := func(s string) string { return filepath.Clean(strings.ReplaceAll(s, `\`, "/")) }
+	root := clean(p)
+	for _, prefix := range protected {
+		if prefix != "" && pathutil.IsWithin(root, clean(prefix)) {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxActivityLogFullDetailDays bounds ActivityLogFullDetailDays. It equals
@@ -1591,9 +1610,7 @@ type Config struct {
 	// Logging
 	LogLevel string `json:"log_level"` // 'debug', 'info', 'warn', 'error'
 
-	// ITunes holds only in-memory paths for the remaining guards and relink job.
-	// Operator settings must never populate these paths.
-	ITunes GuardPaths `json:"-" mapstructure:"-" yaml:"-"`
+	ITunes GuardPaths `json:"itunes" mapstructure:"itunes"`
 
 	// Deluge integration
 	DelugeWebPassword      string `json:"deluge_web_password"`      // Web UI password (default: "deluge")
@@ -2066,6 +2083,19 @@ func (c *Config) Problems() []string {
 // run on. It reads c and never writes it.
 func (c *Config) problemsNormalized() []string {
 	var errs []string
+
+	// Boot validates once before the library installs its protected paths.
+	if protected, ok := libroot.ProtectedPaths(); ok {
+		if file := c.ITunes.LibraryReadPath; file != "" {
+			dir := filepath.Dir(strings.ReplaceAll(file, `\`, "/"))
+			if !pathCoveredByProtected(dir, protected) {
+				errs = append(errs, fmt.Sprintf("itunes.library_read_path folder %q is not covered by core.library.protected_paths", dir))
+			}
+		}
+		if root := c.ITunes.MediaRoot; !pathCoveredByProtected(root, protected) {
+			errs = append(errs, fmt.Sprintf("itunes.media_root %q is not covered by core.library.protected_paths", root))
+		}
+	}
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
