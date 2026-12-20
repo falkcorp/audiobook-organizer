@@ -114,7 +114,7 @@ var jobCapabilityRows = map[string]capRow{
 	"AsCapability[authorcredit.PersonEvidence]":  {capNoStore, "only a test double carries it (metafetchgate classifies it the same)"},
 	"assert bookfileaudio.warnDemoter":           {capNoStore, "asserted on the logger"},
 	"assert deluge.protectionClassifier":         {capNoStore, "asserted on the path checker"},
-	"assert jobs.checkpointer":                   {capNoStore, "a context value"},
+	"assert operations.Checkpointer":             {capNoStore, "a context value: the running attempt's fenced checkpoints (operations.WithCheckpoints)"},
 	"assert maintenance.ProgressSeeder":          {capNoStore, "asserted on the progress reporter"},
 	"assert tagger.LoadReporter":                 {capNoStore, "asserted on the path checker"},
 }
