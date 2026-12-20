@@ -221,9 +221,19 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	if err != nil || len(ids) == 0 {
 		return err
 	}
-	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids})
+	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids}, nextBatchPriority)
 	return err
 }
+
+// nextBatchPriority queues a chained batch at low priority. Dispatch order is
+// priority, then enqueue time, and a batch enqueues its successor before it
+// ends. At the batch's own normal priority the successor was always the first
+// candidate once the batch finished, so a low-priority job waiting on the
+// scan's books (the credits backfill, say) never got a turn until the whole
+// backlog drained, which can take days. At low priority every job that was
+// already waiting when the batch ended goes first, and the scan continues
+// after it.
+func nextBatchPriority(r *tasks.StartRequest) { r.Priority = tasks.PriorityLow }
 
 // pendingReporter keeps a deep run's bar on the batch's files done out of files
 // claimed while the scan pipeline's own progress calls supply the message.
