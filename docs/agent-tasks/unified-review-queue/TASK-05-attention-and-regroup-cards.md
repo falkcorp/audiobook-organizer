@@ -20,7 +20,12 @@ Needs TASK-03.
    - Metadata books in the `failed_apply` chip: the failed stage and reason from
      `GET /audiobooks/:id/outcomes`, actions Retry apply (same as the Metadata card's
      Apply) and Open book.
-3. Section order: Metadata, Needs attention, Duplicates, Folder groups, Authors & series,
+3. Reasons (plan §4.5): folder-group cards say what the classifier saw (file names,
+   disc numbering, one or several titles/authors) and why it recommends the action, from
+   the payload's evidence; needs-attention cards say what failed, at which step, and what
+   Retry will do differently (or that it won't). Add `reasons` to the payload/response
+   server-side if the evidence isn't already there.
+4. Section order: Metadata, Needs attention, Duplicates, Folder groups, Authors & series,
    Repairs.
 
 ## Tests

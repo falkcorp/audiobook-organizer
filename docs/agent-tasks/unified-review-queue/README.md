@@ -22,6 +22,11 @@ Then [`../HANDOFF.md`](../HANDOFF.md) sections 1 to 5 (setup, build, rules, PRs)
 - **Phone bundle stays small.** `web/src/components/inbox/` must not import the lane
   hooks (`components/review/lanes/use*Lane.ts`). Lift small pure helpers into `web/src/lib/`
   instead (phase 0 did this with `lib/candidatePin.ts`).
+- **Every card says why** (plan §4.5, owner requirement): a "Why this is here" block of
+  plain sentences with the rule and the facts it used (e.g. "same audio, but B is twice
+  as long"), plus any doubts as warnings. Reasons come from the server code that decided,
+  as `reasons: [{code, text, facts}]`; the client only renders them. A card with no reason
+  is a bug; test for it.
 - **Destructive actions confirm**, and none is bulk on the phone.
 - Phase 0 (phone metadata apply at `/books/m/apply`, `web/src/mobile/screens/MobileApply.tsx`,
   back button) was built by another thread on branch `claude/project-thread-15thjl`.

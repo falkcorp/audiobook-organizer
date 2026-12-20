@@ -28,6 +28,11 @@ merged: `web/src/mobile/screens/MobileApply.tsx`, `web/src/lib/candidatePin.ts`.
    and an "also in Duplicates" chip when a dedup pair names the book (skip the chip while
    the dupes section is disabled). Actions: Apply (owner pick: `row` pin, background
    mode), Not this one (owner reject), No match, Open book.
+   Plus a "Why this is here" block (plan §4.5): how the candidate was found (ASIN,
+   ISBN, title+author search, transcript search), which fields agree, the runtime
+   comparison, what the apply adds, and any gate warning as a warning line. Build the
+   reasons server-side in the cached review page rows (where the match and gate logic
+   lives), reusing the fields the dupes/metadata reasoning PR added; the card renders them.
 3. Stale handling: an apply refused as `stale_candidate` (or a 409) reloads that card in
    place with "This changed since you opened it. Check again." Not an error toast.
 4. Queued handling: while the background apply waits or runs, the card shows "Applying"
@@ -37,7 +42,7 @@ merged: `web/src/mobile/screens/MobileApply.tsx`, `web/src/lib/candidatePin.ts`.
 
 ## Tests
 
-Vitest: registry covers the union; stale refusal reloads one card; outcome refused shows
+Go: review page rows carry non-empty reasons. Vitest: every card renders a reason; registry covers the union; stale refusal reloads one card; outcome refused shows
 reason; dropBooks removes cards for merged books; the inbox folder imports nothing from
 `components/review/lanes/use*`. `make web-test`.
 

@@ -19,6 +19,10 @@ whole book vs file fragment) is merged and deployed. Needs TASK-03.
    `include_books` / `include_breakdown` data `GET /dedup/candidates` already returns;
    if whole-book totals are not in it, add them to the response rather than computing on
    the client.
+   Plus a "Why this is here" block (plan §4.5), from the dedup scorer's own signals, e.g.
+   "Same audio fingerprint, but B is 2x A's length (21h 40m vs 10h 50m): B likely holds the
+   files twice" or "Same ASIN and narrator, runtimes within 1%". Reuse the reasons the dupes
+   fix PR added; if a signal has no sentence yet, add it in the scorer, not the client.
 3. Actions: Keep A / Keep B (confirm; runs `books.dedup.candidate-merge` via
    `api.linkDedupCandidate`, follow the job, it already gone-checks), Not dupes, Compare
    (desktop: the compare drawer deep link; phone: the book pages). After a merge, call
