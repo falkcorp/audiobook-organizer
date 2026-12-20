@@ -63,11 +63,12 @@ type FilesystemStore interface {
 // opEnqueuer reuses SplitBookOpEnqueuer from split_book.go — both
 // are in the same package, and the op-registry signature is identical.
 type FilesystemHandler struct {
-	store        FilesystemStore
-	fileImporter FileImporter
-	opEnqueuer   SplitBookOpEnqueuer // may be nil
-	publisher    topics.Publisher
-	rootDir      string
+	SkippedDirtyFolders func() int64 // optional last incremental scan summary
+	store               FilesystemStore
+	fileImporter        FileImporter
+	opEnqueuer          SplitBookOpEnqueuer // may be nil
+	publisher           topics.Publisher
+	rootDir             string
 	// autoOrganize reads the library's auto_organize setting NOW. It is a func
 	// and not the bool the constructor used to take because the setting changes
 	// at runtime (config.Mutate) while a handler is built once: a bool captured
@@ -233,7 +234,11 @@ func (h *FilesystemHandler) ListImportPaths(c *gin.Context) {
 		}
 	}
 
-	httputil.RespondWithOK(c, gin.H{"import_paths": folders, "count": len(folders)})
+	var skipped int64
+	if h.SkippedDirtyFolders != nil {
+		skipped = h.SkippedDirtyFolders()
+	}
+	httputil.RespondWithOK(c, gin.H{"import_paths": folders, "count": len(folders), "skipped_dirty_folders": skipped})
 }
 
 // AddImportPath handles POST /api/v1/import-paths.

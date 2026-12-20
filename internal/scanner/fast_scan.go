@@ -142,8 +142,9 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		if err != nil {
 			return out, err
 		}
+		defer ss.reportSkippedDirty(origin, log)
 		if len(dirty) > 0 {
-			roots = ss.mergeDirtyFolders(roots, dirty, log)
+			roots = ss.mergeDirtyFolders(roots, dirty, origin, log)
 		}
 	}
 	ctx, deferrals, own := withScanDeferrals(ctx)
@@ -181,6 +182,9 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			continue
 		}
 		if ss.missingRoot(root, origin, log) {
+			if origin.source(root) == "dirty" {
+				continue
+			}
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue
 		}
@@ -202,6 +206,18 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			}
 		}
 		if err != nil || len(files) == 0 && missing > 0 {
+			// A dirty book directory can disappear between stat and walk.
+			// Never infer missing files from an empty or failed walk.
+			if origin.source(root) == "dirty" {
+				if err == nil {
+					origin.skipped.Add(1)
+					continue
+				}
+				// A vanished child alone does not mean the folder is gone.
+				if errors.Is(err, fs.ErrNotExist) && ss.missingRoot(root, origin, log) {
+					continue
+				}
+			}
 			log.Error("Cannot verify scan root %s (walk error: %v, audio files: %d)", root, err, len(files))
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue

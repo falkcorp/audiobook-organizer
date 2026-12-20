@@ -57,9 +57,9 @@ into one of the curated sections below, is a normal direct edit.
       (426 in 14 days) with three contradicting counts ("failed for 996 book(s): ...
       all 2 books attempted (of 26 total)"). Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-03-auto-organize-fails-every-run.md`.
-- [ ] **SCAN-FOLDER-MISSING-FLOOD** After #5433, check the first missing-folder
-      warning for the source and compare the path with enabled roots. Confirm
-      whether a stale setting or an incorrect caller caused the original loop.
+- [x] **SCAN-FOLDER-MISSING-FLOOD** Stale per-book folders entered scans through
+      the dirty-folder merge. Skip missing folders in both scan modes and
+      report a single count in Path Settings.
       Task file:
       `docs/agent-tasks/prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md`.
 - [x] **SCANNER-LOG-NOISE** Per-file scanner WARNs (suspicious file 89k, tag-read

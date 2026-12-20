@@ -2901,13 +2901,23 @@ export async function getWorks(): Promise<Work[]> {
 
 // Import Paths
 export async function getImportPaths(signal?: AbortSignal): Promise<ImportPath[]> {
+  return (await getImportPathStatus(signal)).importPaths;
+}
+
+export async function getImportPathStatus(signal?: AbortSignal): Promise<{
+  importPaths: ImportPath[];
+  skippedDirtyFolders: number;
+}> {
   const response = await apiFetch(`${API_BASE}/import-paths`, { signal });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to fetch import paths');
   }
   const body = await response.json();
   const data = body.data;
-  return data.import_paths || [];
+  return {
+    importPaths: data.import_paths || [],
+    skippedDirtyFolders: data.skipped_dirty_folders ?? 0,
+  };
 }
 
 export async function addImportPath(path: string, name: string): Promise<ImportPath> {

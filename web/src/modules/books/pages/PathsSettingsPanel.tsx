@@ -16,6 +16,7 @@ export function PathsSettingsPanel() {
     handleScanImportFolder,
     handleViewScanErrors,
     importPaths,
+    skippedDirtyFolders,
     libraryPathError,
     scanStatuses,
     setAddFolderDialogOpen,
@@ -34,6 +35,7 @@ export function PathsSettingsPanel() {
       handleChange={handleChange}
       handleBrowseLibraryPath={handleBrowseLibraryPath}
       importPaths={importPaths}
+      skippedDirtyFolders={skippedDirtyFolders}
       scanStatuses={scanStatuses}
       handleViewScanErrors={handleViewScanErrors}
       handleRequestCancelScan={handleRequestCancelScan}

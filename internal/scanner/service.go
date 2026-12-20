@@ -58,11 +58,12 @@ func startupCanceled(ctx context.Context, log logger.Logger, phase string) error
 
 // ScanService orchestrates multi-folder audiobook scanning.
 type ScanService struct {
-	missingRoots   sync.Map // cleaned path -> struct{}, cleared when accessible again
-	db             scanServiceStore
-	embedStore     *database.EmbeddingStore
-	PostScanFn     func() // optional hook called after each full scan completes
-	activityWriter *activity.Writer
+	lastSkippedDirty atomic.Int64
+	missingRoots     sync.Map // cleaned path -> struct{}, cleared when accessible again
+	db               scanServiceStore
+	embedStore       *database.EmbeddingStore
+	PostScanFn       func() // optional hook called after each full scan completes
+	activityWriter   *activity.Writer
 	// AutoOrganizeFn is an optional hook called after books are processed in a
 	// folder. The server layer wires in the auto-organize logic here to avoid
 	// an import cycle (organizer → scanner → organizer).
@@ -291,7 +292,8 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		return err
 	}
 
-	ctx = context.WithValue(ctx, scanRootOriginKey{}, rootOrigin(foldersToScan, req.FolderPath, batch != nil))
+	origin := rootOrigin(foldersToScan, req.FolderPath, batch != nil)
+	ctx = context.WithValue(ctx, scanRootOriginKey{}, origin)
 
 	// Pre-load scan cache for incremental skip checks.
 	var scanCache map[string]database.ScanCacheEntry
@@ -317,10 +319,13 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 			return cerr
 		}
 		log.Info("Dirty-folder check took %s", time.Since(loadStart).Round(time.Millisecond))
+		if err == nil {
+			defer ss.reportSkippedDirty(origin, log)
+		}
 		if err == nil && len(dirtyFolders) > 0 {
 			// Only dirty folders under an enabled import path, the library
 			// root or the iTunes root join the scan (dirty_scope.go).
-			foldersToScan = ss.mergeDirtyFolders(foldersToScan, dirtyFolders, log)
+			foldersToScan = ss.mergeDirtyFolders(foldersToScan, dirtyFolders, origin, log)
 		}
 	}
 
@@ -570,6 +575,7 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 // Record the source before dirty folders are merged and resume ordering
 // sorts the list. Only the first warning for an outage carries this evidence.
 type scanRootOrigin struct {
+	skipped  *atomic.Int64
 	explicit bool
 	pending  bool
 	roots    map[string]struct{}
@@ -578,7 +584,7 @@ type scanRootOrigin struct {
 type scanRootOriginKey struct{}
 
 func rootOrigin(paths []string, explicit *string, pending bool) scanRootOrigin {
-	origin := scanRootOrigin{explicit: explicit != nil && *explicit != "", pending: pending}
+	origin := scanRootOrigin{skipped: new(atomic.Int64), explicit: explicit != nil && *explicit != "", pending: pending}
 	if !pending {
 		origin.roots = make(map[string]struct{}, len(paths))
 		for _, path := range paths {
@@ -604,12 +610,27 @@ func (o scanRootOrigin) source(path string) string {
 	return "configured"
 }
 
+// SkippedDirtyFolders is the last incremental scan's count for Path Settings.
+func (ss *ScanService) SkippedDirtyFolders() int64 { return ss.lastSkippedDirty.Load() }
+
+func (ss *ScanService) reportSkippedDirty(origin scanRootOrigin, log logger.Logger) {
+	n := origin.skipped.Load()
+	ss.lastSkippedDirty.Store(n)
+	if n > 0 {
+		log.Info("Skipped %d missing or empty book folders marked for rescan", n)
+	}
+}
+
 // missingRoot reports one warning per outage across discovery and inline scans.
 // Other I/O failures must still reach the normal error handling.
 func (ss *ScanService) missingRoot(path string, origin scanRootOrigin, log logger.Logger) bool {
 	path = filepath.Clean(path)
 	_, err := os.Stat(path)
 	if os.IsNotExist(err) {
+		if origin.source(path) == "dirty" {
+			origin.skipped.Add(1)
+			return true
+		}
 		if _, seen := ss.missingRoots.LoadOrStore(path, struct{}{}); !seen {
 			log.Warn("Folder does not exist: %s (source=%s)", path, origin.source(path))
 		}

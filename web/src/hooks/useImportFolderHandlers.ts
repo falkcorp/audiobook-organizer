@@ -1,6 +1,7 @@
 // file: web/src/hooks/useImportFolderHandlers.ts
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
+import { useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import * as api from '../services/api';
 import type { ScanStatus, ScanErrorTarget } from './useSettingsHandlers';
@@ -128,6 +129,7 @@ export interface UseImportFolderHandlersParams {
 }
 
 export interface UseImportFolderHandlersReturn {
+  skippedDirtyFolders: number;
   loadImportFolders: () => Promise<void>;
   handleAddImportFolder: () => Promise<void>;
   handleRemoveImportFolder: (id: number) => Promise<void>;
@@ -155,10 +157,12 @@ export function useImportFolderHandlers(
     refuse,
   } = params;
 
+  const [skippedDirtyFolders, setSkippedDirtyFolders] = useState(0);
   const loadImportFolders = async () => {
     try {
-      const folders = await api.getImportPaths();
-      setImportFolders(folders);
+      const status = await api.getImportPathStatus();
+      setImportFolders(status.importPaths);
+      setSkippedDirtyFolders(status.skippedDirtyFolders);
     } catch (error) {
       console.error('Failed to load import folders:', error);
     }
@@ -402,6 +406,7 @@ export function useImportFolderHandlers(
   };
 
   return {
+    skippedDirtyFolders,
     loadImportFolders,
     handleAddImportFolder,
     handleRemoveImportFolder,

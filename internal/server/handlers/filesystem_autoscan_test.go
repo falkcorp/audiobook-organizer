@@ -128,3 +128,16 @@ func TestAddImportPath_EnqueueFailureStillReturnsTheFolder(t *testing.T) {
 		t.Fatalf("must not advertise a scan id for an op that failed to queue: %s", w.Body.String())
 	}
 }
+
+func TestListImportPathsIncludesSkippedDirtyFolders(t *testing.T) {
+	roots.InstallForTest(t)
+	h := handlers.NewFilesystemHandler(autoscanStore{}, nil, nil, nil, "/library", nil, nil, nil)
+	h.SkippedDirtyFolders = func() int64 { return 42 }
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/import-paths", nil)
+	h.ListImportPaths(c)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"skipped_dirty_folders":42`) {
+		t.Fatal(w.Body.String())
+	}
+}
