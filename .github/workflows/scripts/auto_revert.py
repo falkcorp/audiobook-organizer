@@ -20,9 +20,19 @@ Two properties of this repository drive the rules:
   also lands with zero runs. Treat "no run" as unverified without inferring why.
 
 Both are skipped when looking for the last-green anchor and both stay inside the
-reverted span: an unverified commit is a suspect, not an alibi. That is why the
-span is "back to last green" rather than "the newest commit" — when the gate
-finally fails, any of the unverified commits behind it could be responsible.
+span: an unverified commit is a suspect, not an alibi.
+
+The automation reverts only when it can name **one** culprit PR (owner rule,
+2026-12-20: admin-merge, then fix forward; a revert of an innocent PR fights
+that). Two conditions must both hold, or it files a report and reverts nothing:
+
+* every commit between the red tip and the anchor belongs to the same PR; and
+* the anchor's run actually ran and passed every job that failed at the tip.
+  A "green" run that skipped the failing job (path filters) proves nothing.
+  On 2026-12-20 the Interface Width Ratchet went red; the anchor b2557ce was
+  green only because the ratchet skipped it (no Go changes), and the span held
+  two PRs that never touched the interface. Both were reverted (#5477), and
+  re-landed by hand in 4fa7573.
 
 Everything here is a pure function over already-fetched data so it can be tested
 without touching the network. :func:`main` is the only part that talks to GitHub
@@ -172,12 +182,29 @@ def latest_conclusion_by_sha(runs: list[dict]) -> dict[str, str]:
     so input order would make the OLDEST run win. The workflow must request
     ``number`` and ``createdAt`` in its ``--json`` list for this to hold.
     """
-    latest: dict[str, str] = {}
+    return {sha: run.get("conclusion") or "" for sha, run in latest_run_by_sha(runs).items()}
+
+
+def latest_run_by_sha(runs: list[dict]) -> dict[str, dict]:
+    """Collapse a run list to the newest run per head SHA (:func:`_run_order`)."""
+    latest: dict[str, dict] = {}
     for run in sorted(runs, key=_run_order):
         sha = run.get("headSha") or run.get("head_sha") or ""
         if sha:
-            latest[sha] = run.get("conclusion") or ""
+            latest[sha] = run
     return latest
+
+
+def find_anchor(commits: list[Commit], conclusions: dict[str, str]) -> int | None:
+    """Index of the newest commit behind ``commits[0]`` with a green gate run.
+
+    The failing commit cannot anchor itself even if some earlier attempt of its
+    own run happened to be recorded green.
+    """
+    for index, commit in enumerate(commits[1:], start=1):
+        if conclusions.get(commit.sha, "") in GREEN:
+            return index
+    return None
 
 
 @dataclass(frozen=True)
@@ -341,6 +368,8 @@ def select_span(
     commits: list[Commit],
     conclusions: dict[str, str],
     max_span: int = 3,
+    failed_jobs: list[str] | None = None,
+    anchor_jobs: dict[str, str] | None = None,
 ) -> Decision:
     """Choose the commits to revert, given history newest-first from the failure.
 
@@ -349,23 +378,19 @@ def select_span(
     green gate run.
 
     Returns ``action == "report"`` rather than guessing whenever the span would be
-    unsafe: no green anchor in the window, a span wider than ``max_span``, or a
-    previous auto-revert sitting inside the span.
+    unsafe: no green anchor in the window, a span wider than ``max_span``, a
+    previous auto-revert sitting inside the span, a span that is not exactly one
+    PR, or an anchor whose run did not pass every job in ``failed_jobs``
+    (``anchor_jobs`` maps the anchor run's job names to conclusions). Missing
+    evidence counts as unclear: no failing job names or no anchor jobs is a
+    report, never a revert.
     """
     if not commits:
         return Decision(action="none", reason="no commits supplied")
 
     failing = commits[0]
 
-    anchor_index: int | None = None
-    for index, commit in enumerate(commits):
-        if index == 0:
-            # The failing commit cannot anchor itself even if some earlier attempt
-            # of its own run happened to be recorded green.
-            continue
-        if conclusions.get(commit.sha, "") in GREEN:
-            anchor_index = index
-            break
+    anchor_index = find_anchor(commits, conclusions)
 
     if anchor_index is None:
         return Decision(
@@ -409,9 +434,59 @@ def select_span(
             label="needs-manual-revert",
         )
 
+    prs = {c.pr for c in span}
+    if None in prs or len(prs) != 1:
+        named = sorted(f"#{p}" for p in prs if p is not None)
+        unknown = sum(1 for c in span if c.pr is None)
+        parts = named + ([f"{unknown} commit(s) with no PR"] if unknown else [])
+        return Decision(
+            action="report",
+            reason=(
+                f"span is not one PR ({', '.join(parts)}) — the culprit is unclear, "
+                "so nothing was reverted; fix forward"
+            ),
+            failing_sha=failing.sha,
+            anchor_sha=anchor.sha,
+            span=span,
+            label="needs-fix-forward",
+        )
+
+    jobs = [j for j in (failed_jobs or []) if j.strip()]
+    if not jobs:
+        return Decision(
+            action="report",
+            reason=(
+                "the failing jobs are unknown, so the anchor cannot be shown to have "
+                "passed them — the culprit is unclear; fix forward"
+            ),
+            failing_sha=failing.sha,
+            anchor_sha=anchor.sha,
+            span=span,
+            label="needs-fix-forward",
+        )
+    proven = anchor_jobs or {}
+    unproven = [j for j in jobs if proven.get(j) not in GREEN]
+    if unproven:
+        detail = ", ".join(f"`{j}` ({proven.get(j) or 'not run'})" for j in unproven)
+        return Decision(
+            action="report",
+            reason=(
+                f"the anchor {anchor.short} did not pass {detail}, so its green run "
+                "does not clear the commits before the span — the culprit is unclear; "
+                "fix forward"
+            ),
+            failing_sha=failing.sha,
+            anchor_sha=anchor.sha,
+            span=span,
+            label="needs-fix-forward",
+        )
+
     return Decision(
         action="revert",
-        reason=f"restoring {anchor.short}, the newest commit with a green gate run",
+        reason=(
+            f"#{span[0].pr} is the only PR since {anchor.short}, whose gate run passed "
+            f"every failing job; reverting just that PR"
+        ),
         failing_sha=failing.sha,
         anchor_sha=anchor.sha,
         span=span,
@@ -483,7 +558,10 @@ def render_issue_body(
             "revert is an ordinary commit — `git revert` it to recover the code."
         )
     else:
-        lines.append("Someone needs to decide by hand what to restore `main` to.")
+        lines.append(
+            "Nothing was reverted. Fix forward on `main`, or revert the culprit by "
+            "hand once it is known."
+        )
 
     return "\n".join(lines)
 
@@ -499,6 +577,28 @@ def _load_commits(path: Path) -> list[Commit]:
         )
         for item in raw
     ]
+
+
+def load_anchor_jobs(path: Path | None) -> dict[str, str]:
+    """Read the anchor run's jobs as ``{name: conclusion}``; unreadable is empty.
+
+    A matrix shard that ran more than once keeps its worst result, so a job name
+    only counts as passed when every job of that name passed.
+    """
+    if path is None or not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8") or "[]")
+    except ValueError:
+        return {}
+    jobs: dict[str, str] = {}
+    for job in raw if isinstance(raw, list) else []:
+        if not isinstance(job, dict) or not job.get("name"):
+            continue
+        name, verdict = str(job["name"]), job.get("conclusion") or ""
+        if jobs.get(name, "success") in GREEN:
+            jobs[name] = verdict
+    return jobs
 
 
 #: Heredoc delimiter for multi-line ``GITHUB_OUTPUT`` values.
@@ -537,6 +637,16 @@ def main(argv: list[str] | None = None) -> int:
     decide.add_argument("--max-span", type=int, default=3)
     decide.add_argument("--run-url", default="")
     decide.add_argument("--failed-jobs", default="", help="newline-separated job names")
+    decide.add_argument(
+        "--anchor-jobs",
+        type=Path,
+        default=None,
+        help="JSON list of {name, conclusion} for the anchor run's jobs",
+    )
+
+    anc = sub.add_parser("anchor", help="print the anchor's gate run id, if any")
+    anc.add_argument("--commits", type=Path, required=True, help="JSON, newest first")
+    anc.add_argument("--runs", type=Path, required=True, help="JSON gate run list")
 
     # The revert commit message is generated here rather than in the workflow so
     # that the trailer the loop guard reads is produced by tested code.
@@ -582,14 +692,30 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     commits = _load_commits(args.commits)
-    conclusions = latest_conclusion_by_sha(json.loads(args.runs.read_text(encoding="utf-8")))
-    decision = select_span(commits, conclusions, max_span=args.max_span)
+    runs = json.loads(args.runs.read_text(encoding="utf-8"))
+    conclusions = latest_conclusion_by_sha(runs)
+
+    if args.mode == "anchor":
+        index = find_anchor(commits, conclusions)
+        run = latest_run_by_sha(runs).get(commits[index].sha, {}) if index else {}
+        run_id = str(run.get("databaseId") or run.get("id") or "")
+        print(run_id if run_id.isdigit() else "")
+        return 0
+
+    failed_jobs = [j for j in args.failed_jobs.splitlines() if j.strip()]
+    decision = select_span(
+        commits,
+        conclusions,
+        max_span=args.max_span,
+        failed_jobs=failed_jobs,
+        anchor_jobs=load_anchor_jobs(args.anchor_jobs),
+    )
 
     body = render_issue_body(
         decision,
         conclusions,
         run_url=args.run_url,
-        failed_jobs=[j for j in args.failed_jobs.splitlines() if j.strip()],
+        failed_jobs=failed_jobs,
     )
 
     _write_output("action", decision.action)
