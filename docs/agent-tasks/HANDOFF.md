@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-20 (rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
+Last refreshed 2026-12-20 (rows 26a-26e added for running jobs beside the scan; rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -200,6 +200,20 @@ archive) is PR #5487. Read [restore-points/README](restore-points/README.md) fir
 | 25d | Big-failure threshold, restore offer, file revert before DB restore | Opus | [restore-points/TASK-04](restore-points/TASK-04-failure-restore-offer.md) | After 25b + 25c |
 | 25e | Web "Restore to before this run" action | Sonnet | [restore-points/TASK-05](restore-points/TASK-05-web-restore-action.md) | Stub against 25d's routes |
 | 25f | Rehearsal on a prod clone | Claude | [restore-points/TASK-06](restore-points/TASK-06-rehearsal.md) | After all |
+
+### P1 (2026-12-20): let jobs run beside the library scan
+
+Owner's ask: while scan batches drain, other book-writing jobs run on the books the
+current batch isn't processing. Turn-taking between batches already landed (chained
+batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-side/README.md) first.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 26a | Core: per-item writes; runs hold their ID subjects as ref locks | Opus | [scan-side-by-side/TASK-01](scan-side-by-side/TASK-01-core-per-item-writes.md) | No deps |
+| 26b | Scan batches lock every existing book and author/series name they write | Opus | [scan-side-by-side/TASK-02](scan-side-by-side/TASK-02-scan-locks-what-it-writes.md) | After 26a |
+| 26c | Credits backfill: per-book items, opts in | Opus | [scan-side-by-side/TASK-03](scan-side-by-side/TASK-03-credits-backfill-per-book.md) | After 26a + 26b |
+| 26d | Bulk metadata apply: per-book items, opts in | Opus | [scan-side-by-side/TASK-04](scan-side-by-side/TASK-04-bulk-apply-per-book.md) | After 26a + 26b; beside 26c |
+| 26e | Prod check | Claude | [scan-side-by-side/TASK-05](scan-side-by-side/TASK-05-prod-check.md) | After all deploy |
 
 ### P2: production log cleanups and post-R4 follow-ups
 

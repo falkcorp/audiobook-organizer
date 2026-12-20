@@ -203,3 +203,11 @@ func TestBooksT7Writer_ScanProcessReachesTheGate(t *testing.T) {
 	require.Len(t, rec.writes, 1)
 	require.Equal(t, "books.ProcessPending", rec.writes[0].Name)
 }
+
+// A chained scan batch must not jump the queue: jobs already waiting on the
+// scan's books (most of them low priority) get a turn between batches.
+func TestScanProcess_NextBatchQueuesAtLowPriority(t *testing.T) {
+	var req tasks.StartRequest
+	nextBatchPriority(&req)
+	require.Equal(t, tasks.PriorityLow, req.Priority)
+}
