@@ -123,6 +123,35 @@ found inside many transcriptions, so keep `ts.ExplainsStaleIdentity` and every o
 leg. The owner still saw this exact candidate on its row. Test with the 71 pairs above
 (titles and authors only, no paths).
 
+### Superseded: the owner-reviewed lift no longer needs the transcript to agree (2026-12-20)
+
+Do not build the Opus fix above. PR #5475 (`09058f0`, re-landed in `4fa7573`,
+first in v0.235.41) changed `planCachedApply` so that a hash-checked owner-review
+pin (row or `review_bulk`, never the hashless marker) lifts `identity_stale`
+whenever `ts.ExplainsStaleIdentity` holds, whether or not the transcription
+agrees with the candidate. `reviewedTranscriptExplains` now only words the
+detail line. Every one of the 71 transcription lines above meets that rule, so
+the loosened title/author check would decide nothing.
+
+Adversarial notes on the superseded spec and the current rule:
+
+- The spec's loose check (contiguous title tokens, surname ratio 0.6) is weak
+  on short titles ("Drive", "Valor"), so it was never a good sole proof. The
+  current rule leans on the owner's review instead, plus every other gate leg
+  (partial_book, asin_conflict, owner rejections, manual-only books), and
+  `CandidateIdentityStale` still clears the lift when the book's ASIN changed
+  after the fetch.
+- A `review_bulk` pin lifts too, not only a single row. That is the owner's
+  2026-12-20 ruling ("I told it to apply the metadata"); the bulk pin is still
+  hash-checked, so it only applies a candidate the review page showed.
+- The hashless bulk marker does not lift it: nobody saw a candidate.
+- Still open: the 3 lines with no transcription clause (plain source-hash
+  mismatch, books listed above) have `ExplainsStaleIdentity` false and stay
+  refused. A refetch for those books gives them a fresh row.
+- To land the 74, the owner re-applies them from the review page on a build
+  with #5475. Prod deploys were stuck from 2026-12-18, so check the running
+  version first.
+
 ### author-books-index reconcile failure: a real data gap, not R4
 
 - Fires on **every** boot, before and after R4: 1 per boot, 8 boots since 12-16. Written at
