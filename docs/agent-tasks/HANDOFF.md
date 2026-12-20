@@ -211,7 +211,7 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 | --- | --- | --- | --- | --- |
 | 26a | [x] Core: per-item writes; runs hold their ID subjects as ref locks | Opus | [scan-side-by-side/TASK-01](scan-side-by-side/TASK-01-core-per-item-writes.md) | Done in #5526 |
 | 26b | [x] Scan batches lock every existing book and author/series name they write | Opus | [scan-side-by-side/TASK-02](scan-side-by-side/TASK-02-scan-locks-what-it-writes.md) | Already true: the scanner's per-book scan lock and the store's name locks cover it (see the file); no code |
-| 26c | Credits backfill: per-book items, opts in | Opus | [scan-side-by-side/TASK-03](scan-side-by-side/TASK-03-credits-backfill-per-book.md) | Re-scoped 2026-12-20: three holes to close first (stale plan, created-vs-resolved narrators, leftover delete race) |
+| 26c | [x] Credits backfill: dispatches beside the scan, parks its batches for the apply | Opus | [scan-side-by-side/TASK-03](scan-side-by-side/TASK-03-credits-backfill-per-book.md) | Done 2026-12-20: per-book ref per write + PerItem(books); a live apply also stands down books.library.scan-process (see the file for why, and the fuller fix left) |
 | 26d | [x] Bulk metadata apply: per-book items, opts in | Opus | [scan-side-by-side/TASK-04](scan-side-by-side/TASK-04-bulk-apply-per-book.md) | Done 2026-12-20 (core ref + scan lock per book and version group) |
 | 26f | [x] Dedup merge job: per-merge locks, opts in | Opus | [scan-side-by-side/TASK-06](scan-side-by-side/TASK-06-dedup-merge-per-item.md) | Done 2026-12-20 (core ref + scan lock per merge, pair or cluster plus version groups) |
 | 26e | Prod check | Claude | [scan-side-by-side/TASK-05](scan-side-by-side/TASK-05-prod-check.md) | After all deploy |

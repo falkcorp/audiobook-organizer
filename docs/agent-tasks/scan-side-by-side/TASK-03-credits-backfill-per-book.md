@@ -5,7 +5,39 @@
 
 **Model:** Opus · **Priority:** P1 · **Effort:** M · **Depends on:** TASK-01 and TASK-02 merged
 
-## ⛔ START HERE
+## Done (2026-12-20), by a different route
+
+Built by Claude in the scan-side-by-side thread. The backfill is a
+whole-library planner (spellings settled across every book, narrator records
+created and the unused ones deleted again), so it cannot honestly write
+"beside" a scan that creates and links narrators: hole 2 below has no
+store-level fix, because a book's narrator link is written under the book's
+stripes, not the narrator name lock, so a delete-if-unlinked check cannot
+stop a scan worker linking the record between the check and the commit.
+
+What landed instead:
+
+- The kind declares `PerItem(books/books)`, so it is **dispatched** beside a
+  running `scan-process` batch instead of waiting for a gap between batches
+  (which, with batches chaining, it rarely got).
+- Each cohort write is one item whose `ExclusiveRefs` is `books#<id>`
+  (`t6g3ItemsOpts.Refs`), which keeps the PerItem promise against the other
+  per-item writers (bulk apply, dedup merge).
+- A live apply stands down `books.library.scan-process` as well as
+  `books.library.scan` (`t6g3Deps.ScanProcessKey`, set by books from
+  `scanProcessStandDownKey`). The running batch yields (it declares `Yields`,
+  restarts from its pending rows) and no new batch starts until the apply
+  releases. So the three holes cannot open: no scan writes during the plan,
+  the creates or the cleanup. Every `Writer.Do` and item start renews both
+  holds. A dry run holds nothing and runs fully beside the scan.
+
+Trade-off: imports pause for the length of a live apply (planning plus the
+cohort's writes). The fuller fix, if that pause ever matters, is a narrator
+link lock that the scan's linking writes take, plus `MintNarrator`, so the
+cleanup can be checked-then-deleted safely; the plan staleness (hole 3) is
+already safe through the CAS write.
+
+## ⛔ START HERE (original task, kept for reference)
 
 ```bash
 REPO=/path/to/audiobook-organizer

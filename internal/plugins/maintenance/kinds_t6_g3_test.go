@@ -441,9 +441,10 @@ func (f *t6g3Fake) deps() t6g3Deps {
 		f.runs = runningCBRuns(f.t)
 	}
 	return t6g3Deps{
-		Store:        f.store,
-		StandDownKey: t6g3ScanKey,
-		Runs:         f.runs,
+		Store:          f.store,
+		StandDownKey:   t6g3ScanKey,
+		ScanProcessKey: t6g3ScanProcessKey,
+		Runs:           f.runs,
 		NewWriter: func(w tasks.Writer) t6g3Writer {
 			f.mu.Lock()
 			f.newWriters = append(f.newWriters, w)
@@ -461,6 +462,9 @@ func (f *t6g3Fake) handed() []tasks.Writer {
 
 // t6g3ScanKey is the library scan key the test owner declares.
 const t6g3ScanKey tasks.Key = "books.library.scan"
+
+// t6g3ScanProcessKey is the scan's folder-batch key (t6g3Deps.ScanProcessKey).
+const t6g3ScanProcessKey tasks.Key = "books.library.scan-process"
 
 // fakeT6G3Deps is the owner's declared dependencies as a test fake.
 func fakeT6G3Deps(t *testing.T) t6g3Deps { return newT6G3Fake(t).deps() }
