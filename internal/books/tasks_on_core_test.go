@@ -58,6 +58,11 @@ func TestStartOnCore_MapsTheDefAndTheMode(t *testing.T) {
 	if _, err := fwd(context.Background(), "operations.backfill-legacy-status", json.RawMessage(`{}`), registry.EnqueueOptions{}); !errors.Is(err, errRetiredDef) {
 		t.Errorf("a retired def = %v, want errRetiredDef", err)
 	}
+	for _, id := range []string{"itunes.import", "maintenance.itunes-heal", "repairs.plan", "repairs.apply"} {
+		if _, err := fwd(context.Background(), id, json.RawMessage(`{"fixer_id":"stale-itunes-path"}`), registry.EnqueueOptions{}); !errors.Is(err, errRetiredDef) {
+			t.Errorf("%s: got %v, want errRetiredDef", id, err)
+		}
+	}
 	if _, err := startOnCore(func() tasks.Client { return nil })(context.Background(), "dedup.full-scan", nil, registry.EnqueueOptions{}); !errors.Is(err, errNoTaskClient) {
 		t.Errorf("no client = %v, want errNoTaskClient", err)
 	}

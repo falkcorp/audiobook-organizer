@@ -24,7 +24,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -68,15 +68,15 @@ type counters struct {
 func newActionHandler(s *database.PebbleStore, applyOn bool) (*reviewhandler.Handler, *counters) {
 	c := &counters{}
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		c.combine++
 		return nil
 	})
-	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionVersionGroup, func(_ context.Context, _ database.ReviewItem) error {
 		c.versionGroup++
 		return nil
 	})
-	h.RegisterApplyHandler(itunesservice.ActionDuplicateOf, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionDuplicateOf, func(_ context.Context, _ database.ReviewItem) error {
 		c.duplicateOf++
 		return nil
 	})
@@ -89,10 +89,10 @@ func newActionHandler(s *database.PebbleStore, applyOn bool) (*reviewhandler.Han
 // absorbed rows.
 func TestApprove_ExplicitActionOverridesRecommendation(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
-	w, body := approveBody(t, h, it.ID, itunesservice.ActionVersionGroup)
+	w, body := approveBody(t, h, it.ID, regroup.ActionVersionGroup)
 	if w.Code != http.StatusOK {
 		t.Fatalf("code %d body %s", w.Code, w.Body.String())
 	}
@@ -103,7 +103,7 @@ func TestApprove_ExplicitActionOverridesRecommendation(t *testing.T) {
 		t.Fatalf("combine apply ran %d times — the override was ignored and books would have merged", c.combine)
 	}
 	data := body["data"].(map[string]any)
-	if data["chosen_action"] != itunesservice.ActionVersionGroup {
+	if data["chosen_action"] != regroup.ActionVersionGroup {
 		t.Fatalf("chosenAction = %v, want version-group", data["chosen_action"])
 	}
 }
@@ -111,7 +111,7 @@ func TestApprove_ExplicitActionOverridesRecommendation(t *testing.T) {
 // No body → the hold's own recommendation is what runs.
 func TestApprove_EmptyBodyUsesRecommendation(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.version-group", "v1", itunesservice.ActionVersionGroup)
+	it := seedAction(t, s, "regroup.version-group", "v1", regroup.ActionVersionGroup)
 	h, c := newActionHandler(s, true)
 
 	w, body := approveBody(t, h, it.ID, "")
@@ -121,7 +121,7 @@ func TestApprove_EmptyBodyUsesRecommendation(t *testing.T) {
 	if c.versionGroup != 1 || c.combine != 0 {
 		t.Fatalf("counters = %+v, want the recommendation (version-group) only", *c)
 	}
-	if data := body["data"].(map[string]any); data["chosen_action"] != itunesservice.ActionVersionGroup {
+	if data := body["data"].(map[string]any); data["chosen_action"] != regroup.ActionVersionGroup {
 		t.Fatalf("chosenAction = %v, want version-group", data["chosen_action"])
 	}
 }
@@ -130,7 +130,7 @@ func TestApprove_EmptyBodyUsesRecommendation(t *testing.T) {
 // meant "leave these six novels apart" cannot become "combine".
 func TestApprove_UnknownAction_Rejected_NoMutation(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
 	w, _ := approveBody(t, h, it.ID, "seperate")
@@ -150,11 +150,11 @@ func TestApprove_UnknownAction_Rejected_NoMutation(t *testing.T) {
 // explicitly or by default.
 func TestApprove_InsufficientEvidence_NotApprovable(t *testing.T) {
 	s := newTestStore(t)
-	explicit := seedAction(t, s, "regroup.ambiguous", "a1", itunesservice.ActionCombine)
-	byDefault := seedAction(t, s, "regroup.ambiguous", "a2", itunesservice.ActionInsufficientEvidence)
+	explicit := seedAction(t, s, "regroup.ambiguous", "a1", regroup.ActionCombine)
+	byDefault := seedAction(t, s, "regroup.ambiguous", "a2", regroup.ActionInsufficientEvidence)
 	h, c := newActionHandler(s, true)
 
-	w, _ := approveBody(t, h, explicit.ID, itunesservice.ActionInsufficientEvidence)
+	w, _ := approveBody(t, h, explicit.ID, regroup.ActionInsufficientEvidence)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("explicit: code %d, want 400", w.Code)
 	}
@@ -192,7 +192,7 @@ func TestApprove_OldPayloadWithoutRecommendation_IsInsufficientEvidence(t *testi
 
 	// …but an explicit action still works, which is how the queue gets drained
 	// without a payload migration.
-	w, _ = approveBody(t, h, old.ID, itunesservice.ActionCombine)
+	w, _ = approveBody(t, h, old.ID, regroup.ActionCombine)
 	if w.Code != http.StatusOK {
 		t.Fatalf("explicit action on an old hold: code %d body %s", w.Code, w.Body.String())
 	}
@@ -206,7 +206,7 @@ func TestApprove_OldPayloadWithoutRecommendation_IsInsufficientEvidence(t *testi
 // global switch ON and a combine handler registered.
 func TestApprove_Separate_TransitionsWithoutApplying(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionSeparate)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionSeparate)
 	h, c := newActionHandler(s, true) // switch ON — separate still applies nothing
 
 	w, body := approveBody(t, h, it.ID, "")
@@ -221,7 +221,7 @@ func TestApprove_Separate_TransitionsWithoutApplying(t *testing.T) {
 		t.Fatalf("status = %q, want approved so re-scans leave the folder alone", got.Status)
 	}
 	data := body["data"].(map[string]any)
-	if data["chosen_action"] != itunesservice.ActionSeparate {
+	if data["chosen_action"] != regroup.ActionSeparate {
 		t.Fatalf("chosenAction = %v, want separate", data["chosen_action"])
 	}
 	if data["note"] == nil {
@@ -235,10 +235,10 @@ func TestApprove_Separate_TransitionsWithoutApplying(t *testing.T) {
 // transition the hold to "applied", not sit pending.
 func TestApprove_DuplicateOf_DispatchesToApplyHandler(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.ambiguous", "a1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.ambiguous", "a1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
-	w, _ := approveBody(t, h, it.ID, itunesservice.ActionDuplicateOf)
+	w, _ := approveBody(t, h, it.ID, regroup.ActionDuplicateOf)
 	if w.Code != http.StatusOK {
 		t.Fatalf("code %d, want 200 — duplicate-of has an apply path now; body %s", w.Code, w.Body.String())
 	}
@@ -254,7 +254,7 @@ func TestApprove_DuplicateOf_DispatchesToApplyHandler(t *testing.T) {
 	if got.Status != database.ReviewStatusApplied {
 		t.Fatalf("status = %q, want applied", got.Status)
 	}
-	if got.ChosenAction != itunesservice.ActionDuplicateOf {
+	if got.ChosenAction != regroup.ActionDuplicateOf {
 		t.Fatalf("chosen action = %q, want duplicate-of recorded", got.ChosenAction)
 	}
 }
@@ -265,10 +265,10 @@ func TestApprove_DuplicateOf_DispatchesToApplyHandler(t *testing.T) {
 // non-pending hold — so silently succeeding would strand the debris on disk.
 func TestApprove_DuplicateOf_NoHandlerDoesNotMarkApplied(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.ambiguous", "a2", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.ambiguous", "a2", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil) // no handlers registered at all
 
-	approveBody(t, h, it.ID, itunesservice.ActionDuplicateOf)
+	approveBody(t, h, it.ID, regroup.ActionDuplicateOf)
 
 	got, _ := s.GetReviewItem(it.ID)
 	if got.Status == database.ReviewStatusApplied {
@@ -280,7 +280,7 @@ func TestApprove_DuplicateOf_NoHandlerDoesNotMarkApplied(t *testing.T) {
 // one book, owner decision 2026-07-26). Action dispatch must preserve that.
 func TestApprove_AnthologyRecommendingCombine_StillCombines(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.anthology", "an1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.anthology", "an1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
 	if w, _ := approveBody(t, h, it.ID, ""); w.Code != http.StatusOK {
@@ -298,7 +298,7 @@ func TestApprove_AnthologyRecommendingCombine_StillCombines(t *testing.T) {
 // exists so the change is visible rather than discovered in an incident.
 func TestApprove_AmbiguousRecommendingCombine_NowCombines(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.ambiguous", "a1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.ambiguous", "a1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
 	if w, _ := approveBody(t, h, it.ID, ""); w.Code != http.StatusOK {
@@ -319,10 +319,10 @@ func TestApprove_AmbiguousRecommendingCombine_NowCombines(t *testing.T) {
 // the payload. ChosenAction is that storage, so the refusal is gone.
 func TestApprove_ApplyGateOff_OverrideRecordsButDoesNotApply(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, c := newActionHandler(s, false) // switch OFF
 
-	w, body := approveBody(t, h, it.ID, itunesservice.ActionSeparate)
+	w, body := approveBody(t, h, it.ID, regroup.ActionSeparate)
 	if w.Code != http.StatusOK {
 		t.Fatalf("code %d body %s — an override must be recordable while apply is off", w.Code, w.Body.String())
 	}
@@ -333,7 +333,7 @@ func TestApprove_ApplyGateOff_OverrideRecordsButDoesNotApply(t *testing.T) {
 	if got.Status != database.ReviewStatusApproved {
 		t.Fatalf("status = %q, want approved (recorded, not applied)", got.Status)
 	}
-	if got.ChosenAction != itunesservice.ActionSeparate {
+	if got.ChosenAction != regroup.ActionSeparate {
 		t.Fatalf("chosen_action = %q, want separate — the override must survive the write, "+
 			"or a later re-approve re-reads 'combine' from the payload and merges the books", got.ChosenAction)
 	}
@@ -346,14 +346,14 @@ func TestApprove_ApplyGateOff_OverrideRecordsButDoesNotApply(t *testing.T) {
 // a later re-approve never has to re-derive an action for a hold decided after 2026-08-06.
 func TestApprove_AcceptedRecommendationIsAlsoPersisted(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, _ := newActionHandler(s, false) // switch OFF: records, does not apply
 
 	if w, _ := approveBody(t, h, it.ID, ""); w.Code != http.StatusOK {
 		t.Fatalf("code %d", w.Code)
 	}
 	got, _ := s.GetReviewItem(it.ID)
-	if got.ChosenAction != itunesservice.ActionCombine {
+	if got.ChosenAction != regroup.ActionCombine {
 		t.Fatalf("chosen_action = %q, want combine", got.ChosenAction)
 	}
 }
@@ -364,16 +364,16 @@ func TestApprove_AcceptedRecommendationIsAlsoPersisted(t *testing.T) {
 // last chose — not the payload's recommendation.
 func TestApprove_EmptyBodyOnDecidedHold_KeepsThePersistedOverride(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true) // switch ON, so a revert would MERGE
 
-	if w, _ := approveBody(t, h, it.ID, itunesservice.ActionSeparate); w.Code != http.StatusOK {
+	if w, _ := approveBody(t, h, it.ID, regroup.ActionSeparate); w.Code != http.StatusOK {
 		t.Fatalf("first approve: code %d", w.Code)
 	}
 	// Someone hits Approve again without choosing anything.
 	if w, body := approveBody(t, h, it.ID, ""); w.Code != http.StatusOK {
 		t.Fatalf("re-approve: code %d", w.Code)
-	} else if got := body["data"].(map[string]any)["chosen_action"]; got != itunesservice.ActionSeparate {
+	} else if got := body["data"].(map[string]any)["chosen_action"]; got != regroup.ActionSeparate {
 		t.Fatalf("chosenAction = %v, want separate — the empty body reverted to the recommendation", got)
 	}
 	if c.combine != 0 {
@@ -386,8 +386,8 @@ func TestApprove_EmptyBodyOnDecidedHold_KeepsThePersistedOverride(t *testing.T) 
 // the ones with no evidence are reported for individual attention.
 func TestBulkApprove_UsesPerItemRecommendation_AndSkipsUndecidable(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	b := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionSeparate)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	b := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionSeparate)
 	c := seed(t, s, "regroup.multidisc", "m3") // old payload → insufficient-evidence
 	h, cnt := newActionHandler(s, true)
 
@@ -430,7 +430,7 @@ func TestBulkApprove_UsesPerItemRecommendation_AndSkipsUndecidable(t *testing.T)
 // believes they overrode the action must never get the default instead.
 func TestApprove_MalformedBody_Rejected(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h, c := newActionHandler(s, true)
 
 	w := doReqRaw(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve",

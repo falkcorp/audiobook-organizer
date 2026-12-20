@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
@@ -352,12 +352,12 @@ func TestApplyVersionGroup_FailureAfterLinkIsHeldAndReapproveRetries(t *testing.
 
 	flaky := &failingModifyStore{pebbleAPI: real, failAfter: 1, armed: true}
 	h := reviewhandler.New(real, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, ApplyVersionGroup(flaky))
+	h.RegisterApplyHandler(regroup.ActionVersionGroup, ApplyVersionGroup(flaky))
 	approve := func(body any) *httptest.ResponseRecorder {
 		return reviewReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+item.ID+"/approve", body, item.ID)
 	}
 
-	w := approve(map[string]any{"action": itunesservice.ActionVersionGroup})
+	w := approve(map[string]any{"action": regroup.ActionVersionGroup})
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "REVIEW_APPLY_PARTIAL")
 	assert.Contains(t, w.Body.String(), "abandon-apply")
@@ -366,7 +366,7 @@ func TestApplyVersionGroup_FailureAfterLinkIsHeldAndReapproveRetries(t *testing.
 	assert.Equal(t, database.ReviewStatusApplying, got.Status)
 	assert.Empty(t, got.ApplyClaimToken)
 	assert.Empty(t, got.ApplyClaimInstance)
-	assert.Equal(t, itunesservice.ActionVersionGroup, got.ApplyClaimAction)
+	assert.Equal(t, regroup.ActionVersionGroup, got.ApplyClaimAction)
 
 	// Nothing else may be decided over the half-linked library.
 	w = reviewReq(t, h.RejectReviewItem, http.MethodPost, "/review/items/"+item.ID+"/reject", nil, item.ID)
@@ -405,9 +405,9 @@ func TestApplyVersionGroup_FailureBeforeAnyWriteIsReleased(t *testing.T) {
 
 	flaky := &failingModifyStore{pebbleAPI: real, failAfter: 0, armed: true}
 	h := reviewhandler.New(real, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, ApplyVersionGroup(flaky))
+	h.RegisterApplyHandler(regroup.ActionVersionGroup, ApplyVersionGroup(flaky))
 	w := reviewReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+item.ID+"/approve",
-		map[string]any{"action": itunesservice.ActionVersionGroup}, item.ID)
+		map[string]any{"action": regroup.ActionVersionGroup}, item.ID)
 	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 	got, err := real.GetReviewItem(item.ID)
 	require.NoError(t, err)

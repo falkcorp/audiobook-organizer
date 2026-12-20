@@ -45,7 +45,6 @@ var laneOrder = []struct {
 	{"maintenance.version-twin-metadata", repairs.GroupMetadata, "Copy metadata from another version"},
 	{"maintenance.auto-filled-status", repairs.GroupMetadata, "Fix the status of books a fetch filled"},
 
-	{"stale-itunes-path", repairs.GroupFiles, "Clear stale iTunes paths"},
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
 
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},

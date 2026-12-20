@@ -26,7 +26,6 @@ func tasklintPackages() []string {
 		aboModule + "/internal/plugins/acoustid",
 		aboModule + "/internal/plugins/dedup",
 		aboModule + "/internal/plugins/deluge",
-		aboModule + "/internal/plugins/itunes",
 		aboModule + "/internal/plugins/maintenance",
 		aboModule + "/internal/plugins/metafetch",
 		aboModule + "/internal/repairs",

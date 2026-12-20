@@ -4786,3 +4786,39 @@ func TestFragmentFixer_UnplacedITunesCounted(t *testing.T) {
 	require.Equal(t, 1, res.ByClass[fragClassUnplaced])
 	require.Zero(t, res.ByClass[fragClassManual])
 }
+
+func (f *fragFixture) fixerPlan(t *testing.T, fixerID, opID string, params any) *repairs.PlanResult {
+	t.Helper()
+	var raw json.RawMessage
+	if params != nil {
+		var err error
+		raw, err = json.Marshal(params)
+		require.NoError(t, err)
+	}
+	p, err := json.Marshal(repairs.PlanParams{FixerID: fixerID, Params: raw})
+	require.NoError(t, err)
+	rep := &repairsOpReporter{id: opID}
+	require.NoError(t, f.p.runRepairsPlan(context.Background(), p, rep))
+	res, ok := rep.result.(*repairs.PlanResult)
+	require.True(t, ok)
+	data, err := json.Marshal(res)
+	require.NoError(t, err)
+	s := string(data)
+	f.ops.mu.Lock()
+	f.ops.rows[opID] = &database.OperationV2Row{ID: opID, DefID: repairs.PlanOpID, Status: "completed", ResultData: &s}
+	f.ops.mu.Unlock()
+	return res
+}
+
+func (f *fragFixture) fixerApply(t *testing.T, fixerID, planOpID, opID string, rowIDs []string) *repairs.ApplyResult {
+	t.Helper()
+	f.applyOp(opID, fixerID)
+	no := false
+	params, err := json.Marshal(repairs.ApplyParams{FixerID: fixerID, PlanOpID: planOpID, RowIDs: rowIDs, DryRun: &no})
+	require.NoError(t, err)
+	rep := &repairsOpReporter{id: opID}
+	require.NoError(t, f.p.runRepairsApply(context.Background(), params, rep))
+	res, ok := rep.result.(*repairs.ApplyResult)
+	require.True(t, ok)
+	return res
+}

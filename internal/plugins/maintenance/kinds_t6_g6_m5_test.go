@@ -11,46 +11,17 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
-	"strings"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Review item M5, the tests the first rounds left out: each one fails on the
 // matching planted bug listed in scripts/mut/f511_mut.py of the mutation branch.
-
-const t6g6HealPID = "BATPID0000000001"
-
-// t6g6HealFixture writes one iTunes track whose mapped path is missing, with its
-// file in the library under root under the same name: the heal's first layer
-// resolves the single candidate. It returns the directory the track maps to.
-func t6g6HealFixture(t *testing.T, root string) string {
-	t.Helper()
-	healDir := t.TempDir()
-	writeFile(t, filepath.Join(root, "Gotham", "Hush.mp3"), 10)
-	xml := filepath.Join(t.TempDir(), "Library.xml")
-	require.NoError(t, os.WriteFile(xml, []byte(`<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>Tracks</key><dict><key>1</key><dict>
-<key>Location</key><string>file://localhost/W:/Gotham/Hush.mp3</string>
-<key>Name</key><string>Hush</string><key>Artist</key><string>Bruce Wayne</string>
-<key>Persistent ID</key><string>`+t6g6HealPID+`</string></dict></dict></dict></plist>`), 0o644))
-	oldITunes, oldRoot := config.AppConfig.ITunes, libroot.Dir()
-	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
-	config.AppConfig.ITunes.LibraryReadPath = xml
-	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
-	libroot.SetForTest(t, root)
-	return healDir
-}
 
 // t6g6RunOnHost runs d's own Run on a host the test built (runT6G6Kind builds
 // its own, and a test that resumes needs to seed a checkpoint first).
@@ -76,61 +47,6 @@ func newT6G6LiveHost(kind tasks.Kind, w tasks.Writer) *t6g6Host {
 	return &t6g6Host{FakeRun: taskstest.NewFakeRun(context.Background(), kind), mode: tasks.ModeLive, w: w}
 }
 
-// ---- heal: the HEAD shell's own Run ----------------------------------------
-
-// The HEAD shell (def.Run, what the registry calls) reflinks a missing track back
-// through reconcile.RunITunesHeal over the plugin's own store.
-func TestT6G6Head_HealRunReflinksMissingTrack(t *testing.T) {
-	root := t.TempDir()
-	healDir := t6g6HealFixture(t, root)
-	p := &Plugin{deps: &fakeDeps{store: newRepairPebble(t), root: root}}
-
-	require.NoError(t, p.itunesHealDef().Run(context.Background(), json.RawMessage(`{}`), &fakeReporter{}))
-	_, err := os.Stat(filepath.Join(healDir, "Hush.mp3"))
-	require.NoError(t, err, "the heal reflinked the missing track to its mapped path")
-}
-
-// The heal declares ai_journal because the journal its ambiguous-track resolver
-// is handed writes aijournal: keys. The spy answers HealWhisperJournal with nil,
-// and the transcription that calls Complete needs ffmpeg and a whisper pool, so
-// this pins the production side of the same claim: the journal HEAD's writer
-// hands the heal (reconcile.NewHeadHealWriter, which the native writer adapts)
-// puts its result under the aijournal: root of a real store, and the kind's
-// Effects declare the resource that names that root (stack review C11).
-func TestT6G6Kinds_HealWhisperJournalWritesTheDeclaredAIJournalKeys(t *testing.T) {
-	store := newRepairPebble(t)
-	j := reconcile.NewHeadHealWriter(store).HealWhisperJournal()
-	require.NotNil(t, j, "a store with a raw KV surface yields the whisper journal")
-
-	before, _, err := store.ScanPrefixPage("", "", 1000)
-	require.NoError(t, err)
-	require.NoError(t, j.Complete("batclip-0001", "http://192.0.2.10:8000", "base", map[string]string{"text": "Year One"}))
-	after, _, err := store.ScanPrefixPage("", "", 1000)
-	require.NoError(t, err)
-
-	seen := map[string]bool{}
-	for _, kv := range before {
-		seen[kv.Key] = true
-	}
-	var written []string
-	for _, kv := range after {
-		if !seen[kv.Key] {
-			written = append(written, kv.Key)
-		}
-	}
-	require.NotEmpty(t, written, "Complete journals the result")
-	for _, k := range written {
-		require.True(t, strings.HasPrefix(k, "aijournal:whisper:"), "the heal's journal writes only under the ai_journal keyspace (pkg/ops.ResAIJournal), wrote %q", k)
-	}
-
-	def := t6g6ByKind(t, (&Plugin{}).t6g6Kinds(newT6G6Probe(t).deps(), nil), itunesHealKind)
-	declared := map[string]bool{}
-	for _, res := range tasks.CommonOf(def).Effects.WriteSet() {
-		declared[tasks.FormatRef(res)] = true
-	}
-	require.True(t, declared["books/"+string(ops.ResAIJournal)], "%s writes aijournal: keys but does not declare %s", itunesHealKind, ops.ResAIJournal)
-}
-
 // ---- param pass-throughs ----------------------------------------------------
 
 // Every param a native shell decodes reaches its core. Each row runs the kind
@@ -145,12 +61,6 @@ func TestT6G6Native_ParamsReachTheCores(t *testing.T) {
 		require.NoError(t, err)
 		return p.rec.snapshot()
 	}
-
-	t.Run("heal last_processed_pid skips the track it names", func(t *testing.T) {
-		setup := func(t *testing.T, p *t6g6Probe) { t6g6HealFixture(t, p.root) }
-		require.Equal(t, []string{"HealTrack Hush.mp3 <- Hush.mp3"}, run(t, setup, itunesHealKind, ``))
-		require.Empty(t, run(t, setup, itunesHealKind, `{"last_processed_pid":"`+t6g6HealPID+`"}`))
-	})
 
 	t.Run("transcribe last_book_id resumes past the book it names", func(t *testing.T) {
 		const transportErr = `transcribe remote: transcribe-batch chunk 0-32: Post "http://<host>/transcribe-batch": dial tcp: connect: connection refused`
@@ -425,7 +335,6 @@ func TestT6G6OpChange_YieldWritesMarkerAndSecondAttemptReentersEnsure(t *testing
 func TestT6G6Native_ShellsRunTheirPoolAtTheDeclaredParallelism(t *testing.T) {
 	cpu := runtime.NumCPU()
 	want := map[tasks.Kind]int{
-		itunesHealKind:             16,
 		relinkUnlinkedBooksKind:    cpu,
 		probeDirectoryBooksKind:    cpu,
 		repairTranscribeStatusKind: 8,
@@ -489,7 +398,7 @@ func TestT6G6Kinds_ScheduleHookReachesEveryDefinition(t *testing.T) {
 		return tasks.ScheduleFromConfig(keys[k])
 	}
 	defs := (&Plugin{}).t6g6Kinds(fakeT6G6Deps(t), hook)
-	require.Len(t, defs, 14)
+	require.Len(t, defs, 13)
 	for _, d := range defs {
 		require.Equal(t, 1, asked[d.Kind()], "%s: hook calls", d.Kind())
 		s := tasks.CommonOf(d).Schedule

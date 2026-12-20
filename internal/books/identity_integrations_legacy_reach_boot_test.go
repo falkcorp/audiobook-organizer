@@ -17,7 +17,7 @@ import (
 // W1/W4/W5). Core's own instance, health and browse routes now ask the
 // settings.manage atom's scopes besides their own (core/internal/integrationhttp,
 // core/internal/libraryhttp); the books mount is a different surface and is
-// unchanged: /api/v1/deluge/*, GET /api/v1/itunes/library/download and
+// unchanged: /api/v1/deluge/* and
 // /api/v1/openlibrary/* are s.perm("integrations.manage") rows (internal/server
 // legacy_manifest.go), which the atom table resolves to AllOf(core:integrations.manage,
 // books:integrations.manage). A principal holding only HEAD's integrations.manage
@@ -28,7 +28,7 @@ import (
 // below). Any other 403, whatever stage 13's code for it (permission_denied,
 // interactive_required, owner_required), is a refusal.
 
-// legacyIntegrationsRoutes are the twelve rows of the manifest whose atom is
+// legacyIntegrationsRoutes are the eleven rows of the manifest whose atom is
 // integrations.manage, as the manifest lists them.
 var legacyIntegrationsRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/deluge/discover"},
@@ -37,7 +37,6 @@ var legacyIntegrationsRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/deluge/status"},
 	{http.MethodPost, "/api/v1/deluge/test-connection"},
 	{http.MethodGet, "/api/v1/deluge/torrents"},
-	{http.MethodGet, "/api/v1/itunes/library/download"},
 	{http.MethodDelete, "/api/v1/openlibrary/data"},
 	{http.MethodPost, "/api/v1/openlibrary/download"},
 	{http.MethodPost, "/api/v1/openlibrary/import"},
@@ -105,5 +104,5 @@ func TestLegacyIntegrationsReachBoot_IntegrationsAtomHolderReachesEveryRoute(t *
 			t.Errorf("%s %s with a key holding HEAD's integrations.manage atom: %d %s; HEAD admitted it", c.method, c.path, rec.Code, credExcerpt(rec))
 		}
 	}
-	require.Len(t, legacyIntegrationsRoutes, 12)
+	require.Len(t, legacyIntegrationsRoutes, 11)
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
 
@@ -87,8 +86,8 @@ func (s *g5CacheSpy) DeleteMetadataCache(bookID string) error {
 
 // Every direct pass-through of the group-5 writer reaches the store method of the
 // same name, with its arguments, on the store it belongs to. The ones the swap
-// would be silent for: DeleteBook, RecomputeBookAggregates and DeleteMetadataCache
-// share func(string) error; MoveBookFilesToBook and its Bulk form; and the two
+// would be silent for: DeleteBook and DeleteMetadataCache
+// share func(string) error; and the two
 // Set* people writers.
 func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *testing.T) {
 	s, h, id := g5Fixture(t)
@@ -97,19 +96,14 @@ func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *te
 	w := newT6G5Deps(&opsRecSpy{OpsStore: s, rec: rec}, h, g5TestKey).NewWriter(&booksGateRecorder{})
 
 	want := map[string]string{
-		"CreateBook":               "ops.CreateBook(Year One)",
 		"CreateNarrator":           "ops.CreateNarrator(Selina Kyle)",
 		"DeleteNarrator":           "ops.DeleteNarrator(424242)",
 		"DeleteBook":               "ops.DeleteBook(" + id + ")",
 		"DeleteBookFilesByIDs":     "ops.DeleteBookFilesByIDs(0)",
 		"DeleteMetadataCache":      "cache.DeleteMetadataCache(" + id + ")",
 		"ModifyBookFile":           "ops.ModifyBookFile(" + id + ",nofile)",
-		"UpdateBook":               "ops.UpdateBook(" + id + ")",
 		"UpdateBookFiles":          "ops.UpdateBookFiles(0)",
-		"RecomputeBookAggregates":  "ops.RecomputeBookAggregates(" + id + ")",
-		"MoveBookFilesToBook":      "ops.MoveBookFilesToBook(0," + id + "," + id + ")",
 		"MoveBookFilesToBookBulk":  "ops.MoveBookFilesToBookBulk(0," + id + ")",
-		"ReassignExternalID":       "ops.ReassignExternalID(src,ext," + id + ")",
 		"SetBookAuthors":           "ops.SetBookAuthors(" + id + ",0)",
 		"SetBookNarrators":         "ops.SetBookNarrators(" + id + ",0)",
 		"SetUserPreferenceForUser": "ops.SetUserPreferenceForUser(user,k,v)",
@@ -117,9 +111,6 @@ func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *te
 	calls := g5Calls(id)
 	// The calls whose arguments g5Calls leaves empty or equal (one book id for
 	// source and target, nil lists): a swapped or dropped argument would pass them.
-	calls["MoveBookFilesToBook"] = func(w t6g5Writer) error {
-		return w.MoveBookFilesToBook([]string{"file-a", "file-b"}, "book-src", "book-dst")
-	}
 	calls["MoveBookFilesToBookBulk"] = func(w t6g5Writer) error {
 		return w.MoveBookFilesToBookBulk([]database.BookFileMove{{FileIDs: []string{"file-a"}, SourceBookID: "book-src"}}, "book-dst")
 	}
@@ -137,7 +128,6 @@ func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *te
 		_, err := w.UpdateBookFiles(context.Background(), []*database.BookFile{{}, {}}, nil)
 		return err
 	}
-	want["MoveBookFilesToBook"] = "ops.MoveBookFilesToBook(2,book-src,book-dst)"
 	want["MoveBookFilesToBookBulk"] = "ops.MoveBookFilesToBookBulk(1,book-dst)"
 	want["SetBookAuthors"] = "ops.SetBookAuthors(" + id + ",2)"
 	want["SetBookNarrators"] = "ops.SetBookNarrators(" + id + ",1)"
@@ -173,7 +163,7 @@ func (s g5ClearSpy) ClearSyncMerge(loser, winner string) error {
 
 var _ merge.UserStateRepairStore = g5ClearSpy{}
 
-// M2: the three carry methods are three different merge functions. Before a hard
+// M2: the two carry methods are two different merge functions. Before a hard
 // delete the redirect is the carry's (doomed -> keep) and stays; between two live
 // books it is cleared both ways.
 func TestBooksT6G5Writer_TheCarryMethodsRunTheirOwnMergeFunction(t *testing.T) {
@@ -191,36 +181,4 @@ func TestBooksT6G5Writer_TheCarryMethodsRunTheirOwnMergeFunction(t *testing.T) {
 	require.Equal(t, [][2]string{{other.ID, keep}, {keep, other.ID}}, clears,
 		"between live books the redirect is cleared both ways")
 
-	clears = nil
-	require.NoError(t, w.CarryStateThenHardDelete(keep, other.ID, func() error { return nil }, func() error { return nil }))
-	require.Empty(t, clears, "the carry-then-delete form does not clear the redirect")
-}
-
-// M6: ProbeSmartPlaylists is a dry run and writes nothing; the writer's
-// ImportSmartPlaylists creates the playlist.
-func TestBooksT6G5_ProbeSmartPlaylistsIsADryRunAndImportWrites(t *testing.T) {
-	s, h, _ := g5Fixture(t)
-	deps := g5Deps(t, s, h)
-	lib := &itunes.ITLLibrary{Playlists: []itunes.ITLPlaylist{{
-		PersistentID:  [8]byte{1, 2, 3, 4, 5, 6, 7, 8},
-		Title:         "Gotham After Dark",
-		IsSmart:       true,
-		SmartCriteria: []byte("SLst"),
-	}}}
-	count := func() int {
-		n, err := deps.Store.CountSmartPlaylists()
-		require.NoError(t, err)
-		return n
-	}
-
-	res := deps.Store.ProbeSmartPlaylists(lib, "bruce")
-	require.Equal(t, 1, res.SmartFound)
-	require.Equal(t, 1, res.Imported, "the probe counts what it would import")
-	require.Equal(t, "would-import", res.Items[0].Status)
-	require.Zero(t, count(), "the probe wrote a playlist")
-
-	res = deps.NewWriter(&booksGateRecorder{}).ImportSmartPlaylists(lib, "bruce")
-	require.Equal(t, 1, res.Imported)
-	require.Equal(t, "imported", res.Items[0].Status)
-	require.Equal(t, 1, count(), "the import did not write the playlist")
 }

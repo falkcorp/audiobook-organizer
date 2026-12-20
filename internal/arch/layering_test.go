@@ -87,6 +87,7 @@ var layerOf = map[string]int{
 	"internal/acoustid":                0, // computed: imports no module package
 	"internal/applycap":                0, // computed: imports no module package
 	"internal/arch":                    0, // computed: imports no module package
+	"internal/regroup":                 0, // filesystem grouping depends only on the standard library
 	"internal/audioext":                0, // table: leaf
 	"internal/audioutil":               0, // override: imports only internal/logger (layer 0), for its once-only mediainfo-fallback warning
 	"internal/authorname":              0, // table: leaf
@@ -212,7 +213,7 @@ var layerOf = map[string]int{
 	"internal/foldercover":              3, // computed: max of imports=3, floored at 3
 	"internal/foldernames":              3, // computed: max of imports=3, floored at 3
 	"internal/identification":           3, // computed: max of imports=2 (database), floored at 3
-	"internal/itunes":                   3, // table: domain
+	"internal/externalids":              3, // table: domain
 	"internal/itunesguard":              3, // computed: max of imports=3, floored at 3
 	"internal/cfaccess":                 3, // computed: max of imports=3 (auth, legacyoauth), floored at 3. 04 §2.4 says 5: that holds once internal/httputil computes to 5 (§8.4 note 3, R1); at BASE it is a layer-0 leaf, and the layering test refuses a layer above the computed one
 	"internal/legacyoauth":              3, // computed: max of imports=2, floored at 3; the HEAD gin-chain OAuth and ResolveUser over database.Store, deleted at F4-08 with the routes that call it
@@ -273,11 +274,9 @@ var layerOf = map[string]int{
 	"internal/plugins/acoustid":                4, // family: internal/plugins/* is jobs
 	"internal/plugins/dedup":                   4, // family: internal/plugins/* is jobs
 	"internal/plugins/deluge":                  4, // family: internal/plugins/* is jobs
-	"internal/plugins/itunes":                  4, // family: internal/plugins/* is jobs
 	"internal/plugins/maintenance":             4, // family: internal/plugins/* is jobs
 	"internal/plugins/metafetch":               4, // family: internal/plugins/* is jobs
 	"internal/scheduler":                       4, // table: jobs
-	"internal/itunes/service":                  4, // computed: max of imports=4, floored at 3
 	"internal/testutil":                        4, // computed: max of imports=4, floored at 3
 	"internal/testutil/legacybackup":           3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
 	"pkg/ops/opstest":                          4, // computed: max of imports=4 (registry); a test harness, imported by tests only
@@ -319,16 +318,10 @@ var layerOf = map[string]int{
 	// Layer 6: entry
 	".":                                  6, // entry: module root main package
 	"cmd":                                6, // family: entry
-	"cmd/itl-audit-encoding":             6, // family: entry
-	"cmd/itl-check":                      6, // family: entry
-	"cmd/itl-diff":                       6, // family: entry
 	"cmd/mtls-bridge":                    6, // family: entry
 	"cmd/permsgen":                       6, // family: entry
-	"cmd/pid-census":                     6, // family: entry
-	"cmd/verify-suite":                   6, // family: entry
 	"internal/books":                     6, // entry: ABO's composition root, imported only by . and cmd (03 §3.5.1 item 1)
 	"tools/cmd/dedup-dataset-audit":      6, // family: entry
-	"tools/cmd/itunes-group-preview":     6, // family: entry
 	"tools/cmd/merge-split-books":        6, // family: entry
 	"tools/cmd/orphan-nonprimary-census": 6, // family: entry
 	"tools/cmd/pebbleapi":                6, // family: entry
@@ -340,10 +333,8 @@ var layerOf = map[string]int{
 // allowed is the shrink-only list of known wrong-way edges (importer,
 // imported) with a one-line reason. See the package comment for the ratchet.
 var allowed = map[edge]string{
-	{"internal/dedup", "internal/operations/registry"}:     "domain package registers operations itself; move registration into plugins/dedup",
-	{"internal/metadata", "internal/operations/registry"}:  "provider clients import the operations registry; 07-M4",
-	{"internal/reconcile", "internal/operations/registry"}: "domain package registers operations itself",
-	{"internal/reconcile", "pkg/plugin/sdk"}:               "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
+	{"internal/dedup", "internal/operations/registry"}:    "domain package registers operations itself; move registration into plugins/dedup",
+	{"internal/metadata", "internal/operations/registry"}: "provider clients import the operations registry; 07-M4",
 }
 
 // repoRoot walks up from the working directory to the directory holding go.mod.
@@ -522,7 +513,7 @@ var namedLayer = map[string]int{
 	// Layer 3 domain.
 	"internal/merge": 3, "internal/versionprimary": 3, "internal/versions": 3, "internal/dedup": 3,
 	"internal/matcher": 3, "internal/fingerprint": 3, "internal/metadata": 3, "internal/organizer": 3,
-	"internal/scanner": 3, "internal/itunes": 3, "internal/audiobooks": 3, "internal/metafetch": 3,
+	"internal/scanner": 3, "internal/externalids": 3, "internal/audiobooks": 3, "internal/metafetch": 3,
 	"internal/reconcile": 3, "internal/repairs": 3, "internal/undo": 3, "internal/usermerge": 3,
 	// Layer 4 jobs.
 	"internal/operations/registry": 4, "internal/scheduler": 4, "internal/maintenance/jobs": 4,

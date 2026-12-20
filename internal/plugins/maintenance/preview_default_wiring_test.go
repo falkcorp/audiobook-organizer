@@ -30,8 +30,6 @@ func TestOps_DryRunRoutesThroughOpmode(t *testing.T) {
 		id  string
 		run func(context.Context, json.RawMessage, sdk.Reporter) error
 	}{
-		{"itunes.regroup", p.runITunesRegroup},
-		{"itunes.playlist-import", p.runITunesPlaylistImport},
 		{"maintenance.tag-backfill", p.runTagBackfill},
 		{"maintenance.folder-cover-backfill", p.runFolderCoverBackfill},
 		{"maintenance.cover-text-read", p.runCoverTextRead},

@@ -56,19 +56,6 @@ func IsWithin(path, root string) bool {
 	return ok
 }
 
-// CutPathPrefixFold is CutPathPrefix with an ASCII/Unicode case-insensitive
-// comparison of the prefix (strings.EqualFold), for Windows drive paths whose
-// case is not significant. The comparison covers exactly len(prefix) bytes of
-// p, and rest is sliced from the ORIGINAL p at that offset, so the remainder
-// keeps its original case and is byte-identical to what CutPathPrefix returns
-// when the cases already agree.
-func CutPathPrefixFold(p, prefix string) (rest string, ok bool) {
-	if prefix == "" || len(p) < len(prefix) || !strings.EqualFold(p[:len(prefix)], prefix) {
-		return "", false
-	}
-	return boundaryRest(p, prefix)
-}
-
 // boundaryRest applies the separator-boundary rule once p is known to start
 // with prefix (in whichever case sense the caller checked).
 func boundaryRest(p, prefix string) (string, bool) {

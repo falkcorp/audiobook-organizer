@@ -37,12 +37,12 @@ func TestT6G5_StartRequirementMatchesAtomTable(t *testing.T) {
 }
 
 // TestT6G5_EveryKindStartsOnSettingsManage reads the Perms.Start each
-// definition really declares (not just the helper): all 14 are AllOf over the
+// definition really declares (not just the helper): all 12 are AllOf over the
 // same scopes, AllOf because HEAD's route requires every one of them.
 func TestT6G5_EveryKindStartsOnSettingsManage(t *testing.T) {
 	want := maintenance.T6G5StartRequirement()
 	defs := maintenance.T6G5Kinds()
-	require.Len(t, defs, 14)
+	require.Len(t, defs, 12)
 	for _, d := range defs {
 		start := tasks.CommonOf(d).Perms.Start
 		assert.Equal(t, rbac.KindAllOf, start.Kind(), "%s: every scope is required", d.Kind())

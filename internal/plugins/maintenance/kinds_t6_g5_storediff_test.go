@@ -520,7 +520,7 @@ func t6g5PreviewCases() []t6g5PreviewCase {
 // here, and does not wait for the engine's ErrPreview to catch it after F5-18.
 func TestT6G5Native_EveryWritingKindPreviewWritesNothing(t *testing.T) {
 	cases := t6g5PreviewCases()
-	covered := map[string]bool{"itunes.playlist-import": true, "itunes.regroup": true} // their own preview tests
+	covered := map[string]bool{}
 	for _, c := range cases {
 		covered[c.headID] = true
 	}

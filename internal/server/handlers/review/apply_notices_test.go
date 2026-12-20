@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -33,9 +33,9 @@ func approveData(t *testing.T, h *reviewhandler.Handler, id string) map[string]a
 // an error (which fails or holds the item) or nil (which says nothing).
 func TestApprove_ApplyNoticesReachTheResponseNote(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(ctx context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(ctx context.Context, _ database.ReviewItem) error {
 		database.AddApplyNotice(ctx, "combine of /lib/Gotham: path held by 2 live book(s): not reattached")
 		database.AddApplyNotice(ctx, "second line")
 		return nil
@@ -53,9 +53,9 @@ func TestApprove_ApplyNoticesReachTheResponseNote(t *testing.T) {
 
 func TestApprove_NoNoticesMeansNoNote(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
 
 	if note, present := approveData(t, h, a.ID)["note"]; present {
 		t.Fatalf("a clean apply carries no note, got %q", note)
@@ -65,9 +65,9 @@ func TestApprove_NoNoticesMeansNoNote(t *testing.T) {
 // Bulk approve reports the same lines per item, in "notes", beside "applied".
 func TestBulkApprove_ApplyNoticesAreListedPerItem(t *testing.T) {
 	s := newTestStore(t)
-	noisy := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	noisy := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(ctx context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(ctx context.Context, _ database.ReviewItem) error {
 		database.AddApplyNotice(ctx, "left a file unattached")
 		return nil
 	})

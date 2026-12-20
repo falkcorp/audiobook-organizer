@@ -27,7 +27,7 @@ import (
 // programs, paths or whole-store state. Such a route must be guarded or
 // exempted BY EXACT ROUTE with a reason; a prefix exemption never covers it.
 var sensitiveRoute = regexp.MustCompile(
-	`/auth/|/users|passw|invite|session|token|api-key|login|setup|role|perm|/restore|reset|bootstrap|config|setting|tool|install|/update/|plugin|backup|import-path|upload|debug|admin|wipe|system|owner|preferences|exclude|maintenance|itunes/library|worker`)
+	`/auth/|/users|passw|invite|session|token|api-key|login|setup|role|perm|/restore|reset|bootstrap|config|setting|tool|install|/update/|plugin|backup|import-path|upload|debug|admin|wipe|system|owner|preferences|exclude|maintenance|worker`)
 
 // exemptRoutes are state-changing routes reviewed and left without the guard.
 var exemptRoutes = map[string]string{
@@ -80,18 +80,9 @@ var exemptRoutes = map[string]string{
 	"POST /api/v1/fingerprint/worker/lease/:id/release":         "fingerprint worker protocol",
 	"POST /api/v1/fingerprint/worker/lease/:id/renew":           "fingerprint worker protocol",
 	"POST /api/v1/fingerprint/worker/results":                   "fingerprint worker protocol",
-	// iTunes routes (no prefix exemption covers /api/v1/itunes/). iTunes is
-	// import-only since 2026-10-07: these read the iTunes library into the
-	// database, or read it, or write only database fields. Nothing writes the
-	// iTunes library any more.
-	"POST /api/v1/itunes/validate":                 "reads an iTunes library file; writes nothing",
-	"POST /api/v1/itunes/test-mapping":             "tests a path mapping; writes nothing",
-	"POST /api/v1/itunes/import":                   "imports FROM iTunes into the database; never writes iTunes",
-	"POST /api/v1/itunes/import-status/bulk":       "reads import status (POST for the id list)",
-	"POST /api/v1/itunes/pid-repair":               "retired: 410 Gone stub, touches nothing",
-	"POST /api/v1/audiobooks/:id/user-tags":        "library tags",
-	"PUT /api/v1/audiobooks/:id/user-tags":         "library tags",
-	"DELETE /api/v1/audiobooks/:id/user-tags/:tag": "library tags",
+	"POST /api/v1/audiobooks/:id/user-tags":                     "library tags",
+	"PUT /api/v1/audiobooks/:id/user-tags":                      "library tags",
+	"DELETE /api/v1/audiobooks/:id/user-tags/:tag":              "library tags",
 }
 
 // exemptPrefixes cover whole families of library-data routes. They never

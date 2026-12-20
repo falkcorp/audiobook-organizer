@@ -12,9 +12,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -122,16 +120,6 @@ func (s *booksT6G6Store) BookFilesAtPath(path string) ([]database.BookFile, erro
 		return nil, err
 	}
 	return f.BookFilesAtPath(path)
-}
-
-func (s *booksT6G6Store) GetBookFileByPID(pid string) (*database.BookFile, error) {
-	f, err := srcCap[interface {
-		GetBookFileByPID(string) (*database.BookFile, error)
-	}](s.src, "GetBookFileByPID")
-	if err != nil {
-		return nil, err
-	}
-	return f.GetBookFileByPID(pid)
 }
 
 func (s *booksT6G6Store) GetBookTombstone(id string) (*database.Book, error) {
@@ -414,50 +402,6 @@ func (w *booksT6G6Writer) EnsureOpChangeByBookIndexWith(ctx context.Context, opt
 		return e
 	})
 	return res, err
-}
-
-// The iTunes heal's three writes are the reconcile package's own (the duplicate
-// collapse and the reflink are unexported there), each behind one gated call.
-func (w *booksT6G6Writer) heal() (reconcile.HealWriter, error) {
-	rs, err := srcCap[ReconcileStore](w.src, "reconcile surface (ReconcileStore)")
-	if err != nil {
-		return nil, err
-	}
-	return reconcile.NewHeadHealWriter(rs), nil
-}
-
-func (w *booksT6G6Writer) CollapseHealDuplicates(opID, keepID string, dupIDs []string) error {
-	return w.gate.do(runless(), "CollapseHealDuplicates", kindRef(ops.ResBooks), func(context.Context) error {
-		h, err := w.heal()
-		if err != nil {
-			return err
-		}
-		return h.CollapseHealDuplicates(opID, keepID, dupIDs)
-	})
-}
-
-func (w *booksT6G6Writer) HealTrack(dst, src string) error {
-	return w.gate.do(runless(), "HealTrack", kindRef(ops.ResFiles), func(context.Context) error {
-		h, err := w.heal()
-		if err != nil {
-			return err
-		}
-		return h.HealTrack(dst, src)
-	})
-}
-
-// HealWhisperJournal answers nil, which the heal reads as "run without the
-// journal", when the call is refused. The journal it hands back has its appends
-// and removals stamped too (gatedResultJournal).
-func (w *booksT6G6Writer) HealWhisperJournal() (j transcribe.ResultJournal) {
-	gateQuiet(w.gate, "HealWhisperJournal", kindRef(ops.ResAIJournal), func() {
-		if h, err := w.heal(); err == nil {
-			if hj := h.HealWhisperJournal(); hj != nil {
-				j = gatedResultJournal{j: hj, gate: w.gate, method: "HealWhisperJournal"}
-			}
-		}
-	})
-	return j
 }
 
 func (w *booksT6G6Writer) UserStateSyncWrites() (t6g6SyncWrites, bool) {

@@ -17,17 +17,15 @@ const ExportOpID = "diagnostics.export"
 // Service reads the library and the server's records for the diagnostics
 // bundle's books sections (Sections) and for the AI analysis.
 type Service struct {
-	db            Store
-	aiPipeline    any // *ai.Pipeline or nil
-	itunesXMLPath string
+	db         Store
+	aiPipeline any // *ai.Pipeline or nil
 }
 
 // NewService creates a new diagnostics Service.
-func NewService(db Store, aiPipeline any, itunesXMLPath string) *Service {
+func NewService(db Store, aiPipeline any) *Service {
 	return &Service{
-		db:            db,
-		aiPipeline:    aiPipeline,
-		itunesXMLPath: itunesXMLPath,
+		db:         db,
+		aiPipeline: aiPipeline,
 	}
 }
 
@@ -105,13 +103,6 @@ type seriesWithCounts struct {
 type versionGroup struct {
 	GroupID string     `json:"group_id"`
 	Books   []SlimBook `json:"books"`
-}
-
-// ITunesAlbumSummary summarizes tracks grouped by album from iTunes XML.
-type ITunesAlbumSummary struct {
-	Album      string `json:"album"`
-	TrackCount int    `json:"track_count"`
-	Artist     string `json:"artist,omitempty"`
 }
 
 // missingFieldEntry records a book with missing metadata fields.

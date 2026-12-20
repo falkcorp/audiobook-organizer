@@ -263,3 +263,16 @@ func TestFsRegroupApply_CompleteLookupDownWithRetiredVersionsRefusesTheGroup(t *
 	require.Zero(t, res.Groups)
 	require.Equal(t, before, fsRowCount(t, s))
 }
+
+func regroupStore(t *testing.T) *database.PebbleStore {
+	t.Helper()
+	s, err := database.NewPebbleStoreInMemory(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewPebbleStore: %v", err)
+	}
+	// Memdb warmup publishes asynchronously; writes made before it publishes
+	// are invisible to memdb-backed reads (see PebbleStore.WaitForWarmup).
+	s.WaitForWarmup()
+	t.Cleanup(func() { s.Close() })
+	return s
+}

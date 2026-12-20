@@ -58,11 +58,11 @@ func SectionsForCategory(category string) []string {
 	case "error_analysis":
 		return append(base, SectionLogs, SectionOperations)
 	case "deduplication":
-		return append(base, SectionVersions, SectionITunes)
+		return append(base, SectionVersions)
 	case "metadata_quality":
 		return append(base, SectionMissingFields)
 	}
-	return append(base, SectionLogs, SectionOperations, SectionVersions, SectionITunes, SectionMissingFields)
+	return append(base, SectionLogs, SectionOperations, SectionVersions, SectionMissingFields)
 }
 
 // testPerm is every test section's Perm.
@@ -97,19 +97,19 @@ func file(t *testing.T, b *dxtest.Bundle, section, name string) string {
 
 // TestSections_NamesAndPerm pins the books sections' names, order and Perm.
 func TestSections_NamesAndPerm(t *testing.T) {
-	secs := sectionsOver(NewService(setupDiagnosticsMocks(t), nil, ""), Narrowing{})
+	secs := sectionsOver(NewService(setupDiagnosticsMocks(t), nil), Narrowing{})
 	var names []string
 	for _, s := range secs {
 		names = append(names, s.Name)
 		assert.Equal(t, testPerm, s.Perm, "%s's Perm is the one Sections was given", s.Name)
 	}
-	assert.Equal(t, []string{SectionSystem, SectionLibrary, SectionLogs, SectionOperations, SectionVersions, SectionITunes, SectionMissingFields}, names)
+	assert.Equal(t, []string{SectionSystem, SectionLibrary, SectionLogs, SectionOperations, SectionVersions, SectionMissingFields}, names)
 	assert.Equal(t, names, SectionsForCategory("general"))
 	assert.Equal(t, names, SectionsForCategory("no-such-category"), "an unknown category is general, as HEAD defaulted it")
 }
 
 func TestSections_Deduplication(t *testing.T) {
-	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	svc := NewService(setupDiagnosticsMocks(t), nil)
 	b := bundle(t, svc, Narrowing{}, "deduplication")
 
 	assert.True(t, has(b, SectionSystem, "system_info.json"))
@@ -118,7 +118,6 @@ func TestSections_Deduplication(t *testing.T) {
 	assert.True(t, has(b, SectionLibrary, "series.json"))
 	assert.True(t, has(b, SectionLibrary, "batch.jsonl"))
 	assert.True(t, has(b, SectionVersions, "version_groups.json"))
-	assert.True(t, has(b, SectionITunes, "itunes_albums.json"))
 	assert.False(t, has(b, SectionLogs, "logs.json"), "deduplication carries no logs")
 	assert.False(t, has(b, SectionOperations, "operations.json"), "deduplication carries no operations")
 
@@ -144,11 +143,10 @@ func TestSections_ErrorAnalysis(t *testing.T) {
 		{ID: 2, Source: "scanner", Level: "info", Message: "old log", CreatedAt: now.Add(-48 * time.Hour)},
 	}, nil).Maybe()
 
-	b := bundle(t, NewService(store, nil, ""), Narrowing{}, "error_analysis")
+	b := bundle(t, NewService(store, nil), Narrowing{}, "error_analysis")
 	assert.True(t, has(b, SectionLogs, "logs.json"))
 	assert.True(t, has(b, SectionOperations, "operations.json"))
 	assert.False(t, has(b, SectionVersions, "version_groups.json"))
-	assert.False(t, has(b, SectionITunes, "itunes_albums.json"))
 
 	var logs []database.SystemActivityLog
 	require.NoError(t, json.Unmarshal([]byte(file(t, b, SectionLogs, "logs.json")), &logs))
@@ -166,19 +164,19 @@ func TestSections_MetadataQuality(t *testing.T) {
 		{ID: "book3", Title: "No Author", AuthorID: nil},
 	}, nil).Maybe()
 
-	b := bundle(t, NewService(store, nil, ""), Narrowing{}, "metadata_quality")
+	b := bundle(t, NewService(store, nil), Narrowing{}, "metadata_quality")
 	var missing []map[string]any
 	require.NoError(t, json.Unmarshal([]byte(file(t, b, SectionMissingFields, "missing_fields.json")), &missing))
 	assert.Len(t, missing, 2, "book2 misses title, author and series; book3 author and series")
 }
 
 func TestSections_General(t *testing.T) {
-	b := bundle(t, NewService(setupDiagnosticsMocks(t), nil, ""), Narrowing{}, "general")
+	b := bundle(t, NewService(setupDiagnosticsMocks(t), nil), Narrowing{}, "general")
 	for _, f := range []struct{ section, name string }{
 		{SectionSystem, "system_info.json"}, {SectionLibrary, "books.jsonl"}, {SectionLibrary, "authors.json"},
 		{SectionLibrary, "series.json"}, {SectionLibrary, "batch.jsonl"}, {SectionLogs, "logs.json"},
 		{SectionOperations, "operations.json"}, {SectionVersions, "version_groups.json"},
-		{SectionITunes, "itunes_albums.json"}, {SectionMissingFields, "missing_fields.json"},
+		{SectionMissingFields, "missing_fields.json"},
 	} {
 		assert.True(t, has(b, f.section, f.name), "general carries %s/%s", f.section, f.name)
 	}
@@ -208,7 +206,7 @@ func TestSections_ResolveErrorWritesNothing(t *testing.T) {
 // A cancelled run stops the library walk: the section fails with the context's
 // error instead of reading every page.
 func TestSections_HonorsCanceledContext(t *testing.T) {
-	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	svc := NewService(setupDiagnosticsMocks(t), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for b, err := range svc.eachBook(ctx) {
@@ -222,7 +220,7 @@ func TestSections_HonorsCanceledContext(t *testing.T) {
 // narrowing read as held: HEAD served its zip only to a caller holding every
 // atom of NarrowedTo.
 func TestSections_RequiresRecordedAndRechecked(t *testing.T) {
-	svc := NewService(setupDiagnosticsMocks(t), nil, "")
+	svc := NewService(setupDiagnosticsMocks(t), nil)
 	n := Narrowing{Requires: []rbac.Permission{"core:users.manage", "core:roles.view"}}
 	b := dxtest.Build(t, sectionsOver(svc, n), []string{"core:system.manage", "core:users.manage", "core:roles.view"})
 	for _, s := range b.Manifest.Sections {
@@ -251,7 +249,7 @@ func TestBuildBatchJSONL(t *testing.T) {
 	books := []SlimBook{
 		{ID: "b1", Title: "Book One", Format: "mp3"},
 	}
-	data, err := BuildBatchJSONL("deduplication", "test", books, nil, nil, nil)
+	data, err := BuildBatchJSONL("deduplication", "test", books, nil, nil)
 	require.NoError(t, err)
 	assert.Greater(t, len(data), 0)
 
@@ -281,7 +279,7 @@ func TestBuildBatchJSONL_Categories(t *testing.T) {
 
 	for _, category := range []string{"deduplication", "error_analysis", "metadata_quality", "general"} {
 		t.Run(category, func(t *testing.T) {
-			data, err := BuildBatchJSONL(category, "test", books, nil, nil, nil)
+			data, err := BuildBatchJSONL(category, "test", books, nil, nil)
 			require.NoError(t, err)
 			assert.Greater(t, len(data), 0)
 
@@ -302,7 +300,7 @@ func TestBuildBatchJSONL_Chunking(t *testing.T) {
 		books[i] = SlimBook{ID: "b" + strings.Repeat("x", 5), Title: "Book"}
 	}
 
-	data, err := BuildBatchJSONL("deduplication", "test", books, nil, nil, nil)
+	data, err := BuildBatchJSONL("deduplication", "test", books, nil, nil)
 	require.NoError(t, err)
 
 	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
@@ -310,7 +308,7 @@ func TestBuildBatchJSONL_Chunking(t *testing.T) {
 }
 
 func TestBuildBatchJSONL_EmptyBooks(t *testing.T) {
-	data, err := BuildBatchJSONL("deduplication", "test", []SlimBook{}, nil, nil, nil)
+	data, err := BuildBatchJSONL("deduplication", "test", []SlimBook{}, nil, nil)
 	require.NoError(t, err)
 	assert.Greater(t, len(data), 0, "should still produce at least one request line")
 }
@@ -352,7 +350,7 @@ func TestSections_AppliesExportOptions(t *testing.T) {
 	}
 
 	export := func(opts ExportOptions) *dxtest.Bundle {
-		svc := NewService(setupDiagnosticsMocksWith(t, ops, logs), nil, "")
+		svc := NewService(setupDiagnosticsMocksWith(t, ops, logs), nil)
 		return bundle(t, svc, Narrowing{Options: opts}, "general")
 	}
 

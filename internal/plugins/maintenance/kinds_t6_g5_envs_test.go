@@ -53,9 +53,3 @@ func t6g5AuditEnv(ctx context.Context, rep sdk.Reporter) missingFileAuditEnv {
 func t6g5RepairEnv(ctx context.Context, rep sdk.Reporter) missingFileRepairEnv {
 	return missingFileRepairEnv{t6g5Base: t6g5ReporterBase(ctx, rep, false), Items: t6g5HeadItems(rep)}
 }
-
-// t6g5RgReporter is the regroup core's reporter over an sdk.Reporter, as HEAD's
-// shell builds it.
-func t6g5RgReporter(ctx context.Context, rep sdk.Reporter) regroupReporter {
-	return regroupEnv{t6g5Base: t6g5ReporterBase(ctx, rep, true)}.reporter()
-}

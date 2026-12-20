@@ -25,11 +25,6 @@ type Plugin struct {
 	// tests can exercise the op's bookkeeping and rollback on a filesystem that
 	// cannot clone (GitHub's runners) and can force a clone failure.
 	reflinkFile func(src, dst string) error
-	// itunesLibraryPaths names the iTunes libraries the stale-itunes-path
-	// fixer reads: the one the app imports from and the write-back .itl.
-	// Nil means config.Snapshot().ITunes (LibraryReadPath, LibraryITLPath),
-	// the only value production uses; tests point it at fixture files.
-	itunesLibraryPaths func() (read, write string)
 	// ownerEmail is the configured owner_email an owner grant is re-checked
 	// against when repairs.apply redeems it. Nil means
 	// config.Snapshot().OwnerEmail, the only value production uses; tests
@@ -100,9 +95,6 @@ func (p *Plugin) Repairs() *repairs.Registry {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
 		if err := p.repairsReg.Register(newVersionTwinFixer(p)); err != nil {
-			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
-		}
-		if err := p.repairsReg.Register(newStaleITunesPathFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
 		if err := p.repairsReg.Register(newRelinkPreFixFixer(p)); err != nil {

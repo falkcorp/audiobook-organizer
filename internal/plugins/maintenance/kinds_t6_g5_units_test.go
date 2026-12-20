@@ -24,8 +24,6 @@ import (
 // carry no mode contract to refuse a key for.
 var t6g5WritingKinds = []string{
 	"itunes.clone-into-library",
-	"itunes.playlist-import",
-	"itunes.regroup",
 	"maintenance.repair-library-state",
 	"maintenance.mark-missing-files",
 	"maintenance.merge-same-path-dupes",

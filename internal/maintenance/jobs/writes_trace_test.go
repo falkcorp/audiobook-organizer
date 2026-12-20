@@ -50,7 +50,6 @@ var traceVerb = regexp.MustCompile(oracleVerb.String() + `|^(Import|Repoint|Drop
 var traceInert = map[string]string{
 	"STORECONCRETE.*store.BookFile.SetMeasuredDuration":        "sets a field on the in-memory BookFile; the row is written by the file-row method that follows",
 	"STORECONCRETE.*store.BookFile.RecordDurationProbeFailure": "sets fields on the in-memory BookFile; the row is written by the file-row method that follows",
-	"STOREFN.store.LockUserBookState":                          "takes an in-process mutex",
 	"STOREFN.store.LockUserBookStates":                         "takes in-process mutexes",
 	"STOREFN.store.LockUserBookStatePair":                      "takes in-process mutexes",
 	"STORECONCRETE.store.SeriesBooksMap.Move":                  "SeriesBooksMap.Move edits a map in memory",
@@ -421,7 +420,6 @@ func TestJobWrites_NoDerivationAtPackageInit(t *testing.T) {
 var jobWritesPinned = map[string]string{
 	"backfill-book-files":             "book_files books indexes metadata_cache",
 	"backfill-file-hashes":            "book_files books files indexes metadata_cache",
-	"backfill-itunes-positions":       "user_state",
 	"backfill-merge-undo-pointers":    "operations",
 	"backfill-metadata-source-hash":   "books indexes metadata_cache",
 	"backfill-sync-ids":               "sync_identity",
@@ -440,7 +438,6 @@ var jobWritesPinned = map[string]string{
 	"prune-book-snapshots":            "books",
 	"purge-unknown-author-duplicates": "books indexes metadata_cache",
 	"recompute-book-aggregates":       "books indexes metadata_cache",
-	"recompute-itunes-paths":          "book_files books indexes metadata_cache",
 	"refetch-missing-authors":         "authors books indexes metadata_cache",
 	"relink-missing-to-itunes":        "book_files books indexes metadata_cache",
 	"relink-report":                   "",
@@ -490,13 +487,13 @@ func TestJobWrites_PinnedLiteral(t *testing.T) {
 	}
 }
 
-// TestJobWrites_NamedBookWriters: enrich-book-files, recompute-itunes-paths and
+// TestJobWrites_NamedBookWriters: enrich-book-files and
 // backfill-book-files write book rows (UpdateBookFile and BatchCreateBookFiles
 // recompute the books aggregate through ModifyBook) and used to declare only
 // book_files. They run beside kinds that declare only books while they rewrite
 // book rows, so `books` has to be in their set.
 func TestJobWrites_NamedBookWriters(t *testing.T) {
-	named := map[string]bool{"enrich-book-files": false, "recompute-itunes-paths": false, "backfill-book-files": false}
+	named := map[string]bool{"enrich-book-files": false, "backfill-book-files": false}
 	for _, d := range oracleKinds(t) {
 		id := strings.TrimPrefix(string(d.Kind()), "books.maintenance.")
 		if _, ok := named[id]; !ok {

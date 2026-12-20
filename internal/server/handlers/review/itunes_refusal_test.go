@@ -13,8 +13,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -28,9 +28,9 @@ func itunesRefusingApply(_ context.Context, _ database.ReviewItem) error {
 // An apply refused by the iTunes guard is a 409 and the hold stays pending.
 func TestApproveReviewItem_ITunesRefusal_Is409AndStaysPending(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, itunesRefusingApply)
+	h.RegisterApplyHandler(regroup.ActionCombine, itunesRefusingApply)
 
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve", nil,
 		gin.Params{{Key: "id", Value: it.ID}})
@@ -49,9 +49,9 @@ func TestApproveReviewItem_ITunesRefusal_Is409AndStaysPending(t *testing.T) {
 // Bulk approve skips the refused hold instead of aborting the batch with a 500.
 func TestBulkApprove_ITunesRefusal_SkipsAndStaysPending(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, itunesRefusingApply)
+	h.RegisterApplyHandler(regroup.ActionCombine, itunesRefusingApply)
 
 	w := doReq(t, h.BulkReviewAction, http.MethodPost, "/review/bulk",
 		map[string]any{"action": "approve", "ids": []string{it.ID}}, nil)

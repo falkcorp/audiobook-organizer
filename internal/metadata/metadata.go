@@ -14,7 +14,6 @@ import (
 
 	"github.com/dhowden/tag"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
@@ -895,51 +894,6 @@ func extractFromFilename(filePath string) (metadata Metadata) {
 	}
 
 	return metadata
-}
-
-// ExtractCoverArt extracts embedded cover art from an audio file and saves it
-// to the .covers directory. Returns the path to the saved file, or empty string
-// if no cover art is found.
-func ExtractCoverArt(filePath string) (string, error) {
-	f, err := os.Open(filePath)
-	if err != nil {
-		return "", fmt.Errorf("error opening file: %w", err)
-	}
-	defer f.Close()
-
-	m, err := tag.ReadFrom(f)
-	if err != nil {
-		return "", fmt.Errorf("error reading tags: %w", err)
-	}
-
-	pic := m.Picture()
-	if pic == nil || len(pic.Data) == 0 {
-		return "", nil
-	}
-
-	// Determine extension from MIME type
-	ext := ".jpg"
-	switch pic.MIMEType {
-	case "image/png":
-		ext = ".png"
-	case "image/gif":
-		ext = ".gif"
-	case "image/webp":
-		ext = ".webp"
-	}
-
-	// Content-addressed and written atomically by the same helper folder
-	// covers use (StoreCoverImage), so two books sharing one embedded image
-	// share one file and a concurrent extract never leaves a partial one.
-	coverPath, err := StoreCoverImage(libroot.Dir(), CoverImage{Data: pic.Data, Ext: ext, MIMEType: pic.MIMEType})
-	if err != nil {
-		return "", err
-	}
-
-	// Cover art extraction log — use a default logger since this function
-	// doesn't accept a logger parameter (callers are few and non-critical).
-	logger.New("metadata").Debug("extracted cover art from %s → %s", filePath, coverPath)
-	return coverPath, nil
 }
 
 // ExtractCoverArtBytes extracts embedded cover art from an audio file and returns

@@ -39,32 +39,6 @@ func TestCutPathPrefix(t *testing.T) {
 	}
 }
 
-func TestCutPathPrefixFold(t *testing.T) {
-	tests := []struct {
-		name     string
-		p        string
-		prefix   string
-		wantRest string
-		wantOK   bool
-	}{
-		{"case differs on a boundary", "c:/music/iTunes/Sub/x.m4b", "C:/Music/iTunes", "/Sub/x.m4b", true},
-		{"case differs across a boundary", "c:/music/itunes2/x.m4b", "C:/Music/iTunes", "", false},
-		{"exact match ignoring case", "C:/MUSIC", "c:/music", "", true},
-		{"trailing separator prefix", "c:/music/x.m4b", "C:/Music/", "x.m4b", true},
-		{"remainder keeps original case", "C:/MUSIC/Author/Book.m4b", "c:/music", "/Author/Book.m4b", true},
-		{"empty prefix never matches", "C:/x", "", "", false},
-		{"prefix longer than path", "C:/M", "C:/Music", "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			rest, ok := CutPathPrefixFold(tt.p, tt.prefix)
-			if rest != tt.wantRest || ok != tt.wantOK {
-				t.Fatalf("CutPathPrefixFold(%q, %q) = (%q, %v), want (%q, %v)", tt.p, tt.prefix, rest, ok, tt.wantRest, tt.wantOK)
-			}
-		})
-	}
-}
-
 func TestIsWithin(t *testing.T) {
 	tests := []struct {
 		name string

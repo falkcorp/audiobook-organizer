@@ -17,11 +17,7 @@ import (
 // the run, so a journal handed back bare would write after the run was stopped,
 // fenced or previewed. Lookup reads and passes through.
 //
-// The shared table has no row for the journal's own methods, and adding one
-// edits the table every group shares, so each write is stamped under the row of
-// the call that opened the journal (method: g4 OpenWhisperJournal, g6
-// HealWhisperJournal), which is ops.ResAIJournal in both. The recorded write
-// name is therefore the opener's.
+// The journal writes under the opening call’s OpenWhisperJournal resource row.
 type gatedResultJournal struct {
 	j      transcribe.ResultJournal
 	gate   booksGate

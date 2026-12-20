@@ -14,7 +14,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
-	"github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -33,7 +32,6 @@ type taskListInputs struct {
 	Held      maintenance.HeldTaskInputs
 	Metafetch metafetch.BooksTaskInputs
 	Deluge    deluge.BooksTaskInputs
-	ITunes    itunes.BooksTaskInputs
 	Acoustid  acoustid.BooksTaskInputs
 	// DedupEnabled is whether the server has a dedup plugin at all. HEAD builds
 	// it only when the dedup engine and the embedding store both exist
@@ -91,14 +89,6 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 	dl := in.Deluge
 	dl.Schedules = in.Schedules
 	l, err = deluge.BooksTaskLists(dl)
-	if err != nil {
-		return nil, fmt.Errorf("books task lists: %w", err)
-	}
-	out = append(out, l...)
-
-	it := in.ITunes
-	it.Schedules = in.Schedules
-	l, err = itunes.BooksTaskLists(it)
 	if err != nil {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}

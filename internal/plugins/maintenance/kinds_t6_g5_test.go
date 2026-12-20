@@ -281,8 +281,6 @@ type t6g5Want struct {
 func t6g5Wants() []t6g5Want {
 	return []t6g5Want{
 		{"itunes.clone-into-library", (*Plugin).itunesCloneIntoLibraryDef, tasks.ResumeFromZero, false},
-		{"itunes.playlist-import", (*Plugin).itunesPlaylistImportDef, tasks.ResumeFromZero, false},
-		{"itunes.regroup", (*Plugin).itunesRegroupDef, tasks.ResumeFromZero, false},
 		{"maintenance.repair-library-state", (*Plugin).repairLibraryStateDef, tasks.ResumeFromZero, false},
 		{"maintenance.mark-missing-files", (*Plugin).markMissingFilesDef, tasks.ResumeFromZero, false},
 		{"maintenance.merge-same-path-dupes", (*Plugin).mergeSamePathDupesDef, tasks.ResumeContinue, false},
@@ -387,9 +385,6 @@ func TestT6G5Kinds_WritesThroughShell(t *testing.T) {
 
 	t.Run("mode keys are refused in params", func(t *testing.T) {
 		for _, tc := range []struct{ headID, params string }{
-			{"itunes.playlist-import", `{"dryRun":false}`},
-			{"itunes.playlist-import", `{"dry_run":false}`},
-			{"itunes.regroup", `{"dryRun":false}`},
 			{"maintenance.purge-empty-narrators", `{"apply":true}`},
 			{"maintenance.split-joined-narrators", `{"apply":true}`},
 		} {

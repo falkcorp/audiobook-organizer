@@ -82,7 +82,7 @@ func flipServerWithClient(c tasks.Client, rows TaskRows) *Server {
 // as absent; off the flip every id is absent.
 func TestCoreRunRow_ReadsTheRunAsAV2Row(t *testing.T) {
 	now := time.Now().UTC()
-	imp := tasks.RunView{ID: "imp", Kind: "books.itunes.import", State: tasks.StateSucceeded, Done: 3, Total: 4, Current: "book 3",
+	imp := tasks.RunView{ID: "imp", Kind: "books.itunes.clone-into-library", State: tasks.StateSucceeded, Done: 3, Total: 4, Current: "book 3",
 		Created: now.Add(-time.Minute), Started: now.Add(-time.Minute), Finished: now, Actor: tasks.Actor{UserID: "u1"}}
 	other := tasks.RunView{ID: "other", Kind: "books.library.scan", State: tasks.StateRunning}
 	c := &viewClient{views: []tasks.RunView{imp, other}, denied: map[tasks.RunID]bool{"hidden": true}}
@@ -90,10 +90,10 @@ func TestCoreRunRow_ReadsTheRunAsAV2Row(t *testing.T) {
 	s := flipServerWithClient(c, rows)
 	ctx := context.Background()
 
-	row, err := s.coreRunRow(ctx, "imp", "itunes.import")
+	row, err := s.coreRunRow(ctx, "imp", "itunes.clone-into-library")
 	require.NoError(t, err)
 	require.NotNil(t, row)
-	require.Equal(t, "itunes.import", row.DefID)
+	require.Equal(t, "itunes.clone-into-library", row.DefID)
 	require.Equal(t, "completed", row.Status)
 	require.Equal(t, 3, row.ProgressCurrent)
 	require.Equal(t, 4, row.ProgressTotal)
@@ -105,11 +105,11 @@ func TestCoreRunRow_ReadsTheRunAsAV2Row(t *testing.T) {
 	require.NotNil(t, row.CompletedAt)
 
 	for _, id := range []string{"other", "missing", "hidden", "../x"} {
-		row, err := s.coreRunRow(ctx, id, "itunes.import")
+		row, err := s.coreRunRow(ctx, id, "itunes.clone-into-library")
 		require.NoError(t, err, id)
 		require.Nil(t, row, id)
 	}
-	row, err = (&Server{}).coreRunRow(ctx, "imp", "itunes.import")
+	row, err = (&Server{}).coreRunRow(ctx, "imp", "itunes.clone-into-library")
 	require.NoError(t, err)
 	require.Nil(t, row)
 }

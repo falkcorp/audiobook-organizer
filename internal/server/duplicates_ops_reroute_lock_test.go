@@ -148,8 +148,8 @@ func TestApplyBookMergeReroute_ConcurrentKeepEditSurvives(t *testing.T) {
 	if keep.Title != "Edited Mid-Merge" {
 		t.Fatalf("keep title = %q, want the concurrent edit to survive the merge (stale full-row write reverted it)", keep.Title)
 	}
-	if keep.ITunesRating == nil || *keep.ITunesRating != 80 {
-		t.Fatalf("keep rating = %v, want 80 carried from the loser", keep.ITunesRating)
+	if keep.ITunesRating != nil {
+		t.Fatalf("keep rating = %v, want nil", keep.ITunesRating)
 	}
 	if isSoftDeleted(keep) || !isSoftDeleted(mustGetRerouteBook(t, inner, loserID)) {
 		t.Fatal("merge outcome wrong: want keep live and loser soft-deleted")
@@ -180,8 +180,8 @@ func TestApplyBookMergeReroute_ConsumedLoserDoesNotCarry(t *testing.T) {
 	}
 }
 
-// Two merges racing for the same loser: exactly one wins, and only the winner's
-// keeper ends up with the loser's stats. Run with -race.
+// Two merges racing for the same loser: exactly one wins, and neither keeper
+// inherits the loser's stats. Run with -race.
 func TestApplyBookMergeReroute_ConcurrentMergesShareLoser(t *testing.T) {
 	store := newRerouteStore(t)
 	keepers := []string{
@@ -221,7 +221,7 @@ func TestApplyBookMergeReroute_ConcurrentMergesShareLoser(t *testing.T) {
 			}
 		}
 	}
-	if succeeded != 1 || carried != 1 {
-		t.Fatalf("succeeded=%d carried=%d, want exactly one merge to win and carry", succeeded, carried)
+	if succeeded != 1 || carried != 0 {
+		t.Fatalf("succeeded=%d carried=%d, want one merge and no transfer", succeeded, carried)
 	}
 }

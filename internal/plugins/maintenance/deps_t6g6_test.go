@@ -64,9 +64,6 @@ func g6WriterCalls(bookID string) map[string]func(w t6g6Writer) {
 		"EnsureOpChangeByBookIndexWith": func(w t6g6Writer) {
 			_, _ = w.EnsureOpChangeByBookIndexWith(ctx, database.OpChangeEnsureOptions{})
 		},
-		"CollapseHealDuplicates": func(w t6g6Writer) { _ = w.CollapseHealDuplicates("op", bookID, nil) },
-		"HealTrack":              func(w t6g6Writer) { _ = w.HealTrack("/nonexistent-f518c/dst", "/nonexistent-f518c/src") },
-		"HealWhisperJournal":     func(w t6g6Writer) { _ = w.HealWhisperJournal() },
 		"MintOrGetSyncID": func(w t6g6Writer) {
 			if s, ok := w.UserStateSyncWrites(); ok {
 				_, _ = s.MintOrGetSyncID(bookID)
@@ -167,7 +164,6 @@ func TestBooksT6G6Writer_NoWriterRefusesEveryWrite(t *testing.T) {
 	require.ErrorIs(t, w.SetRaw("k", nil), tasks.ErrOutsideEffects)
 	_, err := w.CompactActivityEntries(context.Background(), time.Now(), nil)
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
-	require.Nil(t, w.HealWhisperJournal(), "a refused open is no journal")
 	_ = id
 	require.Zero(t, host.calls.Load())
 }

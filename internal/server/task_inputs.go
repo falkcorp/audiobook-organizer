@@ -159,7 +159,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 				NewFetchService:         g1NewFetchService(mfs),
 				NewTranscriptionRunners: s.g1TranscriptionRunners(mfs),
 			},
-			G5Host: g5Host{s},
+			G5Host: s,
 			G7: maintenanceplugin.G7Inputs{
 				Reads:                 store,
 				Writes:                store,

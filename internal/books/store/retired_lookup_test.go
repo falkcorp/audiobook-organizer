@@ -36,8 +36,6 @@ func TestIncludingRetiredHelpers_FailClosedForUnknownStore(t *testing.T) {
 	require.ErrorIs(t, err, ErrRetiredReaderUnavailable)
 	_, err = BookFilesIncludingRetired(s, "b")
 	require.ErrorIs(t, err, ErrRetiredReaderUnavailable)
-	_, err = BookFileByPIDIncludingRetired(s, "pid")
-	require.ErrorIs(t, err, ErrRetiredReaderUnavailable)
 	_, err = BookFileByPathIncludingRetired(s, "/p")
 	require.ErrorIs(t, err, ErrRetiredReaderUnavailable)
 	_, err = RetiredRowsHeldFor(s, "shell")

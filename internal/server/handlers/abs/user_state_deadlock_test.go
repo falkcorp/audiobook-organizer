@@ -21,15 +21,13 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/readstatus"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
 // fixedUsersStore answers ListUsers with a chosen set of user ids, so the
-// merge paths and the backfill fan out over the same user id the ABS harness
+// merge paths fan out over the same user id the ABS harness
 // writes as (plus a second user, so the multi-user stripe spans are real).
 type fixedUsersStore struct {
 	*database.PebbleStore
@@ -43,13 +41,6 @@ func (s fixedUsersStore) ListUsers() ([]database.User, error) {
 	}
 	return out, nil
 }
-
-// quietReporter is a maintenance.ProgressReporter that records nothing.
-type quietReporter struct{}
-
-func (quietReporter) SetTotal(int)                {}
-func (quietReporter) Increment()                  {}
-func (quietReporter) Log(string, string, *string) {}
 
 // Every listening-state writer runs at once on overlapping (user, book) keys
 // under -race, with a watchdog. None may deadlock. The writers:
@@ -67,8 +58,6 @@ func (quietReporter) Log(string, string, *string) {}
 //     merge.FollowMerge in both directions under merge.LockMergeRMW;
 //   - merge.DiscardUserStateThenHardDeleteLocked under merge.LockMergeRMW (the
 //     caller's hold, as the interactive discard takes it);
-//   - the backfill-itunes-positions maintenance job (a NumCPU pool, one
-//     stripe per book);
 //   - readstatus.SetManualStatus and readstatus.RebuildUserBookState.
 //
 // The combine, undo, journaled follow and discard can fail on the state the
@@ -89,20 +78,17 @@ func TestUserStateLock_ProgressAllWritersNoDeadlock(t *testing.T) {
 	user, survivor := w.userID, w.bookID
 	const second = "_local"
 	absA, absB, x := ulid.Make().String(), ulid.Make().String(), ulid.Make().String()
-	t.Setenv(jobs.ITunesPositionBackfillUserIDEnv, user)
 
 	ps, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ps.Close() })
-	bookmark, plays := int64(90000), 2
 	for _, b := range []struct{ id, path string }{
 		{survivor, "/tmp/deadlock/s"}, {absA, "/tmp/deadlock/a"}, {absB, "/tmp/deadlock/b"}, {x, "/tmp/deadlock/x"},
 	} {
 		if _, err := ps.CreateBook(&database.Book{
 			ID: b.id, Title: b.id, FilePath: b.path, Format: "mp3",
-			ITunesBookmark: &bookmark, ITunesPlayCount: &plays,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -153,10 +139,6 @@ func TestUserStateLock_ProgressAllWritersNoDeadlock(t *testing.T) {
 		AbsorbedPositions:   []database.UserPosition{{SegmentID: "seed", PositionSeconds: 60, UpdatedAt: at}},
 		SurvivorStateBefore: &database.UserBookState{UserID: user, BookID: survivor, Status: database.UserBookStatusInProgress, LastActivityAt: at},
 	}}
-	backfill, err := maintenance.Get("backfill-itunes-positions")
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	const rounds = 25
 	var wg sync.WaitGroup
@@ -251,9 +233,6 @@ func TestUserStateLock_ProgressAllWritersNoDeadlock(t *testing.T) {
 		}
 		discards.Add(1)
 		return nil
-	})
-	run("itunes position backfill", func(int) error {
-		return backfill.Run(context.Background(), store, quietReporter{}, false)
 	})
 	run("mark as", func(i int) error {
 		status := database.UserBookStatusFinished

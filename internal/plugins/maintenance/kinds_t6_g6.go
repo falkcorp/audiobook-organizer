@@ -18,13 +18,12 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // Native books Task kinds for T6 group 6 of the maintenance plugin (F5-11,
-// 05-tasks 5T.8.2 group T2): 14 definitions, one per file. They are DARK:
+// 05-tasks 5T.8.2 group T2): 13 definitions, one per file. They are DARK:
 // nothing registers them before the tasks flip (F5-18), which also removes the
 // HEAD v2 shells.
 //
@@ -55,7 +54,7 @@ var t6g6SettingsManageScopes = []rbac.Permission{
 	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
 }
 
-// t6g6StartRequirement is rule R6 for all 14 definitions (every one is gated on
+// t6g6StartRequirement is rule R6 for all 13 definitions (every one is gated on
 // settings.manage at HEAD, directly or through an empty Permissions list that
 // the registry defaults to it).
 func t6g6StartRequirement() rbac.Requirement {
@@ -122,7 +121,7 @@ type t6g6ItemsOptions struct {
 	// running counters. Called inside the worker goroutines, so it reads them
 	// atomically. The native pool cannot carry it: tasks.ItemsOptions.Label is
 	// pure (the item only), so a counter label is dropped natively (a recorded
-	// seam in seams.d/F5-11.md: recover's three loops and the heal).
+	// seam in seams.d/F5-11.md: recover's three loops).
 	Label func(i, total int) string
 	// PureLabel is HEAD's label for a loop whose label reads only the item index
 	// and the total ("Phase 1/3: checking book i/total"). Both pools carry it:
@@ -397,7 +396,7 @@ func t6g6NewWriter(kind tasks.Kind, deps t6g6Deps, rc *tasks.RC) (t6g6Writer, er
 	return w, nil
 }
 
-// t6g6Store is every read the 14 definitions make, composed from each
+// t6g6Store is every read the 13 definitions make, composed from each
 // definition's own narrow interface. A method two definitions share has one
 // signature, so the embeds overlap cleanly. Nothing here writes. It is split in
 // two so no single declaration is wider than the interface-width ratchet allows;
@@ -421,10 +420,9 @@ type t6g6StoreRepair interface {
 	relinkUnlinkedBooksStore
 	repairTranscribeStatusStore
 	repairMergedUserStateReads
-	reconcile.HealReader
 }
 
-// t6g6Writer is every write the 14 definitions make, composed from each
+// t6g6Writer is every write the 13 definitions make, composed from each
 // definition's own narrow interface. The native shells build it with
 // t6g6Deps.NewWriter over the run's kernel-gated tasks.Writer, so every write
 // goes through the gate (and is recorded, not executed, in a Preview run).
@@ -437,7 +435,6 @@ type t6g6WriterCompact interface {
 	nightlyCompactActivityLogWriter
 	opChangeBookIndexWriter
 	recompactActivityDigestsWriter
-	reconcile.HealWriter
 	rbfWriter
 }
 
@@ -483,7 +480,7 @@ type t6g6Deps struct {
 	ITunesRoots func() ([]string, error)
 }
 
-// t6g6Kinds returns the 14 native definitions of group 6 in file order. sched
+// t6g6Kinds returns the 13 native definitions of group 6 in file order. sched
 // hands a kind its schedule (nil, or a nil result, means none): the schedule of
 // a kind is the registration's to give, not this file's (R5).
 func (p *Plugin) t6g6Kinds(deps t6g6Deps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
@@ -502,7 +499,6 @@ func t6g6KindList(p *Plugin, deps t6g6Deps, sched func(tasks.Kind) *tasks.Schedu
 		p.orphanBookFilesRepointPlanNative(deps, sched),
 		p.probeDirectoryBooksNative(deps, sched),
 		p.recompactActivityDigestsNative(deps, sched),
-		p.itunesHealNative(deps, sched),
 		p.recoverMissingFilesNative(deps, sched),
 		p.regroupShatteredAINative(deps, sched),
 		p.relinkUnlinkedBooksNative(deps, sched),

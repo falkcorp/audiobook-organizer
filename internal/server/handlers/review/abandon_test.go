@@ -16,7 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -49,10 +49,10 @@ func interruptedItem(t *testing.T, action string) (*database.PebbleStore, databa
 // library the interrupted first run may already have changed. Now the item stays held
 // as interrupted, and the way out is abandon-apply.
 func TestTakeover_FailedRerun_StaysInterrupted_ThenAbandon(t *testing.T) {
-	s, a := interruptedItem(t, itunesservice.ActionDuplicateOf)
+	s, a := interruptedItem(t, regroup.ActionDuplicateOf)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	var runs atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionDuplicateOf, func(context.Context, database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionDuplicateOf, func(context.Context, database.ReviewItem) error {
 		runs.Add(1)
 		return errors.New("dedup track names no book outside the folder")
 	})
@@ -67,7 +67,7 @@ func TestTakeover_FailedRerun_StaysInterrupted_ThenAbandon(t *testing.T) {
 		t.Fatalf("failed re-run body %s, want the cause, the held state and abandon-apply", body)
 	}
 	got, _ := s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusApplying || got.ApplyClaimAction != itunesservice.ActionDuplicateOf ||
+	if got.Status != database.ReviewStatusApplying || got.ApplyClaimAction != regroup.ActionDuplicateOf ||
 		got.ApplyClaimToken != "" || got.ApplyClaimInstance != "" {
 		t.Fatalf("after a failed re-run = %+v, want applying under a claim no process holds", got)
 	}
@@ -89,7 +89,7 @@ func TestTakeover_FailedRerun_StaysInterrupted_ThenAbandon(t *testing.T) {
 		t.Fatalf("abandon: code %d body %s", code, body)
 	}
 	got, _ = s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionDuplicateOf ||
+	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionDuplicateOf ||
 		got.ApplyClaimAction != "" {
 		t.Fatalf("after abandon = %+v, want needs_attention noting the abandoned duplicate-of", got)
 	}
@@ -103,7 +103,7 @@ func TestTakeover_FailedRerun_StaysInterrupted_ThenAbandon(t *testing.T) {
 // An interrupted claim whose action has no apply handler any more cannot be finished by
 // approving it again; the 409 points at abandon-apply, which works.
 func TestInterrupted_NoApplyHandler_AbandonIsTheWayOut(t *testing.T) {
-	s, a := interruptedItem(t, itunesservice.ActionVersionGroup)
+	s, a := interruptedItem(t, regroup.ActionVersionGroup)
 	h := reviewhandler.New(s, func() bool { return true }, nil) // nothing registered
 
 	code, body := approveReq(t, h, a.ID, nil)
@@ -128,12 +128,12 @@ func TestInterrupted_NoApplyHandler_AbandonIsTheWayOut(t *testing.T) {
 
 func TestAbandon_RefusesEverythingButAnInterruptedClaim(t *testing.T) {
 	s := newTestStore(t)
-	open := seedAction(t, s, "regroup.multidisc", "open", itunesservice.ActionCombine)
-	done := seedAction(t, s, "regroup.multidisc", "done", itunesservice.ActionCombine)
-	live := seedAction(t, s, "regroup.multidisc", "live", itunesservice.ActionCombine)
+	open := seedAction(t, s, "regroup.multidisc", "open", regroup.ActionCombine)
+	done := seedAction(t, s, "regroup.multidisc", "done", regroup.ActionCombine)
+	live := seedAction(t, s, "regroup.multidisc", "live", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	ba := newBlockingApply()
-	h.RegisterApplyHandler(itunesservice.ActionCombine, ba.fn)
+	h.RegisterApplyHandler(regroup.ActionCombine, ba.fn)
 	ba.calls.Store(1) // the first call does not block
 	if code, body := approveReq(t, h, done.ID, nil); code != http.StatusOK {
 		t.Fatalf("seed applied: %d %s", code, body)
@@ -155,18 +155,18 @@ func TestAbandon_RefusesEverythingButAnInterruptedClaim(t *testing.T) {
 	}
 	close(ba.release)
 	wg.Wait()
-	assertAppliedOnce(t, s, live.ID, ba.calls.Load(), itunesservice.ActionCombine)
+	assertAppliedOnce(t, s, live.ID, ba.calls.Load(), regroup.ActionCombine)
 }
 
 // An apply that succeeded in this process but is not recorded yet is applied, not
 // interrupted: abandoning it would send someone to inspect a change that completed.
 func TestAbandon_UnrecordedApplyIsAlreadyApplied(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	fs := &flakyStore{PebbleStore: s}
 	fs.failFinish.Store(true)
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
 	if code, _ := approveReq(t, h, a.ID, nil); code != http.StatusInternalServerError {
 		t.Fatalf("seed unrecorded: code %d", code)
 	}
@@ -185,12 +185,12 @@ func TestAbandon_UnrecordedApplyIsAlreadyApplied(t *testing.T) {
 // later reject answer "its result is not recorded yet" about an applied item.
 func TestApprove_AppliedWithAStaleUnrecordedToken_DropsTheToken(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	fs := &flakyStore{PebbleStore: s}
 	fs.failFinish.Store(true)
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
 	if code, _ := approveReq(t, h, a.ID, nil); code != http.StatusInternalServerError {
 		t.Fatalf("seed unrecorded: code %d", code)
 	}
@@ -207,7 +207,7 @@ func TestApprove_AppliedWithAStaleUnrecordedToken_DropsTheToken(t *testing.T) {
 	if strings.Contains(body, "not recorded") {
 		t.Fatalf("reject still reports the result unrecorded: %s", body)
 	}
-	assertAppliedOnce(t, s, a.ID, calls.Load(), itunesservice.ActionCombine)
+	assertAppliedOnce(t, s, a.ID, calls.Load(), regroup.ActionCombine)
 }
 
 // staleFinishStore plays the losing side of two requests racing to record one
@@ -235,12 +235,12 @@ func (f *staleFinishStore) FinishReviewItemApply(id, token string) (*database.Re
 // a reject would keep answering "its result is not recorded yet" about an applied item.
 func TestUnrecordedFinish_LosingARace_Is409AlreadyApplied_AndDropsTheToken(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	fs := &staleFinishStore{PebbleStore: s}
 	fs.failFinish.Store(true)
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
 	if code, _ := approveReq(t, h, a.ID, nil); code != http.StatusInternalServerError {
 		t.Fatalf("seed unrecorded: code %d", code)
 	}
@@ -253,19 +253,19 @@ func TestUnrecordedFinish_LosingARace_Is409AlreadyApplied_AndDropsTheToken(t *te
 	if strings.Contains(body, "not recorded") {
 		t.Fatalf("reject still reports the result unrecorded after it was recorded: %s", body)
 	}
-	assertAppliedOnce(t, s, a.ID, calls.Load(), itunesservice.ActionCombine)
+	assertAppliedOnce(t, s, a.ID, calls.Load(), regroup.ActionCombine)
 }
 
 // The same race for real: concurrent re-approves of one unrecorded apply. Exactly one
 // records it; every other answers 409 already-applied, and the apply never re-runs.
 func TestUnrecordedFinish_ConcurrentReapproves_RecordOnceNo500(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	fs := &flakyStore{PebbleStore: s}
 	fs.failFinish.Store(true)
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { calls.Add(1); return nil })
 	if code, _ := approveReq(t, h, a.ID, nil); code != http.StatusInternalServerError {
 		t.Fatalf("seed unrecorded: code %d", code)
 	}
@@ -290,7 +290,7 @@ func TestUnrecordedFinish_ConcurrentReapproves_RecordOnceNo500(t *testing.T) {
 	if ok != 1 {
 		t.Fatalf("%d re-approves recorded the apply, want exactly 1 (codes %v)", ok, codes)
 	}
-	assertAppliedOnce(t, s, a.ID, calls.Load(), itunesservice.ActionCombine)
+	assertAppliedOnce(t, s, a.ID, calls.Load(), regroup.ActionCombine)
 }
 
 // ── if_updated_at ────────────────────────────────────────────────────────────────
@@ -323,16 +323,16 @@ func TestIfUpdatedAt_StaleViewIsRefusedOnEveryPath(t *testing.T) {
 	s := newTestStore(t)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	var combined atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { combined.Add(1); return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { combined.Add(1); return nil })
 
-	approveIt := seedAction(t, s, "regroup.multidisc", "approve", itunesservice.ActionSeparate)
-	separateIt := seedAction(t, s, "regroup.multidisc", "separate", itunesservice.ActionCombine)
-	rejectIt := seedAction(t, s, "regroup.multidisc", "reject", itunesservice.ActionCombine)
-	bulkIt := seedAction(t, s, "regroup.multidisc", "bulk", itunesservice.ActionSeparate)
+	approveIt := seedAction(t, s, "regroup.multidisc", "approve", regroup.ActionSeparate)
+	separateIt := seedAction(t, s, "regroup.multidisc", "separate", regroup.ActionCombine)
+	rejectIt := seedAction(t, s, "regroup.multidisc", "reject", regroup.ActionCombine)
+	bulkIt := seedAction(t, s, "regroup.multidisc", "bulk", regroup.ActionSeparate)
 	seen := map[string]string{}
 	for _, it := range []database.ReviewItem{approveIt, separateIt, rejectIt, bulkIt} {
 		seen[it.ID] = stamp(t, s, it.ID)
-		rescan(t, s, it, itunesservice.ActionCombine)
+		rescan(t, s, it, regroup.ActionCombine)
 	}
 
 	code, body := approveReq(t, h, approveIt.ID, map[string]any{"if_updated_at": seen[approveIt.ID]})
@@ -373,7 +373,7 @@ func TestIfUpdatedAt_StaleViewIsRefusedOnEveryPath(t *testing.T) {
 
 func TestIfUpdatedAt_BulkByKindIsRefused(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "k", itunesservice.ActionSeparate)
+	it := seedAction(t, s, "regroup.multidisc", "k", regroup.ActionSeparate)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	w := doReq(t, h.BulkReviewAction, http.MethodPost, "/review/bulk", map[string]any{
 		"action": "approve", "kind": "regroup.multidisc", "if_updated_at": map[string]string{it.ID: stamp(t, s, it.ID)},
@@ -389,20 +389,20 @@ func TestIfUpdatedAt_BulkByKindIsRefused(t *testing.T) {
 // identity; no response carries either.
 func TestResponses_NeverCarryTheClaimTokenOrInstance(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	held := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
-	c, err := s.ClaimReviewItemForApply(held.ID, itunesservice.ActionCombine, time.Time{})
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	held := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
+	c, err := s.ClaimReviewItemForApply(held.ID, regroup.ActionCombine, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { return nil })
 
 	bodies := map[string]string{}
 	w := doReq(t, h.ListReviewItems, http.MethodGet, "/review/items?status=all", nil, nil)
 	bodies["list"] = w.Body.String()
 	_, bodies["approve"] = approveReq(t, h, a.ID, nil)
-	b := seedAction(t, s, "regroup.multidisc", "m3", itunesservice.ActionCombine)
+	b := seedAction(t, s, "regroup.multidisc", "m3", regroup.ActionCombine)
 	_, bodies["reject"] = rejectReq(t, h, b.ID)
 	if !strings.Contains(bodies["list"], held.ID) || !strings.Contains(bodies["list"], `"apply_claim_action":"combine"`) {
 		t.Fatalf("list does not show the held item and its action: %s", bodies["list"])
@@ -443,9 +443,9 @@ func abandonedOverride(t *testing.T, applyOn bool) (*database.PebbleStore, datab
 	t.Helper()
 	dir := t.TempDir()
 	s := openStoreAt(t, dir)
-	a := seedAction(t, s, "regroup.multidisc", "p1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "p1", regroup.ActionCombine)
 	// The dying process: an approve of version-group claimed the item and never finished.
-	if _, err := s.ClaimReviewItemForApply(a.ID, itunesservice.ActionVersionGroup, time.Time{}); err != nil {
+	if _, err := s.ClaimReviewItemForApply(a.ID, regroup.ActionVersionGroup, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s = restart(t, s, dir)
@@ -453,16 +453,16 @@ func abandonedOverride(t *testing.T, applyOn bool) (*database.PebbleStore, datab
 	on := true
 	h := reviewhandler.New(s, func() bool { return on }, nil)
 	ran := ""
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
-		ran = itunesservice.ActionCombine
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
+		ran = regroup.ActionCombine
 		return nil
 	})
 	failing := true
-	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, func(context.Context, database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionVersionGroup, func(context.Context, database.ReviewItem) error {
 		if failing {
 			return errors.New("version-group apply failed")
 		}
-		ran = itunesservice.ActionVersionGroup
+		ran = regroup.ActionVersionGroup
 		return nil
 	})
 	code, body := approveReq(t, h, a.ID, nil)
@@ -471,7 +471,7 @@ func abandonedOverride(t *testing.T, applyOn bool) (*database.PebbleStore, datab
 		t.Fatalf("abandon: %d %s", code, body)
 	}
 	got, _ := s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionVersionGroup {
+	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionVersionGroup {
 		t.Fatalf("after abandon = %+v", got)
 	}
 	failing = false
@@ -491,11 +491,11 @@ func TestNeedsAttention_ApproveWithoutAnAction_RunsTheAbandonedAction(t *testing
 		if code != http.StatusOK || !strings.Contains(body, `"chosen_action":"version-group"`) {
 			t.Fatalf("empty-body approve: %d %s, want 200 with chosen_action version-group", code, body)
 		}
-		if *ran != itunesservice.ActionVersionGroup {
+		if *ran != regroup.ActionVersionGroup {
 			t.Fatalf("ran %q, want version-group (the abandoned action), not the recommendation", *ran)
 		}
 		got, _ := s.GetReviewItem(a.ID)
-		if got.Status != database.ReviewStatusApplied || got.ChosenAction != itunesservice.ActionVersionGroup {
+		if got.Status != database.ReviewStatusApplied || got.ChosenAction != regroup.ActionVersionGroup {
 			t.Fatalf("after approve = %+v, want applied as version-group", got)
 		}
 	})
@@ -506,11 +506,11 @@ func TestNeedsAttention_ApproveWithoutAnAction_RunsTheAbandonedAction(t *testing
 		if w.Code != http.StatusOK {
 			t.Fatalf("bulk approve: %d %s", w.Code, w.Body.String())
 		}
-		if *ran != itunesservice.ActionVersionGroup {
+		if *ran != regroup.ActionVersionGroup {
 			t.Fatalf("bulk ran %q, want version-group (the abandoned action), not the recommendation", *ran)
 		}
 		got, _ := s.GetReviewItem(a.ID)
-		if got.Status != database.ReviewStatusApplied || got.ChosenAction != itunesservice.ActionVersionGroup {
+		if got.Status != database.ReviewStatusApplied || got.ChosenAction != regroup.ActionVersionGroup {
 			t.Fatalf("after bulk approve = %+v, want applied as version-group", got)
 		}
 	})
@@ -526,7 +526,7 @@ func TestNeedsAttention_ApproveWhileApplyIsOff_Is409AndKeepsTheNote(t *testing.T
 	check := func(what string) {
 		t.Helper()
 		got, _ := s.GetReviewItem(a.ID)
-		if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionVersionGroup ||
+		if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionVersionGroup ||
 			!got.UpdatedAt.Equal(before.UpdatedAt) {
 			t.Fatalf("%s changed the item: %+v (was %+v)", what, got, before)
 		}
@@ -534,7 +534,7 @@ func TestNeedsAttention_ApproveWhileApplyIsOff_Is409AndKeepsTheNote(t *testing.T
 
 	for name, body := range map[string]any{
 		"empty body":      nil,
-		"explicit action": map[string]any{"action": itunesservice.ActionVersionGroup},
+		"explicit action": map[string]any{"action": regroup.ActionVersionGroup},
 	} {
 		code, resp := approveReq(t, h, a.ID, body)
 		want409(t, "approve ("+name+") while apply is off", code, resp, "REVIEW_APPLY_DISABLED")
@@ -576,12 +576,12 @@ func TestNeedsAttention_ApproveWithNoApplyHandler_Is409AndKeepsTheNote(t *testin
 		check := func(what string) {
 			t.Helper()
 			got, _ := s.GetReviewItem(a.ID)
-			if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionVersionGroup ||
+			if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionVersionGroup ||
 				!got.UpdatedAt.Equal(before.UpdatedAt) {
 				t.Fatalf("applyOn=%v: %s changed the item: %+v (was %+v)", applyOn, what, got, before)
 			}
 		}
-		code, resp := approveReq(t, h, a.ID, map[string]any{"action": itunesservice.ActionDuplicateOf})
+		code, resp := approveReq(t, h, a.ID, map[string]any{"action": regroup.ActionDuplicateOf})
 		want409(t, "approve with no handler", code, resp, "REVIEW_NO_APPLY_HANDLER")
 		if !strings.Contains(resp, "no apply handler") || !strings.Contains(resp, "Reject") {
 			t.Fatalf("body %s, want a message saying the action has no apply handler and to reject", resp)
@@ -595,8 +595,8 @@ func TestNeedsAttention_ApproveWithNoApplyHandler_Is409AndKeepsTheNote(t *testin
 	// Bulk: nothing registered for the abandoned action itself.
 	dir := t.TempDir()
 	s := openStoreAt(t, dir)
-	a := seedAction(t, s, "regroup.multidisc", "p1", itunesservice.ActionCombine)
-	if _, err := s.ClaimReviewItemForApply(a.ID, itunesservice.ActionVersionGroup, time.Time{}); err != nil {
+	a := seedAction(t, s, "regroup.multidisc", "p1", regroup.ActionCombine)
+	if _, err := s.ClaimReviewItemForApply(a.ID, regroup.ActionVersionGroup, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	s = restart(t, s, dir)
@@ -611,7 +611,7 @@ func TestNeedsAttention_ApproveWithNoApplyHandler_Is409AndKeepsTheNote(t *testin
 		t.Fatalf("bulk approve with no handler: %d %s, want the item skipped with REVIEW_NO_APPLY_HANDLER", w.Code, w.Body.String())
 	}
 	got, _ := s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionVersionGroup ||
+	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionVersionGroup ||
 		!got.UpdatedAt.Equal(before.UpdatedAt) {
 		t.Fatalf("bulk approve changed the item: %+v (was %+v)", got, before)
 	}
@@ -628,13 +628,13 @@ func TestNeedsAttention_ApproveAsSeparate_IsRefusedWhateverTheSwitch(t *testing.
 	for _, applyOn := range []bool{true, false} {
 		s, a, h, ran := abandonedOverride(t, applyOn)
 		before, _ := s.GetReviewItem(a.ID)
-		code, resp := approveReq(t, h, a.ID, map[string]any{"action": itunesservice.ActionSeparate})
+		code, resp := approveReq(t, h, a.ID, map[string]any{"action": regroup.ActionSeparate})
 		want409(t, "approve as separate", code, resp, "REVIEW_SEPARATE_NEEDS_ATTENTION")
 		if !strings.Contains(resp, "partial apply") || !strings.Contains(resp, "reject the item") {
 			t.Fatalf("applyOn=%v: body %s, want a message about a possible partial apply and rejecting", applyOn, resp)
 		}
 		got, _ := s.GetReviewItem(a.ID)
-		if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionVersionGroup ||
+		if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionVersionGroup ||
 			!got.UpdatedAt.Equal(before.UpdatedAt) {
 			t.Fatalf("applyOn=%v: separate changed the item: %+v (was %+v)", applyOn, got, before)
 		}
@@ -649,9 +649,9 @@ func TestNeedsAttention_ApproveAsSeparate_IsRefusedWhateverTheSwitch(t *testing.
 // REVIEW_ITUNES_PROTECTED, which means a first run that was handed back (to the status it was claimed from;
 // TestApproveReviewItem_ITunesRefusal_Is409AndStaysPending).
 func TestTakeover_RerunRefusedByTheITunesGuard_IsRerunFailed(t *testing.T) {
-	s, a := interruptedItem(t, itunesservice.ActionCombine)
+	s, a := interruptedItem(t, regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, itunesRefusingApply)
+	h.RegisterApplyHandler(regroup.ActionCombine, itunesRefusingApply)
 
 	code, body := approveReq(t, h, a.ID, nil)
 	want409(t, "iTunes-refused re-run", code, body, "REVIEW_RERUN_FAILED")

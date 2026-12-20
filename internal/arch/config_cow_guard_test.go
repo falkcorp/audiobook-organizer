@@ -360,8 +360,6 @@ var cowTestWriteCeiling = map[string]int{
 	"internal/dedup":                      44,
 	"internal/deluge":                     2,
 	"internal/importer":                   4,
-	"internal/itunes":                     2,
-	"internal/itunes/service":             6,
 	"internal/maintenance/jobs":           56,
 	"internal/merge":                      21,
 	"internal/metabatch":                  4,

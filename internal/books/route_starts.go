@@ -32,7 +32,6 @@ type routeArm struct {
 
 var routeArms = map[string]routeArm{
 	// Kept arms (section 2.1).
-	"itunes-import":                   {"books.itunes.import", "itunes.import", "POST /api/v1/itunes/import", "library.edit_metadata"},
 	"metadata-batch-fetch-candidates": {"books.metadata.candidate-fetch", "metadata.candidate-fetch", "POST /api/v1/metadata/batch-fetch-candidates", "library.edit_metadata"},
 	"openlibrary-download":            {"books.openlibrary.download", "openlibrary.download", "POST /api/v1/openlibrary/download", "integrations.manage"},
 	"openlibrary-import":              {"books.openlibrary.import", "openlibrary.import", "POST /api/v1/openlibrary/import", "integrations.manage"},

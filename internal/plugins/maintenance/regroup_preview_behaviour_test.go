@@ -13,7 +13,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 )
 
 // countingReviewStore counts the review-queue writes the regroup op makes.
@@ -58,8 +58,8 @@ func TestPreviewBehaviour_RegroupShatteredAI(t *testing.T) {
 			for i := 1; i <= 6; i++ {
 				seedShatterBook(t, s, base+"/Example Book - "+itoa(i)+"/01.mp3")
 			}
-			staleKey := regroupDedupKey(itunesservice.KindAnthology, "/lib/Example Author/Gone Book")
-			seedHold(t, s, itunesservice.KindAnthology, staleKey, "/lib/Example Author/Gone Book")
+			staleKey := regroupDedupKey(regroup.KindAnthology, "/lib/Example Author/Gone Book")
+			seedHold(t, s, regroup.KindAnthology, staleKey, "/lib/Example Author/Gone Book")
 
 			store := &countingReviewStore{Store: s}
 			p := &Plugin{deps: fakeDeps{store: store}}

@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -30,9 +30,9 @@ func warmupRefusingApply(_ context.Context, _ database.ReviewItem) error {
 // be the generic "failed to approve review item" 500, with the reason only in the log.
 func TestApproveReviewItem_WarmupRefusal_Is503RetryLaterAndStaysPending(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, warmupRefusingApply)
+	h.RegisterApplyHandler(regroup.ActionCombine, warmupRefusingApply)
 
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve", nil,
 		gin.Params{{Key: "id", Value: it.ID}})
@@ -51,9 +51,9 @@ func TestApproveReviewItem_WarmupRefusal_Is503RetryLaterAndStaysPending(t *testi
 // failed.
 func TestBulkApprove_WarmupRefusal_IsSkippedNotFailed(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, warmupRefusingApply)
+	h.RegisterApplyHandler(regroup.ActionCombine, warmupRefusingApply)
 
 	w := doReq(t, h.BulkReviewAction, http.MethodPost, "/review/bulk",
 		map[string]any{"action": "approve", "ids": []string{it.ID}}, nil)
@@ -74,9 +74,9 @@ func TestBulkApprove_WarmupRefusal_IsSkippedNotFailed(t *testing.T) {
 // item as interrupted and keeps its 409: retrying later is not what that needs.
 func TestApproveReviewItem_LookupIncompleteAfterWriting_StaysHeld409(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
 		return fmt.Errorf("combine stopped part-way: %w", database.ErrOwnershipLookupIncomplete)
 	})
 

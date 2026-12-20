@@ -286,12 +286,12 @@ func TestEncodeWholeFingerprint_ChainedThroughDeriveSeg0(t *testing.T) {
 	}
 }
 
-func TestFileWholeFingerprint_FpcalcMissing(t *testing.T) {
+func TestFileFingerprintLength_FpcalcMissing(t *testing.T) {
 	// We can't easily un-install fpcalc for the test, so this is just a
 	// smoke check that the function exists and returns a sensible error
 	// type when handed a nonexistent path. The fpcalc-on-path case is
 	// covered by integration tests outside this unit.
-	_, err := FileWholeFingerprint("/this/path/does/not/exist.m4b")
+	_, err := FileFingerprintLength("/this/path/does/not/exist.m4b", DefaultAnalysisLengthSec)
 	if err == nil {
 		t.Fatal("expected error for nonexistent path")
 	}

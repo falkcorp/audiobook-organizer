@@ -4,6 +4,7 @@
 package gen_test
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/books/kindrename"
 	"strings"
 	"testing"
 
@@ -17,8 +18,9 @@ func base() gen.Inputs {
 	reg := []string{
 		"maintenance.db-optimize", "maintenance.db-census-exact", "maintenance.purge-old-logs",
 		"maintenance.throttle-reset", "diagnostics.export", "maintenance.window",
-		"operations.backfill-legacy-status", "library.scan", "repairs.plan", "repairs.apply", "dedup.llm-review",
+		"library.scan", "repairs.plan", "repairs.apply", "dedup.llm-review",
 	}
+	reg = append(reg, kindrename.FlipRetired()...)
 	return gen.Inputs{
 		Ledger:     append(append([]string{}, reg...), "maintenance.dedup-llm-review", "itunes.sync"),
 		Registered: reg,

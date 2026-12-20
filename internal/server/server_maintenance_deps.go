@@ -61,14 +61,6 @@ var _ maintenanceplugin.ServerDeps = (*Server)(nil)
 // methods the maintenance ops invoke directly.
 func (s *Server) OpsStore() maintenanceplugin.OpsStore { return s.store }
 
-// ReconcileStore implements maintenance.StoreProvider. It serves runITunesHeal,
-// which forwards the store into internal/reconcile.
-func (s *Server) ReconcileStore() maintenanceplugin.ReconcileStore { return s.store }
-
-// PlaylistStore implements maintenance.StoreProvider. It serves
-// runITunesPlaylistImport, which forwards the store into internal/itunes/service.
-func (s *Server) PlaylistStore() database.UserPlaylistStore { return s.store }
-
 // MetadataCacheStore implements maintenance.StoreProvider. It serves the
 // metadata-cache reaper, which reads and deletes rows in the "metadata_cache:"
 // keyspace that OpsStore does not cover.

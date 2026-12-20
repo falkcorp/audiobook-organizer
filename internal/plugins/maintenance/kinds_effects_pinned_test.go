@@ -42,9 +42,6 @@ type t6EffectsPin struct{ writes, reads, deletes string }
 // (t6AllNativeKinds), by kind.
 var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.itunes.clone-into-library":                      {writes: "authors book_files books embeddings field_states files fingerprint_index indexes metadata_cache operations sync_identity user_state", reads: "", deletes: ""},
-	"books.itunes.heal":                                    {writes: "ai_journal books external_ids files indexes metadata_cache operations sync_identity user_state", reads: "", deletes: ""},
-	"books.itunes.playlist-import":                         {writes: "user_state", reads: "", deletes: ""},
-	"books.itunes.regroup":                                 {writes: "authors book_files books embeddings external_ids field_states indexes metadata_cache sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.activity-filter-index-backfill":     {writes: "activity", reads: "", deletes: ""},
 	"books.maintenance.ai-dedup-batch":                     {writes: "review_items", reads: "", deletes: ""},
 	"books.maintenance.author-asin-backfill":               {writes: "authors", reads: "authors catalog"},

@@ -78,27 +78,21 @@ type bookFileRelinker interface {
 	UpdateBookFile(id string, file *database.BookFile) error
 }
 
-// regroupSnapshotReader builds the read-only snapshot the iTunes regroup planner
+// regroupSnapshotReader builds the read-only snapshot the filesystem regroup planner
 // works from. Strictly reads: a planner that could write would be a defect.
 type regroupSnapshotReader interface {
 	GetAllBookFilesCore() ([]database.BookFileCore, error)
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
 }
 
-// The two regroup apply paths -- filesystem and iTunes -- are explicitly twins,
-// and nine of their methods are the same nine. Those are declared once below and
-// embedded by both, so the shared vocabulary is visible in the type rather than
-// duplicated as two parallel lists that can drift apart silently.
-
-// regroupBookReader reads the book and its files. Shared by both regroup paths.
+// regroupBookReader reads the book and its files.
 type regroupBookReader interface {
 	GetBookByID(id string) (*database.Book, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	GetExternalIDsForBook(bookID string) ([]database.ExternalIDMapping, error)
 }
 
-// regroupBookMutator updates, deletes and re-aggregates a book. Shared by both
-// regroup paths. Worth reading twice: this is the half that can delete a book.
+// regroupBookMutator updates, deletes and re-aggregates a book. Worth reading twice: this is the half that can delete a book.
 type regroupBookMutator interface {
 	// UpdateBook is carried for merge.BookWriter (merge.SoftDeleteBook on
 	// the fs path); the regroup paths' own book writes go through
@@ -109,17 +103,16 @@ type regroupBookMutator interface {
 	RecomputeBookAggregates(bookID string) error
 }
 
-// regroupFileMover moves book_file rows between books. Shared by both paths.
+// regroupFileMover moves book_file rows between books.
 type regroupFileMover interface {
 	MoveBookFilesToBook(fileIDs []string, sourceBookID, targetBookID string) error
-	// Bulk form: both regroup paths move files in a loop, so they use this to
+	// Bulk form: regroup moves files in a loop, so they use this to
 	// pay one recompute per book instead of two per file.
 	MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error
 }
 
 // fsRegroupFileStore is the filesystem path's own file surface: it creates and
-// updates book_file rows and resolves them by path. The iTunes twin has no
-// equivalent -- it creates books, not files.
+// updates book_file rows and resolves them by path.
 type fsRegroupFileStore interface {
 	CreateBookFile(file *database.BookFile) error
 	// UpdateBookFiles, not per-row UpdateBookFile: the track pass rewrites many
@@ -133,8 +126,7 @@ type fsRegroupFileStore interface {
 }
 
 // fsExternalIDReassigner moves every external ID from one book to another in a
-// single call. The iTunes twin reassigns one at a time; that difference is the
-// reason these are two declarations rather than one shared embed.
+// single call.
 type fsExternalIDReassigner interface {
 	ReassignExternalIDs(oldBookID, newBookID string) error
 }
@@ -153,49 +145,14 @@ type fsRegroupStore interface {
 	fsExternalIDReassigner
 }
 
-// itunesBookCreator creates a book row. The iTunes regroup path creates books
-// where the filesystem path creates book files.
-type itunesBookCreator interface {
-	CreateBook(book *database.Book) (*database.Book, error)
+// t6g5RegroupStateProbe is still returned by the clone user-state adapter.
+type t6g5RegroupStateProbe interface {
+	Has(bookID string) (bool, error)
 }
 
 // itunesExternalIDReassigner repoints a single external ID at a new book.
 type itunesExternalIDReassigner interface {
 	ReassignExternalID(source, externalID, newBookID string) error
-}
-
-// regroupManualOnlyReader is what the regroup recheck's whole-book
-// owner-manual check (applygate.BookManualOnly) reads beyond the book's
-// files: its series row, its author credits and its tags. Its own interface
-// so itunesRegroupStore stays under the interfacebloat cap.
-type regroupManualOnlyReader interface {
-	GetSeriesByID(id int) (*database.Series, error)
-	database.BookAuthorReader
-	GetBookTagsDetailed(bookID string) ([]database.BookTag, error)
-}
-
-// itunesRegroupStore is the iTunes-side twin of fsRegroupStore. It creates books
-// rather than book files, and reassigns one external ID at a time.
-//
-// Split into the five interfaces above on 2026-08-18 -- three of them shared
-// with fsRegroupStore. This name is retained as their composition so no
-// consumer moves. Since 2026-10-01 it also reads a version group's members,
-// and since 2026-10-05 what the whole-book owner-manual check reads
-// (regroupManualOnlyReader), for the apply-time recheck (regroupRecheck);
-// neither is part of fsRegroupStore.
-type itunesRegroupStore interface {
-	regroupBookReader
-	// The apply-time recheck (regroupRecheck) re-reads a target's version
-	// group and runs the whole-book owner-manual check.
-	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
-	regroupManualOnlyReader
-	regroupBookMutator
-	regroupFileMover
-	itunesBookCreator
-	itunesExternalIDReassigner
-	// The canonical-title write reads the survivor's field locks
-	// (database.ModifyBookRespectingLocks).
-	database.MetadataFieldStateReader
 }
 
 // orphanFileScanner reads every book file and every book — including
@@ -279,7 +236,6 @@ var (
 	_ bookFileRelinker      = (*database.PebbleStore)(nil)
 	_ regroupSnapshotReader = (*database.PebbleStore)(nil)
 	_ fsRegroupStore        = (*database.PebbleStore)(nil)
-	_ itunesRegroupStore    = (*database.PebbleStore)(nil)
 	_ orphanFileScanner     = (*database.PebbleStore)(nil)
 	_ bookFileTrackWriter   = (*database.PebbleStore)(nil)
 	_ versionGroupWriter    = (*database.PebbleStore)(nil)
@@ -288,10 +244,9 @@ var (
 	_ bookFileCreator       = (*database.PebbleStore)(nil)
 	_ bookFileBatchCreator  = (*database.PebbleStore)(nil)
 
-	_ bookModifier       = (*database.MockStore)(nil)
-	_ fsRegroupStore     = (*database.MockStore)(nil)
-	_ itunesRegroupStore = (*database.MockStore)(nil)
-	_ orphanFileScanner  = (*database.MockStore)(nil)
+	_ bookModifier      = (*database.MockStore)(nil)
+	_ fsRegroupStore    = (*database.MockStore)(nil)
+	_ orphanFileScanner = (*database.MockStore)(nil)
 )
 
 // The five holdouts below took database.Store -- 398 methods -- until

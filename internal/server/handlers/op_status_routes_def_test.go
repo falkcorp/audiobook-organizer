@@ -15,9 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	databasemocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
@@ -38,36 +36,6 @@ func TestAIResults_AnotherOperationsIdIsNotFound(t *testing.T) {
 	h.GetAIResults(c)
 
 	require.Equal(t, http.StatusNotFound, w.Code)
-	require.NotContains(t, w.Body.String(), "01INVENTEDOTHEROP00000A")
-}
-
-func TestITunesImportStatus_AnotherOperationsIdIsNotFound(t *testing.T) {
-	store := handlersmocks.NewMockITunesStore(t)
-	store.EXPECT().GetOperationV2("op-other").Return(&database.OperationV2Row{
-		ID: "op-other", DefID: "repairs.apply", Status: "running", ProgressMessage: otherOpMessage,
-	}, nil)
-	imp := handlersmocks.NewMockITunesImporter(t)
-	h := handlers.NewITunesHandler(enabledSvc(t), imp, nil, store)
-	c, w := newITunesCtx(http.MethodGet, "/itunes/import-status/op-other", "", gin.Params{{Key: "id", Value: "op-other"}})
-	h.ImportStatus(c)
-
-	require.Equal(t, http.StatusNotFound, w.Code)
-	require.NotContains(t, w.Body.String(), "01INVENTEDOTHEROP00000A")
-}
-
-func TestITunesImportStatusBulk_AnotherOperationsIdIsLeftOut(t *testing.T) {
-	store := handlersmocks.NewMockITunesStore(t)
-	store.EXPECT().GetOperationV2("op-other").Return(&database.OperationV2Row{
-		ID: "op-other", DefID: "repairs.apply", Status: "running", ProgressMessage: otherOpMessage,
-	}, nil)
-	imp := handlersmocks.NewMockITunesImporter(t)
-	imp.EXPECT().GetStatusBulk([]string{"op-other"}).Return(nil)
-	h := handlers.NewITunesHandler(enabledSvc(t), imp, nil, store)
-	c, w := newITunesCtx(http.MethodPost, "/itunes/import-status/bulk", `{"ids":["op-other"]}`, nil)
-	h.ImportStatusBulk(c)
-
-	require.Equal(t, http.StatusOK, w.Code)
-	require.NotContains(t, w.Body.String(), "op-other")
 	require.NotContains(t, w.Body.String(), "01INVENTEDOTHEROP00000A")
 }
 
@@ -101,35 +69,6 @@ func TestAIResults_ProgressMessageGoesThroughTheTextRule(t *testing.T) {
 	require.NotContains(t, read(newHandler(t)), "01INVENTEDOWNRUN000000A", "unwired: withheld")
 	require.NotContains(t, read(newHandler(t).WithOpAccess(opAccessHolding(auth.PermSettingsManage))), "01INVENTEDOWNRUN000000A")
 	require.Contains(t, read(newHandler(t).WithOpAccess(opAccessHolding(auth.PermUsersManage))), "01INVENTEDOWNRUN000000A", "users.manage reads it whole")
-}
-
-func TestITunesImportStatus_ProgressMessageGoesThroughTheTextRule(t *testing.T) {
-	row := &database.OperationV2Row{ID: "op-it", DefID: handlers.ITunesImportDefID, Status: "running", ProgressMessage: ownRunMessage}
-	newHandler := func(t *testing.T) *handlers.ITunesHandler {
-		store := handlersmocks.NewMockITunesStore(t)
-		store.EXPECT().GetOperationV2("op-it").Return(row, nil)
-		imp := handlersmocks.NewMockITunesImporter(t)
-		imp.EXPECT().GetStatus("op-it").Return(&itunesservice.ImportStatusSnapshot{}).Maybe()
-		imp.EXPECT().GetStatusBulk([]string{"op-it"}).Return(nil).Maybe()
-		return handlers.NewITunesHandler(enabledSvc(t), imp, nil, store)
-	}
-	single := func(h *handlers.ITunesHandler) string {
-		c, w := newITunesCtx(http.MethodGet, "/itunes/import-status/op-it", "", gin.Params{{Key: "id", Value: "op-it"}})
-		h.ImportStatus(c)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		return w.Body.String()
-	}
-	bulk := func(h *handlers.ITunesHandler) string {
-		c, w := newITunesCtx(http.MethodPost, "/itunes/import-status/bulk", `{"ids":["op-it"]}`, nil)
-		h.ImportStatusBulk(c)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		return w.Body.String()
-	}
-	for name, read := range map[string]func(*handlers.ITunesHandler) string{"single": single, "bulk": bulk} {
-		require.NotContains(t, read(newHandler(t)), "01INVENTEDOWNRUN000000A", name+": unwired: withheld")
-		require.NotContains(t, read(newHandler(t).WithOpAccess(opAccessHolding(auth.PermSettingsManage))), "01INVENTEDOWNRUN000000A", name)
-		require.Contains(t, read(newHandler(t).WithOpAccess(opAccessHolding(auth.PermUsersManage))), "01INVENTEDOWNRUN000000A", name+": users.manage reads it whole")
-	}
 }
 
 // A store failure while the operation is read is a 500, not "no such analysis":

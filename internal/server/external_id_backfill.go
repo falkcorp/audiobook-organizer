@@ -9,7 +9,7 @@ import (
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
+	"github.com/falkcorp/audiobook-organizer/internal/externalids"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 )
 
@@ -42,25 +42,23 @@ func asExternalIDStore(s any) ExternalIDStore {
 	return nil
 }
 
-// backfillExternalIDs delegates to the itunes domain package, which
-// coordinates book-level, file-level, and track-level PID registration. It
-// backs maintenance.external-id-backfill and runs on that op's ctx.
+// backfillExternalIDs maps persistent IDs from existing book and file rows.
 //
 // ifNeeded selects the entry point. true (boot enqueues the op with
-// {"if_needed": true}) goes through itunes.BackfillExternalIDsOnce, which
+// {"if_needed": true}) goes through externalids.BackfillExternalIDsOnce, which
 // skips the whole full-library scan when a previous run recorded completion
-// under itunes.ExternalIDBackfillDoneKey -- before that gate existed the scan
+// under externalids.ExternalIDBackfillDoneKey -- before that gate existed the scan
 // ran at every server start (SQ-04) -- and reports skipped=true when it did.
-// false (an operator's run) calls itunes.BackfillExternalIDs directly so an
+// false (an operator's run) calls externalids.BackfillExternalIDs directly so an
 // explicit request is never silently skipped; the writes are idempotent
 // either way.
 //
 // ctx is the op's run context, not s.bgCtx: the registry cancels it at the
 // start of its shutdown drain, which runs BEFORE bgCtx is cancelled, so a run
-// that watched bgCtx would keep writing CreateExternalIDMapping through the
+// that watched bgCtx would keep writing BulkCreateExternalIDMappings through the
 // whole drain and could outlive it into CloseStore ("pebble: closed").
 //
-// progress is forwarded straight to itunes.BackfillExternalIDs so the
+// progress is forwarded straight to externalids.BackfillExternalIDs so the
 // whole-library pagination reports live progress (H7). The domain error is
 // returned to the caller, so a failure (e.g. a write error mid-backfill)
 // fails the op.
@@ -78,9 +76,9 @@ func (s *Server) backfillExternalIDs(ctx context.Context, progress func(processe
 
 	adapter := &externalIDStoreAdapter{eidStore: eidStore, store: store}
 	if ifNeeded {
-		skipped, err = itunes.BackfillExternalIDsOnce(ctx, adapter, progress, opts...)
+		skipped, err = externalids.BackfillExternalIDsOnce(ctx, adapter, progress, opts...)
 	} else {
-		err = itunes.BackfillExternalIDs(ctx, adapter, progress, opts...)
+		err = externalids.BackfillExternalIDs(ctx, adapter, progress, opts...)
 	}
 	if errors.Is(err, walkresume.ErrYield) {
 		// Stopped on purpose after a checkpoint: not a failure, and the done
@@ -91,7 +89,7 @@ func (s *Server) backfillExternalIDs(ctx context.Context, progress func(processe
 		slog.Warn("backfillExternalIDs", "err", err)
 		return false, err
 	}
-	// itunes.BackfillExternalIDs returns nil when ctx is cancelled (it stops
+	// externalids.BackfillExternalIDs returns nil when ctx is cancelled (it stops
 	// early and leaves the done flag unset); report the cancel so the op does
 	// not read as a completed run.
 	if err := ctx.Err(); err != nil {
@@ -101,7 +99,7 @@ func (s *Server) backfillExternalIDs(ctx context.Context, progress func(processe
 }
 
 // externalIDStoreAdapter adapts ExternalIDStore and database.Store to
-// itunes.ExternalIDBackfillStore interface.
+// externalids.ExternalIDBackfillStore interface.
 type externalIDStoreAdapter struct {
 	eidStore ExternalIDStore
 	store    externalIDBackfillStore
@@ -121,10 +119,6 @@ func (a *externalIDStoreAdapter) GetAllBookFilesCoreIncludingRetired() ([]databa
 
 func (a *externalIDStoreAdapter) GetSetting(key string) (*database.Setting, error) {
 	return a.store.GetSetting(key)
-}
-
-func (a *externalIDStoreAdapter) CreateExternalIDMapping(mapping *database.ExternalIDMapping) error {
-	return a.eidStore.CreateExternalIDMapping(mapping)
 }
 
 func (a *externalIDStoreAdapter) BulkCreateExternalIDMappings(mappings []database.ExternalIDMapping) error {

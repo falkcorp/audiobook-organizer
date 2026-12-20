@@ -18,10 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -35,8 +32,8 @@ import (
 )
 
 // Native books Task kinds for the maintenance plugin's file group 5 (F5-10,
-// 05-tasks 5T.8.2 group T6, sub-batch 5 of 7): the two iTunes-clone/regroup
-// ops, the iTunes playlist import, the library-state repair, the missing-file
+// 05-tasks 5T.8.2 group T6, sub-batch 5 of 7): the iTunes clone,
+// the library-state repair, the missing-file
 // ops, the metadata ops and the two narrator ops. Each definition's body is a
 // shared core in its own file; HEAD's v2 Run is the core's v2 shell and the
 // kind built here is its native one. The kinds are DARK: nothing registers
@@ -620,9 +617,7 @@ type t6g5BookFileWriter interface {
 // t6g5NarratorITunesWriter is the writers of the narrator and iTunes ops.
 type t6g5NarratorITunesWriter interface {
 	narratorSplitWriter
-	playlistImportWriter
 	icStoreWriter
-	itunesRegroupWriter
 }
 
 // --- store: the read methods the group's cores call ---
@@ -666,9 +661,9 @@ type t6g5BookFileStore interface {
 type t6g5NarratorITunesStore interface {
 	narratorPurgeReader
 	narratorSplitReader
-	playlistImportReader
 	icStoreReader
-	itunesRegroupReader
+	// Clone rollback checks for retired rows through this capability.
+	database.RetiredBookFileReader
 	// RootDir is the library root (HEAD: deps.RootDir()).
 	RootDir() string
 }
@@ -801,6 +796,58 @@ func (s headT6g5Store) GetBookFiles(bookID string) ([]database.BookFile, error) 
 		return nil, err
 	}
 	return st.GetBookFiles(bookID)
+}
+
+func (s headT6g5Store) t6g5Retired() (database.RetiredBookFileReader, error) {
+	st, err := s.opsStore()
+	if err != nil {
+		return nil, err
+	}
+	r, ok := database.AsCapability[database.RetiredBookFileReader](st)
+	if !ok {
+		return nil, errors.New("the store cannot list book_file rows including retired ones")
+	}
+	return r, nil
+}
+
+func (s headT6g5Store) GetBookFilesIncludingRetired(bookID string) ([]database.BookFile, error) {
+	r, err := s.t6g5Retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetBookFilesIncludingRetired(bookID)
+}
+
+func (s headT6g5Store) GetRetiredBookFiles(holderID string) ([]database.BookFile, error) {
+	r, err := s.t6g5Retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetRetiredBookFiles(holderID)
+}
+
+func (s headT6g5Store) GetRetiredVersionsFromBook(shellID string) ([]database.BookVersion, error) {
+	r, err := s.t6g5Retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetRetiredVersionsFromBook(shellID)
+}
+
+func (s headT6g5Store) GetBookFileByPIDIncludingRetired(pid string) (*database.BookFile, error) {
+	r, err := s.t6g5Retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetBookFileByPIDIncludingRetired(pid)
+}
+
+func (s headT6g5Store) GetBookFileByPathIncludingRetired(path string) (*database.BookFile, error) {
+	r, err := s.t6g5Retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetBookFileByPathIncludingRetired(path)
 }
 
 func (s headT6g5Store) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
@@ -951,27 +998,6 @@ func (w headT6g5Writer) SetBookNarrators(bookID string, narrators []database.Boo
 		return err
 	}
 	return st.SetBookNarrators(bookID, narrators)
-}
-
-func (s headT6g5Store) LibraryReadPath() string { return config.Snapshot().ITunes.LibraryReadPath }
-
-func (s headT6g5Store) ProbeSmartPlaylists(lib *itunes.ITLLibrary, ownerUserID string) itunesservice.PlaylistImportResult {
-	return itunesservice.NewPlaylistImporter(s.p.deps.PlaylistStore()).MigrateSmartPlaylists(lib,
-		itunesservice.PlaylistImportOptions{OwnerUserID: ownerUserID, DryRun: true})
-}
-
-func (s headT6g5Store) CountSmartPlaylists() (int, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return 0, err
-	}
-	_, total, err := st.ListUserPlaylists("smart", 1, 0)
-	return total, err
-}
-
-func (w headT6g5Writer) ImportSmartPlaylists(lib *itunes.ITLLibrary, ownerUserID string) itunesservice.PlaylistImportResult {
-	return itunesservice.NewPlaylistImporter(w.p.deps.PlaylistStore()).MigrateSmartPlaylists(lib,
-		itunesservice.PlaylistImportOptions{OwnerUserID: ownerUserID, DryRun: false})
 }
 
 func (s headT6g5Store) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
@@ -1135,162 +1161,6 @@ func (w headT6g5Writer) CarryStateBetweenLiveBooks(toID, fromID string) error {
 	return merge.CarryStateBetweenLiveBooks(um, toID, fromID)
 }
 
-func (s headT6g5Store) GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.GetAllBooksFullFrom(afterID, limit)
-}
-
-func (s headT6g5Store) GetExternalIDsForBook(bookID string) ([]database.ExternalIDMapping, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.GetExternalIDsForBook(bookID)
-}
-
-func (s headT6g5Store) GetAllSeries() ([]database.Series, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.GetAllSeries()
-}
-
-func (s headT6g5Store) GetAllAuthors() ([]database.Author, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.GetAllAuthors()
-}
-
-// t6g5Retired is the store's retired-row reader capability, or the same
-// refusal HEAD's regroup gave when the store cannot list retired rows.
-func (s headT6g5Store) t6g5Retired() (database.RetiredBookFileReader, error) {
-	st, err := s.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	r, ok := database.AsCapability[database.RetiredBookFileReader](st)
-	if !ok {
-		return nil, errors.New("the store cannot list book_file rows including retired ones")
-	}
-	return r, nil
-}
-
-func (s headT6g5Store) GetBookFilesIncludingRetired(bookID string) ([]database.BookFile, error) {
-	r, err := s.t6g5Retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetBookFilesIncludingRetired(bookID)
-}
-
-func (s headT6g5Store) GetRetiredBookFiles(holderID string) ([]database.BookFile, error) {
-	r, err := s.t6g5Retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetRetiredBookFiles(holderID)
-}
-
-func (s headT6g5Store) GetRetiredVersionsFromBook(shellID string) ([]database.BookVersion, error) {
-	r, err := s.t6g5Retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetRetiredVersionsFromBook(shellID)
-}
-
-func (s headT6g5Store) GetBookFileByPIDIncludingRetired(pid string) (*database.BookFile, error) {
-	r, err := s.t6g5Retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetBookFileByPIDIncludingRetired(pid)
-}
-
-func (s headT6g5Store) GetBookFileByPathIncludingRetired(path string) (*database.BookFile, error) {
-	r, err := s.t6g5Retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetBookFileByPathIncludingRetired(path)
-}
-
-func (s headT6g5Store) GetBookTagsByBookIDs(bookIDs []string) (map[string][]string, error) {
-	tr := s.p.deps.BookTagReader()
-	if tr == nil {
-		return nil, errT6g5NoStore
-	}
-	return tr.GetBookTagsByBookIDs(bookIDs)
-}
-
-func (w headT6g5Writer) UpdateBook(id string, book *database.Book) (*database.Book, error) {
-	st, err := w.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.UpdateBook(id, book)
-}
-
-func (w headT6g5Writer) RecomputeBookAggregates(bookID string) error {
-	st, err := w.opsStore()
-	if err != nil {
-		return err
-	}
-	return st.RecomputeBookAggregates(bookID)
-}
-
-func (w headT6g5Writer) MoveBookFilesToBook(fileIDs []string, sourceBookID, targetBookID string) error {
-	st, err := w.opsStore()
-	if err != nil {
-		return err
-	}
-	return st.MoveBookFilesToBook(fileIDs, sourceBookID, targetBookID)
-}
-
-func (w headT6g5Writer) CreateBook(book *database.Book) (*database.Book, error) {
-	st, err := w.opsStore()
-	if err != nil {
-		return nil, err
-	}
-	return st.CreateBook(book)
-}
-
-func (w headT6g5Writer) ReassignExternalID(source, externalID, newBookID string) error {
-	st, err := w.opsStore()
-	if err != nil {
-		return err
-	}
-	return st.ReassignExternalID(source, externalID, newBookID)
-}
-
-func (w headT6g5Writer) CarryStateThenHardDelete(keepID, doomedID string, precheck, del func() error) error {
-	um, err := w.userState()
-	if err != nil {
-		return err
-	}
-	return merge.CarryStateThenHardDelete(um, keepID, doomedID, precheck, del)
-}
-
-func (w headT6g5Writer) NewUserStateProbe() (t6g5RegroupStateProbe, error) {
-	um, err := w.userState()
-	if err != nil {
-		return nil, err
-	}
-	// Not `return merge.NewUserStateProbe(um)`: on error that wraps a nil
-	// *UserStateProbe in a non-nil interface.
-	p, err := merge.NewUserStateProbe(um)
-	if err != nil {
-		return nil, err
-	}
-	return p, nil
-}
-
 // --- the group's list function ---
 
 // t6g5Kinds returns every native kind of file group 5, in file order, each with
@@ -1299,8 +1169,6 @@ func (w headT6g5Writer) NewUserStateProbe() (t6g5RegroupStateProbe, error) {
 func (p *Plugin) t6g5Kinds(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
 	return []tasks.Definition{
 		p.itunesCloneIntoLibraryKind(deps, sched),
-		p.itunesPlaylistImportKind(deps, sched),
-		p.itunesRegroupKind(deps, sched),
 		p.libraryStateRepairKind(deps, sched),
 		p.markMissingFilesKind(deps, sched),
 		p.mergeSamePathDupesKind(deps, sched),

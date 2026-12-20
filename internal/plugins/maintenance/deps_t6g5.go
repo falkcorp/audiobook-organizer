@@ -13,9 +13,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -24,8 +21,8 @@ import (
 
 // G5ReadHost is what the host serves group 5's reads that is not an ops-store
 // row: the library root, the metadata refresh scan, the operation queue, the
-// clone plan, the iTunes path mapping and library file path, and the stores
-// whose accessors the host holds (tags, chapters, playlists).
+// clone plan, the iTunes path mapping, and the stores
+// whose accessors the host holds (tags and chapters).
 //
 // Its settings come through G5Settings.
 type G5ReadHost interface {
@@ -36,16 +33,11 @@ type G5ReadHost interface {
 	LibraryITunesPath(path string) string
 	BookTagReader() BookTagReader
 	VersionPrimaryStore() VersionPrimaryStore
-	PlaylistStore() database.UserPlaylistStore
 }
 
-// G5Settings is the two settings group 5 reads: the library root and the
-// library read path. The host reads them from its own config source, so the
-// builder holds no config.Snapshot of its own (internal/arch
-// TestAppConfigRatchet).
+// G5Settings supplies the library root.
 type G5Settings interface {
 	RootDir() string
-	LibraryReadPath() string
 }
 
 // G5WriteHost is what the host serves group 5's writes that is not an ops-store
@@ -90,16 +82,6 @@ type booksT6G5Store struct {
 	host G5Host
 }
 
-// retired is the store's retired-row reader capability, or the refusal HEAD's
-// regroup gave when the store cannot list retired rows.
-func (s *booksT6G5Store) retired() (database.RetiredBookFileReader, error) {
-	r, ok := database.AsCapability[database.RetiredBookFileReader](s.src)
-	if !ok {
-		return nil, errors.New("the store cannot list book_file rows including retired ones")
-	}
-	return r, nil
-}
-
 func (s *booksT6G5Store) BookFileRowsAtPathStrict(path string) ([]database.BookFile, error) {
 	lk, ok := database.AsCapability[database.BookFilePathLookup](s.src)
 	if !ok {
@@ -112,61 +94,12 @@ func (s *booksT6G5Store) BooksLinkingNarrators(ids map[int]bool) (map[string][]d
 	return database.BooksLinkingNarrators(s.src, ids)
 }
 
-func (s *booksT6G5Store) CountSmartPlaylists() (int, error) {
-	_, total, err := s.src.ListUserPlaylists("smart", 1, 0)
-	return total, err
-}
-
-func (s *booksT6G5Store) GetAllAuthors() ([]database.Author, error) {
-	return s.src.GetAllAuthors()
-}
-
-func (s *booksT6G5Store) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
-	return database.AllBookFilesCoreIncludingRetired(s.src)
-}
-
-func (s *booksT6G5Store) GetAllBookFilesCore() ([]database.BookFileCore, error) {
-	return s.src.GetAllBookFilesCore()
-}
-
-func (s *booksT6G5Store) GetAllBooksCoreComplete(limit int, offset int) ([]database.BookCore, error) {
-	return s.src.GetAllBooksCoreComplete(limit, offset)
-}
-
-func (s *booksT6G5Store) GetAllBooksCore(limit int, offset int) ([]database.BookCore, error) {
-	return s.src.GetAllBooksCore(limit, offset)
-}
-
-func (s *booksT6G5Store) GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error) {
-	return s.src.GetAllBooksFullFrom(afterID, limit)
-}
-
-func (s *booksT6G5Store) GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error) {
-	return s.src.GetAllPreferencesForUser(userID)
-}
-
-func (s *booksT6G5Store) GetAllSeries() ([]database.Series, error) {
-	return s.src.GetAllSeries()
-}
-
-func (s *booksT6G5Store) GetAuthorByID(id int) (*database.Author, error) {
-	return s.src.GetAuthorByID(id)
-}
-
-func (s *booksT6G5Store) GetAuthorByName(name string) (*database.Author, error) {
-	return s.src.GetAuthorByName(name)
-}
-
-func (s *booksT6G5Store) GetBookAuthors(bookID string) ([]database.BookAuthor, error) {
-	return s.src.GetBookAuthors(bookID)
-}
-
-func (s *booksT6G5Store) GetBookByID(id string) (*database.Book, error) {
-	return s.src.GetBookByID(id)
-}
-
-func (s *booksT6G5Store) GetBookFileByID(bookID string, fileID string) (*database.BookFile, error) {
-	return s.src.GetBookFileByID(bookID, fileID)
+func (s *booksT6G5Store) retired() (database.RetiredBookFileReader, error) {
+	r, ok := database.AsCapability[database.RetiredBookFileReader](s.src)
+	if !ok {
+		return nil, errors.New("the store cannot list book_file rows including retired ones")
+	}
+	return r, nil
 }
 
 func (s *booksT6G5Store) GetBookFileByPIDIncludingRetired(itunesPID string) (*database.BookFile, error) {
@@ -193,20 +126,68 @@ func (s *booksT6G5Store) GetBookFilesIncludingRetired(bookID string) ([]database
 	return r.GetBookFilesIncludingRetired(bookID)
 }
 
+func (s *booksT6G5Store) GetRetiredBookFiles(holderID string) ([]database.BookFile, error) {
+	r, err := s.retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetRetiredBookFiles(holderID)
+}
+
+func (s *booksT6G5Store) GetRetiredVersionsFromBook(shellID string) ([]database.BookVersion, error) {
+	r, err := s.retired()
+	if err != nil {
+		return nil, err
+	}
+	return r.GetRetiredVersionsFromBook(shellID)
+}
+
+func (s *booksT6G5Store) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
+	return database.AllBookFilesCoreIncludingRetired(s.src)
+}
+
+func (s *booksT6G5Store) GetAllBookFilesCore() ([]database.BookFileCore, error) {
+	return s.src.GetAllBookFilesCore()
+}
+
+func (s *booksT6G5Store) GetAllBooksCoreComplete(limit int, offset int) ([]database.BookCore, error) {
+	return s.src.GetAllBooksCoreComplete(limit, offset)
+}
+
+func (s *booksT6G5Store) GetAllBooksCore(limit int, offset int) ([]database.BookCore, error) {
+	return s.src.GetAllBooksCore(limit, offset)
+}
+
+func (s *booksT6G5Store) GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error) {
+	return s.src.GetAllPreferencesForUser(userID)
+}
+
+func (s *booksT6G5Store) GetAuthorByID(id int) (*database.Author, error) {
+	return s.src.GetAuthorByID(id)
+}
+
+func (s *booksT6G5Store) GetAuthorByName(name string) (*database.Author, error) {
+	return s.src.GetAuthorByName(name)
+}
+
+func (s *booksT6G5Store) GetBookAuthors(bookID string) ([]database.BookAuthor, error) {
+	return s.src.GetBookAuthors(bookID)
+}
+
+func (s *booksT6G5Store) GetBookByID(id string) (*database.Book, error) {
+	return s.src.GetBookByID(id)
+}
+
+func (s *booksT6G5Store) GetBookFileByID(bookID string, fileID string) (*database.BookFile, error) {
+	return s.src.GetBookFileByID(bookID, fileID)
+}
+
 func (s *booksT6G5Store) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return s.src.GetBookFiles(bookID)
 }
 
 func (s *booksT6G5Store) GetBookNarrators(bookID string) ([]database.BookNarrator, error) {
 	return s.src.GetBookNarrators(bookID)
-}
-
-func (s *booksT6G5Store) GetBookTagsByBookIDs(bookIDs []string) (map[string][]string, error) {
-	tr := s.host.BookTagReader()
-	if tr == nil {
-		return nil, errT6g5NoStore
-	}
-	return tr.GetBookTagsByBookIDs(bookIDs)
 }
 
 func (s *booksT6G5Store) GetBookTagsDetailed(bookID string) ([]database.BookTag, error) {
@@ -229,28 +210,8 @@ func (s *booksT6G5Store) GetChaptersForBook(bookID string) ([]database.Chapter, 
 	return vps.GetChaptersForBook(bookID)
 }
 
-func (s *booksT6G5Store) GetExternalIDsForBook(bookID string) ([]database.ExternalIDMapping, error) {
-	return s.src.GetExternalIDsForBook(bookID)
-}
-
 func (s *booksT6G5Store) GetMetadataFieldStates(bookID string) ([]database.MetadataFieldState, error) {
 	return s.src.GetMetadataFieldStates(bookID)
-}
-
-func (s *booksT6G5Store) GetRetiredBookFiles(holderID string) ([]database.BookFile, error) {
-	r, err := s.retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetRetiredBookFiles(holderID)
-}
-
-func (s *booksT6G5Store) GetRetiredVersionsFromBook(shellID string) ([]database.BookVersion, error) {
-	r, err := s.retired()
-	if err != nil {
-		return nil, err
-	}
-	return r.GetRetiredVersionsFromBook(shellID)
 }
 
 func (s *booksT6G5Store) GetSeriesByID(id int) (*database.Series, error) {
@@ -263,10 +224,6 @@ func (s *booksT6G5Store) GetUserPreference(key string) (*database.UserPreference
 
 func (s *booksT6G5Store) LibraryITunesPath(path string) string {
 	return s.host.LibraryITunesPath(path)
-}
-
-func (s *booksT6G5Store) LibraryReadPath() string {
-	return s.host.LibraryReadPath()
 }
 
 func (s *booksT6G5Store) ListMetadataCacheKeys() ([]database.MetadataCacheSummary, error) {
@@ -293,11 +250,6 @@ func (s *booksT6G5Store) PlanLibraryClone(book *database.Book, files []database.
 	return s.host.PlanLibraryClone(book, files)
 }
 
-func (s *booksT6G5Store) ProbeSmartPlaylists(lib *itunes.ITLLibrary, ownerUserID string) itunesservice.PlaylistImportResult {
-	return itunesservice.NewPlaylistImporter(s.host.PlaylistStore()).MigrateSmartPlaylists(lib,
-		itunesservice.PlaylistImportOptions{OwnerUserID: ownerUserID, DryRun: true})
-}
-
 func (s *booksT6G5Store) RefuseWhileLibraryScanActive(opName string) error {
 	return refuseWhileLibraryScanActive(s.host.OperationQueueStore(), opName)
 }
@@ -313,7 +265,7 @@ func (s *booksT6G5Store) RunMetadataRefreshScan(ctx context.Context, progress op
 // booksT6G5Writer is one run's gated writes: exactly the methods of t6g5Writer.
 // Each is ONE gated call stamped with the method's whole row of the shared table
 // (groupRows). The three methods with an empty row (HardDeleteWithoutUserState,
-// NewUserStateProbe, InvalidateAuthorsCache) write nothing themselves: the first
+// InvalidateAuthorsCache) write nothing themselves: the first
 // runs a delete the CALLER makes through this writer, and that delete is gated.
 type booksT6G5Writer struct {
 	src  OpsStore
@@ -329,12 +281,6 @@ func (w *booksT6G5Writer) userState() (merge.UserProgressMerger, error) {
 		return nil, errT6g5NoStore
 	}
 	return um, nil
-}
-
-func (w *booksT6G5Writer) CreateBook(book *database.Book) (*database.Book, error) {
-	return gatedValue(w.gate, "CreateBook", kindRef(ops.ResBooks), func() (*database.Book, error) {
-		return w.src.CreateBook(book)
-	})
 }
 
 func (w *booksT6G5Writer) CreateNarrator(name string) (*database.Narrator, error) {
@@ -383,12 +329,6 @@ func (w *booksT6G5Writer) ModifyBookFile(bookID, fileID string, fn func(*databas
 	})
 }
 
-func (w *booksT6G5Writer) UpdateBook(id string, book *database.Book) (*database.Book, error) {
-	return gatedValue(w.gate, "UpdateBook", bookRef(id), func() (*database.Book, error) {
-		return w.src.UpdateBook(id, book)
-	})
-}
-
 func (w *booksT6G5Writer) UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (n int, err error) {
 	err = w.gate.do(ctx, "UpdateBookFiles", kindRef(ops.ResBookFiles), func(ctx context.Context) error {
 		var e error
@@ -396,12 +336,6 @@ func (w *booksT6G5Writer) UpdateBookFiles(ctx context.Context, files []*database
 		return e
 	})
 	return n, err
-}
-
-func (w *booksT6G5Writer) RecomputeBookAggregates(bookID string) error {
-	return w.gate.do(runless(), "RecomputeBookAggregates", bookRef(bookID), func(context.Context) error {
-		return w.src.RecomputeBookAggregates(bookID)
-	})
 }
 
 // SetLibraryStateOrganized is setLibraryStateOrganized over the store's
@@ -415,21 +349,9 @@ func (w *booksT6G5Writer) SetLibraryStateOrganized(id, from string) (found, appl
 	return found, applied, err
 }
 
-func (w *booksT6G5Writer) MoveBookFilesToBook(fileIDs []string, sourceBookID, targetBookID string) error {
-	return w.gate.do(runless(), "MoveBookFilesToBook", bookRef(targetBookID), func(context.Context) error {
-		return w.src.MoveBookFilesToBook(fileIDs, sourceBookID, targetBookID)
-	})
-}
-
 func (w *booksT6G5Writer) MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error {
 	return w.gate.do(runless(), "MoveBookFilesToBookBulk", bookRef(targetBookID), func(context.Context) error {
 		return w.src.MoveBookFilesToBookBulk(moves, targetBookID)
-	})
-}
-
-func (w *booksT6G5Writer) ReassignExternalID(source, externalID, newBookID string) error {
-	return w.gate.do(runless(), "ReassignExternalID", bookRef(newBookID), func(context.Context) error {
-		return w.src.ReassignExternalID(source, externalID, newBookID)
 	})
 }
 
@@ -482,24 +404,6 @@ func (w *booksT6G5Writer) CloneBookIntoLibrary(book *database.Book, files []orga
 	})
 }
 
-// ImportSmartPlaylists has no error to return (HEAD's signature, which a group
-// may not re-sign), so a refused write is the zero result and a log line: the
-// kind re-reads the playlist count after an apply and reports that, not this.
-func (w *booksT6G5Writer) ImportSmartPlaylists(lib *itunes.ITLLibrary, ownerUserID string) itunesservice.PlaylistImportResult {
-	res, err := gatedValue(w.gate, "ImportSmartPlaylists", kindRef(ops.ResUserState), func() (itunesservice.PlaylistImportResult, error) {
-		store := w.host.PlaylistStore()
-		if store == nil {
-			return itunesservice.PlaylistImportResult{}, errT6g5NoStore
-		}
-		return itunesservice.NewPlaylistImporter(store).MigrateSmartPlaylists(lib,
-			itunesservice.PlaylistImportOptions{OwnerUserID: ownerUserID, DryRun: false}), nil
-	})
-	if err != nil {
-		logger.New("maintenance").Warn("itunes-playlist-import: the playlist write was refused: %v", err)
-	}
-	return res
-}
-
 func (w *booksT6G5Writer) Reflink(src, dst string) error {
 	return w.gate.do(runless(), "Reflink", kindRef(ops.ResFiles), func(context.Context) error {
 		return fileops.Reflink(src, dst)
@@ -532,18 +436,6 @@ func (w *booksT6G5Writer) CarryStateBetweenLiveBooks(toID, fromID string) error 
 	})
 }
 
-// CarryStateThenHardDelete is one gated call: the carry, the precheck and the
-// delete run inside it, and the table's row for it includes the delete's.
-func (w *booksT6G5Writer) CarryStateThenHardDelete(keepID, doomedID string, precheck, del func() error) error {
-	return w.gate.do(runless(), "CarryStateThenHardDelete", bookRef(keepID), func(context.Context) error {
-		um, err := w.userState()
-		if err != nil {
-			return err
-		}
-		return merge.CarryStateThenHardDelete(um, keepID, doomedID, precheck, del)
-	})
-}
-
 // HardDeleteWithoutUserState runs del under the merge lock. Its row is empty:
 // it writes nothing itself, and del is a delete the caller makes through this
 // writer, which is gated.
@@ -555,21 +447,6 @@ func (w *booksT6G5Writer) HardDeleteWithoutUserState(bookID string, del func() e
 		}
 		return merge.HardDeleteWithoutUserState(um, bookID, del)
 	})
-}
-
-// NewUserStateProbe reads only (empty row).
-func (w *booksT6G5Writer) NewUserStateProbe() (t6g5RegroupStateProbe, error) {
-	um, err := w.userState()
-	if err != nil {
-		return nil, err
-	}
-	// Not `return merge.NewUserStateProbe(um)`: on error that wraps a nil
-	// *UserStateProbe in a non-nil interface.
-	p, err := merge.NewUserStateProbe(um)
-	if err != nil {
-		return nil, err
-	}
-	return p, nil
 }
 
 // InvalidateAuthorsCache drops the derived authors cache; it writes no row.

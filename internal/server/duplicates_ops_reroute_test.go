@@ -10,7 +10,7 @@
 // PID/ASIN lookups and stranding their iTunes tracks. This test drives the
 // actual reroute helper on a real PebbleStore and asserts the loser is
 // SOFT-deleted (not hard-deleted), its external ID is reassigned to the winner,
-// and the winner inherits the loser's iTunes stats first-win. It fails against
+// and the winner retains its own stats. It fails against
 // the old hard-delete code (loser gone, external ID left dangling).
 package server
 
@@ -83,7 +83,7 @@ func TestApplyBookMergeReroute_SoftDeletesAndReassignsExternalIDs(t *testing.T) 
 		t.Fatalf("external ID %s resolves to %q, want winner %q (legacy path left it dangling on the deleted loser)", loserPID, resolved, keepID)
 	}
 
-	// (3) First-win iTunes copy: winner inherited the loser's rating.
+	// (3) The merge leaves stored iTunes stats with their original book.
 	keep, err := store.GetBookByID(keepID)
 	if err != nil {
 		t.Fatalf("GetBookByID keep: %v", err)
@@ -91,8 +91,8 @@ func TestApplyBookMergeReroute_SoftDeletesAndReassignsExternalIDs(t *testing.T) 
 	if keep == nil {
 		t.Fatal("keep book missing after merge")
 	}
-	if keep.ITunesRating == nil || *keep.ITunesRating != 80 {
-		t.Fatalf("keep iTunes rating = %v, want 80 (first-win copy from loser)", keep.ITunesRating)
+	if keep.ITunesRating != nil {
+		t.Fatalf("keep iTunes rating = %v, want nil", keep.ITunesRating)
 	}
 }
 

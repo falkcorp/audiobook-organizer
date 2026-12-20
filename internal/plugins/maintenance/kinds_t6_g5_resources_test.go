@@ -83,8 +83,6 @@ func opsResourceValues(t *testing.T) map[string]bool {
 func t6g5KindWriterIfaces() map[string][]reflect.Type {
 	return map[string][]reflect.Type{
 		"itunes.clone-into-library":          {reflect.TypeFor[icStoreWriter]()},
-		"itunes.playlist-import":             {reflect.TypeFor[playlistImportWriter]()},
-		"itunes.regroup":                     {reflect.TypeFor[itunesRegroupWriter]()},
 		"maintenance.repair-library-state":   {reflect.TypeFor[libraryStateRepairModifier]()},
 		"maintenance.mark-missing-files":     {reflect.TypeFor[bookFileBatchWriter]()},
 		"maintenance.merge-same-path-dupes":  {reflect.TypeFor[mergeSamePathMerger]()},
@@ -203,8 +201,6 @@ func TestT6G5Resources_EffectsAreTheUnionOfTheirMethods(t *testing.T) {
 // still cover every declared name wherever it was written.
 var t6g5SourceFiles = []string{
 	"itunes_clone_into_library.go",
-	"itunes_playlist_import.go",
-	"itunes_regroup.go",
 	"library_state_repair.go",
 	"mark_missing_files.go",
 	"merge_same_path_dupes.go",

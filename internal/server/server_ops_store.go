@@ -169,7 +169,7 @@ type serverBookFileReader interface {
 	// whether another row still names a file before removing it.
 	BookFilesAtPath(path string) ([]database.BookFile, error)
 	// GetAllBookFilesCore: the external-ID backfill's one batch read of
-	// book_file rows (PERF-5) — see internal/itunes/backfill.go.
+	// book_file rows (PERF-5) — see internal/externalids/backfill.go.
 	GetAllBookFilesCore() ([]database.BookFileCore, error)
 	GetBookFilesNeedingDelugeImportCore() ([]database.BookFileCore, error)
 	GetFilesWithFingerprintFailures(reason string, limit int, offset int) ([]database.BookFile, int64, error)

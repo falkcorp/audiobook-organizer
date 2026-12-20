@@ -58,7 +58,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -66,6 +65,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
@@ -355,9 +355,9 @@ type fsRepairGroup struct {
 	Category   string
 	BookFolder string
 	Title      string
-	SurvivorID string                 // fragments: the kept book; layout: the book itself
-	OwnerID    string                 // duplicates: the multi-file book that owns the files
-	Members    []itunesservice.FSBook // fragments/duplicates/mixed, in chapter order
+	SurvivorID string           // fragments: the kept book; layout: the book itself
+	OwnerID    string           // duplicates: the multi-file book that owns the files
+	Members    []regroup.FSBook // fragments/duplicates/mixed, in chapter order
 	MemberIDs  []string
 	Moves      []fsLayoutMove // layout: the planned renames (never executed here)
 	Rows       int            // book rows (fragments etc.) or files (layout) in the group
@@ -372,7 +372,7 @@ type fsLayoutMove struct{ FileID, From, To string }
 
 type fsRepairPlan struct {
 	Groups []fsRepairGroup
-	Stats  itunesservice.GroupStats
+	Stats  regroup.GroupStats
 }
 
 func (pl *fsRepairPlan) counts() (groups, rows map[string]int) {
@@ -452,7 +452,7 @@ func fsRegroupProtectedPath(p string) bool {
 // untracked goroutine pool beside it.
 func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk.Reporter, each t6g4EachFn) (*fsRepairPlan, error) {
 	_ = reporter.UpdateProgress(0, 3, "Phase 1/3: scanning books…")
-	bookMeta := make(map[string]*itunesservice.FSBook)
+	bookMeta := make(map[string]*regroup.FSBook)
 	titles := make(map[string]string)
 	idx := &fsFileIndex{
 		owners: map[string][]string{}, count: map[string]int{},
@@ -477,7 +477,7 @@ func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk
 			if b.IsSoftDeleted() {
 				continue // a retired row is never regrouped or counted as an owner
 			}
-			fsb := itunesservice.FSBook{
+			fsb := regroup.FSBook{
 				ID:        b.ID,
 				Title:     b.Title,
 				FilePath:  b.FilePath,
@@ -530,14 +530,14 @@ func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk
 		}
 	}
 
-	all := make([]itunesservice.FSBook, 0, len(bookMeta))
+	all := make([]regroup.FSBook, 0, len(bookMeta))
 	for _, fsb := range bookMeta {
 		all = append(all, *fsb)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
 
 	_ = reporter.UpdateProgress(2, 3, "Phase 3/3: classifying…")
-	targets, st := itunesservice.GroupShatteredBooks(all)
+	targets, st := regroup.GroupShatteredBooks(all)
 
 	// One job per shattered target and one per multi-file book. Targets are
 	// disjoint by (book folder, prefix) and multi-file books are excluded from
@@ -545,7 +545,7 @@ func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk
 	// own slot of groups, and the index is read-only here.
 	type job struct {
 		i      int
-		target *itunesservice.FSRegroupTarget
+		target *regroup.FSRegroupTarget
 		bookID string
 	}
 	jobs := make([]job, 0, len(targets)+len(idx.count))
@@ -599,7 +599,7 @@ func planFSRepair(ctx context.Context, store regroupSnapshotReader, reporter sdk
 
 // memberPaths is every path a member stands for: its Book.FilePath and the
 // path of each row it owns.
-func memberPaths(m itunesservice.FSBook, idx *fsFileIndex) []string {
+func memberPaths(m regroup.FSBook, idx *fsFileIndex) []string {
 	out := []string{}
 	if m.FilePath != "" {
 		out = append(out, m.FilePath)
@@ -625,7 +625,7 @@ func fsSortedRowPaths(rows []fsFileRef) []string {
 
 // classifyShatteredTarget sorts one GroupShatteredBooks target into
 // fragments, duplicates, mixed or protected.
-func classifyShatteredTarget(t itunesservice.FSRegroupTarget, idx *fsFileIndex) fsRepairGroup {
+func classifyShatteredTarget(t regroup.FSRegroupTarget, idx *fsFileIndex) fsRepairGroup {
 	g := fsRepairGroup{BookFolder: t.BookFolder, Title: t.Title, SurvivorID: t.SurvivorID,
 		Members: t.Members, Rows: len(t.Members)}
 	members := make(map[string]bool, len(t.Members))
@@ -729,7 +729,7 @@ func classifyShatteredTarget(t itunesservice.FSRegroupTarget, idx *fsFileIndex) 
 //     number cannot be derived, so it would keep one that can collide. Refused
 //     rather than numbered after the last chapter, which would guess where
 //     bonus material belongs; such a group needs a person to look at it.
-func fsFragmentsRefusal(t itunesservice.FSRegroupTarget, idx *fsFileIndex) string {
+func fsFragmentsRefusal(t regroup.FSRegroupTarget, idx *fsFileIndex) string {
 	if ids := idx.bookAt[t.BookFolder]; len(ids) > 0 {
 		return "book " + ids[0] + " already sits at the book folder (an earlier merge's survivor); merging the rest would split the book"
 	}
@@ -1184,7 +1184,7 @@ func (a *fsApplier) applyFragments(ctx context.Context, g fsRepairGroup) {
 		rows []database.BookFile
 	}
 	cur := make(map[string]current, len(g.Members))
-	memberOf := make(map[string]itunesservice.FSBook, len(g.Members))
+	memberOf := make(map[string]regroup.FSBook, len(g.Members))
 	groups := map[string]bool{} // version groups the members are in now
 	for _, m := range g.Members {
 		memberOf[m.ID] = m
@@ -1787,4 +1787,30 @@ func (a *fsApplier) applyDuplicates(g fsRepairGroup) {
 		a.retire("duplicates", folder, m.ID, owner.ID, "duplicate of "+owner.ID)
 	}
 	a.groups.Add(1)
+}
+
+// enrichScore counts populated enrichment fields so the planner prefers the
+// richest existing book as the survivor.
+func enrichScore(b *database.Book) int {
+	score := 0
+	nonEmpty := func(s *string) bool { return s != nil && strings.TrimSpace(*s) != "" }
+	if nonEmpty(b.ISBN13) {
+		score++
+	}
+	if nonEmpty(b.ISBN10) {
+		score++
+	}
+	if nonEmpty(b.ASIN) {
+		score++
+	}
+	if nonEmpty(b.Description) {
+		score++
+	}
+	if nonEmpty(b.Narrator) {
+		score++
+	}
+	if nonEmpty(b.Publisher) {
+		score++
+	}
+	return score
 }
