@@ -60,6 +60,8 @@ downloads/
 eggs/
 .eggs/
 lib/
+# The web app's own lib/ is source, not a Python build dir.
+!web/src/lib/
 lib64/
 parts/
 sdist/
