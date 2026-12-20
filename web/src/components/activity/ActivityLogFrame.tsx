@@ -103,6 +103,21 @@ const TIER_COLORS: Record<string, string> = {
   digest: '#00897b',
 };
 
+/**
+ * The Operations heading's tail: what is running and what is waiting, named
+ * apart. One "N active" figure counted queued runs too, so "2 active" sat over a
+ * panel whose only visible row was a queued one.
+ */
+function opsHeadingSuffix(live: readonly { status: string }[]): string {
+  const queued = live.filter((op) => op.status === 'queued').length;
+  const running = live.length - queued;
+  const parts = [
+    running > 0 ? `${running} running` : '',
+    queued > 0 ? `${queued} pending` : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? ` — ${parts.join(', ')}` : '';
+}
+
 function levelChip(level: string) {
   const colorMap: Record<string, 'error' | 'warning' | 'info' | 'success' | 'default'> = {
     error: 'error',
@@ -2022,9 +2037,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   of history and read "Active Operations (91)" when every one of
                   the 91 had finished. The heading names the panel; the sections
                   below carry the outcome breakdown. */}
-              <Typography variant="h6">
-                Operations{liveOps.length > 0 ? ` — ${liveOps.length} active` : ''}
-              </Typography>
+              <Typography variant="h6">Operations{opsHeadingSuffix(liveOps)}</Typography>
               <Tooltip title={pinned ? 'Unpin section' : 'Pin section'}>
                 <IconButton
                   size="small"
@@ -2121,19 +2134,19 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   revealPath.add(up.parent_id);
                 }
 
-                // Count children per parent
-                const childrenCount: Record<string, number> = {};
-                for (const op of opRows) {
-                  if (op.parent_id) {
-                    childrenCount[op.parent_id] = (childrenCount[op.parent_id] ?? 0) + 1;
-                  }
-                }
-
-                // Helper to get depth based on parent chain
+                // Depth and child counts follow parent links inside one section
+                // only (see isHiddenByCollapse): a child in another section is a
+                // root there, so it is not indented, and its parent here has no
+                // disclosure triangle that would fold nothing.
                 const getDepth = (op: ActivityOpRow): number => {
+                  const own = sectionOf.get(op.id);
                   let depth = 0;
                   let current = op;
-                  while (current.parent_id && opsById[current.parent_id]) {
+                  while (
+                    current.parent_id &&
+                    opsById[current.parent_id] &&
+                    sectionOf.get(current.parent_id) === own
+                  ) {
                     depth++;
                     current = opsById[current.parent_id];
                   }
@@ -2143,9 +2156,19 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 // Helper: is this op hidden because an ancestor is collapsed?
                 // collapsedParents is seeded on first render (see useEffect above),
                 // so size === 0 reliably means "user clicked Expand All".
-                const isHiddenByCollapse = (op: ActivityOpRow): boolean => {
+                //
+                // Only ancestors in the SAME section count (sectionIds). A core
+                // run's parent_id is real lineage, not a status-keyed group: a
+                // running chained batch's parent is the batch before it, which
+                // has finished and sits in Completed. Letting that collapsed
+                // parent hide the child removed the only Running row while the
+                // header still counted it ("2 active", nothing to see).
+                const isHiddenByCollapse = (
+                  op: ActivityOpRow,
+                  sectionIds: Set<string>
+                ): boolean => {
                   let current = op;
-                  while (current.parent_id && opsById[current.parent_id]) {
+                  while (current.parent_id && sectionIds.has(current.parent_id)) {
                     const parentId = current.parent_id;
                     if (collapsedParents.has(parentId) && !revealPath.has(parentId)) return true;
                     current = opsById[parentId];
@@ -2181,7 +2204,6 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 // It has to apply here, because every row in the report that
                 // prompted this was TERMINAL. Filtering only the live sections
                 // would give 13 rows where there were 12.
-                const visibleOps = opRows.filter((op) => !isHiddenByCollapse(op));
 
                 // History is newest-first; live work keeps its natural order so
                 // rows do not jump around underneath a running progress bar.
@@ -2208,9 +2230,13 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 ): ActivityOpRow[] => {
                   const kids = new Map<string, ActivityOpRow[]>();
                   const roots: ActivityOpRow[] = [];
+                  // A row whose parent is in ANOTHER section is a root here.
+                  // Keying on opsById filed it under a parent this section never
+                  // emits, so the row was silently dropped from the page.
+                  const inRows = new Set(rows.map((row) => row.id));
                   for (const row of rows) {
                     const parentId = row.parent_id;
-                    if (parentId && opsById[parentId]) {
+                    if (parentId && inRows.has(parentId)) {
                       const bucket = kids.get(parentId);
                       if (bucket) bucket.push(row);
                       else kids.set(parentId, [row]);
@@ -2250,7 +2276,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 }[] = [
                   {
                     key: 'active',
-                    title: 'Active',
+                    title: 'Running',
                     match: (o) => o.status !== 'queued' && !status.isTerminal(o.status),
                   },
                   { key: 'pending', title: 'Pending', match: (o) => o.status === 'queued' },
@@ -2282,15 +2308,31 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   },
                 ];
 
-                const sections = sectionDefs.map((def) => ({
-                  key: def.key,
-                  title: def.title,
-                  ops: withChildren(visibleOps.filter(def.match), def.compare),
-                  // rawOps, not visibleOps and not opRows: collapsing a group
-                  // must not change the number, and a synthetic parent must
-                  // never be counted as one more run than really happened.
-                  count: rawOps.filter(def.match).length,
-                }));
+                const sections = sectionDefs.map((def) => {
+                  const sectionRows = opRows.filter(def.match);
+                  const sectionIds = new Set(sectionRows.map((op) => op.id));
+                  const visible = sectionRows.filter((op) => !isHiddenByCollapse(op, sectionIds));
+                  return {
+                    key: def.key,
+                    title: def.title,
+                    ops: withChildren(visible, def.compare),
+                    // rawOps, not visibleOps and not opRows: collapsing a group
+                    // must not change the number, and a synthetic parent must
+                    // never be counted as one more run than really happened.
+                    count: rawOps.filter(def.match).length,
+                  };
+                });
+
+                const sectionOf = new Map<string, string>();
+                for (const def of sectionDefs) {
+                  for (const op of opRows) if (def.match(op)) sectionOf.set(op.id, def.key);
+                }
+                const childrenCount: Record<string, number> = {};
+                for (const op of opRows) {
+                  if (op.parent_id && sectionOf.get(op.parent_id) === sectionOf.get(op.id)) {
+                    childrenCount[op.parent_id] = (childrenCount[op.parent_id] ?? 0) + 1;
+                  }
+                }
 
                 const renderOp = (op: ActivityOpRow) => {
                   // 2-decimal precision so a 49915-book scan shows 1.10 → 1.11

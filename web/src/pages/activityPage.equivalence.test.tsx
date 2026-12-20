@@ -161,7 +161,7 @@ describe('Activity page: runs and labels', () => {
     expect(screen.queryByText('library.organize')).not.toBeInTheDocument();
   });
 
-  it('puts each status in its own section, counts them from the raw set, and says how many are active', async () => {
+  it('puts each status in its own section, counts them from the raw set, and says how many run and wait', async () => {
     storeState.activeOperations = [
       op('r1', 'running', { displayName: 'Arkham Audit' }),
       op('q1', 'queued', { displayName: 'Batcave Backup' }),
@@ -171,12 +171,12 @@ describe('Activity page: runs and labels', () => {
       op('x1', 'canceled', { displayName: 'Riddler Scan' }),
       op('i1', 'interrupted_restart', { displayName: 'Penguin Sync' }),
     ];
-    storeState.liveOperations = [storeState.activeOperations[0]];
+    storeState.liveOperations = storeState.activeOperations.slice(0, 2);
     renderPage();
 
-    expect(await screen.findByText('Operations — 1 active')).toBeInTheDocument();
+    expect(await screen.findByText('Operations — 1 running, 1 pending')).toBeInTheDocument();
     for (const [title, n] of [
-      ['Active', 1],
+      ['Running', 1],
       ['Pending', 1],
       ['Completed', 2],
       ['Failed', 1],
@@ -185,7 +185,7 @@ describe('Activity page: runs and labels', () => {
     ] as const) {
       expect(screen.getByText(new RegExp(`^${title}\\b.*\\(${n}\\)`))).toBeInTheDocument();
     }
-    // First load: only Active is open, so only its row is rendered.
+    // First load: only Running is open, so only its row is rendered.
     expect(screen.getByText('Arkham Audit')).toBeInTheDocument();
     expect(screen.queryByText('Wayne Tower Index')).not.toBeInTheDocument();
   });
