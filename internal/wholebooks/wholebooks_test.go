@@ -53,7 +53,39 @@ func TestDetect(t *testing.T) {
 			f("Spice and Wolf Vol 02 (1080p HD)", "", "Spice and Wolf, Vol. 02", 6.86),
 			f("Spice and Wolf Vol 03 (1080p HD)", "", "Spice and Wolf, Vol. 03", 6.30),
 		}, 2},
+		{"series titles with disc-track stems", []File{
+			f("1-01 Santa Olivia 1_ Santa Olivia", "Santa Olivia 1: Santa Olivia", "Santa Olivia", 12.86),
+			f("1-01 Santa Olivia 2_ Saints Astray", "Santa Olivia 2: Saints Astray", "Santa Olivia", 14.34),
+		}, 2},
+		{"darth bane: distinct titles, one album, 1-0N stems", []File{
+			f("1-01", "Path of Destruction", "Darth Bane trilogy", 12.14),
+			f("1-02", "Rule of Two (Book 02)", "Darth Bane trilogy", 10.21),
+			f("1-03", "Dynasty of Evil", "Darth Bane trilogy", 9.38),
+		}, 3},
+		{"a bare title cannot bridge numbered arcs", []File{
+			f("Mother of Learning - 01", "Mother of Learning Arc 1", "", 22.9),
+			f("Mother of Learning - 02", "Mother of Learning Arc 2", "", 25.2),
+			f("Mother of Learning - 03", "Mother of Learning", "", 27.2),
+		}, 2},
 
+		{"glued Part1", []File{
+			f("ProdigyUnabridgedPart1", "ProdigyUnabridgedPart1", "Prodigy", 5.18),
+			f("ProdigyUnabridgedPart2", "ProdigyUnabridgedPart2", "Prodigy", 5.02),
+		}, 0},
+		{"leading number numbers the part", []File{
+			f("a", "1 - The Diamond Throne", "", 7.65),
+			f("b", "2 - The Diamond Throne", "", 7.51),
+		}, 0},
+		{"zero-padded trailing number numbers the part", []File{
+			f("a", "Madness of the Fallen 01", "Godling Chronicles 5", 6.02),
+			f("b", "Madness of the Fallen 02", "Godling Chronicles 5", 6.45),
+		}, 0},
+		{"novellas beside a shorter story are one collection", []File{
+			f("Intro", "Intro", "", 0.02),
+			f("a", "The Fifth Head of Cerberus", "", 3.02),
+			f("b", "A Story by John V. Marsch", "", 2.50),
+			f("c", "V. R. T.", "", 4.21),
+		}, 0},
 		{"two-part book, k_N titles", []File{
 			f("The Atlantis Plague - 01_copy2", "The Atlantis Plague - 1_2", "The Atlantis Plague", 5.76),
 			f("The Atlantis Plague - 02_copy2", "The Atlantis Plague - 2_2", "The Atlantis Plague", 7.38),
