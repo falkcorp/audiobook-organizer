@@ -22,6 +22,17 @@ Read [README.md](README.md) first (holes H1, H3, H4, H6).
 `batchApplyNative`) runs while scan batches drain, waiting only on the books a
 batch holds.
 
+> **Done 2026-12-20.** Each book's apply and its write-back run as items with
+> `ExclusiveRefs` = the book and its version group (`applyBookLockSet`), then
+> the scan lock of the same set inside the item (`underScanLock`). The native
+> kind declares `PerItem(books/books)` only. A book the scanner holds past the
+> item timeout is counted ("held by the library scan") and left for the next
+> run. The metadata stand-down stays: it quiesces the full scan and folder
+> scans (key `books.library.scan`), not `scan-process`, so it does not stop the
+> two running together. The library copy an apply of a protected book writes
+> is covered when it is in the book's version group, which it is by
+> construction.
+
 ## Steps
 
 Same pattern as TASK-03:

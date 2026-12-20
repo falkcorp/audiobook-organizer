@@ -16,6 +16,18 @@ cd "$REPO/.worktrees/scan-side-scan"
 
 Read [README.md](README.md) first (holes H2, H3, H4).
 
+> **Resolved without code (2026-12-20).** The scanner already holds the
+> per-book scan lock (`internal/scanlock`) over every book row it reads and
+> writes, version group and rows found mid-save included (`requireHeld` in
+> `internal/scanner/scan_book_lock.go` restarts a book with the wider set
+> before any write). Author, series and narrator create is resolve-or-create
+> under the store's name-index locks. A per-item job closes H2 by taking the
+> scan lock of each book it writes, after its core ref locks (TASK-04 does).
+> Adding blocking core `LockRefs` calls inside the scanner, as the steps below
+> ask, would be wrong: a worker holding a scan lock and waiting on a core ref
+> held by an item that waits on that scan lock is a deadlock. Kept below for
+> the record only.
+
 ## Goal
 
 After TASK-01, a `books.library.scan-process` batch holds its subject books for

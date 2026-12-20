@@ -209,10 +209,11 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 26a | Core: per-item writes; runs hold their ID subjects as ref locks | Opus | [scan-side-by-side/TASK-01](scan-side-by-side/TASK-01-core-per-item-writes.md) | No deps |
-| 26b | Scan batches lock every existing book and author/series name they write | Opus | [scan-side-by-side/TASK-02](scan-side-by-side/TASK-02-scan-locks-what-it-writes.md) | After 26a |
-| 26c | Credits backfill: per-book items, opts in | Opus | [scan-side-by-side/TASK-03](scan-side-by-side/TASK-03-credits-backfill-per-book.md) | After 26a + 26b |
-| 26d | Bulk metadata apply: per-book items, opts in | Opus | [scan-side-by-side/TASK-04](scan-side-by-side/TASK-04-bulk-apply-per-book.md) | After 26a + 26b; beside 26c |
+| 26a | [x] Core: per-item writes; runs hold their ID subjects as ref locks | Opus | [scan-side-by-side/TASK-01](scan-side-by-side/TASK-01-core-per-item-writes.md) | Done in #5526 |
+| 26b | [x] Scan batches lock every existing book and author/series name they write | Opus | [scan-side-by-side/TASK-02](scan-side-by-side/TASK-02-scan-locks-what-it-writes.md) | Already true: the scanner's per-book scan lock and the store's name locks cover it (see the file); no code |
+| 26c | Credits backfill: per-book items, opts in | Opus | [scan-side-by-side/TASK-03](scan-side-by-side/TASK-03-credits-backfill-per-book.md) | Re-scoped 2026-12-20: three holes to close first (stale plan, created-vs-resolved narrators, leftover delete race) |
+| 26d | [x] Bulk metadata apply: per-book items, opts in | Opus | [scan-side-by-side/TASK-04](scan-side-by-side/TASK-04-bulk-apply-per-book.md) | Done 2026-12-20 (core ref + scan lock per book and version group) |
+| 26f | Dedup merge job: per-merge items, opts in | Opus | [scan-side-by-side/TASK-06](scan-side-by-side/TASK-06-dedup-merge-per-item.md) | After 26a |
 | 26e | Prod check | Claude | [scan-side-by-side/TASK-05](scan-side-by-side/TASK-05-prod-check.md) | After all deploy |
 
 ### P1 (2026-12-20): one review queue for everything, metadata apply first

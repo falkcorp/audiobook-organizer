@@ -183,6 +183,11 @@ type t7ItemsOptions struct {
 	// PureLabel is a label that reads only the index and the total. Both pools
 	// carry it. Set at most one of Label and PureLabel.
 	PureLabel func(i, total int) string
+	// ExclusiveRefs are item i's ref locks (tasks.ItemsOptions.ExclusiveRefs),
+	// taken before the item's clock starts. Only the native pool reads it:
+	// HEAD's registry pool has no ref-lock table, and no HEAD-shell kind
+	// declares Effects.PerItem, which is what the locks are for.
+	ExclusiveRefs func(i int) []entity.Ref
 }
 
 // t7ItemsFunc runs fn over the indexes 0..n-1 on the shell's pool. The first item
@@ -255,6 +260,9 @@ func t7NativeItems(rc *tasks.RC, par tasks.Parallelism) t7ItemsFunc {
 		}
 		if o.PureLabel != nil {
 			itemsOpts.Label = func(i int) string { return o.PureLabel(i, n) }
+		}
+		if o.ExclusiveRefs != nil {
+			itemsOpts.ExclusiveRefs = o.ExclusiveRefs
 		}
 		_, err := tasks.RunItems(rc, par, idx, func(ic *tasks.ItemRC, i int) error {
 			if err := fn(t7ItemCtx{Context: ic.Context(), values: coreCtx}, i); err != nil {

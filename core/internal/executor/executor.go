@@ -178,7 +178,7 @@ type executor struct {
 	bootQuiet map[tasks.RunID]bool // quiesced by a marker that survived a crash: not resumed this boot
 	waiting   map[string]bool      // Ready sets with a live waiter
 	deferred  map[tasks.RunID]string
-	subjFail  map[tasks.RunID]bool // queued runs whose Subjects failure was logged (subjectsFallback)
+	subjFail  map[tasks.RunID]bool   // queued runs whose Subjects failure was logged (subjectsFallback)
 	pass      uint64                 // the dispatch pass in progress (beginPass); passes are serial
 	left      map[tasks.RunID]uint64 // runs that went terminal, by the pass in progress then; pruned at the next pass
 	waits     map[tasks.RunID]wait   // the last dispatch pass's deferrals; replaced whole, never mutated once set
