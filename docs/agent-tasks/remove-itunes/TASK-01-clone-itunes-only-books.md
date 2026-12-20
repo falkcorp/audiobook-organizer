@@ -31,3 +31,24 @@ Rollback: `rollback: true` with `group_ids` reverses a clone from its record.
   review item, not something to delete by hand.
 - Census of what the op leaves: ~1,136 books whose only copy is still the iTunes file
   (156 skipped groups + 980 books the op never discovers). TASK-01b extends the op.
+
+## Results for TASK-01b (2026-12-20, prod v0.235.35)
+
+- Dry run 01MA8H7JJ4D913SPR072SPQ5AY: 1,277 candidate groups, 826 to clone (100 of them
+  `destination_conflict_cloned_beside`), 451 skipped (412 `already_in_library`, 29
+  `possibly_in_library`, 10 `owner_manual_only`); 138 files to adopt, 1,111 missing rows left
+  as they are.
+- Applied in five runs (20, 100, 250, 250, 206 groups): 801 cloned, 24 skipped at apply time
+  as `already_in_library` (an earlier clone in the same pass now held them), 1 failed
+  (`book:01M06C37K0WQWYK91CPVGBG2GV`, "file exists" on a destination; a sibling clone now
+  holds its files). None rolled back. The first 20 were checked on disk: 764 files present,
+  sizes equal to the dry run's.
+- Census (dry run 01MA8K39F7ZJDG7TR77JRN2X75): 0 groups to clone; 437 `already_in_library` and
+  29 `possibly_in_library`, each with a library copy whose file is on disk outside
+  `books/itunes/**` (1,228 copy books, 28,867 files checked by `stat`). **Left: the 10
+  `owner_manual_only` groups** (Big Finish idents, "Sylvester McCoy", "The Dimension of Lost
+  Things", "To Boldly Go", "The Junkyard Loop", "The Clockwork Swan"): the owner's call.
+- Data to clean up, not a clone fault: 13 cloned "books" are a whole iTunes author folder
+  imported as one book (titled "Gene Wolfe", "David Weber", "Timothy Zahn" and so on, 300 to
+  2,162 files each). Five "Gene Wolfe" books held the same 1,494 files: the first was cloned
+  and the other four adopted those files, so five library books now share them.
