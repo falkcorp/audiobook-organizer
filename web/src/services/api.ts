@@ -5093,6 +5093,8 @@ export interface ReviewFacets {
   failed?: Partial<Record<'search' | 'apply' | 'files', number>>;
   sources: Record<string, number>;
   runtime_hidden: number;
+  /** Pending rows left out because the book's files are several whole books; absent from an older server. */
+  several_books_hidden?: number;
   /** Identification state counts (02-PR4); absent from an older server. */
   ident_counts?: IdentCounts;
 }

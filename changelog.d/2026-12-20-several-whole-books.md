@@ -1,0 +1,5 @@
+### Fixed
+
+- A folder of several whole books ("Death Cultivator - 01/02/03.m4b", three nine-hour novels numbered and sharing an album artist) was imported as ONE book and matched in the review queue to the first of them. New `internal/wholebooks` detector: long files (3 h+) that, after copies are folded together, name different books by book number, title tag or album tag, and are not all numbered as parts or discs. Tuned on a read-only census of 1,119 prod books: 0 of 150 ordinary multi-file books and 0 of 164 one-book-in-parts rows flagged.
+- The scanner now splits a NEW group of whole books into one book per file. Groups that existing books already own are left alone (splitting those is a reviewed repair).
+- The apply gate refuses a book whose files are several whole books (`several_books`, not lifted by an owner review), and the metadata review list leaves such pending books out under every filter (`several_books_hidden` facet). `BookRuntime` carries `separate_books` and its reason.

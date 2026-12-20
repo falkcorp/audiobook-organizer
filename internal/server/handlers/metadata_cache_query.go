@@ -925,6 +925,10 @@ type reviewResultList struct {
 	normalized    string
 	refs          []reviewRef
 	runtimeHidden int
+	// severalBooksHidden counts the pending rows left out because the book's
+	// files are several whole books (BookRuntime.SeveralBooks): they need a
+	// split, not a match, whatever the filter.
+	severalBooksHidden int
 }
 
 func (l *reviewResultList) row(r reviewRef) (*snapshotRow, string) {
@@ -1127,6 +1131,16 @@ func evaluateReviewFilters(out *reviewResultList, q *ReviewQuery, budget *queryg
 			continue
 		}
 		if q.title != nil && !q.title.match(r.row, book.Title, budget) {
+			continue
+		}
+		// A book whose files are several whole books ("Death Cultivator 1"
+		// holding books 1-3, 2026-12-20) is not an apply: any candidate is
+		// one of the books, and the gate refuses it (applygate
+		// several_books). It is left out of the pending list under every
+		// filter, and before the multi-book counts, so it cannot hide the
+		// real book 1 by sharing its candidate.
+		if r.status == reviewStatusMatched && r.row.files.Runtime.SeveralBooks() {
+			out.severalBooksHidden++
 			continue
 		}
 		// The group basis: every row the SCOPE filters above keep (source,
@@ -1499,6 +1513,7 @@ func reviewFacets(l *reviewResultList) gin.H {
 	f["total"] = len(l.base.rows.reviewable)
 	f["sources"] = l.base.sources
 	f["runtime_hidden"] = l.runtimeHidden
+	f["several_books_hidden"] = l.severalBooksHidden
 	return f
 }
 

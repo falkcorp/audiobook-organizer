@@ -124,6 +124,7 @@ func CheckEvidenceInBatch(book *database.Book, authors Authors, rt database.Book
 	runtime := checkRuntime(rt, c, len(v.Overwrites) > 0)
 	narratorArmed := narratorVetoArmed(rt, c, runtime.Outcome)
 	v.Checks = append(v.Checks,
+		checkSeveralBooks(rt),
 		runtime,
 		checkAuthorRole(c),
 		checkAuthorPath(book, authors, c),

@@ -45,6 +45,17 @@ func TestCalibration(t *testing.T) {
 	byClass := map[string]*tally{}
 	byReason := map[Reason]int{}
 	verbose := os.Getenv("WHOLEBOOKS_CALIB_VERBOSE") != ""
+	// WHOLEBOOKS_CALIB_PLAN names a file to write one JSON line per row Detect
+	// flags: the row, the verdict and its groups (file indexes into "files").
+	var plan *json.Encoder
+	if p := os.Getenv("WHOLEBOOKS_CALIB_PLAN"); p != "" {
+		pf, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pf.Close()
+		plan = json.NewEncoder(pf)
+	}
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 1<<20), 1<<24)
 	for sc.Scan() {
@@ -57,6 +68,12 @@ func TestCalibration(t *testing.T) {
 			files[i] = File{Name: x.Stem, Title: x.Title, Album: x.Album, DurationSec: int(x.Dur), Size: x.Size}
 		}
 		v := Detect(files)
+		if plan != nil && v.Several {
+			if err := plan.Encode(map[string]any{"id": r.ID, "primary": r.Primary, "label": r.Verdict,
+				"books": v.Books, "reason": v.Reason, "groups": v.Groups}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		tl := byClass[r.Verdict]
 		if tl == nil {
 			tl = &tally{}

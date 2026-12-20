@@ -3412,6 +3412,10 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	if books == nil || ctx.Err() != nil {
 		return books
 	}
+	books = splitWholeBookGroups(ctx, books)
+	if ctx.Err() != nil {
+		return nil
+	}
 	return deferGroupsToOwnership(ctx, books)
 }
 

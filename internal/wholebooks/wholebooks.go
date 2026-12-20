@@ -231,6 +231,14 @@ type bookLabel struct {
 	nums  map[int]bool
 }
 
+// labelNoise are words that do not tell one book from another: "Siege and
+// Storm (Unabridged) Part 2" names the same book as "Shadow and Bone - 2 -
+// Siege and Storm".
+var labelNoise = map[string]bool{
+	"the": true, "a": true, "an": true, "and": true, "of": true,
+	"unabridged": true, "abridged": true, "audiobook": true,
+}
+
 func parseLabel(s string) bookLabel {
 	l := bookLabel{words: map[string]bool{}, nums: map[int]bool{}}
 	for i, tok := range strings.Fields(label(s)) {
@@ -244,6 +252,13 @@ func parseLabel(s string) bookLabel {
 			}
 			l.nums[n] = true
 			continue
+		}
+		if labelNoise[tok] {
+			continue
+		}
+		// "Souls of the Fire" and "Soul of the Fire" are one book.
+		if len(tok) > 3 && strings.HasSuffix(tok, "s") && !strings.HasSuffix(tok, "ss") {
+			tok = tok[:len(tok)-1]
 		}
 		l.words[tok] = true
 	}

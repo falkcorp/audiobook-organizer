@@ -54,6 +54,7 @@ var gateRefusalLabels = map[string]string{
 	applygate.ReasonTranscriptionMismatch:          "audio intro names a different book",
 	applygate.ReasonTranscriptionRuntimeUnverified: "length could not be checked",
 	applygate.ReasonPartialBook:                    "holds only part of the book",
+	applygate.ReasonSeveralBooks:                   "holds several whole books: split it first",
 	applygate.ReasonASINConflict:                   "book already has a different ASIN",
 	applygate.ReasonRuntimeMismatch:                "length does not match",
 	applygate.ReasonRuntimeUnknownOverwrite:        "length unknown",
@@ -83,10 +84,16 @@ var gateRefusalLabels = map[string]string{
 // gateRefusalReason picks the reason that actually stopped a refused book. An
 // owner review lifts the certainty legs, so when one of the hard evidence
 // checks refused too (partial_book, asin_conflict) that check is what the
-// owner has to act on, not the first leg the verdict names.
+// owner has to act on, not the first leg the verdict names. several_books
+// comes first: no match can be right until the book is split.
 func gateRefusalReason(v *applygate.Verdict) string {
 	if v == nil {
 		return ""
+	}
+	for _, ch := range v.Evidence.Checks {
+		if ch.Outcome == applygate.OutcomeBlock && ch.Reason == applygate.ReasonSeveralBooks {
+			return ch.Reason
+		}
 	}
 	for _, ch := range v.Evidence.Checks {
 		if ch.Outcome == applygate.OutcomeBlock && (ch.Reason == applygate.ReasonPartialBook || ch.Reason == applygate.ReasonASINConflict) {

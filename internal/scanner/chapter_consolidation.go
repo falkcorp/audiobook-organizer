@@ -113,6 +113,10 @@ const (
 	// ruleFoldDistinctPositions: an untagged file joins a tagged group only at
 	// a chapter position the group does not already hold.
 	ruleFoldDistinctPositions
+	// ruleWholeBooksGuard: a new group whose long files are several whole
+	// books (internal/wholebooks) is split into one book per file
+	// (splitWholeBookGroups).
+	ruleWholeBooksGuard
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a

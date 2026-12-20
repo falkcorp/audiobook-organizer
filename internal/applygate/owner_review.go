@@ -37,6 +37,8 @@ import (
 //   - partial_book: another folder holds a part of the same book. The owner
 //     reviewed a candidate, not the folder layout, and applying one identity
 //     onto half a book is corruption the candidate view does not show.
+//   - several_books: the files are several whole books (several.go). No
+//     candidate can be all of them, and the candidate view does not show it.
 //   - asin_conflict: the book already carries a different ASIN. An ASIN is a
 //     record identity, not a judgement; overwriting one on a review of the
 //     title/author the row shows would silently re-point the book at another
@@ -100,6 +102,7 @@ func (v Verdict) UnseenOwnerReviewOverridable() bool {
 var ownerReviewHardReasons = map[string]bool{
 	ReasonPartialBook:  true,
 	ReasonASINConflict: true,
+	ReasonSeveralBooks: true,
 }
 
 // RefusingReasons lists every reason that refused in v, one per failing leg

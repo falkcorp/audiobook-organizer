@@ -59,6 +59,7 @@ var structuralRefusals = map[string]struct{}{
 	ReasonASINConflict:            {},
 	ReasonInsufficientEvidence:    {},
 	ReasonTitleUnconfirmed:        {},
+	ReasonSeveralBooks:            {},
 	// Combined legs (unattended.go).
 	ReasonCollectedRuntimeUnconfirmed: {},
 	// Candidate shape.
