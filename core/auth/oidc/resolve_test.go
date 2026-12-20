@@ -356,14 +356,34 @@ func TestOIDC_VerifiedSignInDisplacesUnverifiedHolder(t *testing.T) {
 		f := newFx(t)
 		kept(t, f, setup(f, rbac.RoleViewer), untrusting(), "an untrusted provider's holder")
 	})
-	t.Run("an unverified admin keeps its address", func(t *testing.T) {
+	// An admin or password account that only typed the address in loses it
+	// too: otherwise an invited admin who typed the owner's address first
+	// locks the owner out of provider sign-in. Nothing of the holder's
+	// passes to the new account.
+	lost := func(t *testing.T, f *fx, sq *auth.User, what string) {
+		t.Helper()
+		u, err := resolve(t, f, trusting(), claims("sub-robin", "dick@wayne.example.test"))
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if u.ID == sq.ID {
+			t.Fatalf("%s was signed in instead of a new account", what)
+		}
+		if got := f.user(string(sq.ID)); got.Email != "" || got.EmailVerified {
+			t.Fatalf("%s kept the address: %+v", what, got)
+		}
+		if slices.Contains(u.Roles, rbac.RoleAdmin) {
+			t.Fatalf("the new account got the holder's admin role: %+v", u)
+		}
+	}
+	t.Run("an unverified admin loses its address", func(t *testing.T) {
 		f := newFx(t)
-		kept(t, f, setup(f, rbac.RoleAdmin), trusting(), "an admin account")
+		lost(t, f, setup(f, rbac.RoleAdmin), "an admin account")
 	})
-	t.Run("an unverified account with a password keeps its address", func(t *testing.T) {
+	t.Run("an unverified account with a password loses its address", func(t *testing.T) {
 		f := newFx(t)
 		sq := f.withPassword(&auth.User{ID: "01JBATCAVE0000000000000010", Username: "squatter", Email: "dick@wayne.example.test", Roles: []rbac.RoleName{rbac.RoleViewer}})
-		kept(t, f, sq, trusting(), "a password account")
+		lost(t, f, sq, "a password account")
 	})
 }
 
