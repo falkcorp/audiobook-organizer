@@ -288,11 +288,10 @@ func Table() map[string][]ops.Resource {
 		// (pebble_store_scancache.go): the move ledger of a book, on the book's own
 		// key space. It writes no book row.
 		"RecordPathChange": {ops.ResBooks},
-		// The v1 operation rows: opstate:<op> (and its :params), opsummary:<id>,
+		// The v1 operation rows: opstate:<op> (and its :params),
 		// op_result:<op>:<book>, operation:<id> and operationlog:<id>:*.
 		"SaveOperationState":            {ops.ResOperations},
 		"DeleteOperationState":          {ops.ResOperations},
-		"SaveOperationSummaryLog":       {ops.ResOperations},
 		"CreateOperationResult":         {ops.ResOperations},
 		"DeleteOperationWithLogs":       {ops.ResOperations},
 		"CreateOperationChange":         {ops.ResOperations},

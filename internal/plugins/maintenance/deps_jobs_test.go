@@ -162,7 +162,6 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		"ReassignExternalIDs":     func(w jobs.Store) { _ = w.ReassignExternalIDs(bookID, bookID) },
 		"RecomputeBookAggregates": func(w jobs.Store) { _ = w.RecomputeBookAggregates(bookID) },
 		"SaveOperationState":      func(w jobs.Store) { _ = w.SaveOperationState("op", []byte("s")) },
-		"SaveOperationSummaryLog": func(w jobs.Store) { _ = w.SaveOperationSummaryLog(&database.OperationSummaryLog{ID: "op"}) },
 		"SetBookFileHash":         func(w jobs.Store) { _ = w.SetBookFileHash("f", "h") },
 		"SetSetting":              func(w jobs.Store) { _ = w.SetSetting("k", "v", "string") },
 		"SetUserBookState": func(w jobs.Store) {

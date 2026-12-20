@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"testing"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 )
 
@@ -47,13 +46,6 @@ type sentinelStore struct {
 func (s *sentinelStore) ListBookIDs() ([]string, error) {
 	s.listCalled = true
 	return nil, nil
-}
-
-// SaveOperationSummaryLog is reached only on the completing path. Implemented as
-// a no-op because the embedded JobStore is nil: leaving it unimplemented made
-// the negative test panic instead of fail, which is how it was found.
-func (s *sentinelStore) SaveOperationSummaryLog(_ *database.OperationSummaryLog) error {
-	return nil
 }
 
 // TestRecomputeHonoursBackfillSentinel: sentinel set + not a dry run => return

@@ -717,19 +717,6 @@ type SystemActivityLog struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// OperationSummaryLog represents a completed operation persisted for history across restarts.
-type OperationSummaryLog struct {
-	ID          string     `json:"id"`
-	Type        string     `json:"type"`
-	Status      string     `json:"status"`
-	Progress    float64    `json:"progress"`
-	Result      *string    `json:"result,omitempty"` // JSON-encoded result
-	Error       *string    `json:"error,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
-}
-
 // OperationResult holds structured per-book output for a bulk operation.
 type OperationResult struct {
 	ID          int       `json:"id"`

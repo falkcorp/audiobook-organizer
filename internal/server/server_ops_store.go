@@ -269,7 +269,6 @@ type serverOperationReader interface {
 	GetInterruptedOperations() ([]database.Operation, error)
 	GetOperationByID(id string) (*database.Operation, error)
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
-	GetOperationSummaryLog(id string) (*database.OperationSummaryLog, error)
 	GetRecentOperations(limit int) ([]database.Operation, error)
 	ListOperations(limit int, offset int) ([]database.Operation, int, error)
 }

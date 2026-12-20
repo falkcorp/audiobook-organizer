@@ -422,7 +422,7 @@ func TestJobWrites_NoDerivationAtPackageInit(t *testing.T) {
 // This literal does not move with the table. Changing a job's set on purpose, or
 // a row it reaches, means editing the word here in the same change.
 var jobWritesPinned = map[string]string{
-	"backfill-book-files":             "book_files books indexes metadata_cache operations",
+	"backfill-book-files":             "book_files books indexes metadata_cache",
 	"backfill-file-hashes":            "book_files books files indexes metadata_cache operations",
 	"backfill-itunes-positions":       "user_state",
 	"backfill-merge-undo-pointers":    "operations",

@@ -359,45 +359,6 @@ func TestCoverage_KVOperations(t *testing.T) {
 	assert.Len(t, pairs, 1)
 }
 
-// --- Operation Summary Logs ---
-
-func TestCoverage_OperationSummaryLogs(t *testing.T) {
-	store := setupCoverageDB(t)
-
-	now := time.Now()
-	completedAt := now.Add(time.Minute)
-	result := `{"ok": true}`
-
-	log := &OperationSummaryLog{
-		ID:          "op-summary-1",
-		Type:        "organize",
-		Status:      "completed",
-		Progress:    100.0,
-		Result:      &result,
-		CreatedAt:   now,
-		CompletedAt: &completedAt,
-	}
-
-	err := store.SaveOperationSummaryLog(log)
-	require.NoError(t, err)
-
-	// Get
-	fetched, err := store.GetOperationSummaryLog("op-summary-1")
-	require.NoError(t, err)
-	require.NotNil(t, fetched)
-	assert.Equal(t, "completed", fetched.Status)
-
-	// Not found
-	fetched, err = store.GetOperationSummaryLog("nonexistent")
-	require.NoError(t, err)
-	assert.Nil(t, fetched)
-
-	// List
-	logs, err := store.ListOperationSummaryLogs(10, 0)
-	require.NoError(t, err)
-	assert.Len(t, logs, 1)
-}
-
 // --- Operation Results ---
 
 func TestCoverage_OperationResults(t *testing.T) {

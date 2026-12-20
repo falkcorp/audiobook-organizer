@@ -43,11 +43,11 @@ type jobTrace struct {
 // dedup.Store, versionprimary.EnsureStore, a private one-method interface): the
 // row is the method's. Every store write method a job reaches has a row, so a
 // method with none is a bug in the trace and an error from jobWritesFor.
-var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"BatchCreateBookFiles", "SaveOperationSummaryLog"}},
+var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"BatchCreateBookFiles"}},
 	"backfill-file-hashes": {
 		Methods: []string{
 			"DeleteOperationState", "ModifyBookFile", "ModifyBookFileDeferAggregates",
-			"RecomputeBookAggregates", "SaveOperationState", "SaveOperationSummaryLog",
+			"RecomputeBookAggregates", "SaveOperationState",
 		},
 		Files: true,
 	},
@@ -85,7 +85,7 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 	"purge-unknown-author-duplicates": {Methods: []string{"ModifyBook"}},
 	"recompute-book-aggregates": {Methods: []string{
 		"DeleteOperationState", "MarkBookAggregatesBackfillDone", "RecomputeBookAggregates",
-		"SaveOperationState", "SaveOperationSummaryLog",
+		"SaveOperationState",
 	}},
 	"recompute-itunes-paths":   {Methods: []string{"UpdateBookFile"}},
 	"refetch-missing-authors":  {Methods: []string{"CreateAuthor", "ModifyBookCredits"}},

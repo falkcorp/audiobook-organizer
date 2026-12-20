@@ -189,9 +189,9 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			store := s.storeForWiring()
 
 			// The correlation id for everything this run records OUTSIDE its own
-			// v2 row: the activity entries below, the per-item results the 8 jobs
+			// v2 row: the activity entries below and the per-item results the jobs
 			// that call maintenance.OperationIDFromCtx write via
-			// CreateOperationResult, and the operation summary log.
+			// CreateOperationResult.
 			//
 			// This is the run's OWN v2 id. It used to be p.LegacyOpID, the id of a
 			// v1 operations row the dispatcher minted alongside the enqueue -- a row
@@ -248,8 +248,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			// Execute the job synchronously in this Run closure.
 			runErr := job.Run(ctx, store, adapter, p.DryRun)
 
-			// Emit an activity summary. Prefer any OperationSummaryLog the job
-			// saved; fall back to the job name.
+			// Emit an activity summary using the job name.
 			//
 			// The empty-id guard is kept rather than dropped. ReporterOpID returns
 			// "" for a reporter that does not implement OpID(), and an entry written
@@ -273,11 +272,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 				if reg.WillContinueInPlace(ctx, maintenanceOpID(jobID), reporter, runErr) {
 					return runErr
 				}
-				if sum, serr := store.GetOperationSummaryLog(opID); serr == nil && sum != nil && sum.Result != nil {
-					activity.EmitInfo(s.activityWriter, opID, jobID, jobID, *sum.Result, activity.AlwaysShow)
-				} else {
-					activity.EmitInfo(s.activityWriter, opID, jobID, jobID, job.Name(), activity.AlwaysShow)
-				}
+				activity.EmitInfo(s.activityWriter, opID, jobID, jobID, job.Name(), activity.AlwaysShow)
 			}
 
 			return runErr

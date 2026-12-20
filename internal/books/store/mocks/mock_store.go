@@ -902,68 +902,6 @@ func (_c *MockOperationStore_GetOperationState_Call) RunAndReturn(run func(opID 
 	return _c
 }
 
-// GetOperationSummaryLog provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) GetOperationSummaryLog(id string) (*store.OperationSummaryLog, error) {
-	ret := _mock.Called(id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetOperationSummaryLog")
-	}
-
-	var r0 *store.OperationSummaryLog
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (*store.OperationSummaryLog, error)); ok {
-		return returnFunc(id)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) *store.OperationSummaryLog); ok {
-		r0 = returnFunc(id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.OperationSummaryLog)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(id)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockOperationStore_GetOperationSummaryLog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOperationSummaryLog'
-type MockOperationStore_GetOperationSummaryLog_Call struct {
-	*mock.Call
-}
-
-// GetOperationSummaryLog is a helper method to define mock.On call
-//   - id string
-func (_e *MockOperationStore_Expecter) GetOperationSummaryLog(id any) *MockOperationStore_GetOperationSummaryLog_Call {
-	return &MockOperationStore_GetOperationSummaryLog_Call{Call: _e.mock.On("GetOperationSummaryLog", id)}
-}
-
-func (_c *MockOperationStore_GetOperationSummaryLog_Call) Run(run func(id string)) *MockOperationStore_GetOperationSummaryLog_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_GetOperationSummaryLog_Call) Return(operationSummaryLog *store.OperationSummaryLog, err error) *MockOperationStore_GetOperationSummaryLog_Call {
-	_c.Call.Return(operationSummaryLog, err)
-	return _c
-}
-
-func (_c *MockOperationStore_GetOperationSummaryLog_Call) RunAndReturn(run func(id string) (*store.OperationSummaryLog, error)) *MockOperationStore_GetOperationSummaryLog_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetRecentCompletedOperations provides a mock function for the type MockOperationStore
 func (_mock *MockOperationStore) GetRecentCompletedOperations(limit int) ([]store.Operation, error) {
 	ret := _mock.Called(limit)
@@ -1084,74 +1022,6 @@ func (_c *MockOperationStore_GetRecentOperations_Call) Return(operations []store
 }
 
 func (_c *MockOperationStore_GetRecentOperations_Call) RunAndReturn(run func(limit int) ([]store.Operation, error)) *MockOperationStore_GetRecentOperations_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ListOperationSummaryLogs provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) ListOperationSummaryLogs(limit int, offset int) ([]store.OperationSummaryLog, error) {
-	ret := _mock.Called(limit, offset)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ListOperationSummaryLogs")
-	}
-
-	var r0 []store.OperationSummaryLog
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int, int) ([]store.OperationSummaryLog, error)); ok {
-		return returnFunc(limit, offset)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int, int) []store.OperationSummaryLog); ok {
-		r0 = returnFunc(limit, offset)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]store.OperationSummaryLog)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int, int) error); ok {
-		r1 = returnFunc(limit, offset)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockOperationStore_ListOperationSummaryLogs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListOperationSummaryLogs'
-type MockOperationStore_ListOperationSummaryLogs_Call struct {
-	*mock.Call
-}
-
-// ListOperationSummaryLogs is a helper method to define mock.On call
-//   - limit int
-//   - offset int
-func (_e *MockOperationStore_Expecter) ListOperationSummaryLogs(limit any, offset any) *MockOperationStore_ListOperationSummaryLogs_Call {
-	return &MockOperationStore_ListOperationSummaryLogs_Call{Call: _e.mock.On("ListOperationSummaryLogs", limit, offset)}
-}
-
-func (_c *MockOperationStore_ListOperationSummaryLogs_Call) Run(run func(limit int, offset int)) *MockOperationStore_ListOperationSummaryLogs_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int
-		if args[0] != nil {
-			arg0 = args[0].(int)
-		}
-		var arg1 int
-		if args[1] != nil {
-			arg1 = args[1].(int)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_ListOperationSummaryLogs_Call) Return(operationSummaryLogs []store.OperationSummaryLog, err error) *MockOperationStore_ListOperationSummaryLogs_Call {
-	_c.Call.Return(operationSummaryLogs, err)
-	return _c
-}
-
-func (_c *MockOperationStore_ListOperationSummaryLogs_Call) RunAndReturn(run func(limit int, offset int) ([]store.OperationSummaryLog, error)) *MockOperationStore_ListOperationSummaryLogs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1484,57 +1354,6 @@ func (_c *MockOperationStore_SaveOperationState_Call) Return(err error) *MockOpe
 }
 
 func (_c *MockOperationStore_SaveOperationState_Call) RunAndReturn(run func(opID string, state []byte) error) *MockOperationStore_SaveOperationState_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SaveOperationSummaryLog provides a mock function for the type MockOperationStore
-func (_mock *MockOperationStore) SaveOperationSummaryLog(op *store.OperationSummaryLog) error {
-	ret := _mock.Called(op)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SaveOperationSummaryLog")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*store.OperationSummaryLog) error); ok {
-		r0 = returnFunc(op)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockOperationStore_SaveOperationSummaryLog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveOperationSummaryLog'
-type MockOperationStore_SaveOperationSummaryLog_Call struct {
-	*mock.Call
-}
-
-// SaveOperationSummaryLog is a helper method to define mock.On call
-//   - op *store.OperationSummaryLog
-func (_e *MockOperationStore_Expecter) SaveOperationSummaryLog(op any) *MockOperationStore_SaveOperationSummaryLog_Call {
-	return &MockOperationStore_SaveOperationSummaryLog_Call{Call: _e.mock.On("SaveOperationSummaryLog", op)}
-}
-
-func (_c *MockOperationStore_SaveOperationSummaryLog_Call) Run(run func(op *store.OperationSummaryLog)) *MockOperationStore_SaveOperationSummaryLog_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *store.OperationSummaryLog
-		if args[0] != nil {
-			arg0 = args[0].(*store.OperationSummaryLog)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockOperationStore_SaveOperationSummaryLog_Call) Return(err error) *MockOperationStore_SaveOperationSummaryLog_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockOperationStore_SaveOperationSummaryLog_Call) RunAndReturn(run func(op *store.OperationSummaryLog) error) *MockOperationStore_SaveOperationSummaryLog_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -18807,68 +18626,6 @@ func (_c *MockStore_GetOperationState_Call) RunAndReturn(run func(opID string) (
 	return _c
 }
 
-// GetOperationSummaryLog provides a mock function for the type MockStore
-func (_mock *MockStore) GetOperationSummaryLog(id string) (*store.OperationSummaryLog, error) {
-	ret := _mock.Called(id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetOperationSummaryLog")
-	}
-
-	var r0 *store.OperationSummaryLog
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) (*store.OperationSummaryLog, error)); ok {
-		return returnFunc(id)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) *store.OperationSummaryLog); ok {
-		r0 = returnFunc(id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.OperationSummaryLog)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(id)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_GetOperationSummaryLog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetOperationSummaryLog'
-type MockStore_GetOperationSummaryLog_Call struct {
-	*mock.Call
-}
-
-// GetOperationSummaryLog is a helper method to define mock.On call
-//   - id string
-func (_e *MockStore_Expecter) GetOperationSummaryLog(id any) *MockStore_GetOperationSummaryLog_Call {
-	return &MockStore_GetOperationSummaryLog_Call{Call: _e.mock.On("GetOperationSummaryLog", id)}
-}
-
-func (_c *MockStore_GetOperationSummaryLog_Call) Run(run func(id string)) *MockStore_GetOperationSummaryLog_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_GetOperationSummaryLog_Call) Return(operationSummaryLog *store.OperationSummaryLog, err error) *MockStore_GetOperationSummaryLog_Call {
-	_c.Call.Return(operationSummaryLog, err)
-	return _c
-}
-
-func (_c *MockStore_GetOperationSummaryLog_Call) RunAndReturn(run func(id string) (*store.OperationSummaryLog, error)) *MockStore_GetOperationSummaryLog_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetOperationV2 provides a mock function for the type MockStore
 func (_mock *MockStore) GetOperationV2(id string) (*store.OperationV2Row, error) {
 	ret := _mock.Called(id)
@@ -22933,74 +22690,6 @@ func (_c *MockStore_ListNarrators_Call) Return(narrators []store.Narrator, err e
 }
 
 func (_c *MockStore_ListNarrators_Call) RunAndReturn(run func() ([]store.Narrator, error)) *MockStore_ListNarrators_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ListOperationSummaryLogs provides a mock function for the type MockStore
-func (_mock *MockStore) ListOperationSummaryLogs(limit int, offset int) ([]store.OperationSummaryLog, error) {
-	ret := _mock.Called(limit, offset)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ListOperationSummaryLogs")
-	}
-
-	var r0 []store.OperationSummaryLog
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int, int) ([]store.OperationSummaryLog, error)); ok {
-		return returnFunc(limit, offset)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int, int) []store.OperationSummaryLog); ok {
-		r0 = returnFunc(limit, offset)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]store.OperationSummaryLog)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int, int) error); ok {
-		r1 = returnFunc(limit, offset)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockStore_ListOperationSummaryLogs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListOperationSummaryLogs'
-type MockStore_ListOperationSummaryLogs_Call struct {
-	*mock.Call
-}
-
-// ListOperationSummaryLogs is a helper method to define mock.On call
-//   - limit int
-//   - offset int
-func (_e *MockStore_Expecter) ListOperationSummaryLogs(limit any, offset any) *MockStore_ListOperationSummaryLogs_Call {
-	return &MockStore_ListOperationSummaryLogs_Call{Call: _e.mock.On("ListOperationSummaryLogs", limit, offset)}
-}
-
-func (_c *MockStore_ListOperationSummaryLogs_Call) Run(run func(limit int, offset int)) *MockStore_ListOperationSummaryLogs_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int
-		if args[0] != nil {
-			arg0 = args[0].(int)
-		}
-		var arg1 int
-		if args[1] != nil {
-			arg1 = args[1].(int)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_ListOperationSummaryLogs_Call) Return(operationSummaryLogs []store.OperationSummaryLog, err error) *MockStore_ListOperationSummaryLogs_Call {
-	_c.Call.Return(operationSummaryLogs, err)
-	return _c
-}
-
-func (_c *MockStore_ListOperationSummaryLogs_Call) RunAndReturn(run func(limit int, offset int) ([]store.OperationSummaryLog, error)) *MockStore_ListOperationSummaryLogs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -27820,57 +27509,6 @@ func (_c *MockStore_SaveOperationState_Call) Return(err error) *MockStore_SaveOp
 }
 
 func (_c *MockStore_SaveOperationState_Call) RunAndReturn(run func(opID string, state []byte) error) *MockStore_SaveOperationState_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SaveOperationSummaryLog provides a mock function for the type MockStore
-func (_mock *MockStore) SaveOperationSummaryLog(op *store.OperationSummaryLog) error {
-	ret := _mock.Called(op)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SaveOperationSummaryLog")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(*store.OperationSummaryLog) error); ok {
-		r0 = returnFunc(op)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_SaveOperationSummaryLog_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveOperationSummaryLog'
-type MockStore_SaveOperationSummaryLog_Call struct {
-	*mock.Call
-}
-
-// SaveOperationSummaryLog is a helper method to define mock.On call
-//   - op *store.OperationSummaryLog
-func (_e *MockStore_Expecter) SaveOperationSummaryLog(op any) *MockStore_SaveOperationSummaryLog_Call {
-	return &MockStore_SaveOperationSummaryLog_Call{Call: _e.mock.On("SaveOperationSummaryLog", op)}
-}
-
-func (_c *MockStore_SaveOperationSummaryLog_Call) Run(run func(op *store.OperationSummaryLog)) *MockStore_SaveOperationSummaryLog_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 *store.OperationSummaryLog
-		if args[0] != nil {
-			arg0 = args[0].(*store.OperationSummaryLog)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_SaveOperationSummaryLog_Call) Return(err error) *MockStore_SaveOperationSummaryLog_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_SaveOperationSummaryLog_Call) RunAndReturn(run func(op *store.OperationSummaryLog) error) *MockStore_SaveOperationSummaryLog_Call {
 	_c.Call.Return(run)
 	return _c
 }

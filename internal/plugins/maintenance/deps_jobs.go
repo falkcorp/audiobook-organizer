@@ -260,7 +260,7 @@ var jobsWriteLabels = []string{
 	"AddBookUserTag", "BatchCreateBookFiles", "CreateAuthor", "CreateBookFile", "CreateOperationChange",
 	"CreateOperationResult", "DeleteBook", "DeleteOperationState", "DeleteOperationWithLogs", "DeleteRawBatch",
 	"ModifyBook", "ModifyBookAuthors", "ModifyBookFile", "MoveBookFilesToBook", "PruneBookSnapshots",
-	"ReassignExternalIDs", "RecomputeBookAggregates", "SaveOperationState", "SaveOperationSummaryLog",
+	"ReassignExternalIDs", "RecomputeBookAggregates", "SaveOperationState",
 	"SetBookFileHash", "SetSetting", "SetUserBookState", "SetUserPosition", "UpdateBook", "UpdateBookFile",
 	// raw writes, by key family
 	"SetRaw/merge_journal", "SetRaw/group_redirect", "SetRaw/user_state",
@@ -641,12 +641,6 @@ func (w *booksJobsStore) RecomputeBookAggregates(bookID string) error {
 func (w *booksJobsStore) SaveOperationState(opID string, state []byte) error {
 	return w.gate.do(runless(), "SaveOperationState", kindRef(ops.ResOperations), func(context.Context) error {
 		return w.src.SaveOperationState(opID, state)
-	})
-}
-
-func (w *booksJobsStore) SaveOperationSummaryLog(op *database.OperationSummaryLog) error {
-	return w.gate.do(runless(), "SaveOperationSummaryLog", kindRef(ops.ResOperations), func(context.Context) error {
-		return w.src.SaveOperationSummaryLog(op)
 	})
 }
 

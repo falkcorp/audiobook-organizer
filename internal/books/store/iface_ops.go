@@ -46,15 +46,11 @@ type OperationChangeStore interface {
 	MarkOperationChangesReverted(operationID string, changeIDs []string) error
 }
 
-// OperationLogStore covers operation logs and summary logs.
+// OperationLogStore covers operation logs.
 type OperationLogStore interface {
 	// Logs
 	AddOperationLog(operationID, level, message string, details *string) error
 	GetOperationLogs(operationID string) ([]OperationLog, error)
-	// Summary logs (persistent across restarts)
-	SaveOperationSummaryLog(op *OperationSummaryLog) error
-	GetOperationSummaryLog(id string) (*OperationSummaryLog, error)
-	ListOperationSummaryLogs(limit, offset int) ([]OperationSummaryLog, error)
 }
 
 // OperationResultStore covers per-item operation results.

@@ -153,7 +153,6 @@ var rowsPinned = map[string]string{
 	"RepointSyncFile":                "sync_identity",
 	"RepointSyncFileToBook":          "sync_identity",
 	"SaveOperationState":             "operations",
-	"SaveOperationSummaryLog":        "operations",
 	"SetRaw/group_redirect":          "books",
 	"SetRaw/merge_journal":           "operations",
 	"SetSetting":                     "settings",
