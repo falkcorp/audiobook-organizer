@@ -39,22 +39,27 @@ func TestPathCoveredByProtected_SeparatorBoundary(t *testing.T) {
 	}
 }
 
-func TestITunesGuardPathProblems(t *testing.T) {
+// A retired iTunes path outside core.library.protected_paths is a warning,
+// never a config problem: a leftover key must not stop startup.
+func TestITunesGuardPathWarnings(t *testing.T) {
 	c := factoryDefaultConfigForTest()
 	c.ITunes = GuardPaths{LibraryReadPath: "/archive/library.xml", MediaRoot: "/music2"}
 	t.Cleanup(libroot.InstallProtectedPaths(nil))
-	if got := c.Problems(); len(got) != 0 {
+	if got := c.ITunesGuardPathWarnings(); len(got) != 0 {
 		t.Fatalf("before installation: %v", got)
 	}
 	libroot.SetProtectedPathsForTest(t, "/music", "/archive/library.xml")
-	got := strings.Join(c.Problems(), "\n")
+	if got := c.Problems(); len(got) != 0 {
+		t.Fatalf("an uncovered retired iTunes path must not be a config problem: %v", got)
+	}
+	got := strings.Join(c.ITunesGuardPathWarnings(), "\n")
 	for _, key := range []string{"itunes.media_root", "itunes.library_read_path"} {
 		if !strings.Contains(got, key) {
-			t.Errorf("missing %s coverage problem: %s", key, got)
+			t.Errorf("missing %s coverage warning: %s", key, got)
 		}
 	}
 	libroot.SetProtectedPathsForTest(t, "/music2", "/archive")
-	if got := c.Problems(); len(got) != 0 {
+	if got := c.ITunesGuardPathWarnings(); len(got) != 0 {
 		t.Fatalf("covered: %v", got)
 	}
 }
