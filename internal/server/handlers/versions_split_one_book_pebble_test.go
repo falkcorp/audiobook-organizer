@@ -86,25 +86,47 @@ func TestSplitAsOneBook_FilesFromTwoFolders_Refused(t *testing.T) {
 	assertSourceUntouched(t, store, src, 3)
 }
 
-// Scenario B: the selected files sit directly in the source's folder, so the
-// new book's path would be the source's path. Refused before any write; the
-// source keeps its key (before the fix the new book took it, and the source's
-// later path update deleted it, leaving the path with no owner).
-func TestSplitAsOneBook_FolderIsSourcePath_Refused(t *testing.T) {
-	store := openSplitStore(t)
-	src, ids := seedSplitBook(t, store, "/lib/New",
-		"/lib/New/01.mp3", "/lib/New/02.mp3", "/lib/Other/03.mp3")
-
-	w := runSplit(t, store, src.ID, ids[0], ids[1])
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "split_path_taken") {
-		t.Fatalf("want 400 split_path_taken, got %d: %s", w.Code, w.Body.String())
+// assertNewBookAt checks that the row at filePath moved to a new book whose
+// path is wantPath and that the book owns that path key.
+func assertNewBookAt(t *testing.T, store *database.PebbleStore, src *database.Book, filePath, wantPath string) {
+	t.Helper()
+	moved, err := store.GetBookFileByPath(filePath)
+	if err != nil || moved == nil || moved.BookID == src.ID {
+		t.Fatalf("row %q did not move to a new book: %+v, %v", filePath, moved, err)
 	}
-	assertSourceUntouched(t, store, src, 3)
+	nb, err := store.GetBookByID(moved.BookID)
+	if err != nil || nb == nil || nb.FilePath != wantPath {
+		t.Fatalf("new book = %+v, %v; want path %q", nb, err, wantPath)
+	}
+	if owner, _ := store.GetBookByFilePath(wantPath); owner == nil || owner.ID != nb.ID {
+		t.Fatalf("new book does not own its path key %q: %+v", wantPath, owner)
+	}
 }
 
-// The target folder already holds another live book: refused, and that book
-// keeps its key.
-func TestSplitAsOneBook_FolderHeldByAnotherBook_Refused(t *testing.T) {
+// Scenario B: the selected files sit directly in the source's folder, so the
+// folder is the source's own path. The new book takes its first file's path
+// instead, and the source keeps its key (before that fix the new book
+// took the folder key and the source's later path update deleted it).
+func TestSplitAsOneBook_FolderIsSourcePath_TakesFirstFilePath(t *testing.T) {
+	store := openSplitStore(t)
+	src, ids := seedSplitBook(t, store, "/lib/New",
+		"/lib/New/01.mp3", "/lib/New/02.mp3", "/lib/New/03.mp3")
+
+	w := runSplit(t, store, src.ID, ids[0], ids[1])
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	assertNewBookAt(t, store, src, "/lib/New/01.mp3", "/lib/New/01.mp3")
+	if owner, _ := store.GetBookByFilePath("/lib/New"); owner == nil || owner.ID != src.ID {
+		t.Fatalf("source lost its key: %+v", owner)
+	}
+}
+
+// The target folder already holds another live book (an earlier split out of
+// the same folder): the new book takes its first file's path, and the
+// occupant keeps its key. This is The Wraith shape: a folder of several whole
+// books split one book at a time.
+func TestSplitAsOneBook_FolderHeldByAnotherBook_TakesFirstFilePath(t *testing.T) {
 	store := openSplitStore(t)
 	src, ids := seedSplitBook(t, store, "/lib/Omnibus",
 		"/lib/Omnibus/Book 1/01.mp3", "/lib/Omnibus/Book 1/02.mp3", "/lib/Omnibus/Book 2/01.mp3")
@@ -114,13 +136,37 @@ func TestSplitAsOneBook_FolderHeldByAnotherBook_Refused(t *testing.T) {
 	}
 
 	w := runSplit(t, store, src.ID, ids[0], ids[1])
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), other.ID) {
-		t.Fatalf("want 400 naming %s, got %d: %s", other.ID, w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
 	}
-	assertSourceUntouched(t, store, src, 3)
+	assertNewBookAt(t, store, src, "/lib/Omnibus/Book 1/01.mp3", "/lib/Omnibus/Book 1/01.mp3")
 	if got, _ := store.GetBookByFilePath("/lib/Omnibus/Book 1"); got == nil || got.ID != other.ID {
 		t.Fatalf("occupant lost its key: %+v", got)
 	}
+}
+
+// Folder and first file are both taken: refused before any write, naming
+// both occupants.
+func TestSplitAsOneBook_FolderAndFirstFileTaken_Refused(t *testing.T) {
+	store := openSplitStore(t)
+	src, ids := seedSplitBook(t, store, "/lib/Omnibus",
+		"/lib/Omnibus/Book 1/01.mp3", "/lib/Omnibus/Book 1/02.mp3", "/lib/Omnibus/Book 2/01.mp3")
+	folder, err := store.CreateBook(&database.Book{Title: "Folder", FilePath: "/lib/Omnibus/Book 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := store.CreateBook(&database.Book{Title: "File", FilePath: "/lib/Omnibus/Book 1/01.mp3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := runSplit(t, store, src.ID, ids[0], ids[1])
+	body := w.Body.String()
+	if w.Code != http.StatusBadRequest || !strings.Contains(body, "split_path_taken") ||
+		!strings.Contains(body, folder.ID) || !strings.Contains(body, file.ID) {
+		t.Fatalf("want 400 split_path_taken naming %s and %s, got %d: %s", folder.ID, file.ID, w.Code, body)
+	}
+	assertSourceUntouched(t, store, src, 3)
 }
 
 // The remaining file is outside the source's folder, so the source's path
