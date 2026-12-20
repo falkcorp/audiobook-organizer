@@ -22,7 +22,7 @@ func TestEffects_PerItemProblems(t *testing.T) {
 		{"not written", tasks.Writes(cases).PerItem(tasks.Res("gotham", "lab")), "not in the write set"},
 		{"ok", tasks.Writes(cases).PerItem(cases), ""},
 	} {
-		d := tasks.Task("gotham.sweep", tasks.TaskSpec[int, int]{Common: tasks.Common{Effects: c.e}})
+		d := tasks.Task("gotham.sweep", tasks.TaskSpec[int, int]{Effects: c.e})
 		got := problemText(d)
 		switch {
 		case c.want == "" && strings.Contains(got, "PerItem"):
