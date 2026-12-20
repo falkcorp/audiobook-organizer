@@ -62,6 +62,7 @@ type Effects struct {
 	reads    []entity.Ref
 	writes   []entity.Ref
 	deletes  []entity.Ref
+	perItem  []entity.Ref
 }
 
 // ReadOnly declares a definition that writes nothing; reads are declarative
@@ -94,6 +95,28 @@ func (e Effects) AlsoDeletes(rs ...entity.Ref) Effects {
 	return out
 }
 
+// PerItem marks kind-wide writes the definition only ever makes per item.
+// Each ref must be a kind-wide ref (empty ID) already in the write set;
+// anything else is a construction problem.
+//
+// The promise: every write to an entity of that kind happens inside an item
+// (ExclusiveRefs) or a LockRefs call that holds the entity's ID ref, and an
+// item takes all its refs in one call and never nests. In return the
+// dispatcher stops treating the kind-wide ref as a conflict with a running
+// run's ID refs of that kind (every ID subject is held as a ref lock for the
+// whole run, so the item locks and the subject locks exclude each other row
+// by row), or with another run's per-item ref of the same kind. A plain
+// kind-wide ref of another run still conflicts, and the write fence
+// (Effects.Writes) is unchanged: this narrows dispatch only.
+func (e Effects) PerItem(refs ...entity.Ref) Effects {
+	out := e.clone()
+	out.perItem = appendRefs(out.perItem, refs)
+	return out
+}
+
+// PerItemSet returns a copy of the refs declared with PerItem.
+func (e Effects) PerItemSet() []entity.Ref { return slices.Clone(e.perItem) }
+
 // Declared reports a value built by ReadOnly or Writes. Accessor coined by F2-01.
 func (e Effects) Declared() bool { return e.declared }
 
@@ -113,6 +136,7 @@ func (e Effects) clone() Effects {
 	e.reads = slices.Clone(e.reads)
 	e.writes = slices.Clone(e.writes)
 	e.deletes = slices.Clone(e.deletes)
+	e.perItem = slices.Clone(e.perItem)
 	return e
 }
 
@@ -136,6 +160,14 @@ func (e Effects) problems() []string {
 	case !e.readOnly && len(e.writes) == 0:
 		out = append(out, "Effects: Writes names no resource")
 	}
+	for _, r := range e.perItem {
+		switch {
+		case r.ID != "":
+			out = append(out, fmt.Sprintf("Effects: PerItem %s must be a whole kind (no ID)", FormatRef(r)))
+		case !slices.Contains(e.writes, r):
+			out = append(out, fmt.Sprintf("Effects: PerItem %s is not in the write set", FormatRef(r)))
+		}
+	}
 	for _, set := range [][]entity.Ref{e.reads, e.writes} {
 		for _, r := range set {
 			if r.Module == "" || r.Kind == "" {
@@ -149,6 +181,12 @@ func (e Effects) problems() []string {
 // SubjectsFunc narrows a run's write set to concrete IDs at enqueue time
 // (e.g. one book merge writes books/books#a and #b; a season-pack import writes
 // every episode it covers). Returned refs must be within Effects.Writes kinds.
+//
+// An ID ref is a promise: the run writes only those IDs of that kind, or takes
+// LockRefs on any other ID before writing it. The executor holds every ID
+// subject as a ref lock for the whole run (taken at claim; the run's own
+// LockRefs calls do not wait on them), and a PerItem run of the same kind is
+// let run beside it on that promise.
 type SubjectsFunc func(params json.RawMessage) ([]entity.Ref, error)
 
 // Key is a namespaced mutual-exclusion key "<module>.<name>". A module may use

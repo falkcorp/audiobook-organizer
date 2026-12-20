@@ -29,6 +29,10 @@ const (
 	deferStandDown = "standdown"
 	deferPaused    = "paused"
 	deferHeld      = "held"
+	// deferRefLock: an ID subject of the run is ref-locked by another run (an
+	// item of a PerItem run, say); the claim never waits on a lock, so the run
+	// is deferred and the next pass tries again.
+	deferRefLock = "reflock"
 )
 
 // passLimit bounds the queued runs one dispatch pass reads.
@@ -171,6 +175,7 @@ func (e *executor) dispatchOnce(ctx context.Context) {
 		}
 		ws, err := e.writeSet(c.d, c.rec.Params)
 		if err != nil {
+			e.subjectsFallback(c.rec, err)
 			ws = c.d.writes
 		}
 		if reason, by, blocked := e.gate(c, ws); blocked {
@@ -184,7 +189,13 @@ func (e *executor) dispatchOnce(ctx context.Context) {
 		if e.cancelOrphan(ctx, c.rec) {
 			continue // its parent was canceled (cascade.go): it ends canceled, never started
 		}
-		e.claim(ctx, c, ws)
+		a := e.newAttempt(c, ws)
+		hold, ok := e.refs.tryHoldSubjects(a, idRefs(ws))
+		if !ok {
+			deferAs(c.rec, deferRefLock, blocker{})
+			continue
+		}
+		e.claim(ctx, a, hold)
 	}
 	e.publishWaits(waits)
 }
@@ -214,7 +225,7 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 		if a.d.key == c.d.key {
 			return deferKey, blocker{id: a.id, kind: a.rec.Kind}, true // zombies keep their key until their goroutine exits
 		}
-		if overlapsSet(a.writes, ws) {
+		if writeConflict(a.writes, a.d.perItem, ws, c.d.perItem) {
 			return deferWriteSet, blocker{id: a.id, kind: a.rec.Kind}, true
 		}
 		if a.zombie {
@@ -261,6 +272,62 @@ func overlapsSet(a, b []entity.Ref) bool {
 	return false
 }
 
+// writeConflict is the dispatch write-set rule between two runs: aw and bw
+// are their dispatch write sets, ap and bp their kinds' PerItem refs. A pair
+// of refs does not conflict when one is a PerItem ref of its run and the other
+// is an ID ref (held by its run as a subject lock, which the PerItem run's
+// item locks wait on) or a PerItem ref too (both lock per item). Every other
+// pair is tasks.Overlaps, as overlapsSet.
+func writeConflict(aw, ap, bw, bp []entity.Ref) bool {
+	for _, x := range aw {
+		xp := perItemRef(ap, x)
+		for _, y := range bw {
+			if !tasks.Overlaps(x, y) {
+				continue
+			}
+			yp := perItemRef(bp, y)
+			if xp && (y.ID != "" || yp) || yp && x.ID != "" {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// perItemRef reports that r is one of a kind's PerItem refs (always kind-wide).
+func perItemRef(perItem []entity.Ref, r entity.Ref) bool {
+	return r.ID == "" && slices.Contains(perItem, r)
+}
+
+// idRefs is the ID refs of a dispatch write set: the subjects its run holds as
+// ref locks from claim to exit.
+func idRefs(ws []entity.Ref) []entity.Ref {
+	var out []entity.Ref
+	for _, r := range ws {
+		if r.ID != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// subjectsFallback logs, once per queued run, that its kind's Subjects
+// func failed and the dispatcher is using the kind's whole write set. That
+// fallback is safe but makes the run wait on everything, which reads exactly
+// like a lock bug, so it is never silent.
+func (e *executor) subjectsFallback(rec tasks.RunRecord, err error) {
+	e.mu.Lock()
+	seen := e.subjFail[rec.ID]
+	e.subjFail[rec.ID] = true
+	e.mu.Unlock()
+	if seen {
+		return
+	}
+	e.ins.subjectsFallback(rec.Kind)
+	e.log.Warn("Subjects failed; the run waits on its kind's whole write set", "run", string(rec.ID), "kind", string(rec.Kind), "err", err)
+}
+
 // beginPass opens a dispatch pass: it advances the pass number and forgets the
 // runs that went terminal during earlier passes (this pass reads the queue after
 // this call, so it already sees them gone).
@@ -271,6 +338,7 @@ func (e *executor) beginPass() {
 	for id, p := range e.left {
 		if p < e.pass {
 			delete(e.left, id)
+			delete(e.subjFail, id)
 		}
 	}
 }
@@ -396,19 +464,32 @@ func (e *executor) ready(d *def) bool {
 	return false
 }
 
+// newAttempt is the attempt a claim of c would start, with its dispatch write
+// set ws.
+func (e *executor) newAttempt(c candidate, ws []entity.Ref) *attempt {
+	return &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, done: make(chan struct{})}
+}
+
 // claim reserves the run in process (so the gates see its key and write
 // set at once), then commits queued→running with attempt+1 and fence+1
 // (5T.4 step 3) and starts the attempt. Losing the CAS drops the
-// reservation.
-func (e *executor) claim(ctx context.Context, c candidate, ws []entity.Ref) {
-	a := &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, done: make(chan struct{})}
+// reservation. hold releases the run's subject locks (tryHoldSubjects): it
+// becomes one of the attempt's locks, released with the others when the
+// attempt exits or the claim is given back.
+func (e *executor) claim(ctx context.Context, a *attempt, hold func()) {
+	a.lmu.Lock()
+	a.lnext++
+	a.locks = map[uint64]func(){a.lnext: hold}
+	a.lmu.Unlock()
 	e.mu.Lock()
 	if e.shutting {
 		e.mu.Unlock()
+		a.releaseLocks()
 		return
 	}
 	e.running[a.id] = a
 	delete(e.deferred, a.id)
+	delete(e.subjFail, a.id)
 	e.mu.Unlock()
 	now := e.now()
 	rec, err := e.move(ctx, a.id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
@@ -425,6 +506,7 @@ func (e *executor) claim(ctx context.Context, c candidate, ws []entity.Ref) {
 		return next, tasks.RunEvent{Event: "claim", At: now}, nil
 	}, nil)
 	if err != nil {
+		a.releaseLocks()
 		e.mu.Lock()
 		delete(e.running, a.id)
 		e.mu.Unlock()
@@ -472,6 +554,7 @@ func (e *executor) release(a *attempt, rec tasks.RunRecord) {
 		e.holdEnd(a.id, endIntent{edit: edit, decided: decided, state: tasks.StateQueued, class: storage.FaultKind(err),
 			text: "the run's release was not stored (" + storage.FaultKind(err) + ")"})
 	}
+	a.releaseLocks()
 	e.mu.Lock()
 	delete(e.running, a.id)
 	e.mu.Unlock()
@@ -757,6 +840,11 @@ func (e *executor) awaitSelfBlock(a *attempt, child tasks.RunRecord) string {
 	if err != nil {
 		ws = cd.writes // the dispatcher's own fallback
 	}
+	// The strict rule, not writeConflict: a PerItem child would dispatch
+	// beside this run, but any item of it that needs one of this run's
+	// subjects waits on this run's subject hold while this run waits on the
+	// child, which is a deadlock until the Timeout. Refusing is the safe
+	// answer here.
 	if overlapsSet(a.writes, ws) {
 		return "its write set overlaps this run's"
 	}

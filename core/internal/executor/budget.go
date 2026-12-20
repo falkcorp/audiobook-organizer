@@ -72,20 +72,34 @@ func (c *cpuBudget) used() int {
 
 // refTable is the executor's one ref-lock table (5T.3.4, COR-7): rc.LockRefs,
 // ic.LockRefs, tasks.LockRefs with an RC context, Batch ExclusiveRefs and
-// Fixer Row.Subjects all take it. Acquisition is all-or-wait over the refs
-// sorted by FormatRef: a caller holds every ref it asked for or none, so no
-// two callers can each hold part of what the other waits for (no
-// lock-order deadlock). Overlap is tasks.Overlaps: a kind-wide ref conflicts
-// with every ID of its kind.
+// Fixer Row.Subjects all take it, and so does the claim of a run whose
+// dispatch write set names IDs (its subjects, held for the whole run).
+// Acquisition is all-or-wait over the refs sorted by FormatRef: a caller holds
+// every ref it asked for or none, so no two callers can each hold part of what
+// the other waits for (no lock-order deadlock). Overlap is tasks.Overlaps: a
+// kind-wide ref conflicts with every ID of its kind.
+//
+// A run's subject hold is the one entry its own locks do not wait on: the
+// run already holds those rows against every other run, and its items still
+// exclude each other through their own entries. Without that, a run that
+// locked one of its own subjects (a Fixer row, a write choke point) would wait
+// on itself forever.
 type refTable struct {
 	mu      sync.Mutex
-	held    map[uint64][]entity.Ref
+	held    map[uint64]refHold
 	next    uint64
 	changed chan struct{}
 }
 
+// refHold is one entry of the table. subjectsOf is the attempt whose claim
+// took it (nil for every other lock).
+type refHold struct {
+	refs       []entity.Ref
+	subjectsOf *attempt
+}
+
 func newRefTable() *refTable {
-	return &refTable{held: map[uint64][]entity.Ref{}, changed: make(chan struct{})}
+	return &refTable{held: map[uint64]refHold{}, changed: make(chan struct{})}
 }
 
 // sortRefs returns refs deduplicated and sorted by FormatRef.
@@ -95,11 +109,16 @@ func sortRefs(refs []entity.Ref) []entity.Ref {
 	return slices.Compact(out)
 }
 
-func (t *refTable) conflictLocked(refs []entity.Ref) bool {
-	for _, set := range t.held {
-		for _, h := range set {
+// conflictLocked reports whether refs overlap any held entry other than the
+// subject hold of owner.
+func (t *refTable) conflictLocked(refs []entity.Ref, owner *attempt) bool {
+	for _, h := range t.held {
+		if owner != nil && h.subjectsOf == owner {
+			continue
+		}
+		for _, x := range h.refs {
 			for _, r := range refs {
-				if tasks.Overlaps(h, r) {
+				if tasks.Overlaps(x, r) {
 					return true
 				}
 			}
@@ -108,27 +127,34 @@ func (t *refTable) conflictLocked(refs []entity.Ref) bool {
 	return false
 }
 
-// lock takes every ref or waits; ctx ends the wait with its cause. The
-// release is idempotent.
-func (t *refTable) lock(ctx context.Context, refs []entity.Ref) (func(), error) {
+// takeLocked records refs and returns the idempotent release.
+func (t *refTable) takeLocked(h refHold) func() {
+	t.next++
+	tok := t.next
+	t.held[tok] = h
+	return sync.OnceFunc(func() {
+		t.mu.Lock()
+		delete(t.held, tok)
+		close(t.changed)
+		t.changed = make(chan struct{})
+		t.mu.Unlock()
+	})
+}
+
+// lock takes every ref or waits; ctx ends the wait with its cause. owner is
+// the calling attempt (nil outside one): its own subject hold is not waited
+// on. The release is idempotent.
+func (t *refTable) lock(ctx context.Context, owner *attempt, refs []entity.Ref) (func(), error) {
 	refs = sortRefs(refs)
 	if len(refs) == 0 {
 		return func() {}, nil
 	}
 	for {
 		t.mu.Lock()
-		if !t.conflictLocked(refs) {
-			t.next++
-			tok := t.next
-			t.held[tok] = refs
+		if !t.conflictLocked(refs, owner) {
+			release := t.takeLocked(refHold{refs: refs})
 			t.mu.Unlock()
-			return sync.OnceFunc(func() {
-				t.mu.Lock()
-				delete(t.held, tok)
-				close(t.changed)
-				t.changed = make(chan struct{})
-				t.mu.Unlock()
-			}), nil
+			return release, nil
 		}
 		ch := t.changed
 		t.mu.Unlock()
@@ -138,6 +164,23 @@ func (t *refTable) lock(ctx context.Context, refs []entity.Ref) (func(), error) 
 			return nil, context.Cause(ctx)
 		}
 	}
+}
+
+// tryHoldSubjects takes refs as a's subject hold if none conflicts, and never
+// waits: the dispatcher calls it and must not block (a conflict defers the run
+// with reason reflock). ok is false on a conflict.
+func (t *refTable) tryHoldSubjects(a *attempt, refs []entity.Ref) (release func(), ok bool) {
+	refs = sortRefs(refs)
+	if len(refs) == 0 {
+		return func() {}, true
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.conflictLocked(refs, nil) {
+		return nil, false
+	}
+	// takeLocked's release takes t.mu itself; it is only called later.
+	return t.takeLocked(refHold{refs: refs, subjectsOf: a}), true
 }
 
 // lane is one registered lane's lease counter (5T.3.9).

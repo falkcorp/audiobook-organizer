@@ -305,6 +305,20 @@ func (in *instruments) yielded(kind tasks.Kind) {
 	in.yields.Add(context.Background(), 1, set(attrDefID.String(string(kind))))
 }
 
+// subjectsFallback counts a queued run whose Subjects func failed, so the
+// dispatcher used its kind's whole write set: the dispatch_deferred counter
+// with reason subjects_error (once per run; the deferral that follows is
+// counted under its own reason as usual).
+func (in *instruments) subjectsFallback(tasks.Kind) {
+	if in == nil {
+		return
+	}
+	in.deferred.Add(context.Background(), 1, set(attrReason.String(reasonSubjectsError)))
+}
+
+// reasonSubjectsError is subjectsFallback's reason value.
+const reasonSubjectsError = "subjects_error"
+
 func (in *instruments) deferredRun(reason string) {
 	if in == nil {
 		return
