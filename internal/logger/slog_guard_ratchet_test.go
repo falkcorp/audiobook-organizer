@@ -9,7 +9,7 @@ package logger
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
 	slogRatchetFileCeiling = 240
-	slogRatchetCallCeiling = 1289
+	slogRatchetCallCeiling = 1282
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -204,7 +204,7 @@ var slogRatchet = map[string]int{
 	"internal/server/handlers/audiobooks/handler_crud.go":        3,
 	"internal/server/handlers/audiobooks/handler_files.go":       1,
 	"internal/server/handlers/audiobooks/handler_metadata.go":    1,
-	"internal/server/handlers/dedup/handler.go":                  12,
+	"internal/server/handlers/dedup/handler.go":                  5,
 	"internal/server/handlers/dedup/label_capture.go":            8,
 	"internal/server/handlers/diagnostics.go":                    2,
 	"internal/server/handlers/duplicates/handler.go":             1,
