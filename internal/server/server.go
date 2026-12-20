@@ -1714,9 +1714,8 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	//     undoable while the manual path was.
 	//
 	// Request.BookIDs already means "only organize these books", so the
-	// scoping this hook needs costs nothing. autoBackup inside
-	// PerformOrganize is rate-limited by autoBackupMinInterval, so running
-	// it per scan does not back up the database every time.
+	// scoping this hook needs costs nothing. PerformOrganize takes no
+	// database archive, so running it per scan batch costs no backup.
 	ids := make([]string, 0, len(books))
 	// Counted, not just skipped. "Auto-organize complete: 0 organized" told
 	// an operator nothing about WHY zero — on 2026-08-11 it hid 588
@@ -1779,7 +1778,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// "" for its op ID. Outside a tracked op the ID is "" and no rows are
 	// written.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, BackupInBackground: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
