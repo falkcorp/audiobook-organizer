@@ -267,7 +267,7 @@ yes on D4; 27g waits for the dupes length fix to be deployed.
 | 18g | [x] **Haiku.** Metadata-upgrade cursor on its own key | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
 | 18h | [x] **Opus.** Rows-by-subject index (dark until 18i's level step calls `RebuildSubjectIndex`): needed per 18a's census (item 4) if v1 results are to count | [finish-2026-12/TASK-08h](finish-2026-12/TASK-08h-rows-by-subject.md) |
 | 18i | [x] **Opus.** Convert and retire the families; raises the store level (after 18c-18g deploy) | [finish-2026-12/TASK-08i](finish-2026-12/TASK-08i-retire-side-record-families.md) |
-| 18j | **Claude.** Prod-copy rehearsal of 18i, then release | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
+| 18j | [x] **Claude.** Prod-copy rehearsal of 18i, then release. Done 2026-12-20: rehearsal 2 PASS on v0.235.61 (rehearsal 1 found the start-deadline and empty-review-screen defects, fixed by #5519 and #5523); [results](../plans/2026-12-side-records-to-core.md#task-08j-rehearsal-2026-12-20) | [finish-2026-12/TASK-08j](finish-2026-12/TASK-08j-side-records-rehearsal.md) |
 | 18k | [x] **Opus.** `metabatch.CandidateFetchOps` merges core and legacy runs for OnlyUnmatched, Resume Review and latest results. Checkpoint-only results remain for 18d/18h. | [plan, "Census (TASK-08a)" item 4](../plans/2026-12-side-records-to-core.md) |
 
 ### P4: smaller follow-ups
