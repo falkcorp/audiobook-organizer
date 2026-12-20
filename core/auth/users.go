@@ -142,9 +142,11 @@ func roleStrings(rs []rbac.RoleName) []string {
 // 2), so a users.manage holder cannot hand out a role it does not hold. The
 // username is trimmed and must be free under FoldUsername (the store refuses
 // a taken one, ErrUserExists). An e-mail another account holds verified is
-// refused (ErrUserExists), HEAD's rule; the check and the commit run under
-// the service's e-mail lock, so two creations in this process cannot both
-// pass it. The password is optional (an OIDC-only account) and otherwise at
+// refused (ErrEmailInUse); so is one another account holds at all, verified
+// or not, and a username that is another account's address (one account per
+// address, emailHeldElsewhere). The checks and the commit run under the
+// service's e-mail lock, so two creations in this process cannot both pass
+// them. The password is optional (an OIDC-only account) and otherwise at
 // least core.auth.password.min_length.
 func (s *Service) CreateUser(ctx context.Context, actor *Principal, in NewUser) (*User, error) {
 	if err := s.mayManageUsers(actor, "create a user"); err != nil {
@@ -183,13 +185,16 @@ func (s *Service) CreateUser(ctx context.Context, actor *Principal, in NewUser) 
 	s.emailMu.Lock()
 	defer s.emailMu.Unlock()
 	if email != "" {
-		taken, err := s.emailVerifiedElsewhere(ctx, email, u.ID)
+		taken, err := s.emailHeldElsewhere(ctx, email, u.ID)
 		if err != nil {
 			return nil, err
 		}
 		if taken {
-			return nil, fmt.Errorf("%w: e-mail %q is verified on another account", ErrUserExists, email)
+			return nil, fmt.Errorf("%w: e-mail %q belongs to another account", ErrEmailInUse, email)
 		}
+	}
+	if err := s.usernameNotOthersEmail(ctx, name, u.ID); err != nil {
+		return nil, err
 	}
 	err = s.commitRetryingN(ctx, claimRetries, func(b *storage.Batch) error {
 		// CanAssign above ran on the cache and once; this runs on the store, on
@@ -230,6 +235,81 @@ func (s *Service) emailVerifiedElsewhere(ctx context.Context, email string, exce
 		}
 	}
 	return false, nil
+}
+
+// emailHeldElsewhere reports whether an account other than those in except
+// holds email, verified or not, or has it as its username: one account per
+// address, compared by SameEmail (owner rule, 2026-12-20), so that an address
+// names at most one account at sign-in (userByEmail). An undecodable record
+// cannot be ruled out, so it counts as a holder, as in emailVerifiedElsewhere.
+// The caller holds emailMu across this read and the write that depends on it.
+func (s *Service) emailHeldElsewhere(ctx context.Context, email string, except ...UserID) (bool, error) {
+	for u, err := range s.d.Store.ScanUsers(ctx) {
+		if errors.Is(err, ErrUndecodableRecord) {
+			return true, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
+		}
+		if slices.Contains(except, u.ID) {
+			continue
+		}
+		if SameEmail(u.Email, email) || SameEmail(u.Username, email) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// usernameNotOthersEmail refuses (ErrEmailInUse) a username that is an
+// address another account holds: sign-in resolves a name to a username
+// first, so such a username would take the other account's address sign-in
+// away from it. A name without "@" is never an address and is not read
+// against the store.
+func (s *Service) usernameNotOthersEmail(ctx context.Context, name string, except ...UserID) error {
+	if !strings.Contains(name, "@") {
+		return nil
+	}
+	taken, err := s.emailHeldElsewhere(ctx, name, except...)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return fmt.Errorf("%w: username %q is another account's e-mail address", ErrEmailInUse, name)
+	}
+	return nil
+}
+
+// userByEmail reads the one account whose address is addr by SameEmail, for
+// sign-in by address. None, more than one (accounts written before addresses
+// were unique), or an undecodable record that might be one, is ErrNotFound:
+// an address that does not name exactly one account signs nobody in, and
+// sign-in never picks between two. A store failure is ErrStoreUnavailable.
+// Merged-away accounts hold no address (stageUserMerge clears it).
+func (s *Service) userByEmail(ctx context.Context, addr string) (*User, error) {
+	if NormalizeEmail(addr) == "" {
+		return nil, ErrNotFound
+	}
+	var found *User
+	for u, err := range s.d.Store.ScanUsers(ctx) {
+		if errors.Is(err, ErrUndecodableRecord) {
+			return nil, ErrNotFound
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
+		}
+		if !SameEmail(u.Email, addr) {
+			continue
+		}
+		if found != nil {
+			return nil, ErrNotFound
+		}
+		found = u
+	}
+	if found == nil {
+		return nil, ErrNotFound
+	}
+	return found, nil
 }
 
 // User reads one user (ErrNotFound when absent).

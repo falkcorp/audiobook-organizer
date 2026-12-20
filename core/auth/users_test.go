@@ -127,14 +127,19 @@ func TestCreateUser_RefusesBadAndTakenInput(t *testing.T) {
 		{"blank username", auth.NewUser{Username: "   "}, auth.ErrBadInput},
 		{"short password", auth.NewUser{Username: "tim-drake", Password: "robin3"}, auth.ErrBadInput},
 		{"username in another case", auth.NewUser{Username: "BRUCE-WAYNE"}, auth.ErrUserExists},
-		{"e-mail verified elsewhere", auth.NewUser{Username: "holly-robinson", Email: " cat@example.com"}, auth.ErrUserExists},
+		{"e-mail verified elsewhere", auth.NewUser{Username: "holly-robinson", Email: " cat@example.com"}, auth.ErrEmailInUse},
+		// One account per address: an unverified holder blocks too (HEAD
+		// let it through), in any case.
+		{"e-mail held unverified elsewhere", auth.NewUser{Username: "gilda-dent", Email: "TwoFace@Example.com"}, auth.ErrEmailInUse},
+		// A username that is another account's address would take its
+		// sign-in by address.
+		{"username is another account's e-mail", auth.NewUser{Username: "Cat@Example.com"}, auth.ErrEmailInUse},
 	} {
 		_, err := f.svc.CreateUser(ctx, actor, c.in)
 		wantErr(t, c.name, err, c.want)
 	}
-	// An address another account holds unverified does not block (HEAD).
-	if _, err := f.svc.CreateUser(ctx, actor, auth.NewUser{Username: "gilda-dent", Email: "twoface@example.com"}); err != nil {
-		t.Fatalf("an unverified holder blocked a creation: %v", err)
+	if _, err := f.svc.CreateUser(ctx, actor, auth.NewUser{Username: "gilda-dent", Email: "gilda@example.com"}); err != nil {
+		t.Fatalf("a free address was refused: %v", err)
 	}
 }
 

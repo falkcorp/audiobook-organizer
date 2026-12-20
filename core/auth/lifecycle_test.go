@@ -463,13 +463,15 @@ func (f *fx) rebuildLogging(log *slog.Logger) {
 	f.svc = svc
 }
 
-// STEP 0 (F4-08 B10r, ruling 5), as B10t left it: what core's AcceptInvite does
-// when another account holds the invite's address and the invite does NOT bind
-// it (never flagged by MarkInviteEmailDelivered). It claims nothing: the
-// invitee's copy is stored unverified, the existing holder is untouched, and a
-// verified holder does not block it. The holder appears after the invite was
-// made, because CreateInvite refuses a verified holder (HEAD's rule at
-// create). The bound accept is in invite_bind_test.go.
+// What core's AcceptInvite does when another account holds the invite's
+// address and the invite does NOT bind it (never flagged by
+// MarkInviteEmailDelivered). One account per address: the accept is refused
+// (ErrInviteInvalid wrapping ErrEmailInUse), nothing commits, the holder is
+// untouched and the invite stays open, so it can be accepted once the other
+// account's address is cleared. (F4-08 B10r ruling 5 stored the invitee's copy
+// beside the holder's; the owner's 2026-12-20 rule replaces it.) The holder
+// appears after the invite was made, because CreateInvite refuses a verified
+// holder. The bound accept is in invite_bind_test.go.
 func TestAcceptInvite_AnotherHolderOfTheInviteAddress(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -480,17 +482,22 @@ func TestAcceptInvite_AnotherHolderOfTheInviteAddress(t *testing.T) {
 			bruce := f.user("bruce", rbac.RoleAdmin)
 			tok, _ := f.invite(f.session(bruce), auth.InviteSpec{Username: "irena-dubrovna", Email: "Selina.Kyle@Example.test", Role: "gotham.detective"})
 			holder := f.userWithEmail("selina-kyle", "selina.kyle@example.test", tc.verified, "gotham.detective")
-			u, _, err := f.accept(tok, "catwoman-1234")
-			if err != nil {
-				t.Fatalf("accept: %v", err)
-			}
+			_, _, err := f.accept(tok, "catwoman-1234")
+			wantErr(t, "accept", err, auth.ErrInviteInvalid)
+			wantErr(t, "accept", err, auth.ErrEmailInUse)
 			after := f.reload(holder.ID)
 			if after.Email != "selina.kyle@example.test" || after.EmailVerified != tc.verified || after.Version != holder.Version {
 				t.Fatalf("core's accept touched the existing holder: before %+v after %+v", holder, after)
 			}
-			got := f.reload(u.ID)
-			if got.Email != "selina.kyle@example.test" || got.EmailVerified {
-				t.Fatalf("the invitee holds %q verified=%v, want the address unverified", got.Email, got.EmailVerified)
+			if _, err := f.svc.UserByUsername(context.Background(), "irena-dubrovna"); !errors.Is(err, auth.ErrNotFound) {
+				t.Fatalf("a refused accept created the account: %v", err)
+			}
+			// The invite is still open: cleared, the address is free again.
+			cleared := *after
+			cleared.Email, cleared.EmailVerified, cleared.Version = "", false, after.Version+1
+			f.commit(func(b *storage.Batch) error { return f.st.PutUser(b, &cleared) })
+			if _, _, err := f.accept(tok, "catwoman-1234"); err != nil {
+				t.Fatalf("the invite was spent by the refused accept: %v", err)
 			}
 		})
 	}

@@ -320,8 +320,10 @@ func TestUserMerge_Email(t *testing.T) {
 			third: oracleMail, wantErr: auth.ErrEmailInUse},
 		{name: "a second admin holds the address verified: the transferred verification is refused", src: oracleMail, srcVerified: true,
 			tgt: oracleMail, third: oracleMail, wantErr: auth.ErrEmailInUse},
-		{name: "another account holds the address unverified: no claim", src: oracleMail, srcVerified: true,
-			third: oracleMail, thirdUnverified: true, wantOutcome: auth.MergeEmailMoved, wantEmail: oracleMail, wantVerified: true},
+		// One account per address: a moved address a third account holds at
+		// all, even unverified, refuses the merge.
+		{name: "another account holds the address unverified: the moved address is refused", src: oracleMail, srcVerified: true,
+			third: oracleMail, thirdUnverified: true, wantErr: auth.ErrEmailInUse},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

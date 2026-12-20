@@ -10,7 +10,7 @@ import { AuthCard } from './AuthCard';
 import { useAuth, useAuthClient } from './hooks';
 import { safeReturn } from './safeReturn';
 
-/** /login: username and password. A wrong password is shown here, never a redirect. */
+/** /login: username or e-mail address, and password. A wrong password is shown here, never a redirect. */
 export default function LoginPage() {
   const client = useAuthClient();
   const auth = useAuth();
@@ -53,7 +53,7 @@ export default function LoginPage() {
       <form onSubmit={(e) => void submit(e)}>
         <Stack spacing={2}>
           {error && <Alert severity="error">{error}</Alert>}
-          <TextField label="Username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
+          <TextField label="Username or email" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
           <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           <FormControlLabel control={<Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)} />} label="Remember me" />
           <Button type="submit" variant="contained" disabled={busy}>

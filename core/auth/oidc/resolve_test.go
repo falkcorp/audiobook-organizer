@@ -288,10 +288,23 @@ func TestOIDC_ResolveCreatesWithDefaultRole(t *testing.T) {
 	})
 	t.Run("a taken username gets a suffix", func(t *testing.T) {
 		f := newFx(t)
+		// "dick!@" sanitises to the name another account holds; the address
+		// itself is not that account's name, so the new account gets a suffix.
 		f.put(&auth.User{ID: "01JBATCAVE0000000000000008", Username: "dick@wayne.example.test", Email: "other@wayne.example.test", EmailVerified: true, Roles: []rbac.RoleName{rbac.RoleViewer}})
-		u, err := resolve(t, f, untrusting(), claims("sub-robin", "dick@wayne.example.test"))
+		u, err := resolve(t, f, untrusting(), claims("sub-robin", "dick!@wayne.example.test"))
 		if err != nil || u.Username != "dick@wayne.example.test1" {
 			t.Fatalf("user %+v, err %v", u, err)
+		}
+	})
+	t.Run("an account named by the address refuses", func(t *testing.T) {
+		// One account per address: the account whose username is the
+		// address answers sign-in by it, so no second account is made.
+		f := newFx(t)
+		f.put(&auth.User{ID: "01JBATCAVE0000000000000008", Username: "dick@wayne.example.test", Email: "other@wayne.example.test", EmailVerified: true, Roles: []rbac.RoleName{rbac.RoleViewer}})
+		_, err := resolve(t, f, untrusting(), claims("sub-robin", "dick@wayne.example.test"))
+		mustIs(t, err, auth.ErrEmailInUse)
+		if f.countUsers() != 1 {
+			t.Fatal("an account was created beside the one the address names")
 		}
 	})
 }
@@ -325,39 +338,32 @@ func TestOIDC_VerifiedSignInDisplacesUnverifiedHolder(t *testing.T) {
 			}
 		}
 	})
+	// A holder that is not displaced keeps the address, and one account per
+	// address means no second account is created beside it: the sign-in is
+	// refused (the holder links the provider from its profile).
+	kept := func(t *testing.T, f *fx, sq *auth.User, pol Policy, what string) {
+		t.Helper()
+		_, err := resolve(t, f, pol, claims("sub-robin", "dick@wayne.example.test"))
+		mustIs(t, err, auth.ErrEmailInUse)
+		if got := f.user(string(sq.ID)); got.Email != "dick@wayne.example.test" {
+			t.Fatalf("%s was un-mailed: %+v", what, got)
+		}
+		if slices.Contains(f.audit.actions(), "core.identity.displace") || f.countUsers() != 1 {
+			t.Fatalf("%s: displaced, or a second account was created", what)
+		}
+	}
 	t.Run("untrusted provider leaves the holder alone", func(t *testing.T) {
 		f := newFx(t)
-		sq := setup(f, rbac.RoleViewer)
-		u, err := resolve(t, f, untrusting(), claims("sub-robin", "dick@wayne.example.test"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.user(string(sq.ID)); got.Email != "dick@wayne.example.test" {
-			t.Fatalf("an untrusted provider took an address: %+v", got)
-		}
-		if slices.Contains(f.audit.actions(), "core.identity.displace") || u.ID == sq.ID {
-			t.Fatal("untrusted displacement")
-		}
+		kept(t, f, setup(f, rbac.RoleViewer), untrusting(), "an untrusted provider's holder")
 	})
 	t.Run("an unverified admin keeps its address", func(t *testing.T) {
 		f := newFx(t)
-		sq := setup(f, rbac.RoleAdmin)
-		if _, err := resolve(t, f, trusting(), claims("sub-robin", "dick@wayne.example.test")); err != nil {
-			t.Fatal(err)
-		}
-		if got := f.user(string(sq.ID)); got.Email != "dick@wayne.example.test" {
-			t.Fatalf("an admin account was un-mailed: %+v", got)
-		}
+		kept(t, f, setup(f, rbac.RoleAdmin), trusting(), "an admin account")
 	})
 	t.Run("an unverified account with a password keeps its address", func(t *testing.T) {
 		f := newFx(t)
 		sq := f.withPassword(&auth.User{ID: "01JBATCAVE0000000000000010", Username: "squatter", Email: "dick@wayne.example.test", Roles: []rbac.RoleName{rbac.RoleViewer}})
-		if _, err := resolve(t, f, trusting(), claims("sub-robin", "dick@wayne.example.test")); err != nil {
-			t.Fatal(err)
-		}
-		if got := f.user(string(sq.ID)); got.Email != "dick@wayne.example.test" {
-			t.Fatalf("a password account was un-mailed: %+v", got)
-		}
+		kept(t, f, sq, trusting(), "a password account")
 	})
 }
 

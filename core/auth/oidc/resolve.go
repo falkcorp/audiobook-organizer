@@ -228,6 +228,11 @@ func (r *Resolver) resolveLocked(ctx context.Context, pol Policy, c Claims, emai
 			return nil, fmt.Errorf("%w: %w", auth.ErrStoreUnavailable, err)
 		}
 		if !auth.SameEmail(u.Email, email) {
+			if auth.SameEmail(u.Username, email) {
+				// One account per address: an account named by it holds it
+				// for sign-in by address, so none is created or linked beside it.
+				return nil, fmt.Errorf("%w: another account's username is that address", auth.ErrEmailInUse)
+			}
 			continue
 		}
 		if u.EmailVerified {
@@ -403,6 +408,12 @@ func (r *Resolver) create(ctx context.Context, pol Policy, c Claims, email strin
 				displaced = append(displaced, h)
 			}
 		}
+	}
+	if len(displaced) < len(unverified) {
+		// One account per address: an unverified holder that is not displaced
+		// keeps the address, so no second account is created beside it. Its
+		// owner signs in and links the provider from the profile.
+		return nil, fmt.Errorf("%w: sign in and link %s from your profile", auth.ErrEmailInUse, pol.Provider)
 	}
 	err = r.commit(ctx, func(b *storage.Batch) error {
 		if err := r.d.Roles.ClaimRoleSet(b, gen); err != nil {

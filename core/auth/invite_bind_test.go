@@ -97,7 +97,8 @@ func TestInviteBind_FlaggedAcceptBindsVerifiedAndDisplaces(t *testing.T) {
 }
 
 // An accept that binds nothing touches no other account: no flag (an invite
-// whose mail was never confirmed), or a creator who lost core:admin.
+// whose mail was never confirmed), or a creator who lost core:admin. One
+// account per address: it is refused while the other account holds it.
 func TestInviteBind_UnboundAcceptDisplacesNobody(t *testing.T) {
 	t.Run("no flag", func(t *testing.T) {
 		f := newFx(t)
@@ -105,18 +106,13 @@ func TestInviteBind_UnboundAcceptDisplacesNobody(t *testing.T) {
 		rec := f.lifecycle()
 		typed := f.userWithEmail("selina-kyle", "selina.kyle@example.test", false, "gotham.detective")
 		tok, _ := f.emailInvite(f.session(bruce), "irena-dubrovna", "selina.kyle@example.test")
-		u, _, err := f.accept(tok, "catwoman-1234")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := f.reload(u.ID); got.Email != "selina.kyle@example.test" || got.EmailVerified {
-			t.Fatalf("the invitee holds %q verified=%v, want it unverified", got.Email, got.EmailVerified)
-		}
+		_, _, err := f.accept(tok, "catwoman-1234")
+		wantErr(t, "an unbound accept of a held address", err, auth.ErrEmailInUse)
 		if after := f.reload(typed.ID); after.Email != "selina.kyle@example.test" || after.Version != typed.Version {
 			t.Fatalf("an unbound accept touched another account: %+v", after)
 		}
-		if e := rec.invites[0]; e.BindEmailOnAccept || len(e.DisplacedUserIDs) != 0 {
-			t.Fatalf("InviteAccepted = %+v, want unflagged and nobody displaced", e)
+		if len(rec.invites) != 0 {
+			t.Fatalf("InviteAccepted fired for a refused accept: %+v", rec.invites)
 		}
 	})
 	t.Run("creator demoted after the mail", func(t *testing.T) {
@@ -131,18 +127,13 @@ func TestInviteBind_UnboundAcceptDisplacesNobody(t *testing.T) {
 		}
 		// Still able to invite (users.manage, and the role it assigns), no longer an admin.
 		f.setRoles(bruce.ID, roleCommissioner, "gotham.detective")
-		u, _, err := f.accept(tok, "catwoman-1234")
-		if err != nil {
-			t.Fatalf("accept: %v", err)
-		}
-		if got := f.reload(u.ID); got.EmailVerified {
-			t.Fatalf("the invitee holds %q verified after the creator was demoted", got.Email)
-		}
+		_, _, err := f.accept(tok, "catwoman-1234")
+		wantErr(t, "a demoted creator's accept of a held address", err, auth.ErrEmailInUse)
 		if after := f.reload(typed.ID); after.Email == "" {
 			t.Fatal("a demoted creator's invite took an address from another account")
 		}
-		if e := rec.invites[0]; !e.BindEmailOnAccept || e.CreatorHeldAdmin || len(e.DisplacedUserIDs) != 0 {
-			t.Fatalf("InviteAccepted = %+v, want flagged, creator not admin, nobody displaced", e)
+		if len(rec.invites) != 0 {
+			t.Fatalf("InviteAccepted fired for a refused accept: %+v", rec.invites)
 		}
 	})
 }
@@ -249,9 +240,18 @@ func TestCreateInvite_RefusesAVerifiedHolderOfTheAddress(t *testing.T) {
 	f.userWithEmail("harvey-bullock", "harvey@example.test", false, "gotham.detective")
 	_, _, err := f.svc.CreateInvite(f.as(admin), admin, auth.InviteSpec{Username: "irena-dubrovna", Email: "Selina.Kyle@Example.test", Role: "gotham.detective"})
 	wantErr(t, "a verified holder", err, auth.ErrEmailInUse)
+	// Only typed in, the address does not block the invite: an accept that
+	// binds it displaces the holder, one that does not is refused.
 	if _, _, err := f.svc.CreateInvite(f.as(admin), admin, auth.InviteSpec{Username: "renee-montoya", Email: "harvey@example.test", Role: "gotham.detective"}); err != nil {
 		t.Fatalf("an address only typed in refused an invite: %v", err)
 	}
+	// A username that is another account's address, or an address that is
+	// another account's username, is refused: one account per address.
+	_, _, err = f.svc.CreateInvite(f.as(admin), admin, auth.InviteSpec{Username: "Selina.Kyle@example.test", Role: "gotham.detective"})
+	wantErr(t, "a username that is another account's address", err, auth.ErrEmailInUse)
+	f.user("ivy@example.test", "gotham.detective")
+	_, _, err = f.svc.CreateInvite(f.as(admin), admin, auth.InviteSpec{Username: "pamela-isley", Email: "Ivy@example.test", Role: "gotham.detective"})
+	wantErr(t, "an address that is another account's username", err, auth.ErrEmailInUse)
 }
 
 // InviteAccepted runs with the e-mail lock released, for an accept that binds

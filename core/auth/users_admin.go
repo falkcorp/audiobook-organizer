@@ -27,12 +27,13 @@ const actionUserSetEmail = "core.user.set_email"
 // address is validated as an invite's is (inviteEmail: one plain address,
 // normalised).
 //
-// An address another account holds verified is refused (ErrEmailInUse), even
-// when it is already this user's own unverified copy: setting it verifies it,
-// and two verified holders must not exist (HEAD checks the same way,
-// "even when the address is unchanged"). Accounts that only typed the address
-// in keep their unverified copy, as at HEAD: this is not an invite's bind and
-// displaces nobody.
+// An address another account holds, verified or not, or has as its username,
+// is refused (ErrEmailInUse), even when it is already this user's own copy:
+// one account per address (emailHeldElsewhere), and setting it verifies it.
+// HEAD refused only a verified holder and let accounts that typed the address
+// in keep their copy; that left two accounts behind one address, which
+// sign-in by address cannot tell apart. This is not an invite's bind and
+// displaces nobody: the admin clears the other account's address first.
 //
 // The credential epoch is NOT bumped, as at HEAD: SetUserEmailAsAdmin
 // (internal/books/store/pebble_store_auth.go) rewrites the row in its own
@@ -72,12 +73,12 @@ func (s *Service) SetUserEmail(ctx context.Context, id UserID, email string) err
 			return err
 		}
 		if addr != "" {
-			taken, err := s.emailVerifiedElsewhere(ctx, addr, cur.ID)
+			taken, err := s.emailHeldElsewhere(ctx, addr, cur.ID)
 			if err != nil {
 				return err
 			}
 			if taken {
-				return fmt.Errorf("%w: another account holds that address verified", ErrEmailInUse)
+				return fmt.Errorf("%w: another account holds that address", ErrEmailInUse)
 			}
 		}
 		up := *cur

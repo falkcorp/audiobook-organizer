@@ -69,13 +69,15 @@ func TestSetUserEmail_Rules(t *testing.T) {
 	if f.reload(robin.ID).Email != "tim.drake@example.test" || f.reload(holder.ID).Version != holder.Version {
 		t.Fatal("a refused set changed a row")
 	}
-	// ... but not one that only typed it in, which keeps its copy.
+	// One account per address: one that only typed it in refuses it too, and
+	// keeps its copy (an admin set displaces nobody).
 	typed := f.userWithEmail("harvey-bullock", "harvey@example.test", false, "gotham.detective")
-	if err := set(robin.ID, "harvey@example.test"); err != nil {
-		t.Fatal(err)
-	}
+	wantErr(t, "an address another account holds unverified", set(robin.ID, "Harvey@example.test"), auth.ErrEmailInUse)
 	if after := f.reload(typed.ID); after.Email != "harvey@example.test" || after.Version != typed.Version {
 		t.Fatalf("an admin set displaced an unverified holder: %+v", after)
+	}
+	if f.reload(robin.ID).Email != "tim.drake@example.test" {
+		t.Fatal("a refused set changed the address")
 	}
 
 	// An unverified copy of the user's own is verified by setting it.
