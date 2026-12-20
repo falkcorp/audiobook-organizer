@@ -11,7 +11,7 @@
 //
 // Dry-run by default. Pass {"apply":true} to soft-reclassify would-purge rows
 // to "stale-drain" (never a hard delete). The apply path is gated behind a
-// versioned Settings done-flag (dedup_stale_drain_v3_done) so a second apply
+// versioned Settings done-flag (dedup_stale_drain_v4_done) so a second apply
 // run after completion is a safe no-op — the M0 purge_legacy_fp precedent.
 // (v1 -> v2, INIT-2 T3: DrainStaleCandidates' gate chain gained a
 // non_primary_version twin so it now mirrors upsertExactCandidate
