@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-19 (prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
+Last refreshed 2026-12-20 (rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -199,12 +199,14 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 11 | [x] Web shell follow-ups: unwritten F9-03 spec tests, duplicate SSE stream, `theme.ts`, connection chip | [post-r4/TASK-02](post-r4/TASK-02-f9-shell-followups.md) |
 | 12 | [x] Port the first-boot "no catch-up storm" scheduler test onto the R2 fixture | [post-r4/TASK-03](post-r4/TASK-03-no-catchup-storm-port.md) |
 | 12a | [x] Merge-chapter repair: close the title-guard gaps (junk titles, subtitle-only overlap); plan an audio hash for retagged copies | [post-r4/TASK-05](post-r4/TASK-05-fragment-fixer-guard-gaps.md) |
+| 23 | **Opus. P2.** Remove the legacy sign-in code the identity flip left (`internal/legacyoauth`, the `legacyauth` adapter, dead account routes and gates, the second Access verifier). Keep Audiobookshelf sign-in working | [post-r4/TASK-07](post-r4/TASK-07-remove-legacy-sign-in.md) |
 
 ### P3: plans to write (no code until the owner approves)
 
 | # | Task | File |
 | --- | --- | --- |
 | 13 | [x] Plan the retirement of `pkg/plugin/sdk` (~226 importers) | [post-r4/TASK-04](post-r4/TASK-04-plugin-sdk-migration-plan.md) |
+| 24 | **Opus. P3, low.** Plan (no code) the removal of HEAD's job system that the tasks flip left as a forwarder: `internal/operations/registry`, `internal/scheduler`, `pkg/ops`, `internal/plugins` defs and neighbours. Merge or sequence with the SDK retirement plan; depends on 18i | [post-r4/TASK-06](post-r4/TASK-06-retire-head-job-system.md) |
 | 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written and approved by the owner 2026-12-19 (D1-D3 yes); 18a-18j are unblocked: [plan](../plans/2026-12-side-records-to-core.md) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
 | 18a | [x] **Claude** (prod copy, read-only). Census of side records: [plan, "Census (TASK-08a)"](../plans/2026-12-side-records-to-core.md). Found 4.06 GB of `head-v1-result:` checkpoints no code reads, and 18k | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
 | 18b | **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
