@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/falkcorp/mediacore/entity"
@@ -307,6 +308,47 @@ func (rc *RC) Checkpoint(v any) error { return rc.h.Checkpoint("", v) }
 
 // Restore decodes the run's checkpoint into v; false when there is none.
 func (rc *RC) Restore(v any) (bool, error) { return rc.h.Restore("", v) }
+
+// PutRow inserts or replaces one result by ID in this run's ledger. The
+// attempt must still own the run and the store must implement RowPutter.
+func (rc *RC) PutRow(row Row) error {
+	h, ok := rc.h.(interface{ PutRow(Row) error })
+	if !ok {
+		return errors.New("tasks: run host does not support PutRow")
+	}
+	return h.PutRow(row)
+}
+
+// ErrReservedCheckpoint reports a name reserved for executor state or the
+// unnamed checkpoint.
+var ErrReservedCheckpoint = errors.New("tasks: empty and core.* checkpoint names are reserved")
+
+// ValidateCheckpointName checks a named application checkpoint.
+func ValidateCheckpointName(name string) error {
+	if name == "" || strings.HasPrefix(name, "core.") {
+		return fmt.Errorf("%w: %q", ErrReservedCheckpoint, name)
+	}
+	return nil
+}
+
+// CheckpointAs saves v like Checkpoint under a separate name. Use the
+// "app." namespace with your application ID, for example "books.state".
+// The empty name and the core. prefix are reserved.
+func (rc *RC) CheckpointAs(name string, v any) error {
+	if err := ValidateCheckpointName(name); err != nil {
+		return err
+	}
+	return rc.h.Checkpoint(name, v)
+}
+
+// RestoreAs restores a named CheckpointAs value into v, returning false
+// when there is no such checkpoint for this attempt.
+func (rc *RC) RestoreAs(name string, v any) (bool, error) {
+	if err := ValidateCheckpointName(name); err != nil {
+		return false, err
+	}
+	return rc.h.Restore(name, v)
+}
 
 // Resumed reports an attempt that resumes an interrupted run.
 func (rc *RC) Resumed() bool { return rc.h.Resumed() }

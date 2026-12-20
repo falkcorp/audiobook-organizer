@@ -49,6 +49,67 @@ func (e *executor) Get(ctx context.Context, id tasks.RunID) (tasks.RunView, erro
 	return e.viewAs(v, rec), nil
 }
 
+// Rows checks visibility on each iteration, just like Log.
+func (e *executor) Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	return func(yield func(tasks.Row, error) bool) {
+		if _, err := e.Get(ctx, id); err != nil {
+			yield(tasks.Row{}, err)
+			return
+		}
+		e.runs.Rows(ctx, id)(yield)
+	}
+}
+
+// Row uses the native point lookup when available. Older stores only
+// expose the ordered iterator.
+func (e *executor) Row(ctx context.Context, id tasks.RunID, rowID string) (tasks.Row, bool, error) {
+	if _, err := e.Get(ctx, id); err != nil {
+		return tasks.Row{}, false, err
+	}
+	if records, ok := e.runs.(tasks.RunRecords); ok {
+		return records.Row(ctx, id, rowID)
+	}
+	for row, err := range e.runs.Rows(ctx, id) {
+		if err != nil {
+			return tasks.Row{}, false, err
+		}
+		if row.ID == rowID {
+			return row, true, nil
+		}
+	}
+	return tasks.Row{}, false, nil
+}
+
+// Checkpoint returns the committed application value. As in Restore, an
+// imported checkpoint has no envelope and predates any from-zero marker.
+func (e *executor) Checkpoint(ctx context.Context, id tasks.RunID, name string) ([]byte, bool, error) {
+	if _, err := e.Get(ctx, id); err != nil {
+		return nil, false, err
+	}
+	if err := tasks.ValidateCheckpointName(name); err != nil {
+		return nil, false, err
+	}
+	raw, found, err := e.runs.Checkpoint(ctx, id, name)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	data, attemptOf, _ := unwrapCkpt(raw)
+	marker, ok, err := e.runs.Checkpoint(ctx, id, ckptZero)
+	if err != nil {
+		return nil, false, err
+	}
+	if ok {
+		var zeroFrom int
+		if err := json.Unmarshal(unwrapData(marker), &zeroFrom); err != nil {
+			return nil, false, fmt.Errorf("executor: invalid from-zero marker for run %s: %w", id, err)
+		}
+		if attemptOf < zeroFrom {
+			return nil, false, nil
+		}
+	}
+	return data, true, nil
+}
+
 // Runs implements tasks.Client.Runs, omitting runs the caller may not view.
 func (e *executor) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
 	_, who := e.caller(ctx)

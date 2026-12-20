@@ -700,25 +700,38 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 		started := make(chan int32, 2)
 		poke := make(chan chan error)
 		check := make(chan struct{})
-		restored := make(chan int, 1)
+		restored := make(chan [2]int, 1)
+		const name = "gotham.state"
 		var calls atomic.Int32
 		def := taskDef("gotham.patrol", func(rc *tasks.RC, _ noParams) (string, error) {
 			n := calls.Add(1)
 			if n > 1 {
 				started <- n
 				<-check
-				var v int
-				_, err := rc.Restore(&v)
+				var v [2]int
+				_, err := rc.Restore(&v[0])
+				if err == nil {
+					_, err = rc.RestoreAs(name, &v[1])
+				}
 				restored <- v
 				return "second attempt", err
 			}
 			if err := rc.Checkpoint(1); err != nil {
 				return "", err
 			}
+			time.Sleep(time.Second) // flush both checkpoints before the takeover
+			if err := rc.CheckpointAs(name, 2); err != nil {
+				return "", err
+			}
+			if err := rc.PutRow(tasks.Row{ID: "joker", Title: "original"}); err != nil {
+				return "", err
+			}
 			started <- n
 			reply := <-poke
 			time.Sleep(time.Second) // past min_checkpoint_interval, so the checkpoint flushes now
 			reply <- rc.Checkpoint(99)
+			reply <- rc.CheckpointAs(name, 99)
+			reply <- rc.PutRow(tasks.Row{ID: "joker", Title: "stale"})
 			<-rc.Context().Done()
 			return "", context.Cause(rc.Context())
 		})
@@ -736,12 +749,18 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 		}
 		reply := make(chan error, 1)
 		poke <- reply
-		if err := <-reply; !isErr(err, tasks.ErrFenced) {
-			t.Fatalf("the superseded attempt's checkpoint: %v, want ErrFenced", err)
+		for _, method := range []string{"Checkpoint", "CheckpointAs", "PutRow"} {
+			if err := <-reply; !isErr(err, tasks.ErrFenced) {
+				t.Errorf("superseded attempt's %s: %v, want ErrFenced", method, err)
+			}
 		}
 		close(check)
-		if v := <-restored; v != 1 {
-			t.Fatalf("the second attempt restored %d, want 1 (the superseded attempt's 99 must not land)", v)
+		if v := <-restored; v != [2]int{1, 2} {
+			t.Fatalf("second attempt restored %v, want [1 2]", v)
+		}
+		row, ok, err := next.x.(tasks.RunRecords).Row(asAll(), id, "joker")
+		if err != nil || !ok || row.Title != "original" {
+			t.Fatalf("row after takeover = %+v, %v, %v", row, ok, err)
 		}
 		next.waitState(id, tasks.StateSucceeded)
 	})

@@ -253,6 +253,14 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	Prune(ctx context.Context, before time.Time, limit int) (deleted int, err error) // terminal runs only, chunked
 }
 
+// RowPutter is an optional RunStore capability implemented by NativeStores.
+// PutRow stages one insert or replacement by row ID in the caller's indexed
+// batch. It refuses an empty ID, Data larger than MaxRowDataBytes, and a
+// terminal run (ErrRunConflict). Other rows and marks are unchanged.
+type RowPutter interface {
+	PutRow(ctx context.Context, b *storage.Batch, id RunID, r Row) error
+}
+
 // KindCounter is an optional capability of a RunStore: Counts split by kind,
 // the runs of each kind in each state, derived from the kind and state
 // indexes. It is its own interface, found by type assertion, so a RunStore

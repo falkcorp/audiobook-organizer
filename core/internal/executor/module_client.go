@@ -97,6 +97,7 @@ type moduleClient struct {
 var _ tasks.Client = moduleClient{}
 
 var _ tasks.PlanApprover = moduleClient{}
+var _ tasks.RunRecords = moduleClient{}
 
 func (m moduleClient) ctx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, moduleKey{}, m.module)
@@ -112,6 +113,18 @@ func (m moduleClient) Start(ctx context.Context, kind tasks.Kind, req tasks.Star
 
 func (m moduleClient) Get(ctx context.Context, id tasks.RunID) (tasks.RunView, error) {
 	return m.e.Get(m.ctx(ctx), id)
+}
+
+func (m moduleClient) Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	return m.e.Rows(m.ctx(ctx), id)
+}
+
+func (m moduleClient) Row(ctx context.Context, id tasks.RunID, rowID string) (tasks.Row, bool, error) {
+	return m.e.Row(m.ctx(ctx), id, rowID)
+}
+
+func (m moduleClient) Checkpoint(ctx context.Context, id tasks.RunID, name string) ([]byte, bool, error) {
+	return m.e.Checkpoint(m.ctx(ctx), id, name)
 }
 
 func (m moduleClient) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {

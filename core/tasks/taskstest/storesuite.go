@@ -113,6 +113,8 @@ func StoresSuite(t *testing.T, newStores func(*testing.T) tasks.Stores) {
 		{"ListOrderFiltersAndCursor", testList, false},
 		{"PagesCursorAndOutcome", testPages, false},
 		{"ReplaceRows", testReplaceRows, false},
+		{"PutRow", testPutRow, false},
+		{"NamedCheckpointRestart", testNamedCheckpointRestart, false},
 		{"DebounceMergeAndFlush", testDebounce, false},
 		{"ClockPauseStandDownStamps", testClockPauseStandDownStamps, false},
 		{"TerminalNeedsFinishTime", testTerminalNeedsFinish, false},
@@ -1495,6 +1497,85 @@ func testPages(t *testing.T, f *fixture) {
 		if err == nil {
 			t.Error("Pages with a malformed seq cursor: no error")
 		}
+	}
+}
+
+func testPutRow(t *testing.T, f *fixture) {
+	putter, ok := f.Runs.(tasks.RowPutter)
+	if !ok {
+		t.Skip("store does not implement tasks.RowPutter")
+	}
+	ctx := t.Context()
+	r := rec("case-put", kindCase, tasks.StateRunning)
+	f.insert(t, r)
+	put := func(row tasks.Row) error {
+		return f.once(ctx, func(b *storage.Batch) error {
+			return putter.PutRow(ctx, b, r.ID, row)
+		})
+	}
+	full := json.RawMessage(`"` + strings.Repeat("x", tasks.MaxRowDataBytes-2) + `"`)
+	a := tasks.Row{ID: "a", Data: full}
+	b := tasks.Row{ID: "b", Data: json.RawMessage(`{"found":true}`)}
+	for _, row := range []tasks.Row{{ID: "b", Title: "old"}, a, b} {
+		if err := put(row); err != nil {
+			t.Fatalf("put %q: %v", row.ID, err)
+		}
+	}
+	if err := put(tasks.Row{}); err == nil {
+		t.Error("PutRow accepted an empty ID")
+	}
+	if err := put(tasks.Row{ID: "b", Data: append(full, ' ')}); err == nil {
+		t.Error("PutRow accepted oversized JSON")
+	}
+	stale := f.open()
+	defer closeBatch(t, stale)
+	if err := putter.PutRow(ctx, stale, r.ID, tasks.Row{ID: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.transition(ctx, r, tasks.StateSucceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.Commit(ctx, storage.Sync); !errors.Is(err, storage.ErrConflict) {
+		t.Errorf("commit across terminal transition: %v, want storage.ErrConflict", err)
+	}
+	if err := put(tasks.Row{ID: "a"}); !errors.Is(err, tasks.ErrRunConflict) {
+		t.Errorf("terminal PutRow: %v, want ErrRunConflict", err)
+	}
+	if got := collect(t, f.Runs.Rows(ctx, r.ID)); !reflect.DeepEqual(got, []tasks.Row{a, b}) {
+		t.Error("Rows did not return the two committed rows in ID order with the latest data")
+	}
+}
+
+func testNamedCheckpointRestart(t *testing.T, f *fixture) {
+	ctx := t.Context()
+	r := rec("case-restart", kindCase, tasks.StateRunning)
+	f.insert(t, r)
+	const name = "gotham.state"
+	if err := f.once(ctx, func(b *storage.Batch) error {
+		return f.Runs.SaveCheckpoint(ctx, b, r.ID, name, []byte("1"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stale := f.open()
+	defer closeBatch(t, stale)
+	if err := f.Runs.SaveCheckpoint(ctx, stale, r.ID, name, []byte("99")); err != nil {
+		t.Fatal(err)
+	}
+	queued, err := f.transition(ctx, r, tasks.StateQueued, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.transition(ctx, queued, tasks.StateRunning, func(n *tasks.RunRecord) {
+		n.Attempt++
+		n.FenceEpoch++
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := stale.Commit(ctx, storage.Sync); !errors.Is(err, storage.ErrConflict) {
+		t.Fatalf("stale checkpoint commit: %v, want storage.ErrConflict", err)
+	}
+	if v, ok, err := f.Runs.Checkpoint(ctx, r.ID, name); err != nil || !ok || string(v) != "1" {
+		t.Errorf("checkpoint after restart = %q, %v, %v", v, ok, err)
 	}
 }
 

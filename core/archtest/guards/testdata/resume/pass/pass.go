@@ -25,6 +25,9 @@ var defs = []tasks.Definition{
 	// Direct checkpoint in a literal Run.
 	tasks.Task("gotham.direct", tasks.TaskSpec[np, np]{Common: tasks.Common{Resume: tasks.ResumeContinue},
 		Run: func(rc *tasks.RC, p np) (np, error) { return np{}, rc.Checkpoint(1) }}),
+	// Named checkpoints also prove progress can be restored.
+	tasks.Task("gotham.named", tasks.TaskSpec[np, np]{Common: cont,
+		Run: func(rc *tasks.RC, p np) (np, error) { return np{}, rc.CheckpointAs("gotham.state", 1) }}),
 	// Common's fields as promoted fields (Go 1.27), checkpointing.
 	tasks.Task("gotham.promoted", tasks.TaskSpec[np, np]{Resume: tasks.ResumeContinue,
 		Run: func(rc *tasks.RC, p np) (np, error) { return np{}, rc.Checkpoint(1) }}),

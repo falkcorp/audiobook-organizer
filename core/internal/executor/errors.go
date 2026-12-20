@@ -5,6 +5,8 @@ package executor
 
 import (
 	"errors"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // The executor's own refusals. They live here, not in core/tasks, until the
@@ -37,9 +39,8 @@ var (
 	// that plan, or the plan carries no approval; it applies nothing (fail
 	// closed).
 	ErrNoApproval = errors.New("executor: no approval recorded for this plan run; nothing applied")
-	// ErrReservedCheckpoint: a checkpoint name in the executor's reserved
-	// "core." namespace.
-	ErrReservedCheckpoint = errors.New("executor: checkpoint names starting with core. are reserved")
+	// ErrReservedCheckpoint retains the executor sentinel for callers of storedName.
+	ErrReservedCheckpoint = tasks.ErrReservedCheckpoint //archtest:allow-var re-export the SDK sentinel so errors.Is works at both layers
 	// ErrAwaitSelfBlocked: rc.Await on a queued child that can never start
 	// while the awaiting run is running, because its ConcurrencyKey equals the
 	// run's, its write set overlaps the run's, or its NotWhile names the run's

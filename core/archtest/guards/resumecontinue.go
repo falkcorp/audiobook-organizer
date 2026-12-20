@@ -21,9 +21,9 @@ import (
 const ResumeFromZeroDirective = "//archtest:resume-from-zero"
 
 // ResumeContinueCheckpoints fails t when a Task-shape definition in the
-// packages pkgs names declares Resume: tasks.ResumeContinue and its Run reaches
-// neither a .Checkpoint( call on *tasks.RC nor a tasks.RunItems/RunSeq call
-// with a Watermark, through same-package functions at any depth, unless the
+// given packages declares tasks.ResumeContinue and its Run reaches none of
+// RC.Checkpoint, RC.CheckpointAs or a tasks.RunItems/RunSeq call with a
+// Watermark, through same-package functions at any depth, unless the
 // definition carries ResumeFromZeroDirective with a reason (05-tasks §5T.3.6,
 // successor of ABO's internal/arch/resume_restart_guard_test.go). Batch and
 // Fixer pass by construction (the runner's chunk ledger).
@@ -122,7 +122,7 @@ func resumeContinueFindings(patterns, fromZero []string) ([]GuardFinding, error)
 					report("%s carries %s but is not in the fromZero list; the list may only shrink, so checkpoint it instead (a directive does not move between kinds)", kind, ResumeFromZeroDirective)
 				case marked:
 				default:
-					report("%s declares tasks.ResumeContinue but its Run reaches no rc.Checkpoint call and no RunItems/RunSeq with a Watermark, so a resume starts from zero; checkpoint, pick another Resume policy, or add %s <reason>", kind, ResumeFromZeroDirective)
+					report("%s declares tasks.ResumeContinue but its Run reaches no rc.Checkpoint or rc.CheckpointAs call and no RunItems/RunSeq with a Watermark, so a resume starts from zero; checkpoint, pick another Resume policy, or add %s <reason>", kind, ResumeFromZeroDirective)
 				}
 				return true
 			})
@@ -241,7 +241,7 @@ func isResumeContinue(info *types.Info, e ast.Expr) bool {
 }
 
 // reachesCheckpoint reports whether the Run expression (a func literal or a
-// same-package function or method value) reaches rc.Checkpoint or a
+// same-package function or method value) reaches rc.Checkpoint, rc.CheckpointAs or a
 // RunItems/RunSeq with a Watermark, following same-package functions it names.
 func reachesCheckpoint(p *packages.Package, idx funcIndex, run ast.Expr) bool {
 	seen := map[*types.Func]bool{}
@@ -259,7 +259,7 @@ func reachesCheckpoint(p *packages.Package, idx funcIndex, run ast.Expr) bool {
 					return false
 				}
 			case *ast.SelectorExpr:
-				if fn, ok := info.Uses[x.Sel].(*types.Func); ok && fn.Name() == "Checkpoint" {
+				if fn, ok := info.Uses[x.Sel].(*types.Func); ok && (fn.Name() == "Checkpoint" || fn.Name() == "CheckpointAs") {
 					if sig := fn.Type().(*types.Signature); sig.Recv() != nil && isTasksNamed(sig.Recv().Type(), "RC") {
 						found = true
 						return false

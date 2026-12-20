@@ -209,7 +209,7 @@ the phase order keeps books whose only copy is in `books/itunes/**` from being l
 | 24 | **Opus. P3, low.** Plan (no code) the removal of HEAD's job system that the tasks flip left as a forwarder: `internal/operations/registry`, `internal/scheduler`, `pkg/ops`, `internal/plugins` defs and neighbours. Merge or sequence with the SDK retirement plan; depends on 18i | [post-r4/TASK-06](post-r4/TASK-06-retire-head-job-system.md) |
 | 18 | [x] **Opus.** Plan: move per-run side records onto core's run storage. Plan written and approved by the owner 2026-12-19 (D1-D3 yes); 18a-18j are unblocked: [plan](../plans/2026-12-side-records-to-core.md) | [finish-2026-12/TASK-08](finish-2026-12/TASK-08-side-records-to-core-plan.md) |
 | 18a | [x] **Claude** (prod copy, read-only). Census of side records: [plan, "Census (TASK-08a)"](../plans/2026-12-side-records-to-core.md). Found 4.06 GB of `head-v1-result:` checkpoints no code reads, and 18k | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
-| 18b | **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
+| 18b | [x] **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
 | 18c | [x] **Sonnet.** Review decisions in their own books family | [finish-2026-12/TASK-08c](finish-2026-12/TASK-08c-review-decisions-family.md) |
 | 18d | **Sonnet.** Per-book results as core run rows (after 18b, 18c) | [finish-2026-12/TASK-08d](finish-2026-12/TASK-08d-results-on-core-rows.md) |
 | 18e | **Sonnet.** Job state as named core checkpoints (after 18b) | [finish-2026-12/TASK-08e](finish-2026-12/TASK-08e-state-on-core-checkpoints.md) |

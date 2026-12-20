@@ -243,6 +243,9 @@ func stageRow(st *taskstore.Store, b *storage.Batch, id RunID, row Row) error {
 	if row.ID == "" {
 		return fmt.Errorf("tasks: row of run %s without an ID", id)
 	}
+	if len(row.Data) > MaxRowDataBytes {
+		return fmt.Errorf("tasks: row %q of run %s has %d bytes of data, limit %d", row.ID, id, len(row.Data), MaxRowDataBytes)
+	}
 	return putValue(st, b, taskstore.RowKey(string(id), row.ID), row)
 }
 
@@ -904,6 +907,27 @@ func (r *nativeRuns) ReplaceRows(ctx context.Context, id RunID, prefix string, n
 		}
 	}
 	return nil
+}
+
+// PutRow implements RowPutter with the same guard as ReplaceRows.
+func (r *nativeRuns) PutRow(ctx context.Context, b *storage.Batch, id RunID, row Row) error {
+	if _, err := r.openRun(ctx, b, id, true); err != nil {
+		return err
+	}
+	return stageRow(r.st, b, id, row)
+}
+
+// Row reads one row directly by its key.
+func (r *nativeRuns) Row(ctx context.Context, id RunID, rowID string) (Row, bool, error) {
+	raw, found, err := r.st.Get(ctx, taskstore.RowKey(string(id), rowID))
+	if err != nil || !found {
+		return Row{}, false, err
+	}
+	row, err := decodeValue[Row](raw)
+	if err != nil {
+		return Row{}, false, fmt.Errorf("tasks: row %q of run %s: %w", rowID, id, err)
+	}
+	return row, true, nil
 }
 
 // Rows implements RunStore.Rows, in row-ID order.

@@ -136,8 +136,10 @@ const (
 	RiskHigh
 )
 
-// Row is what a person approves in a Fixer plan (v3 meaning,
-// the v3 ops package's fixer.go:20-80), with Subjects as entity references.
+// MaxRowDataBytes bounds a row's application JSON payload, in bytes.
+const MaxRowDataBytes = 64 << 10
+
+// Row describes a run result or a proposed change in a Fixer plan.
 type Row struct {
 	ID string `json:"id"`
 	// Subjects names the entities the row is about. At apply they act as
@@ -158,6 +160,8 @@ type Row struct {
 	Retry     bool              `json:"retry,omitempty"`
 	OwnerOnly bool              `json:"owner_only,omitempty"`
 	State     json.RawMessage   `json:"state,omitempty"`
+	// Data holds up to MaxRowDataBytes of application-defined JSON.
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 // Fingerprint hashes the row's Inputs as sorted, canonical JSON, plus the
