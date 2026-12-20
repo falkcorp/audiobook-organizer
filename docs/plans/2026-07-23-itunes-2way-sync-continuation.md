@@ -87,7 +87,7 @@ sync back and nothing is lost:
 - **Fleet-internal specifics are NOT in this public repo** (per the private-knowledge
   rule): the prod API host + port, the `.api-token` format/extraction, the ZFS-snapshot
   read-only Pebble-DB scan procedure, and the deploy/sudo details live in the **private
-  memory file `project_itunes_writeback_pathnorm_bug.md`** (and falkcorp/infra-docs).
+  memory file `project_itunes_writeback_pathnorm_bug.md`** (and jdfalk/infra-docs).
   Read those for the actual values. Never commit IPs / internal hosts / tokens here.
 
 **Deliverable:** a findings doc + design under `docs/` and a `PLAN.md`; do not apply any

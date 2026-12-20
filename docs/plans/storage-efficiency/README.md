@@ -13,7 +13,7 @@ The A1-A7 briefs were written against `d1f069fac` and revised on 2026-10-03
 to match plan v1.3. Every anchor in A1-A7 and A9 was then re-run on
 `origin/main` at `373ba19d2` (the merge of #3704), and the anchors that grep
 the Pebble v2.1.7 and ulid v2.1.2 module sources were re-run from the module
-cache. A8's anchors were re-run on `falkcorp/infra-docs` `origin/main` at
+cache. A8's anchors were re-run on `jdfalk/infra-docs` `origin/main` at
 `6f2faca`; its `scripts/dedup-sandbox/` and runbook are unchanged since
 `5602791`. Three anchors cannot pass before their predecessor merges (A3 #10
 needs A2, A7 #8 needs A4, A9 #8 needs A4); each says so in place. Each brief
@@ -31,7 +31,7 @@ anchor greps first.
 | A5 | [TASK-A5.md](TASK-A5.md): timeline indexes through `stageOpRow`, stamp-gated reconcile, `GetOpLogsV2` tail read | `perf/storage-a5-timeline-index` | opus | #3704 merged |
 | A6 | [TASK-A6.md](TASK-A6.md): progress-log throttle | `perf/storage-a6-progress-log-throttle` | sonnet | none |
 | A7 | [TASK-A7.md](TASK-A7.md): store-open settings from environment, shared cache, AI-scan and OpenLibrary format pin, `MemoryMax` | `feat/storage-a7-pebble-env-settings` | sonnet | A1, A3, A4 merged |
-| A8 | [TASK-A8.md](TASK-A8.md): rebuild the rehearsal sandbox on a ZFS clone (repo `falkcorp/infra-docs`) | `feat/sandbox-zfs-clone` in `infra-docs` | main session | A2 merged |
+| A8 | [TASK-A8.md](TASK-A8.md): rebuild the rehearsal sandbox on a ZFS clone (repo `jdfalk/infra-docs`) | `feat/sandbox-zfs-clone` in `infra-docs` | main session | A2 merged |
 | A9 | [TASK-A9.md](TASK-A9.md): `scripts/deploy-cutover.sh` and its Python body | `feat/storage-a9-deploy-cutover` | sonnet | A4 merged, A8 done |
 
 PR #3698 and PR #3704 (both in P-1) have merged: #3704 is `373ba19d2` on
@@ -123,7 +123,7 @@ at most one mark, so the W1 tasks touch disjoint files.
   `web/src/pages/Diagnostics.tsx`, replaces
   `handlers/key_counter_capability_test.go` with
   `handlers/census_capability_test.go`, and adds new test files. A8 edits
-  only `scripts/dedup-sandbox/*` in `falkcorp/infra-docs`. Disjoint.
+  only `scripts/dedup-sandbox/*` in `jdfalk/infra-docs`. Disjoint.
 - **W3.** A7 edits `pebble_store.go`, `ai_scan_store.go`,
   `openlibrary/store.go`, `plugins/maintenance/db.go`,
   `deploy/audiobook-organizer.service`, `docs/configuration.md`, and adds

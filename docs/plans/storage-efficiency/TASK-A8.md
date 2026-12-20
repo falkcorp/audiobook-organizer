@@ -9,13 +9,13 @@ the exit check compares A2's census on the sandbox with prod's. Executor: the
 main session (it needs `sudo` on the server and owner judgement). Reviewer:
 the owner.
 
-This task edits **`falkcorp/infra-docs`** (a private repository), not
+This task edits **`jdfalk/infra-docs`** (a private repository), not
 `audiobook-organizer`. Nothing in this brief may quote a private address:
 use host role names ("the server") and paths only.
 
 ## 1. Goal and why
 
-**Goal.** Make the dedup sandbox (`falkcorp/infra-docs`,
+**Goal.** Make the dedup sandbox (`jdfalk/infra-docs`,
 `scripts/dedup-sandbox/`) usable as the rehearsal box for the release B and C
 cut-overs (plan B9, C9):
 
@@ -49,7 +49,7 @@ downtime the owner approves is the time measured here.
 ## 2. ⛔ START HERE (run this first)
 
 ```bash
-cd /Users/owner/repos/github.com/falkcorp/infra-docs
+cd /Users/owner/repos/github.com/jdfalk/infra-docs
 git fetch origin
 git worktree add .worktrees/sandbox-zfs-clone -b feat/sandbox-zfs-clone origin/main
 cd .worktrees/sandbox-zfs-clone
@@ -342,7 +342,7 @@ Then the run in step 5 and the comparison in step 6.
   Claude-Session: https://claude.ai/code/session_017MtQ5LP2n3t3bs7AhptkKJ
   ```
 - Push by explicit sha to `feat/sandbox-zfs-clone` and open a PR in
-  `falkcorp/infra-docs`. Do NOT merge; the owner reviews.
+  `jdfalk/infra-docs`. Do NOT merge; the owner reviews.
 
 ## 10. Exit criteria and report
 
