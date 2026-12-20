@@ -2763,7 +2763,6 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 		// /api/v3/ops is the operations v3 API: its own version, not a
 		// v1 path missing its prefix.
 		!strings.HasPrefix(path, "/api/v3/") &&
-		!healthAliasPath(path) &&
 		!strings.HasPrefix(path, "/api/metrics") &&
 		!absReservedPath(path) &&
 		// Gated on the flag, unlike every other exclusion here: these paths
@@ -2817,17 +2816,11 @@ func (s *Server) setupRoutes() error {
 	// route at that path.
 
 	// Health check endpoint: books' /health (OPS-27), read from the App's
-	// health registry once books installs it (SetHealthSnapshot). HEAD's two
-	// aliases under /api stay through R3 as deprecated aliases (owner
-	// decision, 2026-12-09): the same answer as /health, never a redirect,
-	// and a WARN once per caller naming the path (health_alias.go).
-	// Registered here on s.router BEFORE the /api/* redirect middleware
-	// (below), which also excludes them (healthAliasPath); they delegate to the
-	// migrated system handler, which is wired later in wireHandlers (always
-	// before any request is served).
+	// health registry once books installs it (SetHealthSnapshot). It delegates
+	// to the migrated system handler, which is wired later in wireHandlers
+	// (always before any request is served). HEAD's /api/health and
+	// /api/v1/health aliases are gone (TODO-R3-HEALTH-ALIAS).
 	s.router.GET("/health", func(c *gin.Context) { s.systemHandler.HealthCheck(c) })
-	s.router.GET(healthAliasAPI, s.healthAliasHandler(healthAliasAPI))
-	s.router.GET(healthAliasAPIV1, s.healthAliasHandler(healthAliasAPIV1))
 
 	// GET /api/events (hub A's SSE) is gone: the stream is core's
 	// /api/core/v1/events (F6-03), mounted by the kernel's router, so this engine

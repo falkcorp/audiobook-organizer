@@ -412,10 +412,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			// /api/v1/csp-report (the UI's report URL is core's, ui.Handler's),
 			// 483 and 562 until the F8-04b flip deleted the 3 gin update routes,
 			// 489 and 568 until the F7-09 flip deleted the 6 /api/v1/plugins
-			// routes.
-			want := 485
+			// routes, 485 and 564 until the /api/health and /api/v1/health
+			// aliases were removed.
+			want := 483
 			if abs {
-				want = 564
+				want = 562
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)
@@ -720,7 +721,7 @@ func TestCollidingNamespacesStillRedirect_VersionedLookalikes(t *testing.T) {
 		}
 	}
 	// HEAD's exclusions: still not redirected.
-	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/health", "/api/metrics", "/api/me"} {
+	for _, p := range []string{"/api/v1/audiobooks", "/api/v3/ops/defs", "/api/metrics", "/api/me"} {
 		_, ok := legacyAPIRedirect(http.MethodGet, p)
 		assert.False(t, ok, p)
 	}

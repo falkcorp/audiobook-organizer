@@ -72,10 +72,10 @@ func headBasicGateRefuses(r *http.Request, routeExempt func() bool) bool {
 		return false
 	}
 	path := r.URL.Path
-	// HEAD's health exemption of its two aliases under /api (kept through R3
-	// as deprecated aliases, health_alias.go), plus /health, which F8-04a
-	// made exempt too when every caller moved to it (05-health §5H.3.3).
-	if path == "/health" || path == "/api/health" || path == "/api/v1/health" {
+	// /health, which F8-04a made exempt when every caller moved to it
+	// (05-health §5H.3.3). HEAD's /api/health and /api/v1/health aliases
+	// were removed after R4 (TODO-R3-HEALTH-ALIAS), so they are gated.
+	if path == "/health" {
 		return false
 	}
 	if strings.HasPrefix(path, "/assets/") ||
