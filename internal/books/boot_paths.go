@@ -196,7 +196,7 @@ func refuseHEADKeyedConfigFile(configFile string) error {
 	retired := map[string]bool{}
 	for _, r := range flipRetiredFileKeys() {
 		// These settings have no replacement. Let core warn and ignore them.
-		if r == "itunes" || strings.HasPrefix(r, "itunes.") || strings.HasPrefix(r, "itunes_library_") {
+		if strings.HasPrefix(r, "itunes.") {
 			continue
 		}
 		retired[r] = true

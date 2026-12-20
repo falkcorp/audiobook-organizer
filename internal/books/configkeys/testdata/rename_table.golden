@@ -3,7 +3,7 @@
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/configkeys -run TestRenameTable_Golden -update
-# top-level rows: 175 (k=135 s=11 i=10 o=16 x=3); rows with two targets: 2
+# top-level rows: 175 (k=136 s=11 i=10 o=16 x=2); rows with two targets: 2
 # sub-key rows: 154; virtual rows: 3; removed-key rows: 25; process-name rows: 2; rows: 359
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 11
 #   getenv ABK_DISABLE_MEDIAINFO
@@ -1350,36 +1350,28 @@ retired file log_level -> core.log.level warn
 retired env LOG_LEVEL -> core.log.level warn
 
 ## itunes
-top=true stored=blob class=x blob=itunes admin=false fail-closed=false url=false
-note iTunes integration retired
-retired file itunes -> - warn
-retired env ITUNES -> - warn
-retired env ABO_ITUNES -> - warn
-retired env ABO_BOOKS_ITUNES -> - warn
+top=true stored=blob class=k blob=itunes admin=false fail-closed=false url=false
+target key modules.books.itunes.* convert=- env=ABO_BOOKS_ITUNES
+retired file itunes -> modules.books.itunes refuse
+retired env ITUNES -> modules.books.itunes refuse
 
 ## itunes.library_write_path
-top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
-note iTunes integration retired
-retired file itunes.library_write_path -> - warn
-retired env ITUNES.LIBRARY_WRITE_PATH -> - warn
-retired env ABO_ITUNES_LIBRARY_WRITE_PATH -> - warn
-retired env ABO_BOOKS_ITUNES_LIBRARY_WRITE_PATH -> - warn
-retired file itunes_library_itl_path -> - warn
-retired env ITUNES_LIBRARY_ITL_PATH -> - warn
-retired file itunes_library_write_path -> - warn
-retired env ITUNES_LIBRARY_WRITE_PATH -> - warn
+top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
+target key modules.books.itunes.library_write_path convert=- env=ABO_BOOKS_ITUNES_LIBRARY_WRITE_PATH
+retired env ITUNES.LIBRARY_WRITE_PATH -> modules.books.itunes.library_write_path refuse
+retired file itunes_library_itl_path -> modules.books.itunes.library_write_path refuse
+retired env ITUNES_LIBRARY_ITL_PATH -> modules.books.itunes.library_write_path refuse
+retired file itunes_library_write_path -> modules.books.itunes.library_write_path refuse
+retired env ITUNES_LIBRARY_WRITE_PATH -> modules.books.itunes.library_write_path refuse
 
 ## itunes.library_read_path
-top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
-note iTunes integration retired
-retired file itunes.library_read_path -> - warn
-retired env ITUNES.LIBRARY_READ_PATH -> - warn
-retired env ABO_ITUNES_LIBRARY_READ_PATH -> - warn
-retired env ABO_BOOKS_ITUNES_LIBRARY_READ_PATH -> - warn
-retired file itunes_library_read_path -> - warn
-retired env ITUNES_LIBRARY_READ_PATH -> - warn
-retired file itunes_library_xml_path -> - warn
-retired env ITUNES_LIBRARY_XML_PATH -> - warn
+top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
+target key modules.books.itunes.library_read_path convert=- env=ABO_BOOKS_ITUNES_LIBRARY_READ_PATH
+retired env ITUNES.LIBRARY_READ_PATH -> modules.books.itunes.library_read_path refuse
+retired file itunes_library_read_path -> modules.books.itunes.library_read_path refuse
+retired env ITUNES_LIBRARY_READ_PATH -> modules.books.itunes.library_read_path refuse
+retired file itunes_library_xml_path -> modules.books.itunes.library_read_path refuse
+retired env ITUNES_LIBRARY_XML_PATH -> modules.books.itunes.library_read_path refuse
 
 ## itunes.path_trim_enabled
 top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
@@ -1398,12 +1390,9 @@ retired env ABO_ITUNES_WINDOWS_ROOT_PATH -> - warn
 retired env ABO_BOOKS_ITUNES_WINDOWS_ROOT_PATH -> - warn
 
 ## itunes.media_root
-top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false
-note iTunes integration retired
-retired file itunes.media_root -> - warn
-retired env ITUNES.MEDIA_ROOT -> - warn
-retired env ABO_ITUNES_MEDIA_ROOT -> - warn
-retired env ABO_BOOKS_ITUNES_MEDIA_ROOT -> - warn
+top=false stored=blob class=k blob=itunes admin=true fail-closed=false url=false
+target key modules.books.itunes.media_root convert=- env=ABO_BOOKS_ITUNES_MEDIA_ROOT
+retired env ITUNES.MEDIA_ROOT -> modules.books.itunes.media_root refuse
 
 ## itunes.path_mappings
 top=false stored=blob class=x blob=itunes admin=false fail-closed=false url=false

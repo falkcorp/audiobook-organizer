@@ -339,11 +339,6 @@ func (g *generator) topField(sf reflect.StructField) {
 	row.Admin = adminClass(name, row.Admin, row.Targets)
 	g.add(row)
 	switch {
-	case name == "itunes":
-		// Keep the frozen leaves for flat aliases and both generations of env names.
-		g.leaves(sf.Type, name, name, func(head, _ string) {
-			g.add(Row{Head: head, Class: ClassDropped, Stored: StoredBlob, BlobField: name, Note: row.Note})
-		})
 	case name == "scheduled":
 		g.scheduledRows(sf.Type)
 	case isStruct && leaf != nil && row.Class != ClassDropped:
@@ -373,6 +368,11 @@ func (g *generator) leaves(t reflect.Type, top, prefix string, leaf func(head, r
 // sectionLeaf is the leaf rule of a section-assigned struct: the generic key
 // below the section path, unless a sub-key row says otherwise.
 func (g *generator) sectionLeaf(top, head, rel, base string) {
+	// TASK-03 retires the last three guard inputs.
+	if top == "itunes" && rel != "library_write_path" && rel != "library_read_path" && rel != "media_root" {
+		g.add(Row{Head: head, Class: ClassDropped, Stored: StoredBlob, BlobField: top, Note: "iTunes integration retired"})
+		return
+	}
 	if s, ok := g.subs[head]; ok {
 		g.used[head] = true
 		g.addSub(top, head, s)
@@ -709,11 +709,9 @@ func (g *generator) attachRetired() {
 		}
 		envs := []string{strings.ToUpper(r.Head)} // AutomaticEnv: the upper-cased key (an ABK_ name is its own)
 		envs = append(envs, bound[r.Head]...)
-		if r.Head == "itunes" || isBelow(r.Head, "itunes") {
+		if r.Class == ClassDropped && isBelow(r.Head, "itunes") {
 			envs = append(envs, CanonicalEnv(config.Path(r.Head)), CanonicalEnv(config.Path("modules.books."+r.Head)))
-			if !r.Top {
-				push(r, RetiredEntry{Name: r.Head, File: true, Verdict: VerdictWarn})
-			}
+			push(r, RetiredEntry{Name: r.Head, File: true, Verdict: VerdictWarn})
 		}
 		for _, env := range envs {
 			if eco[env] {
