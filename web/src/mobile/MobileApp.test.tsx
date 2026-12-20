@@ -6,11 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../services/api';
-import type { DedupCandidate, OperationV2, ReviewItem } from '../services/api';
+import type { CandidateResult, DedupCandidate, OperationV2, ReviewItem, ReviewPageResponse } from '../services/api';
 import { pagePaths } from '../lib/pagePaths';
 import MobileApp from './MobileApp';
 import { sortOps } from './ops';
-import { activeTab, isMobilePath, MOBILE_BASE } from './paths';
+import { activeTab, isMobilePath, isTabRoot, MOBILE_BASE } from './paths';
+import { applyQueueParams, compareRows, refusalText } from './applyQueue';
 
 vi.mock('../services/api');
 
@@ -48,6 +49,59 @@ describe('mobile paths', () => {
     expect(activeTab(MOBILE_BASE)).toBe(MOBILE_BASE);
     expect(activeTab(`${MOBILE_BASE}/dupes`)).toBe(`${MOBILE_BASE}/dupes`);
     expect(activeTab(`${MOBILE_BASE}/book/abc`)).toBe(MOBILE_BASE);
+    expect(activeTab(`${MOBILE_BASE}/apply`)).toBe(`${MOBILE_BASE}/apply`);
+  });
+
+  it('knows which paths are tab roots', () => {
+    expect(isTabRoot(MOBILE_BASE)).toBe(true);
+    expect(isTabRoot(`${MOBILE_BASE}/apply/`)).toBe(true);
+    expect(isTabRoot(`${MOBILE_BASE}/book/abc`)).toBe(false);
+  });
+});
+
+const matched = (id: string, o: Partial<CandidateResult> = {}): CandidateResult => ({
+  book: { id, title: `Old ${id}`, author: 'Someone', file_path: `/lib/${id}`, duration_seconds: 36000 },
+  candidate: {
+    title: `New ${id}`,
+    author: 'Someone',
+    narrator: 'Reader',
+    source: 'audible',
+    score: 97,
+    asin: `B0${id}`,
+    duration_sec: 36000,
+  },
+  candidate_hash: `h-${id}`,
+  status: 'matched',
+  ...o,
+});
+
+const page = (results: CandidateResult[], total = results.length): ReviewPageResponse =>
+  ({ results, total_count: total, offset: 0, limit: 15, generation: 'g', facets: {} }) as ReviewPageResponse;
+
+describe('applyQueue', () => {
+  it('asks only for whole-book matches, best first', () => {
+    const p = applyQueueParams(['s'], ['a'], 5);
+    expect(p).toMatchObject({
+      hide_runtime: true,
+      hide_multi_book: true,
+      hide_applied: true,
+      sort: 'confidence',
+      skipped: ['s'],
+      applying: ['a'],
+      limit: 5,
+    });
+  });
+
+  it('marks the fields the match would change', () => {
+    const rows = compareRows(matched('1'));
+    expect(rows.find((r) => r.label === 'Title')?.changed).toBe(true);
+    expect(rows.find((r) => r.label === 'Author')?.changed).toBe(false);
+    expect(rows.find((r) => r.label === 'Narrator')).toMatchObject({ current: '', changed: true });
+  });
+
+  it('names a gate refusal in words', () => {
+    expect(refusalText({ reason: 'gate_refused', detail: 'partial_book' })).toBe('this is only part of a book');
+    expect(refusalText({ reason: 'gate_refused', detail: 'new_code' })).toBe('new code');
   });
 });
 
@@ -80,10 +134,12 @@ describe('MobileApp', () => {
       ],
     });
     vi.mocked(api.getOperationTimeline).mockResolvedValue([op({ status: 'running' })]);
+    vi.mocked(api.getReviewPage).mockResolvedValue(page([], 42));
   });
 
   it('shows counts on Home', async () => {
     renderAt(MOBILE_BASE);
+    expect(await screen.findByText('42')).toBeInTheDocument();
     expect(await screen.findByText('7')).toBeInTheDocument();
     expect(await screen.findByText('2 need attention')).toBeInTheDocument();
     // Book pairs only: 3 + 5, not the author row.
@@ -140,5 +196,70 @@ describe('MobileApp', () => {
     expect(api.linkDedupCandidate).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(api.linkDedupCandidate).toHaveBeenCalledWith(42, 'B1'));
+  });
+
+  it('applies the shown match with a row pin and moves to the next book', async () => {
+    vi.mocked(api.getReviewPage).mockResolvedValue(page([matched('1'), matched('2')]));
+    vi.mocked(api.batchApplyFromCache).mockResolvedValue({ op_id: 'op1', requested: 1, write_back: true });
+    vi.mocked(api.pollOperationV2).mockResolvedValue(op({ id: 'op1', status: 'completed' }));
+    vi.mocked(api.getBookOutcomes).mockResolvedValue({
+      latest: { candidate_apply: { stage: 'candidate_apply', result: 'ok', at: '2999-01-01T00:00:00Z' } },
+      recent_failures: [],
+      archive: {},
+    });
+    renderAt(`${MOBILE_BASE}/apply`);
+    expect(await screen.findByText('Old 1')).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Apply' })[0]);
+    await waitFor(() => expect(api.batchApplyFromCache).toHaveBeenCalled());
+    const [ids, writeBack, pins] = vi.mocked(api.batchApplyFromCache).mock.calls[0];
+    expect(ids).toEqual(['1']);
+    expect(writeBack).toBeUndefined();
+    expect(pins?.['1']).toMatchObject({ origin: 'row', content_hash: 'h-1', title: 'New 1', asin: 'B01' });
+    expect(await screen.findByText('Old 2')).toBeInTheDocument();
+    expect(await screen.findByText(/— applied/)).toBeInTheDocument();
+  });
+
+  it('reports a gate refusal in words', async () => {
+    vi.mocked(api.getReviewPage).mockResolvedValue(page([matched('1')]));
+    vi.mocked(api.batchApplyFromCache).mockResolvedValue({ op_id: 'op1', requested: 1, write_back: true });
+    vi.mocked(api.pollOperationV2).mockResolvedValue(op({ id: 'op1', status: 'completed' }));
+    vi.mocked(api.getBookOutcomes).mockResolvedValue({
+      latest: {
+        candidate_apply: {
+          stage: 'candidate_apply',
+          result: 'failed',
+          reason: 'gate_refused',
+          detail: 'runtime_mismatch',
+          at: '2999-01-01T00:00:00Z',
+        },
+      },
+      recent_failures: [],
+      archive: {},
+    });
+    renderAt(`${MOBILE_BASE}/apply`);
+    await screen.findAllByText('Old 1');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Apply' })[0]);
+    expect(await screen.findByText(/length doesn't match/)).toBeInTheDocument();
+  });
+
+  it('skips a book without applying it', async () => {
+    vi.mocked(api.getReviewPage).mockResolvedValue(page([matched('1'), matched('2')]));
+    renderAt(`${MOBILE_BASE}/apply`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    expect(await screen.findByText('Old 2')).toBeInTheDocument();
+    expect(api.batchApplyFromCache).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(vi.mocked(api.getReviewPage).mock.calls.some(([p]) => p.skipped?.includes('1'))).toBe(true)
+    );
+  });
+
+  it('shows a back button below a tab root and none on a tab', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b1', title: 'A Book' } as Awaited<ReturnType<typeof api.getBook>>);
+    renderAt(`${MOBILE_BASE}/book/b1`);
+    expect(await screen.findByText('A Book')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    // A cold deep link has no history of ours: Back goes up to the owning tab.
+    expect(await screen.findByText('Metadata to apply')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
 });

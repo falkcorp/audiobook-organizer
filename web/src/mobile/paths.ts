@@ -13,7 +13,12 @@ export function isMobilePath(pathname: string): boolean {
 }
 
 /** The bottom-tab roots, in tab order. */
-export const MOBILE_TAB_PATHS = [MOBILE_BASE, `${MOBILE_BASE}/review`, `${MOBILE_BASE}/dupes`, `${MOBILE_BASE}/ops`];
+export const MOBILE_TAB_PATHS = [
+  MOBILE_BASE,
+  `${MOBILE_BASE}/apply`,
+  `${MOBILE_BASE}/review`, `${MOBILE_BASE}/dupes`,
+  `${MOBILE_BASE}/ops`,
+];
 
 /**
  * activeTab picks the tab whose path is the longest prefix of `pathname`. A
@@ -25,4 +30,10 @@ export function activeTab(pathname: string): string {
     if ((pathname === p || pathname.startsWith(`${p}/`)) && p.length > best.length) best = p;
   }
   return best;
+}
+
+/** isTabRoot reports whether `pathname` is a bottom-tab root (no back button there). */
+export function isTabRoot(pathname: string): boolean {
+  const p = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return MOBILE_TAB_PATHS.includes(p);
 }
