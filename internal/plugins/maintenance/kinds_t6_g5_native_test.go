@@ -5,8 +5,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,13 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -338,11 +331,6 @@ func (s *t6g5Spy) MoveBookFilesToBookBulk(moves []database.BookFileMove, targetB
 	return s.inner.MoveBookFilesToBookBulk(moves, targetBookID)
 }
 
-func (s *t6g5Spy) MoveBookFilesToBook(fileIDs []string, sourceBookID, targetBookID string) error {
-	defer s.note("MoveBookFilesToBook")()
-	return s.inner.MoveBookFilesToBook(fileIDs, sourceBookID, targetBookID)
-}
-
 func (s *t6g5Spy) DeleteNarrator(id int) error {
 	defer s.note("DeleteNarrator")()
 	return s.inner.DeleteNarrator(id)
@@ -366,41 +354,6 @@ func (s *t6g5Spy) CreateNarrator(name string) (*database.Narrator, error) {
 func (s *t6g5Spy) SetBookNarrators(bookID string, narrators []database.BookNarrator) error {
 	defer s.note("SetBookNarrators")()
 	return s.inner.SetBookNarrators(bookID, narrators)
-}
-
-func (s *t6g5Spy) ImportSmartPlaylists(lib *itunes.ITLLibrary, ownerUserID string) itunesservice.PlaylistImportResult {
-	defer s.note("ImportSmartPlaylists")()
-	return s.inner.ImportSmartPlaylists(lib, ownerUserID)
-}
-
-func (s *t6g5Spy) UpdateBook(id string, book *database.Book) (*database.Book, error) {
-	defer s.note("UpdateBook")()
-	return s.inner.UpdateBook(id, book)
-}
-
-func (s *t6g5Spy) RecomputeBookAggregates(bookID string) error {
-	defer s.note("RecomputeBookAggregates")()
-	return s.inner.RecomputeBookAggregates(bookID)
-}
-
-func (s *t6g5Spy) CreateBook(book *database.Book) (*database.Book, error) {
-	defer s.note("CreateBook")()
-	return s.inner.CreateBook(book)
-}
-
-func (s *t6g5Spy) ReassignExternalID(source, externalID, newBookID string) error {
-	defer s.note("ReassignExternalID")()
-	return s.inner.ReassignExternalID(source, externalID, newBookID)
-}
-
-func (s *t6g5Spy) NewUserStateProbe() (t6g5RegroupStateProbe, error) {
-	defer s.note("NewUserStateProbe")()
-	return s.inner.NewUserStateProbe()
-}
-
-func (s *t6g5Spy) CarryStateThenHardDelete(keepID, doomedID string, precheck, del func() error) error {
-	defer s.note("CarryStateThenHardDelete")()
-	return s.inner.CarryStateThenHardDelete(keepID, doomedID, precheck, del)
 }
 
 // t6g5NativeRun is one native run's observations.
@@ -1103,190 +1056,6 @@ func TestT6G5Native_CloneRollbackFailureCarriesStateBackBetweenLiveBooks(t *test
 	assert.True(t, cb.ITunesPlayCountBumpedAt.Equal(later), "the later mark landed on the clone")
 }
 
-// --- regroup ---
-
-// t6g5RegroupXML is an iTunes export holding the two audiobook tracks
-// regroupWithState's fragments carry (PIDs p1 and p2), under one album.
-func t6g5RegroupXML(t *testing.T) string {
-	t.Helper()
-	track := func(id int, pid string) string {
-		return fmt.Sprintf(`<key>%d</key><dict><key>Track ID</key><integer>%d</integer>`+
-			`<key>Persistent ID</key><string>%s</string><key>Name</key><string>Chapter %d</string>`+
-			`<key>Artist</key><string>Frank Miller</string><key>Album</key><string>Merged Book</string>`+
-			`<key>Genre</key><string>Audiobook</string><key>Track Number</key><integer>%d</integer></dict>`, id, id, pid, id, id)
-	}
-	body := `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Application Version</key><string>12.13.10.3</string>
-<key>Tracks</key><dict>` + track(1, "p1") + track(2, "p2") + `</dict></dict></plist>`
-	path := filepath.Join(t.TempDir(), "iTunes Library.xml")
-	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
-	return path
-}
-
-// The plan deletes the emptied fragment, which carries a user's listening
-// state: the carry and the delete must both go through the run's writer, the
-// state landing on the surviving book.
-func TestT6G5Native_Regroup(t *testing.T) {
-	s, u, plan, _ := regroupWithState(t)
-	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	xml := t6g5RegroupXML(t)
-
-	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: rgRoot}), tasks.ModeLive, "itunes.regroup", "",
-		`{"xmlPath":"`+xml+`"}`)
-	require.NoError(t, r.err)
-	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResUserState))
-	keys, _ := r.holds.snapshot()
-	assert.Empty(t, keys, "the regroup takes no scan stand-down (HEAD took none)")
-	assert.Positive(t, r.spy.count("NewUserStateProbe"), "the delete pass listed users through the writer")
-	assert.Equal(t, 1, r.spy.count("CarryStateThenHardDelete"), "the carry and delete went through the writer")
-	assert.Positive(t, r.spy.count("MoveBookFilesToBook")+r.spy.count("MoveBookFilesToBookBulk"), "the files moved through the writer")
-	assert.Positive(t, r.spy.count("DeleteBook"), "the delete reached the writer")
-	b, err := s.GetBookByID(loser)
-	require.NoError(t, err)
-	assert.Nil(t, b, "the emptied fragment is deleted")
-	pos, err := s.ListUserPositionsForBook(u.ID, target)
-	require.NoError(t, err)
-	assert.NotEmpty(t, pos, "the user's state landed on the surviving book")
-}
-
-// The regroup's delete pass carries the loser's state through
-// CarryStateThenHardDelete. With a FINISHED loser that carries its iTunes
-// play-count mark, the carry stamps the mark on the target's book row, a books
-// write of the carry's own (the delete closure arrives as DeleteBook and is
-// attributed to that method). regroupWithState seeds an in-progress loser, so
-// without this fixture the row's `books` entry was never exercised.
-func TestT6G5Native_RegroupCarriesAFinishedLosersPlayCountMark(t *testing.T) {
-	s, u, plan, _ := regroupWithState(t)
-	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	require.NoError(t, s.SetUserBookState(&database.UserBookState{UserID: u.ID, BookID: loser, Status: database.UserBookStatusFinished, ProgressPct: 100}))
-	mark := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
-	_, err := s.ModifyBook(loser, func(b *database.Book) error { b.ITunesPlayCountBumpedAt = &mark; return nil })
-	require.NoError(t, err)
-
-	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: rgRoot}), tasks.ModeLive, "itunes.regroup", "",
-		`{"xmlPath":"`+t6g5RegroupXML(t)+`"}`)
-	require.NoError(t, r.err)
-	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResBooks), string(ops.ResUserState))
-	require.Equal(t, 1, r.spy.count("CarryStateThenHardDelete"), "the carry went through the writer")
-	r.requireMethodWrote(t, "CarryStateThenHardDelete", string(ops.ResBooks), string(ops.ResUserState))
-	tb, err := s.GetBookByID(target)
-	require.NoError(t, err)
-	require.NotNil(t, tb.ITunesPlayCountBumpedAt, "the finished loser's play-count mark landed on the target")
-	assert.True(t, tb.ITunesPlayCountBumpedAt.Equal(mark))
-}
-
-func TestT6G5Native_RegroupPreviewWritesNothing(t *testing.T) {
-	s, _, plan, _ := regroupWithState(t)
-	loser := plan.DeleteBooks[0]
-	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s, root: rgRoot}), tasks.ModePreview, "itunes.regroup", "",
-		`{"xmlPath":"`+t6g5RegroupXML(t)+`"}`)
-	require.NoError(t, r.err)
-	r.requireNoStoreWrites(t, d)
-	b, err := s.GetBookByID(loser)
-	require.NoError(t, err)
-	assert.NotNil(t, b)
-}
-
-// HEAD's regroup shell resolves the root from config and the mode from the
-// request, and applies through the plugin's own store.
-func TestT6G5Head_RegroupApplies(t *testing.T) {
-	s, u, plan, _ := regroupWithState(t)
-	loser, target := plan.DeleteBooks[0], plan.Groups[0].Target
-	prev := libroot.Dir()
-	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(rgRoot) })
-	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
-	p := New(fakeDeps{store: s})
-	xml := t6g5RegroupXML(t)
-
-	require.NoError(t, p.itunesRegroupDef().Run(context.Background(), []byte(`{"xmlPath":"`+xml+`"}`), &fakeReporter{}))
-	b, err := s.GetBookByID(loser)
-	require.NoError(t, err)
-	assert.NotNil(t, b, "no dry_run:false, no write")
-
-	require.NoError(t, p.itunesRegroupDef().Run(context.Background(), []byte(`{"dry_run":false,"xmlPath":"`+xml+`"}`), &fakeReporter{}))
-	b, err = s.GetBookByID(loser)
-	require.NoError(t, err)
-	assert.Nil(t, b, "the live run deleted the emptied fragment")
-	pos, err := s.ListUserPositionsForBook(u.ID, target)
-	require.NoError(t, err)
-	assert.NotEmpty(t, pos)
-}
-
-// --- playlist import ---
-
-// t6g5SmartBlob is a Smart Criteria blob the importer can decode and cannot
-// translate (the format is only partly mapped), so a live import must say
-// allowEmptyQueries.
-func t6g5SmartBlob(operand string) []byte {
-	b := make([]byte, 136+56)
-	copy(b, "SLst")
-	binary.BigEndian.PutUint32(b[136:], 3)
-	binary.BigEndian.PutUint32(b[140:], 0x01000002)
-	binary.BigEndian.PutUint32(b[136+52:], uint32(len(operand)*2))
-	for _, r := range operand {
-		b = binary.BigEndian.AppendUint16(b, uint16(r))
-	}
-	return append(b, 0, 0, 0, 0)
-}
-
-const (
-	t6g5PlaylistPID    = "AA00000000000001"
-	t6g5PlaylistPIDKey = "aa00000000000001"
-)
-
-// t6g5PlaylistXML is an iTunes export with one smart playlist.
-func t6g5PlaylistXML(t *testing.T) string {
-	t.Helper()
-	body := `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>Application Version</key><string>12.13.10.3</string>
-<key>Playlists</key><array><dict><key>Name</key><string>Gotham Nights</string>
-<key>Playlist Persistent ID</key><string>` + t6g5PlaylistPID + `</string>
-<key>Smart Info</key><data>AQID</data>
-<key>Smart Criteria</key><data>` + base64.StdEncoding.EncodeToString(t6g5SmartBlob("Hush")) + `</data>
-</dict></array></dict></plist>`
-	path := filepath.Join(t.TempDir(), "iTunes Library.xml")
-	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
-	return path
-}
-
-func TestT6G5Native_PlaylistImport(t *testing.T) {
-	s := newRepairPebble(t)
-	xml := t6g5PlaylistXML(t)
-	params := `{"libraryPath":"` + xml + `","ownerUserId":"alfred","allowEmptyQueries":true}`
-
-	preview, pd := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s}), tasks.ModePreview, "itunes.playlist-import", "", params)
-	require.NoError(t, preview.err)
-	preview.requireNoStoreWrites(t, pd)
-	assert.Zero(t, preview.spy.count("ImportSmartPlaylists"), "a preview imports nothing")
-	pl, err := s.GetUserPlaylistByITunesPID(t6g5PlaylistPIDKey)
-	require.NoError(t, err)
-	assert.Nil(t, pl)
-
-	r, d := t6g5RunNativeDiff(t, s, New(fakeDeps{store: s}), tasks.ModeLive, "itunes.playlist-import", "", params)
-	require.NoError(t, r.err)
-	r.requireWriter(t)
-	r.requireStoreWritesWithin(t, d, string(ops.ResUserState))
-	assert.Equal(t, 1, r.spy.count("ImportSmartPlaylists"), "the import reached the writer")
-	pl, err = s.GetUserPlaylistByITunesPID(t6g5PlaylistPIDKey)
-	require.NoError(t, err)
-	require.NotNil(t, pl, "the playlist was created")
-	assert.Equal(t, "Gotham Nights", pl.Name)
-	assert.Equal(t, "alfred", pl.CreatedByUserID)
-}
-
-func TestT6G5Native_PlaylistImportRefusesEmptyQueries(t *testing.T) {
-	s := newRepairPebble(t)
-	r := t6g5RunNativeOn(t, New(fakeDeps{store: s}), tasks.ModeLive, "itunes.playlist-import", "",
-		`{"libraryPath":"`+t6g5PlaylistXML(t)+`"}`)
-	require.Error(t, r.err)
-	assert.Contains(t, r.err.Error(), "refusing to apply")
-	assert.Zero(t, r.spy.count("ImportSmartPlaylists"))
-}
-
 // t6g5Capture is a slog handler that keeps what it was given.
 type t6g5Capture struct {
 	mu   sync.Mutex
@@ -1327,37 +1096,6 @@ type t6g5LogReporter struct {
 
 func (r *t6g5LogReporter) Logger() *slog.Logger                    { return r.logger }
 func (r *t6g5LogReporter) UpdateProgress(_, _ int, _ string) error { return r.progressErr }
-
-// HEAD's playlist import wrote its attribute lines to the process-wide logger,
-// not the run's: the run's logger also fans each line out to the op log, the
-// bus and the activity log, so moving them would add entries HEAD never made.
-func TestT6G5Head_PlaylistImportApplies(t *testing.T) {
-	s := newRepairPebble(t)
-	xml := t6g5PlaylistXML(t)
-	global, run := &t6g5Capture{}, &t6g5Capture{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(global))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	rep := &t6g5LogReporter{logger: slog.New(run)}
-	p := New(fakeDeps{store: s})
-	base := `"libraryPath":"` + xml + `","ownerUserId":"alfred","allowEmptyQueries":true`
-
-	require.NoError(t, p.itunesPlaylistImportDef().Run(context.Background(), []byte(`{`+base+`}`), rep))
-	pl, err := s.GetUserPlaylistByITunesPID(t6g5PlaylistPIDKey)
-	require.NoError(t, err)
-	assert.Nil(t, pl, "no dry_run:false, no write")
-
-	require.NoError(t, p.itunesPlaylistImportDef().Run(context.Background(), []byte(`{"dry_run":false,`+base+`}`), rep))
-	pl, err = s.GetUserPlaylistByITunesPID(t6g5PlaylistPIDKey)
-	require.NoError(t, err)
-	require.NotNil(t, pl, "the live run created the playlist")
-	assert.Equal(t, "alfred", pl.CreatedByUserID)
-
-	assert.True(t, global.has("itunes-playlist-import complete", slog.LevelInfo), "the completion line goes to the process logger")
-	assert.False(t, run.has("itunes-playlist-import complete", slog.LevelInfo), "and not to the run's logger")
-	assert.True(t, global.has("itunes-playlist-import: empty translated queries", slog.LevelWarn))
-	assert.False(t, run.has("itunes-playlist-import: empty translated queries", slog.LevelWarn))
-}
 
 // A progress write that fails is logged on the run's logger and never fails
 // the move (HEAD logged "progress not recorded").

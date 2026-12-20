@@ -1072,3 +1072,7 @@ func handOffDeletedPrimary(store versionprimary.EnsureStore, b *database.Book) {
 			logger.SanitizeLogValue(gid), logger.SanitizeLogValue(b.ID), err)
 	}
 }
+
+// CoreRunRow reads a core run as a v2 row. It returns nil for a missing,
+// inaccessible or different-kind run.
+type CoreRunRow func(ctx context.Context, id, defID string) (*database.OperationV2Row, error)

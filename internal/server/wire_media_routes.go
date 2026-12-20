@@ -13,35 +13,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// wireMediaRoutes registers iTunes, AI, diagnostics, tools and AI-backend
+// wireMediaRoutes registers AI, diagnostics, tools and AI-backend
 // routes on the protected group. Handler instantiation stays in
 // wireHandlers.
 func (s *Server) wireMediaRoutes(
 	protected *gin.RouterGroup,
-	itunesH *handlers.ITunesHandler,
 	aiH *handlers.AIHandler,
 	diagH *handlers.DiagnosticsHandler,
 	tracesH *handlers.DiagnosticsTracesHandler,
 	toolsH *toolshandler.Handler,
 	aiBackendsH *aibackendshandler.Handler,
 ) {
-	// iTunes (9 migrated routes; survivors stay in server_lifecycle.go). The
-	// write-back routes (write-back, write-back-all, write-back/preview) went
-	// with iTunes write-back on 2026-10-07.
-	// Two protected.Group("/itunes") blocks (here + survivors) is fine in Gin
-	// since there is no duplicate method+path.
-	itunesG := protected.Group("/itunes")
-	{
-		itunesG.POST("/validate", s.perm(auth.PermLibraryEditMetadata), itunesH.Validate)
-		itunesG.POST("/test-mapping", s.perm(auth.PermLibraryEditMetadata), itunesH.TestMapping)
-		itunesG.POST("/import", s.perm(auth.PermLibraryEditMetadata), itunesH.Import)
-		itunesG.GET("/library-stats", s.perm(auth.PermLibraryView), itunesH.LibraryStats)
-		itunesG.GET("/books", s.perm(auth.PermLibraryView), itunesH.ListBooks)
-		itunesG.GET("/import-status/:id", s.perm(auth.PermLibraryView), itunesH.ImportStatus)
-		itunesG.POST("/import-status/bulk", s.perm(auth.PermLibraryEditMetadata), itunesH.ImportStatusBulk)
-		itunesG.GET("/library-status", s.perm(auth.PermLibraryView), itunesH.LibraryStatus)
-	}
-
 	// AI domain (migrated from server_lifecycle.go).
 	protected.POST("/ai/parse-filename", s.perm(auth.PermLibraryEditMetadata), aiH.ParseFilename)
 	protected.POST("/ai/test-connection", s.perm(auth.PermLibraryEditMetadata), aiH.TestConnection)

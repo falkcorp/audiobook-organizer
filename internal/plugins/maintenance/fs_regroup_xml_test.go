@@ -21,9 +21,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -1138,7 +1138,7 @@ func TestFsRegroupFragments_FileOutsideChapterFolderRefused(t *testing.T) {
 	for _, f := range []string{pa, pb, bonus} {
 		fsWriteFile(t, f)
 	}
-	target := itunesservice.FSRegroupTarget{BookFolder: base, Members: []itunesservice.FSBook{{ID: "a", FilePath: pa}, {ID: "b", FilePath: pb}}}
+	target := regroup.FSRegroupTarget{BookFolder: base, Members: []regroup.FSBook{{ID: "a", FilePath: pa}, {ID: "b", FilePath: pb}}}
 	idx := &fsFileIndex{
 		primary: map[string]bool{"a": true, "b": true},
 		files:   map[string][]fsFileRef{"a": {{ID: "r1", Path: pa}, {ID: "r2", Path: bonus}}},

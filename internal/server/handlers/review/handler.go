@@ -33,7 +33,7 @@
 //
 // So approve now resolves an ACTION — the request body's explicit choice when the
 // human made one, else the hold's own `recommendedAction` — validates it against the
-// closed vocabulary in internal/itunes/service, and dispatches on that. A typo'd
+// closed vocabulary in internal/regroup, and dispatches on that. A typo'd
 // action is a 400, never a silent fall back to the recommendation: a human who meant
 // "separate" must not be given "combine" because they mistyped.
 //
@@ -66,15 +66,15 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/gin-gonic/gin"
 )
 
 // approvableActions is the CLOSED approve vocabulary: action → may a human CHOOSE
 // it. It mirrors the classifier's Action* constants
-// (internal/itunes/service/fs_regroup_shape.go) by IMPORTING them rather than
+// (internal/regroup/fs_regroup_shape.go) by IMPORTING them rather than
 // re-declaring the strings, so the producer and the dispatcher can never drift.
 //
 // ActionInsufficientEvidence is in the vocabulary but is NOT approvable — it is a
@@ -85,11 +85,11 @@ import (
 // into the canonical book the dedup track names, and errors rather than guessing
 // when that track names zero or several.
 var approvableActions = map[string]bool{
-	itunesservice.ActionCombine:              true,
-	itunesservice.ActionSeparate:             true,
-	itunesservice.ActionVersionGroup:         true,
-	itunesservice.ActionDuplicateOf:          true,
-	itunesservice.ActionInsufficientEvidence: false,
+	regroup.ActionCombine:              true,
+	regroup.ActionSeparate:             true,
+	regroup.ActionVersionGroup:         true,
+	regroup.ActionDuplicateOf:          true,
+	regroup.ActionInsufficientEvidence: false,
 }
 
 // ApplyFunc executes the real-world action an approved review item represents
@@ -144,7 +144,7 @@ type Handler struct {
 	// func or a value ≤0 yields applycap.Default — never unlimited.
 	applyCap func() int
 
-	// applyHandlers maps a CHOSEN ACTION (an itunesservice.Action* string) to the
+	// applyHandlers maps a CHOSEN ACTION (an regroup.Action* string) to the
 	// code that carries it out. Empty in A1; populated by producers (e.g. B2's
 	// regroup) via RegisterApplyHandler. Guarded by mu because registration may
 	// happen during wiring while requests could already be arriving.
@@ -235,7 +235,7 @@ func (h *Handler) applyGloballyEnabled() bool {
 }
 
 // RegisterApplyHandler registers the code that carries out one ACTION (an
-// itunesservice.Action* string, NOT a review Kind). Producers call this at wire
+// regroup.Action* string, NOT a review Kind). Producers call this at wire
 // time (B2 registers the regroup apply paths).
 func (h *Handler) RegisterApplyHandler(action string, fn ApplyFunc) {
 	h.mu.Lock()
@@ -266,7 +266,7 @@ func (h *Handler) applyHandlerFor(action string) (ApplyFunc, bool) {
 // safe behaviour is already guaranteed.
 func recommendedActionFor(item database.ReviewItem) string {
 	if item.Payload == "" {
-		return itunesservice.ActionInsufficientEvidence
+		return regroup.ActionInsufficientEvidence
 	}
 	var p struct {
 		RecommendedAction string `json:"recommendedAction"`
@@ -274,10 +274,10 @@ func recommendedActionFor(item database.ReviewItem) string {
 	if err := json.Unmarshal([]byte(item.Payload), &p); err != nil {
 		slog.Warn("review approve: hold payload is not decodable JSON — treating as insufficient-evidence",
 			"item", item.ID, "kind", item.Kind, "err", err)
-		return itunesservice.ActionInsufficientEvidence
+		return regroup.ActionInsufficientEvidence
 	}
 	if p.RecommendedAction == "" {
-		return itunesservice.ActionInsufficientEvidence
+		return regroup.ActionInsufficientEvidence
 	}
 	return p.RecommendedAction
 }
@@ -678,7 +678,7 @@ func (h *Handler) approveOne(ctx context.Context, id, requested string, ifUpdate
 	if item.Status == database.ReviewStatusNeedsAttention {
 		abandoned := strconv.Quote(item.ApplyAbandonedAction)
 		switch {
-		case chosen == itunesservice.ActionSeparate:
+		case chosen == regroup.ActionSeparate:
 			// Refused whatever the switch says: separate runs nothing, so it can never
 			// confirm the library is fine after a partial apply.
 			return nil, chosen, "", rejectf(http.StatusConflict, "REVIEW_SEPARATE_NEEDS_ATTENTION",
@@ -704,7 +704,7 @@ func (h *Handler) approveOne(ctx context.Context, id, requested string, ifUpdate
 	// idempotency in UpsertReviewItem keeps it decided across re-scans, which is the
 	// whole mechanism: a re-scan skips a non-pending hold. Recording the action still
 	// matters: it is what stops a later re-approve from falling back to a `combine` payload.
-	if chosen == itunesservice.ActionSeparate {
+	if chosen == regroup.ActionSeparate {
 		updated, serr := h.claimer.DecideReviewItem(id, database.ReviewStatusApproved, chosen, item.UpdatedAt)
 		if conflict, ok := errors.AsType[*database.ReviewClaimConflictError](serr); ok {
 			return nil, chosen, "", conflictRejection(conflict)

@@ -66,7 +66,6 @@ func init() {
 		return s.RegisterIdentificationAdvanceOp(reg)
 	})
 	// itunes_ops.go
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterITunesImportOp(reg) })
 	// library_ai_parse_op.go
 	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryAIParseOp(reg) })
 	// library_core_ops.go

@@ -19,12 +19,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
@@ -110,7 +108,6 @@ type services struct {
 	metadataScorer    *aicall.EmbeddingScorer
 	metadataState     *metafetch.MetadataStateService
 	metaFetch         *metafetch.Service
-	itunes            *itunesservice.Service
 	metafetchPlugin   *metafetchplugin.Plugin
 	metricsStore      *database.PebbleMetricsStore
 	organize          *OrganizeService
@@ -124,7 +121,7 @@ type services struct {
 	work              *work.WorkService
 
 	// lifecycle starts and stops the services that run: the ops registry, the
-	// iTunes service, the activity writer, and the dedup engine and the
+	// activity writer, and the dedup engine and the
 	// metafetch plugin, which only stop.
 	lifecycle *serviceLifecycle
 }
@@ -248,9 +245,6 @@ func buildServices(in serviceInputs) (*services, error) {
 	step("metafetch")
 	sv.metaFetch = metafetch.NewService(store)
 
-	step("itunes")
-	sv.itunes = buildITunesService(store, cfg, in.events, sv.metaFetch)
-
 	step("metafetchplugin")
 	sv.metafetchPlugin = metafetchplugin.New(store, sv.metaFetch)
 
@@ -370,7 +364,6 @@ func (sv *services) newLifecycle(ops *opsregistry.Registry, extend func(string))
 	if sv.dedup != nil {
 		l.steps = append(l.steps, serviceStep{name: "dedup", stop: sv.dedup.Stop})
 	}
-	l.steps = append(l.steps, serviceStep{name: "itunes", start: sv.itunes.Start})
 	if sv.metafetchPlugin != nil {
 		l.steps = append(l.steps, serviceStep{name: "metafetchplugin", stop: sv.metafetchPlugin.Stop})
 	}
@@ -543,34 +536,6 @@ func buildDedupEngine(store database.Store, cfg *config.Config, sv *services) (*
 	return engine, nil
 }
 
-// buildITunesService builds the iTunes integration service. It lives here
-// rather than in internal/itunes/service because the OrganizerFactory closure
-// needs internal/organizer + internal/config, and itunesservice deliberately
-// avoids importing internal/organizer (see internal/itunes/service/types.go
-// BookOrganizer comment). A construction failure falls back to the disabled
-// service, so the result is never nil.
-func buildITunesService(store itunesWireStore, cfg *config.Config, events topics.Publisher, mf *metafetch.Service) *itunesservice.Service {
-	svc, err := itunesservice.New(itunesservice.Deps{
-		Store: store,
-		Config: itunesservice.Config{
-			Enabled:         true,
-			LibraryReadPath: cfg.ITunes.LibraryReadPath,
-		},
-		EventBus:  events,
-		Metafetch: mf,
-		OrganizerFactory: func() itunesservice.BookOrganizer {
-			org := organizer.NewOrganizer(cfg)
-			org.SetStore(store)
-			return org
-		},
-	})
-	if err != nil {
-		servicesLog.Warn("iTunes service construction failed, falling back to disabled: %v", err)
-		return itunesservice.NewDisabled()
-	}
-	return svc
-}
-
 // adoptServices sets the server's service fields from sv and wires the ops
 // registry, before anything starts.
 func (s *Server) adoptServices(sv *services) {
@@ -594,7 +559,6 @@ func (s *Server) adoptServices(sv *services) {
 	s.vectorANN = sv.vectorANN
 	s.acoustidPlugin = sv.acoustidPlugin
 	s.pipelineManager = sv.pipeline
-	s.itunesSvc = sv.itunes
 	// An interface field: assigned only when the store exists, so a server
 	// without one holds a nil interface rather than a typed-nil pointer that
 	// reads as non-nil (the cache snapshotter's nil check).
@@ -640,14 +604,6 @@ func (s *Server) wireOpRegistry() {
 	s.opRegistry.SetScanStandDownGraceFunc(func() time.Duration {
 		return time.Duration(config.AppConfig.ScanStandDownGraceSeconds) * time.Second
 	})
-}
-
-// itunesWireStore is the iTunes service's own store plus the organizer surface
-// its path-repair tier hands to org.SetStore. Two entries, both named, so this
-// re-narrows on its own when either package does.
-type itunesWireStore interface {
-	itunesservice.Store
-	organizer.OrganizerStore
 }
 
 // wireScanApplyClaims makes an ai.author-scan-apply claim hold its scan only

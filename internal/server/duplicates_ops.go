@@ -888,21 +888,7 @@ func bookMergeSummary(keepID string, r BookMergeOpResult, out merge.FlagOutcome)
 
 // applyBookMergeReroute performs the F6-rerouted book merge for the
 // dedup.book-merge op through merge.Service.MergeBooksWithOptions, which
-// reassigns external IDs to the winner, enqueues ITL removals, soft-deletes
-// losers, and (CarryITunesFields) copies the losers' Book-level iTunes stats
-// onto the keep book first-win. ReassignExternalIDs does not carry those
-// fields, so without the carry they would survive only on the loser row and
-// vanish on a later purge/archive sweep.
-//
-// The carry used to happen HERE: a GetBookByID + full-row UpdateBook of the
-// keep book before the merge, outside mergeSerializeMu, with a write failure
-// only logged (A1#10). That (a) let the merge soft-delete the losers after the
-// stats failed to land, (b) reverted any write to the keep book made between
-// the read and the UpdateBook, and (c) copied stats from a loser another merge
-// had already consumed onto a keeper whose own merge was then refused. Inside
-// the Service all three go away: the carry is read and written under the lock,
-// in the same ModifyBook that marks the survivor primary, and after the
-// soft-deleted-input guard.
+// reassigns external IDs to the winner and soft-deletes the losers.
 //
 // Extracted from the op Run body so the reroute (soft-delete + external-ID
 // reassignment, NOT hard delete) is unit-testable on a real store.
@@ -952,7 +938,7 @@ func applyBookMergeReroute(ms *merge.Service, opID, keepID string, mergeIDs []st
 	for len(losers) > 0 {
 		// Service takes ALL ids (losers + winner) and the winner id.
 		res, err := ms.MergeBooksWithOptions(append(append([]string{}, losers...), keepID), keepID,
-			merge.MergeOptions{CarryITunesFields: true, OperationID: opID})
+			merge.MergeOptions{OperationID: opID})
 		if err == nil {
 			return res, skipped, nil
 		}

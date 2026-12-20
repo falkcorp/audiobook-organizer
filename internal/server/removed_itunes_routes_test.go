@@ -12,11 +12,19 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// removedITunesRoutes are the endpoints that wrote the iTunes library (or
-// queued, previewed or reported on such writes), deleted when iTunes became
-// an import-only source on 2026-10-07, plus the incremental sync, deleted on
-// 2026-10-08 when import became the only iTunes action.
+// Include previously removed routes as well as the last import and reporting endpoints.
 var removedITunesRoutes = []struct{ method, path string }{
+	{http.MethodGet, "/api/v1/itunes/books"},
+	{http.MethodPost, "/api/v1/itunes/import"},
+	{http.MethodGet, "/api/v1/itunes/import-status/:id"},
+	{http.MethodPost, "/api/v1/itunes/import-status/bulk"},
+	{http.MethodGet, "/api/v1/itunes/library-stats"},
+	{http.MethodGet, "/api/v1/itunes/library-status"},
+	{http.MethodGet, "/api/v1/itunes/library/download"},
+	{http.MethodGet, "/api/v1/itunes/pid-integrity"},
+	{http.MethodPost, "/api/v1/itunes/pid-repair"},
+	{http.MethodPost, "/api/v1/itunes/test-mapping"},
+	{http.MethodPost, "/api/v1/itunes/validate"},
 	{http.MethodPost, "/api/v1/itunes/rebuild"},
 	{http.MethodPost, "/api/v1/itunes/rebuild-full"},
 	{http.MethodPost, "/api/v1/itunes/export-partial"},
@@ -35,20 +43,19 @@ var removedITunesRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/itunes/library/backups"},
 	{http.MethodPost, "/api/v1/operations/itunes-path-reconcile"},
 	{http.MethodPost, "/api/v1/operations/itunes-path-repair"},
-	// The incremental sync, removed 2026-10-08: import is the one iTunes
-	// action and re-running it links rather than duplicates.
 	{http.MethodPost, "/api/v1/itunes/sync"},
 }
 
-// TestRemovedITunesWriteRoutes_Are404 asserts each removed route is gone from
+// TestRemovedITunesRoutes_Are404 asserts each removed route is gone from
 // the router: no registered route matches it (so no handler, guard or SPA
 // page can answer), and a request gets a 404.
-func TestRemovedITunesWriteRoutes_Are404(t *testing.T) {
+func TestRemovedITunesRoutes_Are404(t *testing.T) {
 	srv, cleanup := setupTestServer(t)
 	defer cleanup()
 
 	registered := map[string]bool{}
 	for _, r := range srv.router.Routes() {
+		assert.False(t, strings.HasPrefix(r.Path, "/api/v1/itunes/") || strings.HasPrefix(r.Path, "/api/v1/operations/itunes-path-"), r.Path)
 		registered[r.Method+" "+r.Path] = true
 	}
 
@@ -62,25 +69,5 @@ func TestRemovedITunesWriteRoutes_Are404(t *testing.T) {
 			srv.router.ServeHTTP(w, req)
 			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 		})
-	}
-}
-
-// The import side stays: a removed write route must not have taken a read or
-// import route with it.
-func TestRemovedITunesWriteRoutes_ImportRoutesStay(t *testing.T) {
-	srv, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	registered := map[string]bool{}
-	for _, r := range srv.router.Routes() {
-		registered[r.Method+" "+r.Path] = true
-	}
-	for _, key := range []string{
-		"POST /api/v1/itunes/validate",
-		"POST /api/v1/itunes/import",
-		"GET /api/v1/itunes/library/download",
-		"GET /api/v1/itunes/pid-integrity",
-	} {
-		assert.True(t, registered[key], "%s must stay registered", key)
 	}
 }

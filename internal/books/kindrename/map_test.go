@@ -137,6 +137,9 @@ func TestKindRenameMap_RulesTable(t *testing.T) {
 		{name: "scan root dir only", defID: "library.scan", params: params(t, map[string]any{"include_root_dir": true, "force_update": false}), rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
 		{name: "scan no params", defID: "library.scan", rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
 		{name: "scan undecodable params", defID: "library.scan", params: json.RawMessage(`not json`), rule: kindrename.RuleBooks, want: "books.library.scan", mode: tasks.ModeLive},
+		{name: "retired path fixer", defID: "repairs.plan", params: params(t, map[string]any{"fixer_id": "stale-itunes-path"}), rule: kindrename.RuleRepairs, want: "books.retired.repairs.stale-itunes-path", mode: tasks.ModePreview},
+		{name: "retired alias", defID: "maintenance.itunes-heal", rule: kindrename.RuleRetired, want: "books.retired.itunes.heal", mode: tasks.ModeLive},
+		{name: "retired import", defID: "itunes.import", rule: kindrename.RuleRetired, want: "books.retired.itunes.import", mode: tasks.ModeLive},
 		// Rule 5: tombstoned, deleted by the flip, and any other well-formed ID.
 		{name: "rule5 tombstone", defID: "maintenance.batch-poller", rule: kindrename.RuleRetired, want: "books.retired.maintenance.batch-poller", mode: tasks.ModeLive},
 		{name: "rule5 deleted by the flip", defID: "operations.backfill-legacy-status", rule: kindrename.RuleRetired, want: "books.retired.operations.backfill-legacy-status", mode: tasks.ModeLive},
@@ -227,7 +230,7 @@ func TestKindRenameMap_RuleTallies(t *testing.T) {
 		tally[tg.Rule]++
 	}
 	want := map[kindrename.Rule]int{
-		kindrename.RuleCore: 6, kindrename.RuleRepairs: 2, kindrename.RuleAlias: 19, kindrename.RuleBooks: 229, kindrename.RuleRetired: 17,
+		kindrename.RuleCore: 6, kindrename.RuleRepairs: 2, kindrename.RuleAlias: 16, kindrename.RuleBooks: 222, kindrename.RuleRetired: 27,
 	}
 	for r, n := range want {
 		if tally[r] != n {

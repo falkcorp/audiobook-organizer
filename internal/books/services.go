@@ -10,7 +10,6 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
 
-	"github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
@@ -30,8 +29,6 @@ import (
 //
 //   - Maintenance.Scan: HEAD's degraded caller (no scanner to stand down). A
 //     native kind stands the scan down through rc.StandDown over StandDownKey.
-//   - ITunes: the iTunes plugin's definitions take no inputs but the schedule
-//     (they are the import-only kinds, F5-18 A6).
 //   - Acoustid.Candidates and Acoustid.NewEngine, and Dedup, when the server
 //     has no dedup plugin (DedupEnabled false): server.TaskInputs says why.
 func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error) {
@@ -61,7 +58,6 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 		Held:         si.Held,
 		Metafetch:    si.Metafetch,
 		Deluge:       si.Deluge,
-		ITunes:       itunes.BooksTaskInputs{},
 		Acoustid:     si.Acoustid,
 		DedupEnabled: si.DedupEnabled,
 		Dedup:        si.Dedup,

@@ -178,11 +178,9 @@ func (d fakeDeps) RefetchMetadataCandidates(context.Context, string) (CandidateR
 func (d fakeDeps) AcquireScanStandDown(_ context.Context, _, _ string) (func(), error) {
 	return func() {}, nil
 }
-func (d fakeDeps) RenewScanStandDown(_ string) bool          { return true }
-func (d fakeDeps) ScanStandDownValid(_ string) bool          { return true }
-func (d fakeDeps) OpsStore() OpsStore                        { return d.store }
-func (d fakeDeps) ReconcileStore() ReconcileStore            { return d.store }
-func (d fakeDeps) PlaylistStore() database.UserPlaylistStore { return d.store }
+func (d fakeDeps) RenewScanStandDown(_ string) bool { return true }
+func (d fakeDeps) ScanStandDownValid(_ string) bool { return true }
+func (d fakeDeps) OpsStore() OpsStore               { return d.store }
 
 // FileProvenanceStore mirrors Server's accessor: the provenance methods are not
 // part of database.Store, so this asserts and yields nil for a store that does

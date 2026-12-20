@@ -12,7 +12,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 )
 
 // regroupLive is the params of a run that writes its review holds: the op
@@ -26,21 +26,21 @@ var regroupLive = json.RawMessage(`{"dry_run":false}`)
 func TestBuildRegroupPayload_DiscTrackRoundTrip(t *testing.T) {
 	// A flat, sequentially-numbered same-disc set (the "When We Were Sisters" shape).
 	base := "/mnt/bigdata/books/audiobook-organizer/Ann Napolitano/When We Were Sisters"
-	var books []itunesservice.ShatterBook
+	var books []regroup.ShatterBook
 	for i := 1; i <= 5; i++ {
-		books = append(books, itunesservice.ShatterBook{
+		books = append(books, regroup.ShatterBook{
 			BookID:    fmt.Sprintf("b%02d", i),
 			FilePath:  fmt.Sprintf("%s/When We Were Sisters_%d.mp3", base, i),
 			FileCount: 1,
 			IsPrimary: true,
 		})
 	}
-	groups, _ := itunesservice.ClassifyShatteredFolders(books)
+	groups, _ := regroup.ClassifyShatteredFolders(books)
 	if len(groups) != 1 {
 		t.Fatalf("want 1 group, got %d", len(groups))
 	}
 	g := groups[0]
-	if g.Kind != itunesservice.KindMultidisc || !g.Confident {
+	if g.Kind != regroup.KindMultidisc || !g.Confident {
 		t.Fatalf("want confident multidisc, got kind=%q confident=%v", g.Kind, g.Confident)
 	}
 
@@ -77,18 +77,18 @@ func TestBuildRegroupPayload_DiscTrackRoundTrip(t *testing.T) {
 func TestBuildRegroupPayload_AnthologyCarriesTracks(t *testing.T) {
 	base := "/mnt/bigdata/books/audiobook-organizer/George R R Martin/Dangerous Women Anthology"
 	titles := []string{"The Princess and the Queen", "Some Desperate Glory", "Bombshells", "Raisa Stepanova", "Noras Song"}
-	var books []itunesservice.ShatterBook
+	var books []regroup.ShatterBook
 	for i, title := range titles {
-		books = append(books, itunesservice.ShatterBook{
+		books = append(books, regroup.ShatterBook{
 			BookID:    fmt.Sprintf("a%02d", i),
 			FilePath:  fmt.Sprintf("%s/%s.mp3", base, title),
 			FileCount: 1,
 			IsPrimary: true,
 		})
 	}
-	groups, _ := itunesservice.ClassifyShatteredFolders(books)
+	groups, _ := regroup.ClassifyShatteredFolders(books)
 	g := groups[0]
-	if g.Kind != itunesservice.KindAnthology {
+	if g.Kind != regroup.KindAnthology {
 		t.Fatalf("want anthology, got %q", g.Kind)
 	}
 	raw, err := buildRegroupPayload(g)
@@ -120,12 +120,12 @@ func TestBuildRegroupPayload_AnthologyCarriesTracks(t *testing.T) {
 func TestRegroupSummary_Labels(t *testing.T) {
 	cases := []struct {
 		name string
-		g    itunesservice.RegroupGroup
+		g    regroup.RegroupGroup
 		want string
 	}{
-		{"real disc set", itunesservice.RegroupGroup{Kind: itunesservice.KindMultidisc, Structure: "disc", Members: make([]itunesservice.ShatterBook, 3), FolderRef: "/x"}, "Multi-disc source: 3 tracks → 1 book (flattened)"},
-		{"same-disc chapters", itunesservice.RegroupGroup{Kind: itunesservice.KindMultidisc, Structure: "flat", Members: make([]itunesservice.ShatterBook, 6), FolderRef: "/x"}, "Chapters: 6 tracks → 1 book"},
-		{"anthology", itunesservice.RegroupGroup{Kind: itunesservice.KindAnthology, DistinctWorks: 5, Members: make([]itunesservice.ShatterBook, 9), FolderRef: "/x"}, "Anthology/collection: 9 files (5 stories) → 1 book"},
+		{"real disc set", regroup.RegroupGroup{Kind: regroup.KindMultidisc, Structure: "disc", Members: make([]regroup.ShatterBook, 3), FolderRef: "/x"}, "Multi-disc source: 3 tracks → 1 book (flattened)"},
+		{"same-disc chapters", regroup.RegroupGroup{Kind: regroup.KindMultidisc, Structure: "flat", Members: make([]regroup.ShatterBook, 6), FolderRef: "/x"}, "Chapters: 6 tracks → 1 book"},
+		{"anthology", regroup.RegroupGroup{Kind: regroup.KindAnthology, DistinctWorks: 5, Members: make([]regroup.ShatterBook, 9), FolderRef: "/x"}, "Anthology/collection: 9 files (5 stories) → 1 book"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -344,14 +344,14 @@ func remainingKeys(t *testing.T, s *database.PebbleStore) map[string]bool {
 func TestReconcileStaleHolds_PurgesSupersededPendingOnly(t *testing.T) {
 	s := regroupStore(t)
 
-	emittedKey := regroupDedupKey(itunesservice.KindMultidisc, "/books/keep")
-	seedHold(t, s, itunesservice.KindMultidisc, emittedKey, "/books/keep")
+	emittedKey := regroupDedupKey(regroup.KindMultidisc, "/books/keep")
+	seedHold(t, s, regroup.KindMultidisc, emittedKey, "/books/keep")
 
-	staleKey := regroupDedupKey(itunesservice.KindAnthology, "/books/stale")
-	seedHold(t, s, itunesservice.KindAnthology, staleKey, "/books/stale")
+	staleKey := regroupDedupKey(regroup.KindAnthology, "/books/stale")
+	seedHold(t, s, regroup.KindAnthology, staleKey, "/books/stale")
 
-	rejKey := regroupDedupKey(itunesservice.KindMultidisc, "/books/rej")
-	rej := seedHold(t, s, itunesservice.KindMultidisc, rejKey, "/books/rej")
+	rejKey := regroupDedupKey(regroup.KindMultidisc, "/books/rej")
+	rej := seedHold(t, s, regroup.KindMultidisc, rejKey, "/books/rej")
 	if _, err := s.DecideReviewItem(rej.ID, database.ReviewStatusRejected, "", time.Time{}); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
@@ -360,8 +360,8 @@ func TestReconcileStaleHolds_PurgesSupersededPendingOnly(t *testing.T) {
 	seedHold(t, s, "dedup.candidate", "dedup-key-1", "/books/dedup")
 
 	// This run emits only the "keep" folder.
-	groups := []itunesservice.RegroupGroup{
-		{Kind: itunesservice.KindMultidisc, FolderRef: "/books/keep"},
+	groups := []regroup.RegroupGroup{
+		{Kind: regroup.KindMultidisc, FolderRef: "/books/keep"},
 	}
 	purged := t6g6ReconcileStaleHoldsVia(context.Background(), s, t6g6TestLogf, groups, 0)
 	if purged != 1 {
@@ -387,8 +387,8 @@ func TestReconcileStaleHolds_PurgesSupersededPendingOnly(t *testing.T) {
 // subset, so reconcile must be a no-op rather than purging the un-emitted remainder.
 func TestReconcileStaleHolds_SkippedOnCappedRun(t *testing.T) {
 	s := regroupStore(t)
-	staleKey := regroupDedupKey(itunesservice.KindMultidisc, "/books/x")
-	seedHold(t, s, itunesservice.KindMultidisc, staleKey, "/books/x")
+	staleKey := regroupDedupKey(regroup.KindMultidisc, "/books/x")
+	seedHold(t, s, regroup.KindMultidisc, staleKey, "/books/x")
 
 	purged := t6g6ReconcileStaleHoldsVia(context.Background(), s, t6g6TestLogf, nil, 5) // limit > 0
 	if purged != 0 {
@@ -420,10 +420,10 @@ func (d *decidingLister) ListReviewItems(f database.ReviewFilter) ([]database.Re
 // a hold approved between it and the delete keeps its decision and is not counted.
 func TestReconcileStaleHolds_LeavesAHoldDecidedAfterTheList(t *testing.T) {
 	s := regroupStore(t)
-	staleKey := regroupDedupKey(itunesservice.KindAnthology, "/books/stale")
-	seedHold(t, s, itunesservice.KindAnthology, staleKey, "/books/stale")
-	decidedKey := regroupDedupKey(itunesservice.KindAnthology, "/books/decided")
-	decided := seedHold(t, s, itunesservice.KindAnthology, decidedKey, "/books/decided")
+	staleKey := regroupDedupKey(regroup.KindAnthology, "/books/stale")
+	seedHold(t, s, regroup.KindAnthology, staleKey, "/books/stale")
+	decidedKey := regroupDedupKey(regroup.KindAnthology, "/books/decided")
+	decided := seedHold(t, s, regroup.KindAnthology, decidedKey, "/books/decided")
 
 	purged := t6g6ReconcileStaleHoldsVia(context.Background(), &decidingLister{pebbleAPI: s, decideID: decided.ID},
 		t6g6TestLogf, nil, 0)
@@ -481,8 +481,8 @@ func TestRegroupShatteredAI_LiveRun_FailsWhenTheStoreCannotPurge(t *testing.T) {
 	for i := 1; i <= 6; i++ {
 		seedShatterBook(t, s, "/lib/A/Cage of Souls/Cage of Souls - "+itoa(i)+"/01.mp3")
 	}
-	staleKey := regroupDedupKey(itunesservice.KindAnthology, "/books/stale")
-	seedHold(t, s, itunesservice.KindAnthology, staleKey, "/books/stale")
+	staleKey := regroupDedupKey(regroup.KindAnthology, "/books/stale")
+	seedHold(t, s, regroup.KindAnthology, staleKey, "/books/stale")
 
 	p := &Plugin{deps: fakeDeps{store: noConditionalDelete{Store: s}}}
 	rep := &regroupResultReporter{}

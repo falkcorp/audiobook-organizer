@@ -12,7 +12,6 @@ import (
 const (
 	BatchChunkBooks  = 500
 	BatchChunkLogs   = 200
-	BatchChunkItunes = 500
 	BatchModel       = "o4-mini"
 	BatchMaxTokens   = 16000
 	BatchTemperature = 0.1
@@ -56,8 +55,8 @@ type BatchRequest struct {
 
 // BuildBatchJSONL constructs the OpenAI batch JSONL payload for diagnostics analysis.
 // Data is chunked into manageable pieces per request line.
-func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbums []ITunesAlbumSummary, logs, operationsData any) ([]byte, error) {
-	reqs, err := BuildBatchRequests(category, description, books, itunesAlbums, logs, operationsData)
+func BuildBatchJSONL(category, description string, books []SlimBook, logs, operationsData any) ([]byte, error) {
+	reqs, err := BuildBatchRequests(category, description, books, logs, operationsData)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +71,7 @@ func BuildBatchJSONL(category, description string, books []SlimBook, itunesAlbum
 
 // BuildBatchRequests is BuildBatchJSONL's requests, unserialized: what a batch
 // submitted through core's AI router carries (the endpoint supplies the model).
-func BuildBatchRequests(category, description string, books []SlimBook, itunesAlbums []ITunesAlbumSummary, logs, operationsData any) ([]BatchRequest, error) {
+func BuildBatchRequests(category, description string, books []SlimBook, logs, operationsData any) ([]BatchRequest, error) {
 	systemPrompt := GetSystemPrompt(category)
 	var out []BatchRequest
 	chunkIdx := 0
@@ -107,27 +106,6 @@ func BuildBatchRequests(category, description string, books []SlimBook, itunesAl
 			return nil, err
 		}
 		chunkIdx++
-	}
-
-	// Chunk iTunes albums if present
-	if len(itunesAlbums) > 0 {
-		for start := 0; start < len(itunesAlbums); start += BatchChunkItunes {
-			end := min(start+BatchChunkItunes, len(itunesAlbums))
-			chunk := itunesAlbums[start:end]
-
-			chunkJSON, err := json.Marshal(chunk)
-			if err != nil {
-				return nil, fmt.Errorf("failed to marshal iTunes chunk: %w", err)
-			}
-
-			userContent := fmt.Sprintf("Category: %s\nDescription: %s\n\niTunes Albums (chunk, %d records):\n%s",
-				category, description, len(chunk), string(chunkJSON))
-
-			if err := emit(chunkIdx, systemPrompt, userContent); err != nil {
-				return nil, err
-			}
-			chunkIdx++
-		}
 	}
 
 	// Chunk logs if present

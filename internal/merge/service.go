@@ -471,11 +471,6 @@ func (ms *Service) MergeBooks(bookIDs []string, primaryID string) (*Result, erro
 
 // MergeOptions adjusts what MergeBooksWithOptions carries onto the survivor.
 type MergeOptions struct {
-	// CarryITunesFields copies each loser's iTunes-provenance Book fields onto
-	// the survivor first-win (TransferITunesMetadataFirstWin), inside the
-	// merge lock and in the same write that marks the survivor primary. An
-	// error writing it fails the merge before any loser is soft-deleted.
-	CarryITunesFields bool
 	// RefuseSharedAudioPaths refuses the merge, before any write, when a live
 	// loser's audio path (its FilePath or a book_file path) equals or lies
 	// inside one of the survivor's, or the other way round
@@ -1190,15 +1185,6 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 		// the membership check inside ModifyBook must see the stored group.
 		// books[i] is replaced with what was stored below.
 		//
-		// The iTunes carry (opts.CarryITunesFields) is applied to the survivor
-		// HERE, inside mergeSerializeMu and before any loser is soft-deleted,
-		// so a merge whose carry cannot be written fails with every loser still
-		// live and still holding its stats. It used to run in the dedup op's
-		// caller before this lock was taken, and its write failure was only
-		// logged -- the merge went on and the stats stayed behind on a row
-		// headed for the purge clock (A1#10). The loser values it copies from
-		// were read above, under this same lock.
-		//
 		// Written through ModifyBook, not UpdateBook(book): `book` was read at
 		// the top of this call, and a full-row write of it reverts any
 		// non-merge writer (metadata apply, a user edit) that committed to this
@@ -1214,15 +1200,6 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 			}
 			fresh.VersionGroupID = &versionGroupID
 			fresh.IsPrimaryVersion = &isPrimary
-			if i == bestIdx && opts.CarryITunesFields {
-				old := *fresh
-				for j, from := range books {
-					if j != bestIdx {
-						TransferITunesMetadataFirstWin(fresh, from)
-					}
-				}
-				database.MarkTagChanges(&old, fresh, false)
-			}
 			return nil
 		})
 		if err != nil {

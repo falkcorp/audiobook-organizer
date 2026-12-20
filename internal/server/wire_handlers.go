@@ -11,12 +11,12 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	admindebug "github.com/falkcorp/audiobook-organizer/internal/server/handlers/admindebug"
 	aibackendshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/aibackends"
@@ -511,19 +511,6 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		},
 	).WithOthersUserDataAccess(s.othersUserDataAccess())
 
-	// iTunes handlers. Guard the service/importer wiring: s.itunesSvc is set
-	// from the service registry and may be nil (iTunes disabled / not
-	// configured). Boxing a typed-nil *Service into the interface would make
-	// the handler's `h.svc == nil` guard read false, so only assign when the
-	// concrete service is non-nil.
-	var itSvc handlers.ITunesService
-	var itImporter handlers.ITunesImporter
-	if s.itunesSvc != nil {
-		itSvc = s.itunesSvc
-		itImporter = s.itunesSvc.Importer
-	}
-	itunesH := handlers.NewITunesHandler(itSvc, itImporter, opReg, s.storeForWiring()).WithOpAccess(s.repairsOpAccess()).WithCoreRuns(s.coreRunRow)
-
 	// AI handlers. Guard each concrete dependency so a typed-nil pointer is not
 	// boxed into the handler's interface fields — that would defeat the
 	// `h.scanStore == nil` / `h.pipeline == nil` guards (which mirror the old
@@ -780,23 +767,23 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		if mergeSvc == nil {
 			mergeSvc = merge.NewService(s.storeForWiring())
 		}
-		reviewH.RegisterApplyHandler(itunesservice.ActionCombine,
+		reviewH.RegisterApplyHandler(regroup.ActionCombine,
 			maintenanceplugin.ApplyMultidisc(s.storeForWiring(), mergeSvc))
-		reviewH.RegisterApplyHandler(itunesservice.ActionVersionGroup,
+		reviewH.RegisterApplyHandler(regroup.ActionVersionGroup,
 			maintenanceplugin.ApplyVersionGroup(s.storeForWiring()))
 		// duplicate-of merges the folder's debris into a canonical book that lives
 		// OUTSIDE the folder. The survivor is named by the dedup track's candidate
 		// rows, so this handler needs the embedding store as well; with no embedding
 		// store the apply refuses (no nominations) rather than guessing a survivor.
 		if embStore := database.NewEmbeddingStoreFromStore(s.storeForWiring()); embStore != nil {
-			reviewH.RegisterApplyHandler(itunesservice.ActionDuplicateOf,
+			reviewH.RegisterApplyHandler(regroup.ActionDuplicateOf,
 				maintenanceplugin.ApplyDuplicateOf(s.storeForWiring(), mergeSvc, embStore))
 		}
 	}
 
 	// ── Register protected routes via per-domain methods ─────────────────────
 	s.wireLibraryRoutes(protected, cacheH, activityH, activityCompactH, splitBookH, filesystemH, importFolderH, organizeH, metaCacheH, readingH, playlistH, collectionH, userH, versionsH)
-	s.wireMediaRoutes(protected, itunesH, aiH, diagH, tracesH, toolsH, aiBackendsH)
+	s.wireMediaRoutes(protected, aiH, diagH, tracesH, toolsH, aiBackendsH)
 	s.wireEntitiesRoutes(protected, entitiesH)
 	s.wireOperationsRoutes(protected, opsV2H, operationsH, schedulerH)
 	s.wireSystemRoutes(protected, systemH)

@@ -23,7 +23,7 @@ var ErrFingerprintTooShort = errors.New("fingerprint: extracted fingerprint is t
 // the first 120 seconds of audio and stops. Every fingerprint stored before
 // 2026-09-12 was made with it (the app never passed -length), which the
 // timing run of that date confirmed: a 21 h m4b and an 8 h mp3 both gave 948
-// frames, about 120 s. FileWholeFingerprint passes it explicitly so the
+// frames, about 120 s. The default window is passed explicitly so the
 // argument vector states what the stored data actually covers.
 const DefaultAnalysisLengthSec = 120
 
@@ -48,27 +48,8 @@ type WholeFile struct {
 	AnalysisLengthSec int
 }
 
-// FileWholeFingerprint fingerprints the audio file at path with fpcalc's
-// default analysis window: the FIRST DefaultAnalysisLengthSec (120) seconds,
-// decoded from offset 0. It does not decode to EOF. The "whole file" in the
-// name distinguishes it from FileSegments' seek-to-offset mode, nothing more;
-// two copies of a book that differ only after minute two fingerprint
-// identically. Use FileFingerprintLength to choose another window.
-//
-// Returns ErrNotAvailable if fpcalc is not on PATH (this path intentionally
-// does not fall back to the ffmpeg chromaprint muxer; the muxer's output
-// alignment varies by ffmpeg version and the call sites that need these
-// fingerprints want a single canonical encoding).
-//
-// Returns ErrFingerprintTooShort if fpcalc produced fewer than
-// MinUsefulFingerprintFrames frames (e.g. <10s of audio, or a corrupt file
-// that decoded only its header).
-func FileWholeFingerprint(path string) (*WholeFile, error) {
-	return FileFingerprintLength(path, DefaultAnalysisLengthSec)
-}
-
 // WholeFileAvailable reports whether fpcalc can be found, i.e. whether
-// FileWholeFingerprint can produce a raw print at all. Available() also counts
+// FileFingerprintLength can produce a raw print at all. Available() also counts
 // the ffmpeg segment fallback, which cannot.
 func WholeFileAvailable() bool {
 	_, err := lookupFpcalc()
@@ -81,7 +62,7 @@ func fpcalcArgs(path string, lengthSec int) []string {
 	return []string{"-json", "-length", strconv.Itoa(lengthSec), path}
 }
 
-// FileFingerprintLength is FileWholeFingerprint with an explicit fpcalc
+// FileFingerprintLength runs fpcalc with an explicit
 // -length: lengthSec > 0 analyses the first lengthSec seconds, and
 // WholeFileAnalysisLength (0) decodes the entire file. Negative is an error.
 func FileFingerprintLength(path string, lengthSec int) (*WholeFile, error) {

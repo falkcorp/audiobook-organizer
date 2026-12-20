@@ -5,14 +5,12 @@ package maintenance
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -129,31 +127,4 @@ func TestT6G5WriteBookFileBatch_StampsEveryRowAndAbortsAfterN(t *testing.T) {
 	mu.Lock()
 	assert.Equal(t, t6g5LapseAfter, touches, "the run is stamped live once per written row")
 	mu.Unlock()
-}
-
-// t6g5ListErrStore is a user-state store whose user listing fails.
-type t6g5ListErrStore struct{ merge.UserStateRepairStore }
-
-func (t6g5ListErrStore) ListUsers() ([]database.User, error) {
-	return nil, errors.New("user listing down")
-}
-
-type t6g5ListErrDeps struct{ fakeDeps }
-
-func (d t6g5ListErrDeps) MergeUserStateStore() merge.UserStateRepairStore {
-	return t6g5ListErrStore{d.fakeDeps.MergeUserStateStore()}
-}
-
-// TestT6G5HeadWriter_NewUserStateProbeErrorIsANilInterface: a probe that cannot
-// list users returns the error AND a nil probe. Returning merge.NewUserStateProbe's
-// result directly would hand back a nil *UserStateProbe wrapped in a non-nil
-// interface, and the regroup apply's nil check would let it through to be
-// called.
-func TestT6G5HeadWriter_NewUserStateProbeErrorIsANilInterface(t *testing.T) {
-	s := newRepairPebble(t)
-	w := headT6g5Writer{p: New(t6g5ListErrDeps{fakeDeps{store: s, root: t.TempDir()}})}
-	probe, err := w.NewUserStateProbe()
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "list users")
-	assert.True(t, probe == nil, "the failed probe is a nil interface, not a nil pointer inside one")
 }

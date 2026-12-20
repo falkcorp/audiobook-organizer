@@ -236,8 +236,8 @@ type opsSeriesStore interface {
 	// (SERIES-MEMBERSHIP-RESIDUAL-LOOPS), so a per-series read inside its loops
 	// is now a compile error rather than a full "book:" scan per plan.
 	GetSeriesByName(name string, authorID *int) (*database.Series, error)
-	// GetSeriesByID: itunes.regroup's apply-time recheck reads one book's
-	// series name for the owner-manual-only rule.
+	// GetSeriesByID: the clone's owner-manual check reads one book's
+	// series name.
 	GetSeriesByID(id int) (*database.Series, error)
 }
 
@@ -407,22 +407,6 @@ type OpsStore interface {
 	opsHousekeeping
 }
 
-// ReconcileStore is what reconcile.RunITunesHeal requires. It is spelled out
-// here rather than imported because reconcile's own requirement is unexported;
-// Go assigns interface to interface on method-set superset, so naming it is
-// unnecessary. merge.Store is embedded BY NAME so this re-narrows on its own
-// when merge narrows further: the heal collapses duplicates through
-// merge.Service since 2026-10-05 (it used to be dedup.MergeBooks, whose
-// dedup.Store this embedded).
-type ReconcileStore interface {
-	merge.Store
-
-	GetBookByID(id string) (*database.Book, error)
-	GetBookFileByPID(itunesPID string) (*database.BookFile, error)
-	GetBookFileByPath(filePath string) (*database.BookFile, error)
-	GetBookFiles(bookID string) ([]database.BookFile, error)
-}
-
 // StoreProvider exposes the database handles the ops need. Store() used to hand
 // out all 398 methods; each op now gets an accessor returning exactly what it
 // uses.
@@ -456,15 +440,9 @@ type opsStoreProvider interface {
 }
 
 // forwardingStoreProvider serves the ops that forward their store into
-// another package (internal/reconcile, internal/itunes/service,
-// internal/merge, internal/versions), each typed by that package's own
+// another package (internal/merge or internal/versions), each typed by that package's own
 // requirement.
 type forwardingStoreProvider interface {
-	// ReconcileStore serves runITunesHeal, which forwards into internal/reconcile.
-	ReconcileStore() ReconcileStore
-	// PlaylistStore serves runITunesPlaylistImport, which forwards into
-	// internal/itunes/service.
-	PlaylistStore() database.UserPlaylistStore
 	// MergeUserStateStore serves repair-merged-user-state: finding and moving
 	// user state (ubs, upos, bookmarks) stranded under merged-away books. Every
 	// method it needs is on database.Store, so a plain `return s.store` is
@@ -628,10 +606,6 @@ type DedupVerdictReader interface {
 type BookTagReader interface {
 	GetBookTagsDetailed(bookID string) ([]database.BookTag, error)
 	GetBookUserTags(bookID string) ([]string, error)
-	// GetBookTagsByBookIDs is the bulk read itunes.regroup's snapshot uses
-	// for the owner-manual check over every live book (one call, not one
-	// per book).
-	GetBookTagsByBookIDs(bookIDs []string) (map[string][]string, error)
 }
 
 // VersionPrimaryStore is what version-group-primary-repair needs beyond

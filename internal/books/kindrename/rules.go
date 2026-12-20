@@ -158,7 +158,11 @@ func CoreKinds() map[string]tasks.Kind {
 // outright: they map by rule 5 although a registry still reports them
 // (05-tasks §5T.8.2 rule 5).
 func FlipRetired() []string {
-	return []string{"operations.backfill-legacy-status"}
+	return []string{
+		"operations.backfill-legacy-status",
+		"itunes.heal", "itunes.import", "itunes.playlist-import", "itunes.position-sync", "itunes.regroup",
+		"maintenance.backfill-itunes-positions", "maintenance.recompute-itunes-paths",
+	}
 }
 
 // ErrInvalidKind is wrapped by every refusal of rule 6: the ID or the param
@@ -239,6 +243,9 @@ func (t Target) ForRun(params json.RawMessage) (RunTarget, error) {
 			return RunTarget{}, fmt.Errorf("%w: a %s run without a readable fixer_id", ErrInvalidKind, repairsName(t.Marker))
 		}
 		k, err := tasks.ParseKind(RepairsKindPrefix + *p.FixerID)
+		if *p.FixerID == "stale-itunes-path" {
+			k, err = RetiredKind("repairs.stale-itunes-path")
+		}
 		if err != nil {
 			return RunTarget{}, fmt.Errorf("%w: fixer_id %q: %v", ErrInvalidKind, *p.FixerID, err)
 		}

@@ -109,8 +109,7 @@ type listsG5Host struct {
 	root string
 }
 
-func (h listsG5Host) RootDir() string         { return h.root }
-func (h listsG5Host) LibraryReadPath() string { return "" }
+func (h listsG5Host) RootDir() string { return h.root }
 func (listsG5Host) RunMetadataRefreshScan(context.Context, operations.ProgressReporter) error {
 	return nil
 }
@@ -121,7 +120,6 @@ func (listsG5Host) PlanLibraryClone(*database.Book, []database.BookFile) ([]stri
 func (listsG5Host) LibraryITunesPath(p string) string                      { return p }
 func (h listsG5Host) BookTagReader() maintenance.BookTagReader             { return h.s }
 func (h listsG5Host) VersionPrimaryStore() maintenance.VersionPrimaryStore { return h.s }
-func (h listsG5Host) PlaylistStore() database.UserPlaylistStore            { return h.s }
 func (listsG5Host) MergeBooks(string, []string, string) (int, error)       { return 0, nil }
 func (listsG5Host) CloneBookIntoLibrary(*database.Book, []organizer.CloneFile, string) (string, error) {
 	return "", nil
@@ -667,7 +665,7 @@ func TestF5_EveryBuiltKindStatesTheBooksManage(t *testing.T) {
 }
 
 // Every list bookTaskLists is meant to carry is in it. The schedule check cannot
-// see a dropped list whose kinds are unscheduled (all of deluge and itunes), so
+// see a dropped list whose kinds are unscheduled (all of deluge), so
 // each list is pinned by one kind it owns.
 func TestF5_EveryBuiltListIsCarried(t *testing.T) {
 	defs, err := bookTaskLists(listsFixture(t))
@@ -684,7 +682,6 @@ func TestF5_EveryBuiltListIsCarried(t *testing.T) {
 		"aux-store-compact": "books.maintenance.aux-store-compact",
 		"metafetch":         "books.metafetch.asin-backfill",
 		"deluge":            "books.deluge.centralize",
-		"itunes":            "books.itunes.position-sync",
 		"acoustid":          "books.acoustid.reset-all",
 		"scheduler":         "books.scheduler.metadata-upgrade",
 		"repairs":           "books.repairs.folder-books",

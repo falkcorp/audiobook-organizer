@@ -46,8 +46,8 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -88,7 +88,7 @@ type regroupPayload struct {
 	TrackNumbers []int `json:"trackNumbers,omitempty"`
 
 	// RecommendedAction is what the classifier thinks a human should DO about this
-	// hold — one of the itunesservice.Action* strings. It is what the approve handler
+	// hold — one of the regroup.Action* strings. It is what the approve handler
 	// DISPATCHES on (owner item 2), so it is the most load-bearing field here.
 	//
 	// 🔴 ADDITIVE, AND DELIBERATELY NOT BACKFILLED. Every hold already sitting in
@@ -106,7 +106,7 @@ type regroupPayload struct {
 	// RecommendationEvidence is the arithmetic behind the reason so a reviewer can
 	// check it instead of trusting it. A value struct, not a pointer: an old hold
 	// decodes it as the zero value, which reads honestly as "no evidence recorded".
-	RecommendationEvidence itunesservice.RecommendationEvidence `json:"recommendationEvidence"`
+	RecommendationEvidence regroup.RecommendationEvidence `json:"recommendationEvidence"`
 }
 
 // regroupShatteredAIHelp is the def's Description, which the native kind carries
@@ -241,7 +241,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 	// books/itunes/** tree; reported so an operator can see the queue shrank by
 	// policy rather than by a silent bug.
 	var skippedFrozen atomic.Int64
-	views := make([]itunesservice.ShatterBook, 0, len(ids))
+	views := make([]regroup.ShatterBook, 0, len(ids))
 	scanErr := env.Items(ctx, regroupShatteredAIParallelism(), len(ids), t6g6ItemsOptions{
 		Collect:       true,
 		ProgressTotal: len(ids),
@@ -270,7 +270,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 			}
 		}
 
-		v := itunesservice.ShatterBook{
+		v := regroup.ShatterBook{
 			BookID:      b.ID,
 			Title:       b.Title,
 			FileCount:   len(files),
@@ -320,7 +320,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 	}
 
 	env.Progress(len(ids), len(ids)+1, "Phase 2/2: classifying folders + writing review holds…")
-	groups, st := itunesservice.ClassifyShatteredFolders(views)
+	groups, st := regroup.ClassifyShatteredFolders(views)
 
 	// RECONCILE: account for EVERY book so the record count ties out vs the library
 	// (mirror fs_regroup_xml.go — no silent filtering). scan-skipped = books whose
@@ -467,7 +467,7 @@ const reconcileScanLimit = 100_000
 // bounded (intentional holds only), each delete is a cheap local Pebble write, and the
 // delete and UpsertReviewItem share one mutex, so a worker pool would only add
 // contention.
-func t6g6ReconcileStaleHoldsVia(ctx context.Context, store reviewHoldStore, logf func(slog.Level, string), groups []itunesservice.RegroupGroup, limit int) int {
+func t6g6ReconcileStaleHoldsVia(ctx context.Context, store reviewHoldStore, logf func(slog.Level, string), groups []regroup.RegroupGroup, limit int) int {
 	stale := t6g6StaleRegroupHoldsVia(store, logf, groups, limit)
 	purged := 0
 	for _, it := range stale {
@@ -496,7 +496,7 @@ const regroupPreviewSamples = 5
 // calls it to report what a live run would purge and reconcileStaleHolds deletes
 // exactly this list. Nil when limit > 0 (a canary run emits a subset) or when the
 // pending list cannot be read (logged through logf).
-func t6g6StaleRegroupHoldsVia(store reviewHoldLister, logf func(slog.Level, string), groups []itunesservice.RegroupGroup, limit int) []database.ReviewItem {
+func t6g6StaleRegroupHoldsVia(store reviewHoldLister, logf func(slog.Level, string), groups []regroup.RegroupGroup, limit int) []database.ReviewItem {
 	if limit > 0 {
 		return nil
 	}
@@ -559,10 +559,10 @@ func regroupDedupKey(kind, folderRef string) string {
 }
 
 // regroupSummary renders the one-line human label for a hold.
-func regroupSummary(g itunesservice.RegroupGroup) string {
+func regroupSummary(g regroup.RegroupGroup) string {
 	n := len(g.Members)
 	switch g.Kind {
-	case itunesservice.KindMultidisc:
+	case regroup.KindMultidisc:
 		// Distinguish a genuine multi-DISC source from same-disc CHAPTERS — the owner's
 		// original confusion. Both flatten to one continuous track list (discs don't
 		// exist), so the count is always tracks (= files), never discs; the Structure
@@ -571,9 +571,9 @@ func regroupSummary(g itunesservice.RegroupGroup) string {
 			return fmt.Sprintf("Multi-disc source: %d tracks → 1 book (flattened) — %s", n, g.FolderRef)
 		}
 		return fmt.Sprintf("Chapters: %d tracks → 1 book — %s", n, g.FolderRef)
-	case itunesservice.KindVersionGroup:
+	case regroup.KindVersionGroup:
 		return fmt.Sprintf("Version group (Abridged + Unabridged): %d files — %s", n, g.FolderRef)
-	case itunesservice.KindAnthology:
+	case regroup.KindAnthology:
 		// An anthology is ONE book (owner decision 2026-07-26) — approving combines its
 		// files into a single audiobook. DistinctWorks is the story/chapter count within
 		// that one book, shown for context.
@@ -588,7 +588,7 @@ func regroupSummary(g itunesservice.RegroupGroup) string {
 }
 
 // buildRegroupPayload serializes a group into the review-hold JSON payload.
-func buildRegroupPayload(g itunesservice.RegroupGroup) (string, error) {
+func buildRegroupPayload(g regroup.RegroupGroup) (string, error) {
 	files := make([]string, 0, len(g.Members))
 	ids := make([]string, 0, len(g.Members))
 	discs := make([]int, 0, len(g.Members))
@@ -607,7 +607,7 @@ func buildRegroupPayload(g itunesservice.RegroupGroup) (string, error) {
 	// both collapse into one ordered multi-file book (an anthology is a single book,
 	// owner decision 2026-07-26), so both carry the classifier's chapter order.
 	// Version-group and ambiguous leave them nil (all-zero noise the apply path skips).
-	if g.Kind != itunesservice.KindMultidisc && g.Kind != itunesservice.KindAnthology {
+	if g.Kind != regroup.KindMultidisc && g.Kind != regroup.KindAnthology {
 		discs, tracks = nil, nil
 	}
 	data, err := json.Marshal(regroupPayload{

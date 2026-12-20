@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -41,8 +40,7 @@ type g5TestHost struct {
 	cache database.MetadataCacheStore
 }
 
-func (h *g5TestHost) RootDir() string         { return h.root }
-func (h *g5TestHost) LibraryReadPath() string { return h.root + "/iTunes Library.xml" }
+func (h *g5TestHost) RootDir() string { return h.root }
 func (h *g5TestHost) RunMetadataRefreshScan(context.Context, operations.ProgressReporter) error {
 	h.scans.Add(1)
 	return nil
@@ -51,10 +49,9 @@ func (h *g5TestHost) OperationQueueStore() OpQueueReader { return h.s }
 func (h *g5TestHost) PlanLibraryClone(*database.Book, []database.BookFile) ([]string, error) {
 	return nil, nil
 }
-func (h *g5TestHost) LibraryITunesPath(p string) string         { return p }
-func (h *g5TestHost) BookTagReader() BookTagReader              { return h.s }
-func (h *g5TestHost) VersionPrimaryStore() VersionPrimaryStore  { return h.s }
-func (h *g5TestHost) PlaylistStore() database.UserPlaylistStore { return h.s }
+func (h *g5TestHost) LibraryITunesPath(p string) string        { return p }
+func (h *g5TestHost) BookTagReader() BookTagReader             { return h.s }
+func (h *g5TestHost) VersionPrimaryStore() VersionPrimaryStore { return h.s }
 func (h *g5TestHost) MergeBooks(string, []string, string) (int, error) {
 	h.merges.Add(1)
 	return 1, nil
@@ -100,15 +97,8 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 	return map[string]func(w t6g5Writer) error{
 		"CarryStateBeforeHardDelete": func(w t6g5Writer) error { return w.CarryStateBeforeHardDelete(bookID, "doomed") },
 		"CarryStateBetweenLiveBooks": func(w t6g5Writer) error { return w.CarryStateBetweenLiveBooks(bookID, "from") },
-		"CarryStateThenHardDelete": func(w t6g5Writer) error {
-			return w.CarryStateThenHardDelete(bookID, "doomed", func() error { return nil }, func() error { return nil })
-		},
 		"CloneBookIntoLibrary": func(w t6g5Writer) error {
 			_, err := w.CloneBookIntoLibrary(&database.Book{ID: bookID}, nil, "op")
-			return err
-		},
-		"CreateBook": func(w t6g5Writer) error {
-			_, err := w.CreateBook(&database.Book{Title: "Year One", FilePath: "/lib/Year One/part1.m4b"})
 			return err
 		},
 		"CreateNarrator": func(w t6g5Writer) error {
@@ -125,10 +115,6 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 		"HardDeleteWithoutUserState": func(w t6g5Writer) error {
 			return w.HardDeleteWithoutUserState(bookID, func() error { return nil })
 		},
-		"ImportSmartPlaylists": func(w t6g5Writer) error {
-			_ = w.ImportSmartPlaylists((*itunes.ITLLibrary)(nil), "owner")
-			return nil
-		},
 		"InvalidateAuthorsCache": func(w t6g5Writer) error { w.InvalidateAuthorsCache(); return nil },
 		"MergeBooks": func(w t6g5Writer) error {
 			_, err := w.MergeBooks("op", []string{bookID}, bookID)
@@ -143,15 +129,6 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 			return err
 		},
 		"MoveBookFilesToBookBulk": func(w t6g5Writer) error { return w.MoveBookFilesToBookBulk(nil, bookID) },
-		"MoveBookFilesToBook":     func(w t6g5Writer) error { return w.MoveBookFilesToBook(nil, bookID, bookID) },
-		"NewUserStateProbe": func(w t6g5Writer) error {
-			_, err := w.NewUserStateProbe()
-			return err
-		},
-		"ReassignExternalID": func(w t6g5Writer) error { return w.ReassignExternalID("src", "ext", bookID) },
-		"RecomputeBookAggregates": func(w t6g5Writer) error {
-			return w.RecomputeBookAggregates(bookID)
-		},
 		"RecordOperationChange": func(w t6g5Writer) error {
 			return w.RecordOperationChange(&database.OperationChange{OperationID: "op", BookID: bookID, ChangeType: "metadata_update"})
 		},
@@ -171,16 +148,12 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 			_, err := w.UpdateBookFiles(ctx, nil, nil)
 			return err
 		},
-		"UpdateBook": func(w t6g5Writer) error {
-			_, err := w.UpdateBook(bookID, &database.Book{Title: "The Long Halloween"})
-			return err
-		},
 	}
 }
 
 // g5EmptyRow are the methods the shared table gives no row: they stay outside the
 // fence (a ReadOnly kind uses them) and write nothing themselves.
-var g5EmptyRow = []string{"HardDeleteWithoutUserState", "InvalidateAuthorsCache", "NewUserStateProbe"}
+var g5EmptyRow = []string{"HardDeleteWithoutUserState", "InvalidateAuthorsCache"}
 
 func g5Deps(t *testing.T, s *database.PebbleStore, h *g5TestHost) t6g5Deps {
 	t.Helper()
@@ -246,9 +219,7 @@ func TestBooksT6G5Writer_RefusalDoesNothing(t *testing.T) {
 				before := t6g5Snapshot(t, s)
 				w := g5Deps(t, s, h).NewWriter(&booksGateRecorder{refuse: refusal})
 				err := g5Calls(id)[method](w)
-				if method != "ImportSmartPlaylists" { // no error channel: see the method
-					require.ErrorIs(t, err, refusal)
-				}
+				require.ErrorIs(t, err, refusal)
 				require.Equal(t, before, t6g5Snapshot(t, s), "the store changed after a refusal")
 				require.Zero(t, h.merges.Load()+h.clones.Load(), "a host service ran after a refusal")
 			})
@@ -262,7 +233,7 @@ func TestBooksT6G5Writer_NoWriterRefusesEveryGatedWrite(t *testing.T) {
 	s, h, id := g5Fixture(t)
 	w := g5Deps(t, s, h).NewWriter(nil)
 	for method, call := range g5Calls(id) {
-		if slices.Contains(g5EmptyRow, method) || method == "ImportSmartPlaylists" {
+		if slices.Contains(g5EmptyRow, method) {
 			continue
 		}
 		require.ErrorIs(t, call(w), tasks.ErrOutsideEffects, method)
@@ -317,7 +288,6 @@ func TestBooksT6G5Store_HostAccessorsAndNilStores(t *testing.T) {
 	st := g5Deps(t, s, h).Store
 
 	require.Equal(t, h.root, st.RootDir())
-	require.Equal(t, h.root+"/iTunes Library.xml", st.LibraryReadPath(), "the host's setting, not a config snapshot of the builder's")
 	require.NoError(t, st.RunMetadataRefreshScan(context.Background(), nil))
 	require.EqualValues(t, 1, h.scans.Load())
 	require.Equal(t, "/x", st.LibraryITunesPath("/x"))
@@ -335,13 +305,8 @@ func TestBooksT6G5Store_HostAccessorsAndNilStores(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, id, rows[0].BookID)
-	_, err = st.GetBookFilesIncludingRetired(id)
-	require.NoError(t, err)
 	_, err = st.GetAllBookFilesCoreIncludingRetired()
 	require.NoError(t, err)
-	n, err := st.CountSmartPlaylists()
-	require.NoError(t, err)
-	require.Zero(t, n)
 
 	keys, err := st.ListMetadataCacheKeys()
 	require.NoError(t, err)

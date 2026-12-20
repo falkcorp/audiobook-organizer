@@ -667,7 +667,6 @@ type t7WriterAI interface {
 
 // t7WriterIntegrations is the writes of the iTunes and OpenLibrary definitions.
 type t7WriterIntegrations interface {
-	itunesImportWriter
 	olDownloadWriter
 	olImportWriter
 }
@@ -967,7 +966,6 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 	return []tasks.Definition{
 		s.librarySizeRefreshNative(deps, sched),
 		s.batchApplyRefusalsResetNative(deps, sched),
-		s.itunesImportNative(deps, sched),
 		s.olDownloadNative(deps, sched),
 		s.olImportNative(deps, sched),
 		s.aiAuthorScanNative(deps, sched),

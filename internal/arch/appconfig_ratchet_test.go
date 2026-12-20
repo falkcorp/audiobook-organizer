@@ -55,8 +55,6 @@ var appConfigRatchet = map[string]int{
 	"internal/dedup":                      10,
 	"internal/deluge":                     3,
 	"internal/importer":                   3,
-	"internal/itunes":                     3,
-	"internal/itunes/service":             1,
 	"internal/maintenance/jobs":           11,
 	"internal/merge":                      4,
 	"internal/metabatch":                  2,

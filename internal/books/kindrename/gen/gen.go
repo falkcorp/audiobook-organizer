@@ -235,7 +235,7 @@ func Build(in Inputs) (Tables, error) {
 		case registered[id]:
 			t, err = canonical(id)
 		case in.Aliases[id] != "":
-			if t, err = canonical(in.Aliases[id]); err == nil {
+			if t, err = canonical(in.Aliases[id]); err == nil && t.Rule != kindrename.RuleRetired {
 				t.Rule = kindrename.RuleAlias
 			}
 		case tomb[id]:

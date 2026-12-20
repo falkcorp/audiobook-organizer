@@ -182,9 +182,6 @@ packages:
       VersionsStore:
       OperationsRegistry:
       OperationsEventHub:
-      ITunesService:
-      ITunesImporter:
-      ITunesStore:
       AIScanStore:
       AIPipeline:
       AudiobookUpdater:

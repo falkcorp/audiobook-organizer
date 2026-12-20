@@ -39,7 +39,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		p.seriesDenumberDef(),
 		p.seriesPhantomRepairDef(),
 		p.integrityCheckDef(),
-		p.itunesPlaylistImportDef(),
 
 		// --- database ---
 		p.dbOptimizeDef(),
@@ -205,7 +204,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		// stored boundary and records a verdict. It writes no chapter (step C2 of the
 		// chapters plan; C3 acts on a verdict).
 		p.chaptersVerifyDef(),
-		p.itunesHealDef(),
 		p.introTranscribeDef(),
 		p.fileIntroTranscribeDef(),
 		p.reparseFileIntrosDef(),
@@ -227,9 +225,6 @@ func (p *Plugin) Register(r sdk.Registry) error {
 
 		// --- booksig/description recovery audit (STOR-1/STOR-2, read-only dry-run) ---
 		p.bookSigRecoveryAuditDef(),
-
-		// --- iTunes re-group heal (CONS-FRAG) ---
-		p.itunesRegroupDef(),
 
 		// --- filesystem shattered-book heal (tag-anchored) ---
 		p.fsRegroupXMLDef(),

@@ -11,35 +11,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // The three ops below gained a write capability and a Preview declaration
 // (05-PR9). Each test runs the registered def's Resolve for both modes and
 // feeds the result to the op.
-
-// itunes.playlist-import: the params Resolve writes for each mode decode into
-// the type Run decodes, and opmode reads the mode from them the way Run does.
-// A behavioural write count needs a parsed iTunes library with smart criteria,
-// which no fixture here provides; the write itself (CreateUserPlaylist) sits
-// behind PlaylistImportOptions.DryRun, which Run sets from this same value.
-func TestPreviewBehaviour_ITunesPlaylistImport(t *testing.T) {
-	def := (&Plugin{}).itunesPlaylistImportDef()
-	require.Contains(t, def.Capabilities, sdk.CapLibraryWrite)
-	for _, tc := range []struct {
-		mode   string
-		wantDR bool
-	}{{"preview", true}, {"live", false}} {
-		params, err := def.Preview.Resolve(json.RawMessage(`{}`), tc.mode)
-		require.NoError(t, err, tc.mode)
-		var decoded itunesPlaylistImportParams
-		require.NoError(t, json.Unmarshal(params, &decoded), tc.mode)
-		got, err := opmode.ResolveDryRun("itunes.playlist-import", decoded.DryRunSnake, decoded.DryRun)
-		require.NoError(t, err, tc.mode)
-		require.Equal(t, tc.wantDR, got, "%s resolved to %s", tc.mode, params)
-	}
-}
 
 // maintenance.cover-text-read: no model call and no cover_text key for a
 // preview; model calls and stored records for a live run.

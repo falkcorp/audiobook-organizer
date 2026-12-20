@@ -1175,15 +1175,6 @@ func (s *Server) stopSteps(ctx context.Context) (abandoned []string) {
 		}
 	}
 
-	// Shut down the iTunes service (no-op in PR 1 since NewDisabled is
-	// always used; PR 2 onward may have live sub-components to flush).
-	if s.itunesSvc != nil {
-		if err := s.itunesSvc.Shutdown(budgeted(ctx, 30*time.Second, 4*time.Second)); err != nil {
-			slog.Warn("itunes service shutdown", "err", err)
-			abandoned = append(abandoned, "iTunes service ("+err.Error()+")")
-		}
-	}
-
 	// Detach from the store and from credit resolution only now that every
 	// writer this server owns has stopped (ops drained or timed out, background
 	// work and the file I/O pool waited for). Both are
@@ -2528,7 +2519,7 @@ type opStatusLookup interface {
 // operator's FORCE variants, so each takes a param for the boot behaviour:
 //
 //   - external-id-backfill {"if_needed": true}: the sentinel-gated pass
-//     (itunes.BackfillExternalIDsOnce); without it the op rescans in full.
+//     (externalids.BackfillExternalIDsOnce); without it the op rescans in full.
 //   - movement-atom-cleanup, malformed-m4b-remux: no params; the op calls the
 //     same once-gated function the goroutine did.
 //   - malformed-m4b-transcode {"quarantine_after": true}: the transcode, then
@@ -2776,16 +2767,6 @@ func legacyAPIRedirect(method, path string) (string, bool) {
 	return "", false
 }
 
-func (s *Server) itunesSvcGuard(fn gin.HandlerFunc) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if s.itunesSvc == nil || !s.itunesSvc.Enabled() {
-			httputil.RespondWithServiceUnavailable(c, "iTunes service is disabled")
-			return
-		}
-		fn(c)
-	}
-}
-
 // setupRoutes registers every route on s.router. It returns the error of the
 // one registration that can refuse the boot, the Audiobookshelf surface
 // (wireABSRoutes), and stops at it: NewServer then fails with it and releases
@@ -2995,39 +2976,6 @@ func (s *Server) setupRoutes() error {
 			// replacement. The stub is removed after one release; auth and the
 			// permission guard run first.
 			protected.POST("/import/collision-preview", s.perm(auth.PermLibraryView), gone(""))
-
-			// iTunes import routes
-			itunesGroup := protected.Group("/itunes")
-			{
-				// iTunes is an import-only source (owner decision 2026-10-07).
-				// Every route that wrote the iTunes library -- rebuild,
-				// rebuild-full, export-partial, relocate, adopt-base,
-				// cleanup-merged, write-back[/all/preview], writeback/status,
-				// writeback/held/release, writeback/requeue[-remove],
-				// library/upload, library/restore, library/backups -- was
-				// removed with the write-back subsystem. removed_itunes_routes_test.go
-				// pins that they stay gone.
-				//
-				// NOTE: the core iTunes routes (validate, test-mapping, import,
-				// library-stats, books, import-status[/bulk], library-status,
-				// sync) are handlers.ITunesHandler routes registered in
-				// wireHandlers (wire_handlers.go). The survivors below stay here
-				// because they still call *Server methods directly.
-				//
-				// PID-integrity: read-only census of duplicate book_file iTunes PIDs
-				// (a PID must identify exactly one row).
-				itunesGroup.GET("/pid-integrity", s.perm(auth.PermLibraryEditMetadata), s.pidIntegrityHandler)
-				// POST /pid-repair (clear duplicate PIDs on database rows) had no caller
-				// in the repo (01-P81k). It answers 410 Gone for one release (owner
-				// decision D9) and is then removed. It keeps its s.perm guard, so an
-				// unauthenticated caller still gets 401 and only an allowed caller
-				// learns it is gone. The read-only plan preview survives as
-				// `pid-census --repair`.
-				itunesGroup.POST("/pid-repair", s.perm(auth.PermLibraryEditMetadata), gone(""))
-
-				// ITL download (6.4): a read of the library file.
-				itunesGroup.GET("/library/download", s.perm(auth.PermIntegrationsManage), s.itunesSvcGuard(func(c *gin.Context) { s.itunesSvc.Transfer.HandleDownload(c) }))
-			}
 
 			// Cover art
 			protected.GET("/covers/proxy", s.perm(auth.PermLibraryView), s.handleCoverProxy)

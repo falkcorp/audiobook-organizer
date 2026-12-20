@@ -40,10 +40,10 @@ func startOnCore(client func() tasks.Client) registry.StartForward {
 		if err != nil {
 			return "", fmt.Errorf("books: start %s on core: %w", defID, err)
 		}
-		if tg.Rule == kindrename.RuleRetired {
+		rt, err := tg.ForRun(params)
+		if strings.HasPrefix(string(rt.Kind), kindrename.RetiredKindPrefix) {
 			return "", fmt.Errorf("%w: %s", errRetiredDef, defID)
 		}
-		rt, err := tg.ForRun(params)
 		if err != nil {
 			return "", fmt.Errorf("books: start %s on core: %w", defID, err)
 		}

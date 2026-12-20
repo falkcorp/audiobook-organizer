@@ -187,7 +187,6 @@ func Table() map[string][]ops.Resource {
 		"CarryStateBetweenLiveBooks": Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
 		"CarryStateThenHardDelete":   Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
 		"HardDeleteWithoutUserState": {},
-		"NewUserStateProbe":          {},
 		// --- narrators, authors, credits --------------------------------------
 		"CreateNarrator":   {ops.ResBooks},
 		"DeleteNarrator":   {ops.ResBooks},
@@ -249,7 +248,6 @@ func Table() map[string][]ops.Resource {
 		// --- files on disk -------------------------------------------------------
 		"Reflink":                  {ops.ResFiles},
 		"RemoveClonePath":          {ops.ResFiles},
-		"HealTrack":                {ops.ResFiles},
 		"CleanupOrphanedTempFiles": {ops.ResActivity, ops.ResFiles},
 		"CleanupStaleTempFiles":    {ops.ResFiles},
 		"RemoveOldBackupFiles":     {ops.ResFiles},
@@ -259,7 +257,6 @@ func Table() map[string][]ops.Resource {
 		// another: the primary rows and both reverse-key families.
 		"ReassignExternalIDs":      {ops.ResExternalIDs},
 		"BackfillExternalIDs":      {ops.ResExternalIDs, ops.ResSettings},
-		"ImportSmartPlaylists":     {ops.ResUserState},
 		"SetUserPreferenceForUser": {ops.ResUserState},
 		"SetRaw/user_state":        {ops.ResUserState},
 		"DeleteRaw":                {ops.ResUserState},
@@ -309,16 +306,12 @@ func Table() map[string][]ops.Resource {
 		"DedupTriageApply":         {ops.ResEmbeddings},
 		"AIJournalPruner":          {ops.ResAIJournal},
 		"OpenWhisperJournal":       {ops.ResAIJournal},
-		// HealWhisperJournal hands the heal the journal shared with the intro
-		// transcribe kinds; the heal's transcription writes aijournal: keys
-		// through it.
-		"HealWhisperJournal":      {ops.ResAIJournal},
-		"RebuildIdentIndex":       {ops.ResIndexes},
-		"AppendFileEvent":         {ops.ResFileProvenance},
-		"SetFileProvExportCursor": {ops.ResFileProvenance},
-		"SetRaw/authority_lists":  {ops.ResAuthorityLists},
-		"DeleteRawBatch":          {ops.ResAuthorityLists},
-		"SetRaw/cover_text":       {ops.ResCoverText},
+		"RebuildIdentIndex":        {ops.ResIndexes},
+		"AppendFileEvent":          {ops.ResFileProvenance},
+		"SetFileProvExportCursor":  {ops.ResFileProvenance},
+		"SetRaw/authority_lists":   {ops.ResAuthorityLists},
+		"DeleteRawBatch":           {ops.ResAuthorityLists},
+		"SetRaw/cover_text":        {ops.ResCoverText},
 		// The merge package's raw keys are three families on one SetRaw/DeleteRaw
 		// interface, so a caller names the family: the combine journal and its
 		// undo-applied record (merge:combine-journal:, merge:combine-undo-applied:)
@@ -373,9 +366,6 @@ func Table() map[string][]ops.Resource {
 // chain is several base rows. Each is built from the base rows it reaches, so
 // the chain is stated once and a widened base row widens the composite.
 func addComposites(rows map[string][]ops.Resource) {
-	// F5-11's heal collapses duplicates through merge.Service.MergeBooksWithOptions:
-	// the same chain as MergeBooks.
-	rows["CollapseHealDuplicates"] = Union(rows["MergeBooks"])
 	// The purge (audiobooks.PurgeSoftDeletedUnattended): the carry
 	// (merge.CarryStateThenHardDelete(Locked)) and then store DeleteBook per book,
 	// plus what the purge itself writes: the books row it retires, the external ids

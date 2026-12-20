@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -32,12 +32,12 @@ func TestApprove_FailedFirstRun_ThatMayHaveWritten_IsHeldAndRetryable(t *testing
 	for _, from := range []string{database.ReviewStatusPending, database.ReviewStatusApproved} {
 		t.Run(from, func(t *testing.T) {
 			s := newTestStore(t)
-			a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+			a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 			applyOn := from == database.ReviewStatusPending
 			h := reviewhandler.New(s, func() bool { return applyOn }, nil)
 			var calls atomic.Int32
 			failFirst := true
-			h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
+			h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
 				calls.Add(1)
 				if failFirst {
 					failFirst = false
@@ -58,7 +58,7 @@ func TestApprove_FailedFirstRun_ThatMayHaveWritten_IsHeldAndRetryable(t *testing
 			}
 			got, _ := s.GetReviewItem(a.ID)
 			if got.Status != database.ReviewStatusApplying || got.ApplyClaimToken != "" || got.ApplyClaimInstance != "" ||
-				got.ApplyClaimAction != itunesservice.ActionCombine || got.ApplyClaimedFrom != from {
+				got.ApplyClaimAction != regroup.ActionCombine || got.ApplyClaimedFrom != from {
 				t.Fatalf("after a held first run = %+v, want applying, claim blanked, action and claimed-from kept", got)
 			}
 			if n, _ := s.CountReviewItems(database.ReviewStatusApplying); n != 1 {
@@ -79,7 +79,7 @@ func TestApprove_FailedFirstRun_ThatMayHaveWritten_IsHeldAndRetryable(t *testing
 			if calls.Load() != 2 {
 				t.Fatalf("apply ran %d times, want the failed run and the retry", calls.Load())
 			}
-			if got, _ := s.GetReviewItem(a.ID); got.Status != database.ReviewStatusApplied || got.ChosenAction != itunesservice.ActionCombine {
+			if got, _ := s.GetReviewItem(a.ID); got.Status != database.ReviewStatusApplied || got.ChosenAction != regroup.ActionCombine {
 				t.Fatalf("after the retry = %+v, want applied as combine", got)
 			}
 		})
@@ -90,10 +90,10 @@ func TestApprove_FailedFirstRun_ThatMayHaveWritten_IsHeldAndRetryable(t *testing
 // retry says about what it wrote, and abandon-apply is the way out.
 func TestApprove_HeldFirstRun_FailedRetryStaysHeld_ThenAbandon(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
 		if calls.Add(1) == 1 {
 			return errors.New("first run: partial merge")
 		}
@@ -112,7 +112,7 @@ func TestApprove_HeldFirstRun_FailedRetryStaysHeld_ThenAbandon(t *testing.T) {
 		t.Fatalf("abandon: code %d body %s", code, body)
 	}
 	got, _ := s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != itunesservice.ActionCombine {
+	if got.Status != database.ReviewStatusNeedsAttention || got.ApplyAbandonedAction != regroup.ActionCombine {
 		t.Fatalf("after abandon = %+v, want needs_attention noting the abandoned combine", got)
 	}
 }
@@ -123,10 +123,10 @@ func TestApprove_FailedFirstRun_NothingWritten_IsReleasedToItsPriorStatus(t *tes
 	for _, from := range []string{database.ReviewStatusPending, database.ReviewStatusApproved} {
 		t.Run(from, func(t *testing.T) {
 			s := newTestStore(t)
-			a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+			a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 			applyOn := from == database.ReviewStatusPending
 			h := reviewhandler.New(s, func() bool { return applyOn }, nil)
-			h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
+			h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
 				return database.NothingWritten(errors.New("dedup track names no survivor"))
 			})
 			if from == database.ReviewStatusApproved {
@@ -156,9 +156,9 @@ func TestApprove_ITunesRefusal_ReleasedWhenMarkedHeldWhenNot(t *testing.T) {
 	refusal := fmt.Errorf("combine: %w", &merge.ITunesProtectedError{BookID: "B1", Path: "/srv/media/Audiobooks/x.m4b"})
 	t.Run("marked", func(t *testing.T) {
 		s := newTestStore(t)
-		a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+		a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 		h := reviewhandler.New(s, func() bool { return true }, nil)
-		h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error {
+		h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error {
 			return database.NothingWritten(refusal)
 		})
 		code, body := approveReq(t, h, a.ID, nil)
@@ -169,9 +169,9 @@ func TestApprove_ITunesRefusal_ReleasedWhenMarkedHeldWhenNot(t *testing.T) {
 	})
 	t.Run("unmarked", func(t *testing.T) {
 		s := newTestStore(t)
-		a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+		a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 		h := reviewhandler.New(s, func() bool { return true }, nil)
-		h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { return refusal })
+		h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { return refusal })
 		code, body := approveReq(t, h, a.ID, nil)
 		want409(t, "unmarked iTunes refusal", code, body, "REVIEW_APPLY_PARTIAL")
 		if got, _ := s.GetReviewItem(a.ID); got.Status != database.ReviewStatusApplying || got.ApplyClaimToken != "" {
@@ -185,12 +185,12 @@ func TestApprove_ITunesRefusal_ReleasedWhenMarkedHeldWhenNot(t *testing.T) {
 // rest, and reports a clean failure as failed, retryable, as before.
 func TestBulkApprove_HeldFirstRun_IsSkippedWithItsCode(t *testing.T) {
 	s := newTestStore(t)
-	ok := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	partial := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
-	clean := seedAction(t, s, "regroup.multidisc", "m3", itunesservice.ActionCombine)
-	last := seedAction(t, s, "regroup.multidisc", "m4", itunesservice.ActionCombine)
+	ok := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	partial := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
+	clean := seedAction(t, s, "regroup.multidisc", "m3", regroup.ActionCombine)
+	last := seedAction(t, s, "regroup.multidisc", "m4", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, it database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, it database.ReviewItem) error {
 		switch it.ID {
 		case partial.ID:
 			return errors.New("partial merge")
@@ -211,7 +211,7 @@ func TestBulkApprove_HeldFirstRun_IsSkippedWithItsCode(t *testing.T) {
 		t.Fatalf("skipped = %v, want only the held item", data["skipped"])
 	}
 	sk := skipped[0].(map[string]any)
-	if sk["id"] != partial.ID || sk["code"] != "REVIEW_APPLY_PARTIAL" || sk["action"] != itunesservice.ActionCombine ||
+	if sk["id"] != partial.ID || sk["code"] != "REVIEW_APPLY_PARTIAL" || sk["action"] != regroup.ActionCombine ||
 		!strings.Contains(fmt.Sprint(sk["reason"]), "partial merge") {
 		t.Fatalf("skipped[0] = %v, want %s coded REVIEW_APPLY_PARTIAL with the cause", sk, partial.ID)
 	}
@@ -261,9 +261,9 @@ func TestApprove_ClaimEndFailure_NamesTheFailedStep(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newTestStore(t)
-			a := seedAction(t, s, "regroup.multidisc", "m-"+tc.name, itunesservice.ActionCombine)
+			a := seedAction(t, s, "regroup.multidisc", "m-"+tc.name, regroup.ActionCombine)
 			h := reviewhandler.New(claimEndFailStore{s}, func() bool { return true }, nil)
-			h.RegisterApplyHandler(itunesservice.ActionCombine, func(context.Context, database.ReviewItem) error { return tc.applyErr })
+			h.RegisterApplyHandler(regroup.ActionCombine, func(context.Context, database.ReviewItem) error { return tc.applyErr })
 
 			// The single-item route hides the reason behind a generic 500; bulk
 			// reports it per item.

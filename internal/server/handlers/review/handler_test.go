@@ -21,7 +21,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -193,7 +193,7 @@ func TestListReviewItems_SearchParam(t *testing.T) {
 
 func TestApproveReviewItem_NoHandler_MarksApproved(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil) // no apply handlers registered (A1 state)
 
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve", nil,
@@ -214,11 +214,11 @@ func TestApproveReviewItem_NoHandler_MarksApproved(t *testing.T) {
 
 func TestApproveReviewItem_WithHandler_MarksApplied(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 
 	var applied bool
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
 		applied = true
 		if item.ID != it.ID {
 			t.Errorf("apply handler got wrong item: %s", item.ID)
@@ -242,9 +242,9 @@ func TestApproveReviewItem_WithHandler_MarksApplied(t *testing.T) {
 
 func TestApproveReviewItem_HandlerError_StaysPending(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		return database.NothingWritten(context.DeadlineExceeded) // an apply failure before any write
 	})
 
@@ -268,10 +268,10 @@ func TestApproveReviewItem_HandlerError_StaysPending(t *testing.T) {
 // (nothing merges), and stay visible/reviewable.
 func TestApproveReviewItem_ApplyGateOff_ApprovesNotApplies(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	applied := false
 	h := reviewhandler.New(s, func() bool { return false }, nil) // switch OFF
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		applied = true
 		return nil
 	})
@@ -294,10 +294,10 @@ func TestApproveReviewItem_ApplyGateOff_ApprovesNotApplies(t *testing.T) {
 // approve execute the registered handler and mark the item "applied".
 func TestApproveReviewItem_ApplyGateOn_Applies(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	applied := false
 	h := reviewhandler.New(s, func() bool { return true }, nil) // switch ON
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		applied = true
 		return nil
 	})
@@ -369,8 +369,8 @@ func TestBulkReviewAction_RejectByKind(t *testing.T) {
 
 func TestBulkReviewAction_ByIDs(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	b := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	b := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 
 	w := doReq(t, h.BulkReviewAction, http.MethodPost, "/review/bulk",

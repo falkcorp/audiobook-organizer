@@ -59,7 +59,7 @@ func (s *Server) wireOperationsRoutes(
 	// Operations domain (migrated from server_lifecycle.go). Paths + permission
 	// guards copied verbatim. These share the /operations path prefix with the
 	// operations_v2 routes above (timeline/events/v2/op-defs) and the survivors
-	// that stay in server_lifecycle.go (active/recent/reconcile/itunes-path-*/
+	// that stay in server_lifecycle.go (active/recent/reconcile/
 	// cleanup-version-groups/results/file-ops) — all distinct method+path pairs,
 	// all using the identical `:id` param name, so Gin registers them cleanly.
 	// RETIRED 2026-08-16: GET /operations, /operations/:id/status,

@@ -48,17 +48,6 @@ func BookFilesIncludingRetired(s any, bookID string) ([]BookFile, error) {
 	return r.GetBookFilesIncludingRetired(bookID)
 }
 
-// BookFileByPIDIncludingRetired is GetBookFileByPID that also answers a PID
-// held only by a retired row, with the same capability resolution and the same
-// fail-closed answer as AllBookFilesCoreIncludingRetired.
-func BookFileByPIDIncludingRetired(s any, itunesPID string) (*BookFile, error) {
-	r, ok := AsCapability[RetiredBookFileReader](s)
-	if !ok {
-		return nil, fmt.Errorf("book_file by PID %s: %w", itunesPID, ErrRetiredReaderUnavailable)
-	}
-	return r.GetBookFileByPIDIncludingRetired(itunesPID)
-}
-
 // BookFilesHoldingHash is BookFilesWithHash for callers that hold a store as
 // any (the scanner's package store, narrowed to its own interface): every row,
 // live and retired, whose FileHash or OriginalFileHash is hash. It resolves the

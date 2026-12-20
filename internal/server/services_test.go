@@ -111,7 +111,6 @@ var headOrderWithDatabase = []string{
 	"metadatascorer",
 	"metadatastate",
 	"metafetch",
-	"itunes",
 	"metafetchplugin",
 	"metricsstore",
 	"organize",
@@ -154,7 +153,6 @@ var headOrderWithoutDatabase = []string{
 	"metadatascorer",
 	"metadatastate",
 	"metafetch",
-	"itunes",
 	"metafetchplugin",
 	"metricsstore",
 	"organize",
@@ -181,8 +179,8 @@ func TestServices_LifecycleOrder(t *testing.T) {
 		head            []string
 		lifecycle       []string
 	}{
-		{"database path set", true, headOrderWithDatabase, []string{"opregistry", "dedup", "itunes", "metafetchplugin", "activitywriter"}},
-		{"database path unset", false, headOrderWithoutDatabase, []string{"opregistry", "dedup", "itunes", "metafetchplugin"}},
+		{"database path set", true, headOrderWithDatabase, []string{"opregistry", "dedup", "metafetchplugin", "activitywriter"}},
+		{"database path unset", false, headOrderWithoutDatabase, []string{"opregistry", "dedup", "metafetchplugin"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

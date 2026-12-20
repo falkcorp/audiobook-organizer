@@ -17,7 +17,6 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 )
 
 // The books sections of core's diagnostics bundle (core.diagnostics.export,
@@ -39,9 +38,6 @@ const (
 	SectionOperations = "books.operations"
 	// SectionVersions is version_groups.json.
 	SectionVersions = "books.versions"
-	// SectionITunes is itunes_albums.json, the configured iTunes library's
-	// tracks grouped by album.
-	SectionITunes = "books.itunes"
 	// SectionMissingFields is missing_fields.json, the books with no title,
 	// author or series.
 	SectionMissingFields = "books.missing_fields"
@@ -113,9 +109,6 @@ func Sections(perm rbac.Requirement, resolve Resolve) []coredx.Section {
 		}),
 		sec(SectionVersions, func(ctx context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
 			return ds.writeVersionGroups(ctx, w)
-		}),
-		sec(SectionITunes, func(_ context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
-			return ds.writeITunesAlbums(w)
 		}),
 		sec(SectionMissingFields, func(ctx context.Context, ds *Service, _ Narrowing, w coredx.Writer) error {
 			return ds.writeMissingFields(ctx, w)
@@ -194,7 +187,7 @@ func (ds *Service) writeLibrary(ctx context.Context, w coredx.Writer) error {
 	if err := ds.writeSeries(w); err != nil {
 		return err
 	}
-	data, err := BuildBatchJSONL(exportCategory, "", slim, nil, nil, nil)
+	data, err := BuildBatchJSONL(exportCategory, "", slim, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -343,31 +336,6 @@ func (ds *Service) writeVersionGroups(ctx context.Context, w coredx.Writer) erro
 		result = append(result, versionGroup{GroupID: gid, Books: groups[gid]})
 	}
 	return w.JSON("version_groups.json", result)
-}
-
-func (ds *Service) writeITunesAlbums(w coredx.Writer) error {
-	result := []ITunesAlbumSummary{}
-	if ds.itunesXMLPath == "" {
-		return w.JSON("itunes_albums.json", result)
-	}
-	lib, err := itunes.ParseLibrary(ds.itunesXMLPath)
-	if err != nil {
-		return w.JSON("itunes_albums.json", result)
-	}
-	albums := map[string]int{}
-	for _, track := range lib.Tracks {
-		album := track.Album
-		if album == "" {
-			album = "(no album)"
-		}
-		if i, ok := albums[album]; ok {
-			result[i].TrackCount++
-			continue
-		}
-		albums[album] = len(result)
-		result = append(result, ITunesAlbumSummary{Album: album, TrackCount: 1, Artist: track.Artist})
-	}
-	return w.JSON("itunes_albums.json", result)
 }
 
 func (ds *Service) writeMissingFields(ctx context.Context, w coredx.Writer) error {

@@ -39,7 +39,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/flight"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	_ "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
@@ -242,7 +241,6 @@ type Server struct {
 	facetsFlight flight.Group[gin.H]
 	authorsCache *cache.Cache[*audiobookspkg.AuthorWithCountListResponse]
 	seriesCache  *cache.Cache[*audiobookspkg.SeriesWithCountsResponse]
-	itunesSvc    *itunesservice.Service
 	// scheduler is assigned by afterListen, on its own goroutine, after the
 	// routes were wired, and read per request by the lazy providers (wire_*.go)
 	// and by the maintenance-window op: an atomic pointer, not a plain field,
@@ -1106,7 +1104,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		authorsCache: cache.NewWithLimit[*audiobookspkg.AuthorWithCountListResponse]("authors", 24*time.Hour, 1),
 		seriesCache:  cache.NewWithLimit[*audiobookspkg.SeriesWithCountsResponse]("series", 24*time.Hour, 1),
 		// olService is built by buildServices; adoptServices sets it.
-		diagnosticsService: diagnostics.NewService(store, nil, config.AppConfig.ITunes.LibraryReadPath),
+		diagnosticsService: diagnostics.NewService(store, nil),
 		changelogService:   activity.NewChangelogService(store),
 	}
 	// fail is every refusal below this point: the half-built server is torn
@@ -1593,11 +1591,6 @@ type serverOrganizeHooks struct {
 // the middleware package, curried with the server's Store. Used inline
 // in route registration: `protected.GET("/path", s.perm(P), s.handler)`.
 
-// itunesSvcGuard returns a gin handler that checks s.itunesSvc is non-nil
-// and enabled before delegating to fn. Any route that directly dereferences
-// a sub-component (Paths.Start, Transfer.*) must be wrapped here so that
-// setupRoutes doesn't panic when itunesSvc is nil or disabled.
-
 // setupRoutes configures all the routes
 
 // filesCommonDir finds the common parent directory of all BookFile file paths.
@@ -1607,8 +1600,6 @@ type serverOrganizeHooks struct {
 // renamed, or deleted — only hardlinked or copied to the organized library.
 
 // loadDismissedDedupGroups loads the set of dismissed dedup group keys from user preferences.
-
-// triggerITunesSync finds the library path from DB and enqueues a sync if the file changed.
 
 // --- User tag handlers ---
 

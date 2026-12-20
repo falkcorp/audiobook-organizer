@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/identification"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
@@ -833,15 +832,6 @@ func (w *booksT7Writer) OpenAdvance(source identification.Source, opID string, f
 func (w *booksT7Writer) WriteBackBooks(ctx context.Context, opID string, bookIDs []string, doRename bool, startIdx int, progress operations.ProgressReporter, onDone func(bookID string)) error {
 	return w.gate.Err(ctx, "WriteBackBooks", w.subject(), func() error {
 		return w.bulkWriteBack().WriteBackBooks(ctx, opID, bookIDs, doRename, startIdx, progress, onDone)
-	})
-}
-
-func (w *booksT7Writer) ImportITunesLibrary(ctx context.Context, opID string, req itunesservice.ImportRequest, log logger.Logger) error {
-	if w.s.itunesSvc == nil {
-		return fmt.Errorf("itunes-import: iTunes importer not initialized")
-	}
-	return w.gate.Err(ctx, "ImportITunesLibrary", w.subject(), func() error {
-		return headITunesImportWriter{headT7Activity: w.activity(), importer: w.s.itunesSvc.Importer}.ImportITunesLibrary(ctx, opID, req, log)
 	})
 }
 

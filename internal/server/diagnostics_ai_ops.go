@@ -273,7 +273,7 @@ func diagnosticsAISubmit(ctx context.Context, p handlers.DiagnosticsAIOpParams, 
 	}
 
 	env.progress(50, 100, "Building batch requests")
-	built, err := diagnostics.BuildBatchRequests(p.Category, p.Description, slimBooks, nil, nil, nil)
+	built, err := diagnostics.BuildBatchRequests(p.Category, p.Description, slimBooks, nil, nil)
 	if err != nil {
 		return "", 0, fmt.Errorf("build batch requests: %w", err)
 	}

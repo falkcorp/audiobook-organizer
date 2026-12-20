@@ -19,17 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
-
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
-	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -67,18 +61,10 @@ type t6g6Recorder struct {
 // of Effects resources its call chain writes, as "books/<resource>" refs. It is
 // this group's view of t6WriterResources (kinds_resources.go), the one method
 // table of every converted group, where each row is traced from the store call
-// chain and cited (the CollapseHealDuplicates chain is cited there). A recorded
+// chain and cited. A recorded
 // call whose method has no row fails the test, and t6g6AssertWritesDeclared
 // requires every traced resource to be in the kind's declared write set. SetRaw
 // is this group's user_state key family (the pending-repair keys).
-//
-// The heal's whisper journal (ai_journal) is not a writer-method call the spy
-// records (HealWhisperJournal is an accessor the spy answers with nil, and the
-// transcription that writes the journal needs ffmpeg and a whisper pool), so it
-// is pinned by TestT6G6Kinds_HealWhisperJournalWritesTheDeclaredAIJournalKeys
-// (kinds_t6_g6_m5_test.go): the production journal over a real store writes under
-// aijournal:, and the heal's Effects declare ai_journal. The heal row of
-// TestT6G6Kinds_MatchHEADDefs only compares the declaration with HEAD's.
 var t6g6WriterResource = t6g6WriterView()
 
 func t6g6WriterView() map[string][]string {
@@ -164,18 +150,6 @@ func (r *t6g6Recorder) EnsureOpChangeByBookIndexWith(_ context.Context, opts dat
 	}
 	return database.OpChangeByBookEnsureResult{Trusted: true, Backfill: database.OpChangeByBookBackfillResult{Skipped: true}}, nil
 }
-
-func (r *t6g6Recorder) CollapseHealDuplicates(_, keepID string, _ []string) error {
-	r.rec("CollapseHealDuplicates " + keepID)
-	return nil
-}
-
-func (r *t6g6Recorder) HealTrack(dst, src string) error {
-	r.rec("HealTrack " + filepath.Base(dst) + " <- " + filepath.Base(src))
-	return nil
-}
-
-func (r *t6g6Recorder) HealWhisperJournal() transcribe.ResultJournal { return nil }
 
 func (r *t6g6Recorder) UpdateBookFiles(_ context.Context, files []*database.BookFile, afterRow func(int, bool)) (int, error) {
 	for i, f := range files {
@@ -379,7 +353,7 @@ func (p *t6g6Probe) writerCalls() int {
 	return p.calls
 }
 
-// fakeT6G6Deps is enough to build the 14 definitions: conformance reads their
+// fakeT6G6Deps is enough to build the 13 definitions: conformance reads their
 // declarations and never runs a body.
 func fakeT6G6Deps(t *testing.T) t6g6Deps {
 	t.Helper()
@@ -570,7 +544,6 @@ func t6g6KindWritersBuild() map[tasks.Kind]t6g6KindWrite {
 	add(p.opChangeBookIndexRebuildDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[opChangeBookIndexWriter]()}})
 	add(p.probeDirectoryBooksDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[probeDirectoryBooksWriter]()}})
 	add(p.recompactActivityDigestsDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[recompactActivityDigestsWriter]()}})
-	add(p.itunesHealDef(), t6g6KindWrite{writers: []reflect.Type{reflect.TypeFor[reconcile.HealWriter]()}})
 	add(p.recoverMissingFilesDef(), t6g6KindWrite{
 		writers: []reflect.Type{reflect.TypeFor[recoverMissingFilesWriter]()},
 		outside: []ops.Resource{ops.ResFiles}})
@@ -651,7 +624,7 @@ func TestT6G6Resources_TableCoversEveryWriterMethod(t *testing.T) {
 func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g6Kinds(fakeT6G6Deps(t), nil)
-	require.Len(t, defs, 14)
+	require.Len(t, defs, 13)
 
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
@@ -676,7 +649,6 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 		{head: p.probeDirectoryBooksDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
 			par: cpu(probeDirectoryBooksParallelism), wantPar: "cpu"},
 		{head: p.recompactActivityDigestsDef(), resume: tasks.ResumeFromZero, timeout: 60 * time.Minute},
-		{head: p.itunesHealDef(), resume: tasks.ResumeFromZero, timeout: 60 * time.Minute},
 		{head: p.recoverMissingFilesDef(), resume: tasks.ResumeFromZero, timeout: 4 * time.Hour,
 			par: cpu(recoverMissingFilesParallelism), wantPar: "fixed(24): "},
 		{head: p.regroupShatteredAIDef(), resume: tasks.ResumeFromZero, timeout: 120 * time.Minute,
@@ -753,7 +725,7 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 		}
 		require.Equal(t, wantScopes, gotScopes, "%s start scopes", id)
 	}
-	require.Len(t, seen, 14, "14 distinct kinds")
+	require.Len(t, seen, 13, "13 distinct kinds")
 }
 
 // t6g6WriteCase is one writing kind's live run.
@@ -781,56 +753,6 @@ func t6g6ShatterStore(t *testing.T) *t6g6TestStore {
 	return s
 }
 
-// t6g6HealLibrary sets up one iTunes track whose mapped path is missing and a
-// library copy of its file under each of the named folders of the probe's root.
-// One folder gives layer 1 a single candidate; two give it a tie.
-func t6g6HealLibrary(t *testing.T, p *t6g6Probe, folders ...string) {
-	t.Helper()
-	healDir := t.TempDir()
-	for _, f := range folders {
-		writeFile(t, filepath.Join(p.root, f, "Hush.mp3"), 10)
-	}
-	xml := filepath.Join(t.TempDir(), "Library.xml")
-	require.NoError(t, os.WriteFile(xml, []byte(`<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>Tracks</key><dict><key>1</key><dict>
-<key>Location</key><string>file://localhost/W:/Gotham/Hush.mp3</string>
-<key>Name</key><string>Hush</string><key>Artist</key><string>Bruce Wayne</string>
-<key>Persistent ID</key><string>BATPID0000000001</string></dict></dict></dict></plist>`), 0o644))
-	oldITunes, oldRoot := config.AppConfig.ITunes, libroot.Dir()
-	t.Cleanup(func() { config.AppConfig.ITunes = oldITunes; libroot.SetDirForTest(oldRoot) })
-	config.AppConfig.ITunes.LibraryReadPath = xml
-	config.SetITunesPathMappingsForTest([]config.ITunesPathMap{{From: "W:/Gotham", To: healDir}})
-	libroot.SetForTest(t, p.root)
-}
-
-// The heal's duplicate collapse runs a full book merge, and only a native test
-// that makes it fire exercises the traced resource set of CollapseHealDuplicates
-// against the kind's Effects. Two library copies of the track tie on layer 1;
-// each holds the same stored print, so layer 2 collapses their books.
-func TestT6G6Native_HealCollapseWritesAreTraced(t *testing.T) {
-	p := newT6G6Probe(t)
-	t6g6HealLibrary(t, p, "Arkham", "Gotham")
-	fp := []byte{1, 2, 3, 4, 5, 6, 7, 8}
-	s := &t6g6TestStore{}
-	for i, folder := range []string{"Arkham", "Gotham"} {
-		id := "01BATBOOK0000000000000H0" + itoa(i+1)
-		s.add(database.Book{ID: id}, database.BookFile{
-			ID: "01BATFILE0000000000000H0" + itoa(i+1), BookID: id,
-			FilePath:            filepath.Join(p.root, folder, "Hush.mp3"),
-			AcoustIDFingerprint: fp, AcoustIDFPVersion: fingerprint.PrintEncodingVersion,
-		})
-	}
-	p.store = s
-	def := t6g6ByKind(t, (&Plugin{}).t6g6Kinds(p.deps(), nil), itunesHealKind)
-	_, err := runT6G6Kind(t, def, tasks.ModeLive, &t6g6GateWriter{name: "gotham"}, "")
-	require.NoError(t, err)
-	require.Equal(t, []string{
-		"CollapseHealDuplicates 01BATBOOK0000000000000H01",
-		"HealTrack Hush.mp3 <- Hush.mp3",
-	}, p.rec.snapshot())
-	t6g6AssertWritesDeclared(t, p.rec.snapshot(), def)
-}
-
 func t6g6WriteCases() []t6g6WriteCase {
 	const transportErr = `transcribe remote: transcribe-batch chunk 0-32: Post "http://<host>/transcribe-batch": dial tcp: connect: connection refused`
 	return []t6g6WriteCase{
@@ -845,11 +767,6 @@ func t6g6WriteCases() []t6g6WriteCase {
 		{
 			kind: recompactActivityDigestsKind, liveOnly: true,
 			live: []string{"RecompactActivityDigests"},
-		},
-		{
-			kind: itunesHealKind, liveOnly: true,
-			setup: func(t *testing.T, p *t6g6Probe) { t6g6HealLibrary(t, p, "Gotham") },
-			live:  []string{"HealTrack Hush.mp3 <- Hush.mp3"},
 		},
 		{
 			kind: relinkUnlinkedBooksKind,
@@ -1069,10 +986,10 @@ func (s *t6g6TestStore) BookAtPathIndexBuilt() (bool, error) { return true, nil 
 func TestT6G6More_WritingShellsRefuseModeKeys(t *testing.T) {
 	kinds := []tasks.Kind{
 		nightlyCompactActivityLogKind, opChangeBookIndexKind, recompactActivityDigestsKind,
-		itunesHealKind, repairMergedUserStateKind, relinkUnlinkedBooksKind, probeDirectoryBooksKind,
+		repairMergedUserStateKind, relinkUnlinkedBooksKind, probeDirectoryBooksKind,
 		repairTranscribeStatusKind, regroupShatteredAIKind, recoverMissingFilesKind, rbfKind,
 	}
-	require.Len(t, kinds, 11)
+	require.Len(t, kinds, 10)
 	keys := []string{"dry_run", "dryRun", "DRY_RUN", "DryRun", "apply", "Apply", "APPLY"}
 	gate := &t6g6GateWriter{name: "gotham"}
 	for _, kind := range kinds {

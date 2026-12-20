@@ -16,7 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	reviewhandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/review"
 )
 
@@ -46,18 +46,18 @@ func reApprove(t *testing.T, h *reviewhandler.Handler, id string) {
 // rows, so a wrong merge here is unrecoverable.
 func TestReApprove_HonoursOverrideAwayFromCombine(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 
 	applyOn := false
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
 	combined := 0
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		combined++
 		return nil
 	})
 
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve",
-		map[string]any{"action": itunesservice.ActionSeparate}, gin.Params{{Key: "id", Value: it.ID}})
+		map[string]any{"action": regroup.ActionSeparate}, gin.Params{{Key: "id", Value: it.ID}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("approve with override: code %d body %s", w.Code, w.Body.String())
 	}
@@ -73,7 +73,7 @@ func TestReApprove_HonoursOverrideAwayFromCombine(t *testing.T) {
 	if got.Status != database.ReviewStatusApproved {
 		t.Fatalf("status = %q, want approved - separate has nothing to apply", got.Status)
 	}
-	if got.ChosenAction != itunesservice.ActionSeparate {
+	if got.ChosenAction != regroup.ActionSeparate {
 		t.Fatalf("chosen_action = %q, want separate", got.ChosenAction)
 	}
 }
@@ -83,18 +83,18 @@ func TestReApprove_HonoursOverrideAwayFromCombine(t *testing.T) {
 // test above would pass on a handler that had simply stopped working.
 func TestReApprove_HonoursOverrideTowardsCombine(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionSeparate)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionSeparate)
 
 	applyOn := false
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
 	var combinedIDs []string
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
 		combinedIDs = append(combinedIDs, item.ID)
 		return nil
 	})
 
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+it.ID+"/approve",
-		map[string]any{"action": itunesservice.ActionCombine}, gin.Params{{Key: "id", Value: it.ID}})
+		map[string]any{"action": regroup.ActionCombine}, gin.Params{{Key: "id", Value: it.ID}})
 	if w.Code != http.StatusOK {
 		t.Fatalf("approve with override: code %d body %s", w.Code, w.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestReApprove_HonoursOverrideTowardsCombine(t *testing.T) {
 		t.Fatalf("status = %q, want applied", got.Status)
 	}
 	// The approved-to-applied transition must not have erased the decision it carried out.
-	if got.ChosenAction != itunesservice.ActionCombine {
+	if got.ChosenAction != regroup.ActionCombine {
 		t.Fatalf("chosen_action = %q after apply, want combine - the status write wiped the decision",
 			got.ChosenAction)
 	}
@@ -146,7 +146,7 @@ func TestApprove_AlreadyApprovedItem_CanBeReApprovedWithAnExplicitAction(t *test
 		t.Fatalf("payload = %q; a re-scan was expected to leave an approved hold untouched", again.Payload)
 	}
 
-	w, _ := approveBody(t, h, it.ID, itunesservice.ActionCombine)
+	w, _ := approveBody(t, h, it.ID, regroup.ActionCombine)
 	if w.Code != http.StatusOK {
 		t.Fatalf("re-approve: code %d body %s", w.Code, w.Body.String())
 	}
@@ -165,17 +165,17 @@ func TestApprove_AlreadyApprovedItem_CanBeReApprovedWithAnExplicitAction(t *test
 // human recorded (not the payload's recommendation).
 func TestBulkApproveByIDs_AppliesItemsApprovedWhileApplyWasOff(t *testing.T) {
 	s := newTestStore(t)
-	toCombine := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionSeparate)
-	keepApart := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
+	toCombine := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionSeparate)
+	keepApart := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
 
 	applyOn := false
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
 	var combinedIDs []string
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, item database.ReviewItem) error {
 		combinedIDs = append(combinedIDs, item.ID)
 		return nil
 	})
-	for id, action := range map[string]string{toCombine.ID: itunesservice.ActionCombine, keepApart.ID: itunesservice.ActionSeparate} {
+	for id, action := range map[string]string{toCombine.ID: regroup.ActionCombine, keepApart.ID: regroup.ActionSeparate} {
 		w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+id+"/approve",
 			map[string]any{"action": action}, gin.Params{{Key: "id", Value: id}})
 		if w.Code != http.StatusOK {
@@ -195,7 +195,7 @@ func TestBulkApproveByIDs_AppliesItemsApprovedWhileApplyWasOff(t *testing.T) {
 	if got, _ := s.GetReviewItem(toCombine.ID); got.Status != database.ReviewStatusApplied {
 		t.Fatalf("combine-decided status = %q, want applied", got.Status)
 	}
-	if got, _ := s.GetReviewItem(keepApart.ID); got.Status != database.ReviewStatusApproved || got.ChosenAction != itunesservice.ActionSeparate {
+	if got, _ := s.GetReviewItem(keepApart.ID); got.Status != database.ReviewStatusApproved || got.ChosenAction != regroup.ActionSeparate {
 		t.Fatalf("separate-decided item = %q/%q, want approved/separate", got.Status, got.ChosenAction)
 	}
 }
@@ -206,15 +206,15 @@ func TestBulkApproveByIDs_AppliesItemsApprovedWhileApplyWasOff(t *testing.T) {
 // resend retries it) and the response names it with the reason instead of a bare 500.
 func TestBulkApprove_FailingItemIsReportedAndRetryable(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	b := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
-	c := seedAction(t, s, "regroup.multidisc", "m3", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	b := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
+	c := seedAction(t, s, "regroup.multidisc", "m3", regroup.ActionCombine)
 
 	applyOn := false
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
 	failB := true
 	calls := map[string]int{}
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, it database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, it database.ReviewItem) error {
 		calls[it.ID]++
 		if it.ID == b.ID && failB {
 			return database.NothingWritten(errors.New("synthetic refusal"))
@@ -280,10 +280,10 @@ func TestBulkApprove_FailingItemIsReportedAndRetryable(t *testing.T) {
 // nothing; the response must say so rather than return an unexplained empty `applied`.
 func TestBulkApprove_ApplyOffSaysSo(t *testing.T) {
 	s := newTestStore(t)
-	it := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return false }, nil)
 	combined := 0
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		combined++
 		return nil
 	})
@@ -338,12 +338,12 @@ func (f *flakyStore) DecideReviewItem(id, status, chosen string, ifUpdatedAt tim
 // the apply.
 func TestBulkApprove_StatusWriteFailAfterApply_IsUnrecordedThenRecordedWithoutReapply(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	fs := &flakyStore{PebbleStore: s}
 	fs.failFinish.Store(true)
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		calls.Add(1)
 		return nil
 	})
@@ -388,7 +388,7 @@ func TestBulkApprove_StatusWriteFailAfterApply_IsUnrecordedThenRecordedWithoutRe
 		t.Fatalf("apply ran %d times, want 1", calls.Load())
 	}
 	got, _ := s.GetReviewItem(a.ID)
-	if got.Status != database.ReviewStatusApplied || got.ChosenAction != itunesservice.ActionCombine || got.ApplyClaimToken != "" {
+	if got.Status != database.ReviewStatusApplied || got.ChosenAction != regroup.ActionCombine || got.ApplyClaimToken != "" {
 		t.Fatalf("after re-approve = %+v", got)
 	}
 }
@@ -396,10 +396,10 @@ func TestBulkApprove_StatusWriteFailAfterApply_IsUnrecordedThenRecordedWithoutRe
 // A single approve of an applied item is refused, not re-applied.
 func TestApprove_AlreadyAppliedItemIs409AndNotReapplied(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	calls := 0
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error { calls++; return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error { calls++; return nil })
 	reApprove(t, h, a.ID)
 	w := doReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+a.ID+"/approve", nil, gin.Params{{Key: "id", Value: a.ID}})
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "REVIEW_ALREADY_APPLIED") {
@@ -413,10 +413,10 @@ func TestApprove_AlreadyAppliedItemIs409AndNotReapplied(t *testing.T) {
 // 🔴 TWO CONCURRENT APPROVES OF ONE ITEM RUN THE APPLY EXACTLY ONCE (run with -race).
 func TestApprove_ConcurrentApprovesApplyExactlyOnce(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
 	var calls atomic.Int32
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		calls.Add(1)
 		time.Sleep(30 * time.Millisecond) // hold the claim long enough for the others to collide
 		return nil
@@ -450,10 +450,10 @@ func TestApprove_ConcurrentApprovesApplyExactlyOnce(t *testing.T) {
 // stuck applying. (One that may have written is held instead: partial_apply_test.go.)
 func TestApprove_FailedApplyReleasesTheClaim(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	applyOn := false
 	h := reviewhandler.New(s, func() bool { return applyOn }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error {
 		return database.NothingWritten(errors.New("synthetic refusal"))
 	})
 	reApprove(t, h, a.ID)
@@ -474,9 +474,9 @@ func TestApprove_FailedApplyReleasesTheClaim(t *testing.T) {
 // 🔴 A REJECT WHOSE WRITE FAILS IS REPORTED, NOT SWALLOWED, AND THE BATCH CARRIES ON.
 func TestBulkReject_WriteFailureIsReportedAndBatchContinues(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
-	b := seedAction(t, s, "regroup.multidisc", "m2", itunesservice.ActionCombine)
-	c := seedAction(t, s, "regroup.multidisc", "m3", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	b := seedAction(t, s, "regroup.multidisc", "m2", regroup.ActionCombine)
+	c := seedAction(t, s, "regroup.multidisc", "m3", regroup.ActionCombine)
 	fs := &flakyStore{PebbleStore: s, rejectFailID: b.ID}
 	h := reviewhandler.New(fs, func() bool { return true }, nil)
 
@@ -501,9 +501,9 @@ func TestBulkReject_WriteFailureIsReportedAndBatchContinues(t *testing.T) {
 // Rejecting an applied item would falsify history: refused, single and bulk.
 func TestReject_AppliedItemIsRefused(t *testing.T) {
 	s := newTestStore(t)
-	a := seedAction(t, s, "regroup.multidisc", "m1", itunesservice.ActionCombine)
+	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
 	h := reviewhandler.New(s, func() bool { return true }, nil)
-	h.RegisterApplyHandler(itunesservice.ActionCombine, func(_ context.Context, _ database.ReviewItem) error { return nil })
+	h.RegisterApplyHandler(regroup.ActionCombine, func(_ context.Context, _ database.ReviewItem) error { return nil })
 	reApprove(t, h, a.ID)
 
 	w := doReq(t, h.RejectReviewItem, http.MethodPost, "/review/items/"+a.ID+"/reject", nil, gin.Params{{Key: "id", Value: a.ID}})

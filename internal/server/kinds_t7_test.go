@@ -42,7 +42,6 @@ type t7Row struct {
 var t7ServerRows = []t7Row{
 	{id: librarySizeRefreshOpID, readOnly: true, noParams: true},
 	{id: batchApplyRefusalsResetOpID},
-	{id: itunesImportOpID, liveOnly: true},
 	{id: olDownloadOpID, liveOnly: true},
 	{id: olImportOpID, liveOnly: true},
 	{id: aiAuthorScanOpID},

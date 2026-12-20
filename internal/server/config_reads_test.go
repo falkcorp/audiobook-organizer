@@ -44,7 +44,7 @@ func TestDiagnosticsServiceOrNew_PrefersTheWiredService(t *testing.T) {
 	built := srv.diagnosticsServiceOrNew()
 	require.NotNil(t, built)
 
-	wired := diagnostics.NewService(srv.storeForWiring(), nil, "")
+	wired := diagnostics.NewService(srv.storeForWiring(), nil)
 	srv.diagnosticsService = wired
 	assert.Same(t, wired, srv.diagnosticsServiceOrNew())
 	assert.NotSame(t, built, srv.diagnosticsServiceOrNew())
