@@ -315,6 +315,14 @@ type Request struct {
 	// library.organize op. The post-scan auto-organize hook leaves it false:
 	// it runs inside the scan, which must never wait on its own lock table.
 	LockBooksAgainstScan bool
+	// BackupInBackground starts the pre-organize backup without waiting for
+	// it. Set by the post-scan auto-organize hook: a scan-queue batch runs many
+	// folders at once and finishes only when its last folder does, so one folder
+	// waiting the 15-20 minutes a fresh archive takes stalled the whole queue.
+	// The other folders already organize while that archive is written (Ensure
+	// refuses them with ErrBackupInProgress and organize goes on), so this only
+	// stops the first one from waiting.
+	BackupInBackground bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
 	// least once, up to the ceiling database.DeepScanMaxAttempts), or no duration
@@ -415,7 +423,11 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	}
 
 	// Auto-backup database before organizing
-	orgSvc.autoBackup(ctx, log)
+	if req.BackupInBackground {
+		orgSvc.autoBackupInBackground(ctx)
+	} else {
+		orgSvc.autoBackup(ctx, log)
+	}
 	// A canceled or stood-down run stops here: the backup above returned at its
 	// checkpoint, and the metadata fetch below must not start writing books.
 	if ctx.Err() != nil {
@@ -792,6 +804,24 @@ func (orgSvc *Service) autoBackup(ctx context.Context, log logger.Logger) backup
 	}
 	log.Info("Auto-backup created: %s (%d bytes) in %s", a.Name, a.Size, time.Since(start).Truncate(time.Second))
 	return backupCreated
+}
+
+// backgroundBackupRunning is set while a detached pre-organize backup runs,
+// so a scan's many folders start at most one.
+var backgroundBackupRunning atomic.Bool
+
+// autoBackupInBackground runs autoBackup detached from the caller: not canceled
+// with the run, and logging to its own logger, since the run (and its progress
+// reporter) can finish first.
+func (orgSvc *Service) autoBackupInBackground(ctx context.Context) {
+	if !backgroundBackupRunning.CompareAndSwap(false, true) {
+		return
+	}
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		defer backgroundBackupRunning.Store(false)
+		orgSvc.autoBackup(bg, logger.New("organizer"))
+	}()
 }
 
 func (orgSvc *Service) FilterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger) ([]database.Book, []database.Book) {
