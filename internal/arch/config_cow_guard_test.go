@@ -25,7 +25,7 @@ import (
 //   - taking a field's address:     &config.Get().X
 //   - mutating a slice or map in it: append/copy/clear/delete, sort.*, slices.Sort*
 //   - calling a pointer-receiver method that changes its receiver
-//     (ITunesConfig.Resolve and Config.Normalize; Config.Validate and Problems
+//     (Config.Normalize; Config.Validate and Problems
 //     no longer do, see Normalized)
 //
 // plus the test-only setters (SetForTest, ReplaceForTest) in production code.
@@ -35,7 +35,7 @@ import (
 
 // cowMutatingMethods are pointer-receiver config methods that change their
 // receiver. Calling one on a snapshot writes into it.
-var cowMutatingMethods = map[string]bool{"Resolve": true, "Normalize": true}
+var cowMutatingMethods = map[string]bool{"Normalize": true}
 
 // cowTestOnly are the setters only tests (and internal/testutil) may call.
 var cowTestOnly = map[string]bool{"SetForTest": true, "ReplaceForTest": true}
@@ -290,7 +290,7 @@ func bad() {
 	sort.Strings(config.Get().SupportedExtensions)
 	_ = append(cfg.SupportedExtensions, ".m4b")
 	delete(cfg.Dedup.Signals.Confidence, "isbn")
-	config.Get().ITunes.Resolve()
+	config.Get().Normalize()
 	config.SetForTest(func(c *config.Config) { c.RootDir = "/tmp/batcave" })
 	go func() { config.Get().Dedup.Signals.Confidence["asin"] = 1 }()
 	go func() { cfg.RootDir = "/tmp/ace-chemicals" }()

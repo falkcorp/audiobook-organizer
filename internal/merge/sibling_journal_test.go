@@ -58,7 +58,7 @@ func requireNoSiblingJournal(t *testing.T, svc *Service) {
 // copy is a routine loser, so refusing here blocked every such merge.
 func TestMergeBooks_MovesITunesSiblingDatabaseOnly(t *testing.T) {
 	f := siblingFixture(t)
-	withITunesConfig(t, func(c *config.ITunesConfig) {
+	withITunesConfig(t, func(c *config.GuardPaths) {
 		c.LibraryReadPath = testITunesLibFolder + "/iTunes Library.itl"
 		c.MediaRoot = testITunesMedia
 	})

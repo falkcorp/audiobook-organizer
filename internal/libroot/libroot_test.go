@@ -61,8 +61,8 @@ func TestMappingsBySource(t *testing.T) {
 	if got := Mappings(SourceDeluge); len(got) != 1 || got[0].To != "/mnt/torrents" {
 		t.Fatalf("Mappings(deluge) = %v", got)
 	}
-	if got := Mappings(SourceITunes); got != nil {
-		t.Fatalf("Mappings(itunes) = %v, want nil", got)
+	if got := Mappings("unknown"); got != nil {
+		t.Fatalf("Mappings(unknown) = %v, want nil", got)
 	}
 }
 

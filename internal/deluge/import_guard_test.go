@@ -29,7 +29,7 @@ func TestImportToLibrary_StaticProtectedSourceRefused(t *testing.T) {
 	libroot.SetProtectedPathsForTest(t, []string{itunes}...)
 	cases := map[string]*config.Config{
 		"config.ProtectedPaths": {},
-		"iTunes library":        {ITunes: config.ITunesConfig{LibraryReadPath: filepath.Join(itunes, "iTunes Library.xml")}},
+		"iTunes library":        {ITunes: config.GuardPaths{LibraryReadPath: filepath.Join(itunes, "iTunes Library.xml")}},
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -137,7 +137,7 @@ func runRepointParams(t *testing.T, p *Plugin, raw string) {
 func TestRepointUnrecordedRenames(t *testing.T) {
 	orig := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(orig) })
-	config.SetForTest(func(c *config.Config) { c.ITunes = config.ITunesConfig{} })
+	config.SetForTest(func(c *config.Config) { c.ITunes = config.GuardPaths{} })
 
 	dir := t.TempDir()
 	oldF1, newF1 := filepath.Join(dir, "old", "01.mp3"), filepath.Join(dir, "new", "01.mp3")

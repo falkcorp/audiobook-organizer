@@ -50,8 +50,7 @@ func init() { current.Store(new(Config)) }
 //
 // The snapshot is SHARED and IMMUTABLE. Never assign through it
 // (config.Get().X = v), never take the address of one of its fields to write
-// through, never call a method that changes its receiver on it (Normalize,
-// ITunesConfig.Resolve), and never append to, sort, or index-assign one of its
+// through, never call a method that changes its receiver on it (Normalize), and never append to, sort, or index-assign one of its
 // slices or maps. All of these compile; internal/arch's
 // TestConfigCOWNoWritesThroughGet refuses them, and under `go test` every
 // publish checks that the previous snapshot was not changed in place (see

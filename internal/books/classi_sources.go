@@ -6,6 +6,7 @@ package books
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 
 	metadataadapters "github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
@@ -29,8 +30,7 @@ import (
 //
 //   - root_dir: core.library.roots' books-library entry (roots.Reader.RootDir)
 //   - protected_paths: core.library.protected_paths
-//   - deluge_path_mappings, itunes.path_mappings: core.library.mappings,
-//     Sources "download:deluge" and "itunes", their Local resolved to a host path
+//   - deluge_path_mappings: core.library.mappings entries for download:deluge
 //   - deluge_web_url, download_client.*: the download/deluge instance's url
 //   - openai_base_url: the ai/openai instance's url
 //   - ai_endpoints: the ai/<id> instances (the inverse of M6's mapping)
@@ -119,7 +119,15 @@ func protectedPaths(acc interface {
 // registered (or not readable by books) is left out, as the mapper leaves it
 // out of ToLocal.
 func scopeMappings(sc library.Scope) func(source string) []libroot.PathMap {
+	// Check once at installation, without resolving retired paths or editing
+	// the shared list of mappings owned by core.
+	if len(sc.Mapper().Mappings("itunes")) != 0 {
+		slog.Warn("config: ignoring retired iTunes entries in core.library.mappings")
+	}
 	return func(source string) []libroot.PathMap {
+		if source == "itunes" {
+			return nil
+		}
 		var out []libroot.PathMap
 		for _, m := range sc.Mapper().Mappings(source) {
 			abs, err := sc.Abs(m.Local)

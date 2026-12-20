@@ -35,7 +35,6 @@ var sectionTable = []section{
 	{name: "download", prefixes: []string{"deluge_"}, strip: "deluge_"},
 	{name: "embedding", whole: []string{"embedding"}},
 	{name: "fingerprint", keys: []string{"fp_parallel_workers"}, prefixes: []string{"fingerprint_"}, strip: "fingerprint_"},
-	{name: "itunes", whole: []string{"itunes"}},
 	{name: "master_list", prefixes: []string{"master_list_"}, strip: "master_list_"},
 	{name: "metadata", keys: []string{"authority_evidence_enabled", "identification_advance_enabled"}, prefixes: []string{"metadata_", "google_books_"}, strip: "metadata_"},
 	{name: "openlibrary", prefixes: []string{"openlibrary_"}, strip: "openlibrary_"},
@@ -106,6 +105,7 @@ func tfold(desc string) Target {
 // secrets and the table prints them as `o`; the generator follows the counts
 // (classOverride below) and the PR records the discrepancy.
 var explicitRows = []explicitRow{
+	{head: "itunes", class: ClassDropped, note: "iTunes integration retired"},
 	{head: "root_dir", class: ClassInput, targets: []Target{tentry("core.library.roots", "core.library.roots entry books-library (Path)")}, admin: true},
 	{head: "path_aliases", class: ClassInput, targets: []Target{tentry("core.library.roots", "core.library.roots entry books-library (Aliases)")}, admin: true},
 	{head: "database_path", targets: []Target{tk("core.storage.path", ConvertNeverStored)}, admin: true, note: "ProtectOperator: never stored"},
@@ -214,7 +214,6 @@ type subRow struct {
 
 // subRows are the explicit rows of struct-typed fields' sub-keys.
 var subRows = []subRow{
-	{head: "itunes.path_mappings", class: ClassInput, targets: []Target{tentry("core.library.mappings", "core.library.mappings entries, Source: \"itunes\"")}, note: "05-library §5L.10; core.library.mappings is ProtectInteractive, so its retired name warns although HEAD classed the field FieldServerPath"},
 	{head: "maintenance.enabled", class: ClassKey, targets: []Target{tmember("core.tasks.windows", "nightly.enabled", "")}},
 	{head: "maintenance.window_start", class: ClassKey, targets: []Target{tmember("core.tasks.windows", "nightly.start", "")}},
 	{head: "maintenance.window_end", class: ClassKey, targets: []Target{tmember("core.tasks.windows", "nightly.end", "")}},

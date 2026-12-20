@@ -3,8 +3,7 @@
 
 // Package libroot is books' one accessor for the library's class-i inputs:
 // the library root directory, the static protected paths and the path
-// mappings (F7-09: root_dir, protected_paths, deluge_path_mappings and
-// itunes.path_mappings left config.Config at the flip).
+// mappings (F7-09: root_dir, protected_paths, and deluge_path_mappings left config.Config at the flip).
 //
 // Books installs the library's own readers (roots.Reader.RootDir and the
 // Scope's mappings, the core.library.protected_paths entry) in Register after
@@ -21,8 +20,7 @@ import (
 	"testing"
 )
 
-// PathMap maps a path prefix as a remote side reports it (Deluge, an iTunes
-// library) to the absolute directory this host sees the same bytes under.
+// PathMap maps a path prefix as a remote side reports it (Deluge) to the absolute directory this host sees the same bytes under.
 type PathMap struct {
 	From string // prefix as the remote side writes it
 	To   string // the same directory on this host
@@ -31,7 +29,6 @@ type PathMap struct {
 // Mapping sources, as core.library.mappings names them.
 const (
 	SourceDeluge = "download:deluge"
-	SourceITunes = "itunes"
 )
 
 // source is the installed root reader, or nil. It is a plain package variable
@@ -99,8 +96,7 @@ func InstallProtectedPaths(src func() []string) (restore func()) {
 	}
 }
 
-// Mappings returns the path mappings of one source (SourceDeluge,
-// SourceITunes), nil when none are configured or nothing is installed.
+// Mappings returns the path mappings of one source, nil when none are configured or nothing is installed.
 func Mappings(src string) []PathMap {
 	mu.RLock()
 	fn := mappings

@@ -255,21 +255,12 @@ func TestOrganizeDirectoryBook_PartialMissing(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Regression: createOrganizedVersion must recompute itunes_path
+// Regression: createOrganizedVersion must drop stale itunes_path
 // (Bug: organized copies inherited stale W:/itunes/... path from original)
 // ---------------------------------------------------------------------------
 
 func TestCreateOrganizedVersion_RecomputesITunesPath(t *testing.T) {
 	rootDir := t.TempDir()
-
-	// Set up path mappings so computeITunesPath works
-	oldMappings := config.ITunesPathMappings()
-	config.SetForTest(func(c *config.Config) {
-		config.SetITunesPathMappingsForTest([]config.ITunesPathMap{
-			{From: "W:/audiobook-organizer", To: rootDir},
-		})
-	})
-	defer func() { config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(oldMappings) }) }()
 
 	var createdFiles []database.BookFile
 	var mu sync.Mutex
@@ -333,13 +324,7 @@ func TestCreateOrganizedVersion_RecomputesITunesPath(t *testing.T) {
 
 	// The critical assertion: created book_files should NOT have the old iTunes path
 	require.Len(t, createdFiles, 1)
-	assert.NotContains(t, createdFiles[0].ITunesPath, "itunes/iTunes%20Media",
-		"organized copy should NOT keep the old iTunes path")
-	// Should have the new audiobook-organizer path
-	if createdFiles[0].ITunesPath != "" {
-		assert.Contains(t, createdFiles[0].ITunesPath, "audiobook-organizer",
-			"organized copy should have an audiobook-organizer path")
-	}
+	assert.Empty(t, createdFiles[0].ITunesPath)
 }
 
 // ---------------------------------------------------------------------------
@@ -499,7 +484,6 @@ func TestFilterBooksNeedingOrganization_SkipsAllMissingBookFiles(t *testing.T) {
 
 func TestCreateOrganizedVersion_CopiesAllBookFiles(t *testing.T) {
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(nil) }) // no mappings needed for this test
 
 	var createdFiles []database.BookFile
 	var mu sync.Mutex
@@ -572,7 +556,6 @@ func TestCreateOrganizedVersion_CopiesAllBookFiles(t *testing.T) {
 
 func TestCreateOrganizedVersion_SetsCorrectStates(t *testing.T) {
 	rootDir := t.TempDir()
-	config.SetForTest(func(c *config.Config) { config.SetITunesPathMappingsForTest(nil) })
 
 	isPrimary := false
 	var updatedOriginal *database.Book

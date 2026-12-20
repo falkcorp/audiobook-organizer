@@ -157,3 +157,47 @@ func TestOperatorAppConfig_PassthroughPortIsANumber(t *testing.T) {
 		t.Errorf("the refusal carries the value: %v", err)
 	}
 }
+
+func TestOperatorAppConfigRetiredITunes(t *testing.T) {
+	operatorEnv(t)
+	const old = `itunes_library_itl_path: /obsolete/old.itl
+itunes: &old
+  library_write_path: /obsolete/library.itl
+  library_read_path: /obsolete/library.xml
+  media_root: /obsolete/media
+  windows_root_path: 'W:/music'
+  path_trim_enabled: true
+  path_mappings: [{from: 'W:/music', to: /obsolete}]
+  libraries:
+    original: {itl_path: /books/itunes/original.itl, xml_path: /books/itunes/original.xml, frozen: false}
+    ao: {itl_path: /books/itunes/ao.itl, xml_path: /books/itunes/ao.xml, frozen: false}
+    pointed_at: ao
+    import_source: original
+modules:
+  books:
+    itunes: *old
+core:
+  library:
+    mappings:
+      - source: itunes
+        remote: 'W:/music'
+        local: {root: books-library, rel: music}
+`
+	file := filepath.Join(t.TempDir(), "legacy.yaml")
+	if err := os.WriteFile(file, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ABO_ITUNES_MEDIA_ROOT", "/obsolete/env")
+	t.Setenv("ABO_BOOKS_ITUNES_PATH_TRIM_ENABLED", "not-a-bool")
+	t.Setenv("ABO_BOOKS_ITUNES_LIBRARY_READ_PATH_FILE", "/does/not/exist")
+	cfg, err := OperatorAppConfig(t.Context(), Module(), BootInputs{ConfigFile: file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ITunes != (config.GuardPaths{}) {
+		t.Fatal("retired paths reached the live config")
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -169,7 +169,6 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 		libroot.SetForTest(t, "/lib/audiobooks")
 		c.ITunes.MediaRoot = "/it/Media"
 		c.ITunes.LibraryITLPath = "/it/ao/iTunes Library.itl"
-		c.ITunes.Libraries.Original.XMLPath = "/it/orig/iTunes Music Library.xml"
 	})
 	roots.SeedForTest(t, []roots.ImportRoot{
 		{Path: "/imp/newbooks", Enabled: true},
@@ -177,7 +176,7 @@ func TestUnfinishedGuardRoots_CollectsLibraryImportAndITunesRoots(t *testing.T) 
 	}...)
 	got := unfinishedGuardRoots(logger.New("test"))
 	assert.Subset(t, got, []string{
-		"/lib/audiobooks", "/it/Media", "/it/ao", "/it/orig", "/imp/newbooks", "/imp/disabled",
+		"/lib/audiobooks", "/it/Media", "/it/ao", "/imp/newbooks", "/imp/disabled",
 	})
 }
 

@@ -65,7 +65,7 @@ func TestCheckITunesPath_DanglingLinkIntoSymlinkedRootIsRefused(t *testing.T) {
 	}
 	rootLink := filepath.Join(dir, "media-link")
 	mustSymlink(t, realRoot, rootLink)
-	withITunesConfig(t, func(c *config.ITunesConfig) {
+	withITunesConfig(t, func(c *config.GuardPaths) {
 		c.MediaRoot = rootLink
 		c.LibraryReadPath = ""
 		c.LibraryITLPath = ""
@@ -116,7 +116,7 @@ func TestCheckITunesPath_RelativeDanglingLinkInSymlinkedFolderIsRefused(t *testi
 			t.Fatal(err)
 		}
 	}
-	withITunesConfig(t, func(c *config.ITunesConfig) {
+	withITunesConfig(t, func(c *config.GuardPaths) {
 		c.MediaRoot = realRoot
 		c.LibraryReadPath = ""
 		c.LibraryITLPath = ""

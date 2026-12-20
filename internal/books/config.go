@@ -94,7 +94,6 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.embedding", embeddingDefaults()),
 		booksSection("modules.books.fingerprint", fingerprintDefaults()),
 		booksSection("modules.books.identity", identityDefaults()),
-		booksSection("modules.books.itunes", itunesDefaults()),
 		booksSection("modules.books.maintenance", maintenanceDefaults()),
 		booksSection("modules.books.master_list", masterListDefaults()),
 		booksSection("modules.books.metadata", metadataDefaults()),
@@ -274,34 +273,6 @@ type identitySettings struct {
 	CFAccessAud        string `json:"cf_access_aud" protect:"owner"`
 	CFAccessTeamDomain string `json:"cf_access_team_domain" protect:"owner"`
 	OwnerEmail         string `json:"owner_email" protect:"owner"`
-}
-
-type itunesLibrariesAo struct {
-	Frozen  bool   `json:"frozen" protect:"admin"`
-	ITLPath string `json:"itl_path" protect:"admin"`
-	XMLPath string `json:"xml_path" protect:"admin"`
-}
-
-type itunesLibrariesOriginal struct {
-	Frozen  bool   `json:"frozen" protect:"admin"`
-	ITLPath string `json:"itl_path" protect:"admin"`
-	XMLPath string `json:"xml_path" protect:"admin"`
-}
-
-type itunesLibraries struct {
-	AO           itunesLibrariesAo       `json:"ao"`
-	ImportSource string                  `json:"import_source" protect:"admin"`
-	Original     itunesLibrariesOriginal `json:"original"`
-	PointedAt    string                  `json:"pointed_at" protect:"admin"`
-}
-
-type itunesSettings struct {
-	Libraries        itunesLibraries `json:"libraries"`
-	LibraryReadPath  string          `json:"library_read_path" protect:"admin"`
-	LibraryWritePath string          `json:"library_write_path" protect:"admin"`
-	MediaRoot        string          `json:"media_root" protect:"admin"`
-	PathTrimEnabled  bool            `json:"path_trim_enabled"`
-	WindowsRootPath  string          `json:"windows_root_path" protect:"admin"`
 }
 
 type maintenanceSettings struct {
@@ -723,31 +694,6 @@ func identityDefaults() identitySettings {
 		CFAccessAud:        "",
 		CFAccessTeamDomain: "",
 		OwnerEmail:         "",
-	}
-}
-
-// itunes
-func itunesDefaults() itunesSettings {
-	return itunesSettings{
-		Libraries: itunesLibraries{
-			AO: itunesLibrariesAo{
-				Frozen:  false,
-				ITLPath: "",
-				XMLPath: "",
-			},
-			ImportSource: "",
-			Original: itunesLibrariesOriginal{
-				Frozen:  false,
-				ITLPath: "",
-				XMLPath: "",
-			},
-			PointedAt: "",
-		},
-		LibraryReadPath:  "",
-		LibraryWritePath: "",
-		MediaRoot:        "",
-		PathTrimEnabled:  false,
-		WindowsRootPath:  "",
 	}
 }
 

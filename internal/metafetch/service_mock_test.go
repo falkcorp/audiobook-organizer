@@ -808,8 +808,7 @@ func TestBuildSearchContext(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestComputeITunesPath(t *testing.T) {
-	// ComputeITunesPath reads from config.AppConfig.ITunes.PathMappings.
-	// With no mappings configured, it should return empty.
+	// The retired mapping source always gives the no-mapping result.
 	t.Run("no_mappings", func(t *testing.T) {
 		result := ComputeITunesPath("/some/path")
 		assert.Equal(t, "", result)

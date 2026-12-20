@@ -376,23 +376,6 @@ func (o *Organizer) generateTargetPath(book *database.Book) (string, error) {
 	}
 	fileName += ext
 
-	// When iTunes path trimming is enabled, shorten the filename stem so the
-	// Windows-equivalent path stays under MAX_PATH (260 chars). This uses
-	// config.ITunes.WindowsRootPath as the Windows equivalent of RootDir.
-	if config.AppConfig.ITunes.PathTrimEnabled && config.AppConfig.ITunes.WindowsRootPath != "" {
-		windowsRoot := strings.TrimRight(config.AppConfig.ITunes.WindowsRootPath, `\/`)
-		relDir := strings.ReplaceAll(folderPath, "/", `\`)
-		// Windows path = windowsRoot + \ + relDir + \ + filename
-		prefixLen := len(windowsRoot) + 1 + len(relDir) + 1
-		fileExt := filepath.Ext(fileName)
-		stem := strings.TrimSuffix(fileName, fileExt)
-		maxStem := max(260-prefixLen-len(fileExt), 1)
-		if len(stem) > maxStem {
-			stem = stem[:maxStem]
-			fileName = stem + fileExt
-		}
-	}
-
 	// Combine with root directory
 	fullPath := filepath.Join(libroot.Dir(), folderPath, fileName)
 

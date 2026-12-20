@@ -416,7 +416,7 @@ func TestMergeBooks_GuardsDemotedReusedGroupMembers(t *testing.T) {
 	})
 	t.Run("iTunes member is demoted database-only, not refused", func(t *testing.T) {
 		f := siblingFixture(t)
-		withITunesConfig(t, func(c *config.ITunesConfig) {
+		withITunesConfig(t, func(c *config.GuardPaths) {
 			c.LibraryReadPath = testITunesLibFolder + "/iTunes Library.itl"
 			c.MediaRoot = testITunesMedia
 		})

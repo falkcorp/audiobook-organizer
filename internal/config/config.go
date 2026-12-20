@@ -15,7 +15,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 )
 
@@ -24,14 +23,6 @@ const (
 	DefaultDBCensusExactReadMBPerSec  = 50
 	DefaultDBCensusExactCooldownHours = 6
 )
-
-// ITunesPathMap defines a bidirectional path prefix mapping between iTunes and local paths.
-// From is the iTunes prefix (e.g. "file://localhost/W:/itunes/iTunes%20Media"),
-// To is the local prefix (e.g. "file://localhost/mnt/bigdata/books/itunes/iTunes Media").
-type ITunesPathMap struct {
-	From string `json:"from"` // iTunes path prefix
-	To   string `json:"to"`   // Local path prefix
-}
 
 // DelugePathMap maps a path prefix as Deluge reports it to the directory this
 // host sees the same bytes under. It exists because Deluge commonly runs in a
@@ -53,10 +44,6 @@ type DelugePathMap struct {
 // the remainder of that rendering is flipped to a backslash, unconditionally.
 // There is deliberately no Separator field -- a root that must keep forward
 // slashes would populate neither.
-//
-// This is presentation config. It is intentionally NOT the same field as
-// ITunes.PathMappings, which is owned by import healing (reconcile.TranslateITunesPath);
-// see docs/design/2026-08-20-dual-path-display.md Decision 1.
 type PathAlias struct {
 	Root    string `json:"root"`    // "/library/books"
 	Windows string `json:"windows"` // "W:"            -> W:\Author\Title\
@@ -324,34 +311,9 @@ type DedupBoilerplateConfig struct {
 	ExtraPrefixPatterns []string `json:"extra_prefix_patterns" mapstructure:"extra_prefix_patterns"`
 }
 
-// ITunesConfig holds all settings for the iTunes import subsystem.
-//
-// iTunes is an import-only source (owner decision 2026-10-07): nothing here
-// enables a write to the iTunes library. The write-back keys a stored config
-// may still hold (write_back_enabled, auto_write_back, write_back_dry_run)
-// have no field and are ignored on load.
-//
-// Import is also manual only (owner decision 2026-10-08): there is no
-// incremental or scheduled sync. The sync keys a stored config or the
-// environment may still hold (sync_enabled, sync_interval,
-// ITUNES_SYNC_ENABLED, ITUNES_SYNC_INTERVAL) have no field and are ignored
-// on load.
-type ITunesConfig struct {
-	// LibraryITLPath is the iTunes library (.itl) file. The app reads it (ITL
-	// parse for PID census, stale-path checks, download) and protects its
-	// directory from deletion; it never writes it. The stored key keeps its
-	// historical name, library_write_path, so existing configs load unchanged.
-	LibraryITLPath  string `json:"library_write_path" mapstructure:"library_write_path"`
-	LibraryReadPath string `json:"library_read_path"  mapstructure:"library_read_path"`
-	PathTrimEnabled bool   `json:"path_trim_enabled"  mapstructure:"path_trim_enabled"`
-	WindowsRootPath string `json:"windows_root_path"  mapstructure:"windows_root_path"`
-	MediaRoot       string `json:"media_root"         mapstructure:"media_root"`
-
-	// Libraries is the explicit 4-state library model (Original/AO x .itl/.xml)
-	// plus the PointedAt/ImportSource mode facts. Inert until populated: when empty,
-	// the legacy LibraryReadPath/LibraryITLPath fields are used as-is. See
-	// itunes_libraries.go and docs/specs/2026-07-23-itunes-2way-sync-system-design.md.
-	Libraries LibrarySet `json:"libraries" mapstructure:"libraries"`
+// GuardPaths carries legacy filesystem guard inputs until the guard removal.
+type GuardPaths struct {
+	LibraryITLPath, LibraryReadPath, MediaRoot string
 }
 
 // MaxActivityLogFullDetailDays bounds ActivityLogFullDetailDays. It equals
@@ -1629,9 +1591,9 @@ type Config struct {
 	// Logging
 	LogLevel string `json:"log_level"` // 'debug', 'info', 'warn', 'error'
 
-	// ITunes holds all iTunes import settings.
-	// Previously these were 10 flat fields; Wave 4 nests them here.
-	ITunes ITunesConfig `json:"itunes" mapstructure:"itunes"`
+	// ITunes holds only in-memory paths for the remaining guards and relink job.
+	// Operator settings must never populate these paths.
+	ITunes GuardPaths `json:"-" mapstructure:"-" yaml:"-"`
 
 	// Deluge integration
 	DelugeWebPassword      string `json:"deluge_web_password"`      // Web UI password (default: "deluge")
@@ -2038,9 +2000,8 @@ func (c *Config) Validate() error {
 }
 
 // Normalize makes, in place, the normalisations Validate and Problems judge
-// by: each zero that means "the default" becomes the default, and the iTunes
-// legacy path shims are derived. It is idempotent. It WRITES its receiver, so
-// it is only ever called on a private copy (Project's own argument,
+// by: each zero that means "the default" becomes the default. It is idempotent.
+// It WRITES its receiver, so it is only ever called on a private copy (Project's own argument,
 // Normalized's clone), never on a published snapshot from Get().
 //
 // Project calls it on every projection it publishes, and NormalizeAndValidate
@@ -2049,10 +2010,6 @@ func (c *Config) Validate() error {
 // flip, a rebuild publishes the raw rows, and without this a save would put
 // them back.
 func (c *Config) Normalize() {
-	// iTunes 4-state model: derive the legacy path shims (inert unless
-	// itunes.libraries is populated). See itunes_libraries.go / spec §2.
-	c.ITunes.Resolve()
-
 	// The empty-string normalization is load-bearing, not cosmetic: an upgraded
 	// install whose stored config_blob predates the field gets "" from
 	// migrateEmbeddingBlob (persistence.go), and no default reaches that
@@ -2109,16 +2066,6 @@ func (c *Config) Problems() []string {
 // run on. It reads c and never writes it.
 func (c *Config) problemsNormalized() []string {
 	var errs []string
-
-	// iTunes 4-state model: Normalized derived the legacy path shims; run the
-	// fail-closed library assertions (inert unless itunes.libraries is
-	// populated). See itunes_libraries.go / spec §2.
-	// The Original tree must be covered by core.library.protected_paths: a
-	// check across the two stores, run once the library has installed its list
-	// (libroot), and skipped before (a boot validates the settings first).
-	if protected, ok := libroot.ProtectedPaths(); ok {
-		errs = append(errs, c.ITunes.ValidateLibraries(protected)...)
-	}
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":

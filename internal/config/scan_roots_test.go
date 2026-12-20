@@ -19,10 +19,9 @@ func TestConfigConfiguredScanRoots(t *testing.T) {
 	libroot.SetForTest(t, "/lib/audiobooks")
 	c.ITunes.MediaRoot = "/it/Media"
 	c.ITunes.LibraryITLPath = "/it/ao/iTunes Library.itl"
-	c.ITunes.Libraries.Original.XMLPath = "/it/orig/iTunes Music Library.xml"
 	got := c.ConfiguredScanRoots()
 	sort.Strings(got)
-	want := []string{"/it/Media", "/it/ao", "/it/orig", "/lib/audiobooks"}
+	want := []string{"/it/Media", "/it/ao", "/lib/audiobooks"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

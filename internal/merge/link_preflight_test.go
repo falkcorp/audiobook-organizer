@@ -61,7 +61,7 @@ func TestPreflightLink_TrashedKeepIsRefused(t *testing.T) {
 // A trashed loser is the op's to skip, so it is not a refusal here, and an
 // iTunes path on it does not matter (it is never merged).
 func TestPreflightLink_TrashedLoserIsNotARefusal(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "", false),
 		preflightBook("live", "/srv/managed/b.m4b", "", false),
@@ -73,7 +73,7 @@ func TestPreflightLink_TrashedLoserIsNotARefusal(t *testing.T) {
 // service, which then runs its iTunes guard on it: the preflight must refuse
 // it too, or the request is accepted and the op fails minutes later.
 func TestPreflightLink_TrashedLoserInALiveGroupIsGuarded(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "G1", false),
 		preflightBook("trashed", testITunesMedia+"/Author/c.m4b", "G1", true))
@@ -104,7 +104,7 @@ func TestPreflightLink_MissingLoserIsNotFound(t *testing.T) {
 }
 
 func TestPreflightLink_ITunesLoserIsRefused(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "", false),
 		preflightBook("itunes", testITunesMedia+"/Author/b.m4b", "", false))
@@ -118,7 +118,7 @@ func TestPreflightLink_ITunesLoserIsRefused(t *testing.T) {
 // group, which changes its group id only; the owner approved that
 // database-only change on 2026-10-22, so the preflight no longer refuses it.
 func TestPreflightLink_ITunesSiblingOfLoserGroupIsAllowed(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "G1", false),
 		preflightBook("loser", "/srv/managed/b.m4b", "G2", false),
@@ -128,7 +128,7 @@ func TestPreflightLink_ITunesSiblingOfLoserGroupIsAllowed(t *testing.T) {
 
 // The same copy as a SELECTED book is still refused: it would be merged away.
 func TestPreflightLink_SelectedITunesBookInAGroupIsStillRefused(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "G1", false),
 		preflightBook("itunes-loser", testITunesMedia+"/Author/c.m4b", "G2", false))
@@ -139,7 +139,7 @@ func TestPreflightLink_SelectedITunesBookInAGroupIsStillRefused(t *testing.T) {
 }
 
 func TestPreflightLink_CleanRequestPasses(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	st := newPreflightStore(
 		preflightBook("keep", "/srv/managed/a.m4b", "G1", false),
 		preflightBook("loser", "/srv/managed/b.m4b", "G2", false),

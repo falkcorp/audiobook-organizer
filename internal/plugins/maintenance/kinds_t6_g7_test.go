@@ -1417,7 +1417,7 @@ func TestT6G7Kinds_UserMergeRefusesAResumedRun(t *testing.T) {
 func seedRepointRig(t *testing.T, p *t6g7Probe, bookID, fileID string, rowAtOld bool) (oldPath, newPath, key string) {
 	t.Helper()
 	prev := config.Snapshot()
-	config.Mutate(func(c *config.Config) { c.ITunes = config.ITunesConfig{} })
+	config.Mutate(func(c *config.Config) { c.ITunes = config.GuardPaths{} })
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 	oldPath, newPath = filepath.Join(p.root, "old-01.mp3"), filepath.Join(p.root, "new-01.mp3")
 	mustWriteFile(t, newPath)
@@ -1835,7 +1835,7 @@ var rppTitles = []string{"Year One", "The Long Halloween", "Hush", "Dark Victory
 func seedRewriteRig(t *testing.T, p *t6g7Probe, n int) []string {
 	t.Helper()
 	prev := config.Snapshot()
-	config.Mutate(func(c *config.Config) { c.ITunes = config.ITunesConfig{MediaRoot: "/gotham/itunes"} })
+	config.Mutate(func(c *config.Config) { c.ITunes = config.GuardPaths{MediaRoot: "/gotham/itunes"} })
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 
 	st := &t6g7TestStore{bookAt: map[string][]string{}}
@@ -2093,7 +2093,7 @@ func TestRewritePathPrefixCore_StopsWritingWhenTheLeaseLapses(t *testing.T) {
 func seedFolderAudioRig(t *testing.T, p *t6g7Probe, n int) []string {
 	t.Helper()
 	prev := config.Snapshot()
-	config.Mutate(func(c *config.Config) { c.ITunes = config.ITunesConfig{MediaRoot: "/gotham/itunes"} })
+	config.Mutate(func(c *config.Config) { c.ITunes = config.GuardPaths{MediaRoot: "/gotham/itunes"} })
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 	rfStubProbe(t, 3600)
 

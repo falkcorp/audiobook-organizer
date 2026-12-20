@@ -25,7 +25,7 @@ const (
 var testITunesRoots = []string{testITunesLibFolder, testITunesMedia}
 
 // withITunesConfig swaps the global iTunes config for one test.
-func withITunesConfig(t *testing.T, fn func(c *config.ITunesConfig)) {
+func withITunesConfig(t *testing.T, fn func(c *config.GuardPaths)) {
 	t.Helper()
 	prev := config.Snapshot().ITunes
 	config.Mutate(func(c *config.Config) { fn(&c.ITunes) })
@@ -136,7 +136,7 @@ func TestGuardITunesProtected_MissingBookIsLeftToCaller(t *testing.T) {
 }
 
 func TestITunesProtectedRoots(t *testing.T) {
-	roots, err := ITunesProtectedRoots(config.ITunesConfig{
+	roots, err := ITunesProtectedRoots(config.GuardPaths{
 		LibraryReadPath: testITunesLibFolder + "/iTunes Library.xml",
 		MediaRoot:       testITunesMedia + "/",
 	})
@@ -145,20 +145,20 @@ func TestITunesProtectedRoots(t *testing.T) {
 
 	// No iTunes library configured at all: no configured roots, merges
 	// allowed (the books/itunes/ segment match still applies).
-	roots, err = ITunesProtectedRoots(config.ITunesConfig{})
+	roots, err = ITunesProtectedRoots(config.GuardPaths{})
 	require.NoError(t, err)
 	assert.Empty(t, roots)
 
 	// An .itl configured but no read path or media root: refuse — a library
 	// exists but its media is at an unknown place. (This signal was
 	// itunes.sync_enabled until the sync was removed on 2026-10-08.)
-	_, err = ITunesProtectedRoots(config.ITunesConfig{LibraryITLPath: testITunesLibFolder + "/iTunes Library.itl"})
+	_, err = ITunesProtectedRoots(config.GuardPaths{LibraryITLPath: testITunesLibFolder + "/iTunes Library.itl"})
 	require.ErrorIs(t, err, ErrITunesProtected)
 	assert.True(t, IsRefusal(err))
 }
 
 func TestGuardITunesProtected_ITLWithoutMediaPathsRefusesEveryMerge(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) {
+	withITunesConfig(t, func(c *config.GuardPaths) {
 		c.LibraryITLPath = testITunesLibFolder + "/iTunes Library.itl"
 		c.LibraryReadPath = ""
 		c.MediaRoot = ""
@@ -229,7 +229,7 @@ func assertUntouched(t *testing.T, store database.Store, ids ...string) {
 }
 
 func TestMergeBooks_RefusesITunesParticipantWithoutWriting(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.MediaRoot = testITunesMedia })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.MediaRoot = testITunesMedia })
 	store := setupTestStore(t)
 	itunesBook := seedAt(t, store, "In iTunes", testITunesMedia+"/Author/Book.m4b")
 	managed := seedAt(t, store, "Managed", "/srv/managed/Author/Book.m4b")
@@ -246,7 +246,7 @@ func TestMergeBooks_RefusesITunesParticipantWithoutWriting(t *testing.T) {
 }
 
 func TestCombineBooks_RefusesITunesParticipantWithoutWriting(t *testing.T) {
-	withITunesConfig(t, func(c *config.ITunesConfig) { c.LibraryReadPath = testITunesLibFolder + "/iTunes Library.xml" })
+	withITunesConfig(t, func(c *config.GuardPaths) { c.LibraryReadPath = testITunesLibFolder + "/iTunes Library.xml" })
 	store := setupTestStore(t)
 	itunesBook := seedAt(t, store, "In iTunes", testITunesLibFolder+"/iTunes Media/Audiobooks/Book.m4b")
 	managed := seedAt(t, store, "Managed", "/srv/managed/Author/Book.m4b")
