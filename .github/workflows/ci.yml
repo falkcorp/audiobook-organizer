@@ -82,6 +82,9 @@ name: Continuous Integration
 # innocent, and three in a row would exceed max_span and downgrade the
 # revert to a report. auto-revert-backstop.yml's `--limit 1` lookup has the
 # same blind spot. A ~15 s `changes` job per docs push buys a green anchor.
+# Since 2026-12-20 a green anchor alone is not enough to revert: its run must
+# also have passed every job that failed at the tip, so a docs-only anchor
+# (everything skipped) turns a red main into a report, not a revert.
 on:
   push:
     branches: [main, master]

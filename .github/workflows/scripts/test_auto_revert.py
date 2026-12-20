@@ -50,6 +50,18 @@ def c(sha: str, subject: str = "some change", **kw: object) -> Commit:
     return Commit(sha=sha, subject=subject, **kw)  # type: ignore[arg-type]
 
 
+#: The failing job at the tip and an anchor run that really ran and passed it.
+JOBS = ["Interface Width Ratchet"]
+PASSED = {"Interface Width Ratchet": "success", "Minimal CI": "success"}
+
+
+def proven(commits, conclusions, **kw):
+    """select_span with the evidence a real red main supplies."""
+    kw.setdefault("failed_jobs", JOBS)
+    kw.setdefault("anchor_jobs", PASSED)
+    return select_span(commits, conclusions, **kw)
+
+
 class LatestConclusionBySha(unittest.TestCase):
     def test_latest_run_per_sha_wins(self):
         runs = [
@@ -453,47 +465,177 @@ class WorkflowInvariants(unittest.TestCase):
 
 class SelectSpanHappyPaths(unittest.TestCase):
     def test_single_bad_commit_on_top_of_green(self):
-        d = select_span([c(F, "broke it"), c(G, "was fine")], {G: "success"})
+        d = proven([c(F, "broke it", pr=7), c(G, "was fine")], {G: "success"})
         self.assertEqual(d.action, "revert")
         self.assertEqual(d.span_shas, [F])
         self.assertEqual(d.anchor_sha, G)
+        self.assertIn("#7", d.reason)
 
-    def test_cancelled_commits_are_swept_into_the_span(self):
+    def test_interior_commits_of_one_pr_are_reverted_together(self):
+        """A rebase-merged PR lands as several commits; only the tip has a run."""
+        d = proven(
+            [c(F, "tip", pr=7), c(S, "interior", pr=7), c(G, "green", pr=6)],
+            {G: "success"},
+        )
+        self.assertEqual(d.action, "revert")
+        self.assertEqual(d.span_shas, [F, S])
+
+    def test_cancelled_commits_of_the_same_pr_are_swept_into_the_span(self):
         """A cancelled run judged nothing, so its commit stays a suspect."""
-        d = select_span(
-            [c(F, "red"), c(C, "cancelled"), c(G, "green")],
+        d = proven(
+            [c(F, "red", pr=7), c(C, "cancelled", pr=7), c(G, "green")],
             {C: "cancelled", G: "success"},
         )
         self.assertEqual(d.action, "revert")
         self.assertEqual(d.span_shas, [F, C])
         self.assertEqual(d.anchor_sha, G)
 
-    def test_skip_ci_commit_is_not_an_anchor_but_is_in_the_span(self):
-        """The TODO collector's `[skip ci]` commit has no run; it vouches for nothing."""
-        d = select_span(
-            [c(F, "red"), c(S, "docs(todo): collect [skip ci]"), c(G, "green")],
-            {G: "success"},  # deliberately no entry for S
-        )
-        self.assertEqual(d.action, "revert")
-        self.assertEqual(d.span_shas, [F, S])
-        self.assertEqual(d.anchor_sha, G)
-
     def test_failing_commit_cannot_anchor_itself(self):
         """Even if the failing SHA carries a green record, it is not the anchor."""
-        d = select_span([c(F, "red"), c(G, "green")], {F: "success", G: "success"})
+        d = proven([c(F, "red", pr=7), c(G, "green")], {F: "success", G: "success"})
         self.assertEqual(d.anchor_sha, G)
         self.assertEqual(d.span_shas, [F])
+        self.assertEqual(d.action, "revert")
+
+
+class SelectSpanOnlyTheCulprit(unittest.TestCase):
+    """Owner rule 2026-12-20: revert only the one PR that turned main red."""
+
+    def test_two_prs_in_the_span_are_reported_not_reverted(self):
+        """The 2026-12-20 incident: #5476 and #5475 both reverted for a ratchet
+        failure neither caused (#5477)."""
+        d = proven(
+            [c(F, "scan fix", pr=5476), c(C, "apply fix", pr=5475), c(G, "green", pr=5474)],
+            {F: "failure", C: "failure", G: "success"},
+        )
+        self.assertEqual(d.action, "report")
+        self.assertEqual(d.label, "needs-fix-forward")
+        self.assertIn("#5475, #5476", d.reason)
+        self.assertEqual(d.span_shas, [F, C])
+
+    def test_a_commit_with_no_pr_makes_the_culprit_unclear(self):
+        d = proven(
+            [c(F, "red", pr=7), c(S, "docs: direct push"), c(G, "green")],
+            {G: "success"},
+        )
+        self.assertEqual(d.action, "report")
+        self.assertIn("1 commit(s) with no PR", d.reason)
+
+    def test_a_tip_with_no_pr_is_reported(self):
+        d = proven([c(F, "red"), c(G, "green")], {G: "success"})
+        self.assertEqual(d.action, "report")
+
+    def test_an_anchor_that_skipped_the_failing_job_clears_nothing(self):
+        """b2557ce was green only because the ratchet skipped it (no Go changes)."""
+        d = proven(
+            [c(F, "red", pr=7), c(G, "green")],
+            {G: "success"},
+            anchor_jobs={"Interface Width Ratchet": "skipped", "Minimal CI": "success"},
+        )
+        self.assertEqual(d.action, "report")
+        self.assertEqual(d.label, "needs-fix-forward")
+        self.assertIn("`Interface Width Ratchet` (skipped)", d.reason)
+
+    def test_an_anchor_without_the_failing_job_clears_nothing(self):
+        d = proven(
+            [c(F, "red", pr=7), c(G, "green")],
+            {G: "success"},
+            failed_jobs=["Go Tests (short, race) shard 7/20"],
+        )
+        self.assertEqual(d.action, "report")
+        self.assertIn("(not run)", d.reason)
+
+    def test_every_failing_job_must_have_passed_on_the_anchor(self):
+        d = proven(
+            [c(F, "red", pr=7), c(G, "green")],
+            {G: "success"},
+            failed_jobs=["Minimal CI", "Coverage Floor (PR gate)"],
+        )
+        self.assertEqual(d.action, "report")
+        self.assertIn("Coverage Floor", d.reason)
+        self.assertNotIn("`Minimal CI`", d.reason)
+
+    def test_unknown_failing_jobs_never_revert(self):
+        d = proven([c(F, "red", pr=7), c(G, "green")], {G: "success"}, failed_jobs=[])
+        self.assertEqual(d.action, "report")
+        self.assertIn("failing jobs are unknown", d.reason)
+
+    def test_missing_anchor_jobs_never_revert(self):
+        d = proven([c(F, "red", pr=7), c(G, "green")], {G: "success"}, anchor_jobs=None)
+        self.assertEqual(d.action, "report")
+
+    def test_defaults_are_fail_closed(self):
+        """Called with no job evidence at all, the selector never reverts."""
+        d = select_span([c(F, "red", pr=7), c(G, "green")], {G: "success"})
+        self.assertEqual(d.action, "report")
+
+    def test_a_shard_that_failed_once_on_the_anchor_is_not_proven(self):
+        import json
+        import tempfile
+
+        from auto_revert import load_anchor_jobs
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "jobs.json"
+            path.write_text(
+                json.dumps(
+                    [
+                        {"name": "A", "conclusion": "failure"},
+                        {"name": "A", "conclusion": "success"},
+                        {"name": "B", "conclusion": "success"},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(load_anchor_jobs(path), {"A": "failure", "B": "success"})
+            path.write_text("not json", encoding="utf-8")
+            self.assertEqual(load_anchor_jobs(path), {})
+        self.assertEqual(load_anchor_jobs(None), {})
+
+    def test_anchor_cli_prints_the_anchor_run_id(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            commits = Path(d) / "commits.json"
+            runs = Path(d) / "runs.json"
+            commits.write_text(
+                json.dumps([{"sha": F, "pr": 7}, {"sha": C}, {"sha": G}]), encoding="utf-8"
+            )
+            runs.write_text(
+                json.dumps(
+                    [
+                        {"databaseId": 11, "headSha": G, "conclusion": "success", "number": 1},
+                        {"databaseId": 12, "headSha": C, "conclusion": "cancelled", "number": 2},
+                        {"databaseId": 13, "headSha": F, "conclusion": "failure", "number": 3},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["anchor", "--commits", str(commits), "--runs", str(runs)])
+            self.assertEqual(out.getvalue().strip(), "11")
+            runs.write_text(json.dumps([]), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                main(["anchor", "--commits", str(commits), "--runs", str(runs)])
+            self.assertEqual(out.getvalue().strip(), "")
 
 
 class SelectSpanRefusals(unittest.TestCase):
     def test_loop_guard_refuses_to_revert_a_revert(self):
         d = select_span(
             [
-                c(F, "still red"),
-                c(R, "revert: bad thing", trailers=f"{AUTO_REVERT_TRAILER} deadbeef"),
+                c(F, "still red", pr=7),
+                c(R, "revert: bad thing", trailers=f"{AUTO_REVERT_TRAILER} deadbeef", pr=7),
                 c(G, "green"),
             ],
             {G: "success"},
+            failed_jobs=JOBS,
+            anchor_jobs=PASSED,
         )
         self.assertEqual(d.action, "report")
         self.assertEqual(d.label, "needs-manual-revert")
@@ -515,16 +657,16 @@ class SelectSpanRefusals(unittest.TestCase):
         self.assertIn("would loop", d.reason)
 
     def test_span_wider_than_max_is_refused(self):
-        commits = [c(x * 40) for x in "fabc"] + [c(G)]
-        d = select_span(commits, {G: "success"}, max_span=3)
+        commits = [c(x * 40, pr=7) for x in "fabc"] + [c(G)]
+        d = proven(commits, {G: "success"}, max_span=3)
         self.assertEqual(d.action, "report")
         self.assertIn("limit 3", d.reason)
         # The span is still reported so the issue can name the suspects.
         self.assertEqual(len(d.span), 4)
 
     def test_span_exactly_at_max_is_allowed(self):
-        commits = [c(x * 40) for x in "fab"] + [c(G)]
-        d = select_span(commits, {G: "success"}, max_span=3)
+        commits = [c(x * 40, pr=7) for x in "fab"] + [c(G)]
+        d = proven(commits, {G: "success"}, max_span=3)
         self.assertEqual(d.action, "revert")
         self.assertEqual(len(d.span), 3)
 
@@ -540,10 +682,10 @@ class SelectSpanRefusals(unittest.TestCase):
 
 class IssueBody(unittest.TestCase):
     def test_revert_body_names_every_commit_and_its_verdict(self):
-        commits = [c(F, "broke it", pr=99), c(C, "unverified"), c(G, "green")]
+        commits = [c(F, "broke it", pr=99), c(C, "unverified", pr=99), c(G, "green")]
         conclusions = {F: "failure", C: "cancelled", G: "success"}
         body = render_issue_body(
-            select_span(commits, conclusions),
+            proven(commits, conclusions),
             conclusions,
             run_url="https://example/run/1",
             failed_jobs=["Minimal CI"],
@@ -562,7 +704,7 @@ class IssueBody(unittest.TestCase):
     def test_refusal_body_says_it_did_not_revert(self):
         body = render_issue_body(select_span([c(F), c(C)], {C: "cancelled"}), {})
         self.assertIn("**not** reverted automatically", body)
-        self.assertIn("by hand", body)
+        self.assertIn("Fix forward", body)
         self.assertNotIn("Reverted commits", body)
 
     def test_a_commit_with_no_run_is_labelled_unverified(self):

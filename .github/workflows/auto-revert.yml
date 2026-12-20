@@ -1,11 +1,17 @@
 # file: .github/workflows/auto-revert.yml
 # guid: 2f7c4e19-6b83-4a05-9d21-8e5b0a3f7c64
 
-# Restore main to its last known-good commit when the CI gate goes red.
+# Revert the one PR that turned main red, and only when that PR is certain.
+#
+# Owner rule (2026-12-20): admin-merge, then fix forward. So this reverts only
+# when every commit since the last green gate run is one PR AND that green run
+# passed every job that failed at the tip. Anything less (two PRs in the span,
+# a commit with no PR, an anchor whose run skipped the failing job) files a
+# report and reverts nothing. See scripts/auto_revert.py select_span.
 #
 # This repository does not gate merges on CI. Anything can land; the gate runs
-# afterwards; if it fails, this workflow puts main back and files a bug naming the
-# culprits. That trade is deliberate — waiting on a pre-merge gate wastes a rebase
+# afterwards; if it fails, this workflow reverts the culprit PR when it is certain
+# and files a bug either way. That trade is deliberate — waiting on a pre-merge gate wastes a rebase
 # and a full CI cycle every time an unrelated commit lands first, and a PR that was
 # red at review time is often green by the time it merges.
 #
@@ -257,8 +263,26 @@ jobs:
           # path-filtered or flaky, and folding them in would invent failures.
           gh run list --repo "$GITHUB_REPOSITORY" \
             --workflow ci.yml --branch main --limit 60 \
-            --json headSha,conclusion,event,number,createdAt \
+            --json databaseId,headSha,conclusion,event,number,createdAt \
             --jq '[.[] | select(.event == "push")]' > /tmp/runs.json
+
+          # The anchor's own jobs. auto_revert.select_span reverts only when the
+          # anchor's run passed every job that failed at the tip: a "green" run
+          # that path-filtered the failing job away clears nothing (2026-12-20,
+          # #5477). Any lookup failure leaves the list empty, which the script
+          # treats as unclear, so a missing answer can never cause a revert.
+          echo '[]' > /tmp/anchor-jobs.json
+          ANCHOR_RUN=$(python3 .github/workflows/scripts/auto_revert.py anchor \
+            --commits /tmp/commits.json --runs /tmp/runs.json)
+          if [ -z "$ANCHOR_RUN" ]; then
+            echo "::notice::no green anchor run in the window"
+          elif gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ANCHOR_RUN/jobs?per_page=100" \
+                 --paginate --jq '.jobs[] | {name, conclusion}' \
+                 > /tmp/anchor-jobs.raw 2>/dev/null; then
+            jq -s . /tmp/anchor-jobs.raw > /tmp/anchor-jobs.json
+          else
+            echo "::warning::could not read the jobs of anchor run $ANCHOR_RUN"
+          fi
 
           # Failing job names are decoration on the bug report, so a lookup
           # failure must degrade to "no names", never to garbage. `gh api`
@@ -298,6 +322,7 @@ jobs:
             --runs /tmp/runs.json \
             --max-span "${MAX_SPAN:-3}" \
             --run-url "$RUN_URL" \
+            --anchor-jobs /tmp/anchor-jobs.json \
             --failed-jobs "$(cat /tmp/failed-jobs.txt 2>/dev/null || true)"
 
       - name: Revert to the last green commit
