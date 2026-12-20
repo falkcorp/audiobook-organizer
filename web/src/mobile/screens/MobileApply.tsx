@@ -38,6 +38,7 @@ import {
 } from '../../services/api';
 import { pinOfCandidate } from '../../lib/candidatePin';
 import { applyQueueParams, compareRows, isApplicable, refusalText } from '../applyQueue';
+import { MatchWhy } from '../../components/review/evidence/MatchWhy';
 import { LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
@@ -227,6 +228,7 @@ export function MobileApply() {
                 </Box>
               </Stack>
               <CompareTable row={row} />
+              <MatchWhy row={row} />
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, wordBreak: 'break-all' }}>
                 {row.book.file_path}
               </Typography>

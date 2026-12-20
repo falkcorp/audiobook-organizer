@@ -286,6 +286,7 @@ describe('MobileApp', () => {
     expect(await screen.findByText('Same author and title')).toBeInTheDocument();
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
     expect(screen.queryByText('exact')).not.toBeInTheDocument();
-    expect(screen.getByText(/One is 2x the other/)).toBeInTheDocument();
+    expect(screen.getByText(/A runs 15h 4m, exactly 2x B's 7h 32m/)).toBeInTheDocument();
+    expect(screen.getByText(/Same author and same title/)).toBeInTheDocument();
   });
 });

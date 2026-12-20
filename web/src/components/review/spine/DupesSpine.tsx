@@ -49,6 +49,7 @@ import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
 import { bookPath } from '../../../lib/pagePaths';
 import { pairReason } from '../evidence/pairReason';
+import { PairWhy } from '../evidence/PairWhy';
 
 export interface DupesSpineContext {
   isSelected: (id: number) => boolean;
@@ -389,6 +390,8 @@ const CandidateRow = memo(function CandidateRow({
           )}
         </Box>
       </Stack>
+
+      <PairWhy candidate={candidate} />
 
       <Stack direction={SIDES_DIRECTION} spacing={2} sx={SX_SIDES}>
         <BookSide
