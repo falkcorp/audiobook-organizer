@@ -71,10 +71,6 @@ func TestExecute_EmptyLibrary(t *testing.T) {
 	require.NoError(t, os.WriteFile(xmlPath, []byte(xmlContent), 0o644))
 
 	m := dbmocks.NewMockStore(t)
-	// Execute calls LoadCheckpoint → GetOperationState
-	// With zero groups, it calls ClearState → DeleteOperationState and returns nil.
-	m.EXPECT().GetOperationState("test-op").Return(nil, nil).Once()
-	m.EXPECT().DeleteOperationState("test-op").Return(nil).Once()
 
 	imp := newImporter(Deps{
 		Store:  m,
@@ -100,8 +96,6 @@ func TestExecute_ParseFailure(t *testing.T) {
 	require.NoError(t, os.WriteFile(badXMLPath, []byte("not xml at all"), 0o644))
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-fail").Return(nil, nil).Once()
-	m.EXPECT().DeleteOperationState("op-fail").Return(nil).Once()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
 	log := logger.New("test")
@@ -114,35 +108,20 @@ func TestExecute_ParseFailure(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to parse library")
 }
 
-func TestExecute_ResumeNamedOrLegacyCheckpoint(t *testing.T) {
-	for _, legacy := range []bool{false, true} {
-		name := "core"
-		if legacy {
-			name = "taskstate"
-		}
-		t.Run(name, func(t *testing.T) {
-			store := newRegressionStore(t)
-			dir := t.TempDir()
-			path := filepath.Join(dir, "book.m4b")
-			require.NoError(t, os.WriteFile(path, []byte("audio"), 0600))
-			xml := writeXMLWithAudiobook(t, dir, "Already Imported", "Author", "PID", path)
-			host := taskstest.NewFakeRun(t.Context(), "books.itunes.import")
-			id := string(host.RunID())
-			ctx := operations.WithCheckpoints(t.Context(), tasks.NewRC(host))
-			seed := ctx
-			if legacy {
-				seed = t.Context()
-			}
-			require.NoError(t, operations.SaveCheckpoint(seed, store, id, "itunes_import", "importing", 1, 1))
-			imp := newImporter(Deps{Store: store})
-			require.NoError(t, imp.Execute(ctx, id, ImportRequest{LibraryPath: xml, ImportMode: "import"}, logger.New("test")))
-			assert.Empty(t, allBooks(t, store))
-			raw, ok := host.CheckpointJSON("books.state")
-			require.True(t, ok)
-			assert.JSONEq(t, "null", string(raw))
-			data, err := store.GetOperationState(id)
-			require.NoError(t, err)
-			assert.Nil(t, data)
-		})
-	}
+func TestExecute_ResumeNamedCheckpoint(t *testing.T) {
+	store := newRegressionStore(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "book.m4b")
+	require.NoError(t, os.WriteFile(path, []byte("audio"), 0600))
+	xml := writeXMLWithAudiobook(t, dir, "Already Imported", "Author", "PID", path)
+	host := taskstest.NewFakeRun(t.Context(), "books.itunes.import")
+	id := string(host.RunID())
+	ctx := operations.WithCheckpoints(t.Context(), tasks.NewRC(host))
+	require.NoError(t, operations.SaveCheckpoint(ctx, store, id, "itunes_import", "importing", 1, 1))
+	imp := newImporter(Deps{Store: store})
+	require.NoError(t, imp.Execute(ctx, id, ImportRequest{LibraryPath: xml, ImportMode: "import"}, logger.New("test")))
+	assert.Empty(t, allBooks(t, store))
+	raw, ok := host.CheckpointJSON("books.state")
+	require.True(t, ok)
+	assert.JSONEq(t, "null", string(raw))
 }

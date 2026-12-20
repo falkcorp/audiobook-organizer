@@ -309,7 +309,6 @@ func seed(t testing.TB) *vfs.MemFS {
 type rig struct {
 	imp   *lazyImporter
 	chunk int
-	logs  strings.Builder
 	mig   *sidecutover.Migration
 	cfg   sidecutover.Config
 	// extend, when set, is the boot's start-timeout extension.

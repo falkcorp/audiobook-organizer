@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 )
 
@@ -33,9 +32,6 @@ func delegationProbe() []string {
 func TestLegacyDelegates(t *testing.T) {
 	for _, s := range delegationProbe() {
 		p := state.Classify(s)
-		if got := database.IsTerminalV2Status(s); got != p.Terminal {
-			t.Errorf("database.IsTerminalV2Status(%q) = %v, state Terminal = %v", s, got, p.Terminal)
-		}
 		if got := isTerminalStatus(s); got != p.Terminal {
 			t.Errorf("isTerminalStatus(%q) = %v, state Terminal = %v", s, got, p.Terminal)
 		}

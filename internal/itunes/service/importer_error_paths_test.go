@@ -80,9 +80,6 @@ func TestExecute_CorruptXML_ReturnsError(t *testing.T) {
 
 	m := dbmocks.NewMockStore(t)
 	// Execute always calls LoadCheckpoint before attempting to parse.
-	m.EXPECT().GetOperationState("op-corrupt").Return(nil, nil).Once()
-	// On parse failure ClearState (DeleteOperationState) is called.
-	m.EXPECT().DeleteOperationState("op-corrupt").Return(nil).Once()
 	// CreateBook must NOT be called for a failed parse.
 	// (testify mock enforces unexpected calls → test would fail)
 
@@ -106,8 +103,6 @@ func TestExecute_NonXMLBinary_ReturnsError(t *testing.T) {
 	require.NoError(t, os.WriteFile(binPath, bytes.Repeat([]byte{0x00, 0xff, 0x80, 0x01}, 32), 0o644))
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-binary").Return(nil, nil).Once()
-	m.EXPECT().DeleteOperationState("op-binary").Return(nil).Once()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
 	log := logger.New("test")
@@ -135,7 +130,6 @@ func TestExecute_TombstonedPID_Skipped(t *testing.T) {
 	authorRecord := &database.Author{ID: 1, Name: "Author A"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-tombstone").Return(nil, nil).Once()
 	// assignAuthorAndSeries: look up / create author + series.
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -143,7 +137,6 @@ func TestExecute_TombstonedPID_Skipped(t *testing.T) {
 	// tombstone check: returns true → skip
 	m.EXPECT().IsExternalIDTombstoned("itunes", pid).Return(true, nil).Once()
 	// ClearState and fingerprint at the end
-	m.EXPECT().DeleteOperationState("op-tombstone").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
@@ -181,7 +174,6 @@ func TestExecute_ExistingPID_LinkedNotCreated(t *testing.T) {
 	authorRecord := &database.Author{ID: 2, Name: "Author B"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-existing-pid").Return(nil, nil).Once()
 	// assignAuthorAndSeries: look up author + series.
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -196,7 +188,6 @@ func TestExecute_ExistingPID_LinkedNotCreated(t *testing.T) {
 	// linkITunesMetadata fills the missing iTunes fields via ModifyBook.
 	expectModifyBook(m, existingBookID, existingBook, nil)
 	// End of Execute: ClearState + fingerprint.
-	m.EXPECT().DeleteOperationState("op-existing-pid").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
@@ -234,7 +225,6 @@ func TestExecute_ExistingPID_HeldByRetiredRowIsSkippedNotLinked(t *testing.T) {
 	authorRecord := &database.Author{ID: 4, Name: "Bruce Wayne"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-retired-pid").Return(nil, nil).Once()
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	m.EXPECT().CreateSeries(mock.Anything, mock.Anything).Return(&database.Series{ID: 4, Name: "Gothic"}, nil).Maybe()
@@ -245,7 +235,6 @@ func TestExecute_ExistingPID_HeldByRetiredRowIsSkippedNotLinked(t *testing.T) {
 	m.EXPECT().GetBookFileByPID(pid).Return(&database.BookFile{
 		ID: "retired-file-1", BookID: holderBookID, ITunesPersistentID: pid, Retired: true,
 	}, nil).Once()
-	m.EXPECT().DeleteOperationState("op-retired-pid").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
@@ -282,7 +271,6 @@ func TestExecute_SkipDuplicates_ExistingPath_Linked(t *testing.T) {
 	authorRecord := &database.Author{ID: 3, Name: "Author C"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-skip-dup").Return(nil, nil).Once()
 	// assignAuthorAndSeries: look up author + series.
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -298,7 +286,6 @@ func TestExecute_SkipDuplicates_ExistingPath_Linked(t *testing.T) {
 	m.EXPECT().GetBookFileByPID(pid).Return(nil, nil).Once()
 	// linkITunesMetadata fills the missing iTunes fields via ModifyBook.
 	expectModifyBook(m, "dup-book-id", existingBook, nil)
-	m.EXPECT().DeleteOperationState("op-skip-dup").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
@@ -332,7 +319,6 @@ func TestExecute_CreateBookFails_ContinuesAndCountsFailed(t *testing.T) {
 	authorRecord := &database.Author{ID: 4, Name: "Author D"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-fail-create").Return(nil, nil).Once()
 	// assignAuthorAndSeries runs before PID check and before CreateBook.
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
@@ -346,7 +332,6 @@ func TestExecute_CreateBookFails_ContinuesAndCountsFailed(t *testing.T) {
 	m.EXPECT().GetBookFileByPID(mock.Anything).Return(nil, nil).Maybe()
 	// CreateBook returns an error — simulates a disk/DB failure mid-import.
 	m.EXPECT().CreateBook(mock.Anything).Return(nil, storeErr).Once()
-	m.EXPECT().DeleteOperationState("op-fail-create").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
@@ -687,7 +672,6 @@ func TestExecute_NewBook_WritesExternalIDMappingAtImport(t *testing.T) {
 	created := &database.Book{ID: "new-book-id-9", Title: "Audiobook E"}
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-new-book").Return(nil, nil).Once()
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	m.EXPECT().CreateSeries(mock.Anything, mock.Anything).Return(&database.Series{ID: 5, Name: "Audiobook E"}, nil).Maybe()
@@ -705,7 +689,6 @@ func TestExecute_NewBook_WritesExternalIDMappingAtImport(t *testing.T) {
 		return mp != nil && mp.Source == "itunes" && mp.ExternalID == pid && mp.BookID == created.ID
 	})).Return(nil).Once()
 	m.EXPECT().SetBookAuthors(mock.Anything, mock.Anything).Return(nil).Maybe()
-	m.EXPECT().DeleteOperationState("op-new-book").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})

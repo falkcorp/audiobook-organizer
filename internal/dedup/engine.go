@@ -2222,14 +2222,14 @@ func (de *Engine) upsertExactCandidate(ctx context.Context, a, b *database.Book,
 		return nil
 	}
 	if titleOnlyRule(ev.rule) && de.fragmentPairMemo(memo, a, b) {
-		slog.Debug("dedup exact candidate dropped by fragment gate",
+		logger.DebugCtx(ctx, "dedup exact candidate dropped by fragment gate",
 			"book_a", a.ID, "book_b", b.ID, "layer", layer, "rule", ev.rule)
 		return nil
 	}
 	if runtimeGapRule(ev.rule) {
 		refuse, note := de.runtimeGapMemo(memo, a, b)
 		if refuse {
-			slog.Debug("dedup exact candidate dropped by runtime-gap gate",
+			logger.DebugCtx(ctx, "dedup exact candidate dropped by runtime-gap gate",
 				"book_a", a.ID, "book_b", b.ID, "layer", layer, "rule", ev.rule)
 			return nil
 		}
