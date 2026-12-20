@@ -30,6 +30,7 @@ package wholebooks
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -40,6 +41,10 @@ import (
 // (a 13-hour book on 5 discs is 2.6 hours a disc) while keeping every novel
 // and most novellas.
 const MinBookSec = 3 * 3600
+
+// sectionSec is the length from which a file that is not a book is still a
+// real section of one (see Detect).
+const sectionSec = 3600
 
 // File is what the detector reads of one audio file. Every field but
 // DurationSec is best-effort: an empty tag just gives no evidence.
@@ -112,6 +117,14 @@ func Detect(files []File) Verdict {
 	if len(clusters) < 2 {
 		return Verdict{}
 	}
+	// A substantial file too short to be a book of its own beside the long
+	// ones makes the set sections of one work: three novellas and a
+	// 2.5-hour story are one collection, not three books.
+	for _, f := range files {
+		if f.DurationSec >= sectionSec && f.DurationSec < MinBookSec {
+			return Verdict{}
+		}
+	}
 
 	// Different book numbers are the strongest evidence and need no tags.
 	if groups := byKey(files, clusters, bookNumberKey); len(groups) >= 2 {
@@ -122,7 +135,14 @@ func Detect(files []File) Verdict {
 	allParts := true
 	for _, c := range clusters {
 		f := files[c[0]]
-		if !hasPartMarker(f.Title) && !hasPartMarker(stem(f.Name)) {
+		// The title speaks for the file when it has one: a name's disc-track
+		// prefix ("1-01 Santa Olivia 1_ ...") is how the rip was cut, not a
+		// part of the book.
+		marked := f.Title
+		if strings.TrimSpace(marked) == "" {
+			marked = stem(f.Name)
+		}
+		if !hasPartMarker(marked) {
 			allParts = false
 			break
 		}
@@ -156,34 +176,50 @@ func byLabel(files []File, clusters [][]int, tag func(File) string) (groups [][]
 			return nil, false
 		}
 	}
-	parent := make([]int, len(clusters))
-	for i := range parent {
-		parent[i] = i
-	}
-	var find func(int) int
-	find = func(i int) int {
-		if parent[i] != i {
-			parent[i] = find(parent[i])
+	// Numbered labels are placed first, so a label with no number joins a
+	// book after the numbered ones have formed and can never bridge two of
+	// them ("Arc 1", "Arc 2" and a bare "Mother of Learning" are at least two
+	// books, not one). A label joins the first group whose every member it is
+	// the same book as.
+	order := make([]int, 0, len(clusters))
+	for i := range clusters {
+		if len(labels[i].nums) > 0 {
+			order = append(order, i)
 		}
-		return parent[i]
 	}
 	for i := range clusters {
-		for j := i + 1; j < len(clusters); j++ {
-			if sameBook(labels[i], labels[j]) {
-				parent[find(j)] = find(i)
-			}
+		if len(labels[i].nums) == 0 {
+			order = append(order, i)
 		}
 	}
-	idx := map[int]int{}
-	for i, c := range clusters {
-		r := find(i)
-		g, seen := idx[r]
-		if !seen {
-			g = len(groups)
-			idx[r] = g
-			groups = append(groups, nil)
+	var members [][]int // per group, cluster indexes
+	for _, i := range order {
+		placed := false
+		for g := range members {
+			ok := true
+			for _, j := range members[g] {
+				if !sameBook(labels[i], labels[j]) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				members[g] = append(members[g], i)
+				placed = true
+				break
+			}
 		}
-		groups[g] = append(groups[g], c...)
+		if !placed {
+			members = append(members, []int{i})
+		}
+	}
+	for _, m := range members {
+		var g []int
+		for _, i := range m {
+			g = append(g, clusters[i]...)
+		}
+		sort.Ints(g)
+		groups = append(groups, g)
 	}
 	return groups, true
 }
@@ -197,8 +233,15 @@ type bookLabel struct {
 
 func parseLabel(s string) bookLabel {
 	l := bookLabel{words: map[string]bool{}, nums: map[int]bool{}}
-	for _, tok := range strings.Fields(label(s)) {
+	for i, tok := range strings.Fields(label(s)) {
 		if n, err := strconv.Atoi(tok); err == nil {
+			// A leading number ("1 - Mogworld", "2 - Mogworld") and a
+			// zero-padded one ("Madness of the Fallen 01") number the
+			// file, as a track does; a plain number after the words
+			// ("Death Cultivator 2") numbers the book.
+			if i == 0 || (len(tok) > 1 && tok[0] == '0') {
+				continue
+			}
 			l.nums[n] = true
 			continue
 		}
@@ -287,9 +330,13 @@ var (
 	// hashNumRe finds "#3" style series numbers.
 	hashNumRe = regexp.MustCompile(`#\s*(\d{1,3})(?:[^\d]|$)`)
 	// partRe finds part, disc and "N of M" markers.
-	// "Part 2", "pt1", "CD 3", "2 of 5", "1/3", "1_2" (part k of n), and
-	// chapter or disc-track ranges ("1-6", "1-01").
-	partRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:part|pt|disc|disk|cd|side|teil|partie|parte|section)\.?\s*\d+|\d+\s*(?:of|/|_)\s*\d+|\b\d+\s*-\s*\d+\b`)
+	// "Part 2", "pt1", "CD 3", "ProdigyUnabridgedPart1", "2 of 5", "1/3",
+	// "1_2" (part k of n).
+	partRe = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:part|pt|disc|disk|cd|side|teil|partie|parte|section)\.?\s*\d+|part\d+|\d+\s*(?:of|/|_)\s*\d+`)
+	// rangeRe finds chapter ranges ("1-6", "7-13"). They are stripped from
+	// labels but are not part markers: a rip's "1-01" disc-track prefix
+	// matches too.
+	rangeRe = regexp.MustCompile(`\b\d+\s*-\s*\d+\b`)
 )
 
 var wordNums = map[string]int{"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
@@ -327,6 +374,7 @@ func hasPartMarker(s string) bool { return partRe.MatchString(s) }
 // lower case, letters and digits only, runs of anything else one space.
 func label(s string) string {
 	s = partRe.ReplaceAllString(s, " ")
+	s = rangeRe.ReplaceAllString(s, " ")
 	var b strings.Builder
 	space := false
 	for _, r := range strings.ToLower(s) {
