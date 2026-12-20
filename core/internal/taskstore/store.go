@@ -93,6 +93,26 @@ func (s *Store) ReadForUpdate(ctx context.Context, b *storage.Batch, key []byte)
 	return v, true, nil
 }
 
+// ReadThrough binds the keyspace to b and reads key as b sees it (its own
+// writes first), recording no precondition: for keys outside the Serialized
+// families. Indexed batches only (ErrNotIndexed).
+func (s *Store) ReadThrough(ctx context.Context, b *storage.Batch, key []byte) (value []byte, found bool, err error) {
+	if err := s.Bind(b); err != nil {
+		return nil, false, err
+	}
+	if !b.Indexed() {
+		return nil, false, ErrNotIndexed
+	}
+	v, err := b.GetIn(ctx, s.ks, key)
+	if errors.Is(err, storage.ErrNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return v, true, nil
+}
+
 // ExpectValue records that a guard key must hold value at commit (nil: be
 // absent), without reading it.
 func (s *Store) ExpectValue(b *storage.Batch, key, value []byte) error {

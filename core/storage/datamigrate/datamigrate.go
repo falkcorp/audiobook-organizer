@@ -90,7 +90,18 @@ type DataMigration struct {
 	// never holds a value.
 	Preview func(ctx context.Context, legacy storage.Reader) ([]string, error)
 	Step    func(ctx context.Context, kv storage.KV, w *StepWriter) error
-	Verify  func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
+	// Finish (optional) is the step's work over the store as a whole rather
+	// than per source key: it runs once every shard has reached its end and
+	// before Verify, on the real run only (a dry run never calls it). It may
+	// write anywhere the step's owner may, in batches it commits itself, so
+	// it must be idempotent: a boot that stops inside it, or a failed Verify
+	// that is verified again, runs it again from the top. A migration that
+	// moves rows another store keeps (books' side-record step: the imported
+	// v1 checkpoints into core run rows, then the rows-by-subject rebuild)
+	// does it here, where no source key drives it. An error fails the step
+	// like a failed chunk, the state left verifying.
+	Finish func(ctx context.Context, db *storage.DB) error
+	Verify func(ctx context.Context, r storage.Reader) (VerifyReport, error) // invariant gate after the last shard
 }
 
 // StepWriter accumulates a chunk's writes; the runner commits them with the

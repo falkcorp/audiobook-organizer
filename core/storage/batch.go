@@ -171,7 +171,29 @@ func (b *Batch) Get(ctx context.Context, key []byte) ([]byte, error) {
 	if len(b.bound) == 0 {
 		return nil, ErrInvalidKeyspace
 	}
-	s := b.bound[0]
+	return b.getBound(b.bound[0], key)
+}
+
+// GetIn reads key through h, a handle bound to the batch, its own writes
+// first, without recording a precondition (GetForUpdate records one, and
+// only Serialized keys accept that): a cutover step's read of a row its
+// chunk may already have staged. Indexed batches only.
+func (b *Batch) GetIn(ctx context.Context, h Handle, key []byte) ([]byte, error) {
+	if !b.indexed {
+		return nil, errors.New("storage: GetIn on a batch that is not indexed")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s := b.boundScope(h)
+	if s == nil {
+		return nil, fmt.Errorf("storage: GetIn through a handle that is not bound: %w", ErrOutsideKeyspace)
+	}
+	return b.getBound(*s, key)
+}
+
+// getBound reads key through the bound scope s, as the batch sees it.
+func (b *Batch) getBound(s handleOf, key []byte) ([]byte, error) {
 	if err := s.check(); err != nil {
 		return nil, err
 	}

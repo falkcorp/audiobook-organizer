@@ -452,6 +452,74 @@ func (t lateTasks) ImportedRun(ctx context.Context, b *storage.Batch, id tasks.R
 	return rd.ImportedRun(ctx, b, id)
 }
 
+// checkpointRows is the bound importer's tasks.CheckpointRowImporter. The
+// native importer is one; another importer has no checkpoints to convert.
+func (t lateTasks) checkpointRows() (tasks.CheckpointRowImporter, error) {
+	imp, err := t.get()
+	if err != nil {
+		return nil, err
+	}
+	c, ok := imp.(tasks.CheckpointRowImporter)
+	if !ok {
+		return nil, fmt.Errorf("kernel: the bound task importer cannot convert checkpoints to rows")
+	}
+	return c, nil
+}
+
+// CheckpointRuns forwards tasks.CheckpointRowImporter.
+func (t lateTasks) CheckpointRuns(ctx context.Context, prefix string) ([]tasks.RunID, error) {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return nil, err
+	}
+	return c.CheckpointRuns(ctx, prefix)
+}
+
+// ImportedCheckpoints forwards tasks.CheckpointRowImporter.
+func (t lateTasks) ImportedCheckpoints(ctx context.Context, id tasks.RunID, prefix string) iter.Seq2[tasks.NamedCheckpoint, error] {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return func(yield func(tasks.NamedCheckpoint, error) bool) { yield(tasks.NamedCheckpoint{}, err) }
+	}
+	return c.ImportedCheckpoints(ctx, id, prefix)
+}
+
+// ImportedCheckpoint forwards tasks.CheckpointRowImporter.
+func (t lateTasks) ImportedCheckpoint(ctx context.Context, b *storage.Batch, id tasks.RunID, name string) ([]byte, bool, error) {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return nil, false, err
+	}
+	return c.ImportedCheckpoint(ctx, b, id, name)
+}
+
+// DeleteCheckpoint forwards tasks.CheckpointRowImporter.
+func (t lateTasks) DeleteCheckpoint(ctx context.Context, b *storage.Batch, id tasks.RunID, name string) error {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return err
+	}
+	return c.DeleteCheckpoint(ctx, b, id, name)
+}
+
+// ImportedRow forwards tasks.CheckpointRowImporter.
+func (t lateTasks) ImportedRow(ctx context.Context, b *storage.Batch, id tasks.RunID, rowID string) (bool, error) {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return false, err
+	}
+	return c.ImportedRow(ctx, b, id, rowID)
+}
+
+// RebuildSubjectIndex forwards tasks.CheckpointRowImporter.
+func (t lateTasks) RebuildSubjectIndex(ctx context.Context) error {
+	c, err := t.checkpointRows()
+	if err != nil {
+		return err
+	}
+	return c.RebuildSubjectIndex(ctx)
+}
+
 func (t lateTasks) Clock(ctx context.Context, b *storage.Batch, k tasks.Kind, c tasks.Clock) error {
 	imp, err := t.get()
 	if err != nil {

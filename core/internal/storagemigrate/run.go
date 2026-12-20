@@ -126,7 +126,29 @@ func (r *Runner) Run(ctx context.Context, db *storage.DB, id string) (err error)
 			return err
 		}
 	}
+	if err := r.finish(ctx, db, mg); err != nil {
+		return err
+	}
 	return r.verify(ctx, sks, src, mg)
+}
+
+// finish runs the migration's Finish, when it has one, after the last shard
+// and before Verify. It runs on every boot that reaches verify (a resumed
+// verifying or failed record included), so Finish is idempotent by contract.
+func (r *Runner) finish(ctx context.Context, db *storage.DB, mg *migration) error {
+	if mg.m.Finish == nil {
+		return nil
+	}
+	step := "storage.data_migration " + mg.m.ID + " finish"
+	r.extend(step)
+	fctx := startprogress.With(ctx, func() { r.extend(step) })
+	if err := mg.m.Finish(fctx, db); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return &storage.StepError{Step: mg.ref(), Err: fmt.Errorf("%s finish: %w", mg.m.ID, err)}
+	}
+	return nil
 }
 
 // source is a migration's source handle: the owner's Keyspace or its

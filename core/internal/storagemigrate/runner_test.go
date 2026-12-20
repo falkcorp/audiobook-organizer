@@ -944,3 +944,63 @@ func TestDataMigrationResumeFromVerifyingRunsVerify(t *testing.T) {
 		}
 	}
 }
+
+// TestDataMigrationFinishRunsBeforeVerify: Finish runs after the last shard
+// and before Verify, sees every item stepped, and a Finish that fails leaves
+// the state verifying, so the next boot runs Finish again (it is idempotent
+// by contract) without stepping any item twice.
+func TestDataMigrationFinishRunsBeforeVerify(t *testing.T) {
+	e := newEnv(t, 30)
+	m := recount(sequential())
+	var order []string
+	fail := true
+	m.Finish = func(ctx context.Context, db *storage.DB) error {
+		ks, ok := db.Keyspace("gotham")
+		if !ok {
+			return errors.New("no gotham keyspace")
+		}
+		for kv, err := range ks.ScanPrefix(ctx, nil) {
+			if err != nil {
+				return err
+			}
+			if string(kv.Value) != "1" {
+				return fmt.Errorf("Finish saw %s = %q before the shards ended", kv.Key, kv.Value)
+			}
+		}
+		order = append(order, "finish")
+		if fail {
+			fail = false
+			return errors.New("Bane's venom ran dry")
+		}
+		return nil
+	}
+	m.Verify = func(context.Context, storage.Reader) (datamigrate.VerifyReport, error) {
+		order = append(order, "verify")
+		return datamigrate.VerifyReport{}, nil
+	}
+	db, err := e.boot(context.Background(), e.runner(storagemigrate.Options{}, m))
+	var se *storage.StepError
+	if !errors.As(err, &se) || !strings.Contains(err.Error(), "venom") {
+		t.Fatalf("boot = %v, want Finish's StepError", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, sks := e.view(e.fs)
+	if st := state(t, sks, m.ID); st != datamigrate.StateVerifying {
+		t.Fatalf("state after the failed Finish = %q, want verifying", st)
+	}
+	e.mustBoot(e.runner(storagemigrate.Options{}, m))
+	if got := strings.Join(order, ","); got != "finish,finish,verify" {
+		t.Fatalf("calls = %s, want finish,finish,verify", got)
+	}
+	ks, sks := e.view(e.fs)
+	if st := state(t, sks, m.ID); st != datamigrate.StateDone {
+		t.Fatalf("state = %q, want done", st)
+	}
+	for n, v := range values(t, ks) {
+		if v != "1" {
+			t.Fatalf("item %d = %q, want 1 (no item stepped again)", n, v)
+		}
+	}
+}
