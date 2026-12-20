@@ -360,7 +360,7 @@ func (imp *Importer) Execute(ctx context.Context, opID string, req ImportRequest
 	for _, pm := range req.PathMappings {
 		pathMappings[pm.From] = pm.To
 	}
-	checkpoint, _ := operations.LoadCheckpoint(imp.store, opID)
+	checkpoint, _ := operations.LoadCheckpoint(ctx, imp.store, opID)
 	resumeIndex := 0
 	if checkpoint != nil && checkpoint.Phase == "importing" {
 		resumeIndex = checkpoint.PhaseIndex
@@ -374,7 +374,7 @@ func (imp *Importer) Execute(ctx context.Context, opID string, req ImportRequest
 	library, err := itunes.ParseLibrary(req.LibraryPath)
 	if err != nil {
 		recordImportError(status, fmt.Sprintf("failed to parse library: %v", err))
-		operations.ClearState(imp.store, opID)
+		operations.ClearState(ctx, imp.store, opID)
 		return fmt.Errorf("failed to parse library: %w", err)
 	}
 	return imp.executeLibrary(ctx, opID, req, library, resumeIndex, log)
@@ -412,7 +412,7 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 	log.Info("Found %d audiobook albums to import (from grouped tracks)", totalGroups)
 	if totalGroups == 0 {
 		log.UpdateProgress(0, 0, "No audiobooks found in library")
-		operations.ClearState(imp.store, opID)
+		operations.ClearState(ctx, imp.store, opID)
 		return nil
 	}
 
@@ -625,7 +625,7 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 		updateImportProgress(log, status, processed, totalGroups, book.Title)
 
 		if processed%10 == 0 {
-			logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "importing", processed, totalGroups), opID, "importing")
+			logCheckpointErr(operations.SaveCheckpoint(ctx, imp.store, opID, "itunes_import", "importing", processed, totalGroups), opID, "importing")
 		}
 	}
 
@@ -635,7 +635,7 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 
 	// Phase 3: Hash validation
 	if len(newBookIDs) > 0 && req.SkipDuplicates {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "hash_validation", 0, len(newBookIDs)), opID, "hash_validation")
+		logCheckpointErr(operations.SaveCheckpoint(ctx, imp.store, opID, "itunes_import", "hash_validation", 0, len(newBookIDs)), opID, "hash_validation")
 		log.UpdateProgress(totalGroups, totalGroups, fmt.Sprintf("Hash validation: checking %d new books...", len(newBookIDs)))
 		log.Info("Starting hash validation for %d new books...", len(newBookIDs))
 
@@ -724,19 +724,19 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 
 	// Phase 4: Metadata enrichment
 	if req.FetchMetadata {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "enriching", 0, 0), opID, "enriching")
+		logCheckpointErr(operations.SaveCheckpoint(ctx, imp.store, opID, "itunes_import", "enriching", 0, 0), opID, "enriching")
 		log.Info("Starting metadata enrichment phase...")
 		imp.enrichImportedBooks(ctx, newBookIDs, status, log)
 	}
 
 	// Phase 5: Organize
 	if importMode == itunes.ImportModeOrganize && !req.PreserveLocation {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "organizing", 0, 0), opID, "organizing")
+		logCheckpointErr(operations.SaveCheckpoint(ctx, imp.store, opID, "itunes_import", "organizing", 0, 0), opID, "organizing")
 		log.Info("Starting organize phase...")
 		imp.organizeImportedBooks(ctx, newBookIDs, status, log)
 	}
 
-	logCheckpointErr(operations.ClearState(imp.store, opID), opID, "clear-state")
+	logCheckpointErr(operations.ClearState(ctx, imp.store, opID), opID, "clear-state")
 
 	if fp, err := itunes.ComputeFingerprint(req.LibraryPath); err == nil {
 		_ = imp.store.SaveLibraryFingerprint(fp.Path, fp.Size, fp.ModTime, fp.CRC32)

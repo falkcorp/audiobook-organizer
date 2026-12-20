@@ -378,7 +378,7 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 					return drainStaleResult{}, err
 				}
 			}
-			return drainStaleCore(rc.Context(), env)
+			return drainStaleCore(nativeStateContext(rc), env)
 		},
 	})
 }

@@ -588,7 +588,8 @@ type hashBackfillRun struct {
 
 	// journalID is the operation-state key the chunk journal lives under, "" when
 	// the run keeps none (no operation ID to key it by, or no report to finish).
-	journalID string
+	journalID   string
+	checkpoints operations.Checkpointer
 	// deferStore stores a hash without recomputing the row's book, so the run can
 	// recompute each book once per chunk. nil when the run has no journal to
 	// repair a missed recompute from, or when the store does not offer it; the
@@ -724,21 +725,11 @@ type hbJournal struct {
 
 const hbJournalVersion = 1
 
-// hbJournalStateID is the operation-state key a run's chunk journal is kept
-// under: the blob lives at opstate:<opID>:params. That key shape is the one the
-// store ties to the operation's life: DeleteOperationState(opID) (which
-// operations.ClearState calls) removes it with the checkpoint, and the
-// retention job's opstate sweep keeps it while the operation can still resume
-// and drops it once the operation is terminal or gone, so a journal an
-// operation never came back for cannot outlive it. (An id that did not end in
-// ":params" would look like an unknown operation to that sweep and be deleted
-// under a live run.) Nothing else reads or writes this key on the maintenance
-// path.
+// hbJournalStateID preserves the legacy lookup key for interrupted chunks.
 func hbJournalStateID(opID string) string { return opID + ":params" }
 
 // writeJournal durably records the chunk's hashed outcomes BEFORE any hash is
-// stored, in the operation's own state in the database (SaveOperationState syncs
-// the write), so a record either exists whole or not at all. It exists for one
+// stored, in a flushed checkpoint or a synchronous legacy row. It exists for one
 // reason: storing the hashes and writing the report rows are two steps a kill can
 // fall between, and a row whose hash is already stored is skipped on the next
 // run, so without a record of what the chunk decided that row would be neither
@@ -767,11 +758,7 @@ func (r *hashBackfillRun) writeJournal(outs []hbOutcome) (bool, error) {
 	if len(j.Entries) == 0 {
 		return false, nil
 	}
-	data, err := json.Marshal(j)
-	if err != nil {
-		return false, err
-	}
-	if err := r.store.SaveOperationState(r.journalID, data); err != nil {
+	if err := operations.SaveJournal(r.checkpoints, r.store, r.journalID, j); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -779,7 +766,7 @@ func (r *hashBackfillRun) writeJournal(outs []hbOutcome) (bool, error) {
 
 // removeJournal deletes the journal once its rows are durably in the report.
 func (r *hashBackfillRun) removeJournal() error {
-	return r.store.DeleteOperationState(r.journalID)
+	return operations.ClearJournal(r.checkpoints, r.store, r.journalID)
 }
 
 // hbBusyReason and hbChangedReason are the report reasons of a busy row.
@@ -1167,16 +1154,12 @@ func (r *hashBackfillRun) replayJournal() (int, error) {
 	if r.journalID == "" {
 		return 0, nil
 	}
-	data, err := r.store.GetOperationState(r.journalID)
+	j, err := operations.LoadJournal[hbJournal](r.checkpoints, r.store, r.journalID)
 	if err != nil {
 		return 0, fmt.Errorf("chunk journal %s: %w", r.journalID, err)
 	}
-	if len(data) == 0 {
+	if j == nil {
 		return 0, nil
-	}
-	var j hbJournal
-	if jerr := json.Unmarshal(data, &j); jerr != nil {
-		return 0, fmt.Errorf("chunk journal %s: %w", r.journalID, jerr)
 	}
 	if j.Version != hbJournalVersion || j.OpID != r.opID {
 		return 0, fmt.Errorf("chunk journal %s is version %d for operation %q, want version %d for %q",
@@ -1244,13 +1227,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	run.opID = opID
 	markerFound, markerUnknown := false, false
 	if opID != "" {
-		var cp *operations.OperationState
-		var cerr error
-		if ck := checkpointerFrom(ctx); ck != nil {
-			cp, cerr = ck.Load()
-		} else {
-			cp, cerr = operations.LoadCheckpoint(store, opID)
-		}
+		cp, cerr := operations.LoadCheckpoint(ctx, store, opID)
 		switch {
 		case cerr != nil:
 			markerUnknown = true
@@ -1295,6 +1272,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		run.report = report
 		run.counts = seeded
 		if opID != "" {
+			run.checkpoints = operations.CheckpointerFrom(ctx)
 			run.journalID = hbJournalStateID(opID)
 			if ds, ok := database.AsCapability[hbDeferredStore](store); ok {
 				run.deferStore = ds
@@ -1333,12 +1311,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 		partialNote = "this operation's saved state could not be read and no earlier report was found: counts may cover only part of the operation"
 	}
 	if opID != "" {
-		var serr error
-		if ck := checkpointerFrom(ctx); ck != nil {
-			serr = ck.Save("maintenance:backfill-file-hashes", "started", 0, len(files))
-		} else {
-			serr = operations.SaveCheckpoint(store, opID, "maintenance:backfill-file-hashes", "started", 0, len(files))
-		}
+		serr := operations.SaveCheckpoint(ctx, store, opID, "maintenance:backfill-file-hashes", "started", 0, len(files))
 		if serr != nil {
 			msg := serr.Error()
 			hbLog.Warn("could not save the operation's started marker op=%s err=%s", logger.SanitizeLogValue(opID), logger.SanitizeLogValue(msg))
@@ -1436,7 +1409,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	// Clear the started marker on clean completion. A failure only leaves a stale
 	// marker (a later re-run of the same operation would say it was resumed).
 	if opID != "" {
-		if cerr := operations.ClearState(store, opID); cerr != nil {
+		if cerr := operations.ClearState(ctx, store, opID); cerr != nil {
 			msg := cerr.Error()
 			hbLog.Warn("could not clear the operation's started marker op=%s err=%s", logger.SanitizeLogValue(opID), logger.SanitizeLogValue(msg))
 			run.log("warn", "Could not clear this operation's started marker", &msg)

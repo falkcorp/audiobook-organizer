@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
@@ -304,7 +303,7 @@ func resumeFor(p opsregistry.ResumePolicy) tasks.ResumePolicy {
 }
 
 // checkpointingJobs are the jobs whose Run restores a checkpoint through
-// checkpointerFrom (backfill-file-hashes and recompute-book-aggregates).
+// operations.LoadCheckpoint (backfill-file-hashes and recompute-book-aggregates).
 // TestJobKinds_ResumeContinueMeansCheckpoint derives the set from the code and
 // fails when this one drifts.
 var checkpointingJobs = map[string]bool{
@@ -443,7 +442,7 @@ func (k kindShell) run(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, erro
 	ctx = maintenance.WithOperationID(ctx, string(rc.RunID()))
 	ctx = maintenance.WithRawParams(ctx, raw)
 	ctx = maintenance.WithResultSetter(ctx, res.set)
-	ctx = withCheckpointer(ctx, rcCheckpointer{rc: rc})
+	ctx = operations.WithCheckpoints(ctx, jobCheckpoints{rc})
 
 	// The write direction is never the default: only an explicit live mode
 	// writes (a requeue or resume reaches here with the mode the run was
@@ -581,54 +580,16 @@ func (b *resultBox) marshal() (json.RawMessage, error) {
 	return json.Marshal(b.v)
 }
 
-// checkpointer is what the checkpointing jobs call instead of the v1 helpers
-// when their ctx carries one. HEAD's wrapper carries none, so the jobs keep
-// calling operations.SaveCheckpoint/LoadCheckpoint exactly as before.
-type checkpointer interface {
-	Load() (*operations.OperationState, error)
-	Save(opType, phase string, index, total int) error
-}
+// Older native maintenance runs stored OperationState in the unnamed slot.
+// Other kinds use that slot for unrelated parameters, so only jobs bridge it.
+type jobCheckpoints struct{ *tasks.RC }
 
-type checkpointerKey struct{}
-
-func withCheckpointer(ctx context.Context, c checkpointer) context.Context {
-	return context.WithValue(ctx, checkpointerKey{}, c)
-}
-
-// checkpointerFrom returns the native shell's checkpointer, or nil under HEAD's
-// wrapper.
-func checkpointerFrom(ctx context.Context) checkpointer {
-	c, _ := ctx.Value(checkpointerKey{}).(checkpointer)
-	return c
-}
-
-// rcCheckpointer persists HEAD's own checkpoint struct (operations.OperationState)
-// through rc.Checkpoint/rc.Restore, so Restore decodes the bytes HEAD's
-// SaveCheckpoint wrote (05-tasks 5T.3.6, an imported run carries HEAD's bytes).
-type rcCheckpointer struct{ rc *tasks.RC }
-
-func (c rcCheckpointer) Load() (*operations.OperationState, error) {
-	var st operations.OperationState
-	ok, err := c.rc.Restore(&st)
-	if err != nil {
-		return nil, err
+func (c jobCheckpoints) RestoreAs(name string, v any) (bool, error) {
+	found, err := c.RC.RestoreAs(name, v)
+	if err != nil || found || name != "books.state" {
+		return found, err
 	}
-	if !ok {
-		return nil, nil
-	}
-	return &st, nil
-}
-
-func (c rcCheckpointer) Save(opType, phase string, index, total int) error {
-	return c.rc.Checkpoint(operations.OperationState{
-		OperationID: string(c.rc.RunID()),
-		Type:        opType,
-		Phase:       phase,
-		PhaseIndex:  index,
-		PhaseTotal:  total,
-		Status:      "running",
-		UpdatedAt:   time.Now(),
-	})
+	return c.Restore(v)
 }
 
 // rcProgress is the native maintenance.ProgressReporter (and ProgressSeeder)

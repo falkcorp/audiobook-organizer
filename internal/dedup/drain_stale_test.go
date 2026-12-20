@@ -23,6 +23,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
 
 // drainBook is a compact spec for a book fixture in these tests.
@@ -400,6 +402,20 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	for _, c := range cands {
 		firstID = min(firstID, c.ID)
 	}
+	host := taskstest.NewFakeRun(t.Context(), "books.dedup.drain-stale")
+	ctx := operations.WithCheckpoints(t.Context(), tasks.NewRC(host))
+	if err := host.SetCheckpoint("books.state", operations.OperationState{Phase: drainStaleCheckpointPhase, PhaseIndex: int(firstID)}); err != nil {
+		t.Fatal(err)
+	}
+	saved = nil
+	res, err = engine.DrainStaleCandidates(ctx, "op-123", true, nil)
+	if err != nil || res.Inspected != 1 || saved != nil {
+		t.Fatalf("core resume: result=%+v, err=%v, legacy save=%s", res, err, saved)
+	}
+	if raw, ok := host.CheckpointJSON("books.state"); !ok || string(raw) != "null" {
+		t.Fatalf("uncleared checkpoint: %s", raw)
+	}
+
 	mock.GetOperationStateFunc = func(opID string) ([]byte, error) {
 		return fmt.Appendf(nil, `{"operation_id":"op-123","type":"dedup:drain-stale","phase":%q,"phase_index":%d,"phase_total":2,"status":"interrupted"}`,
 			drainStaleCheckpointPhase, firstID), nil

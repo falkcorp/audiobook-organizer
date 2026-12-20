@@ -1733,9 +1733,8 @@ func derivedWrites(op *oracleProgram, runFn *ssa.Function) (kinds []string, evid
 					}
 					continue
 				}
-				// A job restores a checkpoint only through checkpointerFrom (or
-				// the v1 helpers it falls back to when that returns nil).
-				if callee.Name() == "checkpointerFrom" {
+				// Only the shared progress loader establishes a resume point.
+				if callee.Name() == "LoadCheckpoint" && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "github.com/falkcorp/audiobook-organizer/internal/operations" {
 					checkpoints = true
 				}
 				if callee.Pkg != nil && callee.Pkg.Pkg.Path() == "os" && oracleFileWriters[callee.Name()] {

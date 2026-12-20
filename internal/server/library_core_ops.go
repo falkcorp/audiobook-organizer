@@ -740,7 +740,7 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err != nil {
 				return nil, err
 			}
-			return libraryOrganizeCore(rc.Context(), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return libraryOrganizeCore(t7NativeStateContext(rc), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
 }

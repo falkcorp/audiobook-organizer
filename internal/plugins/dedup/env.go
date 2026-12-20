@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -124,6 +125,10 @@ func nativeItems(rc *tasks.RC) kindItemsFunc {
 		}
 		return err
 	}
+}
+
+func nativeStateContext(rc *tasks.RC) context.Context {
+	return operations.WithCheckpoints(rc.Context(), rc)
 }
 
 // nativeEnv fills the env from the native run.

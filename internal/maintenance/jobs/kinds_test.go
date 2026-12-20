@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -306,7 +307,7 @@ func TestJobKinds_StoreFromRCWriter(t *testing.T) {
 			if raw := maintenance.RawParamsFromCtx(job.ctx); string(raw) != wantParams {
 				t.Errorf("job ctx params = %s, want %s", raw, wantParams)
 			}
-			if ck := checkpointerFrom(job.ctx); ck == nil {
+			if ck := operations.CheckpointerFrom(job.ctx); ck == nil {
 				t.Error("job ctx carries no checkpointer")
 			}
 		})
