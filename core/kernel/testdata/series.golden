@@ -7,3 +7,5 @@
 mediacore_kernel_boot_phase_seconds	gauge	phase,step
 mediacore_storage_checkpoint_bytes	gauge	state
 mediacore_storage_level	gauge	kind,owner
+mediacore_storage_restore_point_pinned_bytes	gauge	
+mediacore_storage_restore_points	gauge	
