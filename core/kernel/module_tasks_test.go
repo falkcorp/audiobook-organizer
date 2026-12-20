@@ -165,6 +165,71 @@ func TestModuleTasks_ActsAsTheModulesSystemActor(t *testing.T) {
 	}
 }
 
+// TestModuleTasks_ForwardsRunRecords: Deps.Tasks carries the optional row
+// readers, so a module that finds them by type assertion (books' runrecords)
+// reads its runs' rows through the real forwarder. Until 2026-12-20 the
+// forwarder had none of them and every such read was silently empty.
+func TestModuleTasks_ForwardsRunRecords(t *testing.T) {
+	var deps module.Deps
+	def := patrol(func(s *tasks.TaskSpec[struct{}, struct{}]) {
+		s.Run = func(rc *tasks.RC, _ struct{}) (struct{}, error) {
+			if err := rc.PutRow(tasks.Row{ID: "bat", Class: "seen", Data: []byte(`{"x":1}`)}); err != nil {
+				return struct{}{}, err
+			}
+			if err := rc.CheckpointAs("gotham.state", "dawn"); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, rc.FlushCheckpoints()
+		}
+	})
+	m := mod("gotham", func(r *module.Registrar) error {
+		deps = r.Deps()
+		r.Tasks(def)
+		return r.Err()
+	}).with(func(m *module.Manifest) {
+		m.TaskLedger = []tasks.Kind{patrolKind}
+		m.Permissions = []rbac.PermissionSpec{{Name: "gotham:patrol", Title: "Patrol"}}
+	})
+	c, _ := taskConfig(t, m)
+	k := mustNew(t, c)
+	if err := k.startTasks(t.Context()); err != nil {
+		t.Fatalf("StartTasks: %v", err)
+	}
+	ref, err := deps.Tasks.Start(t.Context(), patrolKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := waitRun(t, k.TaskClient(), ref.ID); v.State != tasks.StateSucceeded {
+		t.Fatalf("run ended %s (%s)", v.State, v.Reason)
+	}
+	rr, ok := deps.Tasks.(tasks.RunRecords)
+	if !ok {
+		t.Fatal("Deps.Tasks does not offer tasks.RunRecords")
+	}
+	var ids []string
+	for row, err := range rr.Rows(t.Context(), ref.ID) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, row.ID)
+	}
+	if len(ids) != 1 || ids[0] != "bat" {
+		t.Fatalf("Rows = %v, want [bat]", ids)
+	}
+	if row, found, err := rr.Row(t.Context(), ref.ID, "bat"); err != nil || !found || row.Class != "seen" {
+		t.Fatalf("Row = %+v, %v, %v; want the bat row", row, found, err)
+	}
+	if _, found, err := rr.Checkpoint(t.Context(), ref.ID, "gotham.state"); err != nil || !found {
+		t.Fatalf("Checkpoint = %v, %v; want found", found, err)
+	}
+	if _, ok := deps.Tasks.(tasks.SubjectRows); !ok {
+		t.Fatal("Deps.Tasks does not offer tasks.SubjectRows")
+	}
+	if _, ok := deps.Tasks.(tasks.CheckpointReader); !ok {
+		t.Fatal("Deps.Tasks does not offer tasks.CheckpointReader")
+	}
+}
+
 // TestModuleTasks_NotBoundWithoutAnEngine: an app that builds no executor (no
 // kind registered, no run stored) leaves Deps.Tasks answering ErrTasksNotBound.
 func TestModuleTasks_NotBoundWithoutAnEngine(t *testing.T) {

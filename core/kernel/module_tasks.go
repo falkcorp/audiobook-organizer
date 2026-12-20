@@ -32,13 +32,26 @@ type moduleTasks struct {
 // boundModuleTasks wraps the client so the atomic pointer holds a concrete type.
 type boundModuleTasks struct{ c tasks.Client }
 
+// The optional capabilities are asserted here because callers find them by
+// type assertion on Deps.Tasks: a capability this forwarder does not forward
+// is one no module can ever reach, and the assertion fails silently. Until
+// 2026-12-20 it forwarded none of RunRecords, CheckpointReader or
+// SubjectRows, so books' runrecords.New got no row reader and every result
+// read answered empty with no error; the 18j prod-copy rehearsal found the
+// metadata review screen empty after the level-5 side-records step.
 var (
-	_ tasks.Client       = (*moduleTasks)(nil)
-	_ tasks.PlanApprover = (*moduleTasks)(nil)
+	_ tasks.Client           = (*moduleTasks)(nil)
+	_ tasks.PlanApprover     = (*moduleTasks)(nil)
+	_ tasks.RunRecords       = (*moduleTasks)(nil)
+	_ tasks.CheckpointReader = (*moduleTasks)(nil)
+	_ tasks.SubjectRows      = (*moduleTasks)(nil)
 )
 
 // errNoPlanApprover is a bound client that cannot approve (only a test's).
 var errNoPlanApprover = fmt.Errorf("kernel: the module's task client cannot approve a plan")
+
+// errNoRunRecords is a bound client without the row readers (only a test's).
+var errNoRunRecords = fmt.Errorf("kernel: the module's task client cannot read run rows or checkpoints")
 
 func (l *moduleTasks) bind(c tasks.Client) { l.bound.Store(&boundModuleTasks{c: c}) }
 
@@ -148,6 +161,66 @@ func (l *moduleTasks) ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.A
 		return tasks.RunRef{}, errNoPlanApprover
 	}
 	return ap.ApprovePlan(ctx, id, a)
+}
+
+func (l *moduleTasks) runRecords() (tasks.RunRecords, error) {
+	c, err := l.client()
+	if err != nil {
+		return nil, err
+	}
+	rr, ok := c.(tasks.RunRecords)
+	if !ok {
+		return nil, errNoRunRecords
+	}
+	return rr, nil
+}
+
+func (l *moduleTasks) Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error] {
+	rr, err := l.runRecords()
+	if err != nil {
+		return func(yield func(tasks.Row, error) bool) { yield(tasks.Row{}, err) }
+	}
+	return rr.Rows(ctx, id)
+}
+
+func (l *moduleTasks) Row(ctx context.Context, id tasks.RunID, rowID string) (tasks.Row, bool, error) {
+	rr, err := l.runRecords()
+	if err != nil {
+		return tasks.Row{}, false, err
+	}
+	return rr.Row(ctx, id, rowID)
+}
+
+func (l *moduleTasks) Checkpoint(ctx context.Context, id tasks.RunID, name string) ([]byte, bool, error) {
+	rr, err := l.runRecords()
+	if err != nil {
+		return nil, false, err
+	}
+	return rr.Checkpoint(ctx, id, name)
+}
+
+func (l *moduleTasks) Checkpoints(ctx context.Context, id tasks.RunID, prefix string) iter.Seq2[[]byte, error] {
+	c, err := l.client()
+	if err == nil {
+		if cr, ok := c.(tasks.CheckpointReader); ok {
+			return cr.Checkpoints(ctx, id, prefix)
+		}
+		err = errNoRunRecords
+	}
+	return func(yield func([]byte, error) bool) { yield(nil, err) }
+}
+
+// RowsBySubject forwards SubjectRows. A bound client without the index answers
+// ErrSubjectIndexIncomplete, which callers already treat as "scan instead".
+func (l *moduleTasks) RowsBySubject(ctx context.Context, q tasks.SubjectRowQuery) iter.Seq2[tasks.RunRow, error] {
+	c, err := l.client()
+	if err == nil {
+		if sr, ok := c.(tasks.SubjectRows); ok {
+			return sr.RowsBySubject(ctx, q)
+		}
+		err = tasks.ErrSubjectIndexIncomplete
+	}
+	return func(yield func(tasks.RunRow, error) bool) { yield(tasks.RunRow{}, err) }
 }
 
 // moduleHealth is one module's Deps.Health: Reporter answers
