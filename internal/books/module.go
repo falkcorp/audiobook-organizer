@@ -42,7 +42,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
-	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
@@ -374,9 +373,6 @@ func versionSegment(s string) bool {
 func (m *booksModule) Register(r *module.Registrar) error {
 	m.registered.Add(1)
 	m.requestRestart = r.Deps().RequestRestart
-	// The organizer's pre-organize backup is core backup's Ensure (the backup
-	// flip, backup_flip.go); nil skips it, as a process with no service must.
-	organizer.SetBackupEnsurer(r.Deps().Backup)
 	// Books' rows of the startup table, and the table it runs every step
 	// through: the App's (Deps.Startup), or a standalone one when the
 	// kernel hands none. The kernel adds these rows at P7, before the start

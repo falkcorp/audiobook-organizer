@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
-	corebackup "github.com/falkcorp/mediacore/backup"
 )
 
 // Store is the narrow slice of database.Store required by this package.
@@ -315,14 +314,6 @@ type Request struct {
 	// library.organize op. The post-scan auto-organize hook leaves it false:
 	// it runs inside the scan, which must never wait on its own lock table.
 	LockBooksAgainstScan bool
-	// BackupInBackground starts the pre-organize backup without waiting for
-	// it. Set by the post-scan auto-organize hook: a scan-queue batch runs many
-	// folders at once and finishes only when its last folder does, so one folder
-	// waiting the 15-20 minutes a fresh archive takes stalled the whole queue.
-	// The other folders already organize while that archive is written (Ensure
-	// refuses them with ErrBackupInProgress and organize goes on), so this only
-	// stops the first one from waiting.
-	BackupInBackground bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
 	// least once, up to the ceiling database.DeepScanMaxAttempts), or no duration
@@ -413,25 +404,25 @@ func (orgSvc *Service) PerformOrganize(ctx context.Context, req *Request, log lo
 func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, log logger.Logger) (*Stats, error) {
 	log.Info("Starting file organization")
 
-	// Validate the scope before anything else touches disk or the store: the
-	// auto-backup below is a large write, and a run refused for a bad scope
-	// should not have paid for it.
+	// Validate the scope before anything else touches disk or the store.
 	scope, err := newFolderScope(req.FolderPath)
 	if err != nil {
 		log.Error("Organize refused: %v", err)
 		return nil, err
 	}
 
-	// Auto-backup database before organizing
-	if req.BackupInBackground {
-		orgSvc.autoBackupInBackground(ctx)
-	} else {
-		orgSvc.autoBackup(ctx, log)
-	}
-	// A canceled or stood-down run stops here: the backup above returned at its
-	// checkpoint, and the metadata fetch below must not start writing books.
+	// No database archive here. The pre-organize backup (core backup's
+	// Ensure(6h, "pre:books.organize")) ran at the start of every organize
+	// pass, ~11,000 a day on prod because the scan organizes after nearly every
+	// batch, and the first pass past 6h wrote a full ~18 GB archive in ~40
+	// minutes while holding the backup lock, so every other organize in that
+	// window logged a failed backup and ran with none anyway (prod journal,
+	// 2026-12-20). The daily scheduled archive is the disaster copy; a cheap
+	// per-run restore point replaces this (plan 2026-12-20, restore points).
+	// A run canceled or stood down before it started stops here, before the
+	// metadata fetch below starts writing books.
 	if ctx.Err() != nil {
-		return nil, fmt.Errorf("organize stopped after auto-backup: %w", context.Cause(ctx))
+		return nil, fmt.Errorf("organize stopped before it started: %w", context.Cause(ctx))
 	}
 
 	// Get the candidate books: the BookIDs and/or FolderPath scope applied
@@ -692,136 +683,6 @@ func organizeOutcomeError(stats *Stats) error {
 			stats.Failed, stats.Total)
 	}
 	return nil
-}
-
-// autoBackupMinInterval is how recent a successful backup must be for
-// PerformOrganize to skip taking another one.
-//
-// WHY THIS EXISTS: the pre-organize backup archives the whole database, and on
-// production that is 14 GB at gzip.BestCompression. Measured on prod
-// 2026-08-11, two consecutive organize runs:
-//
-//	01:54:14 organize starting -> 02:14:42 backup failed   (20m28s)
-//	06:31:29 organize starting -> 06:56:00 backup failed   (24m31s)
-//
-// Every organize paid 20-25 minutes before touching a single book. From the
-// user's side the operation simply never started, and at 06:36:36 the ops
-// registry logged `strike recorded ... kind=stuck  no progress for 5m8s`
-// against an operation that was in fact working the whole time.
-//
-// Backing up before a destructive file-moving operation is right, so this does
-// not remove the backup — it stops re-taking one that is still fresh.
-const autoBackupMinInterval = 6 * time.Hour
-
-// autoBackupReason is the reason the pre-organize archive records (05-backup
-// §5B.10): its manifest's reason, and the Ensure call's.
-const autoBackupReason = "pre:books.organize"
-
-// backupEnsurer is core backup's module handle (module.Deps.Backup), installed
-// by books' Register through SetBackupEnsurer. It is process-scoped, like the
-// provider throttle store, because every construction of Service (the organize
-// task's, metafetch's library-copy path, tests) would otherwise have to thread
-// it, and the handle is the App's one backup service either way.
-var backupEnsurer atomic.Pointer[corebackup.Ensurer]
-
-// SetBackupEnsurer installs core backup's Ensurer for every Service's
-// pre-organize backup; nil uninstalls it (the auto-backup is then skipped).
-func SetBackupEnsurer(e corebackup.Ensurer) {
-	if e == nil {
-		backupEnsurer.Store(nil)
-		return
-	}
-	backupEnsurer.Store(&e)
-}
-
-func currentBackupEnsurer() corebackup.Ensurer {
-	if p := backupEnsurer.Load(); p != nil {
-		return *p
-	}
-	return nil
-}
-
-// backupMethod records which path autoBackup took, so a test asserts on the
-// choice and not only on "an archive exists".
-type backupMethod string
-
-const (
-	backupSkippedRecent backupMethod = "skipped-recent"
-	backupNoPath        backupMethod = "skipped-no-backup-service"
-	backupCreated       backupMethod = "created"
-	backupFailed        backupMethod = "failed"
-)
-
-// backupProgressInterval is how often the auto-backup stamps the operation's
-// progress while core backup writes the archive: well under a no-progress
-// watchdog's 5 minutes (autoBackupMinInterval's history).
-const backupProgressInterval = 15 * time.Second
-
-// autoBackup is the pre-organize backup (F8-04a): core backup's
-// Ensure(ctx, 6h, "pre:books.organize"), which archives unless an archive this
-// install made was verified within autoBackupMinInterval. Core writes the
-// archive from a store checkpoint, so the compaction race of HEAD's live walk
-// cannot recur, and it owns the directory, retention and compression. A
-// failure is logged and the organize goes on, as before; a canceled ctx stops
-// the archive (the caller then stops the run).
-func (orgSvc *Service) autoBackup(ctx context.Context, log logger.Logger) backupMethod {
-	e := currentBackupEnsurer()
-	if e == nil {
-		log.Warn("Skipping auto-backup: core backup is not wired in this process")
-		return backupNoPath
-	}
-	start := time.Now()
-	// Total 0: indeterminate. The stamps keep the operation visibly alive for
-	// the minutes a large archive takes.
-	log.UpdateProgress(0, 0, "Backing up database before organize (this can take several minutes)")
-	done := make(chan struct{})
-	go func() {
-		t := time.NewTicker(backupProgressInterval)
-		defer t.Stop()
-		for {
-			select {
-			case <-done:
-				return
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				log.UpdateProgress(0, 0, fmt.Sprintf("Backing up database before organize (%s so far)", time.Since(start).Truncate(time.Second)))
-			}
-		}
-	}()
-	a, created, err := e.Ensure(ctx, autoBackupMinInterval, autoBackupReason)
-	close(done)
-	switch {
-	case err != nil && ctx.Err() != nil:
-		log.Info("Auto-backup stopped after %s: run canceled or stood down (%s)", time.Since(start).Truncate(time.Second), err.Error())
-		return backupFailed
-	case err != nil:
-		log.Warn("Auto-backup failed after %s: %s", time.Since(start).Truncate(time.Second), err.Error())
-		return backupFailed
-	case !created:
-		log.Info("Skipping auto-backup: %s was verified within the %s threshold", a.Name, autoBackupMinInterval)
-		return backupSkippedRecent
-	}
-	log.Info("Auto-backup created: %s (%d bytes) in %s", a.Name, a.Size, time.Since(start).Truncate(time.Second))
-	return backupCreated
-}
-
-// backgroundBackupRunning is set while a detached pre-organize backup runs,
-// so a scan's many folders start at most one.
-var backgroundBackupRunning atomic.Bool
-
-// autoBackupInBackground runs autoBackup detached from the caller: not canceled
-// with the run, and logging to its own logger, since the run (and its progress
-// reporter) can finish first.
-func (orgSvc *Service) autoBackupInBackground(ctx context.Context) {
-	if !backgroundBackupRunning.CompareAndSwap(false, true) {
-		return
-	}
-	bg := context.WithoutCancel(ctx)
-	go func() {
-		defer backgroundBackupRunning.Store(false)
-		orgSvc.autoBackup(bg, logger.New("organizer"))
-	}()
 }
 
 func (orgSvc *Service) FilterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger) ([]database.Book, []database.Book) {

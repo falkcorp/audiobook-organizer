@@ -15,11 +15,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
-// A canceled or stood-down run returns right after the auto-backup instead of
-// going on to load books and fetch metadata for them. Before the fix
-// PerformOrganize ignored the canceled backup and walked into the
-// FetchMetadataFirst loop.
-func TestPerformOrganize_StopsAfterCanceledAutoBackup(t *testing.T) {
+// A canceled or stood-down run returns before it loads books and fetches
+// metadata for them. Before the fix PerformOrganize walked into the
+// FetchMetadataFirst loop on a canceled ctx.
+func TestPerformOrganize_StopsWhenCanceledBeforeStart(t *testing.T) {
 	prev := config.Snapshot()
 	t.Cleanup(func() { config.ReplaceForTest(prev) })
 	cowV1 := t.TempDir()
@@ -43,6 +42,6 @@ func TestPerformOrganize_StopsAfterCanceledAutoBackup(t *testing.T) {
 		t.Fatalf("PerformOrganize on a canceled run: want context.Canceled, got %v", err)
 	}
 	if n := reads.Load(); n != 0 {
-		t.Fatalf("organize loaded %d books after the run was canceled; it must stop after the backup", n)
+		t.Fatalf("organize loaded %d books after the run was canceled; it must stop before starting", n)
 	}
 }
