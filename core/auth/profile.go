@@ -34,8 +34,9 @@ type ProfileUpdate struct {
 // would let anyone take over another person's first SSO sign-in by typing it
 // into a profile), so EmailVerified is cleared; the old address stops being
 // this account's, so nothing resolves to the account through it any more. It
-// is refused with ErrEmailInUse when another account holds the new address
-// verified. That check and the write run under the account e-mail lock
+// is refused with ErrEmailInUse when another account holds the new address,
+// verified or not, or has it as its username (one account per address,
+// emailHeldElsewhere). That check and the write run under the account e-mail lock
 // (emailMu), the same one CreateUser, AcceptInvite and the OIDC resolver take
 // (LockEmails), so no verified claim to the address can land between them.
 // A change of spelling only (the same address by SameEmail, say a different
@@ -97,7 +98,7 @@ func (s *Service) UpdateProfile(ctx context.Context, actor *Principal, in Profil
 		}
 		if in.Email != nil && email != cur.Email {
 			if !SameEmail(cur.Email, email) {
-				taken, err := s.emailVerifiedElsewhere(ctx, email, self)
+				taken, err := s.emailHeldElsewhere(ctx, email, self)
 				if err != nil {
 					return err
 				}

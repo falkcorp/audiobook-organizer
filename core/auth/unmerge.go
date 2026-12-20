@@ -491,11 +491,11 @@ func (s *Service) unmergeEmail(ctx context.Context, ev *unmergeEval) error {
 			ev.tgtAfter.Email, ev.tgtAfter.EmailVerified = rec.TargetEmailBefore, rec.TargetEmailVerifiedBefore
 		}
 	}
+	except := []UserID{ev.src.ID}
+	if ev.revertTarget {
+		except = append(except, tgt.ID)
+	}
 	if rec.SourceEmailVerifiedBefore {
-		except := []UserID{ev.src.ID}
-		if ev.revertTarget {
-			except = append(except, tgt.ID)
-		}
 		taken, err := s.emailVerifiedElsewhere(ctx, rec.SourceEmailBefore, except...)
 		if err != nil {
 			return err
@@ -503,6 +503,17 @@ func (s *Service) unmergeEmail(ctx context.Context, ev *unmergeEval) error {
 		if taken {
 			return mergeRefusal(RefusedEmailClaimed, "another account holds the address %s held verified before the merge", ev.src.ID)
 		}
+	}
+	// One account per address (emailHeldElsewhere): when another account
+	// (Target keeping it, or one that took it since) holds the address, the
+	// source comes back without it rather than beside it; an address is
+	// never taken from anyone.
+	held, err := s.emailHeldElsewhere(ctx, rec.SourceEmailBefore, except...)
+	if err != nil {
+		return err
+	}
+	if held {
+		return nil
 	}
 	ev.srcAfter.Email, ev.srcAfter.EmailVerified = rec.SourceEmailBefore, rec.SourceEmailVerifiedBefore
 	return nil

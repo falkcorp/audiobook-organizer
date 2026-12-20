@@ -117,6 +117,9 @@ func (s *Service) CreateInvite(ctx context.Context, actor *Principal, in InviteS
 	if err := s.inviteEmailFree(ctx, email); err != nil {
 		return "", InviteView{}, err
 	}
+	if err := s.usernameNotOthersEmail(ctx, name); err != nil {
+		return "", InviteView{}, err
+	}
 	ttl := in.TTL
 	if ttl == 0 {
 		ttl = s.settings().InviteTTL
@@ -156,19 +159,27 @@ func (s *Service) CreateInvite(ctx context.Context, actor *Principal, in InviteS
 }
 
 // inviteEmailFree refuses an invite for email when another account holds the
-// address verified (ErrEmailInUse; "" names none). It is advisory at create:
-// the accept re-checks under the e-mail lock, in its own batch, and a holder
-// that appears between the two refuses the accept, as at HEAD.
+// address verified, or has it as its username (ErrEmailInUse; "" names none).
+// An account that only typed the address in does not block the invite: one
+// account per address is kept at the accept, where an invite that binds the
+// address (mailed to it by an admin) displaces such a holder and one that
+// does not is refused while the holder keeps it (AcceptInvite). It is
+// advisory at create: the accept re-checks under the e-mail lock, in its own
+// batch.
 func (s *Service) inviteEmailFree(ctx context.Context, email string) error {
 	if email == "" {
 		return nil
 	}
-	taken, err := s.emailVerifiedElsewhere(ctx, email)
-	if err != nil {
-		return err
-	}
-	if taken {
-		return fmt.Errorf("%w: another account holds that address verified", ErrEmailInUse)
+	for u, err := range s.d.Store.ScanUsers(ctx) {
+		if errors.Is(err, ErrUndecodableRecord) {
+			return fmt.Errorf("%w: a user record could not be read, so a holder of the address cannot be ruled out", ErrEmailInUse)
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
+		}
+		if (u.EmailVerified && SameEmail(u.Email, email)) || SameEmail(u.Username, email) {
+			return fmt.Errorf("%w: another account holds that address verified, or is named by it", ErrEmailInUse)
+		}
 	}
 	return nil
 }
@@ -317,7 +328,7 @@ func (s *Service) AcceptInvite(ctx context.Context, in AcceptInviteInput) (*User
 		return nil, nil, err
 	}
 	unlock := func() {} // releases the e-mail lock, once, before the callbacks run
-	if peek.Email != "" {
+	if peek.Email != "" || strings.Contains(peek.Username, "@") {
 		// Taken for every invite that names an address, not only a flagged
 		// one: the flag can be set (MarkInviteEmailDelivered) between this
 		// read and the take below, and the bind it then asks for must run
@@ -397,6 +408,25 @@ func (s *Service) AcceptInvite(ctx context.Context, in AcceptInviteInput) (*User
 			// address, so its holder controls the inbox (HEAD's source
 			// "invite").
 			u.EmailVerified = true
+		} else if t.Email != "" {
+			// An invite that does not bind its address takes no one's: one
+			// account per address (emailHeldElsewhere). Refused like a
+			// verified holder above: nothing commits, the invite stays open,
+			// and it can be accepted once the other account's address is
+			// cleared.
+			taken, err := s.emailHeldElsewhere(ctx, t.Email, u.ID)
+			if err != nil {
+				return err
+			}
+			if taken {
+				return fmt.Errorf("%w: %w: another account holds the invite's address", ErrInviteInvalid, ErrEmailInUse)
+			}
+		}
+		if err := s.usernameNotOthersEmail(ctx, t.Username, u.ID); err != nil {
+			if errors.Is(err, ErrEmailInUse) {
+				return fmt.Errorf("%w: %w", ErrInviteInvalid, err)
+			}
+			return err
 		}
 		if err := s.d.Store.SetPassword(b, u, hash); err != nil {
 			if !errors.Is(err, ErrUserExists) {

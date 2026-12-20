@@ -63,7 +63,15 @@ func (s *Service) displaceUnverifiedHolders(ctx context.Context, b *storage.Batc
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
 		}
-		if u.ID == newUser || !SameEmail(u.Email, email) {
+		if u.ID == newUser {
+			continue
+		}
+		if SameEmail(u.Username, email) {
+			// An account whose username is the address keeps it: a username
+			// is not displaced, and sign-in resolves it first.
+			return nil, fmt.Errorf("%w: another account's username is that address", ErrEmailInUse)
+		}
+		if !SameEmail(u.Email, email) {
 			continue
 		}
 		if u.EmailVerified {

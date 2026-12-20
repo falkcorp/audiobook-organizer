@@ -249,12 +249,19 @@ func (s *Service) loginRefused(ctx context.Context, c ClientInfo, m Method, u *U
 	s.d.Audit.Emit(ctx, e)
 }
 
-// loginRecord reads the user named name and its stored hash. An unknown name
-// is (nil, "", nil), not an error: the caller spends the same verification
-// work on it. Any other failure is ErrStoreUnavailable. The user and the
-// hash are two reads; a user deleted between them is an unknown name.
+// loginRecord reads the user named name and its stored hash. name is a
+// username or, when it holds "@" and no username is that name, an e-mail
+// address (userByEmail: it names an account only when exactly one holds it).
+// A username wins over an address, and usernameNotOthersEmail keeps a new
+// username from being another account's address. An unknown name is (nil,
+// "", nil), not an error: the caller spends the same verification work on
+// it. Any other failure is ErrStoreUnavailable. The user and the hash are two
+// reads; a user deleted between them is an unknown name.
 func (s *Service) loginRecord(ctx context.Context, name string) (*User, string, error) {
 	u, err := s.d.Store.UserByUsername(ctx, FoldUsername(name))
+	if errors.Is(err, ErrNotFound) && strings.Contains(name, "@") {
+		u, err = s.userByEmail(ctx, name)
+	}
 	if errors.Is(err, ErrNotFound) {
 		return nil, "", nil
 	}

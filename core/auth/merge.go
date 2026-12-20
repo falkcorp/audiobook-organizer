@@ -305,6 +305,18 @@ func (s *Service) evalPinned(ctx context.Context, b *storage.Batch, actor *Princ
 		return nil, err
 	}
 	ev.tgtAfter.Email, ev.tgtAfter.EmailVerified, ev.email = mergedEmail(src, tgt)
+	if !SameEmail(tgt.Email, ev.tgtAfter.Email) && ev.tgtAfter.Email != "" {
+		// Source's address moves to Target: one account per address
+		// (emailHeldElsewhere), so a third account holding it, verified or
+		// not, refuses the merge rather than leave two accounts behind it.
+		taken, err := s.emailHeldElsewhere(ctx, ev.tgtAfter.Email, src.ID, tgt.ID)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return nil, fmt.Errorf("%w: another account holds the address the merge would move to %s", ErrEmailInUse, tgt.ID)
+		}
+	}
 	if newlyVerified := ev.tgtAfter.EmailVerified && !(tgt.EmailVerified && SameEmail(tgt.Email, ev.tgtAfter.Email)); newlyVerified {
 		taken, err := s.emailVerifiedElsewhere(ctx, ev.tgtAfter.Email, src.ID, tgt.ID)
 		if err != nil {

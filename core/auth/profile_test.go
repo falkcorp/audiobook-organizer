@@ -123,15 +123,18 @@ func TestUpdateProfile_RefusesAnAddressAnotherAccountHoldsVerified(t *testing.T)
 		wantErr(t, e, err, auth.ErrEmailInUse)
 		f.unchanged(dick) // the display name in the same patch did not land either
 	}
-	// An address another account only typed in (unverified) is not a claim
-	// on it: HEAD never refused it, and the OIDC resolver displaces such a
-	// holder when the address is verified.
+	// One account per address: an address another account only typed in
+	// (unverified) is refused too (HEAD let it through).
 	f.mailUser("selina", "selina@gotham.example", false)
-	if _, err := f.profile(f.session(dick), auth.ProfileUpdate{Email: new("selina@gotham.example")}); err != nil {
-		t.Fatalf("an unverified holder blocked the change: %v", err)
-	}
+	_, err := f.profile(f.session(dick), auth.ProfileUpdate{Email: new("Selina@gotham.example")})
+	wantErr(t, "an unverified holder", err, auth.ErrEmailInUse)
+	f.unchanged(dick)
+	// So is another account's username that is an address.
+	f.user("harley@gotham.example", "gotham.detective")
+	_, err = f.profile(f.session(dick), auth.ProfileUpdate{Email: new("harley@gotham.example")})
+	wantErr(t, "another account's username", err, auth.ErrEmailInUse)
 	// Your own address is never in conflict with yourself.
-	if _, err := f.profile(f.session(f.reload(dick.ID)), auth.ProfileUpdate{Email: new("selina@gotham.example")}); err != nil {
+	if _, err := f.profile(f.session(f.reload(dick.ID)), auth.ProfileUpdate{Email: new("DICK@gotham.example")}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -279,14 +282,12 @@ func TestUpdateProfile_SeesAClaimThatLandsWhileItWaits(t *testing.T) {
 }
 
 // Two accounts changing to one address at once, with a verified claim to it
-// racing them (run with -race). Whatever the order: nobody but the claimant
-// holds it verified, a change that was refused wrote nothing, and one that
-// landed is unverified. A claim that lands first refuses the change; a change
-// that lands first is an unverified holder the claim then displaces
-// (CreateUser here, the OIDC resolver in production), the order HEAD allows.
+// racing them (run with -race). One account per address: whatever the order,
+// exactly one of the three lands and holds it, and the two refused wrote
+// nothing.
 func TestUpdateProfile_ConcurrentChangesToOneAddress(t *testing.T) {
 	const rounds = 25
-	refused, landed := 0, 0
+	wins := map[string]int{}
 	for i := range rounds {
 		f := newFx(t)
 		admin := f.user("gordon", rbac.RoleAdmin)
@@ -304,48 +305,46 @@ func TestUpdateProfile_ConcurrentChangesToOneAddress(t *testing.T) {
 					Username: "barbara", Email: "batgirl@gotham.example", EmailVerified: true, Roles: []rbac.RoleName{"gotham.detective"}})
 			},
 		} {
-			wg.Go(func() { ; <-start; fn() })
+			wg.Go(func() { <-start; fn() })
 		}
 		close(start)
 		wg.Wait()
-		if errC != nil {
-			t.Fatalf("round %d: the verified claim failed: %v", i, errC)
+		landed := ""
+		for who, err := range map[string]error{"dick": errA, "tim": errB, "barbara": errC} {
+			switch {
+			case err == nil:
+				if landed != "" {
+					t.Fatalf("round %d: both %s and %s landed", i, landed, who)
+				}
+				landed = who
+			case !errors.Is(err, auth.ErrEmailInUse):
+				t.Fatalf("round %d: %s: %v", i, who, err)
+			}
 		}
-		verified := 0
+		if landed == "" {
+			t.Fatalf("round %d: every claim was refused", i)
+		}
+		wins[landed]++
+		holders := []string{}
 		for u, err := range f.st.ScanUsers(context.Background()) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if u.EmailVerified && auth.SameEmail(u.Email, "batgirl@gotham.example") {
-				verified++
-				if u.Username != "barbara" {
-					t.Fatalf("round %d: %s holds the address verified", i, u.Username)
-				}
+			if auth.SameEmail(u.Email, "batgirl@gotham.example") {
+				holders = append(holders, u.Username)
 			}
 		}
-		if verified != 1 {
-			t.Fatalf("round %d: %d verified holders, want exactly the claimant", i, verified)
+		if len(holders) != 1 || holders[0] != landed {
+			t.Fatalf("round %d: holders %v, want only %s", i, holders, landed)
 		}
-		for who, c := range map[string]struct {
-			err error
-			u   *auth.User
-		}{"dick": {errA, a}, "tim": {errB, b}} {
-			now := f.reload(c.u.ID)
-			switch {
-			case errors.Is(c.err, auth.ErrEmailInUse):
-				refused++
-				if now.Email != c.u.Email || now.Version != c.u.Version {
-					t.Fatalf("round %d: %s was refused and still changed: %+v", i, who, now)
-				}
-			case c.err == nil:
-				landed++
-				if now.Email != "batgirl@gotham.example" || now.EmailVerified {
-					t.Fatalf("round %d: %s landed as %+v", i, who, now)
-				}
-			default:
-				t.Fatalf("round %d: %s: %v", i, who, c.err)
+		for who, u := range map[string]*auth.User{"dick": a, "tim": b} {
+			if who == landed {
+				continue
+			}
+			if now := f.reload(u.ID); now.Email != u.Email || now.Version != u.Version {
+				t.Fatalf("round %d: %s was refused and still changed: %+v", i, who, now)
 			}
 		}
 	}
-	t.Logf("%d changes refused, %d landed over %d rounds", refused, landed, rounds)
+	t.Logf("winners over %d rounds: %v", rounds, wins)
 }
