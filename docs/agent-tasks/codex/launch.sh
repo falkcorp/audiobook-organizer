@@ -12,8 +12,13 @@ RUN=~/ai/codex-runs/$TOPIC-$(date +%Y%m%d-%H%M); mkdir -p $RUN
 { sed "1,3d" $W/docs/agent-tasks/codex/preamble.md; echo; cat $W/$TASK; [ -n "$NOTES" ] && cat $NOTES; true; } > $RUN/prompt.md
 "$(dirname $0)/usage.sh" > $RUN/usage-before.txt
 cd $W; date +%s > $RUN/start
+# Codex never writes a cache that real builds use: a private GOCACHE per run
+# (thrown away with the run dir), the shared module cache readable only, and
+# no downloads (GOPROXY=off; a missing module fails fast).
+mkdir -p $RUN/gocache
+GOCACHE=$RUN/gocache GOPROXY=off GOFLAGS=-mod=readonly \
 nohup codex exec -C "$W" -s workspace-write -c approval_policy=never \
-  --add-dir "$(go env GOCACHE)" --add-dir "$(go env GOMODCACHE)" \
+  --add-dir "$RUN/gocache" \
   -c model_reasoning_effort=$EFFORT --json -o $RUN/last-message.md - < $RUN/prompt.md \
   > $RUN/events.jsonl 2> $RUN/stderr.log &
 echo $! > $RUN/pid
