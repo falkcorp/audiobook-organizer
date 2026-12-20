@@ -6,7 +6,6 @@ package books
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"slices"
 
 	metadataadapters "github.com/falkcorp/audiobook-organizer/internal/books/adapters/metadata"
@@ -122,7 +121,7 @@ func scopeMappings(sc library.Scope) func(source string) []libroot.PathMap {
 	// Check once at installation, without resolving retired paths or editing
 	// the shared list of mappings owned by core.
 	if len(sc.Mapper().Mappings("itunes")) != 0 {
-		slog.Warn("config: ignoring retired iTunes entries in core.library.mappings")
+		bootLog.Warn("config: ignoring retired iTunes entries in core.library.mappings")
 	}
 	return func(source string) []libroot.PathMap {
 		if source == "itunes" {
