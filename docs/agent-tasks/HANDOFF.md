@@ -240,7 +240,7 @@ batches queue at low priority). Read [scan-side-by-side/README](scan-side-by-sid
 | 18a | [x] **Claude** (prod copy, read-only). Census of side records: [plan, "Census (TASK-08a)"](../plans/2026-12-side-records-to-core.md). Found 4.06 GB of `head-v1-result:` checkpoints no code reads, and 18k | [finish-2026-12/TASK-08a](finish-2026-12/TASK-08a-side-records-census.md) |
 | 18b | [x] **Opus.** Core run-record API | [finish-2026-12/TASK-08b](finish-2026-12/TASK-08b-core-run-records-api.md) |
 | 18c | [x] **Sonnet.** Review decisions in their own books family | [finish-2026-12/TASK-08c](finish-2026-12/TASK-08c-review-decisions-family.md) |
-| 18d | **Sonnet.** Per-book results as core run rows (after 18b, 18c) | [finish-2026-12/TASK-08d](finish-2026-12/TASK-08d-results-on-core-rows.md) |
+| 18d | [x] **Sonnet.** Per-book results as core run rows (after 18b, 18c); PR #5501 | [finish-2026-12/TASK-08d](finish-2026-12/TASK-08d-results-on-core-rows.md) |
 | 18e | [x] **Sonnet.** Job state as named core checkpoints (after 18b) | [finish-2026-12/TASK-08e](finish-2026-12/TASK-08e-state-on-core-checkpoints.md) |
 | 18f | [x] **Sonnet.** Summaries become the run Result | [finish-2026-12/TASK-08f](finish-2026-12/TASK-08f-summaries-as-run-result.md) |
 | 18g | [x] **Haiku.** Metadata-upgrade cursor on its own key | [finish-2026-12/TASK-08g](finish-2026-12/TASK-08g-upgrade-cursor-own-key.md) |
