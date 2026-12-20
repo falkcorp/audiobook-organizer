@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords/runrecordstest"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -36,10 +37,10 @@ func runPointerBackfill(t *testing.T, store database.Store, opID string, dryRun 
 	t.Helper()
 	job, err := maintenance.Get("backfill-merge-undo-pointers")
 	require.NoError(t, err)
-	ctx := maintenance.WithOperationID(context.Background(), opID)
+	run := runrecordstest.New(t.Context(), opID)
+	ctx := maintenance.WithOperationID(run.Ctx(context.Background()), opID)
 	require.NoError(t, job.Run(ctx, store, backfillReporter{}, dryRun))
-	results, err := store.GetOperationResults(opID)
-	require.NoError(t, err)
+	results := run.Results(opID)
 	out := map[string]merge.PointerBackfillItem{}
 	for _, r := range results {
 		var item merge.PointerBackfillItem

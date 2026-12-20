@@ -1234,15 +1234,6 @@ func isTerminalV2Status(status string) bool {
 	return state.IsTerminal(status)
 }
 
-// IsTerminalV2Status is the exported form of isTerminalV2Status, for callers
-// outside this package that must make the same finished/not-finished call.
-// The first outside caller was the retention job's opstate sweep (2026-09-07),
-// which deletes an operation's resume state and therefore needs exactly this
-// question — NOT "is completed_at set", which is true for
-// interrupted_quiesced/_ask/_restart even though all three are still waiting
-// to be resumed.
-func IsTerminalV2Status(status string) bool { return isTerminalV2Status(status) }
-
 // stampCompletedAtIfTerminal sets row.CompletedAt to now when the row holds a
 // terminal status and has no stamp yet. It is the single rule every opv2 row
 // writer that can set a status applies (InsertOperationV2,

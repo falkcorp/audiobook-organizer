@@ -254,31 +254,34 @@ var layerOf = map[string]int{
 	"pkg/ops":                           3, // computed: max of imports=3 (auth, undo), floored at 3
 
 	// Layer 4: jobs
-	"internal/authority/authoritybuild":   4, // computed: max of imports=4, floored at 3
-	"internal/catalog":                    4, // computed: max of imports=4, floored at 3
-	"internal/importer":                   4, // computed: max of imports=4, floored at 3
-	"internal/maintenance":                4, // computed: max of imports=4, floored at 3
-	"internal/maintenance/jobs":           4, // family: jobs
-	"internal/maintenance/resources":      3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
-	"internal/books/runrecords":           3, // per-run results over the books store
-	"internal/books/writer":               3, // computed: max of imports=3 (internal/maintenance/resources, pkg/ops), floored at 3; the books module's gated write path (F5-18b)
-	"internal/books/writer/metafetchgate": 3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
-	"internal/books/writer/writertest":    0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
-	"internal/metabatch":                  4, // computed: max of imports=4, floored at 3
-	"internal/operations/registry":        4, // table: jobs
-	"internal/plugins":                    4, // family: internal/plugins/* is jobs
-	"internal/plugins/acoustid":           4, // family: internal/plugins/* is jobs
-	"internal/plugins/dedup":              4, // family: internal/plugins/* is jobs
-	"internal/plugins/deluge":             4, // family: internal/plugins/* is jobs
-	"internal/plugins/itunes":             4, // family: internal/plugins/* is jobs
-	"internal/plugins/maintenance":        4, // family: internal/plugins/* is jobs
-	"internal/plugins/metafetch":          4, // family: internal/plugins/* is jobs
-	"internal/scheduler":                  4, // table: jobs
-	"internal/itunes/service":             4, // computed: max of imports=4, floored at 3
-	"internal/testutil":                   4, // computed: max of imports=4, floored at 3
-	"internal/testutil/legacybackup":      3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
-	"pkg/ops/opstest":                     4, // computed: max of imports=4 (registry); a test harness, imported by tests only
-	"pkg/plugin/sdk":                      4, // computed: max of imports=4, floored at 3
+	"internal/authority/authoritybuild":        4, // computed: max of imports=4, floored at 3
+	"internal/catalog":                         4, // computed: max of imports=4, floored at 3
+	"internal/importer":                        4, // computed: max of imports=4, floored at 3
+	"internal/maintenance":                     4, // computed: max of imports=4, floored at 3
+	"internal/maintenance/jobs":                4, // family: jobs
+	"internal/maintenance/resources":           3, // computed: max of imports=3 (pkg/ops), floored at 3; the method-to-resource table both native-kind families read
+	"internal/books/runrecords":                3, // per-run results over the books store
+	"internal/books/runrecords/runrecordstest": 3, // in-memory core run for result tests (imports runrecords=3)
+	"internal/books/sidecutover":               0, // 18i's level-5 cutover step (books composition, never imported by domain code)
+	"internal/wholebooks":                      0, // stdlib-only whole-book detector leaf
+	"internal/books/writer":                    3, // computed: max of imports=3 (internal/maintenance/resources, pkg/ops), floored at 3; the books module's gated write path (F5-18b)
+	"internal/books/writer/metafetchgate":      3, // computed: max of imports=3 (internal/metafetch, internal/books/writer, internal/books/store=2), floored at 3
+	"internal/books/writer/writertest":         0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
+	"internal/metabatch":                       4, // computed: max of imports=4, floored at 3
+	"internal/operations/registry":             4, // table: jobs
+	"internal/plugins":                         4, // family: internal/plugins/* is jobs
+	"internal/plugins/acoustid":                4, // family: internal/plugins/* is jobs
+	"internal/plugins/dedup":                   4, // family: internal/plugins/* is jobs
+	"internal/plugins/deluge":                  4, // family: internal/plugins/* is jobs
+	"internal/plugins/itunes":                  4, // family: internal/plugins/* is jobs
+	"internal/plugins/maintenance":             4, // family: internal/plugins/* is jobs
+	"internal/plugins/metafetch":               4, // family: internal/plugins/* is jobs
+	"internal/scheduler":                       4, // table: jobs
+	"internal/itunes/service":                  4, // computed: max of imports=4, floored at 3
+	"internal/testutil":                        4, // computed: max of imports=4, floored at 3
+	"internal/testutil/legacybackup":           3, // computed: max of imports=3 (internal/backup); HEAD's backup writer, test fixture code since the F8 backup flip
+	"pkg/ops/opstest":                          4, // computed: max of imports=4 (registry); a test harness, imported by tests only
+	"pkg/plugin/sdk":                           4, // computed: max of imports=4, floored at 3
 
 	// Layer 5: transport
 	"internal/server":                           5, // family: internal/server/** is transport

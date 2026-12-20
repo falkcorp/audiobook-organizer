@@ -8,6 +8,7 @@ package registry_test
 
 import (
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"slices"
 	"sort"
 	"sync"
@@ -229,7 +230,7 @@ func (f *fakeStore) UpdateOperationV2StatusIf(id, fromStatus, status string, sta
 	if completedAt != nil {
 		op.CompletedAt = completedAt
 	}
-	if database.IsTerminalV2Status(status) && op.CompletedAt == nil {
+	if state.IsTerminal(status) && op.CompletedAt == nil {
 		now := time.Now().UTC()
 		op.CompletedAt = &now
 	}

@@ -357,29 +357,23 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
 
-	// Capture checkpoint traffic.
-	var saved []byte
-	var cleared bool
-	mock.SaveOperationStateFunc = func(opID string, state []byte) error { saved = state; return nil }
-	mock.GetOperationStateFunc = func(opID string) ([]byte, error) { return nil, nil } // start fresh
-	mock.DeleteOperationStateFunc = func(opID string) error { cleared = true; return nil }
-
-	res, err := engine.DrainStaleCandidates(context.Background(), "op-123", true, nil)
+	cp := &drainCheckpoints{state: map[string][]byte{}}
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-123", true, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
 	if res.Inspected != 2 || res.Kept != 2 {
 		t.Fatalf("inspected %d kept %d; want 2/2", res.Inspected, res.Kept)
 	}
-	if saved == nil {
+	if cp.lastSaved == nil {
 		t.Fatalf("expected a checkpoint to be saved during the apply scan")
 	}
-	if !cleared {
-		t.Fatalf("expected the checkpoint to be cleared on clean completion")
+	if raw := cp.state["books.state"]; string(raw) != "null" {
+		t.Fatalf("expected the checkpoint to be cleared on clean completion, got %s", raw)
 	}
 
-	var cp operations.OperationState
-	if err := json.Unmarshal(saved, &cp); err != nil {
+	var st operations.OperationState
+	if err := json.Unmarshal(cp.lastSaved, &st); err != nil {
 		t.Fatalf("decode saved checkpoint: %v", err)
 	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{Limit: 10})
@@ -390,9 +384,9 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	for _, c := range cands {
 		maxID = max(maxID, c.ID)
 	}
-	if cp.Phase != drainStaleCheckpointPhase || int64(cp.PhaseIndex) != maxID || cp.PhaseTotal != 2 {
+	if st.Phase != drainStaleCheckpointPhase || int64(st.PhaseIndex) != maxID || st.PhaseTotal != 2 {
 		t.Fatalf("checkpoint = phase %q index %d total %d; want %q / last candidate ID %d / 2",
-			cp.Phase, cp.PhaseIndex, cp.PhaseTotal, drainStaleCheckpointPhase, maxID)
+			st.Phase, st.PhaseIndex, st.PhaseTotal, drainStaleCheckpointPhase, maxID)
 	}
 
 	drainStaleBatchSizeOld := drainStaleBatchSize
@@ -409,33 +403,21 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 	if err := host.SetCheckpoint("books.state", operations.OperationState{Phase: drainStaleCheckpointPhase, PhaseIndex: int(firstID)}); err != nil {
 		t.Fatal(err)
 	}
-	saved = nil
 	res, err = engine.DrainStaleCandidates(ctx, "op-123", true, nil)
-	if err != nil || res.Inspected != 1 || saved != nil {
-		t.Fatalf("core resume: result=%+v, err=%v, legacy save=%s", res, err, saved)
+	if err != nil || res.Inspected != 1 {
+		t.Fatalf("core resume: result=%+v, err=%v", res, err)
 	}
 	if raw, ok := host.CheckpointJSON("books.state"); !ok || string(raw) != "null" {
 		t.Fatalf("uncleared checkpoint: %s", raw)
 	}
 
-	mock.GetOperationStateFunc = func(opID string) ([]byte, error) {
-		return fmt.Appendf(nil, `{"operation_id":"op-123","type":"dedup:drain-stale","phase":%q,"phase_index":%d,"phase_total":2,"status":"interrupted"}`,
-			drainStaleCheckpointPhase, firstID), nil
-	}
-	res2, err := engine.DrainStaleCandidates(context.Background(), "op-123", true, nil)
-	if err != nil {
-		t.Fatalf("DrainStaleCandidates resume: %v", err)
-	}
-	if res2.Inspected != 1 {
-		t.Fatalf("resume after the first candidate ID should inspect 1 row, inspected %d", res2.Inspected)
-	}
-
 	// Resume after the last candidate ID → nothing inspected.
-	mock.GetOperationStateFunc = func(opID string) ([]byte, error) {
-		return fmt.Appendf(nil, `{"operation_id":"op-123","phase":%q,"phase_index":%d,"phase_total":2}`,
-			drainStaleCheckpointPhase, maxID), nil
+	host = taskstest.NewFakeRun(t.Context(), "books.dedup.drain-stale")
+	ctx = operations.WithCheckpoints(t.Context(), tasks.NewRC(host))
+	if err := host.SetCheckpoint("books.state", operations.OperationState{Phase: drainStaleCheckpointPhase, PhaseIndex: int(maxID), PhaseTotal: 2}); err != nil {
+		t.Fatal(err)
 	}
-	res3, err := engine.DrainStaleCandidates(context.Background(), "op-123", true, nil)
+	res3, err := engine.DrainStaleCandidates(ctx, "op-123", true, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates resume: %v", err)
 	}
@@ -443,6 +425,35 @@ func TestDrainStale_CheckpointResumeAndClear(t *testing.T) {
 		t.Fatalf("resume after the last candidate ID should inspect 0 rows, inspected %d", res3.Inspected)
 	}
 }
+
+// drainCheckpoints records every books.state write so the test can see the
+// mid-scan checkpoint that completion later clears.
+type drainCheckpoints struct {
+	state     map[string][]byte
+	lastSaved []byte
+}
+
+func (c *drainCheckpoints) CheckpointAs(name string, v any) error {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	c.state[name] = raw
+	if name == "books.state" && string(raw) != "null" {
+		c.lastSaved = raw
+	}
+	return nil
+}
+
+func (c *drainCheckpoints) RestoreAs(name string, v any) (bool, error) {
+	raw, ok := c.state[name]
+	if !ok || string(raw) == "null" {
+		return false, nil
+	}
+	return true, json.Unmarshal(raw, v)
+}
+
+func (c *drainCheckpoints) FlushCheckpoints() error { return nil }
 
 // A checkpoint from the old offset-paged scan (phase "scanning", PhaseIndex =
 // a row offset) must not be read as a candidate-ID cursor: the apply restarts
@@ -459,13 +470,11 @@ func TestDrainStale_LegacyOffsetCheckpointRestartsFromBeginning(t *testing.T) {
 	mock.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return nil, nil }
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 	seedDrainCandidate(t, es, "BOOK_C", "BOOK_D")
-	mock.SaveOperationStateFunc = func(string, []byte) error { return nil }
-	mock.DeleteOperationStateFunc = func(string) error { return nil }
-	mock.GetOperationStateFunc = func(string) ([]byte, error) {
-		return []byte(`{"operation_id":"op-old","phase":"scanning","phase_index":1,"phase_total":2}`), nil
-	}
+	cp := &drainCheckpoints{state: map[string][]byte{
+		"books.state": []byte(`{"operation_id":"op-old","phase":"scanning","phase_index":1,"phase_total":2}`),
+	}}
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "op-old", true, nil)
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-old", true, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
@@ -488,20 +497,18 @@ func TestDrainStale_DryRunIgnoresCheckpoint(t *testing.T) {
 	seedDrainCandidate(t, es, "BOOK_A", "BOOK_B")
 
 	// A stale checkpoint that, if honoured, would skip the only row.
-	var saveCalled bool
-	mock.SaveOperationStateFunc = func(string, []byte) error { saveCalled = true; return nil }
-	mock.GetOperationStateFunc = func(string) ([]byte, error) {
-		return []byte(`{"operation_id":"op-x","phase":"scanning","phase_index":99,"phase_total":99}`), nil
-	}
+	cp := &drainCheckpoints{state: map[string][]byte{
+		"books.state": fmt.Appendf(nil, `{"operation_id":"op-x","phase":%q,"phase_index":99,"phase_total":99}`, drainStaleCheckpointPhase),
+	}}
 
-	res, err := engine.DrainStaleCandidates(context.Background(), "op-x", false, nil)
+	res, err := engine.DrainStaleCandidates(operations.WithCheckpoints(t.Context(), cp), "op-x", false, nil)
 	if err != nil {
 		t.Fatalf("DrainStaleCandidates: %v", err)
 	}
 	if res.Inspected != 1 {
 		t.Fatalf("dry run honoured a checkpoint offset (inspected %d; want 1) — report would be partial", res.Inspected)
 	}
-	if saveCalled {
+	if cp.lastSaved != nil {
 		t.Fatalf("dry run must not write checkpoints")
 	}
 }

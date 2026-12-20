@@ -4,7 +4,7 @@
 package books
 
 import (
-	"log/slog"
+	"context"
 	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	"github.com/falkcorp/audiobook-organizer/internal/books/sidecutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
@@ -131,7 +132,7 @@ func (m *booksModule) cutoverSteps(imp module.Importers) []datamigrate.DataMigra
 	}
 	levels := flipShape().Levels
 	last := levels[len(levels)-1]
-	dm, _, err := sidecutover.New(sidecutover.Config{Tasks: imp.Tasks, Logger: slog.Default()},
+	dm, _, err := sidecutover.New(sidecutover.Config{Tasks: imp.Tasks, Logger: logger.FromContext(context.Background())},
 		flipshape.SideRecordsCutoverID, flipshape.BooksSideRecordsLevel, []storage.StepRef{flipshape.BooksLevelStepRef(last.Version)})
 	if err != nil {
 		// Only a nil importer or a bad declaration fails New, both build
