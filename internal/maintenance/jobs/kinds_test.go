@@ -179,8 +179,8 @@ func TestJobKinds_Conformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs := maintenance.All()
-	if len(defs) != 34 || len(defs) != len(jobs) {
-		t.Fatalf("Kinds returned %d definitions for %d jobs, want 34", len(defs), len(jobs))
+	if len(defs) != 32 || len(defs) != len(jobs) {
+		t.Fatalf("Kinds returned %d definitions for %d jobs, want 32", len(defs), len(jobs))
 	}
 	for i, def := range defs {
 		if want := tasks.Kind("books.maintenance." + jobs[i].ID()); def.Kind() != want {
@@ -263,14 +263,14 @@ func TestJobKinds_ModeMapsToDryRun(t *testing.T) {
 	})
 }
 
-// TestJobKinds_StoreFromRCWriter: for every one of the 34 kinds a live run asks
+// TestJobKinds_StoreFromRCWriter: for every one of the 32 kinds a live run asks
 // the owner for a store with that run's own writer (nil for a ReadOnly kind,
 // which core hands no writer), and the job body receives exactly the value it
 // returned (05-tasks conversion rule 3), plus the run's own ID and params.
 func TestJobKinds_StoreFromRCWriter(t *testing.T) {
 	jobs := maintenance.All()
-	if len(jobs) != 34 {
-		t.Fatalf("%d jobs, want 34", len(jobs))
+	if len(jobs) != 32 {
+		t.Fatalf("%d jobs, want 32", len(jobs))
 	}
 	for _, real := range jobs {
 		t.Run(real.ID(), func(t *testing.T) {

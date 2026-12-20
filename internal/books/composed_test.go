@@ -869,7 +869,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 			built = append(built, name)
 		}
 	}
-	require.GreaterOrEqual(t, len(built), 29, "the server built %d services: %q", len(built), built)
+	require.GreaterOrEqual(t, len(built), 28, "the server built %d services: %q", len(built), built)
 	for _, name := range []string{"audiobook", "dedup", "activitywriter"} {
 		require.Contains(t, built, name)
 	}

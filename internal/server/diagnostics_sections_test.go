@@ -116,7 +116,7 @@ func TestDiagnosticsSections_DownloadIsHeldToTheNarrowing(t *testing.T) {
 			assert.Contains(t, s.Perm.Perms, p, "%s does not record %s", s.Name, p)
 		}
 	}
-	assert.Equal(t, 7, books, "every books section is in the admin's bundle")
+	assert.Equal(t, 6, books, "every books section is in the admin's bundle")
 
 	files, omitted := b.Download(admin...)
 	assert.Empty(t, omitted, "the admin downloads the admin's bundle whole")

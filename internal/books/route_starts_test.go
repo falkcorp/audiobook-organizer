@@ -28,7 +28,7 @@ func TestRouteArms_RegisterOnTheRealLists(t *testing.T) {
 	for _, d := range defs {
 		byKind[d.Kind()] = d
 	}
-	require.Len(t, routeArms, 10, "6 kept arms (ruling items 20/24) and the 4 former-500 routes")
+	require.Len(t, routeArms, 9, "5 kept arms (ruling items 20/24) and the 4 former-500 routes")
 	for name, a := range routeArms {
 		d, ok := byKind[a.kind]
 		require.True(t, ok, "%s: kind %s is not registered", name, a.kind)

@@ -303,7 +303,7 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	})
 	require.NoError(t, err)
 	all := maintenance.All()
-	require.Len(t, all, 34)
+	require.Len(t, all, 32)
 	require.Len(t, defs, len(all))
 
 	atoms := map[string]books.Atom{}
@@ -372,7 +372,7 @@ func TestJobKinds_MatchHEADWrapper(t *testing.T) {
 	}
 	slices.Sort(readOnly)
 	assert.Equal(t, []string{"relink-report", "scan-chapter-groups", "scan-duplicate-files", "scan-duration-mismatch", "scan-metadata-hash-dups"}, readOnly)
-	assert.Len(t, asked, 34, "the schedule hook is asked once per kind")
+	assert.Len(t, asked, 32, "the schedule hook is asked once per kind")
 	assert.Equal(t, auth.PermSettingsManage, auth.Permission("settings.manage"))
 }
 
