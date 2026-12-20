@@ -67,13 +67,13 @@ func runtimeAndRows(store database.BookFilesGetter, memo *bookRuntimeMemo, book 
 			memo.reads.Add(1)
 		}
 	}
-	rt, _, _ := runtimeFromFiles(book, files, err)
+	rt, rows, _ := runtimeFromFiles(book, files, err)
 	if memo != nil {
 		memo.mu.Lock()
-		memo.byID[book.ID] = memoEntry{updatedAt: stamp, rt: rt, rows: len(files), err: err}
+		memo.byID[book.ID] = memoEntry{updatedAt: stamp, rt: rt, rows: rows, err: err}
 		memo.mu.Unlock()
 	}
-	return rt, len(files), err == nil
+	return rt, rows, err == nil
 }
 
 var errNoRuntimeStore = errors.New("no book file store")
@@ -82,7 +82,16 @@ var errNoRuntimeStore = errors.New("no book file store")
 // already holds the book's file rows (and the error reading them) because it
 // needs the rows for something else too — DrainStaleCandidates reads them once
 // for both the runtime gates and the content-evidence check.
+//
+// Only the rows the book counts take part (database.OwnFolderFiles): a copy
+// of a counted row — a `_copyN` twin, the same content in another folder, or
+// one whole-book file kept twice under two names — is the same audio, and
+// summing it made a 7h 32m book read 15h 4m (2026-12-20). The row count is
+// of counted rows too, so the part-vs-whole gate sees one file, not two.
 func runtimeFromFiles(book *database.Book, files []database.BookFile, err error) (database.BookRuntime, int, bool) {
+	if err == nil && len(files) > 1 {
+		files = database.OwnFolderFiles(book, files)
+	}
 	rt := database.ComputeBookRuntime(book, files)
 	if err != nil {
 		logger.WarnCtx(context.Background(), "dedup: book files unreadable; runtime treated as unknown",
