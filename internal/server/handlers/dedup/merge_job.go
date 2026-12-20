@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 
 	"github.com/gin-gonic/gin"
@@ -179,7 +178,7 @@ func (h *Handler) mergeOneCandidate(ctx context.Context, candidate *database.Ded
 			// store I/O error that mentions "not found" is not read as one.
 			if _, ok := errors.AsType[*merge.BookNotFoundError](mergeErr); ok {
 				if statusErr := es.UpdateCandidateStatus(id, "merged"); statusErr != nil {
-					slog.Warn("dedup merge already-merged: failed to update candidate status", "candidate_id", id, "err", statusErr)
+					logger.WarnCtx(ctx, "dedup merge already-merged: failed to update candidate status", "candidate_id", id, "err", statusErr)
 				}
 				h.publishDedupMerged(ctx, topics.DedupMergedV1{
 					EntityAID:     candidate.EntityAID,
@@ -188,7 +187,7 @@ func (h *Handler) mergeOneCandidate(ctx context.Context, candidate *database.Ded
 					CandidateID:   id,
 					AlreadyMerged: true,
 				})
-				slog.Info("dedup merge skipped: source book already merged away",
+				logger.InfoCtx(ctx, "dedup merge skipped: source book already merged away",
 					"candidate_id", id,
 					"entity_a", candidate.EntityAID,
 					"entity_b", candidate.EntityBID,
@@ -200,12 +199,12 @@ func (h *Handler) mergeOneCandidate(ctx context.Context, candidate *database.Ded
 			// soft-deleted participant, a book awaiting its deep scan). The
 			// candidate stays pending.
 			if merge.IsRefusal(mergeErr) {
-				slog.Warn("dedup merge refused", "candidate_id", id, "err", logger.SanitizeLogValue(fmt.Sprint(mergeErr)))
+				logger.WarnCtx(ctx, "dedup merge refused", "candidate_id", id, "err", logger.SanitizeLogValue(fmt.Sprint(mergeErr)))
 				return candidateMergeOutcome{status: "refused", err: mergeErr}
 			}
 			return candidateMergeOutcome{status: "failed", err: mergeErr}
 		}
-		slog.Info("dedup merge journaled", "candidate_id", id, "journal", journalKey, "winner", res.PrimaryID)
+		logger.InfoCtx(ctx, "dedup merge journaled", "candidate_id", id, "journal", journalKey, "winner", res.PrimaryID)
 		mergeResult = res
 
 		// MAYDEPLOY-B3: any other pending pair that names a merged-away book is
@@ -293,7 +292,7 @@ func (h *Handler) bulkMergeCandidates(candidates []database.DedupCandidate, keep
 		if mergeErr != nil {
 			out.failed++
 			out.failures = append(out.failures, MergeJobFailure{CandidateID: cand.ID, Reason: mergeErr.Error()})
-			slog.Info("dedup bulk merge candidate failed", "cand", cand.ID, "mergeErr", mergeErr)
+			logger.InfoCtx(context.Background(), "dedup bulk merge candidate failed", "cand", cand.ID, "mergeErr", mergeErr)
 			continue
 		}
 		out.merges = append(out.merges, MergeJobMerge{CandidateID: cand.ID, FlagOutcome: mergeRes.FlagOutcome()})
@@ -304,12 +303,12 @@ func (h *Handler) bulkMergeCandidates(candidates []database.DedupCandidate, keep
 		if err := es.UpdateCandidateStatus(cand.ID, "merged"); err != nil {
 			// The books were merged; only the pair's row is behind. Count it
 			// merged, since the destructive action already happened.
-			slog.Info("dedup bulk merge candidate merged but status update failed", "cand", cand.ID, "err", err)
+			logger.InfoCtx(context.Background(), "dedup bulk merge candidate merged but status update failed", "cand", cand.ID, "err", err)
 		}
 		out.merged++
 		h.recordHumanLabel(labelExample, labelTrueDup, labelReasonUserMerge)
 	}
-	slog.Info("dedup bulk merge complete", "merged", out.merged, "refused", out.refused, "failed", out.failed, "total", len(candidates))
+	logger.InfoCtx(context.Background(), "dedup bulk merge complete", "merged", out.merged, "refused", out.refused, "failed", out.failed, "total", len(candidates))
 	return out, nil
 }
 
