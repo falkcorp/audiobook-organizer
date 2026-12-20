@@ -162,7 +162,7 @@ even 5,947 as an as-of figure rather than today's count.
 High-risk steps validated on **the dedup sandbox** first — a disposable replica of
 prod; isolation is proven (a destructive test at the prod path left prod
 byte-identical). Mechanics are deliberately not documented here: **private runbook
-in falkcorp/infra-docs**.
+in jdfalk/infra-docs**.
 
 ## What's fixed (recent)
 

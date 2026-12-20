@@ -131,7 +131,7 @@ storage `TestSwapLockNonOwnerChangesNothing`, and the Python
 ## 5. Never do these (owner or Claude only)
 
 - Deploy, cut a release, push a tag, or dispatch `release-prod.yml`.
-- Touch the servers (build hosts, swarm, Woodpecker) or anything in `falkcorp/infra-docs`.
+- Touch the servers (build hosts, swarm, Woodpecker) or anything in `jdfalk/infra-docs`.
 - Run anything that writes to the production library or its database.
 - Edit repo rulesets or branch protection.
 - Trash or merge duplicate books. The dedup process compares copies first; never shortcut it.

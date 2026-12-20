@@ -16,7 +16,7 @@ Two gating classes:
 
 Generic op trigger: `POST /api/v1/operations/v2 {"def_id": "<DEF_ID>", "params": {...}}`
 with `Authorization: Bearer <api key>`. High-risk dedup actions should be
-validated on the dedup sandbox first (private runbook in falkcorp/infra-docs).
+validated on the dedup sandbox first (private runbook in jdfalk/infra-docs).
 
 | # | Action | What / why | Op / command shape | Gating | Source |
 |---|--------|------------|--------------------|--------|--------|

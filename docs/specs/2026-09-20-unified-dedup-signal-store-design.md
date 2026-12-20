@@ -655,7 +655,7 @@ for `zfs` and the `zfs allow` delegation **do** persist.
 
 Rebuild before any destructive calibration run:
 
-1. Scripts: `falkcorp/infra-docs:scripts/dedup-sandbox/`; runbook
+1. Scripts: `jdfalk/infra-docs:scripts/dedup-sandbox/`; runbook
    `docs/runbooks/dedup-sandbox.md`. Snapshot names, `quota` (**not** `refquota` — a
    clone's refquota counts shared origin blocks and trips instantly) and the mount-namespace
    redirect are all still valid.

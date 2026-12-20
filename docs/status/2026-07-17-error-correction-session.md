@@ -64,7 +64,7 @@ Sandbox operational notes (for the next operator):
   (the script execs the server in the foreground; a dying ssh kills it otherwise).
 - `run-op.py <def_id> '<json>'` enqueues fine but its poll endpoint 404s on this
   build — poll `GET /api/v1/operations/v2/<op_id>` yourself instead.
-- Full runbook: falkcorp/infra-docs `docs/runbooks/dedup-sandbox.md` (private).
+- Full runbook: jdfalk/infra-docs `docs/runbooks/dedup-sandbox.md` (private).
 
 ## Status (updated 2026-07-18)
 

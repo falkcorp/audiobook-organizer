@@ -36,7 +36,7 @@ back from that step alone).
 The production host is on Path A, and three owner decisions changed how its final day runs:
 
 1. **No RC tags.** Releases are full releases only. Production runs `main`'s tip, built by the deploy pipeline in
-   `falkcorp/infra-docs` (`deploy/audiobook-organizer/`), not a downloaded prerelease. On Path A, wherever this
+   `jdfalk/infra-docs` (`deploy/audiobook-organizer/`), not a downloaded prerelease. On Path A, wherever this
    page says `<RC tag>`, read **the deployed commit**: the `main` commit the pipeline built.
 2. **The rehearsal gate replaces P1, P2 and P7's "on that RC".** The pipeline refuses a build that raises a store
    level unless its tree is listed in `deploy/audiobook-organizer/rehearsed-trees.txt`, which only lists trees that
