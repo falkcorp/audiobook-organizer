@@ -329,7 +329,8 @@ describe('ActivityLog daily digests', () => {
     const filter = mockedFetchDigests.mock.calls[0][0];
     expect(filter?.tier).toBe('digest');
     expect(filter?.since).toBeUndefined();
-    expect(filter?.limit).toBe(400);
+    expect(filter?.limit).toBe(30);
+    expect(filter?.offset).toBeUndefined();
     expect(mockedFetchDigests.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
     // The feed itself is still bounded by the default window.
     expect(mockedFetchActivity.mock.calls[0][0]?.since).toBeTruthy();
@@ -352,6 +353,25 @@ describe('ActivityLog daily digests', () => {
     expect(summaries).toEqual(['2026-09-13', '2026-09-12', '2026-09-11']);
     // The feed total is the raw feed's own count — digests are not added in.
     expect(screen.getAllByText('1 entries').length).toBeGreaterThan(0);
+  });
+
+  it('lists a month of digests and loads older days on demand', async () => {
+    mockedFetchActivity.mockResolvedValue({ entries: [entry()], total: 1 });
+    mockedFetchDigests
+      .mockResolvedValueOnce({ entries: [digest('2026-09-13'), digest('2026-09-12')], total: 3 })
+      .mockResolvedValueOnce({ entries: [digest('2026-09-11')], total: 3 });
+
+    renderPage();
+
+    const section = await screen.findByTestId('activity-digests');
+    expect(await within(section).findByText('Daily digests (2)')).toBeInTheDocument();
+    fireEvent.click(within(section).getByTestId('activity-digests-load-older'));
+
+    expect(await within(section).findByText('Daily digests (3)')).toBeInTheDocument();
+    const older = mockedFetchDigests.mock.calls[1][0];
+    expect(older?.offset).toBe(2);
+    expect(older?.limit).toBe(30);
+    expect(within(section).queryByTestId('activity-digests-load-older')).not.toBeInTheDocument();
   });
 
   it('hides the digest list and stops fetching digests when the digest tier is off', async () => {

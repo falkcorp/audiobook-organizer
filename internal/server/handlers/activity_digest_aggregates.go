@@ -98,7 +98,7 @@ func (v *opVisibility) hiddenShare(dd database.DigestDetails) *database.DigestAg
 			continue
 		}
 		if v.resolve {
-			if r, err := v.lookup(id); err == nil && r.known {
+			if r, err := v.lookup(id, true); err == nil && r.known {
 				if !r.ok {
 					hidden.Merge(&a.DigestAggregate)
 				}

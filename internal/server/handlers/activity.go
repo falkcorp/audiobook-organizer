@@ -299,7 +299,15 @@ func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
 // whose record names a definition that is not Repairs is readable by everyone,
 // and a core run's kind is fixed, so a run of a kind this request already saw
 // one of is visible without being read.
-func (v *opVisibility) verdict(id string) (opVerdict, error) {
+//
+// settled says the caller knows id is an operation of a day already folded into
+// a daily digest. A record is written when its operation starts, so an id of a
+// day that old that names none now never will: that absence is remembered too
+// (opFactGone). Without it a digest page read all three stores again for every
+// pruned operation of every day on every load (the "Could not load daily
+// digests" 15s timeout, 2026-12-20). A live row's id is not settled: its record
+// may not be written yet.
+func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if r, ok := v.seen[id]; ok {
@@ -309,6 +317,10 @@ func (v *opVisibility) verdict(id string) (opVerdict, error) {
 	switch {
 	case cached && fact.kind == opFactPlain:
 		r := opVerdict{known: true, ok: true}
+		v.seen[id] = r
+		return r, nil
+	case cached && fact.kind == opFactGone:
+		r := opVerdict{}
 		v.seen[id] = r
 		return r, nil
 	case cached && fact.kind == opFactCore:
@@ -352,6 +364,9 @@ func (v *opVisibility) verdict(id string) (opVerdict, error) {
 		if !r.known {
 			if r, err = v.coreVerdict(id); err != nil {
 				return opVerdict{}, err
+			}
+			if !r.known && settled {
+				v.h.facts.put(id, opFact{kind: opFactGone})
 			}
 		}
 	}
@@ -430,17 +445,24 @@ func looksRepairs(e database.ActivityEntry) bool {
 // ActivityFilter.ExcludeEntry), because the store's filter-index path does not
 // hand it Details.
 func (v *opVisibility) excludes(e database.ActivityEntry) bool {
+	return v.excludesIn(e, false)
+}
+
+// excludesIn is excludes; settled is verdict's (true for a digest's item).
+func (v *opVisibility) excludesIn(e database.ActivityEntry, settled bool) bool {
 	if !v.seeAll && activity.NamesOthersUserData(e) {
 		return true
 	}
-	return v.hidesRepairs(e)
+	return v.hidesRepairs(e, settled)
 }
 
 // hidesRepairs is excludes without the user-data test: whether the entry belongs
 // to a Repairs operation the caller may not read, by the verdicts described
 // there. A daily digest's aggregates are judged by this alone, since they are
 // kept per operation and a row's text is not.
-func (v *opVisibility) hidesRepairs(e database.ActivityEntry) bool {
+//
+// settled is verdict's: true for a digest's item or aggregate.
+func (v *opVisibility) hidesRepairs(e database.ActivityEntry, settled bool) bool {
 	if !v.resolve {
 		// No reader wired: every operation is one with no record, so the
 		// entry's own type and tags decide, as for a pruned record.
@@ -449,7 +471,7 @@ func (v *opVisibility) hidesRepairs(e database.ActivityEntry) bool {
 	named := false
 	hide := database.EntryOperationIDs(e, func(id string) bool {
 		named = true
-		r, err := v.lookup(id)
+		r, err := v.lookup(id, settled)
 		if err != nil {
 			return looksRepairs(e)
 		}
@@ -474,7 +496,7 @@ func (v *opVisibility) hidesOpLog(id, defID string) bool {
 	if !v.resolve {
 		return opaccess.IsRepairsOp(defID)
 	}
-	r, err := v.lookup(id)
+	r, err := v.lookup(id, false)
 	if err != nil || !r.known {
 		return opaccess.IsRepairsOp(defID)
 	}
@@ -492,7 +514,7 @@ func (v *opVisibility) hidesOpLog(id, defID string) bool {
 // one "context canceled" warning for every operation left on the page. Any other
 // failure is logged once per request at warn, naming the first operation, and
 // the rest at debug.
-func (v *opVisibility) lookup(id string) (opVerdict, error) {
+func (v *opVisibility) lookup(id string, settled bool) (opVerdict, error) {
 	if v.ctx != nil && v.ctx.Err() != nil {
 		return opVerdict{}, errOpLookupFailed
 	}
@@ -502,7 +524,7 @@ func (v *opVisibility) lookup(id string) (opVerdict, error) {
 	if bad {
 		return opVerdict{}, errOpLookupFailed
 	}
-	r, err := v.verdict(id)
+	r, err := v.verdict(id, settled)
 	if err == nil {
 		return r, nil
 	}
@@ -591,10 +613,10 @@ func (v *opVisibility) redactDigest(e database.ActivityEntry) database.ActivityE
 				continue
 			}
 			entry := digestItemEntry(m)
-			if v.hidesRepairs(entry) {
+			if v.hidesRepairs(entry, true) {
 				hidRepairs = true
 			}
-			if v.excludes(entry) {
+			if v.excludesIn(entry, true) {
 				continue
 			}
 			kept = append(kept, it)
@@ -662,7 +684,7 @@ func (v *opVisibility) denied(id string) (bool, error) {
 	if v == nil || !v.resolve || id == "" {
 		return false, nil
 	}
-	r, err := v.verdict(id)
+	r, err := v.verdict(id, false)
 	if err != nil {
 		return true, err
 	}

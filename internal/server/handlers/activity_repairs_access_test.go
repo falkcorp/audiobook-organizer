@@ -410,7 +410,7 @@ func TestActivityRepairsAccess_LookupStopsOnceTheRequestIsGone(t *testing.T) {
 	h := &ActivityHandler{opRows: v2Rows{}, opRuns: v3Runs{}, coreRuns: coreFailing{err: errors.New("unreachable"), asked: asked}}
 	v := &opVisibility{h: h, ctx: ctx, seen: map[string]opVerdict{}, failed: map[string]struct{}{}, resolve: true}
 	for i := range 10 {
-		if _, err := v.lookup(fmt.Sprintf("op-%d", i)); err == nil {
+		if _, err := v.lookup(fmt.Sprintf("op-%d", i), false); err == nil {
 			t.Fatalf("lookup under a cancelled request succeeded")
 		}
 	}
