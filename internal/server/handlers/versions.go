@@ -1482,24 +1482,48 @@ func (h *VersionsHandler) splitTargetPath(c *gin.Context, sourceBook *database.B
 			return "", false
 		}
 	}
-	if filepath.Clean(newPath) == filepath.Clean(sourceBook.FilePath) {
-		httputil.RespondWithErrorFields(c, http.StatusBadRequest,
-			fmt.Sprintf("the new book's path %q is the source book's own path; two books cannot share it", newPath),
-			"split_path_taken", map[string]any{"path": newPath, "book_ids": []string{sourceBook.ID}})
+	// A folder that already belongs to a book (the source, or a book split
+	// out of the same folder before) cannot be the new book's path too. A
+	// multi-file selection then takes its first file's path instead, the way
+	// the scanner keeps sub-grouped books of one folder apart: a folder of
+	// several whole books, each a copy pair, split one book at a time
+	// (2026-12-20, "The Wraith" folder) was refused at its second book.
+	occupants, taken, ok := h.splitPathTaken(c, sourceBook, newPath)
+	if !ok {
 		return "", false
 	}
-	occupants, err := h.store.LiveBookIDsAtPath(newPath)
-	if err != nil {
-		httputil.InternalError(c, "could not check whether the new book's path is free; nothing was written", err)
-		return "", false
+	if taken && len(selected) > 1 {
+		first := selected[0].FilePath
+		fileOccupants, fileTaken, ok := h.splitPathTaken(c, sourceBook, first)
+		if !ok {
+			return "", false
+		}
+		if !fileTaken {
+			return first, true
+		}
+		occupants = append(occupants, fileOccupants...)
 	}
-	if len(occupants) > 0 {
+	if taken {
 		httputil.RespondWithErrorFields(c, http.StatusBadRequest,
 			fmt.Sprintf("another book already has the path %q; two books cannot share it", newPath),
 			"split_path_taken", map[string]any{"path": newPath, "book_ids": occupants})
 		return "", false
 	}
 	return newPath, true
+}
+
+// splitPathTaken reports the live books at path, counting the source when
+// path is its own. ok is false when the lookup failed; the error is answered.
+func (h *VersionsHandler) splitPathTaken(c *gin.Context, sourceBook *database.Book, path string) (occupants []string, taken, ok bool) {
+	if filepath.Clean(path) == filepath.Clean(sourceBook.FilePath) {
+		return []string{sourceBook.ID}, true, true
+	}
+	occupants, err := h.store.LiveBookIDsAtPath(path)
+	if err != nil {
+		httputil.InternalError(c, "could not check whether the new book's path is free; nothing was written", err)
+		return nil, false, false
+	}
+	return occupants, len(occupants) > 0, true
 }
 
 var versionsLog = logger.New("handlers.versions")
