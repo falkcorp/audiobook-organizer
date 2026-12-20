@@ -41,3 +41,4 @@ github.com/falkcorp/audiobook-organizer/internal/taskkit
 github.com/falkcorp/audiobook-organizer/internal/telemetry
 github.com/falkcorp/audiobook-organizer/internal/titleutil
 github.com/falkcorp/audiobook-organizer/internal/util
+github.com/falkcorp/audiobook-organizer/internal/wholebooks
