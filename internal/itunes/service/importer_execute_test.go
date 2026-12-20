@@ -11,6 +11,9 @@ import (
 
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -109,4 +112,37 @@ func TestExecute_ParseFailure(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "failed to parse library")
+}
+
+func TestExecute_ResumeNamedOrLegacyCheckpoint(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		name := "core"
+		if legacy {
+			name = "taskstate"
+		}
+		t.Run(name, func(t *testing.T) {
+			store := newRegressionStore(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "book.m4b")
+			require.NoError(t, os.WriteFile(path, []byte("audio"), 0600))
+			xml := writeXMLWithAudiobook(t, dir, "Already Imported", "Author", "PID", path)
+			host := taskstest.NewFakeRun(t.Context(), "books.itunes.import")
+			id := string(host.RunID())
+			ctx := operations.WithCheckpoints(t.Context(), tasks.NewRC(host))
+			seed := ctx
+			if legacy {
+				seed = t.Context()
+			}
+			require.NoError(t, operations.SaveCheckpoint(seed, store, id, "itunes_import", "importing", 1, 1))
+			imp := newImporter(Deps{Store: store})
+			require.NoError(t, imp.Execute(ctx, id, ImportRequest{LibraryPath: xml, ImportMode: "import"}, logger.New("test")))
+			assert.Empty(t, allBooks(t, store))
+			raw, ok := host.CheckpointJSON("books.state")
+			require.True(t, ok)
+			assert.JSONEq(t, "null", string(raw))
+			data, err := store.GetOperationState(id)
+			require.NoError(t, err)
+			assert.Nil(t, data)
+		})
+	}
 }

@@ -388,7 +388,7 @@ type Stats struct {
 func (orgSvc *Service) PerformOrganizeWithID(ctx context.Context, opID string, req *Request, log logger.Logger) error {
 	req.OperationID = opID
 	err := orgSvc.PerformOrganize(ctx, req, log)
-	_ = operations.ClearState(orgSvc.db, opID)
+	_ = operations.ClearState(ctx, orgSvc.db, opID)
 	return err
 }
 

@@ -155,12 +155,7 @@ func (j *recomputeBookAggregatesJob) Run(
 	opID := maintenance.OperationIDFromCtx(ctx)
 	resumeIndex := 0
 	if opID != "" {
-		var cp *operations.OperationState
-		if ck := checkpointerFrom(ctx); ck != nil {
-			cp, _ = ck.Load()
-		} else {
-			cp, _ = operations.LoadCheckpoint(store, opID)
-		}
+		cp, _ := operations.LoadCheckpoint(ctx, store, opID)
 		if cp != nil {
 			if cp.Phase == "scanning" {
 				resumeIndex = cp.PhaseIndex
@@ -231,11 +226,7 @@ func (j *recomputeBookAggregatesJob) Run(
 
 		// Periodic checkpoint every 100 books so we can resume after a restart.
 		if opID != "" && i%100 == 0 {
-			if ck := checkpointerFrom(ctx); ck != nil {
-				_ = ck.Save("maintenance:recompute-book-aggregates", "scanning", i, total)
-			} else {
-				_ = operations.SaveCheckpoint(store, opID, "maintenance:recompute-book-aggregates", "scanning", i, total)
-			}
+			_ = operations.SaveCheckpoint(ctx, store, opID, "maintenance:recompute-book-aggregates", "scanning", i, total)
 		}
 	}
 
@@ -250,7 +241,7 @@ func (j *recomputeBookAggregatesJob) Run(
 
 	// Clear any saved checkpoint state on clean completion.
 	if opID != "" {
-		_ = operations.ClearState(store, opID)
+		_ = operations.ClearState(ctx, store, opID)
 	}
 
 	return setAggregateSummary(ctx, total, updated, skipped, failed, dryRun)

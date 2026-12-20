@@ -239,7 +239,7 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, bulkWriteBackCore(rc.Context(), p, bulkWriteBackEnv{
+			return struct{}{}, bulkWriteBackCore(t7NativeStateContext(rc), p, bulkWriteBackEnv{
 				t7Env:     t7NativeEnv(rc),
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),

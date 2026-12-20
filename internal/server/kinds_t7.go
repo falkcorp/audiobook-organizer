@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -124,6 +125,10 @@ func t7HeadEnv(rep opsregistry.Reporter, live bool) t7Env {
 func t7HeadCheckpointing(e t7Env, rep opsregistry.Reporter) t7Env {
 	e.Checkpoint = func(state any) error { return rep.Checkpoint(state) }
 	return e
+}
+
+func t7NativeStateContext(rc *tasks.RC) context.Context {
+	return operations.WithCheckpoints(rc.Context(), rc)
 }
 
 // t7NativeEnv fills the env from the native run.

@@ -6,6 +6,7 @@ package jobs_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -97,7 +98,7 @@ func (s *stateBytes) SaveOperationState(_ string, data []byte) error { s.data = 
 func headCheckpoint(t *testing.T, opType, phase string, idx, total int) []byte {
 	t.Helper()
 	var w stateBytes
-	require.NoError(t, operations.SaveCheckpoint(&w, "run-1", opType, phase, idx, total))
+	require.NoError(t, operations.SaveCheckpoint(t.Context(), &w, "run-1", opType, phase, idx, total))
 	return w.data
 }
 
@@ -141,12 +142,7 @@ func newRecomputeStore(ids []string) (markerStore, *[]string, *[]string) {
 	return markerStore{m}, &recomputed, &saves
 }
 
-// TestJobKinds_CheckpointerFromRC: the checkpointing jobs use rc.Checkpoint and
-// rc.Restore under the native shell, with HEAD's own checkpoint struct so the
-// bytes HEAD's SaveCheckpoint wrote decode, and keep the v1 helpers when the
-// shell is HEAD's. retention-and-hygiene has no checkpoint call at all (its
-// policy comment says so; only its comment names SaveCheckpoint), so there are
-// two jobs to cover, not the brief's three.
+// Both maintenance jobs resume from named state and keep the legacy shell usable.
 func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 	var gotStore database.Store
 	defs, err := jobs.Kinds(jobs.KindDeps{NewStore: func(tasks.Writer) jobs.Store { return gotStore.(jobs.Store) }}, nil)
@@ -169,21 +165,15 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, *recomputed, 250)
 		assert.Empty(t, *saves, "the v1 helper must not be used under the native shell")
-		raw, ok := h.CheckpointJSON("")
-		require.True(t, ok, "no checkpoint was saved through rc.Checkpoint")
-		var st operations.OperationState
-		require.NoError(t, json.Unmarshal(raw, &st))
-		assert.Equal(t, "maintenance:recompute-book-aggregates", st.Type)
-		assert.Equal(t, "scanning", st.Phase)
-		assert.Equal(t, 200, st.PhaseIndex)
-		assert.Equal(t, 250, st.PhaseTotal)
-		assert.Equal(t, string(h.RunID()), st.OperationID)
+		raw, ok := h.CheckpointJSON("books.state")
+		require.True(t, ok)
+		assert.JSONEq(t, "null", string(raw), "clean completion clears progress")
 
 		// Resume: HEAD's SaveCheckpoint bytes in the run's checkpoint skip the first 100 books.
 		store, recomputed, _ = newRecomputeStore(ids)
 		gotStore = store
 		h, rc = newLogHost(def.Kind())
-		require.NoError(t, h.SetCheckpoint("", json.RawMessage(headCheckpoint(t, "maintenance:recompute-book-aggregates", "scanning", 100, 250))))
+		require.NoError(t, h.SetCheckpoint("books.state", json.RawMessage(headCheckpoint(t, "maintenance:recompute-book-aggregates", "scanning", 100, 250))))
 		_, err = runNative(t, def, rc, "")
 		require.NoError(t, err)
 		assert.Equal(t, ids[100:], *recomputed, "a resumed run redoes only the books after the checkpoint")
@@ -217,18 +207,22 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 
 		root := hbLibrary(t)
 		h := newHBStore(t, database.BookFileCore{ID: "f1", BookID: "b1", FilePath: hbWrite(t, root, "cowl.m4b", "bytes")})
+		h.journalSaveErr = errors.New("must write journal through core")
 		gotStore = h.store()
 		lh, rc := newLogHost(def.Kind())
+		h.beforeModify = func(_ *hbStore, _ string) {
+			raw, ok := lh.CheckpointJSON("books.state.params")
+			assert.True(t, ok)
+			assert.Contains(t, string(raw), hbSum("bytes"))
+			marker, _ := lh.CheckpointJSON("books.state")
+			assert.Contains(t, string(marker), "started")
+		}
 		_, err := runNative(t, def, rc, "")
 		require.NoError(t, err)
 		assert.Empty(t, h.phases, "the started marker must not go through SaveOperationState under the native shell")
-		raw, ok := lh.CheckpointJSON("")
-		require.True(t, ok, "no started marker was saved through rc.Checkpoint")
-		var st operations.OperationState
-		require.NoError(t, json.Unmarshal(raw, &st))
-		assert.Equal(t, "maintenance:backfill-file-hashes", st.Type)
-		assert.Equal(t, "started", st.Phase)
-		assert.Equal(t, 1, st.PhaseTotal)
+		raw, ok := lh.CheckpointJSON("books.state")
+		require.True(t, ok)
+		assert.JSONEq(t, "null", string(raw), "clean completion clears progress")
 		assert.NotContains(t, lh.joined(), "started before", "a fresh run is not a resumption")
 
 		// A marker HEAD's SaveCheckpoint wrote is found: with no earlier report the
@@ -237,9 +231,17 @@ func TestJobKinds_CheckpointerFromRC(t *testing.T) {
 		h = newHBStore(t, database.BookFileCore{ID: "f1", BookID: "b1", FilePath: hbWrite(t, root, "cowl.m4b", "bytes")})
 		gotStore = h.store()
 		lh, rc = newLogHost(def.Kind())
-		require.NoError(t, lh.SetCheckpoint("", json.RawMessage(headCheckpoint(t, "maintenance:backfill-file-hashes", "started", 0, 1))))
+		require.NoError(t, lh.SetCheckpoint("books.state", json.RawMessage(headCheckpoint(t, "maintenance:backfill-file-hashes", "started", 0, 1))))
+		require.NoError(t, lh.SetCheckpoint("books.state.params", map[string]any{
+			"version": 1, "op_id": lh.RunID(), "entries": []map[string]any{{"bucket": "hashed", "file_id": "f1", "book_id": "b1", "path": hbPath(root, "cowl.m4b"), "hash": "recovered"}},
+		}))
+		h.journalGetErr = errors.New("must use core journal")
 		_, err = runNative(t, def, rc, "")
 		require.NoError(t, err)
+		assert.Equal(t, "recovered", h.hashCalls["f1"])
+		raw, ok = lh.CheckpointJSON("books.state.params")
+		require.True(t, ok)
+		assert.JSONEq(t, "null", string(raw))
 		assert.Contains(t, lh.joined(), "started before", "HEAD's marker bytes were not decoded by rc.Restore")
 
 		// And HEAD's own shell keeps the v1 path.

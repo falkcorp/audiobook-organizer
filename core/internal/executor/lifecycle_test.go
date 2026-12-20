@@ -706,6 +706,13 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 		def := taskDef("gotham.patrol", func(rc *tasks.RC, _ noParams) (string, error) {
 			n := calls.Add(1)
 			if n > 1 {
+				// Supersede the named checkpoint before the old writer tries again.
+				if err := rc.CheckpointAs(name, 3); err != nil {
+					return "", err
+				}
+				if err := rc.FlushCheckpoints(); err != nil {
+					return "", err
+				}
 				started <- n
 				<-check
 				var v [2]int
@@ -719,8 +726,11 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 			if err := rc.Checkpoint(1); err != nil {
 				return "", err
 			}
-			time.Sleep(time.Second) // flush both checkpoints before the takeover
+			// The second write is throttled. Flush it before takeover.
 			if err := rc.CheckpointAs(name, 2); err != nil {
+				return "", err
+			}
+			if err := rc.FlushCheckpoints(); err != nil {
 				return "", err
 			}
 			if err := rc.PutRow(tasks.Row{ID: "joker", Title: "original"}); err != nil {
@@ -737,7 +747,7 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 		})
 		defs := []tasks.Definition{def}
 		cfg := func(o *Options) {
-			o.Config = Config{DispatchTick: time.Second, WatchdogInterval: time.Hour, MinCheckpointInterval: time.Nanosecond}
+			o.Config = Config{DispatchTick: time.Second, WatchdogInterval: time.Hour, MinCheckpointInterval: time.Second}
 		}
 		h := newHarness(t, defs, cfg)
 		id := h.start("gotham.patrol", tasks.StartRequest{})
@@ -755,8 +765,8 @@ func TestLedger_StaleAttemptWritesNothing(t *testing.T) {
 			}
 		}
 		close(check)
-		if v := <-restored; v != [2]int{1, 2} {
-			t.Fatalf("second attempt restored %v, want [1 2]", v)
+		if v := <-restored; v != [2]int{1, 3} {
+			t.Fatalf("second attempt restored %v, want [1 3]", v)
 		}
 		row, ok, err := next.x.(tasks.RunRecords).Row(asAll(), id, "joker")
 		if err != nil || !ok || row.Title != "original" {

@@ -224,7 +224,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 	// from the beginning is always safe.
 	var cursor int64
 	if checkpoint {
-		if cp, cperr := operations.LoadCheckpoint(de.bookStore, opID); cperr != nil {
+		if cp, cperr := operations.LoadCheckpoint(ctx, de.bookStore, opID); cperr != nil {
 			logger.WarnCtx(ctx, "drain-stale: checkpoint load failed (starting from the beginning)", "op_id", opID, "error", cperr)
 		} else if cp != nil && cp.Phase == drainStaleCheckpointPhase {
 			cursor = int64(cp.PhaseIndex)

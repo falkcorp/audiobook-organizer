@@ -700,6 +700,9 @@ func (a *attempt) tickLocked(ctx context.Context) {
 	}
 }
 
+// FlushCheckpoints bypasses the periodic throttle for write-ahead journals.
+func (a *attempt) FlushCheckpoints() error { return a.flushLedger(a.ctx) }
+
 // flushLedger writes every pending checkpoint together with the newest
 // progress numbers in one batch (5T.3.6: same batch as the progress record).
 func (a *attempt) flushLedger(ctx context.Context) error {

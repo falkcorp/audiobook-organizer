@@ -79,9 +79,6 @@ var traceAliases = map[string]string{
 	"merge.UserProgressMerger.DeleteRaw": "DeleteRaw/user_state",
 	// retention-and-hygiene's deleteDeadPrefixes: book:series: and book:author:.
 	"jobs.retentionKVStore.DeleteRaw": "DeleteRaw/dead_book_index",
-	// The checkpoint interface of backfill-file-hashes and recompute-book-aggregates
-	// stores its blob through SaveOperationState (checkpointerFrom).
-	"jobs.checkpointer.Save": "SaveOperationState",
 	// tagger.LibraryImporter has one implementation, deluge.LibraryImporterAdapter,
 	// whose ImportPath ends in ImportToLibraryWith and so in Store.UpdateBookFile
 	// (internal/deluge/importer_adapter.go:94), the call bulk-deluge-import makes.

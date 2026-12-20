@@ -341,6 +341,15 @@ func (rc *RC) CheckpointAs(name string, v any) error {
 	return rc.h.Checkpoint(name, v)
 }
 
+// FlushCheckpoints commits pending checkpoints before a dependent side effect.
+// Hosts that persist each checkpoint immediately need no flush hook.
+func (rc *RC) FlushCheckpoints() error {
+	if h, ok := rc.h.(interface{ FlushCheckpoints() error }); ok {
+		return h.FlushCheckpoints()
+	}
+	return nil
+}
+
 // RestoreAs restores a named CheckpointAs value into v, returning false
 // when there is no such checkpoint for this attempt.
 func (rc *RC) RestoreAs(name string, v any) (bool, error) {

@@ -1498,7 +1498,7 @@ func (s *Server) runBulkWriteBack(
 					fmt.Sprintf("processing %d/%d (%d written, %d failed, %d skipped)", done, total, written.Load(), failed.Load(), skipped.Load()))
 				if done%10 == 0 {
 					ckptMu.Lock()
-					_ = operations.SaveCheckpoint(store, opID, "bulk_write_back", "writing", int(done), total)
+					_ = operations.SaveCheckpoint(ctx, store, opID, "bulk_write_back", "writing", int(done), total)
 					ckptMu.Unlock()
 				}
 			}
@@ -1534,7 +1534,7 @@ func (s *Server) runBulkWriteBack(
 		_ = progress.Log("info", "bulk write-back canceled before completing all books", nil)
 	}
 
-	_ = operations.ClearState(store, opID)
+	_ = operations.ClearState(ctx, store, opID)
 	summary := fmt.Sprintf("bulk write-back complete: %d written, %d failed, %d skipped out of %d", written.Load(), failed.Load(), skipped.Load(), total)
 	_ = progress.Log("info", summary, nil)
 	if s.activityWriter != nil {

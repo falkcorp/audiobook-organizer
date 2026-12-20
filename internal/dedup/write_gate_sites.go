@@ -116,13 +116,13 @@ func (de *Engine) ensureSingletonBookTag(ctx context.Context, store database.Boo
 
 func (de *Engine) saveCheckpoint(ctx context.Context, opID, opType, phase string, index, total int) error {
 	return gatedWrite(ctx, WriteSaveCheckpoint, opSubject(opID), func() error {
-		return operations.SaveCheckpoint(de.bookStore, opID, opType, phase, index, total)
+		return operations.SaveCheckpoint(ctx, de.bookStore, opID, opType, phase, index, total)
 	})
 }
 
 func (de *Engine) clearCheckpoint(ctx context.Context, opID string) error {
 	return gatedWrite(ctx, WriteClearCheckpoint, opSubject(opID), func() error {
-		return operations.ClearState(de.bookStore, opID)
+		return operations.ClearState(ctx, de.bookStore, opID)
 	})
 }
 

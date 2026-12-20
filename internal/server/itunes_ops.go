@@ -145,7 +145,7 @@ func (s *Server) itunesImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, itunesImportCore(rc.Context(), p, itunesImportEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return struct{}{}, itunesImportCore(t7NativeStateContext(rc), p, itunesImportEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
 }
