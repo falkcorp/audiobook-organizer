@@ -209,7 +209,6 @@ export const SEARCH_FIELDS: readonly string[] = [
   'has_written',
   'needs_writeback',
   'has_organized',
-  'itunes_sync_status',
   'read_status',
   'progress_pct',
   'last_played',

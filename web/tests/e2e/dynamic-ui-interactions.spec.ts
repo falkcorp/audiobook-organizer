@@ -150,14 +150,6 @@ test.describe('Dynamic UI - BookDetail Page', () => {
           contentType: 'application/json',
           body: JSON.stringify({ data: [] }),
         });
-      } else if (url.includes('/external-ids')) {
-        // api.getBookExternalIDs reads the TOP-LEVEL body and destructures
-        // `external_ids` — no envelope here.
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ external_ids: [], itunes_linked: false, total: 0 }),
-        });
       } else if (/\/files(\?|$)/.test(url)) {
         await route.fulfill({
           status: 200,

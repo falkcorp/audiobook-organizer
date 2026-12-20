@@ -181,7 +181,6 @@ export const BookDetailVersionGroup = ({
   const isExpanded = groupVersions.some((v) => expandedVersionIds.has(v.id));
   const groupId = groupVersions.map((v) => v.id).join('-');
   const hasPrimary = groupVersions.some((v) => v.is_primary_version);
-  const hasItunes = groupVersions.some((v) => v.itunes_persistent_id);
   const totalFiles = groupVersions.reduce((sum, v) => {
     const segs =
       v.id === book.id
@@ -199,9 +198,6 @@ export const BookDetailVersionGroup = ({
     if (groupVersions.length === 1 && representative.file_path) {
       const parts = representative.file_path.replace(/\\/g, '/').split('/').filter(Boolean);
       const segs = parts.slice(-3).join('/');
-      if (hasItunes && representative.itunes_persistent_id) {
-        return `iTunes: ${segs}`;
-      }
       return segs || fmt;
     }
     return fmt;
@@ -334,7 +330,6 @@ export const BookDetailVersionGroup = ({
             </Typography>
           )}
           {hasPrimary && <Chip label="Primary" size="small" color="warning" />}
-          {hasItunes && <Chip label="iTunes" size="small" color="info" variant="outlined" />}
           {otherVersionsUrl && (
             <MuiLink
               component={RouterLink}

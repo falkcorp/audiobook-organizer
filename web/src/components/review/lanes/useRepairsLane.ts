@@ -290,7 +290,7 @@ export function repairOwnerApplyConfirmMessage(
   return (
     `Apply "${title}" from "${fixerTitle}" as the owner?` +
     (why ? ` ${why}${/[.!?]$/.test(why) ? '' : '.'}` : '') +
-    ' Only database rows change: no file is moved or written and iTunes is not written. ' +
+    ' Only database rows change: no file is moved or written. ' +
     "The change is recorded in the operation's history under your name and can be " +
     'reverted from the operation.'
   );

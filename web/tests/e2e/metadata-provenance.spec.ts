@@ -1,4 +1,4 @@
-// file: tests/e2e/metadata-provenance.spec.ts
+// file: web/tests/e2e/metadata-provenance.spec.ts
 // guid: 9a8b7c6d-5e4f-3d2c-1b0a-9f8e7d6c5b4a
 
 /**
@@ -205,8 +205,8 @@ const setupMockRoutes = async (page: import('@playwright/test').Page) => {
 
         // Book sub-resources MUST be matched before the generic book branch
         // below. That branch matches any URL containing the book id, so
-        // without these it also swallowed /files, /versions, /tags, /segments
-        // and /external-ids and handed each of them the BOOK object. The page
+        // without these it also swallowed /files, /versions, /tags and /segments.
+        // Each received the book object. The page
         // then called .length on what it expected to be an array and crashed
         // into the error boundary ("Cannot read properties of undefined
         // (reading 'length')"), so every test here failed looking for a
@@ -226,9 +226,6 @@ const setupMockRoutes = async (page: import('@playwright/test').Page) => {
         }
         if (url.includes(`/api/v1/audiobooks/${injectedBookId}/tags`)) {
           return Promise.resolve(jsonResponse({ tags: [] }));
-        }
-        if (url.includes(`/api/v1/audiobooks/${injectedBookId}/external-ids`)) {
-          return Promise.resolve(jsonResponse({ external_ids: [], itunes_linked: false, total: 0 }));
         }
         if (url.includes(`/api/v1/audiobooks/${injectedBookId}/changelog`)) {
           return Promise.resolve(jsonResponse({ entries: [], total: 0 }));

@@ -156,7 +156,6 @@ export const booksModule = defineModule(booksManifest, {
   // ABO's Settings tab order. The shell lists panels by `order`.
   settingsPanels: [
     { id: 'library', label: 'Library', lazy: page(() => import('./pages/LibrarySettingsPanel'), 'LibrarySettingsPanel'), order: 10 },
-    { id: 'itunes', label: 'iTunes Import', lazy: page(() => import('./pages/ITunesSettingsPanel'), 'ITunesSettingsPanel'), order: 20 },
     { id: 'metadata', label: 'Metadata', lazy: page(() => import('./pages/MetadataSettingsPanel'), 'MetadataSettingsPanel'), order: 30 },
     { id: 'dedup', label: 'Dedup', lazy: page(() => import('./pages/DedupSettingsPanel'), 'DedupSettingsPanel'), order: 40 },
     { id: 'paths', label: 'Paths', lazy: page(() => import('./pages/PathsSettingsPanel'), 'PathsSettingsPanel'), order: 50 },
@@ -233,7 +232,6 @@ export const booksModule = defineModule(booksManifest, {
       },
       { id: 'tools', title: 'Tools', lazy: named(() => import('./pages/ToolsStep'), 'ToolsStep') },
       { id: 'ai', title: 'AI Setup (Optional)', lazy: named(() => import('./pages/AiSetupStep'), 'AiSetupStep') },
-      { id: 'itunes', title: 'iTunes Library', lazy: named(() => import('./pages/ITunesStep'), 'ITunesStep') },
       {
         id: 'import-folders',
         title: 'Import Folders',

@@ -144,37 +144,6 @@ interface MockActiveOperation {
   folder_path?: string;
 }
 
-interface MockITunesValidation {
-  total_tracks: number;
-  audiobook_tracks: number;
-  files_found: number;
-  files_missing: number;
-  missing_paths?: string[];
-  duplicate_count: number;
-  estimated_import_time: string;
-}
-
-interface MockITunesImportStatus {
-  operation_id: string;
-  status: string;
-  progress: number;
-  message: string;
-  total_books?: number;
-  processed?: number;
-  imported?: number;
-  linked?: number;
-  skipped?: number;
-  failed?: number;
-  errors?: string[];
-}
-
-interface MockITunesState {
-  validation?: MockITunesValidation;
-  importStatus?: MockITunesImportStatus;
-  /** GET /itunes/books count: books already linked to iTunes. Default 0. */
-  linkedBookCount?: number;
-}
-
 export interface MockAuthUser {
   id: string;
   username: string;
@@ -271,7 +240,6 @@ export interface MockApiOptions {
   };
   /** Rows served by `GET /api/v1/activity` (the Activity page feed). */
   activity?: Array<Record<string, unknown>>;
-  itunes?: MockITunesState;
   auth?: MockAuthState;
   failures?: MockFailures;
   systemStatus?: Record<string, unknown>;
@@ -591,7 +559,6 @@ export async function setupMockApiRoutes(
     filesystem: JSON.parse(JSON.stringify(options.filesystem || {})),
     operations: JSON.parse(JSON.stringify(options.operations || {})) as Record<string, unknown>,
     activity: JSON.parse(JSON.stringify(options.activity || [])) as Array<Record<string, unknown>>,
-    itunes: options.itunes || {},
     auth: buildAuthState(options.auth),
     failures: options.failures || {},
     authorDedup: options.authorDedup || { groups: [] },
@@ -2110,57 +2077,6 @@ export async function setupMockApiRoutes(
 
     if (pathname.startsWith('/api/v1/ai/')) {
       return route.fulfill(jsonResponse({ message: 'OK' }));
-    }
-
-    // iTunes endpoints
-    if (pathname === '/api/v1/itunes/validate' && method === 'POST') {
-      const body = request.postDataJSON?.() || {};
-      const path = body?.library_path || '';
-      if (!path || path.includes('nonexistent') || path.includes('invalid')) {
-        return route.fulfill(jsonResponse({ error: 'iTunes library file not found' }, 400));
-      }
-      const itunesValidation = (mockState.itunes as MockITunesState).validation || {
-        total_tracks: 120,
-        audiobook_tracks: 12,
-        files_found: 12,
-        files_missing: 0,
-        missing_paths: [],
-        duplicate_count: 1,
-        estimated_import_time: '12 seconds',
-      };
-      return route.fulfill(jsonResponse(itunesValidation));
-    }
-
-    if (pathname === '/api/v1/itunes/import' && method === 'POST') {
-      const opId = `op-itunes-${Date.now()}`;
-      return route.fulfill(jsonResponse({
-        operation_id: opId,
-        status: 'queued',
-        message: 'iTunes import queued',
-      }));
-    }
-
-    if (pathname.startsWith('/api/v1/itunes/import-status/') && method === 'GET') {
-      const itunesImportStatus = (mockState.itunes as MockITunesState).importStatus || {
-        operation_id: 'op-itunes-default',
-        status: 'completed',
-        progress: 100,
-        message: 'Import completed',
-        total_books: 12,
-        processed: 12,
-        imported: 11,
-        linked: 0,
-        skipped: 1,
-        failed: 0,
-        errors: [],
-      };
-      const opId = pathname.split('/').pop() || itunesImportStatus.operation_id;
-      return route.fulfill(jsonResponse({ ...itunesImportStatus, operation_id: opId }));
-    }
-
-    if (pathname === '/api/v1/itunes/books' && method === 'GET') {
-      const count = (mockState.itunes as MockITunesState).linkedBookCount ?? 0;
-      return route.fulfill(jsonResponse({ items: [], count }));
     }
 
     // Version management

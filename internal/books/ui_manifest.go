@@ -26,7 +26,7 @@ func booksUI() module.UIDescriptor {
 			"series", "authors", "files", "works", "playlists", "collections", "review",
 		},
 		SettingsPanels: []string{
-			"library", "itunes", "metadata", "dedup", "paths", "performance", "security",
+			"library", "metadata", "dedup", "paths", "performance", "security",
 			"api-keys", "notifications", "tools", "system", "temp-login",
 		},
 		Widgets: []string{
@@ -37,6 +37,6 @@ func booksUI() module.UIDescriptor {
 		TopBarItems:   []string{"library-search", "operations"},
 		UserPage:      []string{"accounts"},
 		ActivityPanes: []string{"operations"},
-		SetupSteps:    []string{"library-path", "tools", "ai", "itunes", "import-folders"},
+		SetupSteps:    []string{"library-path", "tools", "ai", "import-folders"},
 	}
 }

@@ -115,11 +115,10 @@ describe('query help field list', () => {
     }
   });
 
-  it('shows rating and the iTunes fields only as sort options', () => {
-    for (const f of ['rating', 'itunes_last_played', 'itunes_play_count']) {
-      expect(names).not.toContain(f);
-      expect(SORT_FIELDS.find((s) => s.value === f)?.sortOnly).toBe(true);
-    }
+  it('shows rating only as a sort option', () => {
+    expect(names).not.toContain('rating');
+    expect(SORT_FIELDS.find((s) => s.value === 'rating')?.sortOnly).toBe(true);
+    expect(SORT_FIELDS.some((s) => s.value.startsWith('itunes_'))).toBe(false);
     render(<Harness />);
     const help = screen.getByLabelText('Query help');
     expect(help.textContent).not.toMatch(/rating|itunes/i);
@@ -229,9 +228,6 @@ describe('sort picker', () => {
     const onChange = vi.fn();
     render(<SortPicker value={{ field: '', direction: 'asc' }} onChange={onChange} />);
     expect(screen.getByRole('option', { name: 'Rating (sort only)' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('option', { name: 'iTunes play count (sort only)' })
-    ).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Date added' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'rating' } });
     expect(onChange).toHaveBeenCalledWith({ field: 'rating', direction: 'asc' });

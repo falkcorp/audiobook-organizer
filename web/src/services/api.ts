@@ -247,13 +247,6 @@ export interface Book {
   file_size?: number;
   original_file_hash?: string;
   organized_file_hash?: string;
-  itunes_persistent_id?: string;
-  itunes_date_added?: string;
-  itunes_play_count?: number;
-  itunes_last_played?: string;
-  itunes_rating?: number;
-  itunes_bookmark?: number;
-  itunes_import_source?: string;
   itunes_path?: string;
   library_state?: string;
   quantity?: number;
@@ -303,13 +296,6 @@ export interface Book {
   // 0–100 coverage % of real (non-synthesized) audio in the book sig.
   // null / undefined = full coverage (all files contributed real fingerprints).
   book_sig_coverage_pct?: number | null;
-  /**
-   * Set only on the books of GET /dedup/candidates?include_books=true: the
-   * server's own answer to "is this an iTunes copy?" (itunesguard.OwnershipWhy:
-   * book or row persistent id, row iTunes path, iTunes external id, an iTunes
-   * Media or books/itunes path). Absent on every other endpoint's books.
-   */
-  is_itunes?: boolean;
 }
 
 export interface Author {
@@ -443,7 +429,6 @@ export interface BookFile {
   file_path: string;
   original_filename?: string;
   itunes_path?: string;
-  itunes_persistent_id?: string;
   track_number?: number;
   track_count?: number;
   disc_number?: number;
@@ -509,67 +494,6 @@ export interface SegmentTags {
   tags: Record<string, string>;
   used_filename_fallback: boolean;
   tags_read_error?: string;
-}
-
-export interface PathMapping {
-  from: string;
-  to: string;
-}
-
-export interface ITunesValidateRequest {
-  library_path: string;
-  path_mappings?: PathMapping[];
-}
-
-export interface ITunesValidateResponse {
-  total_tracks: number;
-  audiobook_tracks: number;
-  audiobook_count: number;
-  files_found: number;
-  files_missing: number;
-  missing_paths?: string[];
-  path_prefixes?: string[];
-  duplicate_count: number;
-  estimated_import_time: string;
-}
-
-export interface ITunesImportRequest {
-  library_path: string;
-  import_mode: 'organized' | 'import' | 'organize';
-  preserve_location: boolean;
-  import_playlists: boolean;
-  skip_duplicates: boolean;
-  path_mappings?: PathMapping[];
-}
-
-export interface ITunesImportResponse {
-  operation_id: string;
-  status: string;
-  message: string;
-}
-
-export interface ITunesLibraryStatus {
-  changed_since_import: boolean;
-  fingerprint_stored: string;
-  last_imported: string;
-  last_external_change: string;
-}
-
-export interface ITunesImportStatus {
-  operation_id: string;
-  status: string;
-  progress: number;
-  message: string;
-  total_books?: number;
-  processed?: number;
-  /** Albums added as new books. */
-  imported?: number;
-  /** Albums matched to a book already in the library (by iTunes ID, then path). */
-  linked?: number;
-  /** Albums left alone: a deleted iTunes ID, or a match that is ambiguous or marked for deletion. */
-  skipped?: number;
-  failed?: number;
-  errors?: string[];
 }
 
 export interface ImportPath {
@@ -959,22 +883,6 @@ export interface MetadataScoringConfig {
   write_back_workers?: number;
 }
 
-export interface ITunesPathMap {
-  from: string;
-  to: string;
-}
-
-export interface ITunesConfig {
-  // The .itl the PID-integrity check and the library download read. The key
-  // keeps its old name so stored configs load; nothing writes the file.
-  library_write_path: string;
-  library_read_path: string;
-  path_trim_enabled: boolean;
-  windows_root_path: string;
-  media_root: string;
-  path_mappings: ITunesPathMap[];
-}
-
 export interface MaintenanceConfig {
   enabled: boolean;
   window_start: number;
@@ -1128,7 +1036,6 @@ export interface Config {
   ai_backend?: AIBackendConfig;
   dedup?: DedupConfig;
   metadata_scoring?: MetadataScoringConfig;
-  itunes?: ITunesConfig;
   maintenance?: MaintenanceConfig;
   scheduled?: ScheduledTasksConfig;
   auto_update?: AutoUpdateConfig;
@@ -2644,7 +2551,7 @@ export interface CombineOverride {
 // group. It answers 202 with the operation descriptor; the combine runs there
 // (it used to run inside the request and answer 200 with the finished result).
 // Refusals made before queueing are ordinary errors: 400 (empty or repeated
-// ids), 404 (missing book), 409 (a soft-deleted or iTunes-protected book, with
+// ids), 404 (missing book), 409 (a soft-deleted or protected book, with
 // the reason in the message).
 // override is optional: non-empty fields overwrite the survivor's metadata after
 // the combine (useful when all source books have per-chapter titles).
@@ -3866,93 +3773,6 @@ export async function importFolder(
   });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to import folder');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function validateITunesLibrary(
-  payload: ITunesValidateRequest
-): Promise<ITunesValidateResponse> {
-  const response = await apiFetch(`${API_BASE}/itunes/validate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to validate iTunes library');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export interface ITunesTestMappingResponse {
-  tested: number;
-  found: number;
-  examples: { title: string; path: string }[];
-}
-
-export async function testITunesPathMapping(
-  libraryPath: string,
-  from: string,
-  to: string
-): Promise<ITunesTestMappingResponse> {
-  const response = await apiFetch(`${API_BASE}/itunes/test-mapping`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ library_path: libraryPath, from, to }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to test path mapping');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function importITunesLibrary(
-  payload: ITunesImportRequest
-): Promise<ITunesImportResponse> {
-  const response = await apiFetch(`${API_BASE}/itunes/import`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to import iTunes library');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-/**
- * Number of books already linked to iTunes (books carrying an iTunes
- * persistent ID). Read from GET /itunes/books, whose `count` is exact when no
- * search is given. Used to warn before a repeat import.
- */
-export async function getITunesLinkedBookCount(): Promise<number> {
-  const response = await apiFetch(`${API_BASE}/itunes/books?limit=1`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to count iTunes-linked books');
-  }
-  const body = await response.json();
-  return typeof body.data?.count === 'number' ? body.data.count : 0;
-}
-
-export async function getITunesLibraryStatus(path: string): Promise<ITunesLibraryStatus> {
-  const response = await apiFetch(
-    `${API_BASE}/itunes/library-status?path=${encodeURIComponent(path)}`
-  );
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch library status');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function getITunesImportStatus(operationId: string): Promise<ITunesImportStatus> {
-  const response = await apiFetch(`${API_BASE}/itunes/import-status/${operationId}`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch iTunes import status');
   }
   const body = await response.json();
   return body.data;
@@ -6028,7 +5848,7 @@ export function goDurationMinutes(d: string | undefined): number {
 
 function categoryOfKind(kind: string): TaskInfo['category'] {
   if (kind.startsWith('books.library.')) return 'library';
-  if (/^books\.(itunes|deluge|abs|audible)\./.test(kind)) return 'sync';
+  if (/^books\.(deluge|abs|audible)\./.test(kind)) return 'sync';
   return 'maintenance';
 }
 
@@ -6658,29 +6478,6 @@ export async function listAIJobs(params?: {
   if (!response.ok) throw await buildApiError(response, 'Failed to fetch AI jobs');
   const body = await response.json();
   return body.data?.jobs ?? [];
-}
-
-// External ID mappings
-export interface ExternalIDMapping {
-  id: number;
-  source: string;
-  external_id: string;
-  book_id: string;
-  track_number?: number;
-  file_path?: string;
-  tombstoned: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export async function getBookExternalIDs(bookId: string): Promise<{
-  external_ids: ExternalIDMapping[];
-  itunes_linked: boolean;
-  total: number;
-}> {
-  const response = await apiFetch(`${API_BASE}/audiobooks/${bookId}/external-ids`);
-  if (!response.ok) return { external_ids: [], itunes_linked: false, total: 0 };
-  return response.json();
 }
 
 // --- User tag API functions ---
@@ -7936,7 +7733,7 @@ export interface ChapterGroup {
     | 'merged'
     | 'partial'
     | 'failed';
-  /** Why the group is never merged: a detection blocker (non-primary versions, iTunes library,
+  /** Why the group is never merged: a detection blocker (non-primary versions, protected files,
    * duplicate or sparse positions) or data a merge cannot carry. */
   blockers?: string[];
   /** Fields copied from the sources onto the primary's EMPTY fields (asin, narrator, series, author). */

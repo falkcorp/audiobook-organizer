@@ -698,7 +698,7 @@ export function BulkMetadataSearchDialog({
                     wordBreak: 'break-all',
                   }}
                 >
-                  iTunes: {currentBook.itunes_path}
+                  Stored path: {currentBook.itunes_path}
                 </Typography>
               )}
 

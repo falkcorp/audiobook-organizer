@@ -12,7 +12,6 @@ import {
   demoScreenshot,
 } from './utils/demo-helpers';
 import { paths } from './utils/paths';
-import { settingsPanelLink } from './utils/settingsPanels';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -22,7 +21,7 @@ test.describe('Full End-to-End Demo Workflow', () => {
   test('Complete audiobook workflow: import, organize, edit metadata, verify persistence', async ({
     page,
   }) => {
-    // 15 minute timeout for complete demo including iTunes
+    // 15 minute timeout for complete demo
     test.setTimeout(900 * 1000);
 
     // Setup temp demo directories with real audiobook files
@@ -348,92 +347,6 @@ test.describe('Full End-to-End Demo Workflow', () => {
       }
 
       await demoScreenshot(page, 14, 'persistence_verified', DEMO_ARTIFACTS_DIR);
-
-      // ==============================================
-      // PHASE 7: iTunes Integration & Bidirectional Sync
-      // ==============================================
-      console.log('\n=== PHASE 7: iTunes Integration & Bidirectional Sync ===');
-
-      // Navigate to Settings
-      const settingsLink = page.locator('a, button').filter({ hasText: /settings/i }).first();
-      if (await settingsLink.isVisible().catch(() => false)) {
-        await humanMove(page, 640, 400, 30);
-        await page.waitForTimeout(800);
-        await settingsLink.click();
-        console.log('✓ Navigated to Settings');
-        await page.waitForTimeout(2000);
-      }
-
-      await demoScreenshot(page, 15, 'settings_page', DEMO_ARTIFACTS_DIR);
-
-      // Open the iTunes Import panel from the Settings page's panel list
-      const itunesPanel = settingsPanelLink(page, 'itunes');
-      if (await itunesPanel.isVisible().catch(() => false)) {
-        await humanMove(page, 320, 150, 25);
-        await page.waitForTimeout(600);
-        await itunesPanel.click();
-        console.log('✓ Opened iTunes Import panel');
-        await page.waitForTimeout(2000);
-      }
-
-      await demoScreenshot(page, 16, 'itunes_settings', DEMO_ARTIFACTS_DIR);
-
-      // Enter iTunes library path and validate
-      const itunesPathInput = page.getByLabel(/itunes library path|library path/i).first();
-      if (await itunesPathInput.isVisible().catch(() => false)) {
-        await humanMove(page, 640, 300, 20);
-        await page.waitForTimeout(600);
-        await itunesPathInput.click();
-        await page.waitForTimeout(300);
-        // Use a real iTunes test library path
-        await humanType(page, 'testdata/itunes/Library.xml');
-        console.log('✓ Entered iTunes library path');
-        await page.waitForTimeout(1500);
-      }
-
-      // Click Validate button
-      const validateButton = page.getByRole('button', { name: /validate/i }).first();
-      if (await validateButton.isVisible().catch(() => false)) {
-        await humanMove(page, 640, 350, 20);
-        await page.waitForTimeout(800);
-        await validateButton.click();
-        console.log('✓ Clicked Validate');
-        await page.waitForTimeout(3000);
-      }
-
-      await demoScreenshot(page, 17, 'itunes_validated', DEMO_ARTIFACTS_DIR);
-
-      // Click Import Library button
-      const importButton = page.getByRole('button', { name: /import library|import/i }).nth(0);
-      if (await importButton.isVisible().catch(() => false)) {
-        await humanMove(page, 640, 400, 20);
-        await page.waitForTimeout(800);
-        await importButton.click();
-        console.log('✓ Clicked Import Library');
-        // Wait for import to complete (longer timeout for real data)
-        await page.waitForTimeout(5000);
-      }
-
-      await demoScreenshot(page, 18, 'itunes_importing', DEMO_ARTIFACTS_DIR);
-
-      // Wait for import completion message
-      await page.waitForTimeout(2000);
-      await demoScreenshot(page, 19, 'itunes_imported', DEMO_ARTIFACTS_DIR);
-
-      // Navigate back to Library to verify imported books
-      const libraryLinkAgain = page.locator('a, button').filter({ hasText: /library|books/i }).first();
-      if (await libraryLinkAgain.isVisible().catch(() => false)) {
-        await humanMove(page, 97, 144, 30);
-        await page.waitForTimeout(800);
-        await libraryLinkAgain.click();
-        console.log('✓ Navigated back to Library');
-        await page.waitForTimeout(3000);
-      }
-
-      // Show library with newly imported iTunes books
-      await demoScreenshot(page, 20, 'library_with_itunes_books', DEMO_ARTIFACTS_DIR);
-
-      console.log('\n✅ iTunes sync demo completed successfully!');
 
       console.log('\n✅ Complete realistic demo finished successfully!');
       console.log(`📊 Demo artifacts saved to: ${DEMO_ARTIFACTS_DIR}`);

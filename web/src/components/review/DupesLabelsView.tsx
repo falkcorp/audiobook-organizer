@@ -519,7 +519,7 @@ export function DupesLabelsView({ view, labels, onSelectView }: DupesLabelsViewP
             />
           ))}
           {Object.entries(stats.value.by_source)
-            .filter(([, v]) => v > 0)
+            .filter(([source, count]) => source !== 'itunes_attr' && count > 0)
             .map(([k, v]) => (
               <Chip
                 key={k}
@@ -572,7 +572,6 @@ export function DupesLabelsView({ view, labels, onSelectView }: DupesLabelsViewP
                 <MenuItem value="human">human (gold)</MenuItem>
                 <MenuItem value="auto_high_conf">auto_high_conf</MenuItem>
                 <MenuItem value="rule">rule</MenuItem>
-                <MenuItem value="itunes_attr">itunes_attr</MenuItem>
                 <MenuItem value="llm_judge">llm_judge</MenuItem>
               </Select>
             </FormControl>

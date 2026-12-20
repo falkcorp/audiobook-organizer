@@ -144,7 +144,7 @@ describe('Activity page: runs and labels', () => {
   it('names a row with no server display name from the def-label table, the legacy type table, or a de-slug', async () => {
     storeState.activeOperations = [
       op('op-a', 'running', { def_id: 'library.scan' }),
-      op('op-b', 'running', { type: 'itunes_import' }),
+      op('op-b', 'running', { type: 'ol_dump_import' }),
       op('op-c', 'running', { def_id: 'maintenance.cape-polish', type: 'maintenance' }),
       // displayName equal to def_id is the server's fallback, not a curated label
       op('op-d', 'running', { def_id: 'library.organize', displayName: 'library.organize' }),
@@ -154,7 +154,7 @@ describe('Activity page: runs and labels', () => {
     renderPage();
 
     expect(await screen.findByText('Library Scan')).toBeInTheDocument();
-    expect(screen.getByText('iTunes Import')).toBeInTheDocument();
+    expect(screen.getByText('OpenLibrary Dump Import')).toBeInTheDocument();
     expect(screen.getByText('Cape Polish')).toBeInTheDocument();
     expect(screen.getByText('Organize')).toBeInTheDocument();
     expect(screen.getByText('Gotham Sweep')).toBeInTheDocument();

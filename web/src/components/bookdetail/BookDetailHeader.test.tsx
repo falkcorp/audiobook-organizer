@@ -4,10 +4,7 @@
 /**
  * The two version-group signals in the header.
  *
- * There was no test file here at all. The "Version Group" chip shipped with a
- * bare "Version Group Linked" label -- present but silent about size -- while
- * the iTunes chip two lines below it has always shown its count. The count is
- * back; these tests pin both it and the primary-version marker, because a chip
+ * These tests pin both the version count and the primary-version marker, because a chip
  * that renders unconditionally and a chip that renders for the right book look
  * identical in a screenshot.
  *
@@ -43,12 +40,9 @@ function renderHeader(book: Book, versions: Book[] = []) {
       book={book}
       bookFiles={[] as BookFile[]}
       segments={[] as BookSegment[]}
-      itunesLinked={false}
-      itunesPidCount={0}
       versions={versions}
       activeTab="info"
       onBack={() => {}}
-      onSetActiveTab={() => {}}
     />
   );
 }

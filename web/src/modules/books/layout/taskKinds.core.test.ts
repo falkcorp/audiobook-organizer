@@ -71,8 +71,8 @@ describe('the kind-rename table as parsed', () => {
   it('is read in full (a vacuous parse would pass every test below)', () => {
     expect(targets.size).toBeGreaterThan(250);
     expect(targets.get('library.scan')).toEqual({ kind: 'books.library.scan', rule: 'RuleBooks' });
-    expect(targets.get('itunes.sync')).toEqual({
-      kind: 'books.retired.itunes.sync',
+    expect(targets.get('maintenance.batch-poller')).toEqual({
+      kind: 'books.retired.maintenance.batch-poller',
       rule: 'RuleRetired',
     });
     expect(retiredPrefix).toBe('books.retired.');

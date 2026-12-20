@@ -144,7 +144,7 @@ export const BookInfoPanel = memo(function BookInfoPanel({
           variant="caption"
           sx={{ color: 'info.main', display: 'block', wordBreak: 'break-all' }}
         >
-          iTunes: {book.itunes_path}
+          Stored path: {book.itunes_path}
         </Typography>
       )}
     </Box>

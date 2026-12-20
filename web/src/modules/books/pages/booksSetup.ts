@@ -9,7 +9,6 @@ import * as api from '../../../services/api';
 import type { SetupContribution } from '../../../components/setup/setupTypes';
 import { AiSetupStep } from './AiSetupStep';
 import { ImportFoldersStep } from './ImportFoldersStep';
-import { ITunesStep } from './ITunesStep';
 import { LibraryPathStep } from './LibraryPathStep';
 import { ToolsStep } from './ToolsStep';
 
@@ -31,7 +30,6 @@ export const booksSetup: SetupContribution = {
     { id: 'library-path', title: 'Library Path', Component: LibraryPathStep },
     { id: 'tools', title: 'Tools', Component: ToolsStep },
     { id: 'ai', title: 'AI Setup (Optional)', Component: AiSetupStep },
-    { id: 'itunes', title: 'iTunes Library', Component: ITunesStep },
     { id: 'import-folders', title: 'Import Folders', Component: ImportFoldersStep },
   ],
 };

@@ -2,7 +2,6 @@
 // guid: a7b8c9d0-e1f2-3456-abcd-567890123456
 
 import {
-  Alert,
   Box,
   Button,
   CircularProgress,
@@ -15,10 +14,8 @@ import {
 } from '@mui/material';
 import LinkIcon from '@mui/icons-material/Link';
 import type { Book, BookFile, BookSegment, BookTags } from '../../services/api';
-import * as api from '../../services/api';
 import { BookDetailVersionGroup } from './BookDetailVersionGroup';
 import { ChangeLog } from '../ChangeLog';
-import { formatDuration } from './bookDetailUtils';
 import { RetiredVersionsPanel } from './RetiredVersionsPanel';
 
 export interface BookDetailFilesTabProps {
@@ -36,9 +33,6 @@ export interface BookDetailFilesTabProps {
   selectedSegmentIds: Set<string>;
   filesRefreshKey: number;
   compareSnapshotTs: string | null;
-  itunesLinked: boolean;
-  itunesPidCount: number;
-  itunesExternalIDs: api.ExternalIDMapping[];
   linkSearchOpen: boolean;
   linkSearchQuery: string;
   linkSearchResults: Book[];
@@ -79,9 +73,6 @@ export const BookDetailFilesTab = ({
   selectedSegmentIds,
   filesRefreshKey,
   compareSnapshotTs,
-  itunesLinked,
-  itunesPidCount,
-  itunesExternalIDs,
   linkSearchOpen,
   linkSearchQuery,
   linkSearchResults,
@@ -235,222 +226,15 @@ export const BookDetailFilesTab = ({
         />
       ))}
 
-      {/* iTunes link info panel */}
-      {itunesLinked && (
-        <Alert severity="info" variant="outlined" icon={false} sx={{ mt: 1 }}>
-          <Stack
-            direction="row"
-            spacing={3}
-            useFlexGap
-            sx={{
-              flexWrap: 'wrap',
-              alignItems: 'center',
-            }}
-          >
-            <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-              iTunes Linked
-            </Typography>
-            {book.itunes_persistent_id && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  PID
-                </Typography>
-                <Typography variant="body2" sx={{ fontFamily: 'monospace' }}>
-                  {book.itunes_persistent_id}
-                </Typography>
-              </Box>
-            )}
-            <Box>
-              <Typography
-                variant="caption"
-                sx={{
-                  color: 'text.secondary',
-                }}
-              >
-                Tracks Mapped
-              </Typography>
-              <Typography variant="body2">{itunesPidCount}</Typography>
-            </Box>
-            {book.itunes_date_added && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Date Added
-                </Typography>
-                <Typography variant="body2">
-                  {new Date(book.itunes_date_added).toLocaleDateString()}
-                </Typography>
-              </Box>
-            )}
-            {book.itunes_play_count != null && book.itunes_play_count > 0 && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Play Count
-                </Typography>
-                <Typography variant="body2">{book.itunes_play_count}</Typography>
-              </Box>
-            )}
-            {book.itunes_last_played && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Last Played
-                </Typography>
-                <Typography variant="body2">
-                  {new Date(book.itunes_last_played).toLocaleDateString()}
-                </Typography>
-              </Box>
-            )}
-            {book.itunes_rating != null && book.itunes_rating > 0 && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Rating
-                </Typography>
-                <Typography variant="body2">
-                  {'★'.repeat(Math.round(book.itunes_rating / 20))}
-                  {'☆'.repeat(5 - Math.round(book.itunes_rating / 20))}
-                </Typography>
-              </Box>
-            )}
-            {book.itunes_bookmark != null && book.itunes_bookmark > 0 && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Bookmark
-                </Typography>
-                <Typography variant="body2">
-                  {formatDuration(book.itunes_bookmark / 1000)}
-                </Typography>
-              </Box>
-            )}
-            {book.itunes_import_source && (
-              <Box>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Import Source
-                </Typography>
-                <Typography variant="body2">{book.itunes_import_source}</Typography>
-              </Box>
-            )}
-            {book.file_path && (
-              <Box sx={{ flex: '1 1 100%' }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  File Path
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ fontFamily: 'monospace', fontSize: '0.8rem', wordBreak: 'break-all' }}
-                >
-                  {book.file_path}
-                </Typography>
-              </Box>
-            )}
-            {/* Per-track file paths from external_id_map (when no book-level file_path or when multi-track) */}
-            {itunesExternalIDs.length > 0 && itunesExternalIDs.some((e) => e.file_path) && (
-              <Box sx={{ flex: '1 1 100%' }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  iTunes Track Files
-                </Typography>
-                {[...itunesExternalIDs]
-                  .sort((a, b) => (a.track_number ?? Infinity) - (b.track_number ?? Infinity))
-                  .map((e) =>
-                    e.file_path ? (
-                      <Typography
-                        key={e.id}
-                        variant="body2"
-                        sx={{ fontFamily: 'monospace', fontSize: '0.8rem', wordBreak: 'break-all' }}
-                      >
-                        {e.track_number != null ? `[${e.track_number}] ` : ''}
-                        {e.file_path}
-                      </Typography>
-                    ) : null
-                  )}
-              </Box>
-            )}
-            {/* Track PIDs when multiple tracks mapped */}
-            {itunesExternalIDs.length > 1 && (
-              <Box sx={{ flex: '1 1 100%' }}>
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: 'text.secondary',
-                  }}
-                >
-                  Track PIDs ({itunesExternalIDs.length})
-                </Typography>
-                <Stack
-                  direction="row"
-                  spacing={0.5}
-                  useFlexGap
-                  sx={{
-                    flexWrap: 'wrap',
-                    mt: 0.25,
-                  }}
-                >
-                  {[...itunesExternalIDs]
-                    .sort((a, b) => (a.track_number ?? Infinity) - (b.track_number ?? Infinity))
-                    .map((e) => (
-                      <Typography
-                        key={e.id}
-                        variant="body2"
-                        sx={{
-                          fontFamily: 'monospace',
-                          fontSize: '0.75rem',
-                          bgcolor: 'action.hover',
-                          px: 0.5,
-                          borderRadius: 0.5,
-                        }}
-                      >
-                        {e.track_number != null ? `${e.track_number}: ` : ''}
-                        {e.external_id}
-                      </Typography>
-                    ))}
-                </Stack>
-              </Box>
-            )}
-          </Stack>
-        </Alert>
+      {book.file_path && (
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="caption" color="text.secondary">
+            File Path
+          </Typography>
+          <Typography variant="body2" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
+            {book.file_path}
+          </Typography>
+        </Box>
       )}
 
       {/* Retired versions: files of trashed or merged books moved onto this one */}

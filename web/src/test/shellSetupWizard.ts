@@ -82,8 +82,6 @@ export async function toLastStep(): Promise<void> {
   if (!screen.queryByLabelText(/OpenAI API Key/i)) fireEvent.click(next());
   await screen.findByLabelText(/OpenAI API Key/i);
   fireEvent.click(next());
-  await screen.findByText(/iTunes/i, { selector: 'h6' });
-  fireEvent.click(next());
   await screen.findByText('Add Import Folders');
 }
 

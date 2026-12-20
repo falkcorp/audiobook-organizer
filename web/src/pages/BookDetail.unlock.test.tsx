@@ -18,11 +18,6 @@ vi.mock('../services/api', async () => ({
   }),
   getBookVersions: vi.fn().mockResolvedValue([]),
   getBookSegments: vi.fn().mockResolvedValue([]),
-  getBookExternalIDs: vi.fn().mockResolvedValue({
-    itunes_linked: false,
-    total: 0,
-    external_ids: [],
-  }),
   getAudiobookFieldStates: vi.fn().mockResolvedValue({
     title: {
       file_value: 'File Title',

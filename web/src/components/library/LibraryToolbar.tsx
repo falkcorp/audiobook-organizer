@@ -174,8 +174,7 @@ export const LibraryToolbar = ({
   // TASK-115: a cancel (now POST /api/core/v1/tasks/runs/{id}/cancel) is refused
   // for a run that has already finished or that the server never heard of — a race any
   // user can trigger by clicking Cancel right as the progress bar completes.
-  // Report it instead of letting the rejection go unhandled, mirroring the
-  // try/catch + toast pattern in ITunesImport.tsx's cancel button.
+  // Report it instead of letting the rejection go unhandled.
   const handleCancelOp = async (opId: string) => {
     try {
       await api.cancelOperation(opId);

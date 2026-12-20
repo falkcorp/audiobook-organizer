@@ -8,7 +8,7 @@
 // getByRole('tab') entries went at F9-03.
 //
 // The panel ids are booksModule's settingsPanels ids (web/src/modules/books/module.tsx):
-// library, itunes, metadata, dedup, paths, performance, security, api-keys,
+// library, metadata, dedup, paths, performance, security, api-keys,
 // notifications, tools, system, temp-login.
 
 import { expect, type Locator, type Page } from '@playwright/test';

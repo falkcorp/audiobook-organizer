@@ -340,11 +340,11 @@ describe('dynamic collection', () => {
     await screen.findByRole('link', { name: 'Test Book b1' });
     expect((screen.getByLabelText('Sort by') as HTMLSelectElement).value).toBe('title');
     expect((screen.getByLabelText(/Limit/) as HTMLInputElement).value).toBe('10');
-    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'itunes_play_count' } });
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'rating' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(m.updateCollection).toHaveBeenCalled());
     expect(m.updateCollection).toHaveBeenCalledWith('c2', {
-      sort_json: '[{"field":"itunes_play_count","direction":"asc"}]',
+      sort_json: '[{"field":"rating","direction":"asc"}]',
     });
   });
 

@@ -173,7 +173,6 @@ export const BookDetail = () => {
   const [purgeDialogOpen, setPurgeDialogOpen] = useState(false);
   const [purgeConfirmed, setPurgeConfirmed] = useState(false);
   const [versions, setVersions] = useState<Book[]>([]);
-  const [itunesLinked, setItunesLinked] = useState(false);
   const [filesRefreshKey, setFilesRefreshKey] = useState(0);
   const refreshFilesTab = () => setFilesRefreshKey((k) => k + 1);
   // "Show retired files": the book's retired rows, kept apart from bookFiles
@@ -201,8 +200,6 @@ export const BookDetail = () => {
     }
   }, [rawCompare, compareSnapshotTs]);
   const setCompareSnapshotTs = (ts: string | null) => setUrlParam('compare', ts);
-  const [itunesPidCount, setItunesPidCount] = useState(0);
-  const [itunesExternalIDs, setItunesExternalIDs] = useState<api.ExternalIDMapping[]>([]);
   const [linkSearchOpen, setLinkSearchOpen] = useState(false);
   const [linkSearchQuery, setLinkSearchQuery] = useState('');
   const [linkSearchResults, setLinkSearchResults] = useState<Book[]>([]);
@@ -345,18 +342,6 @@ export const BookDetail = () => {
     const isStale = () => cancelled;
     loadBook(isStale);
     loadVersions(isStale);
-    // Load external ID info (iTunes linkage)
-    api
-      .getBookExternalIDs(id!)
-      .then((data) => {
-        if (cancelled) return;
-        setItunesLinked(data.itunes_linked);
-        setItunesPidCount(data.total);
-        setItunesExternalIDs(
-          data.external_ids.filter((e) => e.source === 'itunes' && !e.tombstoned)
-        );
-      })
-      .catch(() => {});
     // Load rejection history (META-REJ-1)
     apiFetch(`/api/v1/audiobooks/${id}/metadata-rejections`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r)))
@@ -1200,8 +1185,6 @@ export const BookDetail = () => {
         book={book}
         bookFiles={bookFiles}
         segments={segments}
-        itunesLinked={itunesLinked}
-        itunesPidCount={itunesPidCount}
         versions={versions}
         activeTab={activeTab}
         onBack={() => {
@@ -1209,7 +1192,6 @@ export const BookDetail = () => {
             sanitizeReturn(sessionStorage.getItem('library_return_url')) || pagePaths.library;
           navigate(returnUrl);
         }}
-        onSetActiveTab={setActiveTab}
       />
 
       <BookDetailStatusAlerts
@@ -1311,9 +1293,6 @@ export const BookDetail = () => {
           selectedSegmentIds={selectedSegmentIds}
           filesRefreshKey={filesRefreshKey}
           compareSnapshotTs={compareSnapshotTs}
-          itunesLinked={itunesLinked}
-          itunesPidCount={itunesPidCount}
-          itunesExternalIDs={itunesExternalIDs}
           linkSearchOpen={linkSearchOpen}
           linkSearchQuery={linkSearchQuery}
           linkSearchResults={linkSearchResults}
