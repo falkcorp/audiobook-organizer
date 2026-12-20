@@ -34,6 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -863,7 +864,12 @@ func (p *Plugin) creditsBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *task
 	// ModifyBookCredits row of kinds_resources.go.
 	eff := tasks.Writes(t6g3Res(ops.ResBooks), t6g3Res(ops.ResAuthors),
 		t6g3Res(ops.ResOperations), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).
-		AlsoReads(t6g3Res(ops.ResBooks), t6g3Res(ops.ResAuthors), t6g3Res(ops.ResSeries))
+		AlsoReads(t6g3Res(ops.ResBooks), t6g3Res(ops.ResAuthors), t6g3Res(ops.ResSeries)).
+		// Every book write is one item holding that book's ref (write in
+		// t6g3RunCreditsBackfillRun), so the run dispatches beside a scan
+		// batch; a live apply then parks the batch (ScanProcessKey) before it
+		// plans, so nothing it reads or creates moves under it.
+		PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(t6g3CreditsBackfillKind, tasks.TaskSpec[json.RawMessage, creditsBackfillResult]{
 		Common: t6g3Common(p.creditsBackfillDef(), t6g3CreditsBackfillKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (creditsBackfillResult, error) {
@@ -896,7 +902,7 @@ func (p *Plugin) creditsBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *task
 			}
 			params.Apply = base.Live
 			env := t6g3CreditsCoreEnv(base, deps.GuardTags,
-				t6g3NativeCBEngine{rc: rc, base: base, standDownKey: deps.StandDownKey})
+				t6g3NativeCBEngine{rc: rc, base: base, standDownKey: deps.StandDownKey, scanProcessKey: deps.ScanProcessKey})
 			// The class lists are stored after the run's work ends, which on a
 			// cancel or a timeout is after rc.Context() is done: they are
 			// written under a context that is not canceled with it (as core's
@@ -938,6 +944,8 @@ type t6g3NativeCBEngine struct {
 	base t6g3Base
 	// standDownKey is the owner-declared library scan key (t6g3Deps).
 	standDownKey tasks.Key
+	// scanProcessKey is the scan's folder-batch key (t6g3Deps.ScanProcessKey).
+	scanProcessKey tasks.Key
 }
 
 func (e t6g3NativeCBEngine) Log(level slog.Level, msg string, attrs ...slog.Attr) {
@@ -956,16 +964,26 @@ func (e t6g3NativeCBEngine) Hold(_ context.Context, _ string) (t6g3CBHold, error
 		// apply: refused, as repairs refuses the same (F5-02).
 		return nil, fmt.Errorf("%s: t6g3Deps.StandDownKey is not set; a live apply does not run without the scan stand-down", t6g3CreditsBackfillKind)
 	}
+	if e.scanProcessKey == "" {
+		return nil, fmt.Errorf("%s: t6g3Deps.ScanProcessKey is not set; a live apply does not run beside the scan's folder batches", t6g3CreditsBackfillKind)
+	}
 	h, err := e.rc.StandDown(e.standDownKey)
 	if err != nil {
 		return nil, err
 	}
-	return t6g3NativeCBHold{h: h, e: e}, nil
+	hp, err := e.rc.StandDown(e.scanProcessKey)
+	if err != nil {
+		h.Release()
+		return nil, err
+	}
+	return t6g3NativeCBHold{h: h, hp: hp, e: e}, nil
 }
 
 type t6g3NativeCBHold struct {
 	h tasks.Hold
-	e t6g3NativeCBEngine
+	// hp parks the scan's folder batches (scanProcessKey).
+	hp tasks.Hold
+	e  t6g3NativeCBEngine
 }
 
 func (h t6g3NativeCBHold) Context() context.Context { return h.e.rc.Context() }
@@ -974,8 +992,11 @@ func (h t6g3NativeCBHold) Context() context.Context { return h.e.rc.Context() }
 // t6g6NativeStandDown does, F5-18e), so it never reports a lapse itself; the
 // kernel still fences the run's writer when the lease lapses. The callers'
 // `hold == nil || !hold.Lost()` is the HEAD hold's check, not an oversight here.
-func (h t6g3NativeCBHold) Lost() bool              { return false }
-func (h t6g3NativeCBHold) Release()                { h.h.Release() }
+func (h t6g3NativeCBHold) Lost() bool { return false }
+func (h t6g3NativeCBHold) Release() {
+	h.hp.Release()
+	h.h.Release()
+}
 func (h t6g3NativeCBHold) Items(int) t6g3ItemsFunc { return h.e.Items(0) }
 
 // t6g3ObserveCreditsEnv, when a test sets it, sees the env each shell hands the
@@ -1632,6 +1653,11 @@ func t6g3RunCreditsBackfillRun(ctx context.Context, env creditsBackfillEnv, para
 				Label: func(i, total int) string {
 					return fmt.Sprintf("Credits backfill: writing %d/%d %s (written %d, errors %d)",
 						i+1, total, what, run.written.Load(), run.failed.Load())
+				},
+				// The book's ref (the kind's PerItem(books) promise): a
+				// writer that holds it, a bulk apply or a merge, is waited for.
+				Refs: func(i int) []entity.Ref {
+					return []entity.Ref{tasks.ResID("books", string(ops.ResBooks), batch[i])}
 				},
 			}, func(itemCtx context.Context, i int) error {
 				// Beat the lease and stop before this book's write once it is

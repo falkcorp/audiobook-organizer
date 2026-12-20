@@ -21,6 +21,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/covertext"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -309,6 +311,9 @@ func newT6G3CBNative(f *cbFixture, key tasks.Key) *t6g3CBNative {
 			return rw
 		},
 	}
+	if key != "" {
+		n.deps.ScanProcessKey = t6g3ScanProcessKey
+	}
 	return n
 }
 
@@ -373,7 +378,8 @@ func TestT6G3_CreditsBackfillNativeLiveWritesThroughTheWriter(t *testing.T) {
 	assert.NotContains(t, calls, "SaveClassLists", "the class lists are not a writer call (F5-18d, O10)")
 	assert.NotZero(t, n.classListRows(t), "the class lists are the run's own rows")
 	assert.Contains(t, calls, "InvalidateAuthorsCache", "an apply that wrote books invalidates the authors cache")
-	assert.Equal(t, []tasks.Key{t6g3ScanKey}, host.standDowns, "the apply holds the owner's scan key")
+	assert.Equal(t, []tasks.Key{t6g3ScanKey, t6g3ScanProcessKey}, host.standDowns,
+		"the apply holds the owner's scan key and parks the scan's folder batches")
 	var res creditsBackfillResult
 	require.NoError(t, json.Unmarshal(raw, &res))
 	assert.True(t, res.ClassLists.Valid(), "the result carries the class list summary")
@@ -415,6 +421,52 @@ func TestT6G3_CreditsBackfillNativeRefusesALiveApplyWithoutAStandDownKey(t *test
 	assert.Empty(t, host.standDowns)
 	assert.False(t, t6g3HasCall(n.calls(), "ModifyBookCredits"), "no book is written without the stand-down")
 	assert.False(t, t6g3HasCall(n.rec.called(), "ModifyBookCredits"))
+}
+
+// A live apply without the folder-batch key is refused before any write: it
+// would otherwise plan and create narrator records under a running batch.
+func TestT6G3_CreditsBackfillNativeRefusesALiveApplyWithoutTheScanProcessKey(t *testing.T) {
+	f := newCBFixture(t)
+	seedCBCensusFixture(f)
+	n := newT6G3CBNative(f, t6g3ScanKey)
+	n.deps.ScanProcessKey = ""
+	host, rc := newT6G3Host(t6g3CreditsBackfillKind, tasks.ModeLive, &t6g3Gate{})
+	_, err := t6g3Run(t, n.kind(), rc, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ScanProcessKey")
+	assert.Empty(t, host.standDowns)
+	assert.False(t, t6g3HasCall(n.calls(), "ModifyBookCredits"))
+}
+
+// Each book write holds the book's ref (the kind's PerItem(books) promise): a
+// write of a book another holder has locked waits for it, then lands.
+func TestT6G3_CreditsBackfillNativeWriteWaitsForTheBooksRef(t *testing.T) {
+	f := newCBFixture(t)
+	seedCBCensusFixture(f)
+	n := newT6G3CBNative(f, t6g3ScanKey)
+	host, rc := newT6G3Host(t6g3CreditsBackfillKind, tasks.ModeLive, &t6g3Gate{id: "credits-ref"})
+	const book = "cbc-join-empty"
+	release, err := host.LockRefs(t.Context(), tasks.ResID("books", "books", book))
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() {
+		_, err := t6g3Run(t, n.kind(), rc, "")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the run finished while the book's ref was held: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	assert.False(t, t6g3HasCall(n.calls(), "ModifyBookCredits:"+book), "the held book is not written")
+	release()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the run never finished after the ref was released")
+	}
+	assert.Contains(t, n.calls(), "ModifyBookCredits:"+book)
 }
 
 // A resumed run restores HEAD's checkpoint (the params JSON HEAD's reporter
@@ -461,6 +513,7 @@ func TestT6G3_CreditsBackfillEffects(t *testing.T) {
 	}
 	slices.Sort(reads)
 	assert.Equal(t, []string{"authors", "books", "series"}, reads)
+	assert.Equal(t, []entity.Ref{t6g3Res(ops.ResBooks)}, e.PerItemSet(), "books are written per item only")
 }
 
 // --- the cover ops' pools ---

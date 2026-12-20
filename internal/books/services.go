@@ -68,6 +68,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	in.Deluge.RelocationConsumer = relocationConsumerListed()
 	in.Maintenance.Runs = deps.TaskRows
 	in.Maintenance.StandDownKey = scanStandDownKey
+	in.Maintenance.ScanProcessKey = scanProcessStandDownKey
 	in.Held.StandDownKey = scanStandDownKey
 	in.Scheduler.StandDownKey = scanStandDownKey
 	in.Repairs.PlanRows = deps.TaskRows
@@ -107,3 +108,9 @@ func awaitingDecision(rows module.TaskRows) func(tasks.Kind) (bool, error) {
 // books.library.scan-full share it (05-tasks 5T.8.2; the native kinds prefix
 // HEAD's "library.scan" key with "books.").
 const scanStandDownKey tasks.Key = "books.library.scan"
+
+// scanProcessStandDownKey is the concurrency key of the scan's folder batches
+// (books.library.scan-process, the server's scanProcessNative). It is not
+// scanStandDownKey: a batch runs beside the full scan's walk, so a stand-down
+// of the scan key leaves the batches running.
+const scanProcessStandDownKey tasks.Key = "books.library.scan-process"

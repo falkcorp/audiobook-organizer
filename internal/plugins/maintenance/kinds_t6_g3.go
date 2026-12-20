@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -207,6 +208,14 @@ type t6g3Deps struct {
 	// scan stand-down). Declared by the owner, as repairs.Deps.StandDownKey is:
 	// empty, a live backfill is refused rather than run beside a scan.
 	StandDownKey tasks.Key
+	// ScanProcessKey is the concurrency key of the scan's folder batches
+	// (books.library.scan-process), which StandDownKey does not cover. The
+	// credits backfill dispatches beside a running batch (PerItem(books)) and
+	// then holds this key down too, so the batch parks for the apply: the
+	// plan, the narrator records it creates and the cleanup of the unused
+	// ones all assume no scan writes under them. Empty, a live backfill is
+	// refused, as for StandDownKey.
+	ScanProcessKey tasks.Key
 	// NewWriter returns the writer for one run, its write methods going through
 	// w (F5-18: internal/books/writer over rc.Writer()). w is nil for a
 	// ReadOnly kind, whose core writes nothing.
@@ -571,6 +580,10 @@ type t6g3ItemsOpts struct {
 	Collect bool
 	// ItemTimeout bounds each item's context when > 0.
 	ItemTimeout time.Duration
+	// Refs is an item's core ref locks (tasks.ItemsOptions.ExclusiveRefs),
+	// taken in one call before the item runs. The native loop only: HEAD's
+	// registry has no ref locks.
+	Refs func(i int) []entity.Ref
 }
 
 // t6g3ItemsFunc runs fn over n items on the engine's worker pool; i indexes the
@@ -606,6 +619,9 @@ func t6g3NativeItems(rc *tasks.RC, par tasks.Parallelism) t6g3ItemsFunc {
 			idx[i] = i
 		}
 		opts := tasks.ItemsOptions[int]{ItemTimeout: o.ItemTimeout}
+		if o.Refs != nil {
+			opts.ExclusiveRefs = o.Refs
+		}
 		// Only the index-only label crosses: the item is the index and the
 		// total is n, what HEAD's label saw. A counter label is dropped.
 		if o.PureLabel != nil {

@@ -95,6 +95,11 @@ type BooksTaskInputs struct {
 	// live write parks (rc.StandDown). Empty makes a live write that needs the
 	// stand-down refuse, so it is required here.
 	StandDownKey tasks.Key
+	// ScanProcessKey is the concurrency key of the scan's folder batches
+	// (books.library.scan-process), which StandDownKey does not cover. A kind
+	// that runs beside the batches but needs them parked for its writes (the
+	// credits backfill) holds it down too.
+	ScanProcessKey tasks.Key
 	// Schedules is books' schedule hook (books.NewSchedules).
 	Schedules func(tasks.Kind) *tasks.Schedule
 }
@@ -182,7 +187,9 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	out = append(out, p.t6g1Kinds(g1, in.Schedules)...)
 
 	out = append(out, p.t6g2Kinds(newT6G2Deps(in.G2Source, in.G2Host, in.RootDir), in.Schedules)...)
-	out = append(out, p.t6g3Kinds(newT6G3Deps(in.G3Source, in.G3Host, in.GuardTags, in.StandDownKey, in.Runs), in.Schedules)...)
+	g3 := newT6G3Deps(in.G3Source, in.G3Host, in.GuardTags, in.StandDownKey, in.Runs)
+	g3.ScanProcessKey = in.ScanProcessKey
+	out = append(out, p.t6g3Kinds(g3, in.Schedules)...)
 
 	g4deps := newT6G4Deps(in.Ops, in.G4Host, in.StandDownKey)
 	g4deps.GuardTags = in.GuardTags
