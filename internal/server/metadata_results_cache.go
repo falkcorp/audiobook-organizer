@@ -9,6 +9,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
 
 // metadataResultsCacheTTL is how long a built set is served before a refresh is
@@ -80,7 +81,7 @@ var metaResultsCache metadataResultsCache
 // The synchronous build stays outside the lock. Holding it across a multi-second
 // build would serialise every concurrent request behind one rebuild, which is
 // exactly the access pattern a UI paging through results produces.
-func latestMetadataResultsByBookCached(store metadataResultsReader) (map[string]database.OperationResult, map[string]int, error) {
+func latestMetadataResultsByBookCached(store metadataResultsReader, client metabatch.RunLister) (map[string]database.OperationResult, map[string]int, error) {
 	now := time.Now()
 
 	metaResultsCache.mu.Lock()
@@ -95,21 +96,21 @@ func latestMetadataResultsByBookCached(store metadataResultsReader) (map[string]
 
 	if haveEntry {
 		if startRefresh {
-			go refreshMetadataResultsCache(store)
+			go refreshMetadataResultsCache(store, client)
 		}
 		// Fresh or stale, the caller gets an answer now rather than in 30 seconds.
 		return l, c, nil
 	}
 
 	// Truly cold: nothing to serve, so this caller has to build it.
-	return buildAndStoreMetadataResults(store, "cold")
+	return buildAndStoreMetadataResults(store, client, "cold")
 }
 
 // refreshMetadataResultsCache rebuilds in the background and clears the in-flight
 // flag. Errors are logged and swallowed: the previous entry keeps being served,
 // which is strictly better than failing a request that already had a usable
 // answer.
-func refreshMetadataResultsCache(store metadataResultsReader) {
+func refreshMetadataResultsCache(store metadataResultsReader, client metabatch.RunLister) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("metadata-results background refresh panicked", "panic", r)
@@ -118,7 +119,7 @@ func refreshMetadataResultsCache(store metadataResultsReader) {
 		metaResultsCache.rebuilding = false
 		metaResultsCache.mu.Unlock()
 	}()
-	if _, _, err := buildAndStoreMetadataResults(store, "background"); err != nil {
+	if _, _, err := buildAndStoreMetadataResults(store, client, "background"); err != nil {
 		slog.Info("metadata-results background refresh failed — still serving the previous set", "err", err)
 	}
 }
@@ -126,7 +127,7 @@ func refreshMetadataResultsCache(store metadataResultsReader) {
 // buildAndStoreMetadataResults runs the expensive build and installs the result.
 // reason is logged so a cold build (a user waited) is distinguishable from a
 // background refresh (nobody waited) when reading production logs.
-func buildAndStoreMetadataResults(store metadataResultsReader, reason string) (map[string]database.OperationResult, map[string]int, error) {
+func buildAndStoreMetadataResults(store metadataResultsReader, client metabatch.RunLister, reason string) (map[string]database.OperationResult, map[string]int, error) {
 	// Capture the generation BEFORE reading. Anything that invalidates while this
 	// build runs bumps it, and we must then discard our now-stale result.
 	metaResultsCache.mu.Lock()
@@ -134,7 +135,7 @@ func buildAndStoreMetadataResults(store metadataResultsReader, reason string) (m
 	metaResultsCache.mu.Unlock()
 
 	started := time.Now()
-	latest, counts, err := latestMetadataResultsByBook(store)
+	latest, counts, err := latestMetadataResultsByBook(store, client)
 	if err != nil {
 		return nil, nil, err
 	}

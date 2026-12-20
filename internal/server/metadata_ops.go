@@ -648,7 +648,7 @@ func (s *Server) resolveFilterToBookIDs(ctx context.Context, f operations.Filter
 		ids = append(ids, b.ID)
 	}
 	if f.OnlyUnmatched {
-		matched := metabatch.LatestMatchedBookIDs(s.Ops())
+		matched := metabatch.LatestMatchedBookIDs(ctx, s.Ops(), s.coreTaskClient())
 		filtered := ids[:0]
 		for _, id := range ids {
 			if !matched[id] {

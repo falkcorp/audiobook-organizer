@@ -39,7 +39,7 @@ func TestMetadataResultsCachePopulatedAfterWarm(t *testing.T) {
 	store := &database.MockStore{}
 	// An empty library is a valid warm: the build succeeds and memoises an empty
 	// set, which is exactly what a fresh install should cache.
-	latest, _, err := latestMetadataResultsByBookCached(store)
+	latest, _, err := latestMetadataResultsByBookCached(store, nil)
 	if err != nil {
 		t.Fatalf("build failed: %v", err)
 	}

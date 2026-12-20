@@ -9,6 +9,7 @@
 package metabatch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -267,7 +268,7 @@ type BatchApplyRequest struct {
 // LatestMatchedBookIDs returns the set of book IDs whose most-recent
 // metadata_candidate_fetch result has status "matched". Used to exclude
 // already-matched books when OnlyUnmatched is requested.
-func LatestMatchedBookIDs(store operationResultReader) map[string]bool {
+func LatestMatchedBookIDs(ctx context.Context, store operationResultReader, client RunLister) map[string]bool {
 	type entry struct {
 		status    string
 		createdAt time.Time
@@ -276,7 +277,7 @@ func LatestMatchedBookIDs(store operationResultReader) map[string]bool {
 	// Spans both keyspaces — see CandidateFetchOps. This gates OnlyUnmatched,
 	// so a v2-only scan would report every historically-matched book as
 	// unmatched and re-fetch the lot.
-	for _, op := range CandidateFetchOps(store, 5000) {
+	for _, op := range CandidateFetchOps(ctx, store, client, 5000) {
 		results, err := ReviewedResults(store, op.ID)
 		if err != nil {
 			continue

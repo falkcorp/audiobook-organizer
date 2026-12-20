@@ -4,13 +4,18 @@
 package metabatch
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
+	"math"
 	"sort"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 var activeFetchLog = logger.New("metabatch.active-fetch")
@@ -47,74 +52,111 @@ type CandidateFetchOpLister interface {
 	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
 }
 
-// CandidateFetchOps returns every metadata candidate-fetch run, newest first.
-//
-// WHY IT IS ONE FUNCTION. Four readers used to hand-roll this same scan — the
-// dedup guard, the Resume Review picker, latestMetadataResultsByBook and
-// LatestMatchedBookIDs. Centralising it is what made the 2026-09-07 removal of
-// the v1 listing pass a single delete instead of four separate edits with four
-// chances to leave one behind. Keep it that way.
-//
-// It read BOTH keyspaces until then, so that fetches already keyed under a v1 id
-// stayed visible — the "results are invisible" bug the Resume Review picker was
-// written to fix. That backlog is now old enough that dropping it is deliberate
-// and authorized.
-//
-// A listing error is swallowed and yields an empty slice, which every caller
-// already treats as "nothing to show". For the dedup guard that degrades to
-// re-fetching a book — wasteful but correct — never to skipping one.
-func CandidateFetchOps(store CandidateFetchOpLister, limit int) []CandidateFetchOp {
+// RunLister is the read-only part of tasks.Client needed for fetch history.
+// A nil client selects only the books store on installations without core.
+type RunLister interface {
+	Runs(context.Context, tasks.RunQuery) iter.Seq2[tasks.RunView, error]
+}
+
+// CandidateFetchOps merges core and pre-cutover runs newest first. Core owns
+// the current status and timestamps when an ID appears in both stores.
+// A failed listing yields nothing, even if the iterator already yielded rows.
+// OnlyUnmatched may then re-fetch a book but won't skip it on stale evidence.
+func CandidateFetchOps(ctx context.Context, store CandidateFetchOpLister, client RunLister, limit int) []CandidateFetchOp {
 	if limit <= 0 {
 		limit = 5000
 	}
 	var out []CandidateFetchOp
 	seen := make(map[string]bool)
-
-	// v2 — the keyspace new runs land in. A zero `since` means "all history";
-	// ListOperationsV2Since additionally always includes non-terminal rows, so a
-	// long-running fetch cannot fall out of the `since` WINDOW.
-	//
-	// 🔑 BUT IT CAN FALL OUT OF THE LIMIT, and the caller's `limit` must not be
-	// what decides that. ListOperationsV2Since sorts StartedAt DESC NULLS LAST
-	// and truncates AFTER sorting but BEFORE we filter by DefID — so a QUEUED op
-	// (StartedAt is nil until a worker picks it up) sorts to the very bottom and
-	// is the first row dropped. Passing the caller's 200 through would mean that
-	// once ~200 v2 rows have started, a just-enqueued fetch is invisible to the
-	// dedup guard and a second request re-requests every book the first had
-	// queued — exactly what IsActiveFetchStatus exists to prevent.
-	//
-	// So we ask the store for a generous bound, filter to this def, and apply the
-	// caller's limit to the RESULT. The over-fetch is close to free: the store
-	// loads every row and sorts them regardless of the limit.
-	const storeScanBound = 5000
-	if rows, err := store.ListOperationsV2Since(time.Time{}, storeScanBound); err == nil {
-		for _, row := range rows {
-			if row.DefID != CandidateFetchDefID || seen[row.ID] {
-				continue
-			}
-			seen[row.ID] = true
-			out = append(out, CandidateFetchOp{
-				ID:          row.ID,
-				Status:      row.Status,
-				CreatedAt:   row.QueuedAt,
-				CompletedAt: row.CompletedAt,
-			})
+	add := func(op CandidateFetchOp) {
+		if !seen[op.ID] {
+			seen[op.ID] = true
+			out = append(out, op)
 		}
 	}
 
-	// The v1 "history only" pass that used to follow is gone (2026-09-07): nothing
-	// has minted a v1 row since the minter was retired, so it could only return
-	// pre-2026-08-23 history. Dropping it is deliberate and authorized. It was the
-	// only producer of Legacy:true, so CandidateFetchOp.Legacy is now always false
-	// and its GetOperationParams branch is unreachable — both removed with it.
+	if client != nil {
+		// TASK-08d/08h: books.retired.* results live in head-v1-result:
+		// checkpoints that ReviewedResults cannot read yet. A native run with
+		// only checkpoints likewise has no readable rows, which is fine.
+		const kind tasks.Kind = "books." + CandidateFetchDefID
+		// Core caps a page at 1000. Walk by cursor so older queued runs and
+		// history beyond page one survive even for a small caller limit.
+		q := tasks.RunQuery{Kinds: []tasks.Kind{kind}, RunFilter: tasks.RunFilter{Limit: 1000}}
+		for {
+			n := 0
+			var last tasks.RunID
+			for v, err := range client.Runs(ctx, q) {
+				if err != nil {
+					return nil
+				}
+				n++
+				last = v.ID
+				if v.Kind != kind {
+					continue
+				}
+				op := CandidateFetchOp{
+					ID: string(v.ID), Status: operations.CoreRunStatus(v.State), CreatedAt: v.Created,
+				}
+				if !v.Finished.IsZero() {
+					finished := v.Finished
+					op.CompletedAt = &finished
+				}
+				add(op)
+			}
+			if n < q.Limit {
+				break
+			}
+			if last == q.After {
+				return nil // no cursor progress, so the listing is incomplete
+			}
+			q.After = last
+			// Core orders by creation time. Once the newest window is full,
+			// only older queued runs can still earn a slot. The state index
+			// avoids re-scanning the whole history for each remaining page.
+			if len(out) >= limit {
+				q.States = []tasks.RunState{tasks.StateQueued, tasks.StateWaitingDeps}
+			}
+		}
+	}
+
+	// ListOperationsV2Since sorts StartedAt DESC NULLS LAST before limiting,
+	// across all definitions. A queued fetch has no start time and can be
+	// buried under unrelated work. The store already sorts the entire window.
+	rows, err := store.ListOperationsV2Since(time.Time{}, math.MaxInt)
+	if err != nil {
+		return nil
+	}
+	for _, row := range rows {
+		if row.DefID == CandidateFetchDefID {
+			add(CandidateFetchOp{ID: row.ID, Status: row.Status, CreatedAt: row.QueuedAt, CompletedAt: row.CompletedAt})
+		}
+	}
 
 	sort.SliceStable(out, func(i, j int) bool {
 		return out[i].CreatedAt.After(out[j].CreatedAt)
 	})
-	if len(out) > limit {
-		out = out[:limit]
+	if len(out) <= limit {
+		return out
 	}
-	return out
+	// Reserve slots for queued runs before taking the newest remaining runs.
+	// Only a queue larger than the limit can exceed it. Keep the merged order.
+	for _, op := range out {
+		if op.Status == "queued" {
+			limit--
+		}
+	}
+	kept := out[:0]
+	for _, op := range out {
+		if op.Status != "queued" {
+			if limit <= 0 {
+				continue
+			}
+			limit--
+		}
+		kept = append(kept, op)
+	}
+	return kept
 }
 
 // CandidateFetchResolver is the store slice ResolveCandidateFetch reads.

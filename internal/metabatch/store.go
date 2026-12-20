@@ -4,8 +4,6 @@
 package metabatch
 
 import (
-	"time"
-
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -15,13 +13,8 @@ import (
 // until 2026-08-19.
 
 // operationResultReader is all LatestMatchedBookIDs reads.
-//
-// ListOperationsV2Since joined GetRecentOperations when candidate-fetch runs
-// stopped writing a v1 row: discovery now spans both keyspaces via
-// CandidateFetchOps, so this slice needs one listing method per keyspace.
 type operationResultReader interface {
-	GetRecentOperations(limit int) ([]database.Operation, error)
-	ListOperationsV2Since(since time.Time, limit int) ([]database.OperationV2Row, error)
+	CandidateFetchOpLister
 	database.ReviewDecisionReader
 	GetOperationResults(operationID string) ([]database.OperationResult, error)
 }

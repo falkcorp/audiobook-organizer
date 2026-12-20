@@ -42,7 +42,7 @@ func TestStaleEntryServedImmediately(t *testing.T) {
 
 	store := &database.MockStore{}
 	start := time.Now()
-	got, _, err := latestMetadataResultsByBookCached(store)
+	got, _, err := latestMetadataResultsByBookCached(store, nil)
 	elapsed := time.Since(start)
 
 	if err != nil {
@@ -65,7 +65,7 @@ func TestColdReadBuildsSynchronously(t *testing.T) {
 	defer resetMetaResultsCache()
 
 	store := &database.MockStore{}
-	got, _, err := latestMetadataResultsByBookCached(store)
+	got, _, err := latestMetadataResultsByBookCached(store, nil)
 	if err != nil {
 		t.Fatalf("cold read failed: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestRebuildingFlagPreventsStampede(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 25 {
 		wg.Go(func() {
-			_, _, _ = latestMetadataResultsByBookCached(store)
+			_, _, _ = latestMetadataResultsByBookCached(store, nil)
 		})
 	}
 	wg.Wait()
