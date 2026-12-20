@@ -638,6 +638,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// apply, whatever the reason; the progress label reports it next to
 	// applied and write-back failed.
 	var notApplied atomic.Int64
+	var refusals batchApplyRefusals
 	label := newBatchApplyLabel(func() string {
 		return fmt.Sprintf("saving cached metadata — saved %d, not applied %d, file write failed %d",
 			applied.Load(), notApplied.Load(), writeFailed.Load())
@@ -722,6 +723,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 				// identity, or a volume-number mismatch). Nothing was
 				// written; the book stays for manual review.
 				gateBlocked.Add(1)
+				refusals.addGate(out.Gate)
 			case applySkipFileWorkWouldFail:
 				// The rename after the apply was known to fail, so the
 				// apply was refused before any write: the database and
@@ -752,6 +754,11 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			}
 			if out.Gate != nil {
 				attrs = append(attrs, slog.String("gate_reason", out.Gate.Reason), slog.Float64("score", out.Gate.Score))
+			}
+			if out.Reason == applySkipGateBlocked {
+				refusals.addBook(id, out, gateRefusalLabel(out.Gate))
+			} else if out.Reason != applySkipAlreadyApplied {
+				refusals.addBook(id, out, applySkipLabel(out.Reason))
 			}
 			env.Log(slog.LevelWarn, batchApplyRefusedLine(id, out), attrs...)
 			return nil
@@ -925,13 +932,28 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	}
 	left, _ := batch.snapshot()
 	stillDeferred := len(left)
-	summary := fmt.Sprintf(
-		"applied %d of %d (owner-reviewed over the certainty gate %d, refused by certainty gate %d, reviewed candidate changed since it was shown %d, marked no match %d, already applied %d, retired %d, skipped because an earlier run refused them for a structural reason and nothing changed %d, authors unreadable %d, refused because the rename could not land %d, no candidates %d, book not found %d, decode failed %d, apply failed %d, write-back failed %d, owner-reviewed change history not recorded %d, gate unavailable %d, kept user-locked fields on %d, sibling-part index could not read %d books)",
-		applied.Load(), total, ownerReviewed.Load(), gateBlocked.Load(), staleCandidate.Load(), markedNoMatch.Load(), alreadyApplied.Load(), retired.Load(), refusalSkipped.Load(), authorsUnreadable.Load(), fileWorkBlocked.Load(), noCandidates.Load(), bookMissing.Load(), decodeFailed.Load(),
-		applyFailed.Load(), writeFailed.Load(), historyFailed.Load(), stillDeferred,
-		skippedLocked.Load(), run.Unreadable())
-	if p.WriteBack {
-		summary += fmt.Sprintf("; saved %d, not applied %d, files written %d, file write failed %d", applied.Load(), notApplied.Load(), written.Load(), writeFailed.Load())
+	counts := []batchApplyCount{{"applied over the certainty gate because you reviewed them", ownerReviewed.Load()}}
+	counts = append(counts, refusals.counts()...)
+	summary := batchApplySummary(applied.Load(), int64(total), append(counts, []batchApplyCount{
+		{"candidate changed since it was shown", staleCandidate.Load()},
+		{"marked no match", markedNoMatch.Load()},
+		{"already applied", alreadyApplied.Load()},
+		{"retired", retired.Load()},
+		{"skipped, refused before and nothing changed", refusalSkipped.Load()},
+		{"authors unreadable", authorsUnreadable.Load()},
+		{"rename could not land", fileWorkBlocked.Load()},
+		{"no candidates", noCandidates.Load()},
+		{"book not found", bookMissing.Load()},
+		{"candidate unreadable", decodeFailed.Load()},
+		{"apply failed", applyFailed.Load()},
+		{"file write failed", writeFailed.Load()},
+		{"change history not recorded", historyFailed.Load()},
+		{"file write gate unavailable", int64(stillDeferred)},
+		{"kept locked fields on", skippedLocked.Load()},
+		{"sibling-part index unreadable", int64(run.Unreadable())},
+	}...))
+	if p.WriteBack && written.Load() > 0 {
+		summary += fmt.Sprintf("; files written %d", written.Load())
 	}
 	if n := refusalSkipped.Load(); n > 0 {
 
@@ -939,7 +961,9 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 			slog.Int64("skipped", n))
 	}
 	if p.Mode == metafetch.BulkApplyModeReplace {
-		summary = fmt.Sprintf("%s; replace mode: owner replace overwrote existing values on %d", summary, ownerReplaced.Load())
+		if n := ownerReplaced.Load(); n > 0 {
+			summary = fmt.Sprintf("%s; replaced existing values on %d", summary, n)
+		}
 	}
 	if priorDone > 0 {
 		// State the known ambiguity rather than implying a clean count.
@@ -954,6 +978,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 				" (some of this attempt's \"already applied\" may be books an earlier attempt applied)",
 			summary, priorDone, originalTotal)
 	}
+	summary += refusals.list()
 	env.progress(originalTotal, originalTotal, "complete: "+summary)
 	return nil
 }
