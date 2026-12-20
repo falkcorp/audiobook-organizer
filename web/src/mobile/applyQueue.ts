@@ -87,6 +87,7 @@ const REASONS: Record<string, string> = {
   runtime_mismatch: "the candidate's length doesn't match the book (a fragment?)",
   runtime_unknown_on_overwrite: "the book's length is unknown, so it won't overwrite",
   partial_book: 'this is only part of a book',
+  several_books: 'the files are several whole books; split the book first',
   review_only_source: 'this source needs a review on the desktop',
   score_below_floor: 'the match score is too low',
   title_disagrees: "the title doesn't agree",

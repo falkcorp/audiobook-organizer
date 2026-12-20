@@ -3,7 +3,12 @@
 
 package store
 
-import "math"
+import (
+	"math"
+	"path/filepath"
+
+	"github.com/falkcorp/audiobook-organizer/internal/wholebooks"
+)
 
 // Canonical book runtime.
 //
@@ -77,7 +82,18 @@ type BookRuntime struct {
 	// the bytes-per-second rate is measured on.
 	RateBytes   int64 `json:"rate_bytes,omitempty"`
 	RateSeconds int   `json:"rate_seconds,omitempty"`
+	// SeparateBooks is how many whole books the counted rows hold when they
+	// are several (wholebooks.Detect: long files naming different books), else
+	// 0. Such a runtime is the sum of several books: no candidate for one book
+	// can match it, and the book must be split before any metadata is applied.
+	// "Death Cultivator 1" (2026-12-20) held books 1-3 at 27.7 hours.
+	SeparateBooks int `json:"separate_books,omitempty"`
+	// SeparateBooksReason is the wholebooks evidence SeparateBooks rests on.
+	SeparateBooksReason wholebooks.Reason `json:"separate_books_reason,omitempty"`
 }
+
+// SeveralBooks reports whether the rows hold more than one whole book.
+func (r BookRuntime) SeveralBooks() bool { return r.SeparateBooks >= 2 }
 
 // Complete reports whether Seconds is the book's full runtime: every counted
 // file had a known duration, or the single-file Book.Duration fallback applied.
@@ -255,6 +271,7 @@ func ComputeBookRuntime(book *Book, files []BookFile) BookRuntime {
 	absorbed := make([]bool, len(present))
 
 	sizesComplete := true
+	var whole []wholebooks.File
 	for i := range files {
 		f := &files[i]
 		if f.Missing && !useAll {
@@ -270,7 +287,9 @@ func ComputeBookRuntime(book *Book, files []BookFile) BookRuntime {
 		} else {
 			sizesComplete = false
 		}
-		if sec := BookFileRuntimeSec(f); sec > 0 {
+		sec := BookFileRuntimeSec(f)
+		whole = append(whole, wholebooks.File{Name: filepath.Base(f.FilePath), Title: f.Title, DurationSec: sec, Size: f.FileSize})
+		if sec > 0 {
 			rt.Seconds += sec
 			rt.FilesKnown++
 			if f.FileSize > 0 {
@@ -280,6 +299,9 @@ func ComputeBookRuntime(book *Book, files []BookFile) BookRuntime {
 		}
 	}
 	rt.SizesComplete = sizesComplete && rt.FilesCounted > 0
+	if v := wholebooks.Detect(whole); v.Several {
+		rt.SeparateBooks, rt.SeparateBooksReason = v.Books, v.Reason
+	}
 
 	if rt.FilesKnown > 0 {
 		rt.Source = RuntimeSourceFiles

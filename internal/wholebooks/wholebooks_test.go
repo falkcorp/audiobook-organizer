@@ -86,6 +86,15 @@ func TestDetect(t *testing.T) {
 			f("b", "A Story by John V. Marsch", "", 2.50),
 			f("c", "V. R. T.", "", 4.21),
 		}, 0},
+		{"series prefix and (Unabridged) on two parts of one book", []File{
+			f("a", "1 - Shadow and Bone - 2 - Siege and Storm", "Shadow and Bone - 2 - Siege and Storm", 6.16),
+			f("b", "Siege and Storm (Unabridged) Part 2", "Shadow and Bone - 2 - Siege and Storm", 5.67),
+		}, 0},
+		{"a plural is the same title", []File{
+			f("a", "Souls of the Fire", "Soul of the Fire", 7.32),
+			f("b", "Soul of the Fire - Part 1", "Soul of the Fire", 12.44),
+			f("c", "Soul of the Fire - Part 2", "Soul of the Fire", 12.52),
+		}, 0},
 		{"two-part book, k_N titles", []File{
 			f("The Atlantis Plague - 01_copy2", "The Atlantis Plague - 1_2", "The Atlantis Plague", 5.76),
 			f("The Atlantis Plague - 02_copy2", "The Atlantis Plague - 2_2", "The Atlantis Plague", 7.38),
