@@ -140,9 +140,9 @@ TID=$(head -1 "$RUN/events.jsonl" | python3 -c 'import json,sys;print(json.load(
 codex exec resume "$TID" --json -o "$RUN/last-message-2.md" - < followup.md > "$RUN/events-2.jsonl"
 ```
 
-`launch.sh` runs `codex exec -s workspace-write -c approval_policy=never` with
-`--add-dir` for `GOCACHE` and `GOMODCACHE`, the prompt on stdin, `--json` to
-`events.jsonl`. Codex leaves its changes uncommitted. Claude then reads the whole diff,
+`launch.sh` runs `codex exec -s workspace-write -c approval_policy=never` with a
+private `GOCACHE` under the run dir (the only `--add-dir`), the shared module cache
+read-only, `GOPROXY=off`, the prompt on stdin, `--json` to `events.jsonl`. Codex leaves its changes uncommitted. Claude then reads the whole diff,
 fixes or resumes, runs build, `go vet ./...` and the task's tests outside the sandbox,
 commits, rebases on main, opens the PR and merges it.
 
@@ -157,7 +157,10 @@ commits, rebases on main, opens the PR and merges it.
   (local listeners) fail there; Codex names them and Claude runs them. The owner's
   `~/.codex/config.toml` now has `approvals_reviewer = "user"` (it was `auto_review`,
   which let an AI reviewer approve sandbox escapes without asking anyone).
-- **Go caches are outside the worktree:** hence the two `--add-dir`.
+- **Never let Codex write a shared Go cache.** A sandboxed agent that can write the
+  shared `GOCACHE` or `GOMODCACHE` can poison later builds outside the sandbox. Each run
+  gets its own `GOCACHE` (the first build in a run is a cold one, a few minutes) and
+  reads the module cache without write access. Delete `$RUN/gocache` when done.
 - **`go vet ./...`, not just the task's packages.** A new exported `*PebbleStore` method
   breaks `internal/plugins/maintenance/pebble_api_gen_test.go` (regenerate with the
   `go:generate` line in `pebble_api_test.go`) and every test fake embedding it. Codex
