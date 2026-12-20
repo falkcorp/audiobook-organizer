@@ -29,7 +29,8 @@ import {
 } from '../../services/api';
 import { mergePairAndWait } from '../../utils/mergeJobOutcome';
 import { formatDuration } from '../../utils/mediaFormat';
-import { pairReason, runtimeGapNote } from '../../components/review/evidence/pairReason';
+import { pairReason } from '../../components/review/evidence/pairReason';
+import { PairWhy } from '../../components/review/evidence/PairWhy';
 import { ConfirmDialog, LoadFrame } from '../components';
 import { errorText, useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
@@ -92,7 +93,6 @@ function PairCard(props: {
     }
   };
   const keepId = keep === 'a' ? c.entity_a_id : c.entity_b_id;
-  const gap = runtimeGapNote(c.book_a?.duration, c.book_b?.duration);
   const keepTitle = (keep === 'a' ? c.book_a?.title : c.book_b?.title) ?? keepId;
 
   return (
@@ -105,19 +105,10 @@ function PairCard(props: {
             <Chip size="small" variant="outlined" label={`${Math.round(c.similarity * 100)}%`} />
           )}
         </Stack>
-        {gap && (
-          <Alert severity="warning" sx={{ mb: 1 }}>
-            {gap}
-          </Alert>
-        )}
         <Side label="A" id={c.entity_a_id} book={c.book_a} />
         <Divider sx={{ my: 1 }} />
         <Side label="B" id={c.entity_b_id} book={c.book_b} />
-        {c.llm_reason && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {c.llm_reason}
-          </Typography>
-        )}
+        <PairWhy candidate={c} />
       </CardContent>
       <CardActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Button variant="contained" disabled={busy} onClick={() => setKeep('a')}>

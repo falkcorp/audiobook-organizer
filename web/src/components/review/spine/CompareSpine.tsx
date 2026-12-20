@@ -68,6 +68,7 @@ import type {
 } from '../../../services/api';
 import type { MetadataAction } from '../reviewActions';
 import { EvidencePanel } from '../evidence/EvidencePanel';
+import { MatchWhy } from '../evidence/MatchWhy';
 import { metadataEvidence, type CandidateDetailState } from '../evidence/adapters';
 import { usePathAliases } from '../../common/PathLinks';
 import { usePathVars, type PathVar } from '../../../utils/formatPath';
@@ -760,6 +761,7 @@ const CompactRow = memo(function CompactRow({
               </Box>
             )}
           </Stack>
+          {r.candidate && <MatchWhy row={r} />}
           {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
         </Box>
       )}
@@ -1013,6 +1015,7 @@ const TwoColumnCard = memo(function TwoColumnCard({
           )}
         </Box>
       </Stack>
+      {r.candidate && <MatchWhy row={r} />}
       {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
     </Box>
   );

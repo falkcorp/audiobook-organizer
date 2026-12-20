@@ -107,3 +107,134 @@ export function refusalText(o: Pick<BookOutcomeRow, 'reason' | 'detail'>): strin
   const code = o.reason === 'gate_refused' && o.detail ? o.detail : (o.reason ?? '');
   return REASONS[code] ?? (o.detail || code || 'unknown reason').replace(/_/g, ' ');
 }
+
+/** A metadata match explained in words: why this match, and why it is safe to apply. */
+export interface MatchExplanation {
+  why: string[];
+  action: string;
+  /** True when something in the evidence argues against applying. */
+  caution: boolean;
+}
+
+const loose = (s?: string) =>
+  (s ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+const SEARCH_SOURCE: Record<string, string> = {
+  transcribed_title: 'the title spoken in the audio intro',
+  title: "the book's title",
+  folder_title: "the book's folder name",
+  file_stem: "the file's name",
+};
+
+/**
+ * Explain a metadata match from the evidence the review row carries: how it
+ * was found, which identity fields agree (ASIN, title, author, narrator,
+ * runtime), what the score was built from, and what applying would change.
+ * Owner, 2026-12-20: show the logic applied, not just the numbers.
+ */
+export function explainMatch(r: CandidateResult): MatchExplanation {
+  const b = r.book;
+  const c = r.candidate;
+  if (!c) return { why: [], action: '', caution: false };
+  const why: string[] = [];
+  let caution = false;
+  let sameId = false;
+  let titleOk = false;
+  let authorOk = false;
+  let runtimeOk = false;
+
+  if (c.search_query_source) {
+    const src = SEARCH_SOURCE[c.search_query_source] ?? c.search_query_source;
+    why.push(`Found on ${c.source}${c.from_catalog ? ' (local catalog)' : ''} by searching ${src}${c.search_query ? `: "${c.search_query}"` : ''}.`);
+  } else {
+    why.push(`Found on ${c.source}${c.from_catalog ? ' (local catalog)' : ''}.`);
+  }
+
+  if (b.asin && c.asin) {
+    sameId = loose(b.asin) === loose(c.asin);
+    if (sameId) why.push(`Same ASIN the book already carries (${c.asin}): this is the same product.`);
+    else {
+      caution = true;
+      why.push(`The book already has ASIN ${b.asin}, but this match is ${c.asin}.`);
+    }
+  }
+
+  const ct = loose(c.title);
+  const bt = loose(b.title);
+  if (ct && bt) {
+    titleOk = ct === bt || ct.includes(bt) || bt.includes(ct);
+    if (ct === bt) why.push('Title matches exactly.');
+    else if (titleOk) why.push(`Title matches apart from extra words ("${b.title}" vs "${c.title}").`);
+    else why.push(`Title differs: the book says "${b.title}", the match says "${c.title}".`);
+  }
+  if (b.author && c.author) {
+    authorOk = loose(b.author) === loose(c.author);
+    why.push(loose(b.author) === loose(c.author) ? 'Author matches.' : `Author differs: "${b.author}" vs "${c.author}".`);
+  }
+  if (b.narrator && c.narrator) {
+    why.push(loose(b.narrator) === loose(c.narrator) ? 'Narrator matches.' : `Narrator differs: "${b.narrator}" vs "${c.narrator}".`);
+  }
+
+  const bd = b.duration_seconds ?? 0;
+  const cd = c.duration_sec ?? 0;
+  if (bd > 0 && cd > 0) {
+    const diff = Math.abs(bd - cd);
+    const pct = Math.round((diff / Math.max(bd, cd)) * 100);
+    if (diff <= 600) {
+      runtimeOk = true;
+      why.push(`Runtimes agree: the book runs ${formatDuration(bd)}, the match ${formatDuration(cd)}.`);
+    } else {
+      caution = true;
+      const k = Math.max(bd, cd) / Math.min(bd, cd);
+      const mult = [2, 3, 4].find((n) => Math.abs(k - n) / n <= 0.02);
+      why.push(
+        `Runtimes differ by ${pct}%: the book runs ${formatDuration(bd)}, the match ${formatDuration(cd)}` +
+          (mult && bd > cd
+            ? `. The book is exactly ${mult}x the match, which usually means its files count the same audio ${mult} times, not a different book.`
+            : bd < cd
+              ? '. The book may be only part of this title.'
+              : '.')
+      );
+    }
+  } else if (b.runtime_status === 'partial') {
+    why.push("Only part of the book's length is known, so the runtime could not confirm the match.");
+  } else {
+    why.push('One side has no runtime, so length could not confirm the match.');
+  }
+  if (c.transcript_disagrees) {
+    caution = true;
+    why.push('The audio intro names a different book than the title, so the search may have looked up the wrong book.');
+  }
+  if (c.transcription_runtime_check?.detail) why.push(c.transcription_runtime_check.detail);
+  if (c.apply_check?.identity_stale) {
+    caution = true;
+    why.push('This match was found for an ASIN the book no longer carries.');
+  }
+
+  const steps = c.score_breakdown?.steps ?? [];
+  if (steps.length > 0) {
+    const parts = steps
+      .filter((s) => s.op !== 'base')
+      .slice(0, 4)
+      .map((s) => `${s.label} (${s.op === 'multiply' ? `x${s.operand.toFixed(2)}` : s.op === 'add' ? `${s.operand >= 0 ? '+' : ''}${Math.round(s.operand)}` : 'replaced'})`);
+    why.push(`Score ${Math.round(c.score)}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
+  }
+
+  const rows = compareRows(r);
+  const filled = rows.filter((x) => x.changed && !x.current).map((x) => x.label.toLowerCase());
+  const replaced = rows.filter((x) => x.changed && x.current && x.label !== 'Length').map((x) => x.label.toLowerCase());
+  const changes: string[] = [];
+  if (filled.length) changes.push(`fills ${filled.join(', ')}`);
+  if (replaced.length) changes.push(`replaces ${replaced.join(', ')}`);
+  const what = changes.length ? `Applying ${changes.join(' and ')}.` : 'Applying changes none of the fields shown here.';
+  const agrees = runtimeOk && (sameId || (titleOk && authorOk));
+  const action = caution
+    ? `${what} Check the warnings above first; use "Other matches" if this is the wrong book.`
+    : agrees
+      ? `${what} ${sameId ? 'The ASIN' : 'Title and author'} and the runtime agree, so this is the same book; Undo is available after.`
+      : `${what} Not every check could confirm it (see above), so compare the fields before applying.`;
+  return { why, action, caution };
+}
