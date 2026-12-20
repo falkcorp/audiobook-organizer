@@ -21,6 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
+import { coverFullSizeUrl } from '../utils/coverUrl';
 
 export function LoadFrame(props: {
   loading: boolean;
@@ -90,8 +91,9 @@ export function ConfirmDialog(props: {
 }
 
 // A cover thumbnail that opens the image full screen on tap. The viewer fills
-// the screen on a black backdrop with the whole image contained (no crop), and
-// a tap anywhere, Escape, or the back gesture's close closes it.
+// the screen on a black backdrop with the whole image contained (no crop), at
+// the provider's largest size where the URL encodes one, and a tap anywhere or
+// Escape closes it.
 export function CoverThumb(props: { src: string; label: string; sx?: SxProps<Theme> }) {
   const { src, label, sx } = props;
   const [open, setOpen] = useState(false);
@@ -136,7 +138,7 @@ export function CoverThumb(props: { src: string; label: string; sx?: SxProps<The
         >
           <Box
             component="img"
-            src={src}
+            src={coverFullSizeUrl(src)}
             alt={label}
             sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
           />
