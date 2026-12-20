@@ -312,6 +312,8 @@ type rig struct {
 	logs  strings.Builder
 	mig   *sidecutover.Migration
 	cfg   sidecutover.Config
+	// extend, when set, is the boot's start-timeout extension.
+	extend func(step string)
 }
 
 func newRig() *rig {
@@ -338,7 +340,8 @@ func (r *rig) migration(t testing.TB) datamigrate.DataMigration {
 func (r *rig) boot(ctx context.Context, t testing.TB, fsys vfs.FS, observe func(ctx context.Context, db *storage.DB) error) error {
 	dm := r.migration(t)
 	cfg := kernel.DataMigrationsConfig{ChunkItems: r.chunk, Build: rigBuildNew, Logger: slog.New(slog.DiscardHandler),
-		Quarantine: storage.QuarantineWriter(nil), Preflight: kernel.CutoverPreflight(slog.New(slog.DiscardHandler))}
+		Quarantine: storage.QuarantineWriter(nil), Preflight: kernel.CutoverPreflight(slog.New(slog.DiscardHandler)),
+		ExtendStart: r.extend}
 	dms, err := kernel.NewDataMigrations(cfg, owners(true), dm)
 	if err != nil {
 		return err
@@ -504,6 +507,37 @@ func TestSideRecordsStep_Answers(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, got)
+}
+
+// TestSideRecordsStep_FinishKeepsStartAlive: Finish asks for start time once
+// per committed page of v1 results and again while it rebuilds the subject
+// index. The 18j prod-copy rehearsal (2026-12-20) measured Finish at ~17 min
+// on 2.5 M checkpoints with one extension at its start, so prod's systemd
+// would have killed the boot part way through.
+func TestSideRecordsStep_FinishKeepsStartAlive(t *testing.T) {
+	fs := seed(t)
+	r := newRig()
+	r.cfg.FinishBatchItems = 1
+	var mu sync.Mutex
+	finish := 0
+	r.extend = func(step string) {
+		if strings.HasSuffix(step, " finish") {
+			mu.Lock()
+			finish++
+			mu.Unlock()
+		}
+	}
+	if err := r.boot(t.Context(), t, fs, nil); err != nil {
+		t.Fatal(err)
+	}
+	pages := int(r.mig.V1Converted.Load() + r.mig.V1Invalid.Load() + r.mig.V1Oversize.Load() + r.mig.V1Kept.Load())
+	if pages < 2 {
+		t.Fatalf("only %d v1 checkpoints seeded: the test proves too little", pages)
+	}
+	// One at Finish's start, one per page, at least one from the rebuild.
+	if want := 1 + pages + 1; finish < want {
+		t.Errorf("finish extensions = %d, want at least %d (1 + %d pages + rebuild)", finish, want, pages)
+	}
 }
 
 // TestSideRecordsStep_CrashMatrix: a kill before every importer write (every

@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/falkcorp/mediacore/internal/taskstore"
+	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/keys"
 )
@@ -154,11 +155,19 @@ func (r *nativeRuns) RebuildSubjectIndex(ctx context.Context) error {
 			return nil
 		})
 		pending = pending[:0]
+		startprogress.Report(ctx)
 		return err
 	}
+	scanned := 0
 	for kv, err := range r.st.Scan(ctx, taskstore.RowFamilyPrefix(), nil, 0) {
 		if err != nil {
 			return err
+		}
+		// A boot runs this inside a data step's Finish: report per chunk of
+		// keys read too, so a long stretch of rows that file nothing (rows of
+		// unreadable runs, rows without subjects) still keeps the start alive.
+		if scanned++; scanned%rebuildChunkRows == 0 {
+			startprogress.Report(ctx)
 		}
 		id, keyRowID, err := taskstore.ParseRowKey(kv.Key)
 		if err != nil {
