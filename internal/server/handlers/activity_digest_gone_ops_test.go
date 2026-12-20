@@ -65,6 +65,7 @@ func TestActivity_DigestOperationWithNoRecordIsReadOnce(t *testing.T) {
 		c.Next()
 	})
 	r.GET("/activity", h.ListActivity)
+	r.GET("/activity/operation/:id", h.ListOperationActivity)
 
 	for i := 0; i < 3; i++ {
 		w := userDataDo(r, http.MethodGet, "/activity", adminUsers, "")
@@ -73,4 +74,10 @@ func TestActivity_DigestOperationWithNoRecordIsReadOnce(t *testing.T) {
 	}
 	assert.Equal(t, 1, rows.count(gone), "a digest's pruned operation is read once across requests")
 	assert.Equal(t, 3, rows.count("op-not-yet-written"), "a live row's unknown operation is read on every request")
+
+	// The remembered absence answers digest lookups only: a per-operation route
+	// still reads the stores before it decides who may see the operation.
+	w := userDataDo(r, http.MethodGet, "/activity/operation/"+gone, adminUsers, "")
+	require.NotEqual(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Equal(t, 2, rows.count(gone), "a per-operation lookup does not trust a digest's remembered absence")
 }

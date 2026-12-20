@@ -306,7 +306,10 @@ func (h *ActivityHandler) visibility(c *gin.Context) *opVisibility {
 // (opFactGone). Without it a digest page read all three stores again for every
 // pruned operation of every day on every load (the "Could not load daily
 // digests" 15s timeout, 2026-12-20). A live row's id is not settled: its record
-// may not be written yet.
+// may not be written yet. The remembered absence answers settled lookups only;
+// every other ask (a live row, an op-log line, a per-operation route's
+// require/denied) reads the stores, so a gate never rests on what a digest
+// page concluded.
 func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -319,7 +322,7 @@ func (v *opVisibility) verdict(id string, settled bool) (opVerdict, error) {
 		r := opVerdict{known: true, ok: true}
 		v.seen[id] = r
 		return r, nil
-	case cached && fact.kind == opFactGone:
+	case cached && fact.kind == opFactGone && settled:
 		r := opVerdict{}
 		v.seen[id] = r
 		return r, nil
