@@ -138,3 +138,22 @@ func TestBrowseSearch_CatalogOnlyAndEmpty(t *testing.T) {
 	_, err = svc.BrowseSearch(context.Background(), id, BrowseQuery{}, src)
 	assert.ErrorIs(t, err, ErrBrowseEmpty)
 }
+
+func TestBrowseSearchSeriesBeforeDedup(t *testing.T) {
+	svc, id, _ := browseFixture(t)
+	src := BrowseSources{
+		MatchSeries: func(series string) bool { return series == "Shadow Slave" },
+		Catalog: func(author, title string) ([]metadata.BookMetadata, error) {
+			assert.Empty(t, title)
+			c := phelpsBook("B0PHELPS01", "Demon of Change")
+			missing := c
+			c.Series = "Shadow Slave"
+			c.SeriesPosition = "2"
+			return []metadata.BookMetadata{missing, c}, nil
+		},
+	}
+	resp, err := svc.BrowseSearch(context.Background(), id, BrowseQuery{Title: "Shadow Slave", Author: "Joseph Phelps", CatalogOnly: true}, src)
+	require.NoError(t, err)
+	require.Len(t, resp.Results, 1)
+	assert.Equal(t, "2", resp.Results[0].SeriesPosition)
+}

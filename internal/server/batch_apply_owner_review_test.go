@@ -520,3 +520,70 @@ func TestReviewApproved_ApplyOptionsNilGate(t *testing.T) {
 		_ = p.applyOptions()
 	}
 }
+
+func TestSeriesPickWithoutCachedCandidate(t *testing.T) {
+	books, cand := ownerReviewFixture()
+	cand.Series = "Big Cats"
+	pin := metafetch.PinOf(cand)
+	pin.Origin = "series"
+	pin.BookTitle = books["b1"].Title
+	pin.SeriesPick = &cand
+	svc := &fakeApplySvc{}
+	plan := planCachedApplyForRun(svc, books, "b1", nil, &pin, true)
+	if plan.Reason != "" || !plan.applyOptions().OwnerReviewed || plan.applyOptions().FillOnly || plan.Candidate.Title != cand.Title {
+		t.Fatalf("series pick: %+v", plan)
+	}
+	asin := "OTHER"
+	books["b1"].ASIN = &asin
+	cand.ASIN = "PICK"
+	pin.ASIN = cand.ASIN
+	pin.ContentHash = metafetch.CandidateHash(cand)
+	if got := planCachedApplyForRun(svc, books, "b1", nil, &pin, true); got.Reason != applySkipGateBlocked {
+		t.Fatalf("ASIN conflict: %+v", got)
+	}
+	pin.BookTitle = "old"
+	if got := planCachedApplyForRun(svc, books, "b1", nil, &pin, true); got.Reason != applySkipStaleCandidate {
+		t.Fatalf("changed book: %+v", got)
+	}
+}
+
+func TestSeriesPicksBatchOutcomes(t *testing.T) {
+	books := fakeBooks{}
+	params := batchApplyOpParams{Pins: map[string]metafetch.CandidatePin{}}
+	for _, id := range []string{"1", "2", "3", "4", "5", "6", "7", "8"} {
+		fixture, cand := ownerReviewFixture()
+		book := fixture["b1"]
+		book.ID = id
+		book.Title = "Shadow Slave Volume " + id
+		books[id] = book
+		cand.Title = "Volume " + id
+		cand.Series = "Shadow Slave"
+		cand.SeriesPosition = id
+		cand.ISBN13 = ""
+		cand.ASIN = "B00000000" + id
+		pin := metafetch.PinOf(cand)
+		pin.Origin = "series"
+		pin.BookTitle = book.Title
+		pin.SeriesPick = &cand
+		params.BookIDs = append(params.BookIDs, id)
+		params.Pins[id] = pin
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var queued batchApplyOpParams
+	if err := json.Unmarshal(raw, &queued); err != nil {
+		t.Fatal(err)
+	}
+	svc := &fakeApplySvc{}
+	for _, id := range queued.BookIDs {
+		out := applyCachedCandidateForBookTimed(context.Background(), svc, books, id, false, nil, metafetch.NewApplyPhaseTimings(), nil, queued.pinOf(id), "")
+		if !out.Applied || !out.OwnerReviewed {
+			t.Fatalf("volume %s: %+v", id, out)
+		}
+	}
+	if !reflect.DeepEqual(svc.appliedIDs, params.BookIDs) {
+		t.Fatalf("applied %v", svc.appliedIDs)
+	}
+}

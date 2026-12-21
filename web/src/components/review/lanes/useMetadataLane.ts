@@ -840,6 +840,7 @@ function summaryFromFacets(f: api.ReviewFacets): MetadataLaneSummary {
 }
 
 export interface MetadataLane {
+  followApplyOps: (opIds: string[], ids: string[]) => void;
   loading: boolean;
   /**
    * Every row on the page is a book this session just applied and the apply
@@ -3509,6 +3510,7 @@ export function useMetadataLane(
 
   return {
     loading,
+    followApplyOps,
     waitingOnApply,
     error,
     results: pageRows,

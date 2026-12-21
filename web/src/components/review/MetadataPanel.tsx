@@ -41,6 +41,7 @@ import {
 } from './spine/candidateLoader';
 import { QueueRail } from './QueueRail';
 import { CompareSpine, type SpineViewMode } from './spine/CompareSpine';
+import { SeriesSearchDialog } from './SeriesSearchDialog';
 import { ActionBar } from './ActionBar';
 import { SelectionBar } from './SelectionBar';
 import { LANES } from './lanes';
@@ -77,6 +78,7 @@ export function MetadataPanel({
   onRefetchStale,
   toast,
 }: MetadataPanelProps) {
+  const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   // The rail carries CandidateBookInfo, which is not the full Book the search
   // dialog edits, so opening the dialog needs a fetch. Held as the book itself
   // rather than an id so the dialog never renders against a half-loaded row.
@@ -392,7 +394,28 @@ export function MetadataPanel({
         </Box>
       </Box>
 
+      {seriesIds && (
+        <SeriesSearchDialog
+          ids={seriesIds}
+          onClose={() => setSeriesIds(null)}
+          held={
+            !!metadata.selectionHoldReason ||
+            seriesIds.length !== metadata.selectedIds.size ||
+            seriesIds.some((id) => !metadata.selectedIds.has(id))
+          }
+          onQueued={(opId, ids) => {
+            metadata.followApplyOps([opId], ids);
+            toast(
+              `Metadata apply queued for ${ids.length} books. Watch the bell for progress.`,
+              'success'
+            );
+            metadata.clearSelection();
+            setSeriesIds(null);
+          }}
+        />
+      )}
       <ActionBar
+        onSeriesSearch={setSeriesIds}
         selectedIds={metadata.selectedIds}
         applicableSelectedIds={metadata.applicableSelectedIds}
         searching={metadata.searching}

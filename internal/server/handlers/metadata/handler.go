@@ -480,6 +480,7 @@ func (h *Handler) searchAudiobookMetadataImpl(c *gin.Context) {
 		// first, and no answer is dropped for a low score. The Candidates
 		// view's "Search again" sends it. CatalogOnly (with Browse) answers
 		// from the local catalog alone, without a provider request.
+		SeriesOnly  bool `json:"series_only"`
 		Browse      bool `json:"browse"`
 		CatalogOnly bool `json:"catalog_only"`
 	}
@@ -488,7 +489,7 @@ func (h *Handler) searchAudiobookMetadataImpl(c *gin.Context) {
 		return
 	}
 	if body.Browse {
-		h.browseSearch(c, id, body.Query, body.Author, body.CatalogOnly, c.Query("refresh") == "true")
+		h.browseSearch(c, id, body.Query, body.Author, body.CatalogOnly, body.SeriesOnly, c.Query("refresh") == "true")
 		return
 	}
 	refresh := c.Query("refresh") == "true"
@@ -620,7 +621,13 @@ func (h *Handler) respondCandidates(c *gin.Context, id string, respH gin.H, entr
 	if h.store != nil {
 		rejected = metabatch.LoadRejectedCandidateKeys(h.store, id)
 	}
-	out["results"] = withApplyChecks(book, entry, rejected, metafetch.SortForDisplay(results))
+	checked := withApplyChecks(book, entry, rejected, metafetch.SortForDisplay(results))
+	if respH["series_only"] == true {
+		for i := range checked {
+			checked[i].CandidateHash = metafetch.CandidateHash(checked[i].MetadataCandidate)
+		}
+	}
+	out["results"] = checked
 	httputil.RespondWithOK(c, out)
 }
 

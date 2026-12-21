@@ -59,7 +59,8 @@ func (c candidateApplyCheck) empty() bool {
 // apply decodes a plain MetadataCandidate and ignores it.
 type dialogCandidate struct {
 	metafetch.MetadataCandidate
-	ApplyCheck *candidateApplyCheck `json:"apply_check,omitempty"`
+	CandidateHash string               `json:"candidate_hash,omitempty"`
+	ApplyCheck    *candidateApplyCheck `json:"apply_check,omitempty"`
 }
 
 // checkCandidate runs the dialog's checks on one candidate. entry is the cache

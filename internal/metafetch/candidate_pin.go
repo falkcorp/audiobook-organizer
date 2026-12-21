@@ -78,15 +78,19 @@ func NormalizeBulkApplyMode(mode string) (normalized string, ok bool) {
 // the owner reviewed; the same provider record (same source and identifiers)
 // with refreshed fields is (Matches).
 type CandidatePin struct {
-	Origin      string `json:"origin,omitempty"`
-	ContentHash string `json:"content_hash,omitempty"`
-	Source      string `json:"source"`
-	Title       string `json:"title"`
-	Author      string `json:"author,omitempty"`
-	ASIN        string `json:"asin,omitempty"`
-	ISBN        string `json:"isbn,omitempty"`
-	ISBN10      string `json:"isbn10,omitempty"`
-	ISBN13      string `json:"isbn13,omitempty"`
+	// Series picks come from browse, which never populates the persistent
+	// cache. Carry the exact pick through queueing and checkpoint/resume.
+	SeriesPick  *MetadataCandidate `json:"series_pick,omitempty"`
+	BookTitle   string             `json:"book_title,omitempty"`
+	Origin      string             `json:"origin,omitempty"`
+	ContentHash string             `json:"content_hash,omitempty"`
+	Source      string             `json:"source"`
+	Title       string             `json:"title"`
+	Author      string             `json:"author,omitempty"`
+	ASIN        string             `json:"asin,omitempty"`
+	ISBN        string             `json:"isbn,omitempty"`
+	ISBN10      string             `json:"isbn10,omitempty"`
+	ISBN13      string             `json:"isbn13,omitempty"`
 }
 
 // CandidateHash is the hex SHA-256 of c's canonical JSON: encoding/json over
