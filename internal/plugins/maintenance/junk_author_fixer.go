@@ -35,6 +35,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // --- Repairs lane: junk authors ---
@@ -2620,6 +2621,20 @@ func junkAuthorRow(d *junkAuthorBookDecision) repairs.Row {
 			d.Source == junkAuthorSrcSeries || d.Source == junkAuthorSrcPath || d.Source == junkAuthorSrcFolder {
 			r.Risk = repairs.RiskReview
 		}
+		// A version-group sibling alone is one inference from one other copy,
+		// and that copy is often filed under junk too: the 2026-12-21 prod
+		// apply found 239 of 509 low-risk rows pointing at the wrong name
+		// ("Jonathan Strange" for Susanna Clarke's book, "Brandon
+		// Sanderson-Warbreaker", Erik Larson for R. A. Salvatore), nearly all
+		// from this source. Low risk needs the provider or the path to agree.
+		if d.Source == junkAuthorSrcVersion && !d.Corroborated {
+			r.Risk = repairs.RiskReview
+		}
+		// A target that is not a person by its own name, or that holds the
+		// book's title or sits inside it, is never low risk.
+		if authorjunk.ClassifyName(d.Target.Name).Junk() || nameOverlapsTitle(d.Target.Name, d.Book.Title) {
+			r.Risk = repairs.RiskReview
+		}
 		// An artist tag very often names the reader; the cleaned name is the
 		// junk text itself. Either alone is review unless the provider or the
 		// path names the same author.
@@ -2654,6 +2669,18 @@ func junkAuthorRow(d *junkAuthorBookDecision) repairs.Row {
 	}
 	r.Fingerprint = fingerprintStrings(parts...)
 	return r
+}
+
+// nameOverlapsTitle reports whether an author name and a book title contain
+// one another once folded ("Jonathan Strange" in "Jonathan Strange & Mr
+// Norrell", "Warbreaker" in "Brandon Sanderson-Warbreaker"). Both sides need
+// at least four letters so a short title ("It") does not match every name.
+func nameOverlapsTitle(name, title string) bool {
+	n, t := util.FoldKey(name), util.FoldKey(title)
+	if len(n) < 4 || len(t) < 4 {
+		return false
+	}
+	return strings.Contains(n, t) || strings.Contains(t, n)
 }
 
 func intPtrString(p *int) string {
