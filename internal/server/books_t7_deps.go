@@ -969,6 +969,11 @@ func (w *booksT7Writer) InvalidateSeriesCache() {
 	w.seriesNormalize().InvalidateSeriesCache()
 }
 
+// PlanSeriesNormalize only reads, so it does not go through the write gate.
+func (w *booksT7Writer) PlanSeriesNormalize() ([]seriesNormalizeAction, error) {
+	return w.seriesNormalize().PlanSeriesNormalize()
+}
+
 func (w *booksT7Writer) NormalizeSeries(ctx context.Context, opID string, priorPositions map[string]int, planned func([]string, map[string]int)) ([]string, error) {
 	return writer.Value(ctx, w.gate, "NormalizeSeries", w.subject(), func() ([]string, error) {
 		return w.seriesNormalize().NormalizeSeries(ctx, opID, priorPositions, planned)

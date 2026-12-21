@@ -583,6 +583,14 @@ func (f *fakeNormalize) GetBookByID(id string) (*database.Book, error) {
 	}
 	return b, nil
 }
+func (f *fakeNormalize) PlanSeriesNormalize() ([]seriesNormalizeAction, error) {
+	f.add("Plan")
+	return []seriesNormalizeAction{
+		{SeriesID: 1, OldName: "Discworld 05", NewName: "Discworld", NewPosition: "5", Action: "rename", BookCount: 2},
+		{SeriesID: 2, OldName: "Apollo 8", NewName: "Apollo 8", Action: "flag", FlagReason: flagUncorroboratedBareNumber},
+	}, nil
+}
+
 func (f *fakeNormalize) NormalizeSeries(_ context.Context, _ string, _ map[string]int, planned func([]string, map[string]int)) ([]string, error) {
 	f.add("Normalize")
 	return f.affected, f.normErr
@@ -615,6 +623,22 @@ func TestSeriesNormalizeCore(t *testing.T) {
 	run := func(f *fakeNormalize) error {
 		return seriesNormalizeCore(context.Background(), seriesNormalizeCheckpoint{}, seriesNormalizeEnv{t7Env: dedupTestEnv(true, "op-n", nil), Store: f, Writer: f})
 	}
+
+	t.Run("a dry run plans and writes nothing", func(t *testing.T) {
+		f := newFake()
+		err := seriesNormalizeCore(context.Background(), seriesNormalizeCheckpoint{}, seriesNormalizeEnv{t7Env: dedupTestEnv(false, "op-n", nil), Store: f, Writer: f})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range f.calls {
+			if c != "Plan" {
+				t.Fatalf("dry run called %q; only the plan may run", c)
+			}
+		}
+		if len(f.writeBack) != 0 {
+			t.Fatalf("dry run wrote back tags for %v", f.writeBack)
+		}
+	})
 
 	t.Run("unresolved and conflicting books are refusals, the rest are failures", func(t *testing.T) {
 		f := newFake()

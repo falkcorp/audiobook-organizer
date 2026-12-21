@@ -494,11 +494,45 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 		name     string
 		authorID int
 	}
-	canonical := make(map[groupKey]int)
-	var actions []seriesNormalizeAction
+	keyOf := func(name string, authorID *int) groupKey {
+		aid := 0
+		if authorID != nil {
+			aid = *authorID
+		}
+		return groupKey{name: strings.ToLower(strings.TrimSpace(name)), authorID: aid}
+	}
 
-	for _, s := range allSeries {
+	// Pass 1: clean every name once, and index the series that are already
+	// clean. A cleaned name that matches an existing clean series of the same
+	// author MERGES into it. It used to be renamed instead, because canonical
+	// only held names this pass itself rewrote: the 2026-12-21 prod dry run
+	// would have made 238 duplicate series ("Wheel of Time 07" beside the
+	// existing "Wheel of Time").
+	cleanups := make([]metadata.SeriesCleanup, len(allSeries))
+	canonical := make(map[groupKey]int)
+	stripped := make(map[groupKey]int) // how many contaminated series share each base
+	for i, s := range allSeries {
 		c := metadata.StripSeriesContamination(s.Name, "")
+		cleanups[i] = c
+		switch {
+		case c.Flag:
+		case c.Name == s.Name && c.Position == "":
+			k := keyOf(s.Name, s.AuthorID)
+			if _, ok := canonical[k]; !ok {
+				canonical[k] = s.ID
+			}
+		default:
+			stripped[keyOf(c.Name, s.AuthorID)]++
+		}
+	}
+	clean := make(map[groupKey]bool, len(canonical))
+	for k := range canonical {
+		clean[k] = true
+	}
+
+	var actions []seriesNormalizeAction
+	for i, s := range allSeries {
+		c := cleanups[i]
 		cleaned, pos := c.Name, c.Position
 
 		if c.Flag {
@@ -521,12 +555,31 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 			continue
 		}
 
-		aid := 0
-		if s.AuthorID != nil {
-			aid = *s.AuthorID
-		}
-		key := groupKey{name: strings.ToLower(cleaned), authorID: aid}
+		key := keyOf(cleaned, s.AuthorID)
 		books, _ := store.GetBooksBySeriesIDCore(s.ID)
+
+		// This is a BULK pass that renames, merges and moves files across the
+		// library, so a lone unpadded bare number needs the library to vouch for
+		// it, the same corroboration maintenance.SeriesDenumber requires (see the
+		// two-policy note in internal/metadata/series_position.go): an existing
+		// clean series of that name and author, or another series of the author
+		// sharing the base. "From a Buick 8", "Apollo 8", "Simulacron-3",
+		// "Fahrenheit 451" and "SAO 3" have neither and are flagged for the
+		// owner instead. A single-book write still strips them, by his ruling.
+		if c.Rule == metadata.RuleTrailingBare && !c.Padded && !clean[key] && stripped[key] < 2 {
+			actions = append(actions, seriesNormalizeAction{
+				SeriesID:          s.ID,
+				OldName:           s.Name,
+				NewName:           s.Name,
+				Action:            "flag",
+				BookCount:         len(books),
+				Rule:              c.Rule,
+				FlagReason:        flagUncorroboratedBareNumber,
+				CandidateName:     cleaned,
+				CandidatePosition: pos,
+			})
+			continue
+		}
 
 		if existingID, ok := canonical[key]; ok {
 			actions = append(actions, seriesNormalizeAction{
@@ -554,6 +607,11 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 	}
 	return actions, nil
 }
+
+// flagUncorroboratedBareNumber is the flag reason of a series whose only
+// evidence of a position is one unpadded bare trailing number
+// (computeSeriesNormalizeActions).
+const flagUncorroboratedBareNumber = "uncorroborated-bare-number"
 
 // mergeSeriesGroupHelper moves all books from each series in mergeIDs to keepID,
 // then deletes the now-empty series. Named with "Helper" suffix to avoid

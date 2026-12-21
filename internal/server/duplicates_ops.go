@@ -212,6 +212,10 @@ func (h headDedupOps) NormalizeSeries(ctx context.Context, opID string, priorPos
 	return executeSeriesNormalizeCore(ctx, h.s.storeForWiring(), opID, priorPositions, planned)
 }
 
+func (h headDedupOps) PlanSeriesNormalize() ([]seriesNormalizeAction, error) {
+	return computeSeriesNormalizeActions(h.s.storeForWiring())
+}
+
 func (h headDedupOps) GetBookByID(id string) (*database.Book, error) {
 	return h.s.storeForWiring().GetBookByID(id)
 }
@@ -1881,7 +1885,7 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 			}
 			h := s.headSeriesNormalize()
 			return seriesNormalizeCore(ctx, ck, seriesNormalizeEnv{
-				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, true), reporter),
+				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, !p.DryRun), reporter),
 				Store:  h,
 				Writer: h,
 			})
@@ -1900,6 +1904,9 @@ type seriesNormalizeStore interface {
 // series list cache, the in-place organize of each affected book, the tag
 // write-back of the set, and the activity rows.
 type seriesNormalizeWriter interface {
+	// PlanSeriesNormalize is the plan NormalizeSeries would carry out, read
+	// only: a dry run reports it and writes nothing.
+	PlanSeriesNormalize() ([]seriesNormalizeAction, error)
 	// NormalizeSeries renames and merges contaminated series, journaling the
 	// renames under opID, and returns the ids of the books it changed. It calls
 	// planned with the worklist and the positions it is about to strip before
@@ -1973,6 +1980,65 @@ func appendNewIDs(dst, add []string) []string {
 	return dst
 }
 
+// seriesNormalizeDryRunResult is the result document of a dry run: the counts
+// and every planned action, so the plan can be read back from the run.
+type seriesNormalizeDryRunResult struct {
+	DryRun        bool                    `json:"dry_run"`
+	Renames       int                     `json:"renames"`
+	Merges        int                     `json:"merges"`
+	Flags         int                     `json:"flags"`
+	BooksAffected int                     `json:"books_affected"`
+	Actions       []seriesNormalizeAction `json:"actions"`
+}
+
+// seriesNormalizeDryRun reports the plan of dedup.series-normalize and writes
+// nothing. The op had no dry run at all once its preview route was retired, so
+// the only way to see what it would do was to let it rename series and move
+// files; the 2026-12-21 owner review needed a plan to check first.
+func seriesNormalizeDryRun(ctx context.Context, env seriesNormalizeEnv) error {
+	progress := env.reporter()
+	actions, err := env.Writer.PlanSeriesNormalize()
+	if err != nil {
+		return fmt.Errorf("series normalize dry run: %w", err)
+	}
+	res := seriesNormalizeDryRunResult{DryRun: true, Actions: actions}
+	for _, a := range actions {
+		switch a.Action {
+		case "rename":
+			res.Renames++
+			res.BooksAffected += a.BookCount
+		case "merge_into":
+			res.Merges++
+			res.BooksAffected += a.BookCount
+		case "flag":
+			res.Flags++
+		}
+		line := fmt.Sprintf("%s: %q -> %q", a.Action, a.OldName, a.NewName)
+		if a.NewPosition != "" {
+			line += " #" + a.NewPosition
+		}
+		if a.MergeTargetID != nil {
+			line += fmt.Sprintf(" (into series %d)", *a.MergeTargetID)
+		}
+		if a.Action == "flag" {
+			line += fmt.Sprintf(" [%s; would be %q #%s]", a.FlagReason, a.CandidateName, a.CandidatePosition)
+		}
+		line += fmt.Sprintf(" books=%d rule=%s", a.BookCount, a.Rule)
+		_ = progress.Log("info", line, nil)
+	}
+	summary := fmt.Sprintf("Dry run: %d renames, %d merges, %d flagged, %d books would change. Nothing was written.",
+		res.Renames, res.Merges, res.Flags, res.BooksAffected)
+	_ = progress.Log("info", summary, nil)
+	logger.InfoCtx(ctx, "series normalization dry run", "renames", res.Renames, "merges", res.Merges,
+		"flags", res.Flags, "books", res.BooksAffected)
+	if env.SetResult != nil {
+		if err := env.SetResult(res); err != nil {
+			logger.WarnCtx(ctx, "series normalization dry run: result not saved", "err", err)
+		}
+	}
+	return nil
+}
+
 // seriesNormalizeCore is the body of dedup.series-normalize, shared by HEAD's
 // shell and the native kind. ck is the checkpoint of an interrupted attempt
 // (zero for a fresh run).
@@ -1984,6 +2050,10 @@ func seriesNormalizeCore(ctx context.Context, ck seriesNormalizeCheckpoint, env 
 	ctx = logging.WithAttrs(ctx, slog.Any("", op))
 
 	progress := env.reporter()
+
+	if !env.Live {
+		return seriesNormalizeDryRun(ctx, env)
+	}
 
 	logger.InfoCtx(ctx, "series normalization starting", "resumed_books", len(ck.BookIDs), "resumed_organized", ck.Organized)
 	_ = progress.Log("info", "Starting series name normalization...", nil)
