@@ -25,6 +25,8 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import * as api from '../services/api';
 import { pagePaths, bookPath } from '../lib/pagePaths';
+import { BookRowMenu } from '../components/common/BookRowMenu';
+import { useBookListMenu } from '../components/common/contextMenu/useBookListMenu';
 
 /**
  * AuthorDetail is the drill-down for a single author, reachable from the
@@ -53,6 +55,7 @@ export default function AuthorDetail() {
 
   const [author, setAuthor] = useState<api.AuthorWithCount | null>(null);
   const [books, setBooks] = useState<api.Book[]>([]);
+  const bookMenu = useBookListMenu();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [booksError, setBooksError] = useState<string | null>(null);
@@ -78,9 +81,7 @@ export default function AuthorDetail() {
       setAuthor(authorResult.value);
     } else {
       setError(
-        authorResult.reason instanceof Error
-          ? authorResult.reason.message
-          : 'Failed to load author'
+        authorResult.reason instanceof Error ? authorResult.reason.message : 'Failed to load author'
       );
     }
     if (booksResult.status === 'fulfilled') {
@@ -136,7 +137,11 @@ export default function AuthorDetail() {
       )}
 
       <Stack direction="row" spacing={2} sx={{ mb: 3, alignItems: 'center' }}>
-        <Button startIcon={<ArrowBackIcon />} onClick={() => navigate(pagePaths.authors)} size="small">
+        <Button
+          startIcon={<ArrowBackIcon />}
+          onClick={() => navigate(pagePaths.authors)}
+          size="small"
+        >
           Back
         </Button>
         <Typography variant="h5" sx={{ flexGrow: 1 }}>
@@ -193,6 +198,7 @@ export default function AuthorDetail() {
                 <TableCell>Title</TableCell>
                 <TableCell>Series</TableCell>
                 <TableCell>Narrator</TableCell>
+                <TableCell width={50} />
               </TableRow>
             </TableHead>
             <TableBody>
@@ -202,6 +208,11 @@ export default function AuthorDetail() {
                   hover
                   sx={{ cursor: 'pointer' }}
                   onClick={() => navigate(bookPath(book.id))}
+                  {...bookMenu.rowProps({
+                    id: book.id,
+                    title: book.title,
+                    filePath: book.file_path || undefined,
+                  })}
                 >
                   <TableCell>{book.title || '—'}</TableCell>
                   <TableCell>
@@ -210,10 +221,18 @@ export default function AuthorDetail() {
                       : '—'}
                   </TableCell>
                   <TableCell>{book.narrator || '—'}</TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <BookRowMenu
+                      bookId={book.id}
+                      title={book.title}
+                      filePath={book.file_path || undefined}
+                    />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          {bookMenu.menu}
         </TableContainer>
       )}
     </Box>

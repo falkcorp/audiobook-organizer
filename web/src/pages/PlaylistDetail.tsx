@@ -33,6 +33,11 @@ import {
 } from '../services/playlistApi';
 import { type Book, getBook } from '../services/api';
 import { pagePaths, playlistPath } from '../lib/pagePaths';
+import { BookRowMenu, type BookRowExtraItem } from '../components/common/BookRowMenu';
+import {
+  useBookListMenu,
+  type BookMenuTarget,
+} from '../components/common/contextMenu/useBookListMenu';
 
 export default function PlaylistDetail() {
   const { id } = useParams<{ id: string }>();
@@ -112,6 +117,22 @@ export default function PlaylistDetail() {
     },
     [id, load]
   );
+
+  // A static playlist's own verb, offered in both the ⋮ and right-click menus.
+  const isStatic = playlist?.type === 'static';
+  const removeExtra = (b: BookMenuTarget): BookRowExtraItem[] =>
+    isStatic
+      ? [
+          {
+            key: 'remove-from-playlist',
+            label: 'Remove from playlist',
+            icon: <DeleteIcon fontSize="small" />,
+            onClick: () => void handleRemoveBook(b.id),
+            danger: true,
+          },
+        ]
+      : [];
+  const bookMenu = useBookListMenu({ extra: removeExtra });
 
   const handleMaterialize = useCallback(async () => {
     if (!id) return;
@@ -216,17 +237,33 @@ export default function PlaylistDetail() {
         <List dense>
           {bookIds.map((bid) => {
             const book = books.get(bid);
+            const target: BookMenuTarget = {
+              id: bid,
+              title: book?.title || bid,
+              filePath: book?.file_path || undefined,
+            };
             return (
               <ListItem
                 key={bid}
+                {...bookMenu.rowProps(target)}
+                // Room for two buttons (⋮ and Remove), not MUI's default one.
+                sx={playlist.type === 'static' ? { pr: 11 } : undefined}
                 secondaryAction={
-                  playlist.type === 'static' ? (
-                    <Tooltip title="Remove">
-                      <IconButton size="small" onClick={() => handleRemoveBook(bid)}>
-                        <DeleteIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-                  ) : undefined
+                  <>
+                    <BookRowMenu
+                      bookId={bid}
+                      title={target.title}
+                      filePath={target.filePath}
+                      extra={removeExtra(target)}
+                    />
+                    {playlist.type === 'static' && (
+                      <Tooltip title="Remove">
+                        <IconButton size="small" onClick={() => handleRemoveBook(bid)}>
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </>
                 }
               >
                 {playlist.type === 'static' && (
@@ -256,6 +293,7 @@ export default function PlaylistDetail() {
             </ListItem>
           )}
         </List>
+        {bookMenu.menu}
       </Paper>
     </Box>
   );
