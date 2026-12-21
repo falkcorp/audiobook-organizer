@@ -15,7 +15,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
@@ -95,7 +97,13 @@ func TestRestoreOperation(t *testing.T) {
 	s := &Server{store: store, restorePoints: p, restoreRestart: func(string) { restarts++ }, taskClient: func() tasks.Client { return client }, taskRows: func() TaskRows { return rows }, tasksOnCore: func(context.Context, string, json.RawMessage, registry.EnqueueOptions) (string, error) {
 		panic("unexpected start")
 	}}
+	var who *coreauth.Principal
 	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		if who != nil {
+			c.Request = c.Request.WithContext(coreauth.WithPrincipal(c.Request.Context(), who))
+		}
+	})
 	router.GET("/:id/restore-preview", s.restorePreview)
 	router.POST("/:id/restore", s.restoreOperation)
 	call := func(method, path, body string, code int) string {
@@ -121,8 +129,39 @@ func TestRestoreOperation(t *testing.T) {
 	call("POST", "restore", confirm, 410)
 	p.point.Name = "before"
 	store.changes["run"][0].RevertedAt = &now
+	// The proof is minted only for an interactive core:admin: no principal, an
+	// API-key admin and a session non-admin are refused before staging.
+	call("POST", "restore", confirm, 401)
+	who, _ = adoptPrincipal(coreauth.MethodAPIKey, &database.User{ID: "u-bruce", Username: "bruce"}, rbac.CoreAdmin)
+	call("POST", "restore", confirm, 403)
+	who, _ = adoptPrincipal(coreauth.MethodSession, &database.User{ID: "u-bruce", Username: "bruce"})
+	call("POST", "restore", confirm, 403)
+	require.Zero(t, p.staged)
+	// A point another run took is not this run's to restore.
+	who, _ = adoptPrincipal(coreauth.MethodSession, &database.User{ID: "u-bruce", Username: "bruce"}, rbac.CoreAdmin)
+	p.point.RunID = "someone-else"
+	call("POST", "restore", confirm, 410)
+	p.point.RunID = "run"
 	call("POST", "restore", confirm, 202)
 	call("POST", "restore", confirm, 409)
 	require.Equal(t, 1, p.staged)
 	require.Equal(t, 1, restarts)
+}
+
+// A scan-process batch restores the point its chain of parents took, and no
+// other run's.
+func TestRestorePointInChain(t *testing.T) {
+	client := &revertFakeClient{others: map[tasks.RunID]tasks.RunView{
+		"batch-1":  {ID: "batch-1", Kind: scanProcessKind, Parent: "discover"},
+		"discover": {ID: "discover", Kind: scanProcessKind},
+	}}
+	s := &Server{taskClient: func() tasks.Client { return client }}
+	ctx := context.Background()
+	batch2 := tasks.RunView{ID: "batch-2", Kind: scanProcessKind, Parent: "batch-1"}
+	require.True(t, s.pointInChain(ctx, batch2, "discover"))
+	require.True(t, s.pointInChain(ctx, batch2, "batch-2"))
+	require.False(t, s.pointInChain(ctx, batch2, "unrelated"))
+	require.False(t, s.pointInChain(ctx, batch2, ""))
+	write := tasks.RunView{ID: "w", Kind: "books.write", Parent: "discover"}
+	require.False(t, s.pointInChain(ctx, write, "discover"), "only scan-process batches inherit a point")
 }

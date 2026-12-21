@@ -4,11 +4,18 @@
 package server
 
 import (
+	"strings"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	coreauth "github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/httpapi"
+	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
@@ -134,11 +141,70 @@ func (s *Server) restoreTarget(c *gin.Context) (backup.PointPreview, bool) {
 		restoreError(c, err)
 		return zero, false
 	}
-	if p.Status != "pinned" || p.Name != result.Point || !p.TakenAt.Equal(result.Offer.TakenAt) || (p.RunID != id && v.Kind != scanProcessKind) {
+	if p.Status != "pinned" || p.Name != result.Point || !p.TakenAt.Equal(result.Offer.TakenAt) || !s.pointInChain(ctx, v, p.RunID) {
 		c.JSON(410, gin.H{"error": "restore point unavailable"})
 		return zero, false
 	}
 	return p, true
+}
+
+// maxPointChain bounds how far pointInChain walks a scan-process run's
+// parents: each batch enqueues the next, so a long queue is a long chain.
+const maxPointChain = 256
+
+// pointInChain reports that the restore point taken by run pointRun is v's
+// own: v took it, or v is a scan-process batch whose chain of parents leads
+// to the run that took it (scanPoint hands a batch its parent's point, never
+// one named in its parameters). A point another run took, which a crafted or
+// stale result could name, is not v's to restore.
+func (s *Server) pointInChain(ctx context.Context, v tasks.RunView, pointRun string) bool {
+	if pointRun == "" {
+		return false
+	}
+	if string(v.ID) == pointRun {
+		return true
+	}
+	if v.Kind != scanProcessKind {
+		return false
+	}
+	client := s.taskClient()
+	cur := v
+	for range maxPointChain {
+		if cur.Parent == "" {
+			return false
+		}
+		if string(cur.Parent) == pointRun {
+			return true
+		}
+		next, err := client.Get(ctx, cur.Parent)
+		if err != nil {
+			return false
+		}
+		cur = next
+	}
+	return false
+}
+
+// restoreProof judges the request the way core's own restore routes do
+// before they mint backup.RestoreProof (backuphttp's authorise and
+// restoreCtx): core:admin, an interactive credential, and the owner's
+// assurance while an owner is configured (else interactive plus core:admin).
+// The route's gates already demand the same; repeating the judgement here on
+// the request's principal means the proof records what was checked, and a
+// mount that skipped a gate is refused rather than handed an owner proof.
+func restoreProof(ctx context.Context) (context.Context, error) {
+	p, _ := coreauth.PrincipalFrom(ctx)
+	d := httpapi.Authorize(httpapi.AuthzRequest{
+		Perm: rbac.Need(rbac.CoreAdmin), Guards: httpapi.Guards{Interactive: true, Owner: true}, Principal: p,
+	}, httpapi.AuthzOptions{OwnerRequired: strings.TrimSpace(config.Snapshot().OwnerEmail) != ""})
+	if d.Refusal != nil {
+		return nil, d.Refusal
+	}
+	if p.User == nil {
+		return nil, httpapi.UserRequired(p)
+	}
+	admin := p.Perms != nil && p.Perms.Has(rbac.CoreAdmin) && p.Perms.Satisfies(rbac.Need(rbac.CoreAdmin))
+	return backup.WithRestoreProof(ctx, backup.RestoreProof{Owner: true, Admin: admin}), nil
 }
 
 func restoreError(c *gin.Context, err error) {
@@ -300,7 +366,11 @@ func (s *Server) restoreOperation(c *gin.Context) {
 			return
 		}
 	}
-	ctx = backup.WithRestoreProof(ctx, backup.RestoreProof{Owner: true, Admin: true})
+	ctx, err = restoreProof(ctx)
+	if err != nil {
+		httpapi.WriteError(c.Writer, c.Request, err, nil)
+		return
+	}
 	if _, err := s.restorePoints.StageRestoreFromPoint(ctx, p.Name, backup.RestoreOptions{}); err != nil {
 		restoreError(c, err)
 		return
