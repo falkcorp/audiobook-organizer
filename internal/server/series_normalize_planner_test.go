@@ -347,3 +347,35 @@ func TestComputeSeriesNormalizeActions_RenameBesideOtherAuthorsSeriesIsFlagged(t
 		t.Fatalf("Honor Harrington 07: %+v", got)
 	}
 }
+
+// A row that is several books filed as one is never renamed or merged: the
+// 2026-12-21 live run moved a 1,626-file "Safehold 04" row titled "David
+// Weber" into Safehold/ and tagged its files Safehold #4.
+func TestComputeSeriesNormalizeActions_MemberNotOneBookIsFlagged(t *testing.T) {
+	a := 4
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Safehold", AuthorID: &a},
+		{ID: 2, Name: "Safehold 04", AuthorID: &a},
+		{ID: 3, Name: "Safehold 05", AuthorID: &a},
+	}, map[int][]string{1: {"Off Armageddon Reef"}, 2: {"David Weber"}, 3: {"How Firm a Foundation"}}, map[int]string{4: "David Weber"})
+	long := 100 * 3600
+	base := store.GetBooksBySeriesIDCoreFunc
+	store.GetBooksBySeriesIDCoreFunc = func(id int) ([]database.BookCore, error) {
+		out, err := base(id)
+		if id == 3 {
+			for i := range out {
+				out[i].Duration = &long
+			}
+		}
+		return out, err
+	}
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{2, 3} {
+		if got := actionFor(t, actions, id); got == nil || got.FlagReason != flagMemberNotOneBook {
+			t.Fatalf("series %d: %+v; want %s", id, got, flagMemberNotOneBook)
+		}
+	}
+}

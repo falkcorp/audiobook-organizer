@@ -706,6 +706,15 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 			flag(flagFileNameBase)
 			continue
 		}
+		// A member row that is not one book (a folder of several books filed
+		// as one row) must not be renamed, merged, organized or retagged as
+		// volume N: on 2026-12-21 "Safehold 04", a row titled "David Weber"
+		// holding 1,626 files of several Weber novels, was moved into
+		// Safehold/ and had Safehold #4 written into its files.
+		if seriesMemberIsNotOneBook(books[j], authorName(s.AuthorID)) {
+			flag(flagMemberNotOneBook)
+			continue
+		}
 		// "Blood Music 2" holding the book "Blood Music" is part 2 of that
 		// one novel, not book 2 of a series named after it.
 		if seriesBaseIsMemberTitle(cleaned, books[j]) {
@@ -804,6 +813,9 @@ const (
 	// flagBaseIsBookTitle: the cleaned name is the title of a book in the
 	// series, so the number numbers parts of that book.
 	flagBaseIsBookTitle = "base-is-book-title"
+	// flagMemberNotOneBook: a book in the series is several books in one row
+	// (seriesMemberIsNotOneBook).
+	flagMemberNotOneBook = "member-not-one-book"
 	// flagBracketedReview: a bracketed number, left to the owner in bulk.
 	flagBracketedReview = "bracketed-review"
 	// flagDuplicateRenameTarget: several series (of different authors) would
@@ -841,6 +853,27 @@ func seriesBaseIsMemberTitle(base string, books []database.BookCore) bool {
 	}
 	for _, b := range books {
 		if foldTitle(b.Title) == fb {
+			return true
+		}
+	}
+	return false
+}
+
+// seriesMemberMaxSec is the longest runtime one book is taken to have. The
+// longest single audiobooks run a little over 60 hours; a row past this is a
+// collection or a folder of several books.
+const seriesMemberMaxSec = 72 * 3600
+
+// seriesMemberIsNotOneBook reports a member row that is not one book: one
+// longer than seriesMemberMaxSec, or one whose title is its author's name (a
+// folder named after the author, filed as a book).
+func seriesMemberIsNotOneBook(books []database.BookCore, author string) bool {
+	fa := foldTitle(author)
+	for _, b := range books {
+		if b.Duration != nil && *b.Duration > seriesMemberMaxSec {
+			return true
+		}
+		if fa != "" && foldTitle(b.Title) == fa {
 			return true
 		}
 	}

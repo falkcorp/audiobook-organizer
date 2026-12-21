@@ -152,13 +152,21 @@ const maxFileWritersPerBook = 4
 //
 // Workers pull indices from a shared counter, so each file is written by
 // exactly one writer, once.
-func (mfs *Service) runFileWrites(n int, fn func(i int)) {
+//
+// Once ctx is done no further file is started. A canceled bulk run used to
+// keep writing every remaining file of the book it was on: on 2026-12-21 a
+// canceled dedup.series-normalize kept tagging a 1,626-file folder for half
+// an hour, until the service was restarted.
+func (mfs *Service) runFileWrites(ctx context.Context, n int, fn func(i int)) {
 	if n <= 0 {
 		return
 	}
 	var next atomic.Int64
 	work := func() {
 		for {
+			if ctx.Err() != nil {
+				return
+			}
 			i := int(next.Add(1) - 1)
 			if i >= n {
 				return
