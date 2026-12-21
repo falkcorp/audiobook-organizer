@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
@@ -146,4 +147,62 @@ func TestUpdateBookFileScanCacheUnchangedIsANoOp(t *testing.T) {
 	cache, err = f.store.GetScanCacheMap()
 	require.NoError(t, err)
 	require.Equal(t, fi.Size()+1, cache[p].Size, "a different size is written")
+}
+
+// A book of short chapters, each under MinBookSizeBytes but not together, is
+// a real book: it was taken for a suspicious single file (its first segment),
+// stamped as that one file, and its other segments were never stamped, so
+// every scan queued the folder again (prod 2026-12-21, a 19-chapter book).
+func TestScanJudgesASegmentBookBySizeOfAllSegments(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	old := time.Now().Add(-48 * time.Hour)
+	var paths []string
+	for _, name := range []string{"01 Chapter One.mp3", "02 Chapter Two.mp3", "03 Chapter Three.mp3"} {
+		paths = append(paths, f.write(t, name, "A Novel", "Press", old))
+	}
+	var total int64
+	for _, p := range paths {
+		fi, err := os.Stat(p)
+		require.NoError(t, err)
+		total += fi.Size()
+	}
+	config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes = total - 1 })
+	require.Zero(t, f.scan(t))
+	all, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	b, err := f.store.GetBookByID(all[0].ID)
+	require.NoError(t, err)
+	require.NotEqual(t, "suspicious", derefString(b.LibraryState), "the chapters together are over the threshold")
+
+	cache, err := f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	for _, p := range paths {
+		e, ok := cache[p]
+		require.True(t, ok, "%s has no scan-cache entry", p)
+		require.Equal(t, old.Unix(), e.Mtime)
+	}
+}
+
+// A segment-list book that is small as a whole is still suspicious, and every
+// segment that has a row is stamped, not just the first.
+func TestSuspiciousSegmentBookStampsEverySegment(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	old := time.Now().Add(-48 * time.Hour)
+	var paths []string
+	for _, name := range []string{"01 Chapter One.mp3", "02 Chapter Two.mp3", "03 Chapter Three.mp3"} {
+		paths = append(paths, f.write(t, name, "A Novel", "Press", old))
+	}
+	require.Zero(t, f.scan(t)) // rows for all three
+	for _, p := range paths {
+		_, err := f.store.UpdateBookFileScanCache(p, 1, 1) // stale stamps
+		require.NoError(t, err)
+	}
+	config.SetForTest(func(c *config.Config) { c.MinBookSizeBytes = 1 << 30 })
+	require.Zero(t, f.scan(t))
+	cache, err := f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	for _, p := range paths {
+		require.Equal(t, old.Unix(), cache[p].Mtime, "%s was not stamped", p)
+	}
 }

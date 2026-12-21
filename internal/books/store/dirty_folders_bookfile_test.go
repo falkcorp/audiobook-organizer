@@ -52,3 +52,22 @@ func TestGetDirtyBookFolders_BookWithoutRecordedPathUsesItsFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/library/Knightfall"}, dirs)
 }
+
+// A flagged book in the trash does not put its folder on the list: the scan
+// never acts on a trashed book, so the walk would only re-read its files.
+func TestGetDirtyBookFolders_LeavesOutTrashedBooks(t *testing.T) {
+	s := newScanCacheStore(t)
+
+	trashed, err := s.CreateBook(&Book{Title: "Trashed", FilePath: "/library/Trashed/t1.m4b", MarkedForDeletion: new(true)})
+	require.NoError(t, err)
+	require.NoError(t, s.CreateBookFile(&BookFile{BookID: trashed.ID, FilePath: "/library/Trashed/t1.m4b"}))
+	require.NoError(t, s.MarkNeedsRescan(trashed.ID))
+
+	live, err := s.CreateBook(&Book{Title: "Live", FilePath: "/library/Live/l1.m4b"})
+	require.NoError(t, err)
+	require.NoError(t, s.MarkNeedsRescan(live.ID))
+
+	dirs, err := s.GetDirtyBookFolders()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/library/Live"}, dirs)
+}

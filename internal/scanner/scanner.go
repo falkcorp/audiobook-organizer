@@ -1129,6 +1129,22 @@ func writeBackScanCacheForRun(filePath string, fi os.FileInfo, scanLog logger.Lo
 	}
 }
 
+// bookSizeOf is the size the suspicious-file guard judges a scanned book by:
+// its own file for a single-file book, the sum of every segment that stats
+// for a segment-list book. fi is the stat of the book's FilePath.
+func bookSizeOf(book Book, fi os.FileInfo) int64 {
+	if len(book.SegmentFiles) <= 1 {
+		return fi.Size()
+	}
+	var total int64
+	for _, seg := range book.SegmentFiles {
+		if sfi, err := os.Stat(seg); err == nil {
+			total += sfi.Size()
+		}
+	}
+	return total
+}
+
 // fileScanCacheStamper is the per-file scan-cache writer (the store's
 // UpdateBookFileScanCache). It is asserted, not part of scannerStore, so the
 // many scanner test fakes need not grow a method they never exercise.
@@ -1881,9 +1897,16 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		nominatedForAI := false
 		filePath := books[idx].FilePath
 
-		// Suspicious-file guard: single files below MinBookSizeBytes skip heavy processing.
+		// Suspicious-file guard: books below MinBookSizeBytes skip heavy processing.
+		//
+		// A segment-list book is judged by the size of all its segments, not
+		// its first file: FilePath is only segment #1, and a book of short
+		// chapters (each under the threshold) took this path as a "suspicious
+		// single file", was saved and stamped as that one file, and its other
+		// segments were never stamped, so every scan queued the folder again
+		// (prod 2026-12-21, SCAN-STAMP-DELETED).
 		if threshold := config.AppConfig.MinBookSizeBytes; threshold > 0 {
-			if fi, statErr := os.Stat(filePath); statErr == nil && !fi.IsDir() && fi.Size() < threshold {
+			if fi, statErr := os.Stat(filePath); statErr == nil && !fi.IsDir() && bookSizeOf(books[idx], fi) < threshold {
 				extractInfoFromPath(&books[idx])
 				books[idx].LibraryState = "suspicious"
 				if skip, saveErr := saveBook(ctx, &books[idx]); saveErr != nil {
@@ -1898,6 +1921,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				failures.notice("suspicious file size", filePath)
 				scanLog.Debug("suspicious file (%d bytes, threshold %d): %s", fi.Size(), threshold, filePath)
 				writeBackScanCacheForRun(filePath, fi, scanLog, failures)
+				if len(books[idx].SegmentFiles) > 1 {
+					writeBackSegmentScanCache(filePath, books[idx].SegmentFiles, scanLog)
+				}
 				return
 			}
 		}
