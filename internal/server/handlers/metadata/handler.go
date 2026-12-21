@@ -88,6 +88,9 @@ type Handler struct {
 	// requestBookLockWait to the metadata.apply-when-scanned op (202). Nil
 	// makes the request keep waiting. Set by SetQueuedApplyEnqueuer.
 	queuedApply QueuedApplyEnqueuer
+	// queuedLocker locks the books a queued apply writes (SetQueuedBookLocker);
+	// nil locks the book alone.
+	queuedLocker BookLocker
 
 	// fileIOPool backs applyAudiobookMetadata's background file-IO submission.
 	// Interface snapshot, typed-nil guarded by the controller so the in-method

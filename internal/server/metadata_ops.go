@@ -1335,13 +1335,26 @@ func (s *Server) runBulkWriteBack(
 	// the "canceled" log line is emitted exactly once rather than once per worker.
 	var canceled atomic.Bool
 
+	// lockBook is each book's lock (internal/booklock), with the version-group
+	// members its rename may write (applyBookLockSet). It is taken first, on
+	// the caller's ctx, before anything of the book is read and before the
+	// file-I/O gate, and held to the book's last write: so the reads below
+	// are the ones the writes act on, and library.bulk-write-back can declare
+	// PerItem(books).
+	lockBook := holdBookSet(ctx, store.GetBookByID, s.applyBookLockSet)
+
 	processOne := func(bookID string) {
-		book, err := store.GetBookByID(bookID)
+		book, unlock, err := lockBook(bookID)
 		if err != nil || book == nil {
 			failed.Add(1)
-			_ = progress.Log("warn", fmt.Sprintf("book %s: not found", bookID), nil)
+			if err != nil {
+				_ = progress.Log("warn", fmt.Sprintf("book %s: not locked: %v", bookID, err), nil)
+			} else {
+				_ = progress.Log("warn", fmt.Sprintf("book %s: not found", bookID), nil)
+			}
 			return
 		}
+		defer unlock()
 		if s.isProtectedPath(book.FilePath) {
 			skipped.Add(1)
 			_ = progress.Log("info", fmt.Sprintf("book %s: skipping protected path", bookID), nil)
@@ -1367,11 +1380,11 @@ func (s *Server) runBulkWriteBack(
 		// rename, not discovered by the tag write after it: this is an
 		// unattended job, and unattended file work writes none of a retired
 		// book's files. The row is read again here, after the wait for the
-		// file-I/O gate, because the first read can be arbitrarily old by now
-		// and a book trashed or merged while the job queued is retired
-		// whatever that read said. Counted skipped, not failed: nothing went
-		// wrong, and a retry would be refused the same way. (metafetch's
-		// fileWorkTarget refuses again under the book's lock, which narrows the
+		// file-I/O gate: the book's lock keeps out every writer that takes it,
+		// but a kind not yet converted to per-book locks can still trash or
+		// merge it meanwhile. Counted skipped, not failed: nothing went wrong,
+		// and a retry would be refused the same way. (metafetch's
+		// fileWorkTarget refuses again under its own lock, which narrows the
 		// window between this read and the write to the instant between the
 		// check and the first byte; that refusal is mapped to skipped below,
 		// except after the rename step ran, which is failed.)

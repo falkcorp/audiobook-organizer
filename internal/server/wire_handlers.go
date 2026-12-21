@@ -716,6 +716,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		metadataH.SetOutcomes(s.outcomeLedger)
 		metadataH.SetOutcomeReader(s.outcomeLedger)
 	}
+	metadataH.SetQueuedBookLocker(s.queuedApplyLocker)
 	s.applyWhenScannedHandler = metadataH
 
 	// Tools lifecycle handler (instantiated here so wireMediaRoutes receives it).

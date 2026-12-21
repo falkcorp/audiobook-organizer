@@ -63,12 +63,8 @@ func pendingIDs(books []database.BookCore, ck pendingCheckpoint, limit int, day 
 	}
 	dirty := map[string]bool{}
 	for i := range books {
-		b := &books[i]
-		if (b.MarkedForDeletion != nil && *b.MarkedForDeletion) || (b.MergedIntoBookID != nil && *b.MergedIntoBookID != "") {
-			continue
-		}
-		if b.MetadataUpdatedAt != nil && (b.LastWrittenAt == nil || b.LastWrittenAt.Before(*b.MetadataUpdatedAt)) {
-			dirty[b.ID] = true
+		if pendingDirty(&books[i]) {
+			dirty[books[i].ID] = true
 		}
 	}
 	var ids []string
@@ -97,7 +93,36 @@ func pendingIDs(books []database.BookCore, ck pendingCheckpoint, limit int, day 
 	return append(ids[offset:], ids[:end-len(ids)]...)
 }
 
-func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7StandDown, w pendingWriteBackWriter, limit int) (retErr error) {
+// pendingDirty reports a live book whose metadata changed after its files were
+// last written.
+func pendingDirty(b *database.BookCore) bool {
+	if (b.MarkedForDeletion != nil && *b.MarkedForDeletion) || (b.MergedIntoBookID != nil && *b.MergedIntoBookID != "") {
+		return false
+	}
+	return b.MetadataUpdatedAt != nil && (b.LastWrittenAt == nil || b.LastWrittenAt.Before(*b.MetadataUpdatedAt))
+}
+
+// itemBookLocker is a bookLocker taken on the item's own ctx, so the book's core
+// ref lock is the item's (internal/booklock).
+type itemBookLocker func(ctx context.Context, bookID string) (book *database.Book, release func(), err error)
+
+// lockApplyBook is the itemBookLocker for a unit that applies or writes back one
+// book's metadata: the book and the version-group members the apply may write
+// (applyBookLockSet), re-read under the lock.
+func (s *Server) lockApplyBook(ctx context.Context, id string) (*database.Book, func(), error) {
+	st := s.storeForWiring()
+	if st == nil {
+		return nil, nil, fmt.Errorf("lock book %s: no store", id)
+	}
+	return holdBookSet(ctx, st.GetBookByID, s.applyBookLockSet)(id)
+}
+
+// pendingCore writes each pending book under its book lock (lock), taken before
+// anything else of the book: the dirty check is read again under it, so a book
+// written back meanwhile, or retired, is left alone, and only then is a file
+// slot (writeBackFileGate) taken and the files written. The native kind
+// declares PerItem(books) on this.
+func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7StandDown, w pendingWriteBackWriter, lock itemBookLocker, limit int) (retErr error) {
 	if !env.Live {
 		books, err := w.PendingBooks()
 		if err != nil {
@@ -145,10 +170,29 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 		if err := hold.Check(item); err != nil {
 			return err
 		}
-		release, err := writeBackFileGate.acquire(item)
+		fresh, unlock, err := lock(item, id)
 		if err == nil {
-			defer release()
-			err = w.WritePending(item, id, func() error { return hold.Check(item) })
+			if fresh == nil {
+				// Removed since it was listed: nothing left to write.
+				mu.Lock()
+				done[id] = true
+				mu.Unlock()
+				return nil
+			}
+			defer unlock()
+			if core := fresh.Core(); !pendingDirty(&core) {
+				// Written back (or retired) since it was listed.
+				mu.Lock()
+				done[id] = true
+				mu.Unlock()
+				return nil
+			}
+			var release func()
+			release, err = writeBackFileGate.acquire(item)
+			if err == nil {
+				defer release()
+				err = w.WritePending(item, id, func() error { return hold.Check(item) })
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -199,7 +243,7 @@ func (s *Server) pendingWriteBackDef() opsregistry.OperationDef {
 			if err != nil {
 				return err
 			}
-			return pendingCore(ctx, pendingCheckpoint{}, t7HeadCheckpointing(t7HeadEnv(rep, !dry), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, config.Snapshot().PendingWriteBackLimit)
+			return pendingCore(ctx, pendingCheckpoint{}, t7HeadCheckpointing(t7HeadEnv(rep, !dry), rep), s.t7HeadMetadataStandDown(rep), pendingHead{s}, s.lockApplyBook, config.Snapshot().PendingWriteBackLimit)
 		},
 	}
 }
@@ -208,7 +252,7 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 	kind := t7KindFor(pendingWriteBackID)
 	c := t7Common(s.pendingWriteBackDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			if _, err := t7DecodeNative[struct{}](kind, raw); err != nil {
@@ -224,6 +268,6 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 			}
 			env := t7NativeEnv(rc)
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "bounded audiobook file writes"))
-			return struct{}{}, pendingCore(rc.Context(), ck, env, t7NativeStandDown(rc, deps.StandDownKey), w, config.Snapshot().PendingWriteBackLimit)
+			return struct{}{}, pendingCore(rc.Context(), ck, env, t7NativeStandDown(rc, deps.StandDownKey), w, s.lockApplyBook, config.Snapshot().PendingWriteBackLimit)
 		}})
 }

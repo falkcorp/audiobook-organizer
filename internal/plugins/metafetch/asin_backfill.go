@@ -747,6 +747,14 @@ func (r *asinBackfillRun) skipRetiredMeanwhile(bookID string, retired *database.
 	r.log.Info("book retired during the search; left alone: book_id=%s", logger.SanitizeLogValue(bookID))
 }
 
+// skipGoneMeanwhile counts a write refused because the book was removed (a
+// merge or purge deleted the row) during the request: a skip, in the merged
+// counter, like a book merged away.
+func (r *asinBackfillRun) skipGoneMeanwhile(bookID string) {
+	r.tally.skippedMerged.Add(1)
+	r.log.Info("book removed during the search; left alone: book_id=%s", logger.SanitizeLogValue(bookID))
+}
+
 // processBook is one book. It returns an error only for cancellation or a run
 // that must stop (a provider outage); every per-book outcome, including a
 // per-book failure, is counted and returns nil so RunItems' fail-fast mode
@@ -903,7 +911,9 @@ func (r *asinBackfillRun) processBook(ctx context.Context, b database.Book) erro
 	t.addDecision(d)
 	switch d.Outcome {
 	case asinOutcomeMatched:
-		r.apply(&b, locks, title, d)
+		if err := r.apply(ctx, &b, locks, title, d); err != nil {
+			return err
+		}
 	case asinOutcomeAmbiguous:
 		t.ambiguous.Add(1)
 		r.log.Info("ambiguous, nothing written: book_id=%s title=%s passing=%v",
@@ -1065,7 +1075,7 @@ func (r *asinBackfillRun) refuseOwnerRejected(bookID, markerKey, asin string) {
 // owner rejected for the book is never written: checked inside the write's
 // Modify (under the book's write stripe, where RecordRejection writes too),
 // and on the dry run's read so its preview matches.
-func (r *asinBackfillRun) apply(b *database.Book, locks database.FieldLocks, title string, d asinDecision) {
+func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks database.FieldLocks, title string, d asinDecision) error {
 	bookID := b.ID
 	t := r.tally
 	evidence := strings.Join(d.Evidence, "+")
@@ -1073,11 +1083,11 @@ func (r *asinBackfillRun) apply(b *database.Book, locks database.FieldLocks, tit
 		rejected, rerr := r.ownerRejected(bookID, d.Title, d.ASIN, d.ISBN)
 		if rerr != nil {
 			r.bookError(bookID, "read owner rejections", rerr)
-			return
+			return nil
 		}
 		if rejected {
 			r.refuseOwnerRejected(bookID, asinMissKey(bookID), d.ASIN)
-			return
+			return nil
 		}
 		t.matchedWritten.Add(1)
 		// The same conditions the live write applies, on the row and locks
@@ -1091,13 +1101,26 @@ func (r *asinBackfillRun) apply(b *database.Book, locks database.FieldLocks, tit
 		t.propose(pr)
 		r.log.Info("would write asin=%s isbn13=%s book_id=%s title=%s audible_title=%s evidence=%s",
 			d.ASIN, writtenOrNone(wouldISBN, d.ISBN), logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(title), logger.SanitizeLogValue(d.Title), evidence)
-		return
+		return nil
 	}
 	asin := d.ASIN
 	isbn := d.ISBN
 	isbnWritten := false
 	var retiredRow database.Book
-	_, err := r.writer.Modify(bookID, func(fresh *database.Book) error {
+	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, bookID)
+	switch {
+	case err != nil:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.bookError(bookID, "lock book", err)
+		return nil
+	case gone:
+		r.skipGoneMeanwhile(bookID)
+		return nil
+	}
+	defer release()
+	_, err = r.writer.Modify(bookID, func(fresh *database.Book) error {
 		// Re-read under the book's lock: a book trashed or merged away during
 		// the search is not written, whatever the snapshot said.
 		if fresh.IsRetired() {
@@ -1160,6 +1183,7 @@ func (r *asinBackfillRun) apply(b *database.Book, locks database.FieldLocks, tit
 		r.log.Info("wrote asin=%s isbn13=%s book_id=%s title=%s audible_title=%s evidence=%s",
 			asin, writtenOrNone(isbnWritten, isbn), logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(title), logger.SanitizeLogValue(d.Title), evidence)
 	}
+	return nil
 }
 
 func asinMissKey(bookID string) string { return asinMissKeyPrefix + bookID }
@@ -1351,6 +1375,19 @@ func (r *asinBackfillRun) fillISBNByASIN(ctx context.Context, b *database.Book, 
 		return nil
 	}
 	var retiredRow database.Book
+	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, b.ID)
+	switch {
+	case err != nil:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.bookError(b.ID, "lock book", err)
+		return nil
+	case gone:
+		r.skipGoneMeanwhile(b.ID)
+		return nil
+	}
+	defer release()
 	_, err = r.writer.Modify(b.ID, func(fresh *database.Book) error {
 		if fresh.IsRetired() {
 			retiredRow = *fresh

@@ -35,6 +35,8 @@ import (
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -348,6 +350,30 @@ func (s *MetadataUpgradeService) RunUpgrade(ctx context.Context, limit int, prog
 	return result, nil
 }
 
+// upgradeLockMaxGroup caps the version group locked with a book, as the
+// scanner and the server's applies cap theirs: a larger group is bad data and
+// the book is locked alone.
+const upgradeLockMaxGroup = 32
+
+// upgradeLockSet is the books one upgrade apply may write: the book and the
+// members of its version group. A read error or an oversized group locks the
+// book alone.
+func (s *MetadataUpgradeService) upgradeLockSet(bookID string) []string {
+	ids := []string{bookID}
+	b, err := s.DB.GetBookByID(bookID)
+	if err != nil || b == nil || b.VersionGroupID == nil || *b.VersionGroupID == "" {
+		return ids
+	}
+	members, err := s.DB.GetBooksByVersionGroup(*b.VersionGroupID)
+	if err != nil || len(members) > upgradeLockMaxGroup {
+		return ids
+	}
+	for _, m := range members {
+		ids = append(ids, m.ID)
+	}
+	return booklock.Set(ids...)
+}
+
 // isOwnerManualOnly reports whether the book belongs to a library the owner
 // curates by hand (Doctor Who / Big Finish / Torchwood), through the same
 // guard every bulk apply uses (applygate.BulkManualOnlyGuard with all four
@@ -546,6 +572,20 @@ func (s *MetadataUpgradeService) tryUpgradeBook(ctx context.Context, bookID, cur
 		FillOnly:        false,
 		UnseenCandidate: true,
 		RankUpgrade:     fmt.Sprintf("rank upgrade: %s -> %s", currentSourceSlug, bestSlug),
+	}
+	// The apply runs under the book's lock (internal/booklock): the book and
+	// its version group, since an apply to a protected book writes its
+	// library copy. Taken after the search (a network call the lock need
+	// not cover) and released when the apply returns, so
+	// books.scheduler.metadata-upgrade can declare PerItem(books). A book
+	// gone by now (merged or deleted during the search) is a skip.
+	release, err := booklock.Hold(ctx, s.upgradeLockSet(bookID)...)
+	if err != nil {
+		return out, fmt.Errorf("lock book: %w", err)
+	}
+	defer release()
+	if cur, gerr := s.DB.GetBookByID(bookID); gerr == nil && cur == nil {
+		return skip(upgradeSkipRetiredDuringRun)
 	}
 	_, applyErr := s.Fetcher.ApplyMetadataCandidateWithOptions(bookID, *bestCandidate, nil, opts)
 	if applyErr != nil {

@@ -44,11 +44,11 @@ func (r *waitingRunner) RunQueuedApply(ctx context.Context, q metadatahandler.Qu
 // RunQueuedOrganize is the same wait for library.organize-when-scanned.
 func (r *waitingRunner) RunQueuedOrganize(ctx context.Context, bookID string, beat func(string)) error {
 	close(r.dispatched)
-	hold, err := metadatahandler.WaitForBook(ctx, bookID, beat)
+	release, err := metadatahandler.WaitForBook(ctx, bookID, nil, beat)
 	if err != nil {
 		return err
 	}
-	defer hold.Release()
+	defer release()
 	r.scanRunningAtApply.Store(r.reg.LibraryScanRunning())
 	close(r.applied)
 	return nil

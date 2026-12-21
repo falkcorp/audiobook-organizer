@@ -188,12 +188,12 @@ func (h *OrganizeHandler) OrganizeBook(c *gin.Context) {
 	// organizeLockTries times, then queued or answered 409 like a set that never
 	// settles. Nothing is written on an unsettled attempt.
 	for attempt := 1; ; attempt++ {
-		hold, subject, ok := h.lockBookForOrganize(c, id)
+		release, subject, ok := h.lockBookForOrganize(c, id)
 		if !ok {
 			return
 		}
 		unsettled := func() bool {
-			defer hold.Release()
+			defer release()
 			return h.organizeBookCore(c.Request.Context(), ginOrganizeResponder{c}, id, subject)
 		}()
 		if !unsettled {

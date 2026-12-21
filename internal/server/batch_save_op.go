@@ -121,11 +121,6 @@ func summarizeBatchSaveQueued(params json.RawMessage) (int, int, string) {
 // batchSaveOpID is HEAD's def ID for the batch tag save.
 const batchSaveOpID = "metadata.batch-save"
 
-// batchSaveReads is the read the save makes: the book row.
-type batchSaveReads interface {
-	GetBookByID(id string) (*database.Book, error)
-}
-
 // batchSaveWriter is the writes of the save: the tag rewrite (the files and the
 // book rows it stamps), the last-written stamp and the optional organize.
 type batchSaveWriter interface {
@@ -140,9 +135,13 @@ type batchSaveWriter interface {
 // batchSaveEnv is what the shared core takes from its shell (rules R2, R10).
 type batchSaveEnv struct {
 	t7Env
-	Store     batchSaveReads
 	Writer    batchSaveWriter
 	StandDown t7StandDown
+	// LockBook locks each book, with the version copy its write-back and
+	// organize may write (lockApplyBook), on the item's ctx before anything of
+	// it is read, and holds it to the book's last write. The book row the
+	// save reads is the one it re-reads under that lock.
+	LockBook itemBookLocker
 }
 
 // batchSaveCore is the body of metadata.batch-save, shared by HEAD's shell and the
@@ -171,12 +170,23 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	// Per-item work. Everything mutated here is either an atomic counter or
 	// store-local, so N of these can run at once.
 	runOne := func(ctx context.Context, id string) error {
-		book, err := env.Store.GetBookByID(id)
+		// The book's lock first (internal/booklock): the skip check below
+		// reads the row as the write-back and organize then find it, and the
+		// native kind declares PerItem(books) on it. Then the file-I/O gate.
+		book, unlock, err := env.LockBook(ctx, id)
 		if err != nil || book == nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			failed.Add(1)
-			_ = progress.Log("warn", fmt.Sprintf("book %s not found", id), nil)
+			if err != nil {
+				_ = progress.Log("warn", fmt.Sprintf("book %s not locked: %v", id, err), nil)
+			} else {
+				_ = progress.Log("warn", fmt.Sprintf("book %s not found", id), nil)
+			}
 			return nil
 		}
+		defer unlock()
 
 		// Skip if already written and metadata hasn't changed since last write
 		edit := book.MetadataUpdatedAt
@@ -225,7 +235,8 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 		// files, so it must not run while an apply of the same book is
 		// renaming or tagging them. Nothing from the lock table is held
 		// here: the write-back above released its own locks, and the
-		// table is not reentrant.
+		// table is not reentrant. The book's booklock is still held: it is
+		// a different table (internal/booklock), outside these.
 		if p.Organize {
 			if organizedOne, orgErr := env.Writer.OrganizeAfterWriteBack(id, env.OpID); orgErr != nil {
 				detail := orgErr.Error()
@@ -278,13 +289,9 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	return nil
 }
 
-// headBatchSave is HEAD's side of both interfaces: the server's store and the
-// write-back and organize calls the body made.
+// headBatchSave is HEAD's write side: the write-back and organize calls the
+// body made.
 type headBatchSave struct{ s *Server }
-
-func (h headBatchSave) GetBookByID(id string) (*database.Book, error) {
-	return h.s.storeForWiring().GetBookByID(id)
-}
 
 func (h headBatchSave) WriteBackBook(ctx context.Context, bookID string) (int, error) {
 	return writeBackBookFiles(h.s.metadataFetchService, ctx, bookID, metafetch.Unattended)
@@ -334,12 +341,11 @@ func (s *Server) batchSaveDef() opsregistry.OperationDef {
 					return fmt.Errorf("batch-save: decode params: %w", err)
 				}
 			}
-			h := headBatchSave{s: s}
 			return batchSaveCore(ctx, p, batchSaveEnv{
 				t7Env:     t7HeadEnv(reporter, true),
-				Store:     h,
-				Writer:    h,
+				Writer:    headBatchSave{s: s},
 				StandDown: s.t7HeadMetadataStandDown(reporter),
+				LockBook:  s.lockApplyBook,
 			})
 		},
 	}
@@ -359,7 +365,7 @@ func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 	kind := t7KindFor(batchSaveOpID)
 	c := t7Common(s.batchSaveDef(), sched)
 	t7GuardFileMoves(&c.Perms, kind)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResActivity)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResActivity).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -381,9 +387,9 @@ func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "HEAD's file-write worker count (metadata_scoring.write_back_workers, capped): disk-bound tag writes"))
 			return struct{}{}, batchSaveCore(rc.Context(), p, batchSaveEnv{
 				t7Env:     env,
-				Store:     deps.Store,
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
+				LockBook:  s.lockApplyBook,
 			})
 		},
 	})

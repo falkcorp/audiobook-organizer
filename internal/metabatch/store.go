@@ -39,6 +39,9 @@ type Store interface {
 	operationResultReader
 
 	GetBookByID(id string) (*database.Book, error)
+	// The version group an upgrade apply locks with its book (an apply to
+	// a protected book writes its library copy).
+	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	GetBooksByTag(tag string) ([]string, error)
 	ownerManualReader

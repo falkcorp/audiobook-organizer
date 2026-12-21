@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -48,6 +49,17 @@ func (f *fakeReassignStore) GetAuthorByID(id int) (*database.Author, error) {
 	return &database.Author{ID: id, Name: "Synthetic Keep"}, nil
 }
 
+// GetBookByID: the re-read each book gets under its book lock answers with
+// the listed row.
+func (f *fakeReassignStore) GetBookByID(id string) (*database.Book, error) {
+	for _, b := range f.books {
+		if b.ID == id {
+			return &database.Book{ID: b.ID, Title: b.Title, AuthorID: b.AuthorID}, nil
+		}
+	}
+	return nil, nil
+}
+
 func (f *fakeReassignStore) GetBooksByAuthorIDForRelinkCore(int) ([]database.BookCore, error) {
 	return f.books, f.booksErr
 }
@@ -82,7 +94,7 @@ func TestReassignBooksFromAuthor_AllSucceed(t *testing.T) {
 			"b2": {{BookID: "b2", AuthorID: mergeID, Role: "author"}},
 		},
 	}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 0 {
 		t.Fatalf("booksFailed = %d, want 0", booksFailed)
 	}
@@ -108,7 +120,7 @@ func TestReassignBooksFromAuthor_SetFailureBlocksDelete(t *testing.T) {
 		},
 		setErr: map[string]error{"b2": errors.New("write failed")},
 	}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 1 {
 		t.Fatalf("booksFailed = %d, want 1", booksFailed)
 	}
@@ -124,7 +136,7 @@ func TestReassignBooksFromAuthor_AuthorsReadFailureBlocksDelete(t *testing.T) {
 		books:      []database.BookCore{{ID: "b1"}},
 		authorsErr: map[string]error{"b1": errors.New("read failed")},
 	}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 1 {
 		t.Fatalf("booksFailed = %d, want 1", booksFailed)
 	}
@@ -136,7 +148,7 @@ func TestReassignBooksFromAuthor_AuthorsReadFailureBlocksDelete(t *testing.T) {
 // A failed book-list read blocks the delete too.
 func TestReassignBooksFromAuthor_BookListFailureBlocksDelete(t *testing.T) {
 	f := &fakeReassignStore{booksErr: errors.New("list failed")}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 0 {
 		t.Fatalf("booksFailed = %d, want 0", booksFailed)
 	}
@@ -157,7 +169,7 @@ func TestReassignBooksFromAuthor_DedupWhenAlreadyCreditsKeep(t *testing.T) {
 			},
 		},
 	}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 0 {
 		t.Fatalf("booksFailed = %d, want 0", booksFailed)
 	}
@@ -176,7 +188,7 @@ func TestReassignBooksFromAuthor_AGoneKeepAuthorMovesNothing(t *testing.T) {
 	f := &fakeReassignStore{keepGone: true,
 		books:   []database.BookCore{{ID: "b1"}},
 		authors: map[string][]database.BookAuthor{"b1": {{BookID: "b1", AuthorID: mergeID, Role: "author"}}}}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 0 {
 		t.Fatalf("booksFailed = %d, want 0", booksFailed)
 	}
@@ -195,7 +207,7 @@ func TestReassignBooksFromAuthor_ARedirectedKeepAuthorMovesNothing(t *testing.T)
 	f := &fakeReassignStore{keepRedirected: true,
 		books:   []database.BookCore{{ID: "b1"}},
 		authors: map[string][]database.BookAuthor{"b1": {{BookID: "b1", AuthorID: mergeID, Role: "author"}}}}
-	errs, _, booksFailed := reassignBooksFromAuthor(f, "op-reassign", mergeID, keepID)
+	errs, _, booksFailed := reassignBooksFromAuthor(context.Background(), f, "op-reassign", mergeID, keepID)
 	if booksFailed != 0 {
 		t.Fatalf("booksFailed = %d, want 0", booksFailed)
 	}

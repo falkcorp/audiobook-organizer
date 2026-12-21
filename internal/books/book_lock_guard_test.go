@@ -29,6 +29,18 @@ const (
 	// reasonNotConverted: written before the rule, still to be converted
 	// (docs/agent-tasks/every-job-beside-scan/).
 	reasonNotConverted = "not yet converted to per-book locks"
+	// reasonRevertJournal: a revert rewrites whatever its operation
+	// journaled, across 48 change types, some keyed by series or author
+	// rather than book and some restoring books (merges, deletes) that no
+	// longer exist; its book set is not known before the revert reads it.
+	// It declares every books resource and runs beside no other writer.
+	reasonRevertJournal = "revert's book set is the journal's, not known up front; runs alone"
+	// reasonScannerImport: the run is a library scan of one folder
+	// (scanner.PerformScan). Its books are found and created as the walk
+	// goes, and the scanner locks each one with the scan lock alone, so it
+	// can declare PerItem(books) only once the scanner's own locks are
+	// internal/booklock holds.
+	reasonScannerImport = "runs the folder scanner, which locks books with the scan lock only"
 	// reasonWholeLibraryFingerprintWipe: acoustid.reset-all clears every
 	// file's fingerprint in one batched store pass
 	// (ClearAllAcoustIDFingerprints, which detects and leaves rows that kept
@@ -43,22 +55,9 @@ const (
 // kind-wide without PerItem(books), with why.
 var kindWideBookWriters = map[tasks.Kind]string{
 	"books.acoustid.reset-all":                       reasonWholeLibraryFingerprintWipe,
-	"books.ai.author-merge-apply":                    reasonNotConverted,
-	"books.ai.author-scan-apply":                     reasonNotConverted,
-	"books.entities.author-merge":                    reasonNotConverted,
-	"books.entities.author-reclassify":               reasonNotConverted,
-	"books.entities.resolve-production-author":       reasonNotConverted,
-	"books.itunes.clone-into-library":                reasonNotConverted,
-	"books.library.ai-parse":                         reasonNotConverted,
-	"books.library.bulk-write-back":                  reasonNotConverted,
 	"books.library.folder-auto-scan":                 reasonSubjects,
-	"books.library.import":                           reasonNotConverted,
-	"books.library.organize":                         reasonNotConverted,
-	"books.library.organize-when-scanned":            reasonNotConverted,
-	"books.library.purge-soft-deleted":               reasonNotConverted,
+	"books.library.import":                           reasonScannerImport,
 	"books.library.scan-process":                     reasonScan,
-	"books.library.transcode":                        reasonNotConverted,
-	"books.library.write-back-pending":               reasonNotConverted,
 	"books.maintenance.author-conjunction-repair":    reasonNotConverted,
 	"books.maintenance.author-duplicate-merge":       reasonNotConverted,
 	"books.maintenance.author-id-repair":             reasonNotConverted,
@@ -83,17 +82,7 @@ var kindWideBookWriters = map[tasks.Kind]string{
 	"books.maintenance.transcribe-book-intros":       reasonNotConverted,
 	"books.maintenance.transcribe-file-intros.batch": reasonSubjects,
 	"books.maintenance.trash-cleanup":                reasonNotConverted,
-	"books.metadata.apply-when-scanned":              reasonNotConverted,
-	"books.metadata.batch-apply-refusals-reset":      reasonNotConverted,
-	"books.metadata.batch-save":                      reasonNotConverted,
-	"books.metafetch.asin-backfill":                  reasonSubjects,
-	"books.metafetch.asin-backfill-books":            reasonSubjects,
-	"books.metafetch.description-backfill":           reasonSubjects,
-	"books.metafetch.explicit-backfill":              reasonSubjects,
-	"books.metafetch.genre-backfill":                 reasonSubjects,
-	"books.operations.revert":                        reasonNotConverted,
-	"books.reconcile.apply":                          reasonNotConverted,
-	"books.scheduler.metadata-upgrade":               reasonNotConverted,
+	"books.operations.revert":                        reasonRevertJournal,
 }
 
 func TestBookLockGuard_KindWideBookWritersAreListed(t *testing.T) {

@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/sync/errgroup"
 )
@@ -276,7 +277,12 @@ func (s *Server) whenScannedDef(opID, plugin, display, desc string, perm auth.Pe
 func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule, def opsregistry.OperationDef, accepts func(kind string) bool) tasks.Definition {
 	kind := t7KindFor(def.ID)
 	c := t7Common(def, sched)
-	c.Effects = t7ApplyPathWrites()
+	// PerItem(books): the queued change runs under its book's lock
+	// (internal/booklock, taken by metadatahandler.WaitForBook with
+	// queuedApplyLocker, or by the organize handler's lockOrganizeSet): the
+	// book and the copies it writes, re-read under the lock. So the op waits
+	// for that book only, not for every scan batch.
+	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
 	if def.ID == applyWhenScannedOpID {
 		// Its params carry rename; the organize twin already requires library.organize.
 		t7GuardFileMoves(&c.Perms, kind)
@@ -302,6 +308,21 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			})
 		},
 	})
+}
+
+// queuedApplyLocker is the queued applies' lock (metadatahandler.BookLocker):
+// the book and its version group (applyBookLockSet), re-read under the lock
+// until the set holds still (lockApplyBook). A book that is gone holds
+// nothing; the apply core reports it.
+func (s *Server) queuedApplyLocker(ctx context.Context, bookID string) (func(), error) {
+	book, release, err := s.lockApplyBook(ctx, bookID)
+	if err != nil {
+		return nil, err
+	}
+	if book == nil {
+		return func() {}, nil
+	}
+	return release, nil
 }
 
 // applyWhenScannedNative and organizeWhenScannedNative are the pair's two kinds.
@@ -461,11 +482,11 @@ func (s *Server) queueOpResultCandidate(ctx context.Context, opID, bookID string
 // batch-apply-candidates request: wait for the book, then apply exactly as the
 // request would have. A block or error fails the op so the user sees why.
 func (s *Server) runQueuedOpResultCandidate(ctx context.Context, q metadatahandler.QueuedApply, beat func(string)) error {
-	hold, err := metadatahandler.WaitForBook(ctx, q.BookID, beat)
+	release, err := metadatahandler.WaitForBook(ctx, q.BookID, s.queuedApplyLocker, beat)
 	if err != nil {
 		return err
 	}
-	defer hold.Release()
+	defer release()
 	defer invalidateMetadataResultsCache()
 	ctx = metadatahandler.QueuedRenameContext(ctx, q)
 	byBook, claims, err := s.loadOpResultApplyInputs(ctx, q.OperationID)

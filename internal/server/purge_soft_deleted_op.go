@@ -240,7 +240,10 @@ func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage,
 func (s *Server) purgeSoftDeletedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(purgeSoftDeletedOpID)
 	c := t7Common(s.purgeSoftDeletedDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks)
+	// PerItem(books): each purge unit (a version group's trashed books, or
+	// one ungrouped book) runs under its books' lock, the group's live
+	// members included (audiobooks.RunPurge).
+	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, *audiobooks.PurgeResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (*audiobooks.PurgeResult, error) {

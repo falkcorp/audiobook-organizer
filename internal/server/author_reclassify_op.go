@@ -93,6 +93,8 @@ type authorReclassifyStore interface {
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
 	GetBooksByAuthorIDForRelinkCore(authorID int) ([]database.BookCore, error)
 	GetAuthorAliases(authorID int) ([]database.AuthorAlias, error)
+	// GetBookByID re-reads each book under its book lock before it is moved.
+	GetBookByID(id string) (*database.Book, error)
 }
 
 // authorReclassifyWriter is the writes of the reclassify: the credits it moves,
@@ -159,6 +161,9 @@ func authorReclassifyCore(ctx context.Context, authorID int, env authorReclassif
 		// AI apply, which leaves a book whose author_name or narrator is locked.
 		// Lease renews the stand-down before each book's writes.
 		Lease: hold.Renew,
+		// Each book is moved under its own book lock (internal/booklock), read
+		// again under it: the kind declares PerItem(books) on that promise.
+		LockBook: holdBookFresh(ctx, env.Store.GetBookByID),
 	})
 	if err != nil {
 		return "", reclassifyFailure(authorID, out, err)
@@ -205,7 +210,7 @@ func (s *Server) runAuthorReclassify(ctx context.Context, opID string, authorID 
 func (s *Server) authorReclassifyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(entities.AuthorReclassifyOpID)
 	c := t7Common(s.authorReclassifyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

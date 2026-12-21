@@ -641,11 +641,11 @@ func (w *booksT7Writer) MergeDeleteAuthor(opID string, mergeID int, keepID int, 
 	return errs
 }
 
-func (w *booksT7Writer) ReassignBooksFromAuthor(opID string, mergeID int, keepID int) ([]string, []string, int) {
+func (w *booksT7Writer) ReassignBooksFromAuthor(ctx context.Context, opID string, mergeID int, keepID int) ([]string, []string, int) {
 	var errs, problems []string
 	var failed int
-	if err := w.gate.Err(context.Background(), "ReassignBooksFromAuthor", w.subject(), func() error {
-		errs, problems, failed = w.aiMerge().ReassignBooksFromAuthor(opID, mergeID, keepID)
+	if err := w.gate.Err(ctx, "ReassignBooksFromAuthor", w.subject(), func() error {
+		errs, problems, failed = w.aiMerge().ReassignBooksFromAuthor(ctx, opID, mergeID, keepID)
 		return nil
 	}); err != nil {
 		// A refusal moved no book: the merge author keeps every one, which

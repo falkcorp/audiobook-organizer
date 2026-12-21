@@ -118,6 +118,14 @@ type ReclassifyOptions struct {
 	// moved and journaled. The post-loop checks fence the verify-to-delete window
 	// and cover an author with no books, which the loop never checks.
 	Lease func() bool
+	// LockBook, when set, locks one book before anything of it is read and
+	// returns it re-read under the lock, with the release to call once its
+	// writes are done (internal/booklock: a caller that declares
+	// PerItem(books) must lock every book it writes). A nil book is one
+	// removed since the author's books were listed: it is skipped. An error
+	// leaves the book alone. LockBook is called with nothing else held, one
+	// book at a time.
+	LockBook func(bookID string) (book *database.Book, release func(), err error)
 }
 
 // ErrReclassifyLeaseLost: ReclassifyOptions.Lease reported the scan stand-down
@@ -169,143 +177,168 @@ func ReclassifyAuthorAsNarrator(store ReclassifyStore, authorID int, opts Reclas
 	booksUpdated := 0
 	var skipped []string
 	var unknown *database.Author // resolved at most once, on first need
-	for _, book := range books {
+	for _, listed := range books {
 		if opts.Lease != nil && !opts.Lease() {
 			return ReclassifyOutcome{BooksUpdated: booksUpdated, Skipped: skipped}, ErrReclassifyLeaseLost
 		}
-		if opts.SkipBook != nil {
-			skip, why, serr := opts.SkipBook(book.ID)
-			if serr != nil {
-				skipped = append(skipped, fmt.Sprintf("book %s: %v", book.ID, serr))
+		book := listed
+		release := func() {}
+		if opts.LockBook != nil {
+			fresh, rel, lerr := opts.LockBook(listed.ID)
+			if lerr != nil {
+				skipped = append(skipped, fmt.Sprintf("book %s: not locked, left alone: %v", listed.ID, lerr))
 				continue
 			}
-			if skip {
-				skipped = append(skipped, fmt.Sprintf("book %s: %s", book.ID, why))
+			if fresh == nil {
+				// Removed after it was listed (a merge or a purge): no row
+				// credits the author any more, so there is nothing to move.
+				skipped = append(skipped, fmt.Sprintf("book %s: removed before it was moved", listed.ID))
 				continue
 			}
+			book, release = fresh.Core(), rel
 		}
-		// Everything the move reads is read BEFORE anything is written: a read that
-		// fails after the credit was removed left a book with neither credit.
-		bookAuthors, err := store.GetBookAuthors(book.ID)
-		if err != nil {
-			continue
-		}
-		bookNarrators, err := store.GetBookNarrators(book.ID)
-		if err != nil {
-			continue
-		}
-		var newAuthors []database.BookAuthor
-		for _, ba := range bookAuthors {
-			if ba.AuthorID != authorID {
-				newAuthors = append(newAuthors, ba)
-			}
-		}
-
-		// The reclassified person is a NARRATOR now, so unlike the split there
-		// is no designated successor: promote whatever author the junction
-		// still lists first, and clear when none is left. Either way
-		// book.AuthorID must stop pointing at the row DeleteAuthor is about to
-		// remove below.
-		var successor *database.Author
-		if len(newAuthors) > 0 {
-			if a, err := store.GetAuthorByID(newAuthors[0].AuthorID); err == nil && a != nil {
-				successor = a
-			}
-		}
-		if successor == nil {
-			// No surviving author (or its lookup failed): fall back to the
-			// Unknown Author placeholder the name index resolves. Clearing is
-			// not allowed -- it strands the book authorless -- and leaving the
-			// scalar would dangle once DeleteAuthor below runs.
-			if unknown == nil {
-				u, uErr := unknownAuthor(store)
-				if uErr != nil {
-					return ReclassifyOutcome{}, &ReclassifyError{Msg: "failed to resolve the Unknown Author placeholder", Err: uErr}
+		updated, ferr := func() (bool, error) {
+			defer release()
+			if opts.SkipBook != nil {
+				skip, why, serr := opts.SkipBook(book.ID)
+				if serr != nil {
+					skipped = append(skipped, fmt.Sprintf("book %s: %v", book.ID, serr))
+					return false, nil
 				}
-				unknown = u
-			}
-			successor = unknown
-		}
-		if len(newAuthors) == 0 {
-			// The reclassified author was the book's only author. The credit
-			// list is the ordered source of truth and the primary is only its
-			// first entry, so the Unknown Author fallback goes into the list
-			// too: a book is never left with an empty credit list.
-			newAuthors = []database.BookAuthor{{BookID: book.ID, AuthorID: successor.ID, Role: "author", Position: 0}}
-		}
-		hasNarrator := false
-		for _, bn := range bookNarrators {
-			if bn.NarratorID == narrator.ID {
-				hasNarrator = true
-				break
-			}
-		}
-
-		var void func() error
-		var journaled *database.OperationChange
-		var journaledMove undo.AuthorCreditsMove
-		if opts.Journal != nil {
-			primaryChanged := book.AuthorID != nil && *book.AuthorID == authorID
-			after := append([]database.BookAuthor{}, newAuthors...)
-			move := undo.AuthorCreditsMove{
-				FromAuthorID: authorID, CreditsAfter: &after, PrimaryChanged: primaryChanged,
-				NarratorID: narrator.ID, NarratorAdded: !hasNarrator,
-			}
-			if primaryChanged {
-				sid := successor.ID
-				move.PrimaryAfter = &sid
-			}
-			var primaryBefore *int
-			if book.AuthorID != nil {
-				v := *book.AuthorID
-				primaryBefore = &v
-			}
-			row, rerr := undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorReclassifyCredits, book.ID,
-				undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, bookAuthors...)}, move)
-			if rerr == nil {
-				void, rerr = opts.Journal.step(row)
-				journaled, journaledMove = row, move
-			}
-			if rerr != nil {
-				// An unjournaled reclassify cannot be undone, so it does not happen.
-				skipped = append(skipped, fmt.Sprintf("book %s: undo row not recorded: %v", book.ID, rerr))
-				continue
-			}
-		}
-
-		if err := store.SetBookAuthors(book.ID, newAuthors); err != nil {
-			if void != nil {
-				_ = void()
-			}
-			continue
-		}
-		if !repointPrimaryAuthor(store, &book, authorID, successor) && journaled != nil && journaledMove.PrimaryChanged {
-			// The credit moved but the primary did not (the write failed, or another
-			// writer repointed it meanwhile). A row that still claimed the repoint
-			// made the revert read the untouched primary as "already back", then
-			// refuse the junction as changed since: the credit could never go back.
-			journaledMove.PrimaryChanged, journaledMove.PrimaryAfter = false, nil
-			if nv, merr := json.Marshal(journaledMove); merr == nil {
-				journaled.NewValue = string(nv)
-				if uerr := database.RecordOperationChange(opts.Journal.Store, journaled); uerr != nil {
-					skipped = append(skipped, fmt.Sprintf("book %s: undo row not updated after its primary author was not repointed: %v", book.ID, uerr))
+				if skip {
+					skipped = append(skipped, fmt.Sprintf("book %s: %s", book.ID, why))
+					return false, nil
 				}
 			}
-		}
-
-		// Add narrator link if not already present
-		if !hasNarrator {
-			bookNarrators = append(bookNarrators, database.BookNarrator{
-				BookID:     book.ID,
-				NarratorID: narrator.ID,
-				Role:       "narrator",
-				Position:   len(bookNarrators),
-			})
-			if err := store.SetBookNarrators(book.ID, bookNarrators); err != nil {
-				continue
+			// Everything the move reads is read BEFORE anything is written: a read that
+			// fails after the credit was removed left a book with neither credit.
+			bookAuthors, err := store.GetBookAuthors(book.ID)
+			if err != nil {
+				return false, nil
 			}
+			bookNarrators, err := store.GetBookNarrators(book.ID)
+			if err != nil {
+				return false, nil
+			}
+			var newAuthors []database.BookAuthor
+			for _, ba := range bookAuthors {
+				if ba.AuthorID != authorID {
+					newAuthors = append(newAuthors, ba)
+				}
+			}
+
+			// The reclassified person is a NARRATOR now, so unlike the split there
+			// is no designated successor: promote whatever author the junction
+			// still lists first, and clear when none is left. Either way
+			// book.AuthorID must stop pointing at the row DeleteAuthor is about to
+			// remove below.
+			var successor *database.Author
+			if len(newAuthors) > 0 {
+				if a, err := store.GetAuthorByID(newAuthors[0].AuthorID); err == nil && a != nil {
+					successor = a
+				}
+			}
+			if successor == nil {
+				// No surviving author (or its lookup failed): fall back to the
+				// Unknown Author placeholder the name index resolves. Clearing is
+				// not allowed -- it strands the book authorless -- and leaving the
+				// scalar would dangle once DeleteAuthor below runs.
+				if unknown == nil {
+					u, uErr := unknownAuthor(store)
+					if uErr != nil {
+						return false, &ReclassifyError{Msg: "failed to resolve the Unknown Author placeholder", Err: uErr}
+					}
+					unknown = u
+				}
+				successor = unknown
+			}
+			if len(newAuthors) == 0 {
+				// The reclassified author was the book's only author. The credit
+				// list is the ordered source of truth and the primary is only its
+				// first entry, so the Unknown Author fallback goes into the list
+				// too: a book is never left with an empty credit list.
+				newAuthors = []database.BookAuthor{{BookID: book.ID, AuthorID: successor.ID, Role: "author", Position: 0}}
+			}
+			hasNarrator := false
+			for _, bn := range bookNarrators {
+				if bn.NarratorID == narrator.ID {
+					hasNarrator = true
+					break
+				}
+			}
+
+			var void func() error
+			var journaled *database.OperationChange
+			var journaledMove undo.AuthorCreditsMove
+			if opts.Journal != nil {
+				primaryChanged := book.AuthorID != nil && *book.AuthorID == authorID
+				after := append([]database.BookAuthor{}, newAuthors...)
+				move := undo.AuthorCreditsMove{
+					FromAuthorID: authorID, CreditsAfter: &after, PrimaryChanged: primaryChanged,
+					NarratorID: narrator.ID, NarratorAdded: !hasNarrator,
+				}
+				if primaryChanged {
+					sid := successor.ID
+					move.PrimaryAfter = &sid
+				}
+				var primaryBefore *int
+				if book.AuthorID != nil {
+					v := *book.AuthorID
+					primaryBefore = &v
+				}
+				row, rerr := undo.NewAuthorCreditsRow(undo.ChangeTypeAuthorReclassifyCredits, book.ID,
+					undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, bookAuthors...)}, move)
+				if rerr == nil {
+					void, rerr = opts.Journal.step(row)
+					journaled, journaledMove = row, move
+				}
+				if rerr != nil {
+					// An unjournaled reclassify cannot be undone, so it does not happen.
+					skipped = append(skipped, fmt.Sprintf("book %s: undo row not recorded: %v", book.ID, rerr))
+					return false, nil
+				}
+			}
+
+			if err := store.SetBookAuthors(book.ID, newAuthors); err != nil {
+				if void != nil {
+					_ = void()
+				}
+				return false, nil
+			}
+			if !repointPrimaryAuthor(store, &book, authorID, successor) && journaled != nil && journaledMove.PrimaryChanged {
+				// The credit moved but the primary did not (the write failed, or another
+				// writer repointed it meanwhile). A row that still claimed the repoint
+				// made the revert read the untouched primary as "already back", then
+				// refuse the junction as changed since: the credit could never go back.
+				journaledMove.PrimaryChanged, journaledMove.PrimaryAfter = false, nil
+				if nv, merr := json.Marshal(journaledMove); merr == nil {
+					journaled.NewValue = string(nv)
+					if uerr := database.RecordOperationChange(opts.Journal.Store, journaled); uerr != nil {
+						skipped = append(skipped, fmt.Sprintf("book %s: undo row not updated after its primary author was not repointed: %v", book.ID, uerr))
+					}
+				}
+			}
+
+			// Add narrator link if not already present
+			if !hasNarrator {
+				bookNarrators = append(bookNarrators, database.BookNarrator{
+					BookID:     book.ID,
+					NarratorID: narrator.ID,
+					Role:       "narrator",
+					Position:   len(bookNarrators),
+				})
+				if err := store.SetBookNarrators(book.ID, bookNarrators); err != nil {
+					return false, nil
+				}
+			}
+			return true, nil
+		}()
+		if ferr != nil {
+			return ReclassifyOutcome{}, ferr
 		}
-		booksUpdated++
+		if updated {
+			booksUpdated++
+		}
 	}
 
 	// Delete the author record, unless a book the loop above skipped still

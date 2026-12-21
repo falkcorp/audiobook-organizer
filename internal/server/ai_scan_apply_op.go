@@ -271,6 +271,9 @@ func applyScanResult(
 				}
 				return false, "", nil
 			},
+			// Each book under its own book lock, read again under it (the
+			// kind declares PerItem(books)); SkipBook runs under it too.
+			LockBook: holdBookFresh(ctx, store.GetBookByID),
 		})
 		switch {
 		case rerr == nil:
@@ -656,7 +659,7 @@ type aiScanApplyNativeParams struct {
 func (s *Server) aiScanApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIScanApplyDefID)
 	c := t7Common(s.aiScanApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations, ops.ResAIScans)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations, ops.ResAIScans).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, scanApplyReport]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (scanApplyReport, error) {
