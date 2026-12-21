@@ -350,7 +350,7 @@ export function ActionBar({
           <Tooltip
             title={
               selectionHoldReason ??
-              "Ask the providers again for every selected book, using each book's current title and author. Runs as one background search (watch the bell); the new candidates appear here to review when it finishes."
+              "Retry the automatic search for every selected book: ask the providers again, using each book's current title and author. Runs as one background search (watch the bell); the new candidates appear here to review when it finishes."
             }
           >
             <span>
@@ -361,7 +361,7 @@ export function ActionBar({
                 data-testid="search-selected"
                 onClick={() => onSearchSelected(selected)}
               >
-                Search again ({selected.length})
+                Retry search ({selected.length})
               </Button>
             </span>
           </Tooltip>

@@ -211,7 +211,7 @@ describe('select all matching', () => {
       expect(screen.getByTestId('main-selection-count')).toHaveTextContent(
         '1,203 selected (all 1,203 matching)'
       );
-      expect(screen.getByTestId('search-selected')).toHaveTextContent('Search again (1203)');
+      expect(screen.getByTestId('search-selected')).toHaveTextContent('Retry search (1203)');
 
       // Page two: still the whole set.
       await user.click(screen.getByRole('button', { name: 'Go to page 2' }));

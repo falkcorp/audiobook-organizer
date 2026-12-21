@@ -198,6 +198,19 @@ export function MetadataPanel({
     [toast]
   );
 
+  // Retry for one row goes through the same op as the bar's bulk retry, so a
+  // no-match mark is cleared first (the fetch skips marked books). The row's
+  // own button is the confirmation: one book needs no prompt.
+  const { searchAgain } = metadata;
+  const retrySearch = useCallback(
+    (bookId: string) => void searchAgain([bookId], () => Promise.resolve(true)),
+    [searchAgain]
+  );
+  const spineCtx = useMemo(
+    () => ({ ...metadata.spineCtx, onManualSearch: openSearch, onRetrySearch: retrySearch }),
+    [metadata.spineCtx, openSearch, retrySearch]
+  );
+
   return (
     <>
       <Box
@@ -321,7 +334,7 @@ export function MetadataPanel({
             rows={metadata.rows}
             groups={metadata.groups}
             viewMode={viewMode}
-            ctx={metadata.spineCtx}
+            ctx={spineCtx}
             emptyMessage={LANES.metadata.emptyMessage}
             loading={metadata.loading || metadata.waitingOnApply}
             loadingMessage={

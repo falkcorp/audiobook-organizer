@@ -282,7 +282,7 @@ describe('what the reviewer must be able to see', () => {
     expect(screen.queryByTestId('transcription-runtime-chip')).not.toBeInTheDocument();
   });
 
-  it('warns when a candidate is longer than a partial runtime\'s files can hold', () => {
+  it("warns when a candidate is longer than a partial runtime's files can hold", () => {
     // Two files with one never measured: the book has no total runtime, so the
     // candidate's duration_delta_sec is 0 and the ten-minute chip stays silent.
     // The files' size still caps the runtime, and a 14 h candidate is past it.
@@ -299,7 +299,9 @@ describe('what the reviewer must be able to see', () => {
       candidate: { ...candidate, duration_sec: 52920, duration_delta_sec: 0 } as MetadataCandidate,
     });
     renderSpine({ rows: [partial], viewMode: 'compact', ctx });
-    expect(screen.getByText(/runtime longer than the files can hold \(at most 2h 13m\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/runtime longer than the files can hold \(at most 2h 13m\)/)
+    ).toBeInTheDocument();
     expect(screen.queryByText(/runtime differs by/)).not.toBeInTheDocument();
   });
 
@@ -554,6 +556,60 @@ describe('candidate-less rows', () => {
       ctx,
     });
     expect(screen.getByTestId('no-candidate-chip')).toHaveTextContent('bad json');
+  });
+});
+
+describe('manual and retry search on rows', () => {
+  // 6,099 "No candidates cached" rows had no visible way forward on the spine:
+  // the only search buttons were icons in the rail's list, under its chips.
+  it.each(['compact', 'two-column'] as const)(
+    'offers both on a candidate-less %s row and calls the lane with the book id',
+    async (viewMode) => {
+      const onManualSearch = vi.fn();
+      const onRetrySearch = vi.fn();
+      const { ctx } = makeCtx({ onManualSearch, onRetrySearch });
+      renderSpine({
+        rows: [row('b1', { candidate: undefined, status: 'no_candidates' })],
+        viewMode,
+        ctx,
+      });
+      await userEvent.click(screen.getByRole('button', { name: /search manually/i }));
+      await userEvent.click(screen.getByRole('button', { name: /retry search/i }));
+      expect(onManualSearch).toHaveBeenCalledWith('b1');
+      expect(onRetrySearch).toHaveBeenCalledWith('b1');
+      // The compact row toggles its detail on click; the buttons must not.
+      expect(ctx.onToggleExpand).not.toHaveBeenCalled();
+    }
+  );
+
+  it('offers them in the expanded detail and as icons on a matched row', () => {
+    const { ctx } = makeCtx({
+      onManualSearch: vi.fn(),
+      onRetrySearch: vi.fn(),
+      expandedId: 'b1',
+    });
+    renderSpine({ rows: [row('b1')], viewMode: 'compact', ctx });
+    expect(screen.getByTestId('expanded-search-actions')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /search metadata manually for/i })
+    ).toBeInTheDocument();
+  });
+
+  it('hides them when the spine has no search wiring', () => {
+    const { ctx } = makeCtx();
+    renderSpine({
+      rows: [row('b1', { candidate: undefined, status: 'no_candidates' })],
+      viewMode: 'compact',
+      ctx,
+    });
+    expect(screen.queryByTestId('row-manual-search')).not.toBeInTheDocument();
+  });
+
+  it('hides them on a decided row', () => {
+    const { ctx, states } = makeCtx({ onManualSearch: vi.fn(), onRetrySearch: vi.fn() });
+    states.set('b1', 'applied');
+    renderSpine({ rows: [row('b1')], viewMode: 'compact', ctx });
+    expect(screen.queryByTestId('row-manual-search')).not.toBeInTheDocument();
   });
 });
 

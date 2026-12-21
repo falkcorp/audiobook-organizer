@@ -88,6 +88,7 @@ import { BookInfoPanel } from './BookInfoPanel';
 import { bookSummaryLine } from './bookInfo';
 import type { SpineViewMode } from './viewMode';
 import { CandidatesCard, type CandidatesContext } from './CandidatesCard';
+import { RowSearchActions } from './RowSearchActions';
 
 /**
  * "Why did it score that?" -- the recorded derivation for one candidate.
@@ -180,6 +181,13 @@ export interface SpineContext {
    * replace existing values. Absent reads as 'fill'.
    */
   bulkApplyMode?: BulkApplyMode;
+  /**
+   * Open the manual Search Metadata dialog for one book. Absent hides the
+   * row's search buttons (a spine with no dialog to open).
+   */
+  onManualSearch?: (id: string) => void;
+  /** Queue the book's automatic candidate fetch again. */
+  onRetrySearch?: (id: string) => void;
 }
 
 /**
@@ -199,7 +207,12 @@ export interface SpineContext {
  */
 export type SpineHandlers = Pick<
   SpineContext,
-  'onToggleSelect' | 'onPreviewCover' | 'onAction' | 'onToggleExpand'
+  | 'onToggleSelect'
+  | 'onPreviewCover'
+  | 'onAction'
+  | 'onToggleExpand'
+  | 'onManualSearch'
+  | 'onRetrySearch'
 >;
 
 /**
@@ -563,8 +576,12 @@ const CompactRow = memo(function CompactRow({
             )}
           </>
         )}
+        {isRowActionable(rowState) && !r.candidate && (
+          <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} />
+        )}
         {isRowActionable(rowState) && r.candidate && (
           <>
+            <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} compact />
             <Button
               size="small"
               variant="contained"
@@ -763,6 +780,11 @@ const CompactRow = memo(function CompactRow({
           </Stack>
           {r.candidate && <MatchWhy row={r} />}
           {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
+          {isRowActionable(rowState) && (
+            <Box sx={{ mt: 2 }} data-testid="expanded-search-actions">
+              <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} />
+            </Box>
+          )}
         </Box>
       )}
     </Box>
@@ -975,6 +997,12 @@ const TwoColumnCard = memo(function TwoColumnCard({
                     >
                       Skip
                     </Button>
+                    <RowSearchActions
+                      bookId={bookId}
+                      title={r.book.title}
+                      handlers={handlers}
+                      compact
+                    />
                   </Stack>
                 )}
                 {rowState === 'skipped' && (
@@ -1004,14 +1032,20 @@ const TwoColumnCard = memo(function TwoColumnCard({
               </Box>
             </Stack>
           ) : (
-            <Box sx={{ display: 'flex', alignItems: 'center', height: '100%' }}>
+            <Stack
+              spacing={1}
+              sx={{ justifyContent: 'center', alignItems: 'flex-start', height: '100%' }}
+            >
               <Chip
                 label={noCandidateLabel(r).label}
                 title={noCandidateLabel(r).detail}
                 color={noCandidateLabel(r).color}
                 data-testid="no-candidate-chip"
               />
-            </Box>
+              {isRowActionable(rowState) && (
+                <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} />
+              )}
+            </Stack>
           )}
         </Box>
       </Stack>
@@ -1093,8 +1127,17 @@ export function CompareSpine({
       onPreviewCover: ctx.onPreviewCover,
       onAction: ctx.onAction,
       onToggleExpand: ctx.onToggleExpand,
+      onManualSearch: ctx.onManualSearch,
+      onRetrySearch: ctx.onRetrySearch,
     }),
-    [ctx.onToggleSelect, ctx.onPreviewCover, ctx.onAction, ctx.onToggleExpand]
+    [
+      ctx.onToggleSelect,
+      ctx.onPreviewCover,
+      ctx.onAction,
+      ctx.onToggleExpand,
+      ctx.onManualSearch,
+      ctx.onRetrySearch,
+    ]
   );
 
   // Both of these run BEFORE the empty branch. Order is the whole fix: the

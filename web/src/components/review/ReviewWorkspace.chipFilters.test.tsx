@@ -402,7 +402,7 @@ describe('Search again on the no-candidate books', () => {
     await user.click(screen.getByLabelText('Select Book e2'));
 
     const search = screen.getByTestId('search-selected');
-    expect(search).toHaveTextContent('Search again (2)');
+    expect(search).toHaveTextContent('Retry search (2)');
     // Nothing to apply: neither book has a candidate.
     expect(screen.getByTestId('apply-selected')).toBeDisabled();
     expect(screen.getByTestId('apply-selected')).toHaveTextContent('(0)');
@@ -477,12 +477,12 @@ describe('Search again on the no-candidate books', () => {
 
     expect(screen.getByTestId('select-page')).toHaveTextContent('Select page (2)');
     await user.click(screen.getByTestId('select-page'));
-    expect(screen.getByTestId('search-selected')).toHaveTextContent('Search again (2)');
+    expect(screen.getByTestId('search-selected')).toHaveTextContent('Retry search (2)');
     expect(screen.getByTestId('select-page')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('select-page')).toHaveTextContent('Deselect page (2)');
 
     await user.click(screen.getByTestId('select-page'));
-    expect(screen.getByTestId('search-selected')).toHaveTextContent('Search again (0)');
+    expect(screen.getByTestId('search-selected')).toHaveTextContent('Retry search (0)');
   });
 
   it('leaves Apply selected unchanged for ordinary rows', async () => {
@@ -490,7 +490,7 @@ describe('Search again on the no-candidate books', () => {
     await openWorkspace();
     await user.click(screen.getByLabelText('Select Book m1'));
     expect(screen.getByTestId('apply-selected')).toHaveTextContent('(1)');
-    expect(screen.getByTestId('search-selected')).toHaveTextContent('Search again (1)');
+    expect(screen.getByTestId('search-selected')).toHaveTextContent('Retry search (1)');
   });
 });
 
