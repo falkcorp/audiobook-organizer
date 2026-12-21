@@ -75,6 +75,9 @@ func (w *Writer) SetUserState(ctx context.Context, userID, bookID string, expect
 // reported changed_since_plan wraps ErrChangedSincePlan. A nil check is
 // SetUserState.
 func (w *Writer) SetUserStateChecked(ctx context.Context, userID, bookID string, expect, next undo.UserStateSnapshot, check func() error) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("SetUserState"); err != nil {
 		return err
 	}

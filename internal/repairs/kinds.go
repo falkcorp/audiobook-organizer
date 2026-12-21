@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -174,11 +175,8 @@ func (k *repairKind) definition() tasks.Definition {
 		// Guard refuses, where HEAD's plan keeps it, listed and skipped. The
 		// framework guards run inside Evaluate instead, and hold the row.
 		//
-		// PartitionBy stays unset: HEAD partitions rows that share a book
-		// transitively (union-find), which one key per row cannot say. The
-		// rows' Subjects are every book of the row, and the executor makes
-		// rows with overlapping subjects exclusive, which is the same
-		// guarantee (no two workers write one book) without the grouping.
+		// Dynamic book locks serialize rows that overlap, including books
+		// discovered after planning. No partition key is needed.
 	})
 }
 
@@ -189,7 +187,7 @@ func (k *repairKind) common() tasks.Common {
 		Help:  f.Description(),
 		// Every fixer's rows are books and the series they name; the single
 		// Write the apply makes per row (see apply) is a "books" write.
-		Effects:        tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResSeries))),
+		Effects:        tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResSeries))).PerItem(tasks.Res("books", string(ops.ResBooks))),
 		Resume:         tasks.ResumeContinue,
 		Timeout:        6 * time.Hour,
 		Priority:       tasks.PriorityNormal,
@@ -369,7 +367,12 @@ func (k *repairKind) evaluatePlan(ic *tasks.ItemRC, row Row) (tasks.Row, error) 
 	if err := settlePlanRow(&row); err != nil {
 		return tasks.Row{}, fmt.Errorf("repairs: plan %s: row %q: %w", k.f.ID(), row.RowID, err)
 	}
-	return PlanRowOf(row)
+	mapped, err := PlanRowOf(row)
+	// Subjects become fixed ExclusiveRefs in the executor. A nested Hold
+	// could never expand beyond them. Keep BookIDs in State and acquire
+	// all refs dynamically in lockedReplan instead.
+	mapped.Subjects = nil
+	return mapped, err
 }
 
 func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c candidate) (tasks.Row, error) {
@@ -393,19 +396,21 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 	if IsPlanOnly(f) {
 		return refuse("not_applicable", ErrPlanOnly.Error())
 	}
-	// The framework guards, on fresh reads, before the fixer sees the row.
-	if kind, why, err := GuardRowBooksFor(f, k.deps.Guard, k.deps.Tags, k.deps.Series, rs.paths, planned, nil, false); err != nil {
-		return refuse(OutcomeGuarded, SkipGuardUnreadable+": "+err.Error())
-	} else if kind != "" {
-		return refuse(OutcomeGuarded, kind+": "+why)
+	deps := ApplyDeps{Guard: k.deps.Guard, Tags: k.deps.Tags, Series: k.deps.Series, paths: rs.paths}
+	fresh, release, stop := lockedReplan(ctx, &rs.tracker, f, params, planned, deps, false, newItemReporter(ic))
+	if release == nil {
+		switch stop.Outcome {
+		case OutcomeGuarded, OutcomeChangedSincePlan:
+			return refuse(stop.Outcome, stop.Skipped+": "+stop.Error)
+		default:
+			return tasks.Row{}, errors.New(stop.Error)
+		}
 	}
-	fresh, err := f.Replan(ctx, params, planned, newItemReporter(ic))
-	if err != nil {
-		return tasks.Row{}, fmt.Errorf("replan: %w", err)
-	}
-	if fresh.RowID != planned.RowID {
-		return tasks.Row{}, fmt.Errorf("replan returned row %q for %q", fresh.RowID, planned.RowID)
-	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	// A transient hold (RetryLater) changes the fingerprint without the row
 	// changing: when the row's fingerprint with the hold cleared is the
 	// planned one, the row is retry_later, kept out of the marks and tried
@@ -415,7 +420,7 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 		fresh.RetryFingerprint == planned.Fingerprint {
 		held := fresh
 		held.Fingerprint = planned.Fingerprint
-		rs.keep(held, fmt.Errorf("%w: %s", ErrRetryLater, changedWhy(fresh)))
+		rs.keep(heldRow{row: held, refuse: fmt.Errorf("%w: %s", ErrRetryLater, changedWhy(fresh))})
 		return k.applyRow(held, rs)
 	}
 	if fresh.Fingerprint != planned.Fingerprint {
@@ -444,8 +449,21 @@ func (k *repairKind) evaluateApply(ic *tasks.ItemRC, params json.RawMessage, c c
 			return refuse(OutcomeGuarded, kind+": "+why)
 		}
 	}
-	rs.keep(fresh, nil)
-	return k.applyRow(fresh, rs)
+	row, err := k.applyRow(fresh, rs)
+	if err != nil {
+		return tasks.Row{}, err
+	}
+	// Only transfer the hold if the executor will call Apply. It skips
+	// mismatched fingerprints, and this kind has no executor guards.
+	prior, err := PlanRowOf(planned)
+	if err != nil {
+		return tasks.Row{}, err
+	}
+	if row.Fingerprint() == prior.Fingerprint() {
+		rs.keep(heldRow{row: fresh, release: release})
+		release = nil
+	}
+	return row, nil
 }
 
 // applyRow is the tasks.Row an apply's Evaluate returns for a row it kept: the
@@ -473,6 +491,9 @@ func (k *repairKind) apply(ic *tasks.ItemRC, w tasks.Writer, params json.RawMess
 	held, ok := rs.take(row.ID)
 	if !ok {
 		return fmt.Errorf("repairs: apply %s: row %q has no fresh evaluation; refusing to write it", f.ID(), row.ID)
+	}
+	if held.release != nil {
+		defer held.release()
 	}
 	if held.refuse != nil {
 		return held.refuse
@@ -614,21 +635,23 @@ func (k *repairKind) afterApply(rc *tasks.RC, applied []string) error {
 // heldRow is a row an apply's Evaluate passed (or held back as retry_later)
 // and its Apply has not taken yet.
 type heldRow struct {
-	row    Row
-	refuse error // non-nil: Apply answers it and writes nothing
+	release func()
+	row     Row
+	refuse  error // non-nil: Apply answers it and writes nothing
 }
 
 // runState is one apply run's state in one kind.
 type runState struct {
-	k      *repairKind
-	run    tasks.RunID
-	writer *Writer
-	paths  *PathResolver
-	scope  context.Context // the fixer's ApplyScoped context, or nil
-	endFn  func()          // ends the fixer's scope
-	slot   *runSlot        // where k.runs keeps this state
-	hold   tasks.Hold      // the library-scan stand-down, or nil
-	once   sync.Once       // finish
+	tracker booklock.Tracker
+	k       *repairKind
+	run     tasks.RunID
+	writer  *Writer
+	paths   *PathResolver
+	scope   context.Context // the fixer's ApplyScoped context, or nil
+	endFn   func()          // ends the fixer's scope
+	slot    *runSlot        // where k.runs keeps this state
+	hold    tasks.Hold      // the library-scan stand-down, or nil
+	once    sync.Once       // finish
 
 	// life guards the state's end of life: callbacks that are inside a row
 	// (enter .. leave) keep it alive, and release only takes effect once the
@@ -751,6 +774,7 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 			}
 			rs.hold = hold
 		}
+		w.trackBooks(f.ID(), &rs.tracker)
 		rs.writer = w
 	}
 	if sc, ok := f.(ApplyScoped); ok {
@@ -796,9 +820,9 @@ func (k *repairKind) runStateOfRun(run tasks.RunID) *runState {
 }
 
 // keep records a row evaluate passed for apply to take.
-func (rs *runState) keep(row Row, refuse error) {
+func (rs *runState) keep(h heldRow) {
 	rs.mu.Lock()
-	rs.rows[row.RowID] = heldRow{row: row, refuse: refuse}
+	rs.rows[h.row.RowID] = h
 	rs.mu.Unlock()
 }
 
@@ -874,6 +898,11 @@ func (rs *runState) finish() {
 			rs.hold.Release()
 		}
 		rs.mu.Lock()
+		for _, h := range rs.rows {
+			if h.release != nil {
+				h.release()
+			}
+		}
 		rs.rows = map[string]heldRow{}
 		rs.mu.Unlock()
 	})

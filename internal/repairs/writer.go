@@ -53,6 +53,7 @@ type HistoryRecorder interface {
 // change for is also marked apply_op_journaled: that apply is undone from its
 // operation, never field by field. Safe for concurrent use.
 type Writer struct {
+	bookCheck atomic.Pointer[func(string) error]
 	// core is the fenced write path this Writer wraps
 	// (internal/operations/opswriter): the fence and stand-down gate every
 	// write passes, the book write that captures "previous" inside the
@@ -117,6 +118,7 @@ func NewWriter(store BookModifier, history HistoryRecorder, source, changeType, 
 	w := &Writer{store: store, source: source, log: logger.New("repairs")}
 	w.core = opswriter.New(opswriter.Config{
 		Mode:          ops.Live,
+		CheckBook:     w.checkBook,
 		Books:         store,
 		History:       opswriter.NewBookHistory(history, source, changeType, batchPrefix, w.log),
 		JournaledBook: w.journaledBook,

@@ -77,6 +77,9 @@ func (w *Writer) RecordChange(bookID string, e UndoEntry) error {
 // journals and writes nothing; any other error from fn is returned as is
 // (wrap ErrChangedSincePlan for a compare-and-set refusal).
 func (w *Writer) ModifyCredits(bookID string, fn func(cur []database.BookAuthor) ([]database.BookAuthor, UndoEntry, error)) ([]database.BookAuthor, error) {
+	if err := w.checkBook(bookID); err != nil {
+		return nil, err
+	}
 	if err := w.denyTagsOnly("ModifyCredits"); err != nil {
 		return nil, err
 	}
@@ -131,6 +134,9 @@ func (w *Writer) ModifyCredits(bookID string, fn func(cur []database.BookAuthor)
 // that cannot make the one commit returns an error wrapping
 // database.ErrBookCreditsUnsupported.
 func (w *Writer) ModifyBookAndCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) (UndoEntry, error)) ([]string, error) {
+	if err := w.checkBook(bookID); err != nil {
+		return nil, err
+	}
 	if err := w.denyTagsOnly("ModifyBookAndCredits"); err != nil {
 		return nil, err
 	}
@@ -195,6 +201,9 @@ func (w *Writer) SetPrimaryAuthor(bookID string, from int, to *database.Author) 
 // from nil means the book has no primary author now (a survivor given an
 // author it lacked), and the write lands only while that is still true.
 func (w *Writer) SetPrimaryAuthorFrom(bookID string, from *int, to *database.Author) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("SetPrimaryAuthor"); err != nil {
 		return err
 	}

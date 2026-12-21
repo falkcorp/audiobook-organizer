@@ -269,7 +269,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 31a | Repairs engine: lock each row's books, refuse writes to unlocked books (26 kinds) | Opus | [every-job-beside-scan/TASK-01](every-job-beside-scan/TASK-01-repairs-engine.md) | One engine change covers all fixers |
+| 31a | [x] Repairs engine: lock each row's books, refuse writes to unlocked books (26 kinds) | Opus | [every-job-beside-scan/TASK-01](every-job-beside-scan/TASK-01-repairs-engine.md) | One engine change covers all fixers |
 | 31b | Maintenance kinds per book (77 kinds; scheduled ones first) | Opus | [every-job-beside-scan/TASK-02](every-job-beside-scan/TASK-02-maintenance-kinds.md) | Split by kind group file, 10-15 kinds a PR |
 | 31c | Dedup, AcoustID, Deluge kinds per book (17) | Opus | [every-job-beside-scan/TASK-03](every-job-beside-scan/TASK-03-dedup-acoustid-deluge.md) | `check-book` first |
 | 31d | Library, metadata and the rest (27) | Opus | [every-job-beside-scan/TASK-04](every-job-beside-scan/TASK-04-library-metadata-other.md) | |

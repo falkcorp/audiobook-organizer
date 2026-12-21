@@ -1624,7 +1624,7 @@ func vtJournalResumed(w *repairs.Writer, d *vtDetail) error {
 // history batch is the whole write. RequireHistory: a failed history row is
 // an error, since the revert reads that history.
 func (f *versionTwinFixer) applyRecord(w *repairs.Writer, svc VersionTwinMetadataService, d *vtDetail, pre func() error, guard func(*database.Book) error) error {
-	if err := w.Beat("metadata apply on book " + d.primaryID); err != nil {
+	if err := repairs.BeatBooks(w, "metadata apply on book "+d.primaryID, d.primaryID); err != nil {
 		return err
 	}
 	if err := pre(); err != nil {
@@ -1691,7 +1691,7 @@ func vtApplyOptions(d *vtDetail, batch string, guard func(*database.Book) error)
 // its rejections under the second lock, so the order written is the one the
 // newest rejection set gives.
 func (f *versionTwinFixer) copyCandidates(w *repairs.Writer, svc VersionTwinMetadataService, store OpsStore, d *vtDetail, pre func() error, guard func(*database.Book) error) error {
-	if err := w.Beat("candidate copy onto book " + d.primaryID); err != nil {
+	if err := repairs.BeatBooks(w, "candidate copy onto book "+d.primaryID, d.primaryID); err != nil {
 		return err
 	}
 	if err := pre(); err != nil {

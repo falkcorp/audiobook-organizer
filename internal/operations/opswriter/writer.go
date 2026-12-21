@@ -71,6 +71,9 @@ type AuthorStore interface {
 
 // Config builds a Writer. Nil stores make the matching methods refuse.
 type Config struct {
+	// CheckBook, when set, refuses writes outside the caller's book locks.
+	CheckBook func(string) error
+
 	OpID string
 	Mode ops.Mode
 	// Fence is the run's write permit check (Fence.Check); nil = unfenced.
@@ -359,6 +362,11 @@ func (w *Writer) finish(seq uint64, recorded bool) {
 // is captured inside the critical section, on every invocation, so a retried
 // callback leaves the values of the attempt that committed.
 func (w *Writer) ModifyBook(ctx context.Context, bookID string, fn func(*database.Book) error) (ops.Changed, error) {
+	if w.cfg.CheckBook != nil {
+		if err := w.cfg.CheckBook(bookID); err != nil {
+			return ops.Changed{}, err
+		}
+	}
 	if w.cfg.Books == nil {
 		return ops.Changed{}, errors.New("opswriter: no book store")
 	}
@@ -416,6 +424,11 @@ func (w *Writer) ModifyBook(ctx context.Context, bookID string, fn func(*databas
 // ModifyBookFile. "fn returned nil" means write, changed or not. One history
 // row per changed field, only when something changed.
 func (w *Writer) ModifyBookFile(ctx context.Context, bookID, fileID string, fn func(*database.BookFile) error) (ops.Changed, error) {
+	if w.cfg.CheckBook != nil {
+		if err := w.cfg.CheckBook(bookID); err != nil {
+			return ops.Changed{}, err
+		}
+	}
 	if w.cfg.Files == nil {
 		return ops.Changed{}, errors.New("opswriter: no book_file store")
 	}
@@ -476,6 +489,11 @@ func (w *Writer) ModifyBookFile(ctx context.Context, bookID, fileID string, fn f
 // hands the key back to it unless a live row has the path), in the change type
 // the operation revert reverses (database.ChangeTypeBookFileRepoint).
 func (w *Writer) RepointBookFile(ctx context.Context, bookID, fileID string, expect, to database.BookFileLocation) error {
+	if w.cfg.CheckBook != nil {
+		if err := w.cfg.CheckBook(bookID); err != nil {
+			return err
+		}
+	}
 	if w.cfg.Files == nil {
 		return errors.New("opswriter: no book_file store")
 	}
@@ -534,6 +552,11 @@ func (w *Writer) RepointBookFile(ctx context.Context, bookID, fileID string, exp
 // ModifyBookAuthors runs fn on a book's credit list inside the store's
 // ModifyBookAuthors and records the list before and after when it changed.
 func (w *Writer) ModifyBookAuthors(ctx context.Context, bookID string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) (ops.Changed, error) {
+	if w.cfg.CheckBook != nil {
+		if err := w.cfg.CheckBook(bookID); err != nil {
+			return ops.Changed{}, err
+		}
+	}
 	if w.cfg.Authors == nil {
 		return ops.Changed{}, errors.New("opswriter: no author store")
 	}

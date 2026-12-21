@@ -112,6 +112,12 @@ type RetireSpec struct {
 // a row that is no longer on the shell, is already retired elsewhere, or whose
 // version no longer matches wraps ErrChangedSincePlan.
 func (w *Writer) RetireVersion(spec RetireSpec) error {
+	if err := w.checkBook(spec.Shell); err != nil {
+		return err
+	}
+	if err := w.checkBook(spec.Holder); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("RetireVersion"); err != nil {
 		return err
 	}
@@ -347,6 +353,9 @@ func (w *Writer) retireRows(retirer database.RetiredBookFileWriter, spec RetireS
 // store refuses. A version already held by newHolder (a resumed run) is left
 // alone.
 func (w *Writer) RehomeRetiredVersion(versionID, newHolder string) error {
+	if err := w.checkBook(newHolder); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("RehomeRetiredVersion"); err != nil {
 		return err
 	}
@@ -369,6 +378,9 @@ func (w *Writer) RehomeRetiredVersion(versionID, newHolder string) error {
 		return fmt.Errorf("%w: book version %s is not a retired version any more", ErrChangedSincePlan, versionID)
 	case cur.BookID == newHolder:
 		return nil
+	}
+	if err := w.checkBook(cur.BookID); err != nil {
+		return err
 	}
 	e := UndoEntry{ChangeType: undo.ChangeTypeRetiredVersionRehome, Field: undo.BookVersionField(versionID), Old: cur.BookID, New: newHolder}
 	return w.JournalStep(newHolder, e, func() error {

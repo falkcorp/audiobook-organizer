@@ -396,8 +396,8 @@ func (f *relinkPreFixFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 	if err != nil {
 		return repairs.Row{}, err
 	}
-	if len(planned.BookIDs) != 1 {
-		return repairs.Row{}, fmt.Errorf("relink row %s: want one book, got %d", planned.RowID, len(planned.BookIDs))
+	if len(planned.BookIDs) < 1 || len(planned.BookIDs) > 2 {
+		return repairs.Row{}, fmt.Errorf("relink row %s: want a source and optional target, got %d", planned.RowID, len(planned.BookIDs))
 	}
 	bookID := planned.BookIDs[0]
 	env, err := f.pfrEnv(vs)
@@ -889,6 +889,9 @@ func pfrRow(d *pfrDecision) repairs.Row {
 	fl := d.file
 	r := repairs.Row{RowID: fl.ID, BookIDs: []string{fl.BookID}, Class: pfrRowClass(d), Reason: d.reason,
 		Risk: repairs.RiskLow, Evidence: d.evidence, Detail: d}
+	if d.links() && d.target != nil && d.target.BookID != "" && d.target.BookID != fl.BookID {
+		r.BookIDs = append(r.BookIDs, d.target.BookID)
+	}
 	if d.book != nil {
 		r.Title = d.book.Title
 		if d.book.Author != nil {
@@ -993,7 +996,7 @@ func (f *relinkPreFixFixer) Apply(ctx context.Context, w *repairs.Writer, fresh 
 	if !ok || ld == nil || !ld.links() {
 		return fmt.Errorf("%w: row %s is not a link under the locks", repairs.ErrChangedSincePlan, fileID)
 	}
-	if err := w.Beat("version link of file " + fileID); err != nil {
+	if err := repairs.BeatBooks(w, "version link of file "+fileID, bookID, ld.target.BookID); err != nil {
 		return err
 	}
 	target := ld.target
