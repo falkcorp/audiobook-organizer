@@ -153,7 +153,7 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 9 | Phone Dupes: open either book | `/books/m/dupes` | - | already there |
 | 10 | Library rows: one shared ⋮ menu (Library items + shared ones), grid and list alike | Library grid/list | S | done, #5557 |
 | 11 | Series search: search once for a series, assign volumes | Metadata lane | L | [TASK-01](../agent-tasks/review-usability/TASK-01-series-search.md), HANDOFF 28a |
-| 12 | Right-click opens `BookRowMenu` everywhere | all lists | M | later (todo) |
+| 12 | Right-click opens `BookRowMenu` everywhere | all lists | M | in progress: [right-click plan](2026-12-21-right-click-menus.md) |
 
 Each row is its own PR, merged and deployed under the standing rules.
 
@@ -163,6 +163,8 @@ Owner wants right-click on any row to show its actions. Plan: `BookRowMenu` take
 anchor position as well as an anchor element; lists add `onContextMenu` that prevents
 the browser menu and opens it at the pointer. Keep the browser's menu on text inputs
 and links (shift+right-click always gives the browser menu). Filed as a todo fragment.
+Built from 2026-12-21: design, holes and per-page inventory in
+[`2026-12-21-right-click-menus.md`](2026-12-21-right-click-menus.md).
 
 ## 7. Test strategy
 

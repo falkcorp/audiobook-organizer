@@ -62,6 +62,7 @@ import { regroupEvidence } from '../evidence/adapters';
 import { formatBytes, formatDuration } from '../../../utils/mediaFormat';
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import { BookRowMenu } from '../../common/BookRowMenu';
+import { useContextMenu } from '../../common/contextMenu/useContextMenu';
 import { usePathVars, type PathVar } from '../../../utils/formatPath';
 import type { RegroupBucket, RegroupLane } from '../lanes/useRegroupLane';
 import { regroupLane } from '../lanes/regroup';
@@ -111,9 +112,11 @@ export function MemberRow({
   const codec = book?.codec;
   const hasDisc = typeof entry.disc === 'number' && entry.disc > 0;
   const hasTrack = typeof entry.track === 'number' && entry.track > 0;
+  const contextMenu = useContextMenu();
 
   return (
     <Box
+      onContextMenu={entry.bookId ? (e) => contextMenu.openAt(e) : undefined}
       sx={{
         display: 'flex',
         gap: 1.25,
@@ -193,7 +196,12 @@ export function MemberRow({
         )}
       </Box>
       {entry.bookId && (
-        <BookRowMenu bookId={entry.bookId} title={title} filePath={entry.filePath || book?.file_path} />
+        <BookRowMenu
+          bookId={entry.bookId}
+          title={title}
+          filePath={entry.filePath || book?.file_path}
+          context={contextMenu}
+        />
       )}
     </Box>
   );

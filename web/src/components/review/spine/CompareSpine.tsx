@@ -90,6 +90,7 @@ import type { SpineViewMode } from './viewMode';
 import { CandidatesCard, type CandidatesContext } from './CandidatesCard';
 import { RowSearchActions } from './RowSearchActions';
 import { BookRowMenu } from '../../common/BookRowMenu';
+import { useContextMenu, type ContextMenuControl } from '../../common/contextMenu/useContextMenu';
 
 /**
  * "Why did it score that?" -- the recorded derivation for one candidate.
@@ -465,7 +466,6 @@ function GroupedCard({
   );
 }
 
-
 /**
  * The shared ⋮ menu for a metadata row, routed through the lane's own handlers
  * so search, retry and no match here are the same calls as the row's buttons.
@@ -477,10 +477,13 @@ function MetadataRowMenu({
   r,
   rowState,
   handlers,
+  context,
 }: {
   r: CandidateResult;
   rowState: RowState | undefined;
   handlers: SpineHandlers;
+  /** The row's right-click control, so right-click opens this same menu. */
+  context: ContextMenuControl<void>;
 }) {
   const id = r.book.id;
   const actionable = isRowActionable(rowState);
@@ -490,6 +493,7 @@ function MetadataRowMenu({
       title={r.book.title}
       filePath={r.book.file_path || undefined}
       hide={actionable ? [] : ['noMatch']}
+      context={context}
       overrides={{
         ...(handlers.onManualSearch ? { search: () => handlers.onManualSearch!(id) } : {}),
         ...(handlers.onRetrySearch ? { retry: () => handlers.onRetrySearch!(id) } : {}),
@@ -512,6 +516,7 @@ const CompactRow = memo(function CompactRow({
 }: SpineRowProps) {
   const bookId = r.book.id;
   const isExpanded = expanded;
+  const contextMenu = useContextMenu();
 
   return (
     <Box key={bookId}>
@@ -519,6 +524,7 @@ const CompactRow = memo(function CompactRow({
         direction="row"
         spacing={1}
         onClick={() => handlers.onToggleExpand(bookId)}
+        onContextMenu={(e) => contextMenu.openAt(e)}
         sx={{
           alignItems: 'center',
           p: 1,
@@ -705,7 +711,7 @@ const CompactRow = memo(function CompactRow({
             sx={{ cursor: 'pointer' }}
           />
         )}
-        <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} />
+        <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} context={contextMenu} />
       </Stack>
 
       {/* Expanded two-column detail for this row. The book half shows for
@@ -881,10 +887,12 @@ const TwoColumnCard = memo(function TwoColumnCard({
   cands,
 }: SpineRowProps) {
   const bookId = r.book.id;
+  const contextMenu = useContextMenu();
 
   return (
     <Box
       key={bookId}
+      onContextMenu={(e) => contextMenu.openAt(e)}
       sx={{
         p: 2,
         mb: 1,
@@ -916,7 +924,7 @@ const TwoColumnCard = memo(function TwoColumnCard({
               onClick={() => r.book.cover_url && handlers.onPreviewCover(r.book.cover_url)}
             />
             <BookInfoPanel book={r.book} pathAliases={pathAliases} pathVars={pathVars} />
-            <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} />
+            <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} context={contextMenu} />
           </Stack>
         </Box>
 
@@ -1312,7 +1320,10 @@ export function CompareSpine({
             data-focused={focused ? 'true' : undefined}
             sx={
               focused
-                ? (theme) => ({ boxShadow: `inset 0 0 0 2px ${theme.palette.primary.main}`, borderRadius: 1 })
+                ? (theme) => ({
+                    boxShadow: `inset 0 0 0 2px ${theme.palette.primary.main}`,
+                    borderRadius: 1,
+                  })
                 : undefined
             }
           >

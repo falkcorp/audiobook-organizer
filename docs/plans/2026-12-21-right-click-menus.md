@@ -1,0 +1,70 @@
+<!-- file: docs/plans/2026-12-21-right-click-menus.md -->
+<!-- guid: 5d931544-7738-45f7-81f9-f5d4dd153ad2 -->
+
+# Right-click menus across the app
+
+Status: **PR 1 built** (shared hook + every book row). PR 2 onward per §4.
+Todo: `UI-RIGHTCLICK`. Parent plan: `2026-12-21-review-and-library-usability.md` row 12.
+
+## 1. The ask (owner, 2026-12-21)
+
+Take over the right-click wherever it makes sense and offer in-app actions for the
+page or item under the pointer, the way Google Drive and the AWS console do.
+
+## 2. Design
+
+- **One hook, caller-owned items.** `useContextMenu<T>()`
+  (`web/src/components/common/contextMenu/useContextMenu.ts`) returns
+  `openAt(event, target)` for `onContextMenu`, plus `menuProps` to spread onto an MUI
+  `<Menu>`. The hook decides *whether* and *where*; the caller decides *what*. A book
+  row passes the control to its existing `BookRowMenu` (`context` prop), so right-click
+  and ⋮ show the same items with the same handlers. No second list of verbs.
+- **Rows that are components** (grid card, Metadata row, Dupes side, Regroup member)
+  hold their own control. **Rows that are inline JSX** (the Library table) keep one
+  control for the list and render one `BookRowMenu hideButton` for the row last
+  right-clicked, keyed by book id.
+- **The target is kept after close**, so a dialog the menu opened (Search metadata)
+  stays mounted when the menu closes.
+
+## 3. Holes found in the idea, and what was done
+
+| Hole | Fix |
+| --- | --- |
+| Taking over right-click hides "Inspect", "Save image as", spelling, Paste | Shift+right-click always gives the browser menu; every right-click menu ends with a line saying so |
+| Text fields lose Paste / spelling | `input`, `textarea`, `select`, `contenteditable` keep the browser menu |
+| Links lose Open in new tab / Copy link | Real links (`a[href]`) keep the browser menu. Rows are click targets, not links, so `BookRowMenu` gained **Open in new tab** |
+| User selected text in a row to copy it | A non-empty selection inside the row keeps the browser menu |
+| Keyboard users (menu key, Shift+F10) get a menu at the page's top-left: the browser reports 0,0 or button 0 | Keyboard-opened menus anchor under the row instead of the pointer |
+| Right-clicking elsewhere while our menu is open hits MUI's invisible backdrop and shows the browser menu for nothing | The backdrop's right-click closes ours and replays the click on the element underneath, so the next row's menu opens in one click |
+| Row inside a row (book inside a dupe cluster) | Innermost handler wins (`stopPropagation`) |
+| Right-click inside the open menu bubbling to the row | The menu stops it |
+| A row with no book (missing side in Dupes, unmatched Regroup file) | No handler: browser menu |
+| Some element must keep the browser menu (a log viewer, a code block) | `data-native-contextmenu` on it or an ancestor |
+| Multi-select: should right-click act on the selection like Drive? | Not in v1. The menu acts on the row clicked and does not change the selection. Bulk actions stay on the selection bar. Revisit if the owner wants it |
+| iOS Safari fires no `contextmenu` on long-press | Phone admin app (`/books/m`) keeps its own tap UI. Android Chrome long-press does fire it, and gets the same menu |
+| Background (empty page) menus like Drive's "New folder" | Not built: no page has page-level verbs worth it that aren't one click away in the toolbar. Revisit per page |
+
+## 4. Inventory and PR order
+
+| # | Surface | Items | PR |
+| --- | --- | --- | --- |
+| 1 | Library table rows, Library grid cards | `BookRowMenu` + library extras (Edit, Versions, Fetch, Parse, Delete) | PR 1 |
+| 2 | Review: Metadata rows (compact + two-column), Dupes pair sides, Regroup members | `BookRowMenu` with the lane's overrides | PR 1 |
+| 3 | Book lists outside Library: Author detail, Series books, Collection / Playlist detail, Works | `BookRowMenu` (these have no ⋮ yet: add both) | PR 2 |
+| 4 | Activity job rows | The row's existing actions (open, cancel, retry, copy id) | PR 3 |
+| 5 | Authors, Series list rows | The row's existing actions (open, rename, merge, delete) | PR 3 |
+| 6 | Users and invites, Collections, Playlists list rows | The row's existing icon buttons | PR 4 |
+| 7 | Book detail Files tab, File browser entries, Trashed versions | Copy path, open folder, restore / purge as the page already offers | PR 4 |
+| — | Phone app, settings forms, dialogs | Browser menu (forms are text fields; phone has tap UI) | none |
+
+Rule for every row: the right-click menu offers **only** what the row already offers
+(⋮, icon buttons, row click), so there is one code path per verb.
+
+## 5. Test strategy
+
+Vitest: `useContextMenu.test.tsx` covers open, each keep-browser-menu rule, keyboard
+anchoring and the ⋮ path; existing `BookRowMenu`, Library and spine suites run as before.
+
+## 6. Rollback
+
+Each PR is UI-only. Revert the PR; rows fall back to the browser menu and ⋮ still works.
