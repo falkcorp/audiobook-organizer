@@ -1,0 +1,1 @@
+- The repairs ApplyResult wire fixture now carries `restore_offer`, so the web contract type test matches the generated type again.
