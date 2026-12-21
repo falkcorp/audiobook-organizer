@@ -25,16 +25,7 @@
 
 import { memo, useMemo, useRef, type MouseEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
-import {
-  Box,
-  Button,
-  Checkbox,
-  Chip,
-  Link,
-  Stack,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Checkbox, Chip, Link, Stack, Tooltip, Typography } from '@mui/material';
 import StarIcon from '@mui/icons-material/Star';
 import type { Book, DedupCandidate, PathAlias } from '../../../services/api';
 import type { PathVar } from '../../../utils/formatPath';
@@ -49,6 +40,7 @@ import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
 import { bookPath } from '../../../lib/pagePaths';
 import { BookRowMenu } from '../../common/BookRowMenu';
+import { useContextMenu } from '../../common/contextMenu/useContextMenu';
 import { pairReason } from '../evidence/pairReason';
 import { PairWhy } from '../evidence/PairWhy';
 
@@ -217,9 +209,16 @@ export const BookSide = memo(function BookSide({
   // scored poorly, rather than being told it did.
   const isGarbageTitle =
     !title || title.toUpperCase() === 'TITLE' || /^[0-9A-Z]{26}$/.test(title.trim());
+  const contextMenu = useContextMenu();
 
   return (
-    <Stack direction="row" spacing={1.5} sx={SX_SIDE_ROOT}>
+    <Stack
+      direction="row"
+      spacing={1.5}
+      sx={SX_SIDE_ROOT}
+      // Each side is its own book: right-click a side for that book's menu.
+      onContextMenu={missing ? undefined : (e) => contextMenu.openAt(e)}
+    >
       <Box sx={SX_COVER}>
         {book?.cover_url && (
           <Box component="img" src={book.cover_url} alt="" loading="lazy" sx={SX_COVER_IMG} />
@@ -243,7 +242,14 @@ export const BookSide = memo(function BookSide({
               {isGarbageTitle ? title || '(no title)' : title}
             </Link>
           )}
-          {!missing && <BookRowMenu bookId={id} title={title || id} filePath={path || undefined} />}
+          {!missing && (
+            <BookRowMenu
+              bookId={id}
+              title={title || id}
+              filePath={path || undefined}
+              context={contextMenu}
+            />
+          )}
           <QualityChip book={book} />
           <SideChips book={book} />
           {recommended && (

@@ -11,12 +11,10 @@ import {
   Checkbox,
   Tooltip,
 } from '@mui/material';
-import {
-  Compare as CompareIcon,
-  LocalOffer as LocalOfferIcon,
-} from '@mui/icons-material';
+import { Compare as CompareIcon, LocalOffer as LocalOfferIcon } from '@mui/icons-material';
 import type { Audiobook } from '../../types';
 import { BookRowMenu } from '../common/BookRowMenu';
+import { useContextMenu } from '../common/contextMenu/useContextMenu';
 import { libraryRowExtras } from './libraryRowActions';
 import type { ColumnDefinition } from '../../config/columnDefinitions';
 import { formatTagLabel, shouldRenderTagChip } from '../../utils/tagDisplay';
@@ -50,6 +48,7 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
   columns,
   visibleColumnIds,
 }) => {
+  const contextMenu = useContextMenu();
   const handleCardClick = () => {
     onClick?.(audiobook);
   };
@@ -71,6 +70,7 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
 
   return (
     <Card
+      onContextMenu={(e) => contextMenu.openAt(e, undefined)}
       sx={[
         {
           height: '100%',
@@ -166,8 +166,15 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
             title={audiobook.title}
             filePath={audiobook.file_path || undefined}
             buttonLabel="Book actions"
+            context={contextMenu}
             buttonSx={{ bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.default' } }}
-            extra={libraryRowExtras(audiobook, { onEdit, onDelete, onVersionManage, onFetchMetadata, onParseWithAI })}
+            extra={libraryRowExtras(audiobook, {
+              onEdit,
+              onDelete,
+              onVersionManage,
+              onFetchMetadata,
+              onParseWithAI,
+            })}
           />
         </Box>
       </Box>
@@ -300,7 +307,6 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
           )}
         </Box>
       </CardContent>
-
     </Card>
   );
 };

@@ -38,6 +38,7 @@ import * as api from '../../services/api';
 import type { QuickQueryItem } from '../../services/api';
 import { LoadingWithCancel } from './LoadingWithCancel';
 import { BookRowMenu } from '../common/BookRowMenu';
+import { useContextMenu } from '../common/contextMenu/useContextMenu';
 import { libraryRowExtras } from './libraryRowActions';
 
 interface AudiobookListProps {
@@ -92,6 +93,9 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
 }) => {
   const activeColumns = columns ?? fallbackColumns;
 
+  // One right-click menu for the whole table: rows are inline JSX, not a
+  // component that could hold its own.
+  const rowMenu = useContextMenu<Audiobook>();
   const [headerMenuAnchor, setHeaderMenuAnchor] = React.useState<HTMLElement | null>(null);
   // Quick-query preset counts, loaded lazily when the header menu opens.
   const [quickQueries, setQuickQueries] = useState<QuickQueryItem[]>([]);
@@ -220,7 +224,9 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
   const someSelected = audiobooks.some((book) => selectedIds?.has(book.id));
 
   const hasSelection = Boolean(onToggleSelect);
-  const hasActions = Boolean(onEdit || onDelete || onVersionManage || onFetchMetadata || onParseWithAI);
+  const hasActions = Boolean(
+    onEdit || onDelete || onVersionManage || onFetchMetadata || onParseWithAI
+  );
 
   const formatCellValue = (col: ColumnDefinition, book: Audiobook): string => {
     const raw = col.accessor(book);
@@ -591,6 +597,7 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
                   hover
                   data-book-id={audiobook.id}
                   onClick={() => handleRowClick(audiobook)}
+                  onContextMenu={hasActions ? (e) => rowMenu.openAt(e, audiobook) : undefined}
                   sx={[
                     {
                       contentVisibility: 'auto',
@@ -846,6 +853,23 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
           })}
         </TableBody>
       </Table>
+      {hasActions && rowMenu.target && (
+        <BookRowMenu
+          key={rowMenu.target.id}
+          hideButton
+          context={rowMenu}
+          bookId={rowMenu.target.id}
+          title={rowMenu.target.title}
+          filePath={rowMenu.target.file_path || undefined}
+          extra={libraryRowExtras(rowMenu.target, {
+            onEdit,
+            onDelete,
+            onVersionManage,
+            onFetchMetadata,
+            onParseWithAI,
+          })}
+        />
+      )}
     </TableContainer>
   );
 };

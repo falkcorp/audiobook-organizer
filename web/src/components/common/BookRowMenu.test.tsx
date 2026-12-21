@@ -16,7 +16,13 @@ function renderMenu(props: Partial<BookRowMenuProps> = {}) {
   render(
     <MemoryRouter>
       <ToastProvider>
-        <BookRowMenu bookId="b1" title="Shadow Slave 7" filePath="/lib/a.m4a" onChanged={onChanged} {...props} />
+        <BookRowMenu
+          bookId="b1"
+          title="Shadow Slave 7"
+          filePath="/lib/a.m4a"
+          onChanged={onChanged}
+          {...props}
+        />
       </ToastProvider>
     </MemoryRouter>
   );
@@ -35,10 +41,21 @@ describe('BookRowMenu', () => {
   it('lists every action, and Open book links to the book page', async () => {
     const { user } = renderMenu();
     await openMenu(user);
-    for (const name of [/Open book/, /Search metadata/, /Retry automatic search/, /No match/, /Copy path/, /Copy book id/]) {
+    for (const name of [
+      /Open book/,
+      /Open in new tab/,
+      /Search metadata/,
+      /Retry automatic search/,
+      /No match/,
+      /Copy path/,
+      /Copy book id/,
+    ]) {
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole('menuitem', { name: /Open book/ })).toHaveAttribute('href', '/books/library/b1');
+    expect(screen.getByRole('menuitem', { name: /Open book/ })).toHaveAttribute(
+      'href',
+      '/books/library/b1'
+    );
   });
 
   it('leaves out hidden items, and Copy path when there is no path', async () => {
@@ -49,7 +66,9 @@ describe('BookRowMenu', () => {
   });
 
   it('retry forces a fresh provider search for this one book', async () => {
-    vi.mocked(api.batchFetchCandidates).mockResolvedValue({ operation_id: 'op1' } as api.BatchFetchStartResponse);
+    vi.mocked(api.batchFetchCandidates).mockResolvedValue({
+      operation_id: 'op1',
+    } as api.BatchFetchStartResponse);
     const { user, onChanged } = renderMenu();
     await openMenu(user);
     await user.click(screen.getByRole('menuitem', { name: /Retry automatic search/ }));
@@ -58,7 +77,9 @@ describe('BookRowMenu', () => {
   });
 
   it('a retry the server declines says so and reports no change', async () => {
-    vi.mocked(api.batchFetchCandidates).mockResolvedValue({ message: 'already running' } as api.BatchFetchStartResponse);
+    vi.mocked(api.batchFetchCandidates).mockResolvedValue({
+      message: 'already running',
+    } as api.BatchFetchStartResponse);
     const { user, onChanged } = renderMenu();
     await openMenu(user);
     await user.click(screen.getByRole('menuitem', { name: /Retry automatic search/ }));
@@ -123,7 +144,8 @@ describe('BookRowMenu', () => {
     await user.click(screen.getByRole('button', { name: 'Book actions' }));
     const names = screen.getAllByRole('menuitem').map((m) => m.textContent);
     expect(names[0]).toMatch(/Open book/);
-    expect(names[1]).toBe('Edit');
+    expect(names[1]).toBe('Open in new tab');
+    expect(names[2]).toBe('Edit');
     expect(names[names.length - 1]).toBe('Delete');
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(onDelete).toHaveBeenCalled();

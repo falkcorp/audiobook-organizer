@@ -7,9 +7,12 @@
 // leaving the list, finding the book again on its own page and coming back
 // (docs/plans/2026-12-21-review-and-library-usability.md §3).
 //
-// One list of items, so the later right-click menu (todo UI-RIGHTCLICK) is the
-// same menu opened at the pointer instead of under the ⋮ button: pass
-// `anchorPosition` instead of clicking the button.
+// One list of items, so the right-click menu (todo UI-RIGHTCLICK) is the same
+// menu opened at the pointer instead of under the ⋮ button: the row passes a
+// `context` from useContextMenu() and calls its openAt from onContextMenu. A
+// list that renders rows inline (no per-row component to hold a hook) keeps
+// one control for the list and renders one BookRowMenu with `hideButton` for
+// the row last right-clicked.
 
 import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router';
@@ -25,6 +28,7 @@ import {
 import type { SxProps, Theme } from '@mui/material/styles';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import LaunchIcon from '@mui/icons-material/Launch';
 import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import BlockIcon from '@mui/icons-material/Block';
@@ -33,8 +37,11 @@ import * as api from '../../services/api';
 import { bookPath } from '../../lib/pagePaths';
 import { useToast } from '../toast/ToastProvider';
 import { MetadataSearchDialog } from '../audiobooks/MetadataSearchDialog';
+import type { ContextMenuControl } from './contextMenu/useContextMenu';
+import { ContextMenuHint } from './contextMenu/ContextMenuHint';
 
-export type BookRowAction = 'open' | 'search' | 'retry' | 'noMatch' | 'copyPath' | 'copyId';
+export type BookRowAction =
+  'open' | 'openNewTab' | 'search' | 'retry' | 'noMatch' | 'copyPath' | 'copyId';
 
 /** A page's own item (Library: Edit, Versions, Delete…), placed with the shared ones. */
 export interface BookRowExtraItem {
@@ -71,6 +78,10 @@ export interface BookRowMenuProps {
   buttonLabel?: string;
   buttonSx?: SxProps<Theme>;
   size?: 'small' | 'medium';
+  /** The row's right-click control (useContextMenu). The menu opens at its position when it is open. */
+  context?: Pick<ContextMenuControl<unknown>, 'open' | 'close' | 'menuProps'>;
+  /** Render no ⋮ button: the menu only opens by right-click (a list's one shared menu). */
+  hideButton?: boolean;
 }
 
 export function BookRowMenu({
@@ -84,16 +95,21 @@ export function BookRowMenu({
   buttonLabel,
   buttonSx,
   size = 'small',
+  context,
+  hideButton = false,
 }: BookRowMenuProps) {
   const { toast } = useToast();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [searchBook, setSearchBook] = useState<api.Book | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const shown = (a: BookRowAction) =>
-    !hide.includes(a) && (a !== 'copyPath' || Boolean(filePath));
+  const shown = (a: BookRowAction) => !hide.includes(a) && (a !== 'copyPath' || Boolean(filePath));
 
-  const close = () => setAnchor(null);
+  const fromContext = Boolean(context?.open);
+  const close = () => {
+    setAnchor(null);
+    context?.close();
+  };
 
   const openSearch = useCallback(async () => {
     setBusy(true);
@@ -131,7 +147,10 @@ export function BookRowMenu({
     setBusy(true);
     try {
       await api.markNoMatch(bookId);
-      toast(`"${title}" marked as no match. It won't be fetched or shown for review again.`, 'info');
+      toast(
+        `"${title}" marked as no match. It won't be fetched or shown for review again.`,
+        'info'
+      );
       onChanged?.('noMatch', bookId);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not mark as no match.', 'error');
@@ -161,8 +180,16 @@ export function BookRowMenu({
     extra
       .filter((x) => (x.section ?? 'bottom') === section)
       .map((x) => (
-        <MenuItem key={x.key} onClick={run(x.onClick)} sx={x.danger ? { color: 'error.main' } : undefined}>
-          {x.icon && <ListItemIcon sx={x.danger ? { color: 'error.main' } : undefined}>{x.icon}</ListItemIcon>}
+        <MenuItem
+          key={x.key}
+          onClick={run(x.onClick)}
+          sx={x.danger ? { color: 'error.main' } : undefined}
+        >
+          {x.icon && (
+            <ListItemIcon sx={x.danger ? { color: 'error.main' } : undefined}>
+              {x.icon}
+            </ListItemIcon>
+          )}
           <ListItemText>{x.label}</ListItemText>
         </MenuItem>
       ));
@@ -170,29 +197,33 @@ export function BookRowMenu({
 
   return (
     <>
-      <Tooltip title="Actions for this book">
-        <span>
-          <IconButton
-            size={size}
-            aria-label={buttonLabel ?? `Actions for ${title}`}
-            sx={buttonSx}
-            aria-haspopup="menu"
-            disabled={busy}
-            onClick={(e: MouseEvent<HTMLElement>) => {
-              // Rows expand or select on click; opening the menu must not.
-              e.stopPropagation();
-              setAnchor(e.currentTarget);
-            }}
-          >
-            <MoreVertIcon fontSize="small" />
-          </IconButton>
-        </span>
-      </Tooltip>
+      {!hideButton && (
+        <Tooltip title="Actions for this book">
+          <span>
+            <IconButton
+              size={size}
+              aria-label={buttonLabel ?? `Actions for ${title}`}
+              sx={buttonSx}
+              aria-haspopup="menu"
+              disabled={busy}
+              onClick={(e: MouseEvent<HTMLElement>) => {
+                // Rows expand or select on click; opening the menu must not.
+                e.stopPropagation();
+                setAnchor(e.currentTarget);
+              }}
+            >
+              <MoreVertIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+      )}
       <Menu
-        anchorEl={anchor}
-        open={Boolean(anchor)}
-        onClose={close}
+        {...(fromContext && context
+          ? { ...context.menuProps, onClose: close }
+          : { anchorEl: anchor, open: Boolean(anchor), onClose: close })}
         onClick={(e) => e.stopPropagation()}
+        // The row's own onContextMenu must not see a right-click inside the menu.
+        onContextMenu={(e) => e.stopPropagation()}
       >
         {shown('open') && (
           <MenuItem component={RouterLink} to={bookPath(bookId)} onClick={close}>
@@ -200,6 +231,22 @@ export function BookRowMenu({
               <OpenInNewIcon fontSize="small" />
             </ListItemIcon>
             <ListItemText>Open book</ListItemText>
+          </MenuItem>
+        )}
+        {shown('openNewTab') && (
+          // Rows are click targets, not links, so taking over the right-click
+          // would otherwise lose the browser's "Open in new tab".
+          <MenuItem
+            component={RouterLink}
+            to={bookPath(bookId)}
+            target="_blank"
+            rel="noopener"
+            onClick={close}
+          >
+            <ListItemIcon>
+              <LaunchIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Open in new tab</ListItemText>
           </MenuItem>
         )}
         {extras('top')}
@@ -216,7 +263,9 @@ export function BookRowMenu({
             <ListItemIcon>
               <RefreshIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText secondary="Ask the providers again now">Retry automatic search</ListItemText>
+            <ListItemText secondary="Ask the providers again now">
+              Retry automatic search
+            </ListItemText>
           </MenuItem>
         )}
         {shown('noMatch') && (
@@ -244,6 +293,7 @@ export function BookRowMenu({
           </MenuItem>
         )}
         {bottom.length > 0 && [<Divider key="extra-divider" />, ...bottom]}
+        {fromContext && <ContextMenuHint />}
       </Menu>
       {searchBook && (
         <MetadataSearchDialog
