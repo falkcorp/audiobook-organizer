@@ -99,6 +99,17 @@ describe('applyQueue', () => {
     expect(rows.find((r) => r.label === 'Narrator')).toMatchObject({ current: '', changed: true });
   });
 
+  it('compares the series name and the book number as separate rows', () => {
+    const base = matched('1');
+    const rows = compareRows({
+      ...base,
+      book: { ...base.book, series: 'Mistborn', series_position: '2' },
+      candidate: { ...base.candidate!, series: 'Mistborn', series_position: '3' },
+    });
+    expect(rows.find((r) => r.label === 'Series')).toMatchObject({ current: 'Mistborn', changed: false });
+    expect(rows.find((r) => r.label === 'Book #')).toMatchObject({ current: '2', candidate: '3', changed: true });
+  });
+
   it('names a gate refusal in words', () => {
     expect(refusalText({ reason: 'gate_refused', detail: 'partial_book' })).toBe('this is only part of a book');
     expect(refusalText({ reason: 'gate_refused', detail: 'new_code' })).toBe('new code');
