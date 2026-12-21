@@ -18,7 +18,9 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControlLabel,
   Stack,
+  Switch,
   Typography,
 } from '@mui/material';
 import {
@@ -32,6 +34,9 @@ import { formatDuration } from '../../utils/mediaFormat';
 import { pairReason } from '../../components/review/evidence/pairReason';
 import { PairWhy } from '../../components/review/evidence/PairWhy';
 import { ConfirmDialog, LoadFrame } from '../components';
+import { ChipChoice, FilterPanel, SearchBox } from '../FilterPanel';
+import { activeCount, DUPES_DEFAULTS, DUPES_LAYER_LABELS, usePersistedFilters } from '../filters';
+import { DEDUP_BANDS, DEDUP_LAYERS } from '../../components/review/lanes/useDupesLane';
 import { errorText, useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
 
@@ -142,23 +147,56 @@ function PairCard(props: {
 }
 
 export function MobileDedup() {
-  const { data, error, loading, reload } = useLoad((signal) =>
-    getDedupCandidates(
-      {
-        entity_type: 'book',
-        status: 'pending',
-        include_books: true,
-        include_breakdown: true,
-        limit: PAGE,
-      },
-      { signal }
-    )
+  const [filters, setFilters, resetFilters] = usePersistedFilters('dupes', DUPES_DEFAULTS);
+  const active = activeCount(filters, DUPES_DEFAULTS);
+  const { data, error, loading, reload } = useLoad(
+    (signal) =>
+      getDedupCandidates(
+        {
+          entity_type: 'book',
+          status: 'pending',
+          include_books: true,
+          include_breakdown: true,
+          limit: PAGE,
+          q: filters.q,
+          band: filters.band || undefined,
+          layer: filters.layer || undefined,
+          both_unmatched: filters.bothUnmatched || undefined,
+        },
+        { signal }
+      ),
+    [filters.q, filters.band, filters.layer, filters.bothUnmatched]
   );
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
   const rows = data?.candidates ?? [];
 
   return (
     <Stack spacing={1.5}>
+      <FilterPanel active={active} onReset={resetFilters}>
+        <SearchBox label="Search titles, authors, paths" value={filters.q} onChange={(q) => setFilters({ q })} />
+        <ChipChoice
+          label="Confidence"
+          value={filters.band}
+          options={DEDUP_BANDS.map((b) => ({ value: b, label: b.charAt(0) + b.slice(1).toLowerCase() }))}
+          onChange={(band) => setFilters({ band })}
+        />
+        <ChipChoice
+          label="Found by"
+          value={filters.layer}
+          options={DEDUP_LAYERS.map((l) => ({ value: l, label: DUPES_LAYER_LABELS[l] }))}
+          onChange={(layer) => setFilters({ layer })}
+        />
+        <FormControlLabel
+          control={
+            <Switch
+              size="small"
+              checked={filters.bothUnmatched}
+              onChange={(e) => setFilters({ bothUnmatched: e.target.checked })}
+            />
+          }
+          label={<Typography variant="body2">Both unmatched (neither book has metadata)</Typography>}
+        />
+      </FilterPanel>
       {note && (
         <Alert severity={note.ok ? 'success' : 'error'} onClose={() => setNote(undefined)}>
           {note.text}
@@ -166,14 +204,14 @@ export function MobileDedup() {
       )}
       {data && (
         <Typography variant="body2" color="text.secondary">
-          {data.total} pending{data.total > rows.length ? `, showing ${rows.length}` : ''}
+          {data.total.toLocaleString()} pending{active ? ' matching' : ''}{data.total > rows.length ? `, showing ${rows.length}` : ''}
         </Typography>
       )}
       <LoadFrame
         loading={loading}
         error={error}
         empty={rows.length === 0}
-        emptyText="No pending pairs."
+        emptyText={active ? 'No pending pairs match these filters.' : 'No pending pairs.'}
         onRetry={reload}
       >
         {rows.map((c) => (

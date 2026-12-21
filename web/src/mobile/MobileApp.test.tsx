@@ -12,6 +12,7 @@ import MobileApp from './MobileApp';
 import { sortOps } from './ops';
 import { activeTab, isMobilePath, isTabRoot, MOBILE_BASE } from './paths';
 import { applyQueueParams, compareRows, refusalText } from './applyQueue';
+import { APPLY_DEFAULTS } from './filters';
 
 vi.mock('../services/api');
 
@@ -92,6 +93,28 @@ describe('applyQueue', () => {
     });
   });
 
+  it('sends the panel filters the desktop rail sends', () => {
+    const p = applyQueueParams([], [], 5, {
+      ...APPLY_DEFAULTS,
+      q: ' dune ',
+      source: 'audible',
+      minScore: 190,
+      sort: 'title',
+      hideRuntime: false,
+      hasTranscription: true,
+    });
+    expect(p).toMatchObject({
+      q: 'dune',
+      source: 'audible',
+      min_confidence: 190,
+      sort: 'title',
+      hide_runtime: false,
+      has_transcription: true,
+      hide_applied: true,
+    });
+    expect(applyQueueParams([], [], 5)).toMatchObject({ q: undefined, source: undefined, min_confidence: undefined });
+  });
+
   it('marks the fields the match would change', () => {
     const rows = compareRows(matched('1'));
     expect(rows.find((r) => r.label === 'Title')?.changed).toBe(true);
@@ -131,6 +154,7 @@ describe('sortOps', () => {
 describe('MobileApp', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    window.localStorage.clear();
     vi.mocked(api.getReviewCount).mockResolvedValue({
       count: 7,
       by_kind: {},
@@ -146,6 +170,7 @@ describe('MobileApp', () => {
     });
     vi.mocked(api.getOperationTimeline).mockResolvedValue([op({ status: 'running' })]);
     vi.mocked(api.getReviewPage).mockResolvedValue(page([], 42));
+    vi.mocked(api.getBookFiles).mockResolvedValue({ files: [], count: 0 });
   });
 
   it('shows counts on Home', async () => {
@@ -166,7 +191,7 @@ describe('MobileApp', () => {
       folder_ref: '/books/x',
       status: 'pending',
       summary: 'Two discs of one book',
-      payload: JSON.stringify({ action: 'separate' }),
+      payload: JSON.stringify({ recommendedAction: 'separate' }),
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-02T00:00:00Z',
     };
@@ -180,10 +205,11 @@ describe('MobileApp', () => {
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
     renderAt(`${MOBILE_BASE}/review`);
     expect(await screen.findByText('Two discs of one book')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve: Keep separate' }));
     await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalled());
-    const [id, , ifUpdatedAt] = vi.mocked(api.approveReviewItem).mock.calls[0];
+    const [id, action, ifUpdatedAt] = vi.mocked(api.approveReviewItem).mock.calls[0];
     expect(id).toBe('r1');
+    expect(action).toBe('separate');
     expect(ifUpdatedAt).toBe('2026-12-02T00:00:00Z');
   });
 
@@ -340,5 +366,130 @@ describe('MobileApp', () => {
     expect(screen.queryByText('exact')).not.toBeInTheDocument();
     expect(screen.getByText(/A runs 15h 4m, exactly 2x B's 7h 32m/)).toBeInTheDocument();
     expect(screen.getByText(/Same author and same title/)).toBeInTheDocument();
+  });
+
+  it('lists every file of a combine hold with its track and length', async () => {
+    const item: ReviewItem = {
+      id: 'r2',
+      kind: 'regroup.multidisc',
+      dedup_key: 'k',
+      folder_ref: '/books/Dune',
+      status: 'pending',
+      summary: 'Combine 3 tracks',
+      payload: JSON.stringify({
+        folder: '/books/Dune',
+        survivorTitle: 'Dune',
+        recommendedAction: 'combine',
+        files: ['/books/Dune/01 - Dune.mp3', '/books/Dune/02 - Dune.mp3', '/books/Dune/03 - Dune.mp3'],
+        memberBookIDs: ['m1', 'm2', 'm3'],
+        trackNumbers: [1, 2, 3],
+      }),
+      created_at: '',
+      updated_at: 'u2',
+    };
+    vi.mocked(api.getReviewItems).mockResolvedValue({ items: [item], count: 1, limit: 25, offset: 0, total: 1 });
+    vi.mocked(api.getBook).mockImplementation(
+      async (id: string) =>
+        ({ id, title: 'Dune', duration: id === 'm3' ? undefined : 3600, file_path: '' }) as Awaited<
+          ReturnType<typeof api.getBook>
+        >
+    );
+    renderAt(`${MOBILE_BASE}/review`);
+    expect(await screen.findByText('01 - Dune.mp3')).toBeInTheDocument();
+    expect(screen.getByText('02 - Dune.mp3')).toBeInTheDocument();
+    expect(screen.getByText('03 - Dune.mp3')).toBeInTheDocument();
+    expect(screen.getByText('#3')).toBeInTheDocument();
+    expect(await screen.findByText(/total 2h 0m \(2 of 3 known\)/)).toBeInTheDocument();
+    // Combine merges rows: it is confirmed before it is sent.
+    await userEvent.click(screen.getByRole('button', { name: 'Approve: Combine' }));
+    expect(api.approveReviewItem).not.toHaveBeenCalled();
+    expect(await screen.findByText('Combine?')).toBeInTheDocument();
+  });
+
+  it('asks for a decision when the classifier could not make one', async () => {
+    const item: ReviewItem = {
+      id: 'r3',
+      kind: 'regroup.ambiguous',
+      dedup_key: 'k',
+      folder_ref: '/books/y',
+      status: 'pending',
+      summary: 'Unsure',
+      payload: JSON.stringify({ recommendedAction: 'insufficient-evidence' }),
+      created_at: '',
+      updated_at: 'u3',
+    };
+    vi.mocked(api.getReviewItems).mockResolvedValue({ items: [item], count: 1, limit: 25, offset: 0, total: 1 });
+    vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
+    renderAt(`${MOBILE_BASE}/review`);
+    expect(await screen.findByRole('button', { name: 'Pick a decision' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Link as editions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve: Link as editions' }));
+    await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalledWith('r3', 'version-group', 'u3'));
+  });
+
+  it('filters the review queue by kind from the collapsed panel', async () => {
+    vi.mocked(api.getReviewCount).mockResolvedValue({
+      count: 9,
+      by_kind: { 'regroup.multidisc': 4, 'regroup.anthology': 5 },
+      applying: 0,
+      needs_attention: 0,
+    });
+    vi.mocked(api.getReviewItems).mockResolvedValue({ items: [], count: 0, limit: 25, offset: 0, total: 0 });
+    renderAt(`${MOBILE_BASE}/review`);
+    // Collapsed: the kind chips are not on screen until the panel opens.
+    expect(screen.queryByText('Multi-disc groups (4)')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    await userEvent.click(await screen.findByText('Multi-disc groups (4)'));
+    await waitFor(() =>
+      expect(vi.mocked(api.getReviewItems).mock.calls.some(([f]) => f?.kind === 'regroup.multidisc')).toBe(true)
+    );
+    expect(await screen.findByText('1 active')).toBeInTheDocument();
+  });
+
+  it('filters Apply by provider and keeps the filter for next time', async () => {
+    renderAt(`${MOBILE_BASE}/apply`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    await userEvent.click(await screen.findByText('Audible'));
+    await waitFor(() =>
+      expect(vi.mocked(api.getReviewPage).mock.calls.some(([p]) => p.source === 'audible')).toBe(true)
+    );
+    expect(JSON.parse(window.localStorage.getItem('mobile.filters.apply') ?? '{}').source).toBe('audible');
+  });
+
+  it('filters Dupes by confidence band', async () => {
+    vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [], total: 0 });
+    renderAt(`${MOBILE_BASE}/dupes`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    await userEvent.click(await screen.findByText('Certain'));
+    await waitFor(() =>
+      expect(vi.mocked(api.getDedupCandidates).mock.calls.some(([p]) => p?.band === 'CERTAIN')).toBe(true)
+    );
+  });
+
+  it('shows the book cover, its other metadata and every file', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({
+      id: 'b1',
+      title: 'A Book',
+      genre: 'Fantasy',
+      language: 'English',
+      description: 'A long tale.',
+      cover_url: 'https://m.media-amazon.com/images/I/51x._SL500_.jpg',
+      file_path: '/books/a',
+    } as Awaited<ReturnType<typeof api.getBook>>);
+    vi.mocked(api.getBookFiles).mockResolvedValue({
+      files: [
+        { id: 'f2', book_id: 'b1', file_path: '/books/a/02.mp3', track_number: 2, duration: 1800, missing: false },
+        { id: 'f1', book_id: 'b1', file_path: '/books/a/01.mp3', track_number: 1, duration: 1800, missing: false },
+      ],
+      count: 2,
+    } as Awaited<ReturnType<typeof api.getBookFiles>>);
+    renderAt(`${MOBILE_BASE}/book/b1`);
+    expect(await screen.findByText('Fantasy')).toBeInTheDocument();
+    expect(screen.getByText('English')).toBeInTheDocument();
+    expect(screen.getByText('A long tale.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enlarge Cover of A Book' })).toBeInTheDocument();
+    expect(await screen.findByText('2 files · 1h 0m')).toBeInTheDocument();
+    const names = screen.getAllByText(/^0[12]\.mp3$/).map((n) => n.textContent);
+    expect(names).toEqual(['01.mp3', '02.mp3']);
   });
 });
