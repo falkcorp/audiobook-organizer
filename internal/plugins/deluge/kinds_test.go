@@ -8,14 +8,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/stretchr/testify/require"
 
@@ -194,11 +196,15 @@ type kindHost struct {
 	mode tasks.Mode
 	w    tasks.Writer
 
-	mu      sync.Mutex
-	notes   []string
-	bar     []barFrame
-	logs    bytes.Buffer
-	touches atomic.Int64
+	mu    sync.Mutex
+	notes []string
+	// summaries are the run summaries core adds when a run ends
+	// (tasks.SummaryPrefix): core's line, not the kind's own progress, so the
+	// HEAD parity checks compare notes without them.
+	summaries []string
+	bar       []barFrame
+	logs      bytes.Buffer
+	touches   atomic.Int64
 	// capObserver sees every worker count a run's pool declared.
 	capObserver func(declared int)
 }
@@ -222,7 +228,11 @@ func (h *kindHost) ReportProgress(done int64, total tasks.Total) {
 
 func (h *kindHost) Note(s string) {
 	h.mu.Lock()
-	h.notes = append(h.notes, s)
+	if strings.HasPrefix(s, tasks.SummaryPrefix) {
+		h.summaries = append(h.summaries, s)
+	} else {
+		h.notes = append(h.notes, s)
+	}
 	h.mu.Unlock()
 }
 

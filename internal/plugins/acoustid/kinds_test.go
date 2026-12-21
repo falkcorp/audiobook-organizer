@@ -454,8 +454,12 @@ type kindHost struct {
 
 	mu    sync.Mutex
 	notes []string
-	bar   []barFrame
-	logs  bytes.Buffer
+	// summaries are the run summaries core adds when a run ends
+	// (tasks.SummaryPrefix): core's line, not the kind's own progress, so the
+	// HEAD parity checks compare notes without them.
+	summaries []string
+	bar       []barFrame
+	logs      bytes.Buffer
 }
 
 func (h *kindHost) Mode() tasks.Mode     { return h.mode }
@@ -476,7 +480,11 @@ func (h *kindHost) bars() []barFrame {
 
 func (h *kindHost) Note(s string) {
 	h.mu.Lock()
-	h.notes = append(h.notes, s)
+	if strings.HasPrefix(s, tasks.SummaryPrefix) {
+		h.summaries = append(h.summaries, s)
+	} else {
+		h.notes = append(h.notes, s)
+	}
 	h.mu.Unlock()
 }
 
