@@ -4001,6 +4001,75 @@ func (_c *MockScanPendingStore_CountScanPending_Call) RunAndReturn(run func(cont
 	return _c
 }
 
+// DeferScanPending provides a mock function for the type MockScanPendingStore
+func (_mock *MockScanPendingStore) DeferScanPending(context1 context.Context, s string, time1 time.Time, scanPendingFiles []store.ScanPendingFile) error {
+	ret := _mock.Called(context1, s, time1, scanPendingFiles)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeferScanPending")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, time.Time, []store.ScanPendingFile) error); ok {
+		r0 = returnFunc(context1, s, time1, scanPendingFiles)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockScanPendingStore_DeferScanPending_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeferScanPending'
+type MockScanPendingStore_DeferScanPending_Call struct {
+	*mock.Call
+}
+
+// DeferScanPending is a helper method to define mock.On call
+//   - context1 context.Context
+//   - s string
+//   - time1 time.Time
+//   - scanPendingFiles []store.ScanPendingFile
+func (_e *MockScanPendingStore_Expecter) DeferScanPending(context1 any, s any, time1 any, scanPendingFiles any) *MockScanPendingStore_DeferScanPending_Call {
+	return &MockScanPendingStore_DeferScanPending_Call{Call: _e.mock.On("DeferScanPending", context1, s, time1, scanPendingFiles)}
+}
+
+func (_c *MockScanPendingStore_DeferScanPending_Call) Run(run func(context1 context.Context, s string, time1 time.Time, scanPendingFiles []store.ScanPendingFile)) *MockScanPendingStore_DeferScanPending_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		var arg3 []store.ScanPendingFile
+		if args[3] != nil {
+			arg3 = args[3].([]store.ScanPendingFile)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockScanPendingStore_DeferScanPending_Call) Return(err error) *MockScanPendingStore_DeferScanPending_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockScanPendingStore_DeferScanPending_Call) RunAndReturn(run func(context1 context.Context, s string, time1 time.Time, scanPendingFiles []store.ScanPendingFile) error) *MockScanPendingStore_DeferScanPending_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteScanPending provides a mock function for the type MockScanPendingStore
 func (_mock *MockScanPendingStore) DeleteScanPending(context1 context.Context, s string) error {
 	ret := _mock.Called(context1, s)

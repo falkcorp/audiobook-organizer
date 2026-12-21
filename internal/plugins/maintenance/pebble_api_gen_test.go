@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (805). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -160,6 +160,7 @@ type pebbleAPI interface {
 	DataMigrationDone(ctx context.Context, id string) (bool, error)
 	DecideReviewItem(id string, status string, chosenAction string, ifUpdatedAt time.Time) (*database.ReviewItem, error)
 	DeferMemWarmupToBuild()
+	DeferScanPending(ctx context.Context, id string, notBefore time.Time, files []database.ScanPendingFile) error
 	DeleteAuthor(id int) error
 	DeleteAuthorAlias(id int) error
 	DeleteAuthorAliasFromMemDB(id int)

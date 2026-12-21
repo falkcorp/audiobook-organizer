@@ -273,15 +273,12 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	if err != nil {
 		return err
 	}
-	// Avoid immediately retrying a still-changing folder in a tight loop.
-	if len(p.IDs) > 0 && state.Done == 0 {
-		// A redundant queued batch can find all its folders already drained.
-		// Only a batch that processed folders ends the shared point.
-		if state.Released+state.Failed > 0 && out["files_left_after"] == 0 {
-			point.End(false)
-		}
-		return nil
-	}
+	out["folders_deferred"] = state.Deferred
+	// Keep chaining while ready folders remain, even when this batch finished
+	// none of its own. A folder that was not ready is parked (NotBefore), so
+	// the next batch cannot pick it again and there is no tight loop. Stopping
+	// here instead (as before 2026-12-21) left the whole queue to the
+	// 15-minute timer, which picked the same unready folders every time.
 	skip := map[string]bool{}
 	for _, id := range p.IDs {
 		skip[id] = true

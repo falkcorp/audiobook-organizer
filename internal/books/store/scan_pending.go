@@ -38,6 +38,13 @@ type ScanPending struct {
 	RunID      string            `json:"run_id,omitempty"`
 	Attempts   int               `json:"attempts"`
 	LastError  string            `json:"last_error,omitempty"`
+	// NotBefore parks a folder that was not ready to read (its files changed
+	// since discovery, or a batch gave it back unfinished): PendingIDs skips it
+	// until then. Zero means ready. Before it existed, such a folder went back
+	// as the oldest pending row and every batch picked it again first, so 200
+	// unready folders jammed the whole queue (2026-12-21: 380k files stuck
+	// behind them for 9 hours). A new discovery snapshot (Upsert) clears it.
+	NotBefore time.Time `json:"not_before,omitempty"`
 }
 
 type ScanPendingStore interface {
@@ -47,6 +54,7 @@ type ScanPendingStore interface {
 	CountScanPending(context.Context) (int, int, error)
 	ClaimScanPending(context.Context, []string, string) ([]ScanPending, error)
 	ReleaseScanPending(context.Context, string, error) error
+	DeferScanPending(context.Context, string, time.Time, []ScanPendingFile) error
 	DeleteScanPending(context.Context, string) error
 	ReclaimStaleScanPending(context.Context, func(string) bool) error
 }
@@ -221,6 +229,33 @@ func (p *PebbleStore) releasePending(ctx context.Context, id, owner string, caus
 		row.LastError = cause.Error()
 		row.State = "failed"
 	}
+	return p.writeScanPending(ctx, *row)
+}
+
+// DeferScanPending gives a claimed folder back without charging an attempt and
+// parks it until notBefore. files, when non-nil, replaces the folder's snapshot
+// (the files as they are now; empty deletes the row, since nothing is left to
+// read) and stamps LastSeen, so the next stability check compares against what
+// is on disk instead of failing forever on a stale snapshot.
+func (p *PebbleStore) DeferScanPending(ctx context.Context, id string, notBefore time.Time, files []ScanPendingFile) error {
+	p.scanPendingMu.Lock()
+	defer p.scanPendingMu.Unlock()
+	row, err := p.GetScanPending(ctx, id)
+	if err != nil || row == nil || row.State != "processing" {
+		return err
+	}
+	if files != nil {
+		if len(files) == 0 {
+			return p.DeleteRaw(scanPendingPrefix + id)
+		}
+		row.Files = files
+		row.FileCount, row.TotalBytes = len(files), 0
+		for _, f := range files {
+			row.TotalBytes += f.Size
+		}
+		row.LastSeen = time.Now().UTC()
+	}
+	row.RunID, row.State, row.NotBefore = "", "pending", notBefore.UTC()
 	return p.writeScanPending(ctx, *row)
 }
 
