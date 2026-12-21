@@ -20,6 +20,28 @@ books out of the author-books index (2026-12-21 counts):
 | `author_id_dangling` | 252 | AuthorID or a join row names no record |
 | `author_id_tombstoned` | 22 | AuthorID or a join row names a merged-away record |
 
+## Group rule (2026-12-21): extend first, then add one member
+
+Fixes are now grouped operations (`internal/fixgroups`, design
+`docs/plans/2026-12-21-grouped-fix-operations.md`, CLAUDE.md "Adding a Fixer"). This task
+is two members of **Fix authors and narrators**, not one new catch-all fixer:
+
+- **Extend `books.maintenance.author-id-repair`** for `author_id_dangling` and
+  `author_id_tombstoned`. It already repairs dangling and duplicate author ids, but its
+  dangling phase picks the next author by join position (`next_author_by_position`),
+  which the README evidence rule forbids. Replace that choice with the evidence rule,
+  follow a tombstone to its merge target, and keep the placeholder fallback only for a
+  dangling id with no evidence at all. Keep its params and its dry-run default.
+- **Add the new fixer below** only for the classes nothing covers today:
+  `author_id_snapshot_conflict`, `author_id_not_primary` and
+  `author_id_duplicate_name_in_join`. In the same PR, list it in
+  `internal/fixgroups/fixgroups.go` under `Authors`, right after
+  `books.maintenance.author-id-repair`, as `on(rp("maintenance.resolve-author-conflicts"))`.
+  `TestFixGroups_EveryKindIsListed` fails until you do.
+
+Both write through the same evidence scorer: put it in one place
+(`internal/authorcredit` or a new small package) and call it from both.
+
 ## What to build
 
 A new Repairs-lane fixer, `maintenance.resolve-author-conflicts` (books kind
@@ -38,7 +60,8 @@ listing). One row per book.
      the name folds to exactly those two records, it's one person: repoint the book to
      the winning record. Don't merge the author records here; list the pair under
      the informational class `author_records_to_merge` for `author-duplicate-merge`.
-   - `dangling` / `tombstoned`: a tombstone resolves to its merge target. Follow it
+   - `dangling` / `tombstoned` (in `author-id-repair`, see the group rule above): a
+     tombstone resolves to its merge target. Follow it
      (`FindAuthorByASIN`'s tombstone rule). A dangling id with a live join leaves the
      join's winner. A dangling id with no evidence is left alone (author-id-repair
      owns the placeholder fallback).

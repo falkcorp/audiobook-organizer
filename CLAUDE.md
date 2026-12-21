@@ -79,6 +79,27 @@ that apply to each shape of problem.
   mutex or atomic as the callback body — a plain `int` there is a data race that
   `-race` only catches if a test actually runs the op concurrently.
 
+## Adding a Fixer — Join a Group (MANDATORY)
+
+Owner rule, 2026-12-21. Library fixes are offered as a few grouped operations
+("Fix authors and narrators", "Fix titles", "Fix series", "Fix duplicates and split
+books", "Fix versions", "Fix files and paths", "Fix metadata and tags", "Check indexes
+and records"), not as one long list. The table is `internal/fixgroups/fixgroups.go`.
+
+- **Before writing a new fixer** (a Repairs-lane fixer, a maintenance job, or a
+  `books.maintenance.*` kind), read the members of the group it belongs to. When one
+  already covers the same rows or the same field, **extend it** instead of adding a
+  second implementation.
+- **A new fixer joins a group in the same PR**: add it to its group's `Members` in run
+  order, with `FixOff` (and a reason) when it merges or removes books, spends AI or
+  network money, rewrites audio files, or is very slow; `NeedsInput` when a group run
+  cannot supply its params; `CheckOnly` when it only reports. A housekeeping job, a
+  tool or a child batch goes in `NotFixers` with its reason instead.
+- `TestFixGroups_EveryKindIsListed` (`internal/plugins/maintenance`) fails the build
+  for a fix-family kind in no group, and `TestFixGroups_EveryListedKindIsRegistered`
+  for a table entry that names no kind. Design:
+  `docs/plans/2026-12-21-grouped-fix-operations.md`.
+
 ## Fix It Right (MANDATORY)
 
 Two rules on two different axes. Do not let the first one suppress the second.
