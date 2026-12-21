@@ -16,7 +16,18 @@
 // and is handled here.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, LinearProgress } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  LinearProgress,
+  Stack,
+  Typography,
+} from '@mui/material';
 
 import * as api from '../../services/api';
 import type { Book, MetadataCandidate } from '../../services/api';
@@ -33,6 +44,8 @@ import { CompareSpine, type SpineViewMode } from './spine/CompareSpine';
 import { ActionBar } from './ActionBar';
 import { SelectionBar } from './SelectionBar';
 import { LANES } from './lanes';
+import { METADATA_SHORTCUTS, useMetadataKeys } from './lanes/useMetadataKeys';
+import { bookPath } from '../../lib/pagePaths';
 import type { MetadataLane } from './lanes/useMetadataLane';
 
 export interface MetadataPanelProps {
@@ -206,9 +219,32 @@ export function MetadataPanel({
     (bookId: string) => void searchAgain([bookId], () => Promise.resolve(true)),
     [searchAgain]
   );
+  const openBook = useCallback((bookId: string) => {
+    // A new tab, so the review page keeps its place, filters and selection.
+    window.open(bookPath(bookId), '_blank', 'noopener');
+  }, []);
+  const keys = useMetadataKeys({
+    // Off while the search dialog is up; isKeyboardShortcutSuppressed covers
+    // focus inside it, this covers the moment before focus lands.
+    active: !searchBook,
+    rows: metadata.rows,
+    rowState: metadata.spineCtx.rowState,
+    onAction: metadata.spineCtx.onAction,
+    onToggleExpand: metadata.spineCtx.onToggleExpand,
+    onToggleSelect: metadata.spineCtx.onToggleSelect,
+    onManualSearch: openSearch,
+    onRetrySearch: retrySearch,
+    onOpenBook: openBook,
+  });
+  const { focusedId } = keys;
   const spineCtx = useMemo(
-    () => ({ ...metadata.spineCtx, onManualSearch: openSearch, onRetrySearch: retrySearch }),
-    [metadata.spineCtx, openSearch, retrySearch]
+    () => ({
+      ...metadata.spineCtx,
+      onManualSearch: openSearch,
+      onRetrySearch: retrySearch,
+      focusedId,
+    }),
+    [metadata.spineCtx, openSearch, retrySearch, focusedId]
   );
 
   return (
@@ -302,6 +338,14 @@ export function MetadataPanel({
               disabled={metadata.loading}
               sx={{ px: 2, py: 1 }}
             />
+            <Button
+              size="small"
+              onClick={() => keys.setHelpOpen(true)}
+              data-testid="metadata-shortcuts-button"
+              sx={{ position: 'absolute', right: 8, top: 8 }}
+            >
+              Keyboard (?)
+            </Button>
             {metadata.loading && metadata.rows.length + metadata.groups.length > 0 && (
               <LinearProgress
                 data-testid="metadata-refreshing"
@@ -382,6 +426,23 @@ export function MetadataPanel({
         was wired the only way to type a corrected query was a dialog on a
         different screen.
       */}
+      <Dialog
+        open={keys.helpOpen}
+        onClose={() => keys.setHelpOpen(false)}
+        data-testid="metadata-shortcut-help"
+      >
+        <DialogTitle>Keyboard shortcuts</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ minWidth: 300 }}>
+            {METADATA_SHORTCUTS.map((s) => (
+              <Stack key={s.keys} direction="row" spacing={2} sx={{ justifyContent: 'space-between' }}>
+                <Chip label={s.keys} size="small" variant="outlined" />
+                <Typography variant="body2">{s.action}</Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </DialogContent>
+      </Dialog>
       {searchBook && (
         <MetadataSearchDialog
           open

@@ -189,6 +189,11 @@ export interface SpineContext {
   onManualSearch?: (id: string) => void;
   /** Queue the book's automatic candidate fetch again. */
   onRetrySearch?: (id: string) => void;
+  /**
+   * The row the keyboard acts on (j/k, see ../lanes/useMetadataKeys). Drawn
+   * as a ring distinct from the selection tint, like the Dupes lane's.
+   */
+  focusedId?: string | null;
 }
 
 /**
@@ -1244,14 +1249,30 @@ export function CompareSpine({
           pathAliases,
           pathVars,
         };
-        return viewMode === 'compact' ? (
-          <CompactRow key={r.book.id} {...rowProps} />
-        ) : viewMode === 'two-column' ? (
-          <TwoColumnCard key={r.book.id} {...rowProps} />
-        ) : candidates ? (
-          <CandidatesCard key={r.book.id} {...rowProps} cands={candidates} />
-        ) : (
-          <TwoColumnCard key={r.book.id} {...rowProps} />
+        const focused = ctx.focusedId === r.book.id;
+        // The focus ring sits on a wrapper so the memoized rows keep their
+        // props (and skip re-rendering) when only the focus moves.
+        return (
+          <Box
+            key={r.book.id}
+            data-book-row={r.book.id}
+            data-focused={focused ? 'true' : undefined}
+            sx={
+              focused
+                ? (theme) => ({ boxShadow: `inset 0 0 0 2px ${theme.palette.primary.main}`, borderRadius: 1 })
+                : undefined
+            }
+          >
+            {viewMode === 'compact' ? (
+              <CompactRow {...rowProps} />
+            ) : viewMode === 'two-column' ? (
+              <TwoColumnCard {...rowProps} />
+            ) : candidates ? (
+              <CandidatesCard {...rowProps} cands={candidates} />
+            ) : (
+              <TwoColumnCard {...rowProps} />
+            )}
+          </Box>
         );
       })}
     </Box>
