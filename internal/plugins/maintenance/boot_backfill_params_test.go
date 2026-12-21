@@ -398,3 +398,18 @@ func TestBootOps_CancelledRunDoesNotLogComplete(t *testing.T) {
 		})
 	}
 }
+
+// TestT6G2CountingProgress_KeepsTheHighestDoneAndForwards: the closing
+// summary counts the most items a walk reported, and every report still
+// reaches the run's progress.
+func TestT6G2CountingProgress_KeepsTheHighestDoneAndForwards(t *testing.T) {
+	forwarded := 0
+	env := t6g2Env{Progress: func(int, int, string) { forwarded++ }}
+	progress, most := env.countingProgress()
+	progress(5, 10, "")
+	progress(3, 10, "")
+	progress(9, 10, "")
+	if most() != 9 || forwarded != 3 {
+		t.Fatalf("most = %d, forwarded = %d; want 9 and 3", most(), forwarded)
+	}
+}

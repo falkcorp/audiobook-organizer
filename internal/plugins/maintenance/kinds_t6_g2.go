@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -262,6 +263,9 @@ type t6g2Env struct {
 	NoOp slog.Attr
 	// Progress reports (done, total, message); total 0 is unknown.
 	Progress func(done, total int, msg string)
+	// Summary sets what the finished run did, shown under it in the
+	// operations list (tasks.Progress.Summary). Nil off the native shell.
+	Summary func(msg string)
 	// Touch stamps the run's liveness without reporting progress.
 	Touch      func()
 	Checkpoint func(state any) error
@@ -352,6 +356,32 @@ func t6g2NativeReadEnv(rc *tasks.RC, deps t6g2Deps, par tasks.Parallelism) (t6g2
 	return t6g2NativeEnvOf(rc, deps, par, false)
 }
 
+// summary sets what the finished run did, when the shell can show it.
+func (e t6g2Env) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}
+
+// countingProgress is e.Progress that also keeps the highest done count it
+// was handed, for the run's closing summary.
+func (e t6g2Env) countingProgress() (func(done, total int, msg string), func() int) {
+	var most atomic.Int64
+	return func(done, total int, msg string) {
+			for {
+				cur := most.Load()
+				if int64(done) <= cur || most.CompareAndSwap(cur, int64(done)) {
+					break
+				}
+			}
+			if e.Progress != nil {
+				e.Progress(done, total, msg)
+			}
+		}, func() int {
+			return int(most.Load())
+		}
+}
+
 func t6g2NativeEnvOf(rc *tasks.RC, deps t6g2Deps, par tasks.Parallelism, writes bool) (t6g2Env, error) {
 	if deps.Store == nil {
 		return t6g2Env{}, fmt.Errorf("%s: t6g2Deps.Store is not set", rc.Kind())
@@ -378,6 +408,7 @@ func t6g2NativeEnvOf(rc *tasks.RC, deps t6g2Deps, par tasks.Parallelism, writes 
 			}
 			rc.Progress().Update(int64(done), t, msg)
 		},
+		Summary:    rc.Progress().Summary,
 		Touch:      rc.Progress().Tick,
 		Checkpoint: rc.Checkpoint,
 		Continue:   tasks.ErrContinueInPlace,

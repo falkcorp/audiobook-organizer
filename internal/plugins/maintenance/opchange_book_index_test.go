@@ -701,3 +701,27 @@ func TestOpchangeBookIndexDef_ResumesInPlace(t *testing.T) {
 func t6g6OpChangeTestEnv(reporter sdk.Reporter) opChangeBookIndexEnv {
 	return opChangeBookIndexEnv{t6g6Env: t6g6HeadEnv(reporter, true), ContinueInPlace: opsregistry.ErrContinueInPlace}
 }
+
+// TestOpchangeBookIndex_SummarySaysWhatTheRunDid: each successful mode leaves
+// a plain line for the operations list instead of a bare "success".
+func TestOpchangeBookIndex_SummarySaysWhatTheRunDid(t *testing.T) {
+	envWith := func(got *string) opChangeBookIndexEnv {
+		e := t6g6OpChangeTestEnv(&fakeReporter{})
+		e.Summary = func(msg string) { *got = msg }
+		return e
+	}
+	var got string
+	if err := t6g6EnsureOpChangeBookIndex(context.Background(), fakeOpChangeRebuilder{ensure: trustedNoOpEnsure}, envWith(&got)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "index up to date: 4 journal rows checked, nothing to fix"; got != want {
+		t.Fatalf("no-op ensure summary = %q, want %q", got, want)
+	}
+	r := fakeOpChangeRebuilder{res: database.OpChangeByBookBackfillResult{Scanned: 10, Indexed: 9}}
+	if err := t6g6RebuildOpChangeBookIndex(context.Background(), r, envWith(&got)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "rebuilt the index: 10 journal rows scanned, 9 indexed"; got != want {
+		t.Fatalf("rebuild summary = %q, want %q", got, want)
+	}
+}

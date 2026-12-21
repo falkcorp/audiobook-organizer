@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
@@ -68,7 +69,13 @@ func (m *booksModule) registerDerived(r *module.Registrar) {
 			if st == nil {
 				return errNoBooksStore
 			}
-			return st.BuildMemDB(rc.Context())
+			began := time.Now()
+			if err := st.BuildMemDB(rc.Context()); err != nil {
+				return err
+			}
+			rc.Progress().Summary(fmt.Sprintf("in-memory query layer loaded and serving reads (%s)",
+				time.Since(began).Round(time.Second)))
+			return nil
 		},
 		HNSW:    searchindex.VectorBuild(searchindex.BackendHNSW, vector),
 		Chromem: searchindex.VectorBuild(searchindex.BackendChromem, vector),
