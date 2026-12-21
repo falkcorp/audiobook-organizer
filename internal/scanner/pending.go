@@ -16,27 +16,78 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
-// pendingStable runs after claiming, before reading tags. A changed snapshot
-// needs a new discovery pass. Deferring it must not consume a retry.
-func pendingStable(ctx context.Context, row database.ScanPending, now time.Time) (bool, error) {
-	cutoff, _ := rescanGateNow(now)
+// pendingSettle is how long a folder whose files changed since discovery is
+// parked before the next look: long enough for a copy or download to finish,
+// short enough that a library import is not visibly delayed.
+const pendingSettle = 10 * time.Minute
+
+// pendingFutureSlack is how far past now a file's mtime may be before it is
+// treated as a bad clock (a tagger or copy that stamped the year 3870) rather
+// than as "changed after discovery". Such a file can never look older than
+// the folder's LastSeen, so comparing it would park the folder forever.
+const pendingFutureSlack = 24 * time.Hour
+
+// PendingDeferral is the cause a batch gives Finish for a folder that is not
+// ready to read: DrainPending parks it until Until (DeferScanPending) without
+// charging an attempt. Files, when non-nil, is the folder's snapshot as it is
+// on disk now, replacing the stale one.
+type PendingDeferral struct {
+	Until time.Time
+	Files []database.ScanPendingFile
+}
+
+func (d *PendingDeferral) Error() string {
+	return "pending folder not ready until " + d.Until.UTC().Format(time.RFC3339)
+}
+
+// pendingReady runs after claiming, before reading tags: the folder's files
+// must be exactly the snapshot discovery took (same size and mtime, none
+// written after discovery), so a file still being copied is never read half
+// done. A folder that differs is parked with a fresh snapshot (a non-nil
+// deferral), so it settles and comes back instead of failing this check
+// forever.
+//
+// It does NOT apply the rescan-age gate (MinRescanAgeHours). That gate is
+// only for files the library already has a scan-cache entry for, and the
+// pipeline applies it there (classifySkipFile); a new file is read at once
+// (config.go). Applying it to every pending file here parked every folder our
+// own tag write-backs had touched for 6 days, at the head of the queue
+// (2026-12-21).
+func pendingReady(ctx context.Context, row database.ScanPending, now time.Time) (bool, *PendingDeferral, error) {
+	changed := false
+	var current []database.ScanPendingFile
 	for _, file := range row.Files {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, nil, err
 		}
 		info, err := os.Stat(file.Path)
 		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
+			changed = true
+			continue
 		}
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		mtime := info.ModTime()
-		if !info.Mode().IsRegular() || info.Size() != file.Size || mtime.Unix() != file.Mtime || mtime.Unix() > cutoff || (!row.LastSeen.IsZero() && mtime.After(row.LastSeen)) {
-			return false, nil
+		cur := file
+		cur.Size, cur.Mtime = info.Size(), mtime.Unix()
+		if !info.Mode().IsRegular() {
+			changed = true
+			continue
+		}
+		current = append(current, cur)
+		future := mtime.After(now.Add(pendingFutureSlack))
+		if info.Size() != file.Size || mtime.Unix() != file.Mtime || (!future && !row.LastSeen.IsZero() && mtime.After(row.LastSeen)) {
+			changed = true
 		}
 	}
-	return len(row.Files) > 0, nil
+	if changed || len(row.Files) == 0 {
+		if current == nil {
+			current = []database.ScanPendingFile{}
+		}
+		return false, &PendingDeferral{Until: now.Add(pendingSettle), Files: current}, nil
+	}
+	return true, nil, nil
 }
 
 type pendingDirectOnly struct{}
@@ -52,9 +103,27 @@ func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log
 	if batch.Finish == nil {
 		return errors.New("missing pending disposition handler")
 	}
-	if len(batch.Rows) == 0 {
+	// Park the folders that are not ready BEFORE the scan setup: the setup
+	// loads the whole scan cache (about 70s on production), and a batch of
+	// nothing but unready folders used to pay that every time.
+	ready := batch.Rows[:0:0]
+	for _, row := range batch.Rows {
+		ok, deferral, err := pendingReady(ctx, row, time.Now())
+		switch {
+		case err == nil && deferral == nil && ok:
+			ready = append(ready, row)
+			continue
+		case err == nil && deferral != nil:
+			err = deferral
+		}
+		if ferr := batch.Finish(row, false, err); ferr != nil {
+			return ferr
+		}
+	}
+	if len(ready) == 0 {
 		return nil
 	}
+	batch.Rows = ready
 	return ss.withScanSetup(ctx, "", req, log, &batch)
 }
 
@@ -87,8 +156,12 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 			for i := range jobs {
 				row := b.Rows[i]
 				done := false
-				stable, err := pendingStable(ctx, row, time.Now())
-				if stable && err == nil {
+				ready, deferral, err := pendingReady(ctx, row, time.Now())
+				switch {
+				case err != nil:
+				case deferral != nil:
+					err = deferral
+				case ready:
 					done, err = scan(ctx, i)
 				}
 				mu.Lock()

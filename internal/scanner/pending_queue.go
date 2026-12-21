@@ -25,6 +25,7 @@ func PendingIDs(ctx context.Context, db database.ScanPendingStore, limit int, sk
 	}
 	var oldest []candidate
 	after := ""
+	now := time.Now()
 	for {
 		page, err := db.ListScanPending(ctx, "", after, 256)
 		if err != nil {
@@ -32,7 +33,7 @@ func PendingIDs(ctx context.Context, db database.ScanPendingStore, limit int, sk
 		}
 		for _, row := range page {
 			after = row.ID
-			if skip[row.ID] || row.Attempts >= 5 || (row.State != "pending" && row.State != "failed") {
+			if skip[row.ID] || row.Attempts >= 5 || (row.State != "pending" && row.State != "failed") || row.NotBefore.After(now) {
 				continue
 			}
 			oldest = append(oldest, candidate{row.ID, row.FirstSeen})
@@ -55,10 +56,16 @@ func PendingIDs(ctx context.Context, db database.ScanPendingStore, limit int, sk
 	return ids, nil
 }
 
+// pendingRetryAfter parks a folder a batch gave back unfinished with no error.
+const pendingRetryAfter = 15 * time.Minute
+
 type PendingProgress struct {
 	Done     int             `json:"folders_done"`
 	Released int             `json:"folders_released"`
 	Failed   int             `json:"folders_failed"`
+	// Deferred counts folders parked because they were not ready to read
+	// (PendingDeferral) or given back unfinished.
+	Deferred int `json:"folders_deferred,omitempty"`
 	Files    int             `json:"files"`
 	Total    int             `json:"total"`
 	Finished map[string]bool `json:"finished"`
@@ -111,15 +118,24 @@ func DrainPending(ctx context.Context, db database.ScanPendingStore, run string,
 			}
 			state.Done++
 			state.Finished[row.ID] = true
+		} else if d, ok := errors.AsType[*PendingDeferral](cause); ok || cause == nil {
+			// Not ready, or given back unfinished: park it without charging
+			// an attempt, so it does not come straight back as the oldest row
+			// and jam the head of the queue (NotBefore).
+			until, files := time.Now().Add(pendingRetryAfter), []database.ScanPendingFile(nil)
+			if ok {
+				until, files = d.Until, d.Files
+			}
+			if e := db.DeferScanPending(ctx, row.ID, until, files); e != nil {
+				return e
+			}
+			state.Released++
+			state.Deferred++
 		} else {
 			if e := db.ReleaseScanPending(ctx, row.ID, cause); e != nil {
 				return e
 			}
-			if cause == nil {
-				state.Released++
-			} else {
-				state.Failed++
-			}
+			state.Failed++
 		}
 		delete(owned, row.ID)
 		state.Files += row.FileCount

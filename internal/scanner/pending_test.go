@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,35 +15,71 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPendingStable(t *testing.T) {
+func TestPendingReady(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "chapter.m4b")
 	require.NoError(t, os.WriteFile(path, []byte("book"), 0600))
 	now := time.Now()
 	old := now.AddDate(-2, 0, 0).Truncate(time.Second)
 	require.NoError(t, os.Chtimes(path, old, old))
 	row := database.ScanPending{LastSeen: now, Files: []database.ScanPendingFile{{Path: path, Size: 4, Mtime: old.Unix()}}}
-	check := func(want bool) {
+	ready := func() {
 		t.Helper()
-		got, err := pendingStable(context.Background(), row, now)
+		ok, d, err := pendingReady(context.Background(), row, now)
 		require.NoError(t, err)
-		require.Equal(t, want, got)
+		require.Nil(t, d)
+		require.True(t, ok)
 	}
-	check(true)
+	parked := func(files int) {
+		t.Helper()
+		ok, d, err := pendingReady(context.Background(), row, now)
+		require.NoError(t, err)
+		require.False(t, ok)
+		require.NotNil(t, d)
+		require.Equal(t, now.Add(pendingSettle), d.Until)
+		require.NotNil(t, d.Files)
+		require.Len(t, d.Files, files)
+	}
+	ready()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := pendingStable(ctx, row, now)
+	_, _, err := pendingReady(ctx, row, now)
 	require.ErrorIs(t, err, context.Canceled)
+
+	// A snapshot that differs from disk is parked with the disk's snapshot.
 	row.Files[0].Size++
-	check(false)
+	parked(1)
 	row.Files[0].Size--
 	newer := old.Add(time.Second)
 	require.NoError(t, os.Chtimes(path, newer, newer))
-	check(false)
+	parked(1)
 	row.Files[0].Mtime = newer.Unix()
+	ready()
+	// Written after discovery: parked.
 	row.LastSeen = old
-	check(false)
+	parked(1)
+	row.LastSeen = now
+
+	// Recently changed is NOT a reason to wait (the rescan-age gate is the
+	// pipeline's, for cached files only): this jammed the queue on 2026-12-21.
+	recent := now.Add(-time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(path, recent, recent))
+	row.Files[0].Mtime = recent.Unix()
+	ready()
+
+	// A bad clock (year 3870) is never "after LastSeen".
+	future := time.Date(3870, 1, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, os.Chtimes(path, future, future))
+	info, err := os.Stat(path) // the filesystem may clamp the year
+	require.NoError(t, err)
+	require.True(t, info.ModTime().After(now.Add(pendingFutureSlack)))
+	row.Files[0].Mtime = info.ModTime().Unix()
+	ready()
+
+	// Every file gone: parked with an empty snapshot (the store deletes it).
 	require.NoError(t, os.Remove(path))
-	check(false)
+	parked(0)
+	row.Files = nil
+	parked(0)
 }
 
 func TestPendingBatchDisposesEveryClaim(t *testing.T) {
@@ -55,6 +92,9 @@ func TestPendingBatchDisposesEveryClaim(t *testing.T) {
 	results := map[string]bool{}
 	batch := PendingBatch{Rows: []database.ScanPending{row, changed}, Finish: func(r database.ScanPending, done bool, cause error) error {
 		results[r.ID] = done
+		if _, ok := errors.AsType[*PendingDeferral](cause); ok {
+			return nil
+		}
 		return cause
 	}}
 	err := batch.process(context.Background(), func(ctx context.Context, i int) (bool, error) {
@@ -152,4 +192,53 @@ func TestPendingMoveRelinksTaggedBook(t *testing.T) {
 	require.Len(t, all, 1)
 	require.Equal(t, id, all[0].ID)
 	require.Equal(t, path, all[0].FilePath)
+}
+
+// A folder that is not ready is parked, not charged an attempt, and the next
+// PendingIDs skips it, so it cannot sit at the head of the queue.
+func TestPendingDeferralParksFolder(t *testing.T) {
+	db, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	root, ctx := t.TempDir(), t.Context()
+	var ids []string
+	for _, name := range []string{"first", "second", "third"} {
+		folder := filepath.Join(root, name)
+		require.NoError(t, db.UpsertScanPending(ctx, database.ScanPending{Folder: folder, Root: root, Files: []database.ScanPendingFile{{Path: filepath.Join(folder, "a"), Size: 1}}}))
+		ids = append(ids, database.ScanPendingID(folder))
+	}
+	state := new(PendingProgress)
+	save := func(string) error { return nil }
+	fresh := []database.ScanPendingFile{{Path: filepath.Join(root, "second", "a"), Size: 7}}
+	require.NoError(t, DrainPending(ctx, db, "one", ids, state, save, func(batch PendingBatch) error {
+		require.NoError(t, batch.Finish(batch.Rows[0], false, &PendingDeferral{Until: time.Now().Add(time.Hour)}))
+		require.NoError(t, batch.Finish(batch.Rows[1], false, &PendingDeferral{Until: time.Now().Add(time.Hour), Files: fresh}))
+		require.NoError(t, batch.Finish(batch.Rows[2], false, &PendingDeferral{Until: time.Now().Add(time.Hour), Files: []database.ScanPendingFile{}}))
+		return nil
+	}))
+	require.Equal(t, 3, state.Deferred)
+	require.Zero(t, state.Failed)
+
+	first, err := db.GetScanPending(ctx, ids[0])
+	require.NoError(t, err)
+	require.Equal(t, "pending", first.State)
+	require.Zero(t, first.Attempts)
+	require.True(t, first.NotBefore.After(time.Now()))
+	second, err := db.GetScanPending(ctx, ids[1])
+	require.NoError(t, err)
+	require.Equal(t, fresh, second.Files)
+	require.Equal(t, int64(7), second.TotalBytes)
+	third, err := db.GetScanPending(ctx, ids[2])
+	require.NoError(t, err)
+	require.Nil(t, third, "a folder with nothing left to read is dropped")
+
+	next, err := PendingIDs(ctx, db, 10, nil)
+	require.NoError(t, err)
+	require.Empty(t, next, "parked folders are skipped until NotBefore")
+
+	// Rediscovery takes a new snapshot and clears the park.
+	require.NoError(t, db.UpsertScanPending(ctx, database.ScanPending{Folder: filepath.Join(root, "first"), Root: root, Files: []database.ScanPendingFile{{Path: filepath.Join(root, "first", "a"), Size: 1}}}))
+	next, err = PendingIDs(ctx, db, 10, nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{ids[0]}, next)
 }
