@@ -267,7 +267,83 @@ func TestComputeSeriesNormalizeActions_FileNameAndBracketedTitleAreFlagged(t *te
 	if got := actionFor(t, actions, 1); got == nil || got.FlagReason != flagFileNameBase {
 		t.Fatalf("file name: %+v", got)
 	}
-	if got := actionFor(t, actions, 2); got == nil || got.FlagReason != flagBracketedBookTitle {
+	if got := actionFor(t, actions, 2); got == nil || got.FlagReason != flagBaseIsBookTitle {
 		t.Fatalf("bracketed: %+v", got)
+	}
+}
+
+// Round 4 (second prod preview, 2026-12-21).
+
+// Rows at the SAME position are one book filed twice, not corroboration:
+// two "Fahrenheit 451" rows still may not merge into an empty "Fahrenheit".
+func TestComputeSeriesNormalizeActions_SamePositionSiblingsDoNotCorroborate(t *testing.T) {
+	a := 2
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Fahrenheit", AuthorID: &a},
+		{ID: 2, Name: "Fahrenheit 451", AuthorID: &a},
+		{ID: 3, Name: "fahrenheit 451", AuthorID: &a},
+		{ID: 4, Name: "Babel-17", AuthorID: &a},
+		{ID: 5, Name: "Babel 17", AuthorID: &a},
+	}, map[int][]string{2: {"Fahrenheit 451 (Unabridged)"}, 3: {"F451"}, 4: {"Babel 17 Novel"}, 5: {"B17"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{2, 3, 4, 5} {
+		if got := actionFor(t, actions, id); got == nil || got.Action != "flag" {
+			t.Fatalf("series %d: %+v; want a flag", id, got)
+		}
+	}
+}
+
+// "Blood Music 2" holding the book "Blood Music" is a part of that book.
+func TestComputeSeriesNormalizeActions_BaseIsBookTitle(t *testing.T) {
+	a := 8
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Blood Music 1", AuthorID: &a},
+		{ID: 2, Name: "Blood Music 2", AuthorID: &a},
+	}, map[int][]string{1: {"Blood Music"}, 2: {"Blood Music"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2} {
+		if got := actionFor(t, actions, id); got == nil || got.FlagReason != flagBaseIsBookTitle {
+			t.Fatalf("series %d: %+v", id, got)
+		}
+	}
+}
+
+// Every bracketed number is left to the owner in bulk.
+func TestComputeSeriesNormalizeActions_BracketedIsFlagged(t *testing.T) {
+	a := 8
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Catalyst Gate (1)", AuthorID: &a},
+		{ID: 2, Name: "Catalyst Gate (2)", AuthorID: &a},
+	}, map[int][]string{1: {"Part One"}, 2: {"Part Two"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2} {
+		if got := actionFor(t, actions, id); got == nil || got.FlagReason != flagBracketedReview {
+			t.Fatalf("series %d: %+v", id, got)
+		}
+	}
+}
+
+// A rename onto a name another author's clean series already has is flagged.
+func TestComputeSeriesNormalizeActions_RenameBesideOtherAuthorsSeriesIsFlagged(t *testing.T) {
+	a, b := 1, 2
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Honor Harrington", AuthorID: &a},
+		{ID: 2, Name: "Honor Harrington 07", AuthorID: &b},
+	}, map[int][]string{1: {"On Basilisk Station"}, 2: {"In Enemy Hands"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actionFor(t, actions, 2); got == nil || got.FlagReason != flagDuplicateRenameTarget {
+		t.Fatalf("Honor Harrington 07: %+v", got)
 	}
 }

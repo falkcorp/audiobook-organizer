@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"golang.org/x/sync/errgroup"
 
@@ -585,12 +586,14 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 		return n
 	}
 
-	// Pass 3: the rules again with the hints, and how many contaminated series
-	// share each cleaned base (the sibling corroboration).
-	// strippedWithBooks counts only siblings that hold books, for the same
-	// reason clean does.
+	// Pass 3: the rules again with the hints, and the positions the
+	// contaminated series of each cleaned base hold (the sibling
+	// corroboration). Only siblings that hold books count, for the same reason
+	// clean does, and only a DIFFERENT position counts: five "Fahrenheit 451"
+	// rows of one book are one book filed five times, not a series that has a
+	// book 451 (round-4 prod preview, 2026-12-21).
 	cleanups := make([]metadata.SeriesCleanup, len(touched))
-	strippedWithBooks := make(map[groupKey]int)
+	siblingPositions := make(map[groupKey]map[string]int)
 	for j, i := range touched {
 		s := allSeries[i]
 		h := metadata.SeriesHints{Author: authorName(s.AuthorID)}
@@ -599,18 +602,32 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 		}
 		c := metadata.StripSeriesContaminationWith(s.Name, h)
 		cleanups[j] = c
-		if !c.Flag && !(c.Name == s.Name && c.Position == "") && len(books[j]) > 0 {
-			strippedWithBooks[keyOf(c.Name, s.AuthorID)]++
+		if !c.Flag && c.Position != "" && len(books[j]) > 0 {
+			k := keyOf(c.Name, s.AuthorID)
+			if siblingPositions[k] == nil {
+				siblingPositions[k] = make(map[string]int)
+			}
+			siblingPositions[k][c.Position]++
 		}
 	}
-	// corroborated: a clean series of the name and author holds books, or
-	// another contaminated series of the author sharing the base does.
-	corroborated := func(key groupKey, own int) bool {
-		siblings := strippedWithBooks[key]
-		if own > 0 {
-			siblings-- // not itself
+	// corroborated: a clean series of the name and author holds books, or a
+	// contaminated series of the author sharing the base holds books at
+	// another position.
+	corroborated := func(key groupKey, pos string) bool {
+		if clean[key] {
+			return true
 		}
-		return clean[key] || siblings > 0
+		for p := range siblingPositions[key] {
+			if p != pos {
+				return true
+			}
+		}
+		return false
+	}
+	// cleanNames are the clean names of any author, for flagDuplicateRenames.
+	cleanNames := make(map[string]bool, len(canonical))
+	for k := range canonical {
+		cleanNames[k.name] = true
 	}
 
 	var actions []seriesNormalizeAction
@@ -670,7 +687,7 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 				CandidatePosition: candPos,
 			})
 		}
-		isCorroborated := corroborated(key, n)
+		isCorroborated := corroborated(key, pos)
 		// A position over 99 is a chapter, a part count or a year far more
 		// often than a volume ("My_Vampire_System_201", "Dungeon Diving 101"),
 		// whatever rule found it. Only a series that holds books vouches for it.
@@ -689,10 +706,19 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 			flag(flagFileNameBase)
 			continue
 		}
-		// "Title [02]" filed under the book "Title" is debris of one shattered
-		// book, not volume 2 of a series named after it.
-		if c.Rule == metadata.RuleBracketed && seriesBaseIsMemberTitle(cleaned, books[j]) {
-			flag(flagBracketedBookTitle)
+		// "Blood Music 2" holding the book "Blood Music" is part 2 of that
+		// one novel, not book 2 of a series named after it.
+		if seriesBaseIsMemberTitle(cleaned, books[j]) {
+			flag(flagBaseIsBookTitle)
+			continue
+		}
+		// A bracketed number is ~90% debris of one shattered book (the
+		// 2026-09-02 measurement behind DiscardedPosition): "Catalyst Gate (7)"
+		// x80, "Ghosts of the Tsunami ... (1)".."(21)". The write path drops
+		// the number; the bulk pass, which merges and moves files, leaves the
+		// call to the owner.
+		if c.Rule == metadata.RuleBracketed {
+			flag(flagBracketedReview)
 			continue
 		}
 
@@ -720,7 +746,7 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 			})
 		}
 	}
-	return flagDuplicateRenames(actions), nil
+	return flagDuplicateRenames(actions, cleanNames), nil
 }
 
 // flagDuplicateRenames turns into flags every rename whose new name another
@@ -729,7 +755,11 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 // 11 to "The Burning Maze", each under its own (file-derived) author id: the
 // planner's per-author key never saw them collide, so the run would have made
 // 27 series of one name. Which author is right is the owner's call.
-func flagDuplicateRenames(actions []seriesNormalizeAction) []seriesNormalizeAction {
+//
+// A rename onto a name that a clean series of ANOTHER author already has is
+// flagged the same way ("Honor Harrington 07" beside another author id's
+// "Honor Harrington"): it would make a second series of that name.
+func flagDuplicateRenames(actions []seriesNormalizeAction, cleanNames map[string]bool) []seriesNormalizeAction {
 	targets := make(map[string]int)
 	for _, a := range actions {
 		if a.Action == "rename" {
@@ -746,7 +776,8 @@ func flagDuplicateRenames(actions []seriesNormalizeAction) []seriesNormalizeActi
 	}
 	for i := range actions {
 		a := &actions[i]
-		if a.Action == "rename" && targets[strings.ToLower(strings.TrimSpace(a.NewName))] > 1 {
+		t := strings.ToLower(strings.TrimSpace(a.NewName))
+		if a.Action == "rename" && (targets[t] > 1 || cleanNames[t]) {
 			dropped[a.SeriesID] = true
 			toFlag(a)
 		}
@@ -770,9 +801,11 @@ const (
 	flagPositionOutOfRange = "position-out-of-range"
 	// flagFileNameBase: the cleaned name is shaped like a file name.
 	flagFileNameBase = "file-name-base"
-	// flagBracketedBookTitle: a bracketed number stripped down to the title of
-	// a book in the series.
-	flagBracketedBookTitle = "bracketed-book-title"
+	// flagBaseIsBookTitle: the cleaned name is the title of a book in the
+	// series, so the number numbers parts of that book.
+	flagBaseIsBookTitle = "base-is-book-title"
+	// flagBracketedReview: a bracketed number, left to the owner in bulk.
+	flagBracketedReview = "bracketed-review"
 	// flagDuplicateRenameTarget: several series (of different authors) would
 	// be renamed to the same new name in one run.
 	flagDuplicateRenameTarget = "duplicate-rename-target"
@@ -799,14 +832,26 @@ func looksLikeFileName(name string) bool {
 	return strings.Count(n, "-")+strings.Count(n, "_") >= 2
 }
 
-// seriesBaseIsMemberTitle reports whether base is the title of one of books.
+// seriesBaseIsMemberTitle reports whether base is the title of one of books,
+// ignoring case and punctuation.
 func seriesBaseIsMemberTitle(base string, books []database.BookCore) bool {
+	fb := foldTitle(base)
+	if fb == "" {
+		return false
+	}
 	for _, b := range books {
-		if strings.EqualFold(strings.TrimSpace(b.Title), strings.TrimSpace(base)) {
+		if foldTitle(b.Title) == fb {
 			return true
 		}
 	}
 	return false
+}
+
+// foldTitle lowercases s and keeps letters and digits, one space between words.
+func foldTitle(s string) string {
+	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), " ")
 }
 
 // mergeSeriesGroupHelper moves all books from each series in mergeIDs to keepID,

@@ -177,6 +177,8 @@ var junkSeriesBases = map[string]struct{}{
 	// series volume.
 	"audio": {}, "chap": {}, "chp": {}, "mp3": {}, "m4b": {}, "audiobook": {},
 	"unabridged": {}, "abridged": {},
+	// "Season 2": a season of a show, not a series name (2026-12-21 preview).
+	"season": {}, "episode": {}, "series": {},
 }
 
 // editionWord marks a base that is a BOOK's tag title rather than a series:
@@ -242,6 +244,9 @@ func IsJunkSeriesBase(base string) bool {
 		return true
 	}
 	if trailingJunkWord.MatchString(b) {
+		return true
+	}
+	if possessiveEnd.MatchString(b) {
 		return true
 	}
 	// The leading-number shapes strand punctuation at the FRONT, where the
@@ -312,6 +317,15 @@ type SeriesSplit struct {
 // Not \b-bounded on the right: "Part02" glues the number to the word.
 var partKeyword = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:partie|part|pt)(?:[^a-z]|$)`)
 
+// endsWithCapital reports whether s ends in an upper-case ASCII letter.
+func endsWithCapital(s string) bool {
+	return s != "" && s[len(s)-1] >= 'A' && s[len(s)-1] <= 'Z'
+}
+
+// possessiveEnd is a base cut after a possessive ("Kushiel's 06"): the name
+// it belonged to ("Kushiel's Legacy") was cut short.
+var possessiveEnd = regexp.MustCompile(`(?i)['’]s$`)
+
 // countPositionCandidates counts digit runs in a name. Two or more means the name
 // offers two candidate positions and picking one is a guess.
 func countPositionCandidates(name string) int {
@@ -359,6 +373,12 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 
 	if m := barePositionSuffix.FindStringSubmatch(n); m != nil {
 		base := strings.TrimSpace(m[1])
+		// "Paradox P.I. 3": the period closes the abbreviation, it is not a
+		// separator. Keep it when it follows a capital and a space follows it.
+		if sep := n[len(m[1]) : len(n)-len(m[2])]; len(sep) > 1 && sep[0] == '.' &&
+			strings.ContainsAny(sep[1:2], " \t") && endsWithCapital(base) {
+			base += "."
+		}
 		pos, _ := strconv.Atoi(m[2])
 		if base == "" || pos <= 0 {
 			return SeriesSplit{}, false
