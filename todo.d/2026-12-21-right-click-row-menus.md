@@ -6,5 +6,8 @@
   - [x] PR 2: book lists outside Library (Author detail, Series books, Collection and
         Playlist detail) get ⋮ and right-click. Works rows are works, not books: none.
   - [x] PR 3: Activity job rows, Authors and Series list rows (generic `ContextMenu`).
-  - [ ] PR 4: Users/invites, Collections, Playlists, Book detail files, File browser,
-        Trashed versions.
+  - [x] PR 4: Users/invites, Collections, Playlists, Book detail file rows, Trashed
+        versions.
+  - [ ] Move `useContextMenu`/`ContextMenu` into `@mediacore/ui-kit`, then give the
+        ui-kit File browser rows a right-click menu (include/exclude/copy path). The
+        browser lives in ui-kit, which can't import from web/.

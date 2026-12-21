@@ -44,6 +44,10 @@ import {
 import { QueryHelp, SortPicker } from '../components/collections/QueryHelp';
 import { type SortChoice, encodeSort, queryError } from '../components/collections/queryHelpData';
 import { collectionPath } from '../lib/pagePaths';
+import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import LaunchIcon from '@mui/icons-material/Launch';
 
 type TabValue = 'all' | CollectionType;
 
@@ -57,6 +61,38 @@ export default function Collections() {
     useCollections(tab === 'all' ? undefined : tab);
   const [createOpen, setCreateOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Collection | null>(null);
+  // Right-click on a collection: the row's Open and (for managers) Delete.
+  const rowMenu = useContextMenu<Collection>();
+  const menuItems = (col: Collection): ContextMenuItem[] => [
+    {
+      key: 'open',
+      label: 'Open',
+      icon: <OpenInNewIcon fontSize="small" />,
+      to: collectionPath(col.id),
+    },
+    {
+      key: 'tab',
+      label: 'Open in new tab',
+      icon: <LaunchIcon fontSize="small" />,
+      to: collectionPath(col.id),
+      newTab: true,
+    },
+    ...(canManage
+      ? [
+          {
+            key: 'delete',
+            label: 'Delete…',
+            icon: <DeleteIcon fontSize="small" />,
+            danger: true,
+            dividerBefore: true,
+            onClick: () => {
+              setDeleteError(null);
+              setPendingDelete(col);
+            },
+          },
+        ]
+      : []),
+  ];
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -134,6 +170,7 @@ export default function Collections() {
                   <ListItem
                     key={col.id}
                     disablePadding
+                    onContextMenu={(e) => rowMenu.openAt(e, col)}
                     secondaryAction={
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <Button
@@ -187,6 +224,9 @@ export default function Collections() {
                     </ListItemButton>
                   </ListItem>
                 ))}
+                {rowMenu.target && (
+                  <ContextMenu control={rowMenu} items={menuItems(rowMenu.target)} />
+                )}
               </List>
             </>
           )}

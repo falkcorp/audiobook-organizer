@@ -3,7 +3,7 @@
 
 # Right-click menus across the app
 
-Status: **PRs 1-3 built** (shared hook, every book row, book lists outside Library, Activity / Authors / Series rows). PR 4 per §4.
+Status: **PRs 1-4 built.** Left: File browser rows, after the hook moves to ui-kit (§4 row 7).
 Todo: `UI-RIGHTCLICK`. Parent plan: `2026-12-21-review-and-library-usability.md` row 12.
 
 ## 1. The ask (owner, 2026-12-21)
@@ -53,8 +53,9 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 | 3 | Book lists outside Library: Author detail, Series books, Collection / Playlist detail | `BookRowMenu` plus Remove from collection / playlist (these had no ⋮: both added, via `useBookListMenu`). Works rows are works, not books, and have no actions | PR 2 |
 | 4 | Activity operation rows | The row's own buttons under the same predicates: details, refresh, retry, finish, copy link / summary, discard, cancel. Group rows keep the browser menu (their id names no record) | PR 3 |
 | 5 | Authors, Series list rows (and the books shown when a row is expanded) | Open author page / new tab, show books, select, rename, aliases, split, copy name, delete (only where the row offers it) | PR 3 |
-| 6 | Users and invites, Collections, Playlists list rows | The row's existing icon buttons | PR 4 |
-| 7 | Book detail Files tab, File browser entries, Trashed versions | Copy path, open folder, restore / purge as the page already offers | PR 4 |
+| 6 | Users and invites, Collections, Playlists list rows | The row's own buttons under the same conditions, plus copy username / email, open / open in new tab. Users-page extension row actions are components, not verbs, so they stay on the row only | PR 4 |
+| 7 | Book detail file rows, Trashed versions | File rows: file info or relocate (what the click does), select, copy path. Versions: open book, restore, purge, retry purge, hard delete, each keeping its confirm() | PR 4 |
+| 7b | File browser entries | The browser is `@mediacore/ui-kit`'s and can't import from `web/`. Needs `useContextMenu`/`ContextMenu` moved into ui-kit first | later |
 | — | Phone app, settings forms, dialogs | Browser menu (forms are text fields; phone has tap UI) | none |
 
 Rule for every row: the right-click menu offers **only** what the row already offers

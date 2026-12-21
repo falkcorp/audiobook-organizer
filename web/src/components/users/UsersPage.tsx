@@ -8,13 +8,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { apiFetch } from '../../utils/apiFetch';
 import { describeRequestError, responseErrorMessage, unwrapData } from '@mediacore/api-client';
-import { createPasswordResetLink, disableUser, enableUser, listAdminUsers } from '../../services/coreIdentity';
+import {
+  createPasswordResetLink,
+  disableUser,
+  enableUser,
+  listAdminUsers,
+} from '../../services/coreIdentity';
 import { deleteInvite, listInvites, type PendingInviteRow } from '../../services/booksInvites';
-import { emailBindingLabel, guestPolicyLabel, inviteLink, type AcceptedInvite } from './usersInvites';
+import {
+  emailBindingLabel,
+  guestPolicyLabel,
+  inviteLink,
+  type AcceptedInvite,
+} from './usersInvites';
 import { UserFootprintDrawer } from './UserFootprintDrawer';
 import type { UsersPageExtensions } from './usersExtensions';
 import { errorText } from './userAccountParts';
 import { SignInRequiredNotice } from '../common/SignInRequiredNotice';
+import { useContextMenu } from '../common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
 import { apiErrorFromResponse, isSignInRequiredRefusal } from '../../utils/signInRequired';
 import {
   Box,
@@ -131,7 +143,9 @@ export function UsersPage({
   );
   // Bumped whenever an extension reports a change, so panels that list its records reload.
   const [extensionsRefresh, setExtensionsRefresh] = useState(0);
-  const footprintUser = footprintId ? (users.find((u) => String(u.id) === footprintId) ?? null) : null;
+  const footprintUser = footprintId
+    ? (users.find((u) => String(u.id) === footprintId) ?? null)
+    : null;
 
   const load = useCallback(async () => {
     try {
@@ -176,7 +190,12 @@ export function UsersPage({
 
   const handleDisable = useCallback(
     async (id: string) => {
-      if ((await runUserAction(() => disableUser(id).then(() => true), 'Failed to deactivate user')) !== null) {
+      if (
+        (await runUserAction(
+          () => disableUser(id).then(() => true),
+          'Failed to deactivate user'
+        )) !== null
+      ) {
         load();
       }
     },
@@ -187,7 +206,12 @@ export function UsersPage({
   // the action for one, so that answer only reaches a stale row, and shows as the page error.
   const handleEnable = useCallback(
     async (id: string) => {
-      if ((await runUserAction(() => enableUser(id).then(() => true), 'Failed to reactivate user')) !== null) {
+      if (
+        (await runUserAction(
+          () => enableUser(id).then(() => true),
+          'Failed to reactivate user'
+        )) !== null
+      ) {
         load();
       }
     },
@@ -197,11 +221,16 @@ export function UsersPage({
   const handleResetPassword = useCallback(
     async (user: User) => {
       setNotice('');
-      const link = await runUserAction(() => createPasswordResetLink(user.id), 'Failed to reset password');
+      const link = await runUserAction(
+        () => createPasswordResetLink(user.id),
+        'Failed to reset password'
+      );
       if (!link) return;
       // The link is shown once: core does not keep the token, so it cannot be listed again.
       navigator.clipboard.writeText(link).catch(() => {});
-      setNotice(`Password-reset link for ${user.username} (copied; it is shown once and works once): ${link}`);
+      setNotice(
+        `Password-reset link for ${user.username} (copied; it is shown once and works once): ${link}`
+      );
       load();
     },
     [load, runUserAction]
@@ -213,9 +242,12 @@ export function UsersPage({
       // Books' route: core has no mailer.
       if (
         await runUserAction(async () => {
-          const resp = await apiFetch(`${API_BASE}/users/invites/${encodeURIComponent(inv.id)}/resend`, {
-            method: 'POST',
-          });
+          const resp = await apiFetch(
+            `${API_BASE}/users/invites/${encodeURIComponent(inv.id)}/resend`,
+            {
+              method: 'POST',
+            }
+          );
           if (!resp.ok) throw await apiErrorFromResponse(resp, `HTTP ${resp.status}`);
           return true;
         }, 'Failed to resend invitation')
@@ -230,13 +262,121 @@ export function UsersPage({
   const handleRevokeInvite = useCallback(
     async (inv: PendingInviteRow) => {
       setNotice('');
-      if ((await runUserAction(() => deleteInvite(inv.id).then(() => true), 'Failed to revoke invitation')) !== null) {
+      if (
+        (await runUserAction(
+          () => deleteInvite(inv.id).then(() => true),
+          'Failed to revoke invitation'
+        )) !== null
+      ) {
         setNotice(`Invitation for ${inv.username} revoked.`);
         load();
       }
     },
     [load, runUserAction]
   );
+
+  // Right-click on a user or an invitation: the row's own buttons, under the
+  // same conditions, plus copy. Extension row actions (components, not verbs)
+  // stay on the row only.
+  const userMenu = useContextMenu<User>();
+  const inviteMenu = useContextMenu<PendingInviteRow>();
+  const copy = (text: string, what: string) =>
+    void navigator.clipboard.writeText(text).then(
+      () => setNotice(`Copied the ${what}.`),
+      () => setError(`Could not copy the ${what}.`)
+    );
+  const userMenuItems = (u: User): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [];
+    if (!authDisabled && u.status === 'active' && u.username !== '_system') {
+      items.push({
+        key: 'disable',
+        label: 'Deactivate',
+        icon: <BlockIcon fontSize="small" />,
+        disabled: signInBlocked,
+        onClick: () => void handleDisable(u.id),
+      });
+    }
+    if (!authDisabled && u.status === 'disabled' && !u.merged_into_user_id) {
+      items.push({
+        key: 'enable',
+        label: 'Reactivate',
+        icon: <ActiveIcon fontSize="small" />,
+        disabled: signInBlocked,
+        onClick: () => void handleEnable(u.id),
+      });
+    }
+    if (u.username !== '_system') {
+      items.push(
+        {
+          key: 'footprint',
+          label: 'Sign-ins & data',
+          icon: <FootprintIcon fontSize="small" />,
+          onClick: () => setFootprintUser(u),
+        },
+        {
+          key: 'email',
+          label: 'Set email…',
+          icon: <SetEmailIcon fontSize="small" />,
+          onClick: () => setEmailUser(u),
+        }
+      );
+    }
+    if (!authDisabled && u.username !== '_system') {
+      items.push({
+        key: 'reset',
+        label: 'Reset password',
+        icon: <ResetIcon fontSize="small" />,
+        disabled: signInBlocked,
+        onClick: () => void handleResetPassword(u),
+      });
+    }
+    items.push({
+      key: 'copy-name',
+      label: 'Copy username',
+      icon: <CopyIcon fontSize="small" />,
+      dividerBefore: items.length > 0,
+      onClick: () => copy(u.username, 'username'),
+    });
+    if (u.email)
+      items.push({
+        key: 'copy-email',
+        label: 'Copy email',
+        icon: <CopyIcon fontSize="small" />,
+        onClick: () => copy(u.email!, 'email'),
+      });
+    return items;
+  };
+  const inviteMenuItems = (inv: PendingInviteRow): ContextMenuItem[] => [
+    ...(inv.email && settings.mailConfigured
+      ? [
+          {
+            key: 'resend',
+            label: 'Resend email',
+            icon: <EmailIcon fontSize="small" />,
+            disabled: signInBlocked,
+            onClick: () => void handleResend(inv),
+          },
+        ]
+      : []),
+    ...(inv.email
+      ? [
+          {
+            key: 'copy-email',
+            label: 'Copy email',
+            icon: <CopyIcon fontSize="small" />,
+            onClick: () => copy(inv.email!, 'email'),
+          },
+        ]
+      : []),
+    {
+      key: 'revoke',
+      label: 'Revoke invitation',
+      icon: <RevokeInviteIcon fontSize="small" />,
+      danger: true,
+      dividerBefore: true,
+      onClick: () => void handleRevokeInvite(inv),
+    },
+  ];
 
   return (
     <Box sx={{ p: 3 }}>
@@ -278,7 +418,7 @@ export function UsersPage({
           </TableHead>
           <TableBody>
             {users.map((u) => (
-              <TableRow key={u.id}>
+              <TableRow key={u.id} onContextMenu={(e) => userMenu.openAt(e, u)}>
                 <TableCell>{u.username}</TableCell>
                 <TableCell>{u.email}</TableCell>
                 <TableCell>
@@ -311,14 +451,22 @@ export function UsersPage({
                 <TableCell align="right">
                   {!authDisabled && u.status === 'active' && u.username !== '_system' && (
                     <Tooltip title="Deactivate">
-                      <IconButton size="small" disabled={signInBlocked} onClick={() => handleDisable(u.id)}>
+                      <IconButton
+                        size="small"
+                        disabled={signInBlocked}
+                        onClick={() => handleDisable(u.id)}
+                      >
                         <BlockIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
                   )}
                   {!authDisabled && u.status === 'disabled' && !u.merged_into_user_id && (
                     <Tooltip title="Reactivate">
-                      <IconButton size="small" disabled={signInBlocked} onClick={() => handleEnable(u.id)}>
+                      <IconButton
+                        size="small"
+                        disabled={signInBlocked}
+                        onClick={() => handleEnable(u.id)}
+                      >
                         <ActiveIcon fontSize="small" color="success" />
                       </IconButton>
                     </Tooltip>
@@ -359,7 +507,11 @@ export function UsersPage({
                   )}
                   {!authDisabled && u.username !== '_system' && (
                     <Tooltip title="Reset Password">
-                      <IconButton size="small" disabled={signInBlocked} onClick={() => handleResetPassword(u)}>
+                      <IconButton
+                        size="small"
+                        disabled={signInBlocked}
+                        onClick={() => handleResetPassword(u)}
+                      >
                         <ResetIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
@@ -370,6 +522,10 @@ export function UsersPage({
           </TableBody>
         </Table>
       </TableContainer>
+      {userMenu.target && <ContextMenu control={userMenu} items={userMenuItems(userMenu.target)} />}
+      {inviteMenu.target && (
+        <ContextMenu control={inviteMenu} items={inviteMenuItems(inviteMenu.target)} />
+      )}
 
       {invites.length > 0 && (
         <>
@@ -395,7 +551,7 @@ export function UsersPage({
               </TableHead>
               <TableBody>
                 {invites.map((inv) => (
-                  <TableRow key={inv.id}>
+                  <TableRow key={inv.id} onContextMenu={(e) => inviteMenu.openAt(e, inv)}>
                     <TableCell>{inv.username}</TableCell>
                     <TableCell>{inv.email || '—'}</TableCell>
                     <TableCell>{inv.role_id}</TableCell>
