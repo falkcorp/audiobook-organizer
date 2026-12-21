@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -39,6 +40,24 @@ type Group struct {
 	Canonical Narrator   `json:"canonical"`
 	Variants  []Narrator `json:"variants"`
 	BookCount int        `json:"book_count"`
+	// Exact is true when every member folds to the same key (same letters,
+	// only case, accents, spacing or punctuation differ). Other groups were
+	// paired by the looser author matcher (initials, a dropped middle name, a
+	// surname alone) and need a person to look before merging; the page's
+	// "Merge all" covers exact groups only.
+	Exact bool `json:"exact"`
+}
+
+// placeholderNames are narrator values that mean "no narrator known", folded.
+// They are never grouped: "narrator" and "No narrator" are not one person.
+var placeholderNames = map[string]bool{
+	"narrator": true, "nonarrator": true, "narratorunknown": true,
+	"unknownnarrator": true, "none": true, "na": true,
+}
+
+// IsPlaceholder reports whether a narrator name is a stand-in, not a person.
+func IsPlaceholder(name string) bool {
+	return authorname.IsPlaceholderAuthor(name) || placeholderNames[util.FoldKey(name)]
 }
 
 // ReadStore is what FindDuplicates reads.
@@ -110,6 +129,13 @@ func Group0(narrators []database.Narrator, counts map[int]int) []Group {
 	}
 	byFold := map[string]int{}
 	authors := make([]database.Author, 0, len(narrators))
+	real := narrators[:0:0]
+	for _, n := range narrators {
+		if !IsPlaceholder(n.Name) {
+			real = append(real, n)
+		}
+	}
+	narrators = real
 	for _, n := range narrators {
 		byID[n.ID] = n
 		parent[n.ID] = n.ID
@@ -152,7 +178,15 @@ func Group0(narrators []database.Narrator, counts map[int]int) []Group {
 		for _, m := range ms {
 			total += m.BookCount
 		}
-		groups = append(groups, Group{Canonical: ms[0], Variants: ms[1:], BookCount: total})
+		exact := true
+		key := util.FoldKey(ms[0].Name)
+		for _, m := range ms[1:] {
+			if util.FoldKey(m.Name) != key {
+				exact = false
+				break
+			}
+		}
+		groups = append(groups, Group{Canonical: ms[0], Variants: ms[1:], BookCount: total, Exact: exact})
 	}
 	sort.Slice(groups, func(i, j int) bool {
 		if groups[i].BookCount != groups[j].BookCount {

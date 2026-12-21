@@ -157,7 +157,7 @@ export function NarratorsPanel({ authors }: { authors: AuthorsLane }) {
 
   const mergeAll = useCallback(async () => {
     setConfirmAll(false);
-    const todo = groups ?? [];
+    const todo = (groups ?? []).filter((g) => g.exact && plan(g).mergeIds.length > 0);
     let ok = 0;
     for (const g of todo) {
       if (await mergeOne(g)) ok++;
@@ -167,11 +167,11 @@ export function NarratorsPanel({ authors }: { authors: AuthorsLane }) {
       ok === todo.length ? 'success' : 'warning'
     );
     void load(true);
-  }, [groups, load, mergeOne, toast]);
+  }, [groups, load, mergeOne, plan, toast]);
 
   const shown = useMemo(() => groups ?? [], [groups]);
   const mergeableCount = useMemo(
-    () => shown.filter((g) => plan(g).mergeIds.length > 0).length,
+    () => shown.filter((g) => g.exact && plan(g).mergeIds.length > 0).length,
     [shown, plan]
   );
 
@@ -238,6 +238,11 @@ export function NarratorsPanel({ authors }: { authors: AuthorsLane }) {
                     <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>
                       {members(g).find((m) => m.id === ch.keepId)?.name}
                     </Typography>
+                    {g.exact ? (
+                      <Chip size="small" color="success" label="Same spelling" />
+                    ) : (
+                      <Chip size="small" color="warning" label="Similar name: check" />
+                    )}
                     <Chip size="small" label={`${g.book_count} book(s)`} />
                     <Button
                       size="small"
@@ -302,10 +307,11 @@ export function NarratorsPanel({ authors }: { authors: AuthorsLane }) {
         </Stack>
       </Box>
       <Dialog open={confirmAll} onClose={() => setConfirmAll(false)}>
-        <DialogTitle>Merge all {mergeableCount} narrator groups?</DialogTitle>
+        <DialogTitle>Merge all {mergeableCount} same-spelling groups?</DialogTitle>
         <DialogContent>
           <Typography>
-            Each group is merged into the name selected in it, one after another. Every merge can be
+            Only groups whose names differ just in spacing, case, accents or punctuation are
+            included. Similar-name groups need their own Merge button. Each group is merged into the name selected in it, one after another. Every merge can be
             undone from Activity.
           </Typography>
         </DialogContent>

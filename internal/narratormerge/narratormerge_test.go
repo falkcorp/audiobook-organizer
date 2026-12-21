@@ -98,6 +98,19 @@ func TestGroup0_AccentFormsAndLastFirst(t *testing.T) {
 	require.Equal(t, 4, groups[0].Variants[0].ID)
 	require.Equal(t, 1, groups[1].Canonical.ID)
 	require.Len(t, groups[1].Variants, 2)
+	require.False(t, groups[0].Exact, "Last, First is a looser match")
+	require.True(t, groups[1].Exact, "accent forms fold to one key")
+}
+
+func TestGroup0_SkipsPlaceholders(t *testing.T) {
+	ns := []database.Narrator{
+		{ID: 1, Name: "narrator"},
+		{ID: 2, Name: "No narrator"},
+		{ID: 3, Name: "Unknown"},
+		{ID: 4, Name: "Narrator unknown"},
+		{ID: 5, Name: "Unknown Narrator"},
+	}
+	require.Empty(t, narratormerge.Group0(ns, map[int]int{1: 3, 2: 2, 3: 1}))
 }
 
 func TestReplaceNarratorText(t *testing.T) {
