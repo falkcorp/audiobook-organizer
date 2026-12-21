@@ -104,13 +104,26 @@ type dedupScanStore interface {
 }
 
 // dedupScanEnv is what the three scan cores take from their shell (rules R2,
-// R10). Cache and Activity are HEAD's publications of a scan; both are nil in a
-// native env, whose Task returns the result instead (like SetResult).
+// R10). Activity is HEAD's publication of a scan and is nil in a native env,
+// whose Task returns the result instead (like SetResult). Cache is set in both:
+// GET /authors/duplicates, /series/duplicates and the book scan list read only
+// the cache, so a native scan that skipped it found groups the Review page never
+// showed (prod, 2026-12-21: 2,648 author groups found, the page answered 0).
 type dedupScanEnv struct {
 	t7Env
 	Store    dedupScanStore
 	Cache    dedupCacheSink
 	Activity t7ActivityWriter
+}
+
+// dedupCacheSink returns the server's dedup list cache as the env's sink, or a
+// nil interface when the server has none (a bare test Server), so the cores'
+// `env.Cache != nil` check never sees a typed-nil pointer.
+func (s *Server) dedupCacheSink() dedupCacheSink {
+	if s.dedupCache == nil {
+		return nil
+	}
+	return s.dedupCache
 }
 
 // headDedupScanEnv is the scan env HEAD's shells hand a core.
@@ -337,8 +350,9 @@ func bookDedupScanCore(ctx context.Context, env dedupScanEnv) (bookDedupScanResu
 
 // bookDedupScanNative is the native books.dedup.book-scan kind. It reads the
 // library and writes nothing (HEAD declares no Writes and only library.read), so
-// it is ReadOnly. The dedup list cache and the activity row are HEAD shell
-// concerns, so the Task returns the result.
+// it is ReadOnly. The Task returns the result and also fills the dedup list
+// cache, which is what the list routes serve; the activity row stays a HEAD
+// shell concern.
 func (s *Server) bookDedupScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookScanOpID)
 	c := t7Common(s.bookDedupScanDef(), sched)
@@ -352,7 +366,7 @@ func (s *Server) bookDedupScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			if err := t7NeedStore(kind, deps); err != nil {
 				return bookDedupScanResult{}, err
 			}
-			return bookDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			return bookDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.dedupCacheSink()})
 		},
 	})
 }
@@ -1149,7 +1163,11 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 
 	out := authorDedupScanResult{Groups: groups, Count: len(groups)}
 	if env.Cache != nil {
-		env.Cache.SetWithTTL("author-duplicates", gin.H{"groups": out.Groups, "count": out.Count}, 30*time.Minute)
+		// No 30-minute TTL: the page went empty half an hour after a scan and
+		// asked for another. Author writes invalidate this key (see
+		// server_maintenance_deps.go and InvalidateDedupCache); the cache's own
+		// 24h default still bounds it, as for series-duplicates.
+		env.Cache.Set("author-duplicates", gin.H{"groups": out.Groups, "count": out.Count})
 	}
 
 	op.SetStatus("success")
@@ -1176,7 +1194,7 @@ func (s *Server) authorDedupScanNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err := t7NeedStore(kind, deps); err != nil {
 				return authorDedupScanResult{}, err
 			}
-			return authorDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			return authorDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.dedupCacheSink()})
 		},
 	})
 }
@@ -1285,7 +1303,7 @@ func (s *Server) seriesDedupScanNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err := t7NeedStore(kind, deps); err != nil {
 				return seriesDedupScanResult{}, err
 			}
-			return seriesDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			return seriesDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.dedupCacheSink()})
 		},
 	})
 }
