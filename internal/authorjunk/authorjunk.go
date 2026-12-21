@@ -384,7 +384,60 @@ func genreCore(n string) string {
 
 // siteTags are release-site and uploader tags seen in the author field.
 // Whole normalized name only.
-var siteTags = map[string]bool{"abooks": true}
+var siteTags = map[string]bool{
+	"abooks": true,
+	// A phone recording app's folder and a bare account word, seen as
+	// authors on prod (2026-12-21 survey).
+	"voice memos": true, "new recording": true, "user": true,
+}
+
+var (
+	// bracketRe: a bracketed part of a name.
+	bracketRe = regexp.MustCompile(`[(\[]([^)\]]+)[)\]]`)
+	// urlRe: a scheme, "www.", or a whole name that is a host name.
+	urlRe = regexp.MustCompile(`(?i)^https?:|://|\bwww\.|^[a-z0-9-]+\.(to|com|net|org|io|ru|cc|me|info)$`)
+)
+
+// litTaglineWords are the words a LitRPG-family subtitle is built on.
+var litTaglineWords = map[string]bool{"litrpg": true, "gamelit": true}
+
+// isLitTagline reports whether s is a LitRPG-style subtitle the vocabulary
+// test misses: an article, then at most five words, one of which is
+// "LitRPG"/"GameLit" ("A Monster Evolution LitRPG"), or whose last word is
+// cut short ("A LitRPG Adventur", "A Monster Evolution LitRP"; file names and
+// tags cut at a length limit). A cut word must be at least four letters and
+// the start of a tagline genre end or of a LitRPG word.
+func isLitTagline(s string) bool {
+	f := strings.Fields(Normalize(s))
+	if len(f) < 2 || len(f) > 6 || f[0] != "a" && f[0] != "an" {
+		return false
+	}
+	for _, w := range f[1:] {
+		if litTaglineWords[w] {
+			return true
+		}
+	}
+	// A cut word needs a real article ("A", not the initial "A.") and two
+	// words after it: "A. J. Thrill" and "A Roma" are names, not cut-off
+	// "Thriller" / "Romance" taglines.
+	raw := strings.Fields(s)
+	last := f[len(f)-1]
+	if len(last) < 4 || len(f) < 3 || !strings.EqualFold(raw[0], "a") && !strings.EqualFold(raw[0], "an") {
+		return false
+	}
+	for end := range litTaglineWords {
+		if strings.HasPrefix(end, last) {
+			return true
+		}
+	}
+	for end := range taglineGenreEnds {
+		if end != last && strings.HasPrefix(end, last) {
+			whole := strings.Join(append(append([]string{}, f[:len(f)-1]...), end), " ")
+			return IsGenreTagline(whole)
+		}
+	}
+	return false
+}
 
 // franchisePhrases are media franchises, matched as a whole-word phrase
 // anywhere in the normalized name ("Star Wars Full Cast Audio Drama",
@@ -394,6 +447,9 @@ var franchisePhrases = []string{
 	"star wars", "star trek", "stargate", "warhammer", "dragonlance",
 	"battletech", "mechwarrior", "forgotten realms", "sword art online",
 	"doctor who", "torchwood",
+	// 2026-12-21 prod survey: franchise names filed as authors.
+	"horus heresy", "deep space nine", "space nine", "darth bane", "gallifrey",
+	"star trek the next generation",
 }
 
 // productionPhrases mark a production credit anywhere in the name: "Star
@@ -813,13 +869,28 @@ func classifyAdded(s, core, n, full string, words []string) Verdict {
 	// 2026-12-21, the Authors dupes page offered to merge the two). The
 	// metadata search already refuses these as a book's name; the same test
 	// keeps them off the author list. Relink-only like the genre labels.
-	if IsGenreTagline(core) {
+	if IsGenreTagline(core) || isLitTagline(core) {
 		return strong(ClassGenre, RuleGenreLabel)
+	}
+	// A title with its tagline in brackets: "The Academy (A LitRPG
+	// Progression Adventure)".
+	for _, m := range bracketRe.FindAllStringSubmatch(s, -1) {
+		if IsGenreTagline(m[1]) || isLitTagline(m[1]) {
+			return strong(ClassWorkTitle, RuleGenreLabel)
+		}
+	}
+	// A web address or a page fragment of one ("https:", "kickass.to").
+	if urlRe.MatchString(s) {
+		return strong(ClassOther, RuleSiteTag)
 	}
 	for _, ph := range franchisePhrases {
 		if hasPhrase(full, ph) {
 			return strong(ClassSeriesName, RuleFranchise)
 		}
+	}
+	// Glued to the next word ("Star WarsThe").
+	if glued := strings.ReplaceAll(full, " ", ""); strings.HasPrefix(glued, "starwars") || strings.HasPrefix(glued, "startrek") {
+		return strong(ClassSeriesName, RuleFranchise)
 	}
 	// A word that is a number or starts with one ("Avatars Dance 1", "Beka
 	// Cooper 2-Bloodhound", "203 The Key To Key To Time"), or a letter-and-

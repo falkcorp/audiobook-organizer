@@ -93,6 +93,12 @@ func (f *fakeDedupScanStore) GetAllAuthorBookCounts() (map[int]int, error) {
 	return map[int]int{1: 3, 2: 1}, nil
 }
 
+func (f *fakeDedupScanStore) GetAllBooksCore(int, int) ([]database.BookCore, error) {
+	return nil, nil
+}
+
+func (f *fakeDedupScanStore) GetAllSeries() ([]database.Series, error) { return nil, nil }
+
 func (f *fakeDedupScanStore) FilterReviewedAuthorGroups(g []dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup {
 	f.log.add("FilterReviewedAuthorGroups(%d)", len(g))
 	return g

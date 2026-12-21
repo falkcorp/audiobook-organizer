@@ -100,6 +100,11 @@ func TestClassifyName_RealAuthors(t *testing.T) {
 		"A. Merritt",
 		"A. A. Milne",
 		"A J Finn",
+		"A. J. Thrill", // not a cut-off "Thriller" tagline
+		"A Roma",
+		"A. J. Litrell",
+		"Amanda Advent",
+		"An Ka",
 		"The Arbinger Institute", // corporate author, person-shaped
 		// a placeholder word among real ones (isPlaceholderPhrase needs all)
 		"Nathan Writer",
@@ -325,6 +330,16 @@ func TestClassifyName_TrialTargets(t *testing.T) {
 		{"A. Sci-Fi LitRPG Adventure", ClassGenre, RuleGenreLabel},
 		{"A Daopocalypse Progression Fantasy", ClassGenre, RuleGenreLabel},
 		{"A Novel", ClassGenre, RuleGenreLabel},
+		{"A LitRPG Adven", ClassGenre, RuleGenreLabel},
+		{"A LitRPG Adventur", ClassGenre, RuleGenreLabel},
+		{"A Monster Evolution LitRPG", ClassGenre, RuleGenreLabel},
+		{"A Monster Evolution LitRP", ClassGenre, RuleGenreLabel},
+		{"https:", ClassOther, RuleSiteTag},
+		{"kickass.to", ClassOther, RuleSiteTag},
+		{"Voice Memos", ClassOther, RuleSiteTag},
+		{"Horus Heresy", ClassSeriesName, RuleFranchise},
+		{"Star WarsThe", ClassSeriesName, RuleFranchise},
+		{"Space Nine", ClassSeriesName, RuleFranchise},
 		{"the-final-strife", ClassOther, RuleSlug},
 		{"The Complete", ClassWorkTitle, RuleArticleThe},
 		{"The World", ClassWorkTitle, RuleArticleThe},
