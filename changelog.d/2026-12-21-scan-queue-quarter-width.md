@@ -1,0 +1,1 @@
+- The background scan queue now scans a quarter of `concurrent_scans` folders at once (12 on a 48-wide host) instead of the full width, which had kept ~30 cores busy and every page slow while the queue drained.
