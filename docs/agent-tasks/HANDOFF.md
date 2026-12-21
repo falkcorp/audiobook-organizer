@@ -260,6 +260,21 @@ match, then the file tag; ties are held).
 | 30b | Fix authors: extend author-id-repair (dangling, tombstoned) and add one member for the rest (snapshot conflict, not primary, duplicate name) | Opus | [author-index/TASK-02](author-index/TASK-02-author-conflict-resolver.md) | No deps; skips combined books (30a) |
 | 30c | Prod run of both fixers + backfill, confirm the index is trusted | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
 
+### P1 (2026-12-21): every job runs beside every other job
+
+Owner's ask: all jobs, the scan included, run at once when they touch different books,
+with an atomic per-book lock so two fixers never race on one book. Helper
+`internal/booklock` and the guard `internal/books/book_lock_guard_test.go` landed with
+this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.md) first.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 31a | Repairs engine: lock each row's books, refuse writes to unlocked books (26 kinds) | Opus | [every-job-beside-scan/TASK-01](every-job-beside-scan/TASK-01-repairs-engine.md) | One engine change covers all fixers |
+| 31b | Maintenance kinds per book (77 kinds; scheduled ones first) | Opus | [every-job-beside-scan/TASK-02](every-job-beside-scan/TASK-02-maintenance-kinds.md) | Split by kind group file, 10-15 kinds a PR |
+| 31c | Dedup, AcoustID, Deluge kinds per book (17) | Opus | [every-job-beside-scan/TASK-03](every-job-beside-scan/TASK-03-dedup-acoustid-deluge.md) | `check-book` first |
+| 31d | Library, metadata and the rest (27) | Opus | [every-job-beside-scan/TASK-04](every-job-beside-scan/TASK-04-library-metadata-other.md) | |
+| 31e | Prod check | Claude | [every-job-beside-scan/TASK-05](every-job-beside-scan/TASK-05-prod-check.md) | After each deploy |
+
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
