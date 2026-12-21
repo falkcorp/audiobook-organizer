@@ -33,6 +33,7 @@ import {
 import { isTerminalRunState } from '@mediacore/shell';
 import * as api from '../../../services/api';
 import * as coreTasks from '../../../services/coreTasks';
+import { pagePaths, withQuery } from '../../../lib/pagePaths';
 
 const REPAIRS_PREFIX = 'books.repairs.';
 const POLL_MS = 3000;
@@ -291,7 +292,10 @@ function GroupRow({ group, titles }: { group: api.FixGroup; titles: Record<strin
                   {m.state === 'planned' && (
                     <Link
                       variant="caption"
-                      href={`/review?lane=repairs&fixer=${encodeURIComponent(m.kind.slice(REPAIRS_PREFIX.length))}`}
+                      href={withQuery(
+                        pagePaths.review,
+                        `lane=repairs&fixer=${encodeURIComponent(m.kind.slice(REPAIRS_PREFIX.length))}`
+                      )}
                     >
                       review
                     </Link>
