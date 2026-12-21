@@ -628,6 +628,21 @@ export interface OperationV2 {
   stopping?: boolean;
 }
 
+/**
+ * The name a run shows where it carries more than its kind's fixed label. A
+ * metadata apply names how many books it covers ("Applying metadata to 70
+ * books"), so a run that taps folded into grows its count in place. Every
+ * other run returns its def id, which operationDisplayName treats as "no name
+ * supplied" and looks up in the label table.
+ */
+export function runDisplayName(defId: string, run: Pick<coreTasks.TaskRunWire, 'state' | 'total'>): string {
+  if (defId !== 'metadata.batch-apply-cached') return defId;
+  const n = run.total ?? 0;
+  if (n <= 0) return 'Applying metadata';
+  const books = `${n.toLocaleString()} book${n === 1 ? '' : 's'}`;
+  return run.state === 'succeeded' ? `Applied metadata to ${books}` : `Applying metadata to ${books}`;
+}
+
 /** One core run as the SPA's operation row. */
 export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
   const defId = coreTasks.defIdForRun(run.kind, run.mode);
@@ -639,7 +654,7 @@ export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
     kind: run.kind,
     mode: run.mode,
     plugin: dot > 0 ? run.kind.slice(0, dot) : run.kind,
-    display_name: defId,
+    display_name: runDisplayName(defId, run),
     status: coreTasks.legacyStatusOf(run.state) as OperationV2Status,
     priority: 0,
     notify_level: run.notify === 'activity' ? 1 : 0,

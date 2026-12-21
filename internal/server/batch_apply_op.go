@@ -341,7 +341,7 @@ func (s *Server) batchApplyDef() opsregistry.OperationDef {
 		ID:              batchApplyCachedOpID,
 		Liveness:        opsregistry.LivenessRunItems,
 		Plugin:          "metadata",
-		DisplayName:     "Apply Cached Metadata",
+		DisplayName:     "Apply Metadata",
 		Description:     "Apply the highest-scored cached metadata candidate to each of a set of books, optionally writing tags back into the audio files.",
 		DefaultPriority: opsregistry.PriorityNormal,
 		Cancellable:     true,
