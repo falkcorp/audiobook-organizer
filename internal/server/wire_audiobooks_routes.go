@@ -92,11 +92,15 @@ func (s *Server) wireAudiobooksRoutes(
 	protected.POST("/audiobooks/batch-tags", s.perm(auth.PermLibraryEditMetadata), audiobooksH.BatchUpdateTags)
 	// Who may see a book (internal/audience). Hiding a book from everyone else
 	// or marking it explicit is the owner's call, so users.manage, not an
-	// editor's library.edit_metadata. The opt-in is each user's own.
+	// editor's library.edit_metadata. So is letting a user see explicit books;
+	// the user's own switch can then only turn it off for themselves.
 	if audienceH := handlers.NewAudienceHandler(s.Ops()); audienceH != nil {
 		protected.POST("/audiobooks/audience", s.perm(auth.PermUsersManage), audienceH.SetBookAudience)
 		protected.GET("/content-preferences", s.perm(auth.PermLibraryView), audienceH.GetContentPreferences)
 		protected.PUT("/content-preferences", s.perm(auth.PermLibraryView), audienceH.PutContentPreferences)
+		// Who may see explicit books is the owner's call (2026-12-21).
+		protected.GET("/content-permissions", s.perm(auth.PermUsersManage), audienceH.GetContentPermissions)
+		protected.PUT("/content-permissions/:user_id", s.perm(auth.PermUsersManage), audienceH.PutContentPermissions)
 	}
 	// Retired (01-P81d, owner decision D9): no caller in the repo. The stubs are
 	// removed after one release; auth and each route's permission guard run first.

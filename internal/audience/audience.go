@@ -150,13 +150,63 @@ type PrefWriter interface {
 	SetUserPreferenceForUser(userID, key, value string) error
 }
 
-// ShowsExplicit reports whether userID opted into explicit content. A missing
-// or unparsable row reads as false.
+// ShowsExplicit reports whether userID's own switch is explicitly on. A
+// missing or unparsable row reads as false. Whether they SEE explicit books is
+// SeesExplicit, which also needs the owner's allow.
 func ShowsExplicit(r PrefReader, userID string) (bool, error) {
+	return readBool(r, userID, PrefShowExplicit)
+}
+
+// PrefExplicitAllowed is the per-user key holding "true" once the owner let
+// that user see explicit books. Owner's rule, 2026-12-21: explicit books are
+// hidden from everyone but the owner unless the owner allows the user; a user
+// cannot allow themselves. Written only by the owner's route.
+const PrefExplicitAllowed = "content.explicit_allowed"
+
+// ExplicitAllowed reports whether the owner allowed userID explicit content.
+// A missing or unparsable row reads as false.
+func ExplicitAllowed(r PrefReader, userID string) (bool, error) {
+	return readBool(r, userID, PrefExplicitAllowed)
+}
+
+// SetExplicitAllowed records the owner's allow for userID.
+func SetExplicitAllowed(w PrefWriter, userID string, on bool) error {
+	return w.SetUserPreferenceForUser(userID, PrefExplicitAllowed, strconv.FormatBool(on))
+}
+
+// SeesExplicit reports whether userID sees explicit books: the owner allowed
+// it, and the user did not turn explicit content off for themselves (an
+// unset preference counts as on once allowed). Any read error is false.
+func SeesExplicit(r PrefReader, userID string) (bool, error) {
+	allowed, err := ExplicitAllowed(r, userID)
+	if err != nil || !allowed {
+		return false, err
+	}
+	return ShowsExplicitOrUnset(r, userID)
+}
+
+// ShowsExplicitOrUnset is userID's own explicit-content switch, reading an
+// unset preference as on (it only matters once the owner allowed them).
+func ShowsExplicitOrUnset(r PrefReader, userID string) (bool, error) {
 	if r == nil || userID == "" {
 		return false, nil
 	}
 	kv, err := r.GetUserPreferenceForUser(userID, PrefShowExplicit)
+	if err != nil {
+		return false, err
+	}
+	if kv == nil {
+		return true, nil
+	}
+	on, perr := strconv.ParseBool(kv.Value)
+	return perr == nil && on, nil
+}
+
+func readBool(r PrefReader, userID, key string) (bool, error) {
+	if r == nil || userID == "" {
+		return false, nil
+	}
+	kv, err := r.GetUserPreferenceForUser(userID, key)
 	if err != nil || kv == nil {
 		return false, err
 	}

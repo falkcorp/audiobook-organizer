@@ -209,3 +209,23 @@ func TestWithShares(t *testing.T) {
 		t.Errorf("unreadable share index must fail closed: %v", got)
 	}
 }
+
+// Owner's rule (2026-12-21): explicit books need the owner's allow; the
+// user's own switch, unset by default, can then only turn them off.
+func TestSeesExplicitNeedsTheOwnersAllow(t *testing.T) {
+	p := prefs{}
+	p["u/"+audience.PrefShowExplicit] = "true"
+	if on, _ := audience.SeesExplicit(p, "u"); on {
+		t.Fatal("a user's own opt-in without the owner's allow shows explicit books")
+	}
+	if err := audience.SetExplicitAllowed(p, "v", true); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := audience.SeesExplicit(p, "v"); !on {
+		t.Fatal("an allowed user with no switch set should see explicit books")
+	}
+	_ = audience.SetShowsExplicit(p, "v", false)
+	if on, _ := audience.SeesExplicit(p, "v"); on {
+		t.Fatal("an allowed user who turned explicit off still sees it")
+	}
+}

@@ -24,7 +24,7 @@ var audienceLog = logger.New("abs")
 // The owner is whoever holds users.manage, judged the way every other in-handler
 // check on this surface is (canManageCollections): through the core-identity
 // bridge, else the request's effective permissions. Holding it shows every
-// book. Anyone else sees no hidden book, and explicit books only after opting in,
+// book. Anyone else sees no hidden book, and explicit books only once the owner allowed them,
 // except the books the owner shared with them (WithShares).
 // Any failure to tell resolves to audience.Clean: a request this cannot place
 // sees less, never more.
@@ -58,7 +58,7 @@ func (h *Handler) resolveAudience(c *gin.Context) audience.Audience {
 	if !found || u == nil {
 		return audience.Clean
 	}
-	on, err := audience.ShowsExplicit(h.prefs, u.ID)
+	on, err := audience.SeesExplicit(h.prefs, u.ID)
 	if err != nil {
 		audienceLog.Warn("abs: reading the explicit-content preference for user %s failed; serving the clean view: %v", u.ID, err)
 		return audience.Clean

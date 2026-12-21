@@ -68,6 +68,8 @@ func audienceRouter(t *testing.T, s *audienceStore) *gin.Engine {
 	r.POST("/audiobooks/audience", h.SetBookAudience)
 	r.GET("/content-preferences", h.GetContentPreferences)
 	r.PUT("/content-preferences", h.PutContentPreferences)
+	r.GET("/content-permissions", h.GetContentPermissions)
+	r.PUT("/content-permissions/:user_id", h.PutContentPermissions)
 	return r
 }
 
@@ -148,13 +150,40 @@ func TestContentPreferences_RoundTrip(t *testing.T) {
 
 	code, body := doJSON(t, r, http.MethodGet, "/content-preferences", nil)
 	require.Equal(t, http.StatusOK, code)
-	require.Equal(t, false, body["show_explicit"])
+	require.Equal(t, false, body["explicit_allowed"])
 
+	// Owner's rule (2026-12-21): a user cannot allow themselves.
 	code, _ = doJSON(t, r, http.MethodPut, "/content-preferences", map[string]any{"show_explicit": true})
-	require.Equal(t, http.StatusOK, code)
-	on, err := audience.ShowsExplicit(s, "u1")
+	require.Equal(t, http.StatusForbidden, code)
+	sees, err := audience.SeesExplicit(s, "u1")
 	require.NoError(t, err)
-	require.True(t, on)
+	require.False(t, sees)
+
+	// Once the owner allows it, the user sees explicit books by default...
+	code, _ = doJSON(t, r, http.MethodPut, "/content-permissions/u1", map[string]any{"explicit_allowed": true})
+	require.Equal(t, http.StatusOK, code)
+	sees, err = audience.SeesExplicit(s, "u1")
+	require.NoError(t, err)
+	require.True(t, sees)
+	code, body = doJSON(t, r, http.MethodGet, "/content-permissions?user_ids=u1,u2", nil)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, map[string]any{"u1": true, "u2": false}, body["explicit_allowed"])
+
+	// ...and can turn them off for themselves, and back on.
+	code, _ = doJSON(t, r, http.MethodPut, "/content-preferences", map[string]any{"show_explicit": false})
+	require.Equal(t, http.StatusOK, code)
+	sees, _ = audience.SeesExplicit(s, "u1")
+	require.False(t, sees)
+	code, body = doJSON(t, r, http.MethodPut, "/content-preferences", map[string]any{"show_explicit": true})
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, true, body["show_explicit"])
+	require.Equal(t, true, body["explicit_allowed"])
+
+	// The owner taking the allow back wins over the user's switch.
+	code, _ = doJSON(t, r, http.MethodPut, "/content-permissions/u1", map[string]any{"explicit_allowed": false})
+	require.Equal(t, http.StatusOK, code)
+	sees, _ = audience.SeesExplicit(s, "u1")
+	require.False(t, sees)
 
 	code, _ = doJSON(t, r, http.MethodPut, "/content-preferences", map[string]any{})
 	require.Equal(t, http.StatusBadRequest, code, "a body without show_explicit must not be read as false")

@@ -35,7 +35,14 @@ export const BookAudienceControls = ({ book, onChanged }: BookAudienceControlsPr
           label={`${book.explicit ? 'Explicit' : 'Not explicit'} (${explicitBy})`}
         />
       ) : null}
-      <BookAudienceMenu bookIds={[book.id]} onChanged={onChanged} />
+      {book.shared_with?.length ? (
+        <Chip
+          size="small"
+          color="info"
+          label={`Shared with ${book.shared_with.length} ${book.shared_with.length === 1 ? 'person' : 'people'}`}
+        />
+      ) : null}
+      <BookAudienceMenu bookIds={[book.id]} onChanged={onChanged} sharedWith={book.shared_with} />
     </Stack>
   );
 };

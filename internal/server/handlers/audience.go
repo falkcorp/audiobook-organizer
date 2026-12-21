@@ -228,30 +228,48 @@ func nonNil(s []string) []string {
 
 // contentPreferencesDTO is the signed-in user's own content settings.
 type contentPreferencesDTO struct {
+	// ShowExplicit is the user's own switch (unset reads as on). It only
+	// shows explicit books once ExplicitAllowed.
 	ShowExplicit bool `json:"show_explicit"`
+	// ExplicitAllowed is whether the owner let this user see explicit books
+	// (owner's rule, 2026-12-21). Without it the UI greys the switch out.
+	ExplicitAllowed bool `json:"explicit_allowed"`
 	// SeesEverything is true for the owner, who sees every book (hidden and
 	// explicit) whatever show_explicit says; the UI greys the switch out.
 	SeesEverything bool `json:"sees_everything"`
 }
 
-// GetContentPreferences handles GET /api/v1/me/content-preferences.
+func (h *AudienceHandler) contentPreferences(c *gin.Context, userID string) (contentPreferencesDTO, error) {
+	on, err := audience.ShowsExplicitOrUnset(h.store, userID)
+	if err != nil {
+		return contentPreferencesDTO{}, err
+	}
+	allowed, err := audience.ExplicitAllowed(h.store, userID)
+	if err != nil {
+		return contentPreferencesDTO{}, err
+	}
+	return contentPreferencesDTO{ShowExplicit: on, ExplicitAllowed: allowed, SeesEverything: SeesEverything(c)}, nil
+}
+
+// GetContentPreferences handles GET /api/v1/content-preferences.
 func (h *AudienceHandler) GetContentPreferences(c *gin.Context) {
 	u, ok := servermiddleware.CurrentUser(c)
 	if !ok || u == nil {
 		httputil.RespondWithUnauthorized(c, "authentication required")
 		return
 	}
-	on, err := audience.ShowsExplicit(h.store, u.ID)
+	dto, err := h.contentPreferences(c, u.ID)
 	if err != nil {
 		httputil.RespondWithInternalError(c, "could not read content preferences")
 		return
 	}
-	httputil.RespondWithOK(c, contentPreferencesDTO{ShowExplicit: on, SeesEverything: SeesEverything(c)})
+	httputil.RespondWithOK(c, dto)
 }
 
-// PutContentPreferences handles PUT /api/v1/me/content-preferences: each user
-// turns explicit content on or off for themselves. It never reveals a book the
-// owner hid (internal/audience).
+// PutContentPreferences handles PUT /api/v1/content-preferences: a user the
+// owner allowed explicit content turns it on or off for themselves. Turning
+// it off is always allowed; turning it on without the owner's allow is
+// refused (403). It never reveals a book the owner hid (internal/audience).
 func (h *AudienceHandler) PutContentPreferences(c *gin.Context) {
 	u, ok := servermiddleware.CurrentUser(c)
 	if !ok || u == nil {
@@ -265,11 +283,78 @@ func (h *AudienceHandler) PutContentPreferences(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "request body must be {\"show_explicit\": true|false}")
 		return
 	}
+	if *req.ShowExplicit && !SeesEverything(c) {
+		allowed, err := audience.ExplicitAllowed(h.store, u.ID)
+		if err != nil {
+			httputil.RespondWithInternalError(c, "could not read content preferences")
+			return
+		}
+		if !allowed {
+			httputil.RespondWithForbidden(c, "the library owner has not allowed explicit content for this account")
+			return
+		}
+	}
 	if err := audience.SetShowsExplicit(h.store, u.ID, *req.ShowExplicit); err != nil {
 		httputil.RespondWithInternalError(c, "could not save content preferences")
 		return
 	}
-	httputil.RespondWithOK(c, contentPreferencesDTO{ShowExplicit: *req.ShowExplicit, SeesEverything: SeesEverything(c)})
+	dto, err := h.contentPreferences(c, u.ID)
+	if err != nil {
+		httputil.RespondWithInternalError(c, "could not read content preferences")
+		return
+	}
+	httputil.RespondWithOK(c, dto)
+}
+
+// explicitAllowedMax bounds one GET /content-permissions?user_ids= list.
+const explicitAllowedMax = 500
+
+// GetContentPermissions handles GET /api/v1/content-permissions?user_ids=a,b:
+// the owner reads which users may see explicit books. users.manage only.
+func (h *AudienceHandler) GetContentPermissions(c *gin.Context) {
+	var ids []string
+	for _, id := range strings.Split(c.Query("user_ids"), ",") {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > explicitAllowedMax {
+		httputil.RespondWithBadRequest(c, "too many user_ids")
+		return
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		allowed, err := audience.ExplicitAllowed(h.store, id)
+		if err != nil {
+			httputil.RespondWithInternalError(c, "could not read content permissions")
+			return
+		}
+		out[id] = allowed
+	}
+	httputil.RespondWithOK(c, gin.H{"explicit_allowed": out})
+}
+
+// PutContentPermissions handles PUT /api/v1/content-permissions/:user_id
+// {"explicit_allowed": bool}: the owner allows or stops a user seeing
+// explicit books. users.manage only; a user can never allow themselves.
+func (h *AudienceHandler) PutContentPermissions(c *gin.Context) {
+	userID := strings.TrimSpace(c.Param("user_id"))
+	if userID == "" {
+		httputil.RespondWithBadRequest(c, "user_id is required")
+		return
+	}
+	var req struct {
+		ExplicitAllowed *bool `json:"explicit_allowed"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.ExplicitAllowed == nil {
+		httputil.RespondWithBadRequest(c, "request body must be {\"explicit_allowed\": true|false}")
+		return
+	}
+	if err := audience.SetExplicitAllowed(h.store, userID, *req.ExplicitAllowed); err != nil {
+		httputil.RespondWithInternalError(c, "could not save content permissions")
+		return
+	}
+	httputil.RespondWithOK(c, gin.H{"user_id": userID, "explicit_allowed": *req.ExplicitAllowed})
 }
 
 // SeesEverything reports whether the caller is the owner for audience

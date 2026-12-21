@@ -5,11 +5,12 @@
 // web resolves @mediacore/shell F9-03 types this as UserPageExtensions and the shell lazy-loads it.
 
 import type { UsersPageExtensions } from '../../../components/users/usersExtensions';
+import { ExplicitAccessPanel } from './ExplicitAccessPanel';
 import { GuestPhoneKeysPanel } from './GuestPhoneKeysPanel';
 import { UserMergesPanel } from './UserMerge';
 import { UserMergeRowAction } from './UserMergeRowAction';
 
 export const booksUsersExtensions: UsersPageExtensions = {
   rowActions: [UserMergeRowAction],
-  panels: [UserMergesPanel, GuestPhoneKeysPanel],
+  panels: [UserMergesPanel, ExplicitAccessPanel, GuestPhoneKeysPanel],
 };
