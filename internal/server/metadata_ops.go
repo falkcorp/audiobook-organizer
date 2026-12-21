@@ -1352,8 +1352,19 @@ func (s *Server) runBulkWriteBack(
 	// PerItem(books).
 	lockBook := holdBookSet(ctx, store.GetBookByID, s.applyBookLockSet)
 
-	processOne := func(bookID string) {
+	// processOne reports false when cancellation stopped it before it reached
+	// the book (the wait for the book's lock or for the file-I/O gate): that
+	// book was not examined, so it stays owed to a resume (onDone is not
+	// called) and counts as neither failed nor skipped.
+	processOne := func(bookID string) (examined bool) {
 		book, unlock, err := lockBook(bookID)
+		if err != nil && ctx.Err() != nil {
+			canceled.Store(true)
+			return false
+		}
+		// From here the book is examined: every exit below except the file-I/O
+		// gate's cancel reports it (a bare return returns examined).
+		examined = true
 		if err != nil || book == nil {
 			failed.Add(1)
 			if err != nil {
@@ -1379,9 +1390,9 @@ func (s *Server) runBulkWriteBack(
 
 		releaseFileWrite, gateErr := writeBackFileGate.acquire(ctx)
 		if gateErr != nil {
-			failed.Add(1)
-			_ = progress.Log("warn", fmt.Sprintf("book %s: write-back canceled while waiting for file I/O", bookID), nil)
-			return
+			canceled.Store(true)
+			_ = progress.Log("info", fmt.Sprintf("book %s: write-back canceled while waiting for file I/O; left for a resume", bookID), nil)
+			return false
 		}
 		defer releaseFileWrite()
 
@@ -1493,6 +1504,7 @@ func (s *Server) runBulkWriteBack(
 			activity.LogBatch(s.activityWriter, opID, "metadata-apply", "write-back",
 				activity.BatchItem{Name: book.Title, Count: count})
 		}
+		return
 	}
 
 	for range workers {
@@ -1508,7 +1520,9 @@ func (s *Server) runBulkWriteBack(
 					canceled.Store(true)
 					continue // drain, don't return — returning would deadlock the feeder
 				}
-				processOne(bookID)
+				if !processOne(bookID) {
+					continue
+				}
 				// onDone fires for EVERY outcome — written, failed and skipped
 				// alike — so the caller's resume set is "books this run has
 				// examined", not "books it wrote". A book that failed on a
