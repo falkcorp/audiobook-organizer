@@ -302,8 +302,8 @@ type FixerSpec[P, C any] struct {
 	Parallelism Parallelism
 	PartitionBy func(Row) string // optional; Row.Subjects always act as ExclusiveRefs at apply
 	// BeginApply optionally takes a restore point after approval and before
-	// workers start. Its cleanup receives true on failure.
-	BeginApply func(rc *RC) (restorePoint string, end func(failed bool))
+	// workers start. Its cleanup can pin the point and return an offer.
+	BeginApply func(rc *RC) (restorePoint string, end func(applied, skipped, failed int, stopped bool) any)
 	AfterApply func(rc *RC, applied []string) error
 	Guards     []Guard
 }

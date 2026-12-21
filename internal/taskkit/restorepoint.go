@@ -5,7 +5,9 @@ package taskkit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/tasks"
@@ -17,6 +19,7 @@ const PointCheckpoint = "books.restore_point"
 
 type PointHandle struct {
 	Name    string
+	taken   time.Time
 	service backup.RestorePoints
 	ctx     context.Context
 }
@@ -36,7 +39,7 @@ func BeginPoint(ctx context.Context, service backup.RestorePoints, id, reason st
 		}
 		for _, p := range points {
 			if p.RunID == id && p.Reason == reason {
-				h.Name = p.Name
+				h.Name, h.taken = p.Name, p.TakenAt
 				return h
 			}
 		}
@@ -46,7 +49,7 @@ func BeginPoint(ctx context.Context, service backup.RestorePoints, id, reason st
 		slog.WarnContext(ctx, "Continuing without restore point", "run", id, "error", err)
 		return h
 	}
-	h.Name = p.Name
+	h.Name, h.taken = p.Name, p.TakenAt
 	return h
 }
 
@@ -77,14 +80,104 @@ func RunPoint(rc *tasks.RC, service backup.RestorePoints, inherited *string) Poi
 	return h
 }
 
-// End leaves failed or interrupted runs held for recovery and retention.
+type Thresholds struct {
+	Min   int     `json:"fail_min"`
+	Ratio float64 `json:"fail_ratio"`
+}
+
+type Offer struct {
+	Point   string    `json:"point"`
+	TakenAt time.Time `json:"taken_at"`
+	Reason  string    `json:"reason"`
+}
+
+type Outcome struct {
+	Attempted, Failed, Written int
+	Err                        error
+	Continue                   bool
+}
+
+func (o Outcome) Reason(t Thresholds) string {
+	if t.Min <= 0 {
+		t.Min = 10
+	}
+	if !(t.Ratio > 0 && t.Ratio <= 1) {
+		t.Ratio = .2
+	}
+	if o.Err != nil && o.Written > 0 {
+		return "Run stopped after writing changes"
+	}
+	if o.Failed >= t.Min && float64(o.Failed)/float64(max(o.Attempted, o.Failed)) >= t.Ratio {
+		return fmt.Sprintf("%d of %d items failed", o.Failed, max(o.Attempted, o.Failed))
+	}
+	return ""
+}
+
+func (h PointHandle) Finish(read func() Thresholds, o Outcome) *Offer {
+	if h.Name == "" || h.service == nil {
+		return nil
+	}
+	var t Thresholds
+	if read != nil {
+		t = read()
+	}
+	reason := o.Reason(t)
+	if reason == "" {
+		if !o.Continue && o.Err == nil {
+			h.End(false)
+		}
+		return nil
+	}
+	if !h.end(true) {
+		return nil
+	}
+	if h.taken.IsZero() {
+		points, err := h.service.List(context.WithoutCancel(h.ctx))
+		if err != nil {
+			return nil
+		}
+		for _, p := range points {
+			if p.Name == h.Name {
+				h.taken = p.TakenAt
+				break
+			}
+		}
+	}
+	return &Offer{h.Name, h.taken, reason}
+}
+
+// End pins a big failure. Later batches must never release an earlier pin.
 func (h PointHandle) End(failed bool) {
-	if failed || h.Name == "" || h.service == nil || h.ctx.Err() != nil {
-		return
+	h.end(failed)
+}
+
+func (h PointHandle) end(failed bool) bool {
+	if h.Name == "" || h.service == nil {
+		return false
 	}
-	if err := h.service.Release(context.WithoutCancel(h.ctx), h.Name); err != nil {
-		slog.WarnContext(h.ctx, "Could not release restore point", "point", h.Name, "error", err)
+	ctx := context.WithoutCancel(h.ctx)
+	var err error
+	if failed {
+		err = h.service.Pin(ctx, h.Name, 7*24*time.Hour)
+	} else {
+		if h.ctx.Err() != nil {
+			return false
+		}
+		points, e := h.service.List(ctx)
+		if e != nil {
+			return false
+		}
+		for _, p := range points {
+			if p.Name == h.Name && p.Status == "pinned" {
+				return false
+			}
+		}
+		err = h.service.Release(ctx, h.Name)
 	}
+	if err != nil {
+		slog.WarnContext(ctx, "Could not finalize restore point", "point", h.Name, "error", err)
+	}
+	return err == nil
 }
 
 func (h PointHandle) Record(out map[string]any) {

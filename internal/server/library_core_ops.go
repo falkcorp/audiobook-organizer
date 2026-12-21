@@ -327,9 +327,7 @@ func (s *Server) libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p sc
 	point.Record(out)
 	// Discovery enqueues separate runs. The last deep batch releases the
 	// point, unless there was no work to hand off.
-	if out["pending_folders"] == 0 {
-		point.End(err != nil)
-	}
+	s.finishMap(rc, point, out, taskkit.Outcome{Written: count(out, "pending_folders"), Err: err, Continue: out["pending_folders"] != 0})
 	return out, err
 }
 
@@ -457,6 +455,7 @@ type libraryImportStore interface {
 
 // libraryImportEnv is what the shared import core takes from its shell.
 type libraryImportEnv struct {
+	Outcome *taskkit.Outcome
 	t7Env
 	Store  libraryImportStore
 	Writer libraryScanWriter
@@ -493,7 +492,13 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 	logger.InfoCtx(ctx, "manual import starting", "path", cleanPath)
 
 	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath}
-	if err := env.Writer.PerformScan(ctx, scanReq, operations.LoggerFromReporter(env.reporter())); err != nil {
+	if env.Outcome != nil {
+		scanReq.OnBookCounts = func(processed, saved int) { env.Outcome.Attempted = processed; env.Outcome.Written = saved }
+		scanReq.OnFileFailures = func(n int, _ []scanner.FileFailure) { env.Outcome.Failed = n }
+	}
+	log := operations.LoggerFromReporter(env.reporter())
+	err = env.Writer.PerformScan(ctx, scanReq, log)
+	if err != nil {
 		op.SetStatus("failed")
 		logger.ErrorCtx(ctx, "manual import failed", "path", cleanPath, "err", err)
 		return err
@@ -527,10 +532,12 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 				return nil, err
 			}
 			point := s.scanPoint(rc)
-			err = libraryImportCore(rc.Context(), p, libraryImportEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			var outcome taskkit.Outcome
+			err = libraryImportCore(rc.Context(), p, libraryImportEnv{Outcome: &outcome, t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 			out := map[string]any{}
 			point.Record(out)
-			point.End(err != nil)
+			outcome.Err = err
+			s.finishMap(rc, point, out, outcome)
 			return out, err
 		},
 	})
@@ -767,7 +774,7 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 				out = map[string]any{}
 			}
 			point.Record(out)
-			point.End(err != nil)
+			s.finishMap(rc, point, out, taskkit.Outcome{Attempted: count(out, "total"), Failed: count(out, "failed"), Written: count(out, "organized", "re_organized"), Err: err})
 			return out, err
 		},
 	})

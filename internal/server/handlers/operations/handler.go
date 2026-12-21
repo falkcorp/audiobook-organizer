@@ -851,6 +851,22 @@ func (h *Handler) mayUndoChanges(c *gin.Context, r *opaccess.Reader, changes []*
 	return true
 }
 
+// RequireRestoreAccess applies the same per-run and per-change checks as
+// RevertOperation before an administrator can request a database restore.
+func (h *Handler) RequireRestoreAccess(c *gin.Context) bool {
+	id := c.Param("id")
+	r := h.repairsAccess.For(c)
+	if !h.mayReadOp(c, r, id) {
+		return false
+	}
+	changes, err := h.store.GetOperationChanges(id)
+	if err != nil {
+		httputil.InternalError(c, "failed to get operation changes", err)
+		return false
+	}
+	return h.mayUndoChanges(c, r, changes)
+}
+
 // UndoPreflightHandler checks for conflicts before executing an undo.
 // Implements GET /operations/:id/undo/preflight. The report is built from
 // every row of the operation's journal, so it is refused (403) when the caller

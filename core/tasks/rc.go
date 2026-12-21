@@ -233,8 +233,9 @@ func hostFrom(ctx context.Context) RunHost {
 
 // RC is one run's context: what a definition's body receives.
 type RC struct {
-	h   RunHost
-	ctx context.Context
+	closingSummary string
+	h              RunHost
+	ctx            context.Context
 	// summarized is set once the run's own code called Progress.Summary, so
 	// the runner's automatic summary (summarize) does not overwrite it.
 	summarized *atomic.Bool

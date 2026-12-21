@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -41,6 +43,14 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	}
 	srv.SetRestorePoints(deps.RestorePoints)
 	si.Repairs.RestorePoints = deps.RestorePoints
+	si.Repairs.RestoreThresholds = func() taskkit.Thresholds {
+		d := ScheduleDeps{Config: deps.Config}
+		var t taskkit.Thresholds
+		d.read("modules.books.restore_points.fail_min", &t.Min)
+		d.read("modules.books.restore_points.fail_ratio", &t.Ratio)
+		return t
+	}
+	srv.SetRestorePolicy(si.Repairs.RestoreThresholds, deps.RequestRestart)
 	srv.SetPendingBatchSize((ScheduleDeps{Config: deps.Config}).intAt("modules.books.scan.pending_batch_size"))
 	hooks := srv.ScheduleHooks()
 	in := taskListInputs{

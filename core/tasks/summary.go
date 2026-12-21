@@ -67,9 +67,16 @@ func ResultSummary(r any) string {
 	return strings.Join(parts, ", ")
 }
 
+// ClosingSummary overrides the automatic count summary, including when
+// a task returns an error. Call it after the workers have stopped.
+func (rc *RC) ClosingSummary(msg string) {
+	rc.closingSummary = msg
+	rc.Progress().Summary(msg)
+}
+
 // summarize sets rc's summary from r (ResultSummary).
 func summarize(rc *RC, r any) {
-	if rc == nil || rc.h == nil {
+	if rc == nil || rc.h == nil || rc.closingSummary != "" {
 		return
 	}
 	if rc.summarized != nil && rc.summarized.Load() {

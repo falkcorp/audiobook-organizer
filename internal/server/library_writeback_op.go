@@ -39,6 +39,8 @@ type bulkWriteBackOpParams struct {
 // at most this many idempotent re-writes.
 const bulkWriteBackCheckpointEvery = 25
 
+type writeBackOutcomeKey struct{}
+
 func mergeBulkWriteBackQueuedParams(existing, incoming json.RawMessage) (json.RawMessage, bool, error) {
 	var current, next bulkWriteBackOpParams
 	if err := json.Unmarshal(existing, &current); err != nil {
@@ -243,14 +245,17 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 				return nil, err
 			}
 			point := taskkit.RunPoint(rc, s.restorePoints, nil)
-			err = bulkWriteBackCore(t7NativeStateContext(rc), p, bulkWriteBackEnv{
+			var outcome taskkit.Outcome
+			ctx := context.WithValue(t7NativeStateContext(rc), writeBackOutcomeKey{}, &outcome)
+			err = bulkWriteBackCore(ctx, p, bulkWriteBackEnv{
 				t7Env:     t7NativeEnv(rc),
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
 			})
 			out := map[string]any{}
 			point.Record(out)
-			point.End(err != nil)
+			outcome.Err = err
+			s.finishMap(rc, point, out, outcome)
 			return out, err
 		},
 	})

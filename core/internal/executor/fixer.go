@@ -42,6 +42,7 @@ func (e *executor) planRows(ctx context.Context, id tasks.RunID) (map[string]tas
 
 // fixerResult is a Fixer run's stored result.
 type fixerResult struct {
+	RestoreOffer any    `json:"restore_offer,omitempty"`
 	RestorePoint string `json:"restore_point,omitempty"`
 	Rows         int    `json:"rows,omitempty"`
 	Applied      int    `json:"applied,omitempty"`
@@ -253,18 +254,21 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (result json.RawMessage, runEr
 	if err != nil {
 		return nil, err
 	}
+	applied := prior
+	var res tasks.ItemsResult
 	var point string
 	if fs.BeginApply != nil {
-		var end func(bool)
+		var end func(int, int, int, bool) any
 		point, end = fs.BeginApply(rc)
-		defer func() {
-			if end != nil {
-				end(runErr != nil || result == nil)
-			}
-			if runErr != nil && point != "" {
-				result, _ = json.Marshal(fixerResult{RestorePoint: point})
-			}
-		}()
+		if end != nil {
+			defer func() {
+				out := fixerResult{RestorePoint: point, Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)}
+				out.RestoreOffer = end(out.Applied, out.Skipped, out.Failed, runErr != nil || result == nil)
+				if point != "" {
+					result, _ = json.Marshal(out)
+				}
+			}()
+		}
 	}
 	// Row.Subjects always act as ExclusiveRefs at apply; PartitionBy, when
 	// set, also runs the rows of one key in order on one worker (5T.3.1).
@@ -276,8 +280,7 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (result json.RawMessage, runEr
 		opts.PartitionBy = func(id string) string { return fs.PartitionBy(plan[id]) }
 	}
 	var mu sync.Mutex
-	applied := prior
-	res, err := tasks.RunItems(rc, a.itemsPar(fs.Parallelism), ids, func(ic *tasks.ItemRC, id string) error {
+	res, err = tasks.RunItems(rc, a.itemsPar(fs.Parallelism), ids, func(ic *tasks.ItemRC, id string) error {
 		planned := plan[id]
 		c, ok, err := fs.Load(rc, p, id)
 		if err != nil {

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -163,9 +165,21 @@ type narratorEntry struct {
 // SetRestorePoints binds the module's local checkpoint service at registration.
 func (s *Server) SetRestorePoints(points backup.RestorePoints) { s.restorePoints = points }
 
+func (s *Server) SetRestorePolicy(read func() taskkit.Thresholds, restart func(string)) {
+	s.restoreThresholds = read
+	s.restoreRestart = restart
+}
+
 // Server represents the HTTP server.
 type Server struct {
-	restorePoints backup.RestorePoints
+	restorePoints     backup.RestorePoints
+	restoreThresholds func() taskkit.Thresholds
+	// restoreChanges counts a failed run's journaled changes for its restore
+	// offer; the narrow read finishPoint needs, so run bodies never reach s.store.
+	restoreChanges operationChangeReader
+	restoreRestart func(string)
+	restoreMu      sync.Mutex
+	restorePending bool
 	// cfRecovery is the Cloudflare service-token page recovery the routes
 	// setup built (nil func without Cloudflare Access); UIPageMiddleware
 	// reads it. A pointer so books can read it from the UI handler while the
@@ -1078,6 +1092,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		startExtend:            so.extend,
 		cloudflareHTTP:         so.cloudflareHTTP,
 		store:                  store,
+		restoreChanges:         store,
 		bgCtx:                  bgCtx,
 		bgCancel:               bgCancel,
 		flight:                 flightRec,

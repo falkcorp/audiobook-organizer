@@ -33,6 +33,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
@@ -1315,6 +1317,13 @@ func (s *Server) runBulkWriteBack(
 	jobCh := make(chan string, workers*32)
 	var wg sync.WaitGroup
 	var written, failed, skipped atomic.Int64
+	if o, ok := ctx.Value(writeBackOutcomeKey{}).(*taskkit.Outcome); ok {
+		defer func() {
+			o.Attempted = int(written.Load() + failed.Load() + skipped.Load())
+			o.Failed = int(failed.Load())
+			o.Written = int(written.Load())
+		}()
+	}
 
 	// ckptMu guards ONLY SaveCheckpoint, which writes a shared state blob to the
 	// store. It deliberately does NOT wrap progress.Log / progress.UpdateProgress:

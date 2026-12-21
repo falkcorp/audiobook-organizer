@@ -10,6 +10,7 @@ import (
 	"iter"
 	"strings"
 
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -86,6 +87,7 @@ func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMe
 // under the tasks flip, through the module's task client (the caller's view
 // rule) and its own-kinds run-store handle (the stored result).
 type coreOpRuns struct {
+	points   backup.RestorePoints
 	lane     coreRepairsLane
 	settings repairshandler.SettingsReader
 }
@@ -95,7 +97,7 @@ func (s *Server) operationsCoreRuns() operations.CoreRuns {
 	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil {
 		return nil
 	}
-	return coreOpRuns{lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
+	return coreOpRuns{points: s.restorePoints, lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
 }
 
 func (r coreOpRuns) get(ctx context.Context, id string) (tasks.RunView, error) {
@@ -140,6 +142,14 @@ func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, str
 				_ = json.Unmarshal(data, &res.RestorePoint)
 			}
 		}
+		if res.RestorePoint != "" {
+			if data, e := r.record(ctx, v); e == nil {
+				var info pointResult
+				if json.Unmarshal(r.liveResult(ctx, data), &info) == nil && info.Point == res.RestorePoint {
+					res.RestoreOffer = info.Offer
+				}
+			}
+		}
 		raw, err := json.Marshal(res)
 		return raw, repairs.ApplyOpID, err
 	}
@@ -147,14 +157,9 @@ func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, str
 	if !ok {
 		return nil, "", nil
 	}
-	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
-	for rec, err := range r.lane.rows().List(ctx, q) {
-		if err != nil {
-			return nil, "", err
-		}
-		if rec.ID == v.ID {
-			return rec.Result, defID, nil
-		}
+	raw, err := r.record(ctx, v)
+	if errors.Is(err, tasks.ErrRunNotFound) {
+		return nil, defID, nil
 	}
-	return nil, defID, nil
+	return r.liveResult(ctx, raw), defID, err
 }

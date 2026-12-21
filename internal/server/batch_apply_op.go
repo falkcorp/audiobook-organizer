@@ -465,6 +465,8 @@ type batchApplyWriter interface {
 }
 
 type batchApplyResult struct {
+	outcome           taskkit.Outcome
+	RestoreOffer      *taskkit.Offer `json:"restore_offer,omitempty"`
 	RestorePoint      string         `json:"restore_point,omitempty"`
 	WriteBackFailures map[string]int `json:"write_back_failures"`
 }
@@ -641,6 +643,11 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// apply, whatever the reason; the progress label reports it next to
 	// applied and write-back failed.
 	var notApplied atomic.Int64
+	if env.Result != nil {
+		defer func() {
+			env.Result.outcome = taskkit.Outcome{Attempted: int(applied.Load() + notApplied.Load()), Failed: int(applyFailed.Load() + decodeFailed.Load() + writeFailed.Load()), Written: int(applied.Load() + written.Load())}
+		}()
+	}
 	var refusals batchApplyRefusals
 	// scanBusy counts books left alone because the library scan held them
 	// past the item's timeout (scanlock); the next apply picks them up.
@@ -1203,7 +1210,8 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
 				LockSet:   s.applyBookLockSet,
 			})
-			point.End(err != nil)
+			result.outcome.Err = err
+			result.RestoreOffer = s.finishPoint(rc, point, result.outcome)
 			return result, err
 		},
 	})

@@ -385,13 +385,14 @@ func TestLoopBroke_SortsLoopErrors(t *testing.T) {
 func TestFixer_RestorePointAroundLiveWorkers(t *testing.T) {
 	var starts, ends atomic.Int32
 	h := newHarness(t, []tasks.Definition{fixerDef(&applyLog{}, func(s *tasks.FixerSpec[noParams, string]) {
-		s.BeginApply = func(*tasks.RC) (string, func(bool)) {
+		s.BeginApply = func(*tasks.RC) (string, func(int, int, int, bool) any) {
 			starts.Add(1)
-			return "before", func(failed bool) {
+			return "before", func(_, _, _ int, failed bool) any {
 				if failed {
 					t.Error("successful apply reported failure")
 				}
 				ends.Add(1)
+				return nil
 			}
 		}
 		s.Apply = func(*tasks.ItemRC, tasks.Writer, noParams, tasks.Row) error {

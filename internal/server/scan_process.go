@@ -183,7 +183,7 @@ func (s *Server) scanPoint(rc *tasks.RC) taskkit.PointHandle {
 	return taskkit.RunPoint(rc, s.restorePoints, nil)
 }
 
-func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) error {
+func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (runErr error) {
 	db, ok := s.storeForWiring().(database.ScanPendingStore)
 	if !ok || s.scanService == nil {
 		return errors.New("pending scanner unavailable")
@@ -206,9 +206,24 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	// Empty coordinators only enqueue work. The first concrete batch
 	// owns a point if discovery did not already checkpoint one.
 	var point taskkit.PointHandle
+	chained := false
 	if len(p.IDs) > 0 {
 		point = s.scanPoint(rc)
 		point.Record(out)
+		defer func() {
+			o := taskkit.Outcome{Written: count(out, "books_saved", "folders_done"), Attempted: count(out, "files"), Failed: count(out, "files_failed"), Err: runErr, Continue: chained}
+			folders := o
+			folders.Attempted = count(out, "folders_done", "folders_failed")
+			folders.Failed = count(out, "folders_failed")
+			var thresholds taskkit.Thresholds
+			if s.restoreThresholds != nil {
+				thresholds = s.restoreThresholds()
+			}
+			if folders.Reason(thresholds) != "" {
+				o = folders
+			}
+			s.finishMap(rc, point, out, o)
+		}()
 	}
 	// This kind owns every claim and has a single exclusive concurrency key.
 	// Reclaim our own interrupted attempt. Preserve unknown or live owners.
@@ -250,8 +265,8 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}, func(batch scanner.PendingBatch) error {
 		filesDone.Store(int64(state.Files))
 		filesTotal.Store(int64(state.Total))
-		req := &scanner.ScanRequest{OnFileFailures: func(n int, sample []scanner.FileFailure) {
-			out["files_failed"] = n
+		req := &scanner.ScanRequest{OnBookCounts: func(_, saved int) { out["books_saved"] = count(out, "books_saved") + saved }, OnFileFailures: func(n int, sample []scanner.FileFailure) {
+			out["files_failed"] = count(out, "files_failed") + n
 			out["files_failed_sample"] = sample
 		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }}
 		// A full sweep marks even cache hits changed. Force the deep
@@ -289,9 +304,10 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	ids, err := scanner.PendingIDs(ctx, db, limit, skip)
 	if err != nil || len(ids) == 0 {
-		point.End(err != nil)
+
 		return err
 	}
+	chained = true
 	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids}, nextBatchPriority)
 	return err
 }

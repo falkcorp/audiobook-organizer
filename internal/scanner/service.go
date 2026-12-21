@@ -93,9 +93,12 @@ func (ss *ScanService) SetActivityWriter(w *activity.Writer) {
 
 // ScanRequest holds parameters for a scan operation.
 type ScanRequest struct {
-	FolderPath  *string
-	Priority    *int
-	ForceUpdate *bool
+	// OnBookCounts receives the number processed and successful saves, even
+	// on an early return. The ordinary progress logger need not count writes.
+	OnBookCounts func(processed, saved int)
+	FolderPath   *string
+	Priority     *int
+	ForceUpdate  *bool
 
 	// IncludeRootDir folds the organized library root into this scan WITHOUT
 	// disabling the incremental skip cache.
@@ -358,6 +361,12 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	// undercounted)" (scanner.go), so a bar that stops short of 100% is still
 	// explained in the log.
 	var discoveredBooks atomic.Int64
+	var processedFiles atomic.Int32
+	if req.OnBookCounts != nil {
+		var saved atomic.Int64
+		ctx = context.WithValue(ctx, scanSavesKey{}, &saved)
+		defer func() { req.OnBookCounts(int(processedFiles.Load()), int(saved.Load())) }()
+	}
 	if scanCache != nil {
 		log.Info("Incremental scan: ~%d known files, checking for changes", len(scanCache))
 	}
@@ -414,7 +423,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 			if deferrals.skipFolder(folder) {
 				return false, nil
 			}
-			err := ss.scanFolder(ctx, i, folder, foldersToScan, &discoveredBooks, &atomic.Int32{}, &ScanStats{}, opID, 0, nil, req.OnAIPhaseWarning, log)
+			err := ss.scanFolder(ctx, i, folder, foldersToScan, &discoveredBooks, &processedFiles, &ScanStats{}, opID, 0, nil, req.OnAIPhaseWarning, log)
 			return err == nil, err
 		})
 	}
@@ -422,7 +431,6 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	// Scan each folder, in sorted order: the resume cursor is a folder path
 	// and means "every folder before this one is done" (scan_resume.go).
 	stats := &ScanStats{}
-	var processedFiles atomic.Int32
 	foldersToScan = orderFoldersForResume(foldersToScan)
 	req = resolveResume(req, log)
 	checkpoint := folderCheckpointer(req.Checkpoint, foldersToScan)

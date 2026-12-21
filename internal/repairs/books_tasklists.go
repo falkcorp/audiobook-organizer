@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -54,7 +56,8 @@ const (
 
 // BooksTaskInputs is everything BooksTaskLists builds the Repairs kinds from.
 type BooksTaskInputs struct {
-	RestorePoints backup.RestorePoints
+	RestorePoints     backup.RestorePoints
+	RestoreThresholds func() taskkit.Thresholds
 	// Fixers are the fixers to declare a kind for, in the lane's order.
 	Fixers []Fixer
 	// Guard, Tags and Series are the framework guards' readers (KindDeps). Tags
@@ -105,16 +108,16 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		return nil, fmt.Errorf("repairs: BooksTaskLists: missing input(s): %v", missing)
 	}
 	defs := Kinds(in.Fixers, KindDeps{
-		RestorePoints: in.RestorePoints,
-		Guard:         in.Guard,
-		Tags:          in.Tags,
-		Series:        in.Series,
-		NewWriter:     newBooksWriter(in),
-		PlanRows:      in.PlanRows,
-		BindStores:    in.BindStores,
-		Scopes:        in.Scopes,
-		StandDownKey:  in.StandDownKey,
-		Concurrency:   in.Concurrency,
+		RestorePoints: in.RestorePoints, RestoreThresholds: in.RestoreThresholds,
+		Guard:        in.Guard,
+		Tags:         in.Tags,
+		Series:       in.Series,
+		NewWriter:    newBooksWriter(in),
+		PlanRows:     in.PlanRows,
+		BindStores:   in.BindStores,
+		Scopes:       in.Scopes,
+		StandDownKey: in.StandDownKey,
+		Concurrency:  in.Concurrency,
 	})
 	// A kind whose Start gate does not resolve (an atom books' table does not know)
 	// is not registrable: report it here rather than registering a kind nobody

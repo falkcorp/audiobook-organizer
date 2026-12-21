@@ -10,7 +10,7 @@
 
 1. On a run's detail in Activity (and the bell entry) show "Restore database to before this
    run (taken HH:MM)" when the result has `restore_offer`.
-2. The dialog loads `restore-preview` and shows: when the point was taken; the other runs it
+2. The dialog loads `GET /api/v1/restore-offers/:id` (admin; the run id) and shows: when the point was taken; the other runs it
    also undoes; whether file moves get reverted first. The user types the run id to confirm.
 3. On submit, show "Restoring, the server will restart" and let the shell's reconnect handle
    the restart. Show file-revert failures from the route as a list; no restart happened.

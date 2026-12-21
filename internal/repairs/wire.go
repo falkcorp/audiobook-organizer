@@ -12,6 +12,8 @@ package repairs
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // PlanParams are the params of repairs.plan.
@@ -118,6 +120,7 @@ type RowResult struct {
 
 // ApplyResult is the stored result of repairs.apply.
 type ApplyResult struct {
+	RestoreOffer     *taskkit.Offer `json:"restore_offer,omitempty"`
 	RestorePoint     string         `json:"restore_point,omitempty"`
 	FixerID          string         `json:"fixer_id"`
 	PlanOpID         string         `json:"plan_op_id"`
