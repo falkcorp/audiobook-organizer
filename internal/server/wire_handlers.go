@@ -789,7 +789,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	s.wireSystemRoutes(protected, systemH)
 	s.wireDedupRoutes(protected, dedupH, duplicatesH)
 	s.wireReviewRoutes(protected, reviewH)
-	s.wireChaptersRoutes(protected, chaptershandler.New(s.storeForWiring()))
+	s.wireChaptersRoutes(protected, chaptershandler.New(s.storeForWiring()), chaptershandler.NewCopy(s.storeForWiring()))
 	s.wireRepairsRoutes(protected)
 	s.wireMasterListRoutes(protected)
 	s.wireCatalogRoutes(protected)
