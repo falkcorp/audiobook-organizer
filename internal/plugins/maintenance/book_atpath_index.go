@@ -72,6 +72,12 @@ type bookAtPathBackfillParams struct {
 	IfNeeded bool `json:"if_needed,omitempty"`
 }
 
+// reasonWholeIndexPass is why the index rebuild and repair kinds (book-atpath
+// index backfill, book-hash index repair, ident-index rebuild) hold books/books
+// for the whole run: each is a whole-keyspace index pass that writes index keys,
+// not book rows, so it has no per-book unit.
+const reasonWholeIndexPass = "whole-keyspace index pass: writes index keys, not book rows; no per-book unit"
+
 // The two native kinds of this file (F5-07, rule R3: "books." + the def's ID).
 const (
 	t6g2KindBookAtPathIndexVerify   tasks.Kind = "books.maintenance.book-atpath-index-verify"
@@ -297,7 +303,7 @@ func t6g2BookAtPathIndexBackfillMeta() t6g2Meta {
 		Kind:    t6g2KindBookAtPathIndexBackfill,
 		Title:   t6g2BookAtPathIndexBackfillTitle,
 		Help:    t6g2BookAtPathIndexBackfillHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...),
+		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...).WholeKind(reasonWholeIndexPass),
 		// FromZero after a restart: index writes are idempotent key sets and the
 		// sentinel is set only at the end, so an interrupted build is simply rebuilt.
 		Resume:   tasks.ResumeFromZero,

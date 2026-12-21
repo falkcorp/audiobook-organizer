@@ -31,6 +31,13 @@ import (
 // coarser than HEAD's gate, which held only the reverted def's write-set: a
 // revert now waits for any writer, and every writer waits for a revert. The
 // F5-18 thread accepted that (2026-12-07); reverts are short.
+// reasonRevertJournal: a revert rewrites whatever its operation journaled,
+// across 48 change types, some keyed by series or author rather than book and
+// some restoring books (merges, deletes) that no longer exist; its book set is
+// not known before the revert reads it. It declares every books resource and
+// runs beside no other writer.
+const reasonRevertJournal = "revert's book set is the journal's, not known up front; runs alone"
+
 const operationRevertKind tasks.Kind = "books.operations.revert"
 
 // operationRevertOwnerRoute keeps the generic start route from starting a
@@ -61,7 +68,7 @@ func (s *Server) operationRevertNative() tasks.Definition {
 		Title: "Revert an operation",
 		Help: "Undoes the restorable changes an operation journaled. Started by POST /api/v1/operations/:id/revert; " +
 			"it declares every books resource, so it never runs beside another writer.",
-		Effects: t7Writes(ops.Resources()...),
+		Effects: t7Writes(ops.Resources()...).WholeKind(reasonRevertJournal),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryOrganize}),
 			Manage:         taskmanage.Requirement(),

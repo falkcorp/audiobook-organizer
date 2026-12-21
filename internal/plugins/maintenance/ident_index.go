@@ -81,7 +81,7 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
 			"book or metadata cache rows.",
 		// HEAD declares books; the rebuild writes ident: index rows (indexes).
-		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...),
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...).WholeKind(reasonWholeIndexPass),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero after a restart: the rebuild is idempotent (a row already correct is
 		// not rewritten), and boot reconciles the index anyway.

@@ -23,6 +23,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
+// reasonScan: the scan batch itself; its Subjects hold the batch's books.
+const reasonScan = "scan batch: narrows to its books with Subjects"
+
 const scanProcessKind tasks.Kind = "books.library.scan-process"
 
 type processParams struct {
@@ -102,7 +105,7 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c.Help = "Read tags and process new or changed files in small folder batches."
 	c.Dedupe.Key = processKey
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending).WholeKind(reasonScan)
 	c.Subjects = s.processSubjects
 	c.Yields = true
 	c.Enqueues = []tasks.Kind{scanProcessKind}

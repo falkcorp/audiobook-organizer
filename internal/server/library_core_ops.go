@@ -508,12 +508,18 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 	return nil
 }
 
+// reasonScannerImport: the run is a library scan of one folder
+// (scanner.PerformScan). Its books are found and created as the walk goes, and
+// the scanner locks each one with the scan lock alone, so it can declare
+// PerItem(books) only once the scanner's own locks are internal/booklock holds.
+const reasonScannerImport = "runs the folder scanner, which locks books with the scan lock only"
+
 // libraryImportNative is the native books.library.import kind. HEAD has no
 // preview and the import writes, so a Preview run is refused.
 func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryImportOpID)
 	c := t7Common(s.libraryImportDef(), sched)
-	c.Effects = libraryScanEffects()
+	c.Effects = libraryScanEffects().WholeKind(reasonScannerImport)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

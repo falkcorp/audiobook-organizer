@@ -228,7 +228,7 @@ func (p *Plugin) purgeEmptyNarrators(ctx context.Context, params purgeEmptyNarra
 // HEAD declares none. The params decode into HEAD's struct after the mode key
 // (apply) is refused.
 func (p *Plugin) purgeEmptyNarratorsKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)))
+	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations))).WholeKind(reasonUnlinkedEntityPurge)
 	return tasks.Task(purgeEmptyNarratorsKind, tasks.TaskSpec[json.RawMessage, emptyNarratorReport]{
 		Common: t6g5Common(p.purgeEmptyNarratorsDef(), purgeEmptyNarratorsKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (emptyNarratorReport, error) {

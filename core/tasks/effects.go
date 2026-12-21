@@ -63,6 +63,9 @@ type Effects struct {
 	writes   []entity.Ref
 	deletes  []entity.Ref
 	perItem  []entity.Ref
+	// wholeKind is why a definition writes its declared refs for the whole
+	// run, not per item (WholeKind). Empty when it gave none.
+	wholeKind string
 }
 
 // ReadOnly declares a definition that writes nothing; reads are declarative
@@ -113,6 +116,22 @@ func (e Effects) PerItem(refs ...entity.Ref) Effects {
 	out.perItem = appendRefs(out.perItem, refs)
 	return out
 }
+
+// WholeKind records why the definition holds its declared writes for its
+// whole run instead of per item: a pass with no per-item unit (a whole-index
+// rebuild), a set it cannot know before it runs (a journal revert). An app
+// that makes per-item locking its default (PerItem) asks every definition
+// writing such a resource for either PerItem or a WholeKind reason, so a
+// whole-run lock is a reviewed choice written where the kind is defined.
+// The reason changes no scheduling; WholeKindReason reads it back.
+func (e Effects) WholeKind(reason string) Effects {
+	out := e.clone()
+	out.wholeKind = reason
+	return out
+}
+
+// WholeKindReason is the reason given to WholeKind, "" when none.
+func (e Effects) WholeKindReason() string { return e.wholeKind }
 
 // PerItemSet returns a copy of the refs declared with PerItem.
 func (e Effects) PerItemSet() []entity.Ref { return slices.Clone(e.perItem) }
