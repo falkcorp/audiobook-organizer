@@ -320,6 +320,9 @@ describe('the frame imports no books code and nothing from services/api', () => 
     /^\.\.\/\.\.\/lib\/storageKeys$/,
     /^\.\/compactDays$/,
     /^\.\.\/\.\.\/hooks\/useUrlState$/,
+    // The generic right-click menu: react + MUI only, no books code (it moves to
+    // ui-kit with the frame). BookRowMenu, its books-aware sibling, is not here.
+    /^\.\.\/common\/contextMenu\/(useContextMenu|ContextMenu)$/,
   ];
 
   for (const [name, src] of [
