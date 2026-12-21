@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -220,6 +221,17 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	if h := e.holds[c.d.key]; h != nil && h.liveLocked(e.now()) {
 		return deferStandDown, blocker{}, true
 	}
+	for id, a := range e.passHeld {
+		if _, still := e.running[id]; still {
+			continue // checked below with the live counts
+		}
+		if a.d.key == c.d.key {
+			return deferKey, blocker{id: a.id, kind: a.rec.Kind}, true
+		}
+		if writeConflict(a.writes, a.d.perItem, ws, c.d.perItem) {
+			return deferWriteSet, blocker{id: a.id, kind: a.rec.Kind}, true
+		}
+	}
 	live, nonSystem, perModule := 0, 0, 0
 	for _, a := range e.running {
 		if a.d.key == c.d.key {
@@ -335,6 +347,16 @@ func (e *executor) beginPass() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.pass++
+	// The attempts running as the pass opens keep their key and write set for
+	// the whole pass (gate). An attempt that exits mid-pass would otherwise
+	// free its write set between two candidates: a run queued first and
+	// deferred behind it would be passed over for one queued after it in the
+	// same pass (issue 5524: each batch of a long scan enqueues its successor
+	// as its last act, so the wake for that enqueue raced the batch's exit
+	// and the successor took the write set every time, starving an earlier
+	// merge for hours). The exit's own wake runs the next pass, where the
+	// earlier run is gated first.
+	e.passHeld = maps.Clone(e.running)
 	for id, p := range e.left {
 		if p < e.pass {
 			delete(e.left, id)
