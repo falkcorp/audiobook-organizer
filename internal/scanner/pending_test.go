@@ -15,6 +15,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -316,4 +317,16 @@ func TestPendingSkipsSiblingDuringLibraryScan(t *testing.T) {
 	require.Equal(t, library, peekGlobalScanCache())
 	require.Zero(t, knownReads.Load())
 	require.Positive(t, addedReads.Load())
+}
+
+// The background queue scans a quarter of concurrent_scans' folders at once.
+func TestPendingFolderWorkers_QuarterOfTheScanWidth(t *testing.T) {
+	old := config.AppConfig.ConcurrentScans
+	t.Cleanup(func() { config.AppConfig.ConcurrentScans = old })
+	for _, tc := range []struct{ scans, want int }{{48, 12}, {8, 2}, {3, 1}, {1, 1}, {0, 1}} {
+		config.AppConfig.ConcurrentScans = tc.scans
+		if got := pendingFolderWorkers(); got != tc.want {
+			t.Errorf("concurrent_scans %d: got %d folders at once, want %d", tc.scans, got, tc.want)
+		}
+	}
 }

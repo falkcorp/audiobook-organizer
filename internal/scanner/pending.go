@@ -127,6 +127,14 @@ func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log
 	return ss.withScanSetup(ctx, "", req, log, &batch)
 }
 
+// pendingFolderWorkers is how many queued folders a batch scans at once: a
+// quarter of concurrent_scans, at least one. Each folder's scan, probes and
+// organize pass run under it, so this is the queue's real CPU width; an
+// interactive scan still gets the full concurrent_scans.
+func pendingFolderWorkers() int {
+	return max(1, pendingWorkers()/4)
+}
+
 func pendingWorkers() int {
 	if n := config.AppConfig.ConcurrentScans; n > 0 {
 		return n
@@ -193,9 +201,11 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	var result error
 	// Folders are the unit of parallelism: claims are unique by folder and most
 	// folders hold one book, so the per-folder pool below them is mostly idle.
-	// Three fixed workers left a 36,000-folder backlog at ~50 folders a minute
-	// on a host with far more cores; size it like every other scan pool.
-	workers := pendingWorkers()
+	// Three fixed workers left a 36,000-folder backlog at ~50 folders a minute;
+	// the full concurrent_scans width that replaced them (48 on prod) drained
+	// it with ~30 cores busy and every page waiting behind it. The queue is
+	// background work, so it takes a quarter of the scan width.
+	workers := pendingFolderWorkers()
 	for range min(workers, len(b.Rows)) {
 		wg.Add(1)
 		go func() {
