@@ -117,7 +117,7 @@ var markers = map[string]bool{"book": true, "bk": true, "vol": true, "volume": t
 // partFormatWords are words of a file or an edition, never of a series. Whole
 // words only, so "Discord Knights" and "Cdrom Knights" are not held.
 var partFormatWords = map[string]bool{
-	"part": true, "parts": true, "pt": true,
+	"part": true, "parts": true, "pt": true, "partie": true, "parties": true,
 	"unabridged": true, "abridged": true,
 	"disc": true, "discs": true, "disk": true, "disks": true, "cd": true, "cds": true,
 	"track": true, "tracks": true,
@@ -138,7 +138,7 @@ var VolumeWords = map[string]bool{
 	"tome": true, "tomo": true, "tom": true, "band": true, "libro": true, "livre": true,
 	"teil": true, "buch": true, "deel": true, "volumen": true, "kniha": true, "bok": true,
 	"bog": true, "kirja": true, "volym": true, "numero": true, "number": true,
-	"book": true, "bk": true, "vol": true, "vols": true, "volume": true, "volumes": true,
+	"book": true, "books": true, "bk": true, "vol": true, "vols": true, "volume": true, "volumes": true,
 	"no": true, "nr": true, "bd": true, "v": true, "t": true,
 }
 

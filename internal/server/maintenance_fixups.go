@@ -45,6 +45,8 @@ type maintenanceSeriesStore interface {
 	CreateOperationChange(change *database.OperationChange) error
 	// The normalize planner names each series' author (seriesMergeStore).
 	GetAuthorByID(id int) (*database.Author, error)
+	// The normalize planner counts each series' books (seriesMergeStore).
+	GetAllSeriesBookCounts() (map[int]int, error)
 }
 
 type maintenanceStore interface {

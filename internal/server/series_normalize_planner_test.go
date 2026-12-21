@@ -24,6 +24,13 @@ func plannerStore(series []database.Series, titles map[int][]string, authors map
 	store.GetAuthorByIDFunc = func(id int) (*database.Author, error) {
 		return &database.Author{ID: id, Name: authors[id]}, nil
 	}
+	store.GetAllSeriesBookCountsFunc = func() (map[int]int, error) {
+		counts := make(map[int]int, len(titles))
+		for id, ts := range titles {
+			counts[id] = len(ts)
+		}
+		return counts, nil
+	}
 	return store
 }
 
@@ -137,5 +144,130 @@ func TestComputeSeriesNormalizeActions_TitlesAndAuthorNamesAreKept(t *testing.T)
 	}
 	if got := actionFor(t, actions, 2); got != nil {
 		t.Fatalf("Bradbury 05 should be left alone: %+v", got)
+	}
+}
+
+// Round 3 of the 2026-12-21 prod preview.
+
+// A clean series with no books is no evidence: "Fahrenheit 451" is not book
+// 451 of an empty "Fahrenheit" row, and "Dungeon Diving 101" is not #101.
+func TestComputeSeriesNormalizeActions_EmptyCleanSeriesDoesNotCorroborate(t *testing.T) {
+	a := 2
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Fahrenheit", AuthorID: &a},
+		{ID: 2, Name: "Fahrenheit 451", AuthorID: &a},
+		{ID: 3, Name: "Dungeon Diving", AuthorID: &a},
+		{ID: 4, Name: "Dungeon Diving 101", AuthorID: &a},
+	}, map[int][]string{2: {"A Novel"}, 4: {"Floor One"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{2, 4} {
+		if got := actionFor(t, actions, id); got == nil || got.Action != "flag" {
+			t.Fatalf("series %d: %+v; want a flag", id, got)
+		}
+	}
+}
+
+// A clean series that holds books still corroborates, and a contaminated row
+// merges into it.
+func TestComputeSeriesNormalizeActions_CleanSeriesWithBooksCorroborates(t *testing.T) {
+	a := 2
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Mistborn", AuthorID: &a},
+		{ID: 2, Name: "Mistborn 3", AuthorID: &a},
+	}, map[int][]string{1: {"The Final Empire"}, 2: {"The Hero of Ages"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actionFor(t, actions, 2); got == nil || got.Action != "merge_into" || *got.MergeTargetID != 1 || got.NewPosition != "3" {
+		t.Fatalf("Mistborn 3: %+v", got)
+	}
+}
+
+// Positions over 99 need a series holding books to vouch for them, padded or
+// not, keyword or not.
+func TestComputeSeriesNormalizeActions_PositionOver99IsFlagged(t *testing.T) {
+	a := 5
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "My Vampire System 201", AuthorID: &a},
+		{ID: 2, Name: "My Vampire System 401", AuthorID: &a},
+		{ID: 3, Name: "Cradle Book 101", AuthorID: &a},
+	}, map[int][]string{}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2, 3} {
+		got := actionFor(t, actions, id)
+		if got == nil || got.Action != "flag" || got.FlagReason != flagPositionOutOfRange {
+			t.Fatalf("series %d: %+v; want %s", id, got, flagPositionOutOfRange)
+		}
+	}
+}
+
+// "Part N" numbers the parts of one book: no action at all.
+func TestComputeSeriesNormalizeActions_PartIsNotAPosition(t *testing.T) {
+	a := 6
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Blood Trade Part 2", AuthorID: &a},
+		{ID: 2, Name: "Kate in Waiting-Part02", AuthorID: &a},
+		{ID: 3, Name: "Jonathan Strange part 4", AuthorID: &a},
+		{ID: 4, Name: "La Horde Partie 3", AuthorID: &a},
+	}, map[int][]string{1: {"Blood Trade"}, 2: {"Kate in Waiting"}, 3: {"Jonathan Strange"}, 4: {"La Horde"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2, 3, 4} {
+		if got := actionFor(t, actions, id); got != nil {
+			t.Fatalf("series %d: %+v; want no action", id, got)
+		}
+	}
+}
+
+// Several authors' rows renamed to one name are flagged, and so is a merge
+// into one of them.
+func TestComputeSeriesNormalizeActions_DuplicateRenameTargetsAreFlagged(t *testing.T) {
+	a, b := 1, 2
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "The Burning Maze 01", AuthorID: &a},
+		{ID: 2, Name: "The Burning Maze 02", AuthorID: &a},
+		{ID: 3, Name: "The Burning Maze 03", AuthorID: &b},
+		{ID: 4, Name: "Wheel of Time 07", AuthorID: &b},
+	}, map[int][]string{1: {"x"}, 2: {"y"}, 3: {"z"}, 4: {"w"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{1, 2, 3} {
+		got := actionFor(t, actions, id)
+		if got == nil || got.Action != "flag" || got.FlagReason != flagDuplicateRenameTarget || got.NewName != got.OldName || got.MergeTargetID != nil {
+			t.Fatalf("series %d: %+v; want %s", id, got, flagDuplicateRenameTarget)
+		}
+	}
+	if got := actionFor(t, actions, 4); got == nil || got.Action != "rename" || got.NewName != "Wheel of Time" {
+		t.Fatalf("Wheel of Time 07: %+v", got)
+	}
+}
+
+// File-name bases and bracketed book-title debris are flagged, not created.
+func TestComputeSeriesNormalizeActions_FileNameAndBracketedTitleAreFlagged(t *testing.T) {
+	a := 3
+	store := plannerStore([]database.Series{
+		{ID: 1, Name: "Listening-to-Arcane-Kingdom-Scribd 05", AuthorID: &a},
+		{ID: 2, Name: "Dragon Heart [02]", AuthorID: &a},
+	}, map[int][]string{1: {"x"}, 2: {"Dragon Heart"}}, nil)
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actionFor(t, actions, 1); got == nil || got.FlagReason != flagFileNameBase {
+		t.Fatalf("file name: %+v", got)
+	}
+	if got := actionFor(t, actions, 2); got == nil || got.FlagReason != flagBracketedBookTitle {
+		t.Fatalf("bracketed: %+v", got)
 	}
 }

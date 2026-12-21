@@ -270,6 +270,11 @@ func StripSeriesContaminationWith(name string, h SeriesHints) SeriesCleanup {
 			if IsJunkSeriesBase(sp.Base) || isAuthorName(sp.Base, h.Author) {
 				return SeriesCleanup{Name: name}
 			}
+			// "Blood Trade Part 2" numbers a part of one book. The base is that
+			// book's title, not a series, and 2 is not its place in one.
+			if sp.PartOfBook {
+				return SeriesCleanup{Name: name}
+			}
 			// A bare number is the one trailing shape where the number may be
 			// part of the name. When the name is the book's title, it is.
 			if sp.Shape == ShapeTrailingBare && nameIsTitle {
