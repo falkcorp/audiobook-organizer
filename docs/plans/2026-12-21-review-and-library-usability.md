@@ -144,7 +144,7 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 3 | Menu on Dupes pair sides and Queue hold members | Dupes, Queue lanes | S | done, #5552 |
 | 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | this PR |
 | 5 | "Other candidates" from any view mode (expand shows `CandidatesCard`) | Metadata lane | M | this thread |
-| 6 | Metadata keyboard: j/k, a apply, r reject, s skip, / search, o open, n no match, ? help | Metadata lane | M | this thread |
+| 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | this PR |
 | 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |
 | 8 | Phone Apply: Search, other candidates | `/books/m/apply` | M | this thread |
 | 9 | Phone Dupes: open either book | `/books/m/dupes` | S | this thread |
