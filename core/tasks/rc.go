@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/mediacore/entity"
@@ -234,6 +235,9 @@ func hostFrom(ctx context.Context) RunHost {
 type RC struct {
 	h   RunHost
 	ctx context.Context
+	// summarized is set once the run's own code called Progress.Summary, so
+	// the runner's automatic summary (summarize) does not overwrite it.
+	summarized *atomic.Bool
 }
 
 // NewRC wraps the executor's run handle h. It is for core/internal/executor
@@ -243,7 +247,7 @@ func NewRC(h RunHost) *RC {
 	if h == nil {
 		return nil
 	}
-	return &RC{h: h, ctx: context.WithValue(h.Context(), hostKey{}, h)}
+	return &RC{h: h, ctx: context.WithValue(h.Context(), hostKey{}, h), summarized: new(atomic.Bool)}
 }
 
 // Context is canceled on cancel, timeout, quiesce, shutdown (cause tells which).
@@ -268,7 +272,7 @@ func (rc *RC) Actor() Actor { return rc.h.Actor() }
 func (rc *RC) Log() *slog.Logger { return rc.h.Log() }
 
 // Progress is the run's progress handle.
-func (rc *RC) Progress() *Progress { return &Progress{h: rc.h} }
+func (rc *RC) Progress() *Progress { return &Progress{h: rc.h, summarized: rc.summarized} }
 
 // Phase names the current phase until end is called.
 func (rc *RC) Phase(name string) (end func()) { return rc.h.Phase(name) }
@@ -427,7 +431,11 @@ func (rc *RC) Canceled() bool { return rc.ctx.Err() != nil }
 
 // Progress is a run's progress handle (rc.Progress()). A Batch or Fixer gets
 // its numbers from the runner and RunItems from its loop; a Task sets them.
-type Progress struct{ h RunHost }
+type Progress struct {
+	h RunHost
+	// summarized is the RC's flag (nil for a Progress not from an RC).
+	summarized *atomic.Bool
+}
 
 // Set reports a Task's position.
 func (p *Progress) Set(done int64, total Total) { p.h.ReportProgress(done, total) }

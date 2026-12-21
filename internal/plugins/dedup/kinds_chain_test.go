@@ -223,6 +223,9 @@ func TestDedupChain_LSHIndexesUnindexedFilesThroughTheWriter(t *testing.T) {
 	require.JSONEq(t, `{"scope":"books","book_ids":["dark-victory"]}`, string(runs[0].Params))
 	require.Empty(t, h.awaitedIDs())
 	require.Contains(t, h.lastNote(), "LSH index build complete — 2 indexed, 1 skipped (already indexed), 1 no-fingerprint (1 books queued for rescan, 0 permanently failed), 0 errors (of 4 files)")
+	// The closing line is the run's summary: the runner's generic counts
+	// ("complete: indexed 2, …") must not replace it.
+	require.Equal(t, tasks.SummaryPrefix+h.lastNote(), h.rawLastNote())
 }
 
 func TestDedupChain_LSHCountsAWriteErrorAndStillSetsTheFlag(t *testing.T) {

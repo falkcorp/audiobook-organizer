@@ -22,12 +22,17 @@ const maxSummaryParts = 8
 // Summary sets the run's closing status line: what the finished run did, in
 // one plain phrase ("no update found", "found ASINs for 84 of 84 books"). It
 // is a Note, so it is also a log line. Call it last: a later Note or item
-// label replaces it. An empty msg does nothing. The runner already calls it
-// with ResultSummary of what Run, Finish or the batch and fixer runners
-// return, so a kind calls it only to say something its result cannot.
+// label replaces it. An empty msg does nothing. The runner calls it with
+// ResultSummary of what Run, Finish or the batch and fixer runners return,
+// unless the run already called it: a kind calls it only to say something its
+// result cannot (a batch id, "dry run", the model it targeted), and the
+// runner then leaves that line alone.
 func (p *Progress) Summary(msg string) {
 	if msg = strings.TrimSpace(msg); msg != "" {
 		p.h.Note(SummaryPrefix + msg)
+		if p.summarized != nil {
+			p.summarized.Store(true)
+		}
 	}
 }
 
@@ -65,6 +70,9 @@ func ResultSummary(r any) string {
 // summarize sets rc's summary from r (ResultSummary).
 func summarize(rc *RC, r any) {
 	if rc == nil || rc.h == nil {
+		return
+	}
+	if rc.summarized != nil && rc.summarized.Load() {
 		return
 	}
 	rc.Progress().Summary(ResultSummary(r))
