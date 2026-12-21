@@ -460,6 +460,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	dedupH.SetBulkApplyMax(bulkApplyMax)
 	dedupH.SetMergeJobStarter(s.dedupMergeJobStarter())
 	dedupH.SetAfterMerge(s.afterDedupMerge)
+	dedupH.SetChapterReader(dedupStore)
 	dedupH.SetMergeBookLocks(s.lockBooksForMerge)
 	s.dedupHandler = dedupH
 

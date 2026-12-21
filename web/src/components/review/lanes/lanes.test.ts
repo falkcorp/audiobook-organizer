@@ -47,7 +47,7 @@ describe('action vocabulary is total', () => {
   const cases: Array<{ lane: ReviewLane; types: string[] }> = [
     {
       lane: 'dupes',
-      types: ['merge', 'dismiss', 'mergeSelected', 'dismissSelected', 'mergeAllFiltered', 'dismissAllFiltered', 'keepAAllFiltered', 'keepBAllFiltered', 'linkCluster', 'rejectCluster', 'removeFromCluster'],
+      types: ['merge', 'dismiss', 'skipPair', 'unskipAllPairs', 'mergeSelected', 'dismissSelected', 'mergeAllFiltered', 'dismissAllFiltered', 'keepAAllFiltered', 'keepBAllFiltered', 'linkCluster', 'rejectCluster', 'removeFromCluster'],
     },
     {
       lane: 'metadata',

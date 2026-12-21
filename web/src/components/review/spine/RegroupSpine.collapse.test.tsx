@@ -61,6 +61,9 @@ function makeLane(skipsByKind: RegroupLane['skipsByKind'] = {}): RegroupLane {
   return {
     loading: false,
     error: null,
+    skipItem: noop,
+    unskipAll: noop,
+    skippedCount: 0,
     total: 3,
     queueTotal: 3,
     applyingTotal: 0,

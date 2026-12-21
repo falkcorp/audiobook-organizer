@@ -190,6 +190,19 @@ func (h *Handler) mergeOneCandidate(ctx context.Context, candidate *database.Ded
 			return candidateMergeOutcome{status: "failed",
 				err: errors.New("dedup engine not available; refusing to merge because the undo journal cannot be written")}
 		}
+		// No keep id (Merge selected, or a client that sent none): keep the
+		// book the card recommends (keep_choice.go), not merge.ElectPrimary's
+		// pick, so chapters count and the merge does what the card said.
+		if keepID == "" {
+			k, refusal, kerr := h.keepForMerge(ctx, *candidate, "")
+			switch {
+			case kerr != nil:
+				return candidateMergeOutcome{status: "failed", err: fmt.Errorf("could not decide which book to keep: %w", kerr)}
+			case refusal != "":
+				return candidateMergeOutcome{status: "refused", err: errors.New(refusal)}
+			}
+			keepID = k
+		}
 		release, lockErr := h.lockForMerge(ctx, candidate.EntityAID, candidate.EntityBID)
 		if lockErr != nil {
 			return candidateMergeOutcome{status: "failed", err: fmt.Errorf("could not lock the pair's books: %w", lockErr)}
@@ -311,6 +324,19 @@ func (h *Handler) bulkMergeCandidates(ctx context.Context, candidates []database
 			refuse(cand.ID, why)
 			continue
 		}
+		// No keep_side: each pair keeps the book its card recommends
+		// (keep_choice.go). A pair held for a manual pick is refused, left
+		// pending, and listed with the card's reason.
+		keepID, refusal, kerr := h.keepForMerge(ctx, cand, keepSide)
+		if kerr != nil {
+			out.failed++
+			out.failures = append(out.failures, MergeJobFailure{CandidateID: cand.ID, Reason: "could not decide which book to keep: " + kerr.Error()})
+			continue
+		}
+		if refusal != "" {
+			refuse(cand.ID, refusal)
+			continue
+		}
 		labelExample := h.snapshotCandidateExample(&cand)
 		release, lockErr := h.lockForMerge(ctx, cand.EntityAID, cand.EntityBID)
 		if lockErr != nil {
@@ -319,7 +345,7 @@ func (h *Handler) bulkMergeCandidates(ctx context.Context, candidates []database
 			continue
 		}
 		// Journaled (DA-02), pairwise, so the undo entry carries the candidate id.
-		mergeRes, _, mergeErr := h.dedupEngine.MergeJournaled(cand.ID, cand.EntityAID, cand.EntityBID, keepIDFor(cand, keepSide), "dedup:merge-source:bulk-filter")
+		mergeRes, _, mergeErr := h.dedupEngine.MergeJournaled(cand.ID, cand.EntityAID, cand.EntityBID, keepID, "dedup:merge-source:bulk-filter")
 		release()
 		if mergeErr != nil {
 			out.failed++

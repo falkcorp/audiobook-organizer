@@ -41,8 +41,22 @@ function makeCandidate(
     band: 'HIGH',
     book_a: { id: `a${id}`, title: `Book A${id}` },
     book_b: { id: `b${id}`, title: `Book B${id}` },
+    // The server's keep pick (keep_choice.go); A unless a test says otherwise.
+    keep: keepSide('a'),
     ...overrides,
   } as api.DedupCandidate;
+}
+
+function keepSide(side: 'a' | 'b'): api.DedupKeepChoice {
+  const facts = {
+    content: 'other_format',
+    chapters: 0,
+    chapter_source: 'n/a',
+    files: 1,
+    in_library: true,
+    summary: 'one file',
+  };
+  return { side, keep_id: side, why: `Keep ${side.toUpperCase()}`, a: facts, b: facts };
 }
 
 function mockList(candidates: api.DedupCandidate[], total = candidates.length) {
@@ -354,19 +368,55 @@ describe('keyboard shortcuts', () => {
   it('merges the focused row on m, keeping the higher-quality side', async () => {
     // The whole reason keepDecision is a shared module: the chip in the view and
     // this shortcut must never disagree about which book survives.
-    mockList([
-      makeCandidate(1, {
-        book_a: { id: 'a1', title: 'Thin' },
-        // ASIN outweighs everything else in metadataQuality.
-        book_b: { id: 'b1', title: 'Rich', asin: 'B00ABC1234' },
-      } as Partial<api.DedupCandidate>),
-    ]);
+    mockList([makeCandidate(1, { keep: keepSide('b') })]);
     vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
     await renderLane();
 
     press('m');
 
     await waitFor(() => expect(api.linkDedupCandidate).toHaveBeenCalledWith(1, 'b1'));
+  });
+
+  it('refuses m on a held pair and says why, instead of keeping A', async () => {
+    mockList([
+      makeCandidate(1, {
+        keep: {
+          ...keepSide('a'),
+          side: undefined,
+          keep_id: undefined,
+          held: true,
+          why: 'Pick by hand: B has chapters.',
+        },
+      }),
+    ]);
+    await renderLane();
+
+    press('m');
+
+    expect(api.linkDedupCandidate).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Pick by hand'), 'warning');
+  });
+
+  it('x skips the pair: hidden, and sent as exclude_ids on everything-matching', async () => {
+    mockList([makeCandidate(1), makeCandidate(2)]);
+    vi.mocked(api.countBulkDedupCandidates).mockResolvedValue(1);
+    const { result } = await renderLane();
+
+    press('x');
+
+    await waitFor(() => expect(result.current.candidates.map((c) => c.id)).toEqual([2]));
+    expect(result.current.skippedCount).toBe(1);
+    expect(api.linkDedupCandidate).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.countMatching();
+    });
+    expect(api.countBulkDedupCandidates).toHaveBeenLastCalledWith(
+      expect.objectContaining({ exclude_ids: [1] }),
+      expect.anything()
+    );
+
+    act(() => result.current.dispatch({ lane: 'dupes', type: 'unskipAllPairs' }));
+    await waitFor(() => expect(result.current.candidates.map((c) => c.id)).toEqual([1, 2]));
   });
 
   it('dismisses on d and opens the drawer on Enter', async () => {
@@ -878,18 +928,16 @@ describe('every implemented shortcut is documented', () => {
     // the help overlay is the only place the reviewer can learn these. This is
     // asserted against the keys the tests above actually drive, so adding a
     // shortcut without a help entry fails here rather than shipping silently.
-    const exercised = ['j / k', 'm', 'a', 'b', 'd', 's', 'Enter', 'Esc', 'Shift+A', '?'];
+    const exercised = ['j / k', 'm', 'a', 'b', 'x', 'd', 's', 'Enter', 'Esc', 'Shift+A', '?'];
     const documented = DEDUP_SHORTCUTS.map((s) => s.keys);
     expect(documented).toEqual(exercised);
   });
 
   it('does not claim m always keeps the recommendation', () => {
-    // keepIdForMerge falls back to A on a tie, where recommendedKeepSide
-    // returns null and the chip renders nothing. Help text saying "the
-    // recommended side" without that caveat would describe a recommendation the
-    // reviewer cannot see on exactly the pairs where they need it.
+    // keepIdForMerge has no pick on a held pair, and m then refuses. Help text
+    // saying only "the recommended side" would hide that.
     const m = DEDUP_SHORTCUTS.find((s) => s.keys === 'm');
-    expect(m?.action).toMatch(/tie/i);
+    expect(m?.action).toMatch(/held/i);
   });
 });
 
@@ -1613,7 +1661,7 @@ describe('useDupesLane Clusters view', () => {
       await waitFor(() => expect(api.rejectDedupCandidate).toHaveBeenCalledWith(1));
     });
 
-    it.each(['d', 'a', 'b', 'm', 's', 'Enter', 'j', 'k'])(
+    it.each(['d', 'a', 'b', 'm', 'x', 's', 'Enter', 'j', 'k'])(
       '%s does nothing in the Clusters view, where no focus ring shows which pair it would hit',
       async (key) => {
         const { result } = await renderClusters(true);

@@ -455,3 +455,41 @@ func tierName(t int) string {
 	}
 	return "none"
 }
+
+// BestLive ranks the live members by the same order Elect uses (content tier,
+// then metadata, runtime, bitrate, explicit primary, tie-break) WITHOUT the
+// eligibility test, and returns the first. ok is false when no member is live.
+//
+// It is for a caller that must still name the better copy when Elect has no
+// eligible member to crown (HoldNeedsOrganizeOrRestore): the Dupes review
+// queue, where neither book of a pair may be an organized library copy yet and
+// the reviewer still wants to know which one to keep. It is NOT a way around
+// HoldBetterCopyNotInLibrary: a caller that gets that hold from Elect must
+// report it, not crown BestLive's pick over the library copy.
+func BestLive(members []Member) (MemberEval, bool) {
+	var best *MemberEval
+	evals := make([]MemberEval, 0, len(members))
+	for _, m := range members {
+		if m.Book == nil {
+			continue
+		}
+		evals = append(evals, evaluate(m))
+	}
+	for i := range evals {
+		e := &evals[i]
+		if !e.Live {
+			continue
+		}
+		if best == nil || better(e, best) {
+			best = e
+		}
+	}
+	if best == nil {
+		return MemberEval{}, false
+	}
+	return *best, true
+}
+
+// TierName is the report name of a content tier ("m4b_with_chapters",
+// "m4b_without_chapters", "other_format" or "none").
+func TierName(t int) string { return tierName(t) }

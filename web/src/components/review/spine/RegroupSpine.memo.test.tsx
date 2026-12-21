@@ -157,6 +157,9 @@ function makeBucket(items: ReviewItem[]): RegroupBucket {
   };
 }
 
+/** One function for the lane's skip handlers, so they never churn the row memo. */
+const STABLE_NOOP = () => {};
+
 /** Every field of RegroupLane the spine reads, with the churn-free defaults.
  *  Callers override only what their test is actually varying. */
 function laneBase(): Omit<
@@ -166,6 +169,9 @@ function laneBase(): Omit<
   return {
     loading: false,
     error: null,
+    skipItem: STABLE_NOOP,
+    unskipAll: STABLE_NOOP,
+    skippedCount: 0,
     total: ROW_COUNT,
     queueTotal: ROW_COUNT,
     applyingTotal: 0,

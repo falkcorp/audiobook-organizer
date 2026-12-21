@@ -116,7 +116,7 @@ func TestBulkLinkDedupCandidates_RefusesTransitiveSamePathLink(t *testing.T) {
 	})
 	insertCandidate(t, d.es, "tp-a", "tp-c")
 	insertCandidate(t, d.es, "tp-b", "tp-c")
-	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, "", mock.Anything).
+	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(&merge.Result{PrimaryID: "tp-c"}, "dedup:automerge:k", nil).Once()
 
 	w := doReq(t, h.BulkLinkDedupCandidates, http.MethodPost, "/api/v1/dedup/candidates/bulk-link", map[string]any{}, nil)
@@ -209,7 +209,7 @@ func TestBulkLinkDedupCandidates_RefusesLinkIntoGroupHoldingSamePathTwin(t *test
 		"eg-t": {ID: "eg-t", FilePath: path},
 	})
 	insertCandidate(t, d.es, "eg-b", "eg-t")
-	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, "", mock.Anything).
+	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(&merge.Result{PrimaryID: "eg-b"}, "dedup:automerge:k", nil).Maybe()
 
 	w := doReq(t, h.BulkLinkDedupCandidates, http.MethodPost, "/api/v1/dedup/candidates/bulk-link", map[string]any{}, nil)
@@ -234,7 +234,7 @@ func TestBulkLinkDedupCandidates_AllowsLinkIntoGroupWithExistingSamePathPair(t *
 		"ok-c": {ID: "ok-c", FilePath: "/lib/Other/c.m4b"},
 	})
 	insertCandidate(t, d.es, "ok-a", "ok-c")
-	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, "", mock.Anything).
+	d.engine.EXPECT().MergeJournaled(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(&merge.Result{PrimaryID: "ok-a"}, "dedup:automerge:k", nil).Once()
 
 	w := doReq(t, h.BulkLinkDedupCandidates, http.MethodPost, "/api/v1/dedup/candidates/bulk-link", map[string]any{}, nil)

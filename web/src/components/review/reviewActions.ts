@@ -43,6 +43,13 @@ export type ReviewLane = 'dupes' | 'metadata' | 'regroup' | 'repairs' | 'authors
 export type DupesAction =
   | { lane: 'dupes'; type: 'merge'; id: number; keepId?: string }
   | { lane: 'dupes'; type: 'dismiss'; id: number }
+  /**
+   * Skip for now: the pair leaves the page and every bulk action (Merge
+   * selected, Merge everything matching, which sends it as exclude_ids) for the
+   * rest of the session. Nothing is written; `unskipAllPairs` brings them back.
+   */
+  | { lane: 'dupes'; type: 'skipPair'; id: number }
+  | { lane: 'dupes'; type: 'unskipAllPairs' }
   | { lane: 'dupes'; type: 'mergeSelected'; ids: number[] }
   | { lane: 'dupes'; type: 'dismissSelected'; ids: number[] }
   /**

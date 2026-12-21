@@ -75,6 +75,11 @@ type Handler struct {
 	// within the interface-width limit.
 	seriesBooks SeriesBooksStore
 
+	// chapters is the chapter table the keep choice reads (keep_choice.go).
+	// nil reads no rows. Held separately for the same interface-width reason
+	// as seriesBooks.
+	chapters database.ChapterReader
+
 	// embeddingStore is the wire-time snapshot of the concrete
 	// *database.EmbeddingStore. Concrete pointer (not interface) because
 	// EmbeddingStore is a clean db type under heavy multi-method use.
@@ -474,6 +479,7 @@ func (h *Handler) ListDedupCandidates(c *gin.Context) {
 	// qualifying pair and slices a page out of it, and a filesystem-resolving
 	// guard per book of the unsliced set would be paid for rows nobody sees.
 	if includeBooks {
+		h.attachKeepChoices(c.Request.Context(), items, lookupBook.get)
 		if err := attachBookViews(c.Request.Context(), h.store, items); err != nil {
 			httputil.InternalError(c, "failed to build a candidate's book view", err)
 			return
@@ -1344,7 +1350,7 @@ func (h *Handler) BulkLinkDedupCandidates(c *gin.Context) {
 		return
 	}
 
-	candidates, err := h.liveBulkCandidates(req.filter)
+	candidates, err := h.liveBulkCandidates(req)
 	if err != nil {
 		httputil.InternalError(c, "failed to list candidates for bulk merge", err)
 		return
@@ -1450,6 +1456,11 @@ func (h *Handler) bindBulkCandidateFilter(c *gin.Context, verb string) (bulkCand
 		// KeepSide ("a" or "b") picks every pair's survivor by side. Only
 		// bulk-link accepts it; empty lets the merge elect the primary.
 		KeepSide string `json:"keep_side"`
+		// ExcludeIDs are pairs the reviewer skipped for now (the lane's Skip).
+		// It only NARROWS: these ids are left out of the set the filter
+		// resolves to, for the count, the merge and the dismiss alike, so a
+		// skipped pair is never acted on by "everything matching".
+		ExcludeIDs []int64 `json:"exclude_ids"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
 		httputil.RespondWithBadRequest(c, "invalid request body: "+err.Error())
@@ -1521,7 +1532,14 @@ func (h *Handler) bindBulkCandidateFilter(c *gin.Context, verb string) (bulkCand
 		filter.SearchEntityIDs = ids
 	}
 
-	return bulkCandidateRequest{filter: filter, expectedTotal: body.ExpectedTotal, keepSide: body.KeepSide}, true
+	var exclude map[int64]bool
+	if len(body.ExcludeIDs) > 0 {
+		exclude = make(map[int64]bool, len(body.ExcludeIDs))
+		for _, id := range body.ExcludeIDs {
+			exclude[id] = true
+		}
+	}
+	return bulkCandidateRequest{filter: filter, expectedTotal: body.ExpectedTotal, keepSide: body.KeepSide, exclude: exclude}, true
 }
 
 // bulkCandidateRequest is a bound filter-scoped bulk request.
@@ -1529,6 +1547,8 @@ type bulkCandidateRequest struct {
 	filter        database.CandidateFilter
 	expectedTotal *int
 	keepSide      string
+	// exclude is the skipped pairs (exclude_ids): never in the set.
+	exclude map[int64]bool
 }
 
 // bookLookup memoises GetBookByID for one request. A book that does not
@@ -1630,8 +1650,8 @@ func isBothUnmatchedPair(cand database.DedupCandidate, lookup func(string) (*dat
 // dead-book rows (isDeadBookRow). bulk-count, bulk-link and bulk-reject all
 // go through it, so expected_total compares like with like. A book that
 // cannot be read fails the call: the caller refuses the request.
-func (h *Handler) liveBulkCandidates(f database.CandidateFilter) ([]database.DedupCandidate, error) {
-	cands, _, err := h.embeddingStore.ListCandidates(f)
+func (h *Handler) liveBulkCandidates(req bulkCandidateRequest) ([]database.DedupCandidate, error) {
+	cands, _, err := h.embeddingStore.ListCandidates(req.filter)
 	if err != nil {
 		return nil, err
 	}
@@ -1644,7 +1664,7 @@ func (h *Handler) liveBulkCandidates(f database.CandidateFilter) ([]database.Ded
 			// a bulk action acts on (and the count it confirms) silently.
 			return nil, derr
 		}
-		if !dead {
+		if !dead && !req.exclude[cand.ID] {
 			live = append(live, cand)
 		}
 	}
@@ -1665,7 +1685,7 @@ func (h *Handler) BulkCountDedupCandidates(c *gin.Context) {
 	if !ok {
 		return
 	}
-	live, err := h.liveBulkCandidates(req.filter)
+	live, err := h.liveBulkCandidates(req)
 	if err != nil {
 		httputil.InternalError(c, "failed to count candidates", err)
 		return
@@ -1742,7 +1762,7 @@ func (h *Handler) BulkRejectDedupCandidates(c *gin.Context) {
 		return
 	}
 
-	candidates, err := h.liveBulkCandidates(req.filter)
+	candidates, err := h.liveBulkCandidates(req)
 	if err != nil {
 		httputil.InternalError(c, "failed to list candidates for bulk reject", err)
 		return

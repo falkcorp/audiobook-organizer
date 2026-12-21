@@ -59,28 +59,38 @@ export interface KeepRecommendation {
 }
 
 /**
- * Which side to keep, or `null` when the two sides score equally.
+ * Which side to keep, or `null` when there is no pick.
  *
- * `null` is a real answer, not a failure: on a tie there is no evidence-based
- * reason to prefer either book, and inventing one would present a coin flip as
- * a recommendation. Callers decide what to do with a tie -- the keyboard
- * shortcut defaults to A to match the button order, and the chip renders
- * nothing at all.
+ * The pick is the server's (`candidate.keep`, keep_choice.go): the library's
+ * one version rule, where an m4b with chapters beats an m4b without, which
+ * beats every other format, and metadata only decides between copies of the
+ * same kind. The owner asked on 2026-12-21 for Dupes to weigh chapters; the
+ * metadata-only score above could not. The server applies the same choice to
+ * every merge sent without a keep id, so the chip, `m` and "Merge selected"
+ * all keep the same book.
+ *
+ * `null` means the server held the pair (the better copy is outside the
+ * library, `keep.held`) or sent no pick (a book's files could not be read).
+ * Either way the reviewer picks A or B; nothing here invents a side.
  */
 export function recommendedKeepSide(candidate: DedupCandidate): KeepRecommendation | null {
-  const qA = metadataQuality(candidate.book_a);
-  const qB = metadataQuality(candidate.book_b);
-  if (qA > qB) return { keepId: candidate.entity_a_id, label: 'A' };
-  if (qB > qA) return { keepId: candidate.entity_b_id, label: 'B' };
-  return null;
+  const k = candidate.keep;
+  if (!k || k.held || !k.side) return null;
+  return k.side === 'a'
+    ? { keepId: candidate.entity_a_id, label: 'A' }
+    : { keepId: candidate.entity_b_id, label: 'B' };
+}
+
+/** The sentence that says which book to keep and why, or '' when none was sent. */
+export function keepWhy(candidate: DedupCandidate): string {
+  return candidate.keep?.why ?? '';
 }
 
 /**
- * The id `m` merges on. Separated from `recommendedKeepSide` because a tie
- * still has to resolve to something, and burying that fallback inside the
- * recommendation would make the chip claim a recommendation exists when it
- * does not.
+ * The id `m` merges on: the recommendation, or `null` when there is none (a
+ * held pair, or no pick sent). `m` then refuses and says why rather than
+ * defaulting to A, which used to keep a coin-flip side on every tie.
  */
-export function keepIdForMerge(candidate: DedupCandidate): { keepId: string; label: 'A' | 'B' } {
-  return recommendedKeepSide(candidate) ?? { keepId: candidate.entity_a_id, label: 'A' };
+export function keepIdForMerge(candidate: DedupCandidate): KeepRecommendation | null {
+  return recommendedKeepSide(candidate);
 }

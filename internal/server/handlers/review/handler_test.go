@@ -367,6 +367,26 @@ func TestBulkReviewAction_RejectByKind(t *testing.T) {
 	}
 }
 
+// A kind-scoped bulk action leaves out the items the reviewer skipped for now.
+func TestBulkReviewAction_KindScopedHonoursExcludeIDs(t *testing.T) {
+	s := newTestStore(t)
+	seed(t, s, "regroup.multidisc", "m1")
+	skipped := seed(t, s, "regroup.multidisc", "m2")
+	h := reviewhandler.New(s, func() bool { return true }, nil)
+
+	w := doReq(t, h.BulkReviewAction, http.MethodPost, "/review/bulk",
+		map[string]any{"action": "reject", "kind": "regroup.multidisc", "exclude_ids": []string{skipped.ID}}, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if data := decodeBody(t, w)["data"].(map[string]any); data["processed"].(float64) != 1 {
+		t.Fatalf("expected 1 processed, got %v", data["processed"])
+	}
+	if got, _ := s.GetReviewItem(skipped.ID); got.Status != database.ReviewStatusPending {
+		t.Fatalf("skipped item status = %q, want pending", got.Status)
+	}
+}
+
 func TestBulkReviewAction_ByIDs(t *testing.T) {
 	s := newTestStore(t)
 	a := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)

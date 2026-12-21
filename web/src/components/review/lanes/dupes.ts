@@ -24,6 +24,8 @@ export const dupesLane = {
   verbs: {
     merge: 'Merge',
     dismiss: 'Not a duplicate',
+    skipPair: 'Skip for now',
+    unskipAllPairs: 'Show skipped',
     mergeSelected: 'Merge selected',
     dismissSelected: 'Dismiss selected',
     // Named for its scope, not its effect. "Merge all" reads as "merge

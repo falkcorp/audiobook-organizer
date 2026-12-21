@@ -270,6 +270,15 @@ export interface RegroupLane {
   bulkAction: (kind: string, action: 'approve' | 'reject') => void;
 
   /**
+   * Skip for now (the owner, 2026-12-21: skip some so the rest can be applied).
+   * The hold leaves the list and every "Approve all" / "Reject all" for the rest
+   * of the session; nothing is written. `unskipAll` brings them back.
+   */
+  skipItem: (item: ReviewItem) => void;
+  unskipAll: () => void;
+  skippedCount: number;
+
+  /**
    * Skips from the last bulk action, keyed BY KIND.
    *
    * The source held a single `{kind, skipped}` and overwrote it on every bulk
@@ -371,6 +380,10 @@ export function compareItems(a: ReviewItem, b: ReviewItem, sortBy: RegroupSort):
 
 export function useRegroupLane(toast: Toast, active = true): RegroupLane {
   const [items, setItems] = useState<ReviewItem[]>([]);
+  // Holds skipped for now, by id, with their kind so a kind-scoped bulk action
+  // can leave out exactly its own. Never reconciled against a refetch: nothing
+  // was decided, so the server still lists them.
+  const [skippedHolds, setSkippedHolds] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -704,10 +717,15 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
     // question is "has the server answered for THIS term", not "is the string
     // byte-identical".
     const serverAnsweredThisTerm = serverAnsweredTerm(appliedSearch, query);
+    const unskipped = skippedHolds.size === 0 ? items : items.filter((item) => !skippedHolds.has(item.id));
     const visible =
       query && !serverAnsweredThisTerm
-        ? items.filter((item) => (searchIndex.get(item.id) ?? '').includes(query))
-        : items;
+        ? unskipped.filter((item) => (searchIndex.get(item.id) ?? '').includes(query))
+        : unskipped;
+    const skippedPerKind = new Map<string, number>();
+    for (const kind of skippedHolds.values()) {
+      skippedPerKind.set(kind, (skippedPerKind.get(kind) ?? 0) + 1);
+    }
 
     // One sorted pass feeds both orders: a Map keeps insertion order, so the
     // bucket sequence follows the first row of each kind under the same
@@ -727,7 +745,12 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
       // Fall back to the loaded count when the polled map has no entry for
       // this kind. Claiming a total we do not have would be worse than
       // claiming a small one.
-      const totalForKind = byKind[kind] ?? loadedForKind;
+      // Skipped holds are not part of "all": the bulk action leaves them out
+      // (exclude_ids), so the number on the button must too.
+      const totalForKind = Math.max(
+        0,
+        (byKind[kind] ?? loadedForKind) - (skippedPerKind.get(kind) ?? 0)
+      );
       return {
         kind,
         label: labelForKind(kind),
@@ -756,7 +779,7 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
         hiddenBySearch: loadedForKind - kindItems.length,
       };
     });
-  }, [items, byKind, query, appliedSearch, searchIndex, filters.sortBy]);
+  }, [items, byKind, query, appliedSearch, searchIndex, filters.sortBy, skippedHolds]);
 
   const visible = useMemo(() => buckets.reduce((n, b) => n + b.items.length, 0), [buckets]);
 
@@ -933,7 +956,12 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
       void (async () => {
         setBusyKinds((prev) => new Set(prev).add(kind));
         try {
-          const result = await api.bulkReviewAction({ action, kind });
+          const exclude = [...skippedHolds].filter(([, k]) => k === kind).map(([id]) => id);
+          const result = await api.bulkReviewAction({
+            action,
+            kind,
+            ...(exclude.length > 0 ? { exclude_ids: exclude } : {}),
+          });
           const skipped = result.skipped ?? [];
           const failed = result.failed ?? [];
           const unrecorded = result.applied_unrecorded ?? [];
@@ -993,7 +1021,7 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
         }
       })();
     },
-    [reload, toast]
+    [reload, toast, skippedHolds]
   );
 
   const dismissSkips = useCallback((kind: string) => {
@@ -1006,6 +1034,13 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
     setFailedByKind(drop);
     setUnrecordedByKind(drop);
     setNotesByKind(drop);
+  }, []);
+
+  const skipItem = useCallback((item: ReviewItem) => {
+    setSkippedHolds((prev) => (prev.has(item.id) ? prev : new Map(prev).set(item.id, item.kind)));
+  }, []);
+  const unskipAll = useCallback(() => {
+    setSkippedHolds((prev) => (prev.size === 0 ? prev : new Map()));
   }, []);
 
   return {
@@ -1046,6 +1081,9 @@ export function useRegroupLane(toast: Toast, active = true): RegroupLane {
     approveItem,
     rejectItem,
     bulkAction,
+    skipItem,
+    unskipAll,
+    skippedCount: skippedHolds.size,
     skipsByKind,
     failedByKind,
     unrecordedByKind,
