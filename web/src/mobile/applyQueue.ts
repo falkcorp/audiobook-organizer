@@ -6,27 +6,42 @@
 
 import type { BookOutcomeRow, CandidateResult, ReviewPageParams } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
+import { APPLY_DEFAULTS, type ApplyFilters } from './filters';
 
 /**
- * The queue's review query: matched books only, best match first, and only
- * whole-book matches. hide_runtime drops a candidate whose runtime disagrees
+ * The queue's review query: matched books only, decided books left out, and
+ * the filters from the screen's panel. Its defaults keep only whole-book
+ * matches, best first: hide_runtime drops a candidate whose runtime disagrees
  * with the book's (a chapter file or a fragment matched to a whole book),
  * hide_multi_book drops folders that hold several books. The server's apply
  * gate still checks every apply; this keeps rows it would refuse off the
- * screen. `skipped` and `applying` are this session's books, echoed so a
- * reload refills the queue past them.
+ * screen unless the reviewer turns those switches off. `skipped` and
+ * `applying` are this session's books, echoed so a reload refills the queue
+ * past them.
  */
-export function applyQueueParams(skipped: string[], applying: string[], limit: number): ReviewPageParams {
+export function applyQueueParams(
+  skipped: string[],
+  applying: string[],
+  limit: number,
+  f: ApplyFilters = APPLY_DEFAULTS
+): ReviewPageParams {
   return {
     hide_applied: true,
     hide_rejected: true,
     hide_skipped: true,
     hide_no_match: true,
-    hide_runtime: true,
-    hide_multi_book: true,
+    hide_runtime: f.hideRuntime,
+    hide_multi_book: f.hideMultiBook,
+    match_language: f.matchLanguage || undefined,
+    has_transcription: f.hasTranscription || undefined,
+    transcription_matched: f.transcriptionMatched || undefined,
+    transcription_runtime_flagged: f.transcriptionRuntimeFlagged || undefined,
+    q: f.q.trim() || undefined,
+    source: f.source || undefined,
+    min_confidence: f.minScore > 0 ? f.minScore : undefined,
     skipped,
     applying,
-    sort: 'confidence',
+    sort: f.sort,
     limit,
   };
 }
@@ -219,7 +234,7 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
       .filter((s) => s.op !== 'base')
       .slice(0, 4)
       .map((s) => `${s.label} (${s.op === 'multiply' ? `x${s.operand.toFixed(2)}` : s.op === 'add' ? `${s.operand >= 0 ? '+' : ''}${Math.round(s.operand)}` : 'replaced'})`);
-    why.push(`Score ${Math.round(c.score)}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
+    why.push(`Score ${Math.round(c.score * 100)}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
   }
 
   const rows = compareRows(r);

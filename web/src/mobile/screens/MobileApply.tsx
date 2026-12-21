@@ -20,11 +20,16 @@ import {
   CardActions,
   CardContent,
   Chip,
+  FormControlLabel,
+  MenuItem,
+  Slider,
   Stack,
+  Switch,
   Table,
   TableBody,
   TableCell,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import {
@@ -40,6 +45,8 @@ import { pinOfCandidate } from '../../lib/candidatePin';
 import { applyQueueParams, compareRows, isApplicable, refusalText } from '../applyQueue';
 import { MatchWhy } from '../../components/review/evidence/MatchWhy';
 import { CoverThumb, LoadFrame } from '../components';
+import { ChipChoice, FilterPanel, SearchBox } from '../FilterPanel';
+import { activeCount, APPLY_DEFAULTS, APPLY_PROVIDERS, usePersistedFilters, type ApplyFilters } from '../filters';
 import { errorText, useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
 
@@ -129,6 +136,83 @@ function CompareTable({ row }: { row: CandidateResult }) {
   );
 }
 
+const SWITCHES: Array<{ key: keyof ApplyFilters; label: string; help: string }> = [
+  {
+    key: 'hideRuntime',
+    label: 'Hide runtime differences',
+    help: "Leave out matches whose length disagrees with the book's (a chapter or fragment); the apply gate refuses them.",
+  },
+  { key: 'hideMultiBook', label: 'Hide multi-book matches', help: 'Leave out books that share a match with another book.' },
+  { key: 'matchLanguage', label: 'Match language', help: 'Books without a language set still show every match.' },
+  { key: 'hasTranscription', label: 'Has transcription', help: 'Only books with Whisper intro data.' },
+  { key: 'transcriptionMatched', label: 'Transcription matched', help: 'Only books whose score was raised by the transcription.' },
+  {
+    key: 'transcriptionRuntimeFlagged',
+    label: 'Transcription needs runtime check',
+    help: "Only books whose transcription match the runtime didn't confirm.",
+  },
+];
+
+/** The desktop Metadata rail's filters, in the phone's collapsed panel. */
+function ApplyFilterPanel(props: { f: ApplyFilters; set: (p: Partial<ApplyFilters>) => void; reset: () => void }) {
+  const { f, set, reset } = props;
+  return (
+    <FilterPanel active={activeCount(f, APPLY_DEFAULTS)} onReset={reset}>
+      <SearchBox label="Title filter" placeholder="text, a*, /regex/" value={f.q} onChange={(q) => set({ q })} />
+      <ChipChoice
+        label="Provider"
+        value={f.source}
+        options={APPLY_PROVIDERS.map((p) => ({ value: p.id, label: p.label }))}
+        onChange={(source) => set({ source })}
+      />
+      <Box sx={{ px: 1 }}>
+        <Typography variant="caption" color="text.secondary">
+          Min match score: {f.minScore}
+        </Typography>
+        <Slider
+          size="small"
+          min={0}
+          max={300}
+          step={10}
+          value={f.minScore}
+          onChange={(_, v) => set({ minScore: v as number })}
+          aria-label="Minimum match score"
+        />
+      </Box>
+      <TextField
+        select
+        size="small"
+        label="Order"
+        value={f.sort}
+        onChange={(e) => set({ sort: e.target.value as ApplyFilters['sort'] })}
+      >
+        <MenuItem value="confidence">Best match first</MenuItem>
+        <MenuItem value="title">Title A–Z</MenuItem>
+      </TextField>
+      <Stack spacing={0.5}>
+        {SWITCHES.map((s) => (
+          <Box key={s.key}>
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={Boolean(f[s.key])}
+                  onChange={(e) => set({ [s.key]: e.target.checked })}
+                  slotProps={{ input: { 'aria-label': s.label } }}
+                />
+              }
+              label={<Typography variant="body2">{s.label}</Typography>}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 5.5, mt: -0.5 }}>
+              {s.help}
+            </Typography>
+          </Box>
+        ))}
+      </Stack>
+    </FilterPanel>
+  );
+}
+
 export function MobileApply() {
   const navigate = useNavigate();
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -143,10 +227,12 @@ export function MobileApply() {
     return () => ctrl.abort();
   }, []);
 
+  const [filters, setFilters, resetFilters] = usePersistedFilters('apply', APPLY_DEFAULTS);
   const page = useLoad(
-    (signal) => getReviewPage(applyQueueParams(skipped, applying, PAGE), signal),
-    [skipped.join(','), applying.join(',')]
+    (signal) => getReviewPage(applyQueueParams(skipped, applying, PAGE, filters), signal),
+    [skipped.join(','), applying.join(','), JSON.stringify(filters)]
   );
+  const filtered = activeCount(filters, APPLY_DEFAULTS) > 0;
   const gone = new Set([...skipped, ...applying]);
   const rows = (page.data?.results ?? []).filter((r) => isApplicable(r) && !gone.has(r.book.id));
   const row = rows[0];
@@ -218,6 +304,7 @@ export function MobileApply() {
 
   return (
     <Stack spacing={1.5}>
+      <ApplyFilterPanel f={filters} set={setFilters} reset={resetFilters} />
       {note && (
         <Alert severity="error" onClose={() => setNote(undefined)}>
           {note}
@@ -225,7 +312,9 @@ export function MobileApply() {
       )}
       {left !== undefined && (
         <Typography variant="body2" color="text.secondary">
-          {left.toLocaleString()} books with a whole-book match, best first
+          {filtered
+            ? `${left.toLocaleString()} books match these filters`
+            : `${left.toLocaleString()} books with a whole-book match, best first`}
         </Typography>
       )}
 
@@ -233,7 +322,7 @@ export function MobileApply() {
         loading={page.loading}
         error={page.error}
         empty={!row}
-        emptyText={page.data ? 'Nothing left to apply.' : undefined}
+        emptyText={page.data ? (filtered ? 'Nothing left that matches these filters.' : 'Nothing left to apply.') : undefined}
         onRetry={page.reload}
       >
         {row?.candidate && (
@@ -248,12 +337,19 @@ export function MobileApply() {
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
                     <Chip size="small" label={row.candidate.source} />
-                    <Chip size="small" variant="outlined" label={`score ${Math.round(row.candidate.score)}`} />
+                    <Chip size="small" variant="outlined" label={`score ${Math.round(row.candidate.score * 100)}`} />
                     {row.stale && <Chip size="small" color="warning" variant="outlined" label="old match" />}
                     {row.book.runtime_status === 'partial' && (
                       <Chip size="small" color="warning" variant="outlined" label="length partly known" />
                     )}
                   </Stack>
+                  <Button
+                    size="small"
+                    sx={{ mt: 0.5, px: 0.5, minWidth: 0 }}
+                    onClick={() => navigate(`${MOBILE_BASE}/book/${encodeURIComponent(row.book.id)}`)}
+                  >
+                    Book details
+                  </Button>
                 </Box>
               </Stack>
               <CompareTable row={row} />
