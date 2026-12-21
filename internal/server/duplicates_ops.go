@@ -99,6 +99,10 @@ type dedupScanStore interface {
 	ScanSeriesDuplicates(ctx context.Context, progress dedup.ProgressReporter) (dedup.SeriesScanResult, error)
 	GetAllAuthors() ([]database.Author, error)
 	GetAllAuthorBookCounts() (map[int]int, error)
+	// GetAllBooksCore and GetAllSeries feed dedup.WorkNamedAuthors, which
+	// keeps work-named author records off the author dupes list.
+	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
+	GetAllSeries() ([]database.Series, error)
 	// FilterReviewedAuthorGroups drops the groups an AI scan already reviewed.
 	FilterReviewedAuthorGroups(groups []dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup
 }
@@ -158,6 +162,14 @@ func (h headDedupScan) GetAllAuthors() ([]database.Author, error) {
 
 func (h headDedupScan) GetAllAuthorBookCounts() (map[int]int, error) {
 	return h.s.storeForWiring().GetAllAuthorBookCounts()
+}
+
+func (h headDedupScan) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
+	return h.s.storeForWiring().GetAllBooksCore(limit, offset)
+}
+
+func (h headDedupScan) GetAllSeries() ([]database.Series, error) {
+	return h.s.storeForWiring().GetAllSeries()
 }
 
 func (h headDedupScan) FilterReviewedAuthorGroups(groups []dedup.AuthorDedupGroup) []dedup.AuthorDedupGroup {
@@ -1148,6 +1160,32 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 		// verbatim — never re-scale into 0..100.
 		sp.StepN(current, message)
 	}
+
+	// Records the library says are works (another author's title, a series
+	// name) are not people and stay off the list (owner, 2026-12-21: "these
+	// are not authors"). A read failure here fails the scan rather than
+	// publishing a list full of titles.
+	books, err := env.Store.GetAllBooksCore(0, 0)
+	if err != nil {
+		op.SetStatus("failed")
+		return authorDedupScanResult{}, fmt.Errorf("author scan: list books: %w", err)
+	}
+	series, err := env.Store.GetAllSeries()
+	if err != nil {
+		op.SetStatus("failed")
+		return authorDedupScanResult{}, fmt.Errorf("author scan: list series: %w", err)
+	}
+	if works := dedup.WorkNamedAuthors(authors, books, series); len(works) > 0 {
+		people := authors[:0:0]
+		for _, a := range authors {
+			if !works[a.ID] {
+				people = append(people, a)
+			}
+		}
+		logger.InfoCtx(ctx, "author scan: work-named records left out", "count", len(works))
+		authors = people
+	}
+	books = nil
 
 	groups := dedup.FindDuplicateAuthors(authors, 0.9, bookCountFn, progressFn)
 

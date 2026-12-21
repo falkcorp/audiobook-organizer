@@ -508,6 +508,14 @@ func (r booksT7Reads) GetAllAuthorBookCounts() (map[int]int, error) {
 	return headDedupScan{s: r.s}.GetAllAuthorBookCounts()
 }
 
+func (r booksT7Reads) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
+	return headDedupScan{s: r.s}.GetAllBooksCore(limit, offset)
+}
+
+func (r booksT7Reads) GetAllSeries() ([]database.Series, error) {
+	return headDedupScan{s: r.s}.GetAllSeries()
+}
+
 func (r booksT7Reads) GetUserPreference(key string) (*database.UserPreference, error) {
 	return headDedupScan{s: r.s}.GetUserPreference(key)
 }
