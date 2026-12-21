@@ -101,7 +101,7 @@ func TestBooksWriter_JournalsUnderTheRunID(t *testing.T) {
 func TestBooksTaskInputs_EveryRequiredFieldIsCoveredByTheRefusal(t *testing.T) {
 	// A field added to BooksTaskInputs must be classified: required (and refused
 	// when missing, above) or optional (listed here).
-	optional := map[string]bool{"Tags": true, "Series": true, "TagWriter": true, "UserState": true, "Concurrency": true}
+	optional := map[string]bool{"Tags": true, "Series": true, "TagWriter": true, "UserState": true, "Concurrency": true, "RestorePoints": true}
 	required := map[string]bool{
 		"Fixers": true, "Guard": true, "Stores": true, "PlanRows": true,
 		"BindStores": true, "Scopes": true, "StandDownKey": true,
