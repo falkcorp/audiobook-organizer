@@ -165,7 +165,7 @@ func TestBackupOptOut_SeriesNormalizeOp(t *testing.T) {
 	require.True(t, ok)
 	// The op may end failed (the synthetic book has no file to organize);
 	// what matters here is the context its write-back hands down.
-	_ = def.Run(context.Background(), nil, &resumeRecorder{opID: "op-optout-normalize"})
+	_ = def.Run(context.Background(), json.RawMessage(`{"dry_run":false}`), &resumeRecorder{opID: "op-optout-normalize"})
 	rec.requireAllOptOut(t, 1)
 }
 

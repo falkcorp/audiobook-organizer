@@ -1883,9 +1883,15 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 					return fmt.Errorf("dedup.series-normalize: decode checkpoint: %w", err)
 				}
 			}
+			// Absent dry_run means a dry run (opmode.ResolveDryRun): a caller
+			// that wants the writes says so, as the scheduler does.
+			dryRun, modeErr := opmode.ResolveDryRun(dedupSeriesNormalizeOpID, p.DryRun, p.DryRunCamel)
+			if modeErr != nil {
+				return modeErr
+			}
 			h := s.headSeriesNormalize()
 			return seriesNormalizeCore(ctx, ck, seriesNormalizeEnv{
-				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, !p.DryRun), reporter),
+				t7Env:  t7HeadCheckpointing(t7HeadEnv(reporter, !dryRun), reporter),
 				Store:  h,
 				Writer: h,
 			})
