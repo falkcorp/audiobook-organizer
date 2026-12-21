@@ -35,6 +35,8 @@ import (
 // them. A route belongs here when it deletes or rewrites data, or is a
 // credential surface.
 var adminAlwaysAuthenticatedRoutes = map[string]string{
+	"GET /api/v1/restore-offers/:id":                          "reads a run's restore offer and every run since its point, before the owner restores",
+	"POST /api/v1/operations/:id/restore":                     "undoes file changes and stages a whole database restore",
 	"POST /api/v1/maintenance/wipe":                           "retired library wipe stub (410): a wipe verb stays behind a login",
 	"POST /api/v1/cache/invalidate":                           "retired cache flush stub (410): a flush verb stays behind a login",
 	"POST /api/v1/admin/recompact-digests":                    "retired stub (410) of a digest rewrite",

@@ -1924,7 +1924,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			if fi, statErr := os.Stat(filePath); statErr == nil && !fi.IsDir() && bookSizeOf(books[idx], fi) < threshold {
 				extractInfoFromPath(&books[idx])
 				books[idx].LibraryState = "suspicious"
-				if skip, saveErr := saveBook(ctx, &books[idx]); saveErr != nil {
+				if skip, saveErr := saveCountedBook(ctx, &books[idx]); saveErr != nil {
 					if widened(saveErr) {
 						return
 					}
@@ -1998,7 +1998,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			}
 			seriesFromTitle(&books[idx])
 			// Save the book and create segments
-			if skip, err := saveBook(ctx, &books[idx]); err != nil {
+			if skip, err := saveCountedBook(ctx, &books[idx]); err != nil {
 				if widened(err) {
 					return
 				}
@@ -2237,7 +2237,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		}
 
 		// Save to database (database operations are thread-safe)
-		if skip, err := saveBook(ctx, &books[idx]); err != nil {
+		if skip, err := saveCountedBook(ctx, &books[idx]); err != nil {
 			if _, isWiden := asWiden(err); isWiden && nominatedForAI {
 				// The restart re-decides the nomination.
 				aiCandidatesMu.Lock()
@@ -3864,6 +3864,18 @@ func directoryBook(files []string) Book {
 		Format:         strings.ToLower(filepath.Ext(files[0])),
 		directoryFiles: slices.Clone(files),
 	}
+}
+
+type scanSavesKey struct{}
+
+func saveCountedBook(ctx context.Context, book *Book) (*ownershipSkip, error) {
+	skip, err := saveBook(ctx, book)
+	if err == nil && skip == nil {
+		if n, ok := ctx.Value(scanSavesKey{}).(*atomic.Int64); ok {
+			n.Add(1)
+		}
+	}
+	return skip, err
 }
 
 // saveBookToDatabase saves the book information to the database.

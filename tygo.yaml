@@ -10,6 +10,7 @@
 # struct or interface drags unresolvable names into the TypeScript.
 type_mappings:
   time.Time: "string"
+  taskkit.Offer: "{ point: string; taken_at: string; reason: string }"
   json.RawMessage: "unknown"
 packages:
   - path: "github.com/falkcorp/audiobook-organizer/internal/repairs"

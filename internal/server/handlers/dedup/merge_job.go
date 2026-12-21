@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
@@ -84,10 +86,11 @@ type MergeJobVerify struct {
 
 // MergeJobResult is the run's Result, and the source of its toast.
 type MergeJobResult struct {
-	RestorePoint string `json:"restore_point,omitempty"`
-	Scope        string `json:"scope"`
-	Requested    int    `json:"requested"`
-	Merged       int    `json:"merged"`
+	RestoreOffer *taskkit.Offer `json:"restore_offer,omitempty"`
+	RestorePoint string         `json:"restore_point,omitempty"`
+	Scope        string         `json:"scope"`
+	Requested    int            `json:"requested"`
+	Merged       int            `json:"merged"`
 	// AlreadyMerged is pairs whose book a previous merge had already folded away.
 	AlreadyMerged int `json:"already_merged"`
 	// Refused is pairs the merge or a review-queue guard turned down.

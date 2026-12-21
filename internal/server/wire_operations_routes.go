@@ -120,6 +120,21 @@ func (s *Server) wireOperationsRoutes(
 	protected.GET("/operations/:id/undo/preflight", s.perm(auth.PermLibraryView), operationsH.UndoPreflightHandler)
 	protected.POST("/operations/:id/revert", s.perm(auth.PermLibraryOrganize), operationsH.RevertOperation)
 
+	// The preview lists every run since the point (other_runs), and only the
+	// restore's own caller may act on it: admin-gated like the restore, and the
+	// run itself must pass the restore access check.
+	s.adminRoute(protected, adminRouteAlwaysAuthenticated, http.MethodGet, "/restore-offers/:id", func(c *gin.Context) {
+		if operationsH.RequireRestoreAccess(c) {
+			s.restorePreview(c)
+		}
+	})
+	const restorePath = "/operations/:id/restore"
+	s.ownerCredRoute(s.adminGroup(protected, adminRouteAlwaysAuthenticated, http.MethodPost, restorePath), http.MethodPost, restorePath, func(c *gin.Context) {
+		if operationsH.RequireRestoreAccess(c) {
+			s.restoreOperation(c)
+		}
+	})
+
 	// Task-scheduler and maintenance-window routes: scheduler configuration and
 	// control, not v1 operation records, so they live on their own
 	// SchedulerHandler (TODO.md scheduler-config item) rather than operationsH.

@@ -78,7 +78,7 @@ func (s *Server) dedupMergeJobNative() tasks.Definition {
 				pr.Update(int64(done), tasks.Known(int64(total)), msg)
 			})
 			result.RestorePoint = point.Name
-			point.End(err != nil)
+			result.RestoreOffer = s.finishPoint(rc, point, taskkit.Outcome{Attempted: result.Merged + result.AlreadyMerged + result.Refused + result.Failed, Failed: result.Failed, Written: result.Merged, Err: err})
 			return result, err
 		},
 	})

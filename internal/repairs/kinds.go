@@ -74,7 +74,8 @@ type PlannedRows interface {
 
 // KindDeps is what the definitions need from the app besides the fixers.
 type KindDeps struct {
-	RestorePoints backup.RestorePoints
+	RestorePoints     backup.RestorePoints
+	RestoreThresholds func() taskkit.Thresholds
 	// Guard, Tags and Series are the framework guards' readers (PlanDeps).
 	// Without a Guard a plan or an apply fails: a row the guard cannot see is
 	// not applicable.
@@ -163,12 +164,22 @@ func (k *repairKind) definition() tasks.Definition {
 		Evaluate:   k.evaluate,
 		Apply:      k.apply,
 		AfterApply: k.afterApply,
-		BeginApply: func(rc *tasks.RC) (string, func(bool)) {
+		BeginApply: func(rc *tasks.RC) (string, func(int, int, int, bool) any) {
 			if SkipsScanStandDown(f) {
 				return "", nil
 			}
 			point := taskkit.RunPoint(rc, k.deps.RestorePoints, nil)
-			return point.Name, point.End
+			return point.Name, func(applied, skipped, failed int, stopped bool) any {
+				o := taskkit.Outcome{Attempted: applied + skipped + failed, Failed: failed, Written: applied}
+				if stopped {
+					o.Err = errors.New("apply stopped")
+				}
+				if offer := point.Finish(k.deps.RestoreThresholds, o); offer != nil {
+					rc.Progress().Summary(offer.Reason + ". Restore available")
+					return offer
+				}
+				return nil
+			}
 		},
 		Parallelism: tasks.Fixed(k.conc, "I/O-bound: point reads and ffprobe header reads"),
 		// Guards stay empty on purpose: the executor drops a planned row a

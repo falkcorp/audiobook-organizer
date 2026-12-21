@@ -491,8 +491,9 @@ type ApplyCheckpoint struct {
 
 // ApplyDeps is what RunApply needs besides the fixer and the plan.
 type ApplyDeps struct {
-	tracker       *booklock.Tracker
-	RestorePoints backup.RestorePoints
+	tracker           *booklock.Tracker
+	RestorePoints     backup.RestorePoints
+	RestoreThresholds func() taskkit.Thresholds
 	// paths is the run's guard resolver; RunApply sets it.
 	paths *PathResolver
 
@@ -698,7 +699,9 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 		res.StandDownHeld = held
 		point := taskkit.BeginPoint(ctx, deps.RestorePoints, deps.OpID, KindPrefix+f.ID())
 		res.RestorePoint = point.Name
-		defer func() { point.End(runErr != nil || result == nil) }()
+		defer func() {
+			res.RestoreOffer = point.Finish(deps.RestoreThresholds, taskkit.Outcome{Attempted: res.Requested, Failed: res.Failed + res.Partial, Written: res.Applied + res.Partial, Err: runErr, Continue: result == nil})
+		}()
 	}
 
 	// The run's write permit (registry fence): once the registry revokes it

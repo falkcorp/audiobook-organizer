@@ -235,7 +235,7 @@ func TestLegacyManifest_OwnerGuardsMatchRegistrations(t *testing.T) {
 			}
 			slices.Sort(rows)
 			slices.Sort(registered)
-			assert.Len(t, registered, 7, "ownerCredRoute registrations at the base")
+			assert.Len(t, registered, 8, "ownerCredRoute registrations at the base")
 			assert.Equal(t, registered, rows, "Guards.Owner rows vs ownerCredRoute registrations")
 		})
 	}
@@ -407,10 +407,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 			}
 			// 472 and 551 until POST /api/v1/audiobooks/:id/chapters/copy-from;
 			// 473 and 552 until GET /api/v1/maintenance/fix-groups;
-			// 474 and 553 until GET/PUT /api/v1/content-permissions.
-			want := 476
+			// 474 and 553 until GET/PUT /api/v1/content-permissions;
+			// 476 and 555 until restore preview and confirmation.
+			want := 478
 			if abs {
-				want = 555
+				want = 557
 			}
 			assert.Equal(t, want, n, "gin routes besides GET / (gin has had no GET / since the F9-03 shell flip)")
 			assert.Len(t, served, n)

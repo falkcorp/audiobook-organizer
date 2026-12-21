@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	appconfig "github.com/falkcorp/audiobook-organizer/internal/config"
@@ -109,6 +111,7 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.purge", purgeDefaults()),
 		booksSection("modules.books.quota", quotaDefaults()),
 		booksSection("modules.books.review", reviewDefaults()),
+		booksSection("modules.books.restore_points", taskkit.Thresholds{Min: 10, Ratio: .2}),
 		booksSection("modules.books.scan", scanDefaults()),
 		booksSection("modules.books.scheduler", schedulerDefaults()),
 		booksSection("modules.books.search", searchDefaults()),
