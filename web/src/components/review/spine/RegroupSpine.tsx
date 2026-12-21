@@ -61,6 +61,7 @@ import { EvidencePanel } from '../evidence/EvidencePanel';
 import { regroupEvidence } from '../evidence/adapters';
 import { formatBytes, formatDuration } from '../../../utils/mediaFormat';
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
+import { BookRowMenu } from '../../common/BookRowMenu';
 import { usePathVars, type PathVar } from '../../../utils/formatPath';
 import type { RegroupBucket, RegroupLane } from '../lanes/useRegroupLane';
 import { regroupLane } from '../lanes/regroup';
@@ -191,6 +192,9 @@ export function MemberRow({
           </Box>
         )}
       </Box>
+      {entry.bookId && (
+        <BookRowMenu bookId={entry.bookId} title={title} filePath={entry.filePath || book?.file_path} />
+      )}
     </Box>
   );
 }

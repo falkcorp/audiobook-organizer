@@ -1,0 +1,232 @@
+// file: web/src/components/common/BookRowMenu.tsx
+// guid: b45994ad-0469-483c-a786-baec2404a34e
+//
+// The one set of actions every book row offers, wherever the row is: a review
+// lane, the Library, a pair side in Dupes. Before this, each list offered its
+// own few verbs and nothing else, so fixing a book you were looking at meant
+// leaving the list, finding the book again on its own page and coming back
+// (docs/plans/2026-12-21-review-and-library-usability.md §3).
+//
+// One list of items, so the later right-click menu (todo UI-RIGHTCLICK) is the
+// same menu opened at the pointer instead of under the ⋮ button: pass
+// `anchorPosition` instead of clicking the button.
+
+import { useCallback, useState, type MouseEvent } from 'react';
+import { Link as RouterLink } from 'react-router';
+import {
+  IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Tooltip,
+} from '@mui/material';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SearchIcon from '@mui/icons-material/Search';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import BlockIcon from '@mui/icons-material/Block';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import * as api from '../../services/api';
+import { bookPath } from '../../lib/pagePaths';
+import { useToast } from '../toast/ToastProvider';
+import { MetadataSearchDialog } from '../audiobooks/MetadataSearchDialog';
+
+export type BookRowAction = 'open' | 'search' | 'retry' | 'noMatch' | 'copyPath' | 'copyId';
+
+/** Every item, in menu order. */
+export const BOOK_ROW_ACTIONS: readonly BookRowAction[] = [
+  'open',
+  'search',
+  'retry',
+  'noMatch',
+  'copyPath',
+  'copyId',
+];
+
+export interface BookRowMenuProps {
+  bookId: string;
+  /** Shown in the button's label so screen readers can tell rows apart. */
+  title: string;
+  /** The book's main file path, for "Copy path". Item hidden without it. */
+  filePath?: string;
+  /** Items to leave out on this row, e.g. 'noMatch' where it makes no sense. */
+  hide?: readonly BookRowAction[];
+  /**
+   * Called after an action changed the book on the server (a metadata apply,
+   * a refetch started, marked no match) so the list can reload the row.
+   */
+  onChanged?: (action: BookRowAction, bookId: string) => void;
+  size?: 'small' | 'medium';
+}
+
+export function BookRowMenu({
+  bookId,
+  title,
+  filePath,
+  hide = [],
+  onChanged,
+  size = 'small',
+}: BookRowMenuProps) {
+  const { toast } = useToast();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [searchBook, setSearchBook] = useState<api.Book | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const shown = (a: BookRowAction) =>
+    !hide.includes(a) && (a !== 'copyPath' || Boolean(filePath));
+
+  const close = () => setAnchor(null);
+
+  const openSearch = useCallback(async () => {
+    setBusy(true);
+    try {
+      // The dialog needs the full book (its fields prefill the query), and the
+      // row usually holds only a summary.
+      setSearchBook(await api.getBook(bookId));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not load the book.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }, [bookId, toast]);
+
+  const retry = useCallback(async () => {
+    setBusy(true);
+    try {
+      // force: without it a book the providers already answered "nothing" for
+      // is served from the cache and the retry changes nothing.
+      const resp = await api.batchFetchCandidates({ book_ids: [bookId], force: true });
+      if (!resp.operation_id) {
+        toast(resp.message ?? 'This book is already being fetched.', 'info');
+        return;
+      }
+      toast(`Searching the providers again for "${title}". Watch the bell for the result.`, 'info');
+      onChanged?.('retry', bookId);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not start the search.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }, [bookId, title, toast, onChanged]);
+
+  const noMatch = useCallback(async () => {
+    setBusy(true);
+    try {
+      await api.markNoMatch(bookId);
+      toast(`"${title}" marked as no match. It won't be fetched or shown for review again.`, 'info');
+      onChanged?.('noMatch', bookId);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not mark as no match.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }, [bookId, title, toast, onChanged]);
+
+  const copy = useCallback(
+    async (text: string, what: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(`Copied the ${what}.`, 'success');
+      } catch {
+        toast(`Could not copy the ${what}.`, 'error');
+      }
+    },
+    [toast]
+  );
+
+  const run = (fn: () => void | Promise<void>) => () => {
+    close();
+    void fn();
+  };
+
+  return (
+    <>
+      <Tooltip title="Actions for this book">
+        <span>
+          <IconButton
+            size={size}
+            aria-label={`Actions for ${title}`}
+            aria-haspopup="menu"
+            disabled={busy}
+            onClick={(e: MouseEvent<HTMLElement>) => {
+              // Rows expand or select on click; opening the menu must not.
+              e.stopPropagation();
+              setAnchor(e.currentTarget);
+            }}
+          >
+            <MoreVertIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Menu
+        anchorEl={anchor}
+        open={Boolean(anchor)}
+        onClose={close}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {shown('open') && (
+          <MenuItem component={RouterLink} to={bookPath(bookId)} onClick={close}>
+            <ListItemIcon>
+              <OpenInNewIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Open book</ListItemText>
+          </MenuItem>
+        )}
+        {shown('search') && (
+          <MenuItem onClick={run(openSearch)}>
+            <ListItemIcon>
+              <SearchIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText secondary="Your own title, author or ASIN">Search metadata…</ListItemText>
+          </MenuItem>
+        )}
+        {shown('retry') && (
+          <MenuItem onClick={run(retry)}>
+            <ListItemIcon>
+              <RefreshIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText secondary="Ask the providers again now">Retry automatic search</ListItemText>
+          </MenuItem>
+        )}
+        {shown('noMatch') && (
+          <MenuItem onClick={run(noMatch)}>
+            <ListItemIcon>
+              <BlockIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText secondary="Keep the current metadata, stop asking">No match</ListItemText>
+          </MenuItem>
+        )}
+        {shown('copyPath') && (
+          <MenuItem onClick={run(() => copy(filePath!, 'path'))}>
+            <ListItemIcon>
+              <ContentCopyIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Copy path</ListItemText>
+          </MenuItem>
+        )}
+        {shown('copyId') && (
+          <MenuItem onClick={run(() => copy(bookId, 'book id'))}>
+            <ListItemIcon>
+              <ContentCopyIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Copy book id</ListItemText>
+          </MenuItem>
+        )}
+      </Menu>
+      {searchBook && (
+        <MetadataSearchDialog
+          open
+          book={searchBook}
+          onClose={() => setSearchBook(null)}
+          onApplied={() => {
+            // Fires when the background apply FINISHES, after the dialog has
+            // closed itself; closing here could close a later search.
+            onChanged?.('search', bookId);
+          }}
+          toast={toast}
+        />
+      )}
+    </>
+  );
+}

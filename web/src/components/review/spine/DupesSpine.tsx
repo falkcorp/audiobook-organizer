@@ -48,6 +48,7 @@ import { metadataQuality, qualityBand, recommendedKeepSide } from '../lanes/keep
 import { PathLinks, usePathAliases } from '../../common/PathLinks';
 import type { SpineViewMode } from './CompareSpine';
 import { bookPath } from '../../../lib/pagePaths';
+import { BookRowMenu } from '../../common/BookRowMenu';
 import { pairReason } from '../evidence/pairReason';
 import { PairWhy } from '../evidence/PairWhy';
 
@@ -242,6 +243,7 @@ export const BookSide = memo(function BookSide({
               {isGarbageTitle ? title || '(no title)' : title}
             </Link>
           )}
+          {!missing && <BookRowMenu bookId={id} title={title || id} filePath={path || undefined} />}
           <QualityChip book={book} />
           <SideChips book={book} />
           {recommended && (
