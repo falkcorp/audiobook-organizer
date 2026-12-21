@@ -8,6 +8,7 @@
 
 import { OptimizeLibraryCard } from '../../modules/books/pages/OptimizeLibraryCard';
 import { ManualFixesCard } from '../../modules/books/pages/ManualFixesCard';
+import { FixLibraryCard } from '../../modules/books/pages/FixLibraryCard';
 import { ChapterConsolidationCard } from '../../modules/books/pages/ChapterConsolidationCard';
 import { DuplicateAndHashJobs } from '../../modules/books/pages/DuplicateAndHashJobs';
 import { MaintenanceTabFrame } from './MaintenanceTabFrame';
@@ -16,6 +17,8 @@ import { ThrottlePanel } from './ThrottlePanel';
 export function MaintenanceTab() {
   return (
     <MaintenanceTabFrame leading={<OptimizeLibraryCard />}>
+      <FixLibraryCard />
+
       <ManualFixesCard />
 
       <ThrottlePanel />

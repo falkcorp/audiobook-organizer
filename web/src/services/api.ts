@@ -7995,6 +7995,53 @@ export async function listMaintenanceJobs(): Promise<MaintenanceJobDef[]> {
   return (body as MaintenanceJobsResult).jobs ?? [];
 }
 
+/** One member of a grouped fix operation (internal/fixgroups). */
+export interface FixGroupMember {
+  /** The registered task kind the group starts. */
+  kind: string;
+  /** A report: it finds problems and changes no book. */
+  check_only?: boolean;
+  /** Why a default Fix run leaves it out; it runs only when ticked. */
+  fix_off?: string;
+  /** Why a group run can never start it (it needs input). */
+  needs_input?: string;
+  /** Why it must not run at all for now. */
+  held?: string;
+}
+
+/** A grouped fix operation: kind books.fix.<id>, preview = Check, live = Fix. */
+export interface FixGroup {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  members: FixGroupMember[];
+}
+
+/** One member's line in a finished group run (FixGroupResult in fix_groups.go). */
+export interface FixMemberResult {
+  kind: string;
+  run_id?: string;
+  state: 'succeeded' | 'planned' | 'failed' | 'canceled' | 'no_preview' | 'not_started' | string;
+  error?: string;
+}
+
+export interface FixGroupResult {
+  group: string;
+  mode: 'check' | 'fix' | string;
+  members: FixMemberResult[];
+}
+
+/** GET /maintenance/fix-groups: the grouped fix operations, members in run order. */
+export async function listFixGroups(): Promise<FixGroup[]> {
+  const response = await apiFetch(`${API_BASE}/maintenance/fix-groups`);
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to list the fix groups');
+  }
+  const body = await response.json();
+  return (body?.groups as FixGroup[] | undefined) ?? [];
+}
+
 // params carries a job's custom keys (e.g. min_files); dry_run always comes
 // from the dryRun argument so a stray params.dry_run cannot override it.
 //

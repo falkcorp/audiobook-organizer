@@ -9,6 +9,7 @@ import * as api from '../../../services/api';
 vi.mock('../../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../services/api')>()),
   listMaintenanceJobs: vi.fn(),
+  listFixGroups: vi.fn(),
   runMaintenanceJob: vi.fn(),
   pollOperation: vi.fn(),
 }));
@@ -36,6 +37,7 @@ function row(jobId: string): HTMLElement {
 describe('ManualFixesCard', () => {
   beforeEach(() => {
     vi.mocked(api.listMaintenanceJobs).mockResolvedValue(jobs);
+    vi.mocked(api.listFixGroups).mockResolvedValue([]);
     vi.mocked(api.runMaintenanceJob).mockReset();
     vi.mocked(api.runMaintenanceJob).mockResolvedValue({ operation_id: 'op-1' });
     vi.mocked(api.pollOperation).mockReset();
@@ -81,5 +83,21 @@ describe('ManualFixesCard', () => {
     await screen.findByTestId('manual-fix-merge-chapter-groups');
     expect(row('merge-chapter-groups').querySelector('button[data-action="apply"]')).toBeNull();
     expect(row('merge-chapter-groups')).toHaveTextContent('Chapter Consolidation card');
+  });
+
+  it('hides jobs that a Fix library group runs', async () => {
+    vi.mocked(api.listFixGroups).mockResolvedValue([
+      {
+        id: 'series',
+        kind: 'books.fix.series',
+        title: 'Fix series',
+        summary: '',
+        members: [{ kind: 'books.maintenance.cleanup-series' }],
+      },
+    ]);
+    render(<ManualFixesCard />);
+    await screen.findByTestId('manual-fix-plain-job');
+    expect(screen.queryByTestId('manual-fix-cleanup-series')).toBeNull();
+    expect(screen.getByTestId('manual-fix-merge-chapter-groups')).toBeInTheDocument();
   });
 });
