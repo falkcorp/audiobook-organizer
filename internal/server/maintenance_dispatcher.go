@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/fixgroups"
 	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
@@ -296,4 +297,35 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 	httputil.RespondWithSuccess(c, http.StatusAccepted, struct {
 		OperationID string `json:"operation_id"`
 	}{OperationID: v2OpID})
+}
+
+// listFixGroups is GET /api/v1/maintenance/fix-groups: the grouped fix
+// operations (internal/fixgroups) with their members in run order. The SPA's
+// "Fix library" card reads it, takes each member's title from the task
+// definitions, and starts a group as the kind books.fix.<id> (preview = Check,
+// live = Fix) with params {"members": [...]}.
+func (s *Server) listFixGroups(c *gin.Context) {
+	type member struct {
+		Kind       string `json:"kind"`
+		CheckOnly  bool   `json:"check_only,omitempty"`
+		FixOff     string `json:"fix_off,omitempty"`
+		NeedsInput string `json:"needs_input,omitempty"`
+		Held       string `json:"held,omitempty"`
+	}
+	type group struct {
+		ID      string   `json:"id"`
+		Kind    string   `json:"kind"`
+		Title   string   `json:"title"`
+		Summary string   `json:"summary"`
+		Members []member `json:"members"`
+	}
+	var out []group
+	for _, g := range fixgroups.Groups() {
+		gg := group{ID: string(g.ID), Kind: g.Kind(), Title: g.Title, Summary: g.Summary}
+		for _, m := range g.Members {
+			gg.Members = append(gg.Members, member{Kind: m.Kind, CheckOnly: m.CheckOnly, FixOff: m.FixOff, NeedsInput: m.NeedsInput, Held: m.Held})
+		}
+		out = append(out, gg)
+	}
+	c.JSON(http.StatusOK, gin.H{"groups": out})
 }

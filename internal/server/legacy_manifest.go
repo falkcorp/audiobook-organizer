@@ -750,6 +750,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/maintenance/book-file-hash-stats", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/book-metadata-hash-stats", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/file-intro-stats", pAtom("library.view"), fRated},
+		{http.MethodGet, "/api/v1/maintenance/fix-groups", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/jobs", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/maintenance/jobs/:job_id", pAtom("settings.manage"), fRated},
 		{http.MethodGet, "/api/v1/maintenance/repair-missing-files/:id", pAtom("settings.manage"), fRated},
