@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -886,9 +887,31 @@ func ExecuteReconcile(ctx context.Context, store Store, operationID string, save
 
 		log.UpdateProgress(i+1, total, fmt.Sprintf("Updating %d/%d (%s) %s", i+1, total, fmtPct(i+1, total), m.BookID))
 
+		// The match's book is locked (internal/booklock) before applyMatch
+		// reads it and held until its last write: the one book row (and its
+		// book_file rows) a match repoints. books.reconcile.apply declares
+		// PerItem(books) on this. A book gone by now (merged or deleted
+		// since the scan matched it) is a skip, not an error.
+		release, lerr := booklock.Hold(ctx, m.BookID)
+		if lerr != nil {
+			if ctx.Err() != nil {
+				break
+			}
+			result.Errors = append(result.Errors, fmt.Sprintf("book %s: not locked, not applied: %v", m.BookID, lerr))
+			result.Skipped++
+			continue
+		}
+		if cur, gerr := store.GetBookByID(m.BookID); gerr == nil && cur == nil {
+			release()
+			log.Info("Book %s no longer exists: match skipped", m.BookID)
+			result.Skipped++
+			continue
+		}
+
 		// One match, whole or not at all (applyMatch): a match that fails is
 		// reported and counted as skipped, never applied.
 		msg, warnings := applyMatch(store, operationID, m, log)
+		release()
 		// A match that landed can still leave something the operator must know
 		// (applyMatch): its lines go to the errors and the match stays applied.
 		result.Errors = append(result.Errors, warnings...)

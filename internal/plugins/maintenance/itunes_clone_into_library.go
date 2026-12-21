@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -592,7 +594,10 @@ func (p *Plugin) itunesCloneIntoLibraryKind(deps t6g5Deps, sched func(tasks.Kind
 		// indexes: CreateBook (the clone's copy) and DeleteBook stage the ident: rows,
 		// the identification driver's derived state; `indexes` owns that family
 		// (kinds_resources.go).
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).
+		// PerItem(books): a writing run holds each group's books
+		// (icRunner.holdGroup) for the whole group.
+		PerItem(tasks.Res("books", string(ops.ResBooks)))
 	c := t6g5Common(p.itunesCloneIntoLibraryDef(), itunesCloneIntoLibraryKind, eff, sched)
 	// The clone rewrites rows and files a scan rewrites; a running scan holds it.
 	c.NotWhile = nativeScanNotWhile()
@@ -726,6 +731,24 @@ func itunesCloneCore(ctx context.Context, params icParams, env itunesCloneEnv) (
 			lost.Store(true)
 			return nil
 		}
+		// A writing run holds the group's books (internal/booklock) for the
+		// whole group, before anything of it is read: its members and, for
+		// a rollback or repair, every book its record names. The kind
+		// declares PerItem(books) on this. The clone's own new book row is
+		// created under the hold and joins the locked group.
+		if writes {
+			release, herr := run.holdGroup(gctx, gid, params.Rollback || params.Repair)
+			if herr != nil {
+				if gctx.Err() != nil {
+					return gctx.Err()
+				}
+				mu.Lock()
+				groups = append(groups, icGroupReport{GroupID: gid, Decision: icDecisionSkip, Reason: "not_locked", Outcome: icOutcomeFailed, Error: "lock the group's books: " + herr.Error()})
+				mu.Unlock()
+				return nil
+			}
+			defer release()
+		}
 		var g icGroupReport
 		switch {
 		case params.Rollback:
@@ -825,6 +848,74 @@ func (r *icRunner) members(gid string) ([]database.Book, error) {
 		return nil, nil
 	}
 	return []database.Book{*b}, nil
+}
+
+// icMaxLockGrowths bounds how often holdGroup re-takes a group whose book set
+// grew while it waited for it.
+const icMaxLockGrowths = 8
+
+// groupBooks is every book one group's write may touch: its members and, with
+// withRecord (rollback, repair), the books its clone record names (source,
+// clone, the members of the group the organizer assigned, every member whose
+// primary flag the clone changed).
+func (r *icRunner) groupBooks(gid string, withRecord bool) ([]string, error) {
+	members, err := r.members(gid)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(members)+2)
+	for _, m := range members {
+		ids = append(ids, m.ID)
+	}
+	if !withRecord {
+		return booklock.Set(ids...), nil
+	}
+	rec, err := r.loadRecord(gid)
+	if err != nil || rec == nil {
+		return booklock.Set(ids...), err
+	}
+	ids = append(ids, rec.SourceBookID, rec.CloneBookID)
+	for id := range rec.PriorPrimaries {
+		ids = append(ids, id)
+	}
+	if rec.NewGroupID != "" && rec.NewGroupID != gid {
+		more, err := r.store.GetBooksByVersionGroup(rec.NewGroupID)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range more {
+			ids = append(ids, m.ID)
+		}
+	}
+	return booklock.Set(ids...), nil
+}
+
+// holdGroup locks groupBooks(gid) and re-reads it under the lock; a set that
+// grew meanwhile is released, re-taken whole and read again (never two holds
+// at once), up to icMaxLockGrowths times.
+func (r *icRunner) holdGroup(ctx context.Context, gid string, withRecord bool) (func(), error) {
+	want, err := r.groupBooks(gid, withRecord)
+	if err != nil {
+		return nil, err
+	}
+	for range icMaxLockGrowths {
+		release, err := booklock.Hold(ctx, want...)
+		if err != nil {
+			return nil, err
+		}
+		now, err := r.groupBooks(gid, withRecord)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		grown := booklock.Set(slices.Concat(want, now)...)
+		if len(grown) == len(want) {
+			return release, nil
+		}
+		release()
+		want = grown
+	}
+	return nil, fmt.Errorf("group %s: its books kept changing while it was being locked", gid)
 }
 
 // icLeadingNumber is a track or series number an iTunes title often carries

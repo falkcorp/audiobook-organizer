@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -516,6 +517,29 @@ func (svc *AudiobookService) RunPurge(ctx context.Context, opts PurgeOptions) (*
 			break
 		}
 		g.Go(func() error {
+			// A real pass holds the unit's books (internal/booklock) for the
+			// whole unit, taken before purgeOne takes the global merge
+			// lock: the trashed books it deletes and the live members of
+			// their version group, which a carry or a primary hand-off
+			// writes. books.library.purge-soft-deleted declares
+			// PerItem(books) on this. purgeOne re-reads each book under the
+			// merge lock, so a book restored or gone meanwhile is left
+			// alone. A preview writes nothing and locks nothing.
+			if !opts.DryRun {
+				release, lerr := booklock.Hold(passCtx, svc.purgeLockSet(part)...)
+				if lerr != nil {
+					if passCtx.Err() == nil {
+						mu.Lock()
+						for i := range part {
+							result.add(part[i].ID, purgeOutcome{kind: purgeFailed, errs: []string{fmt.Sprintf("%s: not purged: its books could not be locked: %v", part[i].ID, lerr)}})
+						}
+						mu.Unlock()
+						decided.Add(int64(len(part)))
+					}
+					return nil
+				}
+				defer release()
+			}
 			for i := range part {
 				if passCtx.Err() != nil {
 					return nil
@@ -588,6 +612,31 @@ func (svc *AudiobookService) RunPurge(ctx context.Context, opts PurgeOptions) (*
 		svc.rememberPreview(result)
 	}
 	return result, nil
+}
+
+// purgeLockMaxGroup caps the version group a purge unit locks beside its own
+// books, as the scanner and the applies cap theirs: a larger group is bad
+// data, and the unit locks only its own books.
+const purgeLockMaxGroup = 32
+
+// purgeLockSet is the books one purge unit (purgePartitions) may write: its
+// own trashed books and the members of their version group.
+func (svc *AudiobookService) purgeLockSet(part []database.Book) []string {
+	ids := make([]string, 0, len(part))
+	for _, b := range part {
+		ids = append(ids, b.ID)
+	}
+	if len(part) == 0 || part[0].VersionGroupID == nil || *part[0].VersionGroupID == "" {
+		return booklock.Set(ids...)
+	}
+	members, err := svc.store.GetBooksByVersionGroup(*part[0].VersionGroupID)
+	if err != nil || len(members) > purgeLockMaxGroup {
+		return booklock.Set(ids...)
+	}
+	for _, m := range members {
+		ids = append(ids, m.ID)
+	}
+	return booklock.Set(ids...)
 }
 
 // purgeNow is the moment a pass begins: time.Now, or the test clock.

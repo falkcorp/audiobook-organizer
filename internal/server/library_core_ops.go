@@ -689,8 +689,10 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		BookIDs:            p.BookIDs,
 		FetchMetadataFirst: p.FetchMetadataFirst,
 		OperationID:        opID,
-		// Per-book scan lock: a running scan never reads a book while
-		// this organize moves it (organizer.organizeBooksHeld).
+		// Per-book lock (internal/booklock): a running scan never reads a
+		// book while this organize moves it, and no per-item job writes it
+		// meanwhile (organizer.organizeBooksHeld). The native kind declares
+		// PerItem(books) on this.
 		LockBooksAgainstScan: true,
 		// Automatic and bulk runs honour the audio gate, a user's explicit
 		// pick does not: organizeEnforcesAudioGate says which is which.
@@ -735,7 +737,10 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryOrganizeOpID)
 	c := t7Common(s.libraryOrganizeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity)
+	// PerItem(books): with LockBooksAgainstScan the organizer writes each
+	// book (its organize, its FetchMetadataFirst fetch, its already-correct
+	// stamp) under that book's lock, with its library copy.
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
@@ -802,9 +807,10 @@ func (s *Server) libraryTranscodeDef() opsregistry.OperationDef {
 			}
 			h := headLibraryTranscode{s: s}
 			return libraryTranscodeCore(ctx, p, libraryTranscodeEnv{
-				t7Env:  t7HeadEnv(reporter, true),
-				Store:  h,
-				Writer: h,
+				t7Env:    t7HeadEnv(reporter, true),
+				Store:    h,
+				Writer:   h,
+				LockBook: s.lockApplyBook,
 			})
 		},
 	}
@@ -834,6 +840,9 @@ type libraryTranscodeEnv struct {
 	t7Env
 	Store  libraryTranscodeStore
 	Writer libraryTranscodeWriter
+	// LockBook locks the book and the version group its new version joins
+	// (lockApplyBook) for the whole run. Nil locks the book alone.
+	LockBook itemBookLocker
 }
 
 // headLibraryTranscode is HEAD's side of both interfaces: the server's store
@@ -892,10 +901,36 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 	logf := func(level, msg string) { progress.Log(level, msg, nil) }
 	rootDir := libroot.Dir()
 
+	// The book's lock (internal/booklock) for the whole run, taken before
+	// anything of it is read: the book, whose files the transcode reads and
+	// (in place) replaces, and its version group, whose primary
+	// RecordVersion decides. The native kind declares PerItem(books) on it.
+	// It is held through the transcode itself, so an organize or apply of
+	// this book waits for it rather than moving the files it is reading.
+	lockBook := env.LockBook
+	if lockBook == nil {
+		lockBook = func(ctx context.Context, id string) (*database.Book, func(), error) {
+			return holdBookFresh(ctx, env.Store.GetBookByID)(id)
+		}
+	}
+	before, unlock, lerr := lockBook(ctx, p.BookID)
+	if lerr != nil {
+		op.SetStatus("failed")
+		logger.ErrorCtx(ctx, "transcode: could not lock the book", "book_id", p.BookID, "err", lerr)
+		return fmt.Errorf("transcode: lock book %s: %w", p.BookID, lerr)
+	}
+	if before == nil {
+		// Gone before the run reached it (merged or deleted): a skip.
+		op.SetStatus("skipped")
+		progress.Log("warn", fmt.Sprintf("Book %s no longer exists; nothing transcoded", p.BookID), nil)
+		return nil
+	}
+	defer unlock()
+
 	// A re-run of a transcode an interrupt cut short after it recorded the
 	// output finishes that run instead of transcoding again (hours) and
 	// recording a second version row for the same file.
-	if before, gerr := env.Store.GetBookByID(p.BookID); gerr == nil && before != nil {
+	{
 		done, ferr := env.Writer.FinishInterrupted(ctx, before, bitrateVal, rootDir, logf)
 		if ferr != nil {
 			op.SetStatus("failed")
@@ -952,7 +987,9 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 func (s *Server) libraryTranscodeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryTranscodeOpID)
 	c := t7Common(s.libraryTranscodeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
+	// PerItem(books): the run writes its book and version group under their
+	// lock (libraryTranscodeCore, lockApplyBook).
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -970,7 +1007,7 @@ func (s *Server) libraryTranscodeNative(deps t7Deps, sched func(tasks.Kind) *tas
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, libraryTranscodeCore(rc.Context(), p, libraryTranscodeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			return struct{}{}, libraryTranscodeCore(rc.Context(), p, libraryTranscodeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w, LockBook: s.lockApplyBook})
 		},
 	})
 }

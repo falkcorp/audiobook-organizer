@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -53,16 +54,37 @@ type batchApplyRefusalsResetWriter interface {
 	DeleteRawBatch(keys []string) error
 }
 
+// lockRefusalBooks locks the books whose refusal records a live reset is
+// about to delete (internal/booklock): a refusal record is per-book state that
+// batch-apply-cached writes under the same lock, so the delete cannot cross a
+// refusal being recorded. A dry run writes nothing and locks nothing.
+func lockRefusalBooks(ctx context.Context, dryRun bool, ids []string) (func(), error) {
+	if dryRun || len(ids) == 0 {
+		return func() {}, nil
+	}
+	return booklock.Hold(ctx, ids...)
+}
+
 // resetApplyRefusalsVia is resetApplyRefusals with its reads and its one write
 // handed in, so the shared core reaches them through its shell (rule R10).
+// A live reset holds the books of each delete batch (the named books, or one
+// scan page's) while it deletes their records, so the native kind declares
+// PerItem(books).
 func resetApplyRefusalsVia(ctx context.Context, kv batchApplyRefusalsResetStore, w batchApplyRefusalsResetWriter, bookIDs []string, dryRun bool) (int, error) {
 	if len(bookIDs) > 0 {
 		keys := make([]string, 0, len(bookIDs))
+		ids := make([]string, 0, len(bookIDs))
 		for _, id := range bookIDs {
 			if id = strings.TrimSpace(id); id != "" {
 				keys = append(keys, applyRefusalKey(id))
+				ids = append(ids, id)
 			}
 		}
+		release, err := lockRefusalBooks(ctx, dryRun, ids)
+		if err != nil {
+			return 0, err
+		}
+		defer release()
 		// Count only keys that exist, so a dry run and a live run agree.
 		present := keys[:0]
 		for _, k := range keys {
@@ -89,11 +111,19 @@ func resetApplyRefusalsVia(ctx context.Context, kv batchApplyRefusalsResetStore,
 			return n, err
 		}
 		keys := make([]string, 0, len(pairs))
+		ids := make([]string, 0, len(pairs))
 		for _, kvp := range pairs {
 			keys = append(keys, kvp.Key)
+			ids = append(ids, strings.TrimPrefix(kvp.Key, applyRefusalKeyPrefix))
 		}
 		if !dryRun && len(keys) > 0 {
-			if err := w.DeleteRawBatch(keys); err != nil {
+			release, err := lockRefusalBooks(ctx, dryRun, ids)
+			if err != nil {
+				return n, err
+			}
+			err = w.DeleteRawBatch(keys)
+			release()
+			if err != nil {
 				return n, err
 			}
 		}
@@ -203,7 +233,9 @@ func (s *Server) RegisterBatchApplyRefusalsResetOp(reg *opsregistry.Registry) er
 func (s *Server) batchApplyRefusalsResetNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchApplyRefusalsResetOpID)
 	c := t7Common(s.batchApplyRefusalsResetDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks)
+	// PerItem(books): each delete batch runs under its books' lock
+	// (resetApplyRefusalsVia).
+	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

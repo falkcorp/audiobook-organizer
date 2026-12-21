@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -466,19 +467,46 @@ func (h *Handler) fetchCore(ctx context.Context, id string) (*metafetch.FetchMet
 // progress, well inside the op's progress watchdog.
 var queuedWaitBeat = 30 * time.Second
 
-// WaitForBook takes book id's scan lock for a queued apply, waiting as long as
-// ctx lives and calling beat each queuedWaitBeat so the op's progress watchdog
-// sees a live wait rather than a wedged op.
-func WaitForBook(ctx context.Context, id string, beat func(msg string)) (*scanlock.Hold, error) {
+// BookLocker locks every book a queued apply of bookID writes (the book and
+// the version copies it may write) with internal/booklock, waiting until ctx
+// ends, and returns the function that releases them. A book that is gone is
+// not an error: it returns a no-op release and the apply core reports the
+// missing book as the request would have.
+type BookLocker func(ctx context.Context, bookID string) (release func(), err error)
+
+// SetQueuedBookLocker sets the lock the queued apply takes (package server
+// passes its apply lock set: the book and its version group). Without one the
+// book alone is locked.
+func (h *Handler) SetQueuedBookLocker(l BookLocker) { h.queuedLocker = l }
+
+// lockJustTheBook is the default BookLocker: book id alone.
+func lockJustTheBook(ctx context.Context, id string) (func(), error) {
+	return booklock.Hold(ctx, id)
+}
+
+// WaitForBook takes book id's lock (lock; nil locks the book alone) for a
+// queued apply: internal/booklock, so inside the native when-scanned run the
+// book's core ref as well as its scan lock, and the kind can declare
+// PerItem(books). It waits as long as ctx lives, calling beat each
+// queuedWaitBeat so the op's progress watchdog sees a live wait rather than a
+// wedged op. An error other than the wait running out is returned.
+func WaitForBook(ctx context.Context, id string, lock BookLocker, beat func(msg string)) (release func(), err error) {
+	if lock == nil {
+		lock = lockJustTheBook
+	}
 	for {
 		wctx, cancel := context.WithTimeout(ctx, queuedWaitBeat)
-		hold, err := scanlock.Books.LockSet(wctx, []string{id})
+		release, err := lock(wctx, id)
+		waited := wctx.Err() != nil
 		cancel()
 		if err == nil {
-			return hold, nil
+			return release, nil
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if !waited {
+			return nil, err
 		}
 		if beat != nil {
 			beat("waiting for the library scan to finish reading book " + id)
@@ -491,11 +519,11 @@ func WaitForBook(ctx context.Context, id string, beat func(msg string)) (*scanlo
 // would have run. The wait reports through beat so the op's progress watchdog
 // sees it is alive.
 func (h *Handler) RunQueuedApply(ctx context.Context, q QueuedApply, beat func(msg string)) error {
-	hold, err := WaitForBook(ctx, q.BookID, beat)
+	release, err := WaitForBook(ctx, q.BookID, h.queuedLocker, beat)
 	if err != nil {
 		return err
 	}
-	defer hold.Release()
+	defer release()
 	switch q.Kind {
 	case QueuedApplyCandidate:
 		if q.Candidate == nil {

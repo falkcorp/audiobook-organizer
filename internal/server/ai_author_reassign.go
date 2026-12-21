@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
@@ -16,6 +17,8 @@ type authorReassignStore interface {
 	authormerge.CreditsStore
 	GetBooksByAuthorIDForRelinkCore(authorID int) ([]database.BookCore, error)
 	GetAuthorByID(id int) (*database.Author, error)
+	// GetBookByID re-reads each book under its book lock before it is moved.
+	GetBookByID(id string) (*database.Book, error)
 }
 
 // reassignBooksFromAuthor re-points every book currently crediting mergeID so it
@@ -47,7 +50,13 @@ type authorReassignStore interface {
 // caller MUST skip the delete. This is the fix for the prior code, which deleted
 // mergeID unconditionally even when a book's reassignment (or its author read)
 // had failed.
-func reassignBooksFromAuthor(store authorReassignStore, opID string, mergeID, keepID int) (errs, problems []string, booksFailed int) {
+//
+// Each book is moved under its own book lock (internal/booklock, on ctx),
+// taken before its credits are read and released once they are written; the
+// book is read again under it. A book removed since it was listed is skipped:
+// nothing credits mergeID through it, and the caller's VerifyAuthorUnlinked
+// re-checks that before the delete. A book that cannot be locked is a failure.
+func reassignBooksFromAuthor(ctx context.Context, store authorReassignStore, opID string, mergeID, keepID int) (errs, problems []string, booksFailed int) {
 	keep, err := store.GetAuthorByID(keepID)
 	if err != nil {
 		return []string{fmt.Sprintf("read keep author %d: %v", keepID, err)}, nil, 0
@@ -64,12 +73,8 @@ func reassignBooksFromAuthor(store authorReassignStore, opID string, mergeID, ke
 
 	// A book carrying two role rows for mergeID comes back once per row; it is
 	// moved (and journaled) once.
-	seen := make(map[string]struct{}, len(books))
-	for _, book := range books {
-		if _, dup := seen[book.ID]; dup {
-			continue
-		}
-		seen[book.ID] = struct{}{}
+	lockBook := holdBookFresh(ctx, store.GetBookByID)
+	moveBook := func(book database.BookCore) {
 		bookAuthors, err := store.GetBookAuthors(book.ID)
 		if err != nil {
 			// Could not read this book's authors → we cannot safely strip mergeID
@@ -77,7 +82,7 @@ func reassignBooksFromAuthor(store authorReassignStore, opID string, mergeID, ke
 			// prior silent `continue`.
 			errs = append(errs, fmt.Sprintf("get authors for book %s: %v", book.ID, err))
 			booksFailed++
-			continue
+			return
 		}
 		hasKeep := false
 		for _, ba := range bookAuthors {
@@ -105,17 +110,37 @@ func reassignBooksFromAuthor(store authorReassignStore, opID string, mergeID, ke
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("update book %s: %v", book.ID, err))
 			booksFailed++
-			continue
+			return
 		}
 		if moved.PrimaryErr != nil {
 			// The credits moved but the book still names mergeID as its primary.
 			errs = append(errs, fmt.Sprintf("book %s: credits moved but its primary author could not be repointed: %v", book.ID, moved.PrimaryErr))
 			booksFailed++
-			continue
+			return
 		}
 		for _, problem := range moved.Problems {
 			problems = append(problems, fmt.Sprintf("book %s: %s", book.ID, problem))
 		}
+	}
+	seen := make(map[string]struct{}, len(books))
+	for _, listed := range books {
+		if _, dup := seen[listed.ID]; dup {
+			continue
+		}
+		seen[listed.ID] = struct{}{}
+		fresh, release, err := lockBook(listed.ID)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("lock book %s: %v", listed.ID, err))
+			booksFailed++
+			continue
+		}
+		if fresh == nil {
+			continue
+		}
+		func() {
+			defer release()
+			moveBook(fresh.Core())
+		}()
 	}
 	return errs, problems, booksFailed
 }

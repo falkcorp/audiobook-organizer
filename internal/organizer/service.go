@@ -20,6 +20,7 @@ import (
 	ulid "github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -28,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
-	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
@@ -307,12 +307,15 @@ type Request struct {
 	// slice means "these zero books" and organizes nothing: an explicit scope
 	// that resolved to nothing must not fall back to the whole library.
 	BookIDs []string
-	// LockBooksAgainstScan makes each book's organize take its per-book scan
-	// lock (internal/scanlock, L0) for the whole OrganizeOneBook +
-	// CommitLanding span, so a library scan cannot read and merge a book while
-	// its files are being moved and its version row written. Set by the
-	// library.organize op. The post-scan auto-organize hook leaves it false:
-	// it runs inside the scan, which must never wait on its own lock table.
+	// LockBooksAgainstScan makes every book write of the run happen under the
+	// book's lock (internal/booklock: its core ref, then its per-book scan
+	// lock, L0): each book's whole OrganizeOneBook + CommitLanding span, each
+	// FetchMetadataFirst fetch, and each already-correct stamp. So a library
+	// scan cannot read and merge a book while its files are being moved and
+	// its version row written, and a per-item job (PerItem(books)) never
+	// writes it at the same time. Set by the library.organize op. The
+	// post-scan auto-organize hook leaves it false: it runs inside the scan,
+	// which must never wait on its own lock table.
 	LockBooksAgainstScan bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
@@ -458,7 +461,27 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 			if book.CoverURL != nil {
 				continue // already enriched
 			}
-			_, fetchErr := orgSvc.FetchMetadataForBook(fetchCtx, book.ID)
+			var fetchErr error
+			if req.LockBooksAgainstScan {
+				// The fetch writes the book and, for a protected original,
+				// its library copy: the same set an organize of it locks.
+				release, lerr := orgSvc.lockBatchBook(book, func(ids []string) (func(), error) {
+					return booklock.Hold(ctx, ids...)
+				})
+				if lerr != nil {
+					if ctx.Err() != nil {
+						break
+					}
+					log.Warn("Organize: %s not locked for its metadata fetch, not fetched: %v", book.ID, lerr)
+					continue
+				}
+				func() {
+					defer release()
+					_, fetchErr = orgSvc.FetchMetadataForBook(fetchCtx, book.ID)
+				}()
+			} else {
+				_, fetchErr = orgSvc.FetchMetadataForBook(fetchCtx, book.ID)
+			}
 			switch {
 			case fetchErr == nil:
 				enriched++
@@ -1419,7 +1442,9 @@ const stampAlreadyCorrectWorkers = 8
 // library-scale loop doing a DB read+write per item is exactly the shape
 // CLAUDE.md's concurrency mandate names. It runs on a bounded pool for that
 // reason — the books are disjoint (one row each, keyed by distinct book id), so
-// parallel workers can never touch the same row.
+// parallel workers can never touch the same row. With lockBooks each stamp is
+// written under that book's lock (internal/booklock), taken and released
+// around the one write.
 //
 // NOT GATED ON operationID, and that is the fix, not an oversight. Being at the
 // correct organized path is a fact about the BOOK; having an operation to
@@ -1440,7 +1465,7 @@ const stampAlreadyCorrectWorkers = 8
 // Cancellation is honoured but a stamp is never rolled back: each write is
 // independently true, so a cancelled run leaves fewer books stamped rather than
 // an inconsistent set.
-func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect []database.Book, operationID string, log logger.Logger) int {
+func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect []database.Book, operationID string, log logger.Logger, lockBooks bool) int {
 	if len(alreadyCorrect) == 0 {
 		return 0
 	}
@@ -1453,7 +1478,19 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 		wg.Go(func() {
 			for i := range jobs {
 				b := &alreadyCorrect[i]
-				if updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow); updateErr != nil {
+				release := func() {}
+				if lockBooks {
+					// The stamp writes this book's row only.
+					r, lerr := booklock.Hold(ctx, b.ID)
+					if lerr != nil {
+						log.Debug("Organize: already-correct book %s not locked, not stamped: %s", b.ID, lerr.Error())
+						continue
+					}
+					release = r
+				}
+				updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow)
+				release()
+				if updateErr != nil {
 					log.Debug("Organize: failed to stamp already-correct book %s: %s", b.ID, updateErr.Error())
 					continue
 				}
@@ -1642,16 +1679,19 @@ const OutcomeScanBusy = "scan_busy"
 // sameIntPtr reports whether a and b are both nil or point at equal values.
 func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// organizeBooksHeld organizes the given books. With lockBooks it takes per-book scan locks (below).
+// organizeBooksHeld organizes the given books. With lockBooks it takes each book's lock (below).
 //
-// With lockBooks each book is organized under its scan lock, in two passes
-// like batch-apply-candidates: pass 1 only TRIES each lock, so a book the scan
-// is reading is set aside instead of parking a worker and every other book
-// organizes at full speed; pass 2 waits for the set-aside books under ONE
-// shared organizeBookLockWait deadline, and a book still held then is counted
-// Skipped under OutcomeScanBusy. The lock is L0, the outermost in the process
-// (internal/scanlock): it is taken before OrganizeOneBook and CommitLanding
-// take the version-group key (L1), and released after both.
+// With lockBooks each book is organized under its lock (internal/booklock:
+// the core ref of the book and its library copy, then their scan locks), in
+// two passes like batch-apply-candidates: pass 1 only TRIES each lock, so a
+// book the scan or another job is holding is set aside instead of parking a
+// worker and every other book organizes at full speed; pass 2 waits for the
+// set-aside books under ONE shared organizeBookLockWait deadline, and a book
+// still held then is counted Skipped under OutcomeScanBusy. The scan lock is
+// L0, the outermost in the process (internal/scanlock): it is taken before
+// OrganizeOneBook and CommitLanding take the version-group key (L1), and
+// released after both. The already-correct stamp locks each book the same
+// way (stampAlreadyCorrect).
 //
 // scope, when non-nil, is the run's folder scope. booksToOrganize was scoped
 // when it was listed, but each book is organized as it is NOW (re-read under
@@ -1702,8 +1742,8 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 	}
 
 	// organizeOne is one book's organize: file operations, rows, iTunes
-	// write-back and progress. The caller holds the book's scan lock when
-	// lockBooks is set.
+	// write-back and progress. The caller holds the book's lock
+	// (internal/booklock) when lockBooks is set.
 	organizeOne := func(workerOrg *Organizer, i int) {
 		book := booksToOrganize[i]
 		if lockBooks {
@@ -2022,13 +2062,20 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 						organizeOne(workerOrg, i)
 						continue
 					}
-					var hold *scanlock.Hold
+					// The book's lock (internal/booklock): its core ref, so
+					// another run's item or scan batch holding it excludes
+					// this organize, then its scan lock.
+					var release func()
 					if waitCtx == nil {
-						h, lerr := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (*scanlock.Hold, error) {
-							if h, ok := scanlock.Books.TryLockSet(ids); ok {
-								return h, nil
+						r, lerr := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (func(), error) {
+							rel, ok, err := booklock.TryHold(ctx, ids...)
+							switch {
+							case err != nil:
+								return nil, err
+							case !ok:
+								return nil, errBatchBookBusy
 							}
-							return nil, errBatchBookBusy
+							return rel, nil
 						})
 						if lerr != nil {
 							deferredMu.Lock()
@@ -2036,10 +2083,10 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 							deferredMu.Unlock()
 							continue
 						}
-						hold = h
+						release = r
 					} else {
-						h, err := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (*scanlock.Hold, error) {
-							return scanlock.Books.LockSet(waitCtx, ids)
+						r, err := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (func(), error) {
+							return booklock.Hold(waitCtx, ids...)
 						})
 						if err != nil {
 							log.Info("Organize: %s skipped: a library scan is still reading it; the next organize picks it up", booksToOrganize[i].Title)
@@ -2050,10 +2097,10 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 							progressCounter.Add(1)
 							continue
 						}
-						hold = h
+						release = r
 					}
 					func() {
-						defer hold.Release()
+						defer release()
 						organizeOne(workerOrg, i)
 					}()
 				}
@@ -2100,7 +2147,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 		}
 	}
 
-	stats.AlreadyCorrect += orgSvc.stampAlreadyCorrect(ctx, alreadyCorrect, operationID, log)
+	stats.AlreadyCorrect += orgSvc.stampAlreadyCorrect(ctx, alreadyCorrect, operationID, log, lockBooks)
 
 	// One tally line per batch instead of one error line per pair.
 	if tally := formatCollisionTally(stats.Collisions); tally != "" {

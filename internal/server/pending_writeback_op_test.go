@@ -35,6 +35,19 @@ func (p *pendingProbe) WritePending(_ context.Context, id string, check func() e
 	}
 	return nil
 }
+
+// lock is the probe's itemBookLocker: the listed row, no lock taken.
+func (p *pendingProbe) lock(_ context.Context, id string) (*database.Book, func(), error) {
+	for i := range p.books {
+		if p.books[i].ID == id {
+			b := p.books[i]
+			return &database.Book{ID: b.ID, MetadataUpdatedAt: b.MetadataUpdatedAt, LastWrittenAt: b.LastWrittenAt,
+				MarkedForDeletion: b.MarkedForDeletion, MergedIntoBookID: b.MergedIntoBookID}, func() {}, nil
+		}
+	}
+	return nil, nil, nil
+}
+
 func TestPendingWriteBackResume(t *testing.T) {
 	now := time.Now()
 	before := now.Add(-time.Hour)
@@ -72,7 +85,7 @@ func TestPendingWriteBackResume(t *testing.T) {
 			}
 			return nil
 		}}
-	run := func() error { return pendingCore(context.Background(), ck, env, stand, p, 2) }
+	run := func() error { return pendingCore(context.Background(), ck, env, stand, p, p.lock, 2) }
 	require.NoError(t, run())
 	require.Empty(t, p.writes)
 	require.False(t, ck.Selected)

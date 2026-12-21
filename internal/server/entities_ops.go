@@ -199,7 +199,7 @@ func (h headEntities) AuthorMergeDone() {
 func (s *Server) authorMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(authorMergeOpID)
 	c := t7Common(s.authorMergeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -237,6 +237,8 @@ type authorMergeStore interface {
 	// GetAuthorByName: whether the merged author holds its own name entry, read
 	// for the delete row journaled before the merge-delete.
 	GetAuthorByName(name string) (*database.Author, error)
+	// GetBookByID re-reads each book under its book lock before it is moved.
+	GetBookByID(id string) (*database.Book, error)
 	// The merge-delete itself (database.AuthorMergeDeleter) is a capability, not
 	// part of this interface: mergeAuthorsInto resolves it from the store and
 	// refuses the whole merge when the store does not offer it.
@@ -330,6 +332,7 @@ func mergeAuthorsInto(
 ) (out authorMergeOutcome, cancelled bool) {
 	keepID := spec.KeepID
 	out.MergedIDs = make(map[int]bool, len(spec.MergeIDs))
+	lockBook := holdBookFresh(ctx, store.GetBookByID)
 
 	// The merge-delete is a store capability (database.AuthorMergeDeleter). A
 	// store without it cannot remove a merged author without deleting its
@@ -411,30 +414,30 @@ func mergeAuthorsInto(
 		// the author is not deleted, and in a preview the reason it is not counted merged.
 		lockedBooks, unreadable := 0, 0
 		moveFailures := 0
-		for _, book := range books {
+		moveBook := func(book database.BookCore) {
 			if checkLocks {
 				locks, lerr := database.LoadFieldLocks(store, book.ID)
 				if lerr != nil {
 					unreadable++
 					out.Errors = append(out.Errors, fmt.Sprintf("book %s: not moved off author %d, %v", book.ID, mergeID, lerr))
-					continue
+					return
 				}
 				if locks.Locked(database.FieldKeyAuthorName) {
 					lockedBooks++
 					out.Errors = append(out.Errors,
 						fmt.Sprintf("book %s: author name is user-locked as %q; not moved to %q (author %d kept)",
 							book.ID, mergeAuthorName, keepAuthor.Name, mergeID))
-					continue
+					return
 				}
 			}
 			if spec.DryRun {
-				continue
+				return
 			}
 			bookAuthors, err := store.GetBookAuthors(book.ID)
 			if err != nil {
 				moveFailures++
 				out.Errors = append(out.Errors, fmt.Sprintf("book %s: credits unreadable, not moved off author %d: %v", book.ID, mergeID, err))
-				continue
+				return
 			}
 			hasKeep := false
 			for _, ba := range bookAuthors {
@@ -468,7 +471,7 @@ func mergeAuthorsInto(
 				moveFailures++
 				logger.WarnCtx(ctx, "author merge: book not moved", "book", book.ID, "from_author", mergeID, "err", merr)
 				out.Errors = append(out.Errors, fmt.Sprintf("book %s: not moved off author %d: %v", book.ID, mergeID, merr))
-				continue
+				return
 			}
 			if moved.PrimaryErr != nil {
 				// The credits moved but the primary write failed: the book still
@@ -479,6 +482,33 @@ func mergeAuthorsInto(
 			for _, p := range moved.Problems {
 				out.Errors = append(out.Errors, fmt.Sprintf("book %s: %s", book.ID, p))
 			}
+		}
+		for _, book := range books {
+			// One book at a time under its book lock (internal/booklock),
+			// taken before the field-lock check and the credit read so both
+			// are read as the move writes them: the author-merge kinds
+			// declare PerItem(books) on that promise. A preview writes
+			// nothing and locks nothing.
+			if !spec.DryRun {
+				fresh, release, lerr := lockBook(book.ID)
+				if lerr != nil {
+					moveFailures++
+					out.Errors = append(out.Errors, fmt.Sprintf("book %s: not locked, not moved off author %d: %v", book.ID, mergeID, lerr))
+					continue
+				}
+				if fresh == nil {
+					// Removed since it was listed: nothing credits mergeID
+					// through it any more, and VerifyAuthorUnlinked below
+					// re-checks that before the delete.
+					continue
+				}
+				func() {
+					defer release()
+					moveBook(fresh.Core())
+				}()
+				continue
+			}
+			moveBook(book)
 		}
 
 		// The loop above skips a book on any read or write failure, so
@@ -631,6 +661,7 @@ func (s *Server) resolveProductionAuthorDef() opsregistry.OperationDef {
 			h := headEntities{s: s}
 			return resolveProductionAuthorCore(ctx, p, resolveProductionAuthorEnv{
 				t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h, AI: s.aiParserOrDisabled(),
+				LockBook: holdBookSet(ctx, h.GetBookByID, s.applyBookLockSet),
 			})
 		},
 	}
@@ -667,6 +698,9 @@ type resolveProductionAuthorEnv struct {
 	Writer resolveProductionAuthorWriter
 	// AI is books' AI layer (Server.aiParserOrDisabled: never nil).
 	AI aiParser
+	// LockBook locks each book, with the version-group members its apply may
+	// write (holdBookSet over applyBookLockSet), for the whole of its resolve.
+	LockBook bookLocker
 }
 
 // resolveProductionAuthorCore is the body of entities.resolve-production-author,
@@ -692,11 +726,9 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 	// before the join pass: they are resolved books, not skipped ones;
 	// only the join was left alone.
 	joinLeftAlone := 0
-	for i, book := range books {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		env.progress(i, len(books), fmt.Sprintf("Processing %d/%d: %s", i+1, len(books), book.Title))
+	// unit is one book's resolve, run under its book lock (env.LockBook)
+	// with the book as re-read under it.
+	unit := func(book database.BookCore) {
 
 		// Try metadata fetch by title only. The op loops over every book
 		// credited to the production company and nobody picks one:
@@ -706,7 +738,7 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 			// Skipped outright: the AI cover analysis below would
 			// otherwise assign an author to the retired book too.
 			retiredSkipped++
-			continue
+			return
 		}
 		if fetchErr == nil && resp != nil && resp.Book != nil && resp.Book.AuthorID != nil {
 			// Check if the found author is different from the production company
@@ -724,14 +756,14 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 							// closure read the row under its lock and
 							// refused, so nothing was written.
 							retiredSkipped++
-							continue
+							return
 						}
 						env.Log(slog.LevelWarn, fmt.Sprintf("Skipped publisher reclassify for %q (hydrate failed, record left intact): %v", book.Title, err))
 						hydrateSkipped++
 					}
 				}
 				resolved++
-				continue
+				return
 			}
 		}
 
@@ -748,11 +780,11 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 			if curErr != nil || current == nil {
 				failed++
 				env.Log(slog.LevelWarn, fmt.Sprintf("Skipped cover analysis for %q (could not re-read the book: %v)", book.Title, curErr))
-				continue
+				return
 			}
 			if current.IsRetired() {
 				retiredSkipped++
-				continue
+				return
 			}
 			imgData, mime, imgErr := metadata.ExtractCoverArtBytes(book.FilePath)
 			if imgErr == nil && len(imgData) > 0 {
@@ -797,7 +829,7 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 								// counted on its own line.
 								resolved++
 								joinLeftAlone++
-								continue
+								return
 							}
 							if errors.Is(err, errResolveBookRetired) {
 								// Retired between the re-read above and
@@ -805,15 +837,15 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 								// under the lock, so nothing is written
 								// after it retired. A skip, not a failure.
 								retiredSkipped++
-								continue
+								return
 							}
 							env.Log(slog.LevelWarn, fmt.Sprintf("Skipped author resolve for %q (hydrate failed, record left intact): %v", book.Title, err))
 							hydrateSkipped++
 							failed++
-							continue
+							return
 						}
 						resolved++
-						continue
+						return
 					}
 				}
 			}
@@ -821,6 +853,33 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 
 		failed++
 		env.Log(slog.LevelDebug, fmt.Sprintf("Could not resolve author for %q", book.Title))
+	}
+	for i, book := range books {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		env.progress(i, len(books), fmt.Sprintf("Processing %d/%d: %s", i+1, len(books), book.Title))
+		// Locked before the lookup and held to the last write: the fetch
+		// applies what it finds (a version-group copy included), and the
+		// author and publisher writes follow it (the kind declares
+		// PerItem(books) on this).
+		fresh, release, lerr := env.LockBook(book.ID)
+		switch {
+		case lerr != nil:
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failed++
+			env.Log(slog.LevelWarn, fmt.Sprintf("Skipped %q: could not lock the book: %v", book.Title, lerr))
+			continue
+		case fresh == nil:
+			retiredSkipped++
+			continue
+		}
+		func() {
+			defer release()
+			unit(fresh.Core())
+		}()
 	}
 
 	env.Writer.AuthorsResolved()
@@ -878,7 +937,7 @@ func (h headEntities) GetBookByID(id string) (*database.Book, error) {
 func (s *Server) resolveProductionAuthorNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(resolveProductionAuthorOpID)
 	c := t7Common(s.resolveProductionAuthorDef(), sched)
-	c.Effects = t7ApplyPathWrites()
+	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -898,6 +957,7 @@ func (s *Server) resolveProductionAuthorNative(deps t7Deps, sched func(tasks.Kin
 			}
 			return struct{}{}, resolveProductionAuthorCore(rc.Context(), p, resolveProductionAuthorEnv{
 				t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w, AI: s.aiParserOrDisabled(),
+				LockBook: holdBookSet(rc.Context(), deps.Store.GetBookByID, s.applyBookLockSet),
 			})
 		},
 	})

@@ -205,7 +205,10 @@ var metadataUpgradeWrites = []ops.Resource{
 func (r *ExtraOpsRegistrar) metadataUpgradeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(metadataUpgradeOpID)
 	c := t7Common(r.metadataUpgradeDef(), sched)
-	c.Effects = t7Writes(metadataUpgradeWrites...)
+	// PerItem(books): each apply runs under its book's lock (the book and its
+	// version group; metabatch.MetadataUpgradeService.tryUpgradeBook), so
+	// the sweep waits only for the book it is about to write.
+	c.Effects = t7Writes(metadataUpgradeWrites...).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, metabatch.UpgradeResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (metabatch.UpgradeResult, error) {

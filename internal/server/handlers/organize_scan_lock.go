@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -121,7 +122,8 @@ func (h *OrganizeHandler) organizeLockSet(id string) (ids []string, subject *org
 }
 
 // lockOrganizeSet takes organizeLockSet(id) with lock (a bounded or unbounded
-// LockSet) and re-resolves UNDER the lock. When the copy changed while it
+// scan-lock LockSet for a request, booklock.Hold for the queued op) and
+// re-resolves UNDER the lock. When the copy changed while it
 // waited (created, repointed, removed) it releases and retries, at most
 // organizeLockTries times; if the set still has not settled it releases
 // everything and returns errOrganizeSetUnsettled -- it never hands back a
@@ -131,25 +133,25 @@ func (h *OrganizeHandler) organizeLockSet(id string) (ids []string, subject *org
 // book (and answers its retired refusal) and never swaps in a row resolved
 // later, so it writes exactly the copy it holds. It is nil only when the book
 // does not exist (or there is no store).
-func (h *OrganizeHandler) lockOrganizeSet(id string, lock func([]string) (*scanlock.Hold, error)) (*scanlock.Hold, *organizeSubject, error) {
+func (h *OrganizeHandler) lockOrganizeSet(id string, lock func([]string) (release func(), err error)) (func(), *organizeSubject, error) {
 	for range organizeLockTries {
 		want, _, err := h.organizeLockSet(id)
 		if err != nil {
 			return nil, nil, err
 		}
-		hold, err := lock(want)
+		release, err := lock(want)
 		if err != nil {
 			return nil, nil, err
 		}
 		again, subject, err := h.organizeLockSet(id)
 		if err != nil {
-			hold.Release()
+			release()
 			return nil, nil, err
 		}
 		if slices.Equal(again, want) {
-			return hold, subject, nil
+			return release, subject, nil
 		}
-		hold.Release()
+		release()
 	}
 	return nil, nil, errOrganizeSetUnsettled
 }
@@ -161,13 +163,13 @@ func (h *OrganizeHandler) lockOrganizeSet(id string, lock func([]string) (*scanl
 // read answers 500. ok=false with nothing written means the client went away.
 //
 // subject is lockOrganizeSet's: the row to organize, resolved under the lock.
-func (h *OrganizeHandler) lockBookForOrganize(c *gin.Context, id string) (_ *scanlock.Hold, subject *organizeSubject, ok bool) {
+func (h *OrganizeHandler) lockBookForOrganize(c *gin.Context, id string) (release func(), subject *organizeSubject, ok bool) {
 	reqCtx := c.Request.Context()
 	wctx, cancel := context.WithTimeout(reqCtx, organizeBookLockWait)
-	hold, subject, err := h.lockOrganizeSet(id, func(ids []string) (*scanlock.Hold, error) { return scanlock.Books.LockSet(wctx, ids) })
+	release, subject, err := h.lockOrganizeSet(id, scanLockSet(wctx))
 	cancel()
 	if err == nil {
-		return hold, subject, true
+		return release, subject, true
 	}
 	if errors.Is(err, errOrganizeBookUnreadable) {
 		httputil.InternalError(c, "failed to fetch book", err)
@@ -177,10 +179,10 @@ func (h *OrganizeHandler) lockBookForOrganize(c *gin.Context, id string) (_ *sca
 		return nil, nil, false
 	}
 	if h.queuer == nil {
-		hold, subject, err = h.lockOrganizeSet(id, func(ids []string) (*scanlock.Hold, error) { return scanlock.Books.LockSet(reqCtx, ids) })
+		release, subject, err = h.lockOrganizeSet(id, scanLockSet(reqCtx))
 		switch {
 		case err == nil:
-			return hold, subject, true
+			return release, subject, true
 		case errors.Is(err, errOrganizeBookUnreadable):
 			httputil.InternalError(c, "failed to fetch book", err)
 		case errors.Is(err, errOrganizeSetUnsettled):
@@ -190,6 +192,19 @@ func (h *OrganizeHandler) lockBookForOrganize(c *gin.Context, id string) (_ *sca
 	}
 	h.queueOrganize(c, id)
 	return nil, nil, false
+}
+
+// scanLockSet is a request's lock step: the books' scan locks alone,
+// waiting until ctx ends. A request runs outside any task run, where
+// booklock.Hold would take exactly this.
+func scanLockSet(ctx context.Context) func([]string) (func(), error) {
+	return func(ids []string) (func(), error) {
+		hold, err := scanlock.Books.LockSet(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		return hold.Release, nil
+	}
 }
 
 // queueOrganize queues book id's organize until the scan moves on and answers
@@ -233,12 +248,16 @@ func (h *OrganizeHandler) RunQueuedOrganize(ctx context.Context, id string, beat
 	unsettled := 0
 	for {
 		wctx, cancel := context.WithTimeout(ctx, queuedOrganizeBeat)
-		hold, subject, err := h.lockOrganizeSet(id, func(ids []string) (*scanlock.Hold, error) { return scanlock.Books.LockSet(wctx, ids) })
+		// The book's lock (internal/booklock): inside the native
+		// library.organize-when-scanned run its core ref too, so a per-item
+		// job holding the book excludes this organize and the kind can
+		// declare PerItem(books).
+		release, subject, err := h.lockOrganizeSet(id, func(ids []string) (func(), error) { return booklock.Hold(wctx, ids...) })
 		cancel()
 		if err == nil {
 			r := &recordingOrganizeResponder{}
 			coreUnsettled := func() bool {
-				defer hold.Release()
+				defer release()
 				return h.organizeBookCore(ctx, r, id, subject)
 			}()
 			if !coreUnsettled {

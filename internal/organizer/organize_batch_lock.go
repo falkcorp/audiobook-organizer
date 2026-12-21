@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 )
 
 // batchLockTries bounds re-resolution when the library copy changes while a
@@ -34,33 +33,34 @@ func (orgSvc *Service) batchLockSet(book *database.Book) []string {
 	return ids
 }
 
-// lockBatchBook takes batchLockSet(book) with lock and re-resolves it from the
-// stored row UNDER the lock: when the copy changed meanwhile it releases and
-// retries, at most batchLockTries times, then releases everything and
-// returns errBatchBookBusy. It never returns a hold that misses the copy the
-// stored row resolves to. A book that cannot be re-read keeps the set it
-// holds; organizeOne re-reads it and reports the error.
-func (orgSvc *Service) lockBatchBook(book *database.Book, lock func([]string) (*scanlock.Hold, error)) (*scanlock.Hold, error) {
+// lockBatchBook takes batchLockSet(book) with lock (booklock.Hold or
+// booklock.TryHold: each book's core ref, then its scan lock) and re-resolves
+// it from the stored row UNDER the lock: when the copy changed meanwhile it
+// releases and retries, at most batchLockTries times, then releases
+// everything and returns errBatchBookBusy. It never returns a hold that
+// misses the copy the stored row resolves to. A book that cannot be re-read
+// keeps the set it holds; organizeOne re-reads it and reports the error.
+func (orgSvc *Service) lockBatchBook(book *database.Book, lock func([]string) (release func(), err error)) (func(), error) {
 	for range batchLockTries {
 		want := orgSvc.batchLockSet(book)
-		hold, err := lock(want)
+		release, err := lock(want)
 		if err != nil {
 			return nil, err
 		}
 		if orgSvc.ResolveLibraryCopy == nil || orgSvc.db == nil {
-			return hold, nil
+			return release, nil
 		}
 		fresh, ferr := orgSvc.db.GetBookByID(book.ID)
 		if ferr != nil || fresh == nil {
-			return hold, nil
+			return release, nil
 		}
 		if slices.Equal(orgSvc.batchLockSet(fresh), want) {
-			return hold, nil
+			return release, nil
 		}
 		// The next try locks the set the STORED row resolves to, not the
 		// stale input's again.
 		book = fresh
-		hold.Release()
+		release()
 	}
 	return nil, errBatchBookBusy
 }

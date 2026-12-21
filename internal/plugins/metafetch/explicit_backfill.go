@@ -374,6 +374,19 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		r.counted(change)
 		return nil
 	}
+	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, b.ID)
+	switch {
+	case err != nil:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.bookError(b.ID, "lock book", err)
+		return nil
+	case gone:
+		r.meanwhile.Add(1)
+		return nil
+	}
+	defer release()
 	_, err = r.writer.Modify(b.ID, func(fresh *database.Book) error {
 		if fresh.IsRetired() || fresh.ASIN == nil || !strings.EqualFold(strings.TrimSpace(*fresh.ASIN), asin) ||
 			fresh.ExplicitSetBy == database.ExplicitSetByOwner {

@@ -213,7 +213,7 @@ func TestStampAlreadyCorrect_StampsWithNoOperationID(t *testing.T) {
 
 	svc := NewService(mockStore)
 	// The empty operation id is the whole point.
-	got := svc.stampAlreadyCorrect(context.Background(), books, "", logger.New("test"))
+	got := svc.stampAlreadyCorrect(context.Background(), books, "", logger.New("test"), false)
 
 	if got != n {
 		t.Fatalf("stampAlreadyCorrect reported %d stamped, want %d", got, n)
@@ -251,7 +251,7 @@ func TestStampAlreadyCorrect_CountsOnlyStampsThatLanded(t *testing.T) {
 
 	svc := NewService(mockStore)
 	got := svc.stampAlreadyCorrect(context.Background(),
-		[]database.Book{*ok1, *bad}, "op-1", logger.New("test"))
+		[]database.Book{*ok1, *bad}, "op-1", logger.New("test"), false)
 
 	if got != 1 {
 		t.Fatalf("stampAlreadyCorrect = %d, want 1 — a failed write must not be counted as "+
@@ -264,7 +264,7 @@ func TestStampAlreadyCorrect_CountsOnlyStampsThatLanded(t *testing.T) {
 // mock has no expectations, so any store call fails the test.
 func TestStampAlreadyCorrect_EmptyInputTouchesNothing(t *testing.T) {
 	svc := NewService(newMockStore(t))
-	if got := svc.stampAlreadyCorrect(context.Background(), nil, "op-1", logger.New("test")); got != 0 {
+	if got := svc.stampAlreadyCorrect(context.Background(), nil, "op-1", logger.New("test"), false); got != 0 {
 		t.Fatalf("stampAlreadyCorrect on an empty slice = %d, want 0", got)
 	}
 }

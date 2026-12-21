@@ -569,7 +569,6 @@ type t7StoreLibraryBatch interface {
 	batchApplyRefusalsResetStore
 	seriesRenameReads
 	candidateFetchReads
-	batchSaveReads
 	bulkApplyPreviewStore
 	identAdvanceStore
 	bulkFetchOpStore

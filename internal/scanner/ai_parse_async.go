@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -258,7 +260,7 @@ func RunAIParseForBooks(ctx context.Context, cands []AIParseCandidate, scanLog l
 	}
 
 	save := func(ctx context.Context, b *Book) (string, error) {
-		return saveAIFieldsToPrimary(ctx, idByBook[b], b)
+		return saveAIFieldsLocked(ctx, idByBook[b], b)
 	}
 	return runAIBatchPhase(ctx, parser, books, candidates, scanLog, save), nil
 }
@@ -294,7 +296,78 @@ func RunAIParseForBooks(ctx context.Context, cands []AIParseCandidate, scanLog l
 //
 // So this resolves the row fresh, follows the version group to its primary, and
 // UpdateBooks only the fields that are still empty there.
-func saveAIFieldsToPrimary(_ context.Context, id string, book *Book) (string, error) {
+func saveAIFieldsToPrimary(ctx context.Context, id string, book *Book) (string, error) {
+	return saveAIFieldsHeld(ctx, id, book, nil)
+}
+
+// aiParseMaxLockGrowths bounds how often saveAIFieldsLocked re-takes a lock
+// set that turned out to miss the row the save resolved.
+const aiParseMaxLockGrowths = 4
+
+// aiParseLockMaxGroup caps the version group locked with a book, as the scan
+// caps its own (scanLockMaxGroup): a larger group locks the book alone.
+const aiParseLockMaxGroup = 32
+
+// errAINeedsBook is saveAIFieldsHeld's answer when the row it resolved (the
+// path fallback, or the group's primary) is not among the books held: the
+// caller re-takes the lock with it and saves again.
+type errAINeedsBook struct{ id string }
+
+func (e *errAINeedsBook) Error() string {
+	return fmt.Sprintf("AI parse: the save resolved book %s, which is not locked", e.id)
+}
+
+// aiParseLockSet is the books a queued AI parse of id may write: the book and
+// its version group (the save writes the group's primary). A read error or an
+// oversized group locks the book alone.
+func aiParseLockSet(store scanBookLookup, id string) []string {
+	if id == "" || store == nil {
+		return booklock.Set(id)
+	}
+	ids := []string{id}
+	b, err := store.GetBookByID(id)
+	if err != nil || b == nil || b.VersionGroupID == nil || *b.VersionGroupID == "" {
+		return ids
+	}
+	members, err := store.GetBooksByVersionGroup(*b.VersionGroupID)
+	if err != nil || len(members) > aiParseLockMaxGroup {
+		return ids
+	}
+	for _, m := range members {
+		ids = append(ids, m.ID)
+	}
+	return booklock.Set(ids...)
+}
+
+// saveAIFieldsLocked is the queued AI parse's save (books.library.ai-parse):
+// saveAIFieldsToPrimary under the lock (internal/booklock) of every book it
+// may write, taken before the row is read. A save that resolves a row outside
+// the set (found by path, or a primary that joined the group meanwhile)
+// releases, re-takes the set with that row and saves again; never two holds
+// at once. The kind declares PerItem(books) on this.
+func saveAIFieldsLocked(ctx context.Context, id string, book *Book) (string, error) {
+	want := aiParseLockSet(getStore(), id)
+	for range aiParseMaxLockGrowths {
+		release, err := booklock.Hold(ctx, want...)
+		if err != nil {
+			return "", fmt.Errorf("lock book %s: %w", id, err)
+		}
+		held := func(bid string) bool { return slices.Contains(want, bid) }
+		stamp, err := saveAIFieldsHeld(ctx, id, book, held)
+		release()
+		var need *errAINeedsBook
+		if !errors.As(err, &need) {
+			return stamp, err
+		}
+		want = booklock.Set(append(want, aiParseLockSet(getStore(), need.id)...)...)
+	}
+	return "", fmt.Errorf("AI parse: book %s: the books it writes kept changing while they were being locked", id)
+}
+
+// saveAIFieldsHeld is saveAIFieldsToPrimary with held, when non-nil, saying
+// which books the caller has locked: a resolved row outside them is refused
+// with errAINeedsBook before anything is written.
+func saveAIFieldsHeld(_ context.Context, id string, book *Book, held func(string) bool) (string, error) {
 	store := getStore()
 	if store == nil {
 		return "", errors.New("no store configured")
@@ -347,6 +420,9 @@ func saveAIFieldsToPrimary(_ context.Context, id string, book *Book) (string, er
 	}
 	if target != nil {
 		row = target
+	}
+	if held != nil && !held(row.ID) {
+		return "", &errAINeedsBook{id: row.ID}
 	}
 
 	// A user lock beats "still empty". A blank the user locked is a deliberate

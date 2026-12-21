@@ -194,7 +194,10 @@ func (s *Server) libraryAIParseDef() opsregistry.OperationDef {
 func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryAIParseOpID)
 	c := t7Common(s.libraryAIParseDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks)
+	// PerItem(books): each candidate's save runs under the lock of the books
+	// it may write, the book and its version group
+	// (scanner.saveAIFieldsLocked).
+	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

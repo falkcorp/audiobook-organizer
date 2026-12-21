@@ -160,7 +160,7 @@ type aiMergeApplyWriter interface {
 	UpdateAuthorName(id int, name string) error
 	CreateAuthorAlias(authorID int, alias, aliasType string) (*database.AuthorAlias, error)
 	// ReassignBooksFromAuthor is reassignBooksFromAuthor.
-	ReassignBooksFromAuthor(opID string, mergeID, keepID int) (errs, problems []string, booksFailed int)
+	ReassignBooksFromAuthor(ctx context.Context, opID string, mergeID, keepID int) (errs, problems []string, booksFailed int)
 	// MergeDeleteAuthor is aiMergeDelete.
 	MergeDeleteAuthor(opID string, mergeID, keepID int, suffix string) []string
 	// InvalidateDedupCache drops the server's duplicate caches.
@@ -176,7 +176,7 @@ type aiMergeApplyEnv struct {
 
 // aiMergeApplyCore is the body of ai.author-merge-apply, shared by HEAD's shell
 // and the native kind.
-func aiMergeApplyCore(p handlers.AIMergeApplyOpParams, env aiMergeApplyEnv) error {
+func aiMergeApplyCore(ctx context.Context, p handlers.AIMergeApplyOpParams, env aiMergeApplyEnv) error {
 	store, writer := env.Store, env.Writer
 	suggestions := p.Suggestions
 	total := len(suggestions)
@@ -242,7 +242,7 @@ func aiMergeApplyCore(p handlers.AIMergeApplyOpParams, env aiMergeApplyEnv) erro
 				if mergeID == sug.KeepID {
 					continue
 				}
-				reassignErrs, problems, booksFailed := writer.ReassignBooksFromAuthor(opID, mergeID, sug.KeepID)
+				reassignErrs, problems, booksFailed := writer.ReassignBooksFromAuthor(ctx, opID, mergeID, sug.KeepID)
 				applyErrors = append(applyErrors, reassignErrs...)
 				applyErrors = append(applyErrors, problems...)
 				// Only delete the merged-away author once EVERY book that
@@ -291,7 +291,7 @@ func aiMergeApplyCore(p handlers.AIMergeApplyOpParams, env aiMergeApplyEnv) erro
 					}
 					// Re-link books and delete the variant author only if every
 					// book was successfully re-pointed (see reassignBooksFromAuthor).
-					reassignErrs, problems, booksFailed := writer.ReassignBooksFromAuthor(opID, mergeID, sug.KeepID)
+					reassignErrs, problems, booksFailed := writer.ReassignBooksFromAuthor(ctx, opID, mergeID, sug.KeepID)
 					for _, e := range reassignErrs {
 						applyErrors = append(applyErrors, e+" (alias)")
 					}
@@ -343,8 +343,8 @@ func (h headAIMergeApply) CanMergeDeleteAuthors() bool {
 	return ok
 }
 
-func (h headAIMergeApply) ReassignBooksFromAuthor(opID string, mergeID, keepID int) (errs, problems []string, booksFailed int) {
-	return reassignBooksFromAuthor(h.ServerOpsStore, opID, mergeID, keepID)
+func (h headAIMergeApply) ReassignBooksFromAuthor(ctx context.Context, opID string, mergeID, keepID int) (errs, problems []string, booksFailed int) {
+	return reassignBooksFromAuthor(ctx, h.ServerOpsStore, opID, mergeID, keepID)
 }
 
 func (h headAIMergeApply) MergeDeleteAuthor(opID string, mergeID, keepID int, suffix string) []string {
@@ -381,7 +381,7 @@ func (s *Server) aiMergeApplyDef() opsregistry.OperationDef {
 				}
 			}
 			h := headAIMergeApply{ServerOpsStore: s.Ops(), s: s}
-			return aiMergeApplyCore(p, aiMergeApplyEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h})
+			return aiMergeApplyCore(ctx, p, aiMergeApplyEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h})
 		},
 	}
 }
@@ -397,7 +397,7 @@ func (s *Server) RegisterAIAuthorMergeApplyOp(reg *opsregistry.Registry) error {
 func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIAuthorMergeApplyDefID)
 	c := t7Common(s.aiMergeApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -412,7 +412,7 @@ func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, aiMergeApplyCore(p, aiMergeApplyEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			return struct{}{}, aiMergeApplyCore(rc.Context(), p, aiMergeApplyEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 		},
 	})
 }
