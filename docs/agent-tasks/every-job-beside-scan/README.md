@@ -18,11 +18,15 @@ subject ref locks, lock order).
   per-item runs, on the promise that every book it writes is locked first.
 - Only 3 kinds keep that promise today: `books.metadata.batch-apply-cached`,
   `books.dedup.candidate-merge`, `books.maintenance.credits-backfill`.
-- **147 kinds** still write `books/books` kind-wide (136 not converted, 10 that narrow by `Subjects`, and the scan batch itself). Each one blocks every
-  scan batch (and every other such job) for its whole run. They are listed in
-  `internal/books/book_lock_guard_test.go` (`kindWideBookWriters`). That
-  guard fails CI when a NEW kind writes books kind-wide without a row, and when
-  a converted kind's row is not deleted. The table only shrinks.
+- Per-book locking is the default for every kind that writes `books/books`: a
+  kind declares `Effects.PerItem(books)`, or declares `Effects.WholeKind(reason)`
+  where the kind is defined, saying why it holds the whole resource for its run
+  (a whole-index pass, a journal revert). A whole-kind writer blocks every scan
+  batch (and every other such job) for its whole run. The guard
+  `TestBookLockGuard_PerBookIsTheDefault` in `internal/books/book_lock_guard_test.go`
+  fails CI for a books writer with neither, for one with both, and for a
+  `WholeKind` reason on a kind that does not write books. The count of
+  `WholeKind` kinds is capped (`maxWholeKindBookWriters`) and may only go down.
 - Prod check 2026-12-21: these locks were NOT why the scan queue stalled (that
   was a queue-head jam, fixed in #5572). This work is about letting jobs run
   together at all.
@@ -51,12 +55,14 @@ refuse a write to a book nobody locked (`booklock.ErrNotHeld`).
 4. If the unit can discover more books mid-way (a merge finds a twin), release,
    Hold the larger set, and start the unit over.
 5. Declare `.PerItem(t7Res(ops.ResBooks)...)` (or the package's equivalent) on
-   the kind's Effects and delete its `kindWideBookWriters` row.
+   the kind's Effects, remove its `.WholeKind(...)` reason and its const, and
+   lower `maxWholeKindBookWriters` in `internal/books/book_lock_guard_test.go`.
 6. Test: a test that runs the kind while another goroutine holds one of its
    books with `booklock.Hold` and shows the kind waits for that book only
    (see `internal/server/batch_apply_scan_side_test.go` for the shape).
-7. Leave a kind kind-wide only with a written reason in its row (for example,
-   it rewrites every book in one pass with no per-book unit). Say why.
+7. Leave a kind kind-wide only with `Effects.WholeKind(reason)` at its
+   definition (for example, it rewrites every book in one pass with no
+   per-book unit). Say why in the reason.
 
 Do not touch the scan-stand-down holds while converting: they cover full-scan
 coordination, a separate concern. Remove one only if the task says so.

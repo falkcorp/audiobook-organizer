@@ -169,6 +169,12 @@ const purgeEmptyAuthorsHelp = "Deletes author rows attached to zero books — im
 	"since zero books plus files present is more likely a broken junction link than an " +
 	"empty author; pass require_zero_files=false to override. Idempotent."
 
+// reasonUnlinkedEntityPurge is why purge-empty-authors and purge-empty-narrators
+// hold books/books for the whole run: they delete only entities no book links
+// (re-checked per row, scan parked by stand-down lease), so there is no book to
+// hold.
+const reasonUnlinkedEntityPurge = "deletes only entities no book links (re-checked per row, scan parked by stand-down lease); no book to hold"
+
 // purgeEmptyAuthorsKind is rule R3's kind for the def above.
 const purgeEmptyAuthorsKind = tasks.Kind("books.maintenance.purge-empty-authors")
 
@@ -224,7 +230,7 @@ func (p *Plugin) purgeEmptyAuthorsNative(deps t6g1Deps, sched func(tasks.Kind) *
 	// ModifyBook (directly or inside DeleteAuthor, MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).WholeKind(reasonUnlinkedEntityPurge)
 	// FromZero after a restart: see the def (deleted authors leave the selection;
 	// each delete is journaled and re-checked).
 	c.Resume = tasks.ResumeFromZero

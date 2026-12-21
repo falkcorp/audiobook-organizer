@@ -42,6 +42,10 @@ type folderAutoScanOpParams struct {
 }
 
 // folderAutoScanOpID is HEAD's def ID for the folder auto-scan.
+// reasonSubjects: the kind narrows each run's dispatch write set with Subjects.
+// Converting it to PerItem(books) is still the goal.
+const reasonSubjects = "narrows by Subjects; not yet per-item"
+
 const folderAutoScanOpID = "library.folder-auto-scan"
 
 // folderAutoScanStore is the reads of the auto-scan: the walk of the folder's
@@ -267,7 +271,7 @@ func (s *Server) RegisterFolderAutoScanOp(reg *opsregistry.Registry) error {
 func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(folderAutoScanOpID)
 	c := t7Common(s.folderAutoScanDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResSettings, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResSettings, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan).WholeKind(reasonSubjects)
 	c.Subjects = libraryScanSubjects // a folder scan blocks only other scans (see libraryScanSubjects)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

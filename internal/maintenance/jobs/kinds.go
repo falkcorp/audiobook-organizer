@@ -409,7 +409,18 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 		"scan-composer-tags":
 		fx = fx.PerItem(tasks.Res("books", string(ops.ResBooks)))
 	}
+	if reason, ok := wholeKindReasons[jobID]; ok {
+		fx = fx.WholeKind(reason)
+	}
 	return fx, nil
+}
+
+// wholeKindReasons is the jobs that hold their books writes for the whole run
+// instead of declaring PerItem(books), with why.
+var wholeKindReasons = map[string]string{
+	// retention-and-hygiene deletes the dead book:series: and book:author: key
+	// prefixes once and prunes old operations; it writes no live book row.
+	"retention-and-hygiene": "deletes dead book-prefix keys once and old operations; writes no live book row",
 }
 
 // kindShell is the native shell around one job's Run.

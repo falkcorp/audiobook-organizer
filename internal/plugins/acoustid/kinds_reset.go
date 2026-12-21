@@ -12,6 +12,14 @@ import (
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
+// reasonWholeLibraryFingerprintWipe: acoustid.reset-all clears every file's
+// fingerprint in one batched store pass (ClearAllAcoustIDFingerprints, which
+// detects and leaves rows that kept changing) and drops the acoustid
+// candidates; there is no per-book unit to hold. Its per-row fallback, for
+// stores without the batch, does hold each row's book, but the batched pass
+// writes every book unheld, so the kind cannot promise PerItem(books).
+const reasonWholeLibraryFingerprintWipe = "one batched whole-library fingerprint wipe; no per-book unit"
+
 // resetAllNative is the native acoustid.reset-all kind. HEAD has no preview and
 // the op wipes state, so a native Preview is refused (kindLiveOnly).
 func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
@@ -28,7 +36,7 @@ func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// candidate write). ClearAllAcoustIDFingerprints and DeleteCandidates have no
 	// table row (seams.d/F5-05.md). HEAD declares no Writes.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResEmbeddings,
-		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
+		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).WholeKind(reasonWholeLibraryFingerprintWipe)
 	// FromZero after a restart (HEAD was Drop): the wipe is idempotent, so a re-run
 	// clears whatever the interrupted run left.
 	c.Resume = tasks.ResumeFromZero
