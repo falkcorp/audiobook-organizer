@@ -749,3 +749,20 @@ describe('dual path display (Task 7)', () => {
     expect(screen.getByRole('button', { name: 'Copy UNC path' })).toBeInTheDocument();
   });
 });
+
+describe('every candidate in place', () => {
+  it('compact and two-column rows open the full candidate card without switching view', async () => {
+    const user = userEvent.setup();
+    const { ctx } = makeCtx({ expandedId: 'b1' });
+    renderSpine({ rows: [row('b1')], viewMode: 'compact', ctx, candidates: makeCandidatesCtx() });
+    expect(screen.queryByTestId('spine-candidates-card')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('other-candidates-toggle'));
+    expect(screen.getByTestId('spine-candidates-card')).toBeInTheDocument();
+  });
+
+  it('the toggle is absent when the spine has no candidates loader', () => {
+    const { ctx } = makeCtx();
+    renderSpine({ rows: [row('b1')], viewMode: 'two-column', ctx });
+    expect(screen.queryByTestId('other-candidates-toggle')).not.toBeInTheDocument();
+  });
+});

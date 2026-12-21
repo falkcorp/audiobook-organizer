@@ -58,7 +58,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
 import type {
   BulkApplyMode,
@@ -238,9 +238,33 @@ export interface SpineRowProps {
   pathAliases: PathAlias[];
   /** Threaded, not re-derived per row -- see the vars prop on PathLinksProps. */
   pathVars: PathVar[];
+  /**
+   * The candidates view's loader and apply. Given, the compact and two-column
+   * rows can open the full ranked candidate list in place (OtherCandidates)
+   * instead of the reviewer having to know the third view mode exists.
+   */
+  cands?: CandidatesContext;
 }
 
 export type { SpineViewMode } from './viewMode';
+
+/**
+ * "Every candidate" for one book, opened in place under a compact or
+ * two-column row: the same card the Candidates view shows (ranked list, per
+ * candidate Apply, Search again). Mounted only when opened, so closed rows
+ * cost no search.
+ */
+function OtherCandidates(props: SpineRowProps & { cands: CandidatesContext }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Box sx={{ mt: 1 }} onClick={(e) => e.stopPropagation()}>
+      <Button size="small" onClick={() => setOpen((v) => !v)} data-testid="other-candidates-toggle">
+        {open ? 'Hide other candidates' : 'Show every candidate'}
+      </Button>
+      {open && <CandidatesCard {...props} />}
+    </Box>
+  );
+}
 
 function GroupedCard({
   group,
@@ -484,6 +508,7 @@ const CompactRow = memo(function CompactRow({
   handlers,
   pathAliases,
   pathVars,
+  cands,
 }: SpineRowProps) {
   const bookId = r.book.id;
   const isExpanded = expanded;
@@ -826,6 +851,19 @@ const CompactRow = memo(function CompactRow({
               <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} />
             </Box>
           )}
+          {cands && (
+            <OtherCandidates
+              r={r}
+              selected={selected}
+              rowState={rowState}
+              expanded={expanded}
+              detail={detail}
+              handlers={handlers}
+              pathAliases={pathAliases}
+              pathVars={pathVars}
+              cands={cands}
+            />
+          )}
         </Box>
       )}
     </Box>
@@ -840,6 +878,7 @@ const TwoColumnCard = memo(function TwoColumnCard({
   handlers,
   pathAliases,
   pathVars,
+  cands,
 }: SpineRowProps) {
   const bookId = r.book.id;
 
@@ -1093,6 +1132,19 @@ const TwoColumnCard = memo(function TwoColumnCard({
       </Stack>
       {r.candidate && <MatchWhy row={r} />}
       {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
+      {cands && (
+        <OtherCandidates
+          r={r}
+          selected={selected}
+          rowState={rowState}
+          expanded={false}
+          detail={detail}
+          handlers={handlers}
+          pathAliases={pathAliases}
+          pathVars={pathVars}
+          cands={cands}
+        />
+      )}
     </Box>
   );
 });
@@ -1248,6 +1300,7 @@ export function CompareSpine({
           handlers,
           pathAliases,
           pathVars,
+          cands: candidates,
         };
         const focused = ctx.focusedId === r.book.id;
         // The focus ring sits on a wrapper so the memoized rows keep their

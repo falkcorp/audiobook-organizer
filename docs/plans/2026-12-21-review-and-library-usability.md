@@ -142,9 +142,9 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 1 | Manual search + retry search on no-candidate rows, every view mode | Metadata lane | M | done, #5550 |
 | 2 | Shared `BookRowMenu` (⋮): Open book, Search metadata, Retry search, No match, Copy path, Copy id | new `components/common/` | M | done, #5552 |
 | 3 | Menu on Dupes pair sides and Queue hold members | Dupes, Queue lanes | S | done, #5552 |
-| 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | this PR |
-| 5 | "Other candidates" from any view mode (expand shows `CandidatesCard`) | Metadata lane | M | this thread |
-| 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | this PR |
+| 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | done, #5553 |
+| 5 | "Every candidate" in place on compact (expanded) and two-column rows | Metadata lane | M | this PR |
+| 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | done, #5555 |
 | 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |
 | 8 | Phone Apply: Search, other candidates | `/books/m/apply` | M | this thread |
 | 9 | Phone Dupes: open either book | `/books/m/dupes` | S | this thread |
