@@ -12,6 +12,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/trackseq"
 )
 
 // Copies of a book's files.
@@ -367,6 +368,14 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // gives every chapter the same file name (`The Shining - 3/58.MP3`), so there
 // the shared name is the layout, not a copy. A shared hash still counts.
 //
+// Nor does any evidence but a shared hash count between two rows whose paths
+// name different time ranges of a recording (differentTimeRanges): a tool that
+// cuts a recording into equal pieces makes files of one size and length, and
+// when the range is in the folder name the files can share a name as well.
+//
+// Different track numbers do not veto a name match: a combine stamps 1..N on
+// every row it is given (internal/dedup), true copies included.
+//
 // A third case needs no shared name (wholeFileTwins): two rows in one
 // directory with the same known size and the same measured duration of at
 // least wholeFileCopyMinSec, whose track numbers do not differ. That is one
@@ -391,6 +400,9 @@ func IsBookFileCopy(a, b BookFile) bool {
 	_, aKnown := a.DurationSec()
 	_, bKnown := b.DurationSec()
 	if aKnown != bKnown && !sameDir {
+		return false
+	}
+	if differentTimeRanges(a.FilePath, b.FilePath) {
 		return false
 	}
 	if sameDir && wholeFileTwins(a, b) {
@@ -479,6 +491,32 @@ func chapterFolderSiblings(a, b string) bool {
 	}
 	pb, xb, ok := chaptershape.IsChapterFolderFile(b)
 	return ok && pa == pb && chaptershape.NormPrefix(xa) == chaptershape.NormPrefix(xb)
+}
+
+// differentTimeRanges reports whether both paths say which stretch of a
+// recording they hold ("X_071m_28s__142m_57s") and the stretches differ.
+func differentTimeRanges(a, b string) bool {
+	ra, ok := pathTimeRange(a)
+	if !ok {
+		return false
+	}
+	rb, ok := pathTimeRange(b)
+	return ok && (ra.Start != rb.Start || ra.End != rb.End)
+}
+
+// pathTimeRange reads the time range off the file name, else off the nearest
+// folder that carries one.
+func pathTimeRange(p string) (trackseq.TimeRange, bool) {
+	base := stripCopySuffix(filepath.Base(p))
+	if r, ok := trackseq.ParseTimeRange(strings.TrimSuffix(base, filepath.Ext(base))); ok {
+		return r, true
+	}
+	for dir := filepath.Dir(p); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if r, ok := trackseq.ParseTimeRange(filepath.Base(dir)); ok {
+			return r, true
+		}
+	}
+	return trackseq.TimeRange{}, false
 }
 
 // bookFileNames are the distinct non-empty names a row is known by, with the
