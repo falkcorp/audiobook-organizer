@@ -243,20 +243,72 @@ describe('dual-path display on a dupes row', () => {
 // root) would take the hover hint away with every other test still green.
 describe('hover hints that replaced MUI Tooltips', () => {
   it('keeps a title on the Recommended chip', () => {
-    // book_a carries an asin, so metadataQuality scores it above book_b and
-    // recommendedKeepSide returns A -- on a tie the chip renders nothing and
-    // this test would pass vacuously.
+    // The server's pick (candidate.keep) drives the chip; its reason is the
+    // hover hint. Without a pick the chip renders nothing and this test would
+    // pass vacuously.
+    const why = 'Keep A: it is one m4b with 24 chapters; B is 12 separate files.';
     renderSpine([
       candidate({
-        book_a: { id: 'a1', title: 'Book A', asin: 'B00TEST' },
-        book_b: { id: 'b1', title: 'Book B' },
+        keep: {
+          keep_id: 'a1',
+          side: 'a',
+          why,
+          a: {
+            content: 'm4b_with_chapters',
+            chapters: 24,
+            chapter_source: 'table',
+            files: 1,
+            in_library: true,
+            summary: 'one m4b with 24 chapters',
+          },
+          b: {
+            content: 'other_format',
+            chapters: 0,
+            chapter_source: 'n/a',
+            files: 12,
+            in_library: true,
+            summary: '12 separate files',
+          },
+        },
       } as unknown as Partial<DedupCandidate>),
     ]);
 
-    expect(screen.getByTestId('recommended-keep')).toHaveAttribute(
-      'title',
-      'Richer metadata, so this side is recommended to keep'
-    );
+    expect(screen.getByTestId('recommended-keep')).toHaveAttribute('title', why);
+    expect(screen.getByTestId('keep-why')).toHaveTextContent(why);
+    expect(screen.getAllByTestId('keep-facts').map((n) => n.textContent)).toEqual([
+      'one m4b with 24 chapters',
+      '12 separate files',
+    ]);
+  });
+
+  it('shows a held pair as a manual pick with no recommended side', () => {
+    renderSpine([
+      candidate({
+        keep: {
+          held: true,
+          why: 'Pick by hand: B has the better audio.',
+          a: {
+            content: 'other_format',
+            chapters: 0,
+            chapter_source: 'n/a',
+            files: 3,
+            in_library: true,
+            summary: '3 separate files',
+          },
+          b: {
+            content: 'm4b_with_chapters',
+            chapters: 9,
+            chapter_source: 'table',
+            files: 1,
+            in_library: false,
+            not_in_library: 'not_organized',
+            summary: 'one m4b with 9 chapters',
+          },
+        },
+      } as unknown as Partial<DedupCandidate>),
+    ]);
+    expect(screen.queryByTestId('recommended-keep')).toBeNull();
+    expect(screen.getByTestId('keep-why')).toHaveTextContent('Pick by hand');
   });
 
   it('keeps a title on the Files chip', () => {

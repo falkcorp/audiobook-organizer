@@ -65,6 +65,9 @@ function makeLane(over: Partial<RegroupLane> = {}): RegroupLane {
   return {
     loading: false,
     error: null,
+    skipItem: vi.fn(),
+    unskipAll: vi.fn(),
+    skippedCount: 0,
     buckets,
     total: over.total ?? loaded,
     queueTotal: over.queueTotal ?? loaded,

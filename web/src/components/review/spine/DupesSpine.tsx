@@ -27,7 +27,7 @@ import { memo, useMemo, useRef, type MouseEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
 import { Box, Button, Checkbox, Chip, Link, Stack, Tooltip, Typography } from '@mui/material';
 import StarIcon from '@mui/icons-material/Star';
-import type { Book, DedupCandidate, PathAlias } from '../../../services/api';
+import type { Book, DedupCandidate, DedupKeepSideFacts, PathAlias } from '../../../services/api';
 import type { PathVar } from '../../../utils/formatPath';
 import { usePathVars } from '../../../utils/formatPath';
 import type { DupesAction } from '../reviewActions';
@@ -192,12 +192,18 @@ export const BookSide = memo(function BookSide({
   book,
   id,
   recommended,
+  recommendedWhy,
+  facts,
   pathAliases,
   pathVars,
 }: {
   book: Book | null | undefined;
   id: string;
   recommended: boolean;
+  /** The server's reason for the pick, shown as the ★ chip's tooltip. */
+  recommendedWhy?: string;
+  /** What the keep choice saw on this side (chapters, files, library copy). */
+  facts?: DedupKeepSideFacts;
   pathAliases: PathAlias[];
   pathVars: PathVar[];
 }) {
@@ -256,7 +262,7 @@ export const BookSide = memo(function BookSide({
             <Chip
               icon={<StarIcon />}
               label="Recommended"
-              title="Richer metadata, so this side is recommended to keep"
+              title={recommendedWhy || 'Recommended to keep'}
               size="small"
               color="primary"
               variant="outlined"
@@ -264,6 +270,17 @@ export const BookSide = memo(function BookSide({
             />
           )}
         </Stack>
+
+        {facts && (
+          <Typography
+            variant="caption"
+            color={facts.content === 'm4b_with_chapters' ? 'success.main' : 'text.secondary'}
+            data-testid="keep-facts"
+          >
+            {facts.summary}
+            {facts.in_library ? '' : ` · not in library (${facts.not_in_library ?? 'unknown'})`}
+          </Typography>
+        )}
 
         {book?.author_name && (
           <Typography variant="caption" sx={SX_AUTHOR}>
@@ -400,12 +417,23 @@ const CandidateRow = memo(function CandidateRow({
       </Stack>
 
       <PairWhy candidate={candidate} />
+      {candidate.keep?.why && (
+        <Typography
+          variant="body2"
+          color={candidate.keep.held ? 'warning.main' : 'text.secondary'}
+          data-testid="keep-why"
+        >
+          {candidate.keep.why}
+        </Typography>
+      )}
 
       <Stack direction={SIDES_DIRECTION} spacing={2} sx={SX_SIDES}>
         <BookSide
           book={candidate.book_a}
           id={candidate.entity_a_id}
           recommended={rec?.label === 'A'}
+          recommendedWhy={candidate.keep?.why}
+          facts={candidate.keep?.a}
           pathAliases={pathAliases}
           pathVars={pathVars}
         />
@@ -413,6 +441,8 @@ const CandidateRow = memo(function CandidateRow({
           book={candidate.book_b}
           id={candidate.entity_b_id}
           recommended={rec?.label === 'B'}
+          recommendedWhy={candidate.keep?.why}
+          facts={candidate.keep?.b}
           pathAliases={pathAliases}
           pathVars={pathVars}
         />
@@ -454,6 +484,15 @@ const CandidateRow = memo(function CandidateRow({
             onClick={() => handlers.onAction({ lane: 'dupes', type: 'dismiss', id: candidate.id })}
           >
             Not a duplicate
+          </Button>
+          <Button
+            size="small"
+            color="inherit"
+            title="Hide this pair for now and leave it out of Merge selected and Merge everything matching (x)"
+            onClick={() => handlers.onAction({ lane: 'dupes', type: 'skipPair', id: candidate.id })}
+            data-testid={`skip-pair-${candidate.id}`}
+          >
+            Skip for now
           </Button>
         </Stack>
       )}

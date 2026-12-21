@@ -175,6 +175,35 @@ describe('bucket counts tell the truth about bulk scope', () => {
 // The skip report that used to erase itself
 // ---------------------------------------------------------------------------
 
+describe('skip for now', () => {
+  it("hides the hold and leaves it out of that kind's Approve all", async () => {
+    const { result } = await renderLane();
+    const before = result.current.buckets.flatMap((b) => b.items);
+    const target = before[0];
+
+    act(() => result.current.skipItem(target));
+
+    expect(result.current.skippedCount).toBe(1);
+    expect(result.current.buckets.flatMap((b) => b.items).map((i) => i.id)).not.toContain(
+      target.id
+    );
+
+    vi.mocked(api.bulkReviewAction).mockResolvedValueOnce({
+      action: 'approve',
+      processed: 0,
+    } as api.ReviewBulkResult);
+    await act(async () => result.current.bulkAction(target.kind, 'approve'));
+    expect(api.bulkReviewAction).toHaveBeenLastCalledWith({
+      action: 'approve',
+      kind: target.kind,
+      exclude_ids: [target.id],
+    });
+
+    act(() => result.current.unskipAll());
+    expect(result.current.buckets.flatMap((b) => b.items).map((i) => i.id)).toContain(target.id);
+  });
+});
+
 describe('bulk skips are kept per kind', () => {
   it('acting on a second kind does not erase the first kind report', async () => {
     // The source held ONE {kind, skipped}. Bulk-approve A, start reading its

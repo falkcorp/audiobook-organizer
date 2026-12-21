@@ -6710,6 +6710,37 @@ export interface DedupCandidate {
   // null when the entity is a non-book type or the lookup missed.
   book_a?: Book | null;
   book_b?: Book | null;
+  // Which book to keep and why, decided on the server by the version rule (an
+  // m4b with chapters beats an m4b without, which beats other formats;
+  // metadata decides between copies of the same kind). Sent with
+  // include_books=true. Absent when a book's files could not be read.
+  keep?: DedupKeepChoice;
+}
+
+/** One side of a pair as the keep choice saw it. */
+export interface DedupKeepSideFacts {
+  /** 'm4b_with_chapters' | 'm4b_without_chapters' | 'other_format' | 'none' */
+  content: string;
+  chapters: number;
+  /** 'table' | 'unknown' | 'n/a' */
+  chapter_source: string;
+  files: number;
+  in_library: boolean;
+  not_in_library?: string;
+  /** The side in words, e.g. "one m4b with 24 chapters". */
+  summary: string;
+}
+
+/** The server's pick for a pair (keep_choice.go). */
+export interface DedupKeepChoice {
+  keep_id?: string;
+  side?: 'a' | 'b';
+  /** The better copy is outside the library: the reviewer picks. */
+  held?: boolean;
+  /** The reason, as a sentence. */
+  why: string;
+  a: DedupKeepSideFacts;
+  b: DedupKeepSideFacts;
 }
 
 export interface DedupCandidatesResponse {
@@ -7011,6 +7042,11 @@ export interface BulkDedupCandidateFilter {
   expected_total?: number;
   /** bulk-link only: keep every pair's A or B side. Empty lets the merge elect. */
   keep_side?: 'a' | 'b';
+  /**
+   * Pairs the reviewer skipped for now. Only narrows: they are left out of the
+   * count, the merge and the dismiss alike.
+   */
+  exclude_ids?: number[];
 }
 
 export interface BulkRejectDedupResult {
@@ -8467,6 +8503,8 @@ export interface ReviewBulkRequest {
   /** Per id in `ids`: the updated_at the caller last read. A listed item that has
    *  changed since is skipped with REVIEW_ITEM_CHANGED. Refused with `kind`. */
   if_updated_at?: Record<string, string>;
+  /** Items skipped for now: a kind-scoped action leaves them out. Only narrows. */
+  exclude_ids?: string[];
 }
 
 export async function getReviewCount(): Promise<ReviewCount> {

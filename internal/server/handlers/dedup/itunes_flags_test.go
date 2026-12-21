@@ -26,6 +26,7 @@ import (
 // page; the external-id read only for a book nothing else settled).
 func TestListDedupCandidates_IncludeBooks_ITunesFlag(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	pid := "0123456789ABCDEF"
 
 	// Pair ordering puts the smaller id on side A, so the ids are chosen to
@@ -111,6 +112,7 @@ func TestListDedupCandidates_IncludeBooks_ITunesFlag(t *testing.T) {
 // chip on exactly the book the reader needs warned about.
 func TestListDedupCandidates_IncludeBooks_ITunesFlagReadErrorFailsList(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-1", "b-1")
 	d.store.EXPECT().GetBookByID(mock.Anything).Return(&database.Book{ID: "x", FilePath: "/lib/x.m4b"}, nil).Maybe()
 	d.store.EXPECT().GetBookFilesForIDsCore(mock.Anything).Return(nil, errors.New("boom")).Once()
@@ -161,6 +163,7 @@ func listIsITunes(t *testing.T, h *deduphandler.Handler) map[string]bool {
 // signal is that external id.
 func TestListDedupCandidates_IncludeBooks_ITunesFlagExternalIDReadErrorFailsList(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-1", "b-1")
 	d.store.EXPECT().GetBookByID(mock.Anything).RunAndReturn(func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, FilePath: "/lib/" + id + ".m4b"}, nil
@@ -178,6 +181,7 @@ func TestListDedupCandidates_IncludeBooks_ITunesFlagExternalIDReadErrorFailsList
 // external ids are fetched once.
 func TestListDedupCandidates_IncludeBooks_ITunesFlagBookOnTwoPairsReadOnce(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-1", "b-1")
 	insertCandidate(t, d.es, "a-1", "b-2")
 	d.store.EXPECT().GetBookByID(mock.Anything).RunAndReturn(func(id string) (*database.Book, error) {
@@ -210,6 +214,7 @@ func TestListDedupCandidates_IncludeBooks_ITunesFlagBookOnTwoPairsReadOnce(t *te
 // and a tombstoned / non-iTunes external id (not an iTunes copy).
 func TestListDedupCandidates_IncludeBooks_ITunesFlagPathsAndExternalIDs(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-rowfile", "b-tree")
 	insertCandidate(t, d.es, "a-tomb", "b-other")
 
@@ -264,6 +269,7 @@ func TestListDedupCandidates_IncludeBooks_ITunesFlagDoubtIsNotITunes(t *testing.
 	}
 
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-1", "b-1")
 	d.store.EXPECT().GetBookByID(mock.Anything).RunAndReturn(func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, FilePath: p}, nil
@@ -295,6 +301,7 @@ func TestListDedupCandidates_IncludeBooks_ITunesFlagBudgetLeavesUnsettledAbsent(
 	})()
 
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-fast", "b-hung")
 	d.store.EXPECT().GetBookByID(mock.Anything).RunAndReturn(func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, FilePath: "/lib/" + id + ".m4b"}, nil

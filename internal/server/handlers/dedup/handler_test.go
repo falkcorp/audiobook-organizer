@@ -202,6 +202,7 @@ func allowITunesFlagReads(d testDeps) {
 
 func TestListDedupCandidates_IncludeBooks(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	allowITunesFlagReads(d)
 	insertCandidate(t, d.es, "book-a", "book-b")
 	d.store.EXPECT().GetBookByID(mock.Anything).
@@ -256,6 +257,7 @@ func TestListDedupCandidates_IncludeBooks(t *testing.T) {
 
 func TestListDedupCandidates_BothUnmatched(t *testing.T) {
 	h, d := newHandler(t)
+	allowKeepReads(d)
 	allowITunesFlagReads(d)
 	matched := "matched"
 	asin := "B00ABC1234"
@@ -542,7 +544,7 @@ func TestBulkLinkDedupCandidates_SamePathPairRefused(t *testing.T) {
 	d.engine.EXPECT().ScorePairsForBook(mock.Anything, mock.Anything, mock.Anything).
 		Return(nil, nil).Maybe()
 
-	d.engine.EXPECT().MergeJournaled(normalID, nA, nB, "", mock.Anything).
+	d.engine.EXPECT().MergeJournaled(normalID, nA, nB, mock.Anything, mock.Anything).
 		Return(&merge.Result{PrimaryID: nA}, "dedup:automerge:k", nil).Once()
 
 	w := doReq(t, h.BulkLinkDedupCandidates, http.MethodPost, "/api/v1/dedup/candidates/bulk-link", map[string]any{}, nil)
@@ -1493,3 +1495,9 @@ type mergedCounter struct {
 }
 
 func (m mergedCounter) DedupMerged(context.Context, topics.DedupMergedV1) { *m.n++ }
+
+// allowKeepReads lets the list's keep choice (keep_choice.go) read each book's
+// files: none, so every pair is decided on metadata and the tie-break.
+func allowKeepReads(d testDeps) {
+	d.store.EXPECT().GetBookFiles(mock.Anything).Return(nil, nil).Maybe()
+}

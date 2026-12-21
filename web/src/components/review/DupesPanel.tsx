@@ -767,6 +767,17 @@ export function DupesPanel({
             Clear
           </Button>
         )}
+        {dupes.skippedCount > 0 && (
+          <Button
+            size="small"
+            color="inherit"
+            data-testid="dupes-show-skipped"
+            title="Skipped pairs are hidden and left out of every merge and dismiss until shown again"
+            onClick={() => dupes.dispatch({ lane: 'dupes', type: 'unskipAllPairs' })}
+          >
+            {dupes.skippedCount.toLocaleString()} skipped · {dupes.verbs.unskipAllPairs}
+          </Button>
+        )}
 
         {/* Bulk keep-side over the whole filter. Pending only: the buttons are
             absent under any other status because the server refuses them, and

@@ -317,6 +317,7 @@ export function ItemActions({
   onApprove,
   onReject,
   onActionChange,
+  onSkip,
   sx,
 }: {
   item: ReviewItem;
@@ -329,6 +330,8 @@ export function ItemActions({
   onApprove: (item: ReviewItem) => void;
   onReject: (item: ReviewItem) => void;
   onActionChange: (id: string, value: string) => void;
+  /** Skip for now; absent hides the button. */
+  onSkip?: (item: ReviewItem) => void;
   sx?: SxProps<Theme>;
 }) {
   const spec = actionSpec(action);
@@ -405,6 +408,18 @@ export function ItemActions({
         >
           Reject
         </Button>
+        {onSkip && (
+          <Button
+            size="small"
+            color="inherit"
+            disabled={busy}
+            title="Hide this hold for now and leave it out of Approve all / Reject all"
+            data-testid={`regroup-skip-${item.id}`}
+            onClick={() => onSkip(item)}
+          >
+            Skip for now
+          </Button>
+        )}
       </Stack>
     </Stack>
   );
@@ -1123,6 +1138,7 @@ interface RegroupRowHandlers {
   onApprove: (item: ReviewItem) => void;
   onReject: (item: ReviewItem) => void;
   onActionChange: (id: string, value: string) => void;
+  onSkip: (item: ReviewItem) => void;
 }
 
 /**
@@ -1192,6 +1208,7 @@ const RegroupRow = memo(function RegroupRow({
           onApprove={handlers.onApprove}
           onReject={handlers.onReject}
           onActionChange={handlers.onActionChange}
+          onSkip={handlers.onSkip}
           sx={{ mb: 2 }}
         />
         <MemberFilesDetail item={item} payload={payload} />
@@ -1219,8 +1236,9 @@ export function RegroupSpine({ lane }: { lane: RegroupLane }) {
       onApprove: lane.approveItem,
       onReject: lane.rejectItem,
       onActionChange: lane.setAction,
+      onSkip: lane.skipItem,
     }),
-    [lane.approveItem, lane.rejectItem, lane.setAction]
+    [lane.approveItem, lane.rejectItem, lane.setAction, lane.skipItem]
   );
   const { collapsed, toggle } = useCollapsedKinds(lane.buckets);
 
@@ -1276,6 +1294,18 @@ export function RegroupSpine({ lane }: { lane: RegroupLane }) {
 
   return (
     <Stack spacing={2} data-testid="regroup-spine" sx={{ p: 1 }}>
+      {lane.skippedCount > 0 && (
+        <Box>
+          <Button
+            size="small"
+            color="inherit"
+            data-testid="regroup-show-skipped"
+            onClick={lane.unskipAll}
+          >
+            {`${lane.skippedCount} skipped · Show skipped`}
+          </Button>
+        </Box>
+      )}
       <ApplyingAlert count={lane.applyingTotal} onChanged={lane.refresh} />
       <NeedsAttentionAlert count={lane.needsAttentionTotal} onChanged={lane.refresh} />
       {lane.buckets.map((bucket) => {

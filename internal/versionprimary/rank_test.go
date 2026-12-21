@@ -302,3 +302,31 @@ func TestElectable_MergeLoserFollowsItsSurvivor(t *testing.T) {
 		t.Fatal("soft-deleted must not be electable")
 	}
 }
+
+// BestLive ranks like Elect but ignores eligibility, and never picks a member
+// that is not live.
+func TestBestLive_IgnoresEligibilityNotLiveness(t *testing.T) {
+	notOrganized := func(id string) *database.Book {
+		b := organizedBook(id, t0)
+		b.LibraryState = new("imported")
+		return b
+	}
+	a, b := notOrganized("A"), notOrganized("B")
+	d := Elect([]Member{{Book: a, Signals: good(TierOther)}, {Book: b, Signals: good(TierM4BChapters)}})
+	if d.Kind != DecisionHeld || d.HoldReason != HoldNeedsOrganizeOrRestore {
+		t.Fatalf("Elect = %+v, want held needs_organize", d)
+	}
+	got, ok := BestLive([]Member{{Book: a, Signals: good(TierOther)}, {Book: b, Signals: good(TierM4BChapters)}})
+	if !ok || got.BookID != "B" || got.Tier != TierM4BChapters {
+		t.Fatalf("BestLive = %+v ok=%v, want B (m4b with chapters)", got, ok)
+	}
+	dead := good(TierM4BChapters)
+	dead.Live = false
+	got, ok = BestLive([]Member{{Book: a, Signals: good(TierOther)}, {Book: b, Signals: dead}})
+	if !ok || got.BookID != "A" {
+		t.Fatalf("BestLive with B not live = %+v ok=%v, want A", got, ok)
+	}
+	if _, ok := BestLive([]Member{{Book: b, Signals: dead}}); ok {
+		t.Fatal("BestLive with no live member: ok = true, want false")
+	}
+}

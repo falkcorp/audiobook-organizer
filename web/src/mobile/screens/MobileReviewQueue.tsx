@@ -170,8 +170,13 @@ function MemberList({ entries }: { entries: MemberEntry[] }) {
   );
 }
 
-function ReviewCard(props: { item: ReviewItem; onDone: (msg: string) => void; onError: (msg: string) => void }) {
-  const { item, onDone, onError } = props;
+function ReviewCard(props: {
+  item: ReviewItem;
+  onDone: (msg: string) => void;
+  onError: (msg: string) => void;
+  onSkip: () => void;
+}) {
+  const { item, onDone, onError, onSkip } = props;
   const payload = useMemo(() => parsePayload(item.payload), [item.payload]);
   const entries = useMemo(() => memberEntries(payload), [payload]);
   const recommended = defaultActionFor(payload);
@@ -277,6 +282,9 @@ function ReviewCard(props: { item: ReviewItem; onDone: (msg: string) => void; on
         <Button disabled={busy} onClick={() => void reject()}>
           Reject
         </Button>
+        <Button disabled={busy} color="inherit" onClick={onSkip}>
+          Skip
+        </Button>
       </CardActions>
       <ConfirmDialog
         open={confirm}
@@ -295,15 +303,22 @@ function ReviewCard(props: { item: ReviewItem; onDone: (msg: string) => void; on
 
 export function MobileReviewQueue() {
   const [filters, setFilters, resetFilters] = usePersistedFilters('review', REVIEW_DEFAULTS);
+  // Holds skipped for this visit: hidden, and the page asks for that many more
+  // so a full page of undecided holds still shows.
+  const [skipped, setSkipped] = useState<string[]>([]);
   const { data, error, loading, reload } = useLoad(
-    (signal) => getReviewItems({ limit: PAGE, kind: filters.kind || undefined, search: filters.q }, { signal }),
-    [filters.kind, filters.q]
+    (signal) =>
+      getReviewItems(
+        { limit: PAGE + skipped.length, kind: filters.kind || undefined, search: filters.q },
+        { signal }
+      ),
+    [filters.kind, filters.q, skipped.length]
   );
   // The kind chips and their counts come from the all-kinds count, not from
   // the list: a kind-filtered list's total is that kind's alone.
   const counts = useLoad(() => getReviewCount());
   const [note, setNote] = useState<{ ok: boolean; text: string }>();
-  const items = data?.items ?? [];
+  const items = (data?.items ?? []).filter((it) => !skipped.includes(it.id));
   const kinds = Object.entries(counts.data?.by_kind ?? {})
     .filter(([k, n]) => n > 0 || k === filters.kind)
     .sort((a, b) => b[1] - a[1]);
@@ -332,6 +347,20 @@ export function MobileReviewQueue() {
         <Typography variant="body2" color="text.secondary">
           {data.total.toLocaleString()} pending{activeCount(filters, REVIEW_DEFAULTS) ? ' matching' : ''}
           {data.total > items.length ? `, showing ${items.length}` : ''}
+          {skipped.length > 0 && (
+            <>
+              {' · '}
+              <Box
+                component="span"
+                role="button"
+                tabIndex={0}
+                sx={{ cursor: 'pointer', textDecoration: 'underline' }}
+                onClick={() => setSkipped([])}
+              >
+                {skipped.length} skipped, show again
+              </Box>
+            </>
+          )}
         </Typography>
       )}
       <LoadFrame
@@ -351,6 +380,7 @@ export function MobileReviewQueue() {
               counts.reload();
             }}
             onError={(text) => setNote({ ok: false, text })}
+            onSkip={() => setSkipped((s) => [...s, item.id])}
           />
         ))}
       </LoadFrame>

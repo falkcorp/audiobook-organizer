@@ -22,6 +22,7 @@ import (
 func TestListDedupCandidates_IncludeBooks_AuthorName(t *testing.T) {
 	h, d := newHandler(t)
 	allowITunesFlagReads(d)
+	allowKeepReads(d)
 	insertCandidate(t, d.es, "a-year-one", "b-year-one")
 	insertCandidate(t, d.es, "a-long-halloween", "b-no-author")
 

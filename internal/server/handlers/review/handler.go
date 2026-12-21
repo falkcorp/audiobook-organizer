@@ -1126,6 +1126,10 @@ type bulkRequest struct {
 	Kind        string               `json:"kind,omitempty"`
 	IDs         []string             `json:"ids,omitempty"`
 	IfUpdatedAt map[string]time.Time `json:"if_updated_at,omitempty"`
+	// ExcludeIDs are items the reviewer skipped for now (the lane's Skip). A
+	// kind-scoped action leaves them out, so "approve all of this kind" never
+	// covers an item the reviewer set aside. It only narrows.
+	ExcludeIDs []string `json:"exclude_ids,omitempty"`
 }
 
 // bulkSkip is one item a bulk approve refused to act on, with the reason a reviewer
@@ -1232,9 +1236,15 @@ func (h *Handler) BulkReviewAction(c *gin.Context) {
 			httputil.InternalError(c, "failed to list review items for bulk action", err)
 			return
 		}
+		skip := make(map[string]bool, len(req.ExcludeIDs))
+		for _, id := range req.ExcludeIDs {
+			skip[id] = true
+		}
 		ids = make([]string, 0, len(items))
 		for _, it := range items {
-			ids = append(ids, it.ID)
+			if !skip[it.ID] {
+				ids = append(ids, it.ID)
+			}
 		}
 	}
 

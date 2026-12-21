@@ -27,7 +27,7 @@ import {
   type ClusterOverflow,
   type DupesSeries,
 } from './useDupesClusterData';
-import { keepIdForMerge } from './keepDecision';
+import { keepIdForMerge, keepWhy } from './keepDecision';
 import type { Toast } from './useMetadataLane';
 import { describeMergeJob, isMergeJobStart } from '../../../utils/mergeJobOutcome';
 import { activityOpPath } from '../../../lib/pagePaths';
@@ -360,6 +360,9 @@ export interface DupesLane {
    */
   setPairsSelected: (ids: readonly number[], on: boolean) => void;
 
+  /** How many pairs are skipped for now (hidden, and left out of every bulk action). */
+  skippedCount: number;
+
   verbs: (typeof dupesLane)['verbs'];
   dispatch: (action: DupesAction) => void;
   refresh: () => void;
@@ -448,6 +451,15 @@ export function useDupesLane(
    * takes the refetch off the critical path of a keyboard-speed reviewer.
    */
   const [decidedIds, setDecidedIds] = useState<Set<number>>(() => new Set());
+
+  /**
+   * Pairs skipped for now (the owner, 2026-12-21: "some things I want to skip
+   * for now so I can apply the rest of the page"). Unlike `decidedIds` these
+   * are never reconciled against a refetch: nothing was decided, so the server
+   * still lists them, and they stay out of sight -- and out of every bulk
+   * action, cross-page ones included via exclude_ids -- until "Show skipped".
+   */
+  const [skippedIds, setSkippedIds] = useState<Set<number>>(() => new Set());
 
   const filters: DupesFilters = useMemo(
     () => ({ ...localFilters, band: urlFilters.band, entityId: urlFilters.entityId }),
@@ -677,7 +689,9 @@ export function useDupesLane(
    */
   const filtered = useMemo(() => {
     const decided = (rows: DedupCandidate[]) =>
-      decidedIds.size === 0 ? rows : rows.filter((c) => !decidedIds.has(c.id));
+      decidedIds.size === 0 && skippedIds.size === 0
+        ? rows
+        : rows.filter((c) => !decidedIds.has(c.id) && !skippedIds.has(c.id));
     const q = deferredSearch.trim().toLowerCase();
     if (!q || serverAnsweredTerm(appliedSearch, q)) return decided(candidates);
     // author_name is deliberately absent -- see above: the server owns author
@@ -697,7 +711,7 @@ export function useDupesLane(
         .toLowerCase();
     const searched = candidates.filter((c) => hay(c).includes(q));
     return decided(searched);
-  }, [candidates, deferredSearch, appliedSearch, decidedIds]);
+  }, [candidates, deferredSearch, appliedSearch, decidedIds, skippedIds]);
 
   /**
    * Progressive mount: the first FIRST_PAINT_ROWS rows commit synchronously,
@@ -853,8 +867,11 @@ export function useDupesLane(
       // Sending filters.search could transmit a term the reviewer typed
       // but has not seen results for.
       q: appliedSearch.trim() || undefined,
+      // Skipped pairs are never part of "everything matching": the server
+      // leaves them out of the count and the action alike.
+      exclude_ids: skippedIds.size > 0 ? [...skippedIds].sort((x, y) => x - y) : undefined,
     }),
-    [filters.band, filters.layer, filters.entityId, appliedSearch]
+    [filters.band, filters.layer, filters.entityId, appliedSearch, skippedIds]
   );
 
   /**
@@ -1242,6 +1259,20 @@ export function useDupesLane(
           })();
           return;
 
+        case 'skipPair': {
+          const id = action.id;
+          setSkippedIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));
+          // Out of an explicit selection too, so "Merge selected" cannot take
+          // it. In all-matching mode the selection is the filter, and
+          // exclude_ids already leaves it out.
+          if (!selectedRef.current.allMatching) setPairsSelected([id], false);
+          return;
+        }
+
+        case 'unskipAllPairs':
+          setSkippedIds((prev) => (prev.size === 0 ? prev : new Set()));
+          return;
+
         case 'dismiss':
           markDecided([action.id]);
           void (async () => {
@@ -1494,6 +1525,7 @@ export function useDupesLane(
       // explicitly rather than reached through the disabled reasons: a stale
       // value here means the bulk action omits `q` and covers the whole queue.
       bulkFilter,
+      setPairsSelected,
     ]
   );
 
@@ -1573,12 +1605,16 @@ export function useDupesLane(
           event.preventDefault();
           dispatch({ lane: 'dupes', type: 'dismiss', id: focused.id });
           return;
+        case 'x':
+          event.preventDefault();
+          dispatch({ lane: 'dupes', type: 'skipPair', id: focused.id });
+          return;
         case 'a':
         case 'b': {
           if (focused.status !== 'pending') return;
           event.preventDefault();
           // Explicit keep-side, as opposed to `m`, which follows the
-          // recommendation and silently falls back to A on a tie. These exist
+          // recommendation and refuses when there is none. These exist
           // because disagreeing with the recommendation is the case that costs
           // a mouse trip today: `recommendedKeepSide` returns null on a tie and
           // renders no chip at all, so on exactly the pairs where the reviewer
@@ -1598,9 +1634,17 @@ export function useDupesLane(
           if (focused.status !== 'pending') return;
           event.preventDefault();
           // Shared with the recommended-keep chip so the two cannot disagree
-          // about which book survives -- see ./keepDecision.
-          const { keepId } = keepIdForMerge(focused);
-          dispatch({ lane: 'dupes', type: 'merge', id: focused.id, keepId });
+          // about which book survives -- see ./keepDecision. No pick (a held
+          // pair) means the reviewer chooses: say why instead of keeping A.
+          const rec = keepIdForMerge(focused);
+          if (!rec) {
+            toast(
+              `No recommended side to keep. Press a or b. ${keepWhy(focused)}`.trim(),
+              'warning'
+            );
+            return;
+          }
+          dispatch({ lane: 'dupes', type: 'merge', id: focused.id, keepId: rec.keepId });
           return;
         }
       }
@@ -1618,6 +1662,7 @@ export function useDupesLane(
     dispatch,
     toggleSelect,
     selectAllVisible,
+    toast,
   ]);
 
   return {
@@ -1661,6 +1706,7 @@ export function useDupesLane(
     setBySeries,
     series,
     setPairsSelected,
+    skippedCount: skippedIds.size,
     verbs: dupesLane.verbs,
     dispatch,
     refresh,
@@ -1693,9 +1739,10 @@ export function isKeyboardShortcutSuppressed(): boolean {
 /** Rendered by the shortcut help overlay. Kept beside the handler that implements them. */
 export const DEDUP_SHORTCUTS = [
   { keys: 'j / k', action: 'Move to next / previous row' },
-  { keys: 'm', action: 'Merge, keeping the recommended side (A when the two tie)' },
+  { keys: 'm', action: 'Merge, keeping the recommended side (chapters first; refuses when held)' },
   { keys: 'a', action: 'Merge, keeping A -- regardless of the recommendation' },
   { keys: 'b', action: 'Merge, keeping B -- regardless of the recommendation' },
+  { keys: 'x', action: 'Skip for now (hidden and left out of bulk merges until Show skipped)' },
   { keys: 'd', action: 'Dismiss the focused candidate' },
   { keys: 's', action: 'Select / deselect the focused row' },
   { keys: 'Enter', action: 'Open the compare drawer for the focused row' },

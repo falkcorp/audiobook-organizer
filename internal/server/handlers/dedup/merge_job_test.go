@@ -171,7 +171,7 @@ func TestRunMergeJob_ClosesPairsNamingALinkedNonPrimaryLoser(t *testing.T) {
 	notPrimary := false
 	d.store.EXPECT().GetBookByID(bID).Return(&database.Book{ID: bID, IsPrimaryVersion: &notPrimary}, nil)
 	allowLabelCaptureReads(d)
-	d.engine.EXPECT().MergeJournaled(id, aID, bID, "", mock.Anything).
+	d.engine.EXPECT().MergeJournaled(id, aID, bID, mock.Anything, mock.Anything).
 		Return(&merge.Result{PrimaryID: aID}, "journal-1", nil).Once()
 	d.engine.EXPECT().CleanupCandidatesAfterMerge([]string{bID}).Return(0).Once()
 
