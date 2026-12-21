@@ -59,7 +59,7 @@ func grantOwner(t *testing.T, h *harness, userID string) {
 }
 
 // audienceFixture is one library with a plain, an explicit and a hidden book,
-// and three signed-in people: the owner, a user who opted into explicit
+// and three signed-in people: the owner, a user the owner allowed and who opted into explicit
 // content, and a user who did not.
 type audienceFixture struct {
 	h                       *harness
@@ -106,6 +106,11 @@ func newAudienceFixture(t *testing.T) *audienceFixture {
 	h.seedUser(t, "owner", "owner", "", "pw-pw-pw-pw")
 	grantOwner(t, h, "owner")
 	h.seedUser(t, "adult", "adult", "", "pw-pw-pw-pw")
+	// Explicit books need the owner's allow first (2026-12-21); the user's own
+	// switch only turns them on once allowed.
+	if err := audience.SetExplicitAllowed(prefs, "adult", true); err != nil {
+		t.Fatal(err)
+	}
 	if err := audience.SetShowsExplicit(prefs, "adult", true); err != nil {
 		t.Fatal(err)
 	}
