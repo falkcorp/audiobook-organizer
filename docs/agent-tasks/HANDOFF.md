@@ -260,6 +260,16 @@ match, then the file tag; ties are held).
 | 30b | Fix authors: extend author-id-repair (dangling, tombstoned) and add one member for the rest (snapshot conflict, not primary, duplicate name) | Opus | [author-index/TASK-02](author-index/TASK-02-author-conflict-resolver.md) | No deps; skips combined books (30a) |
 | 30c | Prod run of both fixers + backfill, confirm the index is trusted | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
 
+Author, narrator and publisher dupes (owner ask 2026-12-21). Read
+[contributor-dupes/README](contributor-dupes/README.md) first. The author dupes page
+already exists (Review → Authors); PR #5613 made the scan fill it.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 31a | Narrator dupes: finder, merge with undo, Narrators view in the Authors lane | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
+| 31b | Author dupes list: keep combined/junk names out of person groups, fold accents and initials | Sonnet | [contributor-dupes/TASK-02](contributor-dupes/TASK-02-author-dupe-list-quality.md) | No deps; beside 31a |
+| 31c | Publisher spelling variants: scan, rename across books, Publishers view | Sonnet | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 31a |
+
 ### P1 (2026-12-21): every job runs beside every other job
 
 Owner's ask: all jobs, the scan included, run at once when they touch different books,
