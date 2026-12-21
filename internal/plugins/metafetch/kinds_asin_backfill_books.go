@@ -79,6 +79,11 @@ func (p *Plugin) asinBackfillBooksNative(d KindDeps, _ func(tasks.Kind) *tasks.S
 	c := kindCommon(asinBackfillBooksKind, nil)
 	c.Title = "Backfill ASINs and ISBNs for just-applied books"
 	c.Help = asinBackfillBooksHelp
+	// A debounce flush is a system start, which core shows on the activity
+	// timeline only. This run is the visible end of a person's metadata apply
+	// ("found ASINs for 84 of 84 books"), so it stays in the bell beside the
+	// apply instead of the Activity page's System section.
+	c.Notify = tasks.NotifyAlert
 	// The walk's write set (asinBackfillNative): the same body.
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill)...)
 	c.Subjects = backfillSubjects

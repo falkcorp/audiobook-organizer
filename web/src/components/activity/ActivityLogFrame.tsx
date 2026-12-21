@@ -94,6 +94,7 @@ const OPS_SECTION_KEYS = [
   'failed',
   'canceled',
   'interrupted',
+  'system',
 ] as const;
 
 const TIER_COLORS: Record<string, string> = {
@@ -273,6 +274,10 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
   // Set when the last timeline refresh failed. opRows is then the last list the
   // server confirmed, and an EMPTY opRows means "unknown", not "idle" (WEB-05).
   const opsLoadError = feed.loadError;
+  // The housekeeping nobody started (integrations health, update checks,
+  // prunes, scheduled walks): listed in the System section, by itself, and
+  // left out of the status sections and of the bell.
+  const isSystemOp = feed.isSystem;
   const latestLogEvent = feed.latestLogEvent;
   const [pinned, setPinned] = useState(
     () => localStorage.getItem(STORAGE_KEYS.ACTIVITY_OPS_PINNED) !== 'false'
@@ -1926,15 +1931,13 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
           </TableCell>
         )}
         <TableCell>
-          {entry.operation_id &&
-            !undoRefused.has(entry.operation_id) &&
-            undo.offers(entry) && (
-              <Tooltip title="Revert operation">
-                <IconButton size="small" onClick={() => void openRevert(entry)}>
-                  <UndoIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
+          {entry.operation_id && !undoRefused.has(entry.operation_id) && undo.offers(entry) && (
+            <Tooltip title="Revert operation">
+              <IconButton size="small" onClick={() => void openRevert(entry)}>
+                <UndoIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
         </TableCell>
       </TableRow>
     );
@@ -2212,6 +2215,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                 // to the top.
                 const newestFirst = (a: ActivityOpRow, b: ActivityOpRow) =>
                   (b.finishedAt ?? b.startedAt ?? 0) - (a.finishedAt ?? a.startedAt ?? 0);
+                const isSys = (o: ActivityOpRow) => isSystemOp?.(o) ?? false;
 
                 // Order roots, then slot each parent's children directly
                 // beneath it.
@@ -2277,25 +2281,30 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                   {
                     key: 'active',
                     title: 'Running',
-                    match: (o) => o.status !== 'queued' && !status.isTerminal(o.status),
+                    match: (o) =>
+                      !isSys(o) && o.status !== 'queued' && !status.isTerminal(o.status),
                   },
-                  { key: 'pending', title: 'Pending', match: (o) => o.status === 'queued' },
+                  {
+                    key: 'pending',
+                    title: 'Pending',
+                    match: (o) => !isSys(o) && o.status === 'queued',
+                  },
                   {
                     key: 'completed',
                     title: 'Completed',
-                    match: (o) => o.status === 'completed',
+                    match: (o) => !isSys(o) && o.status === 'completed',
                     compare: newestFirst,
                   },
                   {
                     key: 'failed',
                     title: 'Failed',
-                    match: (o) => o.status === 'failed',
+                    match: (o) => !isSys(o) && o.status === 'failed',
                     compare: newestFirst,
                   },
                   {
                     key: 'canceled',
                     title: 'Canceled',
-                    match: (o) => o.status === 'canceled',
+                    match: (o) => !isSys(o) && o.status === 'canceled',
                     compare: newestFirst,
                   },
                   {
@@ -2303,8 +2312,18 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                     title: 'Interrupted',
                     // The whole interrupted_* family, by prefix, so a policy
                     // added on the backend lands here instead of in Active.
-                    match: (o) => status.isInterrupted(o.status),
+                    match: (o) => !isSys(o) && status.isInterrupted(o.status),
                     compare: newestFirst,
+                  },
+                  {
+                    key: 'system',
+                    title: 'System',
+                    // Every status: what the server does on its own. Running
+                    // work first, then the newest finished.
+                    match: isSys,
+                    compare: (a, b) =>
+                      Number(status.isTerminal(a.status)) - Number(status.isTerminal(b.status)) ||
+                      newestFirst(a, b),
                   },
                 ];
 
@@ -3382,9 +3401,9 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
             Before this, all four collapsed into "No activity entries found." */}
         {!loading && partial && (
           <Alert severity="info" data-testid="activity-partial" sx={{ m: 1 }}>
-            Only the most recent part of the log was searched for this filter, so older matches
-            may be missing and the count is a minimum. Add a type or level filter, or narrow
-            the time range, to search further back.
+            Only the most recent part of the log was searched for this filter, so older matches may
+            be missing and the count is a minimum. Add a type or level filter, or narrow the time
+            range, to search further back.
           </Alert>
         )}
         {loading ? (
@@ -3563,7 +3582,8 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
             {revertPlan}
           </Typography>
           <Typography variant="body2" sx={{ mt: 1 }}>
-            Operation <strong>{revertEntry?.operation_id?.slice(0, 12)}...</strong>. This cannot be undone.
+            Operation <strong>{revertEntry?.operation_id?.slice(0, 12)}...</strong>. This cannot be
+            undone.
           </Typography>
         </DialogContent>
         <DialogActions>

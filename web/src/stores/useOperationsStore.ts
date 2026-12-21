@@ -6,6 +6,7 @@ import * as api from '../services/api';
 import { useAppStore } from '@mediacore/shell';
 import { isTerminal } from '../utils/operationPolling';
 import { groupOperations, type OperationGroup } from '@mediacore/shell';
+import { systemRunIds } from '../utils/systemRuns';
 import { operationDisplayName } from '../components/layout/operationsFormat';
 
 export interface ActiveOperation {
@@ -86,6 +87,12 @@ interface OperationsState {
    *  has no business in their results. Read this from anything that RENDERS a
    *  list of operations; read activeOperations from anything that resolves one. */
   groupedOperations: ActiveOperation[];
+  /** systemRunIds are the window's system runs (utils/systemRuns.ts): the
+   *  activity-only housekeeping a person did not start (integrations health,
+   *  update checks, prunes, scheduled walks). The Activity page lists them in
+   *  its System section; the bell leaves them out
+   *  (isSystemRow). */
+  systemRunIds: ReadonlySet<string>;
   /** loadError is the message of the most recent FAILED loadFromServer, or null
    *  once a load has succeeded since. It is set alongside the previous list,
    *  never instead of it: a refresh that fails keeps whatever operations the
@@ -183,14 +190,22 @@ function deriveOperationArrays(operations: Record<string, ActiveOperation>): {
   liveOperations: ActiveOperation[];
   alertOperations: ActiveOperation[];
   groupedOperations: ActiveOperation[];
+  systemRunIds: ReadonlySet<string>;
 } {
   const all = Object.values(operations);
+  const systemIds = systemRunIds(all);
   return {
     // Derived here rather than in the component so the bell and the Activity
     // page cannot disagree about what a group is, and so the fold sees the
     // whole 24-hour window at once — a group split across a pagination
-    // boundary would be worse than no grouping at all.
-    groupedOperations: groupOperations(all),
+    // boundary would be worse than no grouping at all. Person and system runs
+    // are folded apart, so every group is wholly one or the other and lands
+    // whole in the System section or outside it.
+    groupedOperations: [
+      ...groupOperations(all.filter((op) => !systemIds.has(op.id))),
+      ...groupOperations(all.filter((op) => systemIds.has(op.id))),
+    ],
+    systemRunIds: systemIds,
     // NOTE THE NAME IS HISTORICAL: activeOperations is every op in the loaded
     // 24-hour window, finished ones included — it is the whole timeline, not the
     // live set. Callers that mean "running right now" must filter with
@@ -209,6 +224,7 @@ export const useOperationsStore = create<OperationsState>()((set, get) => ({
   liveOperations: [],
   alertOperations: [],
   groupedOperations: [],
+  systemRunIds: new Set<string>(),
   loadError: null,
   latestLogEvent: null,
   polling: false,
