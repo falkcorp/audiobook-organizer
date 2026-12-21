@@ -1,4 +1,9 @@
 {
+  "restore_offer": {
+    "point": "synthetic-Point",
+    "taken_at": "2026-01-02T03:04:05Z",
+    "reason": "synthetic-Reason"
+  },
   "restore_point": "synthetic-RestorePoint",
   "fixer_id": "synthetic-FixerID",
   "plan_op_id": "synthetic-PlanOpID",
