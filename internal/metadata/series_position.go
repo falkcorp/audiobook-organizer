@@ -73,6 +73,18 @@ var explicitPositionSuffix = regexp.MustCompile(
 // the two callers treat it differently; see the policy note above.
 var barePositionSuffix = regexp.MustCompile(`^(.*?)[\s\-_.]+(\d{1,3})$`)
 
+// positionOfTotal matches a keyword position followed by the series length:
+// "Riyria Revelations Book 2 of 6", "The Expanse #3 of 9". The position is the
+// FIRST number. Without it the bare rule read "Book 2 of 6" as base
+// "... Book 2 of" and position 6.
+var positionOfTotal = regexp.MustCompile(
+	`(?i)[\s:,\-_]*(?:\b(?:book|bk|vol|volume|part|pt|no|num)\b\.?|#)\s*(\d{1,3})\s+of\s+\d{1,3}\s*$`)
+
+// shortTag is a base that is one short all-capitals token: "SAO", "FK", "DCC".
+// These are file-name tags and abbreviations, not the series' name; stripping
+// "SAO 05" makes a series named "SAO" beside "Sword Art Online".
+var shortTag = regexp.MustCompile(`^[A-Z]{1,4}$`)
+
 // ─── Embedded positions ──────────────────────────────────────────────────────
 //
 // The two regexes above are `$`-anchored. That is NOT an oversight — trailing is
@@ -226,6 +238,9 @@ func IsJunkSeriesBase(base string) bool {
 	if editionWord.MatchString(b) {
 		return true
 	}
+	if shortTag.MatchString(b) {
+		return true
+	}
 	if trailingJunkWord.MatchString(b) {
 		return true
 	}
@@ -310,6 +325,17 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 	// ── Trailing shapes, tried FIRST and left exactly as they were. Anything the
 	// op already handles in production must keep resolving identically, so the
 	// new shapes below can only ever claim names these two decline.
+	if m := positionOfTotal.FindStringSubmatch(n); m != nil {
+		base := strings.TrimSpace(strings.TrimRight(n[:len(n)-len(m[0])], " :,-_"))
+		pos, _ := strconv.Atoi(m[1])
+		if base == "" || pos <= 0 {
+			return SeriesSplit{}, false
+		}
+		return SeriesSplit{Base: base, Position: pos, Explicit: true,
+			Padded: strings.HasPrefix(m[1], "0"),
+			Shape:  ShapeTrailingKeyword, Confidence: SeriesConfidenceHigh}, true
+	}
+
 	if m := explicitPositionSuffix.FindStringSubmatch(n); m != nil {
 		base := strings.TrimSpace(strings.TrimRight(n[:len(n)-len(m[0])], " :,-_"))
 		pos, _ := strconv.Atoi(m[1])

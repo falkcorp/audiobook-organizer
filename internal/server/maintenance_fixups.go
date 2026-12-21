@@ -43,6 +43,8 @@ type maintenanceSeriesStore interface {
 	// The series-normalize rename pass journals a series_rename row per
 	// rename so the revert can undo it.
 	CreateOperationChange(change *database.OperationChange) error
+	// The normalize planner names each series' author (seriesMergeStore).
+	GetAuthorByID(id int) (*database.Author, error)
 }
 
 type maintenanceStore interface {

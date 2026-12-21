@@ -107,6 +107,67 @@ type SeriesCleanup struct {
 	Padded bool
 }
 
+// SeriesHints is what a caller knows about the books under a series name. Every
+// field is optional and only ever makes the cleanup MORE careful: a hint can
+// stop a strip, never cause one.
+type SeriesHints struct {
+	// Titles are the titles of the books carrying this series name.
+	Titles []string
+	// Author is the series' (or book's) author.
+	Author string
+}
+
+// isBookTitle reports whether name is one of titles, ignoring case, spacing
+// and punctuation. "Fahrenheit 451" filed as the series of the book
+// "Fahrenheit 451" is the book's title copied into the series field: the 451
+// is part of the title, not a position.
+func isBookTitle(name string, titles []string) bool {
+	n := foldName(name)
+	if n == "" {
+		return false
+	}
+	for _, t := range titles {
+		if foldName(t) == n {
+			return true
+		}
+	}
+	return false
+}
+
+// foldName lowercases s and keeps only letters and digits, one space between
+// words, so "Simulacron-3" and "simulacron 3" compare equal.
+func foldName(s string) string {
+	var b strings.Builder
+	space := false
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127 {
+			if space && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			space = false
+			b.WriteRune(r)
+			continue
+		}
+		space = true
+	}
+	return b.String()
+}
+
+// isAuthorName reports whether base is the author's name or surname:
+// "Pratchett 05" filed under Terry Pratchett is a file tag, and stripping it
+// makes a series called "Pratchett".
+func isAuthorName(base, author string) bool {
+	b, a := foldName(base), foldName(author)
+	if b == "" || a == "" {
+		return false
+	}
+	if b == a {
+		return true
+	}
+	parts := strings.Fields(a)
+	return len(parts) > 1 && b == parts[len(parts)-1]
+}
+
 // Changed reports whether the series name should be rewritten in the store.
 func (c SeriesCleanup) Changed(original string) bool {
 	return c.Name != strings.TrimSpace(original)
@@ -165,10 +226,30 @@ func (c SeriesCleanup) Changed(original string) bool {
 //  7. Trailing ordinal word:        "Series One" → "Series", "1"
 //  8. Series equals title:          unchanged, Flag=true
 func StripSeriesContamination(name, title string) SeriesCleanup {
+	var h SeriesHints
+	if strings.TrimSpace(title) != "" {
+		h.Titles = []string{title}
+	}
+	return StripSeriesContaminationWith(name, h)
+}
+
+// StripSeriesContaminationWith is StripSeriesContamination with what the caller
+// knows about the books (SeriesHints). The hints only decline:
+//
+//   - A name that IS a book's title keeps its trailing bare number or number
+//     word: "Fahrenheit 451", "From a Buick 8", "Ready Player One". It is
+//     flagged name-equals-title instead of being cut to "Fahrenheit". This is
+//     what keeps the metadata apply window (which passes the candidate's
+//     title) from offering "Fahrenheit" / #451.
+//   - A base that is the author's name or surname ("Pratchett 05") is a file
+//     tag, not a series, and is left alone.
+func StripSeriesContaminationWith(name string, h SeriesHints) SeriesCleanup {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return SeriesCleanup{}
 	}
+	titleFlag := SeriesCleanup{Name: name, Flag: true, FlagReason: FlagNameEqualsTitle}
+	nameIsTitle := isBookTitle(name, h.Titles)
 
 	// Rule 1 is FIRST and cannot be folded into SplitSeriesPosition: it is the
 	// only shape that also discards a trailing book TITLE.
@@ -186,8 +267,13 @@ func StripSeriesContamination(name, title string) SeriesCleanup {
 			// are trailing-bare matches: stripping them on a write would rewrite
 			// hundreds of rows into one giant bogus series named "Chapter".
 			// Leaving a disc tag in the series field is the lesser damage.
-			if IsJunkSeriesBase(sp.Base) {
+			if IsJunkSeriesBase(sp.Base) || isAuthorName(sp.Base, h.Author) {
 				return SeriesCleanup{Name: name}
+			}
+			// A bare number is the one trailing shape where the number may be
+			// part of the name. When the name is the book's title, it is.
+			if sp.Shape == ShapeTrailingBare && nameIsTitle {
+				return titleFlag
 			}
 			// A trailing bare number the name itself shows is not a volume
 			// (bareNumberIsNotAPosition): a range, a second number, "N of M",
@@ -227,6 +313,14 @@ func StripSeriesContamination(name, title string) SeriesCleanup {
 	}
 
 	if m := reTrailingOrdinal.FindStringSubmatch(name); m != nil {
+		base := strings.TrimSpace(m[1])
+		if nameIsTitle {
+			return titleFlag
+		}
+		// "Part One", "Book Two": the junk guard the numeric shapes get.
+		if IsJunkSeriesBase(base) || isAuthorName(base, h.Author) {
+			return SeriesCleanup{Name: name}
+		}
 		return SeriesCleanup{
 			Name:     strings.TrimSpace(m[1]),
 			Position: ordinalToDigit[strings.ToLower(m[2])],
@@ -234,8 +328,8 @@ func StripSeriesContamination(name, title string) SeriesCleanup {
 		}
 	}
 
-	if title != "" && strings.EqualFold(name, strings.TrimSpace(title)) {
-		return SeriesCleanup{Name: name, Flag: true, FlagReason: FlagNameEqualsTitle}
+	if nameIsTitle {
+		return titleFlag
 	}
 
 	return SeriesCleanup{Name: name}

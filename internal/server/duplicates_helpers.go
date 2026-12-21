@@ -53,6 +53,9 @@ type seriesPruneStore = dedup.SeriesPruneStore
 type seriesMergeStore interface {
 	GetAllSeries() ([]database.Series, error)
 	GetBooksBySeriesIDCore(seriesID int) ([]database.BookCore, error)
+	// GetAuthorByID names a series' author, so a base that is only the
+	// author's name ("Pratchett 05") is not made into a series.
+	GetAuthorByID(id int) (*database.Author, error)
 }
 
 // filterReviewedAuthorGroups removes author dedup groups where all author IDs
@@ -508,41 +511,98 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 	// only held names this pass itself rewrote: the 2026-12-21 prod dry run
 	// would have made 238 duplicate series ("Wheel of Time 07" beside the
 	// existing "Wheel of Time").
-	cleanups := make([]metadata.SeriesCleanup, len(allSeries))
+	//
+	// Hints (the member books' titles and the author's name, 2026-12-21) can
+	// only stop a strip, so a name the bare rules leave clean stays clean with
+	// hints; only the touched names need their books read.
 	canonical := make(map[groupKey]int)
-	stripped := make(map[groupKey]int) // how many contaminated series share each base
+	var touched []int // indexes into allSeries
 	for i, s := range allSeries {
 		c := metadata.StripSeriesContamination(s.Name, "")
-		cleanups[i] = c
-		switch {
-		case c.Flag:
-		case c.Name == s.Name && c.Position == "":
+		if !c.Flag && c.Name == s.Name && c.Position == "" {
 			k := keyOf(s.Name, s.AuthorID)
 			if _, ok := canonical[k]; !ok {
 				canonical[k] = s.ID
 			}
-		default:
-			stripped[keyOf(c.Name, s.AuthorID)]++
+			continue
 		}
+		touched = append(touched, i)
 	}
 	clean := make(map[groupKey]bool, len(canonical))
 	for k := range canonical {
 		clean[k] = true
 	}
 
+	// Pass 2: the touched series' books, on a bounded pool (one store read per
+	// series over a library-scale set, CLAUDE.md "Concurrency"). Each worker
+	// writes only its own index, so the partition is disjoint by construction.
+	// A failed read fails the plan: a series planned without its titles could
+	// cut one ("Fahrenheit 451"), and the old `books, _ :=` also reported a
+	// wrong BookCount.
+	books := make([][]database.BookCore, len(touched))
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for j, i := range touched {
+		g.Go(func() error {
+			b, bErr := store.GetBooksBySeriesIDCore(allSeries[i].ID)
+			if bErr != nil {
+				return fmt.Errorf("books of series %d: %w", allSeries[i].ID, bErr)
+			}
+			books[j] = b
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, fmt.Errorf("failed to read series members: %w", err)
+	}
+
+	authorNames := make(map[int]string)
+	authorName := func(id *int) string {
+		if id == nil {
+			return ""
+		}
+		if n, ok := authorNames[*id]; ok {
+			return n
+		}
+		n := ""
+		if a, aErr := store.GetAuthorByID(*id); aErr == nil && a != nil {
+			n = a.Name
+		}
+		authorNames[*id] = n
+		return n
+	}
+
+	// Pass 3: the rules again with the hints, and how many contaminated series
+	// share each cleaned base (the sibling corroboration).
+	cleanups := make([]metadata.SeriesCleanup, len(touched))
+	stripped := make(map[groupKey]int)
+	for j, i := range touched {
+		s := allSeries[i]
+		h := metadata.SeriesHints{Author: authorName(s.AuthorID)}
+		for _, b := range books[j] {
+			h.Titles = append(h.Titles, b.Title)
+		}
+		c := metadata.StripSeriesContaminationWith(s.Name, h)
+		cleanups[j] = c
+		if !c.Flag && !(c.Name == s.Name && c.Position == "") {
+			stripped[keyOf(c.Name, s.AuthorID)]++
+		}
+	}
+
 	var actions []seriesNormalizeAction
-	for i, s := range allSeries {
-		c := cleanups[i]
+	for j, i := range touched {
+		s := allSeries[i]
+		c := cleanups[j]
+		n := len(books[j])
 		cleaned, pos := c.Name, c.Position
 
 		if c.Flag {
-			books, _ := store.GetBooksBySeriesIDCore(s.ID)
 			actions = append(actions, seriesNormalizeAction{
 				SeriesID:          s.ID,
 				OldName:           s.Name,
 				NewName:           s.Name,
 				Action:            "flag",
-				BookCount:         len(books),
+				BookCount:         n,
 				Rule:              c.Rule,
 				FlagReason:        string(c.FlagReason),
 				CandidateName:     c.CandidateName,
@@ -556,7 +616,6 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 		}
 
 		key := keyOf(cleaned, s.AuthorID)
-		books, _ := store.GetBooksBySeriesIDCore(s.ID)
 
 		// This is a BULK pass that renames, merges and moves files across the
 		// library, so a lone unpadded bare number needs the library to vouch for
@@ -566,13 +625,18 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 		// sharing the base. "From a Buick 8", "Apollo 8", "Simulacron-3",
 		// "Fahrenheit 451" and "SAO 3" have neither and are flagged for the
 		// owner instead. A single-book write still strips them, by his ruling.
-		if c.Rule == metadata.RuleTrailingBare && !c.Padded && !clean[key] && stripped[key] < 2 {
+		//
+		// A trailing number WORD is the same evidence as a bare number and gets
+		// the same rule: "Ready Player One" cut to "Ready Player" #1 is the
+		// ordinal twin of "From a Buick 8".
+		if (c.Rule == metadata.RuleTrailingBare || c.Rule == metadata.RuleTrailingOrdinal) &&
+			!c.Padded && !clean[key] && stripped[key] < 2 {
 			actions = append(actions, seriesNormalizeAction{
 				SeriesID:          s.ID,
 				OldName:           s.Name,
 				NewName:           s.Name,
 				Action:            "flag",
-				BookCount:         len(books),
+				BookCount:         n,
 				Rule:              c.Rule,
 				FlagReason:        flagUncorroboratedBareNumber,
 				CandidateName:     cleaned,
@@ -589,7 +653,7 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 				NewPosition:   pos,
 				Action:        "merge_into",
 				MergeTargetID: &existingID,
-				BookCount:     len(books),
+				BookCount:     n,
 				Rule:          c.Rule,
 			})
 		} else {
@@ -600,7 +664,7 @@ func computeSeriesNormalizeActions(store seriesMergeStore) ([]seriesNormalizeAct
 				NewName:     cleaned,
 				NewPosition: pos,
 				Action:      "rename",
-				BookCount:   len(books),
+				BookCount:   n,
 				Rule:        c.Rule,
 			})
 		}
