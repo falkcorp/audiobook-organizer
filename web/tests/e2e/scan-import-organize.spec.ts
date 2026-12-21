@@ -633,8 +633,10 @@ test.describe('Scan/Import/Organize Workflow', () => {
       .getByRole('heading', { name: 'Import Book 1', exact: true })
       .click();
     await page.getByRole('tab', { name: 'Files' }).click();
+    // The Files tab shows the path in its table and again under the table, so
+    // the table cell is the one asserted.
     await expect(
-      page.getByText('/library/import-book-1.m4b')
+      page.getByRole('cell', { name: '/library/import-book-1.m4b' })
     ).toBeVisible();
   });
 

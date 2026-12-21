@@ -18,6 +18,8 @@
 //	embedded      markers already in the file
 //	provider:<n>  a metadata provider's chapters (Audnexus, ...), aligned
 //	detected      boundaries found from the audio (silence plus transcript)
+//	copied        another copy's embedded markers, after chaptercopy measured
+//	              both files as the same recording (same length, same opening)
 //	synthesized   one chapter per file; the fallback when the rest fail
 //
 // Unknown is not a source anyone writes. It is what a row stored before this
@@ -38,6 +40,10 @@ const (
 	// confirmed by a transcript window). The detector itself is not part of
 	// this package.
 	Detected = "detected"
+	// Copied: the markers came from another copy of the same recording
+	// (chaptercopy: same length, same first 90 seconds), copied onto a book
+	// whose own container has none.
+	Copied = "copied"
 	// Synthesized: one chapter per file, built from file durations and titles.
 	Synthesized = "synthesized"
 	// Unknown is the READ-time value for a legacy or unrecognised source. It is
@@ -73,7 +79,7 @@ func IsProvider(s string) bool {
 // field empty (the legacy shape), and the store accepts that separately.
 func Valid(s string) bool {
 	switch s {
-	case Embedded, Detected, Synthesized:
+	case Embedded, Detected, Copied, Synthesized:
 		return true
 	}
 	return IsProvider(s)
