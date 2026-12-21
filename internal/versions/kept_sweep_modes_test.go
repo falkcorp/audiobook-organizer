@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -106,7 +107,7 @@ func TestCleanup_KeptSweepReportOnlyUnlessSwitchedOn(t *testing.T) {
 	p := f.addKept(t, "kept once")
 
 	noRemovals(t)
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, false)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, false)
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
@@ -209,7 +210,7 @@ func TestSweepKeptFiles_EscalatesAfterThreeNightsOfARealError(t *testing.T) {
 		t.Errorf("after night 4: status=%s purge_failed=%v nights=%d, want it unchanged", again.Status, again.PurgeFailed, again.PurgeUndecidedNights)
 	}
 	nextNight(t)
-	clean, err := cleanupTrashedVersionsAt(s, testClock, testGuard, true)
+	clean, err := cleanupTrashedVersionsAt(context.Background(), s, testClock, testGuard, true)
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
@@ -424,7 +425,7 @@ func TestCleanup_ReportsAVersionTheSweepEscalated(t *testing.T) {
 	for range PurgeUndecidedEscalateAfter {
 		var err error
 		nextNight(t)
-		if res, err = cleanupTrashedVersionsAt(s, testClock, testGuard, true); err != nil {
+		if res, err = cleanupTrashedVersionsAt(context.Background(), s, testClock, testGuard, true); err != nil {
 			t.Fatalf("cleanup: %v", err)
 		}
 	}

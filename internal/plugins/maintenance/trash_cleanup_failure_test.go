@@ -22,7 +22,7 @@ type trashCleanupDeps struct {
 	err error
 }
 
-func (d trashCleanupDeps) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (d trashCleanupDeps) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
 	return d.res, d.err
 }
 

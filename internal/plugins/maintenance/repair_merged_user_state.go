@@ -296,7 +296,11 @@ func (p *Plugin) repairMergedUserStateNative(deps t6g6Deps, sched func(tasks.Kin
 	// and indexes: the shared row of ModifyBook, kinds_resources.go).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResUserState)),
 		tasks.Res("books", string(ops.ResSyncIdentity)), tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).
+		// Each move holds its stranded book and the survivor it writes
+		// (merge.RepairMergedUserState, internal/booklock), so the kind waits
+		// only for those. The bookmark copies are keyed by sync item, not book.
+		PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: the state merge is idempotent (finished is sticky, the
 	// newest position wins) and bookmarks are copied only if absent.
 	c.Resume = tasks.ResumeFromZero

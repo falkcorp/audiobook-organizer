@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -70,7 +71,7 @@ func TestPurgeVersion_NothingRemovableAndCannotTellLeavesTheTrashedVersionInTheT
 func TestCleanup_VersionThatCannotBeToldApartFromAnUnmountedDatasetIsListedNotFailed(t *testing.T) {
 	f := newSharedPathFixture(t)
 
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), undecidableOwn(f), true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), undecidableOwn(f), true)
 
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
@@ -138,7 +139,7 @@ func TestPurgeVersion_PurgingVersionThatNeverSettlesEscalatesToPurgeFailedAndCan
 		t.Errorf("PurgeUndecidedNights = %d after escalating, want it reset", got.PurgeUndecidedNights)
 	}
 	// purge_failed is deletable, and is listed by the cleanup rather than retried.
-	res, cerr := cleanupTrashedVersionsAt(f.store, time.Now(), guard, true)
+	res, cerr := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), guard, true)
 	if cerr != nil || len(res.NeedsAttention) != 1 {
 		t.Errorf("cleanup: err=%v NeedsAttention=%v, want the version listed and no failure", cerr, res.NeedsAttention)
 	}
@@ -378,7 +379,7 @@ func TestCleanup_AServedVersionIsListedUnderKeptAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 
 	if err != nil || res.Purged != 0 || res.Failed != 0 || len(res.CannotTell) != 0 || len(res.KeptFiles) != 0 {
 		t.Fatalf("res=%+v err=%v, want only Kept filled", res, err)

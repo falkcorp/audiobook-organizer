@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -132,7 +133,9 @@ func (p *Plugin) authorConjunctionRepairNative(deps t6g1Deps, sched func(tasks.K
 	// ModifyBook (directly or inside DeleteAuthor, MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	// Each author (or each book) is written with its books held (internal/booklock),
+	// so the kind runs beside the scan and waits only for the books it touches.
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-conjunction-repair")
@@ -369,7 +372,21 @@ func mergeAuthorIntoVia(ctx context.Context, store t6g1MergeReader, writer t6g1M
 		return 0, 0, fmt.Errorf("merge author %d into %d: no operation id to journal its undo rows under, so it could not be undone", from.ID, into.ID)
 	}
 
-	books, err := store.GetBooksByAuthorIDForRelinkCore(from.ID)
+	listBooks := func() ([]database.BookCore, error) { return store.GetBooksByAuthorIDForRelinkCore(from.ID) }
+	var books []database.BookCore
+	if dryRun {
+		books, err = listBooks()
+	} else {
+		// Every book the author is credited on is held (internal/booklock) in
+		// one call, before the lock scan below and until the author row is
+		// deleted, and the listing every decision is made on is the one read
+		// under that hold: a book credited meanwhile widens the hold.
+		var release func()
+		books, release, err = booklock.HoldListed(ctx, listBooks, func(b database.BookCore) string { return b.ID })
+		if err == nil {
+			defer release()
+		}
+	}
 	if err != nil {
 		return 0, 0, fmt.Errorf("get books for author %d: %w", from.ID, err)
 	}

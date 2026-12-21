@@ -48,7 +48,7 @@ type t6g3PurgeWriter interface {
 	RunAutoPurgeSoftDeleted(ctx context.Context, opID string) error
 	ActivityFlushOp(opID string)
 	ResolveTombstoneChains() (int, error)
-	CleanupTrashedVersions() (versions.CleanupResult, error)
+	CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error)
 }
 
 // t6g3FileWriter is the writes that remove files.
@@ -255,8 +255,8 @@ func (w headT6g3Writer) ResolveTombstoneChains() (int, error) {
 	return store.ResolveTombstoneChains()
 }
 
-func (w headT6g3Writer) CleanupTrashedVersions() (versions.CleanupResult, error) {
-	return w.p.deps.CleanupTrashedVersions()
+func (w headT6g3Writer) CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error) {
+	return w.p.deps.CleanupTrashedVersions(ctx)
 }
 
 func (w headT6g3Writer) CleanupOrphanedTempFiles(rootDir string, opID string) int {

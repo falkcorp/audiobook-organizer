@@ -882,7 +882,10 @@ func newTitleAsAuthorPluginWith(calls *stripMergeCalls, authors []database.Autho
 		if !ok {
 			return nil, nil
 		}
-		return &database.Book{ID: b.ID, AuthorID: b.AuthorID}, nil
+		// The whole listed row, as the real store returns it: the relink
+		// decides on the book as read again with it held (booklock).
+		full := b.ToBook()
+		return &full, nil
 	}
 	return p
 }

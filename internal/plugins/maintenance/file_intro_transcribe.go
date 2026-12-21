@@ -547,7 +547,7 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	}
 	if params.ClearRunID != "" {
 		cleared, err := p.t6g4ClearFileIntros(ctx, fileIntroClearIO{
-			reads: store, writes: env.Writer, writable: store.FileIntroWritesAvailable(), each: env.Each, scope: owners,
+			reads: store, writes: newHeldIntroWriter(context.WithoutCancel(ctx), env.Writer), writable: store.FileIntroWritesAvailable(), each: env.Each, scope: owners,
 		}, queue, reporter, params.ClearRunID, dryRun)
 		return fileIntroResult{DryRun: dryRun, RunID: params.ClearRunID, Cleared: &cleared}, err
 	}
@@ -684,7 +684,9 @@ func (p *Plugin) runFileIntroTranscribeCore(ctx context.Context, params fileIntr
 	accum.flush(false)
 
 	w := &fileIntroWorker{
-		store: store, writer: env.Writer, queue: queue, reporter: reporter, accum: accum,
+		// Every write holds its book (newHeldIntroWriter) for that write
+		// only, never across a clip's extraction or its whisper call.
+		store: store, writer: newHeldIntroWriter(context.WithoutCancel(ctx), env.Writer), queue: queue, reporter: reporter, accum: accum,
 		runID: runID, onlyMissing: onlyMissing,
 	}
 	batches := chunkFileIntroGroups(groups, fileIntroBatchGroups)

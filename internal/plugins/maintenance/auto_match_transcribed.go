@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -51,7 +52,9 @@ const autoMatchTranscribedKind = tasks.Kind("books.maintenance.auto-match-transc
 type autoMatchTranscribedStore interface {
 	ListBookIDs() ([]string, error)
 	GetAllSeries() ([]database.Series, error)
-	GetBookByID(id string) (*database.Book, error)
+	// GroupReader (GetBookByID, GetBooksByVersionGroup) is what the apply's
+	// hold of the book and its version group reads (booklock.HoldGroups).
+	booklock.GroupReader
 }
 
 // autoMatchTranscribedEnv is what the core takes from its shell. env.Live is the
@@ -121,7 +124,9 @@ func (p *Plugin) autoMatchTranscribedNative(deps t6g1Deps, sched func(tasks.Kind
 	// (CreateOperationChange, DeleteOperationState).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResBookFiles)),
 		tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResFieldStates)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
+	// Each apply holds its book and version group (internal/booklock), so the
+	// kind runs beside the scan and waits only for the books it is applying.
 	// The run checkpoints the last book visited and restores it (rc.Restore).
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityLow
@@ -391,6 +396,25 @@ func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedPa
 			log.Error("auto-match-transcribed: bulk apply cap reached, stopping",
 				"applied", applied, "cap", capCounter.Cap(), "next_book_id", id)
 			return capErr
+		}
+		// The apply runs with the book and its version group held
+		// (internal/booklock), as a single-book apply does: the scan and other
+		// writers of those books wait for it and nothing else waits for the
+		// run. The apply reads the book again itself and re-checks the cached
+		// candidate against it, so it decides on the book as it is under the
+		// hold; a book deleted since the walk read it is skipped.
+		release, lockErr := booklock.HoldGroups(ctx, env.Store, id)
+		if lockErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			log.Warn("auto-match-transcribed: could not lock the book; skipped", "book_id", id, "err", lockErr)
+			return nil
+		}
+		defer release()
+		if cur, gerr := env.Store.GetBookByID(id); gerr == nil && cur == nil {
+			log.Info("auto-match-transcribed: book deleted before its apply; skipped", "book_id", id)
+			return nil
 		}
 		applyErr := env.Runners.ApplyTranscriptionCandidate(ctx, id, candTitle, candAuthor)
 		if errors.Is(applyErr, ErrTranscriptionNothingToFill) {

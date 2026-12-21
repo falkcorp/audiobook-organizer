@@ -40,6 +40,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
@@ -92,7 +93,8 @@ type mergeSamePathParams struct {
 type mergeGroupDecision struct {
 	Path string `json:"path"`
 	// Bucket is one of: "mergeable" | "hash-mismatch" | "unverified-hash" |
-	// "read-error" | "capped" | "merged" | "refused-itunes" | "merge-failed".
+	// "read-error" | "capped" | "merged" | "refused-itunes" | "merge-failed" |
+	// "changed" (a record changed or went between the plan and its merge).
 	Bucket    string   `json:"bucket"`
 	PrimaryID string   `json:"primary_id,omitempty"`
 	LoserIDs  []string `json:"loser_ids,omitempty"`
@@ -112,6 +114,7 @@ type mergeSamePathPlan struct {
 	RecordsMerged   int  `json:"records_merged"`  // loser records soft-deleted (apply)
 	MergeFailed     int  `json:"merge_failed"`
 	RefusedITunes   int  `json:"refused_itunes"`      // merge refused: a book has a file under the active iTunes library
+	Changed         int  `json:"changed,omitempty"`   // a group whose records changed or went before its merge; left for the next run
 	CappedAt        int  `json:"capped_at,omitempty"` // the cap value, when it bit
 	Capped          int  `json:"capped,omitempty"`    // mergeable groups deferred by the cap
 
@@ -143,15 +146,19 @@ func (p mergeSamePathPlan) summary() string {
 		mode = "APPLIED"
 	}
 	return fmt.Sprintf(
-		"%s books=%d shared-paths=%d records-in-shared=%d mergeable=%d capped=%d merged=%d records-merged=%d | refused: hash-mismatch=%d unverified-hash=%d read-error=%d itunes=%d merge-failed=%d",
+		"%s books=%d shared-paths=%d records-in-shared=%d mergeable=%d capped=%d merged=%d records-merged=%d | refused: hash-mismatch=%d unverified-hash=%d read-error=%d itunes=%d merge-failed=%d changed=%d",
 		mode, p.BooksScanned, p.SharedPaths, p.RecordsInShared, p.Mergeable, p.Capped,
-		p.Merged, p.RecordsMerged, p.HashMismatch, p.UnverifiedHash, p.ReadError, p.RefusedITunes, p.MergeFailed)
+		p.Merged, p.RecordsMerged, p.HashMismatch, p.UnverifiedHash, p.ReadError, p.RefusedITunes, p.MergeFailed, p.Changed)
 }
 
 // mergeSamePathStore is the narrow read surface this op needs.
 type mergeSamePathStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
+	// GroupReader (GetBookByID, GetBooksByVersionGroup) is what a merge's
+	// hold of its group and their version groups reads, and the re-read of
+	// the group under that hold (booklock.HoldGroups).
+	booklock.GroupReader
 }
 
 // bookMergeFunc merges bookIDs into primaryID and returns the loser count.
@@ -242,7 +249,10 @@ func (p *Plugin) mergeSamePathDupesKind(deps t6g5Deps, sched func(tasks.Kind) *t
 		// ModifyBook (the stale stamp on the cache row when the identity changes) and
 		// stages the ident: rows (`indexes`, kinds_resources.go).
 		// No authors: ModifyBook stages no author key since F5-18j (seams.d/F5-18j.md).
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).
+		// Each merge holds its group's books and their version groups
+		// (booklock.HoldGroups), so the kind waits only for those.
+		PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(mergeSamePathDupesKind, tasks.TaskSpec[json.RawMessage, mergeSamePathPlan]{
 		Common: t6g5Common(p.mergeSamePathDupesDef(), mergeSamePathDupesKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (mergeSamePathPlan, error) {
@@ -614,7 +624,31 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 			return plan, fmt.Errorf("merge-same-path-dupes: %w", terr)
 		}
 		allIDs := append([]string{r.primaryID}, r.loserIDs...)
+		// The merge runs with every record of the group and their version
+		// groups held (internal/booklock), before the merge's own lock, and the
+		// group is checked again under the hold: the scan and other writers of
+		// those books wait for this merge, and nothing else waits for the run.
+		release, lockErr := booklock.HoldGroups(ctx, store, allIDs...)
+		if lockErr != nil {
+			if err := ctx.Err(); err != nil {
+				return plan, err
+			}
+			plan.MergeFailed++
+			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "merge-failed",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: "lock the group's books: " + lockErr.Error()})
+			log.Warn("merge-same-path-dupes: could not lock the group's books", "path", r.g.path, "err", lockErr)
+			continue
+		}
+		if why := recheckSamePathGroup(store, r.g.path, allIDs, r.primaryID); why != "" {
+			release()
+			plan.Changed++
+			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "changed",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: why + "; left for the next run"})
+			log.Info("merge-same-path-dupes: group changed since it was planned; skipped", "path", r.g.path, "why", why)
+			continue
+		}
 		merged, mErr := mergeFn(allIDs, r.primaryID)
+		release()
 		if errors.Is(mErr, merge.ErrITunesProtected) {
 			plan.RefusedITunes++
 			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "refused-itunes",
@@ -637,6 +671,41 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 			Reason: fmt.Sprintf("merged %d loser(s) into primary", merged)})
 	}
 	return plan, nil
+}
+
+// recheckSamePathGroup reads the group's records again (under their hold) and
+// says why the planned merge no longer stands, or "" when it does: every
+// record still live and at path, the stored hashes for path still present and
+// equal, and primaryID still the one electPrimary picks.
+func recheckSamePathGroup(store mergeSamePathStore, path string, ids []string, primaryID string) string {
+	books := make([]database.BookCore, 0, len(ids))
+	var refHash string
+	for _, id := range ids {
+		b, err := store.GetBookByID(id)
+		if err != nil {
+			return "could not re-read record " + id + ": " + err.Error()
+		}
+		if b == nil || b.IsSoftDeleted() {
+			return "record " + id + " was deleted"
+		}
+		if strings.TrimSpace(b.FilePath) != path {
+			return "record " + id + " no longer points at the shared path"
+		}
+		files, err := store.GetBookFiles(id)
+		if err != nil {
+			return "could not re-read book_files for " + id + ": " + err.Error()
+		}
+		h := hashForPath(files, path)
+		if h == "" || (refHash != "" && h != refHash) {
+			return "the stored hashes for the shared file changed"
+		}
+		refHash = h
+		books = append(books, b.Core())
+	}
+	if electPrimary(books).ID != primaryID {
+		return "a different record would now be the primary"
+	}
+	return ""
 }
 
 // preflightReportPath proves the report can be written before any destructive

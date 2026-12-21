@@ -1397,7 +1397,14 @@ func (s *Server) runBulkWriteBack(
 		// window between this read and the write to the instant between the
 		// check and the first byte; that refusal is mapped to skipped below,
 		// except after the rename step ran, which is failed.)
-		if fresh, freshErr := store.GetBookByID(bookID); freshErr == nil && fresh != nil {
+		fresh, freshErr := store.GetBookByID(bookID)
+		if freshErr == nil && fresh == nil {
+			// Deleted while this waited: nothing to write.
+			skipped.Add(1)
+			_ = progress.Log("info", fmt.Sprintf("book %s: skipping write-back (deleted since the job started)", bookID), nil)
+			return
+		}
+		if freshErr == nil {
 			book = fresh
 		}
 		if book.IsRetired() {

@@ -42,6 +42,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -54,6 +55,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -1604,8 +1606,14 @@ type KeptVersion struct {
 // keptSweepApply is the kept-file sweep's switch (config kept_sweep_apply_enabled),
 // read once by the caller for the whole run: false reports what the sweep would
 // remove and unlinks nothing (see SweepKeptFiles).
-func CleanupTrashedVersions(store TrashedVersionCleaner, guard PurgeGuard, keptSweepApply bool) (CleanupResult, error) {
-	res, err := cleanupTrashedVersionsAt(store, time.Now(), guard, keptSweepApply)
+//
+// Each version is handled with its book held (internal/booklock), taken before
+// the re-read and before the purge's merge lock and released after the version
+// is done, so the run waits only for the books whose versions it is purging and
+// the scan and other jobs run beside it. ctx is the run's: a run that ends
+// stops at the next version.
+func CleanupTrashedVersions(ctx context.Context, store TrashedVersionCleaner, guard PurgeGuard, keptSweepApply bool) (CleanupResult, error) {
+	res, err := cleanupTrashedVersionsAt(ctx, store, time.Now(), guard, keptSweepApply)
 	// A run that could not even list the trash (err with nothing failed) says
 	// nothing about the lock, so the streak stays as it was. Every other run
 	// either stopped for the merge lock or got past it.
@@ -1654,7 +1662,7 @@ func CleanupTrashedVersions(store TrashedVersionCleaner, guard PurgeGuard, keptS
 // version, and wraps every failure (errors.Is sees each), so one stuck version
 // cannot hide a new failure behind it. When the trash cannot be listed at all,
 // err is that failure and Failed is 0 (no version was attempted).
-func cleanupTrashedVersionsAt(store TrashedVersionCleaner, now time.Time, guard PurgeGuard, keptSweepApply bool) (res CleanupResult, err error) {
+func cleanupTrashedVersionsAt(ctx context.Context, store TrashedVersionCleaner, now time.Time, guard PurgeGuard, keptSweepApply bool) (res CleanupResult, err error) {
 	trashed, err := store.ListTrashedBookVersions()
 	if err != nil {
 		lifecycleLog.Warn("trash cleanup: list trashed versions failed: %v", err)
@@ -1687,86 +1695,109 @@ func cleanupTrashedVersionsAt(store TrashedVersionCleaner, now time.Time, guard 
 		lifecycleLog.Warn("trash cleanup: a merge or combine held the merge lock for %s while purging version %s; stopping here, the rest of the trash is handled by the next run",
 			BackgroundMergeLockWait, id)
 	}
-trashLoop:
 	for i := range trashed {
-		id := trashed[i].ID
-		// The list is a snapshot. Re-read so a restore that landed after it
-		// is seen (see the race note above for what this does not cover).
-		v, err := store.GetBookVersion(id)
-		if err != nil {
-			lifecycleLog.Warn("trash cleanup: re-read version %s failed, skipping it this run: %v", id, err)
-			fail(id, fmt.Errorf("re-read version %s: %w", id, err))
-			continue
+		if ctx.Err() != nil {
+			// The run ended: the rest of the trash is the next run's.
+			break
 		}
-		// Only a trashed (or purging, or purge_failed) version is ever purged
-		// here. A retired version is not trashed (MarkTrashed refuses it) and
-		// would not be listed; PurgeVersion refuses it as well, so a stale or
-		// hand-edited row cannot reach the disk.
-		if v == nil || (v.Status != database.BookVersionStatusTrash && v.Status != database.BookVersionStatusPurging &&
-			v.Status != database.BookVersionStatusPurgeFailed) {
-			continue
-		}
-		if v.Status == database.BookVersionStatusPurgeFailed {
-			res.NeedsAttention = append(res.NeedsAttention, KeptVersion{VersionID: v.ID, BookID: v.BookID, Files: v.PurgeFailed})
-			continue
-		}
-		if v.Status == database.BookVersionStatusPurging {
-			// An unfinished purge: no window, no stamp. Retry it.
+		// stop is true when the run must end here (the merge lock).
+		stop := func() bool {
+			id := trashed[i].ID
+			// The version's book is held for the re-read, the claim and the
+			// purge (or the stamp): before PurgeVersion's merge lock, never
+			// under it. A version's book never changes, so the listing names it.
+			release, lerr := booklock.Hold(ctx, trashed[i].BookID)
+			if lerr != nil {
+				if ctx.Err() != nil {
+					return true
+				}
+				lifecycleLog.Warn("trash cleanup: lock book %s of version %s failed, skipping it this run: %v", trashed[i].BookID, id, lerr)
+				fail(id, fmt.Errorf("lock book %s of version %s: %w", trashed[i].BookID, id, lerr))
+				return false
+			}
+			defer release()
+			// The list is a snapshot. Re-read so a restore that landed after it
+			// is seen (see the race note above for what this does not cover).
+			v, err := store.GetBookVersion(id)
+			if err != nil {
+				lifecycleLog.Warn("trash cleanup: re-read version %s failed, skipping it this run: %v", id, err)
+				fail(id, fmt.Errorf("re-read version %s: %w", id, err))
+				return false
+			}
+			// Only a trashed (or purging, or purge_failed) version is ever purged
+			// here. A retired version is not trashed (MarkTrashed refuses it) and
+			// would not be listed; PurgeVersion refuses it as well, so a stale or
+			// hand-edited row cannot reach the disk.
+			if v == nil || (v.Status != database.BookVersionStatusTrash && v.Status != database.BookVersionStatusPurging &&
+				v.Status != database.BookVersionStatusPurgeFailed) {
+				return false
+			}
+			if v.Status == database.BookVersionStatusPurgeFailed {
+				res.NeedsAttention = append(res.NeedsAttention, KeptVersion{VersionID: v.ID, BookID: v.BookID, Files: v.PurgeFailed})
+				return false
+			}
+			if v.Status == database.BookVersionStatusPurging {
+				// An unfinished purge: no window, no stamp. Retry it.
+				if err := PurgeVersion(store, v, guard); err != nil {
+					if errors.Is(err, ErrVersionNotInTrash) {
+						// A concurrent purge-now finished (or otherwise moved) it, or a
+						// hard delete removed it, between the re-read and the claim:
+						// nothing to do, not a failure.
+						lifecycleLog.Info("trash cleanup: version %s left the purging state while this run was under way; not retrying it", v.ID)
+						return false
+					}
+					if errors.Is(err, merge.ErrMergeBusy) {
+						stopForMerge(id)
+						return true
+					}
+					if noteServed(&res, v, err) || noteNothingServed(&res, v, err) || noteCannotTell(&res, v, err) {
+						return false
+					}
+					lifecycleLog.Warn("trash cleanup: retrying the purge of version %s failed: %v", v.ID, err)
+					fail(id, err)
+					return false
+				}
+				purgedOK(v)
+				return false
+			}
+			if v.TrashedAt == nil {
+				stamp := now
+				v.TrashedAt = &stamp
+				if err := store.UpdateBookVersion(v); err != nil {
+					lifecycleLog.Warn("trash cleanup: version %s has no trashed-at time and stamping it failed; not purging it: %v", id, err)
+					fail(id, fmt.Errorf("stamp version %s: %w", id, err))
+					return false
+				}
+				stamped++
+				lifecycleLog.Info("trash cleanup: version %s (book %s) predates trashed-at tracking; stamped %s, eligible for purge after %s",
+					id, v.BookID, stamp.UTC().Format(time.RFC3339), stamp.Add(ttl).UTC().Format(time.RFC3339))
+				return false
+			}
+			if now.Sub(*v.TrashedAt) < ttl {
+				return false
+			}
 			if err := PurgeVersion(store, v, guard); err != nil {
 				if errors.Is(err, ErrVersionNotInTrash) {
-					// A concurrent purge-now finished (or otherwise moved) it, or a
-					// hard delete removed it, between the re-read and the claim:
-					// nothing to do, not a failure.
-					lifecycleLog.Info("trash cleanup: version %s left the purging state while this run was under way; not retrying it", v.ID)
-					continue
+					lifecycleLog.Info("trash cleanup: version %s was restored or deleted while this run was under way; not purging it", v.ID)
+					return false
 				}
 				if errors.Is(err, merge.ErrMergeBusy) {
 					stopForMerge(id)
-					break trashLoop
+					return true
 				}
 				if noteServed(&res, v, err) || noteNothingServed(&res, v, err) || noteCannotTell(&res, v, err) {
-					continue
+					return false
 				}
-				lifecycleLog.Warn("trash cleanup: retrying the purge of version %s failed: %v", v.ID, err)
+				lifecycleLog.Warn("trash cleanup: purging version %s failed: %v", v.ID, err)
 				fail(id, err)
-				continue
+				return false
 			}
 			purgedOK(v)
-			continue
+			return false
+		}()
+		if stop {
+			break
 		}
-		if v.TrashedAt == nil {
-			stamp := now
-			v.TrashedAt = &stamp
-			if err := store.UpdateBookVersion(v); err != nil {
-				lifecycleLog.Warn("trash cleanup: version %s has no trashed-at time and stamping it failed; not purging it: %v", id, err)
-				fail(id, fmt.Errorf("stamp version %s: %w", id, err))
-				continue
-			}
-			stamped++
-			lifecycleLog.Info("trash cleanup: version %s (book %s) predates trashed-at tracking; stamped %s, eligible for purge after %s",
-				id, v.BookID, stamp.UTC().Format(time.RFC3339), stamp.Add(ttl).UTC().Format(time.RFC3339))
-			continue
-		}
-		if now.Sub(*v.TrashedAt) < ttl {
-			continue
-		}
-		if err := PurgeVersion(store, v, guard); err != nil {
-			if errors.Is(err, ErrVersionNotInTrash) {
-				lifecycleLog.Info("trash cleanup: version %s was restored or deleted while this run was under way; not purging it", v.ID)
-				continue
-			}
-			if errors.Is(err, merge.ErrMergeBusy) {
-				stopForMerge(id)
-				break trashLoop
-			}
-			if noteServed(&res, v, err) || noteNothingServed(&res, v, err) || noteCannotTell(&res, v, err) {
-				continue
-			}
-			lifecycleLog.Warn("trash cleanup: purging version %s failed: %v", v.ID, err)
-			fail(id, err)
-			continue
-		}
-		purgedOK(v)
 	}
 	if stamped > 0 {
 		lifecycleLog.Info("trash cleanup: stamped %d trashed version(s) that had no trashed-at time; none of them were purged", stamped)
@@ -1786,7 +1817,7 @@ trashLoop:
 	// After the purges, so a failure here never holds one up. Not when the run
 	// stopped for the merge lock: the sweep would wait on it as well.
 	if !res.StoppedForMerge {
-		res.KeptSweep, res.KeptSweepErr = SweepKeptFiles(store, guard, KeptSweepOptions{Apply: keptSweepApply, Skip: purgedNow, Now: now})
+		res.KeptSweep, res.KeptSweepErr = SweepKeptFiles(ctx, store, guard, KeptSweepOptions{Apply: keptSweepApply, Skip: purgedNow, Now: now})
 		if res.KeptSweepErr != nil {
 			lifecycleLog.Warn("trash cleanup: %v", res.KeptSweepErr)
 		}

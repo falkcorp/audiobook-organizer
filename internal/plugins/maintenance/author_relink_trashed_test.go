@@ -393,7 +393,7 @@ func TestMergePaths_AStoreWithoutTheMergeDeleteCapabilityRefuses(t *testing.T) {
 	t.Run("author-id-repair", func(t *testing.T) {
 		s, from, into, book := world(t, "idrepair")
 		hidden := noMergeDeleteStore{Store: s}
-		ch, wrote, ledger := authorIDMergeOneVia(t6g1HeadStore{hidden}, t6g1HeadWriter{hidden}, false, "op-capless", "capless", *from, *into, slog.Default())
+		ch, wrote, ledger := authorIDMergeOneVia(context.Background(), t6g1HeadStore{hidden}, t6g1HeadWriter{hidden}, false, "op-capless", "capless", *from, *into, slog.Default())
 		require.Equal(t, authorIDMergeFailed, ch.Outcome)
 		require.Contains(t, ch.Error, "AuthorMergeDeleter")
 		require.False(t, wrote, "nothing written")

@@ -28,7 +28,10 @@ const (
 	reasonSubjects = "narrows by Subjects; not yet per-item"
 	// reasonNotConverted: written before the rule, still to be converted
 	// (docs/agent-tasks/every-job-beside-scan/).
-	reasonNotConverted = "not yet converted to per-book locks"
+	reasonNotConverted        = "not yet converted to per-book locks"
+	reasonUnlinkedEntityPurge = "deletes only entities no book links (re-checked per row, scan parked by stand-down lease); no book to hold"
+	reasonDeadPrefixSweep     = "deletes dead book-prefix keys once and old operations; writes no live book row"
+	reasonWholeIndexPass      = "whole-keyspace index pass: writes index keys, not book rows; no per-book unit"
 	// reasonRevertJournal: a revert rewrites whatever its operation
 	// journaled, across 48 change types, some keyed by series or author
 	// rather than book and some restoring books (merges, deletes) that no
@@ -54,35 +57,17 @@ const (
 // kindWideBookWriters is every registered kind that writes books/books
 // kind-wide without PerItem(books), with why.
 var kindWideBookWriters = map[tasks.Kind]string{
-	"books.acoustid.reset-all":                       reasonWholeLibraryFingerprintWipe,
-	"books.library.folder-auto-scan":                 reasonSubjects,
-	"books.library.import":                           reasonScannerImport,
-	"books.library.scan-process":                     reasonScan,
-	"books.maintenance.author-conjunction-repair":    reasonNotConverted,
-	"books.maintenance.author-duplicate-merge":       reasonNotConverted,
-	"books.maintenance.author-id-repair":             reasonNotConverted,
-	"books.maintenance.author-strip-merge":           reasonNotConverted,
-	"books.maintenance.auto-match-transcribed":       reasonNotConverted,
-	"books.maintenance.book-atpath-index-backfill":   reasonNotConverted,
-	"books.maintenance.book-hash-index-repair":       reasonNotConverted,
-	"books.maintenance.bulk-write-back":              reasonNotConverted,
-	"books.maintenance.duration-backfill":            reasonNotConverted,
-	"books.maintenance.extract-wav-clips.batch":      reasonSubjects,
-	"books.maintenance.ident-index-rebuild":          reasonNotConverted,
-	"books.maintenance.merge-same-path-dupes":        reasonNotConverted,
-	"books.maintenance.purge-deleted":                reasonNotConverted,
-	"books.maintenance.purge-empty-authors":          reasonNotConverted,
-	"books.maintenance.purge-empty-narrators":        reasonNotConverted,
-	"books.maintenance.repair-merged-user-state":     reasonNotConverted,
-	"books.maintenance.resolve-production-authors":   reasonNotConverted,
-	"books.maintenance.retention-and-hygiene":        reasonNotConverted,
-	"books.maintenance.scan-composer-tags":           reasonNotConverted,
-	"books.maintenance.split-joined-narrators":       reasonNotConverted,
-	"books.maintenance.tag-backfill":                 reasonNotConverted,
-	"books.maintenance.transcribe-book-intros":       reasonNotConverted,
-	"books.maintenance.transcribe-file-intros.batch": reasonSubjects,
-	"books.maintenance.trash-cleanup":                reasonNotConverted,
-	"books.operations.revert":                        reasonRevertJournal,
+	"books.acoustid.reset-all":                     reasonWholeLibraryFingerprintWipe,
+	"books.library.folder-auto-scan":               reasonSubjects,
+	"books.library.import":                         reasonScannerImport,
+	"books.library.scan-process":                   reasonScan,
+	"books.maintenance.book-atpath-index-backfill": reasonWholeIndexPass,
+	"books.maintenance.book-hash-index-repair":     reasonWholeIndexPass,
+	"books.maintenance.ident-index-rebuild":        reasonWholeIndexPass,
+	"books.maintenance.purge-empty-authors":        reasonUnlinkedEntityPurge,
+	"books.maintenance.purge-empty-narrators":      reasonUnlinkedEntityPurge,
+	"books.maintenance.retention-and-hygiene":      reasonDeadPrefixSweep,
+	"books.operations.revert":                      reasonRevertJournal,
 }
 
 func TestBookLockGuard_KindWideBookWritersAreListed(t *testing.T) {

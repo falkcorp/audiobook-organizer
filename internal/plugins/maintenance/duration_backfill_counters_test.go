@@ -21,6 +21,7 @@ func counterStore(book database.Book, segs []database.BookFile) *database.MockSt
 	return &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return len(books), nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetBookFilesFunc:        func(string) ([]database.BookFile, error) { return segs, nil },
 	}
 }

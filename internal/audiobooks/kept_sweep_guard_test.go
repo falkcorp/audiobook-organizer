@@ -4,6 +4,7 @@
 package audiobooks
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func TestSweepKeptFiles_RealGuardNeverTouchesITunesAndRemovesAnUnownedLibraryFil
 	}
 	require.NoError(t, f.store.UpdateBookVersion(cur))
 
-	res, err := versions.SweepKeptFiles(f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
+	res, err := versions.SweepKeptFiles(context.Background(), f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, res.Removed, "%+v", res)
@@ -53,7 +54,7 @@ func TestSweepKeptFiles_RealGuardNeverTouchesITunesAndRemovesAnUnownedLibraryFil
 	assert.False(t, ok)
 
 	// A second run changes nothing.
-	res, err = versions.SweepKeptFiles(f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
+	res, err = versions.SweepKeptFiles(context.Background(), f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
 	require.NoError(t, err)
 	assert.Equal(t, 0, res.Removed)
 	assert.Equal(t, 2, res.StillKept)
@@ -70,7 +71,7 @@ func keptSweepOnPurged(t *testing.T, f *versionGuardFixture, paths ...string) ve
 		cur.PurgeKept = append(cur.PurgeKept, database.PurgeFileNote{Path: p, Reason: "kept once"})
 	}
 	require.NoError(t, f.store.UpdateBookVersion(cur))
-	res, err := versions.SweepKeptFiles(f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
+	res, err := versions.SweepKeptFiles(context.Background(), f.store, f.svc.VersionPurgeGuard(), versions.KeptSweepOptions{Apply: true})
 	require.NoError(t, err)
 	return res
 }

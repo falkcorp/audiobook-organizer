@@ -78,7 +78,7 @@ func (listsG3Host) ActivityLogRetentionDebugDays() int                    { retu
 func (listsG3Host) OperationQueueStore() maintenance.OpQueueReader        { return nil }
 func (listsG3Host) RunAutoPurgeSoftDeleted(context.Context, string) error { return nil }
 func (listsG3Host) CleanupOrphanedTempFiles(string, string) int           { return 0 }
-func (listsG3Host) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (listsG3Host) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
 	return versions.CleanupResult{}, nil
 }
 func (listsG3Host) ActivityFlushOp(string) {}

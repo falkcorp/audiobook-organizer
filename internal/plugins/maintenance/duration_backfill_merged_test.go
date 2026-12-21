@@ -23,6 +23,7 @@ func bookWithSegs(t *testing.T, segs []database.BookFile, segWrites, bookWrites 
 	return &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return len(books), nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetAllBooksFunc: func(_, offset int) ([]database.Book, error) {
 			if offset >= len(books) {
 				return nil, nil
@@ -186,6 +187,7 @@ func zeroRowsStoreWith(t *testing.T, filePath string, segs []database.BookFile, 
 	book := database.Book{ID: "b1", Title: "B", FilePath: filePath, Duration: new(3000),
 		IsPrimaryVersion: &primary, LibraryState: &state, DurationVerifiedAt: new(time.Now())}
 	store.GetAllBooksFullFromFunc = pageBooksFullFrom([]database.Book{book})
+	store.GetBookByIDFunc = bookByIDFrom([]database.Book{book})
 	return store
 }
 

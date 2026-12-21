@@ -24,6 +24,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -535,6 +536,10 @@ func writeUnknownRowVia(modify unknownRowModify, seen database.BookFileCore, mut
 // leftover sweep) reach it.
 type unknownRowsRecompute struct {
 	store unknownRowsStore
+	// lockCtx is the run's context without its cancel: a recompute holds its
+	// book (internal/booklock) and the final sweep runs after a cancel too.
+	// Nil outside a run (tests): the hold then takes the scan lock only.
+	lockCtx context.Context
 
 	mu      sync.Mutex
 	touched map[string]struct{}
@@ -637,6 +642,12 @@ func (r *unknownRowsRecompute) run(bookID string) {
 	if !r.claim(bookID) {
 		return
 	}
+	release, lerr := booklock.Hold(ctxOrBackground(r.lockCtx), bookID)
+	if lerr != nil {
+		r.fail(bookID, fmt.Errorf("lock the book: %w", lerr))
+		return
+	}
+	defer release()
 	if err := r.store.RecomputeBookAggregates(bookID); err != nil {
 		r.fail(bookID, err)
 		return
@@ -705,6 +716,8 @@ func idSet(lists ...[]string) map[string]struct{} {
 
 // unknownRowsRun is the state of one apply run's two passes.
 type unknownRowsRun struct {
+	// writer is the run's store writer. A run's is a heldUnknownRowsWriter, so
+	// each row is written with its book held (internal/booklock).
 	writer unknownRowsWriter
 	ctr    unknownRowsCounters
 	warns  *readWarnLimiter
@@ -856,6 +869,10 @@ func (r *unknownRowsRun) writeRow(w unknownRowWork, counter *atomic.Int64, measu
 	if recomputes {
 		modify = r.writer.ModifyBookFileReportingRecompute
 	}
+	// In a run the writer holds the row's book for the write alone
+	// (heldUnknownRowsWriter): taken after begin (a closer waits there for its
+	// siblings' writes, which take this same hold) and released before the book
+	// is closed below (closeBook holds the book itself).
 	wrote, wErr, rcErr := writeUnknownRowVia(modify, w.row, mutate)
 	r.recordWrite(w, wrote, wErr, counter, measured)
 	switch {
@@ -1067,7 +1084,8 @@ func (p *Plugin) t6g4RunUnknownRowsBackfill(ctx context.Context, store unknownRo
 	if len(pass1)+len(pass2) > 0 && writer == nil {
 		return fmt.Errorf("unknownRows: the store cannot defer aggregates and report a book's recompute, so nothing was written")
 	}
-	run := newUnknownRowsRun(writer, store, pass1, pass2, hasMeasured)
+	run := newUnknownRowsRun(heldUnknownRowsWriter{ctx: ctx, w: writer}, store, pass1, pass2, hasMeasured)
+	run.books.lockCtx = context.WithoutCancel(ctx)
 
 	// Every book is recomputed by the item that settles its last row; the sweep
 	// below runs on every exit path and is the net for a book whose item failed.
@@ -1352,4 +1370,40 @@ func unknownRowsSummary(r UnknownRowsResult) string {
 	return fmt.Sprintf("unknownRows: scanned=%d borrowed=%d promoted_from_fingerprint=%d probed_known=%d probe_failed=%d environment_skipped=%d skipped_changed=%d skipped_unreadable=%d skipped_no_path=%d skipped_user_excluded=%d skipped_bad_path=%d skipped_not_audio=%d skipped_not_regular=%d skipped_missing=%d not_found=%d write_errors=%d books_recomputed=%d",
 		r.Scanned, r.Borrowed, r.PromotedFromFingerprint, r.ProbedKnown, r.ProbeFailed, r.EnvironmentSkipped, r.SkippedChanged,
 		r.SkippedUnreadable, r.SkippedNoPath, r.SkippedUserExcluded, r.SkippedBadPath, r.SkippedNotAudio, r.SkippedNotRegular, r.SkippedMissing, r.NotFound, r.WriteErrors, r.BooksRecomputed)
+}
+
+// heldUnknownRowsWriter writes each row with its book held (internal/booklock)
+// for the write alone, so the scan and other writers of the book wait only for
+// that write. Rows of one book are written one at a time; rows of different
+// books are not held up. A lock that cannot be taken (the run ended) is the
+// write's error.
+type heldUnknownRowsWriter struct {
+	ctx context.Context
+	w   unknownRowsWriter
+}
+
+func (h heldUnknownRowsWriter) ModifyBookFileDeferAggregates(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
+	release, err := booklock.Hold(ctxOrBackground(h.ctx), bookID)
+	if err != nil {
+		return nil, fmt.Errorf("lock the row's book: %w", err)
+	}
+	defer release()
+	return h.w.ModifyBookFileDeferAggregates(bookID, fileID, fn)
+}
+
+func (h heldUnknownRowsWriter) ModifyBookFileReportingRecompute(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
+	release, err := booklock.Hold(ctxOrBackground(h.ctx), bookID)
+	if err != nil {
+		return nil, fmt.Errorf("lock the row's book: %w", err)
+	}
+	defer release()
+	return h.w.ModifyBookFileReportingRecompute(bookID, fileID, fn)
+}
+
+// ctxOrBackground is ctx, or context.Background when ctx is nil.
+func ctxOrBackground(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }

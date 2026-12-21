@@ -69,7 +69,7 @@ type t6g3BootHost interface {
 type t6g3HostPurge interface {
 	RunAutoPurgeSoftDeleted(ctx context.Context, opID string) error
 	CleanupOrphanedTempFiles(rootDir string, opID string) int
-	CleanupTrashedVersions() (versions.CleanupResult, error)
+	CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error)
 }
 
 type t6g3HostActivity interface {
@@ -319,10 +319,10 @@ func (w *booksT6G3Writer) ResolveTombstoneChains() (n int, err error) {
 	return n, err
 }
 
-func (w *booksT6G3Writer) CleanupTrashedVersions() (res versions.CleanupResult, err error) {
-	err = w.gate.do(runless(), "CleanupTrashedVersions", kindRef(ops.ResFiles), func(context.Context) error {
+func (w *booksT6G3Writer) CleanupTrashedVersions(ctx context.Context) (res versions.CleanupResult, err error) {
+	err = w.gate.do(ctx, "CleanupTrashedVersions", kindRef(ops.ResFiles), func(ctx context.Context) error {
 		var e error
-		res, e = w.host.CleanupTrashedVersions()
+		res, e = w.host.CleanupTrashedVersions(ctx)
 		return e
 	})
 	return res, err

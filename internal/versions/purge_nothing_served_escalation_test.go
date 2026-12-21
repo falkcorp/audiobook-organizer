@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -160,7 +161,7 @@ func TestCleanup_PurgingVersionWhoseBookServesNothingEscalatesWithoutFailing(t *
 	clock := useDay(t, time.Date(2026, 10, 1, 3, 0, 0, 0, time.Local))
 	for night := 1; night <= PurgeUndecidedEscalateAfter; night++ {
 		clock.next()
-		res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+		res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 		if err != nil || res.Failed != 0 || res.Purged != 0 {
 			t.Fatalf("night %d: err=%v failed=%d purged=%d, want a clean run that purged nothing", night, err, res.Failed, res.Purged)
 		}
@@ -171,7 +172,7 @@ func TestCleanup_PurgingVersionWhoseBookServesNothingEscalatesWithoutFailing(t *
 	if cur := storedVersion(t, f, v.ID); cur.Status != database.BookVersionStatusPurgeFailed {
 		t.Fatalf("status = %s after %d nights, want purge_failed", cur.Status, PurgeUndecidedEscalateAfter)
 	}
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 	if err != nil || len(res.NeedsAttention) != 1 || res.NeedsAttention[0].VersionID != v.ID || len(res.NothingServed) != 0 {
 		t.Errorf("next night: err=%v NeedsAttention=%+v NothingServed=%+v, want it listed as needing attention only", err, res.NeedsAttention, res.NothingServed)
 	}

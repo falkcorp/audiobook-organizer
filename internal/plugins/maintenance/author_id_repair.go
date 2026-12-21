@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -223,7 +224,9 @@ func (p *Plugin) authorIDRepairNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	// ModifyBook (directly or inside DeleteAuthor, MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	// Each author (or each book) is written with its books held (internal/booklock),
+	// so the kind runs beside the scan and waits only for the books it touches.
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-id-repair")
@@ -466,6 +469,20 @@ func authorIDRepairDangling(
 	}, func(ctx context.Context, idx int) error {
 		c := candidates[idx]
 		old := *c.AuthorID
+		if !dryRun {
+			// The book is held (internal/booklock) from before the re-read below
+			// until its repoint has landed, so the scan and other writers of this
+			// book wait for it and nothing else waits for the run.
+			release, lerr := booklock.Hold(ctx, c.ID)
+			if lerr != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				record(authorIDScalarChange{BookID: c.ID, OldAuthorID: old, Error: "lock the book: " + lerr.Error()}, "failed")
+				return nil
+			}
+			defer release()
+		}
 		// Pebble re-read: the row decides, not the projection.
 		full, gErr := store.GetBookByID(c.ID)
 		if gErr != nil {
@@ -659,7 +676,7 @@ func authorIDRepairDuplicates(
 			if !dryRun && lost() {
 				return wrote, fmt.Errorf("author-id-repair: scan stand-down lease lost; refusing to keep writing")
 			}
-			ch, w, ledger := authorIDMergeOneVia(store, env.Writer, dryRun, opID, norm, dup, *canonical, log)
+			ch, w, ledger := authorIDMergeOneVia(ctx, store, env.Writer, dryRun, opID, norm, dup, *canonical, log)
 			wrote = wrote || w
 			res.UndoLedgerRows += ledger
 			res.DuplicateOutcomes[ch.Outcome]++
@@ -742,6 +759,7 @@ func rewriteJoinsOnto(joins []database.BookAuthor, from, into int) ([]database.B
 // It takes a reader and a writer, so the native kind reaches it through its run's
 // gated writer and HEAD's shell through the plugin's store.
 func authorIDMergeOneVia(
+	ctx context.Context,
 	store authorIDRepairStore,
 	writer t6g1MergeWriter,
 	dryRun bool,
@@ -767,26 +785,47 @@ func authorIDMergeOneVia(
 
 	// The book set is the union of the memdb-or-Pebble relink view and the
 	// Pebble-only durable scan, so a credit only one store can see still moves.
-	bookSet := map[string]struct{}{}
-	relink, rErr := store.GetBooksByAuthorIDForRelinkCore(dup.ID)
-	if rErr != nil {
-		ch.Outcome, ch.Error = authorIDMergeFailed, rErr.Error()
+	listBooks := func() ([]string, error) {
+		bookSet := map[string]struct{}{}
+		relink, rErr := store.GetBooksByAuthorIDForRelinkCore(dup.ID)
+		if rErr != nil {
+			return nil, rErr
+		}
+		for _, b := range relink {
+			bookSet[b.ID] = struct{}{}
+		}
+		durable, dErr := store.GetBookIDsCreditingAuthorDurable(dup.ID)
+		if dErr != nil {
+			return nil, dErr
+		}
+		for _, id := range durable {
+			bookSet[id] = struct{}{}
+		}
+		out := make([]string, 0, len(bookSet))
+		for id := range bookSet {
+			out = append(out, id)
+		}
+		return out, nil
+	}
+	var bookIDs []string
+	var lErr error
+	if dryRun {
+		bookIDs, lErr = listBooks()
+	} else {
+		// Every book crediting the duplicate is held (internal/booklock) in one
+		// call from before its credits are read until after the duplicate row is
+		// deleted, so the scan and other writers of those books wait for this
+		// duplicate and nothing else does. The set moved is the one listed under
+		// the hold; a book credited meanwhile widens it.
+		var release func()
+		bookIDs, release, lErr = booklock.HoldListed(ctx, listBooks, func(id string) string { return id })
+		if lErr == nil {
+			defer release()
+		}
+	}
+	if lErr != nil {
+		ch.Outcome, ch.Error = authorIDMergeFailed, lErr.Error()
 		return ch, false, 0
-	}
-	for _, b := range relink {
-		bookSet[b.ID] = struct{}{}
-	}
-	durable, dErr := store.GetBookIDsCreditingAuthorDurable(dup.ID)
-	if dErr != nil {
-		ch.Outcome, ch.Error = authorIDMergeFailed, dErr.Error()
-		return ch, false, 0
-	}
-	for _, id := range durable {
-		bookSet[id] = struct{}{}
-	}
-	bookIDs := make([]string, 0, len(bookSet))
-	for id := range bookSet {
-		bookIDs = append(bookIDs, id)
 	}
 	sort.Strings(bookIDs)
 

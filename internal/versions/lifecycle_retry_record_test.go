@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -610,7 +611,7 @@ func TestCleanup_MergeStopStreakCountsConsecutiveNightsAndResets(t *testing.T) {
 		}
 	}()
 	for night := 1; night <= MergeStopEscalateAfter+1; night++ {
-		res, err := CleanupTrashedVersions(f.store, testGuard, true)
+		res, err := CleanupTrashedVersions(context.Background(), f.store, testGuard, true)
 		if err != nil {
 			t.Fatalf("night %d: %v", night, err)
 		}
@@ -621,7 +622,7 @@ func TestCleanup_MergeStopStreakCountsConsecutiveNightsAndResets(t *testing.T) {
 
 	merge.UnlockMergeRMW()
 	locked = false
-	res, err := CleanupTrashedVersions(f.store, testGuard, true)
+	res, err := CleanupTrashedVersions(context.Background(), f.store, testGuard, true)
 	if err != nil || res.StoppedForMerge || res.MergeStopStreak != 0 {
 		t.Fatalf("a night that got the lock: err=%v StoppedForMerge=%v streak=%d, want a clean run with streak 0", err, res.StoppedForMerge, res.MergeStopStreak)
 	}
@@ -642,7 +643,7 @@ func TestCleanup_MergeStopStreakWithoutAKeyValueStoreIsThisNightAlone(t *testing
 	merge.LockMergeRMW()
 	defer merge.UnlockMergeRMW()
 
-	res, err := CleanupTrashedVersions(onlyCleaner{f.store}, testGuard, true)
+	res, err := CleanupTrashedVersions(context.Background(), onlyCleaner{f.store}, testGuard, true)
 	if err != nil || !res.StoppedForMerge || res.MergeStopStreak != 1 {
 		t.Fatalf("err=%v StoppedForMerge=%v streak=%d, want a stopped night counted as 1", err, res.StoppedForMerge, res.MergeStopStreak)
 	}

@@ -88,6 +88,20 @@ func pageBooksFullFrom(books []database.Book) func(string, int) ([]database.Book
 	}
 }
 
+// bookByIDFrom serves GetBookByID over the same fixture slice: the apply reads
+// a book again with it held (internal/booklock) and skips one that is gone.
+func bookByIDFrom(books []database.Book) func(string) (*database.Book, error) {
+	return func(id string) (*database.Book, error) {
+		for i := range books {
+			if books[i].ID == id {
+				b := books[i]
+				return &b, nil
+			}
+		}
+		return nil, nil
+	}
+}
+
 // TestDurationReextract_Registered verifies the op def carries the expected ID,
 // capabilities, and dry-run-friendly defaults.
 func TestDurationReextract_Registered(t *testing.T) {
@@ -230,6 +244,7 @@ func TestDurationReextract_FingerprintDurationFirst(t *testing.T) {
 	store := &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return len(books), nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetAllBooksFunc: func(_, offset int) ([]database.Book, error) {
 			if offset >= len(books) {
 				return nil, nil
@@ -288,6 +303,7 @@ func TestDurationReextract_MixedFingerprintAndFfprobe(t *testing.T) {
 	store := &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return len(books), nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetAllBooksFunc: func(_, offset int) ([]database.Book, error) {
 			if offset >= len(books) {
 				return nil, nil
@@ -350,6 +366,7 @@ func TestDurationReextract_ParallelWorkers_AllBooksProcessed(t *testing.T) {
 	store := &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return n, nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetAllBooksFunc: func(limit, offset int) ([]database.Book, error) {
 			if offset >= n {
 				return nil, nil
@@ -600,6 +617,7 @@ func driftedBookStore() (*database.MockStore, *[]string) {
 	store := &database.MockStore{
 		CountAllBooksFunc:       func() (int, error) { return 1, nil },
 		GetAllBooksFullFromFunc: pageBooksFullFrom(books),
+		GetBookByIDFunc:         bookByIDFrom(books),
 		GetAllBooksFunc: func(limit, offset int) ([]database.Book, error) {
 			if offset >= 1 {
 				return nil, nil

@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -162,7 +163,7 @@ func sweepReport(t *testing.T, store KeptSweepStore, guard PurgeGuard) KeptSweep
 // sweepSameNight runs the sweep again on the day the clock is at.
 func sweepSameNight(t *testing.T, store KeptSweepStore, guard PurgeGuard, apply bool) KeptSweepResult {
 	t.Helper()
-	res, err := SweepKeptFiles(store, guard, KeptSweepOptions{Apply: apply, Now: testClock})
+	res, err := SweepKeptFiles(context.Background(), store, guard, KeptSweepOptions{Apply: apply, Now: testClock})
 	if err != nil {
 		t.Fatalf("SweepKeptFiles (apply=%v): %v", apply, err)
 	}
@@ -474,7 +475,7 @@ func TestSweepKeptFiles_SkipsVersionsJustPurged(t *testing.T) {
 	f := newKeptFixture(t)
 	p := f.addKept(t, "kept once")
 
-	res, err := SweepKeptFiles(f.store, testGuard, KeptSweepOptions{Apply: true, Skip: map[string]struct{}{f.ver.ID: {}}})
+	res, err := SweepKeptFiles(context.Background(), f.store, testGuard, KeptSweepOptions{Apply: true, Skip: map[string]struct{}{f.ver.ID: {}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +504,7 @@ func TestSweepKeptFiles_ListErrorIsReturned(t *testing.T) {
 	p := f.addKept(t, "kept once")
 	s := &failingListStore{PebbleStore: f.store}
 
-	if _, err := SweepKeptFiles(s, testGuard, KeptSweepOptions{Apply: true}); err == nil {
+	if _, err := SweepKeptFiles(context.Background(), s, testGuard, KeptSweepOptions{Apply: true}); err == nil {
 		t.Fatal("SweepKeptFiles succeeded although the purged versions could not be listed")
 	}
 	requireOnDisk(t, p)
@@ -512,7 +513,7 @@ func TestSweepKeptFiles_ListErrorIsReturned(t *testing.T) {
 func TestSweepKeptFiles_NoGuardRemovesNothing(t *testing.T) {
 	f := newKeptFixture(t)
 	p := f.addKept(t, "kept once")
-	if _, err := SweepKeptFiles(f.store, nil, KeptSweepOptions{Apply: true}); err == nil {
+	if _, err := SweepKeptFiles(context.Background(), f.store, nil, KeptSweepOptions{Apply: true}); err == nil {
 		t.Fatal("SweepKeptFiles succeeded with no guard")
 	}
 	requireOnDisk(t, p)
@@ -608,7 +609,7 @@ func TestCleanup_RunsTheKeptFileSweepAfterThePurges(t *testing.T) {
 	f := newKeptFixture(t)
 	p := f.addKept(t, "kept once")
 
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}

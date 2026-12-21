@@ -405,7 +405,8 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 		"refetch-missing-authors",
 		"relink-missing-to-itunes",
 		"repoint-version-primary",
-		"revert-metadata-fetch":
+		"revert-metadata-fetch",
+		"scan-composer-tags":
 		fx = fx.PerItem(tasks.Res("books", string(ops.ResBooks)))
 	}
 	return fx, nil

@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestCleanupTrashedVersions_ReportsBooksWhoseSwapDidNotFinish(t *testing.T) 
 	f.swapWith(fs, alt)
 	disk := tree(t, f.bookDir)
 
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
@@ -57,7 +58,7 @@ func TestCleanupTrashedVersions_NoUnfinishedSwapReportsNone(t *testing.T) {
 	f := newSwapFixture(t)
 	f.add(database.BookVersionStatusAlt, time.Hour, "Hush.m4b")
 
-	res, err := cleanupTrashedVersionsAt(f.store, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), f.store, time.Now(), testGuard, true)
 
 	if err != nil || res.SwapIncompleteErr != nil || len(res.SwapIncomplete) != 0 {
 		t.Fatalf("res = %+v err = %v, want nothing to report", res, err)
@@ -69,7 +70,7 @@ func TestCleanupTrashedVersions_NoUnfinishedSwapReportsNone(t *testing.T) {
 func TestCleanupTrashedVersions_UnlistableSwapsAreAnError(t *testing.T) {
 	f := newSwapFixture(t)
 
-	res, err := cleanupTrashedVersionsAt(listFailsStore{f.store}, time.Now(), testGuard, true)
+	res, err := cleanupTrashedVersionsAt(context.Background(), listFailsStore{f.store}, time.Now(), testGuard, true)
 
 	if err != nil {
 		t.Fatalf("cleanup err = %v: the purges did not fail", err)

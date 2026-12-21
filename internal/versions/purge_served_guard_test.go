@@ -5,6 +5,7 @@ package versions
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -143,7 +144,7 @@ func (f *servedFixture) afterWindow() CleanupResult {
 // read failed (the fail-closed cases) must be seen to have failed, not only to
 // have deleted nothing (see requireFailedClosed).
 func servedCleanup(store TrashedVersionCleaner, now time.Time) (CleanupResult, error) {
-	return cleanupTrashedVersionsAt(store, now, testGuard, true)
+	return cleanupTrashedVersionsAt(context.Background(), store, now, testGuard, true)
 }
 
 // requireFailedClosed asserts a run whose read failed: the version is counted

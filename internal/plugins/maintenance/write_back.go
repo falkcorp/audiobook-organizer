@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // bulk-write-back = ResumeRequeue (it was ResumeAsk until 2026-12-07): write-back
@@ -59,7 +60,9 @@ func (p *Plugin) bulkWriteBackNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	c.Help = bulkWriteBackHelp
 	// The server's pass renames files, writes tags and the ledger, repoints the
 	// book rows and logs the batch (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["RunBulkWriteBack"]...)...)
+	// Books are written per item: the server's pass holds each book and its
+	// version group (runBulkWriteBack's lockBook) from its re-read to its last write.
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["RunBulkWriteBack"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.bulk-write-back")

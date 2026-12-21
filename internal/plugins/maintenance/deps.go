@@ -724,7 +724,7 @@ type CleanupRunners interface {
 	// implementation reads it once per run): it then lists what it would remove and
 	// changes nothing. A note it cannot settle for several nights escalates the
 	// version to purge_failed (KeptSweep.Escalated).
-	CleanupTrashedVersions() (versions.CleanupResult, error)
+	CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error)
 	// PruneOldLogs prunes legacy operation log rows and system log rows older
 	// than retentionDays, in bounded chunks; it never touches undo history
 	// (opchange: rows). It stops between chunks or mid-scan when ctx is
