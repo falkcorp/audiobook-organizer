@@ -52,6 +52,7 @@ import { EvidencePanel } from '../evidence/EvidencePanel';
 import { metadataEvidence, type CandidateDetailState } from '../evidence/adapters';
 import { sameCandidate } from '../../audiobooks/stagedMetadataApply';
 import { BookInfoPanel } from './BookInfoPanel';
+import { RowSearchActions } from './RowSearchActions';
 import { candidateKey, type CandidateLoader, type CandidateQuery } from './candidateLoader';
 import {
   SOURCE_COLORS,
@@ -513,6 +514,11 @@ export const CandidatesCard = memo(function CandidatesCard({
                 data-testid={`owed-source-chip-${chip.kind}`}
               />
             ))}
+            {actionable && (
+              <Box sx={{ mt: 1 }}>
+                <RowSearchActions bookId={bookId} title={r.book.title} handlers={handlers} />
+              </Box>
+            )}
             {rowState === 'applied' && (
               <Chip label="Applied" size="small" color="success" sx={{ mt: 1 }} />
             )}
