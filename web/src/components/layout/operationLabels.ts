@@ -250,7 +250,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'maintenance.version-group-primary-report': 'Version-group primary report',
   'maintenance.window': 'Maintenance Window',
   'metadata.apply-when-scanned': 'Apply Metadata After Scan',
-  'metadata.batch-apply-cached': 'Apply Cached Metadata',
+  'metadata.batch-apply-cached': 'Applying metadata',
   'metadata.batch-apply-refusals-reset': 'Forget Remembered Apply Refusals',
   'metadata.batch-save': 'Batch Save to Files',
   'metadata.bulk-apply-preview': 'Preview Bulk Metadata Apply (dry run)',
