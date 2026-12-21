@@ -60,12 +60,12 @@ func PendingIDs(ctx context.Context, db database.ScanPendingStore, limit int, sk
 const pendingRetryAfter = 15 * time.Minute
 
 type PendingProgress struct {
-	Done     int             `json:"folders_done"`
-	Released int             `json:"folders_released"`
-	Failed   int             `json:"folders_failed"`
+	Done     int `json:"folders_done"`
+	Released int `json:"folders_released"`
+	Failed   int `json:"folders_failed"`
 	// Deferred counts folders parked because they were not ready to read
 	// (PendingDeferral) or given back unfinished.
-	Deferred int `json:"folders_deferred,omitempty"`
+	Deferred int             `json:"folders_deferred,omitempty"`
 	Files    int             `json:"files"`
 	Total    int             `json:"total"`
 	Finished map[string]bool `json:"finished"`
