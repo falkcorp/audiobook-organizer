@@ -93,3 +93,57 @@ func TestScanDoesNotReArmAMultiFileBookForItsFolderDate(t *testing.T) {
 	require.Len(t, all, 1)
 	require.False(t, f.needsRescan(t, all[0].ID))
 }
+
+// A two-file folder is grouped as a directory book (no segment list), which
+// took a path with no scan-cache write-back at all: its files were never
+// stamped and every scan queued the folder again (SCAN-STAMP-2FILE).
+func TestScanStampsBothFilesOfATwoFileDirectoryBook(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	old := time.Now().Add(-48 * time.Hour)
+	paths := []string{
+		f.write(t, "Part A.mp3", "A Novel", "Press", old),
+		f.write(t, "Part B.mp3", "A Novel", "Press", old),
+	}
+	require.Zero(t, f.scan(t))
+	all, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1, "the two files are one book")
+
+	cache, err := f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	for _, p := range paths {
+		e, ok := cache[p]
+		require.True(t, ok, "%s has no scan-cache entry", p)
+		require.Equal(t, old.Unix(), e.Mtime)
+		require.False(t, e.NeedsRescan)
+		require.Empty(t, fastReason(cache, p, e.Size, old.Unix(), false), "an unchanged file is not queued again")
+	}
+	require.False(t, f.needsRescan(t, all[0].ID))
+}
+
+// Stamping a row with the mtime and size it already holds reports success
+// without changing it, and a flagged row is still cleared.
+func TestUpdateBookFileScanCacheUnchangedIsANoOp(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	old := time.Now().Add(-48 * time.Hour)
+	p := f.write(t, "01 Chapter One.mp3", "A Novel", "Press", old)
+	f.write(t, "02 Chapter Two.mp3", "A Novel", "Press", old)
+	f.write(t, "03 Chapter Three.mp3", "A Novel", "Press", old)
+	require.Zero(t, f.scan(t))
+	fi, err := os.Stat(p)
+	require.NoError(t, err)
+
+	ok, err := f.store.UpdateBookFileScanCache(p, fi.ModTime().Unix(), fi.Size())
+	require.NoError(t, err)
+	require.True(t, ok)
+	cache, err := f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	require.Equal(t, fi.Size(), cache[p].Size)
+
+	ok, err = f.store.UpdateBookFileScanCache(p, fi.ModTime().Unix(), fi.Size()+1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	cache, err = f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	require.Equal(t, fi.Size()+1, cache[p].Size, "a different size is written")
+}

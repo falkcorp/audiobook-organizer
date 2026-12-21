@@ -119,6 +119,15 @@ func (p *PebbleStore) UpdateBookFileScanCache(filePath string, mtime, size int64
 	if bf == nil {
 		return false, nil
 	}
+	// Already stamped with this mtime and size and not flagged: the write
+	// would change nothing. Skipping it matters on a rescan of a multi-file
+	// book, where every segment is stamped again (prod 2026-12-21: 45k
+	// segment stamps for ~4.9k new cache entries).
+	if bf.LastScanMtime != nil && *bf.LastScanMtime == mtime &&
+		bf.LastScanSize != nil && *bf.LastScanSize == size &&
+		(bf.NeedsRescan == nil || !*bf.NeedsRescan) {
+		return true, nil
+	}
 	f := false
 	if err := p.stampFileScanCache(bf.BookID, bf.ID, func(row *BookFile) {
 		row.LastScanMtime = &mtime
