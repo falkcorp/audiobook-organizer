@@ -298,6 +298,23 @@ describe('MobileApp', () => {
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
 
+  it('Other matches opens the book with its matches already listed', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b1', title: 'A Book' } as Awaited<ReturnType<typeof api.getBook>>);
+    vi.mocked(api.searchMetadataForBook).mockResolvedValue({
+      results: [{ title: 'A Book (Unabridged)', source: 'audible', score: 90 }],
+    } as unknown as Awaited<ReturnType<typeof api.searchMetadataForBook>>);
+    renderAt(`${MOBILE_BASE}/book/b1?search=1`);
+    expect(await screen.findByText('A Book (Unabridged)')).toBeInTheDocument();
+    expect(api.searchMetadataForBook).toHaveBeenCalledWith('b1', undefined);
+  });
+
+  it('a plain book link does not search until asked', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b1', title: 'A Book' } as Awaited<ReturnType<typeof api.getBook>>);
+    renderAt(`${MOBILE_BASE}/book/b1`);
+    expect(await screen.findByText('A Book')).toBeInTheDocument();
+    expect(api.searchMetadataForBook).not.toHaveBeenCalled();
+  });
+
   it('names the rule behind an exact pair and warns when runtimes differ', async () => {
     const pair = {
       id: 7,

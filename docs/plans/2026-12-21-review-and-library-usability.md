@@ -128,11 +128,12 @@ handler exists).
 
 ### 4.6 Phone (`/books/m`)
 
-- **Apply:** Apply, Skip, No match (same call as desktop Reject), open book. Missing:
-  **search** (the book screen has it, the Apply card doesn't) and **other candidates**.
+- **Apply:** Apply, Skip, No match (same call as desktop Reject), and "Other matches",
+  which opens the book screen with its search box. Gap: that screen made you tap
+  Search before showing anything.
 - **Review:** Approve / Reject / open. Fine.
-- **Dupes:** Keep A / Keep B / Not duplicates / link versions. Missing: open either
-  book.
+- **Dupes:** Keep A / Keep B / Not duplicates / link versions; each side opens its book.
+  Nothing missing.
 
 ## 5. Fix list, in order
 
@@ -148,9 +149,9 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 5 | "Every candidate" in place on compact (expanded) and two-column rows | Metadata lane | M | done, #5556 |
 | 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | done, #5555 |
 | 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |
-| 8 | Phone Apply: Search, other candidates | `/books/m/apply` | M | this thread |
-| 9 | Phone Dupes: open either book | `/books/m/dupes` | S | this thread |
-| 10 | Library rows: one shared ⋮ menu (Library items + shared ones), grid and list alike | Library grid/list | S | this PR |
+| 8 | Phone "Other matches" lists the matches on arrival | `/books/m/apply` | S | this PR |
+| 9 | Phone Dupes: open either book | `/books/m/dupes` | - | already there |
+| 10 | Library rows: one shared ⋮ menu (Library items + shared ones), grid and list alike | Library grid/list | S | done, #5557 |
 | 11 | Series search: search once for a series, assign volumes | Metadata lane + API | L | agent task file |
 | 12 | Right-click opens `BookRowMenu` everywhere | all lists | M | later (todo) |
 
