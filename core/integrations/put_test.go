@@ -401,7 +401,7 @@ func TestRegistry_DisabledMakesNoOutboundCall(t *testing.T) {
 	if h, _ := r.Health(ctx, signalRef); h.Status != integrations.HealthDisabled || h.Message != integrations.ReasonIntegrationsDisabled {
 		t.Errorf("Health while disabled = %+v", h)
 	}
-	if err := r.ProbeAll(ctx); err != nil {
+	if _, err := r.ProbeAll(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Test(admin(), signal("http://192.0.2.20/"), cred("alfred-1")); !errors.Is(err, integrations.ErrDisabled) {

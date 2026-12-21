@@ -100,6 +100,7 @@ func eraseTask[P, R any](kind Kind, s TaskSpec[P, R]) runners {
 			if err != nil {
 				return failedResult(kind, r, err)
 			}
+			summarize(rc, r)
 			return encodeResult(kind, r)
 		},
 	}}
@@ -130,6 +131,7 @@ func eraseBatch[P, T, R any](kind Kind, s BatchSpec[P, T, R]) runners {
 			if err != nil {
 				return failedResult(kind, r, err)
 			}
+			summarize(rc, r)
 			return encodeResult(kind, r)
 		}
 	}

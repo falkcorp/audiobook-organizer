@@ -186,7 +186,7 @@ func TestAIHealthTaskClearsTheBench(t *testing.T) {
 	if _, ok := h.r.BenchedUntil(ref); !ok {
 		t.Fatal("not benched")
 	}
-	if err := h.reg.ProbeAll(ctx); err != nil { // the health task: the status stays ok
+	if _, err := h.reg.ProbeAll(ctx); err != nil { // the health task: the status stays ok
 		t.Fatal(err)
 	}
 	if _, ok := h.r.BenchedUntil(ref); ok {
@@ -194,7 +194,7 @@ func TestAIHealthTaskClearsTheBench(t *testing.T) {
 	}
 
 	quotaBench(t, h, f, c)
-	if err := h.reg.ProbeAll(ctx); err != nil {
+	if _, err := h.reg.ProbeAll(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := h.r.BenchedUntil(ref); !ok {

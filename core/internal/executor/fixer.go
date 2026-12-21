@@ -46,6 +46,24 @@ type fixerResult struct {
 	Applied int `json:"applied,omitempty"`
 	Skipped int `json:"skipped,omitempty"`
 	Failed  int `json:"failed,omitempty"`
+	plan    bool
+}
+
+// RunSummary says what the plan found or the apply did.
+func (r fixerResult) RunSummary() string {
+	var parts []string
+	if r.plan {
+		parts = append(parts, fmt.Sprintf("%d to review", r.Rows))
+	} else {
+		parts = append(parts, fmt.Sprintf("applied %d", r.Applied))
+	}
+	if r.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("%d skipped", r.Skipped))
+	}
+	if r.Failed > 0 {
+		parts = append(parts, fmt.Sprintf("%d failed", r.Failed))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // runFixer is the Fixer runner (5T.3.1, 5T.3.7): a Preview run is the plan
@@ -173,7 +191,9 @@ func (a *attempt) fixerPlan(rc *tasks.RC, p any) (json.RawMessage, error) {
 		}); err != nil {
 		return nil, err
 	}
-	return json.Marshal(fixerResult{Rows: len(rows), Skipped: int(res.Skipped), Failed: int(res.Failed)})
+	out := fixerResult{Rows: len(rows), Skipped: int(res.Skipped), Failed: int(res.Failed), plan: true}
+	rc.Progress().Summary(out.RunSummary())
+	return json.Marshal(out)
 }
 
 func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
@@ -288,7 +308,9 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
 			return nil, err
 		}
 	}
-	return json.Marshal(fixerResult{Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)})
+	out := fixerResult{Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)}
+	rc.Progress().Summary(out.RunSummary())
+	return json.Marshal(out)
 }
 
 // standing keeps the marked rows whose changes still stand. With the

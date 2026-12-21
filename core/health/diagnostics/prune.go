@@ -39,6 +39,14 @@ type PruneResult struct {
 	Retention string `json:"retention"`
 }
 
+// RunSummary is the prune run's line under itself.
+func (r PruneResult) RunSummary() string {
+	if r.Removed == 1 {
+		return "removed 1 old diagnostics bundle"
+	}
+	return fmt.Sprintf("removed %d old diagnostics bundles", r.Removed)
+}
+
 // PruneTask returns the definition of core.diagnostics.prune over dir,
 // core.diagnostics.dir as the exporter and the download route use it. A
 // directory no export has created yet holds nothing to prune: the pass

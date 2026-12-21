@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -104,7 +105,7 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c.Subjects = s.processSubjects
 	c.Yields = true
 	c.Enqueues = []tasks.Kind{scanProcessKind}
-	return tasks.Task(scanProcessKind, tasks.TaskSpec[json.RawMessage, map[string]any]{Common: c, Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
+	return tasks.Task(scanProcessKind, tasks.TaskSpec[json.RawMessage, scanProcessResult]{Common: c, Run: func(rc *tasks.RC, raw json.RawMessage) (scanProcessResult, error) {
 		if err := t7LiveOnly(rc, scanProcessKind); err != nil {
 			return nil, err
 		}
@@ -116,10 +117,46 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 		if err != nil {
 			return nil, err
 		}
-		result := map[string]any{}
+		result := scanProcessResult{}
 		err = w.ProcessPending(rc.Context(), func() error { return s.runPending(rc, p, result) })
 		return result, err
 	}})
+}
+
+// scanProcessResult is one scan-process batch's result (runPending's keys).
+type scanProcessResult map[string]any
+
+// RunSummary is the batch's line under itself: the books it added and
+// updated from how many files and folders, and what is left in the queue.
+func (r scanProcessResult) RunSummary() string {
+	if why, ok := r["skipped"].(string); ok && why != "" {
+		return "skipped: " + why
+	}
+	n := func(k string) int {
+		switch v := r[k].(type) {
+		case int:
+			return v
+		case int64:
+			return int(v)
+		case float64:
+			return int(v)
+		}
+		return 0
+	}
+	if n("files") == 0 && n("folders_done") == 0 && n("folders_failed") == 0 {
+		return "nothing waiting to process"
+	}
+	parts := []string{fmt.Sprintf("%d new books, %d updated from %d files in %d folders", n("book_create"), n("book_update"), n("files"), n("folders_done"))}
+	if f := n("folders_failed"); f > 0 {
+		parts = append(parts, fmt.Sprintf("%d folders failed", f))
+	}
+	if f := n("files_failed"); f > 0 {
+		parts = append(parts, fmt.Sprintf("%d files failed", f))
+	}
+	if left, ok := r["files_left_after"]; ok && left != nil {
+		parts = append(parts, fmt.Sprintf("%d files left in the queue", n("files_left_after")))
+	}
+	return strings.Join(parts, ", ")
 }
 
 func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) error {

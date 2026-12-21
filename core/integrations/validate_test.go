@@ -451,7 +451,7 @@ func TestOptionsProbed_FiresOnEveryProbe(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := r.ProbeAll(ctx); err != nil {
+	if _, err := r.ProbeAll(ctx); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()

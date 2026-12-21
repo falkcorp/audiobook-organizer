@@ -629,7 +629,7 @@ func TestIntegrationsHealth_PublishesOnMoveOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 4 {
-		if err := s.probeAll(ctx); err != nil {
+		if _, err := s.probeAll(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -639,7 +639,7 @@ func TestIntegrationsHealth_PublishesOnMoveOnly(t *testing.T) {
 
 	r.setSignalHealth(integrations.HealthDown)
 	for range 3 {
-		if err := s.probeAll(ctx); err != nil {
+		if _, err := s.probeAll(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -673,16 +673,16 @@ func TestIntegrationsHealth_FirstObservation(t *testing.T) {
 		if _, err := s.registry.Put(integAdmin(), integSignalConfig(0), integPassword("riddle-me-this")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.probeAll(context.Background()); err != nil {
+		if _, err := s.probeAll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		if got := r.healthFence(); len(got) != 0 {
 			t.Fatalf("a first observation of ok was published: %v", healthStatuses(got))
 		}
 		r.setSignalHealth(integrations.HealthDown)
-		_ = s.probeAll(context.Background())
+		_, _ = s.probeAll(context.Background())
 		r.setSignalHealth(integrations.HealthOK)
-		_ = s.probeAll(context.Background())
+		_, _ = s.probeAll(context.Background())
 		if got := healthStatuses(r.healthFence()); !slices.Equal(got, []string{"down", "ok"}) {
 			t.Fatalf("published %v, want the move to down and the recovery to ok", got)
 		}
@@ -694,7 +694,7 @@ func TestIntegrationsHealth_FirstObservation(t *testing.T) {
 		if _, err := s.registry.Put(integAdmin(), integSignalConfig(0), integPassword("riddle-me-this")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.probeAll(context.Background()); err != nil {
+		if _, err := s.probeAll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		if got := healthStatuses(r.healthFence()); !slices.Equal(got, []string{"down"}) {
@@ -710,7 +710,7 @@ func TestIntegrationsHealth_FirstObservation(t *testing.T) {
 			if _, err := s.registry.Put(integAdmin(), integSignalConfig(0), integPassword("riddle-me-this")); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.probeAll(context.Background()); err != nil {
+			if _, err := s.probeAll(context.Background()); err != nil {
 				t.Fatal(err)
 			}
 		}
