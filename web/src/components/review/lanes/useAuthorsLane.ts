@@ -247,11 +247,11 @@ export interface AuthorsUrlFilters {
  * knows which sub-view is showing, so its Authors and Series reads and key
  * handlers go quiet while AI scans is on screen.
  */
-export type AuthorsSubView = 'authors' | 'series' | 'ai';
+export type AuthorsSubView = 'authors' | 'series' | 'narrators' | 'ai';
 
 /** An unknown `?view=` opens Authors rather than nothing. */
 export function parseAuthorsSubView(raw: string | null | undefined): AuthorsSubView {
-  return raw === 'series' || raw === 'ai' ? raw : 'authors';
+  return raw === 'series' || raw === 'narrators' || raw === 'ai' ? raw : 'authors';
 }
 
 export interface BooksTarget {

@@ -50,6 +50,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.dedup.llm-review",
 	"books.dedup.lsh-index-build",
 	"books.dedup.mine-gold-labels",
+	"books.dedup.narrator-merge",
 	"books.dedup.purge-legacy-fp-candidates",
 	"books.dedup.purge-stale",
 	"books.dedup.quarantine-chapter-artifacts",

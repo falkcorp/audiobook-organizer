@@ -431,6 +431,14 @@ func preflightRow(store ConflictChecker, c *database.OperationChange, stamps Sof
 			current = predicted
 		}
 		return verdictOf(CheckAuthorIDRepoint(c.BookID, current, old.AuthorID, to))
+	case ChangeTypeNarratorMergeCredits:
+		// The revert is compare-and-set on both halves (the column and the
+		// list must be exactly what the merge wrote, or already back), which
+		// the preflight cannot read; it proves the book is restorable.
+		_, refusal := CheckRestoreBook(store, c.BookID)
+		return rowVerdict{refusal: refusal}
+	case ChangeTypeNarratorMergeDelete:
+		return preflightNarratorDelete(store, c)
 	case ChangeTypeAuthorMergeDelete, ChangeTypeAuthorReclassifyDelete:
 		// The revert recreates the author under its id (RestoreAuthor), refused
 		// only when another author took the name entry it held
@@ -1211,4 +1219,43 @@ func checkRetireRow(store ConflictChecker, c *database.OperationChange, plan *Re
 		return err
 	}
 	return nil
+}
+
+// narratorRestoreReader is what preflightNarratorDelete reads.
+type narratorRestoreReader interface {
+	GetNarratorByID(id int) (*database.Narrator, error)
+	GetNarratorByName(name string) (*database.Narrator, error)
+}
+
+// preflightNarratorDelete predicts revertNarratorMergeDelete: a narrator back at
+// its id under its name is already restored; another narrator at the id, or one
+// holding the name, refuses. It fails closed on a store that cannot read
+// narrators.
+func preflightNarratorDelete(store ConflictChecker, c *database.OperationChange) rowVerdict {
+	n, _, err := DecodeNarratorMergeDelete(c)
+	if err != nil {
+		return rowVerdict{refusal: err}
+	}
+	r, ok := database.AsCapability[narratorRestoreReader](store)
+	if !ok {
+		return rowVerdict{refusal: refuse(ReasonFieldUnreadable, "this store cannot read narrators (narrator %d)", n.ID)}
+	}
+	cur, err := r.GetNarratorByID(n.ID)
+	if err != nil {
+		return rowVerdict{refusal: refuse(ReasonFieldUnreadable, "read narrator %d: %v", n.ID, err)}
+	}
+	if cur != nil {
+		if cur.Name == n.Name {
+			return rowVerdict{already: true}
+		}
+		return rowVerdict{refusal: refuse(ReasonChangedSince, "narrator %d is now %q, not %q", n.ID, cur.Name, n.Name)}
+	}
+	holder, err := r.GetNarratorByName(n.Name)
+	if err != nil {
+		return rowVerdict{refusal: refuse(ReasonFieldUnreadable, "read narrator name %q: %v", n.Name, err)}
+	}
+	if holder != nil && holder.ID != n.ID {
+		return rowVerdict{refusal: refuse(ReasonChangedSince, "narrator %d holds the name %q now", holder.ID, n.Name)}
+	}
+	return rowVerdict{}
 }

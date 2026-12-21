@@ -792,6 +792,8 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/metadata/validate", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/narrators", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/narrators/count", pAtom("library.view"), fRated},
+		{http.MethodGet, "/api/v1/narrators/duplicates", pAtom("library.view"), fRated},
+		{http.MethodPost, "/api/v1/narrators/merge", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/op-defs", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/op-defs/:id", pAtom("library.view"), fRated},
 		{http.MethodDelete, "/api/v1/openlibrary/data", pAtom("integrations.manage"), fRated},

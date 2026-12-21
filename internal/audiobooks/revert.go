@@ -1224,6 +1224,10 @@ func (rs *RevertService) revertChangeIn(c *database.OperationChange, plan *undo.
 		return rs.revertMergeCarryAuthor(c)
 	case undo.ChangeTypeMergeCarryNarrator:
 		return rs.revertMergeCarryNarrator(c)
+	case undo.ChangeTypeNarratorMergeCredits:
+		return rs.revertNarratorMergeCredits(c)
+	case undo.ChangeTypeNarratorMergeDelete:
+		return rs.revertNarratorMergeDelete(c)
 	case undo.ChangeTypeAuthorMergeCredits:
 		return rs.revertAuthorMergeCredits(c)
 	case undo.ChangeTypeAuthorMergeDelete:
@@ -4204,4 +4208,101 @@ func sameIntPtr(a, b *int) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+// revertNarratorMergeDelete brings back a narrator the narrator merge deleted,
+// under its old id and name (store.NarratorRestorer), so the book rows reverted
+// after it point at a narrator that exists. Already back counts as restored.
+func (rs *RevertService) revertNarratorMergeDelete(c *database.OperationChange) error {
+	n, _, err := undo.DecodeNarratorMergeDelete(c)
+	if err != nil {
+		return err
+	}
+	r, ok := database.AsCapability[database.NarratorRestorer](rs.db)
+	if !ok {
+		return fmt.Errorf("this store cannot restore narrators (narrator %d)", n.ID)
+	}
+	if err := r.RestoreNarrator(n); err != nil {
+		if errors.Is(err, database.ErrNarratorNameTaken) || errors.Is(err, database.ErrNarratorIDTaken) {
+			return &undo.ReferentError{Reason: undo.ReasonChangedSince, Detail: err.Error()}
+		}
+		return err
+	}
+	return nil
+}
+
+// revertNarratorMergeCredits puts one book's narrator column and book_narrators
+// list back as they were before the narrator merge, in one ModifyBookCredits
+// commit. Each half must still be what the merge wrote, or already back; any
+// other value is a later change and the row is refused with nothing written.
+// Every narrator the restored list names must exist (its delete row, newer,
+// reverts first), or the row is refused rather than left pointing at nothing.
+func (rs *RevertService) revertNarratorMergeCredits(c *database.OperationChange) error {
+	before, after, err := undo.DecodeNarratorMergeCredits(c)
+	if err != nil {
+		return err
+	}
+	const what = "narrator merge"
+	if _, err := rs.loadBook(c.BookID); err != nil {
+		return err
+	}
+	ns, ok := database.AsCapability[revertNarratorStore](rs.db)
+	if !ok {
+		return fmt.Errorf("this store cannot read narrators (book %s)", c.BookID)
+	}
+	for _, bn := range *before.Narrators {
+		n, nerr := ns.GetNarratorByID(bn.NarratorID)
+		if nerr != nil {
+			return fmt.Errorf("read narrator %d: %w", bn.NarratorID, nerr)
+		}
+		if n == nil {
+			return &undo.ReferentError{Reason: undo.ReasonDependentNotReverted,
+				Detail: fmt.Sprintf("book %s: narrator %d is not back, so its credit cannot be restored", c.BookID, bn.NarratorID)}
+		}
+	}
+	m, ok := database.AsCapability[database.BookCreditsModifier](rs.db)
+	if !ok {
+		return fmt.Errorf("this store cannot write a book's credits and row together (ModifyBookCredits); narrator merge of %s not reverted", c.BookID)
+	}
+	beforeCol, afterCol := strings.TrimSpace(before.Narrator), strings.TrimSpace(after.Narrator)
+	book, err := recordedModifyBookCredits(rs.db, m, c.OperationID, c.BookID, func(b *database.Book, credits *database.BookCreditsEdit) error {
+		curCol := ""
+		if b.Narrator != nil {
+			curCol = strings.TrimSpace(*b.Narrator)
+		}
+		if curCol != beforeCol && curCol != afterCol {
+			return driftRefusal("book %s narrator changed since the %s", c.BookID, what)
+		}
+		columnDone := curCol == beforeCol
+		listDone := undo.SameNarratorRows(credits.Narrators, *before.Narrators)
+		if !listDone && !undo.SameNarratorRows(credits.Narrators, *after.Narrators) {
+			return driftRefusal("book %s narrators changed since the %s", c.BookID, what)
+		}
+		if columnDone && listDone {
+			return database.ErrSkipBookWrite
+		}
+		if !listDone {
+			rows := make([]database.BookNarrator, len(*before.Narrators))
+			copy(rows, *before.Narrators)
+			for i := range rows {
+				rows[i].BookID = c.BookID
+			}
+			credits.Narrators = rows
+		}
+		if !columnDone {
+			b.Narrator = nil
+			if beforeCol != "" {
+				v := before.Narrator
+				b.Narrator = &v
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if book == nil {
+		return &undo.ReferentError{Reason: undo.ReasonBookMissing, Detail: fmt.Sprintf("book %s no longer exists", c.BookID)}
+	}
+	return nil
 }
