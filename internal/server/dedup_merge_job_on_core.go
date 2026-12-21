@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -74,9 +75,13 @@ func (s *Server) dedupMergeJobNative() tasks.Definition {
 				return deduphandler.MergeJobResult{}, errors.New("the dedup handler is not wired")
 			}
 			pr := rc.Progress()
-			return h.RunMergeJob(rc.Context(), p, func(done, total int, msg string) {
+			point := taskkit.RunPoint(rc, s.restorePoints, nil)
+			result, err := h.RunMergeJob(rc.Context(), p, func(done, total int, msg string) {
 				pr.Update(int64(done), tasks.Known(int64(total)), msg)
 			})
+			result.RestorePoint = point.Name
+			point.End(err != nil)
+			return result, err
 		},
 	})
 }

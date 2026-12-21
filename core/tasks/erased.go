@@ -168,6 +168,7 @@ func eraseFixer[P, C any](kind Kind, s FixerSpec[P, C]) runners {
 		Apply:       func(ic *ItemRC, w Writer, p any, row Row) error { return apply(ic, w, as[P](p), row) },
 		Parallelism: s.Parallelism,
 		PartitionBy: s.PartitionBy,
+		BeginApply:  s.BeginApply,
 		AfterApply:  s.AfterApply,
 		Guards:      append([]Guard(nil), s.Guards...),
 	}

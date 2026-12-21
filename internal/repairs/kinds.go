@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -71,6 +73,7 @@ type PlannedRows interface {
 
 // KindDeps is what the definitions need from the app besides the fixers.
 type KindDeps struct {
+	RestorePoints backup.RestorePoints
 	// Guard, Tags and Series are the framework guards' readers (PlanDeps).
 	// Without a Guard a plan or an apply fails: a row the guard cannot see is
 	// not applicable.
@@ -153,12 +156,19 @@ type candidate struct {
 func (k *repairKind) definition() tasks.Definition {
 	f := k.f
 	return tasks.Fixer(tasks.Kind(KindPrefix+f.ID()), tasks.FixerSpec[json.RawMessage, candidate]{
-		Common:      k.common(),
-		Candidates:  k.candidates,
-		Load:        k.load,
-		Evaluate:    k.evaluate,
-		Apply:       k.apply,
-		AfterApply:  k.afterApply,
+		Common:     k.common(),
+		Candidates: k.candidates,
+		Load:       k.load,
+		Evaluate:   k.evaluate,
+		Apply:      k.apply,
+		AfterApply: k.afterApply,
+		BeginApply: func(rc *tasks.RC) (string, func(bool)) {
+			if SkipsScanStandDown(f) {
+				return "", nil
+			}
+			point := taskkit.RunPoint(rc, k.deps.RestorePoints, nil)
+			return point.Name, point.End
+		},
 		Parallelism: tasks.Fixed(k.conc, "I/O-bound: point reads and ffprobe header reads"),
 		// Guards stay empty on purpose: the executor drops a planned row a
 		// Guard refuses, where HEAD's plan keeps it, listed and skipped. The

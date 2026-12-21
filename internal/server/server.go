@@ -5,10 +5,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"iter"
-
-	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -56,6 +55,7 @@ import (
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 	coreauth "github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup"
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
@@ -160,8 +160,12 @@ type narratorEntry struct {
 
 // calculateLibrarySizes computes library and import path sizes with caching
 
-// Server represents the HTTP server
+// SetRestorePoints binds the module's local checkpoint service at registration.
+func (s *Server) SetRestorePoints(points backup.RestorePoints) { s.restorePoints = points }
+
+// Server represents the HTTP server.
 type Server struct {
+	restorePoints backup.RestorePoints
 	// cfRecovery is the Cloudflare service-token page recovery the routes
 	// setup built (nil func without Cloudflare Access); UIPageMiddleware
 	// reads it. A pointer so books can read it from the UI handler while the
@@ -1662,6 +1666,10 @@ func (s *Server) markDuplicatesFlaggedDirty(reason string) {
 	}
 }
 
+// The scan and import run boundaries own the point. This hook can run
+// many times inside a single scan and must never take its own.
+func scanAutoOrganizeEnabled() bool { return config.AppConfig.AutoOrganize }
+
 // autoOrganizeScannedBooks is the post-scan auto-organize hook, wired to
 // scanService.AutoOrganizeFn. It is a named method rather than an inline
 // closure so it can be tested: as a closure it was unreachable from any test,
@@ -1671,7 +1679,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	if len(books) == 0 {
 		return
 	}
-	if !config.AppConfig.AutoOrganize || libroot.Dir() == "" {
+	if !scanAutoOrganizeEnabled() || libroot.Dir() == "" {
 		if config.AppConfig.AutoOrganize {
 			l.Warn("Auto-organize enabled but root_dir not set")
 		}

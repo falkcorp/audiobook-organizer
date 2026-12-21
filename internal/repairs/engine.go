@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/falkcorp/mediacore/backup"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
@@ -488,6 +490,7 @@ type ApplyCheckpoint struct {
 
 // ApplyDeps is what RunApply needs besides the fixer and the plan.
 type ApplyDeps struct {
+	RestorePoints backup.RestorePoints
 	// paths is the run's guard resolver; RunApply sets it.
 	paths *PathResolver
 
@@ -557,7 +560,7 @@ const defaultApplyConcurrency = 4
 // aborted_standdown_lost) and ErrStandDownLost is returned with it; the
 // caller persists the result before returning the error.
 func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, rowIDs []string,
-	dryRun bool, deps ApplyDeps, reporter Reporter) (*ApplyResult, error) {
+	dryRun bool, deps ApplyDeps, reporter Reporter) (result *ApplyResult, runErr error) {
 	defer func(start time.Time) {
 		metrics.ObserveFixerDuration(f.ID(), metrics.FixerPhaseApply, time.Since(start))
 	}(time.Now())
@@ -691,6 +694,9 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 		defer release()
 		holder, held = deps.OpID, h
 		res.StandDownHeld = held
+		point := taskkit.BeginPoint(ctx, deps.RestorePoints, deps.OpID, KindPrefix+f.ID())
+		res.RestorePoint = point.Name
+		defer func() { point.End(runErr != nil || result == nil) }()
 	}
 
 	// The run's write permit (registry fence): once the registry revokes it
@@ -760,7 +766,7 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 	if conc <= 0 {
 		conc = defaultApplyConcurrency
 	}
-	runErr := taskkit.RunItems(ctx, reporter, parts, func(pctx context.Context, part []Row) error {
+	runErr = taskkit.RunItems(ctx, reporter, parts, func(pctx context.Context, part []Row) error {
 		for _, planned := range part {
 			// Cancel is checked before EVERY row, not only between partitions:
 			// a partition can be hundreds of rows, and the 2026-10-01 apply

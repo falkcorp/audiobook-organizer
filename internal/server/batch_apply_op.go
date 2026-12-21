@@ -32,6 +32,7 @@ import (
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
@@ -464,6 +465,7 @@ type batchApplyWriter interface {
 }
 
 type batchApplyResult struct {
+	RestorePoint      string         `json:"restore_point,omitempty"`
 	WriteBackFailures map[string]int `json:"write_back_failures"`
 }
 
@@ -1193,13 +1195,15 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 			}
 			env := t7NativeEnv(rc)
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "HEAD's file-write worker count (metadata_scoring.write_back_workers, capped): disk and TagLib bound"))
-			var result batchApplyResult
+			point := taskkit.RunPoint(rc, s.restorePoints, nil)
+			result := batchApplyResult{RestorePoint: point.Name}
 			err = batchApplyCore(rc.Context(), p, batchApplyEnv{
 				Result: &result, t7Env: env,
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
 				LockSet:   s.applyBookLockSet,
 			})
+			point.End(err != nil)
 			return result, err
 		},
 	})

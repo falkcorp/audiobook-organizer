@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/falkcorp/mediacore/backup"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,4 +82,39 @@ func TestRunApply_DefaultFixerStillTakesTheStandDown(t *testing.T) {
 	require.Equal(t, 1, sd.acquires)
 	require.True(t, res.StandDownHeld)
 	require.False(t, SkipsScanStandDown(f))
+}
+
+type repairPoints struct {
+	backup.RestorePoints
+	takes, releases int
+}
+
+func (*repairPoints) List(context.Context) ([]backup.Point, error) { return nil, nil }
+func (p *repairPoints) Take(context.Context, string, string) (backup.Point, error) {
+	p.takes++
+	return backup.Point{Name: "before"}, nil
+}
+func (p *repairPoints) Release(context.Context, string) error { p.releases++; return nil }
+
+func TestRunApplyRestorePoint(t *testing.T) {
+	s := newMemStore()
+	seed(s)
+	f := &trimFixer{s: s}
+	plan := planFor(t, s, f)
+	points := &repairPoints{}
+	for _, preview := range []bool{true, false} {
+		d := deps(s, &fakeStandDown{renewsLeft: -1, scanRunning: true})
+		d.RestorePoints = points
+		res, err := RunApply(context.Background(), f, plan, "op-plan", []string{"b1", "b2"}, preview, d, nopReporter{})
+		require.NoError(t, err)
+		if preview {
+			require.Zero(t, points.takes)
+			require.Empty(t, res.RestorePoint)
+			continue
+		}
+		require.Equal(t, 2, res.Applied)
+		require.Equal(t, "before", res.RestorePoint)
+		require.Equal(t, 1, points.takes)
+		require.Equal(t, 1, points.releases)
+	}
 }

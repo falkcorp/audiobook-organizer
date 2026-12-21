@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -219,31 +220,36 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 	t7GuardFileMoves(&c.Perms, kind)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
 			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			p, err := t7DecodeNative[bulkWriteBackOpParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			var ck bulkWriteBackOpParams
 			if ok, err := rc.Restore(&ck); err != nil {
-				return struct{}{}, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+				return nil, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
 			} else if ok {
 				p = ck
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
-			return struct{}{}, bulkWriteBackCore(t7NativeStateContext(rc), p, bulkWriteBackEnv{
+			point := taskkit.RunPoint(rc, s.restorePoints, nil)
+			err = bulkWriteBackCore(t7NativeStateContext(rc), p, bulkWriteBackEnv{
 				t7Env:     t7NativeEnv(rc),
 				Writer:    w,
 				StandDown: t7NativeStandDown(rc, deps.StandDownKey),
 			})
+			out := map[string]any{}
+			point.Record(out)
+			point.End(err != nil)
+			return out, err
 		},
 	})
 }

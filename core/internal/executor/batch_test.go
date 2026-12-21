@@ -381,3 +381,36 @@ func TestLoopBroke_SortsLoopErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestFixer_RestorePointAroundLiveWorkers(t *testing.T) {
+	var starts, ends atomic.Int32
+	h := newHarness(t, []tasks.Definition{fixerDef(&applyLog{}, func(s *tasks.FixerSpec[noParams, string]) {
+		s.BeginApply = func(*tasks.RC) (string, func(bool)) {
+			starts.Add(1)
+			return "before", func(failed bool) {
+				if failed {
+					t.Error("successful apply reported failure")
+				}
+				ends.Add(1)
+			}
+		}
+		s.Apply = func(*tasks.ItemRC, tasks.Writer, noParams, tasks.Row) error {
+			if starts.Load() != 1 || ends.Load() != 0 {
+				t.Error("worker outside restore point lifetime")
+			}
+			return nil
+		}
+	})}, withPrincipal)
+	plan := h.plan()
+	if starts.Load() != 0 {
+		t.Fatal("preview took a point")
+	}
+	if err := h.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), plan, tasks.ApproveRequest{Rows: inmates}); err != nil {
+		t.Fatal(err)
+	}
+	r := h.waitState(h.onlyApplyRun(plan).ID, tasks.StateSucceeded)
+	var out fixerResult
+	if err := json.Unmarshal(r.Result, &out); err != nil || out.RestorePoint != "before" || starts.Load() != 1 || ends.Load() != 1 {
+		t.Fatalf("result %s, starts %d ends %d, err %v", r.Result, starts.Load(), ends.Load(), err)
+	}
+}

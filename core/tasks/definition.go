@@ -301,8 +301,11 @@ type FixerSpec[P, C any] struct {
 	Apply       func(ic *ItemRC, w Writer, p P, row Row) error
 	Parallelism Parallelism
 	PartitionBy func(Row) string // optional; Row.Subjects always act as ExclusiveRefs at apply
-	AfterApply  func(rc *RC, applied []string) error
-	Guards      []Guard
+	// BeginApply optionally takes a restore point after approval and before
+	// workers start. Its cleanup receives true on failure.
+	BeginApply func(rc *RC) (restorePoint string, end func(failed bool))
+	AfterApply func(rc *RC, applied []string) error
+	Guards     []Guard
 }
 
 // spec is the one Definition implementation.
