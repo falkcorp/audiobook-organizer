@@ -7,7 +7,8 @@ import * as api from '../../services/api';
 import { SeriesSearchDialog } from './SeriesSearchDialog';
 import { volumeNumber, runtimeWarning } from './seriesAssignment';
 
-vi.mock('../../services/api', () => ({
+vi.mock('../../services/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/api')>()),
   getBooksByIds: vi.fn(),
   searchMetadataForBook: vi.fn(),
   batchApplyFromCache: vi.fn(),
