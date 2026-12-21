@@ -279,6 +279,8 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 // fails when a parent joins or leaves, so the analysis cannot go stale unseen.
 var serialisedParents = []tasks.Kind{
 	"books.dedup.label-refinement", "books.dedup.lsh-index-build", "books.dedup.run-all",
+	"books.fix.authors", "books.fix.duplicates", "books.fix.files", "books.fix.indexes",
+	"books.fix.metadata", "books.fix.series", "books.fix.titles", "books.fix.versions",
 	"books.library.bulk-metadata-fetch", "books.library.scan", "books.library.scan-full", "books.library.scan-process",
 	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
 	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",

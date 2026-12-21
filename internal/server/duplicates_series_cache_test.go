@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -267,7 +268,7 @@ func runRegisteredSeriesNormalize(t *testing.T, s *Server, store *database.MockS
 	t.Helper()
 	def := relinkOpDef(t, s.RegisterSeriesNormalizeOp, "dedup.series-normalize")
 	s.store = store
-	return def.Run(context.Background(), nil, &relinkOpReporter{})
+	return def.Run(context.Background(), json.RawMessage(`{"dry_run":false}`), &relinkOpReporter{})
 }
 
 func newSeriesNormalizeCacheStore(series []database.Series, renamed map[int]string) *database.MockStore {
