@@ -93,6 +93,7 @@ var exemptPrefixes = map[string]string{
 	"/api/v1/books/":           "library data",
 	"/api/v1/authors":          "library data",
 	"/api/v1/series":           "library data",
+	"/api/v1/narrators":        "library data",
 	"/api/v1/works":            "library data",
 	"/api/v1/collections":      "library data",
 	"/api/v1/playlists":        "library data",

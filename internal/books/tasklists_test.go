@@ -622,9 +622,10 @@ func TestF5_EveryKindTakesTheHook(t *testing.T) {
 		}
 		// A kind only its owner route starts, with params naming what to act on
 		// (books.operations.revert: the operation to revert;
-		// books.dedup.candidate-merge: the pairs to merge), has nothing a
+		// books.dedup.candidate-merge: the pairs to merge;
+		// books.dedup.narrator-merge: the narrators to fold), has nothing a
 		// schedule could start.
-		if tasks.CommonOf(d).Perms.OwnerRouteOnly != "" && (d.Kind() == "books.operations.revert" || d.Kind() == "books.dedup.candidate-merge") {
+		if tasks.CommonOf(d).Perms.OwnerRouteOnly != "" && (d.Kind() == "books.operations.revert" || d.Kind() == "books.dedup.candidate-merge" || d.Kind() == "books.dedup.narrator-merge") {
 			require.Nil(t, tasks.CommonOf(d).Schedule, "%s is started only by its route", d.Kind())
 			continue
 		}

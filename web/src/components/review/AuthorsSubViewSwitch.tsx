@@ -2,7 +2,7 @@
 // guid: 4a90d6e3-7b15-4c82-9f0a-d38e12b6c574
 
 /**
- * The Authors & series lane's sub-view control: Authors | Series | AI scans. Every
+ * The Authors & series lane's sub-view control: Authors | Series | Narrators | AI scans. Every
  * sub-view panel renders it at the top of its rail, so the lane keeps one control in
  * one place whichever sub-view is showing.
  *
@@ -18,6 +18,7 @@ import type { AuthorsSubView } from './lanes/useAuthorsLane';
 const SUB_VIEWS: ReadonlyArray<{ value: AuthorsSubView; label: string }> = [
   { value: 'authors', label: 'Authors' },
   { value: 'series', label: 'Series' },
+  { value: 'narrators', label: 'Narrators' },
   { value: 'ai', label: 'AI scans' },
 ];
 

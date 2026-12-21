@@ -992,6 +992,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.resolveProductionAuthorNative(deps, sched),
 		s.operationRevertNative(),
 		s.dedupMergeJobNative(),
+		s.narratorMergeNative(),
 		s.identificationAdvanceNative(deps, sched),
 		s.bulkMetadataFetchNative(deps, sched),
 		s.catalogHarvestNative(deps, sched),
