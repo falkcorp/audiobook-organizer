@@ -56,8 +56,13 @@ export function ManualFixesCard() {
   const [confirmJob, setConfirmJob] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api
-      .listMaintenanceJobs()
+    // A job that is a member of a fix group runs from the Fix library card;
+    // this card keeps the tools and housekeeping jobs that are in no group.
+    Promise.all([api.listMaintenanceJobs(), api.listFixGroups().catch(() => [] as api.FixGroup[])])
+      .then(([all, groups]) => {
+        const grouped = new Set(groups.flatMap((g) => g.members.map((m) => m.kind)));
+        return all.filter((j) => !grouped.has(`books.maintenance.${j.id}`));
+      })
       .then(setJobs)
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load jobs'))
       .finally(() => setLoading(false));
@@ -117,8 +122,8 @@ export function ManualFixesCard() {
   return (
     <Card sx={{ mb: 3 }}>
       <CardHeader
-        title="Manual Fixes"
-        subheader="One-shot maintenance jobs dispatched as async operations. Jobs marked dry run only preview until applied."
+        title="Tools and housekeeping"
+        subheader="Maintenance jobs that are not part of a Fix library group. Jobs marked dry run only preview until applied."
       />
       <CardContent>
         {error && (

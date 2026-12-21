@@ -16,6 +16,11 @@ import frameSource from './MaintenanceTabFrame.tsx?raw';
 import { DuplicateAndHashJobs } from '../../modules/books/pages/DuplicateAndHashJobs';
 import { OptimizeLibraryCard } from '../../modules/books/pages/OptimizeLibraryCard';
 
+vi.mock('../../services/coreTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/coreTasks')>()),
+  listDefinitions: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock('../../services/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/api')>()),
   getMaintenanceWindowStatus: vi.fn(),
@@ -29,6 +34,7 @@ vi.mock('../../services/api', async (importOriginal) => ({
   getBookMetadataHashStats: vi.fn(),
   getAcoustIDStats: vi.fn(),
   listMaintenanceJobs: vi.fn(),
+  listFixGroups: vi.fn(),
   runMaintenanceJob: vi.fn(),
   pollOperation: vi.fn(),
   getOperationResult: vi.fn(),
@@ -86,6 +92,7 @@ function seedApi() {
   vi.mocked(api.listMaintenanceJobs).mockResolvedValue([
     { id: 'cleanup-series', description: 'Tidy the rogues gallery', can_resume: false, default_params: { dry_run: true } },
   ]);
+  vi.mocked(api.listFixGroups).mockResolvedValue([]);
   vi.mocked(api.getProviderThrottles).mockResolvedValue([]);
 }
 
@@ -111,7 +118,8 @@ describe('MaintenanceTab (F9-04 slice 1)', () => {
     expect(headings(container)).toEqual([
       '⚡ Optimize Library',
       'Maintenance Window',
-      'Manual Fixes',
+      'Fix library',
+      'Tools and housekeeping',
       'Provider Throttles',
       'Chapter Consolidation',
       'SHA Duplicate Detection',
@@ -131,6 +139,7 @@ describe('MaintenanceTab (F9-04 slice 1)', () => {
     // None of the books jobs is fetched by the shell half.
     expect(api.getProviderThrottles).not.toHaveBeenCalled();
     expect(api.listMaintenanceJobs).not.toHaveBeenCalled();
+    expect(api.listFixGroups).not.toHaveBeenCalled();
     expect(api.getAcoustIDStats).not.toHaveBeenCalled();
     expect(api.getBookFileHashStats).not.toHaveBeenCalled();
     expect(api.getBookMetadataHashStats).not.toHaveBeenCalled();
