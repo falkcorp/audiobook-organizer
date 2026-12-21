@@ -904,7 +904,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		digits := len(fmt.Sprintf("%d", totalTracks))
 		trackFmt := fmt.Sprintf("%%0%dd", digits)
 		pt.AddFiles(len(activeFiles))
-		mfs.runFileWrites(len(activeFiles), func(i int) {
+		mfs.runFileWrites(ctx, len(activeFiles), func(i int) {
 			bf := activeFiles[i]
 			trackNum := i + 1
 			generated := fmt.Sprintf(trackFmt+" - %s", trackNum, bookTitle)
@@ -985,7 +985,7 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 				// book.FilePath is a directory — write to each audio file found inside.
 				slog.Info("write-back is a directory; writing to audio file(s) inside", "path", book.FilePath, "file", len(dirFiles))
 				pt.AddFiles(len(dirFiles))
-				mfs.runFileWrites(len(dirFiles), func(i int) {
+				mfs.runFileWrites(ctx, len(dirFiles), func(i int) {
 					f := dirFiles[i]
 					if mfs.isProtectedPath(f) {
 						slog.Debug("skipping write-back for protected file", "value", f)
@@ -1048,6 +1048,9 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		siblings, sibOK := mfs.versionGroupSiblings(book, "write-back to version-linked copies")
 		if sibOK {
 			for _, sib := range siblings {
+				if ctx.Err() != nil {
+					break
+				}
 				if sib.ID == book.ID {
 					continue // already written above
 				}
@@ -1140,6 +1143,11 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	// counted the book written (and batch save stamped last_written_at).
 	if failedCount > 0 && writtenCount == 0 {
 		return 0, fmt.Errorf("write-back for book %s: %d file write(s) failed and none succeeded", book.ID, failedCount)
+	}
+	// Canceled part-way (runFileWrites stops starting files): the book's
+	// remaining files were never written, so this is not a written book.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return writtenCount, fmt.Errorf("write-back for book %s stopped after %d file(s): %w", book.ID, writtenCount, ctxErr)
 	}
 	return writtenCount, nil
 }

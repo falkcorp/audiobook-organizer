@@ -236,7 +236,7 @@ func TestRunFileWrites_FullGateNeverBlocks(t *testing.T) {
 	var calls atomic.Int64
 	done := make(chan struct{})
 	go func() {
-		svc.runFileWrites(5, func(int) { calls.Add(1) })
+		svc.runFileWrites(context.Background(), 5, func(int) { calls.Add(1) })
 		close(done)
 	}()
 	select {
@@ -315,5 +315,17 @@ func TestApplyPhaseTimings_NilIsNoop(t *testing.T) {
 	logApplyPhaseTimings("x", nil)
 	if called {
 		t.Error("nil timer logged a line")
+	}
+}
+
+// A canceled context starts no file write: a canceled bulk run must stop
+// tagging the book it is on (2026-12-21, 592 files written after a cancel).
+func TestRunFileWrites_CanceledContextStartsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var calls atomic.Int64
+	(&Service{}).runFileWrites(ctx, 10, func(int) { calls.Add(1) })
+	if n := calls.Load(); n != 0 {
+		t.Fatalf("%d file writes started after cancel; want 0", n)
 	}
 }
