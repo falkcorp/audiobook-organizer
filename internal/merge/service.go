@@ -1170,11 +1170,15 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 			return nil, fmt.Errorf("refusing to empty version group(s) with no trash-restore redirect: %w", err)
 		}
 	}
+	// Every member written below takes the narrowest visibility of the group
+	// (visibility.go): whichever row ends up listed, a book the owner hid or
+	// marked explicit stays hidden or explicit.
+	vis := strictestVisibility(books)
 	for i, book := range books {
 		isPrimary := book.ID == flagHolderID
 		if i != bestIdx && book.IsSoftDeleted() &&
 			book.VersionGroupID != nil && *book.VersionGroupID == versionGroupID &&
-			book.IsPrimaryVersion != nil && !*book.IsPrimaryVersion {
+			book.IsPrimaryVersion != nil && !*book.IsPrimaryVersion && !vis.changes(book) {
 			// Replayed loser already carries exactly these values. Under the
 			// copy-on-write book_ver: history every UpdateBook is a full
 			// snapshot, so an unchanged rewrite is not free.
@@ -1200,6 +1204,7 @@ func (ms *Service) mergeBooksWithOptions(bookIDs []string, primaryID string, opt
 			}
 			fresh.VersionGroupID = &versionGroupID
 			fresh.IsPrimaryVersion = &isPrimary
+			vis.tighten(fresh)
 			return nil
 		})
 		if err != nil {
@@ -2419,6 +2424,24 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 						journal.ID, logger.SanitizeLogValue(fmt.Sprint(err)))
 				}
 			}
+		}
+	}
+
+	// The survivor takes the narrowest visibility of the combined books
+	// (visibility.go). Not journaled for undo on purpose: it only narrows, and
+	// an undo that left the survivor hidden shows less, never more.
+	combined := make([]*database.Book, 0, len(books))
+	for _, id := range bookIDs {
+		combined = append(combined, books[id])
+	}
+	if vis := strictestVisibility(combined); vis.restricted {
+		if _, err := ms.db.ModifyBook(survivor.ID, func(b *database.Book) error {
+			vis.tighten(b)
+			return nil
+		}); err != nil {
+			mlog.Error("combine: survivor %s did not take the combined books' visibility (hidden/explicit/shares): %s",
+				logger.SanitizeLogValue(survivor.ID), logger.SanitizeLogValue(fmt.Sprint(err)))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("the combined books' visibility could not be written to the survivor: %v", err))
 		}
 	}
 
