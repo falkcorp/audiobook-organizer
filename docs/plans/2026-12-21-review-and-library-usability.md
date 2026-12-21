@@ -148,8 +148,8 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | done, #5553 |
 | 5 | "Every candidate" in place on compact (expanded) and two-column rows | Metadata lane | M | done, #5556 |
 | 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | done, #5555 |
-| 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |
-| 8 | Phone "Other matches" lists the matches on arrival | `/books/m/apply` | S | this PR |
+| 7 | Rail chips grouped under headings: Needs review / Failed / Waiting or done | Metadata rail | S | this PR |
+| 8 | Phone "Other matches" lists the matches on arrival | `/books/m/apply` | S | done, #5558 |
 | 9 | Phone Dupes: open either book | `/books/m/dupes` | - | already there |
 | 10 | Library rows: one shared ⋮ menu (Library items + shared ones), grid and list alike | Library grid/list | S | done, #5557 |
 | 11 | Series search: search once for a series, assign volumes | Metadata lane + API | L | agent task file |

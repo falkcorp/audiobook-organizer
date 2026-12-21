@@ -51,6 +51,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import type { ReactNode } from 'react';
 import ClearIcon from '@mui/icons-material/Clear';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import HistoryIcon from '@mui/icons-material/History';
@@ -375,6 +376,31 @@ const FAILED_CHIPS: ReadonlyArray<{
   },
 ];
 
+/** A captioned block of rail chips. */
+function RailGroup({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Box component="section" aria-label={title}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.8 }}>
+          {title}
+        </Typography>
+        {action}
+      </Stack>
+      <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        {children}
+      </Stack>
+    </Box>
+  );
+}
+
 export function QueueRail({
   loading,
   rows,
@@ -442,24 +468,42 @@ export function QueueRail({
       }}
     >
       <Stack spacing={1.5} sx={{ p: 1.5, overflowY: 'auto' }}>
-        {/* Summary chips. Every one with books behind it is a filter. */}
-        <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        {/* Summary chips, grouped by what they ask of the reviewer. Every
+            chip with books behind it is a filter. The groups are layout only:
+            each chip keeps its own count, tooltip and filter. */}
+        <RailGroup title="Needs review" action={
+          <Tooltip title="Reload the review set">
+            <IconButton size="small" onClick={onRefresh} aria-label="Refresh review set">
+              <RefreshIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        }>
           <Chip
             size="small"
             color="success"
             label={`${summary.matched.toLocaleString()} matched`}
             {...chipProps('matched', summary.matched)}
           />
-          <Chip
-            size="small"
-            label={`${summary.no_match.toLocaleString()} no match`}
-            {...chipProps('no_match', summary.no_match)}
-          />
-          <Chip
-            size="small"
-            label={`${summary.total.toLocaleString()} total`}
-            {...chipProps('total', summary.total)}
-          />
+          {byCause && byCause.no_candidates > 0 && (
+            <Tooltip title="Nobody has ruled on these books and no candidate is stored for them. Select them and use Search again to ask the providers with each book's title and author.">
+              <Chip
+                size="small"
+                color="warning"
+                label={`${byCause.no_candidates.toLocaleString()} no candidates`}
+                {...chipProps('no_candidates', byCause.no_candidates)}
+              />
+            </Tooltip>
+          )}
+          {byCause && (byCause.identity_stale ?? 0) > 0 && (
+            <Tooltip title="Nobody has ruled on these books, and they were retitled or re-credited after their candidates were fetched, so those candidates answer the old title. They are not offered for review; the candidate fetch searches the current title and replaces them.">
+              <Chip
+                size="small"
+                color="warning"
+                label={`${(byCause.identity_stale ?? 0).toLocaleString()} retitled, awaiting refetch`}
+                {...chipProps('identity_stale', byCause.identity_stale ?? 0)}
+              />
+            </Tooltip>
+          )}
           {summary.stale > 0 && (
             // Stale rows ARE reviewable (and the no-candidate ones refetchable)
             // -- this is a caveat on age, not a shortfall. The chip shows the
@@ -498,6 +542,40 @@ export function QueueRail({
               </Box>
             </Tooltip>
           )}
+          {summary.errors > 0 && (
+            // Errors get their OWN chip, not a line buried in the unreviewable
+            // tooltip. A stored candidate that will not decode is a broken row
+            // someone has to repair; a book the providers simply have nothing
+            // for is normal and needs no attention at all.
+            <Tooltip title="Cache rows whose stored candidate will not decode. These are broken, not merely unmatched — a search again is the usual repair.">
+              <Chip
+                size="small"
+                color="error"
+                label={`${summary.errors.toLocaleString()} errors`}
+                {...chipProps('errors', summary.errors)}
+              />
+            </Tooltip>
+          )}
+        </RailGroup>
+        {FAILED_CHIPS.some(({ group }) => (summary.failed?.[group] ?? 0) > 0) && (
+          <RailGroup title="Failed">
+          {FAILED_CHIPS.map(({ chip, group, label, help }) => {
+            const n = summary.failed?.[group] ?? 0;
+            if (n <= 0) return null;
+            return (
+              <Tooltip key={chip} title={`${n.toLocaleString()} books ${help} Open a book's History section for the reason. Click to see them.`}>
+                <Chip
+                  size="small"
+                  color="error"
+                  label={`${n.toLocaleString()} ${label}`}
+                  {...chipProps(chip, n)}
+                />
+              </Tooltip>
+            );
+          })}
+          </RailGroup>
+        )}
+        <RailGroup title="Waiting or done">
           {Boolean(summary.deferred) && (
             <Tooltip
               title={
@@ -514,6 +592,22 @@ export function QueueRail({
               />
             </Tooltip>
           )}
+          <Chip
+            size="small"
+            label={`${summary.no_match.toLocaleString()} no match`}
+            {...chipProps('no_match', summary.no_match)}
+          />
+          {Boolean(summary.resolved_no_candidates) && (
+            <Tooltip
+              title={`${(summary.resolved_no_candidates ?? 0).toLocaleString()} books already matched or marked no-match whose stored candidate is gone. Nothing to do — they are counted here rather than as a backlog.`}
+            >
+              <Chip
+                size="small"
+                label={`${(summary.resolved_no_candidates ?? 0).toLocaleString()} resolved, no candidate`}
+                {...chipProps('resolved_no_candidates', summary.resolved_no_candidates ?? 0)}
+              />
+            </Tooltip>
+          )}
           {Boolean(summary.outside_view) && (
             <Tooltip
               title={
@@ -526,65 +620,6 @@ export function QueueRail({
                 size="small"
                 label={`${(summary.outside_view ?? 0).toLocaleString()} outside library view`}
                 {...chipProps('outside_view', summary.outside_view ?? 0)}
-              />
-            </Tooltip>
-          )}
-          {FAILED_CHIPS.map(({ chip, group, label, help }) => {
-            const n = summary.failed?.[group] ?? 0;
-            if (n <= 0) return null;
-            return (
-              <Tooltip key={chip} title={`${n.toLocaleString()} books ${help} Open a book's History section for the reason. Click to see them.`}>
-                <Chip
-                  size="small"
-                  color="error"
-                  label={`${n.toLocaleString()} ${label}`}
-                  {...chipProps(chip, n)}
-                />
-              </Tooltip>
-            );
-          })}
-          {summary.errors > 0 && (
-            // Errors get their OWN chip, not a line buried in the unreviewable
-            // tooltip. A stored candidate that will not decode is a broken row
-            // someone has to repair; a book the providers simply have nothing
-            // for is normal and needs no attention at all.
-            <Tooltip title="Cache rows whose stored candidate will not decode. These are broken, not merely unmatched — a search again is the usual repair.">
-              <Chip
-                size="small"
-                color="error"
-                label={`${summary.errors.toLocaleString()} errors`}
-                {...chipProps('errors', summary.errors)}
-              />
-            </Tooltip>
-          )}
-          {byCause && byCause.no_candidates > 0 && (
-            <Tooltip title="Nobody has ruled on these books and no candidate is stored for them. Select them and use Search again to ask the providers with each book's title and author.">
-              <Chip
-                size="small"
-                color="warning"
-                label={`${byCause.no_candidates.toLocaleString()} no candidates`}
-                {...chipProps('no_candidates', byCause.no_candidates)}
-              />
-            </Tooltip>
-          )}
-          {byCause && (byCause.identity_stale ?? 0) > 0 && (
-            <Tooltip title="Nobody has ruled on these books, and they were retitled or re-credited after their candidates were fetched, so those candidates answer the old title. They are not offered for review; the candidate fetch searches the current title and replaces them.">
-              <Chip
-                size="small"
-                color="warning"
-                label={`${(byCause.identity_stale ?? 0).toLocaleString()} retitled, awaiting refetch`}
-                {...chipProps('identity_stale', byCause.identity_stale ?? 0)}
-              />
-            </Tooltip>
-          )}
-          {Boolean(summary.resolved_no_candidates) && (
-            <Tooltip
-              title={`${(summary.resolved_no_candidates ?? 0).toLocaleString()} books already matched or marked no-match whose stored candidate is gone. Nothing to do — they are counted here rather than as a backlog.`}
-            >
-              <Chip
-                size="small"
-                label={`${(summary.resolved_no_candidates ?? 0).toLocaleString()} resolved, no candidate`}
-                {...chipProps('resolved_no_candidates', summary.resolved_no_candidates ?? 0)}
               />
             </Tooltip>
           )}
@@ -612,12 +647,12 @@ export function QueueRail({
               />
             </Tooltip>
           )}
-          <Tooltip title="Reload the review set">
-            <IconButton size="small" onClick={onRefresh} aria-label="Refresh review set">
-              <RefreshIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Stack>
+          <Chip
+            size="small"
+            label={`${summary.total.toLocaleString()} total`}
+            {...chipProps('total', summary.total)}
+          />
+        </RailGroup>
 
         {summary.ident_counts && <IdentCountsChips counts={summary.ident_counts} />}
 

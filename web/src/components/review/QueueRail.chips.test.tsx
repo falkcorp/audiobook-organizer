@@ -72,6 +72,22 @@ describe('QueueRail outcome and scope chips', () => {
     expect(screen.queryByText(/outside library view/)).toBeNull();
     expect(screen.queryByText(/failed/)).toBeNull();
   });
+
+  it('groups the chips by what they ask of the reviewer', () => {
+    rail({ deferred: 2, failed: { apply: 1 }, unreviewable_by_cause: { no_candidates: 6 } });
+    const needs = screen.getByRole('region', { name: 'Needs review' });
+    expect(needs).toHaveTextContent('3 matched');
+    expect(needs).toHaveTextContent('6 no candidates');
+    expect(screen.getByRole('region', { name: 'Failed' })).toHaveTextContent('1 apply failed');
+    const rest = screen.getByRole('region', { name: 'Waiting or done' });
+    expect(rest).toHaveTextContent('2 deferred');
+    expect(rest).toHaveTextContent('3 total');
+  });
+
+  it('leaves out the Failed group when nothing failed', () => {
+    rail({});
+    expect(screen.queryByRole('region', { name: 'Failed' })).toBeNull();
+  });
 });
 
 describe('?chip= deep link', () => {
