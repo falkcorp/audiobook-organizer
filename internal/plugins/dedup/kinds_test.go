@@ -346,8 +346,20 @@ func (h *kindHost) allNotes() []string {
 	return append([]string(nil), h.notes...)
 }
 
-// lastNote is the last progress note, or "".
+// lastNote is the last progress note, or "", without tasks.SummaryPrefix: a
+// kind's closing line is also its run summary (nativeEnv), and these tests
+// pin the kind's words, not the prefix the UI reads.
 func (h *kindHost) lastNote() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.notes) == 0 {
+		return ""
+	}
+	return strings.TrimPrefix(h.notes[len(h.notes)-1], tasks.SummaryPrefix)
+}
+
+// rawLastNote is the last progress note as written, prefix and all.
+func (h *kindHost) rawLastNote() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.notes) == 0 {

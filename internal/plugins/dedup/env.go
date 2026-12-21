@@ -141,6 +141,13 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 				t = tasks.Known(int64(total))
 			}
 			rc.Progress().Update(int64(current), t, msg)
+			// A report at current == total is the kind's closing line
+			// (sdk.Progress.Done, or "Complete — …"). Make it the run's
+			// summary, so the runner's generic counts don't replace the
+			// batch id, dry-run note or target model it carries.
+			if total > 0 && current == total && msg != "" {
+				rc.Progress().Summary(msg)
+			}
 		},
 		Log: func(level slog.Level, msg string) {
 			rc.Log().Log(rc.Context(), level, msg)
