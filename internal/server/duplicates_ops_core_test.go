@@ -71,6 +71,8 @@ type fakeDedupScanStore struct {
 	series  dedup.SeriesScanResult
 	books   dedup.BookScanResult
 	scanErr error
+	// noBooks makes every author's book count zero.
+	noBooks bool
 }
 
 func (f *fakeDedupScanStore) GetUserPreference(string) (*database.UserPreference, error) {
@@ -90,6 +92,9 @@ func (f *fakeDedupScanStore) GetAllAuthors() ([]database.Author, error) {
 }
 
 func (f *fakeDedupScanStore) GetAllAuthorBookCounts() (map[int]int, error) {
+	if f.noBooks {
+		return map[int]int{}, nil
+	}
 	return map[int]int{1: 3, 2: 1}, nil
 }
 
@@ -151,6 +156,18 @@ func TestDedupScanCores_ReturnTheResultAndPublishOnlyWhenWired(t *testing.T) {
 		}
 		if got := scan.log.calls; len(got) != 1 || got[0] != "FilterReviewedAuthorGroups(1)" {
 			t.Fatalf("author scan must filter reviewed groups exactly once; calls = %v", got)
+		}
+	})
+
+	t.Run("author groups with no books are left out", func(t *testing.T) {
+		empty := &fakeDedupScanStore{log: &dedupCallLog{}, noBooks: true}
+		env := dedupScanEnv{t7Env: dedupTestEnv(false, "op-e", nil), Store: empty}
+		ar, err := authorDedupScanCore(context.Background(), env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ar.Count != 0 || len(ar.Groups) != 0 {
+			t.Fatalf("empty records grouped: %+v", ar)
 		}
 	})
 

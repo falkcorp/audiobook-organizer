@@ -1192,6 +1192,18 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 	// Filter out groups already reviewed by AI scans (server-owned state).
 	groups = env.Store.FilterReviewedAuthorGroups(groups)
 
+	// A group none of whose records is on a book has nothing to merge: the
+	// records are empty and maintenance.purge-empty-authors removes them.
+	// Prod 2026-12-21: 1,409 of 1,921 groups were empty and buried the 512
+	// that matter.
+	withBooks := groups[:0]
+	for _, g := range groups {
+		if g.BookCount > 0 {
+			withBooks = append(withBooks, g)
+		}
+	}
+	groups = withBooks
+
 	for _, g := range groups {
 		op.AddEntity("authors", strconv.Itoa(g.Canonical.ID))
 		for _, v := range g.Variants {
