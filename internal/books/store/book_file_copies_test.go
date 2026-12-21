@@ -60,6 +60,22 @@ func TestIsBookFileCopy_CopySuffixAndUnknownDuration(t *testing.T) {
 		{"chapter folders: a shared hash still counts",
 			BookFile{FilePath: "/lib/A/Steamforged Sorcery/Steamforged Sorcery - 03/32.m4b", FileHash: "h", FileSize: 9000},
 			BookFile{FilePath: "/lib/A/Steamforged Sorcery/Steamforged Sorcery - 04/32.m4b", FileHash: "h", FileSize: 9000}, true},
+		// A splitting tool's pieces: equal cuts give equal sizes, and the
+		// range that tells them apart can be in the folder name only.
+		{"time ranges in the folder: different pieces",
+			BookFile{FilePath: "/lib/3 ABY/Jedi_071m_28s_90h__142m_57s_80h/read by narrator/read by narrator.mp3", FileSize: 34311287, Duration: Secs(4289), TrackNumber: 2},
+			BookFile{FilePath: "/lib/3 ABY/Jedi_142m_57s_80h__214m_26s_69h/read by narrator/read by narrator.mp3", FileSize: 34311287, Duration: Secs(4289), TrackNumber: 3}, false},
+		{"time ranges in the folder: the same piece twice",
+			BookFile{FilePath: "/lib/3 ABY/Jedi_071m_28s_90h__142m_57s_80h/read by narrator.mp3", FileSize: 34311287, Duration: Secs(4289), TrackNumber: 2},
+			BookFile{FilePath: "/srv/old/Jedi_071m_28s_90h__142m_57s_80h/read by narrator.mp3", FileSize: 34311287, Duration: Secs(4289), TrackNumber: 3}, true},
+		{"time ranges in one folder, hour-plus, no track numbers: different pieces",
+			BookFile{FilePath: "/lib/A/Jedi_071m_28s_90h__142m_57s_80h.mp3", FileSize: 34311287, Duration: Secs(4289)},
+			BookFile{FilePath: "/lib/A/Jedi_142m_57s_80h__214m_26s_69h.mp3", FileSize: 34311287, Duration: Secs(4289)}, false},
+		// A combine stamps tracks 1..N on every row, copies included, so
+		// different track numbers alone are no evidence of different content.
+		{"combined copies with different track numbers are still copies",
+			BookFile{FilePath: "/lib/A/B/01.mp3", FileSize: 5000, Duration: Secs(1800), TrackNumber: 1},
+			BookFile{FilePath: "/srv/old/B/01.mp3", FileSize: 5000, Duration: Secs(1800), TrackNumber: 2}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
