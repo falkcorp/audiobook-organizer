@@ -670,6 +670,8 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/collections/:id/materialize", pAtom("collections.manage"), fRated},
 		{http.MethodGet, "/api/v1/config", pAtom("settings.manage"), fRated},
 		{http.MethodPut, "/api/v1/config", pAtom("settings.manage"), fRated},
+		{http.MethodGet, "/api/v1/content-permissions", pAtom("users.manage"), fRated},
+		{http.MethodPut, "/api/v1/content-permissions/:user_id", pAtom("users.manage"), fRated},
 		{http.MethodGet, "/api/v1/content-preferences", pAtom("library.view"), fRated},
 		{http.MethodPut, "/api/v1/content-preferences", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/covers/local/:filename", pAtom("library.view"), fRated},
