@@ -98,8 +98,7 @@ Missing / broken:
 Has: Keep A / Keep B / Not duplicates, Compare drawer (audio samples, file info),
 cluster view with link-as-versions, keyboard shortcuts, bulk actions for all filtered.
 
-Missing: **open either book** from a pair row (cluster view has a link, pair view
-doesn't); **search metadata** on a side (dupes are often "same book, one side has junk
+Missing: **search metadata** on a side (each side's title already links to its book) (dupes are often "same book, one side has junk
 tags", fixing the tags would end the pair); link-as-versions on a single pair (phone has
 it, desktop pair rows don't).
 
@@ -140,10 +139,10 @@ near-term priority), then the rest of the review lanes, then library and phone.
 
 | # | Fix | Where | Size | Owner |
 | --- | --- | --- | --- | --- |
-| 1 | Manual search + retry search on no-candidate rows, every view mode | Metadata lane | M | other thread |
-| 2 | Shared `BookRowMenu` (⋮): Open book, Search metadata, Retry search, No match, Copy path, Copy id | new `components/common/` | M | this thread |
-| 3 | Menu + title link on Dupes pair sides and Queue rows | Dupes, Queue lanes | S | this thread |
-| 4 | Menu + title link on every Metadata row; matched rows get Search/Retry too | Metadata lane | S | this thread, after #1 |
+| 1 | Manual search + retry search on no-candidate rows, every view mode | Metadata lane | M | done, #5550 |
+| 2 | Shared `BookRowMenu` (⋮): Open book, Search metadata, Retry search, No match, Copy path, Copy id | new `components/common/` | M | done, #5552 |
+| 3 | Menu on Dupes pair sides and Queue hold members | Dupes, Queue lanes | S | done, #5552 |
+| 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | this PR |
 | 5 | "Other candidates" from any view mode (expand shows `CandidatesCard`) | Metadata lane | M | this thread |
 | 6 | Metadata keyboard: j/k, a apply, r reject, s skip, / search, o open, n no match, ? help | Metadata lane | M | this thread |
 | 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |

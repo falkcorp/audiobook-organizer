@@ -57,6 +57,12 @@ export interface BookRowMenuProps {
    * a refetch started, marked no match) so the list can reload the row.
    */
   onChanged?: (action: BookRowAction, bookId: string) => void;
+  /**
+   * Replace an item's built-in behaviour with the list's own, so a lane that
+   * already tracks row state (the Metadata lane's reject, its search dialog,
+   * its retry that clears a no-match mark first) keeps one code path per verb.
+   */
+  overrides?: Partial<Record<'search' | 'retry' | 'noMatch', () => void>>;
   size?: 'small' | 'medium';
 }
 
@@ -66,6 +72,7 @@ export function BookRowMenu({
   filePath,
   hide = [],
   onChanged,
+  overrides = {},
   size = 'small',
 }: BookRowMenuProps) {
   const { toast } = useToast();
@@ -174,7 +181,7 @@ export function BookRowMenu({
           </MenuItem>
         )}
         {shown('search') && (
-          <MenuItem onClick={run(openSearch)}>
+          <MenuItem onClick={run(overrides.search ?? openSearch)}>
             <ListItemIcon>
               <SearchIcon fontSize="small" />
             </ListItemIcon>
@@ -182,7 +189,7 @@ export function BookRowMenu({
           </MenuItem>
         )}
         {shown('retry') && (
-          <MenuItem onClick={run(retry)}>
+          <MenuItem onClick={run(overrides.retry ?? retry)}>
             <ListItemIcon>
               <RefreshIcon fontSize="small" />
             </ListItemIcon>
@@ -190,7 +197,7 @@ export function BookRowMenu({
           </MenuItem>
         )}
         {shown('noMatch') && (
-          <MenuItem onClick={run(noMatch)}>
+          <MenuItem onClick={run(overrides.noMatch ?? noMatch)}>
             <ListItemIcon>
               <BlockIcon fontSize="small" />
             </ListItemIcon>

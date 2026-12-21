@@ -89,6 +89,7 @@ import { bookSummaryLine } from './bookInfo';
 import type { SpineViewMode } from './viewMode';
 import { CandidatesCard, type CandidatesContext } from './CandidatesCard';
 import { RowSearchActions } from './RowSearchActions';
+import { BookRowMenu } from '../../common/BookRowMenu';
 
 /**
  * "Why did it score that?" -- the recorded derivation for one candidate.
@@ -435,6 +436,40 @@ function GroupedCard({
   );
 }
 
+
+/**
+ * The shared ⋮ menu for a metadata row, routed through the lane's own handlers
+ * so search, retry and no match here are the same calls as the row's buttons.
+ * "No match" is the lane's reject (both call markNoMatch) and is offered only
+ * while the row is undecided; on a no-candidate row it is the one way to stop
+ * the book coming back every visit.
+ */
+function MetadataRowMenu({
+  r,
+  rowState,
+  handlers,
+}: {
+  r: CandidateResult;
+  rowState: RowState | undefined;
+  handlers: SpineHandlers;
+}) {
+  const id = r.book.id;
+  const actionable = isRowActionable(rowState);
+  return (
+    <BookRowMenu
+      bookId={id}
+      title={r.book.title}
+      filePath={r.book.file_path || undefined}
+      hide={actionable ? [] : ['noMatch']}
+      overrides={{
+        ...(handlers.onManualSearch ? { search: () => handlers.onManualSearch!(id) } : {}),
+        ...(handlers.onRetrySearch ? { retry: () => handlers.onRetrySearch!(id) } : {}),
+        noMatch: () => handlers.onAction({ lane: 'metadata', type: 'reject', id }),
+      }}
+    />
+  );
+}
+
 const CompactRow = memo(function CompactRow({
   r,
   selected,
@@ -640,6 +675,7 @@ const CompactRow = memo(function CompactRow({
             sx={{ cursor: 'pointer' }}
           />
         )}
+        <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} />
       </Stack>
 
       {/* Expanded two-column detail for this row. The book half shows for
@@ -836,6 +872,7 @@ const TwoColumnCard = memo(function TwoColumnCard({
               onClick={() => r.book.cover_url && handlers.onPreviewCover(r.book.cover_url)}
             />
             <BookInfoPanel book={r.book} pathAliases={pathAliases} pathVars={pathVars} />
+            <MetadataRowMenu r={r} rowState={rowState} handlers={handlers} />
           </Stack>
         </Box>
 
