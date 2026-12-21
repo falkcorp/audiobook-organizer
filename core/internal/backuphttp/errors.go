@@ -388,6 +388,8 @@ func mapError(err error) (*httpapi.Error, bool) {
 		return errTooLarge(), true
 	}
 	switch {
+	case errors.Is(err, storage.ErrCheckpointGone):
+		return p(http.StatusNotFound, "restore_point_not_found", "no active restore point has that name")
 	case errors.Is(err, backup.ErrNotFound):
 		return p(http.StatusNotFound, "archive_not_found", "no archive has that ID")
 	case errors.Is(err, backup.ErrInvalidReason):

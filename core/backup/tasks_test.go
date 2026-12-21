@@ -19,15 +19,15 @@ import (
 func TestBackupTaskDefinitions(t *testing.T) {
 	e := newEnv(t)
 	defs := []tasks.Definition{
-		backup.CreateTask(e.svc), backup.VerifyTask(e.svc), backup.PruneTask(e.svc), backup.StageRestoreTask(e.svc),
+		backup.CreateTask(e.svc), backup.VerifyTask(e.svc), backup.PruneTask(e.svc), backup.StageRestoreTask(e.svc), backup.StageRestoreFromPointTask(e.svc),
 	}
 	taskstest.Conformance(t, defs...)
-	if len(defs) != 4 {
-		t.Fatalf("%d definitions, want create, verify, prune and stage-restore", len(defs))
+	if len(defs) != 5 {
+		t.Fatalf("%d definitions, want create, verify, prune and both restore kinds", len(defs))
 	}
 	want := map[tasks.Kind]string{
 		backup.KindCreate: backup.ScheduleCreateKey, backup.KindVerify: backup.ScheduleVerifyKey,
-		backup.KindPrune: "", backup.KindStageRestore: "",
+		backup.KindPrune: "", backup.KindStageRestore: "", backup.KindStageRestoreFromPoint: "",
 	}
 	for _, d := range defs {
 		c := tasks.CommonOf(d)
@@ -57,7 +57,7 @@ func TestBackupTaskDefinitions(t *testing.T) {
 // (tasks.Problems reports "Task has no Run"), not one that panics when started.
 func TestBackupTasksOverNilServiceFailRegistration(t *testing.T) {
 	for _, d := range []tasks.Definition{
-		backup.CreateTask(nil), backup.VerifyTask(nil), backup.PruneTask(nil), backup.StageRestoreTask(nil),
+		backup.CreateTask(nil), backup.VerifyTask(nil), backup.PruneTask(nil), backup.StageRestoreTask(nil), backup.StageRestoreFromPointTask(nil),
 	} {
 		var has bool
 		for _, err := range tasks.Problems(d) {

@@ -24,6 +24,8 @@ type Point struct {
 
 // RestorePoints is the module handle for local write-run snapshots.
 type RestorePoints interface {
+	PreviewRestoreFromPoint(context.Context, string) (PointPreview, error)
+	StageRestoreFromPoint(context.Context, string, RestoreOptions) (PendingRestore, error)
 	Take(ctx context.Context, runID, reason string) (Point, error)
 	Release(ctx context.Context, name string) error
 	Pin(ctx context.Context, name string, d time.Duration) error
@@ -34,6 +36,14 @@ type RestorePoints interface {
 func (s *Svc) RestorePoints() RestorePoints { return pointService{s} }
 
 type pointService struct{ s *Svc }
+
+func (p pointService) PreviewRestoreFromPoint(ctx context.Context, name string) (PointPreview, error) {
+	return p.s.PreviewRestoreFromPoint(ctx, name)
+}
+
+func (p pointService) StageRestoreFromPoint(ctx context.Context, name string, o RestoreOptions) (PendingRestore, error) {
+	return p.s.StageRestoreFromPoint(ctx, name, o)
+}
 
 func (p pointService) Take(ctx context.Context, runID, reason string) (Point, error) {
 	s := p.s
@@ -59,7 +69,7 @@ func (p pointService) Take(ctx context.Context, runID, reason string) (Point, er
 	if err != nil {
 		return Point{}, err
 	}
-	c, err := s.o.Store.TakeRestorePoint(ctx, runID, reason, b.JournalSeq)
+	c, err := s.o.Store.TakeRestorePoint(ctx, runID, reason, b.JournalSeq, storage.PointSource{App: s.o.AppID, AppVersion: s.o.AppVersion, BuildID: s.o.BuildID, AuditHighWater: b.AuditHighWater})
 	if err != nil {
 		return Point{}, err
 	}

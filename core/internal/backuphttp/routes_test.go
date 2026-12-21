@@ -191,6 +191,10 @@ func (s *bhRst) StageRestore(ctx context.Context, id backup.ArchiveID, o backup.
 	return s.stageRes, s.stageErr
 }
 
+func (s *bhRst) StageRestoreFromPoint(ctx context.Context, name string, o backup.RestoreOptions) (backup.PendingRestore, error) {
+	return s.StageRestore(ctx, backup.ArchiveID(name), o)
+}
+
 func (s *bhRst) CancelRestore(context.Context) error { s.ev.add("cancel"); return s.cancelErr }
 
 func (s *bhRst) Pending(context.Context) (*backup.PendingRestore, error) {
@@ -364,6 +368,7 @@ func bhCases() []bhCase {
 		{name: "import", method: "POST", target: "/backups/import?name=gotham.tar.zst", ctype: "application/octet-stream", body: "Year One", perm: permSystemManage, interactive: true, action: actionImport, ok: 201},
 		{name: "download", method: "GET", target: "/backups/" + id + "/download", perm: rbac.CoreAdmin, interactive: true, owner: true, action: actionDownload, ok: 200},
 		{name: "restore", method: "POST", target: "/backups/" + id + "/restore", perm: permBackupRestore, interactive: true, owner: true, ok: 202},
+		{name: "point", method: "POST", target: "/restore-points/local/restore", perm: rbac.CoreAdmin, interactive: true, owner: true, ok: 202},
 		{name: "revert", method: "POST", target: "/restore/revert", perm: permBackupRestore, interactive: true, owner: true, ok: 202},
 		{name: "cancel", method: "DELETE", target: "/restore/pending", perm: permBackupRestore, interactive: true, owner: true, ok: 204},
 		{name: "pending", method: "GET", target: "/restore/pending", perm: permBackupRestore, ok: 204},
@@ -1321,6 +1326,7 @@ func bhWants() []bhWant {
 		{"POST", bhBase + "/backups/import", "importBackup", "core:system.manage", true, false},
 		{"GET", bhBase + "/backups/{id}/download", "downloadBackup", "core:admin", true, true},
 		{"POST", bhBase + "/backups/{id}/restore", "restoreBackup", "core:backup.restore", true, true},
+		{"POST", bhBase + "/restore-points/{name}/restore", "restoreFromPoint", "core:admin", true, true},
 		{"POST", bhBase + "/restore/revert", "revertRestore", "core:backup.restore", true, true},
 		{"DELETE", bhBase + "/restore/pending", "cancelRestore", "core:backup.restore", true, true},
 		{"GET", bhBase + "/restore/pending", "getPendingRestore", "core:backup.restore", false, false},

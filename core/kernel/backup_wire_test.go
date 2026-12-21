@@ -603,14 +603,14 @@ func TestMountBackup(t *testing.T) {
 	for ri := range r.Routes() {
 		names = append(names, ri.Method+" "+ri.Pattern)
 	}
-	for _, want := range []string{"GET /api/core/v1/backups", "POST /api/core/v1/backups"} {
+	for _, want := range []string{"GET /api/core/v1/backups", "POST /api/core/v1/backups", "POST /api/core/v1/restore-points/{name}/restore"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s was not mounted; routes: %q", want, names)
 		}
 	}
 }
 
-// TestBackupTaskDefinitions: a built service is the four core.backup.* kinds,
+// TestBackupTaskDefinitions: a built service is the five core.backup.* kinds,
 // in that order, which core's Registrar records with no problem; a nil one is
 // none.
 func TestBackupTaskDefinitions(t *testing.T) {
@@ -632,7 +632,7 @@ func TestBackupTaskDefinitions(t *testing.T) {
 	for _, d := range r.Close().Tasks {
 		kinds = append(kinds, d.Kind())
 	}
-	want := []tasks.Kind{backup.KindCreate, backup.KindVerify, backup.KindPrune, backup.KindStageRestore}
+	want := []tasks.Kind{backup.KindCreate, backup.KindVerify, backup.KindPrune, backup.KindStageRestore, backup.KindStageRestoreFromPoint}
 	if !slices.Equal(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}

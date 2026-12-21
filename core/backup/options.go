@@ -57,7 +57,8 @@ func defaultHashWorkers() int { return min(4, runtime.NumCPU()) }
 
 // Store is the live store's administration surface: storage.Admin satisfies it.
 type Store interface {
-	TakeRestorePoint(context.Context, string, string, uint64) (storage.Checkpoint, error)
+	WithRestorePoint(context.Context, string, func(storage.Checkpoint) error) error
+	TakeRestorePoint(context.Context, string, string, uint64, ...storage.PointSource) (storage.Checkpoint, error)
 	UpdateRestorePoint(context.Context, string, time.Duration) error
 	RestorePoints(context.Context) ([]storage.Checkpoint, error)
 	// Checkpoint writes a consistent copy of the store into dir (which must not

@@ -26,6 +26,7 @@ var ErrCheckpointGone = errors.New("storage: the checkpoint the pointer names ha
 // restore-offline reads it (§5S.3.12 "How", "Sources", "Loss"), with the
 // store closed.
 type Checkpoint struct {
+	Source              *PointSource
 	Kind, RunID, Reason string
 	Name                string
 	Dir                 string // <checkpoints>/<name>: the store copy in db/, the state files in state/<label>
@@ -85,7 +86,7 @@ func (c Checkpoint) NeedsAcceptLoss() bool {
 
 func checkpointOf(dir, name string, r checkpointRecord) Checkpoint {
 	c := Checkpoint{
-		Kind: r.Kind, RunID: r.RunID, Reason: r.Reason, Name: name, Dir: filepath.Join(dir, name), InstallID: r.InstallID, Epoch: r.Epoch, Status: r.Status,
+		Source: r.Source, Kind: r.Kind, RunID: r.RunID, Reason: r.Reason, Name: name, Dir: filepath.Join(dir, name), InstallID: r.InstallID, Epoch: r.Epoch, Status: r.Status,
 		TakenAt: r.TakenAt, ReadyAt: r.ReadyAt, CompletedAt: r.CompletedAt, DeleteAfter: r.DeleteAfter,
 		HooksOwed: len(r.HooksOwed) > 0 && string(r.HooksOwed) != "null", JournalSeq: r.JournalSeq,
 	}

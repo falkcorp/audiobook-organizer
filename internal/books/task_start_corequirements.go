@@ -88,6 +88,7 @@ var coreStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "core.backup.create", None: reasonCoreBackupScheduled},
 	{Kind: "core.backup.verify", None: reasonCoreBackupScheduled},
 	{Kind: "core.backup.prune", None: reasonCoreBackupRoute},
+	{Kind: "core.backup.stage-restore-from-point", None: reasonCoreBackupRoute},
 	{Kind: "core.backup.stage-restore", None: reasonCoreBackupRoute},
 	{Kind: "core.outbox.relay", None: reasonCoreRelay},
 	{Kind: "core.integrations.health", None: reasonCoreIntegrations},

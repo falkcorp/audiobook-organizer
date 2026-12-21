@@ -162,6 +162,7 @@ type checkpointRecord struct {
 	// of the swap a kill lands on. Zero when no copy is staged.
 	NextDirFSID uint64            `json:"next_dir_fsid,omitempty"`
 	NextDirIno  uint64            `json:"next_dir_ino,omitempty"`
+	Source      *PointSource      `json:"point_source,omitempty"`
 	FromVector  vector            `json:"from_vector"`
 	FromRelease string            `json:"from_release"`
 	JournalSeq  uint64            `json:"journal_seq"`

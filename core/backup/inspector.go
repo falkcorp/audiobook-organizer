@@ -46,6 +46,12 @@ var _ Inspector = (*StorageInspector)(nil)
 
 // Inspect implements Inspector.
 func (si *StorageInspector) Inspect(ctx context.Context, dir string) (_ StoreInfo, err error) {
+	return si.inspect(ctx, dir, true)
+}
+
+// A point needs the same read-only open and secret checks as an archive,
+// but has no archive inventory to reconcile against a full keyspace scan.
+func (si *StorageInspector) inspect(ctx context.Context, dir string, count bool) (_ StoreInfo, err error) {
 	opts := si.Base
 	opts.Path, opts.ReadOnly, opts.MustExist, opts.StateFiles = dir, true, true, nil
 	o, err := storage.Open(ctx, opts)
@@ -73,8 +79,10 @@ func (si *StorageInspector) Inspect(ctx context.Context, dir string) (_ StoreInf
 		return StoreInfo{}, err
 	}
 	defer func() { err = errors.Join(err, ro.Close()) }()
-	if err := si.count(ctx, ro, &info); err != nil {
-		return StoreInfo{}, err
+	if count {
+		if err := si.count(ctx, ro, &info); err != nil {
+			return StoreInfo{}, err
+		}
 	}
 	if si.Secrets != nil {
 		so := si.SecretsOwner

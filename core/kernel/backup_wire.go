@@ -402,8 +402,8 @@ func mountBackup(g *httpapi.Group, m backupMount) {
 	})
 }
 
-// backupTaskDefinitions are the four core.backup.* kinds (create, verify,
-// prune, stage-restore), the one place the kernel builds them; registerCoreKinds
+// backupTaskDefinitions are the five core.backup.* kinds (create, verify,
+// prune and both restore sources), the one place the kernel builds them; registerCoreKinds
 // registers them with core's own kinds through core's Registrar. A nil Svc has
 // none: the kinds would fail closed anyway (tasks.Problems reports a
 // definition with no Run), and an unwired service must not look registered.
@@ -411,7 +411,7 @@ func backupTaskDefinitions(svc *backup.Svc) []tasks.Definition {
 	if svc == nil {
 		return nil
 	}
-	return []tasks.Definition{backup.CreateTask(svc), backup.VerifyTask(svc), backup.PruneTask(svc), backup.StageRestoreTask(svc)}
+	return []tasks.Definition{backup.CreateTask(svc), backup.VerifyTask(svc), backup.PruneTask(svc), backup.StageRestoreTask(svc), backup.StageRestoreFromPointTask(svc)}
 }
 
 // errBackupBoot is a boot that set the backup switch without what it is built

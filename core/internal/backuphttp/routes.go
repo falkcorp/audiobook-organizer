@@ -213,6 +213,7 @@ func (a *api) routeTable() []routeDef {
 	manageInteractive := gate{perm: permSystemManage, interactive: true}
 	importing := gate{perm: permSystemManage, interactive: true, applies: true}
 	download := gate{perm: rbac.CoreAdmin, interactive: true, owner: true}
+	point := gate{perm: rbac.CoreAdmin, interactive: true, owner: true, applies: true}
 	restore := gate{perm: permBackupRestore, interactive: true, owner: true, applies: true}
 	cancelling := gate{perm: permBackupRestore, interactive: true, owner: true}
 	pending := gate{perm: permBackupRestore}
@@ -258,6 +259,10 @@ func (a *api) routeTable() []routeDef {
 				`409 archive_verification_failed, archive_incompatible, unreadable_secrets, swap_pending, rename_refused, backup_in_progress; 507 insufficient_space. ` +
 				`202 {pending, restart_required: true}. The service audits core.restore.stage. ` + operatorOnlyDoc,
 			raw: httpapi.RawDoc{Request: httpapi.BodyOf[restoreRequest](), Success: httpapi.BodyOf[restoreResponse](), Status: http.StatusAccepted}, handler: a.wrap(restore, a.restore)},
+		{method: http.MethodPost, path: "/restore-points/{name}/restore", name: "restoreFromPoint", gate: point,
+			summary: "Stage a local restore point and request a restart",
+			doc:     "Requires an interactive admin with owner assurance. Restores only the database. " + operatorOnlyDoc,
+			raw:     httpapi.RawDoc{Success: httpapi.BodyOf[restoreResponse](), Status: http.StatusAccepted}, handler: a.wrap(point, a.restorePoint)},
 		{method: http.MethodPost, path: "/restore/revert", name: "revertRestore", gate: restore,
 			summary: "Stage the undo of the last applied restore", maxBody: maxBody,
 			doc: `Body (optional) the restore body without foreign (ignored). 404 no_undo_point when no applied restore has a kept previous store; 409 swap_pending. ` +
@@ -681,6 +686,19 @@ func (a *api) download(w http.ResponseWriter, r *http.Request, c caller) {
 }
 
 // ---- restore --------------------------------------------------------------
+
+func (a *api) restorePoint(w http.ResponseWriter, r *http.Request, c caller) {
+	if a.rst == nil {
+		a.fail(w, r, unavailable("restore"))
+		return
+	}
+	p, err := a.rst.StageRestoreFromPoint(a.restoreCtx(r, c), r.PathValue("name"), backup.RestoreOptions{Restart: true})
+	if err != nil {
+		a.refuse(w, r, err)
+		return
+	}
+	a.json(r.Context(), w, http.StatusAccepted, restoreResponse{Pending: pendingOf(p), RestartRequired: true})
+}
 
 func (a *api) restore(w http.ResponseWriter, r *http.Request, c caller) {
 	var req restoreRequest

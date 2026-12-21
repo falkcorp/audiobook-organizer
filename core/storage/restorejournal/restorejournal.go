@@ -45,6 +45,10 @@ type Intent struct {
 	Staging        string `json:"staging,omitempty"`
 	InstallID      string `json:"install_id,omitempty"`
 	ManifestSHA256 string `json:"manifest_sha256,omitempty"`
+	// Online points may expire before boot. Keep their boundaries with the staged copy.
+	PointName           string `json:"point_name,omitempty"`
+	PointSeq            uint64 `json:"point_seq,omitempty"`
+	PointAuditHighWater uint64 `json:"point_audit_high_water,omitempty"`
 	// OutgoingSeq is the live store's committed c/backup/journal_head seq at
 	// staging: the `staged` journal record's Seq (05-backup §5B.3.4 step 8, the
 	// recorded boundary of a later revert, DATA2-25). The stager reads it before

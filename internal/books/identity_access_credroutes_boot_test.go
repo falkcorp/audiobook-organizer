@@ -76,7 +76,7 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 		"POST /api/v1/users/{id}/reset-password", "PUT /api/v1/users/{id}/email", "POST /api/v1/users/{id}/deactivate",
 		"POST /api/v1/users/{id}/reactivate", "POST /api/v1/users/invites/{id}/resend", "POST /api/v1/import-paths",
 		"POST /api/v1/tools/{name}/install", "POST /api/core/v1/updater/apply", "POST /api/core/v1/updater/rollback",
-		"GET /api/v1/admin/guest-service-tokens", "POST /api/core/v1/backups/{id}/restore",
+		"GET /api/v1/admin/guest-service-tokens", "POST /api/core/v1/backups/{id}/restore", "POST /api/core/v1/restore-points/{name}/restore",
 	} {
 		method, pattern, _ := strings.Cut(want, " ")
 		if !slices.Contains(routes, route{method, pattern}) {
@@ -174,4 +174,4 @@ func credExcerpt(rec *httptest.ResponseRecorder) string {
 
 // coreApplyRoutes are core's routes that apply an archive (backuphttp's
 // "applies" gate): refused to every caller while no owner is set.
-var coreApplyRoutes = []string{"/api/core/v1/backups/{id}/restore", "/api/core/v1/backups/import", "/api/core/v1/restore/revert"}
+var coreApplyRoutes = []string{"/api/core/v1/restore-points/{name}/restore", "/api/core/v1/backups/{id}/restore", "/api/core/v1/backups/import", "/api/core/v1/restore/revert"}
