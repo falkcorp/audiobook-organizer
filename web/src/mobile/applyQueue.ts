@@ -46,11 +46,6 @@ export interface CompareRow {
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-function seriesText(name?: string, pos?: string): string {
-  if (!name) return '';
-  return pos ? `${name} #${pos}` : name;
-}
-
 /** compareRows lines up the book's current values against the candidate's. */
 export function compareRows(r: CandidateResult): CompareRow[] {
   const b = r.book;
@@ -60,7 +55,10 @@ export function compareRows(r: CandidateResult): CompareRow[] {
     ['Title', b.title ?? '', c.subtitle ? `${c.title}: ${c.subtitle}` : c.title],
     ['Author', b.author ?? '', c.author ?? ''],
     ['Narrator', b.narrator ?? '', c.narrator ?? ''],
-    ['Series', seriesText(b.series, b.series_position), seriesText(c.series, c.series_position)],
+    // The series name and the book's number in it are two fields, compared
+    // apart: a candidate that only fixes the number must not read as a new series.
+    ['Series', b.series ?? '', c.series ?? ''],
+    ['Book #', b.series_position ?? '', c.series_position ?? ''],
     [
       'Length',
       b.duration_seconds ? formatDuration(b.duration_seconds) : '',

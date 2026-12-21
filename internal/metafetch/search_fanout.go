@@ -680,6 +680,11 @@ func newSearchCandidate(r metadata.BookMetadata, source string, score float64, b
 			durationDelta = -durationDelta
 		}
 	}
+	// The same split every decode of a cached candidate applies
+	// (MetadataCandidate.UnmarshalJSON), so a fresh search shows the apply
+	// dialog the series name and the book number as two fields too.
+	r.Series, r.SeriesPosition = splitCandidateSeries(r.Series, r.SeriesPosition)
+	r.SeriesSecondary, r.SeriesSecondaryPosition = splitCandidateSeries(r.SeriesSecondary, r.SeriesSecondaryPosition)
 	return MetadataCandidate{
 		Title:                   r.Title,
 		Author:                  r.Author,
