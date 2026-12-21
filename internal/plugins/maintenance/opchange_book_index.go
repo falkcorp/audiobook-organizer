@@ -215,6 +215,7 @@ func opChangeBookIndexCore(ctx context.Context, ensure bool, env opChangeBookInd
 			env.Log(slog.LevelWarn, fmt.Sprintf("store is %s, which has no opchange_by_book: index "+
 				"(and no store in its decorator chain does); nothing to ensure, GetBookChanges uses the "+
 				"full journal scan", desc), opsregistry.NoOpAttr())
+			env.summary("this store keeps no by-book index; nothing to check")
 			return nil
 		}
 		return fmt.Errorf("cannot run: store is %s, which has no opchange_by_book: index "+
@@ -277,6 +278,8 @@ func t6g6PreviewOpChangeBookIndex(ctx context.Context, r t6g6OpChangeIndexVerifi
 		env.Log(slog.LevelInfo, fmt.Sprintf("sample rows with no entry: %v", rep.SampleMissing))
 	}
 	env.Progress(1, 1, msg)
+	env.summary(fmt.Sprintf("preview: %d journal rows, %d missing from the index, %d unreadable; nothing written",
+		rep.Rows, rep.MissingEntries, rep.Undecodable))
 	return nil
 }
 
@@ -300,6 +303,7 @@ func t6g6RebuildOpChangeBookIndex(ctx context.Context, r t6g6OpChangeIndexBuilde
 			"GetBookChanges fails for every book until each is rewritten or removed", res.Undecodable)
 	}
 	env.Log(slog.LevelInfo, msg)
+	env.summary(fmt.Sprintf("rebuilt the index: %d journal rows scanned, %d indexed", res.Scanned, res.Indexed))
 	return nil
 }
 
@@ -396,8 +400,17 @@ func t6g6EnsureOpChangeBookIndex(ctx context.Context, r t6g6OpChangeIndexBuilder
 	if res.Backfill.Skipped && !res.Rebuilt {
 		env.Log(slog.LevelInfo, "opchange_by_book index already complete and verified; nothing to do: "+summary,
 			opsregistry.NoOpAttr())
+		env.summary(fmt.Sprintf("index up to date: %d journal rows checked, nothing to fix", res.Verify.Rows))
 		return nil
 	}
 	env.Log(slog.LevelInfo, summary)
+	switch {
+	case res.Rebuilt:
+		env.summary(fmt.Sprintf("index rebuilt: %d journal rows scanned, %d indexed (%d were missing)",
+			res.Rebuild.Scanned, res.Rebuild.Indexed, res.Verify.MissingEntries))
+	default:
+		env.summary(fmt.Sprintf("index backfilled and verified: %d journal rows indexed, %d checked",
+			res.Backfill.Indexed, res.Verify.Rows))
+	}
 	return nil
 }

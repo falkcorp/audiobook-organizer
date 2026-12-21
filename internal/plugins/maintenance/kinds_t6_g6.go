@@ -69,6 +69,9 @@ type t6g6Env struct {
 	Log func(level slog.Level, msg string, attrs ...slog.Attr)
 	// Progress reports current out of total (total <= 0 is unknown) with a note.
 	Progress func(current, total int, msg string)
+	// Summary sets what the finished run did, shown under it in the operations
+	// list (tasks.Progress.Summary). Nil off the native shell; call summary.
+	Summary func(msg string)
 	// Canceled reports whether the run was canceled (HEAD: Reporter.IsCanceled).
 	Canceled func() bool
 	// Logger is the run's logger, for the cores that log with attributes.
@@ -173,6 +176,13 @@ func t6g6NativeItems(rc *tasks.RC) t6g6ItemsFunc {
 }
 
 // t6g6NativeEnv fills the env from the native run.
+// summary sets what the finished run did, when the shell can show it.
+func (e t6g6Env) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}
+
 func t6g6NativeEnv(rc *tasks.RC) t6g6Env {
 	e := t6g6Env{
 		Live: rc.Mode() == tasks.ModeLive,
@@ -186,6 +196,7 @@ func t6g6NativeEnv(rc *tasks.RC) t6g6Env {
 			}
 			rc.Progress().Update(int64(current), t, msg)
 		},
+		Summary:    rc.Progress().Summary,
 		Canceled:   rc.Canceled,
 		Logger:     rc.Log(),
 		OpID:       string(rc.RunID()),

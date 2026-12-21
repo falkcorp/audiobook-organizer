@@ -187,7 +187,8 @@ func decodeBootBackfillParams(opID string, raw json.RawMessage) (bootBackfillPar
 // kind. env.Writer and env.Items are its only reach outside params.
 func runExternalIDBackfillCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
 	env.Log(slog.LevelDebug, "Starting external ID backfill", slog.Bool("if_needed", params.IfNeeded))
-	skipped, err := env.Writer.BackfillExternalIDs(ctx, params.IfNeeded, env.Progress, t6g2BootWalkRun(ctx, env, params, true))
+	progress, scanned := env.countingProgress()
+	skipped, err := env.Writer.BackfillExternalIDs(ctx, params.IfNeeded, progress, t6g2BootWalkRun(ctx, env, params, true))
 	if errors.Is(err, walkresume.ErrYield) {
 		return t6g2NoResult{}, t6g2Yielded(env, "External ID backfill", err)
 	}
@@ -197,12 +198,14 @@ func runExternalIDBackfillCore(ctx context.Context, params bootBackfillParams, e
 	}
 	if skipped {
 		env.Log(slog.LevelInfo, "External ID backfill already complete; nothing to do", env.NoOp)
+		env.summary("already complete; nothing to do")
 		return t6g2NoResult{}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return t6g2NoResult{}, err
 	}
 	env.Log(slog.LevelInfo, "External ID backfill complete")
+	env.summary(fmt.Sprintf("external IDs recorded for %d books", scanned()))
 	return t6g2NoResult{}, nil
 }
 
@@ -214,18 +217,21 @@ func runMovementAtomCleanupCore(ctx context.Context, params bootBackfillParams, 
 	}
 	if alreadyDone {
 		env.Log(slog.LevelInfo, "Movement atom cleanup already complete; nothing to do", env.NoOp)
+		env.summary("already complete; nothing to do")
 		return t6g2NoResult{}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return t6g2NoResult{}, err
 	}
 	env.Log(slog.LevelInfo, "Movement atom cleanup complete")
+	env.summary("movement atoms cleaned up")
 	return t6g2NoResult{}, nil
 }
 
 func runMalformedM4BRemuxCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
 	env.Log(slog.LevelDebug, "Starting malformed M4B remux")
-	alreadyDone, err := env.Writer.RemuxMalformedM4BFiles(ctx, env.Progress, t6g2BootWalkRun(ctx, env, params, true))
+	progress, checked := env.countingProgress()
+	alreadyDone, err := env.Writer.RemuxMalformedM4BFiles(ctx, progress, t6g2BootWalkRun(ctx, env, params, true))
 	if errors.Is(err, walkresume.ErrYield) {
 		return t6g2NoResult{}, t6g2Yielded(env, "Malformed M4B remux", err)
 	}
@@ -235,12 +241,14 @@ func runMalformedM4BRemuxCore(ctx context.Context, params bootBackfillParams, en
 	}
 	if alreadyDone {
 		env.Log(slog.LevelInfo, "Malformed M4B remux already complete; nothing to do", env.NoOp)
+		env.summary("already complete; nothing to do")
 		return t6g2NoResult{}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return t6g2NoResult{}, err
 	}
 	env.Log(slog.LevelInfo, "Malformed M4B remux complete")
+	env.summary(fmt.Sprintf("%d files checked for remux", checked()))
 	return t6g2NoResult{}, nil
 }
 
@@ -253,7 +261,8 @@ func runMalformedM4BTranscodeCore(ctx context.Context, params bootBackfillParams
 	// canYield is false: the transcode is not ResumeRestart, and the registry honours
 	// a continue-in-place yield only for ResumeRestart, so it would be a failure.
 	// The checkpoint is what an operator's Retry of an interrupted run uses.
-	alreadyDone, transcodeErr := env.Writer.TranscodeMalformedM4BFiles(ctx, env.Progress, t6g2BootWalkRun(ctx, env, params, false))
+	progress, checked := env.countingProgress()
+	alreadyDone, transcodeErr := env.Writer.TranscodeMalformedM4BFiles(ctx, progress, t6g2BootWalkRun(ctx, env, params, false))
 	if transcodeErr != nil {
 		env.Log(slog.LevelError, "Malformed M4B transcode failed", slog.String("error", transcodeErr.Error()))
 	}
@@ -275,12 +284,14 @@ func runMalformedM4BTranscodeCore(ctx context.Context, params bootBackfillParams
 	}
 	if alreadyDone && quarantined == 0 {
 		env.Log(slog.LevelInfo, "Malformed M4B transcode already complete; nothing to do", env.NoOp)
+		env.summary("already complete; nothing to do")
 		return t6g2NoResult{}, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return t6g2NoResult{}, err
 	}
 	env.Log(slog.LevelInfo, "Malformed M4B transcode complete")
+	env.summary(fmt.Sprintf("%d files checked for transcode, %d quarantined", checked(), quarantined))
 	return t6g2NoResult{}, nil
 }
 
