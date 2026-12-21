@@ -202,7 +202,9 @@ func (h *Handler) visibleAttrs(aud audience.Audience) (*visibleAttrIndex, error)
 			return nil, err
 		}
 		h.attrIndexMu.Lock()
-		h.attrIndex[aud], h.attrIndexAt[aud], h.attrIndexGen[aud] = built, h.now(), startGen
+		setAud(&h.attrIndex, aud, built)
+		setAud(&h.attrIndexAt, aud, h.now())
+		setAud(&h.attrIndexGen, aud, startGen)
 		h.attrIndexMu.Unlock()
 		return built, nil
 	})

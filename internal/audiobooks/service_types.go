@@ -5,6 +5,7 @@ package audiobooks
 
 import (
 	"encoding/json"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -271,14 +272,21 @@ type ListFilters struct {
 	// post-filter below, and the page and its count agree.
 	ExcludeHiddenFromOthers bool `json:",omitempty"`
 	ExcludeExplicit         bool `json:",omitempty"`
+	// SharedWithViewer is the caller's user id when books are shared with
+	// them (Book.SharedWith): a shared book survives the two exclusions.
+	SharedWithViewer string `json:",omitempty"`
+}
+
+// ApplyAudience narrows f to the books a may see (internal/audience).
+func (f *ListFilters) ApplyAudience(a audience.Audience) {
+	f.ExcludeHiddenFromOthers = a.ExcludesHidden()
+	f.ExcludeExplicit = a.ExcludesExplicit()
+	f.SharedWithViewer = a.Viewer
 }
 
 // audienceDrops reports whether f's audience flags remove b.
 func (f ListFilters) audienceDrops(b *database.Book) bool {
-	if f.ExcludeHiddenFromOthers && b.HiddenFromOthers {
-		return true
-	}
-	return f.ExcludeExplicit && b.Explicit != nil && *b.Explicit
+	return database.AudienceExcludes(b, f.ExcludeHiddenFromOthers, f.ExcludeExplicit, f.SharedWithViewer)
 }
 
 // UpdateAudiobookRequest represents parameters for updating an audiobook

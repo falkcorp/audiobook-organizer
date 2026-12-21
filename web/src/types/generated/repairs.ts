@@ -139,6 +139,7 @@ export interface RowResult {
  * ApplyResult is the stored result of repairs.apply.
  */
 export interface ApplyResult {
+  restore_point?: string;
   fixer_id: string;
   plan_op_id: string;
   dry_run: boolean;

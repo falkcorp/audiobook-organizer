@@ -49,6 +49,9 @@ type BookSummaryFilter struct {
 	// and its count agree.
 	ExcludeHiddenFromOthers bool
 	ExcludeExplicit         bool
+	// SharedWithViewer is the user id whose shares (Book.SharedWith) cancel
+	// the two exclusions above. Empty: no book is shared with the caller.
+	SharedWithViewer string
 
 	// LibraryState, if non-empty, restricts to books with this LibraryState
 	// (case-sensitive equality, e.g. "organized" / "imported" / "suspicious").

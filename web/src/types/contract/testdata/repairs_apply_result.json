@@ -1,4 +1,5 @@
 {
+  "restore_point": "synthetic-RestorePoint",
   "fixer_id": "synthetic-FixerID",
   "plan_op_id": "synthetic-PlanOpID",
   "dry_run": true,
