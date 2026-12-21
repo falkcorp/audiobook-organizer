@@ -161,6 +161,17 @@ func TestStripSeriesContamination(t *testing.T) {
 			wantRule:     RuleTrailingBare,
 		},
 
+		// ── Rule 3 refusals: the 2026-12-21 prod dry run stripped each of
+		// these and each result was wrong. Left unchanged, no rule.
+		{name: "range keeps its name", input: "24 Fail Harder 24-25", wantSeries: "24 Fail Harder 24-25"},
+		{name: "N of M keeps its name", input: "The Way of Shadows - 195 of 310", wantSeries: "The Way of Shadows - 195 of 310"},
+		{name: "second number keeps its name", input: "Super Powereds 03 - Year 3 - 31_4", wantSeries: "Super Powereds 03 - Year 3 - 31_4"},
+		{name: "track-padded number is not a volume", input: "Pratchett 001", wantSeries: "Pratchett 001"},
+		{name: "Audio tag is junk", input: "Audio 01", wantSeries: "Audio 01"},
+		{name: "chap tag is junk", input: "chap-01", wantSeries: "chap-01"},
+		{name: "part of an unabridged book is not a series volume", input: "Words of Radiance (Unabridged) Part 1", wantSeries: "Words of Radiance (Unabridged) Part 1"},
+		{name: "Unabridged PartN", input: "The Traitor Queen Unabridged Part3", wantSeries: "The Traitor Queen Unabridged Part3"},
+
 		// ── Rule 4: bracketed trailing number ──
 		//
 		// 🔑 STRIP THE NAME, DO NOT WRITE THE SEQUENCE. wantPosition is "" on

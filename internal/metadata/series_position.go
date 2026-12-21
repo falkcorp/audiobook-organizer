@@ -117,6 +117,34 @@ var midColonPosition = regexp.MustCompile(`^(.{2,}?)\s+(\d{1,3})\s*:\s*(\S.*)$`)
 // tier to hold them.
 var leadingBarePosition = regexp.MustCompile(`^\s*(\d{1,3})\s*(?:[.)\]]|\s[-–—:]|\s)\s*(\S.*)$`)
 
+// endsWithOf is "195 of" left over from "195 of 310": the number is a count.
+var endsWithOf = regexp.MustCompile(`(?i)\bof$`)
+
+// bareNumberIsNotAPosition reports a trailing bare number that the name itself
+// shows is not a series volume, so the write path must leave the name alone.
+// These are not exceptions to the owner's "no series has a number in it" rule:
+// in each the strip leaves a number behind or makes a fake series out of a tag.
+//   - a base that still holds a digit: a range ("Fail Harder 24-25"), a part
+//     count ("Year 3 - 31_4") or any second number, so which one is the
+//     position is a guess and the "cleaned" name still has a number in it;
+//   - "N of M" (the base ends in "of"): the number is a count;
+//   - a three-digit zero-padded number ("Pratchett 001", "Audio 001"): track
+//     numbering, not volume numbering.
+//
+// SplitSeriesPosition does not apply it: it reports the shape, and
+// maintenance.SeriesDenumber reports these names as held with its own reasons.
+// StripSeriesContamination is what refuses them. Found by the 2026-12-21 prod
+// dry run of dedup.series-normalize.
+func bareNumberIsNotAPosition(base, rawPos string) bool {
+	if strings.ContainsAny(base, "0123456789") {
+		return true
+	}
+	if endsWithOf.MatchString(base) {
+		return true
+	}
+	return len(rawPos) == 3 && strings.HasPrefix(rawPos, "0")
+}
+
 // anyNumber counts position candidates for the multi-number refusal (spec D5).
 var anyNumber = regexp.MustCompile(`\d+`)
 
@@ -132,7 +160,18 @@ var junkSeriesBases = map[string]struct{}{
 	// PACK, not the series — merging on it would gather unrelated bundles.
 	"pack": {}, "publisher's pack": {}, "publishers pack": {}, "publisher": {},
 	"box set": {}, "boxset": {}, "omnibus": {}, "collection": {}, "set": {},
+	// File-name tags, from the 2026-12-21 prod dry run: "Audio 01".."Audio 96"
+	// (96 rows), "chap-01".."chap-25", "mp3 3". Each is a file numbering, not a
+	// series volume.
+	"audio": {}, "chap": {}, "chp": {}, "mp3": {}, "m4b": {}, "audiobook": {},
+	"unabridged": {}, "abridged": {},
 }
+
+// editionWord marks a base that is a BOOK's tag title rather than a series:
+// "Words of Radiance (Unabridged) Part 1", "The Traitor Queen Unabridged Part3".
+// The number after it numbers the parts of one book, so stripping it turns one
+// book's title into a fake series (2026-12-21 prod dry run).
+var editionWord = regexp.MustCompile(`(?i)\b(?:un)?abridged\b`)
 
 // trailingJunkWord catches a base that ENDS in a tag keyword rather than being
 // one outright: "The Tower of Nero - Chapter", "The Darkling Child: ... , Chapter".
@@ -182,6 +221,9 @@ func IsJunkSeriesBase(base string) bool {
 		return true
 	}
 	if _, ok := junkSeriesBases[strings.ToLower(b)]; ok {
+		return true
+	}
+	if editionWord.MatchString(b) {
 		return true
 	}
 	if trailingJunkWord.MatchString(b) {
@@ -285,6 +327,7 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 		if base == "" || pos <= 0 {
 			return SeriesSplit{}, false
 		}
+
 		// Low is the FLOOR, not the verdict: maintenance.SeriesDenumber promotes
 		// this to high on padding or a sibling base, and drops it entirely
 		// without either. The write path applies it regardless, by instruction.

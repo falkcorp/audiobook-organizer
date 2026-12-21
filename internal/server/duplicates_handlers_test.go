@@ -65,6 +65,51 @@ func TestComputeSeriesNormalizeActions_Basic(t *testing.T) {
 	}
 }
 
+// The two holes the 2026-12-21 prod dry run found in the planner: a cleaned
+// name beside an existing clean series of the same author made a duplicate
+// series, and a lone unpadded bare number ("From a Buick 8") was renamed with
+// nothing in the library to vouch for it.
+func TestComputeSeriesNormalizeActions_ExistingSeriesAndCorroboration(t *testing.T) {
+	a1, a2 := 1, 2
+	store := &database.MockStore{}
+	store.GetAllSeriesFunc = func() ([]database.Series, error) {
+		return []database.Series{
+			{ID: 1, Name: "Wheel of Time 07", AuthorID: &a1},
+			{ID: 2, Name: "Wheel of Time", AuthorID: &a1},
+			{ID: 3, Name: "From a Buick 8", AuthorID: &a2},
+			{ID: 4, Name: "Succubus Lord 5", AuthorID: &a2},
+			{ID: 5, Name: "Succubus Lord 6", AuthorID: &a2},
+			{ID: 6, Name: "Rho Agenda Book 3", AuthorID: &a2},
+		}, nil
+	}
+	store.GetBooksBySeriesIDCoreFunc = func(id int) ([]database.BookCore, error) {
+		return []database.BookCore{{ID: fmt.Sprintf("book-%d", id)}}, nil
+	}
+	actions, err := computeSeriesNormalizeActions(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[int]seriesNormalizeAction{}
+	for _, a := range actions {
+		byID[a.SeriesID] = a
+	}
+	if a := byID[1]; a.Action != "merge_into" || a.MergeTargetID == nil || *a.MergeTargetID != 2 || a.NewPosition != "7" {
+		t.Errorf("Wheel of Time 07 = %+v, want merge_into the existing series 2 at #7", a)
+	}
+	if _, ok := byID[2]; ok {
+		t.Errorf("the clean series must not be touched")
+	}
+	if a := byID[3]; a.Action != "flag" || a.FlagReason != flagUncorroboratedBareNumber || a.CandidateName != "From a Buick" {
+		t.Errorf("From a Buick 8 = %+v, want an uncorroborated flag", a)
+	}
+	if byID[4].Action != "rename" || byID[5].Action != "merge_into" {
+		t.Errorf("Succubus Lord 5/6 corroborate each other: got %+v and %+v", byID[4], byID[5])
+	}
+	if a := byID[6]; a.Action != "rename" || a.NewName != "Rho Agenda" {
+		t.Errorf("a keyword position needs no corroboration: %+v", a)
+	}
+}
+
 func TestComputeSeriesNormalizeActions_FlaggedCase(t *testing.T) {
 	authorID := 1
 	store := &database.MockStore{}

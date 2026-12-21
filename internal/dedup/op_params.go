@@ -82,4 +82,10 @@ type SeriesMergeParams struct {
 }
 
 // SeriesNormalizeParams are the parameters for the "dedup.series-normalize" operation.
-type SeriesNormalizeParams struct{}
+//
+// DryRun plans the renames, merges and flags and reports them without writing
+// anything: no series row, no book, no file. Absent means a real run, as it
+// always was, so the scheduler's enqueue keeps its meaning.
+type SeriesNormalizeParams struct {
+	DryRun bool `json:"dry_run,omitempty"`
+}

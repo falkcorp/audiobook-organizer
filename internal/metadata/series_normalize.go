@@ -100,6 +100,11 @@ type SeriesCleanup struct {
 	// one is not. The ~10% that really are positions lose the number, and that is
 	// accepted. It is logged here so the value is not silently gone.
 	DiscardedPosition string
+	// Padded is true when the stripped number was zero-padded ("Discworld 05").
+	// A bulk caller reads it as corroboration for the trailing-bare rule: a
+	// padded number is a volume numbering, an unpadded one may be the name
+	// ("From a Buick 8").
+	Padded bool
 }
 
 // Changed reports whether the series name should be rewritten in the store.
@@ -184,6 +189,13 @@ func StripSeriesContamination(name, title string) SeriesCleanup {
 			if IsJunkSeriesBase(sp.Base) {
 				return SeriesCleanup{Name: name}
 			}
+			// A trailing bare number the name itself shows is not a volume
+			// (bareNumberIsNotAPosition): a range, a second number, "N of M",
+			// track numbering. Stripped, each became a fake series in the
+			// 2026-12-21 prod dry run.
+			if sp.Shape == ShapeTrailingBare && bareNumberIsNotAPosition(sp.Base, bareDigits(name)) {
+				return SeriesCleanup{Name: name}
+			}
 			if sp.Shape == ShapeBracketed {
 				// Strip the NAME, do not write the sequence. See DiscardedPosition
 				// for the measured reason and whose call it was. Position stays ""
@@ -199,6 +211,7 @@ func StripSeriesContamination(name, title string) SeriesCleanup {
 				Name:     sp.Base,
 				Position: strconv.Itoa(sp.Position),
 				Rule:     ruleForShape(sp.Shape),
+				Padded:   sp.Padded,
 			}
 		default:
 			// ShapeMidColon / ShapeLeadingBare: un-vouched. Report, never apply.
@@ -241,4 +254,12 @@ func ruleForShape(s SeriesShape) string {
 	default:
 		return string(s)
 	}
+}
+
+// bareDigits is the digit run name ends with, as written ("001" stays "001").
+func bareDigits(name string) string {
+	if m := barePositionSuffix.FindStringSubmatch(strings.TrimSpace(name)); m != nil {
+		return m[2]
+	}
+	return ""
 }

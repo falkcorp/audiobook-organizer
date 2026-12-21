@@ -35,6 +35,10 @@ type resumableNormalize struct {
 	writeBack         [][]string
 }
 
+func (f *resumableNormalize) PlanSeriesNormalize() ([]seriesNormalizeAction, error) {
+	return nil, nil
+}
+
 func (f *resumableNormalize) NormalizeSeries(ctx context.Context, _ string, prior map[string]int, planned func([]string, map[string]int)) ([]string, error) {
 	f.add("Normalize")
 	f.gotPositions = append(f.gotPositions, prior)
