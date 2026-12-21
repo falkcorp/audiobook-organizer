@@ -25,8 +25,6 @@ import {
 } from '@mui/material';
 import {
   MoreVert as MoreVertIcon,
-  Edit as EditIcon,
-  Delete as DeleteIcon,
   ArrowUpward as ArrowUpwardIcon,
   ArrowDownward as ArrowDownwardIcon,
   ExpandMore as ExpandMoreIcon,
@@ -39,6 +37,8 @@ import { type ColumnDefinition, getDefaultVisibleColumns } from '../../config/co
 import * as api from '../../services/api';
 import type { QuickQueryItem } from '../../services/api';
 import { LoadingWithCancel } from './LoadingWithCancel';
+import { BookRowMenu } from '../common/BookRowMenu';
+import { libraryRowExtras } from './libraryRowActions';
 
 interface AudiobookListProps {
   audiobooks: Audiobook[];
@@ -46,6 +46,9 @@ interface AudiobookListProps {
   onCancelLoad?: () => void;
   onEdit?: (audiobook: Audiobook) => void;
   onDelete?: (audiobook: Audiobook) => void;
+  onVersionManage?: (audiobook: Audiobook) => void;
+  onFetchMetadata?: (audiobook: Audiobook) => void;
+  onParseWithAI?: (audiobook: Audiobook) => void;
   onClick?: (audiobook: Audiobook) => void;
   selectedIds?: Set<string>;
   onToggleSelect?: (audiobook: Audiobook, event?: React.MouseEvent) => void;
@@ -70,6 +73,9 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
   onCancelLoad,
   onEdit,
   onDelete,
+  onVersionManage,
+  onFetchMetadata,
+  onParseWithAI,
   onClick,
   selectedIds,
   onToggleSelect,
@@ -86,7 +92,6 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
 }) => {
   const activeColumns = columns ?? fallbackColumns;
 
-  const [anchorEls, setAnchorEls] = React.useState<Record<string, HTMLElement | null>>({});
   const [headerMenuAnchor, setHeaderMenuAnchor] = React.useState<HTMLElement | null>(null);
   // Quick-query preset counts, loaded lazily when the header menu opens.
   const [quickQueries, setQuickQueries] = useState<QuickQueryItem[]>([]);
@@ -116,15 +121,6 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
     };
   }, []);
 
-  const handleMenuClick = (event: React.MouseEvent<HTMLElement>, id: string) => {
-    event.stopPropagation();
-    setAnchorEls((prev) => ({ ...prev, [id]: event.currentTarget }));
-  };
-
-  const handleClose = (id: string) => {
-    setAnchorEls((prev) => ({ ...prev, [id]: null }));
-  };
-
   const handleHeaderMenuClick = (event: React.MouseEvent<HTMLElement>) => {
     event.stopPropagation();
     setHeaderMenuAnchor(event.currentTarget);
@@ -145,16 +141,6 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
 
   const handleHeaderMenuClose = () => {
     setHeaderMenuAnchor(null);
-  };
-
-  const handleEdit = (audiobook: Audiobook) => {
-    handleClose(audiobook.id);
-    onEdit?.(audiobook);
-  };
-
-  const handleDelete = (audiobook: Audiobook) => {
-    handleClose(audiobook.id);
-    onDelete?.(audiobook);
   };
 
   const handleRowClick = (audiobook: Audiobook) => {
@@ -234,7 +220,7 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
   const someSelected = audiobooks.some((book) => selectedIds?.has(book.id));
 
   const hasSelection = Boolean(onToggleSelect);
-  const hasActions = Boolean(onEdit || onDelete);
+  const hasActions = Boolean(onEdit || onDelete || onVersionManage || onFetchMetadata || onParseWithAI);
 
   const formatCellValue = (col: ColumnDefinition, book: Audiobook): string => {
     const raw = col.accessor(book);
@@ -682,29 +668,19 @@ export const AudiobookList: React.FC<AudiobookListProps> = ({
                   {/* Actions cell */}
                   <TableCell width={50} sx={{ textAlign: 'center' }}>
                     {hasActions && (
-                      <>
-                        <IconButton size="small" onClick={(e) => handleMenuClick(e, audiobook.id)}>
-                          <MoreVertIcon />
-                        </IconButton>
-                        <Menu
-                          anchorEl={anchorEls[audiobook.id] || null}
-                          open={Boolean(anchorEls[audiobook.id])}
-                          onClose={() => handleClose(audiobook.id)}
-                        >
-                          {onEdit && (
-                            <MenuItem onClick={() => handleEdit(audiobook)}>
-                              <EditIcon sx={{ mr: 1 }} fontSize="small" />
-                              Edit
-                            </MenuItem>
-                          )}
-                          {onDelete && (
-                            <MenuItem onClick={() => handleDelete(audiobook)}>
-                              <DeleteIcon sx={{ mr: 1 }} fontSize="small" />
-                              Delete
-                            </MenuItem>
-                          )}
-                        </Menu>
-                      </>
+                      <BookRowMenu
+                        bookId={audiobook.id}
+                        title={audiobook.title}
+                        filePath={audiobook.file_path || undefined}
+                        buttonLabel="Book actions"
+                        extra={libraryRowExtras(audiobook, {
+                          onEdit,
+                          onDelete,
+                          onVersionManage,
+                          onFetchMetadata,
+                          onParseWithAI,
+                        })}
+                      />
                     )}
                   </TableCell>
                 </TableRow>

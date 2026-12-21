@@ -11,9 +11,10 @@
 // same menu opened at the pointer instead of under the ⋮ button: pass
 // `anchorPosition` instead of clicking the button.
 
-import { useCallback, useState, type MouseEvent } from 'react';
+import { useCallback, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router';
 import {
+  Divider,
   IconButton,
   ListItemIcon,
   ListItemText,
@@ -21,6 +22,7 @@ import {
   MenuItem,
   Tooltip,
 } from '@mui/material';
+import type { SxProps, Theme } from '@mui/material/styles';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
@@ -34,15 +36,16 @@ import { MetadataSearchDialog } from '../audiobooks/MetadataSearchDialog';
 
 export type BookRowAction = 'open' | 'search' | 'retry' | 'noMatch' | 'copyPath' | 'copyId';
 
-/** Every item, in menu order. */
-export const BOOK_ROW_ACTIONS: readonly BookRowAction[] = [
-  'open',
-  'search',
-  'retry',
-  'noMatch',
-  'copyPath',
-  'copyId',
-];
+/** A page's own item (Library: Edit, Versions, Delete…), placed with the shared ones. */
+export interface BookRowExtraItem {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  onClick: () => void;
+  /** 'top' sits under Open book; 'bottom' (the default) after Copy, e.g. Delete. */
+  section?: 'top' | 'bottom';
+  danger?: boolean;
+}
 
 export interface BookRowMenuProps {
   bookId: string;
@@ -63,6 +66,10 @@ export interface BookRowMenuProps {
    * its retry that clears a no-match mark first) keeps one code path per verb.
    */
   overrides?: Partial<Record<'search' | 'retry' | 'noMatch', () => void>>;
+  extra?: readonly BookRowExtraItem[];
+  /** Accessible name of the ⋮ button. Default "Actions for <title>". */
+  buttonLabel?: string;
+  buttonSx?: SxProps<Theme>;
   size?: 'small' | 'medium';
 }
 
@@ -73,6 +80,9 @@ export function BookRowMenu({
   hide = [],
   onChanged,
   overrides = {},
+  extra = [],
+  buttonLabel,
+  buttonSx,
   size = 'small',
 }: BookRowMenuProps) {
   const { toast } = useToast();
@@ -147,13 +157,25 @@ export function BookRowMenu({
     void fn();
   };
 
+  const extras = (section: 'top' | 'bottom') =>
+    extra
+      .filter((x) => (x.section ?? 'bottom') === section)
+      .map((x) => (
+        <MenuItem key={x.key} onClick={run(x.onClick)} sx={x.danger ? { color: 'error.main' } : undefined}>
+          {x.icon && <ListItemIcon sx={x.danger ? { color: 'error.main' } : undefined}>{x.icon}</ListItemIcon>}
+          <ListItemText>{x.label}</ListItemText>
+        </MenuItem>
+      ));
+  const bottom = extras('bottom');
+
   return (
     <>
       <Tooltip title="Actions for this book">
         <span>
           <IconButton
             size={size}
-            aria-label={`Actions for ${title}`}
+            aria-label={buttonLabel ?? `Actions for ${title}`}
+            sx={buttonSx}
             aria-haspopup="menu"
             disabled={busy}
             onClick={(e: MouseEvent<HTMLElement>) => {
@@ -180,6 +202,7 @@ export function BookRowMenu({
             <ListItemText>Open book</ListItemText>
           </MenuItem>
         )}
+        {extras('top')}
         {shown('search') && (
           <MenuItem onClick={run(overrides.search ?? openSearch)}>
             <ListItemIcon>
@@ -220,6 +243,7 @@ export function BookRowMenu({
             <ListItemText>Copy book id</ListItemText>
           </MenuItem>
         )}
+        {bottom.length > 0 && [<Divider key="extra-divider" />, ...bottom]}
       </Menu>
       {searchBook && (
         <MetadataSearchDialog

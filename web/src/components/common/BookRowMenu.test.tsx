@@ -108,4 +108,25 @@ describe('BookRowMenu', () => {
     await openMenu(user);
     expect(rowClick).not.toHaveBeenCalled();
   });
+
+  it("places a page's own items with the shared ones, Delete last, under a custom button name", async () => {
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    renderMenu({
+      buttonLabel: 'Book actions',
+      extra: [
+        { key: 'edit', label: 'Edit', section: 'top', onClick: onEdit },
+        { key: 'delete', label: 'Delete', danger: true, onClick: onDelete },
+      ],
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Book actions' }));
+    const names = screen.getAllByRole('menuitem').map((m) => m.textContent);
+    expect(names[0]).toMatch(/Open book/);
+    expect(names[1]).toBe('Edit');
+    expect(names[names.length - 1]).toBe('Delete');
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(onDelete).toHaveBeenCalled();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
 });

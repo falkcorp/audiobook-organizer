@@ -8,22 +8,16 @@ import {
   Typography,
   Chip,
   Box,
-  IconButton,
-  Menu,
-  MenuItem,
   Checkbox,
   Tooltip,
 } from '@mui/material';
 import {
-  MoreVert as MoreVertIcon,
-  Edit as EditIcon,
-  Delete as DeleteIcon,
   Compare as CompareIcon,
-  CloudDownload as CloudDownloadIcon,
-  Psychology as PsychologyIcon,
   LocalOffer as LocalOfferIcon,
 } from '@mui/icons-material';
 import type { Audiobook } from '../../types';
+import { BookRowMenu } from '../common/BookRowMenu';
+import { libraryRowExtras } from './libraryRowActions';
 import type { ColumnDefinition } from '../../config/columnDefinitions';
 import { formatTagLabel, shouldRenderTagChip } from '../../utils/tagDisplay';
 
@@ -56,48 +50,6 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
   columns,
   visibleColumnIds,
 }) => {
-  const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
-  const open = Boolean(anchorEl);
-
-  const handleMenuClick = (event: React.MouseEvent<HTMLElement>) => {
-    event.stopPropagation();
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleClose = () => {
-    setAnchorEl(null);
-  };
-
-  const handleEdit = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    handleClose();
-    onEdit?.(audiobook);
-  };
-
-  const handleDelete = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    handleClose();
-    onDelete?.(audiobook);
-  };
-
-  const handleVersionManage = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    handleClose();
-    onVersionManage?.(audiobook);
-  };
-
-  const handleFetchMetadata = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    handleClose();
-    onFetchMetadata?.(audiobook);
-  };
-
-  const handleParseWithAI = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    handleClose();
-    onParseWithAI?.(audiobook);
-  };
-
   const handleCardClick = () => {
     onClick?.(audiobook);
   };
@@ -207,25 +159,17 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
             </Typography>
           </Box>
         )}
-        <IconButton
-          sx={{
-            position: 'absolute',
-            top: 8,
-            right: 8,
-            bgcolor: 'background.paper',
-            '&:hover': { bgcolor: 'background.default' },
-          }}
-          onClick={handleMenuClick}
-          size="small"
-          // Named for assistive tech AND for tests. Until MUI 9 this button had
-          // no accessible name at all, and the e2e suite reached it through the
-          // `data-testid` MUI stamped on the icon -- an internal debug
-          // affordance that MUI 9 emits only in development builds, so every
-          // selector using it broke silently against the production bundle.
-          aria-label="Book actions"
-        >
-          <MoreVertIcon />
-        </IconButton>
+        <Box sx={{ position: 'absolute', top: 8, right: 8 }} onClick={(e) => e.stopPropagation()}>
+          {/* "Book actions": the e2e suite and Library tests reach the menu by this name. */}
+          <BookRowMenu
+            bookId={audiobook.id}
+            title={audiobook.title}
+            filePath={audiobook.file_path || undefined}
+            buttonLabel="Book actions"
+            buttonSx={{ bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.default' } }}
+            extra={libraryRowExtras(audiobook, { onEdit, onDelete, onVersionManage, onFetchMetadata, onParseWithAI })}
+          />
+        </Box>
       </Box>
 
       <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
@@ -357,38 +301,6 @@ export const AudiobookCard: React.FC<AudiobookCardProps> = ({
         </Box>
       </CardContent>
 
-      <Menu anchorEl={anchorEl} open={open} onClose={handleClose}>
-        {onEdit && (
-          <MenuItem onClick={handleEdit}>
-            <EditIcon sx={{ mr: 1 }} fontSize="small" />
-            Edit
-          </MenuItem>
-        )}
-        {onVersionManage && (
-          <MenuItem onClick={handleVersionManage}>
-            <CompareIcon sx={{ mr: 1 }} fontSize="small" />
-            Manage Versions
-          </MenuItem>
-        )}
-        {onFetchMetadata && (
-          <MenuItem onClick={handleFetchMetadata}>
-            <CloudDownloadIcon sx={{ mr: 1 }} fontSize="small" />
-            Fetch Metadata
-          </MenuItem>
-        )}
-        {onParseWithAI && (
-          <MenuItem onClick={handleParseWithAI}>
-            <PsychologyIcon sx={{ mr: 1 }} fontSize="small" />
-            Parse with AI
-          </MenuItem>
-        )}
-        {onDelete && (
-          <MenuItem onClick={handleDelete}>
-            <DeleteIcon sx={{ mr: 1 }} fontSize="small" />
-            Delete
-          </MenuItem>
-        )}
-      </Menu>
     </Card>
   );
 };

@@ -120,8 +120,10 @@ Library has the most complete action set (bulk toolbar: fetch, search metadata, 
 organize, combine, merge as versions, tag, delete). Book page has edit, search, rescan,
 versions, outcomes.
 
-Missing: **no per-row actions** in the Library grid/list. Everything needs select-then-
-toolbar, even for one book. No context menu anywhere in the app (no `onContextMenu`
+Each Library row has its own ⋮ menu, but a thin one: the grid card offers Edit, Manage
+Versions, Fetch Metadata, Parse with AI, Delete; the list view only Edit and Delete.
+Missing from both: manual metadata search (only through select-then-toolbar), retry
+search, no match, copy path. No context menu anywhere in the app (no `onContextMenu`
 handler exists).
 
 ### 4.6 Phone (`/books/m`)
@@ -143,12 +145,12 @@ near-term priority), then the rest of the review lanes, then library and phone.
 | 2 | Shared `BookRowMenu` (⋮): Open book, Search metadata, Retry search, No match, Copy path, Copy id | new `components/common/` | M | done, #5552 |
 | 3 | Menu on Dupes pair sides and Queue hold members | Dupes, Queue lanes | S | done, #5552 |
 | 4 | Menu on every Metadata row (open book, no match on no-candidate rows, copy) | Metadata lane | S | done, #5553 |
-| 5 | "Every candidate" in place on compact (expanded) and two-column rows | Metadata lane | M | this PR |
+| 5 | "Every candidate" in place on compact (expanded) and two-column rows | Metadata lane | M | done, #5556 |
 | 6 | Metadata keyboard: j/k, a apply, r reject or no match, s skip, x select, Enter expand, / search, Shift+R retry, o open, ? help | Metadata lane | M | done, #5555 |
 | 7 | Rail chips grouped under headings, duplicates removed | Metadata rail | S | this thread |
 | 8 | Phone Apply: Search, other candidates | `/books/m/apply` | M | this thread |
 | 9 | Phone Dupes: open either book | `/books/m/dupes` | S | this thread |
-| 10 | Library rows: same ⋮ menu | Library grid/list | S | this thread |
+| 10 | Library rows: one shared ⋮ menu (Library items + shared ones), grid and list alike | Library grid/list | S | this PR |
 | 11 | Series search: search once for a series, assign volumes | Metadata lane + API | L | agent task file |
 | 12 | Right-click opens `BookRowMenu` everywhere | all lists | M | later (todo) |
 
