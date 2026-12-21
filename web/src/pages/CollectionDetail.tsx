@@ -51,6 +51,11 @@ import {
   usesPerUserField,
 } from '../components/collections/queryHelpData';
 import { pagePaths, bookPath } from '../lib/pagePaths';
+import { BookRowMenu, type BookRowExtraItem } from '../components/common/BookRowMenu';
+import {
+  useBookListMenu,
+  type BookMenuTarget,
+} from '../components/common/contextMenu/useBookListMenu';
 
 const PAGE_SIZE = 50;
 
@@ -215,6 +220,21 @@ function CollectionEditor({ collection, ctl, notice, onNotice, onSaved }: Editor
       setSaving(false);
     }
   };
+
+  // A static collection's own verb, offered in both the ⋮ and right-click menus.
+  const removeExtra = (b: BookMenuTarget): BookRowExtraItem[] =>
+    !isDynamic && canManage && !saving
+      ? [
+          {
+            key: 'remove-from-collection',
+            label: 'Remove from collection',
+            icon: <DeleteIcon fontSize="small" />,
+            onClick: () => void run(() => removeBook(b.id)),
+            danger: true,
+          },
+        ]
+      : [];
+  const bookMenu = useBookListMenu({ extra: removeExtra });
 
   const patch: CollectionUpdateInput = {};
   if (name.trim() !== seed.name) patch.name = name.trim();
@@ -432,39 +452,49 @@ function CollectionEditor({ collection, ctl, notice, onNotice, onSaved }: Editor
               <TableRow>
                 <TableCell>Title</TableCell>
                 <TableCell>Author</TableCell>
-                {!isDynamic && <TableCell align="right" />}
+                <TableCell align="right" />
               </TableRow>
             </TableHead>
             <TableBody>
               {pageIds.map((bid) => {
                 const book = known.get(bid);
+                const target: BookMenuTarget = {
+                  id: bid,
+                  title: titleOf(bid, book),
+                  filePath: book?.file_path || undefined,
+                };
                 return (
-                  <TableRow key={bid}>
+                  <TableRow key={bid} {...bookMenu.rowProps(target)}>
                     <TableCell>
                       <Link component={RouterLink} to={bookPath(bid)}>
                         {titleOf(bid, book)}
                       </Link>
                     </TableCell>
                     <TableCell>{book?.author_name ?? ''}</TableCell>
-                    {!isDynamic && (
-                      <TableCell align="right">
-                        {canManage && (
-                          <IconButton
-                            size="small"
-                            aria-label={`Remove ${book?.title ?? bid}`}
-                            disabled={saving}
-                            onClick={() => void run(() => removeBook(bid))}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        )}
-                      </TableCell>
-                    )}
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                      <BookRowMenu
+                        bookId={bid}
+                        title={target.title}
+                        filePath={target.filePath}
+                        extra={removeExtra(target)}
+                      />
+                      {!isDynamic && canManage && (
+                        <IconButton
+                          size="small"
+                          aria-label={`Remove ${book?.title ?? bid}`}
+                          disabled={saving}
+                          onClick={() => void run(() => removeBook(bid))}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                    </TableCell>
                   </TableRow>
                 );
               })}
             </TableBody>
           </Table>
+          {bookMenu.menu}
           <TablePagination
             component="div"
             count={members.length}

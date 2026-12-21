@@ -3,7 +3,7 @@
 
 # Right-click menus across the app
 
-Status: **PR 1 built** (shared hook + every book row). PR 2 onward per §4.
+Status: **PRs 1-2 built** (shared hook, every book row, book lists outside Library). PR 3 onward per §4.
 Todo: `UI-RIGHTCLICK`. Parent plan: `2026-12-21-review-and-library-usability.md` row 12.
 
 ## 1. The ask (owner, 2026-12-21)
@@ -50,7 +50,7 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 | --- | --- | --- | --- |
 | 1 | Library table rows, Library grid cards | `BookRowMenu` + library extras (Edit, Versions, Fetch, Parse, Delete) | PR 1 |
 | 2 | Review: Metadata rows (compact + two-column), Dupes pair sides, Regroup members | `BookRowMenu` with the lane's overrides | PR 1 |
-| 3 | Book lists outside Library: Author detail, Series books, Collection / Playlist detail, Works | `BookRowMenu` (these have no ⋮ yet: add both) | PR 2 |
+| 3 | Book lists outside Library: Author detail, Series books, Collection / Playlist detail | `BookRowMenu` plus Remove from collection / playlist (these had no ⋮: both added, via `useBookListMenu`). Works rows are works, not books, and have no actions | PR 2 |
 | 4 | Activity job rows | The row's existing actions (open, cancel, retry, copy id) | PR 3 |
 | 5 | Authors, Series list rows | The row's existing actions (open, rename, merge, delete) | PR 3 |
 | 6 | Users and invites, Collections, Playlists list rows | The row's existing icon buttons | PR 4 |

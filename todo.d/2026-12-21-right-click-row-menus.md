@@ -3,8 +3,8 @@
   - [x] PR 1: shared `useContextMenu` hook (Shift+right-click, text fields, links and
         selected text keep the browser menu; keyboard menu key anchors to the row) and
         every book row with a ⋮ menu: Library table + grid, Metadata, Dupes, Regroup.
-  - [ ] PR 2: book lists outside Library (Author detail, Series books, Collection and
-        Playlist detail, Works) get ⋮ and right-click.
+  - [x] PR 2: book lists outside Library (Author detail, Series books, Collection and
+        Playlist detail) get ⋮ and right-click. Works rows are works, not books: none.
   - [ ] PR 3: Activity job rows, Authors and Series list rows.
   - [ ] PR 4: Users/invites, Collections, Playlists, Book detail files, File browser,
         Trashed versions.

@@ -65,6 +65,8 @@ import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './table
 import * as api from '../services/api';
 import type { SeriesWithCount as SeriesType, Book } from '../services/api';
 import { bookPath } from '../lib/pagePaths';
+import { BookRowMenu } from '../components/common/BookRowMenu';
+import { useBookListMenu } from '../components/common/contextMenu/useBookListMenu';
 
 /** How long the search box waits after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -199,6 +201,7 @@ function SeriesRow({
   onDelete,
 }: SeriesRowProps) {
   const navigate = useNavigate();
+  const bookMenu = useBookListMenu();
   const isExpanded = !!expanded;
   const bookCount = series.book_count ?? 0;
   const totalCols = visibleColumns.length + 3; // checkbox + expand + actions
@@ -307,6 +310,7 @@ function SeriesRow({
                         <TableCell>Format</TableCell>
                         <TableCell>Duration</TableCell>
                         <TableCell>File Path</TableCell>
+                        <TableCell width={50} />
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -316,6 +320,11 @@ function SeriesRow({
                           hover
                           sx={{ cursor: 'pointer' }}
                           onClick={() => navigate(bookPath(book.id))}
+                          {...bookMenu.rowProps({
+                            id: book.id,
+                            title: book.title,
+                            filePath: book.file_path || undefined,
+                          })}
                         >
                           <TableCell>{book.series_position ?? '-'}</TableCell>
                           <TableCell>
@@ -360,6 +369,13 @@ function SeriesRow({
                               </Typography>
                             </Tooltip>
                           </TableCell>
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <BookRowMenu
+                              bookId={book.id}
+                              title={book.title}
+                              filePath={book.file_path || undefined}
+                            />
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -370,6 +386,7 @@ function SeriesRow({
           </TableCell>
         </TableRow>
       )}
+      {bookMenu.menu}
     </>
   );
 }
