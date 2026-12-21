@@ -294,6 +294,11 @@ type SeriesDedupResult struct {
 	// while this is non-empty is claiming a merge that did not finish.
 	LeftIDs []int
 
+	// BooksGone counts books a duplicate series listed that no longer exist
+	// when re-read (on an apply, under the book's lock): skipped, not failed,
+	// and no longer a reference that keeps the series.
+	BooksGone int
+
 	Errors []string
 }
 
@@ -537,127 +542,150 @@ func DedupSeries(
 			// refused to update is still holding the series we are about to
 			// delete.
 			moved := 0
+			// gone counts books that no longer exist when re-read: they hold
+			// no reference to s.ID, so they leave the stranded count too.
+			gone := 0
 			for _, bookCore := range books {
-				full, herr := store.GetBookByID(bookCore.ID)
-				if herr != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("failed to hydrate book %s: %v", bookCore.ID, herr))
-					continue
-				}
-				if full == nil {
-					// Was silent before. A row the filtered getter listed but
-					// GetBookByID cannot hydrate is an inconsistency, not a
-					// non-event: it is indistinguishable here from a row that
-					// still holds s.ID, so it must be visible AND must not
-					// count toward moved.
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("book %s vanished between the series scan and hydration; "+
-							"series %d kept, it may still reference it", bookCore.ID, s.ID))
-					continue
-				}
-				// A user lock on series_name protects the NAME the user chose.
-				// The group was formed by NORMALISED name, so the canonical may
-				// be spelled differently from the series this book points at;
-				// a locked book is not moved onto a differently-spelled series,
-				// and the refuse-to-delete guard below then keeps its series.
-				// When the two are spelled identically the repoint preserves the
-				// user's value and the lock is not consulted.
-				if group[keepIdx].Name != s.Name {
-					locks, lerr := database.LoadFieldLocks(store, full.ID)
-					if lerr != nil {
-						result.Errors = append(result.Errors,
-							fmt.Sprintf("book %s: not moved off series %d, %v", full.ID, s.ID, lerr))
-						continue
+				func() {
+					// Apply only: hold this book (booklock, through ctx's
+					// locker) from the re-read below through the repoint and
+					// its ledger row, so no other job or scan rewrites the
+					// row between them. The repoint writes this book's
+					// series_id alone, so its version group is not held. A
+					// dry run writes nothing and holds nothing.
+					if !dryRun {
+						_, release, lerr := holdBooks(ctx, nil, bookCore.ID)
+						if lerr != nil {
+							result.Errors = append(result.Errors,
+								fmt.Sprintf("book %s: not moved off series %d, could not lock it: %v", bookCore.ID, s.ID, lerr))
+							return
+						}
+						defer release()
 					}
-					if locks.Locked(database.FieldKeySeriesName) {
+					full, herr := store.GetBookByID(bookCore.ID)
+					if herr != nil {
 						result.Errors = append(result.Errors,
-							fmt.Sprintf("book %s: series name is user-locked as %q; not moved to %q (series %d kept)",
-								full.ID, s.Name, group[keepIdx].Name, s.ID))
-						continue
+							fmt.Sprintf("failed to hydrate book %s: %v", bookCore.ID, herr))
+						return
 					}
-				}
-				// The before-image, captured from the row that is about to be
-				// OVERWRITTEN and before the assignment below. Read after it,
-				// this is keepID and the ledger row is worthless in the exact
-				// way that is hardest to notice: undo would "restore" the
-				// merged-into id and report success while nothing moved back.
-				//
-				// full.SeriesID rather than bookCore.SeriesID (which is what
-				// MergeSeries reads) for the dry run; the real write re-reads
-				// it from the row ModifyBook hands back, which is the row the
-				// write actually replaces. The index copy is a second source
-				// that can only disagree.
-				oldSeriesID := ""
-				if full.SeriesID != nil {
-					oldSeriesID = fmt.Sprintf("%d", *full.SeriesID)
-				}
-				if dryRun {
+					if full == nil {
+						// The row is gone: deleted since the series scan listed
+						// it. GetBookByID does not filter trashed rows, so nil
+						// is an absent row, and an absent row references no
+						// series. On an apply this read is under the book's
+						// lock, so nothing brings it back before the delete
+						// decision below. It is a counted skip (BooksGone),
+						// not an error, and it leaves no reference to s.ID.
+						result.BooksGone++
+						gone++
+						return
+					}
+					// A user lock on series_name protects the NAME the user chose.
+					// The group was formed by NORMALISED name, so the canonical may
+					// be spelled differently from the series this book points at;
+					// a locked book is not moved onto a differently-spelled series,
+					// and the refuse-to-delete guard below then keeps its series.
+					// When the two are spelled identically the repoint preserves the
+					// user's value and the lock is not consulted.
+					if group[keepIdx].Name != s.Name {
+						locks, lerr := database.LoadFieldLocks(store, full.ID)
+						if lerr != nil {
+							result.Errors = append(result.Errors,
+								fmt.Sprintf("book %s: not moved off series %d, %v", full.ID, s.ID, lerr))
+							return
+						}
+						if locks.Locked(database.FieldKeySeriesName) {
+							result.Errors = append(result.Errors,
+								fmt.Sprintf("book %s: series name is user-locked as %q; not moved to %q (series %d kept)",
+									full.ID, s.Name, group[keepIdx].Name, s.ID))
+							return
+						}
+					}
+					// The before-image, captured from the row that is about to be
+					// OVERWRITTEN and before the assignment below. Read after it,
+					// this is keepID and the ledger row is worthless in the exact
+					// way that is hardest to notice: undo would "restore" the
+					// merged-into id and report success while nothing moved back.
+					//
+					// full.SeriesID rather than bookCore.SeriesID (which is what
+					// MergeSeries reads) for the dry run; the real write re-reads
+					// it from the row ModifyBook hands back, which is the row the
+					// write actually replaces. The index copy is a second source
+					// that can only disagree.
+					oldSeriesID := ""
+					if full.SeriesID != nil {
+						oldSeriesID = fmt.Sprintf("%d", *full.SeriesID)
+					}
+					if dryRun {
+						result.TotalBooksReassigned++
+						moved++
+						return
+					}
+					// ModifyBook writes SeriesID alone, on the row as it is under
+					// the write lock, so a column another writer committed between
+					// the hydrate above and this write is not reverted. A row that
+					// already points at keepID is left alone and gets no ledger
+					// row: nothing was overwritten, so there is nothing to undo.
+					changed := false
+					written, err := store.ModifyBook(full.ID, func(b *database.Book) error {
+						if b.SeriesID != nil && *b.SeriesID == keepID {
+							return database.ErrSkipBookWrite
+						}
+						oldSeriesID = ""
+						if b.SeriesID != nil {
+							oldSeriesID = fmt.Sprintf("%d", *b.SeriesID)
+						}
+						b.SeriesID = &keepID
+						changed = true
+						return nil
+					})
+					if err != nil {
+						result.Errors = append(result.Errors,
+							fmt.Sprintf("failed to reassign book %s: %v", bookCore.ID, err))
+						return
+					}
+					if written == nil {
+						// Gone under the lock between the re-read and the write
+						// (a writer that does not take the book lock, such as
+						// a hard delete): the same counted skip as above.
+						result.BooksGone++
+						gone++
+						return
+					}
+					members.Move(full.ID, s.ID, &keepID)
+					if !changed {
+						moved++
+						return
+					}
+					// Undo ledger. internal/undo reverses a "metadata_update" row by
+					// writing OldValue back into FieldName, so this row is what makes
+					// a dry_run=false run undoable at all — without it git revert
+					// restores the code and nothing restores the data.
+					//
+					// Written AFTER the write succeeded, never before: a row for a
+					// write that did not land makes undo restore a value that was
+					// never overwritten.
+					//
+					// The failure is REPORTED, not swallowed with the `_ =` that
+					// MergeSeries uses. A book that was reassigned but not journalled
+					// is an un-undoable write, which is precisely the state this
+					// guard exists to remove; it must not be silent.
+					if cerr := database.RecordOperationChange(store, &database.OperationChange{
+						ID:          ulid.Make().String(),
+						OperationID: opID,
+						BookID:      full.ID,
+						ChangeType:  "metadata_update",
+						FieldName:   "series_id",
+						OldValue:    oldSeriesID,
+						NewValue:    fmt.Sprintf("%d", keepID),
+					}); cerr != nil {
+						result.Errors = append(result.Errors,
+							fmt.Sprintf("book %s was reassigned from series %s to %d but its undo-ledger row could not be written (%v); this reassignment is not undoable",
+								full.ID, oldSeriesID, keepID, cerr))
+					}
 					result.TotalBooksReassigned++
 					moved++
-					continue
-				}
-				// ModifyBook writes SeriesID alone, on the row as it is under
-				// the write lock, so a column another writer committed between
-				// the hydrate above and this write is not reverted. A row that
-				// already points at keepID is left alone and gets no ledger
-				// row: nothing was overwritten, so there is nothing to undo.
-				changed := false
-				written, err := store.ModifyBook(full.ID, func(b *database.Book) error {
-					if b.SeriesID != nil && *b.SeriesID == keepID {
-						return database.ErrSkipBookWrite
-					}
-					oldSeriesID = ""
-					if b.SeriesID != nil {
-						oldSeriesID = fmt.Sprintf("%d", *b.SeriesID)
-					}
-					b.SeriesID = &keepID
-					changed = true
-					return nil
-				})
-				if err != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("failed to reassign book %s: %v", bookCore.ID, err))
-					continue
-				}
-				if written == nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("book %s vanished before its series could be reassigned; "+
-							"series %d kept, it may still reference it", bookCore.ID, s.ID))
-					continue
-				}
-				members.Move(full.ID, s.ID, &keepID)
-				if !changed {
-					moved++
-					continue
-				}
-				// Undo ledger. internal/undo reverses a "metadata_update" row by
-				// writing OldValue back into FieldName, so this row is what makes
-				// a dry_run=false run undoable at all — without it git revert
-				// restores the code and nothing restores the data.
-				//
-				// Written AFTER the write succeeded, never before: a row for a
-				// write that did not land makes undo restore a value that was
-				// never overwritten.
-				//
-				// The failure is REPORTED, not swallowed with the `_ =` that
-				// MergeSeries uses. A book that was reassigned but not journalled
-				// is an un-undoable write, which is precisely the state this
-				// guard exists to remove; it must not be silent.
-				if cerr := database.RecordOperationChange(store, &database.OperationChange{
-					ID:          ulid.Make().String(),
-					OperationID: opID,
-					BookID:      full.ID,
-					ChangeType:  "metadata_update",
-					FieldName:   "series_id",
-					OldValue:    oldSeriesID,
-					NewValue:    fmt.Sprintf("%d", keepID),
-				}); cerr != nil {
-					result.Errors = append(result.Errors,
-						fmt.Sprintf("book %s was reassigned from series %s to %d but its undo-ledger row could not be written (%v); this reassignment is not undoable",
-							full.ID, oldSeriesID, keepID, cerr))
-				}
-				result.TotalBooksReassigned++
-				moved++
+				}()
 			}
 			// Refuse to delete a series that something we could not reassign
 			// still points at. The unfiltered count minus what we actually
@@ -679,7 +707,7 @@ func DedupSeries(
 			// make the same decision the apply makes, or it reports a merge
 			// that will not happen. TASK-043 built this one-decision-path
 			// property and TASK-029 is queued to edit the same loop.
-			if stranded := refCounts[s.ID] - moved; stranded > 0 {
+			if stranded := refCounts[s.ID] - moved - gone; stranded > 0 {
 				result.Errors = append(result.Errors,
 					fmt.Sprintf("refusing to delete series %d (%q): %d book(s) still reference it "+
 						"(trashed rows, which cannot be repointed, or rows whose reassignment failed); "+

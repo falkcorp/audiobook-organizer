@@ -4,6 +4,7 @@
 package acoustid
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"math/rand"
@@ -111,7 +112,7 @@ func TestSynthesizeBookSignatureForBook_DoesNotRevertConcurrentColumns(t *testin
 		row: &database.Book{ID: "b1", Title: "Book"},
 	}
 
-	if err := synthesizeBookSignatureForBook(store, "b1"); err != nil {
+	if err := synthesizeBookSignatureForBook(context.Background(), nil, store, "b1"); err != nil {
 		t.Fatalf("synthesizeBookSignatureForBook: %v", err)
 	}
 	got := store.stored()

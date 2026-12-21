@@ -55,6 +55,10 @@ func (h headScoringReads) GetBookFiles(bookID string) ([]database.BookFile, erro
 	return h.store.GetBookFiles(bookID)
 }
 
+func (h headScoringReads) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
+	return h.store.GetBooksByVersionGroup(groupID)
+}
+
 // headScoringWriter is HEAD's writes for the scoring cores: each method calls
 // exactly what the HEAD body called.
 type headScoringWriter struct{ store pluginStore }

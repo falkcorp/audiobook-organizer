@@ -11,6 +11,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	delugeclient "github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -48,6 +49,9 @@ type kindEnv struct {
 	// Touch stamps the run's liveness clock without reporting progress (HEAD:
 	// registry.TouchLiveness, native: rc.Progress().Tick).
 	Touch func()
+	// Lock holds the books a unit of work writes, from its re-read to its
+	// write (booklock.Hold natively). Nil holds nothing.
+	Lock bookLocker
 }
 
 // kindItemsOptions are the per-loop settings a core hands its pool.
@@ -131,6 +135,7 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 		Items:      nativeItems(rc),
 		Checkpoint: rc.Checkpoint,
 		Touch:      rc.Progress().Tick,
+		Lock:       booklock.Hold,
 	}
 }
 

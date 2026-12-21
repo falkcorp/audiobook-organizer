@@ -53,6 +53,9 @@ type backfillResult struct {
 	Skipped       int `json:"skipped"`
 	Ineligible    int `json:"ineligible"`
 	Failed        int `json:"failed"`
+	// Gone counts files whose row was deleted (or now points at another path)
+	// by the time their fingerprint was saved under the book's lock.
+	Gone int `json:"gone,omitempty"`
 }
 
 // backfillParallelism is the book pool (rule R4): HEAD's
@@ -111,6 +114,7 @@ type backfillTally struct {
 	skipped       atomic.Int64
 	ineligible    atomic.Int64
 	failed        atomic.Int64
+	gone          atomic.Int64
 
 	// reasons breaks ineligible down by fingerprintEligibility's reason. Until
 	// 2026-09-12 ineligible outcomes were dropped on the floor, which is how an
@@ -132,6 +136,8 @@ func (t *backfillTally) record(outcome fingerprintFileOutcome, reason string) {
 		t.skipped.Add(1)
 	case fingerprintOutcomeFailed:
 		t.failed.Add(1)
+	case fingerprintOutcomeGone:
+		t.gone.Add(1)
 	case fingerprintOutcomeIneligible:
 		t.ineligible.Add(1)
 		if strings.HasPrefix(reason, "non_audio_ext:") {
@@ -153,14 +159,16 @@ func (t *backfillTally) reasonCounts() map[string]int64 {
 }
 
 func (t *backfillTally) summary() string {
-	return fmt.Sprintf("fingerprinted=%d skipped=%d ineligible=%d failed=%d",
-		t.fingerprinted.Load(), t.skipped.Load(), t.ineligible.Load(), t.failed.Load())
+	return fmt.Sprintf("fingerprinted=%d skipped=%d ineligible=%d failed=%d gone=%d",
+		t.fingerprinted.Load(), t.skipped.Load(), t.ineligible.Load(), t.failed.Load(), t.gone.Load())
 }
 
-// fingerprintFileFn runs fpcalc for one eligible file and persists the result.
-// A variable so tests can substitute a fake: the real one needs an fpcalc
-// binary, which CI does not have.
-var fingerprintFileFn = doFingerprintFile
+// fingerprintFileFn runs fpcalc for one eligible file and returns what it
+// computed, unsaved (computeFingerprint). A variable so tests can substitute a
+// fake: the real one needs an fpcalc binary, which CI does not have. The save
+// (saveFingerprint) is not part of it, so a fake still goes through the
+// book's lock.
+var fingerprintFileFn = computeFingerprint
 
 // fileFingerprintLengthFn and fileSegmentsFn are the fpcalc/ffmpeg calls in
 // doFingerprintFile, variables so tests can drive each branch without the
@@ -173,7 +181,14 @@ var (
 // backfillBookVia is backfillBook over the store it is handed: a view joining
 // the run's read store and writer, so the fingerprint and signature writes reach
 // the writer and nothing else (rule R10).
-func backfillBookVia(ctx context.Context, store pluginStore, b database.Book, tally *backfillTally, fpSem chan struct{}, logger *slog.Logger) error {
+//
+// lock holds b for each file's save and for the signature. The book's files
+// are fingerprinted side by side but saved one at a time (lock.serialized),
+// because they share one item's run context and an item holds one lock set at
+// a time.
+func backfillBookVia(ctx context.Context, lock bookLocker, store pluginStore, b database.Book, tally *backfillTally, fpSem chan struct{}, logger *slog.Logger) error {
+	var saveMu sync.Mutex
+	lock = lock.serialized(&saveMu)
 	files, ferr := store.GetBookFiles(b.ID)
 	if ferr != nil {
 		logger.Warn("acoustid backfill: list book files", "book_id", b.ID, "error", ferr)
@@ -200,7 +215,7 @@ func backfillBookVia(ctx context.Context, store pluginStore, b database.Book, ta
 		}
 		wg.Go(func() {
 			defer func() { <-fpSem }()
-			out := fingerprintFileFn(store, f, false)
+			out := saveFingerprint(ctx, lock, store, f, fingerprintFileFn(f, false))
 			tally.record(out, "")
 			if out == fingerprintOutcomeFingerprinted {
 				modified.Store(true)
@@ -218,7 +233,7 @@ func backfillBookVia(ctx context.Context, store pluginStore, b database.Book, ta
 	// Also rebuild a legacy-era signature: it was synthesized from misdecoded
 	// prints and is ignored by every consumer until replaced (or cleared).
 	if modified.Load() || b.BookSigV1 == nil || !b.HasCurrentBookSig() {
-		if err := synthesizeBookSignatureForBook(store, b.ID); err != nil {
+		if err := synthesizeBookSignatureForBook(ctx, lock, store, b.ID); err != nil {
 			logger.Warn("synthesize book signature", "book_id", b.ID, "error", err)
 		}
 	}
@@ -335,7 +350,7 @@ func backfillCore(ctx context.Context, params json.RawMessage, env backfillEnv) 
 	}
 	return backfillResult{
 		Books: tally.books, Fingerprinted: int(tally.fingerprinted.Load()), Skipped: int(tally.skipped.Load()),
-		Ineligible: int(tally.ineligible.Load()), Failed: int(tally.failed.Load()),
+		Ineligible: int(tally.ineligible.Load()), Failed: int(tally.failed.Load()), Gone: int(tally.gone.Load()),
 	}, nil
 }
 
@@ -396,7 +411,7 @@ func backfillPagesCore(ctx context.Context, state BackfillParams, tally *backfil
 		}
 
 		err = env.Items(ctx, par, len(page), backfillItemsOptions(done, total, tally), func(ctx context.Context, i int) error {
-			return backfillBookVia(ctx, store, page[i], tally, fpSem, logger)
+			return backfillBookVia(ctx, env.Lock, store, page[i], tally, fpSem, logger)
 		})
 		if err != nil {
 			return err
@@ -430,6 +445,10 @@ const (
 	fingerprintOutcomeSkipped
 	fingerprintOutcomeIneligible
 	fingerprintOutcomeFailed
+	// fingerprintOutcomeGone: the file's row was deleted, or now names another
+	// path, by the time its result was saved under the book's lock. Nothing
+	// was written; the caller counts it as a skip.
+	fingerprintOutcomeGone
 )
 
 // fingerprintThrottle is the sleep between successful fingerprint operations.
@@ -545,83 +564,121 @@ func fingerprintEligibility(f database.BookFile, force bool) (fingerprintFileOut
 // ffmpeg mode when fpcalc is not installed. In segment mode only
 // Seg0-Seg6 are written; AcoustIDFingerprint stays empty until fpcalc is
 // installed and a force-rescan is run.
-func fingerprintBookFile(store pluginStore, f database.BookFile, force bool) fingerprintFileOutcome {
+func fingerprintBookFile(ctx context.Context, lock bookLocker, store pluginStore, f database.BookFile, force bool) fingerprintFileOutcome {
 	if outcome, _, stop := fingerprintEligibility(f, force); stop {
 		return outcome
 	}
-	return doFingerprintFile(store, f, force)
+	return doFingerprintFile(ctx, lock, store, f, force)
 }
 
 // doFingerprintFile runs fpcalc/ffmpeg and persists the result. Callers must
 // have already confirmed eligibility via fingerprintEligibility. force=true
 // additionally clears legacy Seg1..6 fields.
+func doFingerprintFile(ctx context.Context, lock bookLocker, store pluginStore, f database.BookFile, force bool) fingerprintFileOutcome {
+	return saveFingerprint(ctx, lock, store, f, fingerprintFileFn(f, force))
+}
+
+// fingerprintResult is what one fpcalc/ffmpeg pass made of a file, not yet
+// saved: the outcome to report when the save goes through, and the columns
+// to set on the row (a fresh print, or a failure tombstone). A nil apply
+// writes nothing (a test fake's).
+type fingerprintResult struct {
+	outcome fingerprintFileOutcome
+	apply   func(*database.BookFile)
+}
+
+// computeFingerprint runs fpcalc/ffmpeg on f and returns the columns to set.
+// It reads nothing from the store and writes nothing: the decode is the slow
+// part of a file and runs with no lock held.
 //
 // fpcalc analyses the first fingerprintLengthSec() seconds (120 by default),
 // not the whole file. The window used is not persisted: recording it needs a
 // new BookFile field (and the matching BookFileCore/strip plumbing), which is
 // deferred; until then every stored print is the 120 s default unless an
 // operator changed fingerprint_length_sec.
-func doFingerprintFile(store pluginStore, f database.BookFile, force bool) fingerprintFileOutcome {
+func computeFingerprint(f database.BookFile, force bool) fingerprintResult {
 	wf, err := fileFingerprintLengthFn(f.FilePath, fingerprintLengthSec())
 	if err != nil && !errors.Is(err, fingerprint.ErrNotAvailable) {
 		slog.Warn("fingerprint", "path", f.FilePath, "err", err)
-		markFingerprintFailure(store, f, "fpcalc_error", err.Error())
-		return fingerprintOutcomeFailed
+		return failureTombstone("fpcalc_error", err.Error())
 	}
-
-	updated := f
-
 	if err == nil {
 		// fpcalc path. Clear any prior failure tombstone.
-		updated.AcoustIDFingerprint = wf.Raw
-		updated.AcoustIDFingerprintDurationSec = wf.DurationSec
-		updated.AcoustIDSeg0 = fingerprint.NormalizeForStorage(fingerprint.DeriveSeg0(wf.Raw))
-		updated.FingerprintFailedAt = nil
-		updated.FingerprintFailureReason = nil
-		updated.FingerprintFailureDetail = nil
-		if force {
-			updated.AcoustIDSeg1 = ""
-			updated.AcoustIDSeg2 = ""
-			updated.AcoustIDSeg3 = ""
-			updated.AcoustIDSeg4 = ""
-			updated.AcoustIDSeg5 = ""
-			updated.AcoustIDSeg6 = ""
-		}
-	} else {
-		// Segment fallback (ffmpeg available, fpcalc not installed).
-		durSec, _ := f.DurationSec() // unknown passes 0, as before
-		segs, serr := fileSegmentsFn(f.FilePath, durSec)
-		if serr != nil {
-			slog.Warn("fingerprint segments", "path", f.FilePath, "err", serr)
-			markFingerprintFailure(store, f, "ffmpeg_error", serr.Error())
-			return fingerprintOutcomeFailed
-		}
-		updated.AcoustIDSeg0 = fingerprint.NormalizeForStorage(segs[0])
-		updated.AcoustIDSeg1 = fingerprint.NormalizeForStorage(segs[1])
-		updated.AcoustIDSeg2 = fingerprint.NormalizeForStorage(segs[2])
-		updated.AcoustIDSeg3 = fingerprint.NormalizeForStorage(segs[3])
-		updated.AcoustIDSeg4 = fingerprint.NormalizeForStorage(segs[4])
-		updated.AcoustIDSeg5 = fingerprint.NormalizeForStorage(segs[5])
-		updated.AcoustIDSeg6 = fingerprint.NormalizeForStorage(segs[6])
-		updated.FingerprintFailedAt = nil
-		updated.FingerprintFailureReason = nil
-		updated.FingerprintFailureDetail = nil
+		seg0 := fingerprint.NormalizeForStorage(fingerprint.DeriveSeg0(wf.Raw))
+		return fingerprintResult{outcome: fingerprintOutcomeFingerprinted, apply: func(u *database.BookFile) {
+			u.AcoustIDFingerprint = wf.Raw
+			u.AcoustIDFingerprintDurationSec = wf.DurationSec
+			u.AcoustIDSeg0 = seg0
+			clearFingerprintFailure(u)
+			if force {
+				u.AcoustIDSeg1 = ""
+				u.AcoustIDSeg2 = ""
+				u.AcoustIDSeg3 = ""
+				u.AcoustIDSeg4 = ""
+				u.AcoustIDSeg5 = ""
+				u.AcoustIDSeg6 = ""
+			}
+			// Stamp only when THIS run wrote the raw print (the fpcalc
+			// path); see the segment fallback below.
+			stampFreshPrint(u)
+		}}
 	}
+	// Segment fallback (ffmpeg available, fpcalc not installed).
+	durSec, _ := f.DurationSec() // unknown passes 0, as before
+	segs, serr := fileSegmentsFn(f.FilePath, durSec)
+	if serr != nil {
+		slog.Warn("fingerprint segments", "path", f.FilePath, "err", serr)
+		return failureTombstone("ffmpeg_error", serr.Error())
+	}
+	var norm [7]string
+	for i := range norm {
+		norm[i] = fingerprint.NormalizeForStorage(segs[i])
+	}
+	// The fallback writes no raw print, so it does not stamp the version:
+	// stamping would certify whatever legacy print the stored row holds. Its
+	// segments stay unversioned (missing evidence for fuzzy matching) until
+	// fpcalc is available.
+	return fingerprintResult{outcome: fingerprintOutcomeFingerprinted, apply: func(u *database.BookFile) {
+		u.AcoustIDSeg0, u.AcoustIDSeg1, u.AcoustIDSeg2, u.AcoustIDSeg3 = norm[0], norm[1], norm[2], norm[3]
+		u.AcoustIDSeg4, u.AcoustIDSeg5, u.AcoustIDSeg6 = norm[4], norm[5], norm[6]
+		clearFingerprintFailure(u)
+	}}
+}
 
-	// Stamp only when THIS run wrote the raw print (the fpcalc path). The
-	// segment fallback writes no raw print, and f may come from a projection
-	// without its blob, so "no bytes here" does not prove the stored row has
-	// none: stamping there could certify stored legacy bytes as current. The
-	// fallback's segments stay unversioned (missing evidence for fuzzy
-	// matching) until fpcalc is available.
-	if err == nil {
-		stampFreshPrint(&updated)
+// clearFingerprintFailure drops a row's failure tombstone.
+func clearFingerprintFailure(u *database.BookFile) {
+	u.FingerprintFailedAt = nil
+	u.FingerprintFailureReason = nil
+	u.FingerprintFailureDetail = nil
+}
+
+// saveFingerprint writes r onto f's row under the book's lock, from the row
+// as it stands then (saveFileHeld). A row that is gone, or that now names
+// another file than the one decoded, is fingerprintOutcomeGone: the result
+// describes audio the row no longer points at. A failed print write is a
+// failure; a failed tombstone write is logged and the outcome stays failed.
+func saveFingerprint(ctx context.Context, lock bookLocker, store pluginStore, f database.BookFile, r fingerprintResult) fingerprintFileOutcome {
+	if r.apply == nil {
+		return r.outcome
 	}
-	if err := store.UpdateBookFile(f.ID, &updated); err != nil {
+	saved, err := saveFileHeld(ctx, lock, store, f, func(u *database.BookFile) bool {
+		if u.FilePath != f.FilePath {
+			return false
+		}
+		r.apply(u)
+		return true
+	})
+	switch {
+	case err != nil && r.outcome == fingerprintOutcomeFailed:
+		slog.Warn("fingerprint: mark failure", "id", f.ID, "err", err)
+		return fingerprintOutcomeFailed
+	case err != nil:
 		slog.Warn("fingerprint update", "id", f.ID, "err", err)
 		return fingerprintOutcomeFailed
+	case !saved:
+		return fingerprintOutcomeGone
 	}
-	return fingerprintOutcomeFingerprinted
+	return r.outcome
 }
 
 // stampFreshPrint marks a row whose print was just (re)computed: it carries
@@ -637,18 +694,16 @@ func stampFreshPrint(f *database.BookFile) {
 	f.AcoustIDOnlineScore = 0
 }
 
-// markFingerprintFailure writes a permanent failure tombstone to the BookFile row so
-// future fingerprint scans skip it (unless force=true). The tombstone survives
+// failureTombstone is a permanent failure tombstone for a row, so future
+// fingerprint scans skip it (unless force=true). The tombstone survives
 // service restarts — only a successful fingerprinting run clears it.
-func markFingerprintFailure(store pluginStore, f database.BookFile, reason, detail string) {
+func failureTombstone(reason, detail string) fingerprintResult {
 	now := time.Now()
-	updated := f
-	updated.FingerprintFailedAt = &now
-	updated.FingerprintFailureReason = &reason
-	updated.FingerprintFailureDetail = &detail
-	if err := store.UpdateBookFile(f.ID, &updated); err != nil {
-		slog.Warn("fingerprint: mark failure", "id", f.ID, "reason", reason, "err", err)
-	}
+	return fingerprintResult{outcome: fingerprintOutcomeFailed, apply: func(u *database.BookFile) {
+		u.FingerprintFailedAt = &now
+		u.FingerprintFailureReason = &reason
+		u.FingerprintFailureDetail = &detail
+	}}
 }
 
 // synthesizeBookSignatureForBook generates and persists the unified book
@@ -659,7 +714,17 @@ func markFingerprintFailure(store pluginStore, f database.BookFile, reason, deta
 // produce a usable book sig with a coverage mask + percentage. The strict
 // SynthesizeBookSignature was dropping ~71% of books in production because
 // any one failing file caused the whole synthesis to bail.
-func synthesizeBookSignatureForBook(store pluginStore, bookID string) error {
+//
+// The whole of it runs under lock's hold on the book: the signature is built
+// from the files read here, so a file rewritten between this read and the
+// write below would leave a signature of audio the book no longer has. A book
+// gone by the write is skipped.
+func synthesizeBookSignatureForBook(ctx context.Context, lock bookLocker, store pluginStore, bookID string) error {
+	release, err := lock.hold(ctx, bookID)
+	if err != nil {
+		return fmt.Errorf("lock book: %w", err)
+	}
+	defer release()
 	files, err := store.GetBookFiles(bookID)
 	if err != nil {
 		return fmt.Errorf("get book files: %w", err)
@@ -738,7 +803,10 @@ func synthesizeBookSignatureForBook(store pluginStore, bookID string) error {
 	// the row under its write lock and sets only the five signature columns,
 	// so a column another worker or op committed meanwhile is not reverted
 	// (audit A1#15).
-	written, err := store.ModifyBook(bookID, func(book *database.Book) error {
+	//
+	// A nil row back means the book is gone: there is nothing to sign, and a
+	// gone book is a skip, not a failure.
+	_, err = store.ModifyBook(bookID, func(book *database.Book) error {
 		book.BookSigV1 = &sig
 		book.BookSigSegments = &preLen
 		book.BookSigBuiltAt = &now
@@ -751,9 +819,5 @@ func synthesizeBookSignatureForBook(store pluginStore, bookID string) error {
 	if err != nil {
 		return fmt.Errorf("update book: %w", err)
 	}
-	if written == nil {
-		return fmt.Errorf("update book: %s not found", bookID)
-	}
-
 	return nil
 }

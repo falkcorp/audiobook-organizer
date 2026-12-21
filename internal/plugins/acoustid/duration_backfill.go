@@ -40,6 +40,9 @@ type durationRepairResult struct {
 	Fixed      int `json:"fixed"`
 	Failed     int `json:"failed"`
 	Ineligible int `json:"ineligible"`
+	// Gone counts files deleted or moved before their print was saved under
+	// the book's lock.
+	Gone int `json:"gone,omitempty"`
 }
 
 // durationRepairParallelism is the fpcalc pool (rule R4): HEAD's hand-rolled
@@ -116,6 +119,7 @@ func durationRepairCore(ctx context.Context, env durationRepairEnv) (durationRep
 		fixed      atomic.Int64
 		failed     atomic.Int64
 		ineligible atomic.Int64
+		gone       atomic.Int64
 	)
 	startedAt := time.Now()
 	view := kindView{env.Store, env.Writer}
@@ -125,26 +129,31 @@ func durationRepairCore(ctx context.Context, env durationRepairEnv) (durationRep
 			return nil
 		}
 
-		switch fingerprintBookFile(view, files[i], true) {
+		// Each file is one unit: fpcalc runs unlocked, then the print is
+		// saved under the file's book onto the row re-read there.
+		switch fingerprintBookFile(ctx, env.Lock, view, files[i], true) {
 		case fingerprintOutcomeFingerprinted:
 			fixed.Add(1)
 		case fingerprintOutcomeFailed:
 			failed.Add(1)
 		case fingerprintOutcomeIneligible:
 			ineligible.Add(1)
+		case fingerprintOutcomeGone:
+			gone.Add(1)
 		}
-		done := fixed.Load() + failed.Load() + ineligible.Load()
+		done := fixed.Load() + failed.Load() + ineligible.Load() + gone.Load()
 		env.ItemProgress(int(done), total,
-			fmt.Sprintf("fixed=%d failed=%d ineligible=%d / %d", fixed.Load(), failed.Load(), ineligible.Load(), total))
+			fmt.Sprintf("fixed=%d failed=%d ineligible=%d gone=%d / %d", fixed.Load(), failed.Load(), ineligible.Load(), gone.Load(), total))
 		return nil
 	}); err != nil {
 		return durationRepairResult{}, err
 	}
 
 	env.Progress(total, total,
-		fmt.Sprintf("Duration backfill complete in %s — fixed=%d failed=%d ineligible=%d (of %d)",
-			time.Since(startedAt).Round(time.Second), fixed.Load(), failed.Load(), ineligible.Load(), total))
+		fmt.Sprintf("Duration backfill complete in %s — fixed=%d failed=%d ineligible=%d gone=%d (of %d)",
+			time.Since(startedAt).Round(time.Second), fixed.Load(), failed.Load(), ineligible.Load(), gone.Load(), total))
 	return durationRepairResult{
 		Affected: total, Fixed: int(fixed.Load()), Failed: int(failed.Load()), Ineligible: int(ineligible.Load()),
+		Gone: int(gone.Load()),
 	}, nil
 }

@@ -43,6 +43,9 @@ type headBuildISBNIndex struct {
 func (h headBuildISBNIndex) GetAllBooksCore(limit, offset int) ([]database.BookCore, error) {
 	return h.books.GetAllBooksCore(limit, offset)
 }
+func (h headBuildISBNIndex) GetBookByID(id string) (*database.Book, error) {
+	return h.books.GetBookByID(id)
+}
 func (h headBuildISBNIndex) IsISBNIndexBuilt() bool { return h.isbn.IsISBNIndexBuilt() }
 func (h headBuildISBNIndex) WriteISBNIndexForBook(bookID, isbn10, isbn13, asin string) error {
 	return h.isbn.WriteISBNIndexForBook(bookID, isbn10, isbn13, asin)

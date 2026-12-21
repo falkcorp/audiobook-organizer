@@ -187,11 +187,13 @@ func TestDelugeCores_CentralizeParity(t *testing.T) {
 			f.hydrate = errors.New("read failed")
 			return f
 		}, wantTail: "0 succeeded, 0 already in library (marked imported), 0 protected (left pending), 0 left pending (Deluge protected list not loaded), 0 skipped, 1 errors"},
-		{name: "a missing row is counted as an error", setup: func(t *testing.T) *cenFixture {
+		// A row deleted since the pending list was read is gone when it is
+		// re-read under its book's lock: a counted skip, not a failure.
+		{name: "a missing row is a counted skip", setup: func(t *testing.T) *cenFixture {
 			f := newCenFixture(t, "Year One.mp3")
 			f.missing["bf-Year One.mp3"] = true
 			return f
-		}, wantTail: "1 errors"},
+		}, wantTail: "0 succeeded, 0 already in library (marked imported), 0 protected (left pending), 0 left pending (Deluge protected list not loaded), 1 skipped, 0 errors"},
 		{name: "a failed row update leaves no copy", setup: func(t *testing.T) *cenFixture {
 			f := newCenFixture(t, "Year One.mp3")
 			f.updErr = errors.New("write failed")

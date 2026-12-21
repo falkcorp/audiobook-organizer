@@ -29,7 +29,10 @@ func (p *Plugin) backfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// inside the declaration, so HEAD's narrower set would break the backfill once
 	// the executor fences it. HEAD has no fence and already performs these writes;
 	// this declares them.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResIndexes, ops.ResMetadataCache)...)
+	// PerItem(books): each file's save holds its book (booklock) for the
+	// re-read and the write; the slow decode or lookup runs unlocked.
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResIndexes, ops.ResMetadataCache)...).
+		PerItem(res(ops.ResBooks)...)
 	// HEAD ResumeRestart: the body reads its checkpoint on restart (the last
 	// checkpoint is re-dispatched as its params and decoded into BackfillParams),
 	// so the native kind continues from it (Restore decodes HEAD's bytes).

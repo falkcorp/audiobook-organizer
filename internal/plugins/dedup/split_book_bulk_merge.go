@@ -47,6 +47,9 @@ type splitBookBulkMergeEnv struct {
 	Reads  splitBookBulkMergeReads
 	Writer splitBookBulkMergeWriter
 	Items  []dedupengine.BulkSplitBookMergeItem
+	// Lock holds one candidate's books and their version groups for its
+	// merge (the native kind's groupLocker); nil holds nothing.
+	Lock unitLocker
 }
 
 // splitBookBulkMergeResult is the native run's result. In a dry run Merged is 0
@@ -110,7 +113,24 @@ func splitBookBulkMergeCore(ctx context.Context, env splitBookBulkMergeEnv) (spl
 				srcIDs = append(srcIDs, bookID)
 			}
 		}
+		// The candidate is one unit: its books and their version groups are
+		// held (core refs and scan lock) from the merge's recheck re-read
+		// through its last write. The merge takes the process-wide merge lock
+		// inside the hold, never the other way round. A book gone by then is
+		// the merge's own recheck refusal or skipped source, as before.
+		release, lerr := env.Lock.hold(ctx, item.BookIDs...)
+		if lerr != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return out, cerr
+			}
+			out.Retained++
+			env.Logger.Error("split-book candidate merge skipped: its books could not be locked",
+				"candidate_id", item.CandidateID, "error", lerr)
+			progress.StepN(1, fmt.Sprintf("Retained (lock failed): %d / %d", i+1, len(env.Items)))
+			continue
+		}
 		result, err := env.Writer.MergeSplitBookClusterRechecked(item.BookIDs, item.KeepID, item.SuggestedTitle, opID)
+		release()
 		if errors.Is(err, dedupengine.ErrSplitBookRefused) {
 			out.RefusedRecheck++
 			env.Logger.Warn("split-book candidate merge refused: its books are no longer shown to be chapters of one work; the candidate stays reviewable",

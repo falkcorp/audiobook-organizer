@@ -26,7 +26,10 @@ func (p *Plugin) durationRepairNative(d KindDeps, sched func(tasks.Kind) *tasks.
 	// declares no Writes. UpdateBookFile's table row is the book_files row plus
 	// its book aggregate; the fpidx rows the index hook writes inside the call are
 	// fingerprint_index, declared on top of the row (seams.d/F5-05.md).
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
+	// PerItem(books): each file's save holds its book (booklock) for the
+	// re-read and the write; the slow decode or lookup runs unlocked.
+	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
+		PerItem(res(ops.ResBooks)...)
 	// FromZero after a restart (HEAD was Drop): the scope is files with a fingerprint
 	// but zero duration, so rows already repaired drop out of a re-run; writes set values.
 	c.Resume = tasks.ResumeFromZero

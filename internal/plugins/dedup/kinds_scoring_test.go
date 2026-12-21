@@ -103,6 +103,10 @@ func (s *scoringSpy) GetBookByID(id string) (*database.Book, error) {
 	return s.byID[id], nil
 }
 
+// GetBooksByVersionGroup serves the native kinds' unit locks; the fixture has
+// no version groups.
+func (s *scoringSpy) GetBooksByVersionGroup(string) ([]database.Book, error) { return nil, nil }
+
 func (s *scoringSpy) CheckBook(_ context.Context, id string) (bool, error) {
 	s.recWrite("CheckBook " + id)
 	s.mu.Lock()

@@ -436,14 +436,27 @@ func rescanFixture(t *testing.T) *database.MockStore {
 	s.GetBookByIDFunc = func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, Title: "The Court of Owls"}, nil
 	}
-	s.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
-		return []database.BookFile{
-			{ID: "f-owls", BookID: "b-owls", FilePath: good, Format: "m4b"},
-			{ID: "f-cover", BookID: "b-owls", FilePath: "/library/Court of Owls/cover.jpg", Format: "jpg"},
-			{ID: "f-skip", BookID: "b-owls", FilePath: good, Format: "m4b", SkipScan: true},
-		}, nil
+	files := []database.BookFile{
+		{ID: "f-owls", BookID: "b-owls", FilePath: good, Format: "m4b"},
+		{ID: "f-cover", BookID: "b-owls", FilePath: "/library/Court of Owls/cover.jpg", Format: "jpg"},
+		{ID: "f-skip", BookID: "b-owls", FilePath: good, Format: "m4b", SkipScan: true},
 	}
+	s.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return slices.Clone(files), nil }
+	s.GetBookFileByIDFunc = rowsByID(files)
 	return s
+}
+
+// rowsByID is a GetBookFileByID over a fixture's rows: the locked save
+// re-reads each row before it writes.
+func rowsByID(rows []database.BookFile) func(string, string) (*database.BookFile, error) {
+	return func(_, id string) (*database.BookFile, error) {
+		for _, f := range rows {
+			if f.ID == id {
+				return &f, nil
+			}
+		}
+		return nil, nil
+	}
 }
 
 func TestAcoustidCore_RescanMatchesHEAD(t *testing.T) {
@@ -668,7 +681,9 @@ func TestAcoustidCore_LSHMatchesHEAD(t *testing.T) {
 	require.NoError(t, nerr)
 
 	requireResult(t, hres, nres)
-	requireResult(t, lshBackfillResult{Total: 4, Indexed: 2, SkippedNoFingerprint: 1, Failed: 1}, nres)
+	// f-gone's row is deleted before its re-save: a counted skip, not a
+	// failure (HEAD counted it failed).
+	requireResult(t, lshBackfillResult{Total: 4, Indexed: 2, SkippedNoFingerprint: 1, Gone: 1}, nres)
 	require.Equal(t, hl.sorted(), sortedCalls(k.rec))
 
 	// The opening and closing frames HEAD's sdk.Progress sent are replicated
@@ -692,7 +707,7 @@ func TestAcoustidCore_LSHMatchesHEAD(t *testing.T) {
 		}
 	}
 	require.Equal(t, headShared, notes)
-	require.Contains(t, strings.Join(notes, "\n"), "LSH backfill complete: indexed=2 skipped_no_fp=1 skipped_existing=0 failed=1")
+	require.Contains(t, strings.Join(notes, "\n"), "LSH backfill complete: indexed=2 skipped_no_fp=1 skipped_existing=0 failed=0 gone=1")
 }
 
 func headNotes(frames []coreFrame) []string {
@@ -713,7 +728,7 @@ func TestAcoustidCore_LSHCapabilityAndCancelGuards(t *testing.T) {
 		store := lshChecked{MockStore: lshFixture(), have: map[string]bool{"f-a": true}}
 		_, res, err := nativeRun(t, k, store, lshBackfillKind, ``)
 		require.NoError(t, err)
-		requireResult(t, lshBackfillResult{Total: 4, Indexed: 1, SkippedNoFingerprint: 1, SkippedAlreadyIndexed: 1, Failed: 1}, res)
+		requireResult(t, lshBackfillResult{Total: 4, Indexed: 1, SkippedNoFingerprint: 1, SkippedAlreadyIndexed: 1, Gone: 1}, res)
 		require.Equal(t, []string{"UpdateBookFile:f-c"}, k.rec.logged())
 	})
 
@@ -780,9 +795,9 @@ func onlineStore(t *testing.T, log *writeLog) *database.MockStore {
 			{ID: "f-legacy", BookID: "b-legacy", AcoustIDFingerprintDurationSec: 1800}, // legacy era
 		}, nil
 	}
-	s.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
-		return []database.BookFile{{ID: "f-hush", BookID: "b-hush", AcoustIDFingerprint: []byte{1, 2, 3, 4, 5, 6, 7, 8}}}, nil
-	}
+	rows := []database.BookFile{{ID: "f-hush", BookID: "b-hush", AcoustIDFingerprint: []byte{1, 2, 3, 4, 5, 6, 7, 8}}}
+	s.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return slices.Clone(rows), nil }
+	s.GetBookFileByIDFunc = rowsByID(rows)
 	return s
 }
 
@@ -849,9 +864,11 @@ func durationFixture(t *testing.T) (*database.MockStore, string) {
 	stubFingerprint(t)
 	path := audioFile(t, "Batman Year Two")
 	s := guardedStore(t)
+	rows := []database.BookFile{{ID: "f-y2", BookID: "b-y2", FilePath: path, Format: "m4b", AcoustIDFingerprint: []byte{1, 2, 3, 4}}}
 	s.GetFilesWithZeroDurationFingerprintFunc = func(int, int) ([]database.BookFile, int64, error) {
-		return []database.BookFile{{ID: "f-y2", BookID: "b-y2", FilePath: path, Format: "m4b", AcoustIDFingerprint: []byte{1, 2, 3, 4}}}, 1, nil
+		return slices.Clone(rows), 1, nil
 	}
+	s.GetBookFileByIDFunc = rowsByID(rows)
 	return s, path
 }
 

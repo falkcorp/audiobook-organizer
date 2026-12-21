@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -60,6 +61,9 @@ type kindEnv struct {
 	// was any (rc.Restore). Nil in a HEAD shell, whose params ARE its checkpoint
 	// (ResumeRestart re-dispatches with the last checkpoint as the params).
 	Restore func(v any) (bool, error)
+	// Lock holds a book for one file's re-read and write (booklock.Hold
+	// natively); nil holds nothing (HEAD's test shells).
+	Lock bookLocker
 }
 
 // kindItemsOptions are the per-loop settings a core hands its pool.
@@ -219,6 +223,7 @@ func nativeEnv(rc *tasks.RC) kindEnv {
 		Pool:       nativeItems(rc),
 		Checkpoint: rc.Checkpoint,
 		Restore:    rc.Restore,
+		Lock:       booklock.Hold,
 	}
 }
 

@@ -40,10 +40,11 @@ const buildISBNIndexHelp = "Backfills the book:isbn10:, book:isbn13:, and book:a
 	"Sets book_isbn_index_v1_done on completion, enabling O(1) ISBN dedup lookups. " +
 	"Idempotent — safe to re-run."
 
-// buildISBNIndexStore is the reads the core takes: the paged book scan and the
-// completion flag.
+// buildISBNIndexStore is the reads the core takes: the paged book scan, the
+// per-book re-read under the book's lock, and the completion flag.
 type buildISBNIndexStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
+	GetBookByID(id string) (*database.Book, error)
 	IsISBNIndexBuilt() bool
 }
 
@@ -60,6 +61,9 @@ type buildISBNIndexEnv struct {
 	kindEnv
 	Store  buildISBNIndexStore
 	Writer buildISBNIndexWriter
+	// Lock holds one book for its re-read and index-row write (the native
+	// kind passes booklock.Hold); nil holds nothing.
+	Lock unitLocker
 }
 
 // buildISBNIndexResult is the native run's result. HEAD stored none.
@@ -69,6 +73,10 @@ type buildISBNIndexResult struct {
 	IndexRows     int `json:"index_rows"`
 	Written       int `json:"written"`
 	Failed        int `json:"failed"`
+	// Gone counts books deleted, or left with no ISBN/ASIN, between the scan
+	// and their write: re-read under the book's lock, they have no rows to
+	// write. They count toward a complete backfill.
+	Gone int `json:"gone,omitempty"`
 }
 
 // buildISBNIndexCore is the body of runBuildISBNIndex, shared by both shells.
@@ -184,7 +192,13 @@ func buildISBNIndexCore(ctx context.Context, env buildISBNIndexEnv) (buildISBNIn
 	// disjoint per book; see the F5-04 report.)
 	env.Progress(1, 3, fmt.Sprintf("Writing %d index rows…", indexRows))
 
-	var written, failed int
+	//
+	// Each book is one unit: it is held (core ref and scan lock) and re-read
+	// before its rows are written, and the rows come from that re-read. The
+	// write is a plain add, so a book deleted after the scan (DeleteBook
+	// drops its rows) would otherwise get its rows back, pointing lookups at
+	// a book that is gone; a book gone under the lock is counted, not failed.
+	var written, failed, gone int
 	for _, e := range toWrite {
 		if env.Canceled() {
 			break
@@ -195,22 +209,28 @@ func buildISBNIndexCore(ctx context.Context, env buildISBNIndexEnv) (buildISBNIn
 		default:
 		}
 
-		if err := env.Writer.WriteISBNIndexForBook(e.bookID, e.isbn10, e.isbn13, e.asin); err != nil {
+		switch wrote, err := writeISBNRowsHeld(ctx, env, e.bookID); {
+		case err != nil:
+			if cerr := ctx.Err(); cerr != nil {
+				return res, cerr
+			}
 			env.Logger.Error("build-isbn-index: write error",
 				"book_id", e.bookID, "error", err)
 			// Continue — partial progress is better than aborting; the op is idempotent.
 			failed++
-		} else {
+		case wrote:
 			written++
+		default:
+			gone++
 		}
 	}
-	res.Written, res.Failed = written, failed
+	res.Written, res.Failed, res.Gone = written, failed, gone
 
 	env.Logger.Info("build-isbn-index: write complete",
-		"written", written, "failed", failed, "intended", booksWithISBN)
+		"written", written, "failed", failed, "gone", gone, "intended", booksWithISBN)
 
 	// --- Set completion flag only on a complete, error-free backfill ---
-	if written == booksWithISBN {
+	if written+gone == booksWithISBN {
 		if err := env.Writer.SetISBNIndexBuilt(); err != nil {
 			env.Logger.Warn("build-isbn-index: could not set done flag", "error", err)
 		} else {
@@ -225,8 +245,34 @@ func buildISBNIndexCore(ctx context.Context, env buildISBNIndexEnv) (buildISBNIn
 	env.Progress(3, 3,
 		fmt.Sprintf("Complete — %d/%d books indexed (%d failed). %s", written, booksWithISBN, failed, summary))
 	env.Logger.Info("build-isbn-index: complete",
-		"written", written, "failed", failed, "intended", booksWithISBN)
+		"written", written, "failed", failed, "gone", gone, "intended", booksWithISBN)
 	return res, nil
+}
+
+// writeISBNRowsHeld writes one book's index rows under its lock, from the
+// book as it stands under that lock. wrote is false, with no error, when the
+// book is gone or no longer has an ISBN or ASIN.
+func writeISBNRowsHeld(ctx context.Context, env buildISBNIndexEnv, bookID string) (wrote bool, err error) {
+	release, err := env.Lock.hold(ctx, bookID)
+	if err != nil {
+		return false, fmt.Errorf("lock book: %w", err)
+	}
+	defer release()
+	b, err := env.Store.GetBookByID(bookID)
+	if err != nil {
+		return false, fmt.Errorf("re-read book: %w", err)
+	}
+	if b == nil {
+		return false, nil
+	}
+	isbn10, isbn13, asin := derefStrPlugin(b.ISBN10), derefStrPlugin(b.ISBN13), derefStrPlugin(b.ASIN)
+	if isbn10 == "" && isbn13 == "" && asin == "" {
+		return false, nil
+	}
+	if err := env.Writer.WriteISBNIndexForBook(bookID, isbn10, isbn13, asin); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ISBNIndexStore is the narrow typed interface the build-isbn-index op uses.

@@ -24,7 +24,10 @@ func (p *Plugin) onlineLookupNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// is the book_files row and its book aggregate, plus fingerprint_index, which
 	// the row does not name but the save rewrites (seams.d/F5-05.md). HEAD declares
 	// no Writes.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
+	// PerItem(books): each file's save holds its book (booklock) for the
+	// re-read and the write; the slow decode or lookup runs unlocked.
+	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
+		PerItem(res(ops.ResBooks)...)
 	// HEAD ResumeRequeue maps to FromZero: the pass skips files already stamped, so
 	// a re-run is cheap, but HEAD never read a checkpoint.
 	c.Resume = tasks.ResumeFromZero

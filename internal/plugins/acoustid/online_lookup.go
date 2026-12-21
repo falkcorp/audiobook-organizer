@@ -4,6 +4,7 @@
 package acoustid
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -89,6 +90,10 @@ type onlineLookupResult struct {
 	Failed             int `json:"failed"`
 	RateLimited        int `json:"rate_limited"`
 	NeedsRefingerprint int `json:"needs_refingerprint"`
+	// Gone counts files whose row was deleted, or whose print was replaced,
+	// between the lookup and the save of its verdict under the book's lock:
+	// the verdict describes a print the row no longer has, so it is dropped.
+	Gone int `json:"gone,omitempty"`
 }
 
 // AcoustIDOnlineMinScore is the minimum top-result score we treat as a
@@ -224,7 +229,7 @@ func onlineLookupCore(ctx context.Context, params json.RawMessage, env onlineLoo
 	prog = newProgress(env.kindEnv, total)
 	prog.Start(fmt.Sprintf("Querying acoustid.org for %d file(s)…", total))
 
-	var matched, noMatch, failed, rateLimited int
+	var matched, noMatch, failed, rateLimited, gone int
 	throttle := onlineLookupThrottleMin
 	startedAt := time.Now()
 
@@ -305,29 +310,48 @@ func onlineLookupCore(ctx context.Context, params json.RawMessage, env onlineLoo
 			log.Warn("acoustid online lookup: request failed",
 				"file_id", f.ID, "err", lerr)
 		} else {
-			// Mutate + write back the hydrated FULL row (not the Core
-			// candidate) so fingerprint fields already on the Pebble row
-			// survive the update. See the hydrate block above.
-			hydrated.AcoustIDOnlineLookedUpAt = &now
-			if res.Score >= AcoustIDOnlineMinScore && res.RecordingID != "" {
-				hydrated.AcoustIDOnlineRecordingID = res.RecordingID
-				hydrated.AcoustIDOnlineScore = res.Score
+			// Persist the looked-up timestamp so we don't re-query every
+			// run; a result below threshold clears any stale match.
+			isMatch := res.Score >= AcoustIDOnlineMinScore && res.RecordingID != ""
+			recordingID, score := "", 0.0
+			if isMatch {
+				recordingID, score = res.RecordingID, res.Score
+			}
+			// The network call above ran unlocked. The verdict is written
+			// under the book's lock onto the FULL row re-read there (never
+			// the Core candidate, so fingerprint fields on the Pebble row
+			// survive; see the hydrate block above), and only if that row
+			// still carries the print that was looked up: a print replaced
+			// meanwhile had its verdict cleared by the re-fingerprint, and
+			// this one does not describe it.
+			sentPrint, sentVersion := raw, hydrated.AcoustIDFPVersion
+			saved, uerr := saveFileHeld(ctx, env.Lock, kindView{env.Store, env.Writer}, *hydrated, func(u *database.BookFile) bool {
+				if u.AcoustIDFPVersion != sentVersion || !bytes.Equal(u.AcoustIDFingerprint, sentPrint) {
+					return false
+				}
+				u.AcoustIDOnlineLookedUpAt = &now
+				u.AcoustIDOnlineRecordingID = recordingID
+				u.AcoustIDOnlineScore = score
+				return true
+			})
+			switch {
+			case uerr != nil:
+				failed++
+				log.Warn("acoustid online lookup: persist failed",
+					"file_id", f.ID, "err", uerr)
+			case !saved:
+				gone++
+				log.Info("acoustid online lookup: row gone or re-fingerprinted before its verdict was saved",
+					"file_id", f.ID)
+			case isMatch:
 				matched++
 				log.Info("acoustid online lookup: matched",
 					"file_id", f.ID,
 					"book_id", f.BookID,
 					"recording_id", res.RecordingID,
 					"score", fmt.Sprintf("%.3f", res.Score))
-			} else {
-				// Persist the looked-up timestamp so we don't re-query
-				// every run; clear any stale match below threshold.
-				hydrated.AcoustIDOnlineRecordingID = ""
-				hydrated.AcoustIDOnlineScore = 0
+			default:
 				noMatch++
-			}
-			if uerr := env.Writer.UpdateBookFile(hydrated.ID, hydrated); uerr != nil {
-				log.Warn("acoustid online lookup: persist failed",
-					"file_id", f.ID, "err", uerr)
 			}
 		}
 
@@ -344,11 +368,11 @@ func onlineLookupCore(ctx context.Context, params json.RawMessage, env onlineLoo
 		}
 	}
 
-	prog.Done(fmt.Sprintf("Online lookup complete in %s — matched=%d no_match=%d failed=%d rate_limited=%d needs_refingerprint=%d (of %d files)",
+	prog.Done(fmt.Sprintf("Online lookup complete in %s — matched=%d no_match=%d failed=%d rate_limited=%d needs_refingerprint=%d gone=%d (of %d files)",
 		time.Since(startedAt).Round(time.Second),
-		matched, noMatch, failed, rateLimited, needsRefingerprint, total))
+		matched, noMatch, failed, rateLimited, needsRefingerprint, gone, total))
 	return onlineLookupResult{
 		Total: total, Matched: matched, NoMatch: noMatch, Failed: failed,
-		RateLimited: rateLimited, NeedsRefingerprint: needsRefingerprint,
+		RateLimited: rateLimited, NeedsRefingerprint: needsRefingerprint, Gone: gone,
 	}, nil
 }

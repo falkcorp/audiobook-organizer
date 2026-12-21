@@ -10,6 +10,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -68,6 +69,9 @@ type ScoringKindDeps struct {
 type splitBookKindReads interface {
 	splitBookScanReads
 	splitBookBulkMergeReads
+	// booklock.GroupReader expands a bulk-merge candidate to its version
+	// groups for its lock.
+	booklock.GroupReader
 }
 
 // splitBookKindWriter is the writes the split-book cores make, composed the same
@@ -201,7 +205,11 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 	// MergeJournaled (merge chain + undo journal), UpdateCandidateStatus and
 	// CleanupCandidatesAfterMerge (embeddings), EnsureSingletonBookTag (user_state);
 	// see mergeWrites. Reads: hasPlausibleAudio -> GetBookFiles (book_files).
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...)
+	// PerItem(books): each pair is a unit that holds both books and their
+	// version groups (booklock, through bookLocked) from the re-read through
+	// the merge and the winner's tag, so dispatch need not fence all books.
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
+		PerItem(res(ops.ResBooks)...)
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key(string(autoResolveKind))
@@ -222,7 +230,7 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 			if err != nil {
 				return autoResolveResult{}, fmt.Errorf("auto-resolve: %w", err)
 			}
-			return autoResolveCore(rc.Context(), autoResolveEnv{
+			return autoResolveCore(bookLocked(rc.Context()), autoResolveEnv{
 				kindEnv: env, Engine: eng, MaxMerges: in.MaxMerges, SampleCap: in.SampleCap,
 				Enabled: config.AppConfig.Dedup.AutoResolveEnabled,
 				Resume:  runcap.Resume{Applied: applied, Save: rc.Checkpoint},
@@ -242,7 +250,11 @@ func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks
 	// candidate rows and embed books (embeddings); the Layer-1 file-hash check can
 	// call mergeService.MergeBooks when AutoMergeEnabled is set (mergeWrites).
 	// Reads: duration/file checks -> GetBookFiles (book_files).
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...)
+	// PerItem(books): every book write holds its own books (booklock, through
+	// bookLocked): a Layer-1 merge holds the pair and their version groups for
+	// the whole merge, a duration tag holds its one book.
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
+		PerItem(res(ops.ResBooks)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(fullScanKind))
@@ -264,7 +276,7 @@ func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks
 			if err != nil {
 				return fullScanResult{}, err
 			}
-			return fullScanCore(rc.Context(), fullScanEnv{kindEnv: nativeEnv(rc), Engine: eng, Store: st})
+			return fullScanCore(bookLocked(rc.Context()), fullScanEnv{kindEnv: nativeEnv(rc), Engine: eng, Store: st})
 		},
 	})
 }
@@ -399,8 +411,11 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	// indexes (no `authors` since F5-18j); versionprimary.EnsureSinglePrimary hands
 	// the group's primary off through the same ModifyBook. Reads: GetBookFiles
 	// (book_files).
+	// PerItem(books): each artifact holds itself and its version group
+	// (groupLocker) for the soft-delete and the hand-off.
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
-		AlsoReads(res(ops.ResBookFiles)...)
+		AlsoReads(res(ops.ResBookFiles)...).
+		PerItem(res(ops.ResBooks)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(quarantineChapterArtifactsKind))
@@ -422,6 +437,7 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 				kindEnv:  nativeEnv(rc),
 				Store:    st,
 				Settings: normalizeQuarantineSettings(in.MinTitleCollisions, in.MaxDurationSec, in.MinTitleCollisionsUnscanned),
+				Lock:     groupLocker(st),
 			}
 			if env.Live {
 				if env.Writer, err = scoringWriterFor(quarantineChapterArtifactsKind, d, rc); err != nil {
@@ -519,7 +535,10 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 	// sign-off on that deviation is still pending (seams.d/F5-04.md).
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
 		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
-		ops.ResSplitBookCandidates)...)
+		ops.ResSplitBookCandidates)...).
+		// PerItem(books): each candidate holds its books and their version
+		// groups (groupLocker) for its whole merge.
+		PerItem(res(ops.ResBooks)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-merge")
@@ -535,12 +554,17 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 				return splitBookBulkMergeResult{}, errSplitBookNoItems
 			}
 			env := splitBookBulkMergeEnv{kindEnv: nativeEnv(rc), Items: params.Items}
+			reads, err := splitReadsFor(splitBookBulkMergeKind, d)
+			if err != nil {
+				return splitBookBulkMergeResult{}, err
+			}
 			if env.Live {
 				if env.Writer, err = splitWriterFor(splitBookBulkMergeKind, d, rc); err != nil {
 					return splitBookBulkMergeResult{}, err
 				}
-			} else if env.Reads, err = splitReadsFor(splitBookBulkMergeKind, d); err != nil {
-				return splitBookBulkMergeResult{}, err
+				env.Lock = groupLocker(reads)
+			} else {
+				env.Reads = reads
 			}
 			return splitBookBulkMergeCore(rc.Context(), env)
 		},

@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -420,6 +421,23 @@ type bookMergeWriter interface {
 type bookMergeEnv struct {
 	t7Env
 	Writer bookMergeWriter
+	// Lock holds every book the merge may write (the keep, the losers and
+	// their version groups) for the merge's whole read-modify-write: the
+	// native kind's lockBooksForMerge, which keeps its PerItem(books)
+	// promise. Nil in HEAD's shell, which has no run to lock in.
+	Lock mergeBookLocker
+}
+
+// mergeBookLocker holds the books one merge or combine may write and returns
+// their release (Server.lockBooksForMerge).
+type mergeBookLocker func(ctx context.Context, ids []string) (func(), error)
+
+// holdMergeBooks takes lock over ids, or does nothing when lock is nil.
+func holdMergeBooks(ctx context.Context, lock mergeBookLocker, ids []string) (func(), error) {
+	if lock == nil {
+		return func() {}, nil
+	}
+	return lock(ctx, ids)
 }
 
 // bookMergeCore is the body of dedup.book-merge, shared by HEAD's shell and the
@@ -446,7 +464,19 @@ func bookMergeCore(ctx context.Context, p dedup.BookMergeParams, env bookMergeEn
 	// which reassigns external IDs to the winner, enqueues ITL removals,
 	// and soft-deletes losers (recoverable) — one merge path shared with
 	// the UI/version-group merge.
-	mergeRes, skipped, err := env.Writer.MergeBooks(opID, p.KeepID, p.MergeIDs)
+	//
+	// The merge service re-reads every book under its own merge lock, so a
+	// book gone by then is a skipped loser (or a refusal), not a write to a
+	// missing row.
+	release, err := holdMergeBooks(ctx, env.Lock, append([]string{p.KeepID}, p.MergeIDs...))
+	var (
+		mergeRes *merge.Result
+		skipped  []SkippedMergeLoser
+	)
+	if err == nil {
+		mergeRes, skipped, err = env.Writer.MergeBooks(opID, p.KeepID, p.MergeIDs)
+		release()
+	}
 	if err != nil {
 		op.SetStatus("failed")
 		logger.ErrorCtx(ctx, "book merge failed", "err", err)
@@ -515,7 +545,10 @@ func bookMergeCore(ctx context.Context, p dedup.BookMergeParams, env bookMergeEn
 func (s *Server) bookMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookMergeOpID)
 	c := t7Common(s.bookMergeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings)
+	// PerItem(books): the merge writes its books only under Lock
+	// (lockBooksForMerge), which holds each one's core ref.
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
+		PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, BookMergeOpResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (BookMergeOpResult, error) {
@@ -530,7 +563,7 @@ func (s *Server) bookMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 			if err != nil {
 				return BookMergeOpResult{}, err
 			}
-			return bookMergeCore(rc.Context(), p, bookMergeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return bookMergeCore(rc.Context(), p, bookMergeEnv{t7Env: t7NativeEnv(rc), Writer: w, Lock: s.lockBooksForMerge})
 		},
 	})
 }
@@ -630,6 +663,9 @@ type bookCombineWriter interface {
 type bookCombineEnv struct {
 	t7Env
 	Writer bookCombineWriter
+	// Lock is bookMergeEnv.Lock for the combine: every book it may write,
+	// held for the whole combine. Nil in HEAD's shell.
+	Lock mergeBookLocker
 }
 
 // bookCombineCore is the body of dedup.book-combine, shared by HEAD's shell and
@@ -647,7 +683,13 @@ func bookCombineCore(ctx context.Context, p dedup.BookCombineParams, env bookCom
 	// ALL ids (the absorbed books plus the survivor) and the survivor id.
 	// OperationID: the combine's undo pointer is journaled under this
 	// op, so reverting the op undoes the combine.
-	res, err := env.Writer.CombineBooks(ctx, opID, append(append([]string{}, p.MergeIDs...), p.KeepID), p.KeepID, p.Override)
+	ids := append(append([]string{}, p.MergeIDs...), p.KeepID)
+	release, err := holdMergeBooks(ctx, env.Lock, ids)
+	var res *merge.CombineResult
+	if err == nil {
+		res, err = env.Writer.CombineBooks(ctx, opID, ids, p.KeepID, p.Override)
+		release()
+	}
 	if err != nil && merge.IsRetryLater(err) {
 		// Refused with no absorbed file moved, for a reason that passes by
 		// itself: the library index (the complete list of the rows holding
@@ -716,7 +758,10 @@ func bookCombineCore(ctx context.Context, p dedup.BookCombineParams, env bookCom
 func (s *Server) bookCombineNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookCombineOpID)
 	c := t7Common(s.bookCombineDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings)
+	// PerItem(books): the merge writes its books only under Lock
+	// (lockBooksForMerge), which holds each one's core ref.
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
+		PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, BookCombineOpResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (BookCombineOpResult, error) {
@@ -734,7 +779,7 @@ func (s *Server) bookCombineNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return BookCombineOpResult{}, err
 			}
-			return bookCombineCore(rc.Context(), p, bookCombineEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return bookCombineCore(rc.Context(), p, bookCombineEnv{t7Env: t7NativeEnv(rc), Writer: w, Lock: s.lockBooksForMerge})
 		},
 	})
 }
@@ -1437,7 +1482,11 @@ func seriesDedupCore(ctx context.Context, env seriesDedupEnv) (dedup.SeriesDedup
 func (s *Server) seriesDedupNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesDedupOpID)
 	c := t7Common(s.seriesDedupDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResSeries, ops.ResOperations)
+	// PerItem(books): an apply holds each book it repoints (booklock, through
+	// the locker on its ctx) from the re-read to the write and its ledger
+	// row (dedup.DedupSeries), so dispatch need not fence every book. The
+	// scan stand-down it also holds is unchanged.
+	c.Effects = t7Writes(ops.ResBooks, ops.ResSeries, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, dedup.SeriesDedupResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (dedup.SeriesDedupResult, error) {
@@ -1456,7 +1505,7 @@ func (s *Server) seriesDedupNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 				env.Writer = w
 				env.Scan = &t7ScanController{acquire: t7NativeStandDown(rc, deps.StandDownKey)}
 			}
-			return seriesDedupCore(rc.Context(), env)
+			return seriesDedupCore(dedup.WithBookLocker(rc.Context(), booklock.Hold), env)
 		},
 	})
 }

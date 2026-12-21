@@ -35,7 +35,7 @@ import (
 // Returns ctx.Err() when canceled so the page is not checkpointed; otherwise
 // nil — one unreadable book must not abort a whole-library pass.
 func (p *headPlugin) backfillBook(ctx context.Context, b database.Book, tally *backfillTally, fpSem chan struct{}, logger *slog.Logger) error {
-	return backfillBookVia(ctx, p.store, b, tally, fpSem, logger)
+	return backfillBookVia(ctx, nil, p.store, b, tally, fpSem, logger)
 }
 
 // backfillRunOptions builds the RunItems options for one page.

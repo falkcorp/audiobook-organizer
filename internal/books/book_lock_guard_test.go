@@ -29,30 +29,22 @@ const (
 	// reasonNotConverted: written before the rule, still to be converted
 	// (docs/agent-tasks/every-job-beside-scan/).
 	reasonNotConverted = "not yet converted to per-book locks"
+	// reasonWholeLibraryFingerprintWipe: acoustid.reset-all clears every
+	// file's fingerprint in one batched store pass
+	// (ClearAllAcoustIDFingerprints, which detects and leaves rows that kept
+	// changing) and drops the acoustid candidates; there is no per-book unit
+	// to hold. Its per-row fallback, for stores without the batch, does hold
+	// each row's book, but the batched pass writes every book unheld, so the
+	// kind cannot promise PerItem(books).
+	reasonWholeLibraryFingerprintWipe = "one batched whole-library fingerprint wipe; no per-book unit"
 )
 
 // kindWideBookWriters is every registered kind that writes books/books
 // kind-wide without PerItem(books), with why.
 var kindWideBookWriters = map[tasks.Kind]string{
-	"books.acoustid.backfill":                        reasonNotConverted,
-	"books.acoustid.fingerprint-duration-repair":     reasonNotConverted,
-	"books.acoustid.fingerprint-rescan":              reasonNotConverted,
-	"books.acoustid.lookup-online":                   reasonNotConverted,
-	"books.acoustid.lsh-backfill":                    reasonNotConverted,
-	"books.acoustid.reset-all":                       reasonNotConverted,
+	"books.acoustid.reset-all":                       reasonWholeLibraryFingerprintWipe,
 	"books.ai.author-merge-apply":                    reasonNotConverted,
 	"books.ai.author-scan-apply":                     reasonNotConverted,
-	"books.dedup.auto-resolve":                       reasonNotConverted,
-	"books.dedup.book-combine":                       reasonNotConverted,
-	"books.dedup.book-merge":                         reasonNotConverted,
-	"books.dedup.build-isbn-index":                   reasonNotConverted,
-	"books.dedup.check-book":                         reasonNotConverted,
-	"books.dedup.full-scan":                          reasonNotConverted,
-	"books.dedup.quarantine-chapter-artifacts":       reasonNotConverted,
-	"books.dedup.series-dedup":                       reasonNotConverted,
-	"books.dedup.split-book-bulk-merge":              reasonNotConverted,
-	"books.deluge.centralize":                        reasonNotConverted,
-	"books.deluge.link-backfill":                     reasonNotConverted,
 	"books.entities.author-merge":                    reasonNotConverted,
 	"books.entities.author-reclassify":               reasonNotConverted,
 	"books.entities.resolve-production-author":       reasonNotConverted,
