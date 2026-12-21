@@ -63,6 +63,9 @@ func splitWholeBookGroups(ctx context.Context, books []Book) []Book {
 
 // wholeBookParts returns the one-book-per-file split of b, or nil to keep b.
 func wholeBookParts(ctx context.Context, b *Book) []Book {
+	if b.timeRange {
+		return nil // stretches of one recording, however long each one is
+	}
 	var files []string
 	switch {
 	case len(b.SegmentFiles) > 1:

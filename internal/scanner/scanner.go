@@ -887,12 +887,18 @@ type Book struct {
 	fileMediaInfo *mediainfo.MediaInfo
 
 	// sharesDirectory marks a multi-file book that is one of SEVERAL books
-	// carved out of the same directory (the oversized-directory sub-grouping
-	// in groupFilesIntoBooks). Such a book keeps its FilePath on its first
+	// found in the same directory (markSharedDirectory, and the
+	// oversized-directory sub-grouping). Such a book keeps its FilePath on its first
 	// file instead of being normalized to the directory: normalizing would
 	// give every sub-group the same FilePath, and a directory path claimed by
 	// several books is one the organizer would move wholesale.
 	sharesDirectory bool
+
+	// timeRangeName is set on a book put together from a splitting tool's
+	// pieces (timeRangeBooks): the recording's name as the piece names give
+	// it. timeRange is set on every such book, named or not.
+	timeRange     bool
+	timeRangeName string
 
 	// directoryFiles is, for a directory-shaped book (FilePath is the folder,
 	// no SegmentFiles), the audio files of that folder this scan decided to
@@ -2062,12 +2068,27 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				firstFile = filePath
 			}
 			fileCount := countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
-			bm, bmErr := metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
+			var bm *metadata.AssembledMetadata
+			var bmErr error
+			if books[idx].sharesDirectory {
+				bm = sharedDirectoryMetadata(&books[idx])
+			} else {
+				bm, bmErr = metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
+			}
+			if bmErr == nil && books[idx].timeRange {
+				nameFromTimeRange(&books[idx], bm)
+			}
 			if bmErr != nil {
 				scanLog.Warn("AssembleBookMetadataWith failed for %s: %v", dirPath, bmErr)
 				fallbackUsed = true
 			} else {
 				books[idx].folderParse = folderParsedFrom(bm)
+				if books[idx].timeRange && bm.TitleSource == metadata.TitleSourceFilename {
+					// Read off a file name: as weak as the folder's, so an
+					// existing row keeps its own in the same way.
+					books[idx].folderParse.Title = bm.Title
+					books[idx].folderParse.Author = bm.PrimaryAuthor()
+				}
 				if bm.Title != "" {
 					books[idx].Title = bm.Title
 				}
@@ -2225,7 +2246,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Fallback to filepath extraction if title/author still unknown
 		if books[idx].Title == "" || books[idx].Author == "" {
-			extractInfoFromPath(&books[idx])
+			fillInfoFromPath(&books[idx])
 		}
 
 		// Identify series and position based on title and filepath
@@ -3560,7 +3581,24 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	if ctx.Err() != nil {
 		return nil
 	}
+	markSharedDirectory(books)
 	return deferGroupsToOwnership(ctx, books)
+}
+
+// markSharedDirectory marks every multi-file book of a folder that holds other
+// books too, so its row keeps its first file as its path (see
+// Book.sharesDirectory). Two copies of Bastion loose in the import folder
+// were otherwise filed at the import folder itself: a book whose path is every
+// other book's folder, titled after whichever file there sorts first.
+func markSharedDirectory(books []Book) {
+	if len(books) < 2 {
+		return
+	}
+	for i := range books {
+		if len(books[i].SegmentFiles) > 1 {
+			books[i].sharesDirectory = true
+		}
+	}
 }
 
 // groupFilesByRules is groupFilesIntoBooks' grouping by the files alone:
@@ -3582,6 +3620,16 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 			})
 		}
 		return books
+	}
+
+	// Pieces a splitting tool cut out of one recording say so in their names
+	// ("Outbound Flight_063m_07s_64h__126m_15s_28h"), which is stronger
+	// evidence than any tag, so they are taken out first. The rest of the
+	// folder goes through the rules below as if they were not there.
+	if groupingRuleOn(ruleTimeRanges) {
+		if books, rest := timeRangeBooks(ctx, files); len(books) > 0 {
+			return append(books, groupFilesByRules(ctx, rest, onFileScanned...)...)
+		}
 	}
 
 	// MAYDEPLOY-G1: multi-file audiobook detection — if the folder contains

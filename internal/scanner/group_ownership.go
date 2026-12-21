@@ -423,6 +423,8 @@ func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsI
 			SegmentFiles:    segs,
 			sharesDirectory: group.sharesDirectory,
 			chapterSequence: group.chapterSequence,
+			timeRange:       group.timeRange,
+			timeRangeName:   group.timeRangeName,
 			handBack:        handBackTarget{bookID: key},
 		})
 	}

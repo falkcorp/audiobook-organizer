@@ -4,6 +4,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,8 +15,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/gin-gonic/gin"
@@ -1047,7 +1050,7 @@ func (h *VersionsHandler) setPathFromFiles(bookID, label string, warn func(strin
 	}
 	path := files[0].FilePath
 	if len(files) > 1 {
-		path = filesCommonDir(files)
+		path = bookPathForFiles(files)
 	}
 	if _, err := h.modifyBook(bookID, func(cur *database.Book) error {
 		if cur.FilePath == path {
@@ -1402,7 +1405,7 @@ func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, crea
 	}
 	target := filepath.Dir(remaining[0].FilePath)
 	if len(remaining) > 1 {
-		target = filesCommonDir(remaining)
+		target = bookPathForFiles(remaining)
 	}
 	occupants, err := h.store.LiveBookIDsAtPath(target)
 	if err != nil {
@@ -1690,6 +1693,49 @@ func (h *VersionsHandler) reassignExternalIDsForFiles(sourceBookID, targetBookID
 	versionsLog.Info("reassigned external ID mappings from book %s to %s: %d matched, %d skipped as another book's, %d failed",
 		logger.SanitizeLogValue(sourceBookID), logger.SanitizeLogValue(targetBookID), len(toMove), skipped, len(errs))
 	return errors.Join(errs...)
+}
+
+// bookPathForFiles is the FilePath of a book holding several files: their
+// common folder, unless that folder is the library root, an import root or a
+// folder above one. Every book lives in there, so it is no one book's path;
+// the first file's folder stands in, or the first file when it lies loose in
+// the root. Two files left on "A Perfect Match" by a split, under two authors,
+// had the whole library for a path (2026-12-20).
+func bookPathForFiles(files []database.BookFile) string {
+	first := files[0].FilePath
+	for _, dir := range []string{filesCommonDir(files), filepath.Dir(first)} {
+		if !holdsARoot(dir) {
+			return dir
+		}
+	}
+	return first
+}
+
+// holdsARoot reports whether dir is, or contains, the library root or an
+// import root. Import roots that cannot be read are logged and only the
+// library root is checked.
+func holdsARoot(dir string) bool {
+	all := []string{libroot.Dir()}
+	if svc := roots.Installed(); svc != nil {
+		imports, err := svc.List(context.Background())
+		if err != nil {
+			versionsLog.Warn("import roots unreadable while choosing a book's path: %v", err)
+		}
+		for _, r := range imports {
+			all = append(all, r.Path)
+		}
+	}
+	dir = filepath.Clean(dir)
+	for _, root := range all {
+		if root == "" {
+			continue
+		}
+		rel, err := filepath.Rel(dir, filepath.Clean(root))
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			return true
+		}
+	}
+	return false
 }
 
 // filesCommonDir returns the common parent directory of the given files.

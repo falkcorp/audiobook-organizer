@@ -114,7 +114,11 @@ const agreedTagTitleSample = 5
 // frequently equals the *series* name (see resolveSeries below), so preferring
 // it would replace correct titles with series names.
 func agreedChapterTitle(dirPath string, supportedExts []string) (agreed string, multi bool) {
-	files := listAudioFiles(dirPath, supportedExts)
+	return agreedFilesTitle(listAudioFiles(dirPath, supportedExts))
+}
+
+// agreedFilesTitle is agreedChapterTitle over the files given.
+func agreedFilesTitle(files []string) (agreed string, multi bool) {
 	if len(files) < 2 {
 		return "", false
 	}
@@ -145,6 +149,33 @@ func agreedChapterTitle(dirPath string, supportedExts []string) (agreed string, 
 // the unexported agreedChapterTitle — the logic stays in one place.
 func AgreedChapterTitle(dirPath string, supportedExts []string) (agreed string, multi bool) {
 	return agreedChapterTitle(dirPath, supportedExts)
+}
+
+// AgreedFileTags reads the tags of one book's files, for a book whose folder
+// holds other books too and so says nothing about it. first is the first
+// file's tags (nil when they cannot be read). title is the chapter-stripped
+// title the sampled files share (agreedChapterTitle's rule) and album the album
+// tag they share; each is "" when they do not agree.
+func AgreedFileTags(files []string) (first *Metadata, title, album string) {
+	if len(files) == 0 {
+		return nil, "", ""
+	}
+	if len(files) > agreedTagTitleSample {
+		files = files[:agreedTagTitleSample]
+	}
+	for i, fp := range files {
+		m, err := ExtractMetadata(fp, nil)
+		if err != nil {
+			return first, "", ""
+		}
+		if i == 0 {
+			first, album = &m, strings.TrimSpace(m.Album)
+		} else if !strings.EqualFold(album, strings.TrimSpace(m.Album)) {
+			album = ""
+		}
+	}
+	title, _ = agreedFilesTitle(files)
+	return first, title, album
 }
 
 // The values AssembledMetadata.TitleSource takes. Callers that decide how far to
