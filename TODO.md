@@ -12,6 +12,24 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **SIDE-RECORDS-STORE-METHODS** After iTunes removal (HANDOFF row 19a), delete the five legacy store methods `CreateOperationResult`, `GetOperationResults`, `SaveOperationState`, `GetOperationState`, `DeleteOperationState` (Store interface, mocks, wrappers, `taskResultPrefix`/`taskStatePrefix`) and the unused `store` parameters in `internal/operations/state.go`. Level 5 (18i) retired the families, so on a level-5 store every Set is refused.
+- [ ] **SUBJIX-FRESH-INSTALL** A fresh install records `books.side-records-cutover` done without running its Finish, so it never writes the rows-by-subject `subjix` mark and readers fall back to the scan. Have core's fresh install write the mark (the index is empty and complete there).
+- [ ] **SIDE-RECORDS-CORPUS-CASE** Add an r2corpus case (write_r0_corpus.py) with `taskresult:`/`taskstate:`/`tasksummary:` rows and `head-v1-result:` checkpoints, with answers for level 5. 18i covers it with the in-package corpus in `internal/books/sidecutover/step_test.go`; 18j's prod-copy rehearsal covers real data.
+
+- [ ] **UI-RIGHTCLICK** Right-click menus across the app (owner ask 2026-12-21). Design,
+      holes and inventory: `docs/plans/2026-12-21-right-click-menus.md`.
+  - [x] PR 1: shared `useContextMenu` hook (Shift+right-click, text fields, links and
+        selected text keep the browser menu; keyboard menu key anchors to the row) and
+        every book row with a ⋮ menu: Library table + grid, Metadata, Dupes, Regroup.
+  - [x] PR 2: book lists outside Library (Author detail, Series books, Collection and
+        Playlist detail) get ⋮ and right-click. Works rows are works, not books: none.
+  - [x] PR 3: Activity job rows, Authors and Series list rows (generic `ContextMenu`).
+  - [x] PR 4: Users/invites, Collections, Playlists, Book detail file rows, Trashed
+        versions.
+  - [ ] Move `useContextMenu`/`ContextMenu` into `@mediacore/ui-kit`, then give the
+        ui-kit File browser rows a right-click menu (include/exclude/copy path). The
+        browser lives in ui-kit, which can't import from web/.
+
 - [ ] **STALE-BOOK-FILE-PATHS** Compare missing metadata paths against book file rows and mount availability on a library copy. Report stale references separately from offline roots before proposing repairs.
 
 - [ ] **SDK-RETIREMENT** owner: approve plan [Retiring the books plugin SDK](docs/plans/2026-12-plugin-sdk-retirement.md).
