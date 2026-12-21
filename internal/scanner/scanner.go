@@ -1105,6 +1105,17 @@ func writeBackScanCacheForRun(filePath string, fi os.FileInfo, scanLog logger.Lo
 	// covers both halves -- the row just created for a fresh file, and a
 	// re-read of a file that is STILL moving -- because every processed file
 	// reaches this same write-back.
+	//
+	// A multi-file book's path is its DIRECTORY, and a directory's mtime moves
+	// whenever anything in it is created or renamed (a cover written, a tag
+	// write-back's temp-file rename, organize), not when the audio is still
+	// being written. Re-arming on it kept books flagged for days after our own
+	// writes and pulled their folders back into every scan (prod 2026-12-20:
+	// ~40.6k flagged books). Such a book is re-armed from its segments' own
+	// mtimes instead (writeBackSegmentScanCache).
+	if fi.IsDir() {
+		return
+	}
 	if cutoff, _ := rescanGateNow(time.Now()); fi.ModTime().Unix() > cutoff {
 		if merr := store.MarkNeedsRescan(dbBook.ID); merr != nil {
 			// Not silent: losing this leaves a still-changing file gated for a
@@ -1115,6 +1126,78 @@ func writeBackScanCacheForRun(filePath string, fi os.FileInfo, scanLog logger.Lo
 			return
 		}
 		scanCacheRearmCount.Add(1)
+	}
+}
+
+// fileScanCacheStamper is the per-file scan-cache writer (the store's
+// UpdateBookFileScanCache). It is asserted, not part of scannerStore, so the
+// many scanner test fakes need not grow a method they never exercise.
+type fileScanCacheStamper interface {
+	UpdateBookFileScanCache(filePath string, mtime, size int64) (bool, error)
+}
+
+var (
+	segmentStampCount     atomic.Int64 // multi-file segments stamped after processing
+	segmentStampFreshSkip atomic.Int64 // left unstamped: still inside the rescan-age window
+	segmentStampErrCount  atomic.Int64 // stat or store failure stamping a segment
+)
+
+// writeBackSegmentScanCache stamps the scan cache of every segment file of a
+// multi-file book the scan just processed.
+//
+// writeBackScanCache stamps only the book row's path, which for a multi-file
+// book is its DIRECTORY, and mirrors that stamp onto a file row only for a
+// single-file book. The cache the walk reads is per FILE (GetScanCacheMap is
+// built from book_file rows), so no segment of a multi-file book ever got a
+// stamp: every discovery pass saw all of them as "new" and queued the whole
+// folder again. On prod 2026-12-20 one incremental scan re-queued ~298k files,
+// ~230k of them under the library folder, none of which had changed.
+//
+// A segment still inside the rescan-age window is left unstamped, and the
+// book (at bookPath) is re-armed with MarkNeedsRescan, so the next scan walks
+// its folder and reads it again: the same "it may still be being written"
+// handling the single-file write-back gives a fresh file. Whether a book is
+// re-armed is decided by its segments' mtimes, never its directory's.
+func writeBackSegmentScanCache(bookPath string, paths []string, scanLog logger.Logger) {
+	store := getStore()
+	st, ok := store.(fileScanCacheStamper)
+	if !ok {
+		return
+	}
+	cutoff, _ := rescanGateNow(time.Now())
+	fresh := false
+	defer func() {
+		if !fresh {
+			return
+		}
+		b, err := store.GetBookByFilePath(bookPath)
+		if err != nil || b == nil {
+			return
+		}
+		if err := store.MarkNeedsRescan(b.ID); err != nil {
+			warnSampled(&scanCacheRearmErrCount, scanLog,
+				"MarkNeedsRescan failed for %s: %v (a still-changing segment may be deferred by the rescan-age gate)", bookPath, err)
+			return
+		}
+		scanCacheRearmCount.Add(1)
+	}()
+	for _, path := range paths {
+		fi, err := os.Stat(path)
+		if err != nil {
+			segmentStampErrCount.Add(1)
+			continue
+		}
+		if fi.ModTime().Unix() > cutoff {
+			segmentStampFreshSkip.Add(1)
+			fresh = true
+			continue
+		}
+		if _, err := st.UpdateBookFileScanCache(path, fi.ModTime().Unix(), fi.Size()); err != nil {
+			warnSampled(&segmentStampErrCount, scanLog,
+				"scan cache: could not stamp segment %s: %v (it will be queued again next scan)", path, err)
+			continue
+		}
+		segmentStampCount.Add(1)
 	}
 }
 
@@ -1591,6 +1674,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 	scanCachePanicStart := scanCachePanicCount.Load()
 	scanCacheRearmStart := scanCacheRearmCount.Load()
+	segStampStart, segFreshStart, segErrStart := segmentStampCount.Load(), segmentStampFreshSkip.Load(), segmentStampErrCount.Load()
 	scanCacheRearmErrStart := scanCacheRearmErrCount.Load()
 	skipUnchangedStart := skipUnchangedCount.Load()
 	skipTooFreshStart := skipTooFreshCount.Load()
@@ -2202,6 +2286,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// -- decides whether to queue it again.
 			if !nominatedForAI {
 				writeBackScanCacheForRun(books[idx].FilePath, nil, scanLog, failures)
+				if len(books[idx].SegmentFiles) > 1 {
+					writeBackSegmentScanCache(books[idx].FilePath, books[idx].SegmentFiles, scanLog)
+				}
 			}
 		}
 	}
@@ -2347,6 +2434,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	}
 	if d := scanCacheRearmCount.Load() - scanCacheRearmStart; d > 0 {
 		scanLog.Info("scan summary: %d files re-armed for rescan because they are still inside the rescan-age window", d)
+	}
+	if d, f, e := segmentStampCount.Load()-segStampStart, segmentStampFreshSkip.Load()-segFreshStart, segmentStampErrCount.Load()-segErrStart; d+f+e > 0 {
+		scanLog.Info("scan summary: multi-file segments stamped in the scan cache: %d (left unstamped: %d still inside the rescan-age window, %d failed)", d, f, e)
 	}
 	if d := replacedProbeNoAudioCount.Load() - replacedProbeNoAudioStart; d > 0 {
 		scanLog.Warn("scan summary: %d replaced files gave no real duration when probed (is ffprobe installed?); "+
