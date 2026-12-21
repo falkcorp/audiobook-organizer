@@ -4,6 +4,7 @@
 package scanner
 
 import (
+	"context"
 	"os"
 	"sync"
 )
@@ -20,12 +21,10 @@ var scanDigests struct {
 	entries map[string]digestEntry
 }
 
-func incrementalDigest(f *os.File, info os.FileInfo, compute func(*os.File, int64) (string, error)) (string, error) {
-	globalScanCacheMu.RLock()
-	incremental := globalScanCache != nil
-	_, known := globalScanCache[f.Name()]
-	globalScanCacheMu.RUnlock()
-	if !incremental || known {
+func incrementalDigest(ctx context.Context, f *os.File, info os.FileInfo, compute func(*os.File, int64) (string, error)) (string, error) {
+	cache := scanCacheFor(ctx)
+	_, known := cache[f.Name()]
+	if cache == nil || known {
 		// A forced read must invalidate the previous digest even if an editor
 		// preserved the file size and modification time.
 		scanDigests.Lock()

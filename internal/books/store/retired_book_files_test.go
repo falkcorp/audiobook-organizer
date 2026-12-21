@@ -744,6 +744,9 @@ func TestRetiredRowsAreInvisibleToDefaultReads(t *testing.T) {
 				"the live row's stamp decides the scanner's skip, whichever row sorts first")
 			require.Equal(t, ownStamp, cache["/lib/ret/par/own.mp3"].Mtime,
 				"a retired-only path keeps its own stamp so an unchanged retired file is skipped")
+			subset, err := withFx.ps.GetScanCacheEntries(t.Context(), []string{"/lib/ret/par/shared.mp3", "/lib/ret/par/own.mp3", "/missing"})
+			require.NoError(t, err)
+			require.Equal(t, cache, subset)
 		})
 	}
 }

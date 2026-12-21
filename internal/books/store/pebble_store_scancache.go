@@ -86,14 +86,38 @@ func (p *PebbleStore) GetScanCacheMapContext(ctx context.Context) (map[string]Sc
 		if _, taken := result[bf.FilePath]; bf.Retired && taken {
 			return nil
 		}
-		result[bf.FilePath] = ScanCacheEntry{
-			Mtime:       derefInt64(bf.LastScanMtime),
-			Size:        derefInt64(bf.LastScanSize),
-			NeedsRescan: derefBool(bf.NeedsRescan),
-		}
+		result[bf.FilePath] = scanStamp(&bf)
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	return result, nil
+}
+
+func scanStamp(bf *BookFile) ScanCacheEntry {
+	return ScanCacheEntry{
+		Mtime:       derefInt64(bf.LastScanMtime),
+		Size:        derefInt64(bf.LastScanSize),
+		NeedsRescan: derefBool(bf.NeedsRescan),
+	}
+}
+
+// GetScanCacheEntries reads only the requested path keys. Retirement hands
+// the key to a live owner when one exists, leaving retired-only paths indexed
+// so their unchanged files can still be skipped.
+func (p *PebbleStore) GetScanCacheEntries(ctx context.Context, paths []string) (map[string]ScanCacheEntry, error) {
+	result := make(map[string]ScanCacheEntry, len(paths))
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		bf, err := p.getBookFileByPathAny(path)
+		if err != nil {
+			return nil, err
+		}
+		if bf != nil && bf.FilePath == path && bf.LastScanMtime != nil {
+			result[path] = scanStamp(bf)
+		}
 	}
 	return result, nil
 }

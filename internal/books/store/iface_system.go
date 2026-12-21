@@ -59,6 +59,7 @@ type MaintenanceStore interface {
 	// once ctx is done. The scan's startup uses it so a stand-down cancel is
 	// seen mid-load instead of after it.
 	GetScanCacheMapContext(ctx context.Context) (map[string]ScanCacheEntry, error)
+	GetScanCacheEntries(ctx context.Context, paths []string) (map[string]ScanCacheEntry, error)
 	UpdateScanCache(bookID string, mtime int64, size int64) error
 	MarkNeedsRescan(bookID string) error
 	GetDirtyBookFolders() ([]string, error)

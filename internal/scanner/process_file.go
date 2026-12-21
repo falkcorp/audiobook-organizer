@@ -83,7 +83,7 @@ var chapterStoreAssertErrCount atomic.Int64
 var processFileTimeout = 120 * time.Second
 
 // processFileWork is the read ProcessFileWithTimeout bounds.
-var processFileWork = ProcessFile
+var processFileWork = processFileContext
 
 // ProcessFileWithTimeout runs ProcessFile under processFileTimeout and honours
 // ctx, so a scan can be cancelled between files and cannot be stalled forever by
@@ -94,7 +94,10 @@ var processFileWork = ProcessFile
 // it falls back to filename-derived metadata and increments the per-file scan
 // fail counter that feeds auto-quarantine.
 func ProcessFileWithTimeout(ctx context.Context, filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
-	return processFileBounded(ctx, filePath, processFileTimeout, processFileWork)
+	work := processFileWork
+	return processFileBounded(ctx, filePath, processFileTimeout, func(path string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		return work(ctx, path)
+	})
 }
 
 // errProcessFileTimeout is wrapped by the error processFileBounded returns when
@@ -154,6 +157,10 @@ func processFileBounded(
 }
 
 func ProcessFile(filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	return processFileContext(context.Background(), filePath)
+}
+
+func processFileContext(ctx context.Context, filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 	if filePath == "" {
 		return nil, nil, "", fmt.Errorf("ProcessFile: empty file path")
 	}
@@ -215,7 +222,7 @@ func ProcessFile(filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, str
 	// No seek needed: BookFileHashFromFile positions the handle itself. Kept as
 	// a comment rather than a call because an explicit Seek here would read as
 	// the thing that makes the hash correct, and it is not.
-	hash, err := incrementalDigest(f, dfi, computeHashFromReader)
+	hash, err := incrementalDigest(ctx, f, dfi, computeHashFromReader)
 	if err != nil {
 		return &meta, mi, "", fmt.Errorf("ProcessFile: hash %q: %w", filePath, err)
 	}

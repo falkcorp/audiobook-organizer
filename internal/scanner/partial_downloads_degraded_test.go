@@ -181,7 +181,7 @@ func TestProcessBooksParallel_StalledReadOfANewFileIsDeferredWithoutASecondProbe
 
 	prevWork, prevTimeout := processFileWork, processFileTimeout
 	t.Cleanup(func() { processFileWork, processFileTimeout = prevWork, prevTimeout })
-	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	processFileWork = func(context.Context, string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 		return nil, nil, "", errors.New("tag: cannot read")
 	}
 	ctx, deferrals, _ := withScanDeferrals(context.Background())
@@ -193,7 +193,7 @@ func TestProcessBooksParallel_StalledReadOfANewFileIsDeferredWithoutASecondProbe
 	// The read stalls past its bound.
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	processFileWork = func(context.Context, string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 		<-release
 		return nil, nil, "", nil
 	}
@@ -223,7 +223,7 @@ func TestProcessBooksParallel_StalledReadOfAKnownFileIsStillProcessed(t *testing
 	t.Cleanup(func() { processFileWork, processFileTimeout = prevWork, prevTimeout })
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	processFileWork = func(context.Context, string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 		<-release
 		return nil, nil, "", nil
 	}
@@ -245,7 +245,7 @@ func TestProcessBooksParallel_CancelledScanSavesAndProbesNothing(t *testing.T) {
 	t.Cleanup(func() { processFileWork = prevWork })
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	processFileWork = func(context.Context, string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 		<-release
 		return nil, nil, "", nil
 	}

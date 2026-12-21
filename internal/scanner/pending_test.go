@@ -6,12 +6,18 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/stretchr/testify/require"
 )
 
@@ -241,4 +247,73 @@ func TestPendingDeferralParksFolder(t *testing.T) {
 	next, err = PendingIDs(ctx, db, 10, nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{ids[0]}, next)
+}
+
+func TestPendingScanCacheDirectPaths(t *testing.T) {
+	root := t.TempDir()
+	var folders, want, got []string
+	for i := range 200 {
+		folder := filepath.Join(root, fmt.Sprint(i))
+		folders = append(folders, folder)
+		want = append(want, writeFolder(t, folder, "new.mp3", "known.mp3")...)
+	}
+	writeFolder(t, filepath.Join(folders[0], "nested"), "other.mp3")
+	writeFolder(t, root, "outside.mp3")
+	require.NoError(t, os.Symlink(want[0], filepath.Join(folders[0], "link.mp3")))
+	var mu sync.Mutex
+	db := &database.MockStore{GetScanCacheEntriesFunc: func(_ context.Context, paths []string) (map[string]database.ScanCacheEntry, error) {
+		mu.Lock()
+		got = append(got, paths...)
+		mu.Unlock()
+		return nil, nil
+	}}
+	_, err := NewScanService(db).pendingScanCache(t.Context(), folders, logger.New("test"))
+	require.NoError(t, err)
+	require.ElementsMatch(t, want, got)
+}
+
+func TestPendingSkipsSiblingDuringLibraryScan(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	now := time.Now().Add(-time.Hour)
+	known := f.write(t, "First.mp3", "First", "Press", now)
+	added := f.write(t, "Second.mp3", "Second", "Other", now)
+	f.book(t, "First", known, known)
+	f.book(t, "Second", added, added)
+	info, err := os.Stat(known)
+	require.NoError(t, err)
+	ok, err := f.store.UpdateBookFileScanCache(known, info.ModTime().Unix(), info.Size())
+	require.NoError(t, err)
+	require.True(t, ok)
+	info, err = os.Stat(added)
+	require.NoError(t, err)
+	row := database.ScanPending{Folder: f.dir, Root: f.dir, Files: []database.ScanPendingFile{{Path: added, Size: info.Size(), Mtime: info.ModTime().Unix()}}}
+	library := map[string]database.ScanCacheEntry{"/other.mp3": {Mtime: 1}}
+	release := AcquireScanCache(library)
+	defer release()
+	prev := processFileWork
+	t.Cleanup(func() { processFileWork = prev })
+	var knownReads, addedReads atomic.Int32
+	processFileWork = func(ctx context.Context, path string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		if path == known {
+			knownReads.Add(1)
+		}
+		if path == added {
+			addedReads.Add(1)
+		}
+		return prev(ctx, path)
+	}
+	var during map[string]database.ScanCacheEntry
+	var refs int
+	err = NewScanService(f.store).ProcessPending(t.Context(), &ScanRequest{}, nil, PendingBatch{Rows: []database.ScanPending{row}, Finish: func(_ database.ScanPending, done bool, err error) error {
+		globalScanCacheMu.RLock()
+		during, refs = globalScanCache, scanCacheRefs
+		globalScanCacheMu.RUnlock()
+		return err
+	}})
+	require.NoError(t, err)
+	require.Equal(t, 1, refs)
+	require.Equal(t, library, during)
+	require.Equal(t, library, peekGlobalScanCache())
+	require.Zero(t, knownReads.Load())
+	require.Positive(t, addedReads.Load())
 }
