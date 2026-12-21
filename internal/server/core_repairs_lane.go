@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // coreRepairsLane is repairshandler.CoreLane over the books module's task
@@ -134,6 +135,11 @@ func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, str
 		return nil, "", err
 	}
 	if res, ok := repairshandler.CoreApplyResult(ctx, r.lane, r.settings, v); ok {
+		if records, ok := r.lane.client().(tasks.RunRecords); ok {
+			if data, found, e := records.Checkpoint(ctx, v.ID, taskkit.PointCheckpoint); e == nil && found {
+				_ = json.Unmarshal(data, &res.RestorePoint)
+			}
+		}
 		raw, err := json.Marshal(res)
 		return raw, repairs.ApplyOpID, err
 	}

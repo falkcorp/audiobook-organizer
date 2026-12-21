@@ -42,11 +42,12 @@ func (e *executor) planRows(ctx context.Context, id tasks.RunID) (map[string]tas
 
 // fixerResult is a Fixer run's stored result.
 type fixerResult struct {
-	Rows    int `json:"rows,omitempty"`
-	Applied int `json:"applied,omitempty"`
-	Skipped int `json:"skipped,omitempty"`
-	Failed  int `json:"failed,omitempty"`
-	plan    bool
+	RestorePoint string `json:"restore_point,omitempty"`
+	Rows         int    `json:"rows,omitempty"`
+	Applied      int    `json:"applied,omitempty"`
+	Skipped      int    `json:"skipped,omitempty"`
+	Failed       int    `json:"failed,omitempty"`
+	plan         bool
 }
 
 // RunSummary says what the plan found or the apply did.
@@ -196,7 +197,7 @@ func (a *attempt) fixerPlan(rc *tasks.RC, p any) (json.RawMessage, error) {
 	return json.Marshal(out)
 }
 
-func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
+func (a *attempt) fixerApply(rc *tasks.RC, p any) (result json.RawMessage, runErr error) {
 	fs := a.d.fixer
 	ctx := rc.Context()
 	// Every apply run applies an approved plan: registration refuses a
@@ -251,6 +252,19 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
 	prior, undone, err := a.standing(ctx, prior)
 	if err != nil {
 		return nil, err
+	}
+	var point string
+	if fs.BeginApply != nil {
+		var end func(bool)
+		point, end = fs.BeginApply(rc)
+		defer func() {
+			if end != nil {
+				end(runErr != nil || result == nil)
+			}
+			if runErr != nil && point != "" {
+				result, _ = json.Marshal(fixerResult{RestorePoint: point})
+			}
+		}()
 	}
 	// Row.Subjects always act as ExclusiveRefs at apply; PartitionBy, when
 	// set, also runs the rows of one key in order on one worker (5T.3.1).
@@ -308,7 +322,7 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (json.RawMessage, error) {
 			return nil, err
 		}
 	}
-	out := fixerResult{Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)}
+	out := fixerResult{RestorePoint: point, Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)}
 	rc.Progress().Summary(out.RunSummary())
 	return json.Marshal(out)
 }

@@ -305,7 +305,7 @@ const libraryScanYields = true
 // checkpoint into the params as HEAD's registry merged it, then run the shared
 // core. A scan has no preview (HEAD's def has none and writes), so Preview is
 // refused.
-func libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p scanner.LibraryScanParams) (map[string]any, error) {
+func (s *Server) libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p scanner.LibraryScanParams) (map[string]any, error) {
 	if err := t7LiveOnly(rc, kind); err != nil {
 		return nil, err
 	}
@@ -322,7 +322,15 @@ func libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p scanner.Librar
 	if err != nil {
 		return nil, err
 	}
-	return libraryScanCore(rc.Context(), p, libraryScanEnv{t7Env: t7NativeEnv(rc), Writer: w})
+	point := s.scanPoint(rc)
+	out, err := libraryScanCore(rc.Context(), p, libraryScanEnv{t7Env: t7NativeEnv(rc), Writer: w})
+	point.Record(out)
+	// Discovery enqueues separate runs. The last deep batch releases the
+	// point, unless there was no work to hand off.
+	if out["pending_folders"] == 0 {
+		point.End(err != nil)
+	}
+	return out, err
 }
 
 // libraryScanNative is the native books.library.scan kind. It continues from the
@@ -343,7 +351,7 @@ func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			if err != nil {
 				return nil, err
 			}
-			return libraryScanRun(rc, kind, deps, scanner.LibraryScanParams{
+			return s.libraryScanRun(rc, kind, deps, scanner.LibraryScanParams{
 				FolderPath:     np.FolderPath,
 				ForceUpdate:    np.ForceUpdate,
 				IncludeRootDir: np.IncludeRootDir,
@@ -374,7 +382,7 @@ func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *task
 				return nil, err
 			}
 			force, root := true, true
-			return libraryScanRun(rc, libraryScanFullKind, deps, scanner.LibraryScanParams{ForceUpdate: &force, IncludeRootDir: &root})
+			return s.libraryScanRun(rc, libraryScanFullKind, deps, scanner.LibraryScanParams{ForceUpdate: &force, IncludeRootDir: &root})
 		},
 	})
 }
@@ -501,24 +509,29 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 	kind := t7KindFor(libraryImportOpID)
 	c := t7Common(s.libraryImportDef(), sched)
 	c.Effects = libraryScanEffects()
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
 			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			p, err := t7DecodeNative[libraryImportParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
-			return struct{}{}, libraryImportCore(rc.Context(), p, libraryImportEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			point := s.scanPoint(rc)
+			err = libraryImportCore(rc.Context(), p, libraryImportEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			out := map[string]any{}
+			point.Record(out)
+			point.End(err != nil)
+			return out, err
 		},
 	})
 }
@@ -740,7 +753,17 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err != nil {
 				return nil, err
 			}
-			return libraryOrganizeCore(t7NativeStateContext(rc), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			var point taskkit.PointHandle
+			if rc.Actor().UserID != "" {
+				point = taskkit.RunPoint(rc, s.restorePoints, nil)
+			}
+			out, err := libraryOrganizeCore(t7NativeStateContext(rc), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			if point.Name != "" && out == nil {
+				out = map[string]any{}
+			}
+			point.Record(out)
+			point.End(err != nil)
+			return out, err
 		},
 	})
 }

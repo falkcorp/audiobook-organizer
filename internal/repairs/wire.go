@@ -118,6 +118,7 @@ type RowResult struct {
 
 // ApplyResult is the stored result of repairs.apply.
 type ApplyResult struct {
+	RestorePoint     string         `json:"restore_point,omitempty"`
 	FixerID          string         `json:"fixer_id"`
 	PlanOpID         string         `json:"plan_op_id"`
 	DryRun           bool           `json:"dry_run"`

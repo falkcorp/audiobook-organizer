@@ -39,6 +39,8 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	if err != nil {
 		return taskListInputs{}, fmt.Errorf("books: %w", err)
 	}
+	srv.SetRestorePoints(deps.RestorePoints)
+	si.Repairs.RestorePoints = deps.RestorePoints
 	srv.SetPendingBatchSize((ScheduleDeps{Config: deps.Config}).intAt("modules.books.scan.pending_batch_size"))
 	hooks := srv.ScheduleHooks()
 	in := taskListInputs{

@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
@@ -159,6 +160,29 @@ func (r scanProcessResult) RunSummary() string {
 	return strings.Join(parts, ", ")
 }
 
+// scanPoint follows the executor-stamped parent, never a point name
+// supplied in start parameters. Each child persists the decision for its
+// own restart and for the next low-priority batch.
+func (s *Server) scanPoint(rc *tasks.RC) taskkit.PointHandle {
+	if rc.Kind() == scanProcessKind && s.taskClient != nil {
+		client := s.taskClient()
+		if records, ok := client.(tasks.RunRecords); ok {
+			view, err := client.Get(rc.Context(), rc.RunID())
+			if err == nil && view.Parent != "" {
+				raw, found, e := records.Checkpoint(rc.Context(), view.Parent, taskkit.PointCheckpoint)
+				var name string
+				if e == nil && found && json.Unmarshal(raw, &name) == nil {
+					return taskkit.RunPoint(rc, s.restorePoints, &name)
+				}
+			}
+		}
+	}
+	if !scanAutoOrganizeEnabled() {
+		return taskkit.PointHandle{}
+	}
+	return taskkit.RunPoint(rc, s.restorePoints, nil)
+}
+
 func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) error {
 	db, ok := s.storeForWiring().(database.ScanPendingStore)
 	if !ok || s.scanService == nil {
@@ -178,6 +202,13 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 			out["skipped"] = "another batch is already processing the scan queue"
 			return nil
 		}
+	}
+	// Empty coordinators only enqueue work. The first concrete batch
+	// owns a point if discovery did not already checkpoint one.
+	var point taskkit.PointHandle
+	if len(p.IDs) > 0 {
+		point = s.scanPoint(rc)
+		point.Record(out)
 	}
 	// This kind owns every claim and has a single exclusive concurrency key.
 	// Reclaim our own interrupted attempt. Preserve unknown or live owners.
@@ -244,6 +275,11 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	// Avoid immediately retrying a still-changing folder in a tight loop.
 	if len(p.IDs) > 0 && state.Done == 0 {
+		// A redundant queued batch can find all its folders already drained.
+		// Only a batch that processed folders ends the shared point.
+		if state.Released+state.Failed > 0 && out["files_left_after"] == 0 {
+			point.End(false)
+		}
 		return nil
 	}
 	skip := map[string]bool{}
@@ -256,6 +292,7 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) e
 	}
 	ids, err := scanner.PendingIDs(ctx, db, limit, skip)
 	if err != nil || len(ids) == 0 {
+		point.End(err != nil)
 		return err
 	}
 	_, err = rc.Enqueue(scanProcessKind, processParams{IDs: ids}, nextBatchPriority)

@@ -84,9 +84,10 @@ type MergeJobVerify struct {
 
 // MergeJobResult is the run's Result, and the source of its toast.
 type MergeJobResult struct {
-	Scope     string `json:"scope"`
-	Requested int    `json:"requested"`
-	Merged    int    `json:"merged"`
+	RestorePoint string `json:"restore_point,omitempty"`
+	Scope        string `json:"scope"`
+	Requested    int    `json:"requested"`
+	Merged       int    `json:"merged"`
 	// AlreadyMerged is pairs whose book a previous merge had already folded away.
 	AlreadyMerged int `json:"already_merged"`
 	// Refused is pairs the merge or a review-queue guard turned down.
