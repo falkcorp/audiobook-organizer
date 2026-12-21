@@ -266,9 +266,9 @@ already exists (Review → Authors); PR #5613 made the scan fill it.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 31a | Narrator dupes: finder, merge with undo, Narrators view in the Authors lane | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
-| 31b | Author dupes list: keep combined/junk names out of person groups, fold accents and initials | Sonnet | [contributor-dupes/TASK-02](contributor-dupes/TASK-02-author-dupe-list-quality.md) | No deps; beside 31a |
-| 31c | Publisher spelling variants: scan, rename across books, Publishers view | Sonnet | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 31a |
+| 32a | Narrator dupes: finder, merge with undo, Narrators view in the Authors lane | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
+| 32b | Author dupes list: keep combined/junk names out of person groups, fold accents and initials | Sonnet | [contributor-dupes/TASK-02](contributor-dupes/TASK-02-author-dupe-list-quality.md) | No deps; beside 32a |
+| 32c | Publisher spelling variants: scan, rename across books, Publishers view | Sonnet | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 32a |
 
 ### P1 (2026-12-21): every job runs beside every other job
 
