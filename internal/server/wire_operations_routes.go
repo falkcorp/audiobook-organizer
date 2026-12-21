@@ -123,7 +123,9 @@ func (s *Server) wireOperationsRoutes(
 	// The preview lists every run since the point (other_runs), and only the
 	// restore's own caller may act on it: admin-gated like the restore, and the
 	// run itself must pass the restore access check.
-	s.adminRoute(protected, adminRouteAlwaysAuthenticated, http.MethodGet, "/restore-offers/:id", func(c *gin.Context) {
+	// An interactive credential too, like the restore it leads to.
+	const offerPath = "/restore-offers/:id"
+	s.credRoute(s.adminGroup(protected, adminRouteAlwaysAuthenticated, http.MethodGet, offerPath), http.MethodGet, offerPath, func(c *gin.Context) {
 		if operationsH.RequireRestoreAccess(c) {
 			s.restorePreview(c)
 		}
