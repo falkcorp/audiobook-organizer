@@ -274,6 +274,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 31c | Dedup, AcoustID, Deluge kinds per book (17) | Opus | [every-job-beside-scan/TASK-03](every-job-beside-scan/TASK-03-dedup-acoustid-deluge.md) | `check-book` first |
 | 31d | Library, metadata and the rest (27) | Opus | [every-job-beside-scan/TASK-04](every-job-beside-scan/TASK-04-library-metadata-other.md) | |
 | 31e | Prod check | Claude | [every-job-beside-scan/TASK-05](every-job-beside-scan/TASK-05-prod-check.md) | After each deploy |
+| 31f | Scan batch loads only its own folders' scan cache (~70 s of every ~90 s batch today) | Opus | [every-job-beside-scan/TASK-06](every-job-beside-scan/TASK-06-batch-scan-cache.md) | Per-run cache on ctx; never touch the global one |
 
 ### P2: production log cleanups and post-R4 follow-ups
 
