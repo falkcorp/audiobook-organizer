@@ -157,14 +157,12 @@ func TestExecuteSeriesNormalize_WritesStrippedPositionIntoSequence(t *testing.T)
 	}
 }
 
-// The bracketed shape renames the SERIES ROW but writes NO sequence on any book
-// behind it, by the owner's 2026-09-02 ruling.
-//
-// 🔑 Both halves are asserted, and they are genuinely independent here: the name
-// comes from what UpdateSeriesName was asked to store, the sequence from the book
-// rows. Asserting only the nil sequence would also pass if the normalize pass had
-// skipped the row entirely, which is the opposite bug.
-func TestExecuteSeriesNormalize_BracketedRenamesSeriesButWritesNoSequence(t *testing.T) {
+// The bulk pass leaves a bracketed name to the owner (flagged, not renamed) and
+// writes no sequence. The single-book write path still strips the bracket by
+// the owner's 2026-09-02 ruling; the bulk pass merges and moves files, and the
+// 2026-12-21 prod preview showed bracketed rows there were mostly the parts of
+// one book ("Catalyst Gate (N)" x80, "Ghosts of the Tsunami ... (1)".."(21)").
+func TestExecuteSeriesNormalize_BracketedIsLeftForReview(t *testing.T) {
 	authorID := 1
 	f := newNormalizeFixture(t,
 		[]database.Series{{ID: 3, Name: "Dragon Born [04]", AuthorID: &authorID}},
@@ -174,11 +172,11 @@ func TestExecuteSeriesNormalize_BracketedRenamesSeriesButWritesNoSequence(t *tes
 
 	f.run(t)
 
-	if got := f.renamedTo(3); got != "Dragon Born" {
-		t.Errorf("series name: got %q, want %q -- the bracketed number must come out of the name", got, "Dragon Born")
+	if got := f.renamedTo(3); got != "" {
+		t.Errorf("series name: renamed to %q; a bracketed name is flagged in bulk, not renamed", got)
 	}
 	if got := f.seq(t, "book-3"); got != nil {
-		t.Errorf("series_sequence = %d, want nil; a bracketed number is ~90%% likely to be shattered-book debris and must not be written", *got)
+		t.Errorf("series_sequence = %d, want nil", *got)
 	}
 }
 

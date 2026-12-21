@@ -1989,6 +1989,34 @@ type seriesNormalizeDryRunResult struct {
 	Flags         int                     `json:"flags"`
 	BooksAffected int                     `json:"books_affected"`
 	Actions       []seriesNormalizeAction `json:"actions"`
+	// ActionsDropped is how many actions were left out because the list was
+	// larger than the run's result may be. The plan lines are in the log.
+	ActionsDropped int `json:"actions_dropped,omitempty"`
+}
+
+// RunSummary is the closing line of a Preview run.
+func (r *seriesNormalizeDryRunResult) RunSummary() string {
+	if r == nil {
+		return ""
+	}
+	return fmt.Sprintf("preview: %d renames, %d merges, %d flagged, %d books would change",
+		r.Renames, r.Merges, r.Flags, r.BooksAffected)
+}
+
+// fitDryRunResult returns r, without its action list when the list would not
+// fit the run's result (the counts always do). ActionsDropped says so.
+func fitDryRunResult(rc *tasks.RC, r seriesNormalizeDryRunResult) *seriesNormalizeDryRunResult {
+	limit, ok := rc.ResultLimit()
+	if !ok {
+		return &r
+	}
+	raw, err := json.Marshal(r)
+	if err == nil && len(raw) <= limit {
+		return &r
+	}
+	r.ActionsDropped = len(r.Actions)
+	r.Actions = nil
+	return &r
 }
 
 // seriesNormalizeDryRun reports the plan of dedup.series-normalize and writes
@@ -2013,7 +2041,7 @@ func seriesNormalizeDryRun(ctx context.Context, env seriesNormalizeEnv) error {
 		case "flag":
 			res.Flags++
 		}
-		line := fmt.Sprintf("%s: %q -> %q", a.Action, a.OldName, a.NewName)
+		line := fmt.Sprintf("%s: series %d %q -> %q", a.Action, a.SeriesID, a.OldName, a.NewName)
 		if a.NewPosition != "" {
 			line += " #" + a.NewPosition
 		}
@@ -2304,24 +2332,40 @@ func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	// worklist, the stripped positions and the organize cursor).
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResSeries)
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	// The result is the Preview's plan (nil on a live run). Its plan lines went
+	// only to rc.Log, the service journal, so a native Preview could not be
+	// read back from the run at all (2026-12-21).
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, *seriesNormalizeDryRunResult]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (*seriesNormalizeDryRunResult, error) {
 			if _, err := t7DecodeNative[dedup.SeriesNormalizeParams](kind, raw); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			var ck seriesNormalizeCheckpoint
 			if _, err := rc.Restore(&ck); err != nil {
-				return struct{}{}, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
+				return nil, fmt.Errorf("%s: restore checkpoint: %w", kind, err)
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
-			return struct{}{}, seriesNormalizeCore(rc.Context(), ck, seriesNormalizeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			env := t7NativeEnv(rc)
+			var plan *seriesNormalizeDryRunResult
+			env.SetResult = func(v any) error {
+				r, ok := v.(seriesNormalizeDryRunResult)
+				if !ok {
+					return fmt.Errorf("%s: unexpected result %T", kind, v)
+				}
+				plan = fitDryRunResult(rc, r)
+				return nil
+			}
+			if err := seriesNormalizeCore(rc.Context(), ck, seriesNormalizeEnv{t7Env: env, Store: deps.Store, Writer: w}); err != nil {
+				return nil, err
+			}
+			return plan, nil
 		},
 	})
 }

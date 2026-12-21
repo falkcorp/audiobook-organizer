@@ -53,6 +53,9 @@ func TestStripSeriesContamination_PreviewFindings(t *testing.T) {
 		{"part of total", "Golden Son Part 1 of 2", SeriesHints{}, "Golden Son Part 1 of 2", "", FlagNone},
 		{"box set books", "Star Force_ Origin Series Box Set, Books 21", SeriesHints{}, "Star Force_ Origin Series Box Set, Books 21", "", FlagNone},
 		{"book keyword still strips", "Cradle Book 3", SeriesHints{}, "Cradle", "3", FlagNone},
+		{"abbreviation keeps its period", "Paradox P.I. 3", SeriesHints{}, "Paradox P.I.", "3", FlagNone},
+		{"season is not a series", "Season 2", SeriesHints{}, "Season 2", "", FlagNone},
+		{"possessive cut short", "Kushiel's 06", SeriesHints{}, "Kushiel's 06", "", FlagNone},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
