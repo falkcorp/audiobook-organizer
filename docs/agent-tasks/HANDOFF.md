@@ -9,7 +9,7 @@ not negotiable, and every outstanding task in priority order, each linked to a
 self-contained task file. Claude (the owner's main assistant) reviews and fixes
 up your PRs after they land.
 
-Last refreshed 2026-12-20 (rows 27a-27h added for the unified review queue; rows 26a-26e added for running jobs beside the scan; rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
+Last refreshed 2026-12-21 (rows 30a-30c added for the author-books index; 2026-12-20: rows 27a-27h added for the unified review queue; rows 26a-26e added for running jobs beside the scan; rows 25a-25f added for restore points; rows 23-24 added for the legacy code left after the core transition; 2026-12-19: prod facts for rows 7, 8, 15, 18a added; rows 1-6e and 9-13 done;
 next up is the P1 rows of [`finish-2026-12/`](finish-2026-12/README.md)). When a
 task here is done, check it off in this file as part of the same PR.
 
@@ -246,11 +246,25 @@ Claude directly. This is the one large item.
 | --- | --- | --- | --- | --- |
 | 28a | [x] Search once for a whole series, assign the volumes | Opus | [review-usability/TASK-01](review-usability/TASK-01-series-search.md) | No deps |
 
+### P1 (2026-12-21): make the author-books index trustworthy
+
+The credits backfill ran on prod 2026-12-21 and wrote only 6 books: the ~3,900 books
+that keep the author index untrusted are combined authors and author conflicts it files
+to review by design. Read [author-index/README](author-index/README.md) first; it holds
+the default "which author wins" rule (Audible author id, then the applied metadata
+match, then the file tag; ties are held).
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 30a | Combined-author fixer: settle the held books from applied metadata | Opus | [author-index/TASK-01](author-index/TASK-01-combined-author-leftovers.md) | No deps; beside 30b |
+| 30b | New fixer: decide which author wins (snapshot conflict, not primary, duplicate name, dangling) | Opus | [author-index/TASK-02](author-index/TASK-02-author-conflict-resolver.md) | No deps; skips combined books (30a) |
+| 30c | Prod run of both fixers + backfill, confirm the index is trusted | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
+
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
 | --- | --- | --- |
-| 7 | [x] **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). The 74 refused owner picks are covered by PR #5475 (2026-12-20, re-landed in 4fa7573, v0.235.41+): any seen owner-review pin now lifts transcript identity_stale, so the planned Opus loosening is not needed ("Superseded" in the file). The author-index credits backfill is the owner's call (see below) | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
+| 7 | [x] **Sonnet.** Prod check done 2026-12-19 ("Step 4 findings" in the file). The 74 refused owner picks are covered by PR #5475 (2026-12-20, re-landed in 4fa7573, v0.235.41+): any seen owner-review pin now lifts transcript identity_stale, so the planned Opus loosening is not needed ("Superseded" in the file). The author-index credits backfill ran 2026-12-21 (6 written); the rest is rows 30a-30c | [prod-log-fixes-2026-12/TASK-06](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md) |
 | 8 | [x] **Sonnet.** Prod check done 2026-12-19 ("Production findings" in the file): ~20k stale `needs_rescan` book folders per daily scan, now also ERROR in `fast_scan.go`. Do steps 1-3 of that section | [prod-log-fixes-2026-12/TASK-04](prod-log-fixes-2026-12/TASK-04-missing-scan-folder.md) |
 | 16 | [x] **Sonnet.** Deep scan progress counts every pending file, not one batch | [finish-2026-12/TASK-03](finish-2026-12/TASK-03-scan-progress-total.md) |
 | 17 | **Opus.** Releases collect `changelog.d/` again (leave the PR unmerged) | [finish-2026-12/TASK-04](finish-2026-12/TASK-04-changelog-on-release.md) |
@@ -316,7 +330,6 @@ plan, and say so in the PR.
 | `ORGANIZE-OCCUPIED-AND-PATH-OWNER` (TODO.md inbox) | needs a production listing first (Claude), then per-book owner decisions |
 | Approve [the plugin SDK retirement plan](../plans/2026-12-plugin-sdk-retirement.md) (`SDK-RETIREMENT`) | owner approval |
 | Audio evidence for retagged chapter copies ([post-r4/TASK-05-audio-hash-plan](post-r4/TASK-05-audio-hash-plan.md)) | owner review of the plan |
-| Run `maintenance.credits-backfill` on prod (~16.7k books whose AuthorID has no credit row keep the author-books index untrusted on every boot; [TASK-06 step 4 findings](prod-log-fixes-2026-12/TASK-06-small-log-fixes.md)) | owner decision; Claude runs it |
 | `TODO-START-PRECONDITION-UNUSED`, `TODO-R3-HEALTH-ALIAS` (TODO.md inbox) | owner decision; the alias removal also needs a production log check (Claude) |
 | Reflink-preserving source plan (owner's branch, kept out of this repo) | owner approval |
 | Two pre-rewrite patches (a live-logging sink, offline-restore hooks) kept outside this repo | owner or Claude decides if still wanted; if so, Claude writes a task with the patch attached |
