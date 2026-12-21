@@ -450,8 +450,10 @@ func (r *Registry) secretFinding(ctx context.Context, s *slot) string {
 // at once, each bounded by core.integrations.probe_timeout: the body of the
 // core.integrations.health task (M1.4 step 5), which the tasks flip
 // registers (name coined by F7-01). While core.integrations.disabled is set
-// it probes nothing and reports every instance HealthDisabled.
-func (r *Registry) ProbeAll(ctx context.Context) error {
+// it probes nothing and reports every instance HealthDisabled. The report
+// counts the instances by the health each probe found; an instance that went
+// away mid-run is not counted.
+func (r *Registry) ProbeAll(ctx context.Context) (ProbeReport, error) {
 	snap := r.snap.Load()
 	refs := make([]Ref, 0, len(snap.slots))
 	for ref := range snap.slots {
@@ -459,23 +461,61 @@ func (r *Registry) ProbeAll(ctx context.Context) error {
 	}
 	slices.SortFunc(refs, func(a, b Ref) int { return compareStrings(a.String(), b.String()) })
 	sem := make(chan struct{}, r.settings().HealthParallelism)
-	var wg sync.WaitGroup
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		rep = ProbeReport{Counts: map[string]int{}}
+	)
 	for _, ref := range refs {
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
 			wg.Wait()
-			return ctx.Err()
+			return rep, ctx.Err()
 		}
 		wg.Go(func() {
 			defer func() { <-sem }()
-			if _, err := r.Health(ctx, ref); err != nil {
+			h, err := r.Health(ctx, ref)
+			if err != nil {
 				r.log.Debug("integrations: an instance went away during the health run", "instance", ref.String(), "error", err)
+				return
 			}
+			mu.Lock()
+			rep.Counts[h.Status.String()]++
+			mu.Unlock()
 		})
 	}
 	wg.Wait()
-	return ctx.Err()
+	return rep, ctx.Err()
+}
+
+// ProbeReport is what one ProbeAll found: how many instances ended in each
+// health status, by the status's String ("ok", "down", ...).
+type ProbeReport struct {
+	Counts map[string]int `json:"counts"`
+}
+
+// RunSummary is the health run's line under itself: "3 integrations
+// checked: 2 ok, 1 down".
+func (p ProbeReport) RunSummary() string {
+	total := 0
+	for _, n := range p.Counts {
+		total += n
+	}
+	if total == 0 {
+		return "no integrations to check"
+	}
+	parts := make([]string, 0, len(p.Counts))
+	for st := HealthOK; st <= HealthDisabled; st++ {
+		if n := p.Counts[st.String()]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ReplaceAll(st.String(), "_", " ")))
+		}
+	}
+	noun := "integrations"
+	if total == 1 {
+		noun = "integration"
+	}
+	return fmt.Sprintf("%d %s checked: %s", total, noun, strings.Join(parts, ", "))
 }
 
 // observe records h as s's last health, feeds the metrics, calls

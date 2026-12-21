@@ -504,6 +504,47 @@ type asinBackfillResult struct {
 	ProposalsDropped int            `json:"proposals_dropped,omitempty"`
 }
 
+// RunSummary is what the run says under itself when it finishes: how many
+// books it checked, how many ASINs and ISBNs it found (or would, in a dry
+// run), and the non-zero reasons the rest were left alone.
+func (r asinBackfillResult) RunSummary() string {
+	verb := "found"
+	if r.DryRun {
+		verb = "would set"
+	}
+	head := fmt.Sprintf("checked %d books: %s %d ASINs", r.Scanned, verb, r.MatchedWritten)
+	if r.ISBNLookups > 0 || r.ISBNWritten > 0 {
+		head += fmt.Sprintf(" and %d ISBNs", r.ISBNWritten)
+	}
+	var rest []string
+	for _, c := range []struct {
+		label string
+		n     int64
+	}{
+		{"already had one", r.SkippedHasASIN},
+		{"filled meanwhile", r.FilledMeanwhile},
+		{"no match", r.NoMatch},
+		{"ambiguous", r.Ambiguous},
+		{"errors", r.Errored},
+		{"missed recently", r.SkippedRecentMiss},
+		{"no author", r.SkippedNoAuthor},
+		{"no title", r.SkippedNoTitle},
+		{"locked", r.SkippedLocked},
+		{"deleted", r.SkippedDeleted},
+		{"merged", r.SkippedMerged},
+		{"suspect ASIN", r.ASINSuspect},
+		{"unreadable", r.LoadFailed},
+	} {
+		if c.n > 0 {
+			rest = append(rest, fmt.Sprintf("%s %d", c.label, c.n))
+		}
+	}
+	if len(rest) == 0 {
+		return head
+	}
+	return head + " (" + strings.Join(rest, ", ") + ")"
+}
+
 func (t *asinBackfillTally) result(dry bool, historyFailed int) asinBackfillResult {
 	t.mu.Lock()
 	rejects := make(map[string]int, len(t.rejects))

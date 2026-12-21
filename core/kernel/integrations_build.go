@@ -299,7 +299,7 @@ func (s *integrationsServices) load(ctx context.Context, overlay iter.Seq2[confi
 // probeAll is the body of the core.integrations.health task: every instance is
 // probed, at most core.integrations.health_parallelism at once. Each status
 // move publishes the health topic through the Registry's HealthChanged hook.
-func (s *integrationsServices) probeAll(ctx context.Context) error {
+func (s *integrationsServices) probeAll(ctx context.Context) (integrations.ProbeReport, error) {
 	return s.registry.ProbeAll(ctx)
 }
 

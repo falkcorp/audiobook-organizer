@@ -203,6 +203,7 @@ func (a *attempt) runBatch(rc *tasks.RC, p any) (json.RawMessage, error) {
 	if bs.Finish != nil {
 		return bs.Finish(rc, p, tot.sum)
 	}
+	rc.Progress().Summary(tot.sum.RunSummary())
 	return json.Marshal(tot.sum)
 }
 

@@ -54,6 +54,14 @@ type BatchPollResult struct {
 	Failed int `json:"failed"`
 }
 
+// RunSummary is the poll run's line under itself.
+func (r BatchPollResult) RunSummary() string {
+	if r.Polled == 0 {
+		return "no AI batch jobs waiting"
+	}
+	return fmt.Sprintf("checked %d AI batch jobs: %d ready to apply, %d failed", r.Polled, r.ApplyStaged, r.Failed)
+}
+
 // pollBody is what BatchPollTask runs: a method with exactly the kind's
 // TaskSpec.Run signature. *Router is the one production body (PollBatches);
 // the interface stays unexported so no app supplies one again. A test passes

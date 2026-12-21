@@ -585,7 +585,7 @@ func TestRegistry_LifecycleEdges(t *testing.T) {
 	if _, _, err := integrations.Lease[*integrationsTypeMismatch](ctx, r, signalRef); !errors.Is(err, integrations.ErrNotConfigured) {
 		t.Errorf("Lease as the wrong type: %v", err)
 	}
-	if err := r.ProbeAll(ctx); err != nil {
+	if _, err := r.ProbeAll(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(changes, []integrations.HealthStatus{integrations.HealthDisabled, integrations.HealthOK}) {
@@ -596,7 +596,7 @@ func TestRegistry_LifecycleEdges(t *testing.T) {
 	if _, _, err := integrations.Lease[integrations.Instance](canceled, r, signalRef); !errors.Is(err, context.Canceled) {
 		t.Errorf("Lease on a canceled context: %v", err)
 	}
-	if err := r.ProbeAll(canceled); !errors.Is(err, context.Canceled) {
+	if _, err := r.ProbeAll(canceled); !errors.Is(err, context.Canceled) {
 		t.Errorf("ProbeAll on a canceled context: %v", err)
 	}
 	if err := r.SetOverlay(canceled, nil); !errors.Is(err, context.Canceled) {

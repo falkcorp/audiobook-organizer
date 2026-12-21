@@ -536,7 +536,7 @@ func (k *Kernel) integrationDefinitions() []tasks.Definition {
 	}
 	s := k.integ
 	defs := []tasks.Definition{
-		tasks.Task(integrationsHealthKind, tasks.TaskSpec[struct{}, struct{}]{
+		tasks.Task(integrationsHealthKind, tasks.TaskSpec[struct{}, integrations.ProbeReport]{
 			Title:    "Probe integration health",
 			Help:     "Probes every configured integration instance and records its health; an AI instance's capabilities are refreshed after its probe.",
 			Effects:  tasks.Writes(tasks.Res("core", "integrations")),
@@ -544,10 +544,11 @@ func (k *Kernel) integrationDefinitions() []tasks.Definition {
 			Resume:   tasks.ResumeDrop,
 			Timeout:  5 * time.Minute,
 			Schedule: tasks.ScheduleFromConfig(integrationsHealthScheduleKey).Live(),
-			Run: func(rc *tasks.RC, _ struct{}) (struct{}, error) {
+			Run: func(rc *tasks.RC, _ struct{}) (integrations.ProbeReport, error) {
 				ctx := rc.Context()
-				if err := s.probeAll(ctx); err != nil {
-					return struct{}{}, err
+				rep, err := s.probeAll(ctx)
+				if err != nil {
+					return rep, err
 				}
 				// The probe cleared what it could (Probed, ruling R7); the
 				// capabilities an endpoint reports are refreshed after it
@@ -565,7 +566,7 @@ func (k *Kernel) integrationDefinitions() []tasks.Definition {
 				if len(errs) > 0 {
 					rc.Log().Warn("some ai instances kept their cached capabilities", "count", len(errs))
 				}
-				return struct{}{}, nil
+				return rep, nil
 			},
 		}),
 		library.TransferRecoverTask(s.library),

@@ -93,6 +93,29 @@ type StatusView struct {
 	AutoApplyPaused bool       `json:"auto_apply_paused,omitempty"`
 }
 
+// RunSummary is what a finished core.updater.check says under its run: the
+// newer release it found, or that there is none, against the running build.
+func (v StatusView) RunSummary() string {
+	switch {
+	case v.DisabledReason != "":
+		return "updates are off: " + v.DisabledReason
+	case v.LastError != "":
+		return "check failed: " + v.LastError
+	case v.Available && v.Latest != "":
+		return fmt.Sprintf("update %s available (running %s)", v.Latest, orUnknown(v.Current))
+	case v.LocalBuild:
+		return fmt.Sprintf("newest release %s; this is a local build, so it is not compared", orUnknown(v.Latest))
+	}
+	return fmt.Sprintf("no update found (running %s)", orUnknown(v.Current))
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "an unknown version"
+	}
+	return s
+}
+
 // View is the JSON form of s.
 func (s Status) View() StatusView {
 	v := StatusView{
