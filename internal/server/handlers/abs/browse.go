@@ -1328,7 +1328,7 @@ func (h *Handler) seriesBooksCached(aud audience.Audience) (map[int]seriesBooksB
 	// contributorsCached). A handler with no grouping, or one older than
 	// absCacheStaleMax, waits for the rebuild.
 	if m != nil && h.servableStale(at) {
-		h.seriesBooksRefresh[aud].refresh("series-books", func() error {
+		h.seriesBooksRefresh.of(aud).refresh("series-books", func() error {
 			_, err := h.rebuildSeriesBooks(aud)
 			return err
 		})
@@ -1427,7 +1427,8 @@ func (h *Handler) buildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBu
 	h.seriesBooksCacheMu.Lock()
 	// Stamped after the build, so the pass's own duration is not charged
 	// against the TTL (the same fix rebuildContributors documents).
-	h.seriesBooksCache[aud], h.seriesBooksCacheAt[aud] = m, h.now()
+	setAud(&h.seriesBooksCache, aud, m)
+	setAud(&h.seriesBooksCacheAt, aud, h.now())
 	h.seriesBooksCacheMu.Unlock()
 	return m, nil
 }
@@ -1479,7 +1480,7 @@ func (h *Handler) contributorsCached(ctx context.Context, aud audience.Audience)
 	// then a store that keeps failing reaches the caller as an error instead of
 	// an author list that silently stops changing.
 	if stale, at := h.contributorsStale(aud); stale != nil && h.servableStale(at) {
-		h.contributorsRefresh[aud].refresh("contributors", func() error {
+		h.contributorsRefresh.of(aud).refresh("contributors", func() error {
 			_, err := h.rebuildContributors(context.Background(), aud)
 			return err
 		})
@@ -1542,7 +1543,8 @@ func (h *Handler) rebuildContributors(ctx context.Context, aud audience.Audience
 		// WarmContributors below carries an older, undated "~6s" for the same
 		// build; both are plausible for a library that has grown, so neither is
 		// corrected here — but do not read either as current without re-measuring.
-		h.authorsCache[aud], h.authorsCacheAt[aud] = idx, h.now()
+		setAud(&h.authorsCache, aud, idx)
+		setAud(&h.authorsCacheAt, aud, h.now())
 		h.authorsCacheMu.Unlock()
 		return idx, nil
 	})
@@ -2296,7 +2298,7 @@ func (h *Handler) filterDataCached(ctx context.Context, aud audience.Audience) *
 	// would only make every request past the cap wait on a failing full rebuild
 	// and then receive the same old document. Each failed refresh is logged.
 	if prev := h.filterDataPublished(aud); prev != nil {
-		h.filterDataRefresh[aud].refresh("filterdata", func() error {
+		h.filterDataRefresh.of(aud).refresh("filterdata", func() error {
 			if _, published := h.rebuildFilterData(context.Background(), aud); !published {
 				// buildFilterData has logged which source failed; this line
 				// records that the refresh as a whole published nothing.
@@ -2372,7 +2374,8 @@ func (h *Handler) rebuildFilterData(ctx context.Context, aud audience.Audience) 
 		// document outlive the index it was built from by up to a full TTL, so
 		// /filterdata would serve the author list /authors had already replaced.
 		// Expiring with the index is what actually makes the two agree.
-		h.filterDataCache[aud], h.filterDataCachedAt[aud] = resp, builtAt
+		setAud(&h.filterDataCache, aud, resp)
+		setAud(&h.filterDataCachedAt, aud, builtAt)
 		return filterDataResult{resp: resp, published: true}, nil
 	})
 	if r, ok := v.(filterDataResult); ok && r.resp != nil {

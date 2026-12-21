@@ -259,9 +259,14 @@ type Book struct {
 	//
 	// HiddenFromOthers hides the book from every user who cannot manage users,
 	// whatever their explicit-content preference. See internal/audience.
-	Explicit         *bool  `json:"explicit,omitempty"`
-	ExplicitSetBy    string `json:"explicit_set_by,omitempty"`
-	HiddenFromOthers bool   `json:"hidden_from_others,omitempty"`
+	//
+	// SharedWith lists user ids the owner chose to show this book to even
+	// though it is hidden or explicit. A share only ever widens that one
+	// user's view; it changes nothing for anyone else.
+	Explicit         *bool    `json:"explicit,omitempty"`
+	ExplicitSetBy    string   `json:"explicit_set_by,omitempty"`
+	HiddenFromOthers bool     `json:"hidden_from_others,omitempty"`
+	SharedWith       []string `json:"shared_with,omitempty"`
 	// External provider IDs
 	OpenLibraryID *string `json:"open_library_id,omitempty"`
 	HardcoverID   *string `json:"hardcover_id,omitempty"`

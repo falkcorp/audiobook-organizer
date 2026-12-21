@@ -586,6 +586,7 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 					// to drop those books here; the post-filter cannot.
 					ExcludeHiddenFromOthers: f.ExcludeHiddenFromOthers,
 					ExcludeExplicit:         f.ExcludeExplicit,
+					SharedWithViewer:        f.SharedWithViewer,
 				})
 				if sErr == nil && summaries != nil {
 					books = bookSummariesToBooks(summaries)
@@ -1083,10 +1084,7 @@ func (svc *AudiobookService) CountAudiobooksFiltered(ctx context.Context, filter
 		if filters.CoveragePercentMax != nil && b.CoveragePercent > *filters.CoveragePercentMax {
 			continue
 		}
-		if filters.ExcludeHiddenFromOthers && b.HiddenFromOthers {
-			continue
-		}
-		if filters.ExcludeExplicit && b.Explicit != nil && *b.Explicit {
+		if database.AudienceExcludesCore(&b, filters.ExcludeHiddenFromOthers, filters.ExcludeExplicit, filters.SharedWithViewer) {
 			continue
 		}
 		count++

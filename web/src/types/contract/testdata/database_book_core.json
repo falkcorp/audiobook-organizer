@@ -33,6 +33,9 @@
   "explicit": true,
   "explicit_set_by": "synthetic-ExplicitSetBy",
   "hidden_from_others": true,
+  "shared_with": [
+    "synthetic-SharedWith"
+  ],
   "open_library_id": "synthetic-OpenLibraryID",
   "hardcover_id": "synthetic-HardcoverID",
   "google_books_id": "synthetic-GoogleBooksID",

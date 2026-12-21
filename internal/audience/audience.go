@@ -9,10 +9,11 @@
 // books unless they turned "show explicit" on for themselves, and turning it on
 // never reveals a hidden book.
 //
-// An Audience is the class of viewer a request belongs to. There are exactly
-// three, so per-audience caches stay bounded: every library-wide view (lists,
-// counts, series, authors, filter data, search) is built once per audience,
-// never per user.
+// An Audience is the class of viewer a request belongs to (owner, explicit,
+// clean), plus the viewer's user id when the owner shared books with them
+// (2026-12-21: "user A sees books 1 and 3, user B sees 2 and 3"). Every
+// library-wide view (lists, counts, series, authors, filter data, search) is
+// built once per audience: three class views, plus one per user with shares.
 package audience
 
 import (
@@ -23,43 +24,67 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// Audience is a class of viewer.
+// Class is the kind of viewer a request belongs to.
 //
 // The zero value is Clean, the narrowest: a code path that forgets to resolve
-// the caller's audience shows less, never more.
-type Audience uint8
+// the caller's class shows less, never more.
+type Class uint8
 
 const (
-	// Clean sees neither hidden nor explicit books: every user other than the
-	// owner, until they opt into explicit content.
-	Clean Audience = iota
-	// Explicit sees explicit books but not hidden ones.
-	Explicit
-	// Everything sees every book: the owner (whoever may manage users).
-	Everything
+	// ClassClean sees neither hidden nor explicit books: every user other
+	// than the owner, until the owner lets them see explicit content.
+	ClassClean Class = iota
+	// ClassExplicit sees explicit books but not hidden ones.
+	ClassExplicit
+	// ClassEverything sees every book: the owner (whoever may manage users).
+	ClassEverything
 )
 
-// Count is the number of audiences: per-audience caches are [Count]T arrays
-// indexed by Audience.
-const Count = 3
+// Audience is who a library view is built for: a Class, plus the user id of a
+// viewer the owner shared books with (Book.SharedWith).
+//
+// Viewer is set only for a user who has at least one book shared with them
+// (see SharedViewers), so every other user shares the three per-class views
+// and the per-audience caches stay bounded by 3 + the number of users with
+// shares, never by the number of users. Audience is comparable and is the
+// key of those caches.
+//
+// The zero value is Clean.
+type Audience struct {
+	Class  Class
+	Viewer string
+}
 
-// All lists every audience, for tests.
+// The three class audiences, with no viewer.
+var (
+	Clean      = Audience{Class: ClassClean}
+	Explicit   = Audience{Class: ClassExplicit}
+	Everything = Audience{Class: ClassEverything}
+)
+
+// All lists the three class audiences (the ones worth warming at start-up).
 var All = []Audience{Clean, Explicit, Everything}
 
 // String names the audience for cache keys and logs.
 func (a Audience) String() string {
-	switch a {
-	case Explicit:
-		return "explicit"
-	case Everything:
-		return "everything"
+	var s string
+	switch a.Class {
+	case ClassExplicit:
+		s = "explicit"
+	case ClassEverything:
+		s = "everything"
 	default:
-		return "clean"
+		s = "clean"
 	}
+	if a.Viewer != "" {
+		s += ":" + a.Viewer
+	}
+	return s
 }
 
-// For resolves the audience of a viewer. seesHidden is whether the viewer may
-// manage users (the owner); showExplicit is their own preference.
+// For resolves the class audience of a viewer. seesHidden is whether the
+// viewer may manage users (the owner); showExplicit is whether they may see,
+// and chose to see, explicit content.
 func For(seesHidden, showExplicit bool) Audience {
 	switch {
 	case seesHidden:
@@ -71,37 +96,45 @@ func For(seesHidden, showExplicit bool) Audience {
 	}
 }
 
+// WithViewer is a with userID as its viewer, so the books shared with userID
+// join its view. The owner's audience already sees everything and stays as it
+// is; an empty userID leaves a unchanged.
+func (a Audience) WithViewer(userID string) Audience {
+	if a.Class == ClassEverything || userID == "" {
+		return a
+	}
+	a.Viewer = userID
+	return a
+}
+
 // Apply narrows f to the books a sees.
 func (a Audience) Apply(f database.BookSummaryFilter) database.BookSummaryFilter {
 	f.ExcludeHiddenFromOthers = a.ExcludesHidden()
 	f.ExcludeExplicit = a.ExcludesExplicit()
+	f.SharedWithViewer = a.Viewer
 	return f
 }
 
-// ExcludesHidden reports whether a must not see books hidden from others.
-func (a Audience) ExcludesHidden() bool { return a != Everything }
+// ExcludesHidden reports whether a's class must not see books hidden from
+// others (books shared with a.Viewer excepted).
+func (a Audience) ExcludesHidden() bool { return a.Class != ClassEverything }
 
-// ExcludesExplicit reports whether a must not see explicit books.
-func (a Audience) ExcludesExplicit() bool { return a == Clean }
+// ExcludesExplicit reports whether a's class must not see explicit books
+// (books shared with a.Viewer excepted).
+func (a Audience) ExcludesExplicit() bool { return a.Class == ClassClean }
 
-// Allows reports whether a sees b. It is the same rule Apply hands the store,
-// for callers that already hold the row.
+// Allows reports whether a sees b. It is the same rule Apply hands the store
+// (database.AudienceExcludes), for callers that already hold the row.
 func (a Audience) Allows(b *database.Book) bool {
 	if b == nil {
 		return false
 	}
-	if a == Everything {
-		return true
-	}
-	if b.HiddenFromOthers {
-		return false
-	}
-	return a == Explicit || b.Explicit == nil || !*b.Explicit
+	return !database.AudienceExcludes(b, a.ExcludesHidden(), a.ExcludesExplicit(), a.Viewer)
 }
 
 // AllowsExplicitContent is what the Audiobookshelf permission block reports as
 // accessExplicitContent.
-func (a Audience) AllowsExplicitContent() bool { return a != Clean }
+func (a Audience) AllowsExplicitContent() bool { return a.Class != ClassClean }
 
 // PrefShowExplicit is the per-user preference key (UserPreferenceStore's
 // per-user keyspace) holding "true" when the user opted into explicit content.

@@ -5,6 +5,7 @@ package handlers
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
@@ -56,18 +57,26 @@ type SetBookAudienceRequest struct {
 	// ResetExplicit hands the explicit flag back to the metadata provider:
 	// it clears the owner's choice and the value, so the next fetch fills it.
 	ResetExplicit bool `json:"reset_explicit"`
+	// ShareWith adds user ids to each book's share list (Book.SharedWith):
+	// those users see the book even though it is hidden or explicit.
+	ShareWith []string `json:"share_with"`
+	// UnshareWith removes user ids from each book's share list. A user in
+	// both lists is refused.
+	UnshareWith []string `json:"unshare_with"`
 }
 
 // bookAudienceDTO is one book's audience state as the web UI shows it.
 type bookAudienceDTO struct {
-	ID               string `json:"id"`
-	HiddenFromOthers bool   `json:"hidden_from_others"`
-	Explicit         *bool  `json:"explicit"`
-	ExplicitSetBy    string `json:"explicit_set_by,omitempty"`
+	ID               string   `json:"id"`
+	HiddenFromOthers bool     `json:"hidden_from_others"`
+	Explicit         *bool    `json:"explicit"`
+	ExplicitSetBy    string   `json:"explicit_set_by,omitempty"`
+	SharedWith       []string `json:"shared_with"`
 }
 
 // SetBookAudience handles POST /api/v1/audiobooks/audience: the owner hides or
-// un-hides books, or marks them explicit or not, in one call for a selection.
+// un-hides books, marks them explicit or not, or shares them with chosen
+// users, in one call for a selection.
 //
 // The route requires users.manage (the owner, internal/audience): the set of
 // books another person can see is theirs to decide, not an editor's.
@@ -81,8 +90,24 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "invalid request body")
 		return
 	}
-	if req.HiddenFromOthers == nil && req.Explicit == nil && !req.ResetExplicit {
-		httputil.RespondWithBadRequest(c, "nothing to change: set hidden_from_others, explicit or reset_explicit")
+	share, ok := cleanUserIDs(req.ShareWith)
+	if !ok {
+		httputil.RespondWithBadRequest(c, "too many user ids in share_with")
+		return
+	}
+	unshare, ok := cleanUserIDs(req.UnshareWith)
+	if !ok {
+		httputil.RespondWithBadRequest(c, "too many user ids in unshare_with")
+		return
+	}
+	for _, id := range share {
+		if slices.Contains(unshare, id) {
+			httputil.RespondWithBadRequest(c, "a user cannot be in both share_with and unshare_with")
+			return
+		}
+	}
+	if req.HiddenFromOthers == nil && req.Explicit == nil && !req.ResetExplicit && len(share) == 0 && len(unshare) == 0 {
+		httputil.RespondWithBadRequest(c, "nothing to change: set hidden_from_others, explicit, reset_explicit, share_with or unshare_with")
 		return
 	}
 	if req.Explicit != nil && req.ResetExplicit {
@@ -122,6 +147,7 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 			case req.ResetExplicit:
 				b.Explicit, b.ExplicitSetBy = nil, ""
 			}
+			b.SharedWith = applyShares(b.SharedWith, share, unshare)
 			return nil
 		})
 		// (nil, nil) is the modifier's answer for a missing book.
@@ -139,12 +165,65 @@ func (h *AudienceHandler) SetBookAudience(c *gin.Context) {
 		updated = append(updated, bookAudienceDTO{
 			ID: book.ID, HiddenFromOthers: book.HiddenFromOthers,
 			Explicit: book.Explicit, ExplicitSetBy: book.ExplicitSetBy,
+			SharedWith: nonNil(book.SharedWith),
 		})
+	}
+	if len(share) > 0 || len(unshare) > 0 {
+		// The next request resolves its viewer from the new shares, not a
+		// share index up to 30 s old.
+		audience.ForgetShares()
 	}
 	if missing == nil {
 		missing = []string{}
 	}
 	httputil.RespondWithOK(c, gin.H{"updated": updated, "not_found": missing})
+}
+
+// shareUsersMax bounds one request's share_with or unshare_with: a household
+// library has a handful of users.
+const shareUsersMax = 100
+
+// cleanUserIDs trims, drops blanks and de-duplicates ids; false when there
+// are more than shareUsersMax.
+func cleanUserIDs(ids []string) ([]string, bool) {
+	if len(ids) > shareUsersMax {
+		return nil, false
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+// applyShares is cur with add appended (each once) and remove taken out,
+// sorted so the stored list does not churn with request order. An empty
+// result is nil, which the book's JSON omits.
+func applyShares(cur, add, remove []string) []string {
+	if len(add) == 0 && len(remove) == 0 {
+		return cur
+	}
+	out := make([]string, 0, len(cur)+len(add))
+	for _, id := range append(slices.Clone(cur), add...) {
+		if id != "" && !slices.Contains(remove, id) && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return out
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // contentPreferencesDTO is the signed-in user's own content settings.

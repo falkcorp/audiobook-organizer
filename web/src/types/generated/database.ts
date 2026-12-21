@@ -73,6 +73,7 @@ export interface BookCore {
   explicit?: boolean;
   explicit_set_by?: string;
   hidden_from_others?: boolean;
+  shared_with?: string[];
   /**
    * External provider IDs
    */

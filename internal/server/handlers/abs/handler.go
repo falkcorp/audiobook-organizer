@@ -487,8 +487,8 @@ type Handler struct {
 	// together or not at all, so a drill-down can never be answered from a different
 	// build than the tile whose count the user just read.
 	authorsCacheMu sync.Mutex
-	authorsCache   [audience.Count]*contributorIndex
-	authorsCacheAt [audience.Count]time.Time
+	authorsCache   perAudience[*contributorIndex]
+	authorsCacheAt perAudience[time.Time]
 
 	// 🔴 THE TTL ALONE IS NOT ENOUGH — it bounds how OFTEN the index is rebuilt,
 	// not how MANY rebuilds run at once. contributorsCached deliberately builds
@@ -520,8 +520,8 @@ type Handler struct {
 	// would freeze the library, not merely slow the endpoint. Same reasoning,
 	// and the same shape, as the author cache above.
 	seriesBooksCacheMu sync.Mutex
-	seriesBooksCache   [audience.Count]map[int]seriesBooksBuilt
-	seriesBooksCacheAt [audience.Count]time.Time
+	seriesBooksCache   perAudience[map[int]seriesBooksBuilt]
+	seriesBooksCacheAt perAudience[time.Time]
 	// seriesBooksSF coalesces concurrent rebuilds (a request that found no
 	// grouping, or the background refresh behind an expired one) onto one pass.
 	seriesBooksSF singleflight.Group
@@ -532,22 +532,23 @@ type Handler struct {
 	// walking the whole library. Same TTL + single-flight shape as the series
 	// grouping above.
 	attrIndexMu sync.Mutex
-	attrIndex   [audience.Count]*visibleAttrIndex
-	attrIndexAt [audience.Count]time.Time
+	attrIndex   perAudience[*visibleAttrIndex]
+	attrIndexAt perAudience[time.Time]
 	// attrIndexGen is the library generation the index was built at.
-	attrIndexGen [audience.Count]uint64
+	attrIndexGen perAudience[uint64]
 	attrIndexSF  singleflight.Group
 
 	// One background refresher per cache: an expired build is served while its
 	// refresher rebuilds it (cache_refresh.go).
 	//
-	// Every library-wide cache here is an array indexed by audience.Audience:
-	// the owner, a user who opted into explicit content, and everyone else see
-	// different books (internal/audience), so each builds its own view. Three
-	// audiences, never one per user, so the caches stay bounded.
-	contributorsRefresh [audience.Count]cacheRefresher
-	filterDataRefresh   [audience.Count]cacheRefresher
-	seriesBooksRefresh  [audience.Count]cacheRefresher
+	// Every library-wide cache here is keyed by audience.Audience: the owner,
+	// a user allowed explicit content, everyone else, and each user the owner
+	// shared books with see different books (internal/audience), so each
+	// builds its own view. Users without shares share the three class views,
+	// so the caches stay bounded by 3 + the users with shares.
+	contributorsRefresh audienceRefreshers
+	filterDataRefresh   audienceRefreshers
+	seriesBooksRefresh  audienceRefreshers
 
 	// filterDataCache holds the whole /filterdata document.
 	//
@@ -565,8 +566,8 @@ type Handler struct {
 	// the eight lists are published together or not at all. Readers only ever
 	// serialize it, never mutate it.
 	filterDataMu       sync.Mutex
-	filterDataCache    [audience.Count]*filterDataResponse
-	filterDataCachedAt [audience.Count]time.Time
+	filterDataCache    perAudience[*filterDataResponse]
+	filterDataCachedAt perAudience[time.Time]
 	filterDataSF       singleflight.Group
 
 	// searchCache holds finished /search documents per (library, query).

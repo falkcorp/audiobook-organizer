@@ -5,6 +5,7 @@ package audience_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
@@ -40,14 +41,17 @@ func TestZeroValueIsClean(t *testing.T) {
 // the store. Checked against every combination of the two flags.
 func TestAllowsAgreesWithApply(t *testing.T) {
 	yes, no := true, false
-	for _, a := range audience.All {
+	auds := append(slices.Clone(audience.All), audience.Clean.WithViewer("u1"), audience.Explicit.WithViewer("u1"))
+	for _, a := range auds {
 		for _, explicit := range []*bool{nil, &no, &yes} {
 			for _, hidden := range []bool{false, true} {
-				b := &database.Book{ID: "b", Explicit: explicit, HiddenFromOthers: hidden}
-				f := a.Apply(database.BookSummaryFilter{})
-				if got, want := a.Allows(b), f.Matches(b); got != want {
-					t.Errorf("%v: Allows=%v but Apply/Matches=%v for explicit=%v hidden=%v",
-						a, got, want, explicit, hidden)
+				for _, shared := range [][]string{nil, {"u1"}, {"u2"}} {
+					b := &database.Book{ID: "b", Explicit: explicit, HiddenFromOthers: hidden, SharedWith: shared}
+					f := a.Apply(database.BookSummaryFilter{})
+					if got, want := a.Allows(b), f.Matches(b); got != want {
+						t.Errorf("%v: Allows=%v but Apply/Matches=%v for explicit=%v hidden=%v shared=%v",
+							a, got, want, explicit, hidden, shared)
+					}
 				}
 			}
 		}
@@ -128,5 +132,80 @@ func TestFromContext(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("resolver ran %d times, want 1", calls)
+	}
+}
+
+// The owner's example (2026-12-21): user A sees books 1 and 3, user B sees 2
+// and 3, user C sees all three, and nobody else sees any of them. A share
+// widens only that one user's view.
+func TestSharesWidenOnlyTheirViewer(t *testing.T) {
+	yes := true
+	b1 := &database.Book{ID: "1", HiddenFromOthers: true, SharedWith: []string{"a", "c"}}
+	b2 := &database.Book{ID: "2", Explicit: &yes, SharedWith: []string{"b", "c"}}
+	b3 := &database.Book{ID: "3", HiddenFromOthers: true, Explicit: &yes, SharedWith: []string{"a", "b", "c"}}
+	books := []*database.Book{b1, b2, b3}
+	want := map[string][]string{"a": {"1", "3"}, "b": {"2", "3"}, "c": {"1", "2", "3"}, "nobody": nil}
+	for user, ids := range want {
+		for _, class := range []audience.Audience{audience.Clean, audience.Explicit} {
+			a := class.WithViewer(user)
+			var got []string
+			for _, b := range books {
+				if a.Allows(b) {
+					got = append(got, b.ID)
+				}
+			}
+			// An explicit-class viewer also sees the explicit, unhidden book 2.
+			exp := slices.Clone(ids)
+			if class == audience.Explicit && !slices.Contains(exp, "2") {
+				exp = append(exp, "2")
+				slices.Sort(exp)
+			}
+			if !slices.Equal(got, exp) {
+				t.Errorf("%s: sees %v, want %v", a, got, exp)
+			}
+		}
+	}
+}
+
+// The owner's audience never takes a viewer: it already sees everything and
+// must keep sharing the one owner cache.
+func TestWithViewerLeavesOwnerAlone(t *testing.T) {
+	if got := audience.Everything.WithViewer("u"); got != audience.Everything {
+		t.Fatalf("Everything.WithViewer = %v", got)
+	}
+	if got := audience.Clean.WithViewer(""); got != audience.Clean {
+		t.Fatalf("Clean.WithViewer(\"\") = %v", got)
+	}
+	if audience.Clean.WithViewer("u").String() == audience.Clean.String() {
+		t.Fatal("a viewer audience must not share the class cache key")
+	}
+}
+
+type shareStore []database.Book
+
+func (s shareStore) GetAllBookSummariesFiltered(_, _ int, f database.BookSummaryFilter) ([]database.BookSummary, error) {
+	var out []database.BookSummary
+	for i := range s {
+		if f.Predicate == nil || f.Predicate(&s[i]) {
+			out = append(out, database.BookSummary{ID: s[i].ID})
+		}
+	}
+	return out, nil
+}
+
+func (shareStore) HonorsEveryBookSummaryFilter() {}
+
+func TestWithShares(t *testing.T) {
+	audience.ForgetShares()
+	t.Cleanup(audience.ForgetShares)
+	st := shareStore{{ID: "1", HiddenFromOthers: true, SharedWith: []string{"a"}}, {ID: "2"}}
+	if got := audience.Clean.WithShares(st, "a"); got != audience.Clean.WithViewer("a") {
+		t.Errorf("user with a share: %v", got)
+	}
+	if got := audience.Clean.WithShares(st, "b"); got != audience.Clean {
+		t.Errorf("user without shares must keep the class audience: %v", got)
+	}
+	if got := audience.Clean.WithShares(struct{}{}, "a"); got != audience.Clean {
+		t.Errorf("unreadable share index must fail closed: %v", got)
 	}
 }

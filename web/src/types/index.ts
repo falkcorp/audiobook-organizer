@@ -77,6 +77,9 @@ export interface Audiobook {
   quarantine_reason?: string;
   // Only the owner (users.manage) sees a book hidden from others.
   hidden_from_others?: boolean;
+  // User ids the owner shared this book with: they see it although it is
+  // hidden or explicit.
+  shared_with?: string[];
   // Explicit content (Audible's adult flag, or the owner's own setting).
   explicit?: boolean;
   // "owner" once the owner set explicit by hand; Audible refreshes then leave it alone.

@@ -753,10 +753,9 @@ func (h *Handler) parseListRequest(c *gin.Context) (listRequest, bool) {
 	}
 	// Only the books the caller's audience may see (internal/audience): no
 	// book the owner hid from others, and no explicit book unless the caller
-	// opted in. The owner's view is unfiltered.
-	aud := audience.FromContext(c.Request.Context())
-	filters.ExcludeHiddenFromOthers = aud.ExcludesHidden()
-	filters.ExcludeExplicit = aud.ExcludesExplicit()
+	// may see them, except books the owner shared with the caller. The
+	// owner's view is unfiltered.
+	filters.ApplyAudience(audience.FromContext(c.Request.Context()))
 
 	return listRequest{params: params, authorID: authorID, seriesID: seriesID, filters: filters}, true
 }
@@ -1598,11 +1597,9 @@ func (h *Handler) CountAudiobooks(c *gin.Context) {
 		// The same set CountPrimaryBooks counts (primary versions, not
 		// soft-deleted), less what this caller may not see.
 		primary := true
-		count, err := fc.CountAudiobooksFiltered(ctx, audiobookspkg.ListFilters{
-			IsPrimaryVersion:        &primary,
-			ExcludeHiddenFromOthers: aud.ExcludesHidden(),
-			ExcludeExplicit:         aud.ExcludesExplicit(),
-		})
+		lf := audiobookspkg.ListFilters{IsPrimaryVersion: &primary}
+		lf.ApplyAudience(aud)
+		count, err := fc.CountAudiobooksFiltered(ctx, lf)
 		if err != nil {
 			httputil.InternalError(c, "failed to count audiobooks", err)
 			return

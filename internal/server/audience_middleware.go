@@ -50,7 +50,7 @@ func (s *Server) audienceMiddleware() gin.HandlerFunc {
 		if err != nil {
 			return audience.Clean
 		}
-		return audience.For(false, on)
+		return audience.For(false, on).WithShares(ops, u.ID)
 	}, books)
 }
 

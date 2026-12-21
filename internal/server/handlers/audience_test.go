@@ -159,3 +159,30 @@ func TestContentPreferences_RoundTrip(t *testing.T) {
 	code, _ = doJSON(t, r, http.MethodPut, "/content-preferences", map[string]any{})
 	require.Equal(t, http.StatusBadRequest, code, "a body without show_explicit must not be read as false")
 }
+
+func TestSetBookAudience_SharesAndUnshares(t *testing.T) {
+	s := &audienceStore{books: map[string]*database.Book{
+		"b1": {ID: "b1", HiddenFromOthers: true}, "b2": {ID: "b2", SharedWith: []string{"u3"}},
+	}, prefs: map[string]string{}}
+	r := audienceRouter(t, s)
+
+	code, body := doJSON(t, r, http.MethodPost, "/audiobooks/audience", map[string]any{
+		"book_ids": []string{"b1", "b2"}, "share_with": []string{" u2 ", "u1", "u2", ""},
+	})
+	require.Equal(t, http.StatusOK, code, body)
+	require.Equal(t, []string{"u1", "u2"}, s.books["b1"].SharedWith, "trimmed, de-duplicated and sorted")
+	require.Equal(t, []string{"u1", "u2", "u3"}, s.books["b2"].SharedWith, "an existing share is kept")
+	require.True(t, s.books["b1"].HiddenFromOthers, "sharing leaves the hidden flag alone")
+
+	code, _ = doJSON(t, r, http.MethodPost, "/audiobooks/audience", map[string]any{
+		"book_ids": []string{"b1", "b2"}, "unshare_with": []string{"u1", "u2"},
+	})
+	require.Equal(t, http.StatusOK, code)
+	require.Nil(t, s.books["b1"].SharedWith, "an emptied list is stored as none")
+	require.Equal(t, []string{"u3"}, s.books["b2"].SharedWith)
+
+	code, _ = doJSON(t, r, http.MethodPost, "/audiobooks/audience", map[string]any{
+		"book_ids": []string{"b1"}, "share_with": []string{"u1"}, "unshare_with": []string{"u1"},
+	})
+	require.Equal(t, http.StatusBadRequest, code, "a user in both lists is refused")
+}
