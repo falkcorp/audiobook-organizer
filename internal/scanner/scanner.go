@@ -1987,6 +1987,19 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				if err := PersistChaptersForBook(ctx, dirPath, scanLog); err != nil {
 					scanLog.Warn("chapter persistence failed for %s: %v", dirPath, err)
 				}
+				// Stamp the book and every file it claimed. This branch had no
+				// write-back at all, so a directory book (a two-file folder,
+				// or any folder grouped by a shared album tag without a
+				// sequential naming pattern) never got a per-file stamp and
+				// every scan queued its folder again. writeBackScanCache
+				// stamps the row and clears NeedsRescan; the segment stamp
+				// re-arms it from the files' own mtimes when one is still
+				// fresh.
+				writeBackScanCacheForRun(dirPath, nil, scanLog, failures)
+				if len(claimed) == 0 {
+					claimed = listAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+				}
+				writeBackSegmentScanCache(dirPath, claimed, scanLog)
 			}
 			return // Done with this directory-based book
 		}
@@ -5201,19 +5214,25 @@ func identifySeriesUsingExternalAPIs(books []Book) error {
 // countAudioFilesInDir counts the number of audio files (by extension) in a directory.
 // Non-recursive.
 func countAudioFilesInDir(dirPath string, supportedExts []string) int {
+	return len(listAudioFilesInDir(dirPath, supportedExts))
+}
+
+// listAudioFilesInDir returns the audio files directly inside dirPath, by full
+// path, in directory order. nil when the folder cannot be read.
+func listAudioFilesInDir(dirPath string, supportedExts []string) []string {
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return 0
+		return nil
 	}
 	extSet := make(map[string]bool, len(supportedExts))
 	for _, e := range supportedExts {
 		extSet[strings.ToLower(e)] = true
 	}
-	count := 0
+	var files []string
 	for _, e := range entries {
 		if !e.IsDir() && extSet[strings.ToLower(filepath.Ext(e.Name()))] {
-			count++
+			files = append(files, filepath.Join(dirPath, e.Name()))
 		}
 	}
-	return count
+	return files
 }
