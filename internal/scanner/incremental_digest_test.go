@@ -15,10 +15,11 @@ func TestIncrementalDigestMissingRow(t *testing.T) {
 	require.NoError(t, err)
 	defer f.Close()
 	calls := 0
+	ctx := t.Context()
 	digest := func() {
 		info, err := f.Stat()
 		require.NoError(t, err)
-		_, err = incrementalDigest(f, info, func(*os.File, int64) (string, error) { calls++; return "hash", nil })
+		_, err = incrementalDigest(ctx, f, info, func(*os.File, int64) (string, error) { calls++; return "hash", nil })
 		require.NoError(t, err)
 	}
 	release := AcquireScanCache(map[string]database.ScanCacheEntry{})
@@ -30,8 +31,13 @@ func TestIncrementalDigestMissingRow(t *testing.T) {
 	require.NoError(t, err)
 	digest()
 	require.Equal(t, 2, calls)
+	ctx = withRunScanCache(t.Context(), nil)
+	digest()
+	require.Equal(t, 3, calls)
+	require.NotNil(t, scanCacheFor(t.Context()))
+	ctx = t.Context()
 	full := AcquireScanCache(nil)
 	defer full()
 	digest()
-	require.Equal(t, 3, calls)
+	require.Equal(t, 4, calls)
 }

@@ -19408,6 +19408,74 @@ func (_c *MockStore_GetRoleByName_Call) RunAndReturn(run func(name string) (*sto
 	return _c
 }
 
+// GetScanCacheEntries provides a mock function for the type MockStore
+func (_mock *MockStore) GetScanCacheEntries(ctx context.Context, paths []string) (map[string]store.ScanCacheEntry, error) {
+	ret := _mock.Called(ctx, paths)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetScanCacheEntries")
+	}
+
+	var r0 map[string]store.ScanCacheEntry
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) (map[string]store.ScanCacheEntry, error)); ok {
+		return returnFunc(ctx, paths)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) map[string]store.ScanCacheEntry); ok {
+		r0 = returnFunc(ctx, paths)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]store.ScanCacheEntry)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string) error); ok {
+		r1 = returnFunc(ctx, paths)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_GetScanCacheEntries_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetScanCacheEntries'
+type MockStore_GetScanCacheEntries_Call struct {
+	*mock.Call
+}
+
+// GetScanCacheEntries is a helper method to define mock.On call
+//   - ctx context.Context
+//   - paths []string
+func (_e *MockStore_Expecter) GetScanCacheEntries(ctx any, paths any) *MockStore_GetScanCacheEntries_Call {
+	return &MockStore_GetScanCacheEntries_Call{Call: _e.mock.On("GetScanCacheEntries", ctx, paths)}
+}
+
+func (_c *MockStore_GetScanCacheEntries_Call) Run(run func(ctx context.Context, paths []string)) *MockStore_GetScanCacheEntries_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_GetScanCacheEntries_Call) Return(stringToScanCacheEntry map[string]store.ScanCacheEntry, err error) *MockStore_GetScanCacheEntries_Call {
+	_c.Call.Return(stringToScanCacheEntry, err)
+	return _c
+}
+
+func (_c *MockStore_GetScanCacheEntries_Call) RunAndReturn(run func(ctx context.Context, paths []string) (map[string]store.ScanCacheEntry, error)) *MockStore_GetScanCacheEntries_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetScanCacheMap provides a mock function for the type MockStore
 func (_mock *MockStore) GetScanCacheMap() (map[string]store.ScanCacheEntry, error) {
 	ret := _mock.Called()

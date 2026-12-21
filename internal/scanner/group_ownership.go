@@ -91,9 +91,7 @@ func deferGroupsToOwnership(ctx context.Context, books []Book) []Book {
 	if store == nil {
 		return books
 	}
-	globalScanCacheMu.RLock()
-	cache := globalScanCache
-	globalScanCacheMu.RUnlock()
+	cache := scanCacheFor(ctx)
 	freshCutoff, _ := rescanGateNow(time.Now())
 
 	out := make([]Book, 0, len(books))

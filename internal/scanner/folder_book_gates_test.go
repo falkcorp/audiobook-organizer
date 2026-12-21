@@ -190,7 +190,7 @@ func TestReadFolderFiles_CancelStopsStartingReads(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	var started, inFlight, maxInFlight atomic.Int32
 	slotsFull := make(chan struct{})
-	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+	processFileWork = func(context.Context, string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 		n := inFlight.Add(1)
 		for {
 			m := maxInFlight.Load()

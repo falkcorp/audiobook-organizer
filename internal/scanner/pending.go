@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"golang.org/x/sync/errgroup"
 )
 
 // pendingSettle is how long a folder whose files changed since discovery is
@@ -103,9 +105,7 @@ func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log
 	if batch.Finish == nil {
 		return errors.New("missing pending disposition handler")
 	}
-	// Park the folders that are not ready BEFORE the scan setup: the setup
-	// loads the whole scan cache (about 70s on production), and a batch of
-	// nothing but unready folders used to pay that every time.
+	// Avoid loading caches for folders that are still settling.
 	ready := batch.Rows[:0:0]
 	for _, row := range batch.Rows {
 		ok, deferral, err := pendingReady(ctx, row, time.Now())
@@ -127,6 +127,56 @@ func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log
 	return ss.withScanSetup(ctx, "", req, log, &batch)
 }
 
+func pendingWorkers() int {
+	if n := config.AppConfig.ConcurrentScans; n > 0 {
+		return n
+	}
+	return 4
+}
+
+// Discovery lists changed files only. Include unchanged siblings too, matching
+// the direct-child walk each claimed folder will receive.
+func (ss *ScanService) pendingScanCache(ctx context.Context, folders []string, log logger.Logger) (map[string]database.ScanCacheEntry, error) {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(pendingWorkers())
+	cache := make(map[string]database.ScanCacheEntry)
+	var mu sync.Mutex
+	for _, folder := range folders {
+		if ctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			entries, err := os.ReadDir(folder)
+			if err != nil {
+				// Let the actual walk report the folder failure and retry it.
+				log.Warn("Cannot preload scan cache for %s: %v", folder, err)
+				return nil
+			}
+			paths := make([]string, 0, len(entries))
+			for _, e := range entries {
+				if e.Type().IsRegular() {
+					paths = append(paths, filepath.Join(folder, e.Name()))
+				}
+			}
+			subset, err := ss.db.GetScanCacheEntries(ctx, paths)
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			maps.Copy(cache, subset)
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return cache, nil
+}
+
 func (b PendingBatch) process(ctx context.Context, scan func(context.Context, int) (bool, error)) error {
 	ctx, cancel := context.WithCancel(context.WithValue(ctx, pendingDirectOnly{}, true))
 	defer cancel()
@@ -145,10 +195,7 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	// folders hold one book, so the per-folder pool below them is mostly idle.
 	// Three fixed workers left a 36,000-folder backlog at ~50 folders a minute
 	// on a host with far more cores; size it like every other scan pool.
-	workers := config.AppConfig.ConcurrentScans
-	if workers < 1 {
-		workers = 4
-	}
+	workers := pendingWorkers()
 	for range min(workers, len(b.Rows)) {
 		wg.Add(1)
 		go func() {

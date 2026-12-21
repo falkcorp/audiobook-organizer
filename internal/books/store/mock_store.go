@@ -567,6 +567,7 @@ type MockStore struct {
 	MarkNeedsRescanFunc                  func(bookID string) error
 	GetDirtyBookFoldersFunc              func() ([]string, error)
 	GetDirtyBookFoldersContextFunc       func(ctx context.Context) ([]string, error)
+	GetScanCacheEntriesFunc              func(context.Context, []string) (map[string]ScanCacheEntry, error)
 	GetScanCacheMapContextFunc           func(ctx context.Context) (map[string]ScanCacheEntry, error)
 	CreateDeferredITunesUpdateFunc       func(bookID, persistentID, oldPath, newPath, updateType string) error
 	GetPendingDeferredITunesUpdatesFunc  func() ([]DeferredITunesUpdate, error)
@@ -2954,6 +2955,13 @@ func (m *MockStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string, e
 		return nil, err
 	}
 	return m.GetDirtyBookFolders()
+}
+
+func (m *MockStore) GetScanCacheEntries(ctx context.Context, paths []string) (map[string]ScanCacheEntry, error) {
+	if m.GetScanCacheEntriesFunc != nil {
+		return m.GetScanCacheEntriesFunc(ctx, paths)
+	}
+	return map[string]ScanCacheEntry{}, ctx.Err()
 }
 
 // GetScanCacheMapContext delegates to GetScanCacheMap after a ctx check, unless

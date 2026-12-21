@@ -268,6 +268,23 @@ func getStore() scannerStore {
 // measurement. The default is unchanged, so nothing moves for a backend that
 // does fan out.
 
+type runScanCacheKey struct{}
+
+func withRunScanCache(ctx context.Context, cache map[string]database.ScanCacheEntry) context.Context {
+	return context.WithValue(ctx, runScanCacheKey{}, cache)
+}
+
+func scanCacheFor(ctx context.Context) map[string]database.ScanCacheEntry {
+	// A typed nil is an explicit full read for this run, even if another
+	// scan has installed a shared incremental cache.
+	if cache, ok := ctx.Value(runScanCacheKey{}).(map[string]database.ScanCacheEntry); ok {
+		return cache
+	}
+	globalScanCacheMu.RLock()
+	defer globalScanCacheMu.RUnlock()
+	return globalScanCache
+}
+
 // globalScanCache is set before a scan and used inside ProcessBooksParallel to
 // skip files whose mtime+size are unchanged since the last successful scan.
 // Protected by globalScanCacheMu because AcquireScanCache and
@@ -1822,9 +1839,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Every branch records why, so the completion summary can report the
 		// skip rate and which re-read reason dominated.
 		{
-			globalScanCacheMu.RLock()
-			cache := globalScanCache
-			globalScanCacheMu.RUnlock()
+			cache := scanCacheFor(ctx)
 			// Decide over EVERY file this book owns, not just its
 			// representative one. Until 2026-08-24 this consulted
 			// books[idx].FilePath alone, so a 6-file book whose segment 5

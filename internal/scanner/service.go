@@ -30,6 +30,7 @@ type scanServiceStore interface {
 	// The Context variants, not the plain ones: both walk a whole table in the
 	// scan's startup, and a stand-down cancel must be seen during the walk.
 	GetScanCacheMapContext(ctx context.Context) (map[string]database.ScanCacheEntry, error)
+	GetScanCacheEntries(ctx context.Context, paths []string) (map[string]database.ScanCacheEntry, error)
 	GetDirtyBookFoldersContext(ctx context.Context) ([]string, error)
 	CountBooksByPathPrefix(prefix string) (int, error)
 }
@@ -299,7 +300,13 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	var scanCache map[string]database.ScanCacheEntry
 	if !forceUpdate {
 		loadStart := time.Now()
-		cache, err := ss.db.GetScanCacheMapContext(ctx)
+		var cache map[string]database.ScanCacheEntry
+		var err error
+		if batch != nil {
+			cache, err = ss.pendingScanCache(ctx, foldersToScan, log)
+		} else {
+			cache, err = ss.db.GetScanCacheMapContext(ctx)
+		}
 		if cerr := startupCanceled(ctx, log, "scan cache load"); cerr != nil {
 			return cerr
 		}
@@ -355,13 +362,13 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		log.Info("Incremental scan: ~%d known files, checking for changes", len(scanCache))
 	}
 
-	// Install scan cache into the scanner package so workers can skip unchanged
-	// files. Reference-counted (audit 2026-07-17 R-4): library.scan and
-	// library.import have distinct ConcurrencyKeys and can run this path
-	// concurrently — with a plain deferred clear, the first finisher nilled the
-	// cache under the still-running run.
-	releaseScanCache := AcquireScanCache(scanCache)
-	defer releaseScanCache()
+	if batch != nil {
+		// Never publish a subset or clear a concurrent library scan's cache.
+		ctx = withRunScanCache(ctx, scanCache)
+	} else {
+		releaseScanCache := AcquireScanCache(scanCache)
+		defer releaseScanCache()
+	}
 
 	// Build the per-scan works lookup cache so saveBookToDatabase does not
 	// run GetAllWorks() once per book (MAYDEPLOY-H6: 50K books × 50K works

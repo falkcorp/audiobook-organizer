@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (806). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (807). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -423,6 +423,7 @@ type pebbleAPI interface {
 	GetRoleByName(name string) (*database.Role, error)
 	GetRowMarkV3(id string, rowID string) (*database.RowMarkV3, error)
 	GetRunV3(id string) (*database.RunRecord, error)
+	GetScanCacheEntries(ctx context.Context, paths []string) (map[string]database.ScanCacheEntry, error)
 	GetScanCacheMap() (map[string]database.ScanCacheEntry, error)
 	GetScanCacheMapContext(ctx context.Context) (map[string]database.ScanCacheEntry, error)
 	GetScanFailCount(pathHash string) (int, error)
