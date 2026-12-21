@@ -307,7 +307,7 @@ func TestRepairsKinds_PlanRowsMatchRunPlan(t *testing.T) {
 		require.Equal(t, h.Fingerprint, n.Inputs[inputFingerprint])
 		require.Equal(t, h.Class, n.Class)
 		require.Equal(t, h.Title, n.Title)
-		require.Len(t, n.Subjects, len(h.BookIDs))
+		require.Empty(t, n.Subjects, "book locks must be expandable")
 	}
 	// The guards held what they hold at HEAD.
 	byID := map[string]tasks.Row{}
@@ -892,6 +892,10 @@ func TestRepairsKinds_WriterFenceFollowsTheRunContext(t *testing.T) {
 	rc, _ := liveRC(ctx, kt.kind())
 	rs, err := kt.k.runState(rc)
 	require.NoError(t, err)
+	// The run's writer refuses books no item holds, so hold both, as a row would.
+	release, err := rs.tracker.Hold(ctx, "b1", "b2")
+	require.NoError(t, err)
+	defer release()
 	_, err = rs.writer.Modify("b1", func(b *database.Book) error { b.Title = "Edited"; return nil })
 	require.NoError(t, err, "a live run writes")
 	cancel()
@@ -1174,7 +1178,10 @@ func TestRepairsKinds_RowsSharingABookNeverApplyAtOnce(t *testing.T) {
 	ids := make([]string, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
-		require.Len(t, r.Subjects, 2)
+		require.Empty(t, r.Subjects)
+		planned, err := decodePlannedRow(r.ID, r.State)
+		require.NoError(t, err)
+		require.Len(t, planned.BookIDs, 2)
 	}
 	res := kt.apply(context.Background(), ids)
 	require.Len(t, res.Applied, 24)

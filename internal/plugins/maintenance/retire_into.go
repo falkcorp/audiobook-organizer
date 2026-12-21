@@ -372,7 +372,7 @@ func followUserStateInto(ctx context.Context, p *Plugin, w *repairs.Writer, targ
 	// record, then the progress moves) before its first record call, and
 	// record journals nothing for a book nobody listened to: renew here so
 	// none of those writes runs on a lapsed lease.
-	if err := w.Beat("user state of " + id); err != nil {
+	if err := repairs.BeatBooks(w, "user state of "+id, id, target); err != nil {
 		return 0, err
 	}
 	progress, _, err := merge.FollowAbsorbedJournaled(um, target, id, slice, record)
@@ -447,7 +447,15 @@ func retireHandOff(ctx context.Context, p *Plugin, store OpsStore, w *repairs.Wr
 	}
 	es := fragEnsureStore{OpsStore: store, chapters: vps}
 	res, err := versionprimary.EnsureSinglePrimary(ctx, es, groupID,
-		versionprimary.Env{RootDir: p.deps.RootDir(), Expect: rules.expect, MayWrite: rules.mayWrite})
+		versionprimary.Env{RootDir: p.deps.RootDir(), Expect: rules.expect, MayWrite: func(m *database.Book) error {
+			if err := repairs.CheckBooks(w, m.ID); err != nil {
+				return err
+			}
+			if rules.mayWrite != nil {
+				return rules.mayWrite(m)
+			}
+			return nil
+		}})
 	if err != nil {
 		fragLog.Warn("%s: primary hand-off in group %s: %s", fixerID,
 			logger.SanitizeLogValue(groupID), logger.SanitizeLogValue(err.Error()))

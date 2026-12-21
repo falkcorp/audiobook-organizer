@@ -60,6 +60,9 @@ func (w *Writer) WithFieldStates(store FieldStateStore) *Writer {
 // field's value was last recorded (a fetch, a person's edit), which the
 // swapped title/author fixer compares across fields.
 func (w *Writer) LockFields(bookID string, keys ...string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("LockFields"); err != nil {
 		return err
 	}

@@ -233,6 +233,9 @@ type journaledRow struct {
 }
 
 func (w *Writer) journalRow(bookID, changeType, field, oldV, newV string) (journaledRow, error) {
+	if err := w.checkBook(bookID); err != nil {
+		return journaledRow{}, err
+	}
 	if err := checkChangeTypeClassified(changeType); err != nil {
 		return journaledRow{}, err
 	}
@@ -299,6 +302,9 @@ func (w *Writer) journalRows(steps []BookStep) ([]journaledRow, error) {
 		return nil, fmt.Errorf("%w: no journal wired (%d steps)", ErrNotJournaled, len(steps))
 	}
 	for _, st := range steps {
+		if err := w.checkBook(st.BookID); err != nil {
+			return nil, err
+		}
 		if err := checkChangeTypeClassified(st.Entry.ChangeType); err != nil {
 			return nil, err
 		}
@@ -614,6 +620,9 @@ func (w *Writer) Journaled() int { return int(w.journaled.Load()) }
 // giving up after concurrent writers kept changing the row
 // (database.ErrBookFileConflict), voids the row it journaled.
 func (w *Writer) RepointBookFile(bookID, fileID string, expect, to database.BookFileLocation) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("RepointBookFile"); err != nil {
 		return err
 	}
@@ -681,6 +690,12 @@ func (w *Writer) RepointBookFile(bookID, fileID string, expect, to database.Book
 // then moves fileIDs from source onto target (the store refuses a row no
 // longer on source).
 func (w *Writer) MoveBookFiles(fileIDs []string, source, target string) error {
+	if err := w.checkBook(source); err != nil {
+		return err
+	}
+	if err := w.checkBook(target); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("MoveBookFiles"); err != nil {
 		return err
 	}
@@ -706,6 +721,9 @@ func (w *Writer) MoveBookFiles(fileIDs []string, source, target string) error {
 // SetTrackNumber journals undo.ChangeTypeBookFileTrack and then sets one
 // row's track while it is still from.
 func (w *Writer) SetTrackNumber(bookID, fileID string, from, to int) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("SetTrackNumber"); err != nil {
 		return err
 	}
@@ -741,6 +759,9 @@ func (w *Writer) SetTrackNumber(bookID, fileID string, from, to int) error {
 // and voided when the compare-and-set refuses, so the op revert restores
 // exactly the writes made.
 func (w *Writer) ClearBookFileITunesPath(bookID, fileID, expect string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("ClearBookFileITunesPath"); err != nil {
 		return err
 	}
@@ -774,6 +795,9 @@ func (w *Writer) ClearBookFileITunesPath(bookID, fileID, expect string) error {
 // still holds expect. Journaled first as undo.ChangeTypeITunesPathClear
 // (undo.ITunesPathBookField, expect -> ""), voided on a refusal.
 func (w *Writer) ClearBookITunesPath(bookID, expect string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("ClearBookITunesPath"); err != nil {
 		return err
 	}
@@ -803,6 +827,9 @@ func (w *Writer) ClearBookITunesPath(bookID, expect string) error {
 // Recompute recomputes a book's duration and size aggregates after its rows
 // changed.
 func (w *Writer) Recompute(bookID string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
 	if err := w.denyTagsOnly("Recompute"); err != nil {
 		return err
 	}

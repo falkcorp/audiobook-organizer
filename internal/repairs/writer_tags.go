@@ -52,6 +52,9 @@ func (w *Writer) WithTags(store TagStore) *Writer {
 // whether it wrote: false, nil when the book already carries the tag from
 // any source.
 func (w *Writer) AddBookTag(bookID, tag, source string) (bool, error) {
+	if err := w.checkBook(bookID); err != nil {
+		return false, err
+	}
 	if w.noWrites.Load() {
 		return false, fmt.Errorf("%w (AddBookTag)", ErrNoWritesWriter)
 	}

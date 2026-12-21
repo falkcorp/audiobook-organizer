@@ -2426,6 +2426,14 @@ func (f *folderBooksFixer) buildRowVia(st FixerStores, lib *fbLib, store OpsStor
 			row.BookIDs = append(row.BookIDs, l.Target)
 		}
 	}
+	// A resumed split may already have created these deterministic targets.
+	for _, g := range plan.Groups {
+		id := fbCreatedID(row.RowID, members[0], g.Key)
+		if !inRow[id] {
+			row.BookIDs = append(row.BookIDs, id)
+			inRow[id] = true
+		}
+	}
 	sort.Strings(row.BookIDs)
 
 	// Every reason the row is held back, in the order the first one wins
@@ -3727,7 +3735,7 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 		// A direct store write the Writer cannot route, reached with no
 		// journal row in front of it on a resumed apply (the book already
 		// exists): renew the scan stand-down lease first.
-		if err := w.Beat("author credit of " + target); err != nil {
+		if err := repairs.BeatBooks(w, "author credit of "+target, target); err != nil {
 			return steps, err
 		}
 		if err := store.SetBookAuthors(target, []database.BookAuthor{{BookID: target, AuthorID: *g.AuthorID,
@@ -3834,7 +3842,7 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 		}
 		// A direct store write the Writer cannot route: renew the scan
 		// stand-down lease before each, as every Writer write does.
-		if err := w.Beat("path key of row " + rows[i].ID); err != nil {
+		if err := repairs.BeatBooks(w, "path key of row "+rows[i].ID, target); err != nil {
 			return steps, err
 		}
 		got, err := store.ModifyBookFile(target, rows[i].ID, fbKeepAt(rows[i].FilePath))

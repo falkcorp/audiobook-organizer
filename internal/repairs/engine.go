@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/mediacore/backup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
@@ -490,6 +491,7 @@ type ApplyCheckpoint struct {
 
 // ApplyDeps is what RunApply needs besides the fixer and the plan.
 type ApplyDeps struct {
+	tracker       *booklock.Tracker
 	RestorePoints backup.RestorePoints
 	// paths is the run's guard resolver; RunApply sets it.
 	paths *PathResolver
@@ -704,7 +706,10 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 	// lease) every Writer write is refused, so a run that does not stop when
 	// asked cannot keep writing. Installed whether or not a stand-down is
 	// held. Without a registry the ctx carries the zero Fence, never revoked.
+	deps.tracker = &booklock.Tracker{}
 	if deps.Writer != nil {
+		deps.Writer.trackBooks(f.ID(), deps.tracker)
+		defer deps.Writer.bookCheck.Store(nil)
 		deps.Writer.setFence(opswriter.FenceFromContext(ctx).Check)
 		defer deps.Writer.setFence(nil)
 		deps.Writer.setProvenance(ApplyProvenance{PlanOpID: planOpID, ActorUserID: deps.ActorUserID, ActorName: deps.ActorName})
@@ -864,25 +869,12 @@ func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row,
 		lost.Store(true)
 		return abort()
 	}
-	// The owner row's OwnerITunesDatabaseOnly books are exempt from the
-	// books/itunes path check only under the owner's grant (owner); a plain
-	// apply of the same row is guarded in full.
-	if kind, why, err := GuardRowBooksFor(f, deps.Guard, deps.Tags, deps.Series, deps.paths, planned, nil, owner); err != nil {
-		out.Outcome, out.Skipped, out.Error = OutcomeGuarded, SkipGuardUnreadable, err.Error()
-		return out
-	} else if kind != "" {
-		out.Outcome, out.Skipped, out.Error = OutcomeGuarded, kind, why
-		return out
+	fresh, release, refusal := lockedReplan(ctx, deps.tracker, f, params, planned, deps, owner, reporter)
+	if release == nil {
+		refusal.OwnerUserID = out.OwnerUserID
+		return refusal
 	}
-	fresh, err := f.Replan(ctx, params, planned, reporter)
-	if err != nil {
-		out.Outcome, out.Error = OutcomeFailed, "replan: "+err.Error()
-		return out
-	}
-	if fresh.RowID != planned.RowID {
-		out.Outcome, out.Error = OutcomeFailed, fmt.Sprintf("replan returned row %q for %q", fresh.RowID, planned.RowID)
-		return out
-	}
+	defer release()
 	// A transient hold (Row.RetryLater) changes the fingerprint without the
 	// row changing, so it is compared by its RetryFingerprint (the row's
 	// fingerprint with the hold cleared): equal to the plan's, nothing but
@@ -945,6 +937,10 @@ func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row,
 		// The audit note goes into the op journal before the fixer's first
 		// write (ledger before write): who applied the owner-only row.
 		if err := journalOwnerApply(deps, f.ID(), fresh); err != nil {
+			if errors.Is(err, ErrRetryLater) {
+				out.Outcome, out.Error = OutcomeRetryLater, err.Error()
+				return out
+			}
 			out.Error = "owner audit note not journaled; nothing written: " + err.Error()
 			if errors.Is(err, ErrStandDownLost) {
 				lost.Store(true)
@@ -977,6 +973,8 @@ func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row,
 			// is not settled, so a resumed apply re-runs the row and the fixer
 			// skips the steps already written. Error keeps how far it got.
 			out.Outcome = OutcomeCanceledSkip
+		case errors.Is(err, booklock.ErrNotHeld):
+			out.Outcome = OutcomeRetryLater
 		case errors.Is(err, ErrPartiallyApplied):
 			out.Outcome = OutcomePartial
 		case errors.Is(err, ErrRetryLater):
@@ -1154,6 +1152,9 @@ func journalOwnerApply(deps ApplyDeps, fixerID string, row Row) error {
 	books := row.OwnerWrites
 	if len(books) == 0 {
 		books = row.BookIDs
+	}
+	if err := CheckBooks(deps.Writer, books...); err != nil {
+		return err
 	}
 	for _, id := range books {
 		if err := deps.Writer.Journal(id, undo.ChangeTypeRepairOwnerApply, "row:"+row.RowID, "", string(v)); err != nil {
