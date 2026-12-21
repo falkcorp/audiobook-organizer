@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
@@ -494,16 +495,19 @@ type authorPrecomputed struct {
 
 // newAuthorPrecomputed builds the comparison form of one author: dirty,
 // multi-author, composite and part/track-marker names ("Charles Dickens CD2",
-// "Copperfield 07"; personname.HasPartTrackMarker) and lone marker phrases
-// ("Book 2 (Unabridged)", "[Track 003] 2"; personname.IsLoneMarkerPhrase) are
-// marked skip and carry no name parts;
+// "Copperfield 07"; personname.HasPartTrackMarker), lone marker phrases
+// ("Book 2 (Unabridged)", "[Track 003] 2"; personname.IsLoneMarkerPhrase) and
+// names the junk-author classifier says are not people (titles, taglines,
+// series, studios: "A Sci-Fi LitRPG Adventure", owner 2026-12-21, "these are
+// not authors"; authorjunk.ClassifyName) are marked skip and carry no name
+// parts. The junk-author fixer in Repairs relinks their books;
 // every other name gets its normalized, base, first/last parts filled in.
 func newAuthorPrecomputed(index int, a database.Author) authorPrecomputed {
 	pre := authorPrecomputed{
 		index:  index,
 		author: a,
 	}
-	if isMultiAuthorString(a.Name) || isCompositeAuthorName(a.Name) || IsDirtyAuthorName(a.Name) || personname.HasPartTrackMarker(a.Name) || personname.IsLoneMarkerPhrase(a.Name) {
+	if isMultiAuthorString(a.Name) || isCompositeAuthorName(a.Name) || IsDirtyAuthorName(a.Name) || personname.HasPartTrackMarker(a.Name) || personname.IsLoneMarkerPhrase(a.Name) || authorjunk.ClassifyName(a.Name).Junk() {
 		pre.skip = true
 	} else {
 		pre.norm = strings.ToLower(NormalizeAuthorName(a.Name))

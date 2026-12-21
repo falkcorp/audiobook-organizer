@@ -808,6 +808,14 @@ func classifyAdded(s, core, n, full string, words []string) Verdict {
 	if gc := genreCore(n); genreLabels[n] || genreLabels[full] || genreNames[gc] || genreLabels[gc] {
 		return strong(ClassGenre, RuleGenreLabel)
 	}
+	// A self-published subtitle stored as the author ("A Sci-Fi LitRPG
+	// Adventure", "A Slice-of-Life LitRPG Adventure"; owner screenshot
+	// 2026-12-21, the Authors dupes page offered to merge the two). The
+	// metadata search already refuses these as a book's name; the same test
+	// keeps them off the author list. Relink-only like the genre labels.
+	if IsGenreTagline(core) {
+		return strong(ClassGenre, RuleGenreLabel)
+	}
 	for _, ph := range franchisePhrases {
 		if hasPhrase(full, ph) {
 			return strong(ClassSeriesName, RuleFranchise)

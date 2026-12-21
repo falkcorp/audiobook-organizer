@@ -4,6 +4,7 @@
 package dedup
 
 import (
+	"slices"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -79,5 +80,34 @@ func TestFindDuplicateAuthors_ExcludesPartTrackMarkers(t *testing.T) {
 	}
 	if !control {
 		t.Errorf("positive control: real duplicate pair 7/8 not grouped: %+v", groups)
+	}
+}
+
+// TestFindDuplicateAuthors_ExcludesNonPeople: subtitles, series names and
+// studios stored as authors are not grouped as people (owner screenshot
+// 2026-12-21: the page offered to merge "A Sci-Fi LitRPG Adventure" into "A
+// Slice-of-Life LitRPG Adventure"). Real authors still group.
+func TestFindDuplicateAuthors_ExcludesNonPeople(t *testing.T) {
+	authors := []database.Author{
+		{ID: 1, Name: "A Slice-of-Life LitRPG Adventure"},
+		{ID: 2, Name: "A Sci-Fi LitRPG Adventure"},
+		{ID: 3, Name: "A. Sci-Fi LitRPG Adventure"},
+		{ID: 4, Name: "Brandon Sanderson (GraphicAudio)"},
+		{ID: 5, Name: "Brandon Sanderson"},
+		{ID: 6, Name: "Sanderson, Brandon"},
+		{ID: 7, Name: "Demon Cycle"},
+		{ID: 8, Name: "Demon Cycle"},
+	}
+	groups := FindDuplicateAuthors(authors, 0.9, func(id int) int { return 10 - id })
+	if len(groups) != 1 {
+		t.Fatalf("want only the Sanderson group, got %+v", groups)
+	}
+	ids := []int{groups[0].Canonical.ID}
+	for _, v := range groups[0].Variants {
+		ids = append(ids, v.ID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []int{5, 6}) {
+		t.Fatalf("Sanderson group = %v, want [5 6]", ids)
 	}
 }
