@@ -42,6 +42,9 @@ import {
 } from './bookDetailUtils';
 import { useNavigate, Link as RouterLink } from 'react-router';
 import { pagePaths, bookPath } from '../../lib/pagePaths';
+import { useContextMenu } from '../common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
+import { useToast } from '../toast/ToastProvider';
 
 // buildVersionGroupLibraryUrl targets the same generic field-filter mechanism
 // as the (not-yet-built) narrator/publisher/genre links: version_group_id has
@@ -176,6 +179,64 @@ export const BookDetailVersionGroup = ({
   onClearCompareSnapshot,
 }: BookDetailVersionGroupProps) => {
   const navigate = useNavigate();
+  const { toast } = useToast();
+
+  // Right-click on a file row: what clicking the row does (file info, or
+  // relocate a missing file), its checkbox, and copy path. Only the current
+  // book's rows are clickable, so only they get the row verbs.
+  const fileMenu = useContextMenu<{
+    seg: BookSegment;
+    current: boolean;
+    multi: boolean;
+    missing: boolean;
+  }>();
+  const fileMenuItems = (t: NonNullable<typeof fileMenu.target>): ContextMenuItem[] => {
+    const { seg, current, multi, missing } = t;
+    const items: ContextMenuItem[] = [];
+    if (current && missing) {
+      items.push({
+        key: 'relocate',
+        label: 'Relocate file…',
+        onClick: () => onSetRelocateSegment(seg),
+      });
+    }
+    if (current && !missing) {
+      items.push({
+        key: 'info',
+        label: 'Show file info',
+        onClick: () => {
+          onSetSelectedSegmentIds(new Set([seg.id]));
+          onSetActiveTab('info');
+        },
+      });
+    }
+    if (current && multi) {
+      const selected = selectedSegmentIds.has(seg.id);
+      items.push({
+        key: 'select',
+        label: selected ? 'Deselect' : 'Select',
+        onClick: () => {
+          const next = new Set(selectedSegmentIds);
+          if (selected) next.delete(seg.id);
+          else next.add(seg.id);
+          onSetSelectedSegmentIds(next);
+        },
+      });
+    }
+    if (seg.file_path) {
+      items.push({
+        key: 'copy-path',
+        label: 'Copy path',
+        dividerBefore: items.length > 0,
+        onClick: () =>
+          void navigator.clipboard.writeText(seg.file_path).then(
+            () => toast('Copied the path.', 'success'),
+            () => toast('Could not copy the path.', 'error')
+          ),
+      });
+    }
+    return items;
+  };
 
   const representative = groupVersions[0];
   const isExpanded = groupVersions.some((v) => expandedVersionIds.has(v.id));
@@ -752,6 +813,14 @@ export const BookDetailVersionGroup = ({
                                       '&:hover': { bgcolor: 'error.100' },
                                     },
                                   ]}
+                                  onContextMenu={(e) =>
+                                    fileMenu.openAt(e, {
+                                      seg,
+                                      current: isCurrentBook,
+                                      multi: vSegs.length > 1,
+                                      missing: isMissing,
+                                    })
+                                  }
                                   onClick={() => {
                                     if (!isCurrentBook) return;
                                     if (isMissing) {
@@ -984,6 +1053,7 @@ export const BookDetailVersionGroup = ({
           );
         })}
       </Collapse>
+      {fileMenu.target && <ContextMenu control={fileMenu} items={fileMenuItems(fileMenu.target)} />}
     </Paper>
   );
 };

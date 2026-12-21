@@ -37,6 +37,10 @@ import {
   deletePlaylist,
 } from '../services/playlistApi';
 import { playlistPath } from '../lib/pagePaths';
+import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import LaunchIcon from '@mui/icons-material/Launch';
 
 const PLAYLIST_TABS = ['all', 'static', 'smart'] as const;
 type PlaylistTab = (typeof PLAYLIST_TABS)[number];
@@ -73,6 +77,27 @@ export default function Playlists() {
     },
     [load]
   );
+
+  // Right-click on a playlist: open it, or its trash button's Delete.
+  const rowMenu = useContextMenu<string>();
+  const menuItems = (id: string): ContextMenuItem[] => [
+    { key: 'open', label: 'Open', icon: <OpenInNewIcon fontSize="small" />, to: playlistPath(id) },
+    {
+      key: 'tab',
+      label: 'Open in new tab',
+      icon: <LaunchIcon fontSize="small" />,
+      to: playlistPath(id),
+      newTab: true,
+    },
+    {
+      key: 'delete',
+      label: 'Delete',
+      icon: <DeleteIcon fontSize="small" />,
+      danger: true,
+      dividerBefore: true,
+      onClick: () => void handleDelete(id),
+    },
+  ];
 
   return (
     <Box sx={{ p: 3 }}>
@@ -118,6 +143,7 @@ export default function Playlists() {
             <ListItem
               key={pl.id}
               disablePadding
+              onContextMenu={(e) => rowMenu.openAt(e, pl.id)}
               secondaryAction={
                 <IconButton edge="end" onClick={() => handleDelete(pl.id)}>
                   <DeleteIcon />
@@ -156,6 +182,9 @@ export default function Playlists() {
               </ListItemButton>
             </ListItem>
           ))}
+          {rowMenu.target !== undefined && (
+            <ContextMenu control={rowMenu} items={menuItems(rowMenu.target)} />
+          )}
         </List>
       )}
 

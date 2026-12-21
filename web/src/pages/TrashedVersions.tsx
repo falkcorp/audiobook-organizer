@@ -47,6 +47,8 @@ import {
   type ColumnDef,
 } from '../components/common/ConfigurableTable';
 import { bookPath } from '../lib/pagePaths';
+import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
 
 const API_BASE = '/api/v1';
 
@@ -379,6 +381,53 @@ export default function TrashedVersions() {
 
   const sorted = sortRows(listed);
 
+  // Right-click on a version: open its book, plus the row's own buttons under
+  // the same status rules (each keeps its confirm()).
+  const rowMenu = useContextMenu<BookVersion>();
+  const menuItems = (v: BookVersion): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [];
+    if (v.book_id) {
+      items.push(
+        { key: 'open', label: 'Open book', to: bookPath(v.book_id) },
+        { key: 'tab', label: 'Open book in new tab', to: bookPath(v.book_id), newTab: true }
+      );
+    }
+    if (v.status === 'trash') {
+      items.push(
+        {
+          key: 'restore',
+          label: 'Restore',
+          dividerBefore: items.length > 0,
+          onClick: () => void handleRestore(v),
+        },
+        { key: 'purge', label: 'Purge now…', danger: true, onClick: () => void handlePurge(v) }
+      );
+    }
+    if (purgeUnfinished(v.status)) {
+      items.push({
+        key: 'retry-purge',
+        label: 'Retry purge…',
+        danger: true,
+        dividerBefore: items.length > 0,
+        onClick: () => void handlePurge(v),
+      });
+    }
+    if (
+      v.status === 'purge_failed' ||
+      v.status === 'inactive_purged' ||
+      v.status === 'blocked_for_redownload'
+    ) {
+      items.push({
+        key: 'hard-delete',
+        label: 'Hard delete…',
+        danger: true,
+        dividerBefore: v.status !== 'purge_failed' && items.length > 0,
+        onClick: () => void handleHardDelete(v),
+      });
+    }
+    return items;
+  };
+
   return (
     <Box sx={{ p: 3 }}>
       <Stack
@@ -496,7 +545,7 @@ export default function TrashedVersions() {
             </TableHead>
             <TableBody>
               {sorted.map((v) => (
-                <TableRow key={v.id}>
+                <TableRow key={v.id} onContextMenu={(e) => rowMenu.openAt(e, v)}>
                   {visibleColumns.map((col) => (
                     <TableCell
                       key={col.key}
@@ -551,6 +600,7 @@ export default function TrashedVersions() {
               ))}
             </TableBody>
           </Table>
+          {rowMenu.target && <ContextMenu control={rowMenu} items={menuItems(rowMenu.target)} />}
         </TableContainer>
       )}
     </Box>
