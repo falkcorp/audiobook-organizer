@@ -178,12 +178,13 @@ type executor struct {
 	bootQuiet map[tasks.RunID]bool // quiesced by a marker that survived a crash: not resumed this boot
 	waiting   map[string]bool      // Ready sets with a live waiter
 	deferred  map[tasks.RunID]string
-	subjFail  map[tasks.RunID]bool   // queued runs whose Subjects failure was logged (subjectsFallback)
-	pass      uint64                 // the dispatch pass in progress (beginPass); passes are serial
-	left      map[tasks.RunID]uint64 // runs that went terminal, by the pass in progress then; pruned at the next pass
-	waits     map[tasks.RunID]wait   // the last dispatch pass's deferrals; replaced whole, never mutated once set
-	heldCount map[string]int64       // unfinished held runs by module, as of the resume sweep
-	termCh    chan struct{}          // closed and replaced on every terminal transition
+	subjFail  map[tasks.RunID]bool     // queued runs whose Subjects failure was logged (subjectsFallback)
+	pass      uint64                   // the dispatch pass in progress (beginPass); passes are serial
+	left      map[tasks.RunID]uint64   // runs that went terminal, by the pass in progress then; pruned at the next pass
+	passHeld  map[tasks.RunID]*attempt // e.running as the pass in progress opened (beginPass): exits during a pass free nothing until the next
+	waits     map[tasks.RunID]wait     // the last dispatch pass's deferrals; replaced whole, never mutated once set
+	heldCount map[string]int64         // unfinished held runs by module, as of the resume sweep
+	termCh    chan struct{}            // closed and replaced on every terminal transition
 	shutting  bool
 	runCalled bool
 	shutDone  bool
