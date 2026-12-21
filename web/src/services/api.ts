@@ -635,7 +635,7 @@ export interface OperationV2 {
  * other run returns its def id, which operationDisplayName treats as "no name
  * supplied" and looks up in the label table.
  */
-export function runDisplayName(defId: string, run: Pick<coreTasks.TaskRunWire, 'state' | 'total'>): string {
+export function runDisplayName(defId: string, run: { state: string; total?: number | null }): string {
   if (defId !== 'metadata.batch-apply-cached') return defId;
   const n = run.total ?? 0;
   if (n <= 0) return 'Applying metadata';
