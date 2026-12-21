@@ -72,6 +72,24 @@ describe('NarratorsPanel', () => {
     expect(screen.getByTestId('narrator-group-1')).toBeTruthy();
   });
 
+  it('offers Merge all for same-spelling groups only', async () => {
+    const ocampo: reads.NarratorGroup = {
+      canonical: { id: 9, name: 'Ram\u00f3n de Ocampo', book_count: 41 },
+      variants: [{ id: 10, name: 'Ramon de Ocampo', book_count: 3 }],
+      book_count: 44,
+      exact: true,
+    };
+    vi.mocked(reads.fetchNarratorGroups).mockResolvedValue({
+      groups: [bray, ocampo],
+      totalNarrators: 3588,
+    });
+    render(<NarratorsPanel authors={lane} />);
+    const card = await screen.findByTestId('narrator-group-1');
+    expect(within(card).getByText('Similar name: check')).toBeTruthy();
+    expect(within(screen.getByTestId('narrator-group-9')).getByText('Same spelling')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Merge all \(1\)/ })).toBeTruthy();
+  });
+
   it('says when there is nothing to merge', async () => {
     vi.mocked(reads.fetchNarratorGroups).mockResolvedValue({ groups: [], totalNarrators: 12 });
     render(<NarratorsPanel authors={lane} />);

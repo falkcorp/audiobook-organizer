@@ -19,6 +19,8 @@ export interface NarratorGroup {
   canonical: NarratorRef;
   variants: NarratorRef[];
   book_count: number;
+  /** Same letters in every name; false = paired by the looser matcher. */
+  exact?: boolean;
 }
 
 export interface NarratorGroupsResponse {
