@@ -123,7 +123,8 @@ func TestAuthorOpDryRun_DisagreeingKeysAreAnError(t *testing.T) {
 }
 
 // guardOpsStore stands in for OpsStore in the resolve-production-authors
-// tests. It answers the three reads the op makes and nothing else: the embedded
+// tests. It answers the reads the op makes and nothing else (the author and
+// credit reads, and the book reads its per-book hold makes): the embedded
 // OpsStore is nil, so any other call -- every write -- panics, and the tests
 // below recover that into a failure that names the offending call. Its maps are
 // only read after construction, so the apply's workers may share it.
@@ -139,6 +140,23 @@ func (s guardOpsStore) GetBooksByAuthorIDWithRoleCore(id int) ([]database.BookCo
 	return s.books[id], nil
 }
 func (s guardOpsStore) GetAuthorByID(id int) (*database.Author, error) { return s.byID[id], nil }
+
+// GetBookByID serves a book that is credited in the fixture; the per-book hold
+// (booklock.HoldGroups) and the re-read under it read the book this way.
+func (s guardOpsStore) GetBookByID(id string) (*database.Book, error) {
+	for _, books := range s.books {
+		for i := range books {
+			if books[i].ID == id {
+				b := books[i].ToBook()
+				return &b, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
+// GetBooksByVersionGroup: the fixture's books are in no version group.
+func (s guardOpsStore) GetBooksByVersionGroup(string) ([]database.Book, error) { return nil, nil }
 
 // resolveDeps drives runResolveProductionAuthors: a guard store, a scripted
 // metadata fetch, a count of the dedup cache invalidations (the op's one

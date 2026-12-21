@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -246,7 +247,7 @@ func TestHandleTrashVersion_StampsTrashedAt(t *testing.T) {
 	}
 
 	// The daily cleanup must leave it alone: it was trashed seconds ago.
-	if res, _ := CleanupTrashedVersions(store, srv.versionPurgeGuard(), true); res.Purged != 0 {
+	if res, _ := CleanupTrashedVersions(context.Background(), store, srv.versionPurgeGuard(), true); res.Purged != 0 {
 		t.Fatalf("cleanup purged %d version(s) trashed seconds ago", res.Purged)
 	}
 
@@ -511,7 +512,7 @@ func TestServerCleanupTrashedVersions_KeptSweepFollowsTheConfigSwitch(t *testing
 	}
 
 	// The shipped default: report-only.
-	res, err := srv.CleanupTrashedVersions()
+	res, err := srv.CleanupTrashedVersions(context.Background())
 	if err != nil {
 		t.Fatalf("cleanup: %v", err)
 	}
@@ -530,7 +531,7 @@ func TestServerCleanupTrashedVersions_KeptSweepFollowsTheConfigSwitch(t *testing
 	prev := config.KeptSweepApplyEnabled()
 	config.Mutate(func(c *config.Config) { c.KeptSweepApplyEnabled = true })
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.KeptSweepApplyEnabled = prev }) })
-	res, err = srv.CleanupTrashedVersions()
+	res, err = srv.CleanupTrashedVersions(context.Background())
 	if err != nil {
 		t.Fatalf("cleanup with the switch on: %v", err)
 	}

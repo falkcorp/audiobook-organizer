@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (807). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (808). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -687,6 +687,7 @@ type pebbleAPI interface {
 	ResolveSyncItem(syncID string) (*database.SyncItem, error)
 	ResolveTombstoneChains() (int, error)
 	RestoreAuthor(id int, name string, opts database.AuthorRestoreOptions) (*database.AuthorRestoreResult, error)
+	RestoreNarrator(n database.Narrator) error
 	RestoreRetiredVersionHolder(versionID string, previousHolderID string) error
 	RestoreSeries(id int, name string, authorID *int) error
 	RetireAuthorBooksLegacy(ctx context.Context, progress database.AuthorBooksLegacyRetireProgress) (database.AuthorBooksLegacyRetireReport, error)

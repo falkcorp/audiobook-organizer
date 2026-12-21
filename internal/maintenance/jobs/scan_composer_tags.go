@@ -208,43 +208,9 @@ func (j *scanComposerTagsJob) Run(ctx context.Context, store maintenance.JobStor
 					continue
 				}
 
-				tags, readErr := metadata.ReadRawTags(w.filePath)
-				var r sct_result
-				if readErr != nil {
-					r = sct_result{
-						BookID: w.bookID, BookTitle: w.bookTitle, FilePath: w.filePath,
-						Category: "read_error", Error: readErr.Error(),
-					}
-				} else {
-					composer := ""
-					if vs, ok := tags["COMPOSER"]; ok && len(vs) > 0 {
-						composer = strings.TrimSpace(vs[0])
-					}
-					category, willWrite := sct_categorize(composer, w.author, w.narrator, fixMode)
-					r = sct_result{
-						BookID: w.bookID, BookTitle: w.bookTitle, FilePath: w.filePath,
-						Category: category, Composer: composer,
-						Author: w.author, Narrator: w.narrator, WillWrite: willWrite,
-					}
-					if !dryRun && category != "ok" && willWrite != composer {
-						// A library-wide tag fix keeps no .bak-* sibling per
-						// file (owner decision D69, as for bulk write-back).
-						if writeErr := metadata.WriteSingleTagContextVia(tagger.WithoutBackup(ctx), hashRecorder, w.filePath, "COMPOSER", willWrite); errors.Is(writeErr, tagger.ErrProtectedPathWrite) {
-							// Keep the category (what is wrong with the tag) and
-							// flag that the fix was not written because the file is
-							// protected. Overwriting the category lost the finding.
-							r.Protected = true
-							r.Error = writeErr.Error()
-							logger.New("scan-composer-tags").Info("op %s: skipping protected file %s: %v",
-								logger.SanitizeLogValue(opID), logger.SanitizeLogValue(w.filePath), writeErr)
-						} else if writeErr != nil {
-							r.Error = writeErr.Error()
-							slog.Warn("scan-composer-tags write failed", "opID", opID, "w", w.filePath, "writeErr", writeErr)
-						} else {
-							r.Applied = true
-							slog.Info("scan-composer-tags COMPOSER", "opID", opID, "composer", composer, "newValue", willWrite, "filePath", w.filePath)
-						}
-					}
+				r, needsWrite := sct_judge(w, w.author, w.narrator, fixMode)
+				if !dryRun && needsWrite {
+					r = sct_writeLocked(ctx, store, hashRecorder, authorByID, w, fixMode, opID, r)
 				}
 
 				if opID != "" {
@@ -286,8 +252,100 @@ type sct_result struct {
 	Applied   bool   `json:"applied,omitempty"`
 	// Protected is set when the fix was not written because the guard
 	// refused a protected file. Category still says what is wrong with the tag.
-	Protected bool   `json:"protected,omitempty"`
-	Error     string `json:"error,omitempty"`
+	Protected bool `json:"protected,omitempty"`
+	// Gone is set when the book that owns the file was deleted (or the file
+	// left it) while the fix waited for the book's lock: nothing was written.
+	Gone  bool   `json:"gone,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// sct_judge reads the file's tags and decides its COMPOSER against author and
+// narrator. needsWrite is whether a live run would rewrite the tag.
+func sct_judge(w sct_work, author, narrator, fixMode string) (r sct_result, needsWrite bool) {
+	tags, readErr := metadata.ReadRawTags(w.filePath)
+	if readErr != nil {
+		return sct_result{
+			BookID: w.bookID, BookTitle: w.bookTitle, FilePath: w.filePath,
+			Category: "read_error", Error: readErr.Error(),
+		}, false
+	}
+	composer := ""
+	if vs, ok := tags["COMPOSER"]; ok && len(vs) > 0 {
+		composer = strings.TrimSpace(vs[0])
+	}
+	category, willWrite := sct_categorize(composer, author, narrator, fixMode)
+	return sct_result{
+		BookID: w.bookID, BookTitle: w.bookTitle, FilePath: w.filePath,
+		Category: category, Composer: composer,
+		Author: author, Narrator: narrator, WillWrite: willWrite,
+	}, category != "ok" && willWrite != composer
+}
+
+// sct_writeLocked rewrites one file's COMPOSER with the book that owns the file
+// held (fileops.HoldRewriteOwner, internal/booklock): the scan and every other
+// writer of that book wait for this one file, and nothing else waits for the
+// run. Under the lock the owner's author and narrator are read again and the
+// tag is judged again from a fresh read, so the write is decided on the book
+// and the file as they are now. A file whose owner was deleted while this
+// waited is skipped (Gone). planned is the result of the unlocked look.
+func sct_writeLocked(ctx context.Context, store maintenance.JobStore, rec fileops.BookFileHashRecorder,
+	authorByID map[int]string, w sct_work, fixMode, opID string, planned sct_result) sct_result {
+	row, release, err := fileops.HoldRewriteOwner(ctx, rec, w.filePath)
+	switch {
+	case err != nil:
+		planned.Error = fmt.Sprintf("lock the file's book: %v", err)
+		return planned
+	case release == nil:
+		planned.Gone = true
+		return planned
+	}
+	defer release()
+	author, narrator := w.author, w.narrator
+	if row != nil {
+		b, err := store.GetBookByID(row.BookID)
+		if err != nil {
+			planned.Error = fmt.Sprintf("read the file's book again under its lock: %v", err)
+			return planned
+		}
+		if b == nil {
+			planned.Gone = true
+			return planned
+		}
+		author, narrator = "", ""
+		if b.AuthorID != nil {
+			author = authorByID[*b.AuthorID]
+			if author == "" {
+				if a, aErr := store.GetAuthorByID(*b.AuthorID); aErr == nil && a != nil {
+					author = a.Name
+				}
+			}
+		}
+		if b.Narrator != nil {
+			narrator = *b.Narrator
+		}
+	}
+	r, needsWrite := sct_judge(w, author, narrator, fixMode)
+	if !needsWrite {
+		return r
+	}
+	// A library-wide tag fix keeps no .bak-* sibling per file (owner decision
+	// D69, as for bulk write-back).
+	if writeErr := metadata.WriteSingleTagContextVia(tagger.WithoutBackup(ctx), rec, w.filePath, "COMPOSER", r.WillWrite); errors.Is(writeErr, tagger.ErrProtectedPathWrite) {
+		// Keep the category (what is wrong with the tag) and flag that the fix
+		// was not written because the file is protected. Overwriting the
+		// category lost the finding.
+		r.Protected = true
+		r.Error = writeErr.Error()
+		logger.New("scan-composer-tags").Info("op %s: skipping protected file %s: %v",
+			logger.SanitizeLogValue(opID), logger.SanitizeLogValue(w.filePath), writeErr)
+	} else if writeErr != nil {
+		r.Error = writeErr.Error()
+		slog.Warn("scan-composer-tags write failed", "opID", opID, "w", w.filePath, "writeErr", writeErr)
+	} else {
+		r.Applied = true
+		slog.Info("scan-composer-tags COMPOSER", "opID", opID, "composer", r.Composer, "newValue", r.WillWrite, "filePath", w.filePath)
+	}
+	return r
 }
 
 // sct_work is one unit of work dispatched to the parallel reader pool.

@@ -310,6 +310,12 @@ func (s booksT6G1Store) GetBookByID(id string) (*database.Book, error) {
 	return s.src.GetBookByID(id)
 }
 
+// GetBooksByVersionGroup lets the converted kinds hold a book with its version
+// group (booklock.HoldGroups).
+func (s booksT6G1Store) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
+	return s.src.GetBooksByVersionGroup(groupID)
+}
+
 func (s booksT6G1Store) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return s.src.GetBookFiles(bookID)
 }

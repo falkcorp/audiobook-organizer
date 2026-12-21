@@ -21,6 +21,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -538,7 +539,9 @@ func (p *Plugin) authorStripMergeNative(deps t6g1Deps, sched func(tasks.Kind) *t
 	// ModifyBook (directly or inside DeleteAuthor, MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	// Each author (or each book) is written with its books held (internal/booklock),
+	// so the kind runs beside the scan and waits only for the books it touches.
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: see the def (the plan is recomputed from current rows).
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
@@ -1219,7 +1222,23 @@ func unlinkAndDeleteAuthorVia(ctx context.Context, store authorStripMergeStore, 
 
 	// ForRelink, not WithRole: the trash is included, because DeleteAuthor
 	// below sweeps the author out of trashed books' junction rows too.
-	books, err := store.GetBooksByAuthorIDForRelinkCore(from.ID)
+	listBooks := func() ([]database.BookCore, error) { return store.GetBooksByAuthorIDForRelinkCore(from.ID) }
+	var books []database.BookCore
+	if dryRun {
+		books, err = listBooks()
+	} else {
+		// Every book that credits the row is held (internal/booklock) in one
+		// call from before its credits are read until after DeleteAuthor has
+		// swept the row out of their junctions, so the scan and other writers
+		// of those books wait for this author and nothing else does. The
+		// listing decided on is the one read under the hold; a book credited
+		// meanwhile widens it.
+		var release func()
+		books, release, err = booklock.HoldListed(ctx, listBooks, func(b database.BookCore) string { return b.ID })
+		if err == nil {
+			defer release()
+		}
+	}
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("get books for author %d: %w", from.ID, err)
 	}

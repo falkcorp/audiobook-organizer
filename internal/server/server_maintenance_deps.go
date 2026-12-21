@@ -326,10 +326,10 @@ func (s *Server) CleanupOrphanedTempFiles(rootDir string, opID string) int {
 	return removed
 }
 
-func (s *Server) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (s *Server) CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error) {
 	// The kept-file sweep's switch is read here, once, and passed down: a flip
 	// mid-run cannot make the night half report-only and half applied.
-	return CleanupTrashedVersions(s.storeForWiring(), s.versionPurgeGuard(), config.KeptSweepApplyEnabled())
+	return CleanupTrashedVersions(ctx, s.storeForWiring(), s.versionPurgeGuard(), config.KeptSweepApplyEnabled())
 }
 
 // ---- optional component accessors ----

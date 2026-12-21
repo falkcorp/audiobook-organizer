@@ -106,8 +106,13 @@ func runPurgeDeletedCore(ctx context.Context, env purgeDeletedEnv) (struct{}, er
 // of RunAutoPurgeSoftDeleted (kinds_resources.go), which is built from the
 // CarryStateThenHardDelete and DeleteBook rows, plus the activity flush; it is not
 // retyped here, so a widened DeleteBook row widens the purge (stack review D2).
+//
+// Books are written per item: audiobooks.RunPurge holds each partition's
+// books and the live members of their version groups (purgeLockSet) for that
+// partition's purge, so the run sits beside the scan and waits only for the
+// books it is purging.
 func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3PurgeWrites), t6g3Res(ops.ResActivity))...)
+	eff := tasks.Writes(append(slices.Clone(t6g3PurgeWrites), t6g3Res(ops.ResActivity))...).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(t6g3PurgeDeletedKind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: t6g3Common(p.purgeDeletedDef(), t6g3PurgeDeletedKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -928,8 +933,11 @@ func (p *Plugin) runTrashCleanup(ctx context.Context, _ json.RawMessage, reporte
 // carry-and-delete chain (versions.CleanupTrashedVersions writes version rows,
 // unlinks files and keeps that one counter), so the purge-deleted widening does
 // not extend to it (stack review D2, parity review N2).
+//
+// Books are written per item: versions.CleanupTrashedVersions holds each
+// version's book (internal/booklock) while it handles that version.
 func (p *Plugin) trashCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(t6g3TrashCleanupWrites...)
+	eff := tasks.Writes(t6g3TrashCleanupWrites...).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(t6g3TrashCleanupKind, tasks.TaskSpec[json.RawMessage, TrashCleanupResult]{
 		Common: t6g3Common(p.trashCleanupDef(), t6g3TrashCleanupKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (TrashCleanupResult, error) {
@@ -952,8 +960,8 @@ func (p *Plugin) trashCleanupKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.S
 
 // runTrashCleanupCore is the shared body of both shells. It returns the result
 // payload instead of storing it.
-func runTrashCleanupCore(_ context.Context, env trashCleanupEnv) (TrashCleanupResult, error) {
-	res, err := env.Writer.CleanupTrashedVersions()
+func runTrashCleanupCore(ctx context.Context, env trashCleanupEnv) (TrashCleanupResult, error) {
+	res, err := env.Writer.CleanupTrashedVersions(ctx)
 	payload := TrashCleanupResult{Purged: res.Purged, Failed: res.Failed, KeptFiles: len(res.KeptFiles), NeedsAttention: len(res.NeedsAttention), CannotTell: len(res.CannotTell), NothingServed: len(res.NothingServed), ServedKept: len(res.Kept), StoppedForMerge: res.StoppedForMerge, StoppedForMergeNights: res.MergeStopStreak, StoppedForMergeRepeatedly: res.MergeStopStreak >= versions.MergeStopEscalateAfter}
 	for _, k := range res.KeptFiles {
 		payload.KeptVersionIDs = append(payload.KeptVersionIDs, k.VersionID)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"golang.org/x/sync/errgroup"
 )
@@ -67,25 +68,29 @@ const maxRepairItems = 1000
 // UserStateRepairReport is the op's result. Counts are exact; Items is
 // capped at maxRepairItems (ItemsTruncated says so).
 type UserStateRepairReport struct {
-	Apply              bool                  `json:"apply"`
-	PendingOnly        bool                  `json:"pending_only"`
-	Users              int                   `json:"users"`
-	PendingRecords     int                   `json:"pending_records"`
-	PendingCompleted   int                   `json:"pending_completed"`
-	PendingUndecodable int                   `json:"pending_undecodable"`
-	PendingDeferred    int                   `json:"pending_deferred"`
-	StrandedBooks      int                   `json:"stranded_books"`
-	StateRows          int                   `json:"state_rows"`
-	PositionRows       int                   `json:"position_rows"`
-	StateMoved         int                   `json:"state_moved"`
-	BookmarksOwed      int                   `json:"bookmarks_owed"`
-	BookmarksCopied    int                   `json:"bookmarks_copied"`
-	UnresolvedBooks    int                   `json:"unresolved_books"`
-	UnresolvedRows     int                   `json:"unresolved_rows"`
-	UndecodableRows    int                   `json:"undecodable_rows"`
-	Errors             int                   `json:"errors"`
-	Items              []UserStateRepairItem `json:"items"`
-	ItemsTruncated     bool                  `json:"items_truncated,omitempty"`
+	Apply              bool `json:"apply"`
+	PendingOnly        bool `json:"pending_only"`
+	Users              int  `json:"users"`
+	PendingRecords     int  `json:"pending_records"`
+	PendingCompleted   int  `json:"pending_completed"`
+	PendingUndecodable int  `json:"pending_undecodable"`
+	PendingDeferred    int  `json:"pending_deferred"`
+	// StateDeferred counts stranded rows left alone because, read again under
+	// the books' hold, their book was live again or no longer resolved to a
+	// live survivor.
+	StateDeferred   int                   `json:"state_deferred,omitempty"`
+	StrandedBooks   int                   `json:"stranded_books"`
+	StateRows       int                   `json:"state_rows"`
+	PositionRows    int                   `json:"position_rows"`
+	StateMoved      int                   `json:"state_moved"`
+	BookmarksOwed   int                   `json:"bookmarks_owed"`
+	BookmarksCopied int                   `json:"bookmarks_copied"`
+	UnresolvedBooks int                   `json:"unresolved_books"`
+	UnresolvedRows  int                   `json:"unresolved_rows"`
+	UndecodableRows int                   `json:"undecodable_rows"`
+	Errors          int                   `json:"errors"`
+	Items           []UserStateRepairItem `json:"items"`
+	ItemsTruncated  bool                  `json:"items_truncated,omitempty"`
 }
 
 func (r *UserStateRepairReport) add(it UserStateRepairItem) {
@@ -133,10 +138,21 @@ func RepairMergedUserState(ctx context.Context, db UserStateRepairStore, opts Us
 		}
 		it := UserStateRepairItem{Kind: "pending", FromBookID: rec.LoserBookID, ToBookID: rec.WinnerBookID}
 		if opts.Apply {
-			// Under the merge lock: the record's books may be mid-merge.
+			// The record's books held (internal/booklock), then the merge lock:
+			// the record's books may be mid-merge.
+			_, release, herr := holdForUserStateRepair(ctx, db, rec.LoserBookID, rec.WinnerBookID)
+			if herr != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return rep, cerr
+				}
+				it.Error = herr.Error()
+				rep.add(it)
+				continue
+			}
 			LockMergeRMW()
 			err := CompletePendingUserStateRepair(db, rec)
 			UnlockMergeRMW()
+			release()
 			switch {
 			case errors.Is(err, ErrPendingLoserLive):
 				it.Deferred = true
@@ -210,9 +226,32 @@ func RepairMergedUserState(ctx context.Context, db UserStateRepairStore, opts Us
 			if err := ctx.Err(); err != nil {
 				return rep, err
 			}
+			// The stranded book and its survivor held (internal/booklock),
+			// with the survivor resolved again under the hold, then the merge
+			// lock. A book restored meanwhile, or one whose chain no longer
+			// ends at a live book, is left alone.
+			heldTo, release, herr := holdForUserStateRepair(ctx, db, r.bookID, r.bookID)
+			if herr != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return rep, cerr
+				}
+				it.Error = herr.Error()
+				rep.add(it)
+				continue
+			}
+			if heldTo == "" || heldTo == r.bookID {
+				release()
+				it.Deferred = true
+				rep.StateDeferred++
+				rep.add(it)
+				continue
+			}
+			to = heldTo
+			it.ToBookID = to
 			LockMergeRMW()
 			err := mergeUserProgressFor(db, r.userID, r.bookID, to)
 			UnlockMergeRMW()
+			release()
 			if err != nil {
 				it.Error = err.Error()
 			} else {
@@ -230,6 +269,43 @@ func RepairMergedUserState(ctx context.Context, db UserStateRepairStore, opts Us
 		return rep, err
 	}
 	return rep, nil
+}
+
+// holdForUserStateRepairAttempts bounds how often holdForUserStateRepair
+// widens its hold to a survivor that moved while it was taking it.
+const holdForUserStateRepairAttempts = 5
+
+// holdForUserStateRepair holds book and the live survivor of from (internal/
+// booklock) and returns that survivor, resolved again under the hold so the
+// hold covers the book the repair will write. A survivor that moved while the
+// hold was taken (a merge in between) is re-held, a bounded number of times.
+// The survivor is "" when from no longer resolves to a live book; book is
+// still held then. The caller releases the hold before anything else takes
+// one, and takes it before the merge lock.
+func holdForUserStateRepair(ctx context.Context, db interface {
+	GetBookByID(id string) (*database.Book, error)
+}, book, from string) (survivor string, release func(), err error) {
+	resolve := func() string {
+		to, rerr := ResolveSurvivor(db, from)
+		if rerr != nil {
+			return ""
+		}
+		return to
+	}
+	to := resolve()
+	for range holdForUserStateRepairAttempts {
+		release, err := booklock.Hold(ctx, book, to)
+		if err != nil {
+			return "", nil, fmt.Errorf("lock books %s and %s: %w", book, to, err)
+		}
+		again := resolve()
+		if again == to {
+			return to, release, nil
+		}
+		release()
+		to = again
+	}
+	return "", nil, fmt.Errorf("the survivor of %s kept moving while its books were being locked", from)
 }
 
 // userStateRefs lists the books one user has carryable state or positions on.

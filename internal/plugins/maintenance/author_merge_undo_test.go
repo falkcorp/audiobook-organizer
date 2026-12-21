@@ -298,7 +298,7 @@ func (s primaryRecordingStore) GetBooksByAuthorIDForRelinkCore(authorID int) ([]
 func TestAuthorIDRepair_RepointsTheDenormalizedAuthorToo(t *testing.T) {
 	w := newMergeUndoWorld(t, "Undo Denorm Author", "UNDO DENORM AUTHOR", 0)
 	st := primaryRecordingStore{pebbleAPI: w.st, authors: map[string]*database.Author{}}
-	ch, _, _ := authorIDMergeOneVia(t6g1HeadStore{st}, t6g1HeadWriter{st}, false, "op-denorm", "undo denorm author", w.from, w.into, slog.Default())
+	ch, _, _ := authorIDMergeOneVia(context.Background(), t6g1HeadStore{st}, t6g1HeadWriter{st}, false, "op-denorm", "undo denorm author", w.from, w.into, slog.Default())
 	require.Equal(t, authorIDMergeMerged, ch.Outcome, "%+v", ch)
 	got := st.authors[w.books[0]]
 	require.NotNil(t, got, "the primary book's Author was not written")

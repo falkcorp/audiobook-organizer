@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
@@ -382,7 +383,35 @@ func relinkTitleAsAuthorBooks(ctx context.Context, store titleRelinkStore, mo ap
 			if over {
 				bookWrite = false
 			}
-			r := relinkOneTitleBook(store, mo, creator, journal, books[i], junk, idx, bookWrite, !over, log)
+			var r titleAuthorRelink
+			if bookWrite {
+				// The write is made with the book held (internal/booklock) and
+				// decided on the book as read under that hold; a book deleted
+				// since the listing is skipped, not counted.
+				release, lerr := booklock.Hold(ctx, books[i].ID)
+				if lerr != nil {
+					if ctx.Err() != nil {
+						return res, ctx.Err()
+					}
+					log.Warn("author-strip-merge relink: cannot lock the book; leaving it",
+						"book_id", books[i].ID, "author_id", junk.ID, "err", lerr)
+					res.Relinks = append(res.Relinks, titleAuthorRelink{BookID: books[i].ID, Title: books[i].Title, Junk: junk, Outcome: titleRelinkOutcomeFailed})
+					continue
+				}
+				fresh, ferr := store.GetBookByID(books[i].ID)
+				if ferr == nil && (fresh == nil || fresh.IsSoftDeleted()) {
+					release()
+					live--
+					continue
+				}
+				if ferr == nil {
+					books[i] = fresh.Core()
+				}
+				r = relinkOneTitleBook(store, mo, creator, journal, books[i], junk, idx, bookWrite, !over, log)
+				release()
+			} else {
+				r = relinkOneTitleBook(store, mo, creator, journal, books[i], junk, idx, bookWrite, !over, log)
+			}
 			if r.Outcome == titleRelinkOutcomeRelink {
 				if over {
 					r.Outcome = titleRelinkOutcomeDeferred

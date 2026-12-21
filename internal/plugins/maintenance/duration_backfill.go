@@ -91,6 +91,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -981,7 +982,10 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 		// stages the ident: rows (metadata_cache, indexes): the shared ModifyBook
 		// row, declared whole whatever the closure sets (THE RULE,
 		// kinds_resources.go).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
+		//
+		// Each book is written with it held (internal/booklock), so the kind
+		// runs beside the scan and waits only for the book it is writing.
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// FromZero after a restart: idempotent; a re-run finds rows already corrected
 		// within tolerance and skips them, and never overwrites a real duration.
@@ -1276,30 +1280,61 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 	}()
 
 	// Collector: drain results, update counters, apply writes.
-	for res := range resultCh {
+	//
+	// handle applies one book's result. Its writes are made with the book held
+	// (internal/booklock): the hold is taken just before the first write and
+	// released when handle returns, so the scan and other writers of the book
+	// wait for it only while it is being written, never while the collector
+	// waits on the probing workers, and nothing else waits for the run.
+	handle := func(res bookProcessResult) error {
+		var release func()
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		// hold takes the book's lock once; stop says the result must not be
+		// applied (err is the run's end, or nil when only this book is skipped).
+		hold := func() (stop bool, err error) {
+			if release != nil {
+				return false, nil
+			}
+			r, lerr := booklock.Hold(ctx, res.book.ID)
+			if lerr != nil {
+				if ctx.Err() != nil {
+					return true, ctx.Err()
+				}
+				writeErrs++
+				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
+					"book %s: could not lock the book for its write: %v", res.book.ID, lerr))
+				return true, nil
+			}
+			release = r
+			return false, nil
+		}
 		if err := ctx.Err(); err != nil {
 			_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 				"cancelled after %d books examined, %d corrected", examined, written))
-			return snap(), err
+			return err
 		}
 		examined++
 		heartbeat(false)
 
 		if res.recentlyVerified {
 			recentlyVerified++
-			continue
+			return nil
 		}
 		if res.noPath {
 			noPath++
-			continue
+			return nil
 		}
 		if res.noOwnFolder {
 			noOwnFolder++
-			continue
+			return nil
 		}
 		if res.itunes {
 			itunesSkipped++
-			continue
+			return nil
 		}
 		if res.copies > 0 {
 			copyBooks++
@@ -1326,6 +1361,9 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		// not the book is eligible, and never in a dry run. This precedes the
 		// eligibility check on purpose: an all-failed book is ineligible.
 		if !dryRun && len(res.failedBFs) > 0 {
+			if stop, err := hold(); stop {
+				return err
+			}
 			if !store.DeferAggregatesAvailable() {
 				writeErrs++
 				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
@@ -1334,7 +1372,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 				_, nErr, fErr := recordSegmentProbeFailures(ctx, env.Writer, reporter, res.failedBFs)
 				if nErr > 0 || fErr != nil {
 					if ctx.Err() != nil {
-						return snap(), ctx.Err()
+						return ctx.Err()
 					}
 					writeErrs += nErr
 					_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
@@ -1343,7 +1381,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			}
 		}
 		if !res.eligible {
-			continue
+			return nil
 		}
 
 		eligible++
@@ -1360,9 +1398,12 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			// the next run for SkipAgeDays while its total is still short by
 			// every unresolved segment.
 			if !dryRun && res.unresolved == 0 {
+				if stop, err := hold(); stop {
+					return err
+				}
 				stampVerifiedAt(env.Writer, reporter, res.book.ID)
 			}
-			continue
+			return nil
 		}
 
 		wouldChange++
@@ -1388,16 +1429,32 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		}
 
 		if dryRun {
-			continue
+			return nil
 		}
 
 		// Apply. Drifted segments go through ONE UpdateBookFiles call, which
 		// recomputes the book's aggregates once after the rows. A book whose
 		// total drifted with no segment drifting needs the recompute alone.
+		if stop, err := hold(); stop {
+			return err
+		}
+		// Under the hold the book and its rows are read again: a book deleted
+		// since its probe is skipped, and each drifted segment is written as
+		// its row is now with only the measured duration set, so a column
+		// another writer committed meanwhile is kept. A segment whose file
+		// changed (path or hash) or left the book since it was probed leaves
+		// the whole book for the next run.
+		if cur, gErr := store.GetBookByID(res.book.ID); gErr == nil && cur == nil {
+			_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
+				"book %s: deleted before its duration write; skipped", res.book.ID))
+			return nil
+		}
 		if len(res.changedBFs) > 0 {
-			rows := make([]*database.BookFile, len(res.changedBFs))
-			for ci := range res.changedBFs {
-				rows[ci] = &res.changedBFs[ci]
+			rows, fresh := durationRowsUnderLock(store, res.book.ID, res.changedBFs)
+			if !fresh {
+				_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
+					"book %s: a segment changed underneath since it was probed, left for the next run", res.book.ID))
+				return nil
 			}
 			bookID, nSeg := res.book.ID, len(rows)
 			lastSegLog := time.Now()
@@ -1420,20 +1477,20 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 					_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 						"cancelled while writing book %s's segments, after %d books examined, %d corrected",
 						bookID, examined, written))
-					return snap(), ctx.Err()
+					return ctx.Err()
 				}
 				// Not stamped verified, so the next run retries this book.
 				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 					"book %s: segment write or aggregate recompute failed: %v", bookID, uErr))
 				writeErrs++
-				continue
+				return nil
 			}
 		} else if len(res.segs) > 0 {
 			if rErr := env.Writer.RecomputeBookAggregates(res.book.ID); rErr != nil {
 				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 					"book %s: RecomputeBookAggregates failed: %v", res.book.ID, rErr))
 				writeErrs++
-				continue
+				return nil
 			}
 		} else if res.unresolved > 0 {
 			// Nothing to write: with no drifted segments, the only candidate
@@ -1442,7 +1499,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			// with a confidently wrong one.
 			_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
 				"book %s: %d segment(s) unresolved; leaving the total alone for a later run", res.book.ID, res.unresolved))
-			continue
+			return nil
 		} else {
 			// The new duration was measured against res.book's stored value
 			// before the slow fingerprint/ffprobe work. Write only Duration,
@@ -1465,18 +1522,18 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 					"book %s: ModifyBook failed: %v", res.book.ID, uErr))
 				writeErrs++
-				continue
+				return nil
 			}
 			if row == nil {
 				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf(
 					"book %s: gone before the duration write", res.book.ID))
 				writeErrs++
-				continue
+				return nil
 			}
 			if !applied {
 				_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
 					"book %s: duration changed underneath, left for the next run", res.book.ID))
-				continue
+				return nil
 			}
 		}
 		written++
@@ -1487,6 +1544,12 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			stampVerifiedAt(env.Writer, reporter, res.book.ID)
 		}
 		heartbeat(false)
+		return nil
+	}
+	for res := range resultCh {
+		if err := handle(res); err != nil {
+			return snap(), err
+		}
 	}
 
 	// Wait for producer and surface any non-limit error. A pool that ended in
@@ -1551,6 +1614,36 @@ func stampVerifiedAt(store bookModifier, reporter sdk.Reporter, bookID string) {
 	}); err != nil {
 		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("book %s: failed to stamp DurationVerifiedAt: %v", bookID, err))
 	}
+}
+
+// durationRowsUnderLock reads bookID's rows again (the caller holds the book)
+// and returns, for every drifted segment in changed, the row as stored now with
+// only its measured duration set from changed. fresh is false when the rows
+// cannot be read or a segment left the book or changed file (path or hash) since
+// it was probed: the book is then left for the next run.
+func durationRowsUnderLock(store interface {
+	GetBookFiles(bookID string) ([]database.BookFile, error)
+}, bookID string, changed []database.BookFile) (rows []*database.BookFile, fresh bool) {
+	current, err := store.GetBookFiles(bookID)
+	if err != nil {
+		return nil, false
+	}
+	byID := make(map[string]database.BookFile, len(current))
+	for _, r := range current {
+		byID[r.ID] = r
+	}
+	rows = make([]*database.BookFile, 0, len(changed))
+	for _, nf := range changed {
+		cur, ok := byID[nf.ID]
+		if !ok || nf.Duration == nil || cur.FilePath != nf.FilePath || cur.FileHash != nf.FileHash {
+			return nil, false
+		}
+		if err := cur.SetMeasuredDuration(*nf.Duration); err != nil {
+			return nil, false
+		}
+		rows = append(rows, &cur)
+	}
+	return rows, true
 }
 
 // sameIntPtr reports whether two optional ints hold the same value.

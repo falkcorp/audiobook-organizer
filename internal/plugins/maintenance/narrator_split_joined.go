@@ -14,6 +14,7 @@ import (
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
@@ -143,9 +144,12 @@ type splitJoinedReport struct {
 	OrphanLinksCleared int      `json:"orphan_links_cleared"`
 	OrphanClearFailed  int      `json:"orphan_links_clear_failed"`
 	// Apply only.
-	BooksRewritten   int    `json:"books_rewritten"`
-	BooksUnchanged   int    `json:"books_unchanged"`
-	BooksFailed      int    `json:"books_failed"`
+	BooksRewritten int `json:"books_rewritten"`
+	BooksUnchanged int `json:"books_unchanged"`
+	BooksFailed    int `json:"books_failed"`
+	// BooksGone counts books deleted between the review pass and their
+	// rewrite: nothing is written for them.
+	BooksGone        int    `json:"books_gone,omitempty"`
 	JournalFailed    int    `json:"journal_failed"`
 	NarratorsDeleted int    `json:"narrators_deleted"`
 	NarratorsHeld    int    `json:"narrators_held_still_linked"`
@@ -431,7 +435,9 @@ func (p *Plugin) splitJoinedNarratorsResumed(ctx context.Context, params splitJo
 // constant), and their undo-ledger rows (operations); HEAD declares none. The params
 // decode into HEAD's struct after the mode key (apply) is refused.
 func (p *Plugin) splitJoinedNarratorsKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)))
+	// Each book is rewritten with it held (internal/booklock), so the kind runs
+	// beside the scan and waits only for the book it is writing.
+	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations))).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(splitJoinedNarratorsKind, tasks.TaskSpec[json.RawMessage, splitJoinedReport]{
 		Common: t6g5Common(p.splitJoinedNarratorsDef(), splitJoinedNarratorsKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (splitJoinedReport, error) {
@@ -656,44 +662,61 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 			prog.Done(report.summary())
 			return report, fmt.Errorf("split-joined-narrators: %w", terr)
 		}
-		// Re-read: the bulk scan may be minutes old.
-		current, rerr := store.GetBookNarrators(bookID)
-		if rerr != nil {
-			report.BooksFailed++
-			log.Warn("split-joined-narrators: re-read failed, book skipped", "book_id", bookID, "err", rerr)
-			continue
-		}
-		next, changed, _, serr := splitCredits(bookID, current, joined, authorsByBook[bookID], resolve)
-		if serr != nil {
-			report.BooksFailed++
-			log.Warn("split-joined-narrators: resolve failed, book skipped", "book_id", bookID, "err", serr)
-			continue
-		}
-		if !changed {
-			report.BooksUnchanged++
-			continue
-		}
-		before, _ := json.Marshal(current)
-		after, _ := json.Marshal(next)
-		if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
-			ID:          ulid.Make().String(),
-			OperationID: opID,
-			BookID:      bookID,
-			ChangeType:  "narrator_split",
-			FieldName:   "book_narrators",
-			OldValue:    string(before),
-			NewValue:    string(after),
-		}); jerr != nil {
-			report.JournalFailed++
-			log.Warn("split-joined-narrators: undo-ledger write failed, book NOT rewritten", "book_id", bookID, "err", jerr)
-			continue
-		}
-		if werr := env.Writer.SetBookNarrators(bookID, next); werr != nil {
-			report.BooksFailed++
-			log.Warn("split-joined-narrators: rewrite failed (its ledger row was already written)", "book_id", bookID, "err", werr)
-			continue
-		}
-		report.BooksRewritten++
+		// The book is held (internal/booklock) from the re-read until its
+		// credits are written, so the scan and other writers of this book wait
+		// for it and nothing else waits for the run. A book deleted since the
+		// review pass is skipped (BooksGone).
+		func() {
+			release, lerr := booklock.Hold(ctx, bookID)
+			if lerr != nil {
+				report.BooksFailed++
+				log.Warn("split-joined-narrators: could not lock the book, book skipped", "book_id", bookID, "err", lerr)
+				return
+			}
+			defer release()
+			if b, berr := store.GetBookByID(bookID); berr == nil && b == nil {
+				report.BooksGone++
+				return
+			}
+			// Re-read: the bulk scan may be minutes old.
+			current, rerr := store.GetBookNarrators(bookID)
+			if rerr != nil {
+				report.BooksFailed++
+				log.Warn("split-joined-narrators: re-read failed, book skipped", "book_id", bookID, "err", rerr)
+				return
+			}
+			next, changed, _, serr := splitCredits(bookID, current, joined, authorsByBook[bookID], resolve)
+			if serr != nil {
+				report.BooksFailed++
+				log.Warn("split-joined-narrators: resolve failed, book skipped", "book_id", bookID, "err", serr)
+				return
+			}
+			if !changed {
+				report.BooksUnchanged++
+				return
+			}
+			before, _ := json.Marshal(current)
+			after, _ := json.Marshal(next)
+			if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
+				ID:          ulid.Make().String(),
+				OperationID: opID,
+				BookID:      bookID,
+				ChangeType:  "narrator_split",
+				FieldName:   "book_narrators",
+				OldValue:    string(before),
+				NewValue:    string(after),
+			}); jerr != nil {
+				report.JournalFailed++
+				log.Warn("split-joined-narrators: undo-ledger write failed, book NOT rewritten", "book_id", bookID, "err", jerr)
+				return
+			}
+			if werr := env.Writer.SetBookNarrators(bookID, next); werr != nil {
+				report.BooksFailed++
+				log.Warn("split-joined-narrators: rewrite failed (its ledger row was already written)", "book_id", bookID, "err", werr)
+				return
+			}
+			report.BooksRewritten++
+		}()
 		if (i+1)%50 == 0 {
 			prog.StepN(i+1, fmt.Sprintf("Rewrote %d/%d…", report.BooksRewritten, len(bookIDs)))
 		}
@@ -712,42 +735,53 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 			prog.Done(report.summary())
 			return report, errSplitJoinedStandDownLost
 		}
-		if b, berr := store.GetBookByID(bookID); berr != nil || b != nil {
-			if berr != nil {
+		// The id is held (internal/booklock) across the re-check and the clear,
+		// so a book the scan creates under it meanwhile is not cleared.
+		func() {
+			release, lerr := booklock.Hold(ctx, bookID)
+			if lerr != nil {
 				report.OrphanClearFailed++
-				log.Warn("split-joined-narrators: orphan re-check failed, row kept", "book_id", bookID, "err", berr)
+				log.Warn("split-joined-narrators: could not lock the orphan's id, row kept", "book_id", bookID, "err", lerr)
+				return
 			}
-			continue
-		}
-		current, rerr := store.GetBookNarrators(bookID)
-		if rerr != nil {
-			report.OrphanClearFailed++
-			log.Warn("split-joined-narrators: orphan re-read failed, row kept", "book_id", bookID, "err", rerr)
-			continue
-		}
-		if len(current) == 0 {
-			continue
-		}
-		before, _ := json.Marshal(current)
-		if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
-			ID:          ulid.Make().String(),
-			OperationID: opID,
-			BookID:      bookID,
-			ChangeType:  "narrator_orphan_unlink",
-			FieldName:   "book_narrators",
-			OldValue:    string(before),
-			NewValue:    "[]",
-		}); jerr != nil {
-			report.JournalFailed++
-			log.Warn("split-joined-narrators: undo-ledger write failed, orphan row kept", "book_id", bookID, "err", jerr)
-			continue
-		}
-		if werr := env.Writer.SetBookNarrators(bookID, []database.BookNarrator{}); werr != nil {
-			report.OrphanClearFailed++
-			log.Warn("split-joined-narrators: orphan clear failed (its ledger row was already written)", "book_id", bookID, "err", werr)
-			continue
-		}
-		report.OrphanLinksCleared++
+			defer release()
+			if b, berr := store.GetBookByID(bookID); berr != nil || b != nil {
+				if berr != nil {
+					report.OrphanClearFailed++
+					log.Warn("split-joined-narrators: orphan re-check failed, row kept", "book_id", bookID, "err", berr)
+				}
+				return
+			}
+			current, rerr := store.GetBookNarrators(bookID)
+			if rerr != nil {
+				report.OrphanClearFailed++
+				log.Warn("split-joined-narrators: orphan re-read failed, row kept", "book_id", bookID, "err", rerr)
+				return
+			}
+			if len(current) == 0 {
+				return
+			}
+			before, _ := json.Marshal(current)
+			if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
+				ID:          ulid.Make().String(),
+				OperationID: opID,
+				BookID:      bookID,
+				ChangeType:  "narrator_orphan_unlink",
+				FieldName:   "book_narrators",
+				OldValue:    string(before),
+				NewValue:    "[]",
+			}); jerr != nil {
+				report.JournalFailed++
+				log.Warn("split-joined-narrators: undo-ledger write failed, orphan row kept", "book_id", bookID, "err", jerr)
+				return
+			}
+			if werr := env.Writer.SetBookNarrators(bookID, []database.BookNarrator{}); werr != nil {
+				report.OrphanClearFailed++
+				log.Warn("split-joined-narrators: orphan clear failed (its ledger row was already written)", "book_id", bookID, "err", werr)
+				return
+			}
+			report.OrphanLinksCleared++
+		}()
 	}
 
 	// Delete joined entities nothing links any more. A limited run leaves

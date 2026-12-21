@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -241,7 +243,9 @@ func (p *Plugin) introTranscribeNativeKind(deps t6g4Deps, sched *tasks.Schedule)
 		// t6g4IntroTranscribeWrites). The run's stats aggregate (the
 		// stats:transcribe key) has no pkg/ops resource and is written outside the
 		// gated writer on purpose: see t6g4StatsSink.
-		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...),
+		// Each write holds its book (t6g4NewIntroPageStore), so the kind runs
+		// beside the scan and waits only for the book it is writing.
+		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...).PerItem(t6g3Res(ops.ResBooks)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: only_missing re-selects every book still without a transcript), so the 05-tasks mapping is
@@ -299,7 +303,11 @@ func (p *Plugin) runIntroTranscribeCore(ctx context.Context, params introTranscr
 			return res, fmt.Errorf("list book ids: %w", err)
 		}
 		res.Reparse, res.Selected = true, len(ids)
-		return res, p.reparseStoredIntros(ctx, t6g4View{store, env.Writer}, reporter, ids, dryRun)
+		// Each reparse write holds its book (heldBookModifier).
+		return res, p.reparseStoredIntros(ctx, struct {
+			t6g4Store
+			bookModifier
+		}{store, heldBookModifier{ctx: ctx, w: env.Writer}}, reporter, ids, dryRun)
 	}
 
 	// Where the clips are cut. Resolved for previews too, so the preview can name
@@ -471,7 +479,7 @@ func (p *Plugin) runIntroTranscribeCore(ctx context.Context, params introTranscr
 			return scanBusyNow(introTranscribeOpID, store)
 		}
 	}
-	pageStore := t6g4NewIntroPageStore(store, env.Writer)
+	pageStore := t6g4NewIntroPageStore(context.WithoutCancel(ctx), store, env.Writer)
 
 	// RunItems drives the page loop with introTranscribePageConc pages in flight
 	// at once. Each page runs its own ffmpeg workers (introTranscribeFFWorkers),
@@ -612,12 +620,105 @@ type t6g4IntroPageFilesWithStrikes struct {
 // t6g4NewIntroPageStore is the page worker's store over the core's read and write
 // seams. The strike methods are present only where reads reports the store can
 // write per-file intro results, mirroring HEAD's capability probe on its store.
-func t6g4NewIntroPageStore(reads t6g4Store, writes t6g4Writer) transcribePageStore {
-	base := t6g4IntroPageFiles{bookFileLister: reads, bookModifier: writes}
+//
+// Every write goes through it with its book held (internal/booklock): the
+// hold is taken around the one write only, never across a clip's extraction
+// or its whisper call, so the scan and other writers of that book wait for a
+// single row write. ModifyBook re-reads the row under its write lock, so the
+// fresh row decides the write. lockCtx should not be cancelled by the run's
+// stop: a transcript already paid for is still written.
+func t6g4NewIntroPageStore(lockCtx context.Context, reads t6g4Store, writes t6g4Writer) transcribePageStore {
+	base := t6g4IntroPageFiles{bookFileLister: reads, bookModifier: heldBookModifier{ctx: lockCtx, w: writes}}
 	if reads.FileIntroWritesAvailable() {
-		return t6g4IntroPageFilesWithStrikes{t6g4IntroPageFiles: base, BookFileIntroStore: writes}
+		return t6g4IntroPageFilesWithStrikes{t6g4IntroPageFiles: base, BookFileIntroStore: heldFileIntroWrites{ctx: lockCtx, w: writes}}
 	}
 	return base
+}
+
+// heldBookModifier is a bookModifier whose every ModifyBook holds the book
+// (internal/booklock) for the write.
+type heldBookModifier struct {
+	ctx context.Context
+	w   bookModifier
+}
+
+// ModifyBook holds id, then writes it through w.
+func (h heldBookModifier) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
+	release, err := booklock.Hold(h.ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("lock book %s: %w", id, err)
+	}
+	defer release()
+	return h.w.ModifyBook(id, fn)
+}
+
+// heldIntroWriter is the intro writes (a book's ModifyBook and a file's intro
+// result, clear and timeout strikes), each made with its book held
+// (internal/booklock) for that one write. transcribe-file-intros and its
+// rollback write through it.
+type heldIntroWriter struct {
+	heldBookModifier
+	heldFileIntroWrites
+}
+
+// newHeldIntroWriter is w with every intro write holding its book under ctx.
+func newHeldIntroWriter(ctx context.Context, w t6g4Writer) heldIntroWriter {
+	return heldIntroWriter{heldBookModifier{ctx: ctx, w: w}, heldFileIntroWrites{ctx: ctx, w: w}}
+}
+
+// heldFileIntroWrites is a database.BookFileIntroStore whose every write holds
+// the file's book (internal/booklock) for the write.
+type heldFileIntroWrites struct {
+	ctx context.Context
+	w   database.BookFileIntroStore
+}
+
+func (h heldFileIntroWrites) hold(bookID string) (func(), error) {
+	release, err := booklock.Hold(h.ctx, bookID)
+	if err != nil {
+		return nil, fmt.Errorf("lock book %s: %w", bookID, err)
+	}
+	return release, nil
+}
+
+// SetBookFileIntro holds bookID, then writes through w.
+func (h heldFileIntroWrites) SetBookFileIntro(bookID, fileID string, r database.BookFileIntroResult) (database.BookFileIntroWrite, error) {
+	release, err := h.hold(bookID)
+	if err != nil {
+		return database.IntroWriteSkipped, err
+	}
+	defer release()
+	return h.w.SetBookFileIntro(bookID, fileID, r)
+}
+
+// ClearBookFileIntro holds bookID, then writes through w.
+func (h heldFileIntroWrites) ClearBookFileIntro(bookID, fileID, runOpID string) (*database.BookFile, bool, error) {
+	release, err := h.hold(bookID)
+	if err != nil {
+		return nil, false, err
+	}
+	defer release()
+	return h.w.ClearBookFileIntro(bookID, fileID, runOpID)
+}
+
+// RecordIntroTimeout holds bookID, then writes through w.
+func (h heldFileIntroWrites) RecordIntroTimeout(bookID, fileID string, st database.IntroTimeoutStrike) (database.IntroTimeoutOutcome, error) {
+	release, err := h.hold(bookID)
+	if err != nil {
+		return database.IntroTimeoutOutcome{}, err
+	}
+	defer release()
+	return h.w.RecordIntroTimeout(bookID, fileID, st)
+}
+
+// ClearIntroTimeouts holds bookID, then writes through w.
+func (h heldFileIntroWrites) ClearIntroTimeouts(bookID, fileID, sourceHash string) (bool, error) {
+	release, err := h.hold(bookID)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return h.w.ClearIntroTimeouts(bookID, fileID, sourceHash)
 }
 
 // introPreviewMarker and introLiveMarker open every progress message of a

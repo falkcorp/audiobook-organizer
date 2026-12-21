@@ -4,6 +4,7 @@
 package versions
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,6 +16,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 )
@@ -278,8 +280,9 @@ func judgeKept(store versionPurger, decider PurgeDecider, ver *database.BookVers
 // cannot settle to count; the lock is what the writers of book_file rows hold, so
 // none can add an owner between the decision under it and the unlink. The
 // decision is made again under the lock for every path, from a fresh read of the
-// version.
-func SweepKeptFiles(store KeptSweepStore, guard PurgeGuard, opts KeptSweepOptions) (KeptSweepResult, error) {
+// version. A version that acts holds its book (internal/booklock) from before
+// the merge lock to the end, so the sweep waits only for the books it changes.
+func SweepKeptFiles(ctx context.Context, store KeptSweepStore, guard PurgeGuard, opts KeptSweepOptions) (KeptSweepResult, error) {
 	res := KeptSweepResult{ReportOnly: !opts.Apply}
 	now := opts.Now
 	if now.IsZero() {
@@ -325,7 +328,7 @@ func SweepKeptFiles(store KeptSweepStore, guard PurgeGuard, opts KeptSweepOption
 	for gi := range groups {
 		eg.Go(func() error {
 			for _, idx := range groups[gi] {
-				results[gi].merge(sweepVersion(store, guard, &cands[idx], opts.Apply, now, &busy))
+				results[gi].merge(sweepVersion(ctx, store, guard, &cands[idx], opts.Apply, now, &busy))
 			}
 			return nil
 		})
@@ -383,7 +386,7 @@ func groupBySharedPath(cands []database.BookVersion) [][]int {
 }
 
 // sweepVersion sweeps one purged version.
-func sweepVersion(store KeptSweepStore, guard PurgeGuard, snap *database.BookVersion, apply bool, now time.Time, busy *atomic.Bool) KeptSweepResult {
+func sweepVersion(ctx context.Context, store KeptSweepStore, guard PurgeGuard, snap *database.BookVersion, apply bool, now time.Time, busy *atomic.Bool) KeptSweepResult {
 	res := KeptSweepResult{Versions: 1}
 	// First look, no lock: most versions have nothing to do (their other owner is
 	// still there) and must not queue behind a merge for it. Report-only never
@@ -419,6 +422,13 @@ func sweepVersion(store KeptSweepStore, guard PurgeGuard, snap *database.BookVer
 	if err := guard.RootReady(); err != nil {
 		return notActed(err.Error())
 	}
+	// The version's book, held from here to the end: before the merge lock,
+	// never under it. The version is read again under both below.
+	release, err := booklock.Hold(ctx, snap.BookID)
+	if err != nil {
+		return notActed(fmt.Sprintf("lock the version's book: %v", err))
+	}
+	defer release()
 	unlock, err := merge.TryLockMergeRMWWithin(BackgroundMergeLockWait)
 	if err != nil {
 		if errors.Is(err, merge.ErrMergeBusy) {

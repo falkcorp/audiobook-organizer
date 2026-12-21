@@ -722,6 +722,9 @@ type resolveProductionStore interface {
 	GetAllAuthors() ([]database.Author, error)
 	GetAuthorByID(id int) (*database.Author, error)
 	GetBooksByAuthorIDWithRoleCore(authorID int) ([]database.BookCore, error)
+	// The apply holds each book with its version group (booklock.HoldGroups)
+	// and reads it again under the hold.
+	booklock.GroupReader
 }
 
 // t6g1MetadataFetcher is the metadata fetch the apply runs per book. The fetch
@@ -783,7 +786,7 @@ func (p *Plugin) resolveProductionAuthorsNative(deps t6g1Deps, sched func(tasks.
 	// (CreateOperationChange, DeleteOperationState).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResSeries)),
 		tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResFieldStates)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: see the def's doc comment (resolved books leave the
 	// work list; repeat provider lookups only for unresolved ones).
 	c.Resume = tasks.ResumeFromZero
@@ -937,7 +940,7 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 
 	// Counters are atomics: the fetch callback and the Label closure both run
 	// inside RunItems' worker goroutines.
-	var attempted, resolved, fetchFailed, retiredSkipped atomic.Int64
+	var attempted, resolved, fetchFailed, retiredSkipped, gone atomic.Int64
 	// Every fetch that ran may have rewritten a book's author credit, so the
 	// dedup cache is invalidated whenever one ran, including when the apply
 	// stops early (cancel, Timeout, lost lease): the books fetched before the
@@ -957,6 +960,23 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 		bookID := bookIDs[i]
 		if env.Canceled() {
 			return context.Canceled
+		}
+		// The fetch applies to the book and, for a protected book, its library
+		// copy: hold the book and its version group for the fetch and the
+		// apply, so the run waits only for these books (the scan, another
+		// apply) and nothing else waits for it.
+		release, lockErr := booklock.HoldGroups(itemCtx, store, bookID)
+		if lockErr != nil {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return lockErr
+		}
+		defer release()
+		if b, gErr := store.GetBookByID(bookID); gErr == nil && b == nil {
+			// Deleted since it was listed: nothing to fetch.
+			gone.Add(1)
+			return nil
 		}
 		attempted.Add(1)
 		newAuthorID, fetchErr := env.Fetch.FetchByTitle(itemCtx, bookID)
@@ -984,6 +1004,9 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 
 	resultMsg := fmt.Sprintf("Resolved %d books across %d production companies (%d fetches failed, %d companies' book lists unreadable, %d retired books skipped)",
 		resolved.Load(), total, fetchFailed.Load(), lookupFailed, int64(listRetired)+retiredSkipped.Load())
+	if n := gone.Load(); n > 0 {
+		resultMsg += fmt.Sprintf(", %d books deleted before their fetch skipped", n)
+	}
 	if runErr != nil {
 		env.Log(slog.LevelWarn, fmt.Sprintf("Stopped after %d of %d books: %s: %v", attempted.Load(), len(bookIDs), resultMsg, runErr))
 		return runErr

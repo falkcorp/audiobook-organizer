@@ -297,7 +297,7 @@ func (d fakeDeps) TranscodeMalformedM4BFiles(_ context.Context, _ func(int, int,
 }
 func (d fakeDeps) QuarantineKnownBadFiles(_ context.Context) (int, bool, error) { return 0, false, nil }
 func (d fakeDeps) CleanupOrphanedTempFiles(_ string, _ string) int              { return 0 }
-func (d fakeDeps) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (d fakeDeps) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
 	return versions.CleanupResult{}, nil
 }
 func (d fakeDeps) ActivityFlushOp(_ string) {}

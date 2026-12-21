@@ -37,6 +37,28 @@ func (f *mergeFakeStore) GetBookFiles(bookID string) ([]database.BookFile, error
 	return f.rows[bookID], nil
 }
 
+// GetBookByID and GetBooksByVersionGroup serve the re-read the apply does with
+// a group's books held (recheckSamePathGroup, booklock.HoldGroups).
+func (f *mergeFakeStore) GetBookByID(id string) (*database.Book, error) {
+	for i := range f.books {
+		if f.books[i].ID == id {
+			b := f.books[i].ToBook()
+			return &b, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *mergeFakeStore) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
+	var out []database.Book
+	for i := range f.books {
+		if g := f.books[i].VersionGroupID; g != nil && *g == groupID {
+			out = append(out, f.books[i].ToBook())
+		}
+	}
+	return out, nil
+}
+
 // recordingMerge captures every merge call so a test can assert what was merged
 // and, just as importantly, that nothing else was.
 type recordingMerge struct {

@@ -30,15 +30,19 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -235,7 +239,9 @@ func (p *Plugin) tagBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	c := t6g7Common(tagBackfillKind, sched)
 	c.Title = "Backfill lossless file tags (RawTags + track/disc)"
 	c.Help = tagBackfillHelp
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["BatchUpsertBookFiles"]...)...)
+	// Each batch is written with its books held (internal/booklock), so the
+	// kind runs beside the scan and waits only for the books it is writing.
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["BatchUpsertBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: rows that already have RawTags are skipped (unless
 	// force), and the writes are set-values, so a re-run pays only for undone files.
 	c.Resume = tasks.ResumeFromZero
@@ -353,13 +359,69 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 	// that does not reach the store (the failed batch and every book enqueued
 	// after it) is counted in notWritten, so written + notWritten covers every
 	// judged row.
+	//
+	// Each chunk is written with its books held (internal/booklock, one Hold
+	// for the chunk's books), so the scan and other writers of those books wait
+	// for that one write and nothing else waits for the run. A book was judged
+	// on rows read before the hold, so under it the book's rows are read again
+	// and compared with the rows it was judged on (judgedFrom): a book whose rows
+	// changed, or that was deleted, meanwhile is not written (its rows count in
+	// notWritten and in staleRows) and the next run judges it again.
 	var (
 		wmu        sync.Mutex
 		pending    []*database.BookFile
+		judgedFrom = map[string]database.BookFile{}
 		written    int
 		notWritten int
+		staleRows  int
+		staleBooks []string
 		writeErr   error
 	)
+	// lockCtx is the flush's lock wait: not cancelled with the run, because the
+	// flush after a cancel still writes the books judged in full (below).
+	lockCtx := context.WithoutCancel(ctx)
+	// revalidate drops from chunk every book whose stored rows differ from the
+	// rows it was judged on, and returns what is left. Called with the chunk's
+	// books held.
+	revalidate := func(chunk []*database.BookFile) []*database.BookFile {
+		kept := make([]*database.BookFile, 0, len(chunk))
+		for i := 0; i < len(chunk); {
+			j := i
+			for j < len(chunk) && chunk[j].BookID == chunk[i].BookID {
+				j++
+			}
+			book := chunk[i:j]
+			current, err := env.Store.GetBookFiles(book[0].BookID)
+			same := err == nil
+			if same {
+				byID := make(map[string]database.BookFile, len(current))
+				for _, r := range current {
+					byID[r.ID] = r
+				}
+				for _, u := range book {
+					cur, ok := byID[u.ID]
+					if !ok || !reflect.DeepEqual(cur, judgedFrom[u.ID]) {
+						same = false
+						break
+					}
+				}
+			}
+			if same {
+				kept = append(kept, book...)
+			} else {
+				notWritten += len(book)
+				staleRows += len(book)
+				if len(staleBooks) < 5 {
+					staleBooks = append(staleBooks, book[0].BookID)
+				}
+			}
+			for _, u := range book {
+				delete(judgedFrom, u.ID)
+			}
+			i = j
+		}
+		return kept
+	}
 	flushLocked := func() error {
 		if writeErr != nil {
 			return writeErr
@@ -370,7 +432,26 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 		// call holds a bounded number of file stripes instead of ~160 of 256.
 		for len(pending) > 0 {
 			n := tagBackfillWriteChunk(pending, tagBackfillMaxRowsPerWrite)
-			if err := env.Writer.BatchUpsertBookFiles(pending[:n]); err != nil {
+			ids := make([]string, 0, n)
+			for _, u := range pending[:n] {
+				ids = append(ids, u.BookID)
+			}
+			release, lerr := booklock.Hold(lockCtx, ids...)
+			if lerr != nil {
+				writeErr = fmt.Errorf("lock the books of a batch of %d rows (%d rows written before it): %w", n, written, lerr)
+				notWritten += len(pending)
+				pending = nil
+				return writeErr
+			}
+			chunk := revalidate(pending[:n])
+			if len(chunk) == 0 {
+				release()
+				pending = pending[n:]
+				continue
+			}
+			err := env.Writer.BatchUpsertBookFiles(chunk)
+			release()
+			if err != nil {
 				// One deleted book refuses only its own rows; the rest of the
 				// batch IS written. Count both and keep going.
 				if refused, ok := errors.AsType[*database.BookFileRowsRefusedError](err); ok {
@@ -390,23 +471,30 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 					pending = pending[n:]
 					continue
 				}
-				writeErr = fmt.Errorf("batch write of %d rows failed (%d rows written before it): %w", n, written, err)
-				notWritten += len(pending)
+				writeErr = fmt.Errorf("batch write of %d rows failed (%d rows written before it): %w", len(chunk), written, err)
+				notWritten += len(chunk) + len(pending) - n
 				pending = nil
 				return writeErr
 			}
-			written += n
+			written += len(chunk)
 			pending = pending[n:]
 		}
 		pending = nil // release the flushed rows
 		return nil
 	}
-	enqueue := func(rows []*database.BookFile) error {
+	enqueue := func(rows []*database.BookFile, judged []database.BookFile) error {
 		wmu.Lock()
 		defer wmu.Unlock()
 		if writeErr != nil {
 			notWritten += len(rows)
 			return writeErr
+		}
+		byID := make(map[string]database.BookFile, len(judged))
+		for _, f := range judged {
+			byID[f.ID] = f
+		}
+		for _, u := range rows {
+			judgedFrom[u.ID] = byID[u.ID]
 		}
 		pending = append(pending, rows...)
 		if len(pending) >= tagBackfillWriteBatchSize {
@@ -620,7 +708,7 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 		if dryRun || len(updates) == 0 {
 			return nil
 		}
-		return enqueue(updates)
+		return enqueue(updates, full)
 	})
 
 	// RunItems has returned, so every worker has finished (run_items.go waits on
@@ -659,7 +747,13 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 
 	wmu.Lock()
 	writtenTotal, notWrittenTotal := written, notWritten
+	staleTotal, staleSample := staleRows, slices.Clone(staleBooks)
 	wmu.Unlock()
+	if staleTotal > 0 {
+		env.Log(slog.LevelInfo, fmt.Sprintf(
+			"%d row(s) not written: their book's rows changed or the book was deleted between the tag read and the write (e.g. books %v); the next run judges them again",
+			staleTotal, staleSample))
+	}
 	mu.Lock()
 	verb := "would backfill"
 	if !dryRun {

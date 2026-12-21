@@ -6,6 +6,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -695,8 +696,8 @@ func (s *Server) handleResumeVersionSwap(c *gin.Context) {
 // CleanupTrashedVersions delegates to versions.CleanupTrashedVersions.
 // keptSweepApply is the kept-file sweep's switch (config kept_sweep_apply_enabled),
 // read by the caller once per run.
-func CleanupTrashedVersions(store trashedVersionCleaner, guard versions.PurgeGuard, keptSweepApply bool) (versions.CleanupResult, error) {
-	return versions.CleanupTrashedVersions(store, guard, keptSweepApply)
+func CleanupTrashedVersions(ctx context.Context, store trashedVersionCleaner, guard versions.PurgeGuard, keptSweepApply bool) (versions.CleanupResult, error) {
+	return versions.CleanupTrashedVersions(ctx, store, guard, keptSweepApply)
 }
 
 // registerVersionLifecycleRoutes wires the version lifecycle endpoints.

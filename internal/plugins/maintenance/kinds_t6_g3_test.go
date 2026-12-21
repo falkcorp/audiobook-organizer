@@ -152,7 +152,7 @@ func (w *t6g3RecWriter) ResolveTombstoneChains() (int, error) {
 	w.note("ResolveTombstoneChains")
 	return 3, nil
 }
-func (w *t6g3RecWriter) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (w *t6g3RecWriter) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
 	w.note("CleanupTrashedVersions")
 	return w.trash, w.trashErr
 }
@@ -275,9 +275,9 @@ func (s *t6g3ForwardSpy) ResolveTombstoneChains() (int, error) {
 	s.note("ResolveTombstoneChains")
 	return s.inner.ResolveTombstoneChains()
 }
-func (s *t6g3ForwardSpy) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (s *t6g3ForwardSpy) CleanupTrashedVersions(ctx context.Context) (versions.CleanupResult, error) {
 	s.note("CleanupTrashedVersions")
-	return s.inner.CleanupTrashedVersions()
+	return s.inner.CleanupTrashedVersions(ctx)
 }
 func (s *t6g3ForwardSpy) CleanupOrphanedTempFiles(rootDir string, opID string) int {
 	s.note("CleanupOrphanedTempFiles")

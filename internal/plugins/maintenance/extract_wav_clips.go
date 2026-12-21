@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
@@ -233,7 +234,12 @@ func (p *Plugin) runExtractWAVClipsCore(ctx context.Context, params extractWAVPa
 				// Content-addressed identity for the source file. See
 				// persistCanonicalFileHash for why this must be the canonical
 				// digest and why the write-back is when-missing only.
-				srcHash, herr := persistCanonicalFileHash(env.Writer, cacheDir, ref, dest)
+				// The write-back holds the book (heldFileHashSetter) and
+				// re-reads the row under the hold; ffmpeg and the hash above
+				// ran without it.
+				srcHash, herr := persistCanonicalFileHash(heldFileHashSetter{
+					ctx: ctx, bookID: bookID, path: ref.Path, files: store, w: env.Writer,
+				}, cacheDir, ref, dest)
 				if herr != nil {
 					if errors.Is(herr, errClipLinkFailed) {
 						// Degraded cache, not a lost hash: the identity
@@ -301,6 +307,44 @@ func (p *Plugin) runExtractWAVClipsCore(ctx context.Context, params extractWAVPa
 // can be tested without a database.
 type fileHashSetter interface {
 	SetBookFileHash(id, hash string) error
+}
+
+// heldFileHashSetter writes a file hash with the file's book held
+// (internal/booklock). The row is read again under the hold and written only
+// when it still has no hash and still names the path that was hashed: a scan
+// or another writer that filled it or moved it meanwhile wins (the write-back
+// is when-missing only, see persistCanonicalFileHash). A row gone, filled or
+// moved is left alone without an error.
+type heldFileHashSetter struct {
+	ctx    context.Context
+	bookID string
+	path   string
+	files  bookFileLister
+	w      fileHashSetter
+}
+
+// SetBookFileHash holds the book, re-reads row id and writes hash to it if it
+// still has none.
+func (h heldFileHashSetter) SetBookFileHash(id, hash string) error {
+	release, err := booklock.Hold(h.ctx, h.bookID)
+	if err != nil {
+		return fmt.Errorf("lock book %s: %w", h.bookID, err)
+	}
+	defer release()
+	rows, err := h.files.GetBookFiles(h.bookID)
+	if err != nil {
+		return fmt.Errorf("re-read the files of book %s: %w", h.bookID, err)
+	}
+	for i := range rows {
+		if rows[i].ID != id {
+			continue
+		}
+		if rows[i].FileHash != "" || rows[i].FilePath != h.path {
+			return nil
+		}
+		return h.w.SetBookFileHash(id, hash)
+	}
+	return nil
 }
 
 // errClipLinkFailed marks a failure to hardlink the extracted clip under its

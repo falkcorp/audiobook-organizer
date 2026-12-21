@@ -42,7 +42,7 @@ func (h *g3HostSpy) RunAutoPurgeSoftDeleted(context.Context, string) error {
 	return nil
 }
 func (h *g3HostSpy) CleanupOrphanedTempFiles(string, string) int { h.calls.Add(1); return 0 }
-func (h *g3HostSpy) CleanupTrashedVersions() (versions.CleanupResult, error) {
+func (h *g3HostSpy) CleanupTrashedVersions(context.Context) (versions.CleanupResult, error) {
 	h.calls.Add(1)
 	return versions.CleanupResult{}, nil
 }
@@ -91,7 +91,7 @@ func g3WriterCalls(bookID string) map[string]func(w t6g3Writer) {
 		"RunAutoPurgeSoftDeleted": func(w t6g3Writer) { _ = w.RunAutoPurgeSoftDeleted(ctx, "op") },
 		"ActivityFlushOp":         func(w t6g3Writer) { w.ActivityFlushOp("op") },
 		"ResolveTombstoneChains":  func(w t6g3Writer) { _, _ = w.ResolveTombstoneChains() },
-		"CleanupTrashedVersions":  func(w t6g3Writer) { _, _ = w.CleanupTrashedVersions() },
+		"CleanupTrashedVersions":  func(w t6g3Writer) { _, _ = w.CleanupTrashedVersions(context.Background()) },
 		"CleanupOrphanedTempFiles": func(w t6g3Writer) {
 			_ = w.CleanupOrphanedTempFiles("", "op")
 		},
@@ -261,7 +261,7 @@ func TestBooksT6G3Writer_ErrorlessMethodsLogInsteadOfRunningWhenRefused(t *testi
 	// A read-only run has no writer at all: every gated write refuses.
 	ro := deps.NewWriter(nil)
 	require.ErrorIs(t, ro.DeleteNarrator(1), tasks.ErrOutsideEffects)
-	_, err := ro.CleanupTrashedVersions()
+	_, err := ro.CleanupTrashedVersions(context.Background())
 	require.ErrorIs(t, err, tasks.ErrOutsideEffects)
 	require.Zero(t, host.calls.Load())
 }
