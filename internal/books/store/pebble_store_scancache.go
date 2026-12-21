@@ -494,7 +494,7 @@ func (p *PebbleStore) MarkNeedsRescan(bookID string) error {
 }
 
 // GetDirtyBookFolders returns a deduplicated list of the folders of all books
-// that have NeedsRescan = true: the parent of the book's recorded FilePath and
+// that have NeedsRescan = true and are not in the trash: the parent of the book's recorded FilePath and
 // the parent of each of its live book_file rows.
 //
 // The book_file rows are in the list because book.file_path goes stale (a book
@@ -539,7 +539,11 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 		if err := json.Unmarshal(rowValue, &book); err != nil {
 			return nil
 		}
-		if !derefBool(book.NeedsRescan) {
+		// A book in the trash is left out: the scan never revives or
+		// relabels one, so walking its folder only re-reads files nothing
+		// will act on (prod 2026-12-21: ~6k trashed books still flagged).
+		// Restoring it keeps the flag, and its folder joins the list again.
+		if !derefBool(book.NeedsRescan) || book.IsSoftDeleted() {
 			return nil
 		}
 		add(book.FilePath)
