@@ -48,12 +48,12 @@ func (h *Handler) defaultBrowseSources() metafetch.BrowseSources {
 // (metafetch.BrowseSearch). Its results go through the 60-second listCache
 // under their own key (browse and catalog_only are part of it) and never
 // into the persistent candidate cache.
-func (h *Handler) browseSearch(c *gin.Context, id, title, author string, catalogOnly, refresh bool) {
+func (h *Handler) browseSearch(c *gin.Context, id, title, author string, catalogOnly, seriesOnly, refresh bool) {
 	if h.metadataFetchService == nil {
 		httputil.RespondWithInternalError(c, "metadata fetch service not initialized")
 		return
 	}
-	cacheKey := fmt.Sprintf("meta_browse:%s:%s:%s:%t", id, title, author, catalogOnly)
+	cacheKey := fmt.Sprintf("meta_browse:%q:%q:%q:%t:%t", id, title, author, catalogOnly, seriesOnly)
 	if !refresh {
 		if cached, ok := h.listCache.Get(cacheKey); ok {
 			h.respondCandidates(c, id, cached, nil)
@@ -63,6 +63,9 @@ func (h *Handler) browseSearch(c *gin.Context, id, title, author string, catalog
 	var src metafetch.BrowseSources
 	if h.browseSources != nil {
 		src = h.browseSources()
+	}
+	if seriesOnly {
+		src.MatchSeries = seriesMatcher(title)
 	}
 	resp, err := h.metadataFetchService.BrowseSearch(c.Request.Context(), id,
 		metafetch.BrowseQuery{Title: title, Author: author, CatalogOnly: catalogOnly}, src)
@@ -75,7 +78,12 @@ func (h *Handler) browseSearch(c *gin.Context, id, title, author string, catalog
 		return
 	}
 	respH := gin.H{"results": resp.Results, "query": resp.Query, "sources_tried": resp.SourcesTried,
-		"sources_failed": resp.SourcesFailed, "browse": true, "catalog_only": catalogOnly}
+		"sources_failed": resp.SourcesFailed, "browse": true, "series_only": seriesOnly, "catalog_only": catalogOnly}
 	h.listCache.Set(cacheKey, respH)
 	h.respondCandidates(c, id, respH, nil)
+}
+
+func seriesMatcher(title string) func(string) bool {
+	key := catalog.SeriesKey(title)
+	return func(series string) bool { return key != "" && catalog.SeriesKey(series) == key }
 }

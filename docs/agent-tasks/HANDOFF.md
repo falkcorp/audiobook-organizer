@@ -244,7 +244,7 @@ Claude directly. This is the one large item.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 28a | Search once for a whole series, assign the volumes | Opus | [review-usability/TASK-01](review-usability/TASK-01-series-search.md) | No deps |
+| 28a | [x] Search once for a whole series, assign the volumes | Opus | [review-usability/TASK-01](review-usability/TASK-01-series-search.md) | No deps |
 
 ### P2: production log cleanups and post-R4 follow-ups
 

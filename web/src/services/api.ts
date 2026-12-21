@@ -4004,6 +4004,7 @@ export interface TranscriptionRuntimeCheck {
 }
 
 export interface MetadataCandidate {
+  candidate_hash?: string;
   title: string;
   author: string;
   narrator?: string;
@@ -4208,7 +4209,7 @@ export async function searchMetadataForBook(
   // again"): an empty query stays empty instead of becoming the book's title,
   // the local author catalog answers first, and nothing is dropped for a low
   // score. catalogOnly (with browse) answers from the catalog alone, at once.
-  opts?: { browse?: boolean; catalogOnly?: boolean }
+  opts?: { browse?: boolean; catalogOnly?: boolean; seriesOnly?: boolean }
 ): Promise<SearchMetadataResponse> {
   const body: {
     query: string;
@@ -4217,6 +4218,7 @@ export async function searchMetadataForBook(
     series?: string;
     use_rerank?: boolean;
     browse?: boolean;
+    series_only?: boolean;
     catalog_only?: boolean;
   } = { query: query || '' };
   if (author) body.author = author;
@@ -4224,6 +4226,7 @@ export async function searchMetadataForBook(
   if (series) body.series = series;
   if (useRerank) body.use_rerank = true;
   if (opts?.browse) body.browse = true;
+  if (opts?.browse && opts.seriesOnly) body.series_only = true;
   if (opts?.browse && opts.catalogOnly) body.catalog_only = true;
   const url = refresh
     ? `${API_BASE}/audiobooks/${bookId}/search-metadata?refresh=true`
@@ -5385,7 +5388,12 @@ export interface OwnerReviewMarker {
 }
 
 /** What a review-page apply sends per book: a candidate pin, or the marker. */
-export type ApplyPin = CandidatePin | OwnerReviewMarker;
+export type SeriesPin = Omit<CandidatePin, 'origin'> & {
+  origin: 'series';
+  book_title: string;
+  series_pick: MetadataCandidate;
+};
+export type ApplyPin = CandidatePin | OwnerReviewMarker | SeriesPin;
 
 /**
  * The review page's bulk-apply toggle (owner ruling 2026-09-27; server:

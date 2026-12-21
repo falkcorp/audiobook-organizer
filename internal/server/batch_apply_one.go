@@ -468,9 +468,27 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 // A batch writes files unattended even for reviewed rows. Use that same
 // retirement policy at planning time and in the under-lock database check.
 func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, claims *applygate.ClaimIndex, pin *metafetch.CandidatePin, batch bool) cachedApplyPlan {
-	entry, _, err := svc.GetCachedCandidates(id)
-	if err != nil || entry == nil || len(entry.Candidates) == 0 {
-		return cachedApplyPlan{Reason: applySkipNoCachedCandidates, Err: err}
+	// A series assignment pins a snapshot, not a cache slot. Use the same
+	// planner and owner gates without granting single-book retirement or
+	// manual-only exceptions to a multi-book request.
+	series := pin != nil && pin.Origin == "series"
+	var entry *metafetch.MetadataCandidateCache
+	if series {
+		pick := pin.SeriesPick
+		if pick == nil || strings.TrimSpace(pick.Series) == "" || strings.TrimSpace(pick.Title) == "" || pick.Source == "" {
+			return cachedApplyPlan{Reason: applySkipStaleCandidate, Err: errors.New("missing series pick")}
+		}
+		raw, err := json.Marshal(pick)
+		if err != nil {
+			return cachedApplyPlan{Reason: applySkipDecodeFailed, Err: err}
+		}
+		entry = &metafetch.MetadataCandidateCache{BookID: id, Candidates: []json.RawMessage{raw}}
+	} else {
+		var err error
+		entry, _, err = svc.GetCachedCandidates(id)
+		if err != nil || entry == nil || len(entry.Candidates) == 0 {
+			return cachedApplyPlan{Reason: applySkipNoCachedCandidates, Err: err}
+		}
 	}
 	var cand metafetch.MetadataCandidate
 	if derr := json.Unmarshal(entry.Candidates[0], &cand); derr != nil {
@@ -482,6 +500,17 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 			berr = fmt.Errorf("book %s not found", id)
 		}
 		return cachedApplyPlan{Candidate: &cand, Reason: applySkipBookNotFound, Err: berr}
+	}
+	if series {
+		if pin.ContentHash == "" || pin.ContentHash != metafetch.CandidateHash(cand) {
+			return cachedApplyPlan{Book: book, Candidate: &cand, Reason: applySkipStaleCandidate, Err: errors.New("series pick changed since review")}
+		}
+		if pin.BookTitle != book.Title {
+			return cachedApplyPlan{Book: book, Candidate: &cand, Reason: applySkipStaleCandidate, Err: errors.New("book title changed since series review")}
+		}
+		reviewed := *pin
+		reviewed.Origin = metafetch.PinOriginReviewBulk
+		pin = &reviewed
 	}
 	// A retired book is left alone unless the owner approved it on its own
 	// review row. Checked before the pin and applied tests, so a bulk pin on a
@@ -520,7 +549,10 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	if aerr != nil {
 		return cachedApplyPlan{Book: book, Candidate: &cand, Reason: applySkipAuthorsUnreadable, Err: aerr}
 	}
-	idErr := svc.ValidateCachedIdentityForBook(entry, book, authors)
+	var idErr error
+	if !series {
+		idErr = svc.ValidateCachedIdentityForBook(entry, book, authors)
+	}
 	ts := cachedTranscribedSearch(svc, books, entry, book, authors, idErr)
 	// A row fetched by the book's work folder hashes the folder's name, not
 	// the book's title, so it reads as a stale query. Two searches do that: the
@@ -632,7 +664,7 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	// for replace (withBulkMode, applied by the caller). A stale pin never gets
 	// here (stale_candidate above, nothing written).
 	ownerReview := pin != nil && pin.IsOwnerReview()
-	plan := cachedApplyPlan{Book: book, Candidate: &cand, Gate: &v, Pinnable: true, ReviewApproved: pin != nil && pin.IsRowReview(),
+	plan := cachedApplyPlan{Book: book, Candidate: &cand, Gate: &v, Pinnable: true, ReviewApproved: series || (pin != nil && pin.IsRowReview()), OwnerReviewed: series && v.Allowed,
 		AllowRetired: metafetch.PinAllowsRetired(retirementPin),
 		Judged: &applyRefusalInputs{RawCandidate: entry.Candidates[0], SearchFingerprint: entry.SearchFingerprint, CacheStale: entry.Stale,
 			Book: book, Authors: authors, Files: files}}

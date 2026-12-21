@@ -70,6 +70,9 @@ type BrowseQuery struct {
 // BrowseSources are the author-catalog reads, injected because the catalog
 // package depends on this one.
 type BrowseSources struct {
+	// MatchSeries filters before deduplication and the result limit. Series
+	// names need not appear in the individual volumes' titles.
+	MatchSeries func(string) bool
 	// Catalog returns the catalog entries for an author (partial name) and
 	// optional partial title. Nil: no catalog.
 	Catalog func(author, title string) ([]metadata.BookMetadata, error)
@@ -109,7 +112,11 @@ func (mfs *Service) BrowseSearch(ctx context.Context, bookID string, q BrowseQue
 	catalogHits := 0
 	if author != "" && src.Catalog != nil {
 		tried = append(tried, browseCatalogLabel)
-		rs, cerr := src.Catalog(author, title)
+		catalogTitle := title
+		if src.MatchSeries != nil {
+			catalogTitle = ""
+		}
+		rs, cerr := src.Catalog(author, catalogTitle)
 		if cerr != nil {
 			failed[browseCatalogLabel] = cerr.Error()
 		}
@@ -152,6 +159,12 @@ func (mfs *Service) BrowseSearch(ctx context.Context, bookID string, q BrowseQue
 	seen := candidateSeen{}
 	out := make([]MetadataCandidate, 0, len(answers))
 	for _, a := range answers {
+		if src.MatchSeries != nil {
+			name, _ := splitCandidateSeries(a.r.Series, a.r.SeriesPosition, a.r.Title)
+			if !src.MatchSeries(name) {
+				continue
+			}
+		}
 		if !seen.add(a.r) {
 			continue
 		}

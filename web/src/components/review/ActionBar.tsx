@@ -78,6 +78,7 @@ export interface ActionBarProps {
    * absent the button is not rendered.
    */
   onSearchSelected?: (ids: string[]) => void;
+  onSeriesSearch?: (ids: string[]) => void;
   /** A Search again request is in flight. */
   searching?: boolean;
   /** A chunked bulk action's progress, shown while it runs. */
@@ -121,6 +122,7 @@ export function ActionBar({
   selectionHoldReason = null,
   pageActionHoldReason = null,
   applicableSelectedIds,
+  onSeriesSearch,
   onSearchSelected,
   searching = false,
   bulkProgress = null,
@@ -345,6 +347,16 @@ export function ActionBar({
               </Button>
             </span>
           </Tooltip>
+        )}
+        {onSeriesSearch && selected.length > 0 && (
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={held || busy || searching}
+            onClick={() => onSeriesSearch(selected)}
+          >
+            Search as a series…
+          </Button>
         )}
         {onSearchSelected && (
           <Tooltip
