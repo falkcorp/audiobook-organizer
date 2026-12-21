@@ -207,6 +207,10 @@ func (h *Handler) StartRun(c *gin.Context) {
 	if !h.requireAll(c, opaccess.FileMoveStartPermissions(ruleID, params)) {
 		return
 	}
+	if err := opaccess.RowPinnedBulkRefusal(ruleID, params); err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
 	if len(def.ParamsSchema) > 0 {
 		violations, err := ValidateParams(def.ParamsSchema, params)
 		if err != nil {

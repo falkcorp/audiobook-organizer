@@ -240,17 +240,15 @@ func mergeBatchApplyQueuedParams(existing, incoming json.RawMessage) (json.RawMe
 	if !sameRenameDecision(current.Rename, next.Rename) {
 		return nil, false, nil
 	}
-	// A row-origin pin is one reviewer's approval of one book, and it lifts
-	// gates (a folder-found candidate's identity_stale) that a run of several
-	// books must not. Merging would put it beside other books -- Run refuses
-	// that shape -- so a request carrying one is never merged, either way
-	// round; declining queues it to run on its own, like the cap below.
-	if _, row := metafetch.RowPinnedBook(current.Pins); row {
-		return nil, false, nil
-	}
-	if _, row := metafetch.RowPinnedBook(next.Pins); row {
-		return nil, false, nil
-	}
+	// Row-origin pins merge like any other. A row pin is one reviewer's
+	// approval of one book, and every gate it lifts is lifted per book
+	// (pinOf(id)), so a run holding several row-pinned books is several
+	// single clicks sharing one run, not a bulk apply wearing a row pin. What
+	// must never happen is ONE request carrying a row pin beside other books;
+	// every start route refuses that shape before it enqueues
+	// (BatchApplyFromCache, opaccess.RowPinnedBulkRefusal). Until 2026-12-21
+	// row pins never merged, so the phone's one-at-a-time Apply queued one
+	// run per tap and they ran strictly one after another.
 	// A different bulk mode is a different request: merging a replace into a
 	// queued fill run (or the reverse) would change what the earlier click
 	// asked for. Declining is safe for the same reason as the cap below: the
@@ -354,9 +352,12 @@ func (s *Server) batchApplyDef() opsregistry.OperationDef {
 		MinCheckpointInterval: batchApplyMinCheckpointInterval,
 		ConcurrencyKey:        batchApplyCachedOpID,
 		MergeQueuedParams:     mergeBatchApplyQueuedParams,
-		SummarizeQueued:       summarizeBatchApplyQueued,
-		Permissions:           []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:          []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// A merged run applies every request under the first one's actor:
+		// another user's pins (row pins lift gates) must never ride on it.
+		DedupeSameActorOnly: true,
+		SummarizeQueued:     summarizeBatchApplyQueued,
+		Permissions:         []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:        []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p batchApplyOpParams
 			if len(rawParams) > 0 {
@@ -527,15 +528,10 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	if p.Rename != nil {
 		ctx = metafetch.WithRename(ctx, *p.Rename)
 	}
-	// A row-origin pin is one reviewer's look at one book. The HTTP
-	// route refuses it beside other books; this op can also be
-	// dispatched directly (/operations/v2), so Run holds the same
-	// line before any write.
-	if len(p.BookIDs) > 1 {
-		if id, bad := metafetch.RowPinnedBook(p.Pins); bad {
-			return fmt.Errorf("batch-apply-cached: a row-origin pin (book %s) is only valid for a single-book apply; got %d books", id, len(p.BookIDs))
-		}
-	}
+	// A row-origin pin beside other books is refused where a request
+	// enters (BatchApplyFromCache, opaccess.RowPinnedBulkRefusal), not here:
+	// the queued-run merge joins separate single-book row clicks into one
+	// run on purpose, and Run cannot tell that run from one request.
 
 	// Metadata is never applied during a library scan: hold the scan stand-down
 	// before the first write (fails the op if the scan does not park).

@@ -256,8 +256,8 @@ func TestOwnerReview_PreviewUsesTheApplyOptions(t *testing.T) {
 // dropped pin would silently hard-gate a book the owner reviewed.
 func TestOwnerReview_QueuedMergeKeepsPins(t *testing.T) {
 	// Review-bulk pins (origin + content hash): two bulk-button requests can
-	// merge while a run is queued. A row pin never merges (see
-	// TestOwnerReview_QueuedMergeNeverMergesARowPin).
+	// merge while a run is queued. Row pins merge too
+	// (TestOwnerReview_QueuedMergeJoinsRowPinnedClicks).
 	a := *bulkPin(metafetch.MetadataCandidate{Source: "Audible", Title: "A"})
 	b1 := *bulkPin(metafetch.MetadataCandidate{Source: "Audible", Title: "B old"})
 	b2 := *bulkPin(metafetch.MetadataCandidate{Source: "Audible", Title: "B new"})
@@ -276,43 +276,48 @@ func TestOwnerReview_QueuedMergeKeepsPins(t *testing.T) {
 	}
 }
 
-// A row-origin pin is one reviewer's approval of one book and lifts gates a
-// run of several books must not, so a queued run never absorbs a request that
-// carries one, nor is absorbed into one that does -- either way round. The
-// declined request queues and runs on its own.
-func TestOwnerReview_QueuedMergeNeverMergesARowPin(t *testing.T) {
-	row := *rowPin(metafetch.MetadataCandidate{Source: "Audible", Title: "A"})
+// Separate single-book row clicks merge into the queued run, each book keeping
+// its own row pin, so one-at-a-time applies from the phone or the review row
+// run as one batch instead of one serialized run per tap (2026-12-21). A row
+// pin beside a bulk pin merges too: every gate a pin lifts is lifted per book.
+func TestOwnerReview_QueuedMergeJoinsRowPinnedClicks(t *testing.T) {
+	rowA := *rowPin(metafetch.MetadataCandidate{Source: "Audible", Title: "A"})
+	rowC := *rowPin(metafetch.MetadataCandidate{Source: "Audible", Title: "C"})
 	bulk := *bulkPin(metafetch.MetadataCandidate{Source: "Audible", Title: "B"})
-	withRow, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"a"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"a": row}})
+	withRow, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"a"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"a": rowA}})
 	withBulk, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"b"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"b": bulk}})
-	otherRow, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"c"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"c": row}})
+	otherRow, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"c"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"c": rowC}})
 
-	for name, pair := range map[string][2]json.RawMessage{
-		"queued run has the row pin":   {withRow, withBulk},
-		"incoming request has it":      {withBulk, withRow},
-		"two row-pinned single clicks": {withRow, otherRow},
-	} {
-		raw, ok, err := mergeBatchApplyQueuedParams(pair[0], pair[1])
-		if err != nil || ok || raw != nil {
-			t.Errorf("%s: merged (ok=%v err=%v); a row pin must never merge", name, ok, err)
-		}
+	raw, ok, err := mergeBatchApplyQueuedParams(withRow, otherRow)
+	if err != nil || !ok {
+		t.Fatalf("two row clicks: ok=%v err=%v, want merged", ok, err)
 	}
-	// Control: the same two books with bulk pins do merge.
-	bulk2, _ := json.Marshal(batchApplyOpParams{BookIDs: []string{"c"}, WriteBack: true, Pins: map[string]metafetch.CandidatePin{"c": bulk}})
-	if _, ok, err := mergeBatchApplyQueuedParams(withBulk, bulk2); err != nil || !ok {
-		t.Fatalf("control: bulk pins did not merge (ok=%v err=%v)", ok, err)
+	var got batchApplyOpParams
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.BookIDs, []string{"a", "c"}) || got.Pins["a"] != rowA || got.Pins["c"] != rowC || len(got.Pins) != 2 {
+		t.Fatalf("merged %+v, want books a and c each with its own row pin", got)
+	}
+	for name, pair := range map[string][2]json.RawMessage{
+		"queued run has the row pin": {withRow, withBulk},
+		"incoming request has it":    {withBulk, withRow},
+	} {
+		if _, ok, err := mergeBatchApplyQueuedParams(pair[0], pair[1]); err != nil || !ok {
+			t.Errorf("%s: ok=%v err=%v, want merged", name, ok, err)
+		}
 	}
 }
 
-// The op can be dispatched directly (POST /operations/v2), past the HTTP
-// route: Run refuses a row pin beside other books before any write, and takes
-// the one-book shape past the gate.
-func TestOwnerReview_RunRefusesARowPinOnSeveralBooks(t *testing.T) {
+// A merged run of row clicks holds several row-pinned books, so Run takes that
+// shape past the old refusal (the start routes refuse one request carrying it:
+// opaccess.RowPinnedBulkRefusal).
+func TestOwnerReview_RunTakesMergedRowPins(t *testing.T) {
 	row := *rowPin(metafetch.MetadataCandidate{Source: "Audible", Title: "A"})
 	err := capRunOp(t, "metadata.batch-apply-cached", (*Server).RegisterBatchApplyFromCacheOp,
-		batchApplyOpParams{BookIDs: []string{"a", "b"}, Pins: map[string]metafetch.CandidatePin{"a": row}})
-	if err == nil || !strings.Contains(err.Error(), "only valid for a single-book apply") {
-		t.Fatalf("Run with a row pin on two books: err = %v, want the row-pin refusal", err)
+		batchApplyOpParams{BookIDs: []string{"a", "b"}, Pins: map[string]metafetch.CandidatePin{"a": row, "b": row}})
+	if err == nil || !strings.Contains(err.Error(), "not initialized") {
+		t.Fatalf("Run with row pins on two books: err = %v, want to reach the dependency check", err)
 	}
 
 	err = capRunOp(t, "metadata.batch-apply-cached", (*Server).RegisterBatchApplyFromCacheOp,

@@ -279,3 +279,29 @@ func MovesFiles(defID string) bool {
 	}
 	return false
 }
+
+// RowPinnedBulkRefusal is the refusal of a batch-apply-cached start whose one
+// request carries a row-origin pin beside other books: a row pin is one
+// reviewer's approval of one book and lifts gates on the strength of that one
+// look, so a request that names other books with it is a bulk apply wearing a
+// row pin. Every route that starts the apply from params it was handed (the
+// v1 route, the generic v2 trigger, ops v3 start) refuses it before it
+// enqueues. The op's own Run cannot: its queued-run merge joins separate
+// single-book row clicks into one run on purpose. nil for any other def and
+// for a shape the def's own decode will refuse.
+func RowPinnedBulkRefusal(defID string, params []byte) error {
+	if defID != BatchApplyCachedDefID && defID != BatchApplyCachedNativeKind {
+		return nil
+	}
+	var p struct {
+		BookIDs []string                          `json:"book_ids"`
+		Pins    map[string]metafetch.CandidatePin `json:"pins"`
+	}
+	if !decodeParams(params, &p) || len(p.BookIDs) <= 1 {
+		return nil
+	}
+	if id, bad := metafetch.RowPinnedBook(p.Pins); bad {
+		return fmt.Errorf("a row-origin pin (book %s) is only valid for a single-book apply; got %d books", id, len(p.BookIDs))
+	}
+	return nil
+}
