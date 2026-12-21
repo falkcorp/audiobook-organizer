@@ -12,12 +12,13 @@ export interface ShowExplicitSwitchProps {
 
 /**
  * The caller's own "Show explicit content" switch. Hidden for the owner, who
- * sees every book anyway, and until the preference has loaded.
+ * sees every book anyway, for a user the owner has not allowed explicit
+ * content (they cannot turn it on), and until the preference has loaded.
  */
 export const ShowExplicitSwitch = ({ onChanged }: ShowExplicitSwitchProps) => {
   const { prefs, setShowExplicit } = useContentPreferences();
   const { toast } = useToast();
-  if (!prefs || prefs.sees_everything) return null;
+  if (!prefs || prefs.sees_everything || !prefs.explicit_allowed) return null;
   return (
     <FormControlLabel
       control={

@@ -23,15 +23,38 @@ describe('ShowExplicitSwitch', () => {
   });
 
   it('renders nothing for the owner, who sees every book', async () => {
-    mockGet.mockResolvedValue({ show_explicit: false, sees_everything: true });
+    mockGet.mockResolvedValue({
+      show_explicit: false,
+      explicit_allowed: false,
+      sees_everything: true,
+    });
     const { container } = render(<ShowExplicitSwitch />);
     await waitFor(() => expect(mockGet).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('turns explicit content on for another user and reloads the list', async () => {
-    mockGet.mockResolvedValue({ show_explicit: false, sees_everything: false });
-    mockPut.mockResolvedValue({ show_explicit: true, sees_everything: false });
+  it('renders nothing for a user the owner has not allowed explicit content', async () => {
+    mockGet.mockResolvedValue({
+      show_explicit: true,
+      explicit_allowed: false,
+      sees_everything: false,
+    });
+    const { container } = render(<ShowExplicitSwitch />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('turns explicit content back on for an allowed user and reloads the list', async () => {
+    mockGet.mockResolvedValue({
+      show_explicit: false,
+      explicit_allowed: true,
+      sees_everything: false,
+    });
+    mockPut.mockResolvedValue({
+      show_explicit: true,
+      explicit_allowed: true,
+      sees_everything: false,
+    });
     const onChanged = vi.fn();
     render(<ShowExplicitSwitch onChanged={onChanged} />);
     const sw = await screen.findByRole('switch', { name: /show explicit content/i });

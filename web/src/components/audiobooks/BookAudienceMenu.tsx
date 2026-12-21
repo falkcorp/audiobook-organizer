@@ -6,12 +6,15 @@ import { Button, Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import { VisibilityOff as VisibilityOffIcon } from '@mui/icons-material';
 import { setBookAudience, type BookAudienceChange } from '../../services/bookAudience';
 import { useToast } from '../toast/ToastProvider';
+import { ShareBooksDialog } from './ShareBooksDialog';
 
 export interface BookAudienceMenuProps {
   /** The books the chosen change applies to. */
   bookIds: string[];
   /** Called after the server applied a change. */
   onChanged?: () => void;
+  /** For a single book: who it is shared with now (pre-ticks the share dialog). */
+  sharedWith?: string[];
 }
 
 const ACTIONS: { label: string; hint: string; change: BookAudienceChange }[] = [
@@ -22,12 +25,12 @@ const ACTIONS: { label: string; hint: string; change: BookAudienceChange }[] = [
   },
   {
     label: 'Show to others',
-    hint: 'Undo a hide (explicit books still need the viewer to opt in)',
+    hint: 'Undo a hide (explicit books still need you to allow the viewer)',
     change: { hidden_from_others: false },
   },
   {
     label: 'Mark explicit',
-    hint: 'Hidden from users who have not turned on explicit content',
+    hint: 'Hidden from users you have not allowed explicit content',
     change: { explicit: true },
   },
   {
@@ -47,13 +50,15 @@ const ACTIONS: { label: string; hint: string; change: BookAudienceChange }[] = [
  * caller who sees every book (content preferences' sees_everything); the
  * server refuses anyone else.
  */
-export const BookAudienceMenu = ({ bookIds, onChanged }: BookAudienceMenuProps) => {
+export const BookAudienceMenu = ({ bookIds, onChanged, sharedWith }: BookAudienceMenuProps) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
 
   const apply = async (label: string, change: BookAudienceChange) => {
     setAnchor(null);
+    setSharing(false);
     setBusy(true);
     try {
       const res = await setBookAudience(bookIds, change);
@@ -90,7 +95,27 @@ export const BookAudienceMenu = ({ bookIds, onChanged }: BookAudienceMenuProps) 
             <ListItemText primary={a.label} secondary={a.hint} />
           </MenuItem>,
         ])}
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setAnchor(null);
+            setSharing(true);
+          }}
+        >
+          <ListItemText
+            primary="Share with…"
+            secondary="Let chosen people see these books even when hidden or explicit"
+          />
+        </MenuItem>
       </Menu>
+      <ShareBooksDialog
+        key={sharing ? 'open' : 'closed'}
+        open={sharing}
+        bookCount={bookIds.length}
+        currentShares={bookIds.length === 1 ? (sharedWith ?? []) : undefined}
+        onClose={() => setSharing(false)}
+        onApply={(label, change) => void apply(label, change)}
+      />
     </>
   );
 };

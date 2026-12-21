@@ -32,7 +32,8 @@ var bookRoutePrefixes = []string{
 // names one pays for no permission check or preference read. It is the rule
 // the Audiobookshelf surface applies: the owner (users.manage) sees every
 // book; anyone else sees no book hidden from others, and explicit books only
-// after opting in. Runs after authMiddleware, so the caller is bound.
+// once the owner allowed them (audience.SeesExplicit). Runs after
+// authMiddleware, so the caller is bound.
 func (s *Server) audienceMiddleware() gin.HandlerFunc {
 	ops := s.Ops()
 	prefs := absAudiencePrefs(ops)
@@ -46,7 +47,7 @@ func (s *Server) audienceMiddleware() gin.HandlerFunc {
 		if !ok || u == nil {
 			return audience.Clean
 		}
-		on, err := audience.ShowsExplicit(prefs, u.ID)
+		on, err := audience.SeesExplicit(prefs, u.ID)
 		if err != nil {
 			return audience.Clean
 		}

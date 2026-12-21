@@ -97,7 +97,7 @@ export interface Audiobook {
   user_rating_notes?: string | null;
 
   // Fingerprinting fields
-  fingerprint_status?: "none" | "partial" | "complete";
+  fingerprint_status?: 'none' | 'partial' | 'complete';
   fingerprinted_file_count?: number;
   total_file_count?: number;
   coverage_percent?: number;
@@ -204,7 +204,7 @@ export interface FilterOptions {
   sortOrder?: SortOrder;
   showFailed?: boolean;
   hasFileErrors?: boolean;
-  fingerprintStatus?: "complete" | "partial" | "none";
+  fingerprintStatus?: 'complete' | 'partial' | 'none';
   coveragePercentMin?: number;
   coveragePercentMax?: number;
   // Quick-filter presets (from header kebab menu)
