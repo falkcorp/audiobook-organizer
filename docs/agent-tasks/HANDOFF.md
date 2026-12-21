@@ -236,6 +236,16 @@ yes on D4; 27g waits for the dupes length fix to be deployed.
 | 27g | Duplicates section behind a setting | Opus | [unified-review-queue/TASK-07](unified-review-queue/TASK-07-dupes-source.md) | After 27c and the dupes fix |
 | 27h | Prod check, dupes switch-on, drop phone Dupes tab | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
 
+### P1: review and library usability (2026-12-21)
+
+Owner: the review pages lack common actions. Evaluation and fix list in
+[the plan](../plans/2026-12-21-review-and-library-usability.md); rows 1-10 were done by
+Claude directly. This is the one large item.
+
+| # | Task | Model | File | Notes |
+| --- | --- | --- | --- | --- |
+| 28a | Search once for a whole series, assign the volumes | Opus | [review-usability/TASK-01](review-usability/TASK-01-series-search.md) | No deps |
+
 ### P2: production log cleanups and post-R4 follow-ups
 
 | # | Task | File |
