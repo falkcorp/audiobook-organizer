@@ -598,9 +598,9 @@ func writeProbes(t *testing.T) []writeProbe {
 	rs.GetBookByIDFunc = func(id string) (*database.Book, error) {
 		return &database.Book{ID: id, Title: "The Dark Knight Returns"}, nil
 	}
-	rs.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
-		return []database.BookFile{{ID: "f-dkr", BookID: "b-dkr", FilePath: rpath, Format: "m4b"}}, nil
-	}
+	rsRows := []database.BookFile{{ID: "f-dkr", BookID: "b-dkr", FilePath: rpath, Format: "m4b"}}
+	rs.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return slices.Clone(rsRows), nil }
+	rs.GetBookFileByIDFunc = rowsByID(rsRows)
 	add(newKit(), rs, p, fingerprintRescanKind, `{"scope":"books","book_ids":["b-dkr"]}`, "UpdateBookFile:f-dkr")
 
 	// acoustid.reset-all: the batched wipe resolved from the writer.
@@ -621,17 +621,19 @@ func writeProbes(t *testing.T) []writeProbe {
 	os.GetAllBookFilesCoreFunc = func() ([]database.BookFileCore, error) {
 		return []database.BookFileCore{{ID: "f-hush", BookID: "b-hush", AcoustIDFingerprintDurationSec: 1800, AcoustIDFPVersion: fingerprint.PrintEncodingVersion}}, nil
 	}
-	os.GetBookFilesFunc = func(string) ([]database.BookFile, error) {
-		return []database.BookFile{{ID: "f-hush", BookID: "b-hush", AcoustIDFingerprint: []byte{1, 2, 3, 4, 5, 6, 7, 8}}}, nil
-	}
+	osRows := []database.BookFile{{ID: "f-hush", BookID: "b-hush", AcoustIDFingerprint: []byte{1, 2, 3, 4, 5, 6, 7, 8}}}
+	os.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return slices.Clone(osRows), nil }
+	os.GetBookFileByIDFunc = rowsByID(osRows)
 	add(newKit(), os, p, onlineLookupKind, ``, "UpdateBookFile:f-hush")
 
 	// acoustid.fingerprint-duration-repair: one zero-duration file.
 	dpath := audioFile(t, "Batman Hush")
 	ds := guardedStore(t)
+	dsRows := []database.BookFile{{ID: "f-hush2", BookID: "b-hush2", FilePath: dpath, Format: "m4b", AcoustIDFingerprint: []byte{1, 2, 3, 4}}}
 	ds.GetFilesWithZeroDurationFingerprintFunc = func(int, int) ([]database.BookFile, int64, error) {
-		return []database.BookFile{{ID: "f-hush2", BookID: "b-hush2", FilePath: dpath, Format: "m4b", AcoustIDFingerprint: []byte{1, 2, 3, 4}}}, 1, nil
+		return slices.Clone(dsRows), 1, nil
 	}
+	ds.GetBookFileByIDFunc = rowsByID(dsRows)
 	add(newKit(), ds, p, durationRepairKind, ``, "UpdateBookFile:f-hush2")
 
 	// acoustid.window-backfill: a real store and fake tools, one present file; the

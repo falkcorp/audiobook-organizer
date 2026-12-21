@@ -9,6 +9,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -78,7 +79,9 @@ func (p *Plugin) buildISBNIndexNative(d IndexKindDeps, sched func(tasks.Kind) *t
 	// book:isbn10:/isbn13:/asin: rows, a row-family secondary index that belongs
 	// to its row family (books, per ops.ResIndexes' doc), and SetISBNIndexBuilt
 	// is SetSetting (settings). The scan reads books (GetAllBooksCore).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResSettings)...)
+	// PerItem(books): each book is held for its re-read and its rows.
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResSettings)...).
+		PerItem(res(ops.ResBooks)...)
 	// FromZero after a restart (HEAD was Drop): the body keeps no checkpoint; a re-run
 	// rescans the library and rewrites the same index rows (idempotent).
 	c.Resume = tasks.ResumeFromZero
@@ -94,7 +97,7 @@ func (p *Plugin) buildISBNIndexNative(d IndexKindDeps, sched func(tasks.Kind) *t
 			if err := errNeed(buildISBNIndexKind, "Index.Store", d.Store != nil); err != nil {
 				return buildISBNIndexResult{}, err
 			}
-			env := buildISBNIndexEnv{kindEnv: nativeEnv(rc), Store: d.Store}
+			env := buildISBNIndexEnv{kindEnv: nativeEnv(rc), Store: d.Store, Lock: booklock.Hold}
 			if env.Live {
 				w, err := indexWriterFor(buildISBNIndexKind, d, rc)
 				if err != nil {

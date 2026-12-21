@@ -202,109 +202,135 @@ func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges,
 		}
 		res.Checked++
 
-		bookA, errA := de.bookStore.GetBookByID(c.EntityAID)
-		bookB, errB := de.bookStore.GetBookByID(c.EntityBID)
-		if errA != nil || errB != nil || bookA == nil || bookB == nil {
-			// Conservative: cannot judge a pair whose books we can't load.
-			plan.refuse(c, autoResolveDecision{Guard: guardBookUnreadable, Reason: "a book of the pair could not be loaded"})
-			continue
-		}
-		// Skip a pair whose book was already merged away earlier in this same
-		// run (candidates are snapshotted once up front; a shared book across
-		// two CERTAIN pairs would otherwise be double-merged). GetBookByID does
-		// not filter soft-deleted rows, so check the flag explicitly.
-		if bookSoftDeleted(bookA) || bookSoftDeleted(bookB) {
-			plan.refuse(c, autoResolveDecision{Guard: guardBookSoftDeleted, Reason: "a book of the pair is already in the trash"})
-			continue
-		}
+		if err := func() error {
+			// An apply holds the pair and their version groups (holdBooks)
+			// BEFORE it reads them, and keeps them held through the recheck,
+			// the merge and the winner's tag, so nothing rewrites either book
+			// between what this pass decides on and what it writes. A dry
+			// run writes nothing and locks nothing. Without a locker on ctx
+			// (the HTTP path) the hold is a no-op.
+			pctx := ctx
+			if apply {
+				hctx, release, herr := de.holdBooks(ctx, c.EntityAID, c.EntityBID)
+				if herr != nil {
+					if cerr := ctx.Err(); cerr != nil {
+						return cerr
+					}
+					logger.WarnCtx(ctx, "dedup auto-resolve skipped a pair: its books could not be locked",
+						"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", herr)
+					return nil
+				}
+				defer release()
+				pctx = hctx
+			}
 
-		decision := de.autoResolveEligible(c, bookA, bookB)
-		eligible, reason := decision.Eligible, decision.Reason
-		if !eligible {
-			plan.refuse(c, decision)
-			continue
-		}
-		res.Eligible++
+			bookA, errA := de.bookStore.GetBookByID(c.EntityAID)
+			bookB, errB := de.bookStore.GetBookByID(c.EntityBID)
+			if errA != nil || errB != nil || bookA == nil || bookB == nil {
+				// Conservative: cannot judge a pair whose books we can't load.
+				plan.refuse(c, autoResolveDecision{Guard: guardBookUnreadable, Reason: "a book of the pair could not be loaded"})
+				return nil
+			}
+			// Skip a pair whose book was already merged away earlier in this same
+			// run (candidates are snapshotted once up front; a shared book across
+			// two CERTAIN pairs would otherwise be double-merged). GetBookByID does
+			// not filter soft-deleted rows, so check the flag explicitly.
+			if bookSoftDeleted(bookA) || bookSoftDeleted(bookB) {
+				plan.refuse(c, autoResolveDecision{Guard: guardBookSoftDeleted, Reason: "a book of the pair is already in the trash"})
+				return nil
+			}
 
-		sample := AutoResolveSample{
-			CandidateID: c.ID,
-			BookAID:     c.EntityAID,
-			BookBID:     c.EntityBID,
-			TitleA:      bookA.Title,
-			TitleB:      bookB.Title,
-			Band:        c.Band,
-			Reason:      reason,
-		}
+			decision := de.autoResolveEligible(c, bookA, bookB)
+			eligible, reason := decision.Eligible, decision.Reason
+			if !eligible {
+				plan.refuse(c, decision)
+				return nil
+			}
+			res.Eligible++
 
-		if !apply {
+			sample := AutoResolveSample{
+				CandidateID: c.ID,
+				BookAID:     c.EntityAID,
+				BookBID:     c.EntityBID,
+				TitleA:      bookA.Title,
+				TitleB:      bookB.Title,
+				Band:        c.Band,
+				Reason:      reason,
+			}
+
+			if !apply {
+				if len(res.Samples) < sampleCap {
+					res.Samples = append(res.Samples, sample)
+				}
+				plan.add(c, decision)
+				return nil
+			}
+
+			// Apply path. A slot of the cap is spent BEFORE the merge (and given
+			// back when the pair is not merged), so a run killed between the two
+			// has under-spent its cap on resume, never over-spent it.
+			if budget == nil {
+				if res.Merged >= maxMerges {
+					res.SkippedCap++
+					return nil
+				}
+			} else if terr := budget.Take(); terr != nil {
+				if budget.IsExhausted(terr) {
+					res.SkippedCap++
+					return nil
+				}
+				return fmt.Errorf("auto-resolve: %w", terr)
+			}
+			// notMerged gives the slot back for a pair that did not merge after all.
+			notMerged := func() error {
+				if budget == nil {
+					return nil
+				}
+				if rerr := budget.Refund(); rerr != nil {
+					return fmt.Errorf("auto-resolve: %w", rerr)
+				}
+				return nil
+			}
+
+			// The candidate list is a snapshot taken at the start of the pass; a
+			// human may have pinned or decided this pair since. Re-check the row
+			// as it stands now (automated_guard.go).
+			if why, refused := RecheckAutomatedMerge(de.embedStore, c.ID, "pending", bookA, bookB); refused {
+				logger.InfoCtx(ctx, "dedup auto-resolve skipped a pair at merge time",
+					"candidate", c.ID, "reason", why)
+				if rerr := notMerged(); rerr != nil {
+					return rerr
+				}
+				return nil
+			}
+
+			winnerID, mergeErr := de.autoMergeCertain(pctx, c)
+			if errors.Is(mergeErr, merge.ErrITunesProtected) {
+				res.RefusedITunes++
+				logger.WarnCtx(ctx, "dedup auto-resolve refused: a book has a file under the active iTunes library",
+					"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
+				if rerr := notMerged(); rerr != nil {
+					return rerr
+				}
+				return nil
+			}
+			if mergeErr != nil {
+				logger.ErrorCtx(ctx, "dedup auto-resolve merge failed",
+					"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
+				if rerr := notMerged(); rerr != nil {
+					return rerr
+				}
+				return nil
+			}
+			res.Merged++
+			sample.Merged = true
+			sample.WinnerID = winnerID
 			if len(res.Samples) < sampleCap {
 				res.Samples = append(res.Samples, sample)
 			}
-			plan.add(c, decision)
-			continue
-		}
-
-		// Apply path. A slot of the cap is spent BEFORE the merge (and given
-		// back when the pair is not merged), so a run killed between the two
-		// has under-spent its cap on resume, never over-spent it.
-		if budget == nil {
-			if res.Merged >= maxMerges {
-				res.SkippedCap++
-				continue
-			}
-		} else if terr := budget.Take(); terr != nil {
-			if budget.IsExhausted(terr) {
-				res.SkippedCap++
-				continue
-			}
-			return res, fmt.Errorf("auto-resolve: %w", terr)
-		}
-		// notMerged gives the slot back for a pair that did not merge after all.
-		notMerged := func() error {
-			if budget == nil {
-				return nil
-			}
-			if rerr := budget.Refund(); rerr != nil {
-				return fmt.Errorf("auto-resolve: %w", rerr)
-			}
 			return nil
-		}
-
-		// The candidate list is a snapshot taken at the start of the pass; a
-		// human may have pinned or decided this pair since. Re-check the row
-		// as it stands now (automated_guard.go).
-		if why, refused := RecheckAutomatedMerge(de.embedStore, c.ID, "pending", bookA, bookB); refused {
-			logger.InfoCtx(ctx, "dedup auto-resolve skipped a pair at merge time",
-				"candidate", c.ID, "reason", why)
-			if rerr := notMerged(); rerr != nil {
-				return res, rerr
-			}
-			continue
-		}
-
-		winnerID, mergeErr := de.autoMergeCertain(ctx, c)
-		if errors.Is(mergeErr, merge.ErrITunesProtected) {
-			res.RefusedITunes++
-			logger.WarnCtx(ctx, "dedup auto-resolve refused: a book has a file under the active iTunes library",
-				"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
-			if rerr := notMerged(); rerr != nil {
-				return res, rerr
-			}
-			continue
-		}
-		if mergeErr != nil {
-			logger.ErrorCtx(ctx, "dedup auto-resolve merge failed",
-				"candidate", c.ID, "a", c.EntityAID, "b", c.EntityBID, "err", mergeErr)
-			if rerr := notMerged(); rerr != nil {
-				return res, rerr
-			}
-			continue
-		}
-		res.Merged++
-		sample.Merged = true
-		sample.WinnerID = winnerID
-		if len(res.Samples) < sampleCap {
-			res.Samples = append(res.Samples, sample)
+		}(); err != nil {
+			return res, err
 		}
 	}
 

@@ -8,15 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
-	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -117,40 +115,23 @@ func (s *Server) afterDedupMerge(_ []string) {
 	}
 }
 
-// lockBooksForMerge is the dedup handler's merge lock: every book the merge
-// may write (the given books and their version groups, applyBookLockSet) is
-// locked first as a core ref (books#id, only inside a run: the kind declares
-// PerItem(books)) and then with its scan lock (internal/scanlock), the order
-// the bulk apply uses. The scanner never waits on a core ref while it holds a
-// scan lock, so the order cannot cycle. Each merge takes its locks in one call
-// and releases them before the next, so a run never holds two sets at once.
+// lockBooksForMerge is the merge lock of every dedup merge kind (the candidate
+// merge job through the dedup handler, dedup.book-merge and dedup.book-combine):
+// every book the merge may write, the given books and their version groups
+// (booklock.WithVersionGroups), is held with booklock.HoldStable, which takes
+// the core ref books#id (only inside a run: the kinds declare PerItem(books))
+// and then the book's scan lock, and re-reads the groups under the lock so a
+// book regrouped while the merge waited is held too. Each merge takes its locks
+// in one call and releases them before the next, so a run never holds two sets
+// at once. A read error fails the merge: a set built without the version group
+// would let the merge write members it never locked.
 func (s *Server) lockBooksForMerge(ctx context.Context, ids []string) (func(), error) {
-	var set []string
-	for _, id := range ids {
-		if id != "" {
-			set = append(set, s.applyBookLockSet(id)...)
-		}
+	var groups booklock.GroupReader
+	if st := s.storeForWiring(); st != nil {
+		groups = st
 	}
-	slices.Sort(set)
-	set = slices.Compact(set)
-	refs := make([]entity.Ref, len(set))
-	for i, id := range set {
-		refs[i] = tasks.ResID("books", string(ops.ResBooks), id)
-	}
-	relCore, err := tasks.LockRefs(ctx, refs...)
-	switch {
-	case errors.Is(err, tasks.ErrNoRunContext):
-		relCore = func() {}
-	case err != nil:
-		return nil, err
-	}
-	hold, err := scanlock.Books.LockSet(ctx, set)
-	if err != nil {
-		relCore()
-		return nil, err
-	}
-	return func() {
-		hold.Release()
-		relCore()
-	}, nil
+	release, _, err := booklock.HoldStable(ctx, func() ([]string, error) {
+		return booklock.WithVersionGroups(groups, ids...)
+	})
+	return release, err
 }

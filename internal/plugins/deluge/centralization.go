@@ -242,13 +242,32 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		ckpt.put(snap)
 	}
 
-	centralizeOne := func(bf *database.BookFileCore) {
-		defer finishFile()
+	// centralizeOne handles one file with its book held (env.Lock) from the
+	// row's re-read (the hydrate, or MarkImportedInPlace's ModifyBookFile)
+	// through its write, so a merge, move or scan of that book cannot land in
+	// between. Files of a group run one after another, so an item holds one
+	// book at a time. It returns only the lock's error once ctx has ended.
+	centralizeOne := func(ctx context.Context, bf *database.BookFileCore) error {
 		srcPath := bf.FilePath
 		if srcPath == "" {
+			defer finishFile()
 			skipCount.Add(1)
-			return
+			return nil
 		}
+		release, lockErr := env.Lock.hold(ctx, bf.BookID)
+		if lockErr != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			defer finishFile()
+			errCount.Add(1)
+			setLastError(fmt.Sprintf("lock book %s: %v", bf.BookID, lockErr))
+			env.Logger.Error("lock book failed", "id", bf.ID, "book_id", bf.BookID, "error", lockErr)
+			return nil
+		}
+		// finishFile's checkpoint write runs after the book is released.
+		defer finishFile()
+		defer release()
 
 		var destDir string
 		rel, relErr := filepath.Rel(env.Root, filepath.Dir(srcPath))
@@ -284,7 +303,7 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 				// Moved, removed or marked by another writer meanwhile.
 				skipCount.Add(1)
 			}
-			return
+			return nil
 		}
 
 		// Hydrate the full row first -- bf is the Core (memdb-slim)
@@ -294,11 +313,18 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 		// It used to come after the copy: a failed hydrate left an orphan at
 		// dest that refused every later run with EEXIST.
 		full, hydrateErr := env.Store.GetBookFileByID(bf.BookID, bf.ID)
-		if hydrateErr != nil || full == nil {
+		if hydrateErr != nil {
 			errCount.Add(1)
 			setLastError(fmt.Sprintf("hydrate book file %s: %v", bf.ID, hydrateErr))
 			env.Logger.Error("hydrate book file failed", "id", bf.ID, "error", hydrateErr)
-			return
+			return nil
+		}
+		if full == nil {
+			// Deleted since the pending list was read: a counted skip, not a
+			// failure.
+			skipCount.Add(1)
+			env.Logger.Info("book file gone before its import; skipped", "id", bf.ID)
+			return nil
 		}
 
 		// The importer /discovery/import and maintenance.bulk-deluge-import
@@ -318,11 +344,11 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 			// Checked before ErrProtectedPathWrite, which it also wraps.
 			notLoadedCount.Add(1)
 			env.Logger.Info("file left pending: the Deluge protected list has not loaded", "id", bf.ID, "path", srcPath)
-			return
+			return nil
 		case errors.Is(importErr, tagger.ErrProtectedPathWrite):
 			protectedCount.Add(1)
 			env.Logger.Info("file is protected; left pending", "id", bf.ID, "path", srcPath, "reason", importErr)
-			return
+			return nil
 		case importErr != nil:
 			errCount.Add(1)
 			setLastError(fmt.Sprintf("import %s: %v", srcPath, importErr))
@@ -331,13 +357,14 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 			} else {
 				env.Logger.Error("import failed", "id", bf.ID, "src", srcPath, "dest", dest, "error", importErr)
 			}
-			return
+			return nil
 		}
 		dest = newPath
 
 		n := successCount.Add(1)
 		env.Logger.Debug("centralized file",
 			"src", srcPath, "dest", dest, "progress", fmt.Sprintf("%d/%d", n, total))
+		return nil
 	}
 
 	runErr := env.Items(ctx, centralizeParallelism(), len(groups), kindItemsOptions{
@@ -355,7 +382,9 @@ func centralizeCore(ctx context.Context, env centralizeEnv) (centralizeResult, e
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			centralizeOne(bf)
+			if err := centralizeOne(ctx, bf); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

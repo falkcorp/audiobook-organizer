@@ -92,7 +92,12 @@ func (p *Plugin) checkBookNative(d ScoringKindDeps, _ func(tasks.Kind) *tasks.Sc
 	// scoring pass embeds the book (embeddings). Reads: the duration check reads
 	// GetBookFiles (book_files). The write set stays kind-wide on purpose: a check
 	// can merge a book it was not asked about, so Common.Subjects must not narrow it.
-	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...)
+	// PerItem(books) instead: every book write the check makes holds its own
+	// books (booklock, through bookLocked) — a Layer-1 merge the pair and their
+	// version groups for the whole merge, a duration tag its one book — so a
+	// check waits only for the books it actually writes.
+	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
+		PerItem(res(ops.ResBooks)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(checkBookKind))
@@ -118,7 +123,7 @@ func (p *Plugin) checkBookNative(d ScoringKindDeps, _ func(tasks.Kind) *tasks.Sc
 				return checkBookResult{}, err
 			}
 			env := nativeEnv(rc)
-			return checkBookCore(rc.Context(), checkBookEnv{kindEnv: env, Engine: eng}, bookIDsOf(env.Logger, params.Subjects))
+			return checkBookCore(bookLocked(rc.Context()), checkBookEnv{kindEnv: env, Engine: eng}, bookIDsOf(env.Logger, params.Subjects))
 		},
 	})
 }

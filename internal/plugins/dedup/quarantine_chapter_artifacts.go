@@ -44,6 +44,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -95,6 +96,9 @@ func normalizeQuarantineSettings(minColl, maxDur, minUnscanned int) quarantineSe
 type quarantineChapterArtifactsStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
+	// GetBookByID and GetBooksByVersionGroup expand an artifact to its
+	// version group for its lock (booklock.WithVersionGroups).
+	booklock.GroupReader
 }
 
 // quarantineChapterArtifactsWriter is the writes the core makes: the soft-delete
@@ -113,6 +117,10 @@ type quarantineChapterArtifactsEnv struct {
 	Store    quarantineChapterArtifactsStore
 	Writer   quarantineChapterArtifactsWriter
 	Settings quarantineSettings
+	// Lock holds an artifact and its version group for its soft-delete and
+	// the group's primary hand-off (the native kind's groupLocker); nil holds
+	// nothing.
+	Lock unitLocker
 }
 
 // quarantineChapterArtifactsResult is the native run's result.
@@ -342,12 +350,28 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 		// any additional partitioning. The soft-delete is a ModifyBook: the
 		// read and the write happen under the book's lock, so a concurrent
 		// write to the row is not reverted. The callback only mutates.
+		//
+		// Each artifact is also a unit for env.Lock: the book and its version
+		// group are held (core refs and scan lock) from the soft-delete's
+		// re-read through the group's primary hand-off, so no other job or
+		// scan rewrites a member in between. Two artifacts of one group
+		// queue on the group; the rest run side by side.
 		if err := env.Items(ctx, quarantineApplyPar(), len(artifacts), kindItemsOptions{
 			PureLabel: func(i, total int) string {
 				return fmt.Sprintf("Quarantining %d/%d chapter artifacts…", i+1, total)
 			},
 		}, func(ctx context.Context, i int) error {
 			a := artifacts[i]
+			release, lerr := env.Lock.hold(ctx, a.ID)
+			if lerr != nil {
+				if cerr := ctx.Err(); cerr != nil {
+					return cerr
+				}
+				atomic.AddInt64(&failedCount, 1)
+				env.Logger.Error("quarantine could not lock the book", "book_id", a.ID, "error", lerr)
+				return nil
+			}
+			defer release()
 			wrote := false
 			updated, uerr := env.Writer.ModifyBook(a.ID, func(b *database.Book) error {
 				if b.IsSoftDeleted() {

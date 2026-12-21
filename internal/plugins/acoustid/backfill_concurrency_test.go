@@ -128,6 +128,17 @@ func newPagedFixture(nBooks, filesPerBook int, file func(bookID string, j int) d
 			fx.mu.Unlock()
 			return fx.files[bookID], nil
 		},
+		// The locked save re-reads each file's row before it writes.
+		GetBookFileByIDFunc: func(bookID, fileID string) (*database.BookFile, error) {
+			fx.mu.Lock()
+			defer fx.mu.Unlock()
+			for _, f := range fx.files[bookID] {
+				if f.ID == fileID {
+					return &f, nil
+				}
+			}
+			return nil, nil
+		},
 		GetBookByIDFunc: func(id string) (*database.Book, error) {
 			fx.mu.Lock()
 			defer fx.mu.Unlock()
@@ -174,7 +185,7 @@ func inFlightFake(t *testing.T) *atomic.Int64 {
 	t.Helper()
 	var cur, peak atomic.Int64
 	orig := fingerprintFileFn
-	fingerprintFileFn = func(pluginStore, database.BookFile, bool) fingerprintFileOutcome {
+	fingerprintFileFn = func(database.BookFile, bool) fingerprintResult {
 		n := cur.Add(1)
 		for {
 			p := peak.Load()
@@ -184,7 +195,7 @@ func inFlightFake(t *testing.T) *atomic.Int64 {
 		}
 		time.Sleep(20 * time.Millisecond)
 		cur.Add(-1)
-		return fingerprintOutcomeFingerprinted
+		return fingerprintResult{outcome: fingerprintOutcomeFingerprinted}
 	}
 	t.Cleanup(func() { fingerprintFileFn = orig })
 	return &peak

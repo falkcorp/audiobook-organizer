@@ -25,7 +25,10 @@ func (p *Plugin) lshBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	// indexes). The fpidx/fpidx_meta rows the index hook writes inside that call
 	// are fingerprint_index, which the table row does not name; it is declared
 	// here on top of the row (seams.d/F5-05.md). HEAD declares no Writes.
-	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
+	// PerItem(books): each file's save holds its book (booklock) for the
+	// re-read and the write; the slow decode or lookup runs unlocked.
+	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
+		PerItem(res(ops.ResBooks)...)
 	// FromZero after a restart (HEAD was Drop): the pass is idempotent, and rows
 	// HasLSHIndex already covers are skipped on a re-run.
 	c.Resume = tasks.ResumeFromZero

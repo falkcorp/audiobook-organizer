@@ -196,6 +196,9 @@ func (r booksReads) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 	return r.src.GetAllBookFilesCore()
 }
 func (r booksReads) GetBookByID(id string) (*database.Book, error) { return r.src.GetBookByID(id) }
+func (r booksReads) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
+	return r.src.GetBooksByVersionGroup(groupID)
+}
 func (r booksReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return r.src.GetBookFiles(bookID)
 }

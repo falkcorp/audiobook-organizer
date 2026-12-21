@@ -108,7 +108,16 @@ func (de *Engine) deleteANN(ctx context.Context, entityType, entityID string) er
 	})
 }
 
+// ensureSingletonBookTag sets one singleton tag on bookID, holding the book
+// (holdBooks) for the tag's read-modify-write. It writes that book's tag rows
+// alone, so its version group is not held; inside a unit that already holds
+// the book (an auto-resolve pair) nothing new is taken.
 func (de *Engine) ensureSingletonBookTag(ctx context.Context, store database.BookTagSingletonStore, bookID, prefix, fullTag, source string) error {
+	ctx, release, err := holdBooks(ctx, nil, bookID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return gatedWrite(ctx, WriteEnsureSingletonBookTag, bookSubject(bookID), func() error {
 		return database.EnsureSingletonBookTag(store, bookID, prefix, fullTag, source)
 	})

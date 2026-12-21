@@ -140,34 +140,38 @@ func resetAllCore(ctx context.Context, env resetAllEnv) (resetAllResult, error) 
 			Label: func(i, t int) string {
 				return fmt.Sprintf("Clearing fingerprints %d/%d (cleared=%d)", i+1, t, cleared.Load())
 			},
-		}, func(_ context.Context, i int) error {
+		}, func(ctx context.Context, i int) error {
 			f := files[i]
-			target, herr := env.Store.GetBookFileByID(f.BookID, f.ID)
-			if herr != nil {
-				log.Warn("acoustid reset-all: hydrate failed", "id", f.ID, "err", herr)
+			// The hydrate and the write back happen under the book's lock
+			// (saveFileHeld), so the write cannot put back a row another job
+			// changed in between. A row gone by then, or with nothing to
+			// clear, is left alone.
+			saved, serr := saveFileHeld(ctx, env.Lock, kindView{env.Store, env.Writer},
+				database.BookFile{ID: f.ID, BookID: f.BookID}, func(target *database.BookFile) bool {
+					if target.AcoustIDSeg0 == "" && target.AcoustIDSeg1 == "" && target.AcoustIDSeg2 == "" &&
+						target.AcoustIDSeg3 == "" && target.AcoustIDSeg4 == "" && target.AcoustIDSeg5 == "" &&
+						target.AcoustIDSeg6 == "" {
+						return false
+					}
+					target.AcoustIDSeg0 = ""
+					target.AcoustIDSeg1 = ""
+					target.AcoustIDSeg2 = ""
+					target.AcoustIDSeg3 = ""
+					target.AcoustIDSeg4 = ""
+					target.AcoustIDSeg5 = ""
+					target.AcoustIDSeg6 = ""
+					return true
+				})
+			if serr != nil {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				log.Warn("acoustid reset-all: clear file failed", "id", f.ID, "err", serr)
 				return nil
 			}
-			if target == nil {
-				log.Warn("acoustid reset-all: hydrate: row not found", "id", f.ID)
-				return nil
+			if saved {
+				cleared.Add(1)
 			}
-			if target.AcoustIDSeg0 == "" && target.AcoustIDSeg1 == "" && target.AcoustIDSeg2 == "" &&
-				target.AcoustIDSeg3 == "" && target.AcoustIDSeg4 == "" && target.AcoustIDSeg5 == "" &&
-				target.AcoustIDSeg6 == "" {
-				return nil
-			}
-			target.AcoustIDSeg0 = ""
-			target.AcoustIDSeg1 = ""
-			target.AcoustIDSeg2 = ""
-			target.AcoustIDSeg3 = ""
-			target.AcoustIDSeg4 = ""
-			target.AcoustIDSeg5 = ""
-			target.AcoustIDSeg6 = ""
-			if err := env.Writer.UpdateBookFile(target.ID, target); err != nil {
-				log.Warn("acoustid reset-all: update file failed", "id", f.ID, "err", err)
-				return nil
-			}
-			cleared.Add(1)
 			return nil
 		})
 		if err != nil {

@@ -1633,7 +1633,12 @@ func (de *Engine) handleFileHashMatch(ctx context.Context, book, other *database
 		// zero candidate id), and no human saw it before it merged, so the undo
 		// ledger is the only way back. The tag is journal provenance, not a
 		// book tag — this path applies none.
-		result, _, err := de.MergeBooksJournaled(0, []string{book.ID, other.ID}, "", "dedup:merge-source:file-hash-auto")
+		//
+		// Through ctx, not the exported context.Background wrapper: the
+		// merge goes through the run's write gate like every other engine
+		// write, and holds both books and their version groups for the
+		// whole merge when the run put a book locker on ctx (holdBooks).
+		result, _, err := de.mergeBooksJournaled(ctx, 0, []string{book.ID, other.ID}, "", "dedup:merge-source:file-hash-auto")
 		if err != nil {
 			if _, ok := errors.AsType[*merge.SoftDeletedInputError](err); ok {
 				slog.Warn("dedup exact-file-hash: auto-merge skipped a soft-deleted row", "book", book.ID, "other", other.ID, "err", err)

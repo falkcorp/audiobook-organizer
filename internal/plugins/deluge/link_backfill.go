@@ -176,9 +176,12 @@ type linkTally struct {
 	alreadyLinked  atomic.Int64
 	conflict       atomic.Int64
 	bookDeleted    atomic.Int64
-	deferred       atomic.Int64
-	heldForRelink  atomic.Int64
-	relinkPending  atomic.Int64
+	// gone counts rows deleted before their write, re-read under the book's
+	// lock: a counted skip, not an error.
+	gone          atomic.Int64
+	deferred      atomic.Int64
+	heldForRelink atomic.Int64
+	relinkPending atomic.Int64
 	// beyondLimit counts the files of torrents outside the limit window that
 	// were hashed for the cross-seed check.
 	beyondLimit atomic.Int64
@@ -220,19 +223,21 @@ func (t *linkTally) summary(dry bool) string {
 // linkBackfillResult is the op's persisted result. Exactly one of Linked and
 // WouldLink is set: Linked on a live run, WouldLink on a preview.
 type linkBackfillResult struct {
-	DryRun            bool   `json:"dry_run"`
-	Label             string `json:"label"`
-	Torrents          int64  `json:"torrents"`
-	Files             int64  `json:"files"`
-	Linked            *int64 `json:"linked,omitempty"`
-	WouldLink         *int64 `json:"would_link,omitempty"`
-	AlreadyLinked     int64  `json:"already_linked"`
-	Unverified        int64  `json:"unverified"`
-	Ambiguous         int64  `json:"ambiguous"`
-	Conflict          int64  `json:"conflict"`
-	BookDeleted       int64  `json:"book_deleted"`
-	DeferredByLimit   int64  `json:"deferred_by_limit"`
-	BeyondLimitHashed int64  `json:"beyond_limit_hashed"`
+	DryRun        bool   `json:"dry_run"`
+	Label         string `json:"label"`
+	Torrents      int64  `json:"torrents"`
+	Files         int64  `json:"files"`
+	Linked        *int64 `json:"linked,omitempty"`
+	WouldLink     *int64 `json:"would_link,omitempty"`
+	AlreadyLinked int64  `json:"already_linked"`
+	Unverified    int64  `json:"unverified"`
+	Ambiguous     int64  `json:"ambiguous"`
+	Conflict      int64  `json:"conflict"`
+	BookDeleted   int64  `json:"book_deleted"`
+	// Gone counts rows deleted before their write (see linkTally.gone).
+	Gone              int64 `json:"gone,omitempty"`
+	DeferredByLimit   int64 `json:"deferred_by_limit"`
+	BeyondLimitHashed int64 `json:"beyond_limit_hashed"`
 	// HashedFiles is every torrent file hashed (cross-seed checks included),
 	// HashBudget the max_hashed_files it was held to, DeferredByHashBudget
 	// the torrents left unexamined for want of it, and NextStartAfter the
@@ -269,6 +274,7 @@ func (t *linkTally) result(dry bool, label string, notes []string) linkBackfillR
 		Ambiguous:             t.ambiguous.Load(),
 		Conflict:              t.conflict.Load(),
 		BookDeleted:           t.bookDeleted.Load(),
+		Gone:                  t.gone.Load(),
 		DeferredByLimit:       t.deferred.Load(),
 		BeyondLimitHashed:     t.beyondLimit.Load(),
 		HashedFiles:           t.hashedTotal.Load(),
@@ -511,6 +517,7 @@ type relinkState struct {
 type linkRun struct {
 	store    linkReadStore
 	writer   linkWriter // the only write path: link's ModifyBookFile (rule R10)
+	lock     bookLocker // holds a row's book around link's write
 	versions linkVersionReader
 	prov     database.FileProvenanceStore // nil: rule (c) and the provenance arm are skipped
 	idx      *linkLibraryIndex
@@ -664,6 +671,7 @@ func linkBackfillCore(ctx context.Context, params linkBackfillCoreParams, env li
 	run := &linkRun{
 		store:    env.Store,
 		writer:   env.Writer,
+		lock:     env.Lock,
 		versions: env.Store,
 		idx:      buildLinkLibraryIndex(root, rows),
 		audio:    delugeclient.AudioExtensions(),
@@ -926,7 +934,9 @@ func linkBackfillCore(ctx context.Context, params linkBackfillCoreParams, env li
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				run.link(w.hash, c)
+				if err := run.link(ctx, w.hash, c); err != nil {
+					return err
+				}
 			}
 			return nil
 		}); err != nil {
@@ -1667,7 +1677,22 @@ func (r *linkRun) holdBack(plan []torrentWrites, include bool) (kept []torrentWr
 // FileHash, OriginalFileHash and OriginalFileHashKind -- everything verify
 // read -- are the values that were verified; otherwise it writes nothing. It
 // never sets ImportedFromDelugeAt, DownloadHash or DelugeOriginalPath.
-func (r *linkRun) link(torrentHash string, c linkCandidate) {
+//
+// The write holds c's book (r.lock) from ModifyBookFile's re-read to its
+// commit, so a merge, move or scan of that book cannot land in between. It
+// returns only the lock's error once ctx has ended; every other outcome is
+// counted.
+func (r *linkRun) link(ctx context.Context, torrentHash string, c linkCandidate) error {
+	release, lerr := r.lock.hold(ctx, c.BookID)
+	if lerr != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		r.tally.errors.Add(1)
+		r.log.Warn("link: lock the book", "book_file_id", c.ID, "book_id", c.BookID, "error", lerr)
+		return nil
+	}
+	defer release()
 	type outcome int
 	const (
 		outLinked outcome = iota
@@ -1700,11 +1725,12 @@ func (r *linkRun) link(torrentHash string, c linkCandidate) {
 	case err != nil:
 		r.tally.errors.Add(1)
 		r.log.Warn("link write failed", "book_file_id", c.ID, "error", err)
-		return
+		return nil
 	case row == nil:
-		r.tally.errors.Add(1)
-		r.log.Warn("book file vanished before the link write", "book_file_id", c.ID)
-		return
+		// Deleted since it was verified: a counted skip, not a failure.
+		r.tally.gone.Add(1)
+		r.log.Info("book file gone before the link write", "book_file_id", c.ID)
+		return nil
 	}
 	switch got {
 	case outLinked:
@@ -1718,4 +1744,5 @@ func (r *linkRun) link(torrentHash string, c linkCandidate) {
 		// the verification no longer holds.
 		r.tally.unverified.Add(1)
 	}
+	return nil
 }

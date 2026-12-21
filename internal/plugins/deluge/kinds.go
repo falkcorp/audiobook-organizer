@@ -294,8 +294,11 @@ func (p *Plugin) centralizeNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// books aggregate it recomputes (books, authors, metadata_cache, indexes).
 	// ImportToLibraryWith also copies the file's bytes into the library and
 	// asks Deluge to move the torrent's storage: files.
+	// PerItem(books): each file is imported or marked with its book held
+	// (booklock) from the row's re-read to its write.
 	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResAuthors,
-		ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...)
+		ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...).
+		PerItem(res(ops.ResBooks)...)
 	// HEAD Restart: FromZero. The counts-only checkpoint is liveness, not a
 	// resume position (centralizationCheckpoint's doc): the body never reads
 	// it, and a re-run lists exactly the rows still unimported.
@@ -444,7 +447,10 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// row: the fence refuses a write whose row is not inside the declaration, so
 	// HEAD's narrower set would break the backfill once the executor fences it.
 	// HEAD has no fence and already performs these writes; this declares them.
-	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...)
+	// PerItem(books): each row's DelugeHash is written with its book held
+	// (booklock) from ModifyBookFile's re-read to its commit.
+	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...).
+		PerItem(res(ops.ResBooks)...)
 	// R6: HEAD's Permissions [auth.PermIntegrationsManage] through the atom table.
 	c.Perms = tasks.Permissions{Start: rbac.AllOf(integrationsManageScopes...), Manage: taskmanage.Requirement()}
 	// HEAD Restart: FromZero. The body keeps no checkpoint; a linked row is

@@ -48,7 +48,9 @@ func TestPreviewBehaviour_FingerprintDurationRepair(t *testing.T) {
 				GetFilesWithZeroDurationFingerprintFunc: func(int, int) ([]database.BookFile, int64, error) {
 					return files, int64(len(files)), nil
 				},
-				UpdateBookFileFunc: func(string, *database.BookFile) error { writes.Add(1); return nil },
+				// The locked save re-reads the row before it writes.
+				GetBookFileByIDFunc: rowsByID(files),
+				UpdateBookFileFunc:  func(string, *database.BookFile) error { writes.Add(1); return nil },
 			}
 			p := &headPlugin{store: store}
 			def := p.durationBackfillDef()

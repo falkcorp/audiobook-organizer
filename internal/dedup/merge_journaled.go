@@ -239,6 +239,18 @@ func (de *Engine) mergeBooksJournaled(ctx context.Context, candidateID int64, bo
 		}
 	}
 
+	// Hold every participant and its version group (holdBooks) from the first
+	// read below (the iTunes guard, the baselines) through the patch, so no
+	// other job or scan rewrites a merged book between the reads this merge
+	// decides on and its writes. Without a locker on ctx (the HTTP paths) it
+	// holds nothing; inside an auto-resolve pair the pair's hold covers these
+	// books already and nothing new is taken.
+	ctx, release, err := de.holdBooks(ctx, ids...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("merge-journaled: %w", err)
+	}
+	defer release()
+
 	// Refuse an iTunes-library participant BEFORE the provisional journal
 	// entries are written, so a refused merge leaves nothing behind. The
 	// authoritative check still runs inside MergeBooks under the merge lock;

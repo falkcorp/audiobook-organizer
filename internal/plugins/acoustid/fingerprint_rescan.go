@@ -42,13 +42,16 @@ type fingerprintRescanEnv struct {
 // fingerprintRescanResult is the native run's result: the tallies in the closing
 // message. HEAD stored no result, so its shell drops it.
 type fingerprintRescanResult struct {
-	Books         int    `json:"books"`
-	Files         int    `json:"files"`
-	Fingerprinted int    `json:"fingerprinted"`
-	Skipped       int    `json:"skipped"`
-	Ineligible    int    `json:"ineligible"`
-	Failed        int    `json:"failed"`
-	ReportPath    string `json:"report_path,omitempty"`
+	Books         int `json:"books"`
+	Files         int `json:"files"`
+	Fingerprinted int `json:"fingerprinted"`
+	Skipped       int `json:"skipped"`
+	Ineligible    int `json:"ineligible"`
+	Failed        int `json:"failed"`
+	// Gone counts files deleted or moved before their print was saved under
+	// the book's lock.
+	Gone       int    `json:"gone,omitempty"`
+	ReportPath string `json:"report_path,omitempty"`
 }
 
 // fingerprintRescanParallelism is the per-book fpcalc pool (rule R4): HEAD's
@@ -143,6 +146,7 @@ func fingerprintRescanCore(ctx context.Context, params json.RawMessage, env fing
 		skipped        atomic.Int64
 		ineligible     atomic.Int64
 		failed         atomic.Int64
+		gone           atomic.Int64
 		completedBooks atomic.Int64
 		totalFiles     atomic.Int64
 		filesDone      atomic.Int64
@@ -154,9 +158,9 @@ func fingerprintRescanCore(ctx context.Context, params json.RawMessage, env fing
 	var ineligibleEntries []ineligibleEntry
 
 	progressMsg := func() string {
-		return fmt.Sprintf("Books %d/%d files ~%d/%d (fp=%d skip=%d ineligible=%d fail=%d)",
+		return fmt.Sprintf("Books %d/%d files ~%d/%d (fp=%d skip=%d ineligible=%d fail=%d gone=%d)",
 			completedBooks.Load(), int64(total), filesDone.Load(), totalFiles.Load(),
-			fingerprinted.Load(), skipped.Load(), ineligible.Load(), failed.Load())
+			fingerprinted.Load(), skipped.Load(), ineligible.Load(), failed.Load(), gone.Load())
 	}
 
 	// Heartbeat goroutine keeps the registry watchdog satisfied independent of
@@ -218,17 +222,22 @@ func fingerprintRescanCore(ctx context.Context, params json.RawMessage, env fing
 					ineligibleMu.Unlock()
 				}
 			} else {
-				switch doFingerprintFile(store, f, req.Force) {
+				// fpcalc runs unlocked; the print is saved under the book's
+				// lock onto the row re-read there. Files of a book run one
+				// after another, so the item holds one lock set at a time.
+				switch doFingerprintFile(ctx, env.Lock, store, f, req.Force) {
 				case fingerprintOutcomeFingerprinted:
 					fingerprinted.Add(1)
 				case fingerprintOutcomeFailed:
 					failed.Add(1)
+				case fingerprintOutcomeGone:
+					gone.Add(1)
 				}
 			}
 			filesDone.Add(1)
 		}
 
-		if err := synthesizeBookSignatureForBook(store, book.ID); err != nil {
+		if err := synthesizeBookSignatureForBook(ctx, env.Lock, store, book.ID); err != nil {
 			log.Warn("synthesize book signature", "book_id", book.ID, "error", err)
 		}
 		completedBooks.Add(1)
@@ -261,13 +270,13 @@ func fingerprintRescanCore(ctx context.Context, params json.RawMessage, env fing
 	}
 
 	env.Progress(total, total,
-		fmt.Sprintf("Fingerprint rescan complete in %s — fp=%d skip=%d ineligible=%d fail=%d (of %d books, %d files)",
+		fmt.Sprintf("Fingerprint rescan complete in %s — fp=%d skip=%d ineligible=%d fail=%d gone=%d (of %d books, %d files)",
 			time.Since(startedAt).Round(time.Second),
-			fingerprinted.Load(), skipped.Load(), ineligible.Load(), failed.Load(), total, filesDone.Load()))
+			fingerprinted.Load(), skipped.Load(), ineligible.Load(), failed.Load(), gone.Load(), total, filesDone.Load()))
 	return fingerprintRescanResult{
 		Books: total, Files: int(filesDone.Load()), Fingerprinted: int(fingerprinted.Load()),
 		Skipped: int(skipped.Load()), Ineligible: int(ineligible.Load()), Failed: int(failed.Load()),
-		ReportPath: reportPath,
+		Gone: int(gone.Load()), ReportPath: reportPath,
 	}, nil
 }
 

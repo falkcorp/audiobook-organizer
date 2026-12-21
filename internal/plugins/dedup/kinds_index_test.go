@@ -64,6 +64,19 @@ func (s *indexSpy) GetAllBooksCore(limit, offset int) ([]database.BookCore, erro
 	end := min(offset+limit, len(s.books))
 	return append([]database.BookCore(nil), s.books[offset:end]...), nil
 }
+
+// GetBookByID is build-isbn-index's re-read under the book's lock: the
+// fixture's row, or nil (gone) for an id it does not hold.
+func (s *indexSpy) GetBookByID(id string) (*database.Book, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.books {
+		if b.ID == id {
+			return &database.Book{ID: b.ID, ISBN10: b.ISBN10, ISBN13: b.ISBN13, ASIN: b.ASIN, FilePath: b.FilePath}, nil
+		}
+	}
+	return nil, nil
+}
 func (s *indexSpy) IsISBNIndexBuilt() bool { return false }
 func (s *indexSpy) ListCandidates(database.CandidateFilter) ([]database.DedupCandidate, int, error) {
 	if s.candidatesErr != nil {
@@ -84,7 +97,6 @@ func (s *indexSpy) GetSetting(key string) (*database.Setting, error) {
 	return nil, nil
 }
 func (s *indexSpy) GetAllBookFilesCore() ([]database.BookFileCore, error) { return s.files, nil }
-func (s *indexSpy) GetBookByID(id string) (*database.Book, error)         { return nil, nil }
 func (s *indexSpy) ListWindowIndexFiles() ([]string, error)               { return s.windowIDs, nil }
 func (s *indexSpy) WindowIndexMembers(id string) ([]fingerprint.WindowBand, bool, error) {
 	if s.membersErr != nil {

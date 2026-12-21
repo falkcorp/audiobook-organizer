@@ -78,7 +78,7 @@ func TestSynthesizeBookSignature_LegacyOnlyClearsOldSignature(t *testing.T) {
 				written = &cp
 				return &cp, nil
 			}
-			if err := synthesizeBookSignatureForBook(m, "b1"); err != nil {
+			if err := synthesizeBookSignatureForBook(context.Background(), nil, m, "b1"); err != nil {
 				t.Fatalf("synthesize: %v", err)
 			}
 			if tc.wantClear {
@@ -135,11 +135,11 @@ func TestBackfill_ReFingerprintsLegacyRowsOnly(t *testing.T) {
 
 	var mu sync.Mutex
 	var ran []string
-	fingerprintFileFn = func(_ pluginStore, f database.BookFile, _ bool) fingerprintFileOutcome {
+	fingerprintFileFn = func(f database.BookFile, _ bool) fingerprintResult {
 		mu.Lock()
 		ran = append(ran, f.ID)
 		mu.Unlock()
-		return fingerprintOutcomeFingerprinted
+		return fingerprintResult{outcome: fingerprintOutcomeFingerprinted}
 	}
 	for _, tc := range []struct {
 		name  string
@@ -188,7 +188,7 @@ func TestSynthesize_NoStoredSignatureMeansNoClearWrite(t *testing.T) {
 		return []database.BookFile{{ID: "f", BookID: "b", AcoustIDSeg0: makeEraSegment()}}, nil // legacy-era
 	}
 	m.ClearBookSignatureFunc = func(string) error { clears++; return nil }
-	if err := synthesizeBookSignatureForBook(m, "b"); err != nil {
+	if err := synthesizeBookSignatureForBook(context.Background(), nil, m, "b"); err != nil {
 		t.Fatalf("synthesize: %v", err)
 	}
 	if clears != 0 {
@@ -213,9 +213,11 @@ func TestDoFingerprintFile_SegmentFallbackNeverStampsVersion(t *testing.T) {
 	m := &database.MockStore{}
 	m.UpdateBookFileFunc = func(_ string, f *database.BookFile) error { cp := *f; written = &cp; return nil }
 	// Projection-shaped row: no blob, no duration, although the stored row
-	// may hold a legacy print.
+	// may hold a legacy print. The save re-reads the stored row; here it is
+	// the same projection.
 	row := database.BookFile{ID: "f", BookID: "b", FilePath: "/x.mp3"}
-	if out := doFingerprintFile(m, row, false); out != fingerprintOutcomeFingerprinted {
+	m.GetBookFileByIDFunc = func(string, string) (*database.BookFile, error) { cp := row; return &cp, nil }
+	if out := doFingerprintFile(context.Background(), nil, m, row, false); out != fingerprintOutcomeFingerprinted {
 		t.Fatalf("outcome %v", out)
 	}
 	if written == nil || written.AcoustIDFPVersion != 0 {
