@@ -8,8 +8,8 @@
 // conflict (409) is shown, not overridden: overriding stays a desktop action
 // where the full comparison is on screen.
 
-import { useState } from 'react';
-import { useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import {
   Alert,
   Box,
@@ -101,6 +101,16 @@ export function MobileBookDetail() {
       setSearching(false);
     }
   };
+
+  // Arriving from Apply's "Other matches" (?search=1): list the matches at once
+  // instead of making the reviewer tap Search on a screen they opened to search.
+  const [params] = useSearchParams();
+  const autoSearch = params.get('search') === '1';
+  useEffect(() => {
+    if (autoSearch) void search();
+    // Once per book; `search` is redefined every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, autoSearch]);
 
   const apply = async (c: MetadataCandidate) => {
     setApplying(true);

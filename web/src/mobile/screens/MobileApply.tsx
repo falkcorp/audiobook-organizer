@@ -275,7 +275,7 @@ export function MobileApply() {
               <Button
                 size="small"
                 sx={{ ml: 'auto' }}
-                onClick={() => navigate(`${MOBILE_BASE}/book/${encodeURIComponent(row.book.id)}`)}
+                onClick={() => navigate(`${MOBILE_BASE}/book/${encodeURIComponent(row.book.id)}?search=1`)}
               >
                 Other matches
               </Button>
