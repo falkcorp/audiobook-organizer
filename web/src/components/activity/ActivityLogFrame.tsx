@@ -58,6 +58,9 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import LinkIcon from '@mui/icons-material/Link';
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
+import { useContextMenu } from '../common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
 import CustomCompactDaysField from './CustomCompactDaysField';
 import type {
   ActivityBindings,
@@ -288,6 +291,8 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
   // and a discard is not a cancel.
   const [discarding, setDiscarding] = useState<Set<string>>(new Set());
   const [finishing, setFinishing] = useState<Set<string>>(new Set());
+  // Right-click on an operation row: the row's own buttons as a menu.
+  const opMenu = useContextMenu<ActivityOpRow>();
   const [expandedOpId, setExpandedOpId] = useState<string | null>(urlSeed.op);
   // The op a LINK asked for, until the user moves anything on the operations
   // panel. While it is set the panel shows that op: its section open, the page
@@ -1943,6 +1948,88 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
     );
   };
 
+  // The same verbs, predicates and handlers as the row's buttons (renderOp),
+  // so the menu never offers what the row would not.
+  const opMenuItems = (op: ActivityOpRow): ContextMenuItem[] => {
+    const items: ContextMenuItem[] = [
+      {
+        key: 'details',
+        label: expandedOpId === op.id ? 'Hide details' : 'Show details',
+        icon: <UnfoldMoreIcon fontSize="small" />,
+        onClick: () => {
+          setRevealOpId(null);
+          setExpandedOpId(expandedOpId === op.id ? null : op.id);
+        },
+      },
+    ];
+    if (!status.isTerminal(op.status)) {
+      items.push({
+        key: 'refresh',
+        label: 'Refresh',
+        icon: <RefreshIcon fontSize="small" />,
+        onClick: () => void handleRefreshOp(op.id),
+      });
+    }
+    if (status.isRetryable(op.status)) {
+      items.push({
+        key: 'retry',
+        label: 'Retry',
+        secondary: status.isInterrupted(op.status)
+          ? 'Resume this operation in place'
+          : 'Requeue as a new run',
+        icon: <ReplayIcon fontSize="small" />,
+        onClick: () => void handleRetryOp(op.id),
+      });
+    }
+    if (op.status === 'interrupted_ask' && op.canFinish) {
+      items.push({
+        key: 'finish',
+        label: 'Finish without resuming',
+        icon: <DoneAllIcon fontSize="small" />,
+        disabled: finishing.has(op.id),
+        onClick: () => void handleFinishOp(op.id),
+      });
+    }
+    items.push(
+      {
+        key: 'copy-link',
+        label: 'Copy link',
+        icon: <LinkIcon fontSize="small" />,
+        onClick: () => void handleCopyOpLink(op.id),
+      },
+      {
+        key: 'copy',
+        label: 'Copy summary',
+        icon: <ContentCopyIcon fontSize="small" />,
+        onClick: () => void handleCopyOp(op),
+      }
+    );
+    if (status.isInterrupted(op.status)) {
+      items.push({
+        key: 'discard',
+        label: 'Discard',
+        secondary: 'Remove this run; it will never resume',
+        icon: <DeleteSweepIcon fontSize="small" />,
+        danger: true,
+        dividerBefore: true,
+        disabled: discarding.has(op.id),
+        onClick: () => void handleDiscardOp(op.id),
+      });
+    }
+    if (!status.isTerminal(op.status)) {
+      items.push({
+        key: 'cancel',
+        label: cancelling.has(op.id) ? 'Cancelling...' : 'Cancel',
+        icon: <CancelIcon fontSize="small" />,
+        danger: true,
+        dividerBefore: !status.isInterrupted(op.status),
+        disabled: cancelling.has(op.id),
+        onClick: () => void handleCancelOp(op.id),
+      });
+    }
+    return items;
+  };
+
   return (
     <Box sx={{ height: '100%', overflow: 'auto', p: 2 }}>
       {/* Header */}
@@ -2406,6 +2493,8 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
                               borderColor: 'divider',
                             },
                       ]}
+                      // A group row's id names no record (see above): browser menu.
+                      onContextMenu={group ? undefined : (e) => opMenu.openAt(e, op)}
                       onClick={() =>
                         group
                           ? toggleCollapsed()
@@ -3593,6 +3682,8 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {opMenu.target && <ContextMenu control={opMenu} items={opMenuItems(opMenu.target)} />}
 
       <Snackbar
         open={toast !== null}

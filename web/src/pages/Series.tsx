@@ -65,6 +65,11 @@ import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './table
 import * as api from '../services/api';
 import type { SeriesWithCount as SeriesType, Book } from '../services/api';
 import { bookPath } from '../lib/pagePaths';
+import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import { useToast } from '../components/toast/ToastProvider';
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { BookRowMenu } from '../components/common/BookRowMenu';
 import { useBookListMenu } from '../components/common/contextMenu/useBookListMenu';
 
@@ -202,9 +207,65 @@ function SeriesRow({
 }: SeriesRowProps) {
   const navigate = useNavigate();
   const bookMenu = useBookListMenu();
+  const rowMenu = useContextMenu();
+  const { toast } = useToast();
   const isExpanded = !!expanded;
   const bookCount = series.book_count ?? 0;
   const totalCols = visibleColumns.length + 3; // checkbox + expand + actions
+
+  // Right-click: the row's own buttons, under the same conditions, plus copy.
+  const menuItems: ContextMenuItem[] = [
+    ...(bookCount > 0
+      ? [
+          {
+            key: 'books',
+            label: isExpanded ? 'Hide books' : 'Show books',
+            icon: <UnfoldMoreIcon fontSize="small" />,
+            onClick: onToggleExpand,
+          },
+        ]
+      : []),
+    { key: 'select', label: selected ? 'Deselect' : 'Select', onClick: onToggleSelect },
+    {
+      key: 'rename',
+      label: 'Rename…',
+      icon: <EditIcon fontSize="small" />,
+      dividerBefore: true,
+      onClick: onRename,
+    },
+    ...(bookCount > 1
+      ? [
+          {
+            key: 'split',
+            label: 'Split…',
+            icon: <CallSplitIcon fontSize="small" />,
+            onClick: onSplit,
+          },
+        ]
+      : []),
+    {
+      key: 'copy',
+      label: 'Copy name',
+      icon: <ContentCopyIcon fontSize="small" />,
+      onClick: () =>
+        void navigator.clipboard.writeText(series.name).then(
+          () => toast('Copied the name.', 'success'),
+          () => toast('Could not copy the name.', 'error')
+        ),
+    },
+    ...(bookCount === 0
+      ? [
+          {
+            key: 'delete',
+            label: 'Delete…',
+            icon: <DeleteIcon fontSize="small" />,
+            danger: true,
+            dividerBefore: true,
+            onClick: onDelete,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <>
@@ -230,6 +291,7 @@ function SeriesRow({
                 },
               },
         ]}
+        onContextMenu={(e) => rowMenu.openAt(e)}
         onClick={(e) => {
           if (
             bookCount > 0 &&
@@ -386,6 +448,7 @@ function SeriesRow({
           </TableCell>
         </TableRow>
       )}
+      <ContextMenu control={rowMenu} items={menuItems} />
       {bookMenu.menu}
     </>
   );

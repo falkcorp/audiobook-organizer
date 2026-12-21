@@ -63,7 +63,15 @@ import { useSettledSearch } from '@mediacore/ui-kit';
 import { useUrlStateSync } from '../hooks/useUrlState';
 import { readTableListUrl, tableListUrlOwned, type TableListSpec } from './tableListUrl';
 import * as api from '../services/api';
-import { bookPath } from '../lib/pagePaths';
+import { authorPath, bookPath } from '../lib/pagePaths';
+import { useContextMenu } from '../components/common/contextMenu/useContextMenu';
+import { ContextMenu, type ContextMenuItem } from '../components/common/contextMenu/ContextMenu';
+import { useToast } from '../components/toast/ToastProvider';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import LaunchIcon from '@mui/icons-material/Launch';
+import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import { useBookListMenu } from '../components/common/contextMenu/useBookListMenu';
 
 /** How long the search box waits after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -183,6 +191,9 @@ function AuthorRow({
   onManageAliases,
 }: AuthorRowProps) {
   const navigate = useNavigate();
+  const { toast } = useToast();
+  const rowMenu = useContextMenu();
+  const bookMenu = useBookListMenu();
   const [open, setOpen] = useState(false);
   const [books, setBooks] = useState<api.Book[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
@@ -204,11 +215,77 @@ function AuthorRow({
 
   const totalCols = visibleColumns.length + 3; // checkbox + expand + actions
 
+  // Right-click: the row's own buttons, plus the author page and copy.
+  const menuItems: ContextMenuItem[] = [
+    {
+      key: 'open',
+      label: 'Open author page',
+      icon: <OpenInNewIcon fontSize="small" />,
+      to: authorPath(author.id),
+    },
+    {
+      key: 'open-tab',
+      label: 'Open in new tab',
+      icon: <LaunchIcon fontSize="small" />,
+      to: authorPath(author.id),
+      newTab: true,
+    },
+    {
+      key: 'books',
+      label: open ? 'Hide books' : 'Show books',
+      icon: <UnfoldMoreIcon fontSize="small" />,
+      onClick: () => void handleExpand(),
+    },
+    { key: 'select', label: selected ? 'Deselect' : 'Select', onClick: () => onSelect(author.id) },
+    {
+      key: 'rename',
+      label: 'Rename…',
+      icon: <EditIcon fontSize="small" />,
+      dividerBefore: true,
+      onClick: () => onRename(author),
+    },
+    {
+      key: 'aliases',
+      label: 'Manage aliases…',
+      icon: <LabelIcon fontSize="small" />,
+      onClick: () => onManageAliases(author),
+    },
+    {
+      key: 'split',
+      label: 'Split composite…',
+      icon: <CallSplitIcon fontSize="small" />,
+      onClick: () => onSplit(author),
+    },
+    {
+      key: 'copy',
+      label: 'Copy name',
+      icon: <ContentCopyIcon fontSize="small" />,
+      onClick: () =>
+        void navigator.clipboard.writeText(author.name).then(
+          () => toast('Copied the name.', 'success'),
+          () => toast('Could not copy the name.', 'error')
+        ),
+    },
+    ...(author.book_count === 0
+      ? [
+          {
+            key: 'delete',
+            label: 'Delete…',
+            icon: <DeleteIcon fontSize="small" />,
+            danger: true,
+            dividerBefore: true,
+            onClick: () => onDelete(author),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <>
       <TableRow
         hover
         sx={{ cursor: 'pointer' }}
+        onContextMenu={(e) => rowMenu.openAt(e)}
         onClick={(e) => {
           if (!(e.target as HTMLElement).closest('button, input, .MuiCheckbox-root'))
             void handleExpand();
@@ -318,6 +395,11 @@ function AuthorRow({
                         hover
                         sx={{ cursor: 'pointer' }}
                         onClick={() => navigate(bookPath(book.id))}
+                        {...bookMenu.rowProps({
+                          id: book.id,
+                          title: book.title,
+                          filePath: book.file_path || undefined,
+                        })}
                       >
                         <TableCell>
                           <Typography
@@ -368,6 +450,8 @@ function AuthorRow({
           </Collapse>
         </TableCell>
       </TableRow>
+      <ContextMenu control={rowMenu} items={menuItems} />
+      {bookMenu.menu}
     </>
   );
 }

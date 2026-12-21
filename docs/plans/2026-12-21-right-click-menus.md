@@ -3,7 +3,7 @@
 
 # Right-click menus across the app
 
-Status: **PRs 1-2 built** (shared hook, every book row, book lists outside Library). PR 3 onward per §4.
+Status: **PRs 1-3 built** (shared hook, every book row, book lists outside Library, Activity / Authors / Series rows). PR 4 per §4.
 Todo: `UI-RIGHTCLICK`. Parent plan: `2026-12-21-review-and-library-usability.md` row 12.
 
 ## 1. The ask (owner, 2026-12-21)
@@ -51,14 +51,18 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 | 1 | Library table rows, Library grid cards | `BookRowMenu` + library extras (Edit, Versions, Fetch, Parse, Delete) | PR 1 |
 | 2 | Review: Metadata rows (compact + two-column), Dupes pair sides, Regroup members | `BookRowMenu` with the lane's overrides | PR 1 |
 | 3 | Book lists outside Library: Author detail, Series books, Collection / Playlist detail | `BookRowMenu` plus Remove from collection / playlist (these had no ⋮: both added, via `useBookListMenu`). Works rows are works, not books, and have no actions | PR 2 |
-| 4 | Activity job rows | The row's existing actions (open, cancel, retry, copy id) | PR 3 |
-| 5 | Authors, Series list rows | The row's existing actions (open, rename, merge, delete) | PR 3 |
+| 4 | Activity operation rows | The row's own buttons under the same predicates: details, refresh, retry, finish, copy link / summary, discard, cancel. Group rows keep the browser menu (their id names no record) | PR 3 |
+| 5 | Authors, Series list rows (and the books shown when a row is expanded) | Open author page / new tab, show books, select, rename, aliases, split, copy name, delete (only where the row offers it) | PR 3 |
 | 6 | Users and invites, Collections, Playlists list rows | The row's existing icon buttons | PR 4 |
 | 7 | Book detail Files tab, File browser entries, Trashed versions | Copy path, open folder, restore / purge as the page already offers | PR 4 |
 | — | Phone app, settings forms, dialogs | Browser menu (forms are text fields; phone has tap UI) | none |
 
 Rule for every row: the right-click menu offers **only** what the row already offers
 (⋮, icon buttons, row click), so there is one code path per verb.
+
+Non-book rows use the generic `ContextMenu` (items built by the page from its
+own handlers). It imports react, react-router and MUI only, so the Activity frame
+(bound for core) can use it; it moves to ui-kit with the frame.
 
 ## 5. Test strategy
 

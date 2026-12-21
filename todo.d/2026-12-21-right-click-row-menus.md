@@ -5,6 +5,6 @@
         every book row with a ⋮ menu: Library table + grid, Metadata, Dupes, Regroup.
   - [x] PR 2: book lists outside Library (Author detail, Series books, Collection and
         Playlist detail) get ⋮ and right-click. Works rows are works, not books: none.
-  - [ ] PR 3: Activity job rows, Authors and Series list rows.
+  - [x] PR 3: Activity job rows, Authors and Series list rows (generic `ContextMenu`).
   - [ ] PR 4: Users/invites, Collections, Playlists, Book detail files, File browser,
         Trashed versions.
