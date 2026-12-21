@@ -35,6 +35,7 @@ import {
 import { getUndoPreflight } from '../services/versionApi';
 // The real fold, not a stub — see the groupedOperations getter below. The store
 // module itself is mocked; this one is not.
+import { systemRunIds } from '../utils/systemRuns';
 import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
 import { pagePaths } from '../lib/pagePaths';
@@ -110,6 +111,9 @@ const operationsStoreState = {
   // the fixture would be describing a store that does not exist.
   get groupedOperations(): unknown[] {
     return groupOperations(this.activeOperations as ActiveOperation[]);
+  },
+  get systemRunIds(): ReadonlySet<string> {
+    return systemRunIds(this.activeOperations as ActiveOperation[]);
   },
 };
 vi.mock('../stores/useOperationsStore', () => ({
@@ -473,9 +477,7 @@ describe('Active Operations expand/collapse', () => {
     // asserting the other synchronously raced the second transition.
     await waitFor(() => {
       expect(screen.queryByText('Library Scan')).not.toBeInTheDocument();
-      expect(
-        screen.queryByText('Author Duplicate Scan')
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Author Duplicate Scan')).not.toBeInTheDocument();
     });
     expect(screen.getByText(/^Running \(1\)$/)).toBeInTheDocument();
     expect(screen.getByText(/^Completed \(1\)$/)).toBeInTheDocument();
@@ -501,6 +503,52 @@ describe('Active Operations expand/collapse', () => {
     await waitFor(() => {
       expect(screen.queryByText('Author Duplicate Scan')).not.toBeInTheDocument();
     });
+    expect(screen.getByText('Library Scan')).toBeInTheDocument();
+  });
+});
+
+// The housekeeping nobody started (integrations health, update checks) is a
+// system run: it is listed in its own System section and counted nowhere else.
+describe('Active Operations System section', () => {
+  const T0 = Date.UTC(2026, 8, 8, 12, 0, 0);
+  beforeEach(() => {
+    mockedFetchActivity.mockResolvedValue({ entries: [], total: 0 });
+    operationsStoreState.activeOperations = [
+      {
+        id: 'health',
+        type: 'core.integrations.health',
+        displayName: 'Probe integration health',
+        status: 'completed',
+        progress: 1,
+        total: 1,
+        message: '',
+        parent_id: null,
+        notify_level: 1,
+        finishedAt: T0,
+      },
+      {
+        id: 'scan',
+        type: 'library.scan',
+        displayName: 'Library Scan',
+        status: 'completed',
+        progress: 1,
+        total: 1,
+        message: '',
+        parent_id: null,
+        notify_level: 0,
+        finishedAt: T0 - 60_000,
+      },
+    ];
+  });
+  afterEach(() => {
+    operationsStoreState.activeOperations = [];
+  });
+
+  it('puts a system run in System and keeps it out of Completed', async () => {
+    await renderPageExpanded(userEvent.setup());
+    expect(await screen.findByText('System (1)')).toBeInTheDocument();
+    expect(screen.getByText('Completed (1)')).toBeInTheDocument();
+    expect(screen.getByText('Probe integration health')).toBeInTheDocument();
     expect(screen.getByText('Library Scan')).toBeInTheDocument();
   });
 });
@@ -1170,7 +1218,9 @@ describe('ActivityLog revert asks the preflight first', () => {
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Revert operation' }));
 
-    expect(await screen.findByText(/Nothing in this operation can be undone automatically/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Nothing in this operation can be undone automatically/)
+    ).toBeInTheDocument();
     expect(mockedGetUndoPreflight).toHaveBeenCalledWith('op-purge-0001');
     expect(screen.queryByText('Revert Operation?')).not.toBeInTheDocument();
     expect(mockedRevertOperation).not.toHaveBeenCalled();
@@ -1180,7 +1230,9 @@ describe('ActivityLog revert asks the preflight first', () => {
     const user = userEvent.setup();
     mockedFetchActivity.mockResolvedValue({ entries: [organizeEntry], total: 1 });
     mockedGetUndoPreflight.mockRejectedValue(
-      Object.assign(new Error('permission denied: users.manage'), { response: { status: 403, data: {} } })
+      Object.assign(new Error('permission denied: users.manage'), {
+        response: { status: 403, data: {} },
+      })
     );
 
     renderPage();

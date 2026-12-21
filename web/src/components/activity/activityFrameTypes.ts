@@ -106,6 +106,10 @@ export interface ActivityOpsFeed {
   loadError: string | null;
   latestLogEvent: ActivityLogEvent | null;
   reload: () => unknown;
+  /** Whether a rendered row (a group row by its members) is a system run,
+   *  listed in its own System section instead of by status. Absent: no
+   *  system runs. */
+  isSystem?: (row: ActivityOpRow) => boolean;
 }
 
 /** The server's answer to Retry: resumed in place, or requeued as a new run. */
