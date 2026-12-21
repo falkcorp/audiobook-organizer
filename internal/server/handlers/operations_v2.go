@@ -746,6 +746,10 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 	if !h.defPermissionsHeld(c, body.DefID, raw) {
 		return
 	}
+	if err := opaccess.RowPinnedBulkRefusal(body.DefID, raw); err != nil {
+		httputil.RespondWithBadRequest(c, err.Error())
+		return
+	}
 	if opaccess.IsRepairsOp(body.DefID) {
 		if !h.repairsStartAllowed(c, body.DefID, raw) {
 			return

@@ -345,3 +345,20 @@ func TestRetryOperationV2_ApplyReportsAWithheldRename(t *testing.T) {
 		})
 	}
 }
+
+// One request carrying a row-origin pin beside other books is a bulk apply
+// wearing a row pin: the trigger refuses it before anything is enqueued. The
+// op's queued-run merge joins separate single-book row clicks, so the route,
+// not the run, holds this line.
+func TestTriggerOperationV2_RefusesARowPinBesideOtherBooks(t *testing.T) {
+	row := `{"origin":"row","content_hash":"h"}`
+	code, got, body := triggerApplyBody(t, "metadata.batch-apply-cached",
+		`{"book_ids":["b1","b2"],"pins":{"b1":`+row+`}}`, organizerPerms)
+	assert.Equal(t, http.StatusBadRequest, code, body)
+	assert.Nil(t, got, "nothing is enqueued")
+	assert.Contains(t, body, "only valid for a single-book apply")
+
+	code, got = triggerApply(t, "metadata.batch-apply-cached", `{"book_ids":["b1"],"pins":{"b1":`+row+`}}`, organizerPerms)
+	assert.Equal(t, http.StatusAccepted, code)
+	assert.NotNil(t, got)
+}

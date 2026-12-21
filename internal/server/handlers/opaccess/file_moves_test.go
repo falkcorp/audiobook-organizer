@@ -292,3 +292,25 @@ func TestStoredParamsRefusal(t *testing.T) {
 		}
 	}
 }
+
+// One request carrying a row-origin pin beside other books is refused at every
+// start route; one book, other defs and bulk pins pass.
+func TestRowPinnedBulkRefusal(t *testing.T) {
+	row := `{"origin":"row","content_hash":"h"}`
+	bulk := `{"origin":"review_bulk","content_hash":"h"}`
+	for name, tc := range map[string]struct {
+		def, params string
+		refused     bool
+	}{
+		"row pin beside another book": {BatchApplyCachedDefID, `{"book_ids":["a","b"],"pins":{"a":` + row + `}}`, true},
+		"native kind":                 {BatchApplyCachedNativeKind, `{"book_ids":["a","b"],"pins":{"b":` + row + `}}`, true},
+		"row pin on one book":         {BatchApplyCachedDefID, `{"book_ids":["a"],"pins":{"a":` + row + `}}`, false},
+		"bulk pins on several books":  {BatchApplyCachedDefID, `{"book_ids":["a","b"],"pins":{"a":` + bulk + `}}`, false},
+		"another def":                 {BatchSaveDefID, `{"book_ids":["a","b"],"pins":{"a":` + row + `}}`, false},
+	} {
+		err := RowPinnedBulkRefusal(tc.def, []byte(tc.params))
+		if (err != nil) != tc.refused {
+			t.Errorf("%s: err = %v, refused want %v", name, err, tc.refused)
+		}
+	}
+}

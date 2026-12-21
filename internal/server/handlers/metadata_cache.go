@@ -1499,8 +1499,9 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	// that one look, so a request that carries one alongside other books is a
 	// bulk apply wearing a row pin. Refuse it rather than let the lift reach
 	// books nobody reviewed individually. The dry run above never reads pins.
-	// The op refuses and never merges the same shape (batch_apply_op.go), so a
-	// caller that skips this route (POST /operations/v2) is held too.
+	// The generic start routes hold the same line (opaccess.RowPinnedBulkRefusal).
+	// The op itself does not: its queued-run merge joins separate single-book
+	// row clicks into one run on purpose (batch_apply_op.go).
 	if len(body.BookIDs) > 1 {
 		if id, bad := metafetch.RowPinnedBook(body.Pins); bad {
 			httputil.RespondWithBadRequest(c, fmt.Sprintf("a row-origin pin (book %s) is only valid for a single-book apply; got %d books", id, len(body.BookIDs)))
