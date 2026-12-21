@@ -19,6 +19,13 @@ planned 2,882 rows: 589 applicable (all review risk), and it skipped the rest:
 since been removed). The skipped ones never get written, so the index never becomes
 trusted.
 
+## Group rule (2026-12-21)
+
+This extends an existing member of **Fix authors and narrators**
+(`internal/fixgroups/fixgroups.go`, `rp("maintenance.repair-combined-author-credits")`).
+Don't add a second fixer for the held books: widen this one. If you must add a kind,
+list it in that group in the same PR (CLAUDE.md "Adding a Fixer").
+
 ## What to do
 
 1. **Re-measure first.** On a prod-shaped fixture, list which skip kinds remain now

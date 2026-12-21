@@ -5,6 +5,11 @@
 
 **Model:** Claude (production access) · **Priority:** P1 · **After:** TASK-01 and TASK-02 deployed
 
+Once the grouped operations are deployed (`books.fix.authors`, design
+`docs/plans/2026-12-21-grouped-fix-operations.md`), run steps 1-4 as one
+**Fix authors and narrators** run instead: Check first, then Fix, and read each member's
+line in the group result. Until then, run the members one by one as below.
+
 1. Credit census (`books.maintenance.credit-census`, preview) for the before counts.
 2. Combined-author fixer preview, then live (`{"mode":"live"}` on the start request,
    never `params.apply`). Then the resolver, preview, then live. Report each run's
