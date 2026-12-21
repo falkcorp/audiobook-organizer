@@ -70,3 +70,4 @@ coordination, a separate concern. Remove one only if the task says so.
 | [TASK-03](TASK-03-dedup-acoustid-deluge.md) | 17 dedup / acoustid / deluge | Opus |
 | [TASK-04](TASK-04-library-metadata-other.md) | the rest (library, metadata, metafetch, entities, ai, ...) | Opus |
 | [TASK-05](TASK-05-prod-check.md) | prod check after deploys | Claude only |
+| [TASK-06](TASK-06-batch-scan-cache.md) | scan batch loads only its folders' cache (~70 s of every ~90 s batch) | Opus |
