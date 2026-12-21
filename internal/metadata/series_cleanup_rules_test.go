@@ -47,6 +47,12 @@ func TestStripSeriesContamination_PreviewFindings(t *testing.T) {
 		// An unabridged book's parts number the book, not a series volume.
 		{"unabridged part", "Dune (Unabridged) Part 2", SeriesHints{}, "Dune (Unabridged) Part 2", "", FlagNone},
 		{"unabridged alone", "Unabridged Part 4", SeriesHints{}, "Unabridged Part 4", "", FlagNone},
+		{"part of one book", "Blood Trade Part 2", SeriesHints{}, "Blood Trade Part 2", "", FlagNone},
+		{"glued part", "Kate in Waiting-Part02", SeriesHints{}, "Kate in Waiting-Part02", "", FlagNone},
+		{"partie", "La Horde Partie 3", SeriesHints{}, "La Horde Partie 3", "", FlagNone},
+		{"part of total", "Golden Son Part 1 of 2", SeriesHints{}, "Golden Son Part 1 of 2", "", FlagNone},
+		{"box set books", "Star Force_ Origin Series Box Set, Books 21", SeriesHints{}, "Star Force_ Origin Series Box Set, Books 21", "", FlagNone},
+		{"book keyword still strips", "Cradle Book 3", SeriesHints{}, "Cradle", "3", FlagNone},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

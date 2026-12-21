@@ -66,7 +66,7 @@ import (
 // while `#` sat inside the group looking handled. Verified with a probe before
 // this was changed; `TestSplitSeriesPosition_HashSuffix` pins it.
 var explicitPositionSuffix = regexp.MustCompile(
-	`(?i)(?:[\s:,\-_]*\b(?:book|bk|vol|volume|part|pt|no|num)|[\s:,\-_]*#)\s*[.:#]?\s*(\d{1,3})\s*$`)
+	`(?i)(?:[\s:,\-_]*\b(?:book|bk|vol|volume|partie|part|pt|no|num)|[\s:,\-_]*#)\s*[.:#]?\s*(\d{1,3})\s*$`)
 
 // barePositionSuffix matches a trailing number with no keyword: "Discworld 05".
 // Riskier in the abstract — "Fahrenheit 451" and "Blake's 7" are real names — so
@@ -78,7 +78,7 @@ var barePositionSuffix = regexp.MustCompile(`^(.*?)[\s\-_.]+(\d{1,3})$`)
 // FIRST number. Without it the bare rule read "Book 2 of 6" as base
 // "... Book 2 of" and position 6.
 var positionOfTotal = regexp.MustCompile(
-	`(?i)[\s:,\-_]*(?:\b(?:book|bk|vol|volume|part|pt|no|num)\b\.?|#)\s*(\d{1,3})\s+of\s+\d{1,3}\s*$`)
+	`(?i)[\s:,\-_]*(?:\b(?:book|bk|vol|volume|partie|part|pt|no|num)\b\.?|#)\s*(\d{1,3})\s+of\s+\d{1,3}\s*$`)
 
 // shortTag is a base that is one short all-capitals token: "SAO", "FK", "DCC".
 // These are file-name tags and abbreviations, not the series' name; stripping
@@ -103,14 +103,14 @@ var shortTag = regexp.MustCompile(`^[A-Z]{1,4}$`)
 // "Vampire Hunter D: Vol 09: The Rose Princess", "Frontiers Saga Part 2: Rogue
 // Castes". The keyword is the evidence, exactly as it is for the trailing shape.
 var embeddedKeywordPosition = regexp.MustCompile(
-	`(?i)^(.{2,}?)[\s,:\-]+(?:book|bk|vol|volume|part|pt)\s*\.?\s*(\d{1,3})\s*[:\-–—]\s*(\S.*)$`)
+	`(?i)^(.{2,}?)[\s,:\-]+(?:book|bk|vol|volume|partie|part|pt)\s*\.?\s*(\d{1,3})\s*[:\-–—]\s*(\S.*)$`)
 
 // bracketedPosition matches a single parenthesised/bracketed number at the end:
 // "Dragon Born [04]", "The Hollows (7)". Brackets around a bare number are a
 // deliberate mark — no real title wears them — but the number is unvouched, so
 // this is medium rather than high.
 var bracketedPosition = regexp.MustCompile(
-	`(?i)^(.{2,}?)\s*[\(\[]\s*(?:book|bk|vol|volume|part|pt|#)?\s*(\d{1,3})\s*[\)\]]\s*$`)
+	`(?i)^(.{2,}?)\s*[\(\[]\s*(?:book|bk|vol|volume|partie|part|pt|#)?\s*(\d{1,3})\s*[\)\]]\s*$`)
 
 // midColonPosition matches a bare number sitting between the series and the
 // title: "Station 64: The Doll Dungeon". The largest new bucket (303 names) and
@@ -166,7 +166,7 @@ var anyNumber = regexp.MustCompile(`\d+`)
 // "Chapter" series, which is worse than leaving them split.
 var junkSeriesBases = map[string]struct{}{
 	"chapter": {}, "chapters": {}, "disc": {}, "disk": {}, "cd": {},
-	"track": {}, "part": {}, "pt": {}, "book": {}, "vol": {}, "volume": {},
+	"track": {}, "part": {}, "pt": {}, "partie": {}, "book": {}, "books": {}, "vol": {}, "volume": {},
 	"side": {}, "tape": {}, "file": {}, "section": {},
 	// Bundle/packaging words. "Renegade Star: Publisher's Pack 7" numbers the
 	// PACK, not the series — merging on it would gather unrelated bundles.
@@ -198,7 +198,7 @@ var editionWord = regexp.MustCompile(`(?i)\b(?:un)?abridged\b`)
 // so it is kept at least as wide as the grammar's at the END of a base. A word
 // added to one list is added to the other.
 var trailingJunkWord = regexp.MustCompile(
-	`(?i)[\s:,\-–—_]+(chapter|chapters|ch|ep|episode|episodes|disc|discs|disk|cd|cds|track|part|pt|book|vol|vols|volume|volumes|v|t|bd|nr|side|sides|reel|hour|hours|tape|section|pack|omnibus|box set|boxset)\s*$`)
+	`(?i)[\s:,\-–—_]+(chapter|chapters|ch|ep|episode|episodes|disc|discs|disk|cd|cds|track|partie|part|pt|books|book|vol|vols|volume|volumes|v|t|bd|nr|side|sides|reel|hour|hours|tape|section|pack|omnibus|box set|boxset)\s*$`)
 
 // leadingSeparator catches the mirror-image artefact the embedded shapes create.
 // The existing guard only checks SUFFIXES because it was built for a parser that
@@ -295,12 +295,22 @@ type SeriesSplit struct {
 	Explicit bool   // true when a keyword marked the position ("Book 3")
 	Padded   bool   // true when the number was zero-padded ("05")
 	Shape    SeriesShape
+	// PartOfBook is true when the keyword that introduced the number is "part",
+	// "pt" or "partie": "Blood Trade Part 2", "Kate in Waiting-Part02",
+	// "Jonathan Strange part 4". That numbers the parts of ONE book, not the
+	// books of a series, so a caller must not write it as a position or strip
+	// it into a series name (2026-12-21 prod dry run of dedup.series-normalize).
+	PartOfBook bool
 	// Confidence is the SHAPE's inherent trust. For the trailing-bare shape it is
 	// only a floor — maintenance.SeriesDenumber raises it when the library
 	// corroborates the number (padding, or a sibling series sharing the base),
 	// which is evidence this function cannot see.
 	Confidence SeriesConfidence
 }
+
+// partKeyword finds the part keywords inside the text that carried a number.
+// Not \b-bounded on the right: "Part02" glues the number to the word.
+var partKeyword = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:partie|part|pt)(?:[^a-z]|$)`)
 
 // countPositionCandidates counts digit runs in a name. Two or more means the name
 // offers two candidate positions and picking one is a guess.
@@ -332,8 +342,8 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 			return SeriesSplit{}, false
 		}
 		return SeriesSplit{Base: base, Position: pos, Explicit: true,
-			Padded: strings.HasPrefix(m[1], "0"),
-			Shape:  ShapeTrailingKeyword, Confidence: SeriesConfidenceHigh}, true
+			Padded: strings.HasPrefix(m[1], "0"), PartOfBook: partKeyword.MatchString(m[0]),
+			Shape: ShapeTrailingKeyword, Confidence: SeriesConfidenceHigh}, true
 	}
 
 	if m := explicitPositionSuffix.FindStringSubmatch(n); m != nil {
@@ -343,8 +353,8 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 			return SeriesSplit{}, false
 		}
 		return SeriesSplit{Base: base, Position: pos, Explicit: true,
-			Padded: strings.HasPrefix(m[1], "0"),
-			Shape:  ShapeTrailingKeyword, Confidence: SeriesConfidenceHigh}, true
+			Padded: strings.HasPrefix(m[1], "0"), PartOfBook: partKeyword.MatchString(m[0]),
+			Shape: ShapeTrailingKeyword, Confidence: SeriesConfidenceHigh}, true
 	}
 
 	if m := barePositionSuffix.FindStringSubmatch(n); m != nil {
@@ -384,6 +394,7 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 	// is the wiring now.
 	if m := embeddedKeywordPosition.FindStringSubmatch(n); m != nil {
 		if sp, ok := embeddedSplit(m[1], m[2], m[3], ShapeEmbeddedKeyword, SeriesConfidenceHigh); ok {
+			sp.PartOfBook = partKeyword.MatchString(n[len(m[1]) : len(n)-len(m[3])])
 			return sp, true
 		}
 		return SeriesSplit{}, false
@@ -391,6 +402,7 @@ func SplitSeriesPosition(name string) (SeriesSplit, bool) {
 
 	if m := bracketedPosition.FindStringSubmatch(n); m != nil {
 		if sp, ok := embeddedSplit(m[1], m[2], "", ShapeBracketed, SeriesConfidenceMedium); ok {
+			sp.PartOfBook = partKeyword.MatchString(n[len(m[1]):])
 			return sp, true
 		}
 		return SeriesSplit{}, false
