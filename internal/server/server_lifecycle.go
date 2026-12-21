@@ -3006,6 +3006,8 @@ func (s *Server) setupRoutes() error {
 			protected.GET("/signals/coverage", s.perm(auth.PermSettingsManage), s.handleGetSignalCoverage)
 			// Unified maintenance job dispatcher
 			protected.GET("/maintenance/jobs", s.perm(auth.PermSettingsManage), s.listMaintenanceJobs)
+			// The grouped fix operations (books.fix.<group>) and their members.
+			protected.GET("/maintenance/fix-groups", s.perm(auth.PermSettingsManage), s.listFixGroups)
 			// Route-level permission guard (pen-test finding MED-3). The handler
 			// also checks permissions per-job, but only when EnableAuth is true;
 			// gating at the route is defense-in-depth and protects against a

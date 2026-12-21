@@ -206,6 +206,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	out = append(out, p.t6g7Kinds(newT6G7Deps(g7), in.Schedules)...)
 
 	out = append(out, auxStoreCompactKindList(in.AuxStores, in.Schedules(auxStoreCompactKind))...)
+	out = append(out, fixGroupKinds(in.Schedules)...)
 	return out, nil
 }
 

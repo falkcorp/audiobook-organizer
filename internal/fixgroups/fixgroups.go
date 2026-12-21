@@ -45,14 +45,14 @@ const (
 // Member is one operation of a group.
 //
 // A Check run of the group previews every member except a NeedsInput or Held
-// one. A Fix run runs, in order, every member that is not CheckOnly, FixOff,
-// NeedsInput or Held, unless the person ticked it in the advanced view (a
-// FixOff member can be ticked; NeedsInput and Held ones cannot).
+// one. A Fix run runs, in order, every member that is not FixOff, NeedsInput or
+// Held, unless the person ticked it in the advanced view (a FixOff member can be
+// ticked; NeedsInput and Held ones cannot).
 type Member struct {
 	// Kind is the registered kind the group starts.
 	Kind string
-	// CheckOnly marks a report: it finds problems and writes nothing a person
-	// would call a fix, so a Fix run previews it like a Check run does.
+	// CheckOnly marks a report: it finds problems and changes no book, so the
+	// card labels it a report. It runs in the group's mode like any member.
 	CheckOnly bool
 	// FixOff, when not empty, keeps the member out of a default Fix run and is
 	// the reason the advanced view shows: it merges or removes library data,
