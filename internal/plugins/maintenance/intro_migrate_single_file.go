@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -141,7 +143,7 @@ func (p *Plugin) introMigrateSingleFileKind(deps t6g4Deps, sched *tasks.Schedule
 		// narrows what it HOLDS to nothing with Subjects; the writes (UpdateBookFile's
 		// write-back on book_files and the aggregate recompute: books,
 		// metadata_cache, indexes) happen in the children, see introMigrateBatchKind.
-		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
+		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
 		Subjects: batchParentHolds,
 		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// ResumeContinue (HEAD is ResumeRestart with no checkpoint): the parent's
@@ -254,7 +256,12 @@ func (p *Plugin) runIntroMigrateSingleFileCore(ctx context.Context, params intro
 			if owners != nil {
 				w = scopedFileWriter{w: writer, owners: owners, bookID: id}
 			}
+			release, err := booklock.Hold(ctx, id)
+			if err != nil {
+				return err
+			}
 			reason := t6g4MigrateOneBook(store, w, log, id, dryRun, overwrite)
+			release()
 			record(reason, 1)
 		}
 		return nil

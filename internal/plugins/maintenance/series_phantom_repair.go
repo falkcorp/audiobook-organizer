@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/oklog/ulid/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -240,7 +242,7 @@ func (p *Plugin) seriesPhantomRepairNative(deps t6g7Deps, sched func(tasks.Kind)
 	c.Help = seriesPhantomRepairHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		[]ops.Resource{ops.ResFiles})...)...)
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// HEAD: ResumeRestart, and the body reads no checkpoint: the census and the
 	// plan are rebuilt from the store, and a book already repointed no longer
 	// holds a phantom id.
@@ -542,6 +544,11 @@ func seriesPhantomRepairCore(ctx context.Context, mode string, dryRun bool, para
 		// book has one series_id, so it appears under one phantom id once).
 		PureLabel: func(i, total int) string { return fmt.Sprintf("book %d/%d", i+1, total) },
 	}, func(ctx context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, plan[i].holder.BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		w := plan[i]
 		if hold.Lost() {
 			mu.Lock()

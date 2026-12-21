@@ -35,6 +35,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
@@ -214,7 +216,7 @@ func (j *recomputeBookAggregatesJob) Run(
 				skipped++
 			}
 		} else {
-			if err := store.RecomputeBookAggregates(bookID); err != nil {
+			if err := booklock.Do(ctx, []string{bookID}, func() error { return store.RecomputeBookAggregates(bookID) }); err != nil {
 				msg := err.Error()
 				slog.Warn("recompute-book-aggregates: failed for book", "book_id", bookID, "error", err)
 				reporter.Log("warn", "RecomputeBookAggregates failed for "+bookID, &msg)
@@ -282,7 +284,7 @@ func (j *recomputeBookAggregatesJob) runViaInterface(
 			skipped++
 			continue
 		}
-		if err := store.RecomputeBookAggregates(bookID); err != nil {
+		if err := booklock.Do(ctx, []string{bookID}, func() error { return store.RecomputeBookAggregates(bookID) }); err != nil {
 			failed++
 			slog.Warn("recompute-book-aggregates (fallback): failed", "book_id", bookID, "error", err)
 			continue

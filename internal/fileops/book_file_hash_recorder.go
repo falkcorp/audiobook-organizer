@@ -4,7 +4,10 @@
 package fileops
 
 import (
+	"context"
 	"errors"
+
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
@@ -41,6 +44,54 @@ func BookFileRowAtPath(store BookFileHashRecorder, path string) (*database.BookF
 		return store.GetBookFileByPath(path)
 	}
 	return row, err
+}
+
+// HoldRewriteOwner locks the book owning path before a maintenance rewrite.
+// A nil release means the owner disappeared while waiting. A nil row with
+// a release means an untracked file: rewrite without any database updates.
+// Look up retired versions too, and never take a book lock under a path lock.
+func HoldRewriteOwner(ctx context.Context, store BookFileHashRecorder, path string) (row *database.BookFile, release func(), err error) {
+	if store == nil {
+		return nil, func() {}, nil
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		row, err = database.BookFileByPathIncludingRetired(store, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if row == nil {
+			return nil, func() {}, nil
+		}
+		if row.BookID == "" {
+			return nil, nil, errors.New("file row has no book owner")
+		}
+		release, err = booklock.Hold(ctx, row.BookID)
+		if err != nil {
+			return nil, nil, err
+		}
+		fresh, err := database.BookFileByPathIncludingRetired(store, path)
+		if err != nil || fresh == nil {
+			release()
+			return nil, nil, err
+		}
+		if fresh.BookID != row.BookID {
+			release()
+			continue
+		}
+		if reader, ok := store.(interface {
+			GetBookByID(string) (*database.Book, error)
+		}); ok {
+			b, err := reader.GetBookByID(row.BookID)
+			if err != nil || b == nil {
+				release()
+				return nil, nil, err
+			}
+		}
+		return fresh, release, nil
+	}
 }
 
 // HashOptionsForPath returns the WriteTagsSafe options that record a write's

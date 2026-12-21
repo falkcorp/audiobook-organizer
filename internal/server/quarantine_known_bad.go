@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"runtime"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -83,7 +85,22 @@ func (s *Server) quarantineKnownBadFiles(ctx context.Context) (quarantined int, 
 			quarantineLog.Info("quarantine of known-bad files interrupted after %d book(s); the done flag stays unset", quarantined)
 			return quarantined, false, err
 		}
-		if err := s.quarantineSvc.QuarantineBook(b.ID, "taglib permanently unreadable after transcode attempt"); err != nil {
+		release, err := booklock.Hold(ctx, b.ID)
+		if err != nil {
+			return quarantined, false, err
+		}
+		fresh, err := store.GetBookByID(b.ID)
+		if err != nil {
+			release()
+			return quarantined, false, err
+		}
+		if fresh == nil || fresh.FilePath != b.FilePath || fresh.QuarantinedAt != nil {
+			release()
+			continue
+		}
+		err = s.quarantineSvc.QuarantineBook(b.ID, "taglib permanently unreadable after transcode attempt")
+		release()
+		if err != nil {
 			slog.Warn("quarantineKnownBadFiles quarantine", "b", b.FilePath, "err", err)
 			continue
 		}

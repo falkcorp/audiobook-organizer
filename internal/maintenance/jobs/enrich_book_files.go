@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -60,37 +62,44 @@ func (j *enrichBookFilesJob) Run(ctx context.Context, store maintenance.JobStore
 			continue
 		}
 		if !dryRun {
-			// Hydrate the full row and mutate/write THAT — never a
-			// hand-built BookFile{} from Core fields, which would wipe the
-			// stored fingerprint. See
-			// docs/audits/2026-07-05-updatebookfile-memdb-writeback-fingerprint-wipe.md.
-			full, herr := store.GetBookFiles(c.BookID)
-			if herr != nil {
-				slog.Error("enrich-book-files hydrate failed", "details", herr.Error())
-				continue
-			}
-			var target *database.BookFile
-			for j := range full {
-				if full[j].ID == c.ID {
-					target = &full[j]
-					break
+			if lockErr := booklock.Do(ctx, []string{c.BookID}, func() error {
+				// Hydrate the full row and mutate/write THAT — never a
+				// hand-built BookFile{} from Core fields, which would wipe the
+				// stored fingerprint. See
+				// docs/audits/2026-07-05-updatebookfile-memdb-writeback-fingerprint-wipe.md.
+				full, herr := store.GetBookFiles(c.BookID)
+				if herr != nil {
+					slog.Error("enrich-book-files hydrate failed", "details", herr.Error())
+					return nil
 				}
+				var target *database.BookFile
+				for j := range full {
+					if full[j].ID == c.ID {
+						target = &full[j]
+						break
+					}
+				}
+				if target == nil || target.TrackNumber != 0 || target.FilePath != c.FilePath {
+					slog.Warn("enrich-book-files: hydrate: row not found", "id", c.ID)
+					return nil
+				}
+				target.TrackNumber = n
+				if uerr := store.UpdateBookFile(target.ID, target); uerr != nil {
+					msg := uerr.Error()
+					slog.Error("enrich-book-files UpdateBookFile failed", "details", msg)
+					return nil
+				}
+				updated++
+				return nil
+			}); lockErr != nil {
+				return lockErr
 			}
-			if target == nil {
-				slog.Warn("enrich-book-files: hydrate: row not found", "id", c.ID)
-				continue
-			}
-			target.TrackNumber = n
-			if uerr := store.UpdateBookFile(target.ID, target); uerr != nil {
-				msg := uerr.Error()
-				slog.Error("enrich-book-files UpdateBookFile failed", "details", msg)
-				continue
-			}
+
+		} else {
+			updated++
 		}
-		updated++
 	}
-	_ = updated
-	slog.Info("enrich-book-files complete")
+	slog.Info("enrich-book-files complete", "updated", updated, "skipped", len(files)-updated)
 	return nil
 }
 

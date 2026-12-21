@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -232,6 +234,11 @@ func (j *pruneBookSnapshotsJob) Run(ctx context.Context, store maintenance.JobSt
 			}
 			scanned.Add(1)
 
+			release, lockErr := booklock.Hold(gctx, id)
+			if lockErr != nil {
+				return lockErr
+			}
+			defer release()
 			plan, cerr := planner.PlanBookSnapshotPrune(id, keepCount)
 			if cerr != nil {
 				failed.Add(1)

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -213,11 +215,55 @@ func (s *Server) stripMovementAtoms(ctx context.Context, opts ...walkresume.Opti
 // copied a Deluge-seeding file to RootDir/<basename> and repointed its row.
 func removeMovementAtomsFromFile(ctx context.Context, path string, deps tagger.SafeWriteDeps) (bool, error) {
 	deps.Importer = nil
+	// A clean file is skipped without a lookup or a lock: most of the walk is
+	// files with no movement atoms, and they need no book lock.
+	if found, err := hasMovementAtoms(path); err != nil || !found {
+		return false, err
+	}
+	// A protected file is refused before the owner lookup and lock: the write
+	// is refused anyway, and with Importer nil the resolver never imports.
+	if _, err := tagger.ResolvePathForWrite(ctx, path, deps); err != nil {
+		return false, err
+	}
+	// The rewrite changes the bytes, so record the new hashes on the owning
+	// book_file row, and hold that row's book while rewriting.
+	deps = metadata.WithBookFileHashes(deps)
+	row, release, err := fileops.HoldRewriteOwner(ctx, deps.HashStore, path)
+	if err != nil || release == nil {
+		return false, err
+	}
+	defer release()
+	if row == nil {
+		deps.HashStore = nil
+	} else {
+		deps.BookFileID = row.ID
+	}
+	// Re-read under the lock: another writer may have changed the tags.
 	tags, err := taglib.ReadTags(path)
 	if err != nil {
 		return false, err
 	}
+	if !stripMovementAtomKeys(tags) {
+		return false, nil
+	}
+	if err := tagger.WriteTagsSafe(ctx, path, tags, taglib.Clear, deps); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
+// hasMovementAtoms reports whether path's tags carry any movement atom.
+func hasMovementAtoms(path string) (bool, error) {
+	tags, err := taglib.ReadTags(path)
+	if err != nil {
+		return false, err
+	}
+	return stripMovementAtomKeys(tags), nil
+}
+
+// stripMovementAtomKeys deletes the movement atoms from tags and reports
+// whether any was present.
+func stripMovementAtomKeys(tags map[string][]string) bool {
 	found := false
 	for _, key := range movementAtoms {
 		if _, ok := tags[key]; ok {
@@ -225,16 +271,5 @@ func removeMovementAtomsFromFile(ctx context.Context, path string, deps tagger.S
 			found = true
 		}
 	}
-	if !found {
-		return false, nil
-	}
-
-	// The rewrite changes the bytes, so record the new hashes on the book_file
-	// row of the file written (looked up only for files actually rewritten,
-	// after any protected-path redirect).
-	deps = metadata.WithBookFileHashes(deps)
-	if err := tagger.WriteTagsSafe(ctx, path, tags, taglib.Clear, deps); err != nil {
-		return false, err
-	}
-	return true, nil
+	return found
 }

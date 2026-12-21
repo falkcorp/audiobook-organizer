@@ -202,7 +202,7 @@ func (p *Plugin) introMigrateBatchKind(deps t6g4Deps) tasks.Definition {
 		Title: "Migrate intro transcripts for one batch of books",
 		Help:  "One batch of intro-migrate-single-file, started by that run for up to 100 books: copies each single-file book's intro transcript onto its one file row. It holds its batch's books and files, and the metadata cache and identity index it writes through each book update, so a write to any other book's row is not held behind it. Started only by its parent run; a start by hand is refused.",
 		// The kind's own write set (see introMigrateSingleFileKind).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
 		// The batch's rows, and metadata_cache and indexes whole-kind (batchCacheRefs).
 		Subjects:        batchSubjects(func(p introMigrateBatchParams) batchScope { return p.batchScope }, batchCacheRefs()...),
 		Perms:           tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},

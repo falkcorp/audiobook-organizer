@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
@@ -428,7 +431,7 @@ func (p *Plugin) versionGroupPrimaryRepairNative(deps t6g7Deps, sched func(tasks
 	c := t6g7Common(vgPrimaryRepairKind, sched)
 	c.Title = "Version-group primary repair"
 	c.Help = vgPrimaryRepairHelp
-	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"], t6WriterResources["RecordMetadataChange"])...)...)
+	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"], t6WriterResources["RecordMetadataChange"])...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: groups already correct are not candidates and each
 	// flag write is guarded by a changed-since-plan check.
 	c.Resume = tasks.ResumeFromZero
@@ -816,7 +819,39 @@ func (a *vgApplier) planAndApply(ctx context.Context, loader versionprimary.Load
 	if !a.apply || g.Error != "" || !vgWritable(g.Kind) {
 		return g
 	}
-	a.write(gid, g.planned, &g)
+	// The first plan discovers the lock set. Replan under it and retry if
+	// membership grew before acquisition. Never acquire a second set while held.
+	for {
+		ids := make([]string, 0, len(g.planned))
+		for _, b := range g.planned {
+			ids = append(ids, b.ID)
+		}
+		release, err := booklock.Hold(ctx, ids...)
+		if err != nil {
+			g.Outcome, g.err, g.Error = vgOutcomeFailed, err, err.Error()
+			return g
+		}
+		prior := vgKeys(g.planned)
+		g = a.planGroup(ctx, loader, gid)
+		if g.Error != "" || !vgWritable(g.Kind) {
+			release()
+			return g
+		}
+		grew := false
+		for _, b := range g.planned {
+			if _, ok := prior[b.ID]; !ok {
+				grew = true
+				break
+			}
+		}
+		if grew {
+			release()
+			continue
+		}
+		defer release()
+		a.write(gid, g.planned, &g)
+		break
+	}
 	return g
 }
 

@@ -253,13 +253,26 @@ func (r *Remuxer) RemuxMalformedFiles(ctx context.Context, progress func(process
 			return nil
 		}
 
+		row, release, err := fileops.HoldRewriteOwner(ctx, r.files, path)
+		if err != nil {
+			return err
+		}
+		if release == nil {
+			clean.Add(1)
+			return nil
+		}
+		defer release()
+		worker := *r
+		if row == nil {
+			worker.files = nil
+		}
 		if _, err := taglib.ReadTags(path); err == nil {
 			clean.Add(1)
 			return nil
 		}
 
 		// taglib failed — attempt to remux with ffmpeg.
-		if err := r.remuxAndRecord(ctx, path, RemuxFile); err != nil {
+		if err := worker.remuxAndRecord(ctx, path, RemuxFile); err != nil {
 			if ctx.Err() != nil {
 				// Cancelled mid-ffmpeg: not a failure of this file, and the
 				// original is untouched (the temp output is removed), and the

@@ -66,6 +66,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
@@ -281,7 +283,7 @@ func (p *Plugin) recoverMissingFilesNative(deps t6g6Deps, sched func(tasks.Kind)
 	// is declared for every run, as the widest the kind can do.
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResFiles)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResFiles)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: a repointed row is no longer missing, so a re-run does
 	// not select it again; the cost is rebuilding the inventory.
 	c.Resume = tasks.ResumeFromZero
@@ -854,6 +856,11 @@ func t6g6PlanRecoverVia(ctx context.Context, env recoverMissingFilesEnv, rootDir
 				rowsDone.Load(), totalRewrites, books, skippedChanged.Load(), updateErrs.Load())
 		},
 	}, func(itemCtx context.Context, gi int) error {
+		release, lockErr := booklock.Hold(itemCtx, groups[gi].BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		g := groups[gi]
 		// RunItems reports progress in BOOKS (the item). The in-book progress
 		// line below must use the same units or the bar alternates between two

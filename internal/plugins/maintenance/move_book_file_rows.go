@@ -50,6 +50,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -256,7 +258,7 @@ func (p *Plugin) moveBookFileRowsKind(deps t6g5Deps, sched func(tasks.Kind) *tas
 	// metadata_cache, indexes).
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)),
 		tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(moveBookFileRowsKind, tasks.TaskSpec[json.RawMessage, mbfReport]{
 		Common: t6g5Common(p.moveBookFileRowsDef(), moveBookFileRowsKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (mbfReport, error) {
@@ -407,34 +409,57 @@ func moveBookFileRowsVia(ctx context.Context, rd mbfReader, allFiles func() ([]d
 			}
 			continue
 		}
-		if err := wr.MoveBookFilesToBookBulk(mbfRegroup(report.Moves, idx), target); err != nil {
-			for _, i := range idx {
-				report.Moves[i].Status = mbfStatusMoveFailed
-				report.Moves[i].Error = err.Error()
-				report.Failed++
-			}
-			continue
-		}
+		ids := []string{target}
 		for _, i := range idx {
-			r := &report.Moves[i]
-			r.Status = mbfStatusMoved
-			report.Moved++
-			if r.NewTrack == r.OldTrack {
-				continue
-			}
-			want := r.NewTrack
-			_, mErr := wr.ModifyBookFile(target, r.RowID, func(f *database.BookFile) error {
-				if f.TrackNumber == want {
-					return database.ErrSkipBookFileWrite
+			ids = append(ids, report.Moves[i].FromBookID)
+		}
+		if err := booklock.Do(ctx, ids, func() error {
+			for _, id := range booklock.Set(ids...) {
+				fresh, err := rd.GetBookByID(id)
+				if err != nil {
+					return err
 				}
-				f.TrackNumber = want
-				return nil
-			})
-			if mErr != nil && !errors.Is(mErr, database.ErrSkipBookFileWrite) {
-				r.Status = mbfStatusTrackFailed
-				r.Error = "row moved; track number not set: " + mErr.Error()
-				report.Failed++
+				if fresh == nil {
+					for _, i := range idx {
+						report.Moves[i].Status = mbfStatusNotAttempt
+						report.Moves[i].Error = "book disappeared"
+						report.Refused++
+					}
+					return nil
+				}
 			}
+			if err := wr.MoveBookFilesToBookBulk(mbfRegroup(report.Moves, idx), target); err != nil {
+				for _, i := range idx {
+					report.Moves[i].Status = mbfStatusMoveFailed
+					report.Moves[i].Error = err.Error()
+					report.Failed++
+				}
+				return nil
+			}
+			for _, i := range idx {
+				r := &report.Moves[i]
+				r.Status = mbfStatusMoved
+				report.Moved++
+				if r.NewTrack == r.OldTrack {
+					continue
+				}
+				want := r.NewTrack
+				_, mErr := wr.ModifyBookFile(target, r.RowID, func(f *database.BookFile) error {
+					if f.TrackNumber == want {
+						return database.ErrSkipBookFileWrite
+					}
+					f.TrackNumber = want
+					return nil
+				})
+				if mErr != nil && !errors.Is(mErr, database.ErrSkipBookFileWrite) {
+					r.Status = mbfStatusTrackFailed
+					r.Error = "row moved; track number not set: " + mErr.Error()
+					report.Failed++
+				}
+			}
+			return nil
+		}); err != nil {
+			return report, err
 		}
 	}
 

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -308,7 +310,7 @@ func (p *Plugin) libraryStateRepairKind(deps t6g5Deps, sched func(tasks.Kind) *t
 	// a book write carries (the stale stamp, the ident: rows;
 	// the shared bookW row of kinds_resources.go).
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(libraryStateRepairKind, tasks.TaskSpec[json.RawMessage, libraryStateRepairResult]{
 		Common: t6g5Common(p.repairLibraryStateDef(), libraryStateRepairKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (libraryStateRepairResult, error) {
@@ -382,6 +384,11 @@ func runRepairLibraryStateCore(ctx context.Context, in libraryStateRepairInput, 
 			return fmt.Sprintf("repairing library_state %d/%d", i, total)
 		},
 	}, func(_ context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, applied[i].BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		out := applyLibraryStateRepair(env.Writer, applied[i])
 		mu.Lock()
 		res.Outcomes[out.Outcome]++

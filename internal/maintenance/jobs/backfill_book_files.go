@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	"golang.org/x/sync/errgroup"
@@ -29,6 +31,7 @@ type backfillBookFilesJob struct{}
 
 type backfillBookFilesResult struct {
 	DryRun         bool `json:"dry_run"`
+	Gone           int  `json:"gone,omitempty"`
 	BooksScanned   int  `json:"books_scanned"`
 	CandidateFiles int  `json:"candidate_files"`
 	Created        int  `json:"created"`
@@ -83,6 +86,11 @@ func (j *backfillBookFilesJob) Run(ctx context.Context, store maintenance.JobSto
 			mu.Lock()
 			reporter.Increment()
 			mu.Unlock()
+			release, lockErr := booklock.Hold(ctx, book.ID)
+			if lockErr != nil {
+				return lockErr
+			}
+			defer release()
 			files, err := store.GetBookFiles(book.ID)
 			if err != nil {
 				return nil
@@ -90,7 +98,17 @@ func (j *backfillBookFilesJob) Run(ctx context.Context, store maintenance.JobSto
 			if len(files) > 0 {
 				return nil
 			}
-			audioFiles := backfillBookFilePaths(book.FilePath)
+			fresh, err := store.GetBookByID(book.ID)
+			if err != nil {
+				return err
+			}
+			if fresh == nil {
+				mu.Lock()
+				result.Gone++
+				mu.Unlock()
+				return nil
+			}
+			audioFiles := backfillBookFilePaths(fresh.FilePath)
 			newFiles := make([]*database.BookFile, 0, len(audioFiles))
 			for _, fp := range audioFiles {
 				newFiles = append(newFiles, &database.BookFile{
@@ -110,8 +128,8 @@ func (j *backfillBookFilesJob) Run(ctx context.Context, store maintenance.JobSto
 			// durations). A single-file book may use its own duration; every
 			// other row gets a bounded header read.
 			known := bookfileaudio.Known{SingleFileBook: len(newFiles) == 1}
-			if book.Duration != nil {
-				known.BookDurationSec = *book.Duration
+			if fresh.Duration != nil {
+				known.BookDurationSec = *fresh.Duration
 			}
 			for _, bf := range newFiles {
 				if st, serr := os.Stat(bf.FilePath); serr == nil {

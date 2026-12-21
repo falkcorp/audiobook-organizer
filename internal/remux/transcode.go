@@ -237,6 +237,19 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 			return nil
 		}
 
+		row, release, err := fileops.HoldRewriteOwner(ctx, t.files, path)
+		if err != nil {
+			return err
+		}
+		if release == nil {
+			clean.Add(1)
+			return nil
+		}
+		defer release()
+		worker := *t
+		if row == nil {
+			worker.files = nil
+		}
 		if _, err := taglib.ReadTags(path); err == nil {
 			clean.Add(1)
 			return nil
@@ -251,7 +264,7 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 		}
 
 		// taglib failed — attempt full AAC transcode.
-		if err := t.transcodeAndRecord(ctx, path, TranscodeFile, diagnosis.ProbeFile); err != nil {
+		if err := worker.transcodeAndRecord(ctx, path, TranscodeFile, diagnosis.ProbeFile); err != nil {
 			if ctx.Err() != nil {
 				// Cancelled mid-ffmpeg: the file is not unfixable, so it must
 				// not get a skip key (the quarantine step would act on one).

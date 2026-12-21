@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -114,10 +116,15 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 		// through it. A junk row whose own book_file rows name a live book's
 		// file or lie under a live book's path is refused: retiring it would
 		// leave that file owned by a deleted row.
+		release, lockErr := booklock.HoldGroups(ctx, store, book.ID)
+		if lockErr != nil {
+			return lockErr
+		}
 		hit, delErr := ddJunkSharesLivePath(store, book, livePaths)
 		if delErr == nil {
 			delErr = ddRetireBook(store, sim, book, nil, dryRun, true)
 		}
+		release()
 		phase1.record(delErr)
 		if delErr != nil {
 			skippedJunk[book.ID] = true
@@ -164,7 +171,12 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 				continue
 			}
 			dup := &live[i]
+			release, lockErr := booklock.HoldGroups(ctx, store, keeper.ID, dup.ID)
+			if lockErr != nil {
+				return lockErr
+			}
 			mergeErr := ddMergeDuplicateBookSim(store, sim, keeper, dup, dryRun)
+			release()
 			phase2.record(mergeErr)
 			if mergeErr != nil {
 				ddLog.Error("phase2 merge dup=%s keeper=%s: %s", logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(keeper.ID), logger.SanitizeLogValue(mergeErr.Error()))
@@ -232,7 +244,12 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 				continue
 			}
 			dup := &live[i]
+			release, lockErr := booklock.HoldGroups(ctx, store, keeper.ID, dup.ID)
+			if lockErr != nil {
+				return lockErr
+			}
 			mergeErr := ddMergeDuplicateBookSim(store, sim, keeper, dup, dryRun)
+			release()
 			phase3.record(mergeErr)
 			if mergeErr != nil {
 				ddLog.Error("phase3 merge dup=%s keeper=%s: %s", logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(keeper.ID), logger.SanitizeLogValue(mergeErr.Error()))
@@ -275,7 +292,12 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 			continue
 		}
 		for _, dupID := range dupeIDs {
+			release, lockErr := booklock.HoldGroups(ctx, store, dupID)
+			if lockErr != nil {
+				return lockErr
+			}
 			upErr := ddUnlinkFromVersionGroup(store, vgID, dupID)
+			release()
 			phase4.record(upErr)
 			if upErr != nil {
 				ddLog.Error("phase4 unlink vg=%s from book=%s: %s", logger.SanitizeLogValue(vgID), logger.SanitizeLogValue(dupID), logger.SanitizeLogValue(upErr.Error()))

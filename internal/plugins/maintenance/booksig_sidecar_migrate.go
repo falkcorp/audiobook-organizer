@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
@@ -148,7 +150,12 @@ func runBookSigSidecarMigrateCore(ctx context.Context, limit int, dryRun bool, e
 			if dryRun {
 				outcome, err = store.ClassifyBookSigMigration(id)
 			} else {
+				release, lockErr := booklock.Hold(ctx, id)
+				if lockErr != nil {
+					return lockErr
+				}
 				outcome, err = env.Writer.MigrateBookSigToSidecar(id)
+				release()
 			}
 			if err != nil {
 				// One unreadable or malformed row must not abort a
@@ -219,7 +226,7 @@ func t6g2BookSigSidecarMigrateMeta() t6g2Meta {
 		Kind:    t6g2KindBookSigSidecarMigrate,
 		Title:   t6g2BookSigSidecarMigrateTitle,
 		Help:    t6g2BookSigSidecarMigrateHelp,
-		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...),
+		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...).PerItem(t6g3Res(ops.ResBooks)),
 		// FromZero after a restart: safe to stop midway; rows already migrated are not
 		// candidates, and each row is one CAS-and-skip batch.
 		Resume:   tasks.ResumeFromZero,

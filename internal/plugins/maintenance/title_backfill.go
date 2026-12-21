@@ -11,6 +11,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/titleutil"
 	"github.com/falkcorp/mediacore/tasks"
@@ -63,7 +66,7 @@ func (p *Plugin) titleBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	c.Help = titleBackfillHelp
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...)
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: each retitle is a compare-and-write on the old title, so
 	// a re-run is the same as starting the op again by hand.
 	c.Resume = tasks.ResumeFromZero
@@ -179,7 +182,10 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 		if !dryRun {
 			// u.book is Core (slim); retitleBook re-reads the full row and
 			// writes only Title, so nothing else on the row is disturbed.
-			if err := retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle); err != nil {
+			if err := booklock.Do(ctx, []string{u.book.ID}, func() error { return retitleBook(env.Writer, u.book.ID, u.book.Title, u.newTitle) }); err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
 				if errors.Is(err, errRetitleChangedUnderneath) {
 					changedUnder++
 					env.Log(slog.LevelInfo, fmt.Sprintf(

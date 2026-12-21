@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -83,81 +85,91 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 			continue
 		}
 
-		// Hydrate for the Author read below (a heavy field the Core listing
-		// lacks). This row is NOT the write target: the relink writes only
-		// FilePath through ModifyBook (rmt_writeFilePath), so an apply that
-		// lands during the iTunes search is not reverted (audit A1#15).
-		book, herr := store.GetBookByID(core.ID)
-		if herr != nil || book == nil {
-			slog.Warn("relink-missing-to-itunes failed to hydrate book", "book", core.ID, "herr", herr)
-			unresolved++
-			continue
-		}
-
-		// Derive author name from organizer path; fall back to DB.
-		rel = strings.TrimPrefix(rel, string(os.PathSeparator))
-		authorName, _, _ := strings.Cut(rel, string(os.PathSeparator))
-		if authorName == "" || authorName == filepath.Base(fp) {
-			if book.Author != nil {
-				authorName = book.Author.Name
-			} else if book.AuthorID != nil {
-				if a, aerr := store.GetAuthorByID(*book.AuthorID); aerr == nil && a != nil {
-					authorName = a.Name
-				}
+		if lockErr := booklock.Do(ctx, []string{core.ID}, func() error {
+			// Hydrate for the Author read below (a heavy field the Core listing
+			// lacks). This row is NOT the write target: the relink writes only
+			// FilePath through ModifyBook (rmt_writeFilePath), so an apply that
+			// lands during the iTunes search is not reverted (audit A1#15).
+			book, herr := store.GetBookByID(core.ID)
+			if herr == nil && (book == nil || book.FilePath != fp) {
+				skipped++
+				return nil
 			}
-		}
-		if authorName == "" {
-			unresolved++
-			continue
-		}
-
-		matches := rmt_findInITunes(iTunesRoot, authorName, book.Title, audioExts)
-
-		switch len(matches) {
-		case 0:
-			unresolved++
-		case 1:
-			newFP := filepath.Clean(matches[0])
-			if !library.WithinRoot(newFP, iTunesRoot) {
-				slog.Warn("relink-missing-to-itunes match outside iTunesRoot, skipping", "match", newFP)
+			if herr != nil {
+				slog.Warn("relink-missing-to-itunes failed to hydrate book", "book", core.ID, "herr", herr)
 				unresolved++
-				break
+				return nil
 			}
-			relinked++
-			if !dryRun {
-				fi, _ := os.Stat(newFP)
-				if upErr := rmt_writeFilePath(store, book.ID, newFP); upErr != nil {
-					slog.Warn("relink-missing-to-itunes ModifyBook", "book", book.ID, "upErr", upErr)
-					relinked--
-					unresolved++
-					break
+
+			// Derive author name from organizer path; fall back to DB.
+			rel = strings.TrimPrefix(rel, string(os.PathSeparator))
+			authorName, _, _ := strings.Cut(rel, string(os.PathSeparator))
+			if authorName == "" || authorName == filepath.Base(fp) {
+				if book.Author != nil {
+					authorName = book.Author.Name
+				} else if book.AuthorID != nil {
+					if a, aerr := store.GetAuthorByID(*book.AuthorID); aerr == nil && a != nil {
+						authorName = a.Name
+					}
 				}
-				rmt_updateBookFiles(store, book.ID, newFP, fi, organizerRoot)
 			}
-		default:
-			best := rmt_disambiguate(matches, authorName, book.Title)
-			if best != "" {
-				best = filepath.Clean(best)
-				if !library.WithinRoot(best, iTunesRoot) {
-					slog.Warn("relink-missing-to-itunes best match outside iTunesRoot, skipping", "match", best)
+			if authorName == "" {
+				unresolved++
+				return nil
+			}
+
+			matches := rmt_findInITunes(iTunesRoot, authorName, book.Title, audioExts)
+
+			switch len(matches) {
+			case 0:
+				unresolved++
+			case 1:
+				newFP := filepath.Clean(matches[0])
+				if !library.WithinRoot(newFP, iTunesRoot) {
+					slog.Warn("relink-missing-to-itunes match outside iTunesRoot, skipping", "match", newFP)
 					unresolved++
 					break
 				}
 				relinked++
 				if !dryRun {
-					fi, _ := os.Stat(best)
-					if upErr := rmt_writeFilePath(store, book.ID, best); upErr != nil {
+					fi, _ := os.Stat(newFP)
+					if upErr := rmt_writeFilePath(store, book.ID, newFP); upErr != nil {
 						slog.Warn("relink-missing-to-itunes ModifyBook", "book", book.ID, "upErr", upErr)
 						relinked--
 						unresolved++
 						break
 					}
-					rmt_updateBookFiles(store, book.ID, best, fi, organizerRoot)
+					rmt_updateBookFiles(store, book.ID, newFP, fi, organizerRoot)
 				}
-			} else {
-				ambiguous++
+			default:
+				best := rmt_disambiguate(matches, authorName, book.Title)
+				if best != "" {
+					best = filepath.Clean(best)
+					if !library.WithinRoot(best, iTunesRoot) {
+						slog.Warn("relink-missing-to-itunes best match outside iTunesRoot, skipping", "match", best)
+						unresolved++
+						break
+					}
+					relinked++
+					if !dryRun {
+						fi, _ := os.Stat(best)
+						if upErr := rmt_writeFilePath(store, book.ID, best); upErr != nil {
+							slog.Warn("relink-missing-to-itunes ModifyBook", "book", book.ID, "upErr", upErr)
+							relinked--
+							unresolved++
+							break
+						}
+						rmt_updateBookFiles(store, book.ID, best, fi, organizerRoot)
+					}
+				} else {
+					ambiguous++
+				}
 			}
+			return nil
+		}); lockErr != nil {
+			return lockErr
 		}
+
 	}
 
 	slog.Info("relink-missing-to-itunes relinked ambiguous unresolved skipped", "relinked", relinked, "ambiguous", ambiguous, "unresolved", unresolved, "skipped", skipped)

@@ -95,6 +95,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
@@ -421,7 +423,7 @@ func (p *Plugin) rewritePathPrefixNative(deps t6g7Deps, sched func(tasks.Kind) *
 	// The per-row report is a file written in Preview too.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"],
 		t6WriterResources["ModifyBookFile"], t6WriterResources["RecordPathChange"],
-		[]ops.Resource{ops.ResFiles})...)...)
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// HEAD: ResumeRestart. Continue: the body restores the books an interrupted
 	// apply spent against max and appends to its report (run_cap.go).
 	c.Resume = tasks.ResumeContinue
@@ -879,6 +881,11 @@ func rewritePathPrefixPlanCore(ctx context.Context, params rewritePathPrefixPara
 				i+1, t, fieldsWritten.Load(), updateErrs.Load())
 		},
 	}, func(_ context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, groups[i].units[0].BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		for _, bp := range groups[i].units {
 			writeUnit(bp)
 		}

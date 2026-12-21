@@ -60,6 +60,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/oklog/ulid/v2"
 
@@ -320,7 +322,7 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 	// aggregates (books) and journals the old row to the undo journal (operations).
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// A re-run is safe: a repointed row's file is present, so it is refused at
 	// the old-path-missing gate.
 	c.Resume = tasks.ResumeFromZero
@@ -495,7 +497,25 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 			r.Error = "run canceled or scan stand-down lost before this row"
 			continue
 		}
-		if reason := rbfApplyOne(env, r, applyClaims, opID); reason != "" {
+		release, lockErr := booklock.Hold(ctx, r.BookID)
+		if lockErr != nil {
+			return report, lockErr
+		}
+		b, readErr := env.store.GetBookByID(r.BookID)
+		if readErr != nil {
+			release()
+			return report, readErr
+		}
+		if b == nil {
+			release()
+			r.Status = rbfStatusNotAttempt
+			r.Error = "book disappeared"
+			report.Refused++
+			continue
+		}
+		reason := rbfApplyOne(env, r, applyClaims, opID)
+		release()
+		if reason != "" {
 			r.Status = rbfStatusFailed
 			r.Error = reason
 			report.Failed++

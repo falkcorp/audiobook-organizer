@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -137,6 +139,7 @@ type authorSplitRun struct {
 
 	attempted    atomic.Int64
 	booksUpdated atomic.Int64
+	gone         atomic.Int64
 	relinkErrs   atomic.Int64
 	// held counts books left alone because the user locked their author
 	// (author_name); their credits and primary were not touched.
@@ -258,8 +261,7 @@ func (r *authorSplitRun) relinkBook(it *authorSplitItem) {
 		r.env.Log(slog.LevelWarn, fmt.Sprintf("author split: book %s NOT relinked: %v", book.ID, err))
 		authorSplitLog.Warn("author split: book %s NOT relinked: %s", logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(err.Error()))
 	case written == nil:
-		r.relinkErrs.Add(1)
-		r.errCount.Add(1)
+		r.gone.Add(1)
 		r.env.Log(slog.LevelWarn, fmt.Sprintf("author split: book %s no longer exists, not relinked", book.ID))
 	case !applied:
 		r.env.Log(slog.LevelInfo, fmt.Sprintf("author split: book %s left its composite authors meanwhile, not relinked", book.ID))
@@ -346,7 +348,7 @@ func (p *Plugin) authorSplitScanNative(deps t6g1Deps, sched func(tasks.Kind) *ta
 	// MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-split-scan")
@@ -549,6 +551,11 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 		if env.Canceled() {
 			return context.Canceled
 		}
+		release, lockErr := booklock.Hold(ctx, items[i].book.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		run.attempted.Add(1)
 		run.relinkBook(items[i])
 		return nil
@@ -591,6 +598,9 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 
 	resultMsg := fmt.Sprintf("Split %d composite authors, updated %d books (%d errors, %d books not relinked due to credit-list errors, %d books left alone: author locked by the user)",
 		splitCount, run.booksUpdated.Load(), run.errCount.Load(), run.relinkErrs.Load(), run.held.Load())
+	if n := run.gone.Load(); n > 0 {
+		resultMsg += fmt.Sprintf(", %d vanished", n)
+	}
 	env.Log(slog.LevelInfo, resultMsg)
 	prog.Done(resultMsg)
 	return nil

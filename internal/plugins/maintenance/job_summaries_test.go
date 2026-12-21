@@ -24,6 +24,7 @@ func TestMaintenanceJobRunSummaries(t *testing.T) {
 	libroot.SetForTest(t, "")
 	store := summaryStore{&database.MockStore{
 		GetAllBooksCoreFunc:     func(int, int) ([]database.BookCore, error) { return []database.BookCore{{ID: "b"}}, nil },
+		GetBookByIDFunc:         func(id string) (*database.Book, error) { return &database.Book{ID: id}, nil },
 		ListBookIDsFunc:         func() ([]string, error) { return []string{"b"}, nil },
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) { return []database.BookFileCore{{ID: "f", BookID: "b"}}, nil },
 	}}

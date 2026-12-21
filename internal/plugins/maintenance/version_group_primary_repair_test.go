@@ -237,7 +237,8 @@ func TestVGPrimaryRepair_ApplyElectsOneAndFillsOnlyEmptyFields(t *testing.T) {
 	require.Equal(t, 1, rep2.Candidates, "only the held group remains a candidate")
 }
 
-// vgChangingStore flips B's flag the second time vg-double is listed: after
+// vgChangingStore flips B's flag the third time vg-double is listed (plan,
+// replan under the book lock, then the write's re-read): after
 // the plan, before the writes.
 type vgChangingStore struct {
 	pebbleAPI
@@ -251,7 +252,7 @@ func (s *vgChangingStore) GetBooksByVersionGroup(gid string) ([]database.Book, e
 		s.reads++
 		n := s.reads
 		s.mu.Unlock()
-		if n == 2 {
+		if n == 3 {
 			if _, err := s.ModifyBook("B", func(b *database.Book) error {
 				f := false
 				b.IsPrimaryVersion = &f

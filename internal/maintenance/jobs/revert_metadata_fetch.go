@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -186,151 +188,162 @@ func (j *revertMetadataFetchJob) Run(ctx context.Context, store maintenance.JobS
 		}
 		reporter.Increment()
 
-		// Existence guard only: the row read here is NOT the write target.
-		// The reverts below are applied to a fresh copy inside ModifyBook,
-		// so a column another writer commits while the history and locks
-		// are being read is not reverted (audit A1#15).
-		if book, err := store.GetBookByID(bookID); err != nil || book == nil {
-			errors++
-			continue
-		}
-
-		// The whole history: the store orders it by field, then time, and
-		// applies a limit after that, so a window (it was 50) cut whole
-		// fields out of the revert depending only on their names.
-		history, err := store.GetBookChangeHistory(bookID, 1<<30)
-		if err != nil {
-			errors++
-			continue
-		}
-
-		type revertEntry struct {
-			field string
-			prev  string
-		}
-		byField := map[string]revertEntry{}
-		for _, h := range history {
-			if h.ChangeType != "fetched" {
-				continue
-			}
-			if h.ChangedAt.Before(revertAfter) {
-				continue
-			}
-			prev := ""
-			if h.PreviousValue != nil {
-				if jerr := json.Unmarshal([]byte(*h.PreviousValue), &prev); jerr != nil {
-					prev = *h.PreviousValue
-				}
-			}
-			byField[h.Field] = revertEntry{field: h.Field, prev: prev}
-		}
-
-		if len(byField) == 0 {
-			skipped++
-			continue
-		}
-
-		// A revert writes the value the field held BEFORE the fetch. If the
-		// user has edited and locked the field since, that pre-fetch value is
-		// older than the user's own, and restoring it would be exactly the
-		// overwrite the lock promises to prevent. The field names in byField
-		// are the database.FieldKey vocabulary (they came from the same
-		// RecordChangeHistory writes), so the lock set answers them directly.
-		// Locked entries are dropped BEFORE the switch below so that the
-		// author_name branch's GetAuthorByName is never reached for them.
-		locks, lerr := database.LoadFieldLocks(store, bookID)
-		if lerr != nil {
-			slog.Warn("revert-metadata-fetch: field locks unreadable; leaving book alone", "bookID", bookID, "err", lerr)
-			errors++
-			continue
-		}
-		for field := range byField {
-			if locks.Locked(field) {
-				delete(byField, field)
-				lockedKept++
-			}
-		}
-		if len(byField) == 0 {
-			skipped++
-			continue
-		}
-
-		// Each revert is a closure over the previous value; the store lookup
-		// for author_name stays out here, outside the row lock.
-		var reverts []func(*database.Book)
-		for _, e := range byField {
-			switch e.field {
-			case "title":
-				reverts = append(reverts, func(b *database.Book) { b.Title = e.prev })
-			case "author_name":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.AuthorID = nil })
-				} else {
-					if author, aerr := store.GetAuthorByName(e.prev); aerr == nil && author != nil {
-						aid := author.ID
-						reverts = append(reverts, func(b *database.Book) { b.AuthorID = &aid })
-					}
-				}
-			case "publisher":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.Publisher = nil })
-				} else {
-					reverts = append(reverts, func(b *database.Book) { b.Publisher = &e.prev })
-				}
-			case "language":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.Language = nil })
-				} else {
-					reverts = append(reverts, func(b *database.Book) { b.Language = &e.prev })
-				}
-			case "audiobook_release_year":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.AudiobookReleaseYear = nil })
-				} else if yr, yerr := strconv.Atoi(e.prev); yerr == nil {
-					reverts = append(reverts, func(b *database.Book) { b.AudiobookReleaseYear = &yr })
-				} else {
-					// Unparseable year: the old code counted the field as
-					// changed while writing nothing for it. Keep that.
-					reverts = append(reverts, func(*database.Book) {})
-				}
-			case "isbn10":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.ISBN10 = nil })
-				} else {
-					reverts = append(reverts, func(b *database.Book) { b.ISBN10 = &e.prev })
-				}
-			case "isbn13":
-				if e.prev == "" {
-					reverts = append(reverts, func(b *database.Book) { b.ISBN13 = nil })
-				} else {
-					reverts = append(reverts, func(b *database.Book) { b.ISBN13 = &e.prev })
-				}
-			}
-		}
-
-		if len(reverts) > 0 {
-			if !dryRun {
-				written, uerr := store.ModifyBook(bookID, func(b *database.Book) error {
-					for _, apply := range reverts {
-						apply(b)
-					}
-					return nil
-				})
-				if uerr == nil && written == nil {
-					uerr = fmt.Errorf("book %s vanished before write", bookID)
-				}
-				if uerr != nil {
-					slog.Warn("revert-metadata-fetch ModifyBook", "bookID", bookID, "uerr", uerr)
+		if lockErr := booklock.Do(ctx, []string{bookID}, func() error {
+			// Existence guard only: the row read here is NOT the write target.
+			// The reverts below are applied to a fresh copy inside ModifyBook,
+			// so a column another writer commits while the history and locks
+			// are being read is not reverted (audit A1#15).
+			if book, err := store.GetBookByID(bookID); err != nil || book == nil {
+				if err != nil {
 					errors++
 				} else {
-					reverted++
+					skipped++
+				}
+				return nil
+			}
+
+			// The whole history: the store orders it by field, then time, and
+			// applies a limit after that, so a window (it was 50) cut whole
+			// fields out of the revert depending only on their names.
+			history, err := store.GetBookChangeHistory(bookID, 1<<30)
+			if err != nil {
+				errors++
+				return nil
+			}
+
+			type revertEntry struct {
+				field string
+				prev  string
+			}
+			byField := map[string]revertEntry{}
+			for _, h := range history {
+				if h.ChangeType != "fetched" {
+					continue
+				}
+				if h.ChangedAt.Before(revertAfter) {
+					continue
+				}
+				prev := ""
+				if h.PreviousValue != nil {
+					if jerr := json.Unmarshal([]byte(*h.PreviousValue), &prev); jerr != nil {
+						prev = *h.PreviousValue
+					}
+				}
+				byField[h.Field] = revertEntry{field: h.Field, prev: prev}
+			}
+
+			if len(byField) == 0 {
+				skipped++
+				return nil
+			}
+
+			// A revert writes the value the field held BEFORE the fetch. If the
+			// user has edited and locked the field since, that pre-fetch value is
+			// older than the user's own, and restoring it would be exactly the
+			// overwrite the lock promises to prevent. The field names in byField
+			// are the database.FieldKey vocabulary (they came from the same
+			// RecordChangeHistory writes), so the lock set answers them directly.
+			// Locked entries are dropped BEFORE the switch below so that the
+			// author_name branch's GetAuthorByName is never reached for them.
+			locks, lerr := database.LoadFieldLocks(store, bookID)
+			if lerr != nil {
+				slog.Warn("revert-metadata-fetch: field locks unreadable; leaving book alone", "bookID", bookID, "err", lerr)
+				errors++
+				return nil
+			}
+			for field := range byField {
+				if locks.Locked(field) {
+					delete(byField, field)
+					lockedKept++
+				}
+			}
+			if len(byField) == 0 {
+				skipped++
+				return nil
+			}
+
+			// Each revert is a closure over the previous value; the store lookup
+			// for author_name stays out here, outside the row lock.
+			var reverts []func(*database.Book)
+			for _, e := range byField {
+				switch e.field {
+				case "title":
+					reverts = append(reverts, func(b *database.Book) { b.Title = e.prev })
+				case "author_name":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.AuthorID = nil })
+					} else {
+						if author, aerr := store.GetAuthorByName(e.prev); aerr == nil && author != nil {
+							aid := author.ID
+							reverts = append(reverts, func(b *database.Book) { b.AuthorID = &aid })
+						}
+					}
+				case "publisher":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.Publisher = nil })
+					} else {
+						reverts = append(reverts, func(b *database.Book) { b.Publisher = &e.prev })
+					}
+				case "language":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.Language = nil })
+					} else {
+						reverts = append(reverts, func(b *database.Book) { b.Language = &e.prev })
+					}
+				case "audiobook_release_year":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.AudiobookReleaseYear = nil })
+					} else if yr, yerr := strconv.Atoi(e.prev); yerr == nil {
+						reverts = append(reverts, func(b *database.Book) { b.AudiobookReleaseYear = &yr })
+					} else {
+						// Unparseable year: the old code counted the field as
+						// changed while writing nothing for it. Keep that.
+						reverts = append(reverts, func(*database.Book) {})
+					}
+				case "isbn10":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.ISBN10 = nil })
+					} else {
+						reverts = append(reverts, func(b *database.Book) { b.ISBN10 = &e.prev })
+					}
+				case "isbn13":
+					if e.prev == "" {
+						reverts = append(reverts, func(b *database.Book) { b.ISBN13 = nil })
+					} else {
+						reverts = append(reverts, func(b *database.Book) { b.ISBN13 = &e.prev })
+					}
+				}
+			}
+
+			if len(reverts) > 0 {
+				if !dryRun {
+					written, uerr := store.ModifyBook(bookID, func(b *database.Book) error {
+						for _, apply := range reverts {
+							apply(b)
+						}
+						return nil
+					})
+					if uerr == nil && written == nil {
+						skipped++
+						return nil
+					}
+					if uerr != nil {
+						slog.Warn("revert-metadata-fetch ModifyBook", "bookID", bookID, "uerr", uerr)
+						errors++
+					} else {
+						reverted++
+					}
+				} else {
+					reverted++ // dry-run: count as "would revert"
 				}
 			} else {
-				reverted++ // dry-run: count as "would revert"
+				skipped++
 			}
-		} else {
-			skipped++
+			return nil
+		}); lockErr != nil {
+			return lockErr
 		}
+
 	}
 
 	slog.Info("revert-metadata-fetch done — reverted skipped errors", "reverted", reverted, "skipped", skipped, "errors", errors, "fields_kept_locked", lockedKept)

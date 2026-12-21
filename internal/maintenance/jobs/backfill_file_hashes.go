@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	"github.com/falkcorp/mediacore/library"
@@ -569,6 +571,7 @@ var _ hbDeferredStore = (*database.PebbleStore)(nil)
 
 // hashBackfillRun is one Run's state, shared by the worker pool.
 type hashBackfillRun struct {
+	ctx      context.Context
 	store    maintenance.JobStore
 	reporter maintenance.ProgressReporter
 	report   *hashBackfillReport
@@ -878,6 +881,24 @@ func (r *hashBackfillRun) storeHash(o *hbOutcome) {
 	}
 }
 
+// The journal commits a chunk as a unit. Hold its owners through the
+// deferred aggregate refresh, including when replaying an interrupted chunk.
+func (r *hashBackfillRun) holdChunk(outs []hbOutcome) (func(), error) {
+	ctx := r.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var ids []string
+	if !r.dryRun {
+		for _, o := range outs {
+			if o.bucket == hbBucketHashed || o.bucket == hbBucketWriteError {
+				ids = append(ids, o.bf.BookID)
+			}
+		}
+	}
+	return booklock.Hold(ctx, ids...)
+}
+
 // storeHashes stores the hash of every hashed outcome (see storeHash). The
 // writes touch one distinct row each, so they run on a bounded pool. Does
 // nothing in a dry run.
@@ -1120,6 +1141,11 @@ func (r *hashBackfillRun) commitChunk(chunkStart int, outs []hbOutcome) error {
 	if err := hbHook("after-journal", chunkStart); err != nil {
 		return err
 	}
+	release, err := r.holdChunk(outs)
+	if err != nil {
+		return err
+	}
+	defer release()
 	r.storeHashes(outs)
 	if err := hbHook("after-store", chunkStart); err != nil {
 		return err
@@ -1179,6 +1205,11 @@ func (r *hashBackfillRun) replayJournal() (int, error) {
 		outs = append(outs, hbOutcome{bucket: e.Bucket, reason: e.Reason, hash: e.Hash,
 			bf: database.BookFileCore{ID: e.FileID, BookID: e.BookID, FilePath: e.Path, FileSize: e.Size, LastScanMtime: e.Mtime}})
 	}
+	release, err := r.holdChunk(outs)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
 	r.storeHashes(outs)
 	r.noteRecomputeFailures(r.recomputeBooks(outs, true))
 	if err := r.recordOutcomes(outs); err != nil {
@@ -1211,7 +1242,7 @@ func (j *backfillFileHashesJob) Run(ctx context.Context, store maintenance.JobSt
 	}
 	reporter.SetTotal(len(files))
 
-	run := &hashBackfillRun{
+	run := &hashBackfillRun{ctx: ctx,
 		store:    store,
 		reporter: reporter,
 		dryRun:   dryRun,

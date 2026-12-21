@@ -58,6 +58,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
@@ -407,6 +410,20 @@ func buildFolderBookFilesCore(ctx context.Context, reads t6g2FolderReads, creato
 		},
 	}, func(ctx context.Context, wi int) error {
 		c := work[wi]
+		release, lockErr := booklock.Hold(ctx, c.book.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
+		fresh, readErr := store.GetBookByID(c.book.ID)
+		if readErr != nil {
+			return readErr
+		}
+		if fresh == nil || fresh.FilePath != c.book.FilePath {
+			c.result.Decision = "changed_since_scan"
+			done.Add(1)
+			return nil
+		}
 		// The book's slot of limit is spent and checkpointed before it is
 		// probed and built, so a resume never takes it again. A slot that
 		// cannot be saved stops the pass: a resume could not know about it.
@@ -661,7 +678,7 @@ func t6g2BuildFolderBookFilesMeta() t6g2Meta {
 		Help:  t6g2BuildFolderBookFilesHelp,
 		// BatchCreateBookFiles recomputes the books aggregate: the shared row of
 		// t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...),
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks)),
 		// HEAD: ResumeRestart. Continue: the body restores the books an
 		// interrupted apply spent against limit (run_cap.go).
 		Resume:   tasks.ResumeContinue,

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -230,7 +232,7 @@ func (p *Plugin) repairTranscribeStatusNative(deps t6g6Deps, sched func(tasks.Ki
 	// ModifyBook writes the books row, stamps the metadata cache stale on an identity
 	// change and stages the ident: rows (the shared row, kinds_resources.go).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.repair-transcribe-status")
@@ -313,46 +315,53 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 				return ctx.Err()
 			default:
 			}
-			b, gerr := store.GetBookByID(id)
-			if gerr != nil || b == nil {
-				continue
-			}
-			v := classifyStatusRepair(*b)
-			if !v.Write {
-				local[v.Reason]++
-				continue
-			}
-			if dryRun {
-				local[repairWouldChange]++
-				local[v.Reason]++
-				continue
-			}
-			// Only the two status fields change, written under the book's
-			// write lock (ModifyBook) so a column another writer commits
-			// meanwhile is not reverted (audit A1#15) — and critically this
-			// op never assigns IntroTranscription, so the transcript cannot
-			// be disturbed by a repair. The verdict is re-made on the fresh
-			// row; a book repaired meanwhile is left alone.
-			written, uerr := env.Writer.ModifyBook(b.ID, func(cur *database.Book) error {
-				fresh := classifyStatusRepair(*cur)
-				if !fresh.Write {
-					return database.ErrSkipBookWrite
+			if lockErr := booklock.Do(ctx, []string{id}, func() error {
+				b, gerr := store.GetBookByID(id)
+				if gerr != nil || b == nil {
+					local["unavailable"]++
+					return nil
 				}
-				cur.TranscribeStatus = fresh.NewStatus
-				cur.TranscribeError = nil
+				v := classifyStatusRepair(*b)
+				if !v.Write {
+					local[v.Reason]++
+					return nil
+				}
+				if dryRun {
+					local[repairWouldChange]++
+					local[v.Reason]++
+					return nil
+				}
+				// Only the two status fields change, written under the book's
+				// write lock (ModifyBook) so a column another writer commits
+				// meanwhile is not reverted (audit A1#15) — and critically this
+				// op never assigns IntroTranscription, so the transcript cannot
+				// be disturbed by a repair. The verdict is re-made on the fresh
+				// row; a book repaired meanwhile is left alone.
+				written, uerr := env.Writer.ModifyBook(b.ID, func(cur *database.Book) error {
+					fresh := classifyStatusRepair(*cur)
+					if !fresh.Write {
+						return database.ErrSkipBookWrite
+					}
+					cur.TranscribeStatus = fresh.NewStatus
+					cur.TranscribeError = nil
+					return nil
+				})
+				if uerr != nil {
+					log.Warn("repair-transcribe-status: update failed", "book_id", b.ID, "err", uerr)
+					local[repairWriteFailed]++
+					return nil
+				}
+				if written == nil {
+					log.Warn("repair-transcribe-status: update skipped, book gone", "book_id", b.ID)
+					local["unavailable"]++
+					return nil
+				}
+				local[v.Reason]++
 				return nil
-			})
-			if uerr != nil {
-				log.Warn("repair-transcribe-status: update failed", "book_id", b.ID, "err", uerr)
-				local[repairWriteFailed]++
-				continue
+			}); lockErr != nil {
+				return lockErr
 			}
-			if written == nil {
-				log.Warn("repair-transcribe-status: update skipped, book gone", "book_id", b.ID)
-				local[repairWriteFailed]++
-				continue
-			}
-			local[v.Reason]++
+
 		}
 		mu.Lock()
 		for k, n := range local {
@@ -369,7 +378,7 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 
 	log.Info("repair-transcribe-status: complete",
 		"dry_run", dryRun,
-		"recomputed_ok", snap[repairRecomputedOK],
+		"unavailable", snap["unavailable"], "recomputed_ok", snap[repairRecomputedOK],
 		"recomputed_unparsed", snap[repairRecomputedUnparsed],
 		"cleared_to_never_attempted", snap[repairClearedNeverTried],
 		"skip_status_not_a_failure", snap[repairSkipNotFailed],

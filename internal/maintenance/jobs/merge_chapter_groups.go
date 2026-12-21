@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -294,7 +296,12 @@ func (j *mergeChapterGroupsJob) apply(ctx context.Context, store maintenance.Job
 			out.SourceBookIDs = append([]string(nil), sel.BookIDs[1:]...)
 		}
 		res.TotalBooksAffected += len(sel.BookIDs)
+		release, lockErr := booklock.HoldGroups(ctx, store, sel.BookIDs...)
+		if lockErr != nil {
+			return lockErr
+		}
 		j.applyOne(ctx, store, lister, ds, cc, opID, opts, claimed, sel, &out)
+		release()
 		switch out.Status {
 		case "failed":
 			res.GroupsFailed++

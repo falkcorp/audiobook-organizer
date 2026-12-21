@@ -51,6 +51,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
@@ -273,7 +275,7 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		// shells' soft delete) also stamps the metadata cache stale on an identity
 		// change and stages the ident: rows (metadata_cache, indexes: the shared
 		// ModifyBook row, kinds_resources.go).
-		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...),
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD: ResumeRestart. Continue: the body restores the groups an
 		// interrupted apply spent against limit (run_cap.go).
@@ -1105,6 +1107,15 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 	}, func(gctx context.Context, i int) error {
 		g := work[i]
 		defer done.Add(1)
+		ids := []string{g.OwnerID, g.SurvivorID}
+		for _, member := range g.Members {
+			ids = append(ids, member.ID)
+		}
+		release, err := booklock.HoldGroups(gctx, a.store, ids...)
+		if err != nil {
+			return err
+		}
+		defer release()
 		if lost.Load() {
 			return nil
 		}
