@@ -117,6 +117,9 @@ const (
 	// books (internal/wholebooks) is split into one book per file
 	// (splitWholeBookGroups).
 	ruleWholeBooksGuard
+	// ruleTimeRanges: a splitting tool's pieces whose names carry their place
+	// in one recording are one book (timeRangeBooks).
+	ruleTimeRanges
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
