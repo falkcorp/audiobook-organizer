@@ -32,8 +32,8 @@ func (c *MetadataCandidate) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*c = MetadataCandidate(p)
-	c.Series, c.SeriesPosition = splitCandidateSeries(c.Series, c.SeriesPosition)
-	c.SeriesSecondary, c.SeriesSecondaryPosition = splitCandidateSeries(c.SeriesSecondary, c.SeriesSecondaryPosition)
+	c.Series, c.SeriesPosition = splitCandidateSeries(c.Series, c.SeriesPosition, c.Title)
+	c.SeriesSecondary, c.SeriesSecondaryPosition = splitCandidateSeries(c.SeriesSecondary, c.SeriesSecondaryPosition, c.Title)
 	return nil
 }
 
@@ -43,12 +43,13 @@ func (c *MetadataCandidate) UnmarshalJSON(b []byte) error {
 // NormalizeMetaSeries (StripSeriesContamination, then the ", Book N" pattern)
 // so the field the owner ticks in an apply dialog is the field the apply
 // writes. A name the rules decline (flagged, junk base like "Disc 3") comes
-// back unchanged.
-func splitCandidateSeries(series, position string) (string, string) {
+// back unchanged. title is the candidate's book title: a series that IS the
+// title ("Fahrenheit 451") keeps its number.
+func splitCandidateSeries(series, position, title string) (string, string) {
 	if series == "" {
 		return series, position
 	}
-	c := metadata.StripSeriesContamination(series, "")
+	c := metadata.StripSeriesContamination(series, title)
 	if !c.Flag && c.Changed(series) {
 		series = c.Name
 		if position == "" {

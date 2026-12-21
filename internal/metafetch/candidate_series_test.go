@@ -25,11 +25,22 @@ func TestSplitCandidateSeries(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			s, p := splitCandidateSeries(tc.series, tc.pos)
+			s, p := splitCandidateSeries(tc.series, tc.pos, "")
 			if s != tc.wantSeries || p != tc.wantPos {
 				t.Fatalf("splitCandidateSeries(%q, %q) = %q, %q; want %q, %q", tc.series, tc.pos, s, p, tc.wantSeries, tc.wantPos)
 			}
 		})
+	}
+}
+
+// A series that is the candidate's own title keeps its number in the apply
+// dialog: "Fahrenheit 451" is not book 451 of a series called "Fahrenheit".
+func TestSplitCandidateSeries_TitleKeepsItsNumber(t *testing.T) {
+	if s, p := splitCandidateSeries("Fahrenheit 451", "", "Fahrenheit 451"); s != "Fahrenheit 451" || p != "" {
+		t.Fatalf("got %q, %q; want the title kept whole with no position", s, p)
+	}
+	if s, p := splitCandidateSeries("Discworld 05", "", "Sourcery"); s != "Discworld" || p != "5" {
+		t.Fatalf("got %q, %q; want Discworld, 5", s, p)
 	}
 }
 
