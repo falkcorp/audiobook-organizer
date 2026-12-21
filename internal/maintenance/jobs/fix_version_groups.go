@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -132,10 +134,25 @@ func (j *fixVersionGroupsJob) Run(ctx context.Context, store maintenance.JobStor
 		}
 		// The plan is built in both modes, so dry-run reports the same refusals
 		// apply would hit and never counts a fix apply would not make.
+		release, lockErr := booklock.Hold(ctx, b.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		fresh, err := store.GetBookByID(b.ID)
+		if err != nil {
+			release()
+			return err
+		}
+		if fresh == nil || fresh.FilePath != b.FilePath || fresh.Title != b.Title {
+			release()
+			authorDirRefused++
+			continue
+		}
 		plan, planErr := vgPlanAuthorDirFix(store, b.ID, suggested)
 		if planErr == nil && !dryRun {
 			planErr = vgApplyAuthorDirFix(store, plan)
 		}
+		release()
 		switch {
 		case planErr == nil:
 			authorDirFixed++
@@ -242,6 +259,15 @@ func vgLongWords(s string) map[string]bool {
 //     member was promoted blindly, whether or not ABS could show it.
 func vgUnlinkOutliers(ctx context.Context, store versionprimary.EnsureStore, groupID string,
 	outliers []database.BookCore, rootDir string) (err error) {
+	ids := make([]string, 0, len(outliers))
+	for _, b := range outliers {
+		ids = append(ids, b.ID)
+	}
+	release, err := booklock.HoldGroups(ctx, store, ids...)
+	if err != nil {
+		return err
+	}
+	defer release()
 	defer func() {
 		res, herr := versionprimary.EnsureSinglePrimary(ctx, store, groupID, versionprimary.Env{RootDir: rootDir})
 		switch {
@@ -273,7 +299,7 @@ func vgUnlinkOutliers(ctx context.Context, store versionprimary.EnsureStore, gro
 			return fmt.Errorf("unlink %s: %w", ob.ID, merr)
 		}
 		if updated == nil {
-			return fmt.Errorf("book %s not found", ob.ID)
+			continue
 		}
 	}
 	return nil

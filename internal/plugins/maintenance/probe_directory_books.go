@@ -61,6 +61,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
@@ -163,7 +165,7 @@ func (p *Plugin) probeDirectoryBooksNative(deps t6g6Deps, sched func(tasks.Kind)
 	c.Help = probeDirectoryBooksHelp
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: books that already own a row are skipped as linked and
 	// the write is additive only; the cost is re-probing the flagged folders.
 	c.Resume = tasks.ResumeFromZero
@@ -469,6 +471,11 @@ func t6g6ProbeAllVia(
 			return fmt.Sprintf("Phase 2/3: probing folder %d/%d…", i+1, total)
 		},
 	}, func(ctx context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, candidates[i].finding.BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		c := &candidates[i]
 		names, subdirs := readDirNames(c.finding.FilePath)
 		audio := folderAudioNames(names)

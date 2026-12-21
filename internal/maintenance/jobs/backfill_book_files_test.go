@@ -28,6 +28,7 @@ func TestBackfillBookFilesReportsDryRunCandidatesForDirectoryAndFile(t *testing.
 	ctx := captureBookFilesResult(t, &summary)
 	store := &database.MockStore{
 		GetAllBooksCoreFunc:      func(int, int) ([]database.BookCore, error) { return books, nil },
+		GetBookByIDFunc:          func(id string) (*database.Book, error) { return bookCoreByID(books, id), nil },
 		CreateBookFileFunc:       func(*database.BookFile) error { t.Fatal("dry run must not write"); return nil },
 		BatchCreateBookFilesFunc: func([]*database.BookFile) error { t.Fatal("dry run must not write"); return nil },
 	}
@@ -63,6 +64,7 @@ func TestBackfillBookFilesBatchesEveryMissingRowForAnEligibleBook(t *testing.T) 
 	ctx := captureBookFilesResult(t, &summary)
 	store := &database.MockStore{
 		GetAllBooksCoreFunc: func(int, int) ([]database.BookCore, error) { return books, nil },
+		GetBookByIDFunc:     func(id string) (*database.Book, error) { return bookCoreByID(books, id), nil },
 		CreateBookFileFunc: func(*database.BookFile) error {
 			t.Fatal("eligible books must use BatchCreateBookFiles")
 			return nil
@@ -97,6 +99,7 @@ func TestBackfillBookFilesSkipsBooksWithExistingRows(t *testing.T) {
 	ctx := captureBookFilesResult(t, &summary)
 	store := &database.MockStore{
 		GetAllBooksCoreFunc: func(int, int) ([]database.BookCore, error) { return books, nil },
+		GetBookByIDFunc:     func(id string) (*database.Book, error) { return bookCoreByID(books, id), nil },
 		GetBookFilesFunc:    func(string) ([]database.BookFile, error) { return []database.BookFile{{ID: "already-there"}}, nil },
 		BatchCreateBookFilesFunc: func([]*database.BookFile) error {
 			t.Fatal("books with any existing rows must be skipped")
@@ -126,6 +129,7 @@ func TestBackfillBookFilesCountsEveryRowInAFailedBatch(t *testing.T) {
 	ctx := captureBookFilesResult(t, &summary)
 	store := &database.MockStore{
 		GetAllBooksCoreFunc:      func(int, int) ([]database.BookCore, error) { return books, nil },
+		GetBookByIDFunc:          func(id string) (*database.Book, error) { return bookCoreByID(books, id), nil },
 		BatchCreateBookFilesFunc: func([]*database.BookFile) error { return errors.New("write failed") },
 	}
 	job, _ := maintenance.Get("backfill-book-files")
@@ -148,4 +152,14 @@ func captureBookFilesResult(t *testing.T, dst *json.RawMessage) context.Context 
 		*dst = data
 		return err
 	})
+}
+
+// bookCoreByID serves the job's re-read under the book lock from the test's book list.
+func bookCoreByID(books []database.BookCore, id string) *database.Book {
+	for _, b := range books {
+		if b.ID == id {
+			return &database.Book{ID: b.ID, FilePath: b.FilePath, Duration: b.Duration}
+		}
+	}
+	return nil
 }

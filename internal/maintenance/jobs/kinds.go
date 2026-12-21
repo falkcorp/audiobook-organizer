@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
@@ -383,7 +385,30 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 	for i, w := range ws {
 		refs[i] = tasks.Res("books", string(w))
 	}
-	return tasks.Writes(refs...), nil
+	fx := tasks.Writes(refs...)
+	switch jobID {
+	case "backfill-book-files",
+		"backfill-file-hashes",
+		"backfill-metadata-source-hash",
+		"bulk-deluge-import",
+		"cleanup-series",
+		"dedup-books",
+		"enrich-book-files",
+		"fix-author-narrator-swap",
+		"fix-read-by-narrator",
+		"fix-version-groups",
+		"merge-chapter-groups",
+		"normalize-primary-flags",
+		"prune-book-snapshots",
+		"purge-unknown-author-duplicates",
+		"recompute-book-aggregates",
+		"refetch-missing-authors",
+		"relink-missing-to-itunes",
+		"repoint-version-primary",
+		"revert-metadata-fetch":
+		fx = fx.PerItem(tasks.Res("books", string(ops.ResBooks)))
+	}
+	return fx, nil
 }
 
 // kindShell is the native shell around one job's Run.

@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -161,7 +164,7 @@ func retitleBook(store bookModifier, id, oldTitle, newTitle string) error {
 		return fmt.Errorf("ModifyBook: %w", err)
 	}
 	if written == nil {
-		return errors.New("book not found")
+		return errRetitleChangedUnderneath
 	}
 	if !changed {
 		return errRetitleChangedUnderneath
@@ -215,7 +218,7 @@ func (p *Plugin) titleRepairNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	c.Help = titleRepairHelp
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...)
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: titles are derived from file tags and written by
 	// compare-and-write, so a re-run rewrites nothing already fixed.
 	c.Resume = tasks.ResumeFromZero
@@ -294,6 +297,11 @@ func titleRepairCore(ctx context.Context, apply bool, env titleRepairEnv) error 
 			return fmt.Sprintf("Books %d/%d (%s=%d err=%d)", i+1, t, verb, retitled.Load(), errs.Load())
 		},
 	}, func(ctx context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, books[i].ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		b := books[i]
 		n := examined.Add(1)
 		if n%500 == 0 {

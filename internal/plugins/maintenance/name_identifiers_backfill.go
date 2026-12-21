@@ -16,6 +16,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/nameident"
@@ -352,7 +355,12 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			tally.record(nameIdentOne(env, &chunk[i], live, tally))
+			if err := booklock.Do(ctx, []string{chunk[i].ID}, func() error {
+				tally.record(nameIdentOne(env, &chunk[i], live, tally))
+				return nil
+			}); err != nil {
+				return err
+			}
 			tally.processed.Add(1)
 		}
 		return nil
@@ -655,7 +663,7 @@ func (p *Plugin) nameIdentifiersBackfillNative(deps t6g7Deps, sched func(tasks.K
 	c := t6g7Common(nameIdentifiersBackfillKind, sched)
 	c.Title = "Backfill identifiers read from file and folder names"
 	c.Help = nameIdentifiersBackfillNativeHelp
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...)
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// From zero (HEAD dropped it): the live path takes explicit ids and fills
 	// only empty fields, so a restart re-runs the same ids and changes nothing
 	// already written; a preview writes nothing.

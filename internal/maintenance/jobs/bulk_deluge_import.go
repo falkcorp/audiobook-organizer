@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"log/slog"
 	"path/filepath"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -153,8 +155,14 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 			// bdi_importToLibrary would silently wipe the
 			// fingerprint-diagnostic fields on its UpdateBookFile call
 			// (STOREFID PR-D).
+			release, lockErr := booklock.Hold(ctx, f.BookID)
+			if lockErr != nil {
+				return lockErr
+			}
+
 			full, hydrateErr := store.GetBookFileByID(f.BookID, f.ID)
 			if hydrateErr != nil || full == nil {
+				release()
 				errMsg := "book file not found"
 				if hydrateErr != nil {
 					errMsg = hydrateErr.Error()
@@ -165,6 +173,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 				continue
 			}
 			newPath, outcome, importErr := bdi_importToLibrary(&config.AppConfig, client, protected, listLoaded, store, full)
+			release()
 			switch outcome {
 			case bdiProtected:
 				// Protected (its own library destination under a protected

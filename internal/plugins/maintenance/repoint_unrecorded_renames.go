@@ -38,6 +38,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
@@ -128,7 +131,7 @@ func (p *Plugin) repointUnrecordedRenamesNative(deps t6g7Deps, sched func(tasks.
 	c.Title = "Repoint unrecorded renames"
 	c.Help = repointUnrecordedRenamesHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBookFile"],
-		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...)
+		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: the write is a compare-and-write, and a record whose row
 	// already holds new_path is only blanked, so a re-run writes nothing twice.
 	c.Resume = tasks.ResumeFromZero
@@ -212,6 +215,15 @@ func repointUnrecordedRenamesCore(ctx context.Context, apply bool, env repointUn
 
 	units := groupRepointRecords(records)
 	runErr := env.Items(ctx, repointUnrecordedRenamesParallelism(), len(units), t6g7ItemsOptions{Collect: true}, func(ctx context.Context, i int) error {
+		ids := make([]string, 0, len(units[i]))
+		for _, record := range units[i] {
+			ids = append(ids, record.rec.BookID)
+		}
+		release, lockErr := booklock.Hold(ctx, ids...)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		claimedBy := ""
 		for _, r := range units[i] {
 			row := repointOne(ctx, store, env.Writer, roots, r, apply, claims, claimedBy)

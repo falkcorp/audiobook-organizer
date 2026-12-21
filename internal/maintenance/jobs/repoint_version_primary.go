@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -384,7 +386,12 @@ func (j *repointVersionPrimaryJob) Run(ctx context.Context, store maintenance.Jo
 		for _, id := range g.BookIDs {
 			d := j.classify(store, idx, protect, id, selected, len(p.GroupIDs) > 0)
 			if d.Bucket == bucketWouldRepoint && write {
-				j.applyPair(store, &d)
+				if err := booklock.Do(ctx, []string{d.PromoteBookID, d.DemoteBookID}, func() error {
+					j.applyPair(store, &d)
+					return nil
+				}); err != nil {
+					return err
+				}
 			}
 			res.count(d.Bucket)
 			out.Pairs = append(out.Pairs, d)

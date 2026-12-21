@@ -49,6 +49,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -244,7 +246,7 @@ func (p *Plugin) markMissingFilesKind(deps t6g5Deps, sched func(tasks.Kind) *tas
 	// metadata_cache, indexes).
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)),
 		tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(markMissingFilesKind, tasks.TaskSpec[json.RawMessage, markMissingPlan]{
 		Common: t6g5Common(p.markMissingFilesDef(), markMissingFilesKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (markMissingPlan, error) {
@@ -529,6 +531,11 @@ func planMarkMissingFilesVia(ctx context.Context, store markMissingReader, write
 				rowsDone.Load(), totalFlips, books, updateErrs.Load())
 		},
 	}, func(itemCtx context.Context, i int) error {
+		release, lockErr := booklock.Hold(itemCtx, groups[i].BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		g := groups[i]
 		// RunItems reports progress in BOOKS (the item). The in-book progress
 		// line below must use the same units or the bar alternates between two

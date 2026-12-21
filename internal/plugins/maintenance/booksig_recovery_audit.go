@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -137,6 +140,7 @@ func runBookSigRecoveryAuditCore(ctx context.Context, dryRun bool, env t6g2Env) 
 	)
 
 	var (
+		gone     int
 		scanned  int
 		errCount int
 
@@ -195,6 +199,11 @@ func runBookSigRecoveryAuditCore(ctx context.Context, dryRun bool, env t6g2Env) 
 		scanned++
 
 		book, gerr := store.GetBookByID(id)
+		if gerr == nil && book == nil {
+			gone++
+			heartbeat(false)
+			continue
+		}
 		if gerr != nil || book == nil {
 			if gerr != nil {
 				env.Log(slog.LevelWarn, fmt.Sprintf("book %s: GetBookByID failed: %v", id, gerr))
@@ -265,7 +274,13 @@ func runBookSigRecoveryAuditCore(ctx context.Context, dryRun bool, env t6g2Env) 
 		// Book from scratch or from a memdb projection, only mutate a row we
 		// just read Pebble-direct.
 		if !dryRun && (descSnapBook != nil || sigSnapBook != nil) {
+			release, lockErr := booklock.Hold(ctx, id)
+			if lockErr != nil {
+				return t6g2NoResult{}, lockErr
+			}
+
 			restored, skipped, lockHeld, rerr := restoreRecoverableFields(env.Writer, env.Store, id, descSnapBook, sigSnapBook, env.Log)
+			release()
 			restoredCount += restored
 			skippedNonEmpty += skipped
 			descLockHeld += lockHeld
@@ -279,6 +294,9 @@ func runBookSigRecoveryAuditCore(ctx context.Context, dryRun bool, env t6g2Env) 
 	}
 
 	heartbeat(true)
+	if gone > 0 {
+		env.Log(slog.LevelInfo, fmt.Sprintf("Skipped %d vanished books", gone))
+	}
 
 	mode := "DRY RUN"
 	if !dryRun {
@@ -383,7 +401,7 @@ func restoreRecoverableFields(
 	}
 	if written == nil {
 		log(slog.LevelWarn, fmt.Sprintf("book %s: restore re-read found no row, skipping", id))
-		return 0, 0, 0, fmt.Errorf("book %s: not found on restore re-read", id)
+		return 0, 1, 0, nil
 	}
 	if !changed {
 		return 0, skippedNonEmpty, lockHeld, nil
@@ -402,7 +420,7 @@ func t6g2BookSigRecoveryAuditMeta() t6g2Meta {
 		// effects say what the apply does (R7: preview is supported). The write is
 		// ModifyBook, whose shared row (kinds_resources.go) also stamps the metadata
 		// cache stale on an identity change and stages the ident: rows.
-		Effects: tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...),
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks)),
 		// FromZero after a restart: apply restores only fields still empty at write
 		// time, so books restored before the restart drop out of a re-run.
 		Resume:   tasks.ResumeFromZero,

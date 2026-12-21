@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -93,116 +95,125 @@ func (j *refetchMissingAuthorsJob) Run(ctx context.Context, store maintenance.Jo
 			slog.Info("refetch-missing-authors progress / (filled, skipped, errors)", "opID", opID, "i", i, "books_count", len(books), "filled", filled, "skipped", skipped, "errors", errors)
 		}
 
-		// Pick the first audio file for this book.
-		var audioPath string
-		for _, f := range filesByBook[b.ID] {
-			if f.FilePath == "" || f.Missing {
-				continue
+		if lockErr := booklock.Do(ctx, []string{b.ID}, func() error {
+			// Pick the first audio file for this book.
+			var audioPath string
+			for _, f := range filesByBook[b.ID] {
+				if f.FilePath == "" || f.Missing {
+					continue
+				}
+				if audioExts[strings.ToLower(fileExt(f.FilePath))] {
+					audioPath = f.FilePath
+					break
+				}
 			}
-			if audioExts[strings.ToLower(fileExt(f.FilePath))] {
-				audioPath = f.FilePath
-				break
+
+			// Fall back to the book's own FilePath if no book_files row was found.
+			if audioPath == "" && b.FilePath != "" && audioExts[strings.ToLower(fileExt(b.FilePath))] {
+				audioPath = b.FilePath
 			}
-		}
 
-		// Fall back to the book's own FilePath if no book_files row was found.
-		if audioPath == "" && b.FilePath != "" && audioExts[strings.ToLower(fileExt(b.FilePath))] {
-			audioPath = b.FilePath
-		}
+			if audioPath == "" {
+				slog.Warn("no audio file for book (), skipping", "bookID", b.ID, "bookTitle", b.Title)
+				skipped++
+				return nil
+			}
 
-		if audioPath == "" {
-			slog.Warn("no audio file for book (), skipping", "bookID", b.ID, "bookTitle", b.Title)
-			skipped++
-			continue
-		}
+			// Read tags from disk using taglib.
+			// Tag priority: ALBUMARTIST > ARTIST > COMPOSER (composer = narrator in audiobooks).
+			tags, readErr := metadata.ReadRawTags(audioPath)
+			if readErr != nil {
+				slog.Error("failed to read tags for", "audioPath", audioPath, "readErr", readErr)
+				errors++
+				return nil
+			}
 
-		// Read tags from disk using taglib.
-		// Tag priority: ALBUMARTIST > ARTIST > COMPOSER (composer = narrator in audiobooks).
-		tags, readErr := metadata.ReadRawTags(audioPath)
-		if readErr != nil {
-			slog.Error("failed to read tags for", "audioPath", audioPath, "readErr", readErr)
-			errors++
-			continue
-		}
-
-		getRaw := func(keys ...string) string {
-			for _, k := range keys {
-				if vs, ok := tags[strings.ToUpper(k)]; ok {
-					for _, v := range vs {
-						v = strings.TrimSpace(v)
-						if v != "" {
-							return v
+			getRaw := func(keys ...string) string {
+				for _, k := range keys {
+					if vs, ok := tags[strings.ToUpper(k)]; ok {
+						for _, v := range vs {
+							v = strings.TrimSpace(v)
+							if v != "" {
+								return v
+							}
 						}
 					}
 				}
+				return ""
 			}
-			return ""
-		}
 
-		// ALBUMARTIST is the author (owner decision 2026-09-14). There is no
-		// guard for an ALBUMARTIST that holds the narrator: only da064ef4c
-		// wrote that, and its fix c81b39801 shipped in the same push, while a
-		// guard drops the real author of a book its author narrates.
-		authorName := getRaw("ALBUMARTIST", "ALBUM_ARTIST", "ALBUM ARTIST")
-		if authorName == "" {
-			authorName = getRaw("ARTIST")
-		}
-		if authorName == "" {
-			authorName = getRaw("COMPOSER")
-		}
+			// ALBUMARTIST is the author (owner decision 2026-09-14). There is no
+			// guard for an ALBUMARTIST that holds the narrator: only da064ef4c
+			// wrote that, and its fix c81b39801 shipped in the same push, while a
+			// guard drops the real author of a book its author narrates.
+			authorName := getRaw("ALBUMARTIST", "ALBUM_ARTIST", "ALBUM ARTIST")
+			if authorName == "" {
+				authorName = getRaw("ARTIST")
+			}
+			if authorName == "" {
+				authorName = getRaw("COMPOSER")
+			}
 
-		if authorName == "" {
-			slog.Warn("no author found in tags for book ()", "bookID", b.ID, "bookTitle", b.Title)
-			skipped++
-			continue
-		}
-		// A junk tag ("read by narrator", "Track01", "14 BBY") is no author,
-		// the same as an empty one. Gated before the lookup so an existing
-		// junk row is not linked either.
-		cleaned, why := personname.PrepareAuthorNameForCreation(authorName)
-		if why != "" {
-			logger.New("refetch-missing-authors").Warn("book %s: tag author %q is not a plausible name (%s); leaving it authorless",
-				b.ID, logger.SanitizeLogValue(authorName), why)
-			skipped++
-			continue
-		}
-		authorName = cleaned
+			if authorName == "" {
+				slog.Warn("no author found in tags for book ()", "bookID", b.ID, "bookTitle", b.Title)
+				skipped++
+				return nil
+			}
+			// A junk tag ("read by narrator", "Track01", "14 BBY") is no author,
+			// the same as an empty one. Gated before the lookup so an existing
+			// junk row is not linked either.
+			cleaned, why := personname.PrepareAuthorNameForCreation(authorName)
+			if why != "" {
+				logger.New("refetch-missing-authors").Warn("book %s: tag author %q is not a plausible name (%s); leaving it authorless",
+					b.ID, logger.SanitizeLogValue(authorName), why)
+				skipped++
+				return nil
+			}
+			authorName = cleaned
 
-		if dryRun {
-			slog.Info("[dry] would set author for book", "authorName", authorName, "bookID", b.ID, "bookTitle", b.Title)
+			if dryRun {
+				slog.Info("[dry] would set author for book", "authorName", authorName, "bookID", b.ID, "bookTitle", b.Title)
+				filled++
+				return nil
+			}
+
+			// The primary author and the co-author credits are written in ONE commit
+			// (linkTagAuthors), so a store that cannot make it is refused here, once,
+			// before the first resolve could create an author row for a book that
+			// then fails, and not after hours of per-book failures. A preview and a
+			// run with nothing to write never reach this and need no capability.
+			if linker == nil {
+				var cerr error
+				if linker, cerr = tagAuthorStoreFor(store); cerr != nil {
+					return cerr
+				}
+			}
+			switch outcome, lerr := linkTagAuthors(linker, b.ID, authorName); outcome {
+			case "gone":
+				skipped++
+				return nil
+			case tagAuthorsCombined:
+				logger.New("refetch-missing-authors").Warn("book %s: tag author %q joins existing authors the splitter will not split; leaving it authorless",
+					b.ID, logger.SanitizeLogValue(authorName))
+				skipped++
+				return nil
+			case tagAuthorsHeld:
+				logger.New("refetch-missing-authors").Warn("book %s: author is locked by the user; leaving it authorless", b.ID)
+				lockHeld++
+				return nil
+			case tagAuthorsFailed:
+				slog.Error("failed to set author for book", "authorName", authorName, "bookID", b.ID, "err", lerr)
+				errors++
+				return nil
+			}
+
+			slog.Info("refetch-missing-authors set author on book", "opID", opID, "authorName", authorName, "bookID", b.ID, "bookTitle", b.Title)
 			filled++
-			continue
+			return nil
+		}); lockErr != nil {
+			return lockErr
 		}
 
-		// The primary author and the co-author credits are written in ONE commit
-		// (linkTagAuthors), so a store that cannot make it is refused here, once,
-		// before the first resolve could create an author row for a book that
-		// then fails, and not after hours of per-book failures. A preview and a
-		// run with nothing to write never reach this and need no capability.
-		if linker == nil {
-			var cerr error
-			if linker, cerr = tagAuthorStoreFor(store); cerr != nil {
-				return cerr
-			}
-		}
-		switch outcome, lerr := linkTagAuthors(linker, b.ID, authorName); outcome {
-		case tagAuthorsCombined:
-			logger.New("refetch-missing-authors").Warn("book %s: tag author %q joins existing authors the splitter will not split; leaving it authorless",
-				b.ID, logger.SanitizeLogValue(authorName))
-			skipped++
-			continue
-		case tagAuthorsHeld:
-			logger.New("refetch-missing-authors").Warn("book %s: author is locked by the user; leaving it authorless", b.ID)
-			lockHeld++
-			continue
-		case tagAuthorsFailed:
-			slog.Error("failed to set author for book", "authorName", authorName, "bookID", b.ID, "err", lerr)
-			errors++
-			continue
-		}
-
-		slog.Info("refetch-missing-authors set author on book", "opID", opID, "authorName", authorName, "bookID", b.ID, "bookTitle", b.Title)
-		filled++
 	}
 
 	summary := fmt.Sprintf("refetch-missing-authors complete: total=%d filled=%d skipped=%d lockHeld=%d errors=%d dryRun=%v",
@@ -323,7 +334,7 @@ func linkTagAuthors(store tagAuthorStore, bookID, authorName string) (string, er
 		return tagAuthorsHeld, nil
 	}
 	if full == nil {
-		return tagAuthorsFailed, fmt.Errorf("book vanished before author update")
+		return "gone", nil
 	}
 	return tagAuthorsLinked, nil
 }

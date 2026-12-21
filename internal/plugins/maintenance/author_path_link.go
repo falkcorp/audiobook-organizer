@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
@@ -809,7 +811,7 @@ func (p *Plugin) authorPathLinkNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	// ModifyBook (directly or inside DeleteAuthor, MergeDeleteAuthor and MoveCredits),
 	// whose shared row (kinds_resources.go) also stamps the metadata cache stale on an
 	// identity change and stages the ident: rows (`indexes`).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-path-link")
@@ -981,6 +983,11 @@ func authorPathLinkCore(ctx context.Context, params authorPathLinkParams, env au
 			return fmt.Sprintf("Linking path-derived authors %d/%d (classified %d)", i+1, total, d)
 		},
 	}, func(ctx context.Context, i int) error {
+		release, lockErr := booklock.Hold(ctx, actionable[i].BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		out := authorPathLinkApplyOne(actionable[i], store, env.Writer, mo, creator, dryRun, opID, lost, res, &mu)
 		record(out)
 		return nil

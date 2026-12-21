@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"fmt"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -59,27 +61,34 @@ func (j *backfillMetadataSourceHashJob) Run(ctx context.Context, store maintenan
 			// MetadataSourceHash, so a column another writer commits
 			// meanwhile is not reverted (audit A1#15). The "still empty"
 			// decision is re-made on the fresh row.
+			release, lockErr := booklock.Hold(ctx, book.ID)
+			if lockErr != nil {
+				return lockErr
+			}
+
 			full, uerr := store.ModifyBook(book.ID, func(cur *database.Book) error {
-				if cur.MetadataSourceHash != nil && *cur.MetadataSourceHash != "" {
+				fresh := cur.Core()
+				source, key := bookMetadataSourceAndID(&fresh)
+				if source != src || key != id || cur.MetadataSourceHash != nil && *cur.MetadataSourceHash != "" {
 					return database.ErrSkipBookWrite
 				}
 				cur.MetadataSourceHash = &hash
 				return nil
 			})
+			release()
 			if uerr != nil {
 				msg := uerr.Error()
 				slog.Error("backfill-metadata-source-hash ModifyBook failed", "details", msg)
 				continue
 			}
 			if full == nil {
-				slog.Error("backfill-metadata-source-hash book vanished before write", "id", book.ID)
+				slog.Info("backfill-metadata-source-hash book vanished before write", "id", book.ID)
 				continue
 			}
 		}
 		updated++
 	}
-	_ = updated
-	slog.Info("backfill-metadata-source-hash complete")
+	slog.Info("backfill-metadata-source-hash complete", "updated", updated, "skipped", len(books)-updated)
 	return nil
 }
 

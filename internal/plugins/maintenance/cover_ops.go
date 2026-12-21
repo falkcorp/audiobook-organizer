@@ -31,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	coreai "github.com/falkcorp/mediacore/integrations/ai"
@@ -296,7 +298,7 @@ const folderCoverBackfillOpID = "maintenance.folder-cover-backfill"
 // (the param, else twice the cores) and the shell hands that size to
 // tasks.RunItems as tasks.Fixed.
 func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles))...)
+	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles))...).PerItem(t6g3Res(ops.ResBooks))
 	c := t6g3Common(p.folderCoverBackfillDef(), t6g3FolderCoverBackfillKind, eff, sched)
 	// HEAD refuses an apply while a library scan runs ("refused while a library
 	// scan runs" in the def's description; t6g3RefuseWhileScan). Natively that is a
@@ -365,11 +367,31 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 	// each worker writes only that book's row (ModifyBook), so no two workers
 	// touch the same row. Two books sharing one image store the same
 	// content-addressed file, which StoreCoverImage makes safe.
+	gone := 0
 	runErr := env.ItemsFor(t6g3CoverOpDefaultWorkers(params.Workers))(len(books), t6g3ItemsOpts{Collect: true}, func(ctx context.Context, i int) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		b := books[i]
+		if !dryRun {
+			release, lockErr := booklock.Hold(ctx, b.ID)
+			if lockErr != nil {
+				return lockErr
+			}
+			defer release()
+
+			fresh, err := env.Store.GetBookByID(b.ID)
+			if err != nil {
+				return err
+			}
+			if fresh == nil {
+				mu.Lock()
+				gone++
+				mu.Unlock()
+				return nil
+			}
+			b = *fresh
+		}
 		var plan foldercover.Plan
 		if dryRun {
 			plan = foldercover.Evaluate(fcStore, &b, rootDir)
@@ -393,6 +415,9 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 	parts := make([]string, 0, len(folderCoverOutcomeOrder))
 	for _, o := range folderCoverOutcomeOrder {
 		parts = append(parts, fmt.Sprintf("%s=%d", o, counts[o]))
+	}
+	if gone > 0 {
+		parts = append(parts, fmt.Sprintf("gone=%d", gone))
 	}
 	mode := "APPLIED"
 	if dryRun {

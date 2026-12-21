@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -34,7 +36,7 @@ func (j *fixAuthorNarratorSwapJob) CanResume() bool { return false }
 func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.JobStore, reporter maintenance.ProgressReporter, dryRun bool) error {
 	const batchSize = 500
 	offset := 0
-	var found, applied, lockHeld int
+	var found, applied, lockHeld, gone int
 
 	for {
 		batch, err := store.GetAllBooksCore(batchSize, offset)
@@ -83,13 +85,19 @@ func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.Jo
 				// left alone. A book whose user locked the author is left
 				// alone too: the lock is read under the same hold, and an
 				// unreadable lock writes nothing (the error is logged below).
+				release, lockErr := booklock.Hold(ctx, book.ID)
+				if lockErr != nil {
+					return lockErr
+				}
+
 				written, held, updateErr := database.ModifyBookRespectingLocks(store, store, book.ID, func(current *database.Book) error {
-					if current.AuthorID == nil || *current.AuthorID != *book.AuthorID {
+					if current.Narrator == nil || !strings.EqualFold(author.Name, *current.Narrator) || current.AuthorID == nil || *current.AuthorID != *book.AuthorID {
 						return database.ErrSkipBookWrite
 					}
 					current.AuthorID = nil
 					return nil
 				})
+				release()
 				switch {
 				case len(held) > 0:
 					lockHeld++
@@ -99,9 +107,7 @@ func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.Jo
 					slog.Error("Failed to update book", "book", book.ID, "updateErr", updateErr)
 					reporter.Log("error", "Failed to update book after swap fix: "+book.ID, &errMsg)
 				case written == nil:
-					errMsg := "book not found"
-					slog.Error("Failed to fetch book", "book", book.ID)
-					reporter.Log("error", "Failed to fetch book for swap fix: "+book.ID, &errMsg)
+					gone++
 				default:
 					applied++
 				}
@@ -115,7 +121,7 @@ func (j *fixAuthorNarratorSwapJob) Run(ctx context.Context, store maintenance.Jo
 		offset += batchSize
 	}
 
-	slog.Info("Done found applied lockHeld dryRun", "found", found, "applied", applied, "lockHeld", lockHeld, "dryRun", dryRun)
+	slog.Info("Done found applied lockHeld dryRun", "found", found, "gone", gone, "applied", applied, "lockHeld", lockHeld, "dryRun", dryRun)
 	return nil
 }
 

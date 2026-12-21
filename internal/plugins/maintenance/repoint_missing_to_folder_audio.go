@@ -99,6 +99,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
@@ -433,7 +435,7 @@ func (p *Plugin) repointMissingToFolderAudioNative(deps t6g7Deps, sched func(tas
 	// The one write is a book's rows in a single UpdateBookFiles call; the per-row
 	// report is a file written in Preview too.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["UpdateBookFiles"],
-		[]ops.Resource{ops.ResFiles})...)...)
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart (HEAD was Drop): a book is written in one
 	// UpdateBookFiles call and a repointed row is no longer missing, so a re-run
 	// skips it; the per-op report file is simply overwritten.
@@ -764,6 +766,11 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 			return nil
 		}
 		r := results[i]
+		release, lockErr := booklock.Hold(itemCtx, r.BookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		outcome, errText := applyRFBook(itemCtx, env, liveBooks, r, func() bool {
 			if lost.Load() {
 				return true

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/oklog/ulid/v2"
 	"golang.org/x/sync/errgroup"
 
@@ -274,7 +276,7 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	// outcome reports (files, in Preview too).
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...)
+		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// HEAD: ResumeRestart. Continue: the body restores the plans an interrupted
 	// attempt spent against limit and appends to its reports (run_cap.go).
 	c.Resume = tasks.ResumeContinue
@@ -1493,137 +1495,147 @@ func applySeriesDenumber(ctx context.Context, env seriesDenumberEnv,
 		}
 
 		for _, versions := range moveGroups(keep) {
-			if hold.Lost() {
-				return fmt.Errorf("series-denumber: scan stand-down lease lapsed at book %s; stopped with %d books moved", versions[0].BookID, movedBooks)
-			}
-			rowFor := func(mv sdn.Move, status string) sdn.ReportRow {
-				return sdn.ReportRow{
-					Kind: sdn.KindBook, FromSeriesID: pl.FromID, FromName: pl.FromName, IntoName: pl.IntoName,
-					Position: pl.Position, BookID: mv.BookID, OldSeq: sdn.SeqString(mv.OldSeq),
-					NewSeriesID: strconv.Itoa(targetID), NewSeq: strconv.Itoa(mv.NewSeq), Status: status,
-				}
-			}
-			// leave records every version of the book as not moved.
-			leave := func(why string) {
-				for _, mv := range versions {
-					stayed++
-					stay++
-					outcomes = append(outcomes, rowFor(mv, "skipped: "+why))
-				}
-			}
-
-			// Preflight: with more than one version, every one is checked on its
-			// fresh row before the first is written, so a lock or a changed position
-			// found late does not split the book across two series.
-			if len(versions) > 1 {
-				blocked := ""
-				for _, mv := range versions {
-					r := moveVersion(store, w, record, mv, pl.FromID, targetID, true)
-					if r.err != nil {
-						blocked = "its version " + mv.BookID + " could not be checked: " + r.err.Error()
-						break
-					}
-					if r.skip != "" {
-						blocked = "its version " + mv.BookID + " " + r.skip
-						break
-					}
-				}
-				if blocked != "" {
-					log.Info("series-denumber: book not moved", "book", versions[0].BookID, "why", blocked)
-					leave("none of its versions moved, because " + blocked)
-					continue
-				}
-			}
-
-			type landed struct {
-				mv sdn.Move
-				r  versionResult
-			}
-			var done []landed
+			ids := make([]string, 0, len(versions))
 			for _, mv := range versions {
-				r := moveVersion(store, w, record, mv, pl.FromID, targetID, false)
-				wrote := r.err == nil && r.written != nil && r.did
-				if len(r.journaled) > 0 && !wrote {
-					// The rows describe a write that did not happen (a later row failed,
-					// or the book write itself did). Voided, a revert would otherwise
-					// replay the old value over whatever a later writer committed.
-					if verr := void(r.journaled); verr != nil {
-						failed++
-						log.Warn("series-denumber: could not void the journal rows of a failed write", "book", mv.BookID, "err", verr)
+				ids = append(ids, mv.BookID)
+			}
+			if lockErr := booklock.Do(ctx, ids, func() error {
+				if hold.Lost() {
+					return fmt.Errorf("series-denumber: scan stand-down lease lapsed at book %s; stopped with %d books moved", versions[0].BookID, movedBooks)
+				}
+				rowFor := func(mv sdn.Move, status string) sdn.ReportRow {
+					return sdn.ReportRow{
+						Kind: sdn.KindBook, FromSeriesID: pl.FromID, FromName: pl.FromName, IntoName: pl.IntoName,
+						Position: pl.Position, BookID: mv.BookID, OldSeq: sdn.SeqString(mv.OldSeq),
+						NewSeriesID: strconv.Itoa(targetID), NewSeq: strconv.Itoa(mv.NewSeq), Status: status,
 					}
 				}
-				if wrote {
-					done = append(done, landed{mv, r})
-					continue
-				}
-
-				// This version did not move. The earlier ones of the same book did:
-				// take them back, so the book is not split across two series.
-				for di, d := range slices.Backward(done) {
-
-					if rerr := restoreVersion(w, d.mv, pl.FromID, targetID); rerr != nil {
-						// It stays in the base. It is journaled, so a revert still puts it
-						// back; the run reports the split loudly and does not delete.
-						failed++
-						movedAll = false
-						log.Error("series-denumber: a book's versions are SPLIT across two series: a later version did not move and this one could not be taken back",
-							"book", d.mv.BookID, "from_series", pl.FromID, "to_series", targetID, "err", rerr)
-						continue
-					}
-					if verr := void(d.r.journaled); verr != nil {
-						failed++
-						log.Warn("series-denumber: could not void the journal rows of a move that was taken back", "book", d.mv.BookID, "err", verr)
-					}
-					done = append(done[:di], done[di+1:]...)
-				}
-				switch {
-				case r.err != nil:
-					failed++
-					movedAll = false
-					log.Warn("series-denumber: ModifyBook failed", "book", mv.BookID, "err", r.err)
-					outcomes = append(outcomes, rowFor(mv, "failed: "+r.err.Error()))
-				case r.written == nil:
-					failed++
-					movedAll = false
-					outcomes = append(outcomes, rowFor(mv, "failed: book not written"))
-				default:
-					// Nothing was written and nothing journaled; the book keeps the
-					// source series referenced, so the source is not deleted.
-					stayed++
-					stay++
-					log.Info("series-denumber: book not moved", "book", mv.BookID, "why", r.skip)
-					outcomes = append(outcomes, rowFor(mv, "skipped: "+r.skip))
-				}
-				for _, other := range versions {
-					if other.BookID == mv.BookID {
-						continue
-					}
-					kept := false
-					for _, d := range done {
-						if d.mv.BookID == other.BookID {
-							kept = true // could not be taken back; reported as moved below
-						}
-					}
-					if !kept {
+				// leave records every version of the book as not moved.
+				leave := func(why string) {
+					for _, mv := range versions {
 						stayed++
 						stay++
-						outcomes = append(outcomes, rowFor(other, "skipped: another version of this book did not move"))
+						outcomes = append(outcomes, rowFor(mv, "skipped: "+why))
 					}
 				}
-				break
-			}
-			for _, d := range done {
-				// 🔑 LOAD-BEARING: the emptiness check below reads this map. Without
-				// the Move it still lists every book this plan just moved, and the
-				// emptied source is never deleted.
-				sid := targetID
-				run.members.Move(d.mv.BookID, pl.FromID, &sid)
-				st.existing = append(st.existing, bookOfMove(d.mv))
-				st.tracked++
-				movedBooks++
-				movedHere++
-				receivedBase[targetID] = true
-				outcomes = append(outcomes, rowFor(d.mv, "moved"))
+
+				// Preflight: with more than one version, every one is checked on its
+				// fresh row before the first is written, so a lock or a changed position
+				// found late does not split the book across two series.
+				if len(versions) > 1 {
+					blocked := ""
+					for _, mv := range versions {
+						r := moveVersion(store, w, record, mv, pl.FromID, targetID, true)
+						if r.err != nil {
+							blocked = "its version " + mv.BookID + " could not be checked: " + r.err.Error()
+							break
+						}
+						if r.skip != "" {
+							blocked = "its version " + mv.BookID + " " + r.skip
+							break
+						}
+					}
+					if blocked != "" {
+						log.Info("series-denumber: book not moved", "book", versions[0].BookID, "why", blocked)
+						leave("none of its versions moved, because " + blocked)
+						return nil
+					}
+				}
+
+				type landed struct {
+					mv sdn.Move
+					r  versionResult
+				}
+				var done []landed
+				for _, mv := range versions {
+					r := moveVersion(store, w, record, mv, pl.FromID, targetID, false)
+					wrote := r.err == nil && r.written != nil && r.did
+					if len(r.journaled) > 0 && !wrote {
+						// The rows describe a write that did not happen (a later row failed,
+						// or the book write itself did). Voided, a revert would otherwise
+						// replay the old value over whatever a later writer committed.
+						if verr := void(r.journaled); verr != nil {
+							failed++
+							log.Warn("series-denumber: could not void the journal rows of a failed write", "book", mv.BookID, "err", verr)
+						}
+					}
+					if wrote {
+						done = append(done, landed{mv, r})
+						continue
+					}
+
+					// This version did not move. The earlier ones of the same book did:
+					// take them back, so the book is not split across two series.
+					for di, d := range slices.Backward(done) {
+
+						if rerr := restoreVersion(w, d.mv, pl.FromID, targetID); rerr != nil {
+							// It stays in the base. It is journaled, so a revert still puts it
+							// back; the run reports the split loudly and does not delete.
+							failed++
+							movedAll = false
+							log.Error("series-denumber: a book's versions are SPLIT across two series: a later version did not move and this one could not be taken back",
+								"book", d.mv.BookID, "from_series", pl.FromID, "to_series", targetID, "err", rerr)
+							continue
+						}
+						if verr := void(d.r.journaled); verr != nil {
+							failed++
+							log.Warn("series-denumber: could not void the journal rows of a move that was taken back", "book", d.mv.BookID, "err", verr)
+						}
+						done = append(done[:di], done[di+1:]...)
+					}
+					switch {
+					case r.err != nil:
+						failed++
+						movedAll = false
+						log.Warn("series-denumber: ModifyBook failed", "book", mv.BookID, "err", r.err)
+						outcomes = append(outcomes, rowFor(mv, "failed: "+r.err.Error()))
+					case r.written == nil:
+						stayed++
+						stay++
+						movedAll = false
+						outcomes = append(outcomes, rowFor(mv, "skipped: book disappeared"))
+					default:
+						// Nothing was written and nothing journaled; the book keeps the
+						// source series referenced, so the source is not deleted.
+						stayed++
+						stay++
+						log.Info("series-denumber: book not moved", "book", mv.BookID, "why", r.skip)
+						outcomes = append(outcomes, rowFor(mv, "skipped: "+r.skip))
+					}
+					for _, other := range versions {
+						if other.BookID == mv.BookID {
+							continue
+						}
+						kept := false
+						for _, d := range done {
+							if d.mv.BookID == other.BookID {
+								kept = true // could not be taken back; reported as moved below
+							}
+						}
+						if !kept {
+							stayed++
+							stay++
+							outcomes = append(outcomes, rowFor(other, "skipped: another version of this book did not move"))
+						}
+					}
+					break
+				}
+				for _, d := range done {
+					// 🔑 LOAD-BEARING: the emptiness check below reads this map. Without
+					// the Move it still lists every book this plan just moved, and the
+					// emptied source is never deleted.
+					sid := targetID
+					run.members.Move(d.mv.BookID, pl.FromID, &sid)
+					st.existing = append(st.existing, bookOfMove(d.mv))
+					st.tracked++
+					movedBooks++
+					movedHere++
+					receivedBase[targetID] = true
+					outcomes = append(outcomes, rowFor(d.mv, "moved"))
+				}
+				return nil
+			}); lockErr != nil {
+				return lockErr
 			}
 		}
 		if movedHere > 0 {

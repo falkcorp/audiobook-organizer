@@ -42,6 +42,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
@@ -120,7 +122,7 @@ func (p *Plugin) relinkUnlinkedBooksNative(deps t6g6Deps, sched func(tasks.Kind)
 	// create recomputes the owning book's aggregates, so both are declared.
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: relinkOne re-checks that the book owns no rows and
 	// writes a directory's rows in one batch, so books already relinked are skipped.
 	c.Resume = tasks.ResumeFromZero
@@ -255,7 +257,12 @@ func relinkUnlinkedBooksCore(ctx context.Context, params relinkParams, env relin
 			if f.Shape == linkintegrity.ShapeDirectory && !params.IncludeDirectories {
 				continue
 			}
+			release, lockErr := booklock.Hold(ctx, f.BookID)
+			if lockErr != nil {
+				return lockErr
+			}
 			n, err := relinkOne(relinkUnlinkedBooksLinker{store, env.Writer}, f)
+			release()
 			if err != nil {
 				env.Log(slog.LevelWarn,
 					fmt.Sprintf("relink %s (%s): %v", f.BookID, f.FilePath, err))
@@ -375,7 +382,7 @@ func relinkOne(store folderRelinker, f linkintegrity.Finding) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("refetch book: %w", err)
 	}
-	if b == nil {
+	if b == nil || b.FilePath != f.FilePath {
 		return 0, nil // vanished since detection — not an error
 	}
 	// Re-check under the write path: a concurrent import may have linked it

@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"golang.org/x/sync/errgroup"
@@ -89,7 +91,7 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 	}
 
 	reporter.SetTotal(len(toFix))
-	var written, errCount int64
+	var written, errCount, gone int64
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(max(runtime.NumCPU(), 1))
 	for i := range toFix {
@@ -105,6 +107,11 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 			// same pattern as reconcile's elect-missing-primaries). The
 			// classification is re-checked on the fresh row: a book that was
 			// grouped or flagged meanwhile is left for election.
+			release, lockErr := booklock.Hold(gctx, b.ID)
+			if lockErr != nil {
+				return lockErr
+			}
+			defer release()
 			t := true
 			full, uerr := store.ModifyBook(b.ID, func(cur *database.Book) error {
 				grouped := cur.VersionGroupID != nil && *cur.VersionGroupID != ""
@@ -121,7 +128,7 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 			}
 			if full == nil {
 				slog.Warn("normalize-primary-flags: book vanished before write", "book", b.ID)
-				atomic.AddInt64(&errCount, 1)
+				atomic.AddInt64(&gone, 1)
 				return nil
 			}
 			atomic.AddInt64(&written, 1)
@@ -134,7 +141,7 @@ func (j *normalizePrimaryFlagsJob) Run(ctx context.Context, store maintenance.Jo
 	}
 
 	slog.Info("normalize-primary-flags: complete",
-		"written", written, "errors", errCount,
+		"written", written, "gone", gone, "errors", errCount,
 		"nil_ungrouped", nilUngrouped, "false_ungrouped", falseUngrouped,
 		"nil_grouped_left_for_election", nilGrouped)
 	if errCount > 0 {

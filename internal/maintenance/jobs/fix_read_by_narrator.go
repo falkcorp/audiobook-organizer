@@ -5,9 +5,12 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"log/slog"
 
@@ -39,7 +42,7 @@ func (j *fixReadByNarratorJob) Run(ctx context.Context, store maintenance.JobSto
 	}
 	reporter.SetTotal(len(allBooks))
 
-	var applied, found, lockHeld int
+	var applied, found, lockHeld, gone int
 	for i := range allBooks {
 		select {
 		case <-ctx.Done():
@@ -77,8 +80,16 @@ func (j *fixReadByNarratorJob) Run(ctx context.Context, store maintenance.JobSto
 
 		found++
 		if !dryRun {
+			release, lockErr := booklock.Hold(ctx, book.ID)
+			if lockErr != nil {
+				return lockErr
+			}
+
 			held, applyErr := rbnrApplyFix(store, book, fix)
+			release()
 			switch {
+			case applyErr == errReadByGone:
+				gone++
 			case applyErr != nil:
 				slog.Error("Failed to fix book", "book", book.ID, "applyErr", applyErr)
 			case len(held) > 0:
@@ -91,7 +102,7 @@ func (j *fixReadByNarratorJob) Run(ctx context.Context, store maintenance.JobSto
 		reporter.Increment()
 	}
 
-	slog.Info("Done found applied lockHeld dryRun", "found", found, "applied", applied, "lockHeld", lockHeld, "dryRun", dryRun)
+	slog.Info("Done found applied lockHeld dryRun", "found", found, "gone", gone, "applied", applied, "lockHeld", lockHeld, "dryRun", dryRun)
 	return nil
 }
 
@@ -222,10 +233,12 @@ func rbnrApplyFix(store bookMutator, book *database.BookCore, fix *rbnrFixResult
 		return held, nil
 	}
 	if written == nil {
-		return nil, fmt.Errorf("book %s not found", book.ID)
+		return nil, errReadByGone
 	}
 	return nil, nil
 }
+
+var errReadByGone = errors.New("read-by book disappeared")
 
 func rbnrCaseInsensitiveIndex(s, substr string) int {
 	return strings.Index(strings.ToLower(s), strings.ToLower(substr))

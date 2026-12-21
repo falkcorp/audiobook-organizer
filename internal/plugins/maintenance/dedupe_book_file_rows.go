@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -292,7 +294,7 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 		// library root (files: bytes on disk, written outside the writer).
 		// The file-row methods it calls recompute the books aggregate, so the row also carries
 		// the rest of the ModifyBook row: metadata_cache, indexes (THE RULE, internal/maintenance/resources).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...).PerItem(t6g3Res(ops.ResBooks)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: a removed duplicate row no longer matches the selection), so the 05-tasks mapping is
@@ -603,6 +605,11 @@ func (p *Plugin) runDedupeBookFileRowsCore(ctx context.Context, params DedupeBoo
 		// GetBookFiles reads Pebble directly (raw prefix iteration), NOT memdb, so
 		// AcoustIDFingerprint is present and un-stripped here. That is exactly why
 		// the keeper decision happens in this pass and not the previous one.
+		release, lockErr := booklock.Hold(ctx, bookID)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
 		files, ferr := store.GetBookFiles(bookID)
 		if ferr != nil {
 			mu.Lock()

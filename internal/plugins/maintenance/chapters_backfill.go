@@ -73,6 +73,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
@@ -464,6 +466,19 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 	}, func(ctx context.Context, bi int) error {
 		id := ids[bi]
 		c.examined.Add(1)
+		release, lockErr := booklock.Hold(ctx, id)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer release()
+		book, readErr := store.GetBookByID(id)
+		if readErr != nil {
+			return readErr
+		}
+		if book == nil {
+			c.skipNoPath.Add(1)
+			return nil
+		}
 
 		// Already extracted — idempotent, the same rule the scanner applies.
 		// Checked BEFORE the file read so a re-run over a mostly-done library
@@ -645,7 +660,7 @@ func t6g2ChaptersBackfillMeta() t6g2Meta {
 		// Effects vocabulary (pkg/ops/effects.go) has no chapters constant, so
 		// the per-book chapter rows are declared as books rather than coining a
 		// name; see the PR's Review decisions.
-		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...),
+		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...).PerItem(t6g3Res(ops.ResBooks)),
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		Timeout:  24 * time.Hour,

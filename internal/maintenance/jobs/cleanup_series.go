@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -283,7 +285,16 @@ func (j *cleanupSeriesJob) Run(ctx context.Context, store maintenance.JobStore, 
 			continue
 		}
 		if !dryRun {
+			ids := make([]string, 0, len(unlink))
+			for _, book := range unlink {
+				ids = append(ids, book.ID)
+			}
+			release, lockErr := booklock.Hold(ctx, ids...)
+			if lockErr != nil {
+				return lockErr
+			}
 			res, applyErr := csUnlinkAndDeleteSeries(writer, unlink, ser, members)
+			release()
 			singleBooksSkipped += res.Skipped
 			singleBooksHeld += res.BooksHeld
 			switch {
@@ -389,7 +400,18 @@ func (j *cleanupSeriesJob) Run(ctx context.Context, store maintenance.JobStore, 
 		dupMergeFrom += len(mergeFrom)
 
 		if !dryRun {
+			var ids []string
+			for _, from := range mergeFrom {
+				for _, book := range members[from.ID] {
+					ids = append(ids, book.ID)
+				}
+			}
+			release, lockErr := booklock.Hold(ctx, ids...)
+			if lockErr != nil {
+				return lockErr
+			}
 			res, mergeErr := csMergeSeriesGroup(writer, keeper.ID, mergeFrom, refCounts, members)
+			release()
 			dupRefused += res.Refused
 			dupBooksSkipped += res.Skipped
 			dupBooksHeld += res.BooksHeld

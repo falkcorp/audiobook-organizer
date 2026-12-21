@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -144,6 +146,11 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 				return gctx.Err()
 			}
 			defer reporter.Increment()
+			release, err := booklock.HoldGroups(gctx, store, id)
+			if err != nil {
+				return err
+			}
+			defer release()
 			ok, reason := uaBookFullyTwinned(uaFilesByBook[id], twinBySize)
 			switch {
 			case ok:
@@ -176,7 +183,7 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 					return nil
 				}
 				if full == nil {
-					atomic.AddInt64(&errCount, 1)
+					atomic.AddInt64(&skippedMismatch, 1)
 					return nil
 				}
 				atomic.AddInt64(&purged, 1)
