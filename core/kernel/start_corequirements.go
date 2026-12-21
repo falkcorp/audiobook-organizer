@@ -49,6 +49,7 @@ func CoreTaskKinds() []tasks.Kind {
 		backup.KindVerify,
 		backup.KindPrune,
 		backup.KindStageRestore,
+		backup.KindStageRestoreFromPoint,
 		outbox.RelayKind,
 		integrationsHealthKind,
 		library.TransferRecoverKind,

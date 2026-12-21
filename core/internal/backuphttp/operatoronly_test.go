@@ -5,6 +5,7 @@ package backuphttp
 
 import (
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -19,7 +20,7 @@ import (
 // code, so a cell cannot pass on an older refusal of the same status.
 
 // applyCases are the gated routes of bhCases, by name.
-var applyCases = []string{"import", "restore", "revert"}
+var applyCases = []string{"import", "restore", "point", "revert"}
 
 func bhCaseNamed(t *testing.T, name string) bhCase {
 	t.Helper()
@@ -185,7 +186,7 @@ func TestOperatorOnly_BareDepsRefuseBeforeUnavailable(t *testing.T) {
 			r := newBHRig(t)
 			r.ownerRequired = func() bool { return false }
 			r.mount(Deps{})
-			if c.name == "import" || c.name == "restore" || c.name == "revert" {
+			if slices.Contains(applyCases, c.name) {
 				refusedOperatorOnly(t, "bare Deps{}", r.run(bhOwner(rbac.CoreAdmin), c))
 				return
 			}
@@ -272,7 +273,7 @@ func TestOperatorOnly_OptOutChangesNothing(t *testing.T) {
 // while operator-only.
 func TestOperatorOnly_OnlyAppliesAreGated(t *testing.T) {
 	for _, c := range bhCases() {
-		if c.name == "import" || c.name == "restore" || c.name == "revert" {
+		if slices.Contains(applyCases, c.name) {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
@@ -289,7 +290,7 @@ func TestOperatorOnly_OnlyAppliesAreGated(t *testing.T) {
 // TestOperatorOnly_TheTableMarksExactlyTheApplies pins which routes the table
 // gates, so a new route that applies an archive has to be a decision.
 func TestOperatorOnly_TheTableMarksExactlyTheApplies(t *testing.T) {
-	want := map[string]bool{"importBackup": true, "restoreBackup": true, "revertRestore": true}
+	want := map[string]bool{"importBackup": true, "restoreBackup": true, "restoreFromPoint": true, "revertRestore": true}
 	got := map[string]bool{}
 	for _, def := range newAPI(Deps{}).routeTable() {
 		if def.gate.applies {

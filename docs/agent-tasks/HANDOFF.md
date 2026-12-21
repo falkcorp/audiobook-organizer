@@ -195,7 +195,7 @@ archive) is PR #5487. Read [restore-points/README](restore-points/README.md) fir
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
 | 25a | [x] Core restore points: take, release, list, retention, free-space guard | Opus | [restore-points/TASK-01](restore-points/TASK-01-core-restore-points.md) | No deps |
-| 25b | Core: stage an online restore from a restore point | Opus | [restore-points/TASK-02](restore-points/TASK-02-stage-restore-from-point.md) | After 25a |
+| 25b | [x] Core: stage an online restore from a restore point | Opus | [restore-points/TASK-02](restore-points/TASK-02-stage-restore-from-point.md) | After 25a |
 | 25c | Books: each write run takes one point; one per scan run | Opus | [restore-points/TASK-03](restore-points/TASK-03-write-runs-take-points.md) | After 25a; beside 25b |
 | 25d | Big-failure threshold, restore offer, file revert before DB restore | Opus | [restore-points/TASK-04](restore-points/TASK-04-failure-restore-offer.md) | After 25b + 25c |
 | 25e | Web "Restore to before this run" action | Sonnet | [restore-points/TASK-05](restore-points/TASK-05-web-restore-action.md) | Stub against 25d's routes |

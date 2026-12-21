@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
+	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
@@ -432,5 +433,39 @@ func TestIdentityBoot_ARefusedRestoreIsNotServedByTheNextBoot(t *testing.T) {
 	}
 	if got.Status != auth.StatusDisabled {
 		t.Fatalf("second boot serves the refused restore with lucius %q: the disable the restore lost is undone", got.Status)
+	}
+}
+
+// A point can be released between staging and restart. The staged intent
+// must supply the source boundaries independently of the checkpoint area.
+func TestDeriveRestoreBoot_ReleasedOnlinePoint(t *testing.T) {
+	f := bootFlipBackup(t, 1)
+	ctx := f.owned()
+	points := f.svc.RestorePoints()
+	before, err := f.in.Markers.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := points.Take(ctx, "write", "pre:run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := points.StageRestoreFromPoint(ctx, p.Name, backup.RestoreOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := points.Release(ctx, p.Name); err != nil {
+		t.Fatal(err)
+	}
+	f.h.close(f.k)
+	c := f.h.envConfig(nil)
+	c.IdentityBoot = true
+	c.Modules = []module.Module{flipModule(1)}
+	k := f.h.mustBoot(c)
+	rb, err := k.deriveRestoreBoot(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rb.Kind != journal.KindCheckpoint || rb.Foreign || rb.SourceSeq != p.JournalSeq || rb.AuditHighWater != before.AuditHighWater {
+		t.Fatalf("derived %+v, want checkpoint at %+v", rb, before)
 	}
 }

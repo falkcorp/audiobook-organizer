@@ -269,6 +269,7 @@ type Catalogue interface {
 
 // Restorer is the restore half of Service: stage, cancel, report and undo.
 type Restorer interface {
+	StageRestoreFromPoint(context.Context, string, RestoreOptions) (PendingRestore, error)
 	StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) (PendingRestore, error)
 	CancelRestore(ctx context.Context) error
 	Pending(ctx context.Context) (*PendingRestore, error)

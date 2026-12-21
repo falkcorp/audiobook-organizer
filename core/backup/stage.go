@@ -103,6 +103,21 @@ func (s *Svc) slot() (pending *restorejournal.Intent, taken bool, inflight []str
 // record is written, a second core.restore.stage record with outcome
 // "rejected" says so (auditRefused).
 func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) (pr PendingRestore, err error) {
+	return s.stageRestore(ctx, id, "", o)
+}
+
+// StageRestoreFromPoint stages a local snapshot through the same swap slot as an archive.
+func (s *Svc) StageRestoreFromPoint(ctx context.Context, name string, o RestoreOptions) (PendingRestore, error) {
+	if !RestoreProofFrom(ctx).Admin {
+		return PendingRestore{}, ErrRestoreNotAuthorized
+	}
+	if name == "" {
+		return PendingRestore{}, storage.ErrCheckpointGone
+	}
+	return s.stageRestore(ctx, "", name, o)
+}
+
+func (s *Svc) stageRestore(ctx context.Context, id ArchiveID, point string, o RestoreOptions) (pr PendingRestore, err error) {
 	if err := authorizeRestore(ctx, o); err != nil {
 		s.o.Metrics.Restore(ctx, "rejected", o.Foreign)
 		return PendingRestore{}, err
@@ -125,6 +140,14 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 		return PendingRestore{}, err
 	} else if taken {
 		return PendingRestore{}, restorejournal.ErrSwapPending
+	}
+	if point != "" {
+		defer func() {
+			if err != nil {
+				s.o.Metrics.Restore(ctx, "rejected", false)
+			}
+		}()
+		return s.stageSource(ctx, restorejournal.Intent{Kind: restorejournal.KindCheckpoint, PointName: point}, o, false, nil, nil, nil)
 	}
 	f, err := s.find(ctx, id)
 	if err != nil {
@@ -185,7 +208,16 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 	} else {
 		warnings = append(warnings, WarnGapFill)
 	}
-	// 6/7. Extract into staging on the database's filesystem.
+	return s.stageSource(ctx, restorejournal.Intent{Kind: restorejournal.KindArchive, ArchiveID: string(id)}, o, foreign, warnings, man, func(staging string) (string, error) {
+		if man != nil {
+			return s.extractCore(ctx, open, staging, verified)
+		}
+		return s.extractLegacy(ctx, f.Path, staging, verified)
+	})
+}
+
+func (s *Svc) stageSource(ctx context.Context, in restorejournal.Intent, o RestoreOptions, foreign bool, warnings []string, man *Manifest, extract func(string) (string, error)) (pr PendingRestore, err error) {
+	// 6/7. Populate staging on the database's filesystem.
 	now := s.o.now().UTC()
 	rid := restorejournal.NewID(now)
 	staging := restorejournal.StagingDir(s.o.DBPath, rid)
@@ -205,21 +237,30 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 	if err := s.sameDevice(filepath.Dir(staging)); err != nil {
 		return PendingRestore{}, err
 	}
-	var manifestSHA string
-	if man != nil {
-		if manifestSHA, err = s.extractCore(ctx, open, staging, verified); err != nil {
-			return PendingRestore{}, err
-		}
-	} else if manifestSHA, err = s.extractLegacy(ctx, f.Path, staging, verified); err != nil {
+	if in.Kind == restorejournal.KindCheckpoint {
+		err = s.linkPoint(ctx, &in, staging)
+	} else {
+		in.ManifestSHA256, err = extract(staging)
+	}
+	if err != nil {
 		return PendingRestore{}, err
 	}
 	// 5. Secrets: open the staged checkpoint read-only.
 	if s.o.Inspector == nil {
 		return PendingRestore{}, errors.New("backup: restore needs an Inspector")
 	}
-	info, err := s.o.Inspector.Inspect(ctx, filepath.Join(staging, "db"))
+	var info StoreInfo
+	dbDir := filepath.Join(staging, "db")
+	if si, ok := s.o.Inspector.(*StorageInspector); ok && in.Kind == restorejournal.KindCheckpoint {
+		info, err = si.inspect(ctx, dbDir, false)
+	} else {
+		info, err = s.o.Inspector.Inspect(ctx, dbDir)
+	}
 	if err != nil {
 		return PendingRestore{}, openRefusal("the staged store does not open", err)
+	}
+	if in.Kind == restorejournal.KindCheckpoint && info.InstallID != s.o.Store.InstallID() {
+		return PendingRestore{}, ErrForeignArchive
 	}
 	w, err := s.checkSecrets(info, o)
 	if err != nil {
@@ -248,19 +289,19 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 	if err != nil {
 		return PendingRestore{}, err
 	}
-	in := restorejournal.Intent{
-		ID: rid, Kind: restorejournal.KindArchive, DBPath: s.o.DBPath, Targets: targets,
-		StagedByBuild: s.o.BuildID, ExpiresAt: now.Add(ttl), RequestedBy: actor, RequestedAt: now,
-		ArchiveID: string(id), Staging: staging, InstallID: install, ManifestSHA256: manifestSHA,
-		OutgoingSeq: outgoing,
-	}
+	in.ID, in.DBPath, in.Targets = rid, s.o.DBPath, targets
+	in.StagedByBuild, in.ExpiresAt, in.RequestedBy, in.RequestedAt = s.o.BuildID, now.Add(ttl), actor, now
+	in.Staging, in.InstallID, in.OutgoingSeq = staging, install, outgoing
 	if s.o.Stager == nil {
 		return PendingRestore{}, errors.New("backup: restore needs a Stager")
 	}
 	// The audit record (§5B.3.4 step 3's core.restore.stage), after every check
 	// that can refuse the archive and before the create it records: a failed
 	// write fails the call, so no intent exists without its record.
-	fields := map[string]string{"foreign": fmt.Sprint(foreign), "archive": string(id)}
+	fields := map[string]string{"foreign": fmt.Sprint(foreign), "archive": in.ArchiveID}
+	if in.PointName != "" {
+		fields = map[string]string{"kind": "checkpoint", "point": in.PointName}
+	}
 	if s.o.Audit != nil {
 		if err := s.o.Audit(ctx, "core.restore.stage", fields); err != nil {
 			return PendingRestore{}, fmt.Errorf("backup: audit: %w", err)
@@ -275,7 +316,7 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 	// intent whose restore/<id> already exists, so a copy written before it
 	// refused every restore of an archive carrying the config file.
 	warnings = append(warnings, s.keepConfigCopies(rid, cfgCopies)...)
-	if err := s.writeStageNote(rid, stageNote{ArchiveID: id, Foreign: foreign, Warnings: warnings}); err != nil {
+	if err := s.writeStageNote(rid, stageNote{ArchiveID: ArchiveID(in.ArchiveID), Foreign: foreign, Warnings: warnings}); err != nil {
 		s.o.log().Warn("backup: could not write the stage note; the archive is not floor-protected", "error", err)
 		warnings = append(warnings, "the archive is not protected from retention while this restore is pending")
 	}
@@ -333,6 +374,8 @@ func pendingOf(in restorejournal.Intent, warnings []string) PendingRestore {
 	k := journal.KindArchive
 	if in.Kind == restorejournal.KindRevert {
 		k = journal.KindRevert
+	} else if in.Kind == restorejournal.KindCheckpoint {
+		k = journal.KindCheckpoint
 	}
 	return PendingRestore{
 		ArchiveID: ArchiveID(in.ArchiveID), Kind: k, StagedAt: in.RequestedAt, StagedByBuild: in.StagedByBuild,

@@ -47,9 +47,21 @@ func (a *cpArea) points(ctx context.Context, id string) ([]Checkpoint, error) {
 	return points, nil
 }
 
+// PointSource captures the compatibility and audit boundaries of an online point.
+type PointSource struct {
+	App, AppVersion, BuildID string
+	AuditHighWater           uint64
+	Levels                   map[Owner]int
+	Versions                 map[Owner]int
+	PebbleFormat             uint64
+}
+
 // TakeRestorePoint publishes the verified directory before its record, under
 // the sweep lock so garbage collection cannot remove the unpublished copy.
-func (a *Admin) TakeRestorePoint(ctx context.Context, runID, reason string, seq uint64) (Checkpoint, error) {
+func (a *Admin) TakeRestorePoint(ctx context.Context, runID, reason string, seq uint64, online ...PointSource) (Checkpoint, error) {
+	if len(online) > 1 {
+		return Checkpoint{}, errors.New("storage: multiple restore point sources")
+	}
 	db := a.db
 	st := db.boot
 	area := db.area("")
@@ -101,6 +113,12 @@ func (a *Admin) TakeRestorePoint(ctx context.Context, runID, reason string, seq 
 	del := area.now.Add(48 * time.Hour)
 	rec := checkpointRecord{Kind: RestorePointKind, RunID: runID, Reason: reason, Status: "held", TakenAt: area.now, DeleteAfter: &del, JournalSeq: seq,
 		InstallID: st.installID, Epoch: st.epoch.Epoch, DirFSID: st.epoch.DirFSID, DirIno: st.epoch.DirIno, FromRelease: st.opts.FromRelease}
+	if len(online) == 1 {
+		source := online[0]
+		v := db.currentVector()
+		source.Levels, source.Versions, source.PebbleFormat = v.Levels, v.Versions, v.Format
+		rec.Source = &source
+	}
 	if err := area.writeRecordAt(dir, name, rec); err != nil {
 		return Checkpoint{}, err
 	}
@@ -148,9 +166,9 @@ func (a *cpArea) trimPoints(recs []namedRecord, id, newest string, rep *SweepRep
 	return nil
 }
 
-// UpdateRestorePoint pins for d from now, or releases immediately for zero.
-// Only records selected from the checkpoint area can supply a deletion path.
-func (a *Admin) UpdateRestorePoint(ctx context.Context, name string, d time.Duration) error {
+// WithRestorePoint keeps release and retention from unlinking files while
+// the caller links the selected checkpoint into private staging.
+func (a *Admin) WithRestorePoint(ctx context.Context, name string, use func(Checkpoint) error) error {
 	area := a.db.area("")
 	unlock, ok, err := area.lockWithin(ctx, pruneLockWait)
 	if err != nil {
@@ -166,9 +184,18 @@ func (a *Admin) UpdateRestorePoint(ctx context.Context, name string, d time.Dura
 		return err
 	}
 	for _, p := range points {
-		if p.Name != name {
-			continue
+		if p.Name == name {
+			return use(p)
 		}
+	}
+	return ErrCheckpointGone
+}
+
+// UpdateRestorePoint pins for d from now, or releases immediately for zero.
+// Only records selected from the checkpoint area can supply a deletion path.
+func (a *Admin) UpdateRestorePoint(ctx context.Context, name string, d time.Duration) error {
+	return a.WithRestorePoint(ctx, name, func(p Checkpoint) error {
+		area := a.db.area("")
 		if d == 0 {
 			return area.deleteCheckpoint(area.cpDir, namedRecord{name: p.Name}, labelSweepDelete)
 		}
@@ -180,6 +207,5 @@ func (a *Admin) UpdateRestorePoint(ctx context.Context, name string, d time.Dura
 			r.Status, r.DeleteAfter = "pinned", &until
 			return true
 		})
-	}
-	return ErrCheckpointGone
+	})
 }

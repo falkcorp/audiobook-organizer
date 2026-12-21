@@ -18,10 +18,11 @@ import (
 // once (TestBackupTaskExclusive); the Service refuses the same overlap for a
 // direct caller with ErrBackupInProgress.
 const (
-	KindCreate       tasks.Kind = "core.backup.create"
-	KindVerify       tasks.Kind = "core.backup.verify"
-	KindPrune        tasks.Kind = "core.backup.prune"
-	KindStageRestore tasks.Kind = "core.backup.stage-restore"
+	KindCreate                tasks.Kind = "core.backup.create"
+	KindVerify                tasks.Kind = "core.backup.verify"
+	KindPrune                 tasks.Kind = "core.backup.prune"
+	KindStageRestoreFromPoint tasks.Kind = "core.backup.stage-restore-from-point"
+	KindStageRestore          tasks.Kind = "core.backup.stage-restore"
 )
 
 // The schedule keys are backup's own (R2-7): type tasks.ScheduleConfig.
@@ -160,6 +161,27 @@ func StageRestoreTask(s *Svc) tasks.Definition {
 		Effects: tasks.Writes(Resource()), Perms: tasks.Permissions{Start: rbac.Need("core:backup.restore"), Manage: rbac.Need("core:tasks.manage"), OwnerRouteOnly: stageRouteReason}, Resume: tasks.ResumeDrop,
 		ConcurrencyKey: taskKey, Timeout: 6 * time.Hour,
 		Run: run,
+	})
+}
+
+// StagePointParams identifies the local snapshot selected by the owner.
+type StagePointParams struct {
+	Name string `json:"name"`
+}
+
+// StageRestoreFromPointTask shares the archive task's exclusion and owner proof.
+func StageRestoreFromPointTask(s *Svc) tasks.Definition {
+	var run func(*tasks.RC, StagePointParams) (StageResult, error)
+	if s != nil {
+		run = func(rc *tasks.RC, p StagePointParams) (StageResult, error) {
+			pr, err := s.StageRestoreFromPoint(rc.Context(), p.Name, RestoreOptions{Restart: true})
+			return StageResult{Pending: pr, RestartRequired: true}, err
+		}
+	}
+	return tasks.Task(KindStageRestoreFromPoint, tasks.TaskSpec[StagePointParams, StageResult]{
+		Title: "Restore a local snapshot", Help: "Stages a restore point and requests a restart.",
+		Effects: tasks.Writes(Resource()), Perms: tasks.Permissions{Start: rbac.Need(rbac.CoreAdmin), Manage: rbac.Need("core:tasks.manage"), OwnerRouteOnly: stageRouteReason}, Resume: tasks.ResumeDrop,
+		ConcurrencyKey: taskKey, Timeout: 6 * time.Hour, Run: run,
 	})
 }
 

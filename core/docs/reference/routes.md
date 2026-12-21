@@ -69,6 +69,7 @@ document (`core/openapi/core.json`) has the request and response shapes.
 | GET | `/api/core/v1/outbox/dead` | listDeadLetters | native | `all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)` |  | default |
 | DELETE | `/api/core/v1/outbox/dead/{consumer}/{seq}` | discardDeadLetter | native | `all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)` |  | default |
 | POST | `/api/core/v1/outbox/dead/{consumer}/{seq}/retry` | retryDeadLetter | native | `all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)` |  | default |
+| POST | `/api/core/v1/restore-points/{name}/restore` | restoreFromPoint | raw | `core:admin` | interactive, owner | default |
 | DELETE | `/api/core/v1/restore/pending` | cancelRestore | raw | `core:backup.restore` | interactive, owner | default |
 | GET | `/api/core/v1/restore/pending` | getPendingRestore | raw | `core:backup.restore` |  | default |
 | POST | `/api/core/v1/restore/revert` | revertRestore | raw | `core:backup.restore` | interactive, owner | default |

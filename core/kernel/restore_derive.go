@@ -111,6 +111,10 @@ func (k *Kernel) deriveRestoreBoot(ctx context.Context) (*restoreBoot, error) {
 		}
 	case restorejournal.KindCheckpoint:
 		rb.Kind = journal.KindCheckpoint
+		if in.PointName != "" {
+			rb.SourceSeq, rb.AuditHighWater = in.PointSeq, in.PointAuditHighWater
+			break
+		}
 		seq, err := k.checkpointSeq(ctx, in)
 		if err != nil {
 			return nil, err
