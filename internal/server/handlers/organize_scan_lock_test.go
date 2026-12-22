@@ -132,10 +132,10 @@ func TestOrganizeBook_WaitsForTheScannerThenOrganizes(t *testing.T) {
 	}
 }
 
-// The organize of a protected original X acts on its library copy S. It locks
+// The organize of a protected original X checks its library copy S. It locks
 // {X, S}: a scanner holding only S (a version group over the scanner's cap)
-// still keeps the organize off S's files.
-func TestOrganizeBook_LocksTheLibraryCopyItActsOn(t *testing.T) {
+// still keeps the organize off S's files. The copy is never organized.
+func TestOrganizeBook_LocksTheLibraryCopyItChecks(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
 	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
@@ -149,20 +149,32 @@ func TestOrganizeBook_LocksTheLibraryCopyItActsOn(t *testing.T) {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- organizeRequest(h, "b1") }()
 	time.Sleep(100 * time.Millisecond)
-	if n := svc.calls.Load(); n != 0 {
-		t.Fatalf("organize touched the library copy %d time(s) while the scanner held it", n)
+	select {
+	case w := <-done:
+		t.Fatalf("organize answered %d while the scanner held the library copy", w.Code)
+	default:
 	}
 	scan.Release()
 	select {
 	case w := <-done:
-		if w.Code != http.StatusOK {
-			t.Fatalf("status %d: %s", w.Code, w.Body.String())
-		}
+		requireRefusedForCopy(t, w, svc)
 	case <-time.After(5 * time.Second):
 		t.Fatal("organize never ran after the scanner released the copy")
 	}
 	if n := scanlock.Books.Held(); n != 0 {
 		t.Fatalf("organize left %d scan lock(s) held", n)
+	}
+}
+
+// requireRefusedForCopy: the organize was refused naming library copy s1 (which
+// is not in place), and neither book was organized.
+func requireRefusedForCopy(t *testing.T, w *httptest.ResponseRecorder, svc *countingOrganizeSvc) {
+	t.Helper()
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), organizer.CollisionLibraryCopyExists) || !strings.Contains(w.Body.String(), `"copy_book_id":"s1"`) {
+		t.Fatalf("status %d, want the 409 naming library copy s1: %s", w.Code, w.Body.String())
+	}
+	if got := svc.organized(); len(got) != 0 {
+		t.Fatalf("organized %v; want nothing (never the original, never its copy)", got)
 	}
 }
 
@@ -297,21 +309,16 @@ func TestRunQueuedOrganize_UnsettledLockSetFailsWithoutOrganizing(t *testing.T) 
 // A library copy that appears AFTER the lock set settled is a row the hold does
 // not cover. The core must not swap it in and organize it without its scan
 // lock. It is the same condition the lock step retries, so the request retries
-// too: the second lock step resolves the copy, holds it, and organizes THAT row
-// exactly once (200), where the first attempt wrote nothing.
-func TestOrganizeBook_CopyAppearingAfterTheLockSetSettledRetriesAndOrganizesTheCopy(t *testing.T) {
+// too: the second lock step resolves the copy, holds it, and refuses naming it,
+// where the first attempt wrote nothing.
+func TestOrganizeBook_CopyAppearingAfterTheLockSetSettledRetriesAndRefuses(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
 	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(false))
 
 	w := organizeRequest(h, "b1")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d, want 200 (the retry organizes the copy): %s", w.Code, w.Body.String())
-	}
-	if got := svc.organized(); len(got) != 1 || got[0] != "s1" {
-		t.Fatalf("organized %v; want exactly [s1], the copy the retry held (never the original, never twice)", got)
-	}
+	requireRefusedForCopy(t, w, svc)
 	if n := scanlock.Books.Held(); n != 0 {
 		t.Fatalf("left %d scan lock(s) held", n)
 	}
@@ -367,9 +374,8 @@ func TestOrganizeBook_CoreUnsettledOnEveryAttemptIsQueued(t *testing.T) {
 }
 
 // The lock step held a library copy: that copy is in the hold, so the core
-// acts on it as it stands and does not resolve again. A resolver that would
-// answer differently now (the copy went away) is not consulted, and the row
-// organized is the one whose scan lock is held.
+// judges it as it stands and does not resolve again. A resolver that would
+// answer differently now (the copy went away) is not consulted.
 func TestOrganizeBook_HeldLibraryCopyIsTheSubjectWithoutAnotherResolution(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
@@ -385,32 +391,28 @@ func TestOrganizeBook_HeldLibraryCopyIsTheSubjectWithoutAnotherResolution(t *tes
 	})
 
 	w := organizeRequest(h, "b1")
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d, want 200: %s", w.Code, w.Body.String())
-	}
+	requireRefusedForCopy(t, w, svc)
 	if calls.Load() != 2 {
 		t.Fatalf("resolver ran %d time(s); want 2 (the lock step's, none in the core for a held copy)", calls.Load())
-	}
-	if got := svc.organized(); len(got) != 1 || got[0] != "s1" {
-		t.Fatalf("organized %v; want exactly [s1], the copy the hold covers", got)
 	}
 }
 
 // A queued organize that meets the same moving copy retries, as it does for a
 // lock set that will not settle: the next lock step holds the copy, and the op
-// organizes that row once and succeeds.
-func TestRunQueuedOrganize_CopyAppearingAfterTheLockSetSettledRetriesThenOrganizes(t *testing.T) {
+// fails naming it, with nothing organized.
+func TestRunQueuedOrganize_CopyAppearingAfterTheLockSetSettledRetriesThenRefuses(t *testing.T) {
 	defer handlers.SetOrganizeUnsettledRetryForTest(5, time.Millisecond)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
 	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(false))
 
-	if err := h.RunQueuedOrganize(context.Background(), "b1", nil); err != nil {
-		t.Fatalf("the retry should have organized the copy, got %v", err)
+	err := h.RunQueuedOrganize(context.Background(), "b1", nil)
+	if err == nil || !strings.Contains(err.Error(), "409") || !strings.Contains(err.Error(), "book s1") {
+		t.Fatalf("the retry should have refused naming the copy, got %v", err)
 	}
-	if got := svc.organized(); len(got) != 1 || got[0] != "s1" {
-		t.Fatalf("organized %v; want exactly [s1]", got)
+	if got := svc.organized(); len(got) != 0 {
+		t.Fatalf("organized %v; want nothing", got)
 	}
 	if n := scanlock.Books.Held(); n != 0 {
 		t.Fatalf("left %d scan lock(s) held", n)

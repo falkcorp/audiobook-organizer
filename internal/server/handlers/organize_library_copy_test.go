@@ -171,7 +171,7 @@ func organizeHandlersActOnTheLibraryCopy(t *testing.T, origID, copyID string) {
 	if preview["target_path"] != applied["new_path"] {
 		t.Errorf("preview promised %v, apply landed at %v", preview["target_path"], applied["new_path"])
 	}
-	if applied["new_path"] != copyPath || applied["message"] != "already organized" {
+	if applied["new_path"] != copyPath || applied["message"] != "already organized: the library copy is book "+copyID {
 		t.Errorf("apply = %v; want the already-organized no-op at %s", applied, copyPath)
 	}
 	if preview["needs_copy"] != false {
@@ -181,7 +181,7 @@ func organizeHandlersActOnTheLibraryCopy(t *testing.T, origID, copyID string) {
 		t.Errorf("collision hook fired %d time(s); want 0", spy.calls)
 	}
 	// Preview resolves once. Apply resolves to build its lock set {orig,
-	// copy} and once more under the lock to confirm the set, then acts on that
+	// copy} and once more under the lock to confirm the set, then judges that
 	// under-lock result: a third resolution in the core could pick a copy it
 	// does not hold.
 	if resolveCalls != 3 {

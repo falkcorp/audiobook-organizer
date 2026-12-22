@@ -100,9 +100,9 @@ type OrganizeHandler struct {
 	publisher   topics.Publisher
 
 	// resolveLibraryCopy maps a protected original to its existing library
-	// copy, so OrganizeBook organizes the row the preview showed (the
-	// preview service is wired with the same resolver). Nil: every book is
-	// organized as itself. Set with SetLibraryCopyResolver.
+	// copy, so OrganizeBook neither copies the original again nor moves the
+	// copy (the preview service is wired with the same resolver). Nil: every
+	// book is organized as itself. Set with SetLibraryCopyResolver.
 	resolveLibraryCopy organizer.LibraryCopyResolver
 
 	// queuer hands an organize whose book the library scan holds past
@@ -152,6 +152,10 @@ func (h *OrganizeHandler) PreviewOrganize(c *gin.Context) {
 	if err != nil {
 		if retiredErr, ok := errors.AsType[*organizer.LibraryCopyRetiredError](err); ok {
 			c.JSON(http.StatusConflict, libraryCopyRetiredBody(retiredErr))
+			return
+		}
+		if hasCopy, ok := errors.AsType[*organizer.LibraryCopyExistsError](err); ok {
+			c.JSON(http.StatusConflict, libraryCopyExistsBody(hasCopy))
 			return
 		}
 		if strings.Contains(err.Error(), "not found") {
@@ -223,6 +227,21 @@ func libraryCopyRetiredBody(e *organizer.LibraryCopyRetiredError) gin.H {
 	}
 }
 
+// libraryCopyExistsBody is the 409 body of an organize or preview refused
+// because the book already has a library copy, which this request must not
+// move. copy_book_id names it. The text offers both ways on, because nothing
+// here can tell a good copy from one that holds another book's audio.
+func libraryCopyExistsBody(e *organizer.LibraryCopyExistsError) gin.H {
+	return gin.H{
+		"error":        "organize declined: this book already has a library copy; organize that copy instead, or move it to the trash first if it is the wrong one",
+		"category":     organizer.CollisionLibraryCopyExists,
+		"reason":       e.Error(),
+		"book_id":      e.BookID,
+		"copy_book_id": e.CopyID,
+		"copy_path":    e.CopyPath,
+	}
+}
+
 // organizeBookCore is POST /audiobooks/:id/organize after its scan lock is
 // held, shared by the handler and the queued organize. r receives the
 // outcome: the handler writes it as the HTTP response, the queued op turns an
@@ -230,7 +249,7 @@ func libraryCopyRetiredBody(e *organizer.LibraryCopyRetiredError) gin.H {
 //
 // locked is what lockOrganizeSet resolved under the scan lock: the row it
 // locked (the library copy, or the book itself) and, for a book whose only
-// library copy was merged away, the refusal. The core acts on that row and
+// library copy was merged away, the refusal. The core judges that row and
 // answers that refusal; it never swaps in a row resolved later, because a row
 // outside the hold has no scan lock. nil means the lock step could not resolve
 // (no store, or no such book), and the core resolves here.
@@ -260,14 +279,12 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 		return
 	}
 
-	// A protected original (import / iTunes path) whose metadata apply
-	// already made a library copy is organized THROUGH that copy: the copy
-	// is under RootDir, so it re-organizes in place, and when it already sits
-	// at the computed target this is the "already organized" no-op below.
-	// Organizing the original instead copied the same bytes a second time,
-	// and the organizer's same-hash check reported the book's own copy as a
-	// foreign duplicate -- a 500 and a dedup candidate pairing the book with
-	// itself (2026-09-30). PreviewOrganize resolves with the same function.
+	// A protected original (import / iTunes path) that already has a library
+	// copy is not organized: a second copy of the same bytes is not wanted, and
+	// the copy is another book, whose files this request must not move
+	// (organizer.CheckLibraryCopyInPlace). It is "already organized" when the
+	// copy is in place and a 409 naming the copy when it is not.
+	// PreviewOrganize resolves and answers the same way.
 	//
 	// A book whose only library copy was merged away is refused, not organized:
 	// the original would be copied beside the merged row's file. The lock step
@@ -275,16 +292,12 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 	//
 	// When the lock step resolved to the book itself, the row is asked for once
 	// more here only to check that answer still holds. A copy that appeared
-	// after the lock set settled is a row the hold does not cover: organizing
+	// after the lock set settled is a row the hold does not cover: reading
 	// it would run without its scan lock, so the answer is "unsettled" (returned
 	// to the caller, which retries from the lock step like a set that never
 	// settled) and nothing is written. When the lock step resolved to a library
-	// copy, that copy is in the hold and is the subject as it stands; it is not
-	// resolved again. The hold is the SCAN lock only: a merge or trash of that
-	// copy takes no scan lock, so a copy retired after the lock step is still
-	// organized in place, as on main (OrganizeOneBook has no retired check).
-	// That window is the same size as the one the book-itself case keeps between
-	// this re-check and OrganizeOneBook; the store-guard todo lists it.
+	// copy, that copy is in the hold and is judged as it stands; it is not
+	// resolved again.
 	book := locked.bookOrNil()
 	if locked != nil && locked.retired != nil {
 		r.json(http.StatusConflict, libraryCopyRetiredBody(locked.retired))
@@ -302,14 +315,14 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 			return true
 		}
 	}
-	originalID := ""
-	if book.ID != requested.ID {
-		originalID = requested.ID
-	}
 
 	oldPath := book.FilePath
 	org := organizer.NewOrganizer(&config.AppConfig)
 	org.SetStore(h.store)
+	if book.ID != requested.ID {
+		h.answerLibraryCopy(r, org, requested, book, opID)
+		return
+	}
 	log2 := logger.NewWithActivityLog("organize", h.store)
 
 	// The in-place / new-version decision is OrganizeOneBook's and arrives on
@@ -328,14 +341,7 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 		// with a file row still in a protected tree), or one made after it
 		// ran. Organizing would make a second copy; say which row to use.
 		if hasCopy, ok := errors.AsType[*organizer.LibraryCopyExistsError](err); ok {
-			r.json(http.StatusConflict, gin.H{
-				"error":        "organize declined: this book already has a library copy; organize that copy instead",
-				"category":     organizer.CollisionLibraryCopyExists,
-				"reason":       hasCopy.Error(),
-				"book_id":      book.ID,
-				"copy_book_id": hasCopy.CopyID,
-				"copy_path":    hasCopy.CopyPath,
-			})
+			r.json(http.StatusConflict, libraryCopyExistsBody(hasCopy))
 			return
 		}
 		if conflict, ok := errors.AsType[*organizer.DestinationConflictError](err); ok {
@@ -355,13 +361,13 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 	newPath := landing.Path
 
 	if oldPath == newPath {
-		r.ok(withOriginal(gin.H{
+		r.ok(gin.H{
 			"message":      "already organized",
 			"book_id":      book.ID,
 			"old_path":     oldPath,
 			"new_path":     newPath,
 			"operation_id": opID,
-		}, originalID))
+		})
 		return
 	}
 
@@ -395,13 +401,13 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 				OperationID: opID,
 			})
 		}
-		r.ok(withOriginal(gin.H{
+		r.ok(gin.H{
 			"message":      fmt.Sprintf("re-organized: %s → %s", oldPath, newPath),
 			"book_id":      book.ID,
 			"old_path":     oldPath,
 			"new_path":     newPath,
 			"operation_id": opID,
-		}, originalID))
+		})
 		return
 	}
 
@@ -456,12 +462,30 @@ func (h *OrganizeHandler) organizeBookCore(ctx context.Context, r organizeRespon
 // Helpers
 // -----------------------------------------------------------------------
 
-// withOriginal adds original_book_id to an OrganizeBook response when the
-// organize acted on the requested book's library copy rather than the book
-// itself, so the client can tell which row moved.
-func withOriginal(resp gin.H, originalID string) gin.H {
-	if originalID != "" {
-		resp["original_book_id"] = originalID
+// answerLibraryCopy answers an organize of a protected original that already
+// has a library copy, without writing to either book: "already organized",
+// naming the copy, when the copy is in place, else the 409.
+func (h *OrganizeHandler) answerLibraryCopy(r organizeResponder, org *organizer.Organizer, original, libraryCopy *database.Book, opID string) {
+	files, err := h.store.GetBookFiles(libraryCopy.ID)
+	if err != nil {
+		r.internal("failed to read the library copy's files", err)
+		return
 	}
-	return resp
+	err = organizer.CheckLibraryCopyInPlace(org, original, libraryCopy, files)
+	if hasCopy, ok := errors.AsType[*organizer.LibraryCopyExistsError](err); ok {
+		r.json(http.StatusConflict, libraryCopyExistsBody(hasCopy))
+		return
+	}
+	if err != nil {
+		r.internal("failed to check the library copy", err)
+		return
+	}
+	r.ok(gin.H{
+		"message":          "already organized: the library copy is book " + libraryCopy.ID,
+		"book_id":          libraryCopy.ID,
+		"original_book_id": original.ID,
+		"old_path":         libraryCopy.FilePath,
+		"new_path":         libraryCopy.FilePath,
+		"operation_id":     opID,
+	})
 }

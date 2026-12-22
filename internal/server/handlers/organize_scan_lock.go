@@ -87,7 +87,7 @@ type organizeSubject struct {
 }
 
 // organizeLockSet is the rows an organize of id must hold: id, and the library
-// copy it resolves to (organizeBookCore acts on that copy's files), sorted. A
+// copy it resolves to (organizeBookCore checks that copy's files), sorted. A
 // scanner reaching the copy normally locks {copy, id} through their version
 // group, but not when the group is over the scanner's cap -- so the organize
 // holds both itself. subject.book is the row the organize acts on (the copy, or

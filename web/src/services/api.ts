@@ -155,9 +155,18 @@ const buildApiError = async (response: Response, fallbackMessage: string) => {
 export const ORGANIZE_LIBRARY_COPY_RETIRED = 'library_copy_retired';
 
 /**
+ * The `category` of the 409 an organize or its preview answers when the book
+ * already has a library copy that is not in its organized place (server
+ * `organizer.CollisionLibraryCopyExists`). Organizing one book never moves
+ * another book's files, so the copy has to be organized on its own page.
+ */
+export const ORGANIZE_LIBRARY_COPY_EXISTS = 'library_copy_exists';
+
+/**
  * buildOrganizeError is buildApiError for the organize and preview-organize
- * routes: a 409 in the library_copy_retired category gets a message that says
- * what it means and what to do first, instead of the server's one-line error.
+ * routes: a 409 in the library_copy_retired or library_copy_exists category gets a
+ * message that says what it means and what to do first, instead of the server's
+ * one-line error.
  * It names the copy (book id from `copy_book_id`, path from `copy_path`) and
  * does not claim where the copy was merged, because it may have been merged
  * into this very book. The body stays on `data` (book_id, copy_book_id,
@@ -167,7 +176,9 @@ const buildOrganizeError = async (response: Response, fallbackMessage: string) =
   const err = await buildApiError(response, fallbackMessage);
   const data = err.data as
     { category?: unknown; copy_path?: unknown; copy_book_id?: unknown } | undefined;
-  if (response.status !== 409 || data?.category !== ORGANIZE_LIBRARY_COPY_RETIRED) {
+  const retired = data?.category === ORGANIZE_LIBRARY_COPY_RETIRED;
+  const exists = data?.category === ORGANIZE_LIBRARY_COPY_EXISTS;
+  if (response.status !== 409 || !data || (!retired && !exists)) {
     return err;
   }
   const copyId =
@@ -176,6 +187,15 @@ const buildOrganizeError = async (response: Response, fallbackMessage: string) =
     typeof data.copy_path === 'string' && data.copy_path !== '' ? data.copy_path : '';
   const named = [copyId && `book ${copyId}`, copyPath].filter(Boolean).join(', ');
   const where = named ? ` (${named})` : '';
+  if (exists) {
+    return new ApiError(
+      `Organize declined: this book already has a library copy${where}, and nothing was moved. ` +
+        'Organize that copy instead, or move it to the trash first if it is the wrong one.',
+      err.status,
+      err.data,
+      err.retryAfterMs
+    );
+  }
   const message =
     `Organize declined: this book's only library copy${where} is retired (merged into a book, ` +
     'possibly this one), so organizing would make a second copy beside it. ' +
@@ -6312,9 +6332,9 @@ export interface OrganizePreviewResponse {
   is_protected: boolean;
   has_book_files: boolean;
   book_file_count: number;
-  /** The row the preview describes and the apply will organize. Differs from
-   *  the requested id when that book is a protected original with a library
-   *  copy of its own file: then it is the copy. */
+  /** The row the preview describes. Differs from the requested id when that
+   *  book is a protected original whose library copy is already organized:
+   *  then it is the copy, and the organize changes nothing. */
   book_id?: string;
   /** Set when book_id is a library copy: the protected original asked for. */
   library_copy_of?: string;
@@ -6323,8 +6343,8 @@ export interface OrganizePreviewResponse {
 export interface OrganizeResult {
   message: string;
   book_id: string;
-  /** Set when the organize acted on the requested book's library copy
-   *  (book_id) rather than the book itself. */
+  /** Set when book_id is not the requested book: the copy this organize made,
+   *  or the library copy that was already organized. */
   original_book_id?: string;
   old_path: string;
   new_path: string;
