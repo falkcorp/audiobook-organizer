@@ -453,6 +453,24 @@ func eventually(t testing.TB, what string, cond func() bool) {
 	}
 }
 
+// eventuallyStepping polls cond while stepping the clock, and gives the relay up
+// to a second of wall time to act on each step. The relay reads its rotation
+// deadline from the same clock: a step on every poll outran it on a loaded
+// -race runner, where it rotated on each pass and never reached the parked entry.
+func eventuallyStepping(t testing.TB, c *offsetClock, step time.Duration, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		c.advance(step)
+		for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if cond() {
+				return
+			}
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
 // stays asserts cond holds for d.
 func stays(t testing.TB, what string, d time.Duration, cond func() bool) {
 	t.Helper()
