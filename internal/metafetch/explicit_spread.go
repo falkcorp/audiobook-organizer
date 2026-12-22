@@ -5,11 +5,12 @@ package metafetch
 
 import (
 	"errors"
-	"log/slog"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var explicitSpreadLog = logger.New("metafetch.explicit-spread")
 
 var errExplicitSpreadStale = errors.New("group member no longer takes the explicit mark")
 
@@ -29,8 +30,8 @@ func (mfs *Service) spreadExplicitToGroup(src *database.Book) {
 	}
 	members, err := mfs.db.GetBooksByVersionGroup(*src.VersionGroupID)
 	if err != nil {
-		slog.Warn("explicit mark not spread to version group: read failed",
-			"id", logger.SanitizeLogValue(src.ID), "error", logger.SanitizeLogValue(err.Error()))
+		explicitSpreadLog.Warn("explicit mark not spread to version group: read failed id=%s error=%s",
+			logger.SanitizeLogValue(src.ID), logger.SanitizeLogValue(err.Error()))
 		return
 	}
 	targets := database.ExplicitSpreadTargets(src, members)
@@ -43,8 +44,8 @@ func (mfs *Service) spreadExplicitToGroup(src *database.Book) {
 	// gated apply leaves the group to the explicit backfill.
 	p, ok := database.AsCapability[database.BookModifierPreservingUpdatedAt](mfs.db)
 	if !ok {
-		slog.Info("explicit mark not spread to version group: store cannot keep updated_at; the explicit backfill will",
-			"id", logger.SanitizeLogValue(src.ID), "members", len(targets))
+		explicitSpreadLog.Info("explicit mark not spread to version group: store cannot keep updated_at; the explicit backfill will id=%s members=%d",
+			logger.SanitizeLogValue(src.ID), len(targets))
 		return
 	}
 	for _, id := range targets {
@@ -59,12 +60,11 @@ func (mfs *Service) spreadExplicitToGroup(src *database.Book) {
 		switch {
 		case errors.Is(err, errExplicitSpreadStale):
 		case err != nil:
-			slog.Warn("explicit mark not spread to version group member",
-				"id", logger.SanitizeLogValue(src.ID), "member", logger.SanitizeLogValue(id),
-				"error", logger.SanitizeLogValue(err.Error()))
+			explicitSpreadLog.Warn("explicit mark not spread to version group member id=%s member=%s error=%s",
+				logger.SanitizeLogValue(src.ID), logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
 		default:
-			slog.Info("explicit mark spread to version group member",
-				"id", logger.SanitizeLogValue(src.ID), "member", logger.SanitizeLogValue(id))
+			explicitSpreadLog.Info("explicit mark spread to version group member id=%s member=%s",
+				logger.SanitizeLogValue(src.ID), logger.SanitizeLogValue(id))
 		}
 	}
 }
