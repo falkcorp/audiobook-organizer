@@ -208,6 +208,17 @@ A value from an operator layer locks its key. A write to a locked Deluge key is
 refused like any other. The password is a secret: it is write-only, is never
 returned by `GET /api/v1/config` (not even masked) and is never logged.
 
+### Feedback
+
+Reports from the "Send feedback" button are stored on the server and filed as
+issues in one private GitHub repository. Both keys come from operator layers
+only. Until both are set, reports wait on the server and nothing is lost.
+
+| Environment name | Type | Default | Notes |
+|------------------|------|---------|-------|
+| `ABO_BOOKS_FEEDBACK_GITHUB_REPO` | `owner/name` | unset | Must be a private repository; the server files nothing in a public one. |
+| `ABO_BOOKS_FEEDBACK_GITHUB_TOKEN` | secret | unset | A fine-grained token for that one repository, with read and write on issues. |
+
 ## Retired environment names
 
 Releases before the config flip read unprefixed names (`ROOT_DIR`,

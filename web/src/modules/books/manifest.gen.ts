@@ -8,7 +8,7 @@ export const manifest = {
   settingsPanels: ['library', 'metadata', 'dedup', 'paths', 'performance', 'security', 'api-keys', 'notifications', 'tools', 'system', 'temp-login'],
   widgets: ['announcements', 'library-home', 'system-info', 'storage', 'quota', 'maintenance', 'ai-diagnostics', 'ai-jobs', 'db-health', 'cache-stats'],
   banners: ['books-banners'],
-  topBarItems: ['library-search', 'operations'],
+  topBarItems: ['library-search', 'feedback', 'operations'],
   userPage: ['accounts'],
   activityPanes: ['operations'],
   setupSteps: ['library-path', 'tools', 'ai', 'import-folders'],

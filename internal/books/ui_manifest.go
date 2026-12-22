@@ -34,7 +34,7 @@ func booksUI() module.UIDescriptor {
 			"ai-diagnostics", "ai-jobs", "db-health", "cache-stats",
 		},
 		Banners:       []string{"books-banners"},
-		TopBarItems:   []string{"library-search", "operations"},
+		TopBarItems:   []string{"library-search", "feedback", "operations"},
 		UserPage:      []string{"accounts"},
 		ActivityPanes: []string{"operations"},
 		SetupSteps:    []string{"library-path", "tools", "ai", "import-folders"},

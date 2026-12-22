@@ -23,6 +23,7 @@ const BASE_LITERALS: Record<string, string> = {
   DEDUP_PAGE_SIZE: 'dedup-page-size',
   DEDUP_MULTI_SELECT: 'dedup-multi-select',
   LIBRARY_TAG_CLOUD_EXPANDED: 'library-tag-cloud-expanded',
+  FEEDBACK_DRAFT: 'feedback-draft',
 };
 
 // The shell-bound names stay in lib/storageKeys.ts until F9-03 moves them to storageKey().

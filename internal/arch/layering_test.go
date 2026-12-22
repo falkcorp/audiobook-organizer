@@ -175,6 +175,7 @@ var layerOf = map[string]int{
 	"internal/books/searchindex":                 3, // computed: max of imports=2 (search, books/store), floored at 3
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 	"internal/booklock":                          3, // computed: max of imports=2 (books/store), floored at 3; per-book locks for jobs that run beside the scan
+	"internal/feedback":                          3, // computed: max of imports=2 (books/store), floored at 3; the feedback form's reports and their delivery
 	"internal/audience":                          3, // computed: max of imports=2 (books/store), floored at 3; who may see which books
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 rename table (configkeys) and logger, and core only; internal/books wires it
