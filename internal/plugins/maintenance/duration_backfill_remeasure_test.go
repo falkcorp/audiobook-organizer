@@ -52,6 +52,33 @@ func TestDurationRemeasure_ReadsAFileWithAStoredLength(t *testing.T) {
 	require.Equal(t, 200, sec)
 }
 
+// A stored length 1 to 2% off is under the ordinary run's relative floor.
+func TestDurationRemeasure_CorrectsASmallRelativeError(t *testing.T) {
+	require.False(t, durationBookOpts{}.worthWriting(54_000, 54_800))
+	remeasure := durationBookOpts{remeasure: true}
+	require.True(t, remeasure.worthWriting(54_000, 54_800))
+	require.True(t, remeasure.worthWriting(54_800, 54_000))
+	require.False(t, remeasure.worthWriting(54_000, 54_005), "rounding noise is still left alone")
+	require.False(t, remeasure.worthWriting(0, 0))
+
+	store, book, _ := remeasureBook(t, 0)
+	files, err := store.GetBookFiles("b1")
+	require.NoError(t, err)
+	files[0].FileSize = 400_000_000 // a plausible size for 15 hours
+	files[0].Duration = database.Secs(54_800)
+	store.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return files, nil }
+	book.Duration = new(54_800)
+	durationProbe = func(context.Context, string) (*mediainfo.MediaInfo, error) {
+		return &mediainfo.MediaInfo{Duration: 54_000}, nil
+	}
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{}, &readWarnLimiter{})
+	require.False(t, res.wouldChange)
+	res = processBookForReextractOpts(t.Context(), store, book, remeasure, &readWarnLimiter{})
+	require.True(t, res.wouldChange)
+	require.Equal(t, 54_000, res.newDur)
+	require.Len(t, res.changedBFs, 1)
+}
+
 func TestDurationRemeasure_AnAgreeingFingerprintDoesNotBlock(t *testing.T) {
 	store, book, _ := remeasureBook(t, 201)
 	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
