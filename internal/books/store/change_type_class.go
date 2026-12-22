@@ -73,6 +73,7 @@ var undoChangeTypeHoldsUserData = map[string]bool{
 	"merge_carry_narrator":         false, // ChangeTypeMergeCarryNarrator
 	"narrator_merge_credits":       false, // ChangeTypeNarratorMergeCredits
 	"narrator_merge_delete":        false, // ChangeTypeNarratorMergeDelete
+	"narrator_orphan_unlink":       false, // ChangeTypeNarratorOrphanUnlink
 	"publisher_merge_book":         false, // ChangeTypePublisherMergeBook
 	"publisher_merge_records":      false, // ChangeTypePublisherMergeRecords
 	"ai_scan_result_applied":       false, // ChangeTypeAIScanResultApplied
@@ -135,15 +136,14 @@ var undoChangeTypeHoldsUserData = map[string]bool{
 // history, never one user's data. A writer that needs a new literal adds it
 // here, deliberately, or declares an undo constant and classifies it above.
 var libraryDataLiteralChangeTypes = map[string]bool{
-	"metadata_update":        true,
-	"series_merge":           true,
-	"series_delete":          true,
-	"series_prune_summary":   true,
-	"author_link":            true,
-	"author_delete":          true,
-	"narrator_split":         true,
-	"narrator_orphan_unlink": true,
-	"narrator_delete":        true,
+	"metadata_update":      true,
+	"series_merge":         true,
+	"series_delete":        true,
+	"series_prune_summary": true,
+	"author_link":          true,
+	"author_delete":        true,
+	"narrator_split":       true,
+	"narrator_delete":      true,
 	// repoint-book-file-rows journals the whole stored row; the location
 	// repoint below is the opswriter's narrower row.
 	"book_file_repoint": true,
