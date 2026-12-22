@@ -48,7 +48,7 @@ describe('mobile paths', () => {
 
   it('highlights the tab owning the path, Home for a book page', () => {
     expect(activeTab(MOBILE_BASE)).toBe(MOBILE_BASE);
-    expect(activeTab(`${MOBILE_BASE}/dupes`)).toBe(`${MOBILE_BASE}/dupes`);
+    expect(activeTab(`${MOBILE_BASE}/review/dupes`)).toBe(`${MOBILE_BASE}/review`);
     expect(activeTab(`${MOBILE_BASE}/book/abc`)).toBe(MOBILE_BASE);
     expect(activeTab(`${MOBILE_BASE}/apply`)).toBe(`${MOBILE_BASE}/apply`);
   });
@@ -161,13 +161,6 @@ describe('MobileApp', () => {
       applying: 0,
       needs_attention: 2,
     });
-    vi.mocked(api.getDedupStats).mockResolvedValue({
-      stats: [
-        { entity_type: 'book', layer: 'exact', status: 'pending', count: 3 },
-        { entity_type: 'book', layer: 'embedding', status: 'pending', count: 5 },
-        { entity_type: 'author', layer: 'exact', status: 'pending', count: 99 },
-      ],
-    });
     vi.mocked(api.getOperationTimeline).mockResolvedValue([op({ status: 'running' })]);
     vi.mocked(api.getReviewPage).mockResolvedValue(page([], 42));
     vi.mocked(api.getBookFiles).mockResolvedValue({ files: [], count: 0 });
@@ -178,8 +171,6 @@ describe('MobileApp', () => {
     expect(await screen.findByText('42')).toBeInTheDocument();
     expect(await screen.findByText('7')).toBeInTheDocument();
     expect(await screen.findByText('2 need attention')).toBeInTheDocument();
-    // Book pairs only: 3 + 5, not the author row.
-    expect(await screen.findByText('8')).toBeInTheDocument();
     expect(await screen.findByText('1')).toBeInTheDocument();
   });
 
@@ -228,7 +219,7 @@ describe('MobileApp', () => {
     } as DedupCandidate;
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [pair], total: 1 });
     vi.mocked(api.linkDedupCandidate).mockResolvedValue(null);
-    renderAt(`${MOBILE_BASE}/dupes`);
+    renderAt(`${MOBILE_BASE}/review/dupes`);
     await userEvent.click(await screen.findByRole('button', { name: 'Keep B' }));
     expect(api.linkDedupCandidate).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Link' }));
@@ -360,7 +351,7 @@ describe('MobileApp', () => {
       book_b: { id: 'B1', title: 'The Long Way Home', duration: 27130, file_path: '/b' },
     } as unknown as DedupCandidate;
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [pair], total: 1 });
-    renderAt(`${MOBILE_BASE}/dupes`);
+    renderAt(`${MOBILE_BASE}/review/dupes`);
     expect(await screen.findByText('Same author and title')).toBeInTheDocument();
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
     expect(screen.queryByText('exact')).not.toBeInTheDocument();
@@ -456,9 +447,17 @@ describe('MobileApp', () => {
     expect(JSON.parse(window.localStorage.getItem('mobile.filters.apply') ?? '{}').source).toBe('audible');
   });
 
-  it('filters Dupes by confidence band', async () => {
+  it('has no Dupes tab, and the old address opens the full list under Review', async () => {
     vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [], total: 0 });
     renderAt(`${MOBILE_BASE}/dupes`);
+    expect(await screen.findByRole('heading', { name: 'Duplicates' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dupes' })).not.toBeInTheDocument();
+  });
+
+  it('filters Dupes by confidence band', async () => {
+    vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [], total: 0 });
+    renderAt(`${MOBILE_BASE}/review/dupes`);
     await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
     await userEvent.click(await screen.findByText('Certain'));
     await waitFor(() =>
