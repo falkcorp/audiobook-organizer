@@ -202,10 +202,13 @@ type rbfResult struct {
 	// OldPathOtherRows are other rows (any book) still on the row's old path.
 	// They stay where they are.
 	OldPathOtherRows []string `json:"old_path_other_rows,omitempty"`
-	Status           string   `json:"status"`
-	Reason           string   `json:"reason,omitempty"`
-	Warnings         []string `json:"warnings,omitempty"`
-	Error            string   `json:"error,omitempty"`
+	// OrphanRows are rows on new_path whose book no longer exists. They do not
+	// block the repoint and are left unchanged.
+	OrphanRows []string `json:"orphan_rows_at_new_path,omitempty"`
+	Status     string   `json:"status"`
+	Reason     string   `json:"reason,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
+	Error      string   `json:"error,omitempty"`
 }
 
 // rbfBookState is a book's identity and aggregates as the op saw them.
@@ -287,16 +290,23 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"{\"repoints\":[{\"row_id\":..., \"book_id\":..., \"new_path\":...}]}. Keeps the row's id, track, book " +
 	"and history. Refuses unless the row's file is missing, new_path is a regular file outside iTunes that " +
 	"no row owns, and its size equals the row's (or, for a row with no size, its hash equals the row's). " +
+	"A row whose book no longer exists does not own its file; a trashed book's row does. " +
 	"\"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: " +
 	"its size must differ from the size the row records. The row's length, fingerprint and transcript are " +
 	"then cleared for the backfills to measure again. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 
-// rbfClaims maps each cleaned new_path in the request to the IDs of every row
-// holding it, from ONE pass over every row's core. Missing rows count: a row
-// flagged missing still names the path.
-func rbfClaims(allCores func() ([]database.BookFileCore, error), want map[string]bool) (map[string][]string, error) {
+// rbfClaim is one row holding a path, with the book it says it belongs to.
+type rbfClaim struct {
+	RowID  string
+	BookID string
+}
+
+// rbfClaims maps each cleaned new_path in the request to every row holding it,
+// from ONE pass over every row's core. Missing rows count: a row flagged missing
+// still names the path.
+func rbfClaims(allCores func() ([]database.BookFileCore, error), want map[string]bool) (map[string][]rbfClaim, error) {
 	// Retired rows count as claims: a retired version still names its path, and
 	// a live row repointed onto it would share a path with a file the library is
 	// holding. (The row being repointed is refused if retired; see rbfPlanOne.)
@@ -307,13 +317,13 @@ func rbfClaims(allCores func() ([]database.BookFileCore, error), want map[string
 	if err != nil {
 		return nil, fmt.Errorf("%s: list book_file rows: %w", rbfOpName, err)
 	}
-	claims := map[string][]string{}
+	claims := map[string][]rbfClaim{}
 	for i := range cores {
 		if cores[i].FilePath == "" {
 			continue
 		}
 		if p := filepath.Clean(cores[i].FilePath); want[p] {
-			claims[p] = append(claims[p], cores[i].ID)
+			claims[p] = append(claims[p], rbfClaim{RowID: cores[i].ID, BookID: cores[i].BookID})
 		}
 	}
 	return claims, nil
@@ -577,7 +587,7 @@ func rbfIsITunes(env rbfEnv, p string) bool {
 
 // rbfPlanOne evaluates every gate for one item. It returns an error only for a
 // store read failure; a failed gate is a refused result.
-func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]string, books map[string]*database.Book,
+func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]rbfClaim, books map[string]*database.Book,
 	seenRow map[string]bool, seenPath map[string]string) (rbfResult, error) {
 	r := rbfResult{RowID: rp.RowID, BookID: rp.BookID, NewPath: rp.NewPath, Gates: newRBFGates(), Status: rbfStatusRefused}
 	refuse := func(reason string) (rbfResult, error) {
@@ -639,9 +649,9 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]string, books map
 	}
 
 	// Other rows on the old path: reported only.
-	for _, id := range claims[filepath.Clean(row.FilePath)] {
-		if id != row.ID {
-			r.OldPathOtherRows = append(r.OldPathOtherRows, id)
+	for _, c := range claims[filepath.Clean(row.FilePath)] {
+		if c.RowID != row.ID {
+			r.OldPathOtherRows = append(r.OldPathOtherRows, c.RowID)
 		}
 	}
 	// Stub books whose Book.FilePath is new_path: reported only.
@@ -671,7 +681,7 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]string, books map
 // shared by the plan and the apply, so the apply re-checks exactly what the
 // plan checked. It fills r's gate outcomes, sizes and disk hash and returns ""
 // when every gate passes, else the refusal reason.
-func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResult, claims map[string][]string) string {
+func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResult, claims map[string][]rbfClaim) string {
 	// Old file must be missing. Only "does not exist" counts: a permission or
 	// I/O error is not proof the file is gone.
 	old, err := rbfStat(row.FilePath)
@@ -719,27 +729,18 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	}
 	r.Gates.NotITunes = rbfGatePass
 
-	var owners []string
-	for _, id := range claims[filepath.Clean(rp.NewPath)] {
-		if id != row.ID {
-			owners = append(owners, id)
-		}
-	}
-	if len(owners) == 0 {
-		// The single-owner path index as a second opinion.
-		f, lErr := env.store.GetBookFileByPath(rp.NewPath)
-		if lErr != nil {
-			r.Gates.NoOtherOwner = rbfGateFail
-			return "path lookup failed: " + lErr.Error()
-		}
-		if f != nil && f.ID != row.ID {
-			owners = append(owners, f.ID)
-		}
+	owners, orphans, err := rbfOwners(env, rp.NewPath, row.ID, claims)
+	if err != nil {
+		r.Gates.NoOtherOwner = rbfGateFail
+		return err.Error()
 	}
 	if len(owners) > 0 {
 		r.Gates.NoOtherOwner = rbfGateFail
-		sort.Strings(owners)
 		return fmt.Sprintf("new_path is owned by row(s) %v", owners)
+	}
+	r.OrphanRows = orphans
+	if len(orphans) > 0 {
+		r.addWarning(fmt.Sprintf("%d row(s) of a book that no longer exists also record new_path; they are left unchanged", len(orphans)))
 	}
 	r.Gates.NoOtherOwner = rbfGatePass
 
@@ -784,6 +785,46 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	return ""
 }
 
+// rbfOwners splits the other rows holding newPath into owners, which block the
+// repoint, and orphans, whose book record no longer exists. No book can play or
+// show an orphan's file, so it does not hold the path against a book that can. A
+// trashed book still exists and still owns its files. A failed read is an error:
+// not knowing whether the book exists must not free its file.
+func rbfOwners(env rbfEnv, newPath, rowID string, claims map[string][]rbfClaim) (owners, orphans []string, err error) {
+	others := slices.Clone(claims[filepath.Clean(newPath)])
+	// The single-owner path index as a second opinion.
+	f, err := env.store.GetBookFileByPath(newPath)
+	if err != nil {
+		return nil, nil, fmt.Errorf("path lookup failed: %w", err)
+	}
+	if f != nil && !slices.ContainsFunc(others, func(c rbfClaim) bool { return c.RowID == f.ID }) {
+		others = append(others, rbfClaim{RowID: f.ID, BookID: f.BookID})
+	}
+	exists := map[string]bool{}
+	for _, c := range others {
+		if c.RowID == rowID {
+			continue
+		}
+		known, seen := exists[c.BookID]
+		if !seen {
+			b, bErr := env.store.GetBookByID(c.BookID)
+			if bErr != nil {
+				return nil, nil, fmt.Errorf("read book %s, which holds new_path: %w", c.BookID, bErr)
+			}
+			known = b != nil
+			exists[c.BookID] = known
+		}
+		if known {
+			owners = append(owners, c.RowID)
+		} else {
+			orphans = append(orphans, c.RowID)
+		}
+	}
+	sort.Strings(owners)
+	sort.Strings(orphans)
+	return owners, orphans, nil
+}
+
 // rbfNotWrongFile returns why the present file at the row's path cannot be called
 // the wrong one, or "" when its size is not the one the row records. Size is the
 // measure because it is what new_path is matched on: a present file of that size
@@ -811,7 +852,7 @@ func (r *rbfResult) addWarning(w string) {
 // then repoints the row, journaling the stored row first. It returns "" on
 // success, else why nothing was written (or, for a failed recompute, that the
 // row WAS written but the book's totals may be stale).
-func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]string, opID string) string {
+func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID string) string {
 	row, err := env.store.GetBookFileByID(r.BookID, r.RowID)
 	if err != nil {
 		return "re-read row: " + err.Error()

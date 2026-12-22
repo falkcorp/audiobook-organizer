@@ -319,6 +319,99 @@ func TestRepointBookFileRows_PathOwnedByAnotherLiveRowRefused(t *testing.T) {
 	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
 }
 
+// addRBFHolder adds a book and a row of it on new_path. With no title the book
+// record is then removed underneath the row, which leaves an orphan: the store
+// itself refuses to create one.
+func (f rbfFixture) addRBFHolder(t *testing.T, rowID, bookID, title string) {
+	t.Helper()
+	_, err := f.s.CreateBook(&database.Book{ID: bookID, Title: "holder " + title, FilePath: filepath.Join(f.root, bookID)})
+	require.NoError(t, err)
+	require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: rowID, BookID: bookID,
+		FilePath: f.newPath, FileSize: int64(len(f.content))}))
+	if title == "" {
+		require.NoError(t, f.s.DeleteRaw("book:"+bookID))
+		b, err := f.s.GetBookByID(bookID)
+		require.NoError(t, err)
+		require.Nil(t, b, "the orphan's book must be gone")
+	}
+}
+
+const (
+	rbfOrphanRow  = "01RBFORPHAN0000000000000AF"
+	rbfOrphanBook = "01RBFGONE00000000000000AG"
+	rbfOwnerRow   = "01RBFOWNER00000000000000AE"
+)
+
+func TestRepointBookFileRows_RowOfAMissingBookDoesNotBlock(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	f.addRBFHolder(t, rbfOrphanRow, rbfOrphanBook, "")
+
+	r := runRBF(t, f.s, false, nil, f.item()).Repoints[0]
+	require.Equal(t, rbfStatusPlanned, r.Status, r.Reason)
+	require.Equal(t, []string{rbfOrphanRow}, r.OrphanRows)
+	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+
+	rep := runRBF(t, f.s, true, nil, f.item())
+	require.Equal(t, 1, rep.Repointed, rep.Repoints[0].Error)
+	require.Equal(t, f.newPath, f.storedRow(t).FilePath)
+	orphan, err := f.s.GetBookFileByID(rbfOrphanBook, rbfOrphanRow)
+	require.NoError(t, err)
+	require.NotNil(t, orphan, "the orphan row must be left in place")
+	require.Equal(t, f.newPath, orphan.FilePath)
+	byPath, err := f.s.GetBookFileByPath(f.newPath)
+	require.NoError(t, err)
+	require.NotNil(t, byPath)
+	require.Equal(t, f.row, byPath.ID, "the path index must name the row that has a book")
+}
+
+func TestRepointBookFileRows_TrashedOwnerStillBlocks(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	f.addRBFHolder(t, rbfOwnerRow, rbfOtherBook, "trashed owner")
+	_, err := f.s.ModifyBook(rbfOtherBook, func(b *database.Book) error {
+		deleted := true
+		b.MarkedForDeletion = &deleted
+		return nil
+	})
+	require.NoError(t, err)
+	r := runRBF(t, f.s, true, nil, f.item()).Repoints[0]
+	require.Equal(t, rbfStatusRefused, r.Status)
+	require.Contains(t, r.Reason, "owned by row")
+	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+}
+
+func TestRepointBookFileRows_OrphanBesideARealOwnerStillBlocks(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	f.addRBFHolder(t, rbfOwnerRow, rbfOtherBook, "owner")
+	f.addRBFHolder(t, rbfOrphanRow, rbfOrphanBook, "")
+	r := runRBF(t, f.s, true, nil, f.item()).Repoints[0]
+	require.Equal(t, rbfStatusRefused, r.Status)
+	require.Contains(t, r.Reason, rbfOwnerRow)
+	require.NotContains(t, r.Reason, rbfOrphanRow)
+	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+}
+
+// failOwnerReadStore cannot read one book.
+type failOwnerReadStore struct {
+	*database.PebbleStore
+	bookID string
+}
+
+func (s *failOwnerReadStore) GetBookByID(id string) (*database.Book, error) {
+	if id == s.bookID {
+		return nil, errors.New("read failed")
+	}
+	return s.PebbleStore.GetBookByID(id)
+}
+
+func TestRepointBookFileRows_UnreadableOwnerBlocks(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	f.addRBFHolder(t, rbfOrphanRow, rbfOrphanBook, "")
+	r := runRBF(t, &failOwnerReadStore{f.s, rbfOrphanBook}, true, nil, f.item()).Repoints[0]
+	require.Equal(t, rbfStatusRefused, r.Status)
+	require.Contains(t, r.Reason, "read failed")
+	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+}
+
 func TestRepointBookFileRows_DuplicatesInOneRunRefused(t *testing.T) {
 	f := newRBFFixture(t, -1, "-")
 	rep := runRBF(t, f.s, false, nil, f.item(), f.item())
