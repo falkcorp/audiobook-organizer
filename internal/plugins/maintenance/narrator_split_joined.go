@@ -8,16 +8,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/oklog/ulid/v2"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
+	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -34,7 +37,9 @@ import (
 // op repairs them: every narrator whose name util.SplitCreditNames breaks into
 // two or more people is "joined"; each book crediting one gets that credit
 // replaced, in place, by the people it names; and the joined entity, once no
-// book links it, is deleted.
+// book links it, is deleted. A single name carrying its role ("Read by Ray
+// Porter", "Ray Porter (Narrator)") is handled the same way: its books credit
+// "Ray Porter" instead.
 //
 // The splitter keeps "Surname, Given" whole, so "Le Guin, Ursula" is not a
 // joined name. Each credit then goes through util.CleanNarratorCredit with the
@@ -63,9 +68,14 @@ import (
 //     concurrent writer changed since the bulk read is rewritten from its
 //     current value, not the stale one.
 //   - A joined entity is deleted only after a live link re-check says zero.
-//   - Undo-ledger row before every write, fail closed: "narrator_split" holds
-//     the book's credit list before and after, as JSON; "narrator_delete"
-//     holds "<id>:<name>" exactly as purge-empty-narrators writes it.
+//   - Undo-ledger row before every write, fail closed. A split book and a
+//     deleted joined entity are journaled as the narrator merge's rows
+//     (undo.ChangeTypeNarratorMergeCredits / ...Delete), so undoing the run
+//     from Activity puts both back. An orphan unlink is record-only: its book
+//     no longer exists.
+//   - The book's narrator text changes with its credits, in one commit, when it
+//     names the same people the credits did. A text that says something else is
+//     left alone.
 //
 // SEQUENTIAL on purpose: each rewrite and each delete is a pebble.Sync commit,
 // and DeleteNarrator sweeps the whole junction. The population is small (157
@@ -217,22 +227,68 @@ func (p *Plugin) runSplitJoinedNarrators(ctx context.Context, rawParams json.Raw
 	return err
 }
 
-// joinedNarrators maps each joined narrator's ID to its name: a name the
-// credit splitter breaks into two or more pieces.
-func joinedNarrators(narrators []database.Narrator) map[int]string {
-	out := make(map[int]string)
+// joinedNarrator is a narrator record to repair.
+type joinedNarrator struct {
+	// Name is the record's name; Credit is what is read as the credit: Name, or
+	// Name with its two people separated where only the library can tell them
+	// apart.
+	Name, Credit string
+	// First is set with a rewritten Credit: the first of the two.
+	First string
+}
+
+// joinedNarrators finds the narrator records to repair, by ID: a name that is
+// two or more people, one person's name with a role written into it ("Read by
+// X", "X (Narrator)"), or no narrator at all ("X (eds.)").
+//
+// "Steve Blum, Logic" reads as "Surname, Given" to the splitter, and nothing in
+// the text says otherwise. The library does: "Steve Blum" is a narrator of his
+// own, so the part after the comma is somebody else.
+func joinedNarrators(narrators []database.Narrator) map[int]joinedNarrator {
+	known := make(map[string]bool, len(narrators))
 	for _, n := range narrators {
-		pieces := 0
-		for _, piece := range util.SplitCreditNames(n.Name) {
-			if strings.TrimSpace(piece) != "" {
-				pieces++
+		if len(strings.Fields(n.Name)) > 1 && !strings.Contains(n.Name, ",") {
+			known[util.FoldKey(n.Name)] = true
+		}
+	}
+	out := make(map[int]joinedNarrator)
+	for _, n := range narrators {
+		if strings.TrimSpace(n.Name) == "" {
+			continue
+		}
+		j := joinedNarrator{Name: n.Name, Credit: n.Name}
+		people, verdict := util.CleanNarratorCredit(n.Name, nil)
+		if verdict == util.NarratorCreditPeople && len(people) == 1 {
+			if l, r, ok := strings.Cut(people[0], ","); ok && !strings.Contains(r, ",") &&
+				!nameSuffixes[util.FoldKey(r)] && known[util.FoldKey(l)] {
+				j.First, j.Credit = strings.TrimSpace(l), strings.TrimSpace(l)+" & "+strings.TrimSpace(r)
+				out[n.ID] = j
+				continue
 			}
 		}
-		if pieces > 1 {
-			out[n.ID] = n.Name
+		// Junk (a URL) counts only when it splits, as before: it is then held.
+		if len(util.SplitCreditNames(n.Name)) > 1 || verdict == util.NarratorCreditEmpty ||
+			(verdict == util.NarratorCreditPeople && (len(people) != 1 || people[0] != n.Name)) {
+			out[n.ID] = j
 		}
 	}
 	return out
+}
+
+// nameSuffixes follow a comma without starting another name.
+var nameSuffixes = map[string]bool{"jr": true, "sr": true, "ii": true, "iii": true, "iv": true, "phd": true, "md": true}
+
+// splitNarratorText is the book's narrator text after its credits went from
+// before to after. It changes only when it names exactly the people before did;
+// otherwise the text and the credits already disagreed, and it is returned as is.
+func splitNarratorText(text string, before, after []string) string {
+	if strings.TrimSpace(text) == "" || util.FoldKey(text) != util.FoldKey(strings.Join(before, " ")) {
+		return text
+	}
+	if out := strings.Join(after, ", "); slices.Equal(util.SplitCreditNames(out), after) {
+		return out
+	}
+	return strings.Join(after, " & ") // a comma would be read as "Surname, Given"
 }
 
 // splitCredits returns rows with every joined credit replaced, in its
@@ -242,7 +298,7 @@ func joinedNarrators(narrators []database.Narrator) map[int]string {
 // called for held credits, so a dry run can pass a resolver that only
 // records. A narrator credited twice is kept at its first position. Positions
 // and roles are renumbered from 0. changed is false when nothing was split.
-func splitCredits(bookID string, rows []database.BookNarrator, joined map[int]string, bookAuthors []string,
+func splitCredits(bookID string, rows []database.BookNarrator, joined map[int]joinedNarrator, bookAuthors []string,
 	resolve func(string) (int, error)) (out []database.BookNarrator, changed bool, held []heldSplitCredit, err error) {
 	ordered := append([]database.BookNarrator(nil), rows...)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Position < ordered[j].Position })
@@ -255,21 +311,23 @@ func splitCredits(bookID string, rows []database.BookNarrator, joined map[int]st
 		}
 	}
 	for _, r := range ordered {
-		name, isJoined := joined[r.NarratorID]
+		j, isJoined := joined[r.NarratorID]
 		if !isJoined {
 			add(r.NarratorID)
 			continue
 		}
-		people, verdict := util.CleanNarratorCredit(name, bookAuthors)
+		people, verdict := util.CleanNarratorCredit(j.Credit, bookAuthors)
 		reason := ""
 		switch {
 		case verdict != util.NarratorCreditPeople:
 			reason = splitVerdictReason(verdict)
 		case len(bookAuthors) == 0:
 			reason = splitReasonNoAuthors
+		case j.First != "" && slices.ContainsFunc(bookAuthors, func(a string) bool { return util.FoldKey(a) == util.FoldKey(j.First) }):
+			reason = splitReasonAlias
 		}
 		if reason != "" {
-			held = append(held, heldSplitCredit{BookID: bookID, Name: name, Reason: reason})
+			held = append(held, heldSplitCredit{BookID: bookID, Name: j.Name, Reason: reason})
 			add(r.NarratorID)
 			continue
 		}
@@ -296,35 +354,44 @@ func splitCredits(bookID string, rows []database.BookNarrator, joined map[int]st
 	return out, true, held, nil
 }
 
+// narratorNames lists a credit list's names in order.
+func narratorNames(rows []database.BookNarrator, nameOf map[int]string) []string {
+	ordered := append([]database.BookNarrator(nil), rows...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Position < ordered[j].Position })
+	out := make([]string, 0, len(ordered))
+	for _, r := range ordered {
+		out = append(out, nameOf[r.NarratorID])
+	}
+	return out
+}
+
+// splitJournal is the run's ledger writer in the shape authormerge.Step takes.
+type splitJournal struct{ w narratorPurger }
+
+func (j splitJournal) CreateOperationChange(c *database.OperationChange) error {
+	return j.w.RecordOperationChange(c)
+}
+
 // previewSplit renders one book's before/after credits by name. Dropped lists
 // the separator-split pieces of each joined credit that did not survive
 // verbatim into after: removed as an author or a role credit, or rewritten
 // (a "By:" prefix stripped), in which case the cleaned name is in After.
 func previewSplit(b *database.Book, authors []string, before, after []database.BookNarrator,
-	joined map[int]string, nameOf map[int]string) splitBookPreview {
+	joined map[int]joinedNarrator, nameOf map[int]string) splitBookPreview {
 	pv := splitBookPreview{BookID: b.ID, Title: b.Title, Authors: append([]string(nil), authors...)}
 	sort.Strings(pv.Authors)
-	names := func(rows []database.BookNarrator) []string {
-		ordered := append([]database.BookNarrator(nil), rows...)
-		sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Position < ordered[j].Position })
-		out := make([]string, 0, len(ordered))
-		for _, r := range ordered {
-			out = append(out, nameOf[r.NarratorID])
-		}
-		return out
-	}
-	pv.Before = names(before)
-	pv.After = names(after)
+	pv.Before = narratorNames(before, nameOf)
+	pv.After = narratorNames(after, nameOf)
 	kept := make(map[string]bool, len(pv.After))
 	for _, n := range pv.After {
 		kept[n] = true
 	}
 	for _, r := range before {
-		name, isJoined := joined[r.NarratorID]
-		if !isJoined || kept[name] {
+		j, isJoined := joined[r.NarratorID]
+		if !isJoined || kept[j.Name] {
 			continue
 		}
-		for _, piece := range util.SplitCreditNames(name) {
+		for _, piece := range util.SplitCreditNames(j.Credit) {
 			if !kept[piece] {
 				pv.Dropped = append(pv.Dropped, piece)
 			}
@@ -337,6 +404,10 @@ func previewSplit(b *database.Book, authors []string, before, after []database.B
 // author-drop rule has nothing to check against, so a split could keep an
 // author credited as a narrator.
 const splitReasonNoAuthors = "book_has_no_authors"
+
+// splitReasonAlias holds "D.M. Rhodes, Razzmatazz" on a book by D.M. Rhodes:
+// the second name may be the author's own pen name, not another narrator.
+const splitReasonAlias = "second_name_may_be_the_authors_alias"
 
 func splitVerdictReason(v util.NarratorCreditVerdict) string {
 	switch v {
@@ -408,6 +479,9 @@ type narratorSplitWriter interface {
 	narratorPurger
 	CreateNarrator(name string) (*database.Narrator, error)
 	SetBookNarrators(bookID string, narrators []database.BookNarrator) error
+	// ModifyBookCredits writes a book's narrator text and its credit list in
+	// one commit.
+	ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error)
 }
 
 // splitJoinedNarratorsEnv is what the split's core needs from its engine.
@@ -429,15 +503,15 @@ func (p *Plugin) splitJoinedNarratorsResumed(ctx context.Context, params splitJo
 	return splitJoinedNarratorsCore(ctx, params, env)
 }
 
-// splitJoinedNarratorsKind builds the native kind. Writes found: narrator
-// rows and book_narrators junction rows (CreateNarrator, SetBookNarrators,
-// DeleteNarrator), declared as the books resource (pkg/ops has no narrator
-// constant), and their undo-ledger rows (operations); HEAD declares none. The params
-// decode into HEAD's struct after the mode key (apply) is refused.
+// splitJoinedNarratorsKind builds the native kind. It writes narrator rows and
+// each book's credits and row in one commit (ModifyBookCredits, which carries
+// the author, cache and index rows of a book write), and their undo-ledger rows;
+// pkg/ops has no narrator constant, so those count as books. HEAD declares none.
+// The params decode into HEAD's struct after the mode key (apply) is refused.
 func (p *Plugin) splitJoinedNarratorsKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	// Each book is rewritten with it held (internal/booklock), so the kind runs
 	// beside the scan and waits only for the book it is writing.
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations))).PerItem(t6g3Res(ops.ResBooks))
+	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
 	return tasks.Task(splitJoinedNarratorsKind, tasks.TaskSpec[json.RawMessage, splitJoinedReport]{
 		Common: t6g5Common(p.splitJoinedNarratorsDef(), splitJoinedNarratorsKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (splitJoinedReport, error) {
@@ -542,7 +616,7 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 			break
 		}
 		report.JoinedSample = append(report.JoinedSample, joinedNarratorSample{
-			NarratorID: n.ID, Name: n.Name, RawSplit: util.SplitCreditNames(n.Name), Books: perNarrator[n.ID],
+			NarratorID: n.ID, Name: n.Name, RawSplit: util.SplitCreditNames(joined[n.ID].Credit), Books: perNarrator[n.ID],
 		})
 	}
 
@@ -640,6 +714,7 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 			return 0, fmt.Errorf("store returned no narrator")
 		}
 		resolved[name] = n.ID
+		nameOf[n.ID] = n.Name
 		return n.ID, nil
 	}
 
@@ -678,41 +753,74 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 				report.BooksGone++
 				return
 			}
-			// Re-read: the bulk scan may be minutes old.
+			// Re-read: the bulk scan may be minutes old. This pass creates the
+			// narrators the split needs, outside the store's write below.
 			current, rerr := store.GetBookNarrators(bookID)
 			if rerr != nil {
 				report.BooksFailed++
 				log.Warn("split-joined-narrators: re-read failed, book skipped", "book_id", bookID, "err", rerr)
 				return
 			}
-			next, changed, _, serr := splitCredits(bookID, current, joined, authorsByBook[bookID], resolve)
-			if serr != nil {
+			if _, changed, _, serr := splitCredits(bookID, current, joined, authorsByBook[bookID], resolve); serr != nil {
 				report.BooksFailed++
 				log.Warn("split-joined-narrators: resolve failed, book skipped", "book_id", bookID, "err", serr)
 				return
-			}
-			if !changed {
+			} else if !changed {
 				report.BooksUnchanged++
 				return
 			}
-			before, _ := json.Marshal(current)
-			after, _ := json.Marshal(next)
-			if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
-				ID:          ulid.Make().String(),
-				OperationID: opID,
-				BookID:      bookID,
-				ChangeType:  "narrator_split",
-				FieldName:   "book_narrators",
-				OldValue:    string(before),
-				NewValue:    string(after),
-			}); jerr != nil {
-				report.JournalFailed++
-				log.Warn("split-joined-narrators: undo-ledger write failed, book NOT rewritten", "book_id", bookID, "err", jerr)
+			var void func() error
+			journalFailed, wrote := false, false
+			_, _, werr := env.Writer.ModifyBookCredits(bookID, func(b *database.Book, credits *database.BookCreditsEdit) error {
+				before := append([]database.BookNarrator(nil), credits.Narrators...)
+				next, changed, _, serr := splitCredits(bookID, before, joined, authorsByBook[bookID], func(name string) (int, error) {
+					if id, ok := resolved[name]; ok {
+						return id, nil
+					}
+					return 0, errors.New("the credits changed while the book was held")
+				})
+				if serr != nil {
+					return serr
+				}
+				if !changed {
+					return database.ErrSkipBookWrite
+				}
+				text := ""
+				if b.Narrator != nil {
+					text = *b.Narrator
+				}
+				newText := splitNarratorText(text, narratorNames(before, nameOf), narratorNames(next, nameOf))
+				row, jerr := undo.NewNarratorMergeCreditsRow(bookID,
+					undo.NarratorCredits{Narrator: text, Narrators: &before},
+					undo.NarratorCredits{Narrator: newText, Narrators: &next})
+				if jerr == nil {
+					void, jerr = authormerge.Step(splitJournal{env.Writer}, opID, row)
+				}
+				if jerr != nil {
+					journalFailed = true
+					return jerr
+				}
+				credits.Narrators = next
+				if newText != text {
+					b.Narrator = &newText
+				}
+				wrote = true
+				return nil
+			})
+			if werr != nil {
+				if void != nil {
+					_ = void()
+				}
+				if journalFailed {
+					report.JournalFailed++
+				} else {
+					report.BooksFailed++
+				}
+				log.Warn("split-joined-narrators: book NOT rewritten", "book_id", bookID, "journal_failed", journalFailed, "err", werr)
 				return
 			}
-			if werr := env.Writer.SetBookNarrators(bookID, next); werr != nil {
-				report.BooksFailed++
-				log.Warn("split-joined-narrators: rewrite failed (its ledger row was already written)", "book_id", bookID, "err", werr)
+			if !wrote {
+				report.BooksUnchanged++
 				return
 			}
 			report.BooksRewritten++
@@ -805,19 +913,18 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 			report.NarratorsHeld++
 			continue
 		}
-		if jerr := env.Writer.RecordOperationChange(&database.OperationChange{
-			ID:          ulid.Make().String(),
-			OperationID: opID,
-			ChangeType:  "narrator_delete",
-			FieldName:   "narrator",
-			OldValue:    fmt.Sprintf("%d:%s", n.ID, n.Name),
-			NewValue:    "split_joined",
-		}); jerr != nil {
+		row, jerr := undo.NewNarratorMergeDeleteRow(n, 0)
+		var void func() error
+		if jerr == nil {
+			void, jerr = authormerge.Step(splitJournal{env.Writer}, opID, row)
+		}
+		if jerr != nil {
 			report.JournalFailed++
 			log.Warn("split-joined-narrators: undo-ledger write failed, narrator NOT deleted", "narrator_id", n.ID, "err", jerr)
 			continue
 		}
 		if derr := env.Writer.DeleteNarrator(n.ID); derr != nil {
+			_ = void()
 			report.NarratorsFailed++
 			log.Warn("split-joined-narrators: delete failed", "narrator_id", n.ID, "err", derr)
 			continue

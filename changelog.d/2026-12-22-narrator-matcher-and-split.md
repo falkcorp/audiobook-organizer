@@ -1,0 +1,4 @@
+### Fixed
+
+- Review → Authors → Narrators no longer pairs different people. Narrators have their own matcher (`internal/narratormerge/match.go`) instead of the author one: every part of the two names has to agree, so Anthony Heald / Anthony Stewart Head, Christine / Christopher Williams and one-word fragments are gone, and a group can no longer chain two people through a third name. A note in brackets, a character or a role ("Glynn Stewart (Evasion)", "By: Daniel Arenson") is not part of the name.
+- `books.maintenance.split-joined-narrators` finds the combined narrator names it used to miss: "A. With performances by B", "A as May. Also with: B", "Steve Blum, Logic" (when Steve Blum is a narrator of his own), and one name with the role written in ("Read by X", "X (Narrator)", "X, narrator"). It updates the book's narrator text with its credits, and a run can be undone from Activity. The same reading applies when a book's narrator is imported.

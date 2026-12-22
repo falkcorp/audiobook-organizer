@@ -266,7 +266,7 @@ already exists (Review → Authors); PR #5613 made the scan fill it.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 32a | [x] Narrator dupes: finder, merge with undo, Narrators view in the Authors lane (PR #5616). Left: split the 18 combined narrator names (TASK-01 step 4), list the kind in the Authors fix group | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
+| 32a | [x] Narrator dupes: finder, merge with undo, Narrators view in the Authors lane (PR #5616). Matcher tightened and combined-name split fixed 2026-12-22 (`books.maintenance.split-joined-narrators`, in the Authors fix group, undoable); running both on prod waits for the owner | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
 | 32b | Author dupes list: keep combined/junk names out of person groups, fold accents and initials | Sonnet | [contributor-dupes/TASK-02](contributor-dupes/TASK-02-author-dupe-list-quality.md) | No deps; beside 32a |
 | 32c | Publisher spelling variants: scan, rename across books, Publishers view | Sonnet | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 32a |
 

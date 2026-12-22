@@ -137,7 +137,11 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 		"SaveChaptersForBook": func(w t6g5Writer) error {
 			return w.SaveChaptersForBook(bookID, nil)
 		},
-		"SetBookAuthors":   func(w t6g5Writer) error { return w.SetBookAuthors(bookID, nil) },
+		"SetBookAuthors": func(w t6g5Writer) error { return w.SetBookAuthors(bookID, nil) },
+		"ModifyBookCredits": func(w t6g5Writer) error {
+			_, _, err := w.ModifyBookCredits(bookID, func(*database.Book, *database.BookCreditsEdit) error { return nil })
+			return err
+		},
 		"SetBookNarrators": func(w t6g5Writer) error { return w.SetBookNarrators(bookID, nil) },
 		"SetLibraryStateOrganized": func(w t6g5Writer) error {
 			_, _, err := w.SetLibraryStateOrganized(bookID, "imported")
