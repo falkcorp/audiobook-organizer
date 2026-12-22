@@ -91,10 +91,19 @@ type RawFamily struct {
 // store's typed methods. Neither is a raw write the gate sees. If F5-18 routes
 // the rejection helpers through the gate it adds rejected_candidate: here with
 // the resource it decides on.
+//
+// The provider-answer cache is three families on two resources: a book's
+// pointer row (pcache:book:<id>) is that book's, so it is metadata_cache with
+// the book's other cache rows; the answers themselves (pcache:q: questions,
+// pcache:asin: products) are shared by every book that asks the same question,
+// so they are provider_answers, which no book's lock covers. A pcache: key in
+// none of the three is refused like any unknown key.
 func RawFamilies() []RawFamily {
 	return []RawFamily{
 		{"metadata_fetch_cache:", ops.ResMetadataCache},
-		{"pcache:", ops.ResMetadataCache},
+		{"pcache:book:", ops.ResMetadataCache},
+		{"pcache:q:", ops.ResProviderAnswers},
+		{"pcache:asin:", ops.ResProviderAnswers},
 	}
 }
 

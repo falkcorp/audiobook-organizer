@@ -34,7 +34,9 @@ func TestBookLockGuard_PerBookIsTheDefault(t *testing.T) {
 		e := tasks.CommonOf(d).Effects
 		writes := slices.Contains(e.WriteSet(), books)
 		perItem := slices.Contains(e.PerItemSet(), books)
-		reason := e.WholeKindReason()
+		// The reason for books/books: WholeKindOf(reason, books) or, for all
+		// its writes, WholeKind(reason).
+		reason := e.WholeKindReasonOf(books)
 		switch {
 		case writes && perItem && reason != "":
 			t.Errorf("%s declares both PerItem(books) and WholeKind(%q): pick one", k, reason)
@@ -42,8 +44,8 @@ func TestBookLockGuard_PerBookIsTheDefault(t *testing.T) {
 			t.Errorf("%s writes books/books for its whole run, so every scan batch waits for it and it waits for every batch. "+
 				"Declare Effects.PerItem(books) and lock each book it writes with internal/booklock "+
 				"(Hold before reading the book, release after writing it), or declare Effects.WholeKind(reason) saying why it cannot", k)
-		case !writes && reason != "":
-			t.Errorf("%s does not write books/books but declares WholeKind(%q): remove it", k, reason)
+		case !writes && e.WholeKindReason() != "":
+			t.Errorf("%s does not write books/books but declares WholeKind(%q): remove it, or name the resources it does hold for the run with WholeKindOf", k, e.WholeKindReason())
 		}
 		if writes && !perItem && reason != "" {
 			whole++

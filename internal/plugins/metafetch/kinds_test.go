@@ -79,7 +79,9 @@ func metafetchRows() []kindRow {
 			// writes authors, metadata_cache and indexes through ModifyBook's row,
 			// and the no-match markers (asin_misses). metafetch_backfill is the
 			// backfills' dispatch claim (backfillSubjects), which Effects must cover.
-			Writes:   []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill},
+			// provider_answers: the Audible lookups fill the shared answer rows
+			// (pcache:q:, pcache:asin:), split from metadata_cache 2026-12-22.
+			Writes:   []ops.Resource{ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill, ops.ResProviderAnswers},
 			Par:      []string{"fixed(4): Audible's token bucket is the throttle; workers param, default 4, clamped 1..8"},
 			HeadKey:  "metafetch.asin-backfill",
 			NotWhile: []tasks.Kind{"books.catalog.harvest-authors", "books.identification.advance"},
@@ -88,9 +90,11 @@ func metafetchRows() []kindRow {
 			HeadID: "metafetch.pcache-sweep", Title: "Sweep the shared metadata answer cache",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityLow,
-			Writes:   []ops.Resource{ops.ResMetadataCache},
-			Par:      []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},
-			HeadKey:  "metafetch.pcache-sweep",
+			// The books' pointer rows (metadata_cache) and the shared answer
+			// rows they point at (provider_answers).
+			Writes:  []ops.Resource{ops.ResMetadataCache, ops.ResProviderAnswers},
+			Par:     []string{"fixed(8): store-bound point-gets; the metadata-cache reaper's resolve figure"},
+			HeadKey: "metafetch.pcache-sweep",
 		},
 	}
 }
