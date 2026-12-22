@@ -187,6 +187,10 @@ func (w *booksJobsStore) HasRetiredVersions() (bool, error) {
 	return w.caps.retiredProbe.HasRetiredVersions()
 }
 
+func (w *booksJobsStore) GetBookFileByFileID(fileID string) (*database.BookFile, error) {
+	return w.caps.fileByID.GetBookFileByFileID(fileID)
+}
+
 func (w *booksJobsStore) GetAllSeriesBookRefCounts() (map[int]int, error) {
 	return w.caps.seriesRefs.GetAllSeriesBookRefCounts()
 }

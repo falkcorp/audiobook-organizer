@@ -172,6 +172,7 @@ type jobsCaps struct {
 	retired        database.RetiredBookFileReader
 	credits        database.BookCreditsModifier
 	retiredProbe   jobsRetiredProbe
+	fileByID       database.BookFileByFileIDReader
 	seriesRefs     database.SeriesBookRefStore
 	seriesMembers  database.SeriesMembershipStore
 	provenance     database.FileProvenanceRecorder
@@ -221,6 +222,7 @@ func resolveJobsCaps(src any) (jobsCaps, error) {
 	c.opScan = capOf[jobsOpChangeScanner](src, "ScanOperationChanges", &missing)
 	c.retired = capOf[database.RetiredBookFileReader](src, "RetiredBookFileReader", &missing)
 	c.retiredProbe = capOf[jobsRetiredProbe](src, "HasRetiredVersions", &missing)
+	c.fileByID = capOf[database.BookFileByFileIDReader](src, "BookFileByFileIDReader", &missing)
 	c.seriesRefs = capOf[database.SeriesBookRefStore](src, "SeriesBookRefStore", &missing)
 	c.seriesMembers = capOf[database.SeriesMembershipStore](src, "SeriesMembershipStore", &missing)
 	c.provenance = capOf[database.FileProvenanceRecorder](src, "FileProvenanceRecorder", &missing)
