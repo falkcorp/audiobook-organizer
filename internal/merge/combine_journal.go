@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -1014,7 +1016,14 @@ func (ms *Service) undoPreconditions(j *CombineJournal, plans *retirePlans) []st
 		}
 	}
 	for _, fm := range j.SurvivorOwnFiles {
-		checkFile(fm)
+		gone, err := ms.ownDeadRecordRemoved(j.SurvivorID, fm)
+		if err != nil {
+			reasons = append(reasons, err.Error())
+			continue
+		}
+		if !gone {
+			checkFile(fm)
+		}
 	}
 
 	for _, a := range j.Absorbed {
@@ -1640,6 +1649,33 @@ func (ms *Service) restoreSurvivorFileNumbers(j *CombineJournal, fm CombineFileM
 		return fmt.Errorf("restore disc/track of survivor file %s: %w", f.ID, err)
 	}
 	return nil
+}
+
+// ownDeadRecordRemoved reports whether fm, a row the survivor had before the
+// combine, was a dead record that has been cleaned up since: the row is gone,
+// its file is not on disk, and no other row (a retired one included) names the
+// path. The combine never moved such a row, so an undo has nothing to put
+// back. A row that is gone while its audio exists, or whose path another book
+// now holds, was taken from the survivor and still refuses the undo. An error
+// means that could not be decided.
+func (ms *Service) ownDeadRecordRemoved(survivorID string, fm CombineFileMove) (bool, error) {
+	f, err := ms.db.GetBookFileByID(survivorID, fm.FileID)
+	if err != nil {
+		return false, fmt.Errorf("load file %s: %w", fm.FileID, err)
+	}
+	if f != nil || fm.FilePath == "" {
+		return false, nil
+	}
+	if _, err := os.Stat(fm.FilePath); err == nil {
+		return false, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("check file %s on disk: %w", fm.FileID, err)
+	}
+	rows, err := database.BookFileRowsAtPathStrict(ms.db, fm.FilePath)
+	if err != nil {
+		return false, fmt.Errorf("cannot tell who holds the path of file %s: %w", fm.FileID, err)
+	}
+	return len(rows) == 0, nil
 }
 
 // primaryAuthorOf picks the book row's AuthorID from the author links left
@@ -2829,6 +2865,15 @@ func (ms *Service) applyUndo(j *CombineJournal, rp *retirePlans) (*CombineUndoRe
 	// now is someone else's later choice.
 	if j.survivorMayBeRenumbered() {
 		for _, fm := range j.SurvivorOwnFiles {
+			gone, err := ms.ownDeadRecordRemoved(j.SurvivorID, fm)
+			if err != nil {
+				return res, err
+			}
+			if gone {
+				res.Warnings = append(res.Warnings, PlainWarning(fmt.Sprintf(
+					"file record %s was removed after the combine and its file is not on disk; it was not put back", fm.FileID)))
+				continue
+			}
 			if err := ms.restoreSurvivorFileNumbers(j, fm); err != nil {
 				return res, err
 			}
