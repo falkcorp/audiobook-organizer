@@ -273,6 +273,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.repair-junk-titles",
 	"books.repairs.maintenance.repair-swapped-title-author",
 	"books.repairs.maintenance.reparse-folder-names",
+	"books.repairs.maintenance.resolve-author-conflicts",
 	"books.repairs.maintenance.scan-title-revert",
 	"books.repairs.maintenance.tag-franchise",
 	"books.repairs.maintenance.version-twin-metadata",

@@ -32,6 +32,11 @@ const (
 type TitleRelinkCreditsSnapshot struct {
 	AuthorID *int                  `json:"author_id"`
 	Credits  []database.BookAuthor `json:"credits"`
+	// Author is the denormalized Book.Author as the row held it; AuthorKnown says
+	// it was recorded (nil is a value). A revert of a row without it restores the
+	// record AuthorID names.
+	Author      *database.Author `json:"author,omitempty"`
+	AuthorKnown bool             `json:"author_known,omitempty"`
 }
 
 // TitleRelinkCreditsMove is NewValue of a ChangeTypeTitleRelinkCredits row.

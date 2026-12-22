@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -497,6 +498,11 @@ func t6g1NativeStandDown(rc *tasks.RC, key tasks.Key) func(ctx context.Context, 
 // t6g1HeadStore is HEAD's store: the plugin's OpsStore plus the reads that
 // are a helper over it rather than a method of it.
 type t6g1HeadStore struct{ OpsStore }
+
+// GetAuthorEvidence is authorevidence.Read over the plugin's store.
+func (s t6g1HeadStore) GetAuthorEvidence(book *database.Book) (authorevidence.Evidence, error) {
+	return authorevidence.Read(s.OpsStore, book)
+}
 
 // AuthorRefCounts is the unfiltered per-author reference count, through the
 // decorator chain.

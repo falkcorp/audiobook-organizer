@@ -140,6 +140,7 @@ var groups = []Group{
 			on(mt("author-strip-merge")),
 			on(mt("tombstone-cleanup")),
 			on(mt("author-id-repair")),
+			on(rp("maintenance.resolve-author-conflicts")),
 			on(mt("author-path-link")),
 			on(mt("author-asin-backfill")),
 			on(mt("credits-backfill")),

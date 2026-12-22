@@ -54,6 +54,15 @@ When two candidates for a book's main author disagree, pick by evidence, best fi
 4. **Tie or no evidence:** do not write. File the book under a review class that says
    which candidates tied and why, so it shows in the Repairs lane.
 
+As built (`internal/authorevidence`, 2026-12-22), three readings of the rule above:
+
+- The authority lists never pick a winner alone. They prove that a name is a real author,
+  not that this author wrote this book. They only supply the Audible id of an author the
+  applied metadata lists without one.
+- Applied metadata that names none of the candidates contradicts them all. The book is
+  held; the file tag is not asked to overrule it.
+- A name in the artist tag that the book credits as narrator is not evidence of an author.
+
 Never pick by "most books", alphabetical order, or which id is older. Those pick a
 namesake as often as the right person.
 

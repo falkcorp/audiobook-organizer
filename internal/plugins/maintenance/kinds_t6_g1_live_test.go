@@ -432,7 +432,7 @@ func t6g1LiveCases() []t6g1LiveCase {
 				return p.deps(s), func(t *testing.T, _ *t6g1Host, res json.RawMessage) {
 					require.Equal(t, 1, p.cw.count("MergeDeleteAuthor"), "the duplicate was merge-deleted through the writer")
 					require.Positive(t, p.cw.count("MoveCredits"))
-					require.Positive(t, p.cw.count("ModifyBook"), "the dangling scalar was repaired through the writer")
+					require.Positive(t, p.cw.count("ModifyBookCredits"), "the dangling scalar and its credit were repaired through the writer")
 					require.Equal(t, w.ID, scalarOf(t, s, "dangl"))
 					require.Equal(t, y.ID, scalarOf(t, s, "xonly1"))
 					var r authorIDRepairResult
