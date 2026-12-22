@@ -243,7 +243,9 @@ type t6g4BookFileWrites interface {
 // t6g4OpQueueReads is the active-operation listing the file-row dedup consults
 // before it applies (a library.scan rewrites the rows it deletes).
 // HasOperationQueue is false where HEAD's OperationQueueStore() returned nil.
+// GetOperationChanges is its restore mode's read of an earlier run's journal.
 type t6g4OpQueueReads interface {
+	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 	HasOperationQueue() bool
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }

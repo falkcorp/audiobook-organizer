@@ -277,6 +277,9 @@ func (zeroT6G4Store) HasDedupEngine() bool {
 	return r0
 }
 
+func (zeroT6G4Store) GetOperationChanges(string) ([]*database.OperationChange, error) {
+	return nil, nil
+}
 func (zeroT6G4Store) HasOperationQueue() bool {
 	var r0 bool
 	return r0

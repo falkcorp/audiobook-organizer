@@ -408,9 +408,9 @@ func (p *Plugin) finishRemoveNamedRows(store t6g4DedupeRowsStore, params DedupeB
 		mode = "apply"
 	}
 	summary := fmt.Sprintf(
-		"dedupe-book-file-rows remove_row_ids (%s, confirmed_duplicate=%t): %d named, %d deleted, recomputed %d books, failed %d | %s "+
+		"dedupe-book-file-rows remove_row_ids (%s, confirmed_duplicate=%t, wrong_file=%t): %d named, %d deleted, recomputed %d books, failed %d | %s "+
 			"| files on disk are never touched | NOTE: corrected totals may not appear until memdb refreshes (restart)",
-		mode, params.ConfirmedDuplicate, len(params.RemoveRowIDs), res.deleted, res.recomputed, res.failed, note)
+		mode, params.ConfirmedDuplicate, params.WrongFile, len(params.RemoveRowIDs), res.deleted, res.recomputed, res.failed, note)
 	_ = reporter.Log(slog.LevelInfo, summary)
 	_ = reporter.UpdateProgress(1, 1, summary)
 	return nil
@@ -514,6 +514,19 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 				continue
 			}
 			d.Path, d.Size = f.FilePath, f.FileSize
+			if params.WrongFile {
+				keeper, why := wrongFileKeeper(f, files, targets, os.Stat)
+				if keeper == nil {
+					d.Action, d.Reason = decisionSkip, why
+					res.decisions = append(res.decisions, d)
+					continue
+				}
+				d.TwinRowID, d.TwinPath, d.Reason = keeper.ID, keeper.FilePath, why
+				// twin stays nil: this row was measured from other audio, so
+				// nothing it holds may reach the keeper.
+				ok = append(ok, approved{d: d, row: f})
+				continue
+			}
 			if pathutil.UnderFrozenITunesTree(f.FilePath) {
 				d.Action, d.Reason = decisionSkip, "row is under the iTunes tree (books/itunes/**), which is never mutated"
 				res.decisions = append(res.decisions, d)
@@ -579,6 +592,13 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 		var rows []database.BookFile
 		var pending []bookFileRowDecision
 		for _, a := range ok {
+			if params.WrongFile {
+				if keeper, why := wrongFileKeeper(a.row, files, targets, crossFolderApplyStat); keeper == nil {
+					a.d.Action, a.d.Reason = decisionSkip, "apply-time check: "+why
+					res.decisions = append(res.decisions, a.d)
+					continue
+				}
+			}
 			if a.twin != nil {
 				fi, serr := crossFolderApplyStat(a.twin.FilePath)
 				if serr != nil || !fi.Mode().IsRegular() {

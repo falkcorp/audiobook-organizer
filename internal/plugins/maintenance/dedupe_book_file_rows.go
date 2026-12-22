@@ -77,6 +77,16 @@ type DedupeBookFileRowsParams struct {
 	// asserts a human has established the row is a duplicate (e.g. by
 	// transcription); the op cannot check that claim, so it is never a default.
 	ConfirmedDuplicate bool `json:"confirmed_duplicate,omitempty"`
+	// WrongFile makes RemoveRowIDs remove rows that point at another book's
+	// audio, INSTEAD of duplicates: the file at the row's path does not have the
+	// row's recorded size, and another row of the book has a file that does. It is
+	// the one mode that removes a row under books/itunes/**: only the row goes.
+	// See dedupe_book_file_rows_wrongfile.go.
+	WrongFile bool `json:"wrong_file,omitempty"`
+	// RestoreFromOp puts rows this op deleted back, INSTEAD of every other mode:
+	// the id of the run that deleted them, with RestoreRowIDs naming the rows.
+	RestoreFromOp string   `json:"restore_from_op,omitempty"`
+	RestoreRowIDs []string `json:"restore_row_ids,omitempty"`
 }
 
 // bookScope returns the trimmed, de-duplicated, sorted book_ids scope, or nil
@@ -230,7 +240,7 @@ func mergeMissingFields(keeper database.BookFile, twins []database.BookFile) (da
 // dedupeBookFileRowsResult is the run's tallies. HEAD folds them into one summary
 // line; the native run also returns them.
 type dedupeBookFileRowsResult struct {
-	// RemoveNamedOnly marks a remove_row_ids run, which reports through its own
+	// RemoveNamedOnly marks a remove_row_ids or restore_from_op run, which reports through its own
 	// summary line and carries no sweep tallies.
 	RemoveNamedOnly bool   `json:"remove_named_only,omitempty"`
 	RowsScanned     int    `json:"rows_scanned"`
@@ -269,6 +279,9 @@ type dedupeBookFileRowsNativeParams struct {
 	CrossFolder        bool     `json:"cross_folder,omitempty"`
 	RemoveRowIDs       []string `json:"remove_row_ids,omitempty"`
 	ConfirmedDuplicate bool     `json:"confirmed_duplicate,omitempty"`
+	WrongFile          bool     `json:"wrong_file,omitempty"`
+	RestoreFromOp      string   `json:"restore_from_op,omitempty"`
+	RestoreRowIDs      []string `json:"restore_row_ids,omitempty"`
 	t6g4ModeKeys
 }
 
@@ -281,7 +294,7 @@ type dedupeBookFileRowsNativeParams struct {
 func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
 	return tasks.Task(dedupeBookFileRowsKind, tasks.TaskSpec[dedupeBookFileRowsNativeParams, dedupeBookFileRowsResult]{
 		Title: "De-duplicate book_file rows",
-		Help:  "Finds books holding MORE THAN ONE book_file row for the same file_path and removes the redundant rows, then recomputes the book's aggregates. Duplicated rows inflate a book's total duration and file size by the duplication factor. Optional: book_ids scopes the run; cross_folder:true also deletes a missing row whose basename and size match exactly one present row in the same book; remove_row_ids removes named rows that have an identical-hash present twin (or confirmed_duplicate:true). A preview (the default) reports what it would remove and deletes nothing; start in live mode to delete.",
+		Help:  "Finds books holding MORE THAN ONE book_file row for the same file_path and removes the redundant rows, then recomputes the book's aggregates. Duplicated rows inflate a book's total duration and file size by the duplication factor. Optional: book_ids scopes the run; cross_folder:true also deletes a missing row whose basename and size match exactly one present row in the same book; remove_row_ids removes named rows that have an identical-hash present twin (or confirmed_duplicate:true), or with wrong_file:true named rows whose file is other audio while another row of the book holds the right file; restore_from_op with restore_row_ids puts back rows an earlier run deleted. A preview (the default) reports what it would remove and deletes nothing; start in live mode to delete.",
 		// Declared write-set: never runs beside another op that rewrites
 		// book_file rows, e.g. maintenance.fs-regroup-xml. HEAD declares
 		// book_files only; the body also recomputes the book's aggregates
@@ -318,7 +331,8 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 			return p.runDedupeBookFileRowsCore(rc.Context(), DedupeBookFileRowsParams{
 				Apply: base.Live, Limit: in.Limit, ReportPath: in.ReportPath, PruneSuperseded: in.PruneSuperseded,
 				BookIDs: in.BookIDs, CrossFolder: in.CrossFolder, RemoveRowIDs: in.RemoveRowIDs,
-				ConfirmedDuplicate: in.ConfirmedDuplicate,
+				ConfirmedDuplicate: in.ConfirmedDuplicate, WrongFile: in.WrongFile,
+				RestoreFromOp: in.RestoreFromOp, RestoreRowIDs: in.RestoreRowIDs,
 			}, dedupeBookFileRowsEnv{t6g4Base: base})
 		},
 	})
@@ -329,6 +343,9 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 // a fingerprint window, the undo journal or a book aggregate only through env.Writer.
 func (p *Plugin) runDedupeBookFileRowsCore(ctx context.Context, params DedupeBookFileRowsParams, env dedupeBookFileRowsEnv) (dedupeBookFileRowsResult, error) {
 	store, w := env.Store, env.Writer
+	if err := params.checkNamedModes(); err != nil {
+		return dedupeBookFileRowsResult{}, err
+	}
 	// Resolve the report path before any work: with no reportPath and no usable
 	// root_dir the run must fail with nothing done, not apply and then lose its record.
 	reportMode := "dryrun"
@@ -379,6 +396,10 @@ func (p *Plugin) runDedupeBookFileRowsCore(ctx context.Context, params DedupeBoo
 					op.Status, op.ID)
 			}
 		}
+	}
+
+	if params.RestoreFromOp != "" {
+		return dedupeBookFileRowsResult{RemoveNamedOnly: true}, p.finishRestoreNamedRows(t6g4DedupeRowsView{store, w}, params, reportPath, env.reporter(ctx))
 	}
 
 	// PASS 1 — cheap. The Core projection is a memdb read, so it is fast enough
