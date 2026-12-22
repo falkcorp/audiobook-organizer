@@ -194,11 +194,9 @@ func (k *repairKind) definition() tasks.Definition {
 func (k *repairKind) common() tasks.Common {
 	f := k.f
 	c := tasks.Common{
-		Title: f.Title(),
-		Help:  f.Description(),
-		// Every fixer's rows are books and the series they name; the single
-		// Write the apply makes per row (see apply) is a "books" write.
-		Effects:        tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResSeries))).PerItem(tasks.Res("books", string(ops.ResBooks))),
+		Title:          f.Title(),
+		Help:           f.Description(),
+		Effects:        fixerEffects(f),
 		Resume:         tasks.ResumeContinue,
 		Timeout:        6 * time.Hour,
 		Priority:       tasks.PriorityNormal,
@@ -212,6 +210,34 @@ func (k *repairKind) common() tasks.Common {
 		c.Perms = tasks.Permissions{Start: req, Approve: req, View: view, Manage: taskmanage.Requirement()}
 	}
 	return c
+}
+
+// fixerEffects is f's kind's write set. Every fixer's rows are books and the
+// series they name; the single Write the apply makes per row (see apply) is a
+// "books" write.
+//
+// Per item: the row's books, and every row keyed by one of them. A fixer
+// writes a book through Writer.Modify, which is the store's ModifyBook: the
+// book row, the stale stamp on the book's candidate row when the write changes
+// its search identity (metadata_cache) and the identification rows it stages
+// (indexes), all in one batch (internal/maintenance/resources, THE RULE). Every
+// such write is of a book the row's item holds (lockedReplan, and the Writer's
+// tracker check refuses any other), and a book's lock covers its rows of both
+// (internal/booklock), so all three are PerItem.
+//
+// Kind-wide: series, and whatever the fixer says it writes that no book's lock
+// covers (SharedWriter).
+func fixerEffects(f Fixer) tasks.Effects {
+	perItem := []entity.Ref{
+		tasks.Res("books", string(ops.ResBooks)),
+		tasks.Res("books", string(ops.ResMetadataCache)),
+		tasks.Res("books", string(ops.ResIndexes)),
+	}
+	writes := append(slices.Clone(perItem), tasks.Res("books", string(ops.ResSeries)))
+	for _, r := range sharedWrites(f) {
+		writes = append(writes, tasks.Res("books", string(r)))
+	}
+	return tasks.Writes(writes...).PerItem(perItem...)
 }
 
 // RouteGate is the permission HEAD's Repairs run-read routes demand before the

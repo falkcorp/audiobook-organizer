@@ -46,9 +46,9 @@ func (s *Server) dedupMergeJobNative() tasks.Definition {
 		// PerItem(books): every book write happens under that book's ref lock
 		// (lockBooksForMerge, one pair or cluster at a time), so a merge run
 		// dispatches beside a scan-process batch and waits only on the books
-		// the batch holds (HANDOFF row 26f).
-		Effects: t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
-			PerItem(t7Res(ops.ResBooks)...),
+		// the batch holds (HANDOFF row 26f). The book-keyed rows the merge
+		// writes go with them (t7BookMergeEffects).
+		Effects: t7BookMergeEffects(),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),
@@ -113,6 +113,25 @@ func (s *Server) afterDedupMerge(_ []string) {
 	if s.seriesCache != nil {
 		s.seriesCache.InvalidateAll()
 	}
+}
+
+// t7BookMergeEffects is the write set of every dedup merge kind (the candidate
+// merge job, dedup.book-merge and dedup.book-combine), which all run
+// merge.Service.MergeBooksWithOptions under lockBooksForMerge: the book rows,
+// their file rows, the reassigned external IDs and listening state, the undo
+// journal and the dedup candidates it cleans up, and the rows keyed by the
+// merged books. The store's merge writes the books through the book write,
+// which stamps a book's candidate row stale when its search identity changes
+// (metadata_cache) and stages its ident: rows (indexes); after the merge the
+// service marks the survivor and the group's primary dirty for identification
+// (MarkIdentDirtyBestEffort, ident:dirty:, indexes). Every one of those is a
+// book the merge holds: the given books and their version groups, held from
+// before the merge until it returns, the marks included. A book's lock covers
+// its rows of both, so all three are per item.
+func t7BookMergeEffects() tasks.Effects {
+	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings,
+		ops.ResMetadataCache, ops.ResIndexes).
+		PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 }
 
 // lockBooksForMerge is the merge lock of every dedup merge kind (the candidate

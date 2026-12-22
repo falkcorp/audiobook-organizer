@@ -866,12 +866,14 @@ type RunOptions struct {
 	Checkpoint      func() error
 	CheckpointEvery time.Duration
 	// OnAuthorDone, if set, is called once per author after its harvest
-	// returned, with the state the run recorded for it (a zero-total author
-	// held for the breaker reads partial). It runs inside the RunItems worker
-	// goroutines, so it must be safe for concurrent use. The server uses it
-	// to mark a changed author's unanswered books for the identification
-	// driver.
-	OnAuthorDone func(a ScopeAuthor, st database.CatalogAuthorState)
+	// returned, with the author's item context (the run's, so a book lock
+	// taken on it is the run's) and the state the run recorded for it (a
+	// zero-total author held for the breaker reads partial). It runs inside
+	// the RunItems worker goroutines, holding nothing, so it must be safe for
+	// concurrent use. The server uses it to mark a changed author's
+	// unanswered books for the identification driver, each under its book's
+	// lock.
+	OnAuthorDone func(ctx context.Context, a ScopeAuthor, st database.CatalogAuthorState)
 }
 
 // Run harvests authors through a RunItems pool with an explicit
@@ -906,7 +908,7 @@ func (h *Harvester) Run(parent context.Context, reporter registry.Reporter, auth
 		st, err := h.harvestAuthor(ctx, a, touch, rz)
 		tally.record(st)
 		if opt.OnAuthorDone != nil {
-			opt.OnAuthorDone(a, st)
+			opt.OnAuthorDone(ctx, a, st)
 		}
 		if h.Cfg.Throttled != nil && h.Cfg.Throttled() && standDown.CompareAndSwap(false, true) {
 			harvestLog.Warn("provider throttled after author %q; standing down the run (%s)",
