@@ -193,6 +193,7 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 		env.Writer.FlushActivityOp(opID)
 		env.Writer.EmitActivityInfo(opID, "library.folder-auto-scan", "library", summary, activity.AlwaysShow)
 	}
+	env.summary(folderAutoscanOpRunSummary(len(books)))
 	return nil
 }
 
@@ -293,4 +294,11 @@ func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks
 			return struct{}{}, folderAutoScanCore(rc.Context(), p, folderAutoScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w, Go: s.bgWG.Go})
 		},
 	})
+}
+
+func folderAutoscanOpRunSummary(books int) string {
+	if books == 0 {
+		return "no books found in the folder"
+	}
+	return fmt.Sprintf("%d books found in the folder", books)
 }

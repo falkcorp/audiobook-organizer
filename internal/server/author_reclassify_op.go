@@ -168,6 +168,7 @@ func authorReclassifyCore(ctx context.Context, authorID int, env authorReclassif
 	if err != nil {
 		return "", reclassifyFailure(authorID, out, err)
 	}
+	env.summary(reclassifiedAuthorSummary(out.BooksUpdated))
 	return fmt.Sprintf("Reclassified author %d as narrator %d: %d book(s) updated", authorID, out.NarratorID, out.BooksUpdated), nil
 }
 
@@ -286,4 +287,8 @@ func (s *Server) holdReclassifyStandDown(ctx context.Context, opID, reason strin
 		release = func() {}
 	}
 	return release, nil
+}
+
+func reclassifiedAuthorSummary(books int) string {
+	return fmt.Sprintf("%d books updated after moving an author to narrators", books)
 }

@@ -4,6 +4,7 @@
 package datamigrate_test
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
 
 // sink records every call a StepWriter forwards. It is a Sink and a
@@ -107,6 +109,7 @@ func TestDerivedBuildTask(t *testing.T) {
 		Title: "Rebuild the Batcomputer's case index", Reads: reads, PermStart: "gotham:index.rebuild", Manage: rbac.Need("gotham:index.admin"),
 		Run: func(*tasks.RC) error { return nil },
 	})
+	checkRunSummary(t, d, "derived index built")
 	if p := tasks.Problems(d); len(p) != 0 {
 		t.Fatalf("problems = %v", p)
 	}
@@ -132,5 +135,26 @@ func TestDerivedBuildTask(t *testing.T) {
 	bad := datamigrate.DerivedBuildTask("Gotham", "hnsw", datamigrate.DerivedBuildSpec{})
 	if p := tasks.Problems(bad); len(p) < 3 {
 		t.Fatalf("problems of an empty spec under a bad module = %v, want the kind, Title, Perms.Start and Run", p)
+	}
+}
+
+type summaryRun struct {
+	*taskstest.FakeRun
+	last string
+}
+
+func (h *summaryRun) Note(msg string) { h.last = msg }
+
+func checkRunSummary(t *testing.T, d tasks.Definition, want string) {
+	t.Helper()
+	h := &summaryRun{FakeRun: taskstest.NewFakeRun(t.Context(), d.Kind())}
+	_, task, _, _ := d.(interface {
+		ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *tasks.FixerSpec[any, any])
+	}).ExecutorRunners()
+	if _, err := task.Run(tasks.NewRC(h), nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.last != tasks.SummaryPrefix+want {
+		t.Errorf("%s summary = %q, want %q", d.Kind(), h.last, want)
 	}
 }

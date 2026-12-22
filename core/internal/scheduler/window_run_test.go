@@ -480,3 +480,14 @@ func TestWindowDefinition(t *testing.T) {
 		t.Fatalf("definition %s %+v", d.Kind(), c)
 	}
 }
+
+func (h *fakeHost) SuccessSummary(string) {}
+
+func TestWindowSummary(t *testing.T) {
+	if got := windowSummary(0, 4); got != "no maintenance jobs started" {
+		t.Error(got)
+	}
+	if got := windowSummary(2, 4); got != "2 of 4 maintenance jobs ran" {
+		t.Error(got)
+	}
+}

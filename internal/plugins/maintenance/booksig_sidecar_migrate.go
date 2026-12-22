@@ -113,6 +113,7 @@ func runBookSigSidecarMigrateCore(ctx context.Context, limit int, dryRun bool, e
 	total := len(ids)
 	if total == 0 {
 		env.Progress(1, 1, "No books to examine")
+		env.summary("no books to examine")
 		return t6g2NoResult{}, nil
 	}
 	env.Progress(0, total, "Migrating inline book signatures to the sidecar…")
@@ -214,6 +215,11 @@ func runBookSigSidecarMigrateCore(ctx context.Context, limit int, dryRun bool, e
 
 	env.Log(slog.LevelInfo, report)
 	env.Progress(len(pages), len(pages), report)
+	if runErr == nil && dryRun {
+		env.summary(fmt.Sprintf("%d signatures would move", migrated.Load()))
+	} else if runErr == nil {
+		env.summary(booksigSidecarMigrateRunSummary(int(migrated.Load()), int(strippedOnly.Load())))
+	}
 	return t6g2NoResult{}, runErr
 }
 
@@ -262,4 +268,8 @@ func t6g2BookSigSidecarMigrateKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.
 		return runBookSigSidecarMigrateCore(rc.Context(), params.Limit, !t6g2Live(rc), env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func booksigSidecarMigrateRunSummary(moved, kept int) string {
+	return fmt.Sprintf("%d signatures migrated, %d newer copies kept", moved, kept)
 }

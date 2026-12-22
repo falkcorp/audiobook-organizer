@@ -422,6 +422,7 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 		resultMsg := "Split 0 composite authors, updated 0 books (0 errors, 0 books not relinked)"
 		env.Log(slog.LevelInfo, resultMsg)
 		prog.Done(resultMsg)
+		env.summary("no composite authors found")
 		return nil
 	}
 
@@ -603,6 +604,7 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 	}
 	env.Log(slog.LevelInfo, resultMsg)
 	prog.Done(resultMsg)
+	env.summary(authorSplitRunSummary(splitCount, int(run.booksUpdated.Load()), int(run.errCount.Load())))
 	return nil
 }
 
@@ -645,6 +647,7 @@ func previewAuthorSplit(ctx context.Context, store authorSplitStore, env t6g1Env
 		"pass dry_run=false to write", wouldSplit, wouldCreate, wouldRelink, errCount)
 	env.Log(slog.LevelInfo, resultMsg)
 	prog.Done(resultMsg)
+	env.summary(fmt.Sprintf("%d authors would split, %d books would be relinked", wouldSplit, wouldRelink))
 	return nil
 }
 
@@ -908,6 +911,7 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 			"(%d retired books left out); pass dry_run=false to write", len(bookIDs), total, listRetired)
 		env.Log(slog.LevelInfo, resultMsg)
 		prog.Done(resultMsg)
+		env.summary(fmt.Sprintf("%d books would be checked for author names", len(bookIDs)))
 		return nil
 	}
 	if len(bookIDs) == 0 {
@@ -917,6 +921,7 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 			total, lookupFailed, listRetired)
 		env.Log(slog.LevelInfo, resultMsg)
 		prog.Done(resultMsg)
+		env.summary(fmt.Sprintf("no books to check, %d company lists unreadable", lookupFailed))
 		return nil
 	}
 
@@ -1013,5 +1018,14 @@ func resolveProductionAuthorsCore(ctx context.Context, env resolveProductionEnv)
 	}
 	env.Log(slog.LevelInfo, resultMsg)
 	prog.Done(resultMsg)
+	env.summary(productionAuthorsRunSummary(int(resolved.Load()), int(fetchFailed.Load())))
 	return nil
+}
+
+func authorSplitRunSummary(split, books, errors int) string {
+	return fmt.Sprintf("%d composite authors split, %d books updated, %d errors", split, books, errors)
+}
+
+func productionAuthorsRunSummary(books, failed int) string {
+	return fmt.Sprintf("%d books resolved, %d lookups failed", books, failed)
 }

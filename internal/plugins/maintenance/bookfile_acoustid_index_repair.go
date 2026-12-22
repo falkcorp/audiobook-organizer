@@ -253,6 +253,11 @@ func runBookFileAcoustIDIndexRepairCore(ctx context.Context, run t6g2AcoustIDRep
 	}
 	env.Log(level, msg)
 	env.Progress(1, 1, msg)
+	if dryRun {
+		env.summary(fmt.Sprintf("%d orphaned audio fingerprints found in preview", tally.orphans()))
+	} else {
+		env.summary(bookfileAcoustidIndexRepairRunSummary(int(tally.orphans()), int(tally.deleted.Load())))
+	}
 	return t6g2NoResult{}, nil
 }
 
@@ -378,4 +383,11 @@ func t6g2BookFileAcoustIDIndexRepairKind(deps t6g2Deps, sched func(tasks.Kind) *
 		return runBookFileAcoustIDIndexRepairCore(rc.Context(), run, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func bookfileAcoustidIndexRepairRunSummary(found, removed int) string {
+	if found == 0 {
+		return "no orphaned audio fingerprints found"
+	}
+	return fmt.Sprintf("%d orphaned audio fingerprints found, %d removed", found, removed)
 }

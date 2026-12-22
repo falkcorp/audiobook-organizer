@@ -327,6 +327,7 @@ func aiMergeApplyCore(ctx context.Context, p handlers.AIMergeApplyOpParams, env 
 	}
 
 	env.progress(total, total, resultMsg)
+	env.summary(aiOpsRunSummary(applied, len(applyErrors)))
 	return nil
 }
 
@@ -447,4 +448,8 @@ func aiMergeDelete(store ServerOpsStore, opID string, mergeID, keepID int, suffi
 		out = append(out, fmt.Sprintf("author %d: %s%s", mergeID, p, suffix))
 	}
 	return out
+}
+
+func aiOpsRunSummary(actions, errors int) string {
+	return fmt.Sprintf("%d review actions applied, %d errors", actions, errors)
 }

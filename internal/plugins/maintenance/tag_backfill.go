@@ -771,5 +771,14 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 	if runErr != nil {
 		return fmt.Errorf("parallel tag backfill: %w", runErr)
 	}
+	if dryRun {
+		env.summary(fmt.Sprintf("%d files checked for tags in preview", examined))
+	} else {
+		env.summary(tagBackfillRunSummary(writtenTotal, notWrittenTotal))
+	}
 	return nil
+}
+
+func tagBackfillRunSummary(written, skipped int) string {
+	return fmt.Sprintf("%d tag records written, %d skipped", written, skipped)
 }

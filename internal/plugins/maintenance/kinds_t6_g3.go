@@ -544,6 +544,7 @@ func (s headT6g3Store) rawKV() (combineJournalKV, error) {
 // t6g3Base is the part of every core's env that both shells fill the same way.
 // A def's own env embeds it and adds only what that body needs beyond it.
 type t6g3Base struct {
+	Summary func(string)
 	// Live is false for a preview (HEAD: dry run).
 	Live bool
 	// Log writes one line to the run's log.
@@ -657,6 +658,7 @@ func t6g3NativeBase(kind tasks.Kind, rc *tasks.RC, deps t6g3Deps, writes bool) (
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			rc.Log().LogAttrs(rc.Context(), level, msg, attrs...)
 		},
+		Summary: rc.SuccessSummary,
 		Progress: func(done, total int, msg string) {
 			n := tasks.Unknown()
 			if total > 0 {
@@ -888,3 +890,9 @@ var (
 	// t6g3ModifyBookWrites is what a kind's ModifyBook call writes.
 	t6g3ModifyBookWrites = t6g3ResRow(t6WriterResources["ModifyBook"])
 )
+
+func (e t6g3Base) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}

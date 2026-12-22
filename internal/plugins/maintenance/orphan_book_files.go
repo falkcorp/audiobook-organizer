@@ -104,6 +104,7 @@ func orphanBookFilesCleanupCore(ctx context.Context, params OrphanBookFilesClean
 	msg := fmt.Sprintf("Orphan book_file scan: %d orphan(s) detected (report-only)", len(orphans))
 	env.Log(slog.LevelInfo, msg)
 	scanProg.Done(msg)
+	env.summary(orphanBookFilesRunSummary(len(orphans)))
 	return nil
 }
 
@@ -209,4 +210,11 @@ func t6g6FindOrphanBookFilesVia(ctx context.Context, store orphanBookFilesCleanu
 	// operator reading "N orphans out of M books" would be reading the wrong M
 	// and could not reconcile it against the library count.
 	return orphans, len(files), len(valid), nil
+}
+
+func orphanBookFilesRunSummary(records int) string {
+	if records == 0 {
+		return "no orphaned file records found"
+	}
+	return fmt.Sprintf("%d orphaned file records found", records)
 }

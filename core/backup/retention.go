@@ -145,9 +145,14 @@ const floorNewestVerified = "it is the newest verified archive"
 
 // Prune is the prune task's body: the retention bounds with their floors.
 func (s *Svc) Prune(ctx context.Context) error {
+	_, err := s.pruneBackups(ctx)
+	return err
+}
+
+func (s *Svc) pruneBackups(ctx context.Context) (PruneResult, error) {
 	release, err := s.acquire()
 	if err != nil {
-		return err
+		return PruneResult{}, err
 	}
 	defer release()
 	return s.prune(ctx, s.o.settings())
@@ -155,10 +160,10 @@ func (s *Svc) Prune(ctx context.Context) error {
 
 // prune applies the count, age and byte bounds oldest first, never deleting a
 // floor-protected archive, never crediting a failed delete (§5B.3.5).
-func (s *Svc) prune(ctx context.Context, set Settings) error {
+func (s *Svc) prune(ctx context.Context, set Settings) (result PruneResult, err error) {
 	all, err := s.scan(ctx)
 	if err != nil {
-		return err
+		return PruneResult{}, err
 	}
 	prot := s.floors(all)
 	oldest := append([]found(nil), all...)
@@ -170,7 +175,7 @@ func (s *Svc) prune(ctx context.Context, set Settings) error {
 	now := s.o.now()
 	for _, f := range oldest {
 		if err := ctx.Err(); err != nil {
-			return err
+			return PruneResult{}, err
 		}
 		if _, keep := prot[f.ID]; keep {
 			continue
@@ -182,13 +187,15 @@ func (s *Svc) prune(ctx context.Context, set Settings) error {
 			continue
 		}
 		if err := s.deleteFiles(f); err != nil {
+			result.Failed++
 			s.o.log().Warn("backup: retention could not delete an archive", "archive", f.Name, "error", err)
 			continue
 		}
+		result.Removed++
 		count--
 		total -= f.Bytes
 	}
-	return s.trimJournal(ctx, prot)
+	return result, s.trimJournal(ctx, prot)
 }
 
 func (s *Svc) deleteFiles(f found) error {

@@ -192,6 +192,7 @@ func (s *Scheduler) Members(name string) []tasks.Kind {
 
 // windowHost is what the window body needs of its run; *tasks.RC provides it.
 type windowHost interface {
+	SuccessSummary(string)
 	Context() context.Context
 	RunID() tasks.RunID
 	Kind() tasks.Kind
@@ -220,6 +221,7 @@ func (s *Scheduler) runWindow(h windowHost) error {
 	scheduled := h.Trigger() == tasks.TriggerWindow
 	members := s.members(name)
 	h.Log().Info("maintenance window starting", "window", name, "members", len(members))
+	completed := 0
 	var failed []string
 	for i, m := range members {
 		if err := ctx.Err(); err != nil {
@@ -264,7 +266,9 @@ func (s *Scheduler) runWindow(h windowHost) error {
 		if err != nil {
 			return err
 		}
-		if out.State != tasks.StateSucceeded {
+		if out.State == tasks.StateSucceeded {
+			completed++
+		} else {
 			failed = append(failed, string(m.e.kind))
 		}
 	}
@@ -272,7 +276,15 @@ func (s *Scheduler) runWindow(h windowHost) error {
 		return fmt.Errorf("scheduler: window %s: %d of %d members did not succeed: %s",
 			name, len(failed), len(members), strings.Join(failed, ", "))
 	}
+	h.SuccessSummary(windowSummary(completed, len(members)))
 	return nil
+}
+
+func windowSummary(completed, total int) string {
+	if completed == 0 {
+		return "no maintenance jobs started"
+	}
+	return fmt.Sprintf("%d of %d maintenance jobs ran", completed, total)
 }
 
 // WindowDefinition is the definition of window name's kind,

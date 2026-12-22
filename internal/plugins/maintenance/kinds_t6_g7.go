@@ -71,6 +71,7 @@ func t6g7StartRequirement() rbac.Requirement {
 
 // t6g7Env is what every core takes from its shell besides the stores.
 type t6g7Env struct {
+	Summary func(string)
 	// Live is false for a dry run (HEAD) or a Preview run (native).
 	Live bool
 	// Log writes a run-log line at level.
@@ -276,6 +277,7 @@ func t6g7NativeEnv(rc *tasks.RC) t6g7Env {
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			rc.Log().LogAttrs(rc.Context(), level, msg, attrs...)
 		},
+		Summary: rc.SuccessSummary,
 		Progress: func(current, total int, msg string) {
 			t := tasks.Unknown()
 			if total > 0 {
@@ -364,6 +366,8 @@ func t6g7NativeHold(rc *tasks.RC, key tasks.Key, env t6g7Env) t6g7HoldFunc {
 // t6g7OpsProgress is operations.ProgressReporter over the env: the sink a
 // delegated server-side pass takes.
 type t6g7OpsProgress struct{ env t6g7Env }
+
+func (r t6g7OpsProgress) SuccessSummary(msg string) { r.env.summary(msg) }
 
 func (r t6g7OpsProgress) UpdateProgress(current, total int, message string) error {
 	r.env.Progress(current, total, message)
@@ -718,3 +722,9 @@ var _ = t6g7KindList
 
 // The brief's R9 line, kept so the method stays referenced.
 var _ = (*Plugin).t6g7Kinds
+
+func (e t6g7Env) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}

@@ -63,6 +63,7 @@ func librarySizeRefreshCore(_ context.Context, env librarySizeRefreshEnv) error 
 	_ = progress.Log("info",
 		fmt.Sprintf("library size refresh complete: library=%d import=%d (%dms)", lib, imp, elapsed.Milliseconds()),
 		nil)
+	env.summary(librarySizeRefreshOpRunSummary(int(lib), int(imp)))
 	return nil
 }
 
@@ -112,4 +113,8 @@ func (s *Server) librarySizeRefreshNative(deps t7Deps, sched func(tasks.Kind) *t
 			return struct{}{}, librarySizeRefreshCore(rc.Context(), env)
 		},
 	})
+}
+
+func librarySizeRefreshOpRunSummary(library, imports int) string {
+	return fmt.Sprintf("%d bytes in the library, %d in import folders", library, imports)
 }

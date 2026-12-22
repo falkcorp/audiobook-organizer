@@ -164,6 +164,7 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 		result := fmt.Sprintf("Scanned %d books: 0 titles need updating, %d skipped%s", scanned, skipped, suffix)
 		env.Log(slog.LevelInfo, result)
 		env.Progress(1, 1, result)
+		env.summary("no titles need updating")
 		return nil
 	}
 
@@ -216,5 +217,14 @@ func titleBackfillCore(ctx context.Context, dryRun bool, env titleBackfillEnv) e
 	if errCount > 0 {
 		return fmt.Errorf("%d retitle errors (see op log for details)", errCount)
 	}
+	if dryRun {
+		env.summary(fmt.Sprintf("%d titles would be updated", toChange))
+	} else {
+		env.summary(titleBackfillRunSummary(changed, skipped))
+	}
 	return nil
+}
+
+func titleBackfillRunSummary(titles, skipped int) string {
+	return fmt.Sprintf("%d titles updated, %d books skipped", titles, skipped)
 }

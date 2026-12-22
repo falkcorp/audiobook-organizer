@@ -49,6 +49,7 @@ import (
 // t6g5Base is the part of every core's env that both shells fill the same way.
 // A def's own env embeds it and adds only what that body needs beyond it.
 type t6g5Base struct {
+	Summary func(string)
 	// Live is false for a preview (HEAD: dry run).
 	Live bool
 	// Log writes one line to the run's log.
@@ -225,8 +226,9 @@ func t6g5NativeBase(kind tasks.Kind, rc *tasks.RC, deps t6g5Deps, writes bool) (
 		return t6g5Base{}, fmt.Errorf("%s: t6g5Deps.Store is not set", kind)
 	}
 	b := t6g5Base{
-		Live:   rc.Mode() == tasks.ModeLive,
-		Logger: rc.Log(),
+		Live:    rc.Mode() == tasks.ModeLive,
+		Summary: rc.SuccessSummary,
+		Logger:  rc.Log(),
 		Log: func(level slog.Level, msg string) {
 			rc.Log().Log(rc.Context(), level, msg)
 		},
@@ -424,6 +426,12 @@ func t6g5NativeHold(rc *tasks.RC, deps t6g5Deps, env t6g5Base) t6g5HoldFunc {
 // t6g5OpsProgress is operations.ProgressReporter over the env: the sink the
 // store-side scans (RunMetadataRefreshScan) take.
 type t6g5OpsProgress struct{ env t6g5Base }
+
+func (r t6g5OpsProgress) SuccessSummary(msg string) {
+	if r.env.Summary != nil {
+		r.env.Summary(msg)
+	}
+}
 
 func (r t6g5OpsProgress) UpdateProgress(current, total int, message string) error {
 	r.env.Progress(current, total, message)

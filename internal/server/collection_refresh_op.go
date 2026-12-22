@@ -138,6 +138,7 @@ func collectionRefreshCore(ctx context.Context, env collectionRefreshEnv) error 
 		env.Log(slog.LevelInfo, msg)
 		collectionRefreshLog.Info("%s opID=%s", msg, logger.SanitizeLogValue(env.OpID))
 		env.progress(1, 1, msg)
+		env.summary(fmt.Sprintf("%d collections skipped while the search index is unavailable", res.Considered))
 		return nil
 	}
 	mode := ""
@@ -151,6 +152,15 @@ func collectionRefreshCore(ctx context.Context, env collectionRefreshEnv) error 
 	if res.Considered == 0 {
 		// No collection to walk means no per-item call stamped liveness.
 		env.progress(1, 1, msg)
+	}
+	if runErr == nil {
+		if res.Considered == 0 {
+			env.summary("no collections to refresh")
+		} else if dryRun {
+			env.summary(fmt.Sprintf("%d collections would refresh", res.Refreshed))
+		} else {
+			env.summary(collectionRefreshOpRunSummary(res.Refreshed, res.Unchanged, res.Conflicts, res.Failed))
+		}
 	}
 	return runErr
 }
@@ -210,4 +220,8 @@ func (s *Server) collectionRefreshNative(deps t7Deps, sched func(tasks.Kind) *ta
 			return struct{}{}, collectionRefreshCore(rc.Context(), env)
 		},
 	})
+}
+
+func collectionRefreshOpRunSummary(refreshed, unchanged, skipped, failed int) string {
+	return fmt.Sprintf("%d collections refreshed, %d unchanged, %d skipped, %d failed", refreshed, unchanged, skipped, failed)
 }

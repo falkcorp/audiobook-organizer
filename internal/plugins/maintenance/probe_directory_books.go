@@ -441,6 +441,11 @@ func probeDirectoryBooksCore(ctx context.Context, limit int, env probeDirectoryB
 	if bad := report.UnreconciledPhases(); len(bad) > 0 {
 		return fmt.Errorf("phase(s) did not reconcile: %s", strings.Join(bad, ", "))
 	}
+	if !env.Live {
+		env.summary(fmt.Sprintf("%d folders checked in preview, %d still need review", totalFolders, stillReview))
+	} else {
+		env.summary(probeDirectoryBooksRunSummary(totalFolders, linked, stillReview))
+	}
 	return nil
 }
 
@@ -692,4 +697,11 @@ func linkProbedFolder(store folderLinker, c probeCandidate) (int, error) {
 		created++
 	}
 	return created, nil
+}
+
+func probeDirectoryBooksRunSummary(folders, linked, review int) string {
+	if folders == 0 {
+		return "no folders to check"
+	}
+	return fmt.Sprintf("%d folders checked, %d linked, %d still need review", folders, linked, review)
 }

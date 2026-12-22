@@ -96,6 +96,7 @@ func bulkWriteBackCore(ctx context.Context, params BulkWriteBackParams, env bulk
 	ctx = tagger.WithoutBackup(ctx)
 	if len(params.BookIDs) == 0 {
 		env.Log(slog.LevelInfo, "No book IDs specified, nothing to do")
+		env.summary("no books selected for writing")
 		return nil
 	}
 	// Metadata is never applied during a library scan: hold the scan stand-down

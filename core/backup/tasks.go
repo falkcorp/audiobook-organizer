@@ -77,7 +77,40 @@ type StageResult struct {
 	RestartRequired bool           `json:"restart_required"`
 }
 
-// Empty is an empty parameter or result.
+// RunSummary describes the archive created by a scheduled backup.
+func (r CreateResult) RunSummary() string {
+	if r.Verified {
+		return fmt.Sprintf("%d bytes backed up and verified", r.Size)
+	}
+	return fmt.Sprintf("%d bytes backed up", r.Size)
+}
+
+// RunSummary reports verification separately from opening an archive.
+func (r VerifyTaskResult) RunSummary() string {
+	if r.Checked == 0 && r.Failed == 0 {
+		return "no backups to verify"
+	}
+	return fmt.Sprintf("%d backups checked, %d opened, %d rewrapped, %d failed", r.Checked, r.Opened, r.Rewrapped, r.Failed)
+}
+
+// RunSummary distinguishes staging from a completed restore.
+func (StageResult) RunSummary() string { return "restore staged for the next restart" }
+
+// PruneResult counts archive deletions, including failed attempts that
+// retention logs and skips.
+type PruneResult struct {
+	Removed int `json:"removed"`
+	Failed  int `json:"failed"`
+}
+
+func (r PruneResult) RunSummary() string {
+	if r.Removed == 0 && r.Failed == 0 {
+		return "no backups due for removal"
+	}
+	return fmt.Sprintf("%d backups removed, %d failed", r.Removed, r.Failed)
+}
+
+// Empty is an empty parameter.
 type Empty struct{}
 
 // The four core.backup.* definitions, one constructor each. The kernel passes
@@ -126,11 +159,11 @@ func VerifyTask(s *Svc) tasks.Definition {
 //
 //tasklint:constructor the kernel passes the result to Registrar.Tasks at P6 from F8-04; this package registers nothing
 func PruneTask(s *Svc) tasks.Definition {
-	var run func(*tasks.RC, Empty) (Empty, error)
+	var run func(*tasks.RC, Empty) (PruneResult, error)
 	if s != nil {
 		run = s.taskPrune
 	}
-	return tasks.Task(KindPrune, tasks.TaskSpec[Empty, Empty]{
+	return tasks.Task(KindPrune, tasks.TaskSpec[Empty, PruneResult]{
 		Title: "Prune backups", Help: "Applies the retention bounds to the backup directory, never deleting the newest verified archive or one a pending restore needs.",
 		Effects: tasks.Writes(Resource()), Perms: manageBackups(), Resume: tasks.ResumeDrop, ConcurrencyKey: taskKey, Timeout: 30 * time.Minute,
 		Run: run,
@@ -287,8 +320,8 @@ func (s *Svc) taskVerify(rc *tasks.RC, _ Empty) (VerifyTaskResult, error) {
 	return res, errors.Join(errs...)
 }
 
-func (s *Svc) taskPrune(rc *tasks.RC, _ Empty) (Empty, error) {
-	return Empty{}, s.Prune(rc.Context())
+func (s *Svc) taskPrune(rc *tasks.RC, _ Empty) (PruneResult, error) {
+	return s.pruneBackups(rc.Context())
 }
 
 func (s *Svc) taskStage(rc *tasks.RC, p StageParams) (StageResult, error) {

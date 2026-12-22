@@ -96,6 +96,7 @@ func t6g1RefuseModeKeys(data []byte) error {
 
 // t6g1Env is what every core takes from its shell besides the stores.
 type t6g1Env struct {
+	Summary func(string)
 	// Live is false for a dry run (HEAD) or a Preview run (native).
 	Live bool
 	// Log writes a run-log line at level.
@@ -307,6 +308,7 @@ func t6g1NativeEnv(rc *tasks.RC) t6g1Env {
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			rc.Log().LogAttrs(rc.Context(), level, msg, attrs...)
 		},
+		Summary: rc.SuccessSummary,
 		Progress: func(current, total int, msg string) {
 			t := tasks.Unknown()
 			if total > 0 {
@@ -592,3 +594,9 @@ func t6g1KindList(p *Plugin, deps t6g1Deps, sched func(tasks.Kind) *tasks.Schedu
 }
 
 var _ = t6g1KindList
+
+func (e t6g1Env) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}

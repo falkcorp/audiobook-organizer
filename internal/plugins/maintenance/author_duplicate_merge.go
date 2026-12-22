@@ -211,6 +211,7 @@ func authorDuplicateMergeCore(ctx context.Context, names []string, env authorDup
 		prog := sdk.NewProgress(t6g1ProgressSink{fn: env.Progress}, 0)
 		prog.Start(summary)
 		prog.Done(summary)
+		env.summary("no usable author names supplied")
 		return nil
 	}
 
@@ -445,5 +446,14 @@ func authorDuplicateMergeCore(ctx context.Context, names []string, env authorDup
 		"dry_run", dryRun, "name_outcomes", nameOutcomes, "row_outcomes", rowOutcomes,
 		"books_relinked", booksRelinked, "undo_rows", ledgerRows, "authors_total", len(authors))
 	prog.Done(summary)
+	if dryRun {
+		env.summary(fmt.Sprintf("%d names checked for duplicate authors in preview", len(wantedOrder)))
+	} else {
+		env.summary(authorDuplicateMergeRunSummary(rowOutcomes[authorDupRowMerged], booksRelinked))
+	}
 	return nil
+}
+
+func authorDuplicateMergeRunSummary(merged, books int) string {
+	return fmt.Sprintf("%d duplicate authors merged, %d books relinked", merged, books)
 }

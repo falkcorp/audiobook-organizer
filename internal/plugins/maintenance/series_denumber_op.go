@@ -428,6 +428,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 		summary := fmt.Sprintf("series-denumber: %d series scanned, 0 carry a book number — nothing to do", run.scanned)
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(1, 1, summary)
+		env.summary("no series names contain book numbers")
 		return nil
 	}
 
@@ -445,6 +446,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 		summary := "series-denumber (dry run): " + run.describe(params)
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(len(run.candidates), len(run.candidates), summary)
+		env.summary(fmt.Sprintf("%d series selected for removing book numbers in preview", len(run.selected)))
 		return nil
 	}
 
@@ -452,6 +454,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 		summary := "series-denumber: nothing to apply: " + run.describe(params)
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(1, 1, summary)
+		env.summary("no series changes to apply")
 		return nil
 	}
 	return applySeriesDenumber(ctx, env, run, params, opID, hold, budget)
@@ -1826,6 +1829,7 @@ func applySeriesDenumber(ctx context.Context, env seriesDenumberEnv,
 		// summary above says what happened, and the journal still covers what landed.
 		return fmt.Errorf("series-denumber: %d writes failed (the rest of the run is journaled and can be undone): %s", failed, summary)
 	}
+	env.summary(seriesDenumberOpRunSummary(movedBooks, len(receivedBase)))
 	return nil
 }
 
@@ -1850,4 +1854,8 @@ func (r *denumberRun) demotedSummary() string {
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, " ")
+}
+
+func seriesDenumberOpRunSummary(books, series int) string {
+	return fmt.Sprintf("%d books moved into %d series", books, series)
 }

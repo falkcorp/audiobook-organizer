@@ -74,12 +74,25 @@ func (rc *RC) ClosingSummary(msg string) {
 	rc.Progress().Summary(msg)
 }
 
+// SuccessSummary stages a phrase for a successful return. Use it after workers
+// stop when deferred cleanup can still fail or replace the last progress line.
+// An explicit Progress.Summary takes precedence.
+func (rc *RC) SuccessSummary(msg string) {
+	rc.successSummary = strings.TrimSpace(msg)
+}
+
 // summarize sets rc's summary from r (ResultSummary).
 func summarize(rc *RC, r any) {
 	if rc == nil || rc.h == nil || rc.closingSummary != "" {
 		return
 	}
 	if rc.summarized != nil && rc.summarized.Load() {
+		return
+	}
+	if rc.successSummary != "" {
+		if rc.ctx == nil || !rc.Canceled() {
+			rc.Progress().Summary(rc.successSummary)
+		}
 		return
 	}
 	rc.Progress().Summary(ResultSummary(r))

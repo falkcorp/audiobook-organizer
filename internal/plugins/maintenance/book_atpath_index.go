@@ -165,6 +165,7 @@ func t6g2VerifyBookAtPathIndex(ctx context.Context, v bookAtPathVerifier, env t6
 		return fmt.Errorf("book_atpath index verify is incomplete: %d book row(s) did not decode "+
 			"and could not be checked (%s)", rep.UndecodableRows, summary)
 	}
+	env.summary(verifyBookPathsRunSummary(rep.BooksScanned))
 	return nil
 }
 
@@ -182,6 +183,7 @@ func runBookAtPathIndexBackfillCore(ctx context.Context, params bookAtPathBackfi
 			env.Log(slog.LevelWarn, fmt.Sprintf("store is %s, which has no book_atpath: index "+
 				"(and no store in its decorator chain does); nothing to build, LiveBookIDsAtPath stays on "+
 				"the full scan", env.Store.Describe()), env.NoOp)
+			env.summary("no path index to build on this store")
 			return t6g2NoResult{}, nil
 		}
 		return t6g2NoResult{}, t6g2BackfillBookAtPathIfNeeded(ctx, env.Writer, env)
@@ -206,6 +208,7 @@ func runBookAtPathIndexBackfillCore(ctx context.Context, params bookAtPathBackfi
 		return t6g2NoResult{}, bookAtPathUndecodableError(res)
 	}
 	env.Log(slog.LevelInfo, msg)
+	env.summary(indexBookPathsRunSummary(res.Scanned))
 	return t6g2NoResult{}, nil
 }
 
@@ -264,6 +267,7 @@ func t6g2BackfillBookAtPathIfNeeded(ctx context.Context, b bookAtPathBackfiller,
 	}
 	if res.Skipped {
 		env.Log(slog.LevelInfo, "book_atpath index already built; nothing to do", env.NoOp)
+		env.summary("path index already built, nothing to do")
 		return nil
 	}
 	msg := fmt.Sprintf("built book_atpath index: %d books, %d commits, %d undecodable",
@@ -274,6 +278,7 @@ func t6g2BackfillBookAtPathIfNeeded(ctx context.Context, b bookAtPathBackfiller,
 		return bookAtPathUndecodableError(res)
 	}
 	env.Log(slog.LevelInfo, msg)
+	env.summary(indexBookPathsRunSummary(res.Scanned))
 	return nil
 }
 
@@ -352,4 +357,15 @@ func t6g2BookAtPathIndexBackfillKind(deps t6g2Deps, sched func(tasks.Kind) *task
 		return runBookAtPathIndexBackfillCore(rc.Context(), params, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func verifyBookPathsRunSummary(books int) string {
+	if books == 0 {
+		return "no books to check"
+	}
+	return fmt.Sprintf("%d books checked against the path index", books)
+}
+
+func indexBookPathsRunSummary(books int) string {
+	return fmt.Sprintf("%d books indexed by path", books)
 }

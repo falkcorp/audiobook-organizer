@@ -389,6 +389,7 @@ func purgeEmptyAuthorsCore(ctx context.Context, params purgeEmptyAuthorsParams, 
 			"eligible", report.Eligible, "held_by_refs", report.HeldByRefs,
 			"sample", report.Sample)
 		env.Progress(3, 3, msg)
+		env.summary(fmt.Sprintf("%d empty authors eligible for removal", report.Eligible))
 		return nil
 	}
 
@@ -400,6 +401,7 @@ func purgeEmptyAuthorsCore(ctx context.Context, params purgeEmptyAuthorsParams, 
 		env.Logger.Info("purge-empty-authors complete (nothing eligible)",
 			"held_by_refs", report.HeldByRefs, "held_back", report.ZeroBooksWithFiles)
 		env.Progress(3, 3, msg)
+		env.summary("no empty authors eligible for removal")
 		return nil
 	}
 
@@ -567,6 +569,7 @@ func purgeEmptyAuthorsCore(ctx context.Context, params purgeEmptyAuthorsParams, 
 		"held_recheck_failed", report.HeldLookupFailed,
 		"held_journal_failed", report.JournalFailed)
 	prog.Done(msg)
+	env.summary(authorPurgeEmptyRunSummary(report.Deleted, report.Failed))
 	return nil
 }
 
@@ -633,4 +636,8 @@ func classifyEmptyAuthors(authors []database.Author, bookCounts, refCounts, seri
 	// runs of the same report can be diffed.
 	sort.Ints(eligible)
 	return report, eligible
+}
+
+func authorPurgeEmptyRunSummary(removed, failed int) string {
+	return fmt.Sprintf("%d empty authors removed, %d failed", removed, failed)
 }

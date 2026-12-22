@@ -1694,6 +1694,9 @@ func seriesPruneCore(ctx context.Context, env seriesPruneEnv) error {
 		summary = fmt.Sprintf("Series prune failed: %v", runErr)
 	}
 	dedupAnnounce(env.Writer, opID, dedupSeriesPruneOpID, summary)
+	if runErr == nil {
+		env.summary("checked series for unused entries")
+	}
 	return runErr
 }
 
@@ -1900,6 +1903,7 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, ck seriesMe
 	}
 
 	op.SetStatus("success")
+	env.summary(duplicatesOpsRunSummary(result.MergedCount, len(p.MergeIDs)))
 	return nil
 }
 
@@ -2496,3 +2500,7 @@ func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *task
 // ── kept for reference: unused import guard ───────────────────────────────────
 
 var _ = strings.Join // strings is used by series-normalize progress messages
+
+func duplicatesOpsRunSummary(merged, total int) string {
+	return fmt.Sprintf("%d of %d series merged", merged, total)
+}

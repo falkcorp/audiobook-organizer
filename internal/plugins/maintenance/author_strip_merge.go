@@ -1117,6 +1117,11 @@ func authorStripMergeCore(ctx context.Context, params authorStripMergeParams, en
 	if !params.Apply {
 		log.Info("author-strip-merge: REPORT ONLY — pass apply=true to write these changes")
 	}
+	if !params.Apply {
+		env.summary(fmt.Sprintf("%d authors checked, %d potential merges", report.TotalAuthors, report.Mergeable))
+	} else {
+		env.summary(authorStripMergeRunSummary(report.Merged, report.Deleted, report.BooksTouched))
+	}
 	return nil
 }
 
@@ -1377,4 +1382,8 @@ func unlinkAndDeleteAuthorVia(ctx context.Context, store authorStripMergeStore, 
 		return unlinked, held, lockHeld, fmt.Errorf("delete author %d: %w", from.ID, err)
 	}
 	return unlinked, held, lockHeld, nil
+}
+
+func authorStripMergeRunSummary(merged, removed, books int) string {
+	return fmt.Sprintf("%d authors merged, %d removed, %d books affected", merged, removed, books)
 }

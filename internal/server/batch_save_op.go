@@ -286,6 +286,7 @@ func batchSaveCore(ctx context.Context, p batchSaveOpParams, env batchSaveEnv) (
 	_ = progress.UpdateProgress(totalBooks, totalBooks,
 		fmt.Sprintf("complete: written %d, organized %d, skipped %d, failed %d",
 			written.Load(), organized.Load(), skipped.Load(), failed.Load()))
+	env.summary(batchSaveOpRunSummary(int(written.Load()), int(organized.Load()), int(skipped.Load()), int(failed.Load())))
 	return nil
 }
 
@@ -393,4 +394,8 @@ func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sche
 			})
 		},
 	})
+}
+
+func batchSaveOpRunSummary(saved, organized, skipped, failed int) string {
+	return fmt.Sprintf("%d books written, %d organized, %d skipped, %d failed", saved, organized, skipped, failed)
 }
