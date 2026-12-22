@@ -5,6 +5,8 @@ package metafetch
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -532,15 +534,27 @@ func LoadRejectedCandidates(r RejectedCandidateReader, bookID string) (RejectedS
 // (the review list's page) instead of one scan per book. The keyspace holds
 // one key per rejection the owner made by hand, so it stays small.
 func LoadAllRejectedCandidates(r RejectedCandidateReader) (map[string]RejectedSet, error) {
+	out, _, err := LoadAllRejectedCandidatesDigest(r)
+	return out, err
+}
+
+// LoadAllRejectedCandidatesDigest is LoadAllRejectedCandidates plus a digest
+// of what was read, for a caller that caches something built from the
+// rejections: a rejection moves no generation, so the digest is what tells
+// two sets apart.
+func LoadAllRejectedCandidatesDigest(r RejectedCandidateReader) (map[string]RejectedSet, string, error) {
 	if r == nil {
-		return nil, nil
+		return nil, "", nil
 	}
 	pairs, err := r.ScanPrefix(RejectedCandidatePrefix)
 	if err != nil {
-		return nil, fmt.Errorf("read owner rejections: %w", err)
+		return nil, "", fmt.Errorf("read owner rejections: %w", err)
 	}
+	sum := sha256.New()
 	out := make(map[string]RejectedSet)
 	for _, kv := range pairs {
+		// Lengths first, so no key and value can run into the next pair's.
+		fmt.Fprintf(sum, "%d:%d:%s%s", len(kv.Key), len(kv.Value), kv.Key, kv.Value)
 		bookID, suffix, ok := ParseRejectedCandidateKey(kv.Key)
 		if !ok {
 			continue
@@ -549,7 +563,7 @@ func LoadAllRejectedCandidates(r RejectedCandidateReader) (map[string]RejectedSe
 		set.add(suffix, kv.Value)
 		out[bookID] = set
 	}
-	return out, nil
+	return out, hex.EncodeToString(sum.Sum(nil)[:8]), nil
 }
 
 // RejectionStore writes the owner's rejections (database.Store has it).

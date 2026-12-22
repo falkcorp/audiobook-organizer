@@ -40,6 +40,7 @@ func (s *Server) wireRepairsRoutes(protected *gin.RouterGroup) {
 	}
 	h := repairshandler.New(s.repairFixers, enq, s.storeForWiring()).WithPermissionCheck(s.permHolds()).WithOpAccess(s.repairsOpAccess()).
 		WithCoreLane(s.repairsCoreLane())
+	s.repairsLaneH = h
 	protected.GET("/repairs", s.perm(auth.PermLibraryView), h.ListFixers)
 	protected.GET("/repairs/owner-status", s.perm(auth.PermLibraryView), h.GetOwnerStatus)
 	protected.POST("/repairs/:fixer/plan", s.perm(auth.PermLibraryEditMetadata), h.StartPlan)

@@ -131,7 +131,7 @@ var reviewChips = []string{
 	reviewChipStale, reviewChipDeferred, reviewChipOutsideView,
 }
 
-func init() { reviewChips = append(reviewChips, failedChips...) }
+func init() { reviewChips = append(append(reviewChips, failedChips...), reviewChipApplyStuck) }
 
 // Review sort orders. The default is the listing's own order (status rank,
 // then the snapshot's FetchedAt-descending order).
@@ -185,6 +185,10 @@ type ReviewQuery struct {
 	Bucket string
 	// Sort is reviewSort*.
 	Sort string
+	// Actionable is preset=actionable: the matches the unified review queue
+	// counts and lists (metadata_cache_actionable.go). It switches the hides
+	// above on and leaves out what the owner rejected and what is stuck.
+	Actionable bool
 	// Limit and Offset page the list.
 	Limit, Offset int
 	// IDsAll asks for {ids, total, generation} only.
@@ -205,6 +209,10 @@ type ReviewQuery struct {
 	// failed is the id set a failed_* chip lists, filled by the handler from the
 	// outcome ledger (never from the URL) and folded into normalized.
 	failed map[string]struct{}
+	// rejected is the owner's rejections and stuck the books whose last apply
+	// broke, both filled by prepareReviewQuery for preset=actionable.
+	rejected map[string]metafetch.RejectedSet
+	stuck    map[string]struct{}
 }
 
 // reviewQueryError is a request the query refuses (400). field names the
@@ -338,6 +346,16 @@ func parseReviewQueryBucket(get func(string) string, allowAny bool) (*ReviewQuer
 	default:
 		return nil, badReviewQuery("sort must be title or confidence (or absent for the listing order)")
 	}
+	switch p := strings.TrimSpace(get("preset")); p {
+	case "":
+	case reviewPresetActionable:
+		if q.Chip != "" || q.Bucket != reviewBucketReviewable {
+			return nil, badReviewQuery("preset does not combine with chip or bucket")
+		}
+		q.setActionable()
+	default:
+		return nil, badReviewQuery("preset must be %s", reviewPresetActionable)
+	}
 	q.Ungrouped = idList(get("ungrouped"))
 	q.Skipped = idList(get("skipped"))
 	q.Applying = idList(get("applying"))
@@ -397,6 +415,9 @@ func (q *ReviewQuery) normalize() string {
 		// An applying book is "applied", so it is neither skipped nor
 		// rejected: the list matters to every row-state switch.
 		fmt.Fprintf(&b, "|ap=%s", strings.Join(q.Applying, ","))
+	}
+	if q.Actionable {
+		b.WriteString("|preset=" + reviewPresetActionable)
 	}
 	return b.String()
 }
@@ -1005,6 +1026,13 @@ func evaluateReviewQuery(base *reviewQueryBase, q *ReviewQuery, budget *querygra
 		case reviewChipDeferred:
 			addReviewable(func(r *reviewableRow) bool { return r.row.fallbackDeferred })
 			addUnreviewable(func(u *unreviewableRow) bool { return u.row.fallbackDeferred })
+		case reviewChipApplyStuck:
+			// Only a book still waiting for its match: one applied, or marked
+			// no match, since the failure needs nothing more.
+			addReviewable(func(r *reviewableRow) bool {
+				_, ok := q.failed[r.row.sum.BookID]
+				return ok && r.status == reviewStatusMatched
+			})
 		default:
 			if failedChipGroup(q.Chip) != "" {
 				// failed_<group>: every in-scope row whose book's latest outcome
@@ -1149,6 +1177,9 @@ func evaluateReviewFilters(out *reviewResultList, q *ReviewQuery, budget *queryg
 		// survive, so it must still count toward their group.
 		if q.HideMultiBook && groupable(r) {
 			counts[reviewCandidateKey(cand)]++
+		}
+		if q.Actionable && !q.actionableRow(r) {
+			continue
 		}
 		if r.status == reviewStatusMatched && !(cand.Score*100 >= q.MinConfidence) {
 			continue
@@ -1648,6 +1679,10 @@ func (h *MetadataCacheHandler) ReviewSelectionCheck(c *gin.Context) {
 			"SELECTION_TOO_LARGE")
 		return
 	}
+	if err := h.prepareReviewQuery(q); err != nil {
+		reviewReadError(c, "failed to query the review set", err)
+		return
+	}
 	// Never wait on a cold snapshot build (about two minutes after a restart):
 	// answer 503 + Retry-After and let the lane's bounded retry ask again.
 	l, err := h.reviewQueryListWith(c.Request.Context(), q, h.reviewSnapshotNoWait)
@@ -1755,13 +1790,9 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 	if q.IDsAll {
 		view = metrics.ReviewViewIDsAll
 	}
-	if g := failedChipGroup(q.Chip); g != "" {
-		ids := h.failedIDs(g)
-		q.failed = make(map[string]struct{}, len(ids))
-		for _, id := range ids {
-			q.failed[id] = struct{}{}
-		}
-		q.normalized += "|failed=" + failedKey(ids)
+	if err := h.prepareReviewQuery(q); err != nil {
+		reviewReadError(c, "failed to query the review set", err)
+		return
 	}
 	l, err := h.reviewQueryList(c.Request.Context(), q)
 	if errors.As(err, &refused) {

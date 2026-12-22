@@ -114,6 +114,7 @@ type Handler struct {
 	// (core_lane.go); nil is HEAD's operations.
 	core  CoreLane
 	plans planCache
+	ready readyCache
 }
 
 // PermissionCheck reports whether the request's caller holds p. It writes
@@ -288,6 +289,10 @@ type FixerInfo struct {
 	// plan or apply. When false, LastPlan and LastApply are left out: they carry
 	// operation ids that open the fixer's plan rows and counts that describe them.
 	Permitted bool `json:"permitted"`
+	// Ready: the newest completed trial has rows to apply and nothing has been
+	// applied from it yet, so the fixer waits on a person (planReady). The
+	// unified review queue lists exactly these and GET /review/summary counts them.
+	Ready bool `json:"ready,omitempty"`
 }
 
 // StartedResponse answers plan/apply.
@@ -341,6 +346,7 @@ func (h *Handler) ListFixers(c *gin.Context) {
 			info.LastPlan = h.lastRun(c, f.ID(), repairs.LastPlanKey(f.ID()))
 			info.LastApply = h.lastRun(c, f.ID(), repairs.LastApplyKey(f.ID()))
 			info.LastCompletedPlan = h.lastRun(c, f.ID(), repairs.LastCompletedPlanKey(f.ID()))
+			info.Ready = !info.PlanOnly && planReady(info.LastCompletedPlan, info.LastApply)
 		}
 		out = append(out, info)
 	}
@@ -364,8 +370,13 @@ func (h *Handler) lastRun(c *gin.Context, fixerID, key string) *OpRef {
 		return nil
 	}
 	if h.core != nil {
-		return h.coreRef(c, fixerID, key)
+		return h.coreRef(c.Request.Context(), fixerID, key)
 	}
+	return h.headRef(key, h.access.For(c).UserText)
+}
+
+// headRef is lastRun off core: the op row the setting names.
+func (h *Handler) headRef(key string, userText func(string) string) *OpRef {
 	st, err := h.ops.GetSetting(key)
 	if err != nil || st == nil || st.Value == "" {
 		return nil
@@ -374,7 +385,7 @@ func (h *Handler) lastRun(c *gin.Context, fixerID, key string) *OpRef {
 	if err != nil || row == nil {
 		return nil
 	}
-	return opRef(row, h.access.For(c).UserText)
+	return opRef(row, userText)
 }
 
 // opRef summarises a stored op. Its error text goes through userText, which
