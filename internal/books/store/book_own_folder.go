@@ -235,8 +235,12 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		}
 		return nameSize{filepath.Dir(f.FilePath), f.FileSize}, true
 	}
+	restarting := restartingNameDirs(files, slot)
 	copyOfKept := func(f BookFile, kept []int) bool {
 		for _, j := range kept {
+			if perDiscNameOnly(f, files[j], restarting) {
+				continue
+			}
 			if !crossDir && filepath.Dir(f.FilePath) != filepath.Dir(files[j].FilePath) {
 				continue
 			}
@@ -276,6 +280,60 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		}
 	}
 	return isCopy
+}
+
+// restartingNameMinSizes is how many different known sizes one original name
+// must have inside one directory before the original names there are read as
+// restarting per disc. Three, not two: a library copy and an older retagged
+// copy of the same track already give one name two sizes.
+const restartingNameMinSizes = 3
+
+// restartingNameDirs returns the directories whose rows' original names
+// restart per disc. Organize puts the tracks of a CD rip in one folder under
+// new names and keeps "Track01.mp3" of every disc as the OriginalFilename, so
+// there the original name says which position on a disc a track had, not which
+// track it is. The verdict is for the directory, not for one name: the short
+// tracks that collide in size may be the only ones under their own name (a
+// 2-second Track01 on each of seven discs, 20,480 bytes each, 2026-12-22,
+// "Second Foundation"), while the other names give the layout away.
+func restartingNameDirs(files []BookFile, slot []bool) map[string]bool {
+	type dirName struct{ dir, name string }
+	sizes := map[dirName][]int64{}
+	restarting := map[string]bool{}
+	for i := range files {
+		f := &files[i]
+		if slot[i] || f.OriginalFilename == "" || f.FilePath == "" || f.FileSize <= 0 {
+			continue
+		}
+		k := dirName{filepath.Dir(f.FilePath), stripCopySuffix(f.OriginalFilename)}
+		if restarting[k.dir] || slices.Contains(sizes[k], f.FileSize) {
+			continue
+		}
+		sizes[k] = append(sizes[k], f.FileSize)
+		if len(sizes[k]) >= restartingNameMinSizes {
+			restarting[k.dir] = true
+		}
+	}
+	return restarting
+}
+
+// perDiscNameOnly reports whether nothing but an original name that restarts
+// per disc would make a and b copies: they sit in one directory where the
+// original names restart, under different file names, with different track
+// numbers and no shared hash. Two tracks of a CD rip look like that. A
+// `_copyN` twin shares the file name, and two versions of one track carry one
+// track number, so both are still found.
+func perDiscNameOnly(a, b BookFile, restarting map[string]bool) bool {
+	if a.FilePath == "" || b.FilePath == "" || a.FileHash != "" && a.FileHash == b.FileHash {
+		return false
+	}
+	if dir := filepath.Dir(a.FilePath); dir != filepath.Dir(b.FilePath) || !restarting[dir] {
+		return false
+	}
+	if a.TrackNumber <= 0 || b.TrackNumber <= 0 || a.TrackNumber == b.TrackNumber {
+		return false
+	}
+	return stripCopySuffix(filepath.Base(a.FilePath)) != stripCopySuffix(filepath.Base(b.FilePath))
 }
 
 // keeperLess orders rows by how strongly each should be the row its copy
@@ -374,7 +432,9 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // when the range is in the folder name the files can share a name as well.
 //
 // Different track numbers do not veto a name match: a combine stamps 1..N on
-// every row it is given (internal/dedup), true copies included.
+// every row it is given (internal/dedup), true copies included. They do inside
+// a folder whose original names restart per disc; that takes the whole book's
+// rows to see, so markBookFileCopies decides it (perDiscNameOnly).
 //
 // A third case needs no shared name (wholeFileTwins): two rows in one
 // directory with the same known size and the same measured duration of at
