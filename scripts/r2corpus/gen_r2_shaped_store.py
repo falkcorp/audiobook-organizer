@@ -248,8 +248,10 @@ STAGE_MAX_ADDED = 100
 # The c/tasks/ families the identity stage's boot may add to. It builds the
 # composition, never runs it, so no run starts; the kernel stores the definition
 # snapshot of each kind the build registers that the fixture's did not
-# (core/kernel/tasks.go upsertDefinitions).
-TASKS_STAGE_MAY_ADD = ("c/tasks/def",)
+# (core/kernel/tasks.go upsertDefinitions), and the taskstore sets one marker once
+# its rows-by-subject index is rebuilt (core/internal/taskstore SubjDoneKey). Keep
+# in step with shapedR2StageAppended (internal/books/shaped_r2_scale_test.go).
+TASKS_STAGE_MAY_ADD = ("c/tasks/def", "c/tasks/subjix")
 
 
 def fold_stage_counts(report: dict, scan: dict) -> list[str]:
