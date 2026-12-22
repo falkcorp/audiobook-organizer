@@ -447,6 +447,7 @@ type t6g6WriterCompact interface {
 	opChangeBookIndexWriter
 	recompactActivityDigestsWriter
 	rbfWriter
+	rbfNewAudioWriter
 }
 
 type t6g6WriterRepair interface {

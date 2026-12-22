@@ -283,3 +283,44 @@ func TestModifyBookFile_NormalisesAMillisecondDurationToSeconds(t *testing.T) {
 		})
 	}
 }
+
+// A row moved to a file holding other audio keeps nothing measured from the old
+// one, the memdb-stripped fingerprint and transcript included, and keeps the rest.
+func TestModifyBookFileNewAudio_ClearsWhatWasMeasured(t *testing.T) {
+	s := setupTestPebbleStore(t)
+	f := seedPatchFile(t, s)
+	transcript := "This is another book."
+	_, err := s.ModifyBookFile(f.BookID, f.ID, func(row *BookFile) error {
+		row.AcoustIDFingerprint = []byte{1, 2, 3, 4}
+		row.AcoustIDFPVersion = 1
+		row.IntroTranscription = &transcript
+		row.IntroSourceHash = "h"
+		row.Duration = Secs(600)
+		row.Scan.FPFull.Done = true
+		row.Codec, row.Title, row.FileSize = "mp3", "Chapter 1", 1234
+		return nil
+	})
+	require.NoError(t, err)
+
+	move := func(row *BookFile) error { row.FilePath = "/lib/New/01.mp3"; return nil }
+
+	_, err = s.ModifyBookFileNewAudio(f.BookID, f.ID, func(*BookFile) error { return ErrSkipBookFileWrite })
+	require.NoError(t, err)
+	kept, err := s.GetBookFileByID(f.BookID, f.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, kept.AcoustIDFingerprint, "a skipped write clears nothing")
+
+	_, err = s.ModifyBookFileNewAudio(f.BookID, f.ID, move)
+	require.NoError(t, err)
+	got, err := s.GetBookFileByID(f.BookID, f.ID)
+	require.NoError(t, err)
+	want := *got
+	clearAudioDerivedFields(&want)
+	require.Equal(t, want, *got, "no audio-derived field may survive")
+	require.Empty(t, got.AcoustIDFingerprint)
+	require.Nil(t, got.IntroTranscription)
+	require.Nil(t, got.Duration)
+	require.Equal(t, "/lib/New/01.mp3", got.FilePath)
+	require.Equal(t, "Chapter 1", got.Title)
+	require.EqualValues(t, 1234, got.FileSize)
+}

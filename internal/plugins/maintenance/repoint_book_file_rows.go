@@ -23,6 +23,12 @@
 // own size is refused, flag or not. The wrong file is left on disk, with a
 // warning when no other row records it.
 //
+// What the row holds about its audio (length, codec, fingerprint, transcript) may
+// have been measured from the wrong file, and a fingerprint left behind would match
+// this book to the other one. So this repoint clears it all
+// (ModifyBookFileNewAudio) and the backfills measure the right file: run
+// duration-backfill on the books afterwards, or their lengths read short.
+//
 // GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]
 // [, replace_wrong_file]}. Each is
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
@@ -186,6 +192,7 @@ type rbfResult struct {
 	HashMismatchAllowed bool `json:"hash_mismatch_allowed,omitempty"`
 	// WrongFileReplaced is true when the row's old file is present, its size
 	// (OldDiskSize) is not the row's, and the item set replace_wrong_file.
+	// The repoint then also clears what was measured from the audio.
 	WrongFileReplaced bool  `json:"wrong_file_replaced,omitempty"`
 	OldDiskSize       int64 `json:"old_disk_size_bytes,omitempty"`
 	// StubBookIDs are live books whose Book.FilePath is new_path. A book's
@@ -254,6 +261,13 @@ type rbfWriter interface {
 
 var _ rbfStore = database.Store(nil)
 
+// rbfNewAudioWriter writes a row that leaves another book's file. It is not on
+// database.Store (TestStoreFlattenedWidth), so it stays out of rbfWriter: the
+// native shell passes its gated writer's, the HEAD shell resolves the store's.
+type rbfNewAudioWriter interface {
+	ModifyBookFileNewAudio(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
+}
+
 type rbfEnv struct {
 	store       rbfStore
 	itunesRoots []string
@@ -263,6 +277,9 @@ type rbfEnv struct {
 	// resolves it as a capability of the store it holds; the native shell hands
 	// it the t6g6Store's own method.
 	allCores func() ([]database.BookFileCore, error)
+	// newAudio writes the rows that replace a wrong file. nil (a preview, or a
+	// store without it) refuses those rows at apply.
+	newAudio rbfNewAudioWriter
 }
 
 // rbfHelp is the def's Description, which the native kind carries as its Help.
@@ -271,7 +288,8 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"and history. Refuses unless the row's file is missing, new_path is a regular file outside iTunes that " +
 	"no row owns, and its size equals the row's (or, for a row with no size, its hash equals the row's). " +
 	"\"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: " +
-	"its size must differ from the size the row records. " +
+	"its size must differ from the size the row records. The row's length, fingerprint and transcript are " +
+	"then cleared for the backfills to measure again. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 
@@ -378,14 +396,15 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 				return rbfReport{}, fmt.Errorf("%s: resolve iTunes roots: %w", rbfOpName, err)
 			}
 			var w rbfWriter = rbfPreviewWriter{}
+			var newAudio rbfNewAudioWriter
 			if live {
 				nw, err := t6g6NewWriter(rbfKind, deps, rc)
 				if err != nil {
 					return rbfReport{}, err
 				}
-				w = nw
+				w, newAudio = nw, nw
 			}
-			env := rbfEnv{store: rbfNativeStore{deps.Store, w}, itunesRoots: roots, allCores: deps.Store.AllBookFilesCoreIncludingRetired}
+			env := rbfEnv{store: rbfNativeStore{deps.Store, w}, itunesRoots: roots, allCores: deps.Store.AllBookFilesCoreIncludingRetired, newAudio: newAudio}
 			core := t6g6NativeEnv(rc)
 			core.StandDown = t6g6NativeStandDown(rc, deps.StandDownKey)
 			report, runErr := repointBookFileRowsCore(rc.Context(), env, params, core)
@@ -810,6 +829,14 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]string, opID stri
 		return "apply-time re-check: new_path or the row changed since the plan"
 	}
 
+	modify := env.store.ModifyBookFile
+	if r.WrongFileReplaced {
+		if env.newAudio == nil {
+			return "the store cannot clear what was measured from the wrong file; nothing written"
+		}
+		modify = env.newAudio.ModifyBookFileNewAudio
+	}
+
 	newHash, newSize := r.DiskHash, r.DiskSize
 	// ModifyBookFile re-runs its callback on a fresh copy of the row each time
 	// another writer changes the row under it, so the callback must not mint
@@ -818,7 +845,7 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]string, opID stri
 	// one the write commits against) instead of leaving one row per attempt.
 	changeID := ulid.Make().String()
 	var journaled *database.OperationChange // the row stored under changeID, nil until one is written
-	updated, err := env.store.ModifyBookFile(r.BookID, r.RowID, func(f *database.BookFile) error {
+	updated, err := modify(r.BookID, r.RowID, func(f *database.BookFile) error {
 		if f.Retired {
 			return errRBFRowRetired
 		}

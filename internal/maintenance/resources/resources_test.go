@@ -70,6 +70,7 @@ var rowsPinned = map[string]string{
 	"ModifyBookCredits":                   "books authors metadata_cache indexes",
 	"ModifyBookFile":                      "book_files books indexes metadata_cache",
 	"ModifyBookFileDeferAggregates":       "book_files",
+	"ModifyBookFileNewAudio":              "book_files books indexes metadata_cache",
 	"ModifyBookFileReportingRecompute":    "book_files books indexes metadata_cache",
 	"MoveBookFilesToBook":                 "book_files books indexes metadata_cache",
 	"MoveBookFilesToBookBulk":             "book_files books indexes metadata_cache",

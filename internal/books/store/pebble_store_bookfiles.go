@@ -758,6 +758,10 @@ const (
 	// Running the replace rule instead would restore the fingerprint and
 	// transcript that a changed-content upsert deliberately drops.
 	bookFileMergeUpsert
+	// bookFileMergeNewAudio is ModifyBookFileNewAudio's rule: the replace rule,
+	// except that cleared audio-derived fields stay cleared
+	// (bookFileWriteNewAudio).
+	bookFileMergeNewAudio
 )
 
 // updateBookFile is UpdateBookFile's body. merge is bookFileMergeUpsert only
@@ -895,11 +899,14 @@ func (s *PebbleStore) updateBookFileOver(old *BookFile, raw []byte, file *BookFi
 	// are applied by the shared merge rule below — the same function the upsert
 	// paths use, in its full-row mode, which restores ONLY those two fields so
 	// every intentional clear written through this method still lands.
-	if merge == bookFileMergeUpsert {
-		mergeBookFileFromStored(file, old, bookFileWriteUpsert, presenceNotScanned)
-	} else {
-		mergeBookFileFromStored(file, old, bookFileWriteReplace, presenceNotScanned)
+	mode := bookFileWriteReplace
+	switch merge {
+	case bookFileMergeUpsert:
+		mode = bookFileWriteUpsert
+	case bookFileMergeNewAudio:
+		mode = bookFileWriteNewAudio
 	}
+	mergeBookFileFromStored(file, old, mode, presenceNotScanned)
 
 	// Preserve the memdb-stripped raw intro transcript on a slim round-trip, for
 	// exactly the same reason as AcoustIDFingerprint above: stripBookFileForMemdb

@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -203,6 +204,15 @@ func (r *t6g6Recorder) ModifyBook(id string, fn func(*database.Book) error) (*da
 func (r *t6g6Recorder) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	r.rec("ModifyBookFile " + fileID)
 	return r.backing.ModifyBookFile(bookID, fileID, fn)
+}
+
+func (r *t6g6Recorder) ModifyBookFileNewAudio(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
+	r.rec("ModifyBookFileNewAudio " + fileID)
+	w, ok := database.AsCapability[rbfNewAudioWriter](r.backing)
+	if !ok {
+		return nil, errors.New("backing store has no new-audio writer")
+	}
+	return w.ModifyBookFileNewAudio(bookID, fileID, fn)
 }
 
 func (r *t6g6Recorder) RecomputeBookAggregates(bookID string) error {

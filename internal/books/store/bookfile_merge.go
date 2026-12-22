@@ -67,8 +67,9 @@ const (
 	// bfPreserveAlways fields keep the stored value on EVERY path when the
 	// incoming value is zero. They are the ones stripBookFileForMemdb nils, so a
 	// slim memdb round-trip can never carry them and a zero there means "not
-	// loaded", never "clear". The one exception is an upsert whose audio
-	// changed (see derivedAudio), which drops them.
+	// loaded", never "clear". The exceptions are an upsert whose audio changed
+	// (see derivedAudio) and a write that says the row now names other audio
+	// (bookFileWriteNewAudio), which drop them.
 	bfPreserveAlways
 	// bfScanObserved is bfPreserveOnUpsert, except on a row the scanner has just
 	// stat'd successfully (BatchUpsertScannedBookFiles with Present=true), where
@@ -138,6 +139,11 @@ const (
 	// bookFileWriteUpsert is UpsertBookFile / BatchUpsertBookFiles: the caller
 	// may supply a partial row.
 	bookFileWriteUpsert
+	// bookFileWriteNewAudio is bookFileWriteReplace for a row that was moved to a
+	// file holding OTHER audio (ModifyBookFileNewAudio): the memdb-stripped
+	// audio-derived fields are not restored, because the caller read the full row
+	// and their zero is a real clear.
+	bookFileWriteNewAudio
 )
 
 // scanPresence is what the caller knows about the file on disk.
@@ -388,7 +394,7 @@ func mergeBookFileFromStored(incoming, stored *BookFile, mode bookFileWriteMode,
 			in.Field(i).Set(st.Field(i))
 			continue
 		case bfPreserveAlways:
-			restore = true
+			restore = mode != bookFileWriteNewAudio || rule.derived != derivedAudio
 		case bfPreserveOnUpsert:
 			restore = upsert
 		case bfScanObserved:
@@ -447,6 +453,26 @@ func mergeBookFileFromStored(incoming, stored *BookFile, mode bookFileWriteMode,
 		incoming.Missing = false
 	}
 	return v
+}
+
+// clearAudioDerivedFields zeroes every field of row that was computed from the
+// decoded audio (derivedAudio in bookFileFieldClasses and scanStateFieldClasses):
+// duration and stream info, the fingerprint, its failure state and online match,
+// the intro transcript and its provenance, and the matching scan stages. Each then
+// reads as "not measured", which is what the backfills select on.
+func clearAudioDerivedFields(row *BookFile) {
+	v := reflect.ValueOf(row).Elem()
+	for i, rule := range bookFileRulesByIndex {
+		if rule.derived == derivedAudio {
+			v.Field(i).SetZero()
+		}
+	}
+	scan := reflect.ValueOf(&row.Scan).Elem()
+	for i, derived := range scanStateDerivationByIndex {
+		if derived == derivedAudio {
+			scan.Field(i).SetZero()
+		}
+	}
 }
 
 // scanStateFieldClasses says what each ScanState field is derived from, which
