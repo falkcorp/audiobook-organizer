@@ -162,9 +162,19 @@ func Group0(narrators []database.Narrator, counts map[int]int) []Group {
 type Store interface {
 	ReadStore
 	authormerge.JournalStore
+	narratorRows
+	bookCredits
+}
+
+// narratorRows are the merged narrators' own rows.
+type narratorRows interface {
 	GetNarratorByID(id int) (*database.Narrator, error)
 	CountNarratorBookLinks(narratorID int) (int, error)
 	DeleteNarrator(id int) error
+}
+
+// bookCredits are the books that name a merged narrator.
+type bookCredits interface {
 	GetBookByID(id string) (*database.Book, error)
 	ModifyBookNarrators(bookID string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error)
 	BookIDsWithNarratorText(match func(text string) bool) ([]string, error)

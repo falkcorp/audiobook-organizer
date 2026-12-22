@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
@@ -132,7 +133,8 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 				}
 				fi, fitErr := rmt_checkTarget(store, book.ID, newFP, organizerRoot)
 				if fitErr != nil {
-					slog.Warn("relink-missing-to-itunes match does not fit the book's file rows, skipping", "book", book.ID, "error", fitErr)
+					rmtLog.Warn("match does not fit the book's file rows, skipping book=%s err=%s",
+						logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(fitErr.Error()))
 					unresolved++
 					break
 				}
@@ -157,7 +159,8 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 					}
 					fi, fitErr := rmt_checkTarget(store, book.ID, best, organizerRoot)
 					if fitErr != nil {
-						slog.Warn("relink-missing-to-itunes match does not fit the book's file rows, skipping", "book", book.ID, "error", fitErr)
+						rmtLog.Warn("match does not fit the book's file rows, skipping book=%s err=%s",
+							logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(fitErr.Error()))
 						unresolved++
 						break
 					}
@@ -208,6 +211,10 @@ func rmt_writeFilePath(store maintenance.JobStore, bookID, newFP string) error {
 	}
 	return nil
 }
+
+// rmtLog logs through internal/logger, not log/slog: the slog guard ratchets
+// direct slog calls.
+var rmtLog = logger.New("relink-missing-to-itunes")
 
 // bookFileLister is what rmt_checkTarget reads.
 type bookFileLister interface {
