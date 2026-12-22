@@ -627,3 +627,41 @@ func TestJunkAuthorFixer_WeakCoAuthorDoesNotKeepTheBook(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, r.Fingerprint, fresh.Fingerprint)
 }
+
+// An author row named after its own books' title is strong junk by library
+// evidence, not by its name. Replan called it weak, so each such row was
+// refused as changed on every apply (#5630: "Bestiary", "Iced").
+func TestJunkAuthorFixer_OwnTitleRowAppliesAsPlanned(t *testing.T) {
+	f := newJunkFixture(t)
+	f.book(junkBookSpec{title: "Bone House", path: "/lib/kc/bh", author: "K-Ming Chang"})
+	id := f.book(junkBookSpec{title: "Bestiary", path: "/lib/x/b", author: "Bestiary"})
+	f.setProvider(id, "Bestiary", "K-Ming Chang")
+	plan := f.plan()
+	r := f.row(plan, "Bestiary", id)
+	require.NotNil(t, r)
+	require.Empty(t, r.Skipped, r.SkipReason)
+	require.Equal(t, "own_books_titled_with_name", r.Current["rule"])
+	require.Equal(t, "strong", r.Current["strength"])
+
+	res := f.apply(plan, []string{r.RowID})
+	require.Zero(t, res.ChangedSincePlan, "by outcome: %v", res.ByOutcome)
+	require.Equal(t, []int{f.authors["K-Ming Chang"]}, f.credits(id))
+}
+
+// Every applicable row of the seeded library re-plans to the plan's own
+// fingerprint, whatever rule flagged its author.
+func TestJunkAuthorFixer_EveryReadyRowReplansTheSame(t *testing.T) {
+	f := newJunkFixture(t)
+	seedJunkLibrary(f)
+	n := 0
+	for _, r := range f.plan().Rows {
+		if r.Skipped != "" {
+			continue
+		}
+		n++
+		fresh, err := f.fixer.Replan(context.Background(), nil, r, &fakeReporter{})
+		require.NoError(t, err)
+		require.Equal(t, r.Fingerprint, fresh.Fingerprint, "%s (%s)", r.RowID, r.Current["rule"])
+	}
+	require.NotZero(t, n)
+}
