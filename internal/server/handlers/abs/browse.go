@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/errgroup"
 )
 
 // Phase 3 — library browse.
@@ -1196,6 +1198,7 @@ func (h *Handler) seriesRows(
 ) []any {
 	enriched := h.seriesPageBooks(ctx, series, bySeries)
 	results := make([]any, 0, len(series))
+	var mismatched []string
 	for _, s := range series {
 		built := bySeries[s.ID]
 		items, total := enriched[s.ID], built.totalDuration
@@ -1217,9 +1220,10 @@ func (h *Handler) seriesRows(
 			"numBooks":      len(items),
 		})
 		if want := counts[s.ID]; want != len(items) {
-			h.logSeriesBookCountMismatch(s.ID, s.Name, want, len(items))
+			mismatched = append(mismatched, fmt.Sprintf("%d (store %d, served %d)", s.ID, want, len(items)))
 		}
 	}
+	logSeriesBookCountMismatches(mismatched, len(series))
 	return results
 }
 
@@ -1311,17 +1315,18 @@ func (h *Handler) seriesPageBooks(
 	return out
 }
 
-// logSeriesBookCountMismatch reports a series whose store count disagrees with
-// the number of books actually served.
-//
-// It is rate-limited by being WARN on a route the app polls: the condition is
-// real (9 of 50 on production 2026-08-16) and worth seeing, but it is a data
-// observation, not a request failure.
-func (h *Handler) logSeriesBookCountMismatch(id int, name string, want, got int) {
-	slog.Warn("abs: series book count disagrees with the books served",
-		"series_id", id, "series_name", name,
-		"store_count", want, "served", got,
-		"note", "books without a resolvable sync id are dropped; numBooks reports what was served")
+// logSeriesBookCountMismatches reports the series on one response whose store
+// count disagrees with the number of books actually served. One line per
+// response, naming the first few: a line per series put 14,150 warnings in the
+// journal for a single full listing on 2026-12-21.
+func logSeriesBookCountMismatches(mismatched []string, served int) {
+	if len(mismatched) == 0 {
+		return
+	}
+	slog.Warn("abs: series book counts disagree with the books served",
+		"mismatched", len(mismatched), "series", served,
+		"examples", strings.Join(mismatched[:min(len(mismatched), 5)], ", "),
+		"note", "the store counts every copy; a page serves only the visible books with a resolvable sync id")
 }
 
 // absSeriesBooksCacheTTL bounds how long the series→books map is reused. Matches
@@ -1420,6 +1425,8 @@ func (h *Handler) buildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBu
 		grouped[*books[i].SeriesID] = append(grouped[*books[i].SeriesID], books[i])
 	}
 
+	syncIDByBook := h.syncIDsForSeriesBooks(grouped)
+
 	m := make(map[int]seriesBooksBuilt, len(grouped))
 	for id, list := range grouped {
 		// Order within a series is the reading order, not insertion order: a
@@ -1446,8 +1453,8 @@ func (h *Handler) buildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBu
 			// seriesBookEntry, whose ad-hoc book object no client could decode). The client splits compound ids at a fixed byte
 			// offset of 36, so a 26-char ULID does not merely look wrong, it
 			// mis-parses -- the rule #2366 established for playlist items.
-			syncID, err := h.identity.MintOrGetSyncID(list[i].ID)
-			if err != nil || syncID == "" {
+			syncID := syncIDByBook[list[i].ID]
+			if syncID == "" {
 				continue
 			}
 			built.bookIDs = append(built.bookIDs, list[i].ID)
@@ -1478,6 +1485,40 @@ func (h *Handler) buildSeriesBooks(aud audience.Audience) (map[int]seriesBooksBu
 	setAud(&h.seriesBooksCacheAt, aud, h.now())
 	h.seriesBooksCacheMu.Unlock()
 	return m, nil
+}
+
+// syncIDsForSeriesBooks resolves the client-visible id of every grouped book,
+// in a bounded pool: it is a store read per book over the whole library. A book
+// whose id could not be resolved is absent from the result.
+func (h *Handler) syncIDsForSeriesBooks(grouped map[int][]database.BookSummary) map[string]string {
+	var ids []string
+	for _, list := range grouped {
+		for i := range list {
+			ids = append(ids, list[i].ID)
+		}
+	}
+	resolved := make([]string, len(ids))
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	const chunk = 256
+	for start := 0; start < len(ids); start += chunk {
+		g.Go(func() error {
+			for i := start; i < min(start+chunk, len(ids)); i++ {
+				if syncID, err := h.identity.MintOrGetSyncID(ids[i]); err == nil {
+					resolved[i] = syncID
+				}
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
+	out := make(map[string]string, len(ids))
+	for i, id := range ids {
+		if resolved[i] != "" {
+			out[id] = resolved[i]
+		}
+	}
+	return out
 }
 
 // msOrNow returns ms, or now as a ms epoch when ms is unknown (0).
@@ -1642,29 +1683,21 @@ func (h *Handler) authorDTOsCached(ctx context.Context, aud audience.Audience) (
 // track name ("065_Rise of the Corinari", "13_Aurora", "CD 12"), a bare year, or a
 // "Read by ..." narrator credit.
 //
-// Paged in chunks rather than with one unbounded call so this never depends on a
-// store's limit<=0 meaning "everything", and so peak memory is a chunk of summaries
-// rather than the whole library.
+// Read in ONE pass. It used to page 5,000 rows at a time, but a page past the
+// first re-walks the rows before it, and without memdb every page is a scan and
+// decode of the whole library: seven of them for 31,000 books. Pages also shift
+// when a book is written between two of them, repeating one row and losing
+// another.
+//
 // It returns the SUMMARIES, not just the ids, because the narrator list needs two
 // fields that live on the book row rather than in the junction table — see
 // contributorDTOs.
 func (h *Handler) visibleBookSummaries(f database.BookSummaryFilter) ([]database.BookSummary, error) {
-	const chunk = 5000
-	var out []database.BookSummary
-	for offset := 0; ; offset += chunk {
-		page, err := h.library.GetAllBookSummariesFiltered(chunk, offset, f)
-		if err != nil {
-			return nil, err
-		}
-		for i := range page {
-			if page[i].ID != "" {
-				out = append(out, page[i])
-			}
-		}
-		if len(page) < chunk {
-			return out, nil
-		}
+	books, err := h.library.GetAllBookSummariesFiltered(0, 0, f)
+	if err != nil {
+		return nil, err
 	}
+	return slices.DeleteFunc(books, func(b database.BookSummary) bool { return b.ID == "" }), nil
 }
 
 // contributorIndex is ONE consistent view of the library's contributors: the two
