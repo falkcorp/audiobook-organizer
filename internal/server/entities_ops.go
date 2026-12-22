@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
+
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -483,32 +485,62 @@ func mergeAuthorsInto(
 				out.Errors = append(out.Errors, fmt.Sprintf("book %s: %s", book.ID, p))
 			}
 		}
+		// moveHeld moves one book under its book lock (internal/booklock),
+		// taken before the field-lock check and the credit read so both are
+		// read as the move writes them: the author-merge kinds declare
+		// PerItem(books) on that promise. try asks without waiting; a book
+		// someone else holds reports false and is moved on the second pass.
+		moveHeld := func(book database.BookCore, try bool) (done bool) {
+			var (
+				fresh   *database.Book
+				release func()
+				lerr    error
+			)
+			if try {
+				rel, ok, terr := booklock.TryHold(ctx, book.ID)
+				if terr != nil || !ok {
+					if terr == nil || ctx.Err() == nil {
+						return false
+					}
+					lerr = terr
+				} else if fresh, lerr = store.GetBookByID(book.ID); lerr != nil || fresh == nil {
+					rel()
+				} else {
+					release = rel
+				}
+			} else {
+				fresh, release, lerr = lockBook(book.ID)
+			}
+			if lerr != nil {
+				moveFailures++
+				out.Errors = append(out.Errors, fmt.Sprintf("book %s: not locked, not moved off author %d: %v", book.ID, mergeID, lerr))
+				return true
+			}
+			if fresh == nil {
+				// Removed since it was listed: nothing credits mergeID
+				// through it any more, and VerifyAuthorUnlinked below
+				// re-checks that before the delete.
+				return true
+			}
+			defer release()
+			moveBook(fresh.Core())
+			return true
+		}
+		// A preview writes nothing and locks nothing. A live merge moves every
+		// book it can take now, then waits for the ones others hold, so one
+		// held book does not stall the rest of the author's books behind it.
+		var waiting []database.BookCore
 		for _, book := range books {
-			// One book at a time under its book lock (internal/booklock),
-			// taken before the field-lock check and the credit read so both
-			// are read as the move writes them: the author-merge kinds
-			// declare PerItem(books) on that promise. A preview writes
-			// nothing and locks nothing.
-			if !spec.DryRun {
-				fresh, release, lerr := lockBook(book.ID)
-				if lerr != nil {
-					moveFailures++
-					out.Errors = append(out.Errors, fmt.Sprintf("book %s: not locked, not moved off author %d: %v", book.ID, mergeID, lerr))
-					continue
-				}
-				if fresh == nil {
-					// Removed since it was listed: nothing credits mergeID
-					// through it any more, and VerifyAuthorUnlinked below
-					// re-checks that before the delete.
-					continue
-				}
-				func() {
-					defer release()
-					moveBook(fresh.Core())
-				}()
+			if spec.DryRun {
+				moveBook(book)
 				continue
 			}
-			moveBook(book)
+			if !moveHeld(book, true) {
+				waiting = append(waiting, book)
+			}
+		}
+		for _, book := range waiting {
+			moveHeld(book, false)
 		}
 
 		// The loop above skips a book on any read or write failure, so
