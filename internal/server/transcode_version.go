@@ -21,6 +21,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
+// transcodedNotes is the version_notes of the row created for a transcode's
+// output, which finishInterruptedTranscode recognises it by.
+const transcodedNotes = "Transcoded to M4B"
+
 var transcodeLog = logger.New("transcode-version")
 
 // transcodeVersionStore is what recording a transcode's output needs: the
@@ -121,7 +125,7 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 
 	m4bFormat, aacCodec := "m4b", "aac"
 	notPrimary := false
-	m4bNotes := "Transcoded to M4B"
+	m4bNotes := transcodedNotes
 	var state *string
 	if original.LibraryState != nil {
 		st := *original.LibraryState
@@ -275,16 +279,20 @@ func transcodeOutputCrownable(ctx context.Context, store transcodeVersionStore, 
 // then hands the group's primary off. A run killed after the book row and
 // before its end left that row behind, and a re-run transcoded again (up to
 // the op's six hours) and created a SECOND version row for the same output
-// file. The output path is a function of the original's files
-// (transcode.PlannedOutputPath), so a live member of the original's version
-// group, other than the original, whose file is that path is the earlier run's
-// output: this adds its file row if it has none and runs the hand-off, and
-// returns it. It returns nil when there is no such member (nothing to finish),
-// and an error only when the group could not be read.
+// file. The output's name is a function of the original's files, up to the
+// _copyN it gets when the name was taken (transcode.PlannedOutputPath,
+// transcode.IsOutputName), so a live member of the original's version group,
+// other than the original, that has such a name and transcodedNotes is the
+// earlier run's output: this adds its file row if it has none and runs the
+// hand-off, and returns it. The notes matter: another edition in the group can
+// own the planned name, and taking it for the output would crown it and report
+// a conversion that never ran. It returns nil when there is no such member
+// (nothing to finish), and an error only when the group could not be read.
 //
 // Not covered, by design: a run killed after ffmpeg wrote the output and
 // before the book row was created leaves no row to recognise, so the re-run
-// transcodes again (and overwrites the same file); one whose CreateBook failed
+// transcodes again and leaves that file where it is, under its own name
+// (nothing proves whose it is, so it is not replaced); one whose CreateBook failed
 // and rewrote the original row in place holds the path on the original itself,
 // which this cannot tell from an original that already was that .m4b; and one
 // whose group write failed created the output ungrouped, outside the group this
@@ -300,7 +308,7 @@ func finishInterruptedTranscode(ctx context.Context, store transcodeVersionStore
 	if ferr != nil {
 		files = nil // Transcode falls back to the book's own path the same way
 	}
-	outputPath, perr := transcode.PlannedOutputPath(original, files)
+	plannedPath, perr := transcode.PlannedOutputPath(original, files)
 	if perr != nil {
 		// Transcode will fail on the same inputs and say why.
 		return nil, nil
@@ -312,8 +320,10 @@ func finishInterruptedTranscode(ctx context.Context, store transcodeVersionStore
 	}
 	var out *database.Book
 	for i := range members {
-		if members[i].ID != original.ID && members[i].FilePath == outputPath {
-			out = &members[i]
+		m := &members[i]
+		if m.ID != original.ID && m.VersionNotes != nil && *m.VersionNotes == transcodedNotes &&
+			transcode.IsOutputName(plannedPath, m.FilePath) {
+			out = m
 			break
 		}
 	}
@@ -321,12 +331,12 @@ func finishInterruptedTranscode(ctx context.Context, store transcodeVersionStore
 		return nil, nil
 	}
 	logf("info", fmt.Sprintf("Book %s already has its M4B version %s at %s (an earlier run was interrupted after "+
-		"recording it); finishing that run instead of transcoding again", original.ID, out.ID, outputPath))
+		"recording it); finishing that run instead of transcoding again", original.ID, out.ID, out.FilePath))
 
 	if have, gerr := store.GetBookFiles(out.ID); gerr != nil {
 		logf("warn", fmt.Sprintf("Could not read the M4B version's file rows, leaving them as they are: %v", gerr))
 	} else if len(have) == 0 {
-		createTranscodeFileRow(store, out, outputPath, bitrate, logf)
+		createTranscodeFileRow(store, out, out.FilePath, bitrate, logf)
 	}
 
 	// The original is not demoted before the hand-off, so one that still holds
