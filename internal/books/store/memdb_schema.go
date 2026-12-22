@@ -32,7 +32,6 @@ const (
 	// a row whose tag write changed file_hash is still found by the hash
 	// of its original bytes.
 	memIdxOriginalFileHash  = "original_file_hash"
-	memIdxMissing           = "missing"
 	memIdxIsPrimaryVersion  = "is_primary_version"
 	memIdxMarkedForDeletion = "marked_for_deletion"
 	memIdxVersionGroupID    = "version_group_id"
@@ -303,10 +302,9 @@ func baseMemdbSchema() *memdb.DBSchema {
 						AllowMissing: true,
 						Indexer:      &memdb.StringFieldIndex{Field: "OriginalFileHash"},
 					},
-					memIdxMissing: {
-						Name:    memIdxMissing,
-						Indexer: &plainBoolFieldIndex{Field: "Missing"},
-					},
+					// No index on Missing: nearly every row is present, so an index
+					// entry per row bought nothing over the ID walk its readers
+					// (the file counters) now do.
 					memIdxFilePath: {
 						Name:         memIdxFilePath,
 						AllowMissing: true,

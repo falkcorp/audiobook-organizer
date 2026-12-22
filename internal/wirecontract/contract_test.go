@@ -50,6 +50,11 @@ func fill(v reflect.Value, name string) {
 		v.Set(reflect.ValueOf(json.RawMessage(`{"synthetic":true}`)))
 		return
 	}
+	if v.Type() == reflect.TypeFor[database.FileTags]() {
+		// A packed set, so not any string will do. On the wire it is a map.
+		v.Set(reflect.ValueOf(database.NewFileTags(map[string]string{"synthetic-key": "synthetic-" + name})))
+		return
+	}
 	switch v.Kind() {
 	case reflect.Pointer:
 		v.Set(reflect.New(v.Type().Elem()))

@@ -4,7 +4,6 @@
 package store
 
 import (
-	"maps"
 	"slices"
 )
 
@@ -24,7 +23,6 @@ import (
 // test rather than silently aliasing again.
 func cloneBookFile(f *BookFile) BookFile {
 	c := *f
-	c.RawTags = maps.Clone(f.RawTags)
 	c.Duration = cloneBookFileScalar(f.Duration)
 	c.AcoustIDFingerprint = slices.Clone(f.AcoustIDFingerprint)
 	c.LastScanMtime = cloneBookFileScalar(f.LastScanMtime)

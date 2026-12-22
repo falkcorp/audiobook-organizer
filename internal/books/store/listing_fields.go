@@ -54,7 +54,7 @@ func bookListingChanged(old, next *Book) bool {
 }
 
 // bookFileListingChanged is bookListingChanged for a book-file row.
-func bookFileListingChanged(old, next *BookFile) bool {
+func bookFileListingChanged(old *BookFileCore, next *BookFile) bool {
 	if old == nil || next == nil {
 		return true
 	}
@@ -92,9 +92,9 @@ func bookFilesListingChanged(txn memTxn, bookID string, reloaded []BookFile) (bo
 	if err != nil {
 		return true, err
 	}
-	old := make(map[string]*BookFile, len(reloaded))
+	old := make(map[string]*BookFileCore, len(reloaded))
 	for obj := it.Next(); obj != nil; obj = it.Next() {
-		if f, ok := obj.(*BookFile); ok {
+		if f, ok := obj.(*BookFileCore); ok {
 			old[f.ID] = f
 		}
 	}

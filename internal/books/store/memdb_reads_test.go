@@ -38,8 +38,7 @@ func seedMemStore(t *testing.T, m *MemStore, books []Book, files []BookFile, aut
 		}
 	}
 	for i := range files {
-		f := files[i]
-		if err := txn.Insert(memTableBookFiles, &f); err != nil {
+		if err := txn.Insert(memTableBookFiles, stripBookFileForMemdb(&files[i])); err != nil {
 			t.Fatalf("seed file: %v", err)
 		}
 	}
@@ -505,12 +504,11 @@ func TestMemStore_ComputeLibraryStats(t *testing.T) {
 			MarkedForDeletion: new(true), FileSize: new(int64(999))},
 	}
 	files := []BookFile{
-		// b1: 2 files, one fingerprinted (AcoustIDSeg0, the primary/non-fallback
-		// path) and one not → partially fingerprinted. BOTH are Missing (bytes gone)
+		// b1: 2 files, one fingerprinted and one not → partially fingerprinted. BOTH are Missing (bytes gone)
 		// → b1 is broken, and must count ONCE toward BrokenFiles even though two of
 		// its files are missing. Marking Missing does not change the file count or
 		// the fingerprint tally — the row still exists; only its bytes are gone.
-		{ID: "f1", BookID: "b1", AcoustIDSeg0: "seg0-data", Missing: true},
+		{ID: "f1", BookID: "b1", AcoustIDFingerprintDurationSec: 41.0, Missing: true},
 		{ID: "f2", BookID: "b1", Missing: true},
 		// b2: 1 file, fingerprinted via the memdb-safe duration fallback proxy
 		// (AcoustIDSeg0 stripped, AcoustIDFingerprintDurationSec retained) →

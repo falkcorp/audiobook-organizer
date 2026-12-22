@@ -512,7 +512,7 @@ func relinkOneTitleBook(store titleRelinkStore, mo applygate.ManualOnlyReaders, 
 		cands.addSiblings(idx.byVersionGroup[*g], titleRelinkSourceVersion)
 	}
 	for i := range files {
-		for k, v := range files[i].RawTags {
+		for k, v := range files[i].RawTags.All() {
 			if titleRelinkFileTagKeys[strings.ToLower(k)] {
 				cands.add(v, titleRelinkSourceFileTag)
 			}

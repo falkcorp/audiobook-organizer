@@ -162,7 +162,7 @@ func looksChangedSinceStored(stored *database.BookFile, fi os.FileInfo) bool {
 func readScannedFileTagsAndHash(bf *database.BookFile, filePath, hash string, scanLog logger.Logger) metadata.TagPlacement {
 	var placement metadata.TagPlacement
 	if meta, merr := metadata.ExtractMetadata(filePath, nil); merr == nil {
-		bf.RawTags = meta.AllTags
+		bf.RawTags = database.NewFileTags(meta.AllTags)
 		placement = metadata.PlacementFromMetadata(meta)
 		if meta.Title != "" {
 			bf.Title = meta.Title

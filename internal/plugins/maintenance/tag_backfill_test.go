@@ -270,7 +270,7 @@ func TestTagBackfill_ParallelProducesSameResultAsSerial(t *testing.T) {
 	// drops the skip would surface as a missing/readErr count mismatch below).
 	for i := range 8 {
 		id := fmt.Sprintf("skip-has-tags-%d", i)
-		add(database.BookFile{ID: id, FilePath: filepath.Join(dir, id+".mp3"), RawTags: map[string]string{"title": "already tagged"}})
+		add(database.BookFile{ID: id, FilePath: filepath.Join(dir, id+".mp3"), RawTags: database.NewFileTags(map[string]string{"title": "already tagged"})})
 	}
 	// Empty FilePath -> skipped.
 	for i := range 5 {
@@ -409,7 +409,7 @@ func TestTagBackfill_DistinctTagTracksAreTaken(t *testing.T) {
 		{ID: "b1", BookID: "B", TrackNumber: 1},
 		{ID: "b2", BookID: "B", TrackNumber: 2},
 		{ID: "b3", BookID: "B", TrackNumber: 3},
-		{ID: "b4", BookID: "B", TrackNumber: 4, TrackCount: 4, RawTags: map[string]string{"trck": "1/4"}},
+		{ID: "b4", BookID: "B", TrackNumber: 4, TrackCount: 4, RawTags: database.NewFileTags(map[string]string{"trck": "1/4"})},
 	}, map[string]metadata.Metadata{
 		"b1.mp3": tagMeta(4, 4, 0, 0), "b2.mp3": tagMeta(2, 4, 0, 0), "b3.mp3": tagMeta(3, 4, 0, 0),
 	})
@@ -426,7 +426,7 @@ func TestTagBackfill_DistinctTagTracksAreTaken(t *testing.T) {
 func TestTagBackfill_TaggedSiblingCollisionRefuses(t *testing.T) {
 	fx := newTagFixture(t, []database.BookFile{
 		{ID: "s1", BookID: "S", TrackNumber: 1},
-		{ID: "s2", BookID: "S", TrackNumber: 2, RawTags: map[string]string{"TRCK": "1"}},
+		{ID: "s2", BookID: "S", TrackNumber: 2, RawTags: database.NewFileTags(map[string]string{"TRCK": "1"})},
 	}, map[string]metadata.Metadata{"s1.mp3": tagMeta(1, 2, 0, 0)})
 	summary := fx.run(tagBackfillParams{DryRun: new(false)})
 	if f := fx.row("s1"); f.TrackNumber != 1 || f.TrackCount != 0 || len(f.RawTags) == 0 {
@@ -596,9 +596,9 @@ func TestTagBackfill_SingleFileBookTakesTag(t *testing.T) {
 func TestTagBackfill_MP4SiblingKeys(t *testing.T) {
 	fx := newTagFixture(t, []database.BookFile{
 		{ID: "p1", BookID: "P", TrackNumber: 1},
-		{ID: "p2", BookID: "P", TrackNumber: 2, RawTags: map[string]string{"trkn": "2", "disk": "1"}},
+		{ID: "p2", BookID: "P", TrackNumber: 2, RawTags: database.NewFileTags(map[string]string{"trkn": "2", "disk": "1"})},
 		{ID: "q1", BookID: "Q", TrackNumber: 1},
-		{ID: "q2", BookID: "Q", TrackNumber: 2, RawTags: map[string]string{"trkn": "1", "disk": "1"}},
+		{ID: "q2", BookID: "Q", TrackNumber: 2, RawTags: database.NewFileTags(map[string]string{"trkn": "1", "disk": "1"})},
 	}, map[string]metadata.Metadata{"p1.mp3": tagMeta(1, 2, 1, 1), "q1.mp3": tagMeta(1, 2, 1, 1)})
 	summary := fx.run(tagBackfillParams{DryRun: new(false)})
 	assertPosition(t, fx.row("p1"), 1, 1)
@@ -617,7 +617,7 @@ func TestTagBackfill_DryRunWritesNothingAndCounts(t *testing.T) {
 		{ID: "c1", BookID: "C", TrackNumber: 1}, {ID: "c2", BookID: "C", TrackNumber: 2},
 		{ID: "gone", BookID: "C", TrackNumber: 3, FilePath: filepath.Join(t.TempDir(), "absent", "gone.mp3")},
 		{ID: "d1", BookID: "D", TrackNumber: 1},
-		{ID: "d2", BookID: "D", TrackNumber: 2, RawTags: map[string]string{"TRCK": "1"}},
+		{ID: "d2", BookID: "D", TrackNumber: 2, RawTags: database.NewFileTags(map[string]string{"TRCK": "1"})},
 	}, map[string]metadata.Metadata{
 		"a1.mp3": tagMeta(1, 1, 0, 0), "a2.mp3": tagMeta(1, 1, 0, 0),
 		"b1.mp3": tagMeta(2, 2, 0, 0), "b2.mp3": tagMeta(1, 2, 0, 0),
@@ -930,7 +930,7 @@ func TestTagBackfill_MixedDiscTagsRefuse(t *testing.T) {
 		f := fx.row(id)
 		assertPosition(t, f, 0, i)
 		if f.TrackCount != 10 || len(f.RawTags) == 0 {
-			t.Errorf("%s: want RawTags filled and positional TrackCount 10 kept, got count %d, %d tags", id, f.TrackCount, len(f.RawTags))
+			t.Errorf("%s: want RawTags filled and positional TrackCount 10 kept, got count %d, %d tags", id, f.TrackCount, f.RawTags.Len())
 		}
 	}
 	assertSummaryHas(t, summary, "books-refused-mixed-disc=1", "books-refused-duplicate=0", "books-refused-missing=0",
@@ -951,7 +951,7 @@ func TestTagBackfill_MixedDiscTagsRefuseWithStoredSiblings(t *testing.T) {
 	}
 	for i := 4; i <= 6; i++ {
 		files = append(files, database.BookFile{ID: fmt.Sprintf("ms%02d", i), BookID: "MS", TrackNumber: i,
-			RawTags: map[string]string{"TRCK": strconv.Itoa(i - 3)}})
+			RawTags: database.NewFileTags(map[string]string{"TRCK": strconv.Itoa(i - 3)})})
 	}
 	fx := newTagFixture(t, files, tags)
 	summary := fx.run(tagBackfillParams{DryRun: new(false)})
@@ -966,8 +966,8 @@ func TestTagBackfill_MixedDiscTagsRefuseWithStoredSiblings(t *testing.T) {
 // — under siblings-renumbered, not also under missing-on-disk.
 func TestTagBackfill_ForceMissingCandidateCountsOnce(t *testing.T) {
 	fx := newTagFixture(t, []database.BookFile{
-		{ID: "fm1", BookID: "FM", TrackNumber: 2, RawTags: map[string]string{"TRCK": "1"}},
-		{ID: "fm2", BookID: "FM", TrackNumber: 1, RawTags: map[string]string{"TRCK": "2"}}, // no file on disk
+		{ID: "fm1", BookID: "FM", TrackNumber: 2, RawTags: database.NewFileTags(map[string]string{"TRCK": "1"})},
+		{ID: "fm2", BookID: "FM", TrackNumber: 1, RawTags: database.NewFileTags(map[string]string{"TRCK": "2"})}, // no file on disk
 	}, map[string]metadata.Metadata{"fm1.mp3": tagMeta(1, 2, 0, 0)})
 	summary := fx.run(tagBackfillParams{DryRun: new(false), Force: true})
 	assertPosition(t, fx.row("fm1"), 0, 1)

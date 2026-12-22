@@ -14,26 +14,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestCountBookFileSignals_ShardedMatchesSequential runs the pool at several
+// TestCountSignals_ShardedMatchesSequential runs the pool at several
 // widths over rows whose expected tallies are computable by hand. A lost
 // update, a shard boundary off by one, or a merge that drops a field shows up
 // as a count that differs between widths.
-func TestCountBookFileSignals_ShardedMatchesSequential(t *testing.T) {
+func TestCountSignals_ShardedMatchesSequential(t *testing.T) {
 	const n = 10_007 // prime, so shards never divide evenly
-	rows := make([]BookFile, n)
+	rows := make([]BookFileCore, n)
 	for i := range rows {
-		rows[i] = BookFile{
+		rows[i] = BookFileCore{
 			ID:       fmt.Sprintf("f%d", i),
 			FileHash: map[bool]string{true: "h"}[i%2 == 0],
 			Missing:  i%5 == 0,
 			Duration: Secs(i % 3),
 		}
 	}
-	at := func(i int) *BookFile { return &rows[i] }
+	tally := func(acc *signalAcc, i int) { acc.addCore(&rows[i]) }
 
 	var want *BookFileSignalCoverage
 	for _, workers := range []int{1, 2, 7, 32} {
-		got, err := CountBookFileSignals(context.Background(), n, at, false, workers, "test")
+		got, err := countSignals(context.Background(), n, tally, workers, "test")
 		require.NoError(t, err)
 		if want == nil {
 			want = got

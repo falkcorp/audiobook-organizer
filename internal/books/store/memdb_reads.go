@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
-	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/titleutil"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -89,14 +88,14 @@ func (m *MemStore) CountFiles() (int, error) {
 	defer txn.Abort()
 
 	// Count non-missing book files per book.
-	fileIter, err := txn.Get(memTableBookFiles, memIdxMissing, false)
+	fileIter, err := txn.Get(memTableBookFiles, memIdxID)
 	if err != nil {
 		return 0, fmt.Errorf("memdb book_files count: %w", err)
 	}
 	bookFileCounts := make(map[string]int)
 	for obj := fileIter.Next(); obj != nil; obj = fileIter.Next() {
-		f := obj.(*BookFile)
-		if f.Retired {
+		f := obj.(*BookFileCore)
+		if f.Missing || f.Retired {
 			continue // a retired row is not a file of the book it is keyed under
 		}
 		bookFileCounts[f.BookID]++
@@ -264,13 +263,13 @@ func (m *MemStore) GetAllSeriesFileCounts() (map[int]int, error) {
 	}
 
 	// Pass 2: count non-missing files for those books.
-	fIter, err := txn.Get(memTableBookFiles, memIdxMissing, false)
+	fIter, err := txn.Get(memTableBookFiles, memIdxID)
 	if err != nil {
 		return nil, fmt.Errorf("memdb book_files scan: %w", err)
 	}
 	for obj := fIter.Next(); obj != nil; obj = fIter.Next() {
-		bf := obj.(*BookFile)
-		if bf.Retired {
+		bf := obj.(*BookFileCore)
+		if bf.Missing || bf.Retired {
 			continue
 		}
 		if _, ok := bookToSeries[bf.BookID]; ok {
@@ -318,13 +317,13 @@ func (m *MemStore) GetAllAuthorFileCounts() (map[int]int, error) {
 	}
 
 	// Count actual non-missing files.
-	fIter, err := txn.Get(memTableBookFiles, memIdxMissing, false)
+	fIter, err := txn.Get(memTableBookFiles, memIdxID)
 	if err != nil {
 		return nil, fmt.Errorf("memdb book_files scan: %w", err)
 	}
 	for obj := fIter.Next(); obj != nil; obj = fIter.Next() {
-		bf := obj.(*BookFile)
-		if bf.Retired {
+		bf := obj.(*BookFileCore)
+		if bf.Missing || bf.Retired {
 			continue
 		}
 		if _, ok := bookToAuthor[bf.BookID]; ok {
@@ -382,7 +381,7 @@ func (m *MemStore) GetFolderDuplicatesCore() ([][]BookCore, error) {
 		}
 		var paths []string
 		for fo := fIter.Next(); fo != nil; fo = fIter.Next() {
-			if bf, ok := fo.(*BookFile); ok && !bf.Retired {
+			if bf, ok := fo.(*BookFileCore); ok && !bf.Retired {
 				paths = append(paths, bf.FilePath)
 			}
 		}
@@ -1225,7 +1224,7 @@ func (m *MemStore) ComputeLibraryStats(rootDir string, importPaths []roots.Impor
 		return nil, fmt.Errorf("memdb book_files scan: %w", err)
 	}
 	for obj := fIter.Next(); obj != nil; obj = fIter.Next() {
-		bf := obj.(*BookFile)
+		bf := obj.(*BookFileCore)
 		if bf.Retired {
 			continue
 		}
@@ -1309,11 +1308,11 @@ func (m *MemStore) GetBookFilesForIDsCore(bookIDs []string) (map[string][]BookFi
 			return nil, fmt.Errorf("memdb book_files for %s: %w", id, err)
 		}
 		for obj := iter.Next(); obj != nil; obj = iter.Next() {
-			bf, ok := obj.(*BookFile)
+			bf, ok := obj.(*BookFileCore)
 			if !ok || bf.Retired {
 				continue
 			}
-			result[id] = append(result[id], bf.Core())
+			result[id] = append(result[id], bf.copyRow())
 		}
 	}
 	return result, nil
@@ -1343,11 +1342,11 @@ func (m *MemStore) allBookFilesCore(filter bookFileRetiredFilter) ([]BookFileCor
 	}
 	var files []BookFileCore
 	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		bf, ok := obj.(*BookFile)
+		bf, ok := obj.(*BookFileCore)
 		if !ok || !filter.keeps(bf.Retired) {
 			continue
 		}
-		files = append(files, bf.Core())
+		files = append(files, bf.copyRow())
 	}
 	return files, nil
 }
@@ -1368,7 +1367,7 @@ func (m *MemStore) GetAllBookFilesCoreComplete() ([]BookFileCore, error) {
 // VisitBookFiles calls fn for every memdb book_file row, in id order, without
 // copying. fn must neither retain nor mutate the row. See
 // PebbleStore.VisitBookFiles.
-func (m *MemStore) VisitBookFiles(fn func(*BookFile)) error {
+func (m *MemStore) VisitBookFiles(fn func(*BookFileCore)) error {
 	txn := m.db.Txn(false)
 	defer txn.Abort()
 	iter, err := txn.Get(memTableBookFiles, memIdxID)
@@ -1376,7 +1375,7 @@ func (m *MemStore) VisitBookFiles(fn func(*BookFile)) error {
 		return fmt.Errorf("memdb book_files scan: %w", err)
 	}
 	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		if bf, ok := obj.(*BookFile); ok && !bf.Retired {
+		if bf, ok := obj.(*BookFileCore); ok && !bf.Retired {
 			fn(bf)
 		}
 	}
@@ -1402,14 +1401,14 @@ func (m *MemStore) GetBookFilesNeedingDelugeImportCore() ([]BookFileCore, error)
 	}
 	var out []BookFileCore
 	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		bf, ok := obj.(*BookFile)
+		bf, ok := obj.(*BookFileCore)
 		if !ok {
 			continue
 		}
 		if bf.ImportedFromDelugeAt != nil || bf.Retired {
 			continue
 		}
-		out = append(out, bf.Core())
+		out = append(out, bf.copyRow())
 	}
 	return out, nil
 }
@@ -1458,53 +1457,6 @@ func (m *MemStore) ListBooksByITunesPID(limit, offset int) ([]Book, error) {
 		all = append(all, *b)
 	}
 	return paginate(all, limit, offset), nil
-}
-
-// GetBookFileByAcoustIDFuzzy walks memdb book_files (in-RAM, no Pebble I/O)
-// and returns the first row whose any of AcoustIDSeg0..6 is fuzzy-similar
-// to fp at or above minSimilarity. This replaces a full Pebble prefix scan
-// of all book_file:* keys (308K+) — wedge point for the AcoustIDScan op.
-//
-// Iteration order is arbitrary (memdb's id index is hash-based). The dedup
-// engine only needs ANY match, not a deterministic one, so this is fine.
-func (m *MemStore) GetBookFileByAcoustIDFuzzy(fp string, minSimilarity float64) (*BookFile, error) {
-	if fp == "" {
-		return nil, nil
-	}
-	txn := m.db.Txn(false)
-	defer txn.Abort()
-
-	iter, err := txn.Get(memTableBookFiles, memIdxID)
-	if err != nil {
-		return nil, fmt.Errorf("memdb fuzzy acoustid scan: %w", err)
-	}
-	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		bf := obj.(*BookFile)
-		if bf.Retired {
-			continue
-		}
-		segs := [7]string{
-			bf.AcoustIDSeg0, bf.AcoustIDSeg1, bf.AcoustIDSeg2, bf.AcoustIDSeg3,
-			bf.AcoustIDSeg4, bf.AcoustIDSeg5, bf.AcoustIDSeg6,
-		}
-		for _, seg := range segs {
-			// Legacy-era rows: Seg0 may be DeriveSeg0 of misdecoded
-			// bytes — missing evidence for a FUZZY match (exact
-			// lookups use the book_file_acoustid: index instead).
-			if seg == "" || !bf.HasCurrentPrint() {
-				continue
-			}
-			sim, simErr := fingerprint.HammingSimilarity(fp, seg)
-			if simErr != nil {
-				continue
-			}
-			if sim >= minSimilarity {
-				cp := *bf
-				return &cp, nil
-			}
-		}
-	}
-	return nil, nil
 }
 
 func paginate[T any](in []T, limit, offset int) []T {

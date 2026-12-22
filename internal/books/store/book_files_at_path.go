@@ -86,7 +86,7 @@ func (m *MemStore) bookFileRefsAtPath(path string) ([][2]string, error) {
 	}
 	var refs [][2]string
 	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		if bf, ok := obj.(*BookFile); ok {
+		if bf, ok := obj.(*BookFileCore); ok {
 			refs = append(refs, [2]string{bf.BookID, bf.ID})
 		}
 	}

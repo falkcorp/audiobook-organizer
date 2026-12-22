@@ -200,7 +200,7 @@ func wantSummary(t *testing.T, summary string, wants ...string) {
 func TestAuthorStripMerge_RelinkOneAgreeingSource(t *testing.T) {
 	f := newRelinkFixture()
 	f.fetched["bk-t"] = "B.T. Wayne"
-	f.files["bk-s"] = []database.BookFile{{ID: "f1", BookID: "bk-s", FilePath: "/lib/01 Dark Victory 2/Dark Victory 2/01.m4b", RawTags: map[string]string{"ARTIST": "B.T. Wayne"}}}
+	f.files["bk-s"] = []database.BookFile{{ID: "f1", BookID: "bk-s", FilePath: "/lib/01 Dark Victory 2/Dark Victory 2/01.m4b", RawTags: database.NewFileTags(map[string]string{"ARTIST": "B.T. Wayne"})}}
 	calls, summary := f.run(t, `{"apply":true,"relink_title_as_author":true,"delete_title_as_author":true}`)
 
 	for _, id := range []string{"bk-t", "bk-s"} {
@@ -230,7 +230,7 @@ func TestAuthorStripMerge_RelinkOneAgreeingSource(t *testing.T) {
 func TestAuthorStripMerge_RelinkConflictingSourcesSkip(t *testing.T) {
 	f := newRelinkFixture()
 	f.fetched["bk-t"] = "B.T. Wayne"
-	f.files["bk-t"] = []database.BookFile{{ID: "f1", BookID: "bk-t", FilePath: "/lib/Dark Victory 2/Dark Victory 2/01.m4b", RawTags: map[string]string{"album_artist": "Someone Else"}}}
+	f.files["bk-t"] = []database.BookFile{{ID: "f1", BookID: "bk-t", FilePath: "/lib/Dark Victory 2/Dark Victory 2/01.m4b", RawTags: database.NewFileTags(map[string]string{"album_artist": "Someone Else"})}}
 	calls, summary := f.run(t, `{"apply":true,"relink_title_as_author":true}`)
 	if got := credits(calls, "bk-t"); got != nil {
 		t.Errorf("conflicting book was rewritten: %v", got)
@@ -248,7 +248,7 @@ func TestAuthorStripMerge_RelinkNoSourceSkips(t *testing.T) {
 	narrator := "Some Reader"
 	f.books[0].Narrator = &narrator
 	f.files["bk-t"] = []database.BookFile{{ID: "f1", BookID: "bk-t", FilePath: "/lib/Dark Victory 2/Dark Victory 2/01.m4b",
-		RawTags: map[string]string{"artist": "Dark Victory 2", "album_artist": "Some Reader"}}}
+		RawTags: database.NewFileTags(map[string]string{"artist": "Dark Victory 2", "album_artist": "Some Reader"})}}
 	calls, summary := f.run(t, `{"apply":true,"relink_title_as_author":true}`)
 	if got := credits(calls, "bk-t"); got != nil {
 		t.Errorf("book with no evidence was rewritten: %v", got)

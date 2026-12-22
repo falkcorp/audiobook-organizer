@@ -521,7 +521,7 @@ func TestJunkAuthorIndex_CorroborateNamedSeries(t *testing.T) {
 	tags := func(m map[string]map[string]string) map[string][]database.BookFile {
 		out := map[string][]database.BookFile{}
 		for id, t := range m {
-			out[id] = []database.BookFile{{RawTags: t}}
+			out[id] = []database.BookFile{{RawTags: database.NewFileTags(t)}}
 		}
 		return out
 	}
@@ -615,8 +615,8 @@ func TestJunkAuthorIndex_CorroborationVetoIsByMajorityAndIgnoresReaders(t *testi
 	}
 	artist := func(a, b string) map[string][]database.BookFile {
 		return map[string][]database.BookFile{
-			"bw1": {{RawTags: map[string]string{"artist": a}}},
-			"bw2": {{RawTags: map[string]string{"artist": b}}},
+			"bw1": {{RawTags: database.NewFileTags(map[string]string{"artist": a})}},
+			"bw2": {{RawTags: database.NewFileTags(map[string]string{"artist": b})}},
 		}
 	}
 	for _, tc := range []struct {
@@ -627,8 +627,8 @@ func TestJunkAuthorIndex_CorroborationVetoIsByMajorityAndIgnoresReaders(t *testi
 		{"one of two files names Phipps: no majority", corroborationReader{files: artist("C. T. Phipps", "Brent Weeks"), states: provider}, true},
 		{"both files name Phipps: vetoed", corroborationReader{files: artist("C. T. Phipps", "C. T. Phipps"), states: provider}, false},
 		{"album artist naming Phipps never vetoes", corroborationReader{files: map[string][]database.BookFile{
-			"bw1": {{RawTags: map[string]string{"album_artist": "C. T. Phipps"}}},
-			"bw2": {{RawTags: map[string]string{"album_artist": "C. T. Phipps"}}},
+			"bw1": {{RawTags: database.NewFileTags(map[string]string{"album_artist": "C. T. Phipps"})}},
+			"bw2": {{RawTags: database.NewFileTags(map[string]string{"album_artist": "C. T. Phipps"})}},
 		}, states: provider}, true},
 		{"a reader on every file never vetoes", corroborationReader{files: artist("Simon Vance", "Simon Vance"), states: provider}, true},
 		{"a reader listed first does not lead the provider credit", corroborationReader{states: map[string][]database.MetadataFieldState{

@@ -358,7 +358,7 @@ func TestListingGeneration_ABookWriteThatReloadsDifferentFilesMovesIt(t *testing
 	stale := *row
 	secs := 1
 	stale.Duration = &secs
-	require.NoError(t, txn.Insert(memTableBookFiles, &stale))
+	require.NoError(t, txn.Insert(memTableBookFiles, stripBookFileForMemdb(&stale)))
 	txn.Commit()
 
 	upd.Description = new("Another description")

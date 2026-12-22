@@ -54,8 +54,8 @@ func stripBookForMemdb(src *Book) *Book {
 	return &cp
 }
 
-// stripBookFileForMemdb returns a shallow copy of `src` with heavy
-// fingerprint-diagnostic fields cleared before memdb insertion. Mirrors the
+// stripBookFileForMemdb returns the memdb row for `src`: its BookFileCore
+// projection, without the heavy fingerprint-diagnostic fields. Mirrors the
 // stripBookForMemdb pattern: memdb holds a projection sufficient for indexed
 // iteration and predicate filtering; callers needing the full payload fetch
 // it from Pebble via GetBookFiles(bookID).
@@ -114,46 +114,15 @@ func stripBookForMemdb(src *Book) *Book {
 // Pebble-direct callers (dedup engine via GetBookFiles, handler_files.go, dedup
 // comparison handler, AcoustIDScan's seg-based tier-1 exact match, backfill ops)
 // are unaffected — they read via Pebble, which retains the full fields.
-func stripBookFileForMemdb(src *BookFile) *BookFile {
+//
+// The row type is BookFileCore, not a BookFile with fields nilled: a stripped
+// field then takes no room at all (the BookFile struct is 256 bytes larger, over
+// 800K rows), and a memdb reader cannot read one by mistake.
+// TestBookFileCoreIsBookFileMinusHeavyFields pins the stripped set.
+func stripBookFileForMemdb(src *BookFile) *BookFileCore {
 	if src == nil {
 		return nil
 	}
-	cp := *src
-	// FingerprintFailedAt is intentionally kept — see comment above.
-	cp.FingerprintFailureReason = nil
-	cp.FingerprintFailureDetail = nil
-	cp.FingerprintDiagnosticJSON = nil
-	// AcoustIDFingerprint is the whole-file raw chromaprint stream
-	// (~230 KB per 2hr file). Pebble-direct callers that need the whole-file
-	// fp fetch it via GetBookFile / GetBookFiles bypass paths.
-	cp.AcoustIDFingerprint = nil
-	// AcoustIDSeg0..6: deprecated 7-segment fields (store.go:685-694).
-	// Stripped as of fable5 T019 — all memdb readers retired by T013:
-	//   - O(N) fuzzy scan (GetBookFileByAcoustIDFuzzy): deleted by T013.
-	//   - fingerprint_status badge (GetAcoustIDSeg0 via GetBookFilesForIDsCore):
-	//     migrated to AcoustIDFingerprintDurationSec proxy in T019.
-	// Pebble-direct paths (dedup engine, handler_files, dedup comparison
-	// handler) remain unaffected — they read via GetBookFiles / GetBookFile.
-	cp.AcoustIDSeg0 = ""
-	cp.AcoustIDSeg1 = ""
-	cp.AcoustIDSeg2 = ""
-	cp.AcoustIDSeg3 = ""
-	cp.AcoustIDSeg4 = ""
-	cp.AcoustIDSeg5 = ""
-	cp.AcoustIDSeg6 = ""
-	// IntroTranscription: raw ~90s Whisper transcript (~0.5-1.5 KB/file,
-	// ~160-475 MB at full coverage). The ONLY stripped member of the eight-field
-	// per-file intro-transcription group — see the rationale block above. The
-	// other seven are small, queryable, and retained (they are on BookFileCore).
-	cp.IntroTranscription = nil
-	// IntroMeta: model/language/clip settings behind the transcript. Nothing
-	// filters on them, so they are stripped like the transcript. IntroSourceHash
-	// and IntroRunOpID are NOT: selection and clear-by-run-id read them from the
-	// Core projection.
-	cp.IntroMeta = nil
-	// IntroParse: the kind and fields derived from the transcript. Nothing filters
-	// on it yet, and the op that writes it reads full rows from Pebble, so it is
-	// stripped with the transcript it was derived from.
-	cp.IntroParse = nil
-	return &cp
+	row := src.Core()
+	return &row
 }

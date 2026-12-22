@@ -16,7 +16,7 @@ import (
 // The head-print era split is the progress meter for the nightly
 // re-fingerprint: present rows with a print, split by AcoustIDFPVersion.
 // Missing rows and rows without a print are not in the denominator.
-func TestCountBookFileSignals_HeadPrintEra(t *testing.T) {
+func TestCountSignals_HeadPrintEra(t *testing.T) {
 	cur := fingerprint.PrintEncodingVersion
 	rows := []BookFile{
 		{ID: "a", AcoustIDFingerprint: []byte{1}, AcoustIDFingerprintDurationSec: 60, AcoustIDFPVersion: cur},
@@ -27,17 +27,21 @@ func TestCountBookFileSignals_HeadPrintEra(t *testing.T) {
 		{ID: "f"}, // no print
 		{ID: "g", AcoustIDFingerprint: []byte{1}}, // raw, no duration: legacy (exact only)
 	}
-	at := func(i int) *BookFile { return &rows[i] }
 
-	exact, err := CountBookFileSignals(context.Background(), len(rows), at, true, 3, "test")
-	require.NoError(t, err)
+	var acc signalAcc
+	for i := range rows {
+		acc.addExact(&rows[i])
+	}
+	exact := acc.result("test", true)
 	require.NotNil(t, exact.HeadPrintEra)
 	assert.Equal(t, HeadPrintEraCoverage{
 		Basis: SignalRawFingerprint, EncodingVersion: cur,
 		PresentWithPrint: 4, CurrentEra: 2, LegacyEra: 2,
 	}, *exact.HeadPrintEra)
 
-	proxy, err := CountBookFileSignals(context.Background(), len(rows), at, false, 3, "test")
+	proxy, err := countSignals(context.Background(), len(rows), func(acc *signalAcc, i int) {
+		acc.addCore(stripBookFileForMemdb(&rows[i]))
+	}, 3, "test")
 	require.NoError(t, err)
 	require.NotNil(t, proxy.HeadPrintEra)
 	assert.Equal(t, HeadPrintEraCoverage{

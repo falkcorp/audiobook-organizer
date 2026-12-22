@@ -89,7 +89,7 @@ type liveSample struct {
 
 // take adds bf's path when it is evidence: a path not yet taken, of a book not
 // yet represented, that is live. It reports whether it was added.
-func (s *liveSample) take(bf *BookFile) (bool, error) {
+func (s *liveSample) take(bf *BookFileCore) (bool, error) {
 	if bf.Retired || bf.FilePath == "" || (s.prefix != "" && bf.FilePath == s.prefix) {
 		return false, nil
 	}
@@ -128,7 +128,7 @@ func (s *liveSample) collect(prefix, start string, quota int) (exhausted bool, e
 		return false, fmt.Errorf("memdb book_files from %q: %w", start, err)
 	}
 	for obj := it.Next(); obj != nil; obj = it.Next() {
-		bf, ok := obj.(*BookFile)
+		bf, ok := obj.(*BookFileCore)
 		if !ok {
 			continue
 		}
@@ -151,7 +151,7 @@ func (s *liveSample) collect(prefix, start string, quota int) (exhausted bool, e
 		return false, fmt.Errorf("memdb book_files under %q: %w", prefix, err)
 	}
 	for obj := wrap.Next(); obj != nil; obj = wrap.Next() {
-		bf, ok := obj.(*BookFile)
+		bf, ok := obj.(*BookFileCore)
 		if !ok {
 			continue
 		}
@@ -196,7 +196,7 @@ func (s *liveSample) firstBytesUnder(prefix string) ([]byte, error) {
 		if obj == nil {
 			break
 		}
-		bf, ok := obj.(*BookFile)
+		bf, ok := obj.(*BookFileCore)
 		if !ok || !strings.HasPrefix(bf.FilePath, prefix) {
 			break
 		}

@@ -336,15 +336,21 @@ func (b *WindowCoverageBuckets) merge(o WindowCoverageBuckets) {
 	b.NoWindows += o.NoWindows
 }
 
+// windowCoverageRow is what window coverage reads of a book_file row.
+type windowCoverageRow struct {
+	fileID, bookID string
+	missing        bool
+}
+
 // countWindowCoverage folds n book_file rows (fetched by index through at)
 // against the census. The pass that finds books with a missing row is a
 // sequential map insert per missing row; the classification pass runs on
 // contiguous shards with private accumulators, reading census.files only.
-func countWindowCoverage(ctx context.Context, n int, at func(i int) *BookFile, census *fpwinCensus, exact bool, workers int) (*FingerprintWindowCoverage, error) {
+func countWindowCoverage(ctx context.Context, n int, at func(i int) windowCoverageRow, census *fpwinCensus, exact bool, workers int) (*FingerprintWindowCoverage, error) {
 	missingBooks := make(map[string]struct{})
 	for i := range n {
-		if f := at(i); f != nil && f.Missing {
-			missingBooks[f.BookID] = struct{}{}
+		if f := at(i); f.missing {
+			missingBooks[f.bookID] = struct{}{}
 		}
 	}
 	shards := max(min(workers*4, n), 1)
@@ -361,24 +367,21 @@ func countWindowCoverage(ctx context.Context, n int, at func(i int) *BookFile, c
 					return ctx.Err()
 				}
 				f := at(i)
-				if f == nil {
-					continue
-				}
-				flags := census.files[f.ID]
+				flags := census.files[f.fileID]
 				if flags&(fwWindow|fwHead) != 0 {
 					acc.matchedRefs++
 				}
 				if flags&fwTomb != 0 {
 					acc.matchedTombs++
 				}
-				if f.Missing {
+				if f.missing {
 					if flags&fwWindow != 0 {
 						acc.missingWithWin++
 					}
 					continue
 				}
 				acc.all.add(flags, exact)
-				if _, ok := missingBooks[f.BookID]; ok {
+				if _, ok := missingBooks[f.bookID]; ok {
 					acc.t1.add(flags, exact)
 				} else {
 					acc.t2.add(flags, exact)
@@ -460,7 +463,7 @@ func (p *PebbleStore) GetFingerprintWindowCoverage(ctx context.Context, deep boo
 
 	var (
 		n      int
-		at     func(i int) *BookFile
+		at     func(i int) windowCoverageRow
 		source string
 	)
 	// A deep scan deliberately skips memdb, so it must not be counted as a
@@ -474,7 +477,9 @@ func (p *PebbleStore) GetFingerprintWindowCoverage(ctx context.Context, deep boo
 		if err != nil {
 			return nil, err
 		}
-		n, at, source = len(ptrs), func(i int) *BookFile { return ptrs[i] }, "memdb"
+		n, at, source = len(ptrs), func(i int) windowCoverageRow {
+			return windowCoverageRow{fileID: ptrs[i].ID, bookID: ptrs[i].BookID, missing: ptrs[i].Missing}
+		}, "memdb"
 	} else if !deep {
 		return nil, fmt.Errorf("%w: memdb is not serving reads; retry later, or pass deep=true for a Pebble scan", ErrMemDBNotReady)
 	} else {
@@ -482,7 +487,7 @@ func (p *PebbleStore) GetFingerprintWindowCoverage(ctx context.Context, deep boo
 		if err != nil {
 			return nil, err
 		}
-		n, at, source = len(rows), func(i int) *BookFile { return &rows[i] }, "pebble"
+		n, at, source = len(rows), func(i int) windowCoverageRow { return rows[i] }, "pebble"
 	}
 
 	census, err := p.scanFpwinKeyspace(ctx, deep, crit, workers)
@@ -515,14 +520,14 @@ func (p *PebbleStore) GetFingerprintWindowCoverage(ctx context.Context, deep boo
 // slimBookFileRows reads ID, BookID and Missing of every primary, non-retired book_file row
 // from Pebble: IDs from the key, Missing from a one-field decode spread across
 // a bounded pool (values carry raw prints, so the decode is the cost).
-func (p *PebbleStore) slimBookFileRows(ctx context.Context, workers int) ([]BookFile, error) {
+func (p *PebbleStore) slimBookFileRows(ctx context.Context, workers int) ([]windowCoverageRow, error) {
 	type item struct {
 		bookID, fileID string
 		val            []byte
 	}
 	const batchSize = 128
 	batches := make(chan []item, 1)
-	outs := make([][]BookFile, workers)
+	outs := make([][]windowCoverageRow, workers)
 	g, gctx := errgroup.WithContext(ctx)
 	for w := range workers {
 		g.Go(func() error {
@@ -540,7 +545,7 @@ func (p *PebbleStore) slimBookFileRows(ctx context.Context, workers int) ([]Book
 						// population (see MemStore.bookFilePointers).
 						continue
 					}
-					outs[w] = append(outs[w], BookFile{ID: it.fileID, BookID: it.bookID, Missing: row.Missing})
+					outs[w] = append(outs[w], windowCoverageRow{fileID: it.fileID, bookID: it.bookID, missing: row.Missing})
 				}
 			}
 			return nil
@@ -584,7 +589,7 @@ func (p *PebbleStore) slimBookFileRows(ctx context.Context, workers int) ([]Book
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
-	var rows []BookFile
+	var rows []windowCoverageRow
 	for _, o := range outs {
 		rows = append(rows, o...)
 	}

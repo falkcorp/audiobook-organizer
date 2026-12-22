@@ -62,7 +62,7 @@ var runtimeIndexLog = logger.New("audiobooks.runtime_index")
 // bookFileVisitor is the preferred store capability: walk every book_file row
 // without copying (database.PebbleStore.VisitBookFiles).
 type bookFileVisitor interface {
-	VisitBookFiles(fn func(*database.BookFile)) error
+	VisitBookFiles(fn func(*database.BookFileCore)) error
 }
 
 // allBookFilesCoreGetter is the fallback capability (copies every row).
@@ -85,14 +85,6 @@ type runtimeRow struct {
 	missing                              bool
 }
 
-func rowFromBookFile(f *database.BookFile) runtimeRow {
-	dur, _ := f.DurationSec() // unknown projects as 0, as before
-	return runtimeRow{
-		bookID: f.BookID, fileHash: f.FileHash, origHash: f.OriginalFileHash, origName: f.OriginalFilename,
-		size: f.FileSize, dur: dur, acoustid: f.AcoustIDFingerprintDurationSec, missing: f.Missing,
-	}
-}
-
 func rowFromCore(c *database.BookFileCore) runtimeRow {
 	dur, _ := c.DurationSec() // unknown projects as 0, as before
 	return runtimeRow{
@@ -107,7 +99,7 @@ func runtimeRowSource(store any) func() ([]runtimeRow, error) {
 	if v, ok := database.AsCapability[bookFileVisitor](store); ok {
 		return func() ([]runtimeRow, error) {
 			var rows []runtimeRow
-			err := v.VisitBookFiles(func(f *database.BookFile) { rows = append(rows, rowFromBookFile(f)) })
+			err := v.VisitBookFiles(func(f *database.BookFileCore) { rows = append(rows, rowFromCore(f)) })
 			return rows, err
 		}
 	}

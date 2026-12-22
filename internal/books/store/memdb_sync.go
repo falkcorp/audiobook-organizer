@@ -356,12 +356,13 @@ func (p *PebbleStore) UpsertBookFileToMemDB(bf *BookFile) {
 	// file and change none of the listed fields: they must not move the listing
 	// generation (listing_fields.go).
 	p.memSyncListing("UpsertBookFile", func(txn memTxn, _ *MemStore) (bool, error) {
-		var old *BookFile
+		var old *BookFileCore
 		if obj, err := txn.First(memTableBookFiles, memIdxID, snapshot.ID); err == nil && obj != nil {
-			old, _ = obj.(*BookFile)
+			old, _ = obj.(*BookFileCore)
 		}
+		row := snapshot.Core()
 		changed := bookFileListingChanged(old, &snapshot)
-		return changed, txn.Insert(memTableBookFiles, stripBookFileForMemdb(&snapshot))
+		return changed, txn.Insert(memTableBookFiles, &row)
 	})
 }
 

@@ -47,7 +47,7 @@ func TestBatchUpsertBookFiles_PreservesFingerprintOnEmptyIncoming(t *testing.T) 
 		FilePath: path,
 		FileHash: "deadbeef",
 		Duration: Secs(3600),
-		RawTags:  map[string]string{"ALBUM": "FP Book", "TRACKNUMBER": "1"},
+		RawTags:  NewFileTags(map[string]string{"ALBUM": "FP Book", "TRACKNUMBER": "1"}),
 	}}); err != nil {
 		t.Fatalf("BatchUpsertBookFiles: %v", err)
 	}
@@ -57,8 +57,8 @@ func TestBatchUpsertBookFiles_PreservesFingerprintOnEmptyIncoming(t *testing.T) 
 		t.Fatalf("GetBookFiles: err=%v len=%d", err, len(files))
 	}
 	got := files[0]
-	if len(got.RawTags) != 2 {
-		t.Errorf("RawTags not written: %v", got.RawTags)
+	if got.RawTags.Len() != 2 {
+		t.Errorf("RawTags not written: %v", got.RawTags.Map())
 	}
 	if string(got.AcoustIDFingerprint) != string([]byte{1, 2, 3, 4, 5}) {
 		t.Errorf("AcoustIDFingerprint WIPED: got %v, want [1 2 3 4 5]", got.AcoustIDFingerprint)
@@ -134,7 +134,7 @@ func TestUpsertBookFile_PreservesFingerprintOnEmptyIncoming(t *testing.T) {
 		FilePath: path,
 		FileHash: "cafebabe",
 		Duration: Secs(7200),
-		RawTags:  map[string]string{"ALBUM": "Upsert FP Book", "TRACKNUMBER": "1"},
+		RawTags:  NewFileTags(map[string]string{"ALBUM": "Upsert FP Book", "TRACKNUMBER": "1"}),
 	}); err != nil {
 		t.Fatalf("UpsertBookFile: %v", err)
 	}
@@ -153,8 +153,8 @@ func TestUpsertBookFile_PreservesFingerprintOnEmptyIncoming(t *testing.T) {
 	if got.FingerprintDiagnosticJSON == nil {
 		t.Error("FingerprintDiagnosticJSON not preserved")
 	}
-	if len(got.RawTags) != 2 {
-		t.Errorf("RawTags not written: %v", got.RawTags)
+	if got.RawTags.Len() != 2 {
+		t.Errorf("RawTags not written: %v", got.RawTags.Map())
 	}
 }
 
@@ -349,7 +349,7 @@ func TestBatchUpsertBookFiles_RefreshesMemDB(t *testing.T) {
 	}
 	path := "/lib/MemDB Book/01.mp3"
 	if err := s.BatchUpsertBookFiles([]*BookFile{{
-		BookID: book.ID, FilePath: path, RawTags: map[string]string{"ALBUM": "X"},
+		BookID: book.ID, FilePath: path, RawTags: NewFileTags(map[string]string{"ALBUM": "X"}),
 	}}); err != nil {
 		t.Fatalf("BatchUpsertBookFiles: %v", err)
 	}

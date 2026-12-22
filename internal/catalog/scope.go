@@ -29,7 +29,7 @@ type ScopeReader interface {
 // (PebbleStore.VisitBookFiles, memdb-backed). allBookFilesCore is the
 // copying fallback.
 type bookFileVisitor interface {
-	VisitBookFiles(fn func(*database.BookFile)) error
+	VisitBookFiles(fn func(*database.BookFileCore)) error
 }
 
 type allBookFilesCore interface {
@@ -41,7 +41,7 @@ type allBookFilesCore interface {
 func PresentFileBookIDs(store any) (map[string]bool, error) {
 	out := map[string]bool{}
 	if v, ok := database.AsCapability[bookFileVisitor](store); ok {
-		err := v.VisitBookFiles(func(f *database.BookFile) {
+		err := v.VisitBookFiles(func(f *database.BookFileCore) {
 			if !f.Missing && f.BookID != "" {
 				out[f.BookID] = true
 			}

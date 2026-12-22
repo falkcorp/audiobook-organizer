@@ -24,7 +24,7 @@ func narrowDecodeFile(bookID, name string, disc, track int) *BookFile {
 		Duration:            Secs(90),
 		FileSize:            2_000,
 		FileHash:            "hash-" + name,
-		RawTags:             map[string]string{"album": "Synthetic " + name},
+		RawTags:             NewFileTags(map[string]string{"album": "Synthetic " + name}),
 		AcoustIDFingerprint: []byte("synthetic-fingerprint-bytes-" + name),
 		AcoustIDSeg0:        "seg0-" + name,
 		AcoustIDSeg1:        "seg1-" + name,

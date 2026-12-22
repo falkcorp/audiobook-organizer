@@ -199,7 +199,7 @@ func TestUpdateBookFile_SlimRoundTripKeepsIntroMeta(t *testing.T) {
 	defer s.Close()
 	before, bookID := introSeed(t, s)
 
-	slim := stripBookFileForMemdb(before)
+	slim := slimBookFile(before)
 	slim.TrackNumber = 9
 	if err := s.UpdateBookFile(slim.ID, slim); err != nil {
 		t.Fatalf("UpdateBookFile: %v", err)
@@ -220,15 +220,10 @@ func TestStripBookFileForMemdb_IntroProvenance(t *testing.T) {
 		IntroParse: &IntroParse{Version: 1, Kind: "narration"},
 	}
 	stripped := stripBookFileForMemdb(src)
-	if stripped.IntroMeta != nil {
-		t.Errorf("IntroMeta must be stripped from memdb, got %+v", stripped.IntroMeta)
-	}
-	if stripped.IntroParse != nil {
-		t.Errorf("IntroParse must be stripped from memdb, got %+v", stripped.IntroParse)
-	}
-	core := stripped.Core()
-	if core.IntroSourceHash != "h" || core.IntroRunOpID != "op-1" {
-		t.Errorf("Core must carry the done marker and run id, got %q / %q", core.IntroSourceHash, core.IntroRunOpID)
+	// IntroMeta and IntroParse are not fields of the row type
+	// (TestBookFileCoreIsBookFileMinusHeavyFields).
+	if stripped.IntroSourceHash != "h" || stripped.IntroRunOpID != "op-1" {
+		t.Errorf("the row must carry the done marker and run id, got %q / %q", stripped.IntroSourceHash, stripped.IntroRunOpID)
 	}
 	if src.IntroMeta == nil {
 		t.Error("source mutated: IntroMeta nil on src")

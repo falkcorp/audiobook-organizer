@@ -113,7 +113,7 @@ func TestRead_CollectsArtistTagsWithoutTheNarrator(t *testing.T) {
 	b, err := st.CreateBook(&database.Book{Title: "A Book", Format: "m4b", FilePath: "/lib/a.m4b", Narrator: &narrator})
 	require.NoError(t, err)
 	require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: "/lib/a.m4b", Format: "m4b",
-		RawTags: map[string]string{"artist": "Read Er", "ALBUM_ARTIST": "Ann Leckie, Bob Stone", "title": "Someone"}}))
+		RawTags: database.NewFileTags(map[string]string{"artist": "Read Er", "ALBUM_ARTIST": "Ann Leckie, Bob Stone", "title": "Someone"})}))
 	ev, err := Read(st, b)
 	require.NoError(t, err)
 	require.Equal(t, [][]string{{"Ann Leckie", "Bob Stone"}}, ev.Tags)
