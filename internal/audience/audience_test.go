@@ -99,22 +99,28 @@ func (p prefs) SetUserPreferenceForUser(userID, key, value string) error {
 	return nil
 }
 
-func TestShowsExplicitRoundTrip(t *testing.T) {
+func TestShowsExplicitOrUnsetRoundTrip(t *testing.T) {
 	p := prefs{}
-	if on, err := audience.ShowsExplicit(p, "u"); err != nil || on {
-		t.Fatalf("unset preference = %v, %v; want false, nil", on, err)
+	if on, err := audience.ShowsExplicitOrUnset(p, "u"); err != nil || !on {
+		t.Fatalf("unset preference = %v, %v; want true, nil", on, err)
+	}
+	if err := audience.SetShowsExplicit(p, "u", false); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := audience.ShowsExplicitOrUnset(p, "u"); on {
+		t.Fatal("preference set false reads true")
 	}
 	if err := audience.SetShowsExplicit(p, "u", true); err != nil {
 		t.Fatal(err)
 	}
-	if on, _ := audience.ShowsExplicit(p, "u"); !on {
+	if on, _ := audience.ShowsExplicitOrUnset(p, "u"); !on {
 		t.Fatal("preference set true reads false")
 	}
 	p["u/"+audience.PrefShowExplicit] = "garbage"
-	if on, _ := audience.ShowsExplicit(p, "u"); on {
+	if on, _ := audience.ShowsExplicitOrUnset(p, "u"); on {
 		t.Fatal("an unparsable preference reads as opted in")
 	}
-	if on, _ := audience.ShowsExplicit(nil, "u"); on {
+	if on, _ := audience.ShowsExplicitOrUnset(nil, "u"); on {
 		t.Fatal("no preference store reads as opted in")
 	}
 }

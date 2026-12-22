@@ -86,7 +86,7 @@ func installClassISources(src classISources) (restore func(), reader *roots.Read
 		undo = append(undo, libroot.InstallProtectedPaths(func() []string { return protectedPaths(acc) }))
 		// A retired iTunes path outside the protected paths is a warning,
 		// not a boot failure (config.ITunesGuardPathWarnings).
-		for _, w := range config.Get().ITunesGuardPathWarnings() {
+		for _, w := range config.CurrentITunesGuardPathWarnings() {
 			bootLog.Warn("config: %s", w)
 		}
 	}

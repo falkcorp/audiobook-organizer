@@ -357,7 +357,7 @@ type Options struct {
 	// store change generation instead of only by its TTL. nil keeps the
 	// direct search.
 	SearchResults *searchcache.Cache
-	// Prefs reads each user's explicit-content opt-in (audience.ShowsExplicit).
+	// Prefs reads each user's explicit-content opt-in (audience.SeesExplicit).
 	// Nil reads every user as not opted in: the narrow default.
 	Prefs audience.PrefReader
 

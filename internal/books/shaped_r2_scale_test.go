@@ -116,6 +116,7 @@ var shapedR2BootAppended = map[string]string{
 	"c/tasks/page/item": "item outcomes of the boot's runs",
 	"c/tasks/ckpt":      "checkpoints of the boot's runs, and core.zero of a run resumed from zero",
 	"c/tasks/def":       "definition snapshots of kinds the fixture's build did not register",
+	"c/tasks/subjix":    "the marker that the rows-by-subject index is complete, set once by the rebuild a boot runs on a store written before that index (core/internal/taskstore SubjDoneKey)",
 	"c/tasks/sched":     "the first clock of a scheduled kind that falls due during the boot and had none",
 	"c/tasks/debounce":  "a debounced arrival (books.dedup.check-book for a book a boot or resumed run wrote) that the boot stopped before its window flushed; the rows are durable and the next boot's debounceReload flushes them (core/internal/executor/debounce.go)",
 }
@@ -539,6 +540,8 @@ var shapedR2StageAppended = map[string]string{
 	"act:src:":    "index of the build's activity entry",
 	"act:typ:":    "index of the build's activity entry",
 	"c/tasks/def": "definition snapshots of kinds the fixture's build did not register (core/kernel tasks.go upsertDefinitions)",
+
+	"c/tasks/subjix": "the marker that the rows-by-subject index is complete, set once by the rebuild the upgrade boot runs (core/internal/taskstore SubjDoneKey)",
 }
 
 // shapedR2StageWritten is what the upgrade boot may do to a watched family

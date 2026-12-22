@@ -70,7 +70,7 @@ type attempt struct {
 	// (Renew or the reaper found it expired); the run's writer refuses from then on
 	// and its context is canceled with tasks.ErrHoldLost (writable).
 	holdLost   atomic.Bool
-	wmu        sync.Mutex // the per-run writer: every ledger write of this run
+	wmu        runLock // the per-run writer: every ledger write of this run
 	lastReport atomic.Int64
 	lastRenew  atomic.Int64 // UnixNano of the last progress-driven hold renewal (renewOnProgress)
 	reported   atomic.Bool

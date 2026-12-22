@@ -10,6 +10,7 @@ import { isSystemAccount, type MergeableUser } from '../../../components/users/u
 import { UserMergeRowAction } from './UserMergeRowAction';
 import { booksUsersExtensions } from './usersExtensions';
 import { UserMergesPanel } from './UserMerge';
+import { ExplicitAccessPanel } from './ExplicitAccessPanel';
 import { GuestPhoneKeysPanel } from './GuestPhoneKeysPanel';
 
 vi.mock('./UserMerge', async () => ({
@@ -103,8 +104,8 @@ describe('UserMergeRowAction', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('booksUsersExtensions lists the merge action, then the merges panel and the phone app keys', () => {
+  it('booksUsersExtensions lists the merge action, then the merges, explicit access and phone app keys panels', () => {
     expect(booksUsersExtensions.rowActions).toEqual([UserMergeRowAction]);
-    expect(booksUsersExtensions.panels).toEqual([UserMergesPanel, GuestPhoneKeysPanel]);
+    expect(booksUsersExtensions.panels).toEqual([UserMergesPanel, ExplicitAccessPanel, GuestPhoneKeysPanel]);
   });
 });

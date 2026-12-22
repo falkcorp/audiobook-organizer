@@ -2104,6 +2104,13 @@ func (c *Config) ITunesGuardPathWarnings() []string {
 	return out
 }
 
+// CurrentITunesGuardPathWarnings is ITunesGuardPathWarnings of the settings in
+// force.
+func CurrentITunesGuardPathWarnings() []string {
+	snap := Snapshot()
+	return snap.ITunesGuardPathWarnings()
+}
+
 // problemsNormalized is Problems' checks on a config Normalize has already
 // run on. It reads c and never writes it.
 func (c *Config) problemsNormalized() []string {

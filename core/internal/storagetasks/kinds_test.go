@@ -71,8 +71,18 @@ func newHost(ctx context.Context, kind tasks.Kind) *host {
 	return &host{FakeRun: taskstest.NewFakeRun(ctx, kind)}
 }
 
-func (h *host) Note(msg string) { h.mu.Lock(); h.notes = append(h.notes, msg); h.mu.Unlock() }
-func (h *host) Touch()          { h.mu.Lock(); h.touch++; h.mu.Unlock() }
+// Note records the status lines of the running pass. The closing summary the
+// runner writes once the body has returned is not one: it says nothing about
+// whether a compaction still in progress stamped liveness.
+func (h *host) Note(msg string) {
+	if strings.HasPrefix(msg, tasks.SummaryPrefix) {
+		return
+	}
+	h.mu.Lock()
+	h.notes = append(h.notes, msg)
+	h.mu.Unlock()
+}
+func (h *host) Touch() { h.mu.Lock(); h.touch++; h.mu.Unlock() }
 func (h *host) Log() *slog.Logger {
 	return slog.New(&lineHandler{h: h})
 }

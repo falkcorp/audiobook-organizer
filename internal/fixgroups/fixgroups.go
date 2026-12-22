@@ -375,23 +375,3 @@ func Groups() []Group {
 	}
 	return out
 }
-
-// Get returns the group id names.
-func Get(id GroupID) (Group, bool) {
-	for _, g := range Groups() {
-		if g.ID == id {
-			return g, true
-		}
-	}
-	return Group{}, false
-}
-
-// GroupOf returns the group a kind is a member of.
-func GroupOf(kind string) (GroupID, bool) {
-	for _, g := range groups {
-		if _, ok := g.Member(kind); ok {
-			return g.ID, true
-		}
-	}
-	return "", false
-}

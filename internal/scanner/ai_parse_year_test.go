@@ -131,7 +131,7 @@ func TestRunAIBatchPhase_SavesYearOnlyForEligibleBooks(t *testing.T) {
 	save := func(ctx context.Context, b *Book) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b)
+		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b, nil)
 	}
 	summary := runAIBatchPhase(context.Background(), parser, books, cands, logger.New("test"), save)
 	require.Equal(t, len(fixtures), summary.BooksParsed)

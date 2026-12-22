@@ -113,8 +113,7 @@ func FindDuplicates(st ReadStore) ([]Group, int, error) {
 func Group0(narrators []database.Narrator, counts map[int]int) []Group {
 	byID := make(map[int]database.Narrator, len(narrators))
 	parent := make(map[int]int, len(narrators))
-	var find func(int) int
-	find = func(x int) int {
+	find := func(x int) int {
 		for parent[x] != x {
 			parent[x] = parent[parent[x]]
 			x = parent[x]

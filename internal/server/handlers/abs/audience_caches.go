@@ -44,16 +44,3 @@ func (r *audienceRefreshers) of(a audience.Audience) *cacheRefresher {
 	}
 	return cr
 }
-
-// wait blocks until every refresher's running build has finished.
-func (r *audienceRefreshers) wait() {
-	r.mu.Lock()
-	all := make([]*cacheRefresher, 0, len(r.m))
-	for _, cr := range r.m {
-		all = append(all, cr)
-	}
-	r.mu.Unlock()
-	for _, cr := range all {
-		cr.wg.Wait()
-	}
-}

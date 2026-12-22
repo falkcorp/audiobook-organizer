@@ -39,7 +39,7 @@ func TestSaveAIFieldsHonorsALockedBlankSeries(t *testing.T) {
 		Series:   "Not Actually A Series",
 		Position: 3,
 		Narrator: "A Narrator",
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	got, err := store.GetBookByID(row.ID)
@@ -79,7 +79,7 @@ func TestSaveAIFieldsHonorsEachLockKeyItWrites(t *testing.T) {
 				Author:    "AI Author",
 				Narrator:  "AI Narrator",
 				Publisher: "AI Publisher",
-			})
+			}, nil)
 			require.NoError(t, err)
 
 			got, err := store.GetBookByID(row.ID)
@@ -126,7 +126,7 @@ func TestSaveAIFieldsFailsClosedWhenLocksAreUnreadable(t *testing.T) {
 
 	stamped, err := saveAIFieldsToPrimary(context.Background(), "b1", &Book{
 		FilePath: "/lib/x.m4b", Title: "AI Title", Narrator: "AI Narrator",
-	})
+	}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "/lib/x.m4b", stamped)
 	require.Equal(t, 0, updates, "with the locks unreadable, nothing may be written")

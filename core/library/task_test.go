@@ -105,13 +105,17 @@ func newNoteHost(ctx context.Context) (*noteHost, *tasks.RC) {
 
 func (h *noteHost) Note(msg string) { h.mu.Lock(); h.notes = append(h.notes, msg); h.mu.Unlock() }
 
+// last is the last line the body noted: the runner's closing summary of the
+// result, which follows it, is not the body's.
 func (h *noteHost) last() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.notes) == 0 {
-		return ""
+	for _, n := range slices.Backward(h.notes) {
+		if !strings.HasPrefix(n, tasks.SummaryPrefix) {
+			return n
+		}
 	}
-	return h.notes[len(h.notes)-1]
+	return ""
 }
 
 // A pass over a journal that a crash left behind settles every row and reports

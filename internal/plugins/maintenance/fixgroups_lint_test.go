@@ -55,11 +55,21 @@ const fixGroupsHelp = "Every fix must be in one group of internal/fixgroups (or 
 	"Before adding a fixer, read that group's members and extend one that covers the same rows. " +
 	"See docs/plans/2026-12-21-grouped-fix-operations.md and CLAUDE.md \"Adding a Fixer\"."
 
+// fixGroupOf is the group a kind is a member of.
+func fixGroupOf(kind string) (fixgroups.GroupID, bool) {
+	for _, g := range fixgroups.Groups() {
+		if _, ok := g.Member(kind); ok {
+			return g.ID, true
+		}
+	}
+	return "", false
+}
+
 // TestFixGroups_EveryKindIsListed: every registered kind of the fix families is
 // a member of exactly one group or a NotFixers entry, and never both.
 func TestFixGroups_EveryKindIsListed(t *testing.T) {
 	for _, k := range fixFamilyKinds(t) {
-		g, inGroup := fixgroups.GroupOf(k)
+		g, inGroup := fixGroupOf(k)
 		why, notFix := fixgroups.NotFixers[k]
 		switch {
 		case !inGroup && !notFix:

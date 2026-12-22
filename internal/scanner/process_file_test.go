@@ -39,14 +39,14 @@ func testdataDir(t *testing.T) string {
 }
 
 func TestProcessFile_EmptyPath(t *testing.T) {
-	_, _, _, err := ProcessFile("")
+	_, _, _, err := ProcessFile(t.Context(), "")
 	if err == nil {
 		t.Fatal("expected error for empty path, got nil")
 	}
 }
 
 func TestProcessFile_NonExistentFile(t *testing.T) {
-	_, _, _, err := ProcessFile("/tmp/audiobook-organizer-nonexistent-file-xyz.mp3")
+	_, _, _, err := ProcessFile(t.Context(), "/tmp/audiobook-organizer-nonexistent-file-xyz.mp3")
 	if err == nil {
 		t.Fatal("expected error for nonexistent file, got nil")
 	}
@@ -55,7 +55,7 @@ func TestProcessFile_NonExistentFile(t *testing.T) {
 func TestProcessFile_Directory(t *testing.T) {
 	dir := t.TempDir()
 
-	meta, mi, hash, err := ProcessFile(dir)
+	meta, mi, hash, err := ProcessFile(t.Context(), dir)
 	if err != nil {
 		t.Fatalf("expected no error for directory, got: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestProcessFile_MP3(t *testing.T) {
 		t.Skipf("test fixture not found at %s, skipping", mp3Path)
 	}
 
-	meta, mi, hash, err := ProcessFile(mp3Path)
+	meta, mi, hash, err := ProcessFile(t.Context(), mp3Path)
 	if err != nil {
 		t.Fatalf("ProcessFile(%q) returned error: %v", mp3Path, err)
 	}
@@ -102,7 +102,7 @@ func TestProcessFile_M4B(t *testing.T) {
 		t.Skipf("test fixture not found at %s, skipping", m4bPath)
 	}
 
-	meta, mi, hash, err := ProcessFile(m4bPath)
+	meta, mi, hash, err := ProcessFile(t.Context(), m4bPath)
 	if err != nil {
 		t.Fatalf("ProcessFile(%q) returned error: %v", m4bPath, err)
 	}
@@ -124,7 +124,7 @@ func TestProcessFile_FLAC(t *testing.T) {
 		t.Skipf("test fixture not found at %s, skipping", flacPath)
 	}
 
-	meta, mi, hash, err := ProcessFile(flacPath)
+	meta, mi, hash, err := ProcessFile(t.Context(), flacPath)
 	if err != nil {
 		t.Fatalf("ProcessFile(%q) returned error: %v", flacPath, err)
 	}
@@ -148,7 +148,7 @@ func TestProcessFile_HashConsistency(t *testing.T) {
 		t.Skipf("test fixture not found at %s, skipping", mp3Path)
 	}
 
-	_, _, hashFromProcessFile, err := ProcessFile(mp3Path)
+	_, _, hashFromProcessFile, err := ProcessFile(t.Context(), mp3Path)
 	if err != nil {
 		t.Fatalf("ProcessFile error: %v", err)
 	}
