@@ -42,8 +42,8 @@ var readMethods = []string{
 	"GetBookFileByID", "GetBookFileByPath", "GetBookFiles", "GetBookFilesForIDsCore", "GetBookNarrators", "GetBookTags",
 	"GetBookTagsDetailed", "GetBooksByAuthorIDCore", "GetBooksByMetadataSourceHash", "GetBooksBySeriesIDCore",
 	"GetBooksByVersionGroup", "GetChaptersForBook", "GetMetadataCache", "GetMetadataFieldStates", "GetNarratorByID", "GetRaw",
-	"GetSeriesByID", "GetSeriesByName", "GetUserPreference", "GetUserPreferenceForUser", "ListMetadataCacheKeys", "ScanPrefix",
-	"ScanPrefixPage",
+	"GetSeriesByID", "GetSeriesByName", "GetUserPreference", "GetUserPreferenceForUser", "ListMetadataCacheKeys", "LiveBookIDsAtPath",
+	"ScanPrefix", "ScanPrefixPage",
 }
 
 func storeMethods() []string {
