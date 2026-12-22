@@ -492,7 +492,7 @@ func (p *Plugin) fileIntroTranscribeKind(deps t6g4Deps, sched *tasks.Schedule) t
 		// fileIntroBatchKind. The run's counters (the stats:transcribe-files key)
 		// have no pkg/ops constant and are written outside the gated writer, by the
 		// parent (see t6g4StatsSink).
-		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
 		Subjects: batchParentHolds,
 		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).

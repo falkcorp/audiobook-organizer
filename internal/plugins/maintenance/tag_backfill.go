@@ -241,7 +241,7 @@ func (p *Plugin) tagBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	c.Help = tagBackfillHelp
 	// Each batch is written with its books held (internal/booklock), so the
 	// kind runs beside the scan and waits only for the books it is writing.
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["BatchUpsertBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["BatchUpsertBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: rows that already have RawTags are skipped (unless
 	// force), and the writes are set-values, so a re-run pays only for undone files.
 	c.Resume = tasks.ResumeFromZero

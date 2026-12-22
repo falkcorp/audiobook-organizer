@@ -276,7 +276,7 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	// outcome reports (files, in Preview too).
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// HEAD: ResumeRestart. Continue: the body restores the plans an interrupted
 	// attempt spent against limit and appends to its reports (run_cap.go).
 	c.Resume = tasks.ResumeContinue

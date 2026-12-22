@@ -300,7 +300,7 @@ func (p *Plugin) repairMergedUserStateNative(deps t6g6Deps, sched func(tasks.Kin
 		// Each move holds its stranded book and the survivor it writes
 		// (merge.RepairMergedUserState, internal/booklock), so the kind waits
 		// only for those. The bookmark copies are keyed by sync item, not book.
-		PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: the state merge is idempotent (finished is sticky, the
 	// newest position wins) and bookmarks are copied only if absent.
 	c.Resume = tasks.ResumeFromZero

@@ -298,7 +298,7 @@ const folderCoverBackfillOpID = "maintenance.folder-cover-backfill"
 // (the param, else twice the cores) and the shell hands that size to
 // tasks.RunItems as tasks.Fixed.
 func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles))...).PerItem(t6g3Res(ops.ResBooks))
 	c := t6g3Common(p.folderCoverBackfillDef(), t6g3FolderCoverBackfillKind, eff, sched)
 	// HEAD refuses an apply while a library scan runs ("refused while a library
 	// scan runs" in the def's description; t6g3RefuseWhileScan). Natively that is a

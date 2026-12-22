@@ -294,7 +294,7 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 		// library root (files: bytes on disk, written outside the writer).
 		// The file-row methods it calls recompute the books aggregate, so the row also carries
 		// the rest of the ModifyBook row: metadata_cache, indexes (THE RULE, internal/maintenance/resources).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...).PerItem(t6g3Res(ops.ResBooks)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: a removed duplicate row no longer matches the selection), so the 05-tasks mapping is

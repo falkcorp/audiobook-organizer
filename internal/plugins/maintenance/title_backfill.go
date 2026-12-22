@@ -66,7 +66,7 @@ func (p *Plugin) titleBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	c.Help = titleBackfillHelp
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: each retitle is a compare-and-write on the old title, so
 	// a re-run is the same as starting the op again by hand.
 	c.Resume = tasks.ResumeFromZero

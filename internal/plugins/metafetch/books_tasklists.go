@@ -14,7 +14,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -106,18 +105,14 @@ func booksKindRows() (writer.Rows, error) {
 		}
 		rows[m.method] = row
 	}
-	// The answer cache is three raw families on two resources (writer.RawFamilies):
-	// one SetRawPCache or DeleteRawBatch call may name any of them, so each
-	// method's row is the union of the families' rows.
 	raw := writer.RawRows()
-	for method, base := range map[string]string{"SetRawPCache": "SetRaw", "DeleteRawBatch": "DeleteRawBatch"} {
-		var row []ops.Resource
-		for _, prefix := range pcacheRawPrefixes {
-			r, ok := raw[writer.RawMethod(base, prefix)]
-			if !ok {
-				return nil, fmt.Errorf("metafetch: no resource row for %s", writer.RawMethod(base, prefix))
-			}
-			row = resources.Union(row, r)
+	for method, qualified := range map[string]string{
+		"SetRawPCache":   writer.RawMethod("SetRaw", pcacheRawPrefix),
+		"DeleteRawBatch": writer.RawMethod("DeleteRawBatch", pcacheRawPrefix),
+	} {
+		row, ok := raw[qualified]
+		if !ok {
+			return nil, fmt.Errorf("metafetch: no resource row for %s", qualified)
 		}
 		rows[method] = row
 	}
@@ -126,19 +121,6 @@ func booksKindRows() (writer.Rows, error) {
 
 // pcacheRawPrefix is the answer cache's key family.
 const pcacheRawPrefix = "pcache:"
-
-// pcacheRawPrefixes are its three raw families: the shared answers
-// (provider_answers) and the per-book pointer rows (metadata_cache).
-var pcacheRawPrefixes = []string{database.PCacheQuestionPrefix, database.PCacheASINPrefix, database.PCacheBookPrefix}
-
-// pcacheResource is the resource a key of the answer cache is: a book's
-// pointer row is metadata_cache, a shared answer provider_answers.
-func pcacheResource(key string) ops.Resource {
-	if strings.HasPrefix(key, database.PCacheBookPrefix) {
-		return ops.ResMetadataCache
-	}
-	return ops.ResProviderAnswers
-}
 
 // asinMissPrefixes are the no-match marker families asin-backfill writes.
 var asinMissPrefixes = []string{asinMissKeyPrefix, "asinbackfill:isbnmiss:"}
@@ -196,7 +178,7 @@ func (w *booksKindWriter) SetRawPCache(key string, value []byte) error {
 	if !strings.HasPrefix(key, pcacheRawPrefix) {
 		return refuseKey("SetRawPCache", key)
 	}
-	return w.gate.Err(context.Background(), "SetRawPCache", writer.Ref(string(pcacheResource(key)), key), func() error {
+	return w.gate.Err(context.Background(), "SetRawPCache", writer.Ref(string(ops.ResMetadataCache), key), func() error {
 		return w.src.SetRaw(key, value)
 	})
 }
@@ -208,7 +190,7 @@ func (w *booksKindWriter) DeleteRawBatch(keys []string) error {
 			return refuseKey("DeleteRawBatch", k)
 		}
 	}
-	return w.gate.Err(context.Background(), "DeleteRawBatch", writer.Ref(string(ops.ResProviderAnswers), ""), func() error {
+	return w.gate.Err(context.Background(), "DeleteRawBatch", writer.Ref(string(ops.ResMetadataCache), ""), func() error {
 		return w.src.DeleteRawBatch(keys)
 	})
 }

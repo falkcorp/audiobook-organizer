@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -289,7 +288,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 			return err
 		}
 		if p.MarkDirtyOnly {
-			return markCandidateSafetyNet(ctx, env, sel.IDs)
+			return markCandidateSafetyNet(env, sel.IDs)
 		}
 		if len(sel.IDs) == 0 {
 			env.progress(0, 0, "completed: no unfetched books")
@@ -450,42 +449,14 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 				if ctx.Err() != nil {
 					return
 				}
-				// The book's lock (internal/booklock) is held for the whole
-				// fetch: the read of the book, the provider asks and every
-				// write of its cache rows (metadata_cache:<id>, its per-source
-				// fetch rows, its pcache:book: pointer and the ident: rows the
-				// row write stages). That is the promise behind the kind's
-				// PerItem(metadata_cache, indexes): a job or scan batch writing
-				// this book waits for this one book, and nothing else waits for
-				// the run. Held across the network on purpose, as the organize
-				// fetch is: the row written must describe the book as it was
-				// read, and at most one book per worker is held at a time.
-				// Taken before the in-process claim, the order
-				// identification.advance uses too.
-				hold, herr := booklock.Hold(ctx, bookID)
-				if herr != nil {
-					if ctx.Err() != nil {
-						return
-					}
-					// Not the run stopping: the lock itself failed. The book
-					// is not fetched this attempt and stays owed (not marked
-					// done), and the failure is counted and logged as an error.
-					tally.recordError("book_lock_failed")
-					env.Log(slog.LevelWarn, fmt.Sprintf("error: book %s — could not lock the book: %s",
-						logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(herr.Error())),
-						slog.String("book_id", logger.SanitizeLogValue(bookID)), slog.String("outcome", "error"))
-					continue
-				}
 				// A lost-candidates refetch of this book may be running; wait
 				// for it rather than fetch the book twice at once.
 				release, cerr := env.Writer.ClaimBook(ctx, bookID)
 				if cerr != nil {
-					hold()
 					return
 				}
 				result := env.Writer.FetchCandidate(ctx, limiter, opID, bookID, p.Force, googleCapped[bookID], folderMemo, p.Interactive)
 				release()
-				hold()
 				resultJSON, err := json.Marshal(result)
 				if err != nil {
 					// No result row, so the book stays owed (not marked done)
@@ -675,16 +646,7 @@ func (s *Server) fetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule
 	}
 	c := t7Common(head, sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	// operations: the result rows. metadata_cache and indexes: each book's
-	// candidate row, per-source fetch rows and pointer row, and the ident:
-	// rows their writes and the safety net's marks stage, all written while
-	// the book's lock is held (candidateFetchCore, markCandidateSafetyNet), so
-	// per item: the run waits only for the book it is fetching and never holds
-	// a book-writing job in the queue. provider_answers: the shared pcache:q:
-	// and pcache:asin: rows the provider asks fill, which two books asking the
-	// same question share, so no book's lock covers them; held for the run.
-	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -737,29 +699,15 @@ func candidateFetchOverlay(p, ck metadataCandidateFetchOpParams) metadataCandida
 // the count of books the writers did not mark themselves; it should trend
 // to 0 once every writer marks correctly. A failed mark is logged by
 // MarkIdentDirtyBestEffort and the next tick tries again.
-//
-// Each mark is the book's ident:dirty: row, written under the book's lock
-// (the kind's PerItem(indexes)). A book another job holds right now is left
-// unmarked rather than waited for: that job's own write marks it if it
-// changes an identification input, and the next tick marks it otherwise.
-func markCandidateSafetyNet(ctx context.Context, env candidateFetchEnv, ids []string) error {
-	marked, busy := 0, 0
+func markCandidateSafetyNet(env candidateFetchEnv, ids []string) error {
+	marked := 0
 	for _, id := range ids {
-		release, ok, err := booklock.TryHold(ctx, id)
-		if err != nil {
-			return fmt.Errorf("lock book %s for its identification mark: %w", id, err)
-		}
-		if !ok {
-			busy++
-			continue
-		}
 		if env.Writer.MarkIdentDirty(id, "candidate_fetch safety net") {
 			marked++
 		}
-		release()
 	}
-	msg := fmt.Sprintf("completed: safety_net_marked=%d of %d selected books, %d held by another job left for the next tick (identification_advance_enabled: marked for identification.advance, not fetched)",
-		marked, len(ids), busy)
+	msg := fmt.Sprintf("completed: safety_net_marked=%d of %d selected books (identification_advance_enabled: marked for identification.advance, not fetched)",
+		marked, len(ids))
 	env.Log(slog.LevelInfo, msg)
 	candidateFetchLog.Info("%s", msg)
 	env.progress(len(ids), len(ids), msg)

@@ -20,7 +20,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/identification"
@@ -234,7 +233,7 @@ func (h headIdentAdvance) OpenAdvance(source identification.Source, opID string,
 		Store:    ist,
 		FetchOne: s.identFetchOne(mfs, store, limiter, opID, folderMemo),
 	})
-	return identification.New(source, identItemUnderBookLock(item), finish, workers, identificationAdvanceConcurrencyBasis), nil
+	return identification.New(source, item, finish, workers, identificationAdvanceConcurrencyBasis), nil
 }
 
 // identAdvanceDryRun counts the dirty set a page at a time and writes
@@ -257,27 +256,6 @@ func identAdvanceDryRun(ctx context.Context, env t7Env, source identification.So
 	env.progress(1, 1, msg)
 	env.summary(fmt.Sprintf("%d books awaiting identification in preview", n))
 	return nil
-}
-
-// identItemUnderBookLock runs one book's whole identification step (the
-// re-read of the book, the fetch, the reason and the mark) under that book's
-// lock (internal/booklock). Every row the step writes is keyed by the book
-// (its candidate and fetch cache rows, its pointer row, its ident: rows), so
-// the kind declares metadata_cache and indexes PerItem: it waits only for the
-// book in hand and never holds a book-writing job in the queue. The lock is
-// taken before the per-book fetch claim, the order metadata.candidate-fetch
-// uses too.
-func identItemUnderBookLock(item identification.ItemFunc) identification.ItemFunc {
-	return func(ctx context.Context, m identification.Mark) (identification.Outcome, error) {
-		release, err := booklock.Hold(ctx, m.BookID)
-		if err != nil {
-			// Counted as this book's error; the run goes on with the others
-			// (identificationAdvanceRun), and the mark stays for the next run.
-			return identification.OutcomeError, fmt.Errorf("lock book: %w", err)
-		}
-		defer release()
-		return item(ctx, m)
-	}
 }
 
 // identFetchOne adapts the existing per-book candidate fetch
@@ -426,11 +404,7 @@ func identificationAdvanceRun(ctx context.Context, env identAdvanceEnv, adv iden
 func (s *Server) identificationAdvanceNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(identificationAdvanceOpID)
 	c := t7Common(s.identificationAdvanceDef(), sched)
-	// Every write is one book's, under that book's lock (identItemUnderBookLock),
-	// except the shared provider-answer rows the fetch fills (provider_answers),
-	// which no book's lock covers.
-	c.Effects = t7Writes(ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Effects = t7Writes(ops.ResMetadataCache, ops.ResIndexes)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

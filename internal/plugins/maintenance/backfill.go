@@ -353,7 +353,7 @@ func t6g2MovementAtomCleanupMeta() t6g2Meta {
 		Title: t6g2MovementAtomCleanupTitle,
 		Help:  t6g2MovementAtomCleanupHelp,
 		// The shared row of t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects:  tasks.Writes(t6g2Res(t6WriterResources["StripMovementAtoms"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects:  tasks.Writes(t6g2Res(t6WriterResources["StripMovementAtoms"]...)...).PerItem(t6g3Res(ops.ResBooks)),
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		Timeout:  60 * time.Minute,
@@ -367,7 +367,7 @@ func t6g2MalformedM4BRemuxMeta() t6g2Meta {
 		Title: t6g2MalformedM4BRemuxTitle,
 		Help:  t6g2MalformedM4BRemuxHelp,
 		// The shared row of t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects:  tasks.Writes(t6g2Res(t6WriterResources["RemuxMalformedM4BFiles"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		Effects:  tasks.Writes(t6g2Res(t6WriterResources["RemuxMalformedM4BFiles"]...)...).PerItem(t6g3Res(ops.ResBooks)),
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		Timeout:  120 * time.Minute,
@@ -385,7 +385,7 @@ func t6g2MalformedM4BTranscodeMeta() t6g2Meta {
 		// metadata_cache and indexes, so the declaration is the union of the two shared
 		// rows of t6WriterResources (kinds_resources.go), not a retyped list.
 		Effects: tasks.Writes(t6g2Res(resources.Union(t6WriterResources["TranscodeMalformedM4BFiles"],
-			t6WriterResources["QuarantineKnownBadFiles"])...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+			t6WriterResources["QuarantineKnownBadFiles"])...)...).PerItem(t6g3Res(ops.ResBooks)),
 		// FromZero after a restart (was Ask): only files taglib still cannot read are
 		// re-encoded, each by temp file and atomic rename, so a re-run skips fixed ones.
 		Resume:          tasks.ResumeFromZero,

@@ -131,7 +131,7 @@ func (p *Plugin) repointUnrecordedRenamesNative(deps t6g7Deps, sched func(tasks.
 	c.Title = "Repoint unrecorded renames"
 	c.Help = repointUnrecordedRenamesHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBookFile"],
-		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: the write is a compare-and-write, and a record whose row
 	// already holds new_path is only blanked, so a re-run writes nothing twice.
 	c.Resume = tasks.ResumeFromZero
