@@ -76,6 +76,16 @@ import (
 // time.
 var syncFile = func(f *os.File) error { return f.Sync() }
 
+// syncPath fsyncs a closed file by name, for bytes some other code wrote.
+func syncPath(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return syncFile(f)
+}
+
 // syncDir fsyncs a directory so that a newly created file's NAME is durable,
 // not just its bytes. fsync on a file commits the data; on ext4 (data=ordered)
 // and XFS it does not commit the parent directory entry, so a crash can leave
