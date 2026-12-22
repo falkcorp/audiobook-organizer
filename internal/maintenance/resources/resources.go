@@ -273,6 +273,7 @@ func Table() map[string][]ops.Resource {
 		"RecordSyncMerge":      {ops.ResSyncIdentity},
 		// The sync-file rows (sync_file:<id>, sync_file:lookup:, sync_file:book:).
 		"MintOrGetSyncFileID":   {ops.ResSyncIdentity},
+		"ClearSyncRedirect":     {ops.ResSyncIdentity},
 		"RepointSyncFileToBook": {ops.ResSyncIdentity},
 		"RepointSyncFile":       {ops.ResSyncIdentity},
 		// --- undo journal, review items, journals, stores of one resource ----------

@@ -453,6 +453,9 @@ func followBookIDChange(db UserProgressMerger, oldBookID, newBookID string, file
 				"sync_id", syncID, "old_book", oldBookID, "new_book", newBookID, "err", err)
 			return
 		}
+		if progressWithoutSyncID {
+			clearHandedOverRedirect(db, ids, syncID, newBookID)
+		}
 
 		// Carry each registered file's ino forward too. Independent of progress
 		// below (a file-repoint failure must not block a progress carry or vice
@@ -644,4 +647,27 @@ func mergeUserProgressForLocked(db userPositionStore, userID, loserBookID, winne
 		}
 	}
 	return nil
+}
+
+// clearHandedOverRedirect removes a merge redirect from the identity an
+// organized copy just took over. The copy is the book the user is shown, and a
+// redirecting identity hides it: ABS drops the book from every list and sends
+// its id to the survivor of a merge that no longer stands (12 books on
+// 2026-12-22, restored from a bad merge and then organized). Best-effort like
+// the rest of the follow; backfill-sync-ids repairs what is left.
+func clearHandedOverRedirect(db any, ids database.SyncIdentityStore, syncID, bookID string) {
+	item, err := ids.ResolveSyncItem(syncID)
+	if err != nil || item == nil || item.SyncID == syncID {
+		return
+	}
+	winner, err := clearRestoredRedirect(db, bookID)
+	if err != nil {
+		mlog.Error("sync-identity follow: organized copy book=%s kept a stale merge redirect, so ABS does not list it: %s",
+			logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(fmt.Sprint(err)))
+		return
+	}
+	if winner != "" {
+		mlog.Info("sync-identity follow: organized copy book=%s no longer redirects to %s",
+			logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(winner))
+	}
 }

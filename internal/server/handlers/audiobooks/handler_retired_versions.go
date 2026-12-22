@@ -17,7 +17,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/gin-gonic/gin"
 )
 
@@ -141,15 +140,7 @@ func (h *Handler) ListRetiredVersions(c *gin.Context) {
 	// returns disc, track, path order; sorting here keeps the listing's order
 	// this handler's own guarantee rather than a store implementation detail.
 	for _, rows := range rowsByVersion {
-		sort.SliceStable(rows, func(i, j int) bool {
-			if rows[i].DiscNumber != rows[j].DiscNumber {
-				return rows[i].DiscNumber < rows[j].DiscNumber
-			}
-			if rows[i].TrackNumber != rows[j].TrackNumber {
-				return rows[i].TrackNumber < rows[j].TrackNumber
-			}
-			return util.NaturalLess(rows[i].FilePath, rows[j].FilePath)
-		})
+		database.SortBookFilesForPlay(rows)
 	}
 
 	out := make([]retiredVersionView, 0)

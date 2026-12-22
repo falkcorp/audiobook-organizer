@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -249,15 +248,7 @@ func (h *Handler) loadOneItemView(
 	// Track order is the playback timeline, so it must be deterministic and it must
 	// match what the listener expects: disc, then track, then path as a last-resort
 	// tiebreak for files with no numbering at all.
-	sort.SliceStable(files, func(a, b int) bool {
-		if files[a].DiscNumber != files[b].DiscNumber {
-			return files[a].DiscNumber < files[b].DiscNumber
-		}
-		if files[a].TrackNumber != files[b].TrackNumber {
-			return files[a].TrackNumber < files[b].TrackNumber
-		}
-		return util.NaturalLess(files[a].FilePath, files[b].FilePath)
-	})
+	database.SortBookFilesForPlay(files)
 
 	// Mint every file's sync id in ONE call rather than one per file inside the
 	// loop below. The singular form takes a process-global mutex that is held
@@ -406,14 +397,25 @@ func (h *Handler) loadChapters(bookID string, files []fileView) []audioutil.Chap
 //     ends EARLY is kept (a container may stop marking chapters before its
 //     end); one that ends late belongs to audio the book no longer has.
 //
-// When a file's duration is unknown the total is an undercount, so nothing can
-// be judged and the stored set is kept.
+// When a file's duration is unknown the total is an undercount, so the end
+// cannot be judged and a set with its own marks is kept. The per-file rule needs
+// no durations: rebuilt chapters use the lengths the tracks are served with,
+// where stored ones put a chapter where no track starts.
 func storedChaptersFit(stored []database.Chapter, files []fileView) bool {
 	if len(stored) == 0 {
 		return false
 	}
 	if len(files) == 0 {
 		return true
+	}
+	if len(files) > 1 {
+		source := database.ChapterSetSource(stored)
+		// Unknown was stored before sources were recorded: one chapter per file
+		// is what the scanner built for a multi-file book.
+		if source == chaptersource.Synthesized ||
+			(source == chaptersource.Unknown && len(stored) == len(files)) {
+			return false
+		}
 	}
 	total := 0.0
 	for i := range files {
@@ -433,18 +435,7 @@ func storedChaptersFit(stored []database.Chapter, files []fileView) bool {
 	if len(files) == 1 {
 		return true
 	}
-	if end < total-slack {
-		return false
-	}
-	switch database.ChapterSetSource(stored) {
-	case chaptersource.Synthesized:
-		return false
-	case chaptersource.Unknown:
-		// Stored before sources were recorded: one chapter per file is what
-		// the scanner built for a multi-file book.
-		return len(stored) != len(files)
-	}
-	return true
+	return end >= total-slack
 }
 
 // resolveNarrators picks the AUTHORITATIVE narrator source.

@@ -6,7 +6,6 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -15,7 +14,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // This file holds the ONE definition of "a stale metadata-cache row", shared by
@@ -174,15 +172,7 @@ func filesForChunk(store cacheRowBookReader, rows []loadedCacheRow) chunkFiles {
 		}
 		// GetBookFiles' order (disc, track, path): the book info takes the
 		// first row's iTunes path, and the batch read promises no order.
-		sort.Slice(files, func(i, j int) bool {
-			if files[i].DiscNumber != files[j].DiscNumber {
-				return files[i].DiscNumber < files[j].DiscNumber
-			}
-			if files[i].TrackNumber != files[j].TrackNumber {
-				return files[i].TrackNumber < files[j].TrackNumber
-			}
-			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
-		})
+		database.SortBookFilesForPlay(files)
 		byBook[id] = files
 	}
 	return chunkFiles{cacheRowBookReader: store, byBook: byBook}

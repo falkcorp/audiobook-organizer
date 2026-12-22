@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +19,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // transcodeStore is what this package actually calls, measured by emptying the
@@ -65,15 +63,7 @@ func CollectInputFiles(book *database.Book, files []database.BookFile) ([]string
 		// Play order: disc, track, then path as people read it (2 before 10).
 		// Without the disc, a multi-disc book was joined as track 1 of every
 		// disc, then track 2 of every disc.
-		sort.Slice(files, func(i, j int) bool {
-			if files[i].DiscNumber != files[j].DiscNumber {
-				return files[i].DiscNumber < files[j].DiscNumber
-			}
-			if files[i].TrackNumber != files[j].TrackNumber {
-				return files[i].TrackNumber < files[j].TrackNumber
-			}
-			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
-		})
+		database.SortBookFilesForPlay(files)
 		var paths []string
 		for _, f := range files {
 			if f.Missing {

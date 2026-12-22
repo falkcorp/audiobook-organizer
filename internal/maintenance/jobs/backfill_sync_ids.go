@@ -11,6 +11,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
@@ -32,7 +33,7 @@ func (j *backfillSyncIDsJob) Name() string     { return "Backfill ABS Sync IDs" 
 func (j *backfillSyncIDsJob) Category() string { return "library" }
 
 func (j *backfillSyncIDsJob) Description() string {
-	return "Mints durable ABS sync_item/sync_file identities for every book and book file that doesn't have one yet"
+	return "Mints durable ABS sync_item/sync_file identities for every book and book file that doesn't have one yet, and removes a stale merge redirect that hides a listed book"
 }
 
 func (j *backfillSyncIDsJob) DefaultParams() any {
@@ -68,7 +69,7 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 	slog.Info("backfill-sync-ids: starting", "books", len(ids), "dry_run", dryRun,
 		"concurrency", BackfillConcurrency())
 
-	var booksMinted, booksAlready, filesMinted, filesAlready, failures atomic.Int64
+	var booksMinted, booksAlready, filesMinted, filesAlready, unhidden, failures atomic.Int64
 
 	rep := &absBackfillReporter{inner: reporter}
 	runErr := taskkit.RunItems(ctx, rep, ids, func(_ context.Context, bookID string) error {
@@ -92,6 +93,13 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 		}
 		if hadSyncID {
 			booksAlready.Add(1)
+			cleared, err := clearListedBookRedirect(store, syncStore, bookID, dryRun)
+			if err != nil {
+				failures.Add(1)
+				slog.Warn("backfill-sync-ids: clear stale redirect failed", "book", bookID, "err", err)
+			} else if cleared {
+				unhidden.Add(1)
+			}
 		} else {
 			booksMinted.Add(1)
 		}
@@ -139,12 +147,65 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 	})
 
 	summary := fmt.Sprintf(
-		"backfill-sync-ids complete (dry_run=%t): books %d minted / %d already had one, files %d minted / %d already had one, %d failures",
-		dryRun, booksMinted.Load(), booksAlready.Load(), filesMinted.Load(), filesAlready.Load(), failures.Load())
+		"backfill-sync-ids complete (dry_run=%t): books %d minted / %d already had one, files %d minted / %d already had one, %d listed books unhidden (stale merge redirect), %d failures",
+		dryRun, booksMinted.Load(), booksAlready.Load(), filesMinted.Load(), filesAlready.Load(), unhidden.Load(), failures.Load())
 	slog.Info(summary)
 	reporter.Log("info", summary, nil)
 
 	return runErr
+}
+
+// syncRedirectClearer removes a book's merge redirect whatever its target.
+type syncRedirectClearer interface {
+	ClearSyncRedirect(loserBookID string) (winnerBookID string, cleared bool, err error)
+}
+
+// clearListedBookRedirect removes the merge redirect of a book the
+// Audiobookshelf surface lists, and reports whether there was one (dryRun only
+// reports). A redirect says "this book is now that one"; on a listed book that
+// was never retired it is left over from a merge that was undone before restore
+// cleared redirects, or was carried onto the organized copy of such a book. ABS
+// then counts the book but drops it from every list, and its id opens the wrong
+// book.
+func clearListedBookRedirect(store maintenance.JobStore, ids database.SyncIdentityStore, bookID string, dryRun bool) (bool, error) {
+	redirects := func() (bool, error) {
+		syncID, has, err := ids.GetSyncIDForBook(bookID)
+		if err != nil || !has {
+			return false, err
+		}
+		item, err := ids.ResolveSyncItem(syncID)
+		if err != nil {
+			return false, err
+		}
+		if item == nil || item.SyncID == syncID {
+			return false, nil
+		}
+		b, err := store.GetBookByID(bookID)
+		if err != nil {
+			return false, err
+		}
+		return !b.IsRetired() && database.ABSLibraryFilter().Matches(b), nil
+	}
+	found, err := redirects()
+	if err != nil || !found || dryRun {
+		return found, err
+	}
+	clearer, ok := database.AsCapability[syncRedirectClearer](store)
+	if !ok {
+		return false, fmt.Errorf("store cannot clear a sync redirect")
+	}
+	// The write reads and rewrites the survivor's item too, which another book
+	// of this run, or a merge, may be changing. Read again under the lock.
+	merge.LockMergeRMW()
+	defer merge.UnlockMergeRMW()
+	if found, err = redirects(); err != nil || !found {
+		return false, err
+	}
+	target, cleared, err := clearer.ClearSyncRedirect(bookID)
+	if cleared {
+		slog.Info("backfill-sync-ids: removed a stale merge redirect; the book is listed again", "book", bookID, "redirected_to", target)
+	}
+	return cleared, err
 }
 
 // Policy declares the bridge's existing behaviour verbatim: see DefaultPolicy.

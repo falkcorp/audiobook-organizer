@@ -221,3 +221,54 @@ func TestBackfillSyncIDsConcurrencyIsNotSequential(t *testing.T) {
 	require.Greater(t, jobs.BackfillConcurrency(), 1,
 		"backfill concurrency must be > 1 (RunItemsOptions.Concurrency 0/1 == sequential)")
 }
+
+// A listed book whose sync id still redirects (an old merge that was undone) is
+// counted by ABS and shown nowhere. The preview reports it, a live run clears
+// it, and a book that really is retired keeps its redirect. Several stale
+// books share one survivor, so the clears race on its record.
+func TestBackfillSyncIDs_ClearsStaleRedirectOfListedBook(t *testing.T) {
+	store := newSyncPebbleStore(t)
+	ids := seedSyncLibrary(t, store, 8, 1)
+	winner, retired, stale := ids[0], ids[1], ids[2:]
+	yes, organized := true, "organized"
+	for _, id := range ids {
+		_, err := store.MintOrGetSyncID(id)
+		require.NoError(t, err)
+		_, err = store.ModifyBook(id, func(b *database.Book) error {
+			b.IsPrimaryVersion, b.LibraryState = &yes, &organized
+			if id == retired {
+				b.MergedIntoBookID = &winner
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		if id != winner {
+			require.NoError(t, store.RecordSyncMerge(id, winner))
+		}
+	}
+	resolves := func(id string) string {
+		syncID, _, err := store.GetSyncIDForBook(id)
+		require.NoError(t, err)
+		item, err := store.ResolveSyncItem(syncID)
+		require.NoError(t, err)
+		return item.CurrentBookID
+	}
+	job, err := maintenance.Get("backfill-sync-ids")
+	require.NoError(t, err)
+
+	require.NoError(t, job.Run(t.Context(), store, &noopReporter{}, true))
+	for _, id := range stale {
+		require.Equal(t, winner, resolves(id), "a preview changes nothing")
+	}
+
+	require.NoError(t, job.Run(t.Context(), store, &noopReporter{}, false))
+	for _, id := range stale {
+		require.Equal(t, id, resolves(id))
+	}
+	require.Equal(t, winner, resolves(retired))
+	winnerSync, _, err := store.GetSyncIDForBook(winner)
+	require.NoError(t, err)
+	aliases, err := store.ListSyncAliases(winnerSync)
+	require.NoError(t, err)
+	require.Len(t, aliases, 1, "only the retired book is still an alias")
+}

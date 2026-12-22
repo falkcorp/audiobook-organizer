@@ -158,7 +158,11 @@ func planTargetPaths(rootDir, folderPattern, filePattern string, files []databas
 	if len(sorted) == 0 {
 		return nil, nil
 	}
+	byPath := database.FileNamesDecidePlayOrder(sorted)
 	sort.Slice(sorted, func(i, j int) bool {
+		if byPath {
+			return util.NaturalLess(sorted[i].FilePath, sorted[j].FilePath)
+		}
 		ti := sorted[i].TrackNumber
 		tj := sorted[j].TrackNumber
 		if ti != 0 && tj != 0 {

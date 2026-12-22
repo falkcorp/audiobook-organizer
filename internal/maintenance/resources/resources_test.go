@@ -146,6 +146,7 @@ var rowsPinned = map[string]string{
 	"PruneBookSnapshots":             "books",
 	"ReassignExternalIDs":            "external_ids",
 	"RepointSyncFile":                "sync_identity",
+	"ClearSyncRedirect":              "sync_identity",
 	"RepointSyncFileToBook":          "sync_identity",
 	"SaveOperationState":             "operations",
 	"SetRaw/group_redirect":          "books",

@@ -52,7 +52,7 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 	},
 	"backfill-merge-undo-pointers":  {Methods: []string{"RecordOperationChange"}},
 	"backfill-metadata-source-hash": {Methods: []string{"ModifyBook"}},
-	"backfill-sync-ids":             {Methods: []string{"MintOrGetSyncFileID", "MintOrGetSyncID"}},
+	"backfill-sync-ids":             {Methods: []string{"ClearSyncRedirect", "MintOrGetSyncFileID", "MintOrGetSyncID"}},
 	"bulk-deluge-import": {
 		Methods: []string{"ModifyBookFile", "UpdateBookFile"},
 		Files:   true,

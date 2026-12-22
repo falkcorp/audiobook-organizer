@@ -363,7 +363,11 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 	}
 
 	// Sort by track number (0 last), then filepath
+	byPath := database.FileNamesDecidePlayOrder(bookFiles)
 	sort.Slice(bookFiles, func(i, j int) bool {
+		if byPath {
+			return util.NaturalLess(bookFiles[i].FilePath, bookFiles[j].FilePath)
+		}
 		ti := bookFiles[i].TrackNumber
 		tj := bookFiles[j].TrackNumber
 		if ti != 0 && tj != 0 {

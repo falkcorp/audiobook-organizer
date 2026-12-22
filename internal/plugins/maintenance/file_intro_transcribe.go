@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -269,15 +268,7 @@ func selectFileIntroWork(cores []database.BookFileCore, opts fileIntroSelectOpts
 		// The book op's ordering: disc, track, path. Ordinal 0 is therefore the
 		// same file it calls "the first". Missing rows count for ordering, so
 		// a missing first track does not promote track 2 to ordinal 0.
-		sort.Slice(files, func(i, j int) bool {
-			if files[i].DiscNumber != files[j].DiscNumber {
-				return files[i].DiscNumber < files[j].DiscNumber
-			}
-			if files[i].TrackNumber != files[j].TrackNumber {
-				return files[i].TrackNumber < files[j].TrackNumber
-			}
-			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
-		})
+		database.SortBookFileCoreRefsForPlay(files)
 		for ord, f := range files {
 			// Ordinal is the file's place among ALL the book's files, scoped or not;
 			// only membership is confined.

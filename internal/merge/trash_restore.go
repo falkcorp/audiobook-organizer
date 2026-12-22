@@ -469,7 +469,7 @@ func clearRestoredRedirect(store any, id string) (string, error) {
 	if !cleared {
 		return "", nil
 	}
-	mlog.Info("restore from trash: removed the sync redirect book=%s -> survivor=%s; the book is its own ABS item again (progress followed onto the survivor stays there)",
+	mlog.Info("removed the sync redirect book=%s -> survivor=%s; the book is its own ABS item again (progress followed onto the survivor stays there)",
 		logger.SanitizeLogValue(id), logger.SanitizeLogValue(winner))
 	return winner, nil
 }
