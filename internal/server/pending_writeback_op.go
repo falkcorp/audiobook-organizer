@@ -130,6 +130,7 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 		}
 		n := len(pendingIDs(books, ck, limit, time.Now().Unix()/86400))
 		env.progress(n, n, fmt.Sprintf("Preview: would write metadata to %d books", n))
+		env.summary(fmt.Sprintf("%d books would have metadata written", n))
 		return nil
 	}
 	hold, err := stand(ctx, pendingWriteBackID)
@@ -159,7 +160,7 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 	if err := save(ctx, 0); err != nil {
 		return err
 	}
-	var failed atomic.Int64
+	var failed, written atomic.Int64
 	err = t7ForEach(ctx, env, ids, t7ItemsOptions{
 		Concurrency:     writeBackWorkers(),
 		ItemTimeout:     3 * time.Minute,
@@ -192,6 +193,9 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 			if err == nil {
 				defer release()
 				err = w.WritePending(item, id, func() error { return hold.Check(item) })
+				if err == nil {
+					written.Add(1)
+				}
 			}
 		}
 		if ctx.Err() != nil {
@@ -214,6 +218,7 @@ func pendingCore(ctx context.Context, ck pendingCheckpoint, env t7Env, stand t7S
 		return saveErr
 	}
 	env.progress(len(ids), len(ids), fmt.Sprintf("pending write-back: written %d, failed %d", int64(len(ids))-failed.Load(), failed.Load()))
+	env.summary(pendingWritebackOpRunSummary(len(ids), int(written.Load()), int(failed.Load())))
 	return nil
 }
 
@@ -270,4 +275,11 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 			env.Items = t7NativeItems(rc, tasks.Fixed(writeBackWorkers(), "bounded audiobook file writes"))
 			return struct{}{}, pendingCore(rc.Context(), ck, env, t7NativeStandDown(rc, deps.StandDownKey), w, s.lockApplyBook, config.Snapshot().PendingWriteBackLimit)
 		}})
+}
+
+func pendingWritebackOpRunSummary(checked, written, failed int) string {
+	if checked == 0 {
+		return "no pending metadata writes"
+	}
+	return fmt.Sprintf("%d of %d books written, %d skipped, %d failed", written, checked, checked-written-failed, failed)
 }

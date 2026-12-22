@@ -57,6 +57,7 @@ func t7KindFor(headID string) tasks.Kind { return tasks.Kind(t7KindPrefix + head
 // definition's own env embeds it and adds its stores and the hooks only its
 // body needs.
 type t7Env struct {
+	Summary func(string)
 	// Live is false for a dry run (HEAD) or a Preview run (native).
 	Live bool
 	// Log writes a run-log line at level.
@@ -138,6 +139,7 @@ func t7NativeEnv(rc *tasks.RC) t7Env {
 		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
 			rc.Log().LogAttrs(rc.Context(), level, msg, attrs...)
 		},
+		Summary: rc.SuccessSummary,
 		Progress: func(current, total int, msg string) {
 			t := tasks.Unknown()
 			if total > 0 {
@@ -475,6 +477,8 @@ func (c *t7ScanController) RenewScanStandDown(string) bool {
 // the env's hooks: HEAD's hooks reach the Reporter, a native run's reach the
 // run's progress and log.
 type t7ProgressReporter struct{ env t7Env }
+
+func (r t7ProgressReporter) SuccessSummary(msg string) { r.env.summary(msg) }
 
 func (r t7ProgressReporter) UpdateProgress(current, total int, message string) error {
 	r.env.progress(current, total, message)
@@ -1030,3 +1034,9 @@ var _ = t7KindList
 
 // The brief's R9 line, kept so the method stays referenced.
 var _ = (*Server).t7Kinds
+
+func (e t7Env) summary(msg string) {
+	if e.Summary != nil {
+		e.Summary(msg)
+	}
+}

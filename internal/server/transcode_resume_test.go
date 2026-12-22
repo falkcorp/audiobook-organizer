@@ -91,9 +91,12 @@ func TestLibraryTranscode_ReRunAfterKillFinishesWithoutTranscodingAgain(t *testi
 	require.NoError(t, err)
 
 	w := &fakeTranscodeWriter{store: f.S, dieOnce: true}
+	var summary string
+	env := dedupTestEnv(true, "op-t", nil)
+	env.Summary = func(msg string) { summary = msg }
 	run := func() error {
 		return libraryTranscodeCore(context.Background(), libraryTranscodeParams{BookID: orig},
-			libraryTranscodeEnv{t7Env: dedupTestEnv(true, "op-t", nil), Store: f.S, Writer: w})
+			libraryTranscodeEnv{t7Env: env, Store: f.S, Writer: w})
 	}
 	func() {
 		defer func() {
@@ -108,7 +111,9 @@ func TestLibraryTranscode_ReRunAfterKillFinishesWithoutTranscodingAgain(t *testi
 	}()
 	require.Equal(t, 1, w.transcodes)
 
+	require.Empty(t, summary)
 	require.NoError(t, run(), "the re-run")
+	require.Equal(t, "recovered the M4B file from an earlier run", summary)
 	require.Equal(t, 1, w.transcodes, "the re-run must not transcode again")
 
 	out := filepath.Join(f.Root, "Author", "orig", "orig.m4b")

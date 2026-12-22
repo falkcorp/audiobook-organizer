@@ -644,6 +644,11 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 	}
 	env.Log(slog.LevelInfo, summary)
 	env.Progress(len(ids), len(ids), summary)
+	if runErr == nil && !params.Apply {
+		env.summary(fmt.Sprintf("%d books would get chapters, %d would be cleared", c.wouldPersist.Load(), c.wouldClear.Load()))
+	} else if runErr == nil {
+		env.summary(chaptersBackfillRunSummary(int(c.persisted.Load()), int(c.cleared.Load())))
+	}
 	return t6g2NoResult{}, runErr
 }
 
@@ -702,4 +707,8 @@ func t6g2ChaptersBackfillKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.Sched
 		return runChaptersBackfillCore(rc.Context(), params, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func chaptersBackfillRunSummary(saved, cleared int) string {
+	return fmt.Sprintf("%d books with chapters saved, %d cleared", saved, cleared)
 }

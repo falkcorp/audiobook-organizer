@@ -90,6 +90,7 @@ func runPurgeDeletedCore(ctx context.Context, env purgeDeletedEnv) (struct{}, er
 	}
 	env.Log(slog.LevelInfo, "Purge complete")
 	t6g3ProgressDone(env.t6g3Base, "Purge complete")
+	env.summary(purgeDeletedRunSummary())
 	return struct{}{}, nil
 }
 
@@ -408,6 +409,7 @@ func runTranscodeTempCleanupCore(ctx context.Context, env transcodeTempCleanupEn
 	verb := "Removed"
 	if !env.Live {
 		verb = "Preview: would remove"
+		env.summary(fmt.Sprintf("%d temporary files would be removed from %d of %d folders", removed, swept, len(paths)))
 	}
 	env.Log(slog.LevelInfo, fmt.Sprintf("%s %d stale transcode temp files from %d of %d import paths", verb, removed, swept, len(paths)))
 	return transcodeTempCleanupResult{Removed: removed, Swept: swept, Paths: len(paths)}, nil
@@ -668,6 +670,7 @@ func runCleanupOldBackupsCore(ctx context.Context, env cleanupOldBackupsEnv) (cl
 	rootDir := env.Store.RootDir()
 	if rootDir == "" {
 		env.Log(slog.LevelInfo, "No root directory configured, skipping backup cleanup")
+		env.summary("no library folder configured, backup cleanup skipped")
 		return cleanupOldBackupsResult{}, nil
 	}
 	retentionDays := env.Store.BackupRetentionDays()
@@ -1192,4 +1195,43 @@ func OpIDFromContext(ctx context.Context) string {
 		return v
 	}
 	return ""
+}
+
+func purgeDeletedRunSummary() string {
+	return "checked deleted books for permanent removal"
+}
+
+func (r tombstoneCleanupResult) RunSummary() string {
+	if r.Resolved == 0 {
+		return "no chains of deleted records to resolve"
+	}
+	return fmt.Sprintf("%d chains of deleted records resolved", r.Resolved)
+}
+
+func (r tempFileCleanupResult) RunSummary() string {
+	if r.Removed == 0 {
+		return "no temporary files removed"
+	}
+	return fmt.Sprintf("%d temporary files removed", r.Removed)
+}
+
+func (r transcodeTempCleanupResult) RunSummary() string {
+	if r.Paths == 0 {
+		return "no import folders to check"
+	}
+	return fmt.Sprintf("%d temporary files removed, %d of %d folders checked", r.Removed, r.Swept, r.Paths)
+}
+
+func (r cleanupActivityLogResult) RunSummary() string {
+	if r == (cleanupActivityLogResult{}) {
+		return "activity log up to date, nothing to clean up"
+	}
+	return fmt.Sprintf("%d days compacted, %d entries summarized, %d pruned, %d stale index entries removed", r.Compacted, r.Summarized, r.Pruned, r.IndexOrphans)
+}
+
+func (r cleanupOldBackupsResult) RunSummary() string {
+	if r.Removed == 0 {
+		return "no old backup files removed"
+	}
+	return fmt.Sprintf("%d old backup files removed", r.Removed)
 }

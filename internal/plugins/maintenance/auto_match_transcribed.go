@@ -218,6 +218,7 @@ func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedPa
 
 	if startIdx >= total {
 		env.Progress(total, total, "nothing to process — already at end")
+		env.summary("no transcribed books left to check")
 		return nil
 	}
 
@@ -473,6 +474,11 @@ func autoMatchTranscribedCore(ctx context.Context, params autoMatchTranscribedPa
 	}
 	log.Info(summary)
 	env.Progress(total, total, summary)
+	if dryRun {
+		env.summary(fmt.Sprintf("%d books eligible for matching in preview", eligible))
+	} else {
+		env.summary(autoMatchTranscribedRunSummary(applied, scanned))
+	}
 	return nil
 }
 
@@ -489,4 +495,8 @@ func (idx seriesNameIndex) GetSeriesByID(id int) (*database.Series, error) {
 		return nil, nil
 	}
 	return &database.Series{ID: id, Name: name}, nil
+}
+
+func autoMatchTranscribedRunSummary(matches, books int) string {
+	return fmt.Sprintf("%d matches applied from %d books checked", matches, books)
 }

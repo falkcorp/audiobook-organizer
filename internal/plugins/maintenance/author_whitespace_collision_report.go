@@ -256,6 +256,7 @@ func authorWhitespaceCollisionReportCore(ctx context.Context, env authorWhitespa
 		}
 	}
 	env.Progress(4, 4, summary)
+	env.summary(authorWhitespaceCollisionReportRunSummary(report.AuthorsInGroups, report.Groups))
 	return nil
 }
 
@@ -280,4 +281,11 @@ func (p *Plugin) authorWhitespaceCollisionNative(deps t6g1Deps, sched func(tasks
 			return struct{}{}, authorWhitespaceCollisionReportCore(rc.Context(), env)
 		},
 	})
+}
+
+func authorWhitespaceCollisionReportRunSummary(authors, groups int) string {
+	if authors == 0 {
+		return "no matching author names found"
+	}
+	return fmt.Sprintf("%d author names in %d matching groups", authors, groups)
 }

@@ -278,6 +278,7 @@ func titleRepairCore(ctx context.Context, apply bool, env titleRepairEnv) error 
 		"title-repair starting: %d books, %d workers, apply=%v", total, par.Workers(), apply))
 	if total == 0 {
 		env.Progress(1, 1, "title-repair: 0 books — nothing to do")
+		env.summary("no books to check")
 		return nil
 	}
 
@@ -416,5 +417,14 @@ func titleRepairCore(ctx context.Context, apply bool, env titleRepairEnv) error 
 	if errs.Load() > 0 {
 		return fmt.Errorf("%d per-book errors (see op log for details)", errs.Load())
 	}
+	if !apply {
+		env.summary(fmt.Sprintf("%d titles would be repaired", retitled.Load()))
+	} else {
+		env.summary(titleRepairRunSummary(int(retitled.Load()), int(examined.Load())))
+	}
 	return nil
+}
+
+func titleRepairRunSummary(titles, books int) string {
+	return fmt.Sprintf("%d titles repaired from %d books checked", titles, books)
 }

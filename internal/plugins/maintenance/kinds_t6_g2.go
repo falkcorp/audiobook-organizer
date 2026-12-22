@@ -408,7 +408,7 @@ func t6g2NativeEnvOf(rc *tasks.RC, deps t6g2Deps, par tasks.Parallelism, writes 
 			}
 			rc.Progress().Update(int64(done), t, msg)
 		},
-		Summary:    rc.Progress().Summary,
+		Summary:    rc.SuccessSummary,
 		Touch:      rc.Progress().Tick,
 		Checkpoint: rc.Checkpoint,
 		Continue:   tasks.ErrContinueInPlace,

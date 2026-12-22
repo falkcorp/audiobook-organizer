@@ -936,6 +936,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		// Gone before the run reached it (merged or deleted): a skip.
 		op.SetStatus("skipped")
 		progress.Log("warn", fmt.Sprintf("Book %s no longer exists; nothing transcoded", p.BookID), nil)
+		env.summary("book no longer exists, nothing transcoded")
 		return nil
 	}
 	defer unlock()
@@ -954,6 +955,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 			op.AddEntity("books", done.ID)
 			op.SetStatus("success")
 			logger.InfoCtx(ctx, "transcode finished from an earlier run's output", "book_id", p.BookID, "new_book_id", done.ID, "output_path", done.FilePath)
+			env.summary("recovered the M4B file from an earlier run")
 			return nil
 		}
 	}
@@ -984,6 +986,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 		return err
 	}
 	if inPlace {
+		env.summary("book transcoded in place")
 		return nil
 	}
 
@@ -992,6 +995,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 
 	op.SetStatus("success")
 	logger.InfoCtx(ctx, "transcode complete", "book_id", p.BookID, "new_book_id", newBook.ID, "output_path", outputPath)
+	env.summary("new M4B version created")
 	return nil
 }
 

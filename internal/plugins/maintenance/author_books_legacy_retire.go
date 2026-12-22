@@ -122,6 +122,13 @@ func runAuthorBooksLegacyRetireCore(ctx context.Context, dryRun bool, env t6g2En
 		env.Log(level, msg)
 	}
 	env.Progress(1, 1, msg)
+	if rep.LegacyRows == 0 {
+		env.summary("no old author index entries to remove")
+	} else if dryRun {
+		env.summary(fmt.Sprintf("%d old author index entries found in preview", rep.LegacyRows))
+	} else {
+		env.summary(authorBooksLegacyRetireRunSummary(rep.Deleted))
+	}
 	return t6g2NoResult{}, nil
 }
 
@@ -183,4 +190,8 @@ func t6g2AuthorBooksLegacyRetireKind(deps t6g2Deps, sched func(tasks.Kind) *task
 		return runAuthorBooksLegacyRetireCore(rc.Context(), !t6g2Live(rc), env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func authorBooksLegacyRetireRunSummary(removed int) string {
+	return fmt.Sprintf("%d old author index entries removed", removed)
 }

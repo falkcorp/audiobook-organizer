@@ -450,6 +450,11 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 		return fmt.Errorf("stale-purge SKIPPED (store lacks conditional delete): review holds were written but " +
 			"superseded pending holds were not purged")
 	}
+	if dryRun {
+		env.summary(fmt.Sprintf("%d review holds would be saved", wouldUpsert))
+	} else {
+		env.summary(regroupShatteredAiRunSummary(len(groups), written))
+	}
 	return nil
 }
 
@@ -631,4 +636,8 @@ func buildRegroupPayload(g regroup.RegroupGroup) (string, error) {
 		return "", err
 	}
 	return string(data), nil
+}
+
+func regroupShatteredAiRunSummary(found, saved int) string {
+	return fmt.Sprintf("%d groups detected, %d review holds written", found, saved)
 }

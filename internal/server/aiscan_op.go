@@ -58,7 +58,11 @@ func aiAuthorScanCore(ctx context.Context, p aiAuthorScanParams, env aiAuthorSca
 	if env.Writer == nil {
 		return fmt.Errorf("ai.author-scan: pipeline manager not initialized")
 	}
-	return env.Writer.RunAIAuthorScan(ctx, p.ScanID, env.reporter())
+	err := env.Writer.RunAIAuthorScan(ctx, p.ScanID, env.reporter())
+	if err == nil {
+		env.summary("checked author names for possible duplicates")
+	}
+	return err
 }
 
 // headAIAuthorScanWriter is HEAD's write: the pipeline manager's RunScan.

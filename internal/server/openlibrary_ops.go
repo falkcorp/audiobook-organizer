@@ -73,6 +73,7 @@ func olDownloadCore(p olDownloadOpParams, env olDownloadEnv) error {
 		env.Log(slog.LevelInfo, fmt.Sprintf("OL dump download complete: %s", dumpType))
 	}
 	env.progress(len(p.Types), len(p.Types), "All downloads complete")
+	env.summary(openlibraryOpsRunSummary(len(p.Types)))
 	return nil
 }
 
@@ -91,7 +92,11 @@ func olImportCore(ctx context.Context, p olImportOpParams, env olImportEnv) erro
 	if err := env.Writer.EnsureOLStore(p.TargetDir); err != nil {
 		return fmt.Errorf("failed to open store: %w", err)
 	}
-	return env.Writer.ImportOLDumps(ctx, env.reporter(), p.TargetDir, p.Types)
+	err := env.Writer.ImportOLDumps(ctx, env.reporter(), p.TargetDir, p.Types)
+	if err == nil {
+		env.summary("imported Open Library data")
+	}
+	return err
 }
 
 // headOLDownloadWriter is HEAD's download write: openlibrary.DownloadDump with
@@ -240,4 +245,11 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 			return struct{}{}, olImportCore(rc.Context(), p, olImportEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
+}
+
+func openlibraryOpsRunSummary(files int) string {
+	if files == 0 {
+		return "no files selected for download"
+	}
+	return fmt.Sprintf("%d Open Library files downloaded", files)
 }

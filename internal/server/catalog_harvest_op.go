@@ -307,6 +307,7 @@ func catalogHarvestCore(ctx context.Context, p catalogHarvestNativeParams, env c
 		env.Log(slog.LevelInfo, "dry run census (nothing written): "+string(b))
 		catalogHarvestLog.Info("dry run census: %s", string(b))
 		env.progress(1, 1, fmt.Sprintf("dry run: %d authors due, ~%d requests, ~%d entries", est.AuthorsDue, est.EstimatedRequests, est.EstimatedEntries))
+		env.summary(fmt.Sprintf("%d authors due for a catalog refresh in preview", est.AuthorsDue))
 		return nil
 	}
 
@@ -315,6 +316,11 @@ func catalogHarvestCore(ctx context.Context, p catalogHarvestNativeParams, env c
 	summary := fmt.Sprintf("harvested %d/%d authors — %s", tally.Done.Load(), len(due), tally.Summary())
 	env.Log(slog.LevelInfo, summary)
 	catalogHarvestLog.Info("%s", summary)
+	if runErr == nil && len(due) == 0 {
+		env.summary("no author catalogs due for refresh")
+	} else if runErr == nil {
+		env.summary(catalogHarvestOpRunSummary(int(tally.Done.Load()), len(due)))
+	}
 	return runErr
 }
 
@@ -512,4 +518,8 @@ func publishCatalogGauges(cat *database.CatalogStore) {
 	} else {
 		catalogHarvestLog.Warn("catalog_entries_stale gauge: %v", err)
 	}
+}
+
+func catalogHarvestOpRunSummary(done, total int) string {
+	return fmt.Sprintf("%d of %d author catalogs processed", done, total)
 }

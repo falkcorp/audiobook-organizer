@@ -88,7 +88,7 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string) (Arch
 		return Archive{}, err
 	}
 	// 2. Retention before the space check: a full disk is the case it exists for.
-	if err := s.prune(ctx, set); err != nil {
+	if _, err := s.prune(ctx, set); err != nil {
 		return Archive{}, err
 	}
 	// 3. Space check, then the same-device rule.

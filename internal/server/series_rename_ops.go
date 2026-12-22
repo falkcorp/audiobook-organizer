@@ -303,6 +303,11 @@ func seriesRenameCore(p seriesRenameOpParams, env seriesRenameEnv) error {
 	env.Log(slog.LevelInfo, msg)
 	slog.Info("series rename op finished", "op", logger.SanitizeLogValue(opID),
 		"series_id", p.SeriesID, "name", logger.SanitizeLogValue(p.Name), "changed", changed)
+	if changed {
+		env.summary("series renamed")
+	} else {
+		env.summary("series already has that name, nothing to do")
+	}
 	return nil
 }
 

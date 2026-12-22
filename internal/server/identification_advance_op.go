@@ -254,6 +254,7 @@ func identAdvanceDryRun(ctx context.Context, env t7Env, source identification.So
 	msg := fmt.Sprintf("dry run: %d books marked for identification (nothing fetched; dry_run=false advances them)", n)
 	env.Log(slog.LevelInfo, msg)
 	env.progress(1, 1, msg)
+	env.summary(fmt.Sprintf("%d books awaiting identification in preview", n))
 	return nil
 }
 
@@ -390,6 +391,9 @@ func identificationAdvanceRun(ctx context.Context, env identAdvanceEnv, adv iden
 	if canceled {
 		return ctx.Err()
 	}
+	if runErr == nil {
+		env.summary(identificationAdvanceOpRunSummary(int(tally.Done())))
+	}
 	return runErr
 }
 
@@ -424,4 +428,11 @@ func (s *Server) identificationAdvanceNative(deps t7Deps, sched func(tasks.Kind)
 			})
 		},
 	})
+}
+
+func identificationAdvanceOpRunSummary(books int) string {
+	if books == 0 {
+		return "no books waiting for identification"
+	}
+	return fmt.Sprintf("%d books processed for identification", books)
 }

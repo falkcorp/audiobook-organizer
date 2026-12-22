@@ -388,6 +388,7 @@ func runBookShapeReportCore(ctx context.Context, params bookShapeReportParams, e
 			"path_kind", f.PathKind, "owned_rows", f.OwnedRows, "disk_files", f.DiskFiles, "detail", f.Detail)
 	}
 	log.Info("book-shape-report complete (REPORT ONLY, nothing modified)", "summary", report.summary())
+	env.summary(bookShapeReportRunSummary(len(report.Findings)))
 	return t6g2NoResult{}, nil
 }
 
@@ -1211,4 +1212,11 @@ func t6g2BookShapeReportKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.Schedu
 		return runBookShapeReportCore(rc.Context(), params, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func bookShapeReportRunSummary(issues int) string {
+	if issues == 0 {
+		return "no book layout issues found"
+	}
+	return fmt.Sprintf("%d book layout issues found", issues)
 }

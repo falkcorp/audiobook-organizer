@@ -59,6 +59,7 @@ type relay struct {
 	fast       []time.Duration
 	lastSwp    time.Time
 	lastStat   time.Time
+	sequenced  atomic.Int64
 	moved      atomic.Int64 // sequenced + delivered, for the loop's "busy" test
 	stopErr    error
 }
@@ -75,6 +76,7 @@ func (o *Outbox) relayBody(rc *tasks.RC, _ struct{}) (struct{}, error) {
 	ctx := rc.Context()
 	if rc.Mode() != tasks.ModeLive {
 		rc.Progress().Note("the relay delivers in Live mode only; this run did nothing")
+		rc.SuccessSummary("preview only, no messages delivered")
 		return struct{}{}, nil
 	}
 	cfg := o.config()
@@ -82,6 +84,7 @@ func (o *Outbox) relayBody(rc *tasks.RC, _ struct{}) (struct{}, error) {
 		o.health.setDisabled(true)
 		o.health.report(o.now())
 		rc.Progress().Note("core.outbox.relay_enabled is false")
+		rc.SuccessSummary("message relay disabled")
 		return struct{}{}, nil
 	}
 	o.running.Store(true)
@@ -104,6 +107,7 @@ func (o *Outbox) relayBody(rc *tasks.RC, _ struct{}) (struct{}, error) {
 		if !r.cfg.RelayEnabled {
 			o.health.setDisabled(true)
 			o.health.report(o.now())
+			rc.SuccessSummary("message relay stopped after being disabled")
 			return struct{}{}, nil
 		}
 		o.health.setDisabled(false)
@@ -130,6 +134,7 @@ func (o *Outbox) relayBody(rc *tasks.RC, _ struct{}) (struct{}, error) {
 			return struct{}{}, err
 		}
 		if !o.now().Before(deadline) {
+			rc.SuccessSummary(r.summary())
 			return struct{}{}, nil
 		}
 		r.wait(ctx, deadline, r.moved.Load() != before)
@@ -339,6 +344,7 @@ func (r *relay) intakeTopic(ctx context.Context, topic string) {
 				r.intakeFault(ctx, topic, subject, err)
 				return
 			}
+			r.sequenced.Add(int64(len(rows)))
 			r.moved.Add(int64(len(rows)))
 			r.rc.Progress().Tick()
 		}
@@ -791,4 +797,12 @@ func (o *Outbox) topic(name string) (*topicInfo, error) {
 	ti := &topicInfo{name: name, partitions: n, spec: spec, check: chk}
 	o.topicsMem[name] = ti
 	return ti, nil
+}
+
+func (r *relay) summary() string {
+	queued, total := r.sequenced.Load(), r.moved.Load()
+	if total == 0 {
+		return "no messages queued or processed"
+	}
+	return fmt.Sprintf("%d messages queued, %d delivery attempts processed", queued, total-queued)
 }

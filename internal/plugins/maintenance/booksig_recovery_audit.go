@@ -315,6 +315,11 @@ func runBookSigRecoveryAuditCore(ctx context.Context, dryRun bool, env t6g2Env) 
 	}
 	env.Log(slog.LevelInfo, report)
 	env.Progress(total, total, report)
+	if dryRun {
+		env.summary(fmt.Sprintf("%d descriptions and %d signatures recoverable", descRecoverable, sigRecoverable))
+	} else {
+		env.summary(booksigRecoveryAuditRunSummary(scanned, restoredCount, restoreErrorCount))
+	}
 	return t6g2NoResult{}, nil
 }
 
@@ -443,4 +448,8 @@ func t6g2BookSigRecoveryAuditKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.S
 		return runBookSigRecoveryAuditCore(rc.Context(), !t6g2Live(rc), env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func booksigRecoveryAuditRunSummary(books, restored, errors int) string {
+	return fmt.Sprintf("%d books checked, %d fields restored, %d restore errors", books, restored, errors)
 }

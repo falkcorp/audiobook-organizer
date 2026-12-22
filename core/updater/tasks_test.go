@@ -11,6 +11,7 @@ package updater
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -374,5 +375,32 @@ func TestScheduledKindsCarrySystemStart(t *testing.T) {
 	}
 	if got := tasks.CommonOf(CheckTask(nil)).Perms.Start.Permissions(); len(got) != 1 || got[0] != "core:system.manage" {
 		t.Errorf("check Start = %v, want core:system.manage unchanged", got)
+	}
+}
+
+func TestUpdaterRunSummaries(t *testing.T) {
+	checkRunSummary(t, ApplyTask(applyRig(t).u), "update applied")
+	r := rollbackRig(t, func(context.Context, string, string) error { return nil })
+	checkRunSummary(t, RollbackTask(r.u), "previous version restored")
+}
+
+type summaryRun struct {
+	*taskstest.FakeRun
+	last string
+}
+
+func (h *summaryRun) Note(msg string) { h.last = msg }
+
+func checkRunSummary(t *testing.T, d tasks.Definition, want string) {
+	t.Helper()
+	h := &summaryRun{FakeRun: taskstest.NewFakeRun(t.Context(), d.Kind())}
+	_, task, _, _ := d.(interface {
+		ExecutorRunners() (func(json.RawMessage) (any, error), *tasks.TaskSpec[any, json.RawMessage], *tasks.BatchSpec[any, any, json.RawMessage], *tasks.FixerSpec[any, any])
+	}).ExecutorRunners()
+	if _, err := task.Run(tasks.NewRC(h), nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.last != tasks.SummaryPrefix+want {
+		t.Errorf("%s summary = %q, want %q", d.Kind(), h.last, want)
 	}
 }

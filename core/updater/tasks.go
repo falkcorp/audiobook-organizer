@@ -219,11 +219,19 @@ func (u *Updater) taskCheck(rc *tasks.RC, _ Empty) (StatusView, error) {
 }
 
 func (u *Updater) taskApply(rc *tasks.RC, p ApplyParams) (Empty, error) {
-	return Empty{}, u.Apply(rc, p.Version)
+	err := u.Apply(rc, p.Version)
+	if err == nil {
+		rc.SuccessSummary("update applied")
+	}
+	return Empty{}, err
 }
 
 func (u *Updater) taskRollback(rc *tasks.RC, _ Empty) (Empty, error) {
-	return Empty{}, u.Rollback(rc)
+	err := u.Rollback(rc)
+	if err == nil {
+		rc.SuccessSummary("previous version restored")
+	}
+	return Empty{}, err
 }
 
 // runCheck is the check task's body over w, the run's gated writer.

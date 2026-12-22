@@ -180,6 +180,7 @@ func authorMergeCore(ctx context.Context, p authorMergeOpParams, env authorMerge
 		return fmt.Errorf("%s%s] of %d not merged, %d merged%s",
 			AuthorMergeFailedIDsPrefix, joinInts(failed), len(mergeIDs), out.Merged, detail)
 	}
+	env.summary(authorMergeRunSummary(out.Merged, len(mergeIDs)))
 	return nil
 }
 
@@ -922,6 +923,7 @@ func resolveProductionAuthorCore(ctx context.Context, p resolveProductionAuthorO
 	}
 	env.Log(slog.LevelInfo, resultMsg)
 	env.progress(len(books), len(books), resultMsg)
+	env.summary(resolveAuthorRunSummary(resolved, len(books), failed))
 	return nil
 }
 
@@ -1169,4 +1171,12 @@ func replaceAuthorCredit(bookID string, credits []database.BookAuthor, fromID, t
 		out = append(out, database.BookAuthor{BookID: bookID, AuthorID: toID, Role: "author", Position: maxPos + 1})
 	}
 	return out
+}
+
+func authorMergeRunSummary(merged, total int) string {
+	return fmt.Sprintf("%d of %d authors merged", merged, total)
+}
+
+func resolveAuthorRunSummary(done, total, unresolved int) string {
+	return fmt.Sprintf("%d of %d books resolved, %d unresolved", done, total, unresolved)
 }

@@ -303,6 +303,7 @@ func (s *Server) runBulkMetadataFetchAll(
 
 	if len(work) == 0 {
 		_ = progress.UpdateProgress(totalBooks, totalBooks, "all books already cached"+noMatch.suffix()+retired.suffix())
+		reportMetadataSummary(progress, "no books need a metadata lookup")
 		return false, nil
 	}
 
@@ -490,6 +491,9 @@ func (s *Server) runBulkMetadataFetchAll(
 	op.SetStatus("success")
 	logger.InfoCtx(ctx, "bulk-metadata-fetch complete", "finalCount", finalCount, "found", found.Load(), "notFound", notFound.Load(),
 		"errors", errored.Load(), "no_match_skipped", noMatch.n, "retired_skipped", retired.n, "stopped_early", stoppedEarly.Load())
+	if !stoppedEarly.Load() {
+		reportMetadataSummary(progress, metadataFetchRunSummary(found.Load(), notFound.Load(), skipped.Load(), errored.Load()))
+	}
 	return stoppedEarly.Load(), nil
 }
 
@@ -890,6 +894,7 @@ func bulkMetadataFetchCore(ctx context.Context, p bulkMetadataFetchV2Params, env
 		// op to every book.
 		env.Log(slog.LevelInfo, "bulk_metadata_fetch: the selection resolved to no books; nothing to fetch")
 		env.progress(0, 0, "selection resolved to no books")
+		env.summary("no books matched the selection")
 		return nil
 	}
 	if err != nil {
@@ -926,6 +931,7 @@ func bulkMetadataFetchCore(ctx context.Context, p bulkMetadataFetchV2Params, env
 		"run_key", runKey, "continuation", next.Continuation, "next_op_id", nextID)
 	env.Log(slog.LevelInfo, "stopped before timeout; queued continuation",
 		slog.String("next_op_id", nextID), slog.Int("continuation", next.Continuation))
+	env.summary("remaining metadata lookups queued for another run")
 	return nil
 }
 
@@ -1269,6 +1275,9 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 	op.SetStatus("success")
 	logger.InfoCtx(ctx, "bulk-metadata-fetch-ids complete", "finalCount", finalCount, "found", found.Load(), "notFound", notFound.Load(),
 		"errors", errored.Load(), "no_match_skipped", noMatch.n, "retired_skipped", retired.n, "stopped_early", stoppedEarly.Load())
+	if !stoppedEarly.Load() {
+		reportMetadataSummary(progress, metadataFetchRunSummary(found.Load(), notFound.Load(), skipped.Load(), errored.Load()))
+	}
 	return stoppedEarly.Load(), nil
 }
 
@@ -1582,6 +1591,9 @@ func (s *Server) runBulkWriteBack(
 	_ = operations.ClearState(ctx, store, opID)
 	summary := fmt.Sprintf("bulk write-back complete: %d written, %d failed, %d skipped out of %d", written.Load(), failed.Load(), skipped.Load(), total)
 	_ = progress.Log("info", summary, nil)
+	if !canceled.Load() {
+		reportMetadataSummary(progress, writeBackRunSummary(written.Load(), failed.Load(), skipped.Load()))
+	}
 	if s.activityWriter != nil {
 		activity.FlushOperation(s.activityWriter, opID)
 	}
@@ -1621,6 +1633,7 @@ func (s *Server) runMetadataRefreshScan(ctx context.Context, progress operations
 	resultMsg := fmt.Sprintf("Found %d books with incomplete metadata out of %d total", incomplete, len(books))
 	_ = progress.Log("info", resultMsg, nil)
 	_ = progress.UpdateProgress(len(books), len(books), resultMsg)
+	reportMetadataSummary(progress, metadataRefreshRunSummary(incomplete, len(books)))
 	return nil
 }
 
@@ -1677,4 +1690,36 @@ func saveBulkFetch(ctx context.Context, store bulkMetadataFetchCommon, v *databa
 		return err
 	}
 	return store.SetReviewDecision("bulk-chain/"+chain, v.BookID, database.ReviewDecision{Status: v.Status, At: v.CreatedAt})
+}
+
+// Native task reporters can stage the counts until the scan hold is released.
+// Legacy reporters keep their existing progress lines.
+func reportMetadataSummary(progress operations.ProgressReporter, msg string) {
+	if r, ok := progress.(interface{ SuccessSummary(string) }); ok {
+		r.SuccessSummary(msg)
+	}
+}
+
+func metadataFetchRunSummary(found, missing, skipped, failed int64) string {
+	if found == 0 && missing == 0 && failed == 0 && skipped == 0 {
+		return "no books need a metadata lookup"
+	}
+	return fmt.Sprintf("%d matches found, %d without matches, %d skipped, %d errors", found, missing, skipped, failed)
+}
+
+func metadataRefreshRunSummary(incomplete, total int) string {
+	if total == 0 {
+		return "no books to check"
+	}
+	if incomplete == 0 {
+		return fmt.Sprintf("%d books checked, none missing metadata", total)
+	}
+	return fmt.Sprintf("%d of %d books have incomplete metadata", incomplete, total)
+}
+
+func writeBackRunSummary(written, failed, skipped int64) string {
+	if written == 0 && failed == 0 && skipped == 0 {
+		return "no books left to write"
+	}
+	return fmt.Sprintf("%d books written, %d failed, %d skipped", written, failed, skipped)
 }

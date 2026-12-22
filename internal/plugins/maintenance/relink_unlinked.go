@@ -297,6 +297,13 @@ func relinkUnlinkedBooksCore(ctx context.Context, params relinkParams, env relin
 	if bad := report.UnreconciledPhases(); len(bad) > 0 {
 		return fmt.Errorf("phase(s) did not reconcile: %s", strings.Join(bad, ", "))
 	}
+	if len(findings) == 0 {
+		env.summary("no unlinked books found")
+	} else if !params.Apply {
+		env.summary(fmt.Sprintf("%d unlinked books found in preview", len(findings)))
+	} else {
+		env.summary(relinkUnlinkedRunSummary(repaired, len(findings), repairErrs))
+	}
 	return nil
 }
 
@@ -502,4 +509,8 @@ func buildBookFileFor(b *database.Book, path string, durationSec, track int) *da
 // sortFindingsByID keeps output deterministic across runs.
 func sortFindingsByID(f []linkintegrity.Finding) {
 	sort.SliceStable(f, func(i, j int) bool { return f[i].BookID < f[j].BookID })
+}
+
+func relinkUnlinkedRunSummary(fixed, found, errors int) string {
+	return fmt.Sprintf("%d of %d unlinked books repaired, %d errors", fixed, found, errors)
 }

@@ -196,7 +196,7 @@ func t6g6NativeEnv(rc *tasks.RC) t6g6Env {
 			}
 			rc.Progress().Update(int64(current), t, msg)
 		},
-		Summary:    rc.Progress().Summary,
+		Summary:    rc.SuccessSummary,
 		Canceled:   rc.Canceled,
 		Logger:     rc.Log(),
 		OpID:       string(rc.RunID()),

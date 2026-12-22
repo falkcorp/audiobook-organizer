@@ -50,6 +50,7 @@ type identIndexRebuilder interface {
 
 // identIndexEnv is what the core needs from its engine (rules R2 and R10).
 type identIndexEnv struct {
+	Summary func(string)
 	t6g4Base
 }
 
@@ -99,7 +100,7 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 			if err != nil {
 				return struct{}{}, err
 			}
-			return p.runIdentIndexRebuildCore(rc.Context(), struct{}{}, identIndexEnv{t6g4Base: base})
+			return p.runIdentIndexRebuildCore(rc.Context(), struct{}{}, identIndexEnv{t6g4Base: base, Summary: rc.SuccessSummary})
 		},
 	})
 }
@@ -110,14 +111,14 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 func (p *Plugin) runIdentIndexRebuildCore(ctx context.Context, _ struct{}, env identIndexEnv) (struct{}, error) {
 	rep := env.reporter(ctx)
 	if !env.Live {
-		return struct{}{}, previewIdentIndex(ctx, t6g4IdentIndexView{env.Store, env.Writer}, rep)
+		return struct{}{}, previewIdentIndex(ctx, t6g4IdentIndexView{env.Store, env.Writer}, rep, env.Summary)
 	}
-	return struct{}{}, rebuildIdentIndex(ctx, t6g4IdentIndexView{env.Store, env.Writer}, rep)
+	return struct{}{}, rebuildIdentIndex(ctx, t6g4IdentIndexView{env.Store, env.Writer}, rep, env.Summary)
 }
 
 // previewIdentIndex is the read-only mode: it reports what a rebuild would
 // change and writes nothing.
-func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter) error {
+func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter, summary func(string)) error {
 	_ = reporter.UpdateProgress(0, 1, "verifying the identification index (preview, writes nothing)")
 	rep, err := r.VerifyIdentIndex(ctx)
 	if err != nil {
@@ -132,10 +133,17 @@ func previewIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.
 	}
 	_ = reporter.Log(slog.LevelInfo, msg)
 	_ = reporter.UpdateProgress(1, 1, msg)
+	if summary != nil {
+		if rep.Clean() {
+			summary(fmt.Sprintf("%d books checked, nothing to rebuild", rep.Books))
+		} else {
+			summary(fmt.Sprintf("%d books checked in preview, %d incorrect entries, %d orphaned entries, %d invalid keys", rep.Books, rep.RowsWrong, rep.OrphanRows, rep.BadKeys))
+		}
+	}
 	return nil
 }
 
-func rebuildIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter) error {
+func rebuildIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.Reporter, summary func(string)) error {
 	_ = reporter.UpdateProgress(0, 1, "rebuilding the identification index")
 	st, err := r.RebuildIdentIndex(ctx)
 	if err != nil {
@@ -156,5 +164,8 @@ func rebuildIdentIndex(ctx context.Context, r identIndexRebuilder, reporter sdk.
 			"not counted in any state until they are repaired", st.Undecodable)
 	}
 	_ = reporter.Log(slog.LevelInfo, msg)
+	if summary != nil {
+		summary(fmt.Sprintf("%d books indexed, %d entries fixed, %d removed", st.Books, st.RowsFixed, st.RowsRemoved))
+	}
 	return nil
 }

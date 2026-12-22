@@ -403,6 +403,11 @@ func recoverMissingFilesCore(ctx context.Context, params recoverMissingParams, e
 			"cap", plan.CappedAt, "repointable", plan.Repointable)
 	}
 	log.Info("recover-missing-files complete", "summary", plan.summary())
+	if !params.Apply && plan.MissingRows > 0 {
+		env.summary(fmt.Sprintf("%d missing files, %d possible path updates, %d possible links", plan.MissingRows, plan.Repointable, plan.Reflinkable))
+	} else {
+		env.summary(recoverMissingFilesRunSummary(plan.MissingRows, plan.Repointed, plan.Reflinked))
+	}
 	return nil
 }
 
@@ -1110,4 +1115,11 @@ func writeRecoverReport(path string, decisions []recoverDecision) error {
 			d.Bucket, d.FileID, d.BookID, d.Size, clean(d.OldPath), clean(d.NewPath), d.CandSeen, clean(d.Reason))
 	}
 	return library.WriteReportFile(path, []byte(b.String()), library.FileMode)
+}
+
+func recoverMissingFilesRunSummary(missing, updated, linked int) string {
+	if missing == 0 {
+		return "no missing files found"
+	}
+	return fmt.Sprintf("%d missing files, %d paths updated, %d files linked", missing, updated, linked)
 }

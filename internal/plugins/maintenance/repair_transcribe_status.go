@@ -294,6 +294,7 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 	log.Info("repair-transcribe-status: starting", "dry_run", dryRun, "total_books", total)
 	if startIdx >= total {
 		env.Progress(1, 1, "Done — nothing to repair")
+		env.summary("no transcription records to repair")
 		return nil
 	}
 
@@ -396,5 +397,17 @@ func repairTranscribeStatusCore(ctx context.Context, lastBookID string, dryRun b
 		"%s %d books — %d ok, %d unparsed, %d cleared; kept %d genuine failures, %d silence (of %d)",
 		verb, changed, snap[repairRecomputedOK], snap[repairRecomputedUnparsed],
 		snap[repairClearedNeverTried], snap[repairSkipNotTransport], snap[repairSkipSilence], total))
+	if err == nil && dryRun {
+		env.summary(fmt.Sprintf("%d transcription records would change", changed))
+	} else if err == nil {
+		env.summary(repairTranscribeStatusRunSummary(changed))
+	}
 	return err
+}
+
+func repairTranscribeStatusRunSummary(changed int) string {
+	if changed == 0 {
+		return "no transcription records repaired"
+	}
+	return fmt.Sprintf("%d transcription records repaired", changed)
 }

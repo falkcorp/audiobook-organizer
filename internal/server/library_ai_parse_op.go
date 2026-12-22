@@ -52,6 +52,7 @@ type libraryAIParseEnv struct {
 func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env libraryAIParseEnv) error {
 	if len(p.Books) == 0 {
 		env.progress(1, 1, "No books to parse")
+		env.summary("no books to parse")
 		return nil
 	}
 	env.progress(0, len(p.Books), fmt.Sprintf("Parsing %d filename(s) with the configured LLM...", len(p.Books)))
@@ -105,6 +106,7 @@ func libraryAIParseCore(ctx context.Context, p libraryAIParseParams, env library
 	if summary.Failed() {
 		return fmt.Errorf("AI parsing failed: %s", summary)
 	}
+	env.summary(libraryAiParseOpRunSummary(summary.BooksParsed, summary.BooksDiscarded))
 	return nil
 }
 
@@ -273,4 +275,8 @@ func (s *Server) RegisterLibraryAIParseOp(reg *opsregistry.Registry) error {
 		return nil
 	})
 	return nil
+}
+
+func libraryAiParseOpRunSummary(parsed, discarded int) string {
+	return fmt.Sprintf("%d books parsed, %d discarded", parsed, discarded)
 }

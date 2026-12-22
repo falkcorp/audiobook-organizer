@@ -263,6 +263,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 		candidateFetchLog.Info("%s", msg)
 		if len(p.BookIDs) == 0 {
 			env.progress(0, 0, "completed: no stale books to refetch")
+			env.summary("no stale books to check")
 			return nil
 		}
 	}
@@ -291,6 +292,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 		}
 		if len(sel.IDs) == 0 {
 			env.progress(0, 0, "completed: no unfetched books")
+			env.summary("no books waiting for metadata")
 			return nil
 		}
 		p.BookIDs, p.TotalBooks, p.Unfetched = sel.IDs, len(sel.IDs), false
@@ -302,6 +304,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 		}
 	}
 	if len(p.BookIDs) == 0 {
+		env.summary("no books selected")
 		return nil
 	}
 	if env.Claim != nil {
@@ -383,6 +386,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 		}
 		if len(p.BookIDs) == 0 {
 			env.progress(totalBooks, totalBooks, "completed")
+			env.summary("all selected books already checked")
 			return nil
 		}
 	}
@@ -525,6 +529,7 @@ func candidateFetchCore(ctx context.Context, p metadataCandidateFetchOpParams, e
 	summary := fmt.Sprintf("completed %d/%d books — %s", finalCount, totalBooks, tally.counts())
 	env.progress(int(finalCount), totalBooks, summary)
 	candidateFetchLog.Info("done: opID=%s force=%v %s", logger.SanitizeLogValue(opID), p.Force, summary)
+	env.summary(metadataCandidateOpRunSummary(int(finalCount), totalBooks))
 	return nil
 }
 
@@ -706,6 +711,7 @@ func markCandidateSafetyNet(env candidateFetchEnv, ids []string) error {
 	env.Log(slog.LevelInfo, msg)
 	candidateFetchLog.Info("%s", msg)
 	env.progress(len(ids), len(ids), msg)
+	env.summary(fmt.Sprintf("%d of %d books marked for identification", marked, len(ids)))
 	return nil
 }
 
@@ -789,4 +795,8 @@ func candidateFetchQueueCap(b metafetch.SourcesBudget) (int, bool) {
 		return 0, false
 	}
 	return max(int(b.SlowestRPS*b.SlowestTimeout.Seconds()*candidateFetchQueueTimeoutShare), 1), true
+}
+
+func metadataCandidateOpRunSummary(done, total int) string {
+	return fmt.Sprintf("%d of %d books checked for metadata matches", done, total)
 }

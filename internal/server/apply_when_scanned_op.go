@@ -179,6 +179,7 @@ func whenScannedCore(ctx context.Context, defID string, q metadatahandler.Queued
 	}
 	if !live {
 		env.progress(1, 1, fmt.Sprintf("preview: would apply %s to book %s once the library scan has read it; nothing written", q.Kind, q.BookID))
+		env.summary("preview only, queued change would apply after the scan")
 		return nil
 	}
 	beat := func(msg string) { env.progress(0, 1, msg) }
@@ -195,12 +196,18 @@ func whenScannedCore(ctx context.Context, defID string, q metadatahandler.Queued
 		// A re-run after the apply landed (ResumeRequeue after a
 		// restart): complete, write nothing, no second history row.
 		env.progress(1, 1, "book "+q.BookID+": "+err.Error()+"; nothing written")
+		env.summary("match already applied, nothing to do")
 		return nil
 	}
 	if err != nil {
 		return err
 	}
 	env.progress(1, 1, "applied to book "+q.BookID)
+	if q.Kind == metadatahandler.QueuedOrganize {
+		env.summary("book organized after scanning")
+	} else {
+		env.summary("metadata applied after scanning")
+	}
 	return nil
 }
 

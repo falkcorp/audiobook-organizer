@@ -430,6 +430,11 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 	for _, f := range failures {
 		env.Log(slog.LevelWarn, "  failed: "+f)
 	}
+	if runErr == nil && dryRun {
+		env.summary(fmt.Sprintf("%d folder covers would be applied", counts[foldercover.OutcomeWouldApply]))
+	} else if runErr == nil {
+		env.summary(coverOpsRunSummary(counts[foldercover.OutcomeApplied], counts[foldercover.OutcomeError]))
+	}
 	return runErr
 }
 
@@ -808,5 +813,18 @@ func coverTextReadCore(ctx context.Context, params coverOpParams, env coverTextR
 	for _, f := range failures {
 		env.Log(slog.LevelWarn, "  failed: "+f)
 	}
+	if runErr == nil && dryRun {
+		env.summary(fmt.Sprintf("%d cover images would be read", toRead))
+	} else if runErr == nil {
+		env.summary(coverTextRunSummary(readOK, readFailed))
+	}
 	return runErr
+}
+
+func coverOpsRunSummary(applied, errors int) string {
+	return fmt.Sprintf("%d folder covers applied, %d errors", applied, errors)
+}
+
+func coverTextRunSummary(read, failed int) string {
+	return fmt.Sprintf("%d cover images read, %d failed", read, failed)
 }

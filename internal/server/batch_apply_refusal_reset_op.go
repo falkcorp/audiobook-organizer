@@ -162,6 +162,11 @@ func batchApplyRefusalsResetCore(ctx context.Context, p batchApplyRefusalsResetN
 	msg := fmt.Sprintf("%s %d remembered apply refusals", verb, n)
 	env.Log(slog.LevelInfo, msg, slog.Int("count", n), slog.Bool("dry_run", dryRun))
 	env.progress(1, 1, "complete: "+msg)
+	if n == 0 {
+		env.summary("no remembered refusals to clear")
+	} else {
+		env.summary(msg)
+	}
 	return nil
 }
 

@@ -94,6 +94,7 @@ func runBookHashIndexRepairCore(ctx context.Context, params t6g2HashRepairParams
 			// would be noise. An operator's run still fails below.
 			env.Log(slog.LevelWarn, fmt.Sprintf("store is %s, which has no book_hash: indexes "+
 				"(and no store in its decorator chain does); nothing to ensure", env.Store.Describe()), env.NoOp)
+			env.summary("no hash index to build on this store")
 			return t6g2NoResult{}, nil
 		}
 		return t6g2NoResult{}, fmt.Errorf("%s: store is %s, which has no book hash indexes to check", bookHashIndexRepairID, env.Store.Describe())
@@ -155,6 +156,17 @@ func runBookHashIndexRepairCore(ctx context.Context, params t6g2HashRepairParams
 		env.Log(slog.LevelInfo, msg)
 	}
 	env.Progress(1, 1, msg)
+	if dryRun {
+		env.summary(fmt.Sprintf("preview of %d books, %d missing hash entries, %d extra", rep.Books, out.Missing, out.Extra))
+	} else if out.Written == 0 && out.Removed == 0 {
+		if rep.LegacySwept {
+			env.summary("old hash entries cleared")
+		} else {
+			env.summary("hash index up to date, nothing to fix")
+		}
+	} else {
+		env.summary(bookHashIndexRepairRunSummary(out.Written, out.Removed))
+	}
 	return t6g2NoResult{}, nil
 }
 
@@ -215,4 +227,8 @@ func t6g2BookHashIndexRepairKind(deps t6g2Deps, sched func(tasks.Kind) *tasks.Sc
 		return runBookHashIndexRepairCore(rc.Context(), t6g2HashRepairParams{Ensure: params.Ensure, DryRun: !live}, env)
 	}
 	return tasks.Task(m.Kind, tasks.TaskSpec[json.RawMessage, t6g2NoResult]{Common: m.common(sched), Run: run})
+}
+
+func bookHashIndexRepairRunSummary(added, removed int) string {
+	return fmt.Sprintf("%d hash entries added, %d removed", added, removed)
 }

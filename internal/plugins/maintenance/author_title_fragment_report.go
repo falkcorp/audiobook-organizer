@@ -221,6 +221,7 @@ func authorTitleFragmentScanCore(ctx context.Context, env authorTitleFragmentEnv
 		}
 	}
 	env.Progress(3, 3, summary)
+	env.summary(authorTitleFragmentReportRunSummary(report.Flagged, report.TotalAuthors))
 	return nil
 }
 
@@ -245,4 +246,11 @@ func (p *Plugin) authorTitleFragmentNative(deps t6g1Deps, sched func(tasks.Kind)
 			return struct{}{}, authorTitleFragmentScanCore(rc.Context(), env)
 		},
 	})
+}
+
+func authorTitleFragmentReportRunSummary(flagged, total int) string {
+	if flagged == 0 {
+		return "no suspicious author names found"
+	}
+	return fmt.Sprintf("%d of %d author names flagged", flagged, total)
 }

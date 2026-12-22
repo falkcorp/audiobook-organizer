@@ -332,6 +332,11 @@ func authorConjunctionRepairCore(ctx context.Context, skipAuthorIDs []int, env a
 		"dry_run", dryRun, "authors_total", len(authors), "authors_matched", len(matched),
 		"books_relinked", booksRelinked, "outcomes", outcomes)
 	prog.Done(summary)
+	if dryRun {
+		env.summary(fmt.Sprintf("%d author names matched in preview", len(matched)))
+	} else {
+		env.summary(authorConjunctionRepairRunSummary(wrote, booksRelinked))
+	}
 	return nil
 }
 
@@ -652,4 +657,8 @@ func relinkBookCredit(store interface {
 		return false, fmt.Errorf("relink book %s: book gone", book.ID)
 	}
 	return false, nil
+}
+
+func authorConjunctionRepairRunSummary(authors, books int) string {
+	return fmt.Sprintf("%d author names repaired, %d books relinked", authors, books)
 }

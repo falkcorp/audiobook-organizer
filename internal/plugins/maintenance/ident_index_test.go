@@ -36,7 +36,7 @@ func (f *fakeIdentRebuilder) RebuildIdentIndex(context.Context) (database.IdentR
 func TestIdentIndexOp_PreviewWritesNothingAndReports(t *testing.T) {
 	f := &fakeIdentRebuilder{rep: database.IdentIndexReport{Ready: true, Books: 10, RowsWrong: 2, BadKeys: 1, CounterDrift: 3}}
 	rep := &fakeReporter{}
-	require.NoError(t, previewIdentIndex(context.Background(), f, rep))
+	require.NoError(t, previewIdentIndex(context.Background(), f, rep, nil))
 	require.False(t, f.rebuilt, "a preview never rebuilds")
 	require.Len(t, rep.logs, 1)
 	require.Contains(t, rep.logs[0], "rows_wrong=2")
@@ -46,18 +46,19 @@ func TestIdentIndexOp_PreviewWritesNothingAndReports(t *testing.T) {
 
 func TestIdentIndexOp_RebuildFailsOnUndecodableAndError(t *testing.T) {
 	f := &fakeIdentRebuilder{st: database.IdentRebuildStats{Books: 4, Undecodable: 1}}
-	err := rebuildIdentIndex(context.Background(), f, &fakeReporter{})
+	err := rebuildIdentIndex(context.Background(), f, &fakeReporter{}, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cannot be decoded")
 
 	boom := errors.New("boom")
-	err = rebuildIdentIndex(context.Background(), &fakeIdentRebuilder{err: boom}, &fakeReporter{})
+	err = rebuildIdentIndex(context.Background(), &fakeIdentRebuilder{err: boom}, &fakeReporter{}, nil)
 	require.ErrorIs(t, err, boom)
 }
 
 // TestIdentIndexOp_RealStore: the real store satisfies the capability, a
 // clean index previews as clean, and a rebuild over it fixes nothing.
 func TestIdentIndexOp_RealStore(t *testing.T) {
+	var got string
 	var _ identIndexRebuilder = (*database.PebbleStore)(nil)
 	s, err := database.NewPebbleStoreInMemory("identop_" + ulid.Make().String())
 	require.NoError(t, err)
@@ -68,9 +69,11 @@ func TestIdentIndexOp_RealStore(t *testing.T) {
 		require.NoError(t, err)
 	}
 	rep := &fakeReporter{}
-	require.NoError(t, previewIdentIndex(context.Background(), s, rep))
+	require.NoError(t, previewIdentIndex(context.Background(), s, rep, func(msg string) { got = msg }))
+	require.Equal(t, "3 books checked, nothing to rebuild", got)
 	require.True(t, strings.Contains(rep.logs[0], "matches its 3 books"), rep.logs[0])
 	rep = &fakeReporter{}
-	require.NoError(t, rebuildIdentIndex(context.Background(), s, rep))
+	require.NoError(t, rebuildIdentIndex(context.Background(), s, rep, func(msg string) { got = msg }))
+	require.Equal(t, "3 books indexed, 0 entries fixed, 0 removed", got)
 	require.Contains(t, rep.logs[0], "books=3 rows_fixed=0")
 }

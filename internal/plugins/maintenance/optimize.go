@@ -646,5 +646,10 @@ func optimizeCore(ctx context.Context, env optimizeEnv) error {
 		fmt.Sprintf("Library optimize sweep complete: %d/%d children succeeded, %d failed (elapsed: %s)",
 			completed, max(total, completed+failed), failed, totalElapsed.Round(time.Second)))
 
+	env.summary(optimizeRunSummary(completed, failed))
 	return nil
+}
+
+func optimizeRunSummary(done, failed int) string {
+	return fmt.Sprintf("%d maintenance jobs succeeded, %d failed", done, failed)
 }

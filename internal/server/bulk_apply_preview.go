@@ -459,6 +459,7 @@ func bulkApplyPreviewCore(ctx context.Context, p bulkApplyPreviewParams, env bul
 	msg := fmt.Sprintf("dry run complete: %d would apply, %d blocked, %d skipped of %d (skipped as already applied: %d; skipped as retired: %d; left out, marked no match: %d; report rows not saved: %d; sibling-part index could not read %d books)",
 		nApply.Load(), nBlocked.Load(), nSkipped.Load(), len(ids)-int(nNoMatch.Load()), nAlreadyApplied.Load(), nRetired.Load(), nNoMatch.Load(), nWriteErr.Load(), claims.Unreadable())
 	env.progress(len(ids), len(ids), msg)
+	env.summary(bulkApplyPreviewRunSummary(int(nApply.Load()), int(nBlocked.Load()), int(nSkipped.Load()), int(nNoMatch.Load())))
 	return nil
 }
 
@@ -579,4 +580,8 @@ func (s *Server) enqueueBulkApplyPreview(c *gin.Context, p bulkApplyPreviewParam
 		"dry_run": true,
 		"note":    "dry run: nothing was applied. The summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
 	}})
+}
+
+func bulkApplyPreviewRunSummary(apply, blocked, skipped, unmatched int) string {
+	return fmt.Sprintf("%d would apply, %d blocked, %d skipped, %d without a match", apply, blocked, skipped, unmatched)
 }

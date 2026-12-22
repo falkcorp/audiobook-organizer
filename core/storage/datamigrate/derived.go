@@ -54,7 +54,13 @@ func DerivedBuildTask(module, name string, s DerivedBuildSpec) tasks.Definition 
 	}
 	var run func(rc *tasks.RC, _ struct{}) (struct{}, error)
 	if r := s.Run; r != nil {
-		run = func(rc *tasks.RC, _ struct{}) (struct{}, error) { return struct{}{}, r(rc) }
+		run = func(rc *tasks.RC, _ struct{}) (struct{}, error) {
+			err := r(rc)
+			if err == nil {
+				rc.SuccessSummary("derived index built")
+			}
+			return struct{}{}, err
+		}
 	}
 	// The spec is a literal inside the tasks.Task call so that archtest's
 	// guards can read its Resume policy (05-tasks §5T.3.6).

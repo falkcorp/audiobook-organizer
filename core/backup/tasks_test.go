@@ -183,3 +183,21 @@ func TestPruneAndStageTaskBodies(t *testing.T) {
 	}
 	_ = a
 }
+
+func TestBackupRunSummaries(t *testing.T) {
+	for _, tc := range []struct {
+		result tasks.ResultSummarizer
+		want   string
+	}{
+		{backup.CreateResult{Size: 123, Verified: true}, "123 bytes backed up and verified"},
+		{backup.PruneResult{}, "no backups due for removal"},
+		{backup.PruneResult{Removed: 2}, "2 backups removed, 0 failed"},
+		{backup.VerifyTaskResult{}, "no backups to verify"},
+		{backup.VerifyTaskResult{Checked: 3, Opened: 1}, "3 backups checked, 1 opened, 0 rewrapped, 0 failed"},
+		{backup.StageResult{}, "restore staged for the next restart"},
+	} {
+		if got := tasks.ResultSummary(tc.result); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
