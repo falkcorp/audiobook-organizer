@@ -1561,10 +1561,9 @@ type Config struct {
 	// LoginSaturatedRate and LoginSaturatedBurst (LOGIN_SATURATED_RATE logins
 	// per second, LOGIN_SATURATED_BURST) are the service-wide token bucket on
 	// password logins admitted while the aggregate login ceilings are spent.
-	// Empty means coreauth.DefaultSaturatedRate / DefaultSaturatedBurst; use
-	// LoginSaturatedLimits, which validates them (the server refuses to start
-	// on an unusable value). Kept as the raw text so a typo is an error, not a
-	// silent zero.
+	// Empty means coreauth.DefaultSaturatedRate / DefaultSaturatedBurst. Core
+	// validates and applies the setting (core.auth.login); this is its
+	// projection.
 	LoginSaturatedRate  string `json:"-" mapstructure:"login_saturated_rate"`
 	LoginSaturatedBurst string `json:"-" mapstructure:"login_saturated_burst"`
 
@@ -1586,7 +1585,7 @@ type Config struct {
 	// coreauth.DefaultBootstrapKeyTTL (8h); anything over
 	// coreauth.MaxBootstrapKeyTTL (24h) is capped, and an invalid or
 	// non-positive value falls back to the default.
-	// It never means "never expire". Resolve with ResolveBootstrapKeyTTL.
+	// It never means "never expire". Core resolves it (core.auth.bootstrap.key_ttl).
 	//
 	// Set from the environment / config file only (BOOTSTRAP_KEY_TTL), never
 	// from the settings API or the stored config blob (`json:"-"`): the blob

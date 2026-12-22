@@ -24,7 +24,6 @@
 package legacyoauth
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -115,24 +114,4 @@ func (c *Config) IsEmailAllowed(email string) bool {
 		return true
 	}
 	return c.ExtraAllowed != nil && c.ExtraAllowed(email)
-}
-
-// ProviderEnabled reports whether a given provider is configured.
-func (c *Config) ProviderEnabled(provider string) bool {
-	switch provider {
-	case ProviderGitHub:
-		return c.Enabled && c.GitHubClientID != "" && c.GitHubClientSecret != ""
-	case ProviderGoogle:
-		return c.Enabled && c.GoogleClientID != "" && c.GoogleClientSecret != ""
-	default:
-		return false
-	}
-}
-
-// RedirectURI builds the provider callback URL from the configured base origin.
-func (c *Config) RedirectURI(provider string) (string, error) {
-	if c.RedirectBaseURL == "" {
-		return "", fmt.Errorf("oauth: redirect base URL not configured")
-	}
-	return c.RedirectBaseURL + "/api/v1/auth/oauth/" + provider + "/callback", nil
 }

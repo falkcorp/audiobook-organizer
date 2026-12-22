@@ -372,11 +372,10 @@ type lifecycleRun struct {
 // closures inside scheduler.Start read the live config at call time and are
 // not captured here.
 type startConfig struct {
-	autoScanEnabled         bool
-	autoScanDebounce        time.Duration
-	writeStartupReadOnlyKey bool
-	acoustIDBackfill        bool
-	maintenance             scheduler.MaintenanceSettings
+	autoScanEnabled  bool
+	autoScanDebounce time.Duration
+	acoustIDBackfill bool
+	maintenance      scheduler.MaintenanceSettings
 	// databasePath is what config.EnsureSecureStateDir's fallback derives the
 	// credential directory from when the default one is not creatable.
 	databasePath string
@@ -387,11 +386,10 @@ type startConfig struct {
 func captureStartConfig() startConfig {
 	cfg := config.Snapshot()
 	c := startConfig{
-		autoScanEnabled:         cfg.AutoScanEnabled,
-		autoScanDebounce:        5 * time.Second,
-		writeStartupReadOnlyKey: cfg.WriteStartupReadOnlyKey,
-		databasePath:            cfg.DatabasePath,
-		acoustIDBackfill:        cfg.Maintenance.AcoustIDBackfill,
+		autoScanEnabled:  cfg.AutoScanEnabled,
+		autoScanDebounce: 5 * time.Second,
+		databasePath:     cfg.DatabasePath,
+		acoustIDBackfill: cfg.Maintenance.AcoustIDBackfill,
 		maintenance: scheduler.MaintenanceSettings{
 			Enabled:     cfg.Maintenance.Enabled,
 			WindowStart: cfg.Maintenance.WindowStart,
@@ -1496,9 +1494,6 @@ func (s *Server) listenR1(cfg ServerConfig, o httpapi.ListenOptions, inner http.
 	if err := startupPeerAllowList(); err != nil {
 		return nil, err
 	}
-	if err := startupLoginSaturated(); err != nil {
-		return nil, err
-	}
 	host, port, err := net.SplitHostPort(o.Addr)
 	if err != nil {
 		return nil, fmt.Errorf("listen address %q: %w", o.Addr, err)
@@ -2091,54 +2086,19 @@ func (s *Server) seedRolesAndTokens() {
 			slog.Error("api key expiry stamp failed; will retry next start", "err", err)
 		}
 	}
-	logBootstrapKeyTTLConfig()
 	// How many legacy bcrypt passwords remain (a count, no names), so the owner
 	// can see when bcrypt verification can be dropped.
 	if s.identity == nil {
 		logLegacyBcryptPasswordCount(s.storeForWiring())
 	}
 
-	// Initialize the one-time bootstrap token and startup read-only key.
-	//
-	// These go in the secure state directory, which is a CONSTANT. They used to
-	// go in filepath.Dir(database_path), and that is what broke the
-	// server-bootstrap runbook on 2026-09-09: the database moved to
-	// <root_dir>/.appdata and took the token with it, to a path no sudoers rule
-	// named and mode 0700 the operator could not read. Nothing about a
-	// credential should depend on which pool the database is sitting on today.
-	//
-	// The `if dbPath != ""` guard is gone with it. It existed because the path
-	// was derived from database_path, so an empty one produced a garbage
-	// relative path; a constant has no such failure mode, and keeping the guard
-	// would mean an install with no database configured also silently has no
-	// emergency access token.
-	if dataDir, err := config.EnsureSecureStateDir(s.life.startConfig.databasePath); err != nil {
-		slog.Error("Failed to create the state directory; no bootstrap token will be written",
-			"dir", dataDir, "err", err)
-	} else {
-		// Under core identity the token is core's: auth.BootWrites writes
-		// <state dir>/.bootstrap-token (Options.Auth.BootstrapTokenFile) and core
-		// verifies the redemption against its own record. HEAD's writer would
-		// replace that file on every start with a token only the retired
-		// /auth/bootstrap handler could redeem, so a second writer under the same
-		// name leaves the operator holding a token nothing accepts.
-		if s.identity == nil {
-			if err := InitBootstrapToken(s.storeForWiring(), dataDir); err != nil {
-				slog.Info("Failed to init bootstrap token", "err", err)
-			}
-		}
-		// Under core identity the startup read-only key is core's too: M6 renames
-		// write_startup_readonly_key to core.auth.bootstrap.readonly_key.enabled
-		// and auth.BootWrites mints it (label auth.readonly_key). HEAD's writer
-		// would add a books k: row, a claim M3 retires, so the write would be
-		// refused on every start.
-		if s.identity == nil && s.life.startConfig.writeStartupReadOnlyKey {
-			if err := InitStartupReadOnlyKey(s.storeForWiring(), dataDir); err != nil {
-				slog.Info("Failed to init startup read-only key", "err", err)
-			}
-		}
-		lifecycleLog.Info("start-up credentials settled")
+	// The state directory core's boot writes its bootstrap token and startup
+	// read-only key into (auth.BootWrites) is a CONSTANT, never derived from
+	// database_path: the database's pool moves, a credential's path must not.
+	if dir, err := config.EnsureSecureStateDir(s.life.startConfig.databasePath); err != nil {
+		slog.Error("Failed to create the state directory", "dir", dir, "err", err)
 	}
+	lifecycleLog.Info("start-up credentials settled")
 }
 
 // purgeReplayRetryEvery and purgeReplayAttempts bound how long the boot replay of
@@ -2782,15 +2742,14 @@ func (s *Server) setupRoutes() error {
 	// perimeter stages, must keep it that way.
 	s.router.Use(legacyMatchCheck())
 
-	// OAuth2/OIDC login + Cloudflare Access passthrough (both no-ops unless
-	// configured). Built FIRST, ahead of every route registration below, because
+	// Cloudflare Access passthrough (a no-op unless configured). Built FIRST, ahead of every route registration below, because
 	// gin binds a route's middleware chain at registration time: a top-level
 	// route can only inherit cfMW if cfMW already exists when that route is
 	// registered, and a later router.Use() cannot retrofit it. /metrics depends
-	// on that. buildOAuthWiring is a pure constructor (it
+	// on that. buildAccessWiring is a pure constructor (it
 	// reads config and builds handlers/verifiers; it registers no routes), so
 	// hoisting it is safe, and it is still called exactly once.
-	oauthH, cfMW, cfRecoveryMW := s.buildOAuthWiring()
+	cfMW, cfRecoveryMW := s.buildAccessWiring()
 
 	// /metrics is the kernel's (core/kernel/metrics_mount.go, F8-04a): it
 	// serves the App's Provider with core:metrics.read, so there is no gin
@@ -2806,15 +2765,6 @@ func (s *Server) setupRoutes() error {
 	// GET /api/events (hub A's SSE) is gone: the stream is core's
 	// /api/core/v1/events (F6-03), mounted by the kernel's router, so this engine
 	// registers no route for it.
-
-	// Public temp-login consumer at the root so URLs are short and
-	// browser-friendly. Validates the token, deletes it (single-use),
-	// creates a 24h session, sets the cookie, redirects to the SPA. Deleted
-	// under core identity (routesDeletedAtTheFlip): the SPA's /login/temp#token=
-	// consumes the link through core's POST /api/core/v1/auth/temp-login/consume.
-	if !s.deletedAtTheFlip(http.MethodGet, "/auth/temp-login") {
-		s.router.GET("/auth/temp-login", s.consumeTempLoginToken)
-	}
 
 	// Redirect /api/* to /api/v1/* for v1 compatibility. The rule is
 	// legacyAPIRedirect, which books' legacy mount also carries as its
@@ -2850,7 +2800,7 @@ func (s *Server) setupRoutes() error {
 		slog.Warn("rate limiting is disabled (enable_rate_limit=false) despite api_rate_limit_per_minute being set — the API is vulnerable to abuse. Set enable_rate_limit=true in config.yaml for production deployments")
 	}
 
-	// oauthH and cfMW were built earlier, before the /metrics route that
+	// cfMW was built earlier, before the /metrics route that
 	// needs cfMW — see the comment at that call site.
 
 	// Audiobookshelf-compatible surface. A separate TOP-LEVEL group, not a child of
@@ -2878,7 +2828,7 @@ func (s *Server) setupRoutes() error {
 		protected := api.Group("")
 		protected.Use(authMiddleware, s.audienceMiddleware())
 
-		s.wireHandlers(api, authMiddleware, protected, oauthH)
+		s.wireHandlers(api, authMiddleware, protected)
 		s.wireFingerprintWorkerRoutes(api, authMiddleware)
 		{
 			// Audiobook routes.

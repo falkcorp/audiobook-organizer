@@ -4,7 +4,6 @@
 package handlers_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -23,11 +21,9 @@ import (
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
-// TestAuthPermissions_RealMiddlewareFlow runs login and /auth/me through the
-// real RequireAuth middleware over a real store, so the two paths that compute
-// the permission set (Login from the roles, Me from the request context the
-// middleware bound) are shown to agree, and an API key's scopes are shown to
-// narrow what /auth/me reports.
+// TestAuthPermissions_RealMiddlewareFlow runs /auth/me through the real
+// RequireAuth middleware over a real store: a session reports its roles' set, and
+// an API key's scopes are shown to narrow it.
 func TestAuthPermissions_RealMiddlewareFlow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	store, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
@@ -41,33 +37,15 @@ func TestAuthPermissions_RealMiddlewareFlow(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	hash, err := bcrypt.GenerateFromPassword([]byte("pw-pw-pw-pw"), bcrypt.MinCost)
+	curator, err := store.CreateUser("curator-user", "c@example.test", "bcrypt", "h", []string{"curator"}, "active")
 	require.NoError(t, err)
-	curator, err := store.CreateUser("curator-user", "c@example.test", "bcrypt", string(hash), []string{"curator"}, "active")
-	require.NoError(t, err)
-	_, err = store.CreateUser("viewer-user", "v@example.test", "bcrypt", string(hash), []string{auth.SeedRoleViewer}, "active")
+	viewer, err := store.CreateUser("viewer-user", "v@example.test", "bcrypt", "h", []string{auth.SeedRoleViewer}, "active")
 	require.NoError(t, err)
 
 	h := handlers.NewAuthHandler(store, true)
 	r := gin.New()
-	r.POST("/auth/login", h.Login)
 	r.GET("/auth/me", servermiddleware.RequireAuth(store), h.Me)
 
-	login := func(username string) (cookie string, perms []string) {
-		b, _ := json.Marshal(map[string]string{"username": username, "password": "pw-pw-pw-pw"})
-		req := httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(b))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		for _, c := range w.Result().Cookies() {
-			if c.Name == servermiddleware.SessionCookieName {
-				cookie = c.Value
-			}
-		}
-		require.NotEmpty(t, cookie)
-		return cookie, decodePerms(t, w)
-	}
 	me := func(set func(*http.Request)) []string {
 		req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
 		set(req)
@@ -77,18 +55,15 @@ func TestAuthPermissions_RealMiddlewareFlow(t *testing.T) {
 		return decodePerms(t, w)
 	}
 
-	cookie, loginPerms := login("curator-user")
-	assert.Contains(t, loginPerms, auth.PermCollectionsManage)
-	mePerms := me(func(req *http.Request) {
-		req.AddCookie(&http.Cookie{Name: servermiddleware.SessionCookieName, Value: cookie})
-	})
-	assert.ElementsMatch(t, loginPerms, mePerms, "login and /auth/me must report the same set for the same session")
-
-	vCookie, vLogin := login("viewer-user")
-	assert.NotContains(t, vLogin, auth.PermCollectionsManage)
-	assert.NotContains(t, me(func(req *http.Request) {
-		req.AddCookie(&http.Cookie{Name: servermiddleware.SessionCookieName, Value: vCookie})
-	}), auth.PermCollectionsManage)
+	session := func(u *database.User) func(*http.Request) {
+		sess, err := store.CreateSession(u.ID, "127.0.0.1", "test", time.Hour, u.CredentialEpoch)
+		require.NoError(t, err)
+		return func(req *http.Request) {
+			req.AddCookie(&http.Cookie{Name: servermiddleware.SessionCookieName, Value: sess.ID})
+		}
+	}
+	assert.ElementsMatch(t, []string{auth.PermLibraryView, auth.PermCollectionsManage}, me(session(curator)))
+	assert.NotContains(t, me(session(viewer)), auth.PermCollectionsManage)
 
 	// An API key for the curator, scoped to library.view only: the role holds
 	// collections.manage but this request cannot use it.

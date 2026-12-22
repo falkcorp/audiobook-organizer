@@ -373,21 +373,18 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 					t.Errorf("%s mounted with %s, want %s", key, ri.Perm, w)
 				}
 			}
-			// Under core identity (on since B10g) core serves HEAD's exact OAuth
-			// paths on its fixed group (httpapi.CoreExactPatterns), so gin does not
-			// register them and the mount leaves them out: every manifest row the
-			// App did not mount is one of those or a route the flip deleted, and
+			// Core serves HEAD's exact OAuth paths on its fixed group
+			// (httpapi.CoreExactPatterns), so no manifest row may name one: every
+			// row the App did not mount is a route the tasks flip deleted, and
 			// nothing else is missing.
 			coreExact := map[string]bool{}
 			for _, p := range httpapi.CoreExactPatterns() {
 				coreExact[p] = true
 			}
 			// Pin the deleted routes independently of the server's route filter:
-			// the identity flip's two temp-login routes and the tasks flip's 31
+			// the tasks flip's 31
 			// run and task routes plus GET /api/v1/system/logs (F5-18 step 5).
 			deletedAt := map[string]bool{
-				"GET /auth/temp-login":                        true,
-				"POST /api/v1/auth/temp-tokens":               true,
 				"GET /api/v3/ops/defs":                        true,
 				"GET /api/v3/ops/defs/:id":                    true,
 				"POST /api/v3/ops/defs/:id/runs":              true,
@@ -421,14 +418,14 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 				"GET /api/v1/maintenance-window/status":       true,
 				"GET /api/v1/system/logs":                     true,
 			}
-			byCore, deleted := 0, 0
+			deleted := 0
 			for _, lr := range recorded {
 				key := lr.Method + " " + lr.GinPath
 				if mountedKeys[key] {
 					continue
 				}
 				if coreExact[lr.Method+" "+ginToMux(lr.GinPath)] {
-					byCore++
+					t.Errorf("%s is core's own route and is back in the manifest", key)
 					continue
 				}
 				if deletedAt[key] {
@@ -437,14 +434,11 @@ func TestManifest_SPermRoutesCarryAtomRequirement(t *testing.T) {
 				}
 				t.Errorf("the App did not mount %s, and core does not serve it", key)
 			}
-			if byCore == 0 {
-				t.Error("no manifest row is served by core: the identity flip's OAuth paths are back on gin")
-			}
 			if deleted != len(deletedAt) {
 				t.Errorf("%d of the %d routes the flip deletes are in the manifest and unmounted", deleted, len(deletedAt))
 			}
-			if mounted+byCore+deleted != len(recorded) {
-				t.Errorf("the App mounted %d legacy routes, core serves %d and the flip deleted %d, want the manifest's %d", mounted, byCore, deleted, len(recorded))
+			if mounted+deleted != len(recorded) {
+				t.Errorf("the App mounted %d legacy routes and the flip deleted %d, want the manifest's %d", mounted, deleted, len(recorded))
 			}
 			// 03 R6 over the whole booted router, the resolved requirements
 			// included.

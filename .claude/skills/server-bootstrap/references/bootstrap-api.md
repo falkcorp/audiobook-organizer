@@ -7,7 +7,7 @@ Two routes, one per mode. Detect the mode from the journal since the restart:
 `Emergency access token written` is HEAD (use `/api/v1/auth/bootstrap`);
 `auth: bootstrap token written` is core identity, after the F4-08 flip (use
 `/api/core/v1/auth/bootstrap`). Under identity `/api/v1/auth/bootstrap` answers
-`401 invalid bootstrap token` always.
+`410` naming core's route (builds before 2026-12-22: `401 invalid bootstrap token`).
 
 ## POST /api/core/v1/auth/bootstrap (identity mode)
 
@@ -57,6 +57,8 @@ read-only key (`write_startup_readonly_key`), and under identity that is the onl
 `token_file=` line. It would hand a read-only API key to the bootstrap route.
 
 ## POST /api/v1/auth/bootstrap (HEAD mode)
+
+Only a server from before the identity flip has this route; later ones answer `410`.
 
 Exchanges a one-time bootstrap token for a full-privilege API key.
 

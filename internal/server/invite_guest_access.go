@@ -169,79 +169,11 @@ func (s *Server) guestPolicyClient() (guestPolicyEnsurer, error) {
 	return s.guestPolicy, s.guestPolicyErr
 }
 
-// startGuestPolicySync adds an accepted invitee's email to the Cloudflare
-// Access guest policy, in the background, and records the outcome on the
-// invite for the admin (Users page, accepted invites). It never affects the
-// accept: the account and session already exist when this runs.
-//
-// It runs only for an invite whose accept wrote an SSO grant (emailed to that
-// address, created by an active admin); any other emailed invite is recorded
-// as skipped with the reason, and Cloudflare is not touched.
-//
-// A revoke (deactivation, email change) can land while the add is in flight.
-// The revoke deletes the grant and removes the Cloudflare entry only if the
-// grant says the sync added it (CFAdded); the add sets CFAdded only after
-// Cloudflare answers. SetInviteEmailGrantCFAdded and DeleteInviteEmailGrant
-// run under one store lock, so exactly one side sees the add: either the flag
-// lands first and the revoke removes the entry, or the delete lands first,
-// SetInviteEmailGrantCFAdded reports the grant gone, and this goroutine
-// removes the entry it just added. A revoke that lands before Cloudflare is
-// called is caught by the re-read of the grant just before the call.
-//
-// A revoke does not treat an in-flight add as an add: if Cloudflare answers
-// that the email was already present, someone put it there by hand, and only
-// this goroutine learns that.
-func (s *Server) startGuestPolicySync(token, userID string) {
-	inv, err := s.storeForWiring().GetInvite(token)
-	if err != nil || inv == nil || inv.Email == "" {
-		return
-	}
-	email := inv.Email
-	record := func(status, detail string) {
-		ds, ok := database.AsCapability[database.InviteDeliveryStore](s.storeForWiring())
-		if !ok {
-			return
-		}
-		if err := ds.RecordInviteGuestPolicy(token, status, detail, time.Now()); err != nil {
-			inviteAccessLog.Warn("invite accept: recording the guest-policy outcome failed: %v", err)
-		}
-	}
-	switch {
-	case inv.EmailBinding == database.InviteEmailNotEmailed:
-		record(database.InviteGuestPolicySkipped, "the invitation was not emailed to this address, so the address was not verified; set the user's email and add it to Cloudflare by hand if wanted")
-		return
-	case inv.SSOGrant == database.InviteSSOCreatorNotAdmin:
-		record(database.InviteGuestPolicySkipped, "the invitation was created by someone without the admin role, so no SSO or Cloudflare access was granted")
-		return
-	case inv.SSOGrant != database.InviteSSOGranted:
-		return
-	}
-	client, err := s.guestPolicyClient()
-	if err != nil {
-		inviteAccessLog.Warn("invite accept: guest-policy settings are invalid, add the email by hand: %v", err)
-		record(database.InviteGuestPolicyFailed, err.Error())
-		return
-	}
-	if client == nil {
-		record(database.InviteGuestPolicyNotConfigured, "")
-		return
-	}
-	grants, ok := database.AsCapability[database.InviteEmailGrantStore](s.storeForWiring())
-	if !ok {
-		record(database.InviteGuestPolicyFailed, "the store cannot track SSO grants, so the Cloudflare entry could not be managed; add it by hand")
-		return
-	}
-	parent := s.bgCtx
-	if parent == nil {
-		parent = context.Background()
-	}
-	s.bgWG.Go("invite-guest-policy-sync", func() {
-		s.syncGuestPolicy(parent, client, grants, record, email, userID)
-	})
-}
-
-// syncGuestPolicy is the body of the accept-time sync goroutine; see
-// startGuestPolicySync for the ordering argument.
+// syncGuestPolicy is the body of the accept-time sync goroutine. The grant row is
+// written before it starts (guestOnInviteAccepted), and the store arbitrates it
+// against a revoke: SetInviteEmailGrantCFAdded and DeleteInviteEmailGrant run
+// under one lock, so either the revoke sees CFAdded and removes the entry, or
+// this goroutine sees the grant gone and takes back what it added.
 func (s *Server) syncGuestPolicy(parent context.Context, client guestPolicyEnsurer, grants database.InviteEmailGrantStore,
 	record func(status, detail string), email, userID string) {
 	granted := func() (bool, error) {

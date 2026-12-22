@@ -23,7 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
-	"github.com/gin-gonic/gin"
+	coreauth "github.com/falkcorp/mediacore/auth"
 )
 
 // Compile-time proof that the production store satisfies the Phase 6 capability the
@@ -637,8 +637,9 @@ func (s *Server) wireABSRoutes() error {
 		// Under core identity the bucket is the visitor ClientBucket names; nil
 		// (HEAD's gin copy decides) on a server built without an identity.
 		IdentityThrottleKey: s.identityThrottleKey(),
-		// One throttle for both password logins (see s.loginThrottle).
-		Throttle:    s.loginThrottle(),
+		// The surface's own budget, for the failures core never sees (an empty
+		// credential, a dead refresh token); core throttles passwords itself.
+		Throttle:    coreauth.NewThrottle(coreauth.ThrottleLimits{}, nil, nil),
 		AliasUses:   aliasUses,
 		CoverRoot:   libroot.Dir(),
 		LibraryName: "Books",
@@ -694,11 +695,7 @@ func (s *Server) wireABSRoutes() error {
 			"Credential VALUES are never logged (booleans and lengths only), but this is verbose; " +
 			"unset " + servermiddleware.ABSAuthProbeEnvVar + " when the diagnostic window is over")
 	}
-	// Aggregate password-guessing ceilings (login_gate.go) in front of the ABS
-	// password login only; /auth/refresh does no password work.
-	absGroup.Use(s.loginCeilingMiddleware(func(c *gin.Context) bool {
-		return c.Request.Method == http.MethodPost && c.FullPath() == "/login"
-	}, respondABSLoginError)) // ABS clients parse {"error": msg}, not the web envelope
+	absGroup.Use(absLoginBody)
 	handler.Register(absGroup)
 
 	// Each of the three is unreachable while the assertions and NewUserData

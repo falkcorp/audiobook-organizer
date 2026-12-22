@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
@@ -86,11 +85,9 @@ func TestIdentityAccessDisagreement_CoreAdmitsBooksFailsKeysOnThePeer(t *testing
 
 // An address on books' snapshot allow-list (OAuthAllowedEmails) that core's
 // list (modules.books.cfaccess.allowed_emails) does not hold, so core admits
-// no one for it, gets exactly what HEAD's exemption gave it, the login-ceiling
-// exemption (newAccessExemption reads books' list), and no admission: 401 on
-// /api/v1. The store would resolve and admit anyone, so the 401 is the bridge's
-// principal check, not a refused write.
-func TestIdentityAccessDisagreement_BooksListOnlyGetsTheExemptionNotAdmission(t *testing.T) {
+// no one for it, gets no admission: 401 on /api/v1. The store would resolve and
+// admit anyone, so the 401 is the bridge's principal check, not a refused write.
+func TestIdentityAccessDisagreement_BooksListOnlyAdmitsNoOne(t *testing.T) {
 	fx := newAccessBinderFixtureOpts(t, accessBinderOpts{
 		admit:   true,
 		allowed: disagreeRobinEmail,
@@ -101,13 +98,4 @@ func TestIdentityAccessDisagreement_BooksListOnlyGetsTheExemptionNotAdmission(t 
 	rec := identityServe(fx.srv.router, disagreeRequest(http.MethodGet, "/api/v1/auth/me", disagreeRobinJWT), nil, nil)
 	require.Equal(t, http.StatusUnauthorized, rec.Code, "books' list alone admits no one: %s", rec.Body.String())
 	require.Empty(t, fx.store.seen(), "books' store resolved, linked or created no one")
-
-	exempt := func(assertion string) bool {
-		require.NotNil(t, fx.srv.loginCeilingExempt, "the exemption is built whenever Access is configured")
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = disagreeRequest(http.MethodPost, "/api/v1/auth/login", assertion)
-		return fx.srv.loginCeilingExempt(c)
-	}
-	require.True(t, exempt(disagreeRobinJWT), "HEAD's login-ceiling exemption for a listed, verified address")
-	require.False(t, exempt(binderAlfredJWT), "an address not on books' list gets no exemption")
 }

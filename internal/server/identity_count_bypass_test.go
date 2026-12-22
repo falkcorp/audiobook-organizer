@@ -56,15 +56,15 @@ func TestCountBypass_SessionStillStandsAsksCore(t *testing.T) {
 
 // TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity: under core
 // identity the server's start-up writers leave books' user, role and API-key
-// rows alone: the role and system-user seeds, the never-expiring key stamp and
-// the startup read-only key are core's after M3 and M6, and on a migrated store
+// rows alone: the role and system-user seeds and the never-expiring key stamp
+// are core's after M3 and M6, and on a migrated store
 // each write would land in a retired claim and be refused on every start.
 // HEAD's server over the same rows runs every one of them, which proves the
 // fixture gives each writer something to do.
 func TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity(t *testing.T) {
 	type rows struct {
-		users, roles, keys int
-		stamped            bool
+		users, roles int
+		stamped      bool
 	}
 	run := func(t *testing.T, underIdentity bool) rows {
 		t.Helper()
@@ -74,8 +74,8 @@ func TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity(t *testing.T) {
 		store, err := database.NewPebbleStoreInMemory(t.TempDir() + "/seed-writers.pebble")
 		require.NoError(t, err)
 		t.Cleanup(func() { store.Close() })
-		// A role of its own that holds users.manage, so HEAD's read-only key
-		// writer finds an admin whether or not the role seed ran.
+		// A role of its own that holds users.manage, so the store
+		// has an admin role whether or not the role seed ran.
 		warden, err := store.CreateRole(&database.Role{Name: "warden", Permissions: []string{string(auth.PermUsersManage)}})
 		require.NoError(t, err)
 		gordon, err := store.CreateUser("gordon", "gordon@example.test", "bcrypt", "x", []string{warden.ID}, "active")
@@ -91,7 +91,6 @@ func TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity(t *testing.T) {
 				&database.User{ID: gordon.ID, Username: "gordon", Status: "active"})))
 		}
 		s := newTestServerWith(t, store, opts...)
-		s.life.startConfig.writeStartupReadOnlyKey = true
 		s.seedRolesAndTokens()
 
 		var out rows
@@ -102,7 +101,6 @@ func TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity(t *testing.T) {
 		out.roles = len(roles)
 		keys, err := store.ListAllAPIKeys()
 		require.NoError(t, err)
-		out.keys = len(keys)
 		for _, k := range keys {
 			if k.ID == key.ID {
 				out.stamped = k.ExpiresAt != nil
@@ -114,13 +112,11 @@ func TestSeedRolesAndTokens_WritesNoRetiredRowUnderCoreIdentity(t *testing.T) {
 	head := run(t, false)
 	require.Equal(t, 2, head.users, "precondition: HEAD seeds its system user beside gordon")
 	require.Greater(t, head.roles, 1, "precondition: HEAD seeds its roles beside the fixture's")
-	require.Equal(t, 2, head.keys, "precondition: HEAD mints the startup read-only key")
 	require.True(t, head.stamped, "precondition: HEAD stamps the key with no expiry")
 
 	core := run(t, true)
 	assert.Equal(t, 1, core.users, "a start-up writer added a books user row under core identity")
 	assert.Equal(t, 1, core.roles, "a start-up writer added a books role row under core identity")
-	assert.Equal(t, 1, core.keys, "a start-up writer added a books API key under core identity")
 	assert.False(t, core.stamped, "a start-up writer rewrote a books API key under core identity")
 }
 

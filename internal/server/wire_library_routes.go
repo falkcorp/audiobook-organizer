@@ -153,8 +153,7 @@ func (s *Server) wireLibraryRoutes(
 	users := protected.Group("/users")
 	{
 		users.GET("", s.perm("users.manage"), userH.ListUsers)
-		// s.credRoute: no API key may invite (create) a user, change a
-		// user's status or mint a reset link (a session). See
+		// s.credRoute: no API key may invite (create) a user. See
 		// docs/plans/2026-10-07-apikey-expiry-and-privilege.md.
 		s.credRoute(users, http.MethodPost, "/invite", s.perm("users.manage"), userH.CreateInvite)
 		// The list never carries a token to an API key, and an emailed
@@ -167,9 +166,10 @@ func (s *Server) wireLibraryRoutes(
 		// carries the invite link, whose token accepts the invitation; the
 		// address is the one stored on the invite, never one from the request.
 		s.credRoute(users, http.MethodPost, "/invites/:id/resend", s.perm("users.manage"), userH.ResendInvite)
-		s.credRoute(users, http.MethodPost, "/:id/deactivate", s.perm("users.manage"), userH.DeactivateUser)
-		s.credRoute(users, http.MethodPost, "/:id/reactivate", s.perm("users.manage"), userH.ReactivateUser)
-		s.credRoute(users, http.MethodPost, "/:id/reset-password", s.perm("users.manage"), s.handleResetPassword)
+		// A user's status and password are core's to change (wireAuthRoutes).
+		s.credRoute(users, http.MethodPost, "/:id/deactivate", s.perm("users.manage"), gone(coreDisableRoute))
+		s.credRoute(users, http.MethodPost, "/:id/reactivate", s.perm("users.manage"), gone(coreEnableRoute))
+		s.credRoute(users, http.MethodPost, "/:id/reset-password", s.perm("users.manage"), gone(coreResetRoute))
 		// Sets or clears another user's email as verified, so SSO sign-ins
 		// with it link to that account: an identity change, hence credRoute;
 		// the handler also requires the acting user to hold the admin role.

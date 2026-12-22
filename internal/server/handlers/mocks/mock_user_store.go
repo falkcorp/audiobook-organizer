@@ -5,8 +5,6 @@
 package handlersmocks
 
 import (
-	"time"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -45,80 +43,6 @@ type MockUserStore_Expecter struct {
 
 func (_m *MockUserStore) EXPECT() *MockUserStore_Expecter {
 	return &MockUserStore_Expecter{mock: &_m.Mock}
-}
-
-// ConsumeInvite provides a mock function for the type MockUserStore
-func (_mock *MockUserStore) ConsumeInvite(token string, algo string, hash string) (*store.User, error) {
-	ret := _mock.Called(token, algo, hash)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ConsumeInvite")
-	}
-
-	var r0 *store.User
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string, string, string) (*store.User, error)); ok {
-		return returnFunc(token, algo, hash)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string, string, string) *store.User); ok {
-		r0 = returnFunc(token, algo, hash)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.User)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string, string, string) error); ok {
-		r1 = returnFunc(token, algo, hash)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserStore_ConsumeInvite_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConsumeInvite'
-type MockUserStore_ConsumeInvite_Call struct {
-	*mock.Call
-}
-
-// ConsumeInvite is a helper method to define mock.On call
-//   - token string
-//   - algo string
-//   - hash string
-func (_e *MockUserStore_Expecter) ConsumeInvite(token any, algo any, hash any) *MockUserStore_ConsumeInvite_Call {
-	return &MockUserStore_ConsumeInvite_Call{Call: _e.mock.On("ConsumeInvite", token, algo, hash)}
-}
-
-func (_c *MockUserStore_ConsumeInvite_Call) Run(run func(token string, algo string, hash string)) *MockUserStore_ConsumeInvite_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserStore_ConsumeInvite_Call) Return(user *store.User, err error) *MockUserStore_ConsumeInvite_Call {
-	_c.Call.Return(user, err)
-	return _c
-}
-
-func (_c *MockUserStore_ConsumeInvite_Call) RunAndReturn(run func(token string, algo string, hash string) (*store.User, error)) *MockUserStore_ConsumeInvite_Call {
-	_c.Call.Return(run)
-	return _c
 }
 
 // CreateInvite provides a mock function for the type MockUserStore
@@ -179,92 +103,6 @@ func (_c *MockUserStore_CreateInvite_Call) Return(invite1 *store.Invite, err err
 }
 
 func (_c *MockUserStore_CreateInvite_Call) RunAndReturn(run func(invite *store.Invite) (*store.Invite, error)) *MockUserStore_CreateInvite_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// CreateSession provides a mock function for the type MockUserStore
-func (_mock *MockUserStore) CreateSession(userID string, ip string, ua string, ttl time.Duration, credentialEpoch int64) (*store.Session, error) {
-	ret := _mock.Called(userID, ip, ua, ttl, credentialEpoch)
-
-	if len(ret) == 0 {
-		panic("no return value specified for CreateSession")
-	}
-
-	var r0 *store.Session
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string, string, string, time.Duration, int64) (*store.Session, error)); ok {
-		return returnFunc(userID, ip, ua, ttl, credentialEpoch)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string, string, string, time.Duration, int64) *store.Session); ok {
-		r0 = returnFunc(userID, ip, ua, ttl, credentialEpoch)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.Session)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string, string, string, time.Duration, int64) error); ok {
-		r1 = returnFunc(userID, ip, ua, ttl, credentialEpoch)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserStore_CreateSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateSession'
-type MockUserStore_CreateSession_Call struct {
-	*mock.Call
-}
-
-// CreateSession is a helper method to define mock.On call
-//   - userID string
-//   - ip string
-//   - ua string
-//   - ttl time.Duration
-//   - credentialEpoch int64
-func (_e *MockUserStore_Expecter) CreateSession(userID any, ip any, ua any, ttl any, credentialEpoch any) *MockUserStore_CreateSession_Call {
-	return &MockUserStore_CreateSession_Call{Call: _e.mock.On("CreateSession", userID, ip, ua, ttl, credentialEpoch)}
-}
-
-func (_c *MockUserStore_CreateSession_Call) Run(run func(userID string, ip string, ua string, ttl time.Duration, credentialEpoch int64)) *MockUserStore_CreateSession_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		var arg2 string
-		if args[2] != nil {
-			arg2 = args[2].(string)
-		}
-		var arg3 time.Duration
-		if args[3] != nil {
-			arg3 = args[3].(time.Duration)
-		}
-		var arg4 int64
-		if args[4] != nil {
-			arg4 = args[4].(int64)
-		}
-		run(
-			arg0,
-			arg1,
-			arg2,
-			arg3,
-			arg4,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserStore_CreateSession_Call) Return(session *store.Session, err error) *MockUserStore_CreateSession_Call {
-	_c.Call.Return(session, err)
-	return _c
-}
-
-func (_c *MockUserStore_CreateSession_Call) RunAndReturn(run func(userID string, ip string, ua string, ttl time.Duration, credentialEpoch int64) (*store.Session, error)) *MockUserStore_CreateSession_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -499,68 +337,6 @@ func (_c *MockUserStore_ListActiveInvites_Call) RunAndReturn(run func() ([]store
 	return _c
 }
 
-// ListUserSessions provides a mock function for the type MockUserStore
-func (_mock *MockUserStore) ListUserSessions(userID string) ([]store.Session, error) {
-	ret := _mock.Called(userID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ListUserSessions")
-	}
-
-	var r0 []store.Session
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]store.Session, error)); ok {
-		return returnFunc(userID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []store.Session); ok {
-		r0 = returnFunc(userID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]store.Session)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(userID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockUserStore_ListUserSessions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListUserSessions'
-type MockUserStore_ListUserSessions_Call struct {
-	*mock.Call
-}
-
-// ListUserSessions is a helper method to define mock.On call
-//   - userID string
-func (_e *MockUserStore_Expecter) ListUserSessions(userID any) *MockUserStore_ListUserSessions_Call {
-	return &MockUserStore_ListUserSessions_Call{Call: _e.mock.On("ListUserSessions", userID)}
-}
-
-func (_c *MockUserStore_ListUserSessions_Call) Run(run func(userID string)) *MockUserStore_ListUserSessions_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserStore_ListUserSessions_Call) Return(sessions []store.Session, err error) *MockUserStore_ListUserSessions_Call {
-	_c.Call.Return(sessions, err)
-	return _c
-}
-
-func (_c *MockUserStore_ListUserSessions_Call) RunAndReturn(run func(userID string) ([]store.Session, error)) *MockUserStore_ListUserSessions_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // ListUsers provides a mock function for the type MockUserStore
 func (_mock *MockUserStore) ListUsers() ([]store.User, error) {
 	ret := _mock.Called()
@@ -612,57 +388,6 @@ func (_c *MockUserStore_ListUsers_Call) Return(users []store.User, err error) *M
 }
 
 func (_c *MockUserStore_ListUsers_Call) RunAndReturn(run func() ([]store.User, error)) *MockUserStore_ListUsers_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// RevokeSession provides a mock function for the type MockUserStore
-func (_mock *MockUserStore) RevokeSession(id string) error {
-	ret := _mock.Called(id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for RevokeSession")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string) error); ok {
-		r0 = returnFunc(id)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockUserStore_RevokeSession_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RevokeSession'
-type MockUserStore_RevokeSession_Call struct {
-	*mock.Call
-}
-
-// RevokeSession is a helper method to define mock.On call
-//   - id string
-func (_e *MockUserStore_Expecter) RevokeSession(id any) *MockUserStore_RevokeSession_Call {
-	return &MockUserStore_RevokeSession_Call{Call: _e.mock.On("RevokeSession", id)}
-}
-
-func (_c *MockUserStore_RevokeSession_Call) Run(run func(id string)) *MockUserStore_RevokeSession_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockUserStore_RevokeSession_Call) Return(err error) *MockUserStore_RevokeSession_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockUserStore_RevokeSession_Call) RunAndReturn(run func(id string) error) *MockUserStore_RevokeSession_Call {
 	_c.Call.Return(run)
 	return _c
 }

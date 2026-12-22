@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"reflect"
 	"sync"
@@ -343,4 +344,65 @@ func TestGuestLifecycle_KeepRules(t *testing.T) {
 		h.srv.AccountLifecycle().UserDeleted(t.Context(), coreauth.UserDeleted{UserID: gUserID, Email: gSelina})
 		h.noCloudflareCall(t)
 	})
+}
+
+// disabledEvent is an admin disabling the invited account.
+func disabledEvent() coreauth.StatusChanged {
+	return coreauth.StatusChanged{UserID: gUserID, Email: gSelina, From: coreauth.StatusActive, To: coreauth.StatusDisabled}
+}
+
+// A disable that lands while Cloudflare is still answering the add finds nothing
+// marked as added, so it leaves the entry alone; the sync, which then learns its
+// grant is gone, takes back what it added. An address that was already in the
+// policy was put there by hand and stays.
+func TestGuestLifecycle_DisableDuringTheAdd(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		res         cfaccesspolicy.Result
+		wantStatus  string
+		wantRemoved []string
+	}{
+		{"the sync added it", cfaccesspolicy.Added, database.InviteGuestPolicyRemoved, []string{gSelina}},
+		{"added by hand before", cfaccesspolicy.AlreadyPresent, database.InviteGuestPolicyAlreadyPresent, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cf := &fakeGuestPolicy{res: tc.res, entered: make(chan struct{}), release: make(chan struct{})}
+			h := newGuestHook(t, cf, nil)
+			h.setUsers(guestUser(gUserID, gSelina, true, coreauth.StatusActive))
+			h.accept(t, accepted(gSelina, true, true))
+			<-cf.entered
+			require.Equal(t, database.InviteGuestPolicyPending, h.outcome(t, "inv-1").Status)
+
+			h.setUsers(guestUser(gUserID, gSelina, true, coreauth.StatusDisabled))
+			h.srv.AccountLifecycle().StatusChanged(t.Context(), disabledEvent())
+			close(cf.release)
+			h.srv.bgWG.Wait()
+
+			_, removed := cf.snapshot()
+			require.Equal(t, tc.wantRemoved, removed)
+			require.Equal(t, tc.wantStatus, h.outcome(t, "inv-1").Status)
+			g, err := h.store.GuestPolicyGrants().GetInviteEmailGrant(gSelina)
+			require.NoError(t, err)
+			require.Nil(t, g, "the revoked grant must stay deleted")
+		})
+	}
+}
+
+// Cloudflare may have taken a write it did not confirm, so an unverified add is
+// recorded as an add (the admin is told to check) and a later disable removes the
+// address. An unverified removal is logged and not retried.
+func TestGuestLifecycle_UnverifiedWritesCountAsDone(t *testing.T) {
+	unverified := fmt.Errorf("%w: %w", cfaccesspolicy.ErrWriteUnverified, errors.New("policy not as intended after 3 attempts"))
+	h := newGuestHook(t, &fakeGuestPolicy{res: cfaccesspolicy.Added, err: unverified, removeErr: unverified}, nil)
+	h.setUsers(guestUser(gUserID, gSelina, true, coreauth.StatusActive))
+	h.accept(t, accepted(gSelina, true, true))
+	h.srv.bgWG.Wait()
+	o := h.outcome(t, "inv-1")
+	require.Equal(t, database.InviteGuestPolicyAdded, o.Status)
+	require.Contains(t, o.Detail, "could not confirm")
+
+	h.srv.AccountLifecycle().StatusChanged(t.Context(), disabledEvent())
+	h.srv.bgWG.Wait()
+	_, removed := h.cf.snapshot()
+	require.Equal(t, []string{gSelina}, removed)
 }

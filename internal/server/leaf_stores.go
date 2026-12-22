@@ -52,30 +52,6 @@ type authorAssignStore interface {
 	ModifyBookAuthors(bookID string, fn func([]database.BookAuthor) ([]database.BookAuthor, error)) ([]database.BookAuthor, error)
 }
 
-// adminLookupStore: findActiveAdminUser and firstActiveAdmin.
-type adminLookupStore interface {
-	GetRoleByID(id string) (*database.Role, error)
-	GetRoleByName(name string) (*database.Role, error)
-	ListUsers() ([]database.User, error)
-}
-
-// adminBootstrapStore: findOrCreateAdminUser.
-type adminBootstrapStore interface {
-	adminLookupStore
-	CreateUser(username, email, passwordHashAlgo, passwordHash string, roles []string, status string) (*database.User, error)
-}
-
-// startupKeyStore: InitStartupReadOnlyKey. It finds an existing admin and
-// cannot create users.
-type startupKeyStore interface {
-	adminLookupStore
-
-	CreateAPIKey(key *database.APIKey) (*database.APIKey, error)
-	GetSetting(key string) (*database.Setting, error)
-	SetSetting(key, value, typ string) error
-	DeleteSetting(key string) error
-}
-
 // This wrapper forwards into a package that already declares what it needs, so
 // it is embedded by name and re-narrows on its own.
 type trashedVersionCleaner = versions.TrashedVersionCleaner

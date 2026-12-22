@@ -67,27 +67,3 @@ func TestSecurityHeaders(t *testing.T) {
 		}
 	})
 }
-
-func TestTempLoginURLBuilding(t *testing.T) {
-	t.Run("uses externalURL when configured", func(t *testing.T) {
-		s := &Server{externalURL: "https://books.example.com"}
-		rel := "/auth/temp-login?token=abc123"
-		want := "https://books.example.com" + rel
-		got := s.externalURL + rel
-		if got != want {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
-
-	t.Run("returns relative path when externalURL is empty", func(t *testing.T) {
-		s := &Server{externalURL: ""}
-		rel := "/auth/temp-login?token=abc123"
-		loginURL := rel
-		if s.externalURL != "" {
-			loginURL = s.externalURL + rel
-		}
-		if loginURL != rel {
-			t.Errorf("expected relative path %q, got %q", rel, loginURL)
-		}
-	})
-}

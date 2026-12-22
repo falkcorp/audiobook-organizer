@@ -6,48 +6,7 @@ package config
 import (
 	"encoding/json"
 	"testing"
-	"time"
 )
-
-func TestResolveBootstrapKeyTTL(t *testing.T) {
-	cases := []struct {
-		name     string
-		ttl      string
-		days     int
-		want     time.Duration
-		wantWarn bool
-	}{
-		{"nothing configured is 8h", "", 0, 8 * time.Hour, false},
-		{"explicit duration", "2h", 0, 2 * time.Hour, false},
-		{"explicit duration over the cap", "72h", 0, 24 * time.Hour, true},
-		{"unparseable falls back to 8h", "a week", 0, 8 * time.Hour, true},
-		{"zero falls back, never 'never expire'", "0s", 0, 8 * time.Hour, true},
-		{"negative falls back", "-1h", 0, 8 * time.Hour, true},
-		{"legacy days honoured and warned", "", 1, 24 * time.Hour, true},
-		{"legacy old default 30 capped at 24h", "", 30, 24 * time.Hour, true},
-		{"new setting wins over legacy, with a warning", "4h", 30, 4 * time.Hour, true},
-		// A flipped boot fills both from core.auth.bootstrap.key_ttl: equal
-		// values ignore nothing, so they are not warned about. Unequal whole
-		// days still are.
-		{"legacy days equal to the duration: no warning", "24h", 1, 24 * time.Hour, false},
-		{"legacy days unequal to a whole-day duration warn", "24h", 2, 24 * time.Hour, true},
-		{"legacy days against a part-day duration warn", "12h", 1, 12 * time.Hour, true},
-		{"a days value whose days*24h wraps to 24h warns", "24h", 1 + 1<<48, 24 * time.Hour, true},
-		{"non-positive legacy is unset", "", -5, 8 * time.Hour, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c := &Config{BootstrapKeyTTL: tc.ttl, BootstrapKeyTTLDays: tc.days}
-			got, warn := c.ResolveBootstrapKeyTTL()
-			if got != tc.want {
-				t.Errorf("ttl = %v, want %v", got, tc.want)
-			}
-			if (warn != "") != tc.wantWarn {
-				t.Errorf("warning = %q, want a warning: %v", warn, tc.wantWarn)
-			}
-		})
-	}
-}
 
 // The stored config blob once carried "bootstrap_key_ttl_days": 30 (the old
 // viper default, materialized on every save). Loading such a blob must not

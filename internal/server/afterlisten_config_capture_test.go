@@ -29,7 +29,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.AutoScanEnabled = true
 		c.AutoScanDebounceSeconds = 0
-		c.WriteStartupReadOnlyKey = true
 		c.Maintenance.AcoustIDBackfill = true
 		c.Maintenance.Enabled = true
 		c.Maintenance.WindowStart = 23
@@ -41,7 +40,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 	config.SetForTest(func(c *config.Config) {
 		c.AutoScanEnabled = false
 		c.AutoScanDebounceSeconds = 90
-		c.WriteStartupReadOnlyKey = false
 		c.Maintenance.AcoustIDBackfill = false
 		c.Maintenance.Enabled = false
 		c.Maintenance.WindowStart = 1
@@ -53,7 +51,6 @@ func TestCaptureStartConfig_IsASnapshot(t *testing.T) {
 		"the path EnsureSecureStateDir's fallback derives from")
 	require.True(t, got.autoScanEnabled)
 	require.Equal(t, 5*time.Second, got.autoScanDebounce, "the default debounce when none is configured")
-	require.True(t, got.writeStartupReadOnlyKey)
 	require.True(t, got.acoustIDBackfill)
 	require.True(t, got.maintenance.Enabled)
 	require.Equal(t, 23, got.maintenance.WindowStart)
@@ -142,8 +139,6 @@ var afterListenReaders = []struct {
 	{"file_io_pool.go", "tryQueue", "p *FileIOPool"},
 	// The activity flush release; the flush itself runs on its own goroutine.
 	{"../activity/service.go", "StartDeferredFlush", "s *Service"},
-	{"bootstrap.go", "InitBootstrapToken", ""},
-	{"bootstrap.go", "InitStartupReadOnlyKey", ""},
 	// The state directory: afterListen passes EnsureSecureStateDir the
 	// captured database path, and its helpers read the environment, not the
 	// config.

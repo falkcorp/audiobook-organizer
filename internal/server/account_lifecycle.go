@@ -24,7 +24,7 @@ import (
 //
 // Event by event, and what HEAD did at the matching call site:
 //
-//	InviteAccepted             policy: startGuestPolicySync    key: OfferGuestKeyClaim
+//	InviteAccepted             policy: guestOnInviteAccepted   key: OfferGuestKeyClaim
 //	                           record: the accepted-invite row (new: HEAD's invite held it)
 //	StatusChanged to disabled  policy: "user deactivated"      key: RevokeGuestKeyForAccount
 //	                           (handlers/user.go DeactivateUser did both)

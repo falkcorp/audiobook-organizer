@@ -436,66 +436,6 @@ func (h *UserHandler) ResendInvite(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"email_sent": true, "email_sent_at": sentAt})
 }
 
-// ── Public lookup ──────────────────────────────────────────────────────────
-
-// PublicInvite handles GET /api/v1/auth/invite/:token (public, rate-limited at
-// the route). It answers only for a token accept would take, and then with
-// only the username and the expiry.
-// Every case accept refuses (missing, used, expired, the username taken since,
-// the invited address held verified by another account) gets the same 404:
-// the store runs accept's own checks (InviteAcceptChecker), so a link holder
-// cannot learn from a 200 here followed by a refused accept that a username or
-// an address has an account.
-func (h *UserHandler) PublicInvite(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	c.Header("Referrer-Policy", "no-referrer")
-	token := c.Param("token")
-	notFound := func() {
-		httputil.RespondWithError(c, http.StatusNotFound, "this invitation is invalid, already used or expired", "INVITE_NOT_FOUND")
-	}
-	if len(token) < 16 || len(token) > 128 {
-		notFound()
-		return
-	}
-	inv, err := h.store.GetInvite(token)
-	if err != nil {
-		httputil.InternalError(c, "failed to load invite", err)
-		return
-	}
-	if inv == nil || inv.UsedAt != nil || h.delivery.now().After(inv.ExpiresAt) {
-		notFound()
-		return
-	}
-	grantsSSO := false
-	if h.acceptChecker != nil {
-		preview, err := h.acceptChecker.CheckInviteAcceptable(token)
-		if database.IsInviteRefusal(err) {
-			notFound()
-			return
-		} else if err != nil {
-			httputil.InternalError(c, "failed to check invite", err)
-			return
-		}
-		grantsSSO = preview.GrantsSSO
-	}
-	// email_login: accepting will add this address to the Cloudflare guest
-	// policy, so the page may tell the guest to sign in to Cloudflare with it.
-	// It is the email's own condition (inviteEmailLogin), so the page and the
-	// email cannot disagree, and it is a bool: no address is revealed.
-	view := gin.H{
-		"username":    inv.Username,
-		"expires_at":  inv.ExpiresAt,
-		"email_login": h.delivery.policySync() && grantsSSO,
-	}
-	// phone_app_token: accepting will mint this guest's own phone-app key and
-	// show it once. Present only when true, so a server with the feature off
-	// answers byte-for-byte as it did before the feature existed.
-	if h.delivery.serviceTokens() && grantsSSO {
-		view["phone_app_token"] = true
-	}
-	httputil.RespondWithOK(c, view)
-}
-
 // acceptedInviteView is the admin's view of an accepted invite: no token.
 type acceptedInviteView struct {
 	Username          string     `json:"username"`
@@ -536,24 +476,11 @@ func (h *UserHandler) acceptedInvites() []acceptedInviteView {
 	return out
 }
 
-// GuestTokenRevoker revokes a user's per-guest Cloudflare service token
-// (userID, reason). Called after a deactivation, never on an email change: the
-// token belongs to the account, not to its address. Best-effort; it never fails
-// the request that triggered it.
-type GuestTokenRevoker func(userID, reason string)
-
-// SetGuestTokenRevoker installs the revoker DeactivateUser calls.
-func (h *UserHandler) SetGuestTokenRevoker(r GuestTokenRevoker) { h.revokeGuestToken = r }
-
 // GuestAccessRevoker ends the invite-granted SSO access (and, when it was added
 // by the sync, the Cloudflare guest-policy entry) for an email a user no longer
-// holds. Called after a deactivation or an email change; best-effort, it never
+// holds. Called after an email change; best-effort, it never
 // fails the request that triggered it.
 type GuestAccessRevoker func(userID, email, reason string)
 
-// SetGuestAccessRevoker installs the revoker DeactivateUser calls.
+// SetGuestAccessRevoker installs the revoker SetUserEmail calls.
 func (h *UserHandler) SetGuestAccessRevoker(r GuestAccessRevoker) { h.revokeGuestAccess = r }
-
-// SetGuestAccessRevoker installs the revoker UpdateMe calls when the email
-// changes.
-func (h *AuthHandler) SetGuestAccessRevoker(r GuestAccessRevoker) { h.revokeGuestAccess = r }

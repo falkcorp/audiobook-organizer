@@ -8,7 +8,6 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,9 +63,6 @@ type IPRateLimiter struct {
 	mu      sync.Mutex
 	entries map[string]*list.Element // ip -> element whose Value is *limiterEntry
 	lru     *list.List               // front = most recently seen, back = least
-	// pending counts ReserveKey admissions of keys that have no entry yet,
-	// in flight until Commit or Cancel (never more than burst per key).
-	pending map[string]int
 
 	requestsPerMin int
 	burst          int
@@ -102,7 +98,6 @@ func NewIPRateLimiter(requestsPerMinute int, burst int) *IPRateLimiter {
 	return &IPRateLimiter{
 		entries:        make(map[string]*list.Element),
 		lru:            list.New(),
-		pending:        make(map[string]int),
 		requestsPerMin: requestsPerMinute,
 		burst:          burst,
 		idleTTL:        defaultIdleTTL,
@@ -237,212 +232,11 @@ func (r *IPRateLimiter) run(ctx context.Context) {
 // callers should prefix them. Idle keys are swept only if the limiter was
 // Start()ed; otherwise they are reclaimed by that bound (defaultMaxEntries) or
 // refreshed on their next lookup, exactly as for IPs.
-//
-// Do not mix AllowKey and ReserveKey on one limiter: ReserveKey counts its
-// in-flight pending admissions against a key's bucket, and AllowKey does not
-// see them, so mixing the two can admit more than the burst. Use one or the
-// other per limiter instance.
 func (r *IPRateLimiter) AllowKey(key string) bool {
 	if key == "" {
 		key = "unknown"
 	}
 	return r.limiterForIP(key).Allow()
-}
-
-// KeyReservation is one token ReserveKey set aside in a key's bucket. On
-// success the caller Commits it (CommitReservations); on refusal it Cancels
-// it (CancelReservations). A zero KeyReservation is a no-op either way.
-type KeyReservation struct {
-	lim *IPRateLimiter
-	key string
-	// tracked key: the token is already taken from its bucket by res, at at.
-	res *rate.Reservation
-	at  time.Time
-	// unseen key: no entry exists and none was inserted; the token is held
-	// as a pending admission (r.pending) until Commit or Cancel.
-	pending bool
-}
-
-// ReserveKey sets aside one token of key's bucket if one is available right
-// now, and reports false (nothing held) when it is not.
-//
-// Every reservation that succeeds MUST end in exactly one Commit or Cancel:
-// an unseen key's reservation holds a pending admission that only those
-// release, and a leaked one keeps counting against the key's burst until the
-// process restarts. Do not mix ReserveKey and AllowKey on one limiter
-// (AllowKey ignores pending admissions; see AllowKey).
-//
-// An unseen key gets NO entry. It always has a full burst, so its
-// reservation is recorded as a pending admission (r.pending) instead, and
-// the entry is inserted only by Commit, once every layer of the caller has
-// admitted the request. A refused request therefore leaves no new entry in
-// the LRU and evicts nobody.
-//
-// A tracked key's token is taken from its bucket. Both paths run under r.mu
-// and count the key's in-flight pending admissions as already spent, so
-// pending and tracked reservations together never exceed what the bucket
-// holds: a burst of concurrent first requests from one new key gets at most
-// burst admissions, even when some of them commit (insert) while others are
-// still in flight. Holding r.mu across the bucket operation serialises
-// ReserveKey calls on one limiter; that is a few hundred nanoseconds per
-// call, and the callers (the invite endpoints) are low-volume.
-func (r *IPRateLimiter) ReserveKey(key string) (KeyReservation, bool) {
-	if key == "" {
-		key = "unknown"
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.now()
-	el, ok := r.entries[key]
-	if !ok {
-		if r.pending[key] >= r.burst {
-			return KeyReservation{}, false
-		}
-		r.pending[key]++
-		return KeyReservation{lim: r, key: key, pending: true}, true
-	}
-	entry := el.Value.(*limiterEntry)
-	if now.Sub(entry.lastSeen) > r.idleTTL {
-		entry.limiter = r.newLimiter() // as limiterForIP: idle means a full bucket
-	}
-	entry.lastSeen = now
-	r.lru.MoveToFront(el)
-	bucket := entry.limiter
-
-	// The bucket arithmetic runs on the limiter's clock, the same one that
-	// judges idleness above, so a clock injected with UseClock governs every
-	// decision. (This line read time.Now() while the idle check read r.now(),
-	// which left refill beyond the reach of the seam: a test could not hold
-	// the bucket still and had to race the real clock.)
-	at := now
-	if bucket.TokensAt(at) < float64(1+r.pending[key]) {
-		return KeyReservation{}, false
-	}
-	res := bucket.ReserveN(at, 1)
-	if !res.OK() || res.DelayFrom(at) > 0 {
-		res.CancelAt(at)
-		return KeyReservation{}, false
-	}
-	return KeyReservation{lim: r, key: key, res: res, at: at}, true
-}
-
-// Commit makes the reservation final. For an unseen key it inserts the entry
-// now (or finds the one a concurrent Commit inserted) and debits the token
-// the pending admission held; ReserveKey counted that admission against the
-// bucket while it was pending, so the debit never takes a token another
-// request was promised. For a tracked key the token was already taken.
-func (k KeyReservation) Commit() {
-	if k.lim == nil || !k.pending {
-		return
-	}
-	r := k.lim
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.releasePendingLocked(k.key)
-	r.insertLocked(k.key).ReserveN(r.now(), 1)
-}
-
-// Cancel gives the token back. For a tracked key it is returned to the
-// bucket; for an unseen key the pending admission is released, and nothing
-// was ever inserted.
-func (k KeyReservation) Cancel() {
-	if k.lim == nil {
-		return
-	}
-	k.lim.mu.Lock()
-	defer k.lim.mu.Unlock()
-	if k.pending {
-		k.lim.releasePendingLocked(k.key)
-		return
-	}
-	// CancelAt the reservation's own time: rate.Reservation.Cancel (now)
-	// restores nothing for a token that was available at once, because its
-	// time to act has already passed. At its own time the full token comes
-	// back, less whatever later reservations on the bucket took meanwhile.
-	k.res.CancelAt(k.at)
-}
-
-// releasePendingLocked drops one pending admission of key. r.mu held.
-func (r *IPRateLimiter) releasePendingLocked(key string) {
-	if r.pending[key] <= 1 {
-		delete(r.pending, key)
-		return
-	}
-	r.pending[key]--
-}
-
-// insertLocked returns key's bucket, inserting a fresh entry (evicting the
-// least-recently-seen one at the cap) when there is none. r.mu held.
-//
-// Eviction can only ever refresh a bucket, never harm its owner: an evicted
-// key is simply unseen again, and an unseen key gets a full burst, the most
-// generous state a bucket can be in. So churning the table (many distinct
-// keys) cannot lock anyone out; at worst it forgets someone's spending and
-// lets them spend again. That is why the invite middleware keeps a global
-// layer as the backstop: whatever the per-key layers forget, the global
-// layer is its own limiter holding one key, so no amount of per-key churn
-// can evict it, and it still caps the total.
-func (r *IPRateLimiter) insertLocked(key string) *rate.Limiter {
-	now := r.now()
-	if el, ok := r.entries[key]; ok {
-		entry := el.Value.(*limiterEntry)
-		entry.lastSeen = now
-		r.lru.MoveToFront(el)
-		return entry.limiter
-	}
-	if r.maxEntries > 0 {
-		for r.lru.Len() >= r.maxEntries {
-			r.removeLocked(r.lru.Back())
-		}
-	}
-	entry := &limiterEntry{ip: key, limiter: r.newLimiter(), lastSeen: now}
-	r.entries[key] = r.lru.PushFront(entry)
-	return entry.limiter
-}
-
-// KeyStep is one limiter and key for ReserveKeys.
-type KeyStep struct {
-	Limiter *IPRateLimiter
-	Key     string
-}
-
-// ReserveKeys reserves one token from every step, in order. When a step
-// refuses it cancels every reservation already taken and returns false: the
-// request spends nothing and inserts nothing anywhere. On success the caller
-// must CommitReservations (or CancelReservations) the returned set. If a step
-// panics midway, the reservations already taken are cancelled before the
-// panic continues, so none is leaked.
-func ReserveKeys(steps ...KeyStep) ([]KeyReservation, bool) {
-	taken := make([]KeyReservation, 0, len(steps))
-	done := false
-	defer func() {
-		if !done {
-			CancelReservations(taken)
-		}
-	}()
-	for _, st := range steps {
-		res, ok := st.Limiter.ReserveKey(st.Key)
-		if !ok {
-			return nil, false // the deferred cancel gives back what was taken
-		}
-		taken = append(taken, res)
-	}
-	done = true
-	return taken, true
-}
-
-// CommitReservations commits each reservation.
-func CommitReservations(rs []KeyReservation) {
-	for _, r := range rs {
-		r.Commit()
-	}
-}
-
-// CancelReservations cancels each reservation, last taken first.
-func CancelReservations(rs []KeyReservation) {
-	for _, r := range slices.Backward(rs) {
-		r.Cancel()
-	}
 }
 
 // ParseHostAddr parses "host:port", "[v6%zone]:port" or a bare address and

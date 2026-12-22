@@ -325,14 +325,10 @@ func TestAPIKeyRoutes_UnderIdentity(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	})
 
-	t.Run("POST /api/v1/auth/bootstrap redeems no token under identity", func(t *testing.T) {
-		// Books writes no bootstrap token under identity (server_lifecycle:
-		// core's file and core's route, POST /api/core/v1/auth/bootstrap), so
-		// HEAD's route answers 401 before it would mint into books' retired
-		// key store.
+	t.Run("POST /api/v1/auth/bootstrap is gone and names core's route", func(t *testing.T) {
 		rec := coreDo(t, r, http.MethodPost, "/api/v1/auth/bootstrap", map[string]any{"token": "batcomputer-override"}, nil, "")
-		require.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
-		require.Contains(t, rec.Body.String(), "invalid bootstrap token")
+		require.Equal(t, http.StatusGone, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), "/api/core/v1/auth/bootstrap")
 	})
 
 	t.Run("recorded difference: a key in the plain session_id cookie is not read", func(t *testing.T) {

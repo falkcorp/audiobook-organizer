@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
@@ -49,7 +48,6 @@ func identityABSServer(t *testing.T, opts ...ServerOption) *Server {
 	t.Cleanup(func() { store.Close() })
 	id := adoptIdentity(t, []string{"library.view"}, nil, nil)
 	s := newTestServerWith(t, store, append([]ServerOption{WithIdentity(id)}, opts...)...)
-	s.loginThrottle().SetSleep(func(time.Duration) {})
 	return s
 }
 

@@ -22,14 +22,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// untrustedLocalClientKey is the ONE rate-limit identity the bootstrap limiter
-// gives every request whose real client address cannot be established (see
-// trustedClientIP): a configured connector or this host with no trusted
-// header. It is never derived from the request's own headers. The invite limiter skips its
-// per-client layer for such a request instead, because one shared bucket would
-// let a single caller lock out every guest.
-const untrustedLocalClientKey = "untrusted-local"
-
 // connectorPeers is the set of addresses the Cloudflare tunnel connectors
 // connect to this service from (config TUNNEL_CONNECTOR_ADDRS), in
 // trust form (trustAddr): an IPv6 link-local entry carries its zone.
@@ -327,10 +319,7 @@ func hasCloudflareMarkers(c *gin.Context) bool {
 // (isLANAddr: ULA fc00::/7, link-local, loopback, or a global address inside
 // an on-link prefix of this host) is keyed on its FULL address instead: every
 // machine on an IPv6 LAN shares one /64, so a /64 key would let one LAN device
-// spend every other device's budget (the bootstrap limiter keys direct LAN
-// peers the same way, bootstrapDirectKey). For a direct LAN peer callers add
-// an aggregate bucket per /64 (lanIPv6Prefix) so rotating addresses cannot
-// mint unlimited buckets. A ULA, link-local or loopback address can only be a
+// spend every other device's budget. A ULA, link-local or loopback address can only be a
 // direct peer (it is not routable from the internet, and Cloudflare's edge
 // never sets CF-Connecting-IP to one); an on-link global address can also be
 // a tunnel visitor's, but only a device on this network has one, so keying
@@ -349,36 +338,11 @@ func clientPrefixKey(ip string) (key string, ok bool) {
 	return a.String(), true
 }
 
-// clientSaturatedKey is clientPrefixKey with a coarser IPv6 grain: a public
-// IPv6 address is keyed on its /48, the allocation an ISP hands one customer
-// site, instead of its /64. It is the key of the login ceilings' SATURATED
-// admission (what a visitor may do once the aggregate ceilings are spent),
-// where the per-visitor refusal is the only thing that keeps one caller from
-// holding a seat per address: a caller who owns a /48 can mint 65,536 distinct
-// /64 keys, so a /64 key would let it start 65,536 "first" attempts. IPv4 and
-// LAN addresses are keyed exactly as clientPrefixKey keys them (a LAN device
-// must not share a key with the rest of its network). ok is false when ip
-// does not parse.
-func clientSaturatedKey(ip string) (key string, ok bool) {
-	a, err := netip.ParseAddr(strings.TrimSpace(ip))
-	if err != nil {
-		return "", false
-	}
-	a = a.WithZone("").Unmap()
-	if a.Is6() && !isLANAddr(a) {
-		return netip.PrefixFrom(a, 48).Masked().String(), true
-	}
-	return a.String(), true
-}
-
 // lanIPv6Prefix returns the /64 of a LAN IPv6 address (isLANAddr: ULA
 // fc00::/7, link-local, or a global address in an on-link prefix of this
 // host), and false for anything else (IPv4, other public IPv6, loopback,
-// unparseable). clientPrefixKey keys such an address on its full address so
-// LAN devices sharing one /64 do not share a bucket; this /64 is then the
-// aggregate bucket on top of that (classifyLANPeer, separate buckets for
-// direct and unlisted peers), so one LAN host rotating through addresses in
-// its /64 cannot mint unlimited per-address buckets.
+// unparseable). warnUnlistedConnector remembers an IPv6 host by it, so one
+// host rotating through its addresses warns once.
 func lanIPv6Prefix(ip string) (string, bool) {
 	a, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
@@ -629,87 +593,6 @@ func loginThrottleKey(c *gin.Context) string {
 // loginThrottleKeyCtx is the gin context key loginThrottleKey keeps its answer under.
 const loginThrottleKeyCtx = "login_throttle_key"
 
-// loginSaturatedKey is the visitor key the login ceilings use for SATURATED
-// admission, and the CSP report limiter for its per-visitor budget: the same
-// address loginThrottleKey establishes, grouped by clientSaturatedKey (a public
-// IPv6 visitor per /48, not /64). "" when no address parses, as loginThrottleKey.
-func loginSaturatedKey(c *gin.Context) string {
-	if v, ok := c.Get(loginSaturatedKeyCtx); ok {
-		if k, ok := v.(string); ok {
-			return k
-		}
-	}
-	key := ""
-	if ip := requestClientIP(c); ip != "" {
-		key, _ = clientSaturatedKey(ip)
-	}
-	c.Set(loginSaturatedKeyCtx, key)
-	return key
-}
-
-// loginSaturatedKeyCtx is the gin context key loginSaturatedKey keeps its answer under.
-const loginSaturatedKeyCtx = "login_saturated_key"
-
-// lanPeer classifies a request keyed on ip whose ip is the request's own
-// peer (not a visitor address taken from CF-Connecting-IP) and not a listed
-// connector:
-//   - direct: a direct LAN caller (directLANPeer: LAN address, no Cloudflare
-//     markers);
-//   - unlisted: a LAN host sending Cloudflare markers, most likely an
-//     unlisted connector or a host pretending to be one;
-//   - prefix: the aggregate bucket its address shares, "" for none: the /64
-//     of a LAN IPv6 address (direct or unlisted), and the /24 of an unlisted
-//     private IPv4 address, so one host cannot rotate addresses (IPv6 in its
-//     /64, IPv4 aliases in its /24) for fresh per-client buckets. A direct
-//     IPv4 caller has no aggregate: IPv4 aliases on a LAN host are few, and
-//     a /24 bucket would be shared by every device on the home network.
-//
-// Direct and unlisted traffic use separate buckets, so tunnel-looking traffic
-// can never spend the aggregate a direct LAN caller (the owner) depends on.
-// Every field is zero for any other request.
-type lanPeer struct {
-	direct, unlisted bool
-	prefix           string
-}
-
-func classifyLANPeer(c *gin.Context, ip string, connectors connectorPeers) lanPeer {
-	peer, parsed := peerKeyAddr(c)
-	if !parsed || peer.String() != ip || connectors.contains(c.Request.RemoteAddr) || !isLANAddr(peer) || peer.IsLoopback() {
-		return lanPeer{}
-	}
-	lp := lanPeer{direct: directLANPeer(c, connectors)}
-	lp.unlisted = !lp.direct
-	if prefix, ok := lanIPv6Prefix(ip); ok {
-		lp.prefix = prefix
-	} else if lp.unlisted && peer.Is4() {
-		lp.prefix = netip.PrefixFrom(peer, 24).Masked().String()
-	}
-	return lp
-}
-
-// directLANPeer reports whether the request is a direct caller on this
-// network rather than tunnel or proxy traffic: the peer is a private
-// (RFC 1918 / ULA), link-local or loopback address, is not a configured
-// tunnel connector,
-// and the request carries none of the Cloudflare markers
-// (hasCloudflareMarkers). Cloudflare's edge adds those to everything it
-// proxies and the connector passes them through, so tunnel traffic is never
-// direct even though the connectors reach this service from private LAN
-// addresses. Both limiters give a direct caller LAN aggregates no other
-// traffic can spend (classifyLANPeer); neither exempts it from the global
-// ceiling (it was exempt until 2026-10-21; anything that can reach the port
-// off-tunnel is "direct", so the exemption was budget for any such caller).
-// With TUNNEL_CONNECTOR_ADDRS unset, a
-// connector request stripped of every Cloudflare header on the way would
-// count as direct too (see trustedClientIP).
-func directLANPeer(c *gin.Context, connectors connectorPeers) bool {
-	a, ok := peerKeyAddr(c)
-	if !ok || connectors.contains(c.Request.RemoteAddr) || !isLANAddr(a) {
-		return false
-	}
-	return !hasCloudflareMarkers(c)
-}
-
 // isLANAddr reports whether a is a LAN address: private (RFC 1918 / ULA),
 // link-local or loopback, or a global-unicast IPv6 address inside one of
 // onLinkIPv6Prefixes, i.e. the /64 (or narrower) prefix of a global address
@@ -785,9 +668,7 @@ func isLANAddr(a netip.Addr) bool {
 //     needs something in between rewriting requests.
 //
 // ip is still returned when ok is false, for logging. Callers must never
-// derive an identity from the header then: the invite limiter skips its
-// per-client layer, and the bootstrap limiter uses the fixed
-// untrustedLocalClientKey.
+// derive an identity from the header then.
 func trustedClientIP(c *gin.Context, t clientTrust) (ip string, ok bool) {
 	// Core's stage 0 resolved the client address once for the request
 	// (05-http-api §8.1 R1 "Client address", SEC2-19): CF-Connecting-IP from

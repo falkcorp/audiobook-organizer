@@ -7,14 +7,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	coreauth "github.com/falkcorp/mediacore/auth"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -78,127 +76,6 @@ func TestLoginThrottleKey_IsComputedOncePerRequest(t *testing.T) {
 	require.Equal(t, "198.51.100.7", loginThrottleKey(c))
 }
 
-// webLoginRequest posts a failing login through the real AuthHandler.Login.
-func webLoginRequest(t *testing.T, h *handlers.AuthHandler, remote string, hdr map[string]string) int {
-	t.Helper()
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	body, _ := json.Marshal(map[string]string{"username": "nobody", "password": "wrong"})
-	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
-	c.Request.Header.Set("Content-Type", "application/json")
-	c.Request.RemoteAddr = remote
-	for k, v := range hdr {
-		c.Request.Header.Set(k, v)
-	}
-	h.Login(c)
-	return w.Code
-}
-
-func newWebLoginHandler(t *testing.T, withKey bool) *handlers.AuthHandler {
-	t.Helper()
-	store, err := database.NewPebbleStoreInMemory(t.TempDir() + "/auth.pebble")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
-	h := handlers.NewAuthHandler(store, true)
-	// Every handler here fails one account (nobody) past the soft threshold, and
-	// its progressive delay (200 ms a failure past the 5th, ~11 s over the 15 of
-	// a budget) is real time.Sleep: the delay is not under test, the buckets are.
-	h.SetFailureDelay(func(time.Duration) {})
-	if withKey {
-		h.SetThrottleKeyFunc(loginThrottleKey)
-	}
-	return h
-}
-
-// maxWebLoginFailures mirrors handlers.maxFailedLoginsPerIP (unexported).
-const maxWebLoginFailures = 15
-
-// The control: with no key function the web login throttle keys on the peer,
-// and the peer behind the tunnel is the connector, one bucket for every
-// visitor. One visitor failing 15 times locks out all the rest.
-func TestWebLoginThrottle_WithoutKeyFuncVisitorsShareTheConnectorBucket(t *testing.T) {
-	setTunnelConnectors(t, throttleTestConnector)
-	h := newWebLoginHandler(t, false)
-	remote := throttleTestConnector + ":4000"
-	for i := range maxWebLoginFailures {
-		require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "198.51.100.7"}), "attempt %d", i)
-	}
-	require.Equal(t, http.StatusTooManyRequests, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "198.51.100.8"}),
-		"a second visitor is locked out by the first (the weakness)")
-}
-
-// Peer is a configured connector: each visitor has its own budget.
-func TestWebLoginThrottle_ConnectorVisitorsHaveIndependentBudgets(t *testing.T) {
-	setTunnelConnectors(t, throttleTestConnector)
-	h := newWebLoginHandler(t, true)
-	remote := throttleTestConnector + ":4000"
-	abuser := map[string]string{"CF-Connecting-IP": "198.51.100.7"}
-	for i := range maxWebLoginFailures {
-		require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, abuser), "attempt %d", i)
-	}
-	require.Equal(t, http.StatusTooManyRequests, webLoginRequest(t, h, remote, abuser), "the abuser past its own budget")
-	require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "198.51.100.8"}),
-		"another visitor through the same connector is not locked out")
-	// No CF-Connecting-IP: the connector's own shared bucket, as before, and
-	// separate from both visitors.
-	require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, nil))
-}
-
-// Peer is not a connector: the header is a caller's claim, so rotating it never
-// buys a fresh bucket.
-func TestWebLoginThrottle_SpoofedHeaderFromAnUnlistedPeerCannotPickABucket(t *testing.T) {
-	setTunnelConnectors(t, throttleTestConnector)
-	h := newWebLoginHandler(t, true)
-	remote := throttleTestOther + ":4000"
-	for i := range maxWebLoginFailures {
-		hdr := map[string]string{"CF-Connecting-IP": fmt.Sprintf("198.51.100.%d", i+1), "X-Forwarded-For": fmt.Sprintf("203.0.113.%d", i+1)}
-		require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, hdr), "attempt %d", i)
-	}
-	require.Equal(t, http.StatusTooManyRequests, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "198.51.100.200"}),
-		"a fresh spoofed address from the same peer must still land in the spent bucket")
-	// A different peer is a different bucket.
-	require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, "192.0.2.100:4000", nil))
-}
-
-// A public IPv6 visitor is bucketed by /64: rotating addresses inside it does
-// not reset the budget.
-func TestWebLoginThrottle_IPv6VisitorRotationWithinASlash64IsOneBucket(t *testing.T) {
-	setTunnelConnectors(t, throttleTestConnector)
-	h := newWebLoginHandler(t, true)
-	remote := throttleTestConnector + ":4000"
-	for i := range maxWebLoginFailures {
-		hdr := map[string]string{"CF-Connecting-IP": fmt.Sprintf("2001:db8:1:2::%x", i+1)}
-		require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, hdr), "attempt %d", i)
-	}
-	require.Equal(t, http.StatusTooManyRequests, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "2001:db8:1:2::ffff"}))
-	require.Equal(t, http.StatusUnauthorized, webLoginRequest(t, h, remote, map[string]string{"CF-Connecting-IP": "2001:db8:1:3::1"}), "another /64 has its own budget")
-}
-
-// Wiring pin: the handler tests above inject the key function by hand, so they
-// cannot notice if wire_handlers.go stops doing it. This one drives the real
-// router built by NewServer.
-func TestWebLoginThrottle_RealRouterKeysVisitorsBehindAConnector(t *testing.T) {
-	fx := setupCredGuardServerWith(t, func(c *config.Config) { c.TunnelConnectorAddrs = throttleTestConnector })
-	fx.srv.loginThrottle().SetSleep(func(time.Duration) {}) // the failure delay is not under test
-	post := func(visitor string) int {
-		body, _ := json.Marshal(map[string]string{"username": "nobody", "password": "wrong"})
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.RemoteAddr = throttleTestConnector + ":4000"
-		req.Header.Set("CF-Connecting-IP", visitor)
-		w := httptest.NewRecorder()
-		fx.srv.router.ServeHTTP(w, req)
-		return w.Code
-	}
-	for i := range maxWebLoginFailures {
-		require.Equal(t, http.StatusUnauthorized, post("198.51.100.7"), "attempt %d", i)
-	}
-	require.Equal(t, http.StatusTooManyRequests, post("198.51.100.7"))
-	require.Equal(t, http.StatusUnauthorized, post("198.51.100.8"),
-		"the real router must key the login throttle on the visitor, not the connector")
-}
-
 // Same pin for the Audiobookshelf-compatible /login, which has its own throttle
 // and is wired separately (wire_abs_routes.go).
 func TestABSLoginThrottle_RealRouterKeysVisitorsBehindAConnector(t *testing.T) {
@@ -207,9 +84,12 @@ func TestABSLoginThrottle_RealRouterKeysVisitorsBehindAConnector(t *testing.T) {
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-throttle-test-secret-0123456789abcdef"
 	})
-	fx.srv.loginThrottle().SetSleep(func(time.Duration) {}) // the failure delay is not under test
+	// A name each, so no account reaches the throttle's progressive delay (a real
+	// sleep): the per-visitor bucket is what is under test.
+	n := 0
 	post := func(visitor string) int {
-		body, _ := json.Marshal(map[string]string{"username": "nobody", "password": "wrong"})
+		n++
+		body, _ := json.Marshal(map[string]string{"username": fmt.Sprintf("nobody%d", n), "password": "wrong"})
 		req := httptest.NewRequest(http.MethodPost, "/login", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = throttleTestConnector + ":4000"
@@ -220,7 +100,7 @@ func TestABSLoginThrottle_RealRouterKeysVisitorsBehindAConnector(t *testing.T) {
 	}
 	first := post("198.51.100.7")
 	require.Equal(t, http.StatusUnauthorized, first, "the ABS login route must be reachable and reject a bad password")
-	for i := 1; i < maxWebLoginFailures; i++ {
+	for i := 1; i < coreauth.DefaultMaxFailuresPerSource; i++ {
 		require.Equal(t, http.StatusUnauthorized, post("198.51.100.7"), "attempt %d", i)
 	}
 	require.Equal(t, http.StatusTooManyRequests, post("198.51.100.7"))

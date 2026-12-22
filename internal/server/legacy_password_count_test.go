@@ -65,12 +65,12 @@ func TestLogLegacyBcryptPasswordCount_ReadsOnceAndNeverFails(t *testing.T) {
 	logLegacyBcryptPasswordCount(none)
 }
 
-// The wiring, end to end: on the real server and store, a web sign-in with a
+// The wiring, end to end: on the real server and store, an ABS sign-in with a
 // legacy bcrypt password re-stores the row as argon2id (the capability
 // resolves through the store's decorators; were it nil the rehash would be a
 // silent no-op), the new hash still signs the user in, and the boot count
 // drops by one.
-func TestWebLogin_RehashesALegacyBcryptRowThroughTheRealStore(t *testing.T) {
+func TestABSLogin_RehashesALegacyBcryptRowThroughTheRealStore(t *testing.T) {
 	fx := budgetFixture(t)
 	legacy, err := bcrypt.GenerateFromPassword([]byte("utility-belt-9"), bcrypt.MinCost)
 	require.NoError(t, err)
@@ -81,7 +81,7 @@ func TestWebLogin_RehashesALegacyBcryptRowThroughTheRealStore(t *testing.T) {
 	before := countLegacyBcryptPasswords(users)
 	require.Positive(t, before)
 
-	require.Equal(t, http.StatusOK, budgetLogin(fx, "/api/v1/auth/login", "192.0.2.93:4000", "oracle", "utility-belt-9"))
+	require.Equal(t, http.StatusOK, budgetLogin(fx, "/login", "192.0.2.93:4000", "oracle", "utility-belt-9"))
 	u, err := fx.store.GetUserByUsername("oracle")
 	require.NoError(t, err)
 	require.Equal(t, authpw.AlgoArgon2id, u.PasswordHashAlgo, "the verified bcrypt password is re-stored as argon2id")
@@ -90,6 +90,6 @@ func TestWebLogin_RehashesALegacyBcryptRowThroughTheRealStore(t *testing.T) {
 	users, err = fx.store.ListUsers()
 	require.NoError(t, err)
 	require.Equal(t, before-1, countLegacyBcryptPasswords(users))
-	require.Equal(t, http.StatusOK, budgetLogin(fx, "/api/v1/auth/login", "192.0.2.94:4000", "oracle", "utility-belt-9"),
+	require.Equal(t, http.StatusOK, budgetLogin(fx, "/login", "192.0.2.94:4000", "oracle", "utility-belt-9"),
 		"the argon2id row signs the same password in")
 }

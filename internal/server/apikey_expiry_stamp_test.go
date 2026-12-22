@@ -5,6 +5,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -132,4 +133,32 @@ func TestStampNeverExpiringAPIKeys_HardListErrorFails(t *testing.T) {
 	require.Error(t, err)
 	s, _ := f.GetSetting(apiKeyExpiryStampDoneKey)
 	assert.True(t, s == nil || s.Value == "")
+}
+
+// fakeSettingsStore is a minimal in-memory SettingsReadWriter that mirrors the
+// real backends' contract: a missing key returns ErrSettingNotFound (wrapped).
+type fakeSettingsStore struct {
+	m map[string]string
+}
+
+func newFakeSettingsStore() *fakeSettingsStore {
+	return &fakeSettingsStore{m: map[string]string{}}
+}
+
+func (f *fakeSettingsStore) GetSetting(key string) (*database.Setting, error) {
+	v, ok := f.m[key]
+	if !ok {
+		return nil, fmt.Errorf("setting not found: %s: %w", key, database.ErrSettingNotFound)
+	}
+	return &database.Setting{Key: key, Value: v}, nil
+}
+
+func (f *fakeSettingsStore) SetSetting(key, value, _ string) error {
+	f.m[key] = value
+	return nil
+}
+
+func (f *fakeSettingsStore) DeleteSetting(key string) error {
+	delete(f.m, key)
+	return nil
 }

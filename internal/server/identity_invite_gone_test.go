@@ -19,8 +19,7 @@ import (
 
 // F4-08 B3: under core identity an invite is core's record, so books' two legacy
 // public invite routes would read and write a store nothing fills any more. They
-// answer 410 and name core's routes; a server built without identity keeps
-// HEAD's routes.
+// answer 410 and name core's routes.
 
 func inviteRouteServer(t *testing.T, opts ...ServerOption) *Server {
 	t.Helper()
@@ -54,24 +53,9 @@ func TestIdentityInviteRoutes_LegacyPublicRoutesAnswer410(t *testing.T) {
 			w := serveInviteRoute(s, rt.method, rt.path, rt.body)
 			require.Equal(t, http.StatusGone, w.Code, w.Body.String())
 			require.Contains(t, w.Body.String(), `"error":"gone"`)
-			require.Contains(t, w.Body.String(), "core's invitation routes")
+			require.Contains(t, w.Body.String(), "/api/core/v1/auth/invites/accept")
 			// The retired route reads no token and echoes none.
 			require.NotContains(t, w.Body.String(), "anything")
-		})
-	}
-}
-
-// Without identity the routes are HEAD's: a bogus token is not a 410.
-func TestIdentityInviteRoutes_UnchangedWithoutIdentity(t *testing.T) {
-	s := inviteRouteServer(t)
-	for _, rt := range []struct{ method, path, body string }{
-		{http.MethodPost, "/api/v1/auth/accept-invite", `{"token":"anything","password":"correct horse battery staple"}`},
-		{http.MethodGet, "/api/v1/auth/invite/anything", ""},
-	} {
-		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
-			w := serveInviteRoute(s, rt.method, rt.path, rt.body)
-			require.NotEqual(t, http.StatusGone, w.Code, w.Body.String())
-			require.NotContains(t, w.Body.String(), "core's invitation routes")
 		})
 	}
 }
