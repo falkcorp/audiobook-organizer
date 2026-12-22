@@ -1,6 +1,7 @@
 // file: web/src/modules/books/layout/banners.tsx
 // guid: 3a9d6e15-8c42-4b07-a1f8-d2e5b7c0f946
 
+import { BackupOverdueBanner } from '../../../components/BackupOverdueBanner';
 import { ReviewBanner } from '../../../components/ReviewBanner';
 import { usePendingFileOps } from '../../../hooks/usePendingFileOps';
 
@@ -16,11 +17,12 @@ function PendingFileOpsWatcher() {
   return null;
 }
 
-/** What the books module mounts above every page: the review banner and the file-ops watcher. */
+/** What the books module mounts above every page: the overdue-backup warning, the review banner and the file-ops watcher. */
 export function BooksBanners() {
   return (
     <>
       <PendingFileOpsWatcher />
+      <BackupOverdueBanner />
       <ReviewBanner />
     </>
   );

@@ -121,20 +121,28 @@ type Empty struct{}
 // closed instead of panicking when a task starts.
 
 // CreateTask is core.backup.create: it writes a verified archive, then applies
-// retention, on the app's schedule (ScheduleCreateKey).
+// retention, on the app's schedule (ScheduleCreateKey). A run a restart
+// interrupted runs again under the same run ID (taskCreate): dropped, it would
+// leave the app without a backup until the next schedule, and an app that
+// restarts at that hour every day would have none at all.
 //
 //tasklint:constructor the kernel passes the result to Registrar.Tasks at P6 from F8-04; this package registers nothing
 func CreateTask(s *Svc) tasks.Definition {
-	var run func(*tasks.RC, CreateParams) (CreateResult, error)
-	if s != nil {
-		run = s.taskCreate
-	}
 	return tasks.Task(KindCreate, tasks.TaskSpec[CreateParams, CreateResult]{
 		Title: "Back up", Help: "Writes a verified archive of the database, the config file and the modules' own data into the backup directory, then applies retention.",
-		Effects: tasks.Writes(Resource()), Perms: scheduledBackups(), Resume: tasks.ResumeDrop, ConcurrencyKey: taskKey, Timeout: 12 * time.Hour,
+		Effects: tasks.Writes(Resource()), Perms: scheduledBackups(), Resume: tasks.ResumeContinue, ConcurrencyKey: taskKey, Timeout: 12 * time.Hour,
 		Schedule: tasks.ScheduleFromConfig(ScheduleCreateKey).Live(), Dedupe: tasks.DedupePolicy{AnyParams: true},
-		Run: run,
+		Run: createRun(s),
 	})
+}
+
+// createRun is CreateTask's Run, nil for a nil s. It is a function rather than
+// a variable so the ResumeContinue guard can follow it to taskCreate's checkpoint.
+func createRun(s *Svc) func(*tasks.RC, CreateParams) (CreateResult, error) {
+	if s == nil {
+		return nil
+	}
+	return s.taskCreate
 }
 
 // VerifyTask is core.backup.verify: it re-verifies the newest archives, opens
@@ -244,20 +252,62 @@ func scheduledBackups() tasks.Permissions {
 	return p
 }
 
+// createCheckpoint is what an interrupted create run leaves for its next
+// attempt.
+type createCheckpoint struct {
+	// Reason is the first attempt's: a resumed run's trigger is
+	// tasks.TriggerResume, which no longer says the schedule started it.
+	Reason string `json:"reason"`
+	// ArchiveID is the archive the run was about to publish, "" before that.
+	ArchiveID ArchiveID `json:"archive_id,omitempty"`
+}
+
+// taskCreate makes one archive per run, however many restarts interrupt it. An
+// attempt records its archive's ID before it publishes the file, so the next
+// one finishes a published archive (sidecars, verification) instead of writing
+// a second. An attempt interrupted earlier has published nothing: the next one
+// starts over, and create first removes the temporary files it left.
 func (s *Svc) taskCreate(rc *tasks.RC, p CreateParams) (CreateResult, error) {
 	ctx := WithProgress(rc.Context(), rc)
+	var ck createCheckpoint
+	resumed, err := rc.Restore(&ck)
+	if err != nil {
+		return CreateResult{}, fmt.Errorf("backup: read the run's checkpoint: %w", err)
+	}
+	if resumed && ck.ArchiveID != "" {
+		a, ok, err := s.finishCreated(ctx, ck.ArchiveID)
+		if ok || err != nil {
+			return createResult(a), err
+		}
+	}
 	reason := p.Reason
+	if reason == "" {
+		reason = ck.Reason
+	}
 	if reason == "" {
 		reason = "manual"
 		if rc.Trigger() == tasks.TriggerSchedule {
 			reason = "schedule"
 		}
 	}
-	a, err := s.Create(ctx, CreateOptions{Reason: reason, IncludeDerived: p.IncludeDerived, IncludeRecreatable: p.IncludeRecreatable})
-	// A created archive that failed its own verification is reported by the
-	// error, with the archive in the result so the person sees which one.
-	res := CreateResult{ArchiveID: a.ID, Name: a.Name, Size: a.Size, Verified: a.Verified != nil && a.Verified.OK}
-	return res, err
+	save := func(id ArchiveID) error {
+		if err := rc.Checkpoint(createCheckpoint{Reason: reason, ArchiveID: id}); err != nil {
+			return fmt.Errorf("backup: record the run's checkpoint: %w", err)
+		}
+		return rc.FlushCheckpoints()
+	}
+	if err := save(""); err != nil {
+		return CreateResult{}, err
+	}
+	a, err := s.createRun(ctx, CreateOptions{Reason: reason, IncludeDerived: p.IncludeDerived, IncludeRecreatable: p.IncludeRecreatable}, save)
+	return createResult(a), err
+}
+
+// createResult reports a. A created archive that failed its own verification
+// is reported by the run's error, with the archive in the result so the person
+// sees which one.
+func createResult(a Archive) CreateResult {
+	return CreateResult{ArchiveID: a.ID, Name: a.Name, Size: a.Size, Verified: a.Verified != nil && a.Verified.OK}
 }
 
 // taskVerify re-verifies the newest VerifyKeep archives at the entries level,

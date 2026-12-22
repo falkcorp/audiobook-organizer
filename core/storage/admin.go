@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
@@ -160,6 +161,10 @@ func (a *Admin) ClaimViolationKeys() map[ClaimViolation][]string { return a.db.C
 // intent (Intent.InstallID, 05-backup §5B.3.4 step 8; R1-21 decision D8):
 // P2 gives it to a restored store that carries no marker.
 func (a *Admin) InstallID() string { return a.db.boot.installID }
+
+// InstalledAt is when the open store's install marker was written, or zero on
+// the boot that writes it.
+func (a *Admin) InstalledAt() time.Time { return a.db.boot.installed }
 
 // StoreIdentity is the open store's generation (c/storage/epoch, §5S.3.7) and
 // DB directory identity: the filesystem ID statfs reports and the inode. The

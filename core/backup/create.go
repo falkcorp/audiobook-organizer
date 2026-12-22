@@ -24,7 +24,14 @@ const stagingDirName = ".backup-staging"
 // work, retention before the space check, the journal boundaries before the
 // checkpoint and the new content marker right after it, the archive streamed
 // to a .partial and renamed, the sidecars, then the optional verification.
-func (s *Svc) Create(ctx context.Context, o CreateOptions) (a Archive, err error) {
+func (s *Svc) Create(ctx context.Context, o CreateOptions) (Archive, error) {
+	return s.createRun(ctx, o, nil)
+}
+
+// createRun is Create with the task's hook: beforePublish, when set, is told
+// the archive's ID after its bytes are written and before the file has a name.
+// An error from it publishes nothing.
+func (s *Svc) createRun(ctx context.Context, o CreateOptions, beforePublish func(ArchiveID) error) (a Archive, err error) {
 	reason := o.Reason
 	if reason == "" {
 		reason = "manual"
@@ -55,7 +62,7 @@ func (s *Svc) Create(ctx context.Context, o CreateOptions) (a Archive, err error
 		}
 		s.o.Metrics.Run(context.WithoutCancel(ctx), runReasonLabel(reason), out)
 	}()
-	return s.create(ctx, o, reason)
+	return s.create(ctx, o, reason, beforePublish)
 }
 
 // runReasonLabel is the reason label of the runs counter: one of a fixed set,
@@ -71,7 +78,7 @@ func runReasonLabel(reason string) string {
 	return "other"
 }
 
-func (s *Svc) create(ctx context.Context, co CreateOptions, reason string) (Archive, error) {
+func (s *Svc) create(ctx context.Context, co CreateOptions, reason string, beforePublish func(ArchiveID) error) (Archive, error) {
 	set := s.o.settings()
 	// 1. Configuration errors before any work.
 	codec, err := backuparchive.Resolve(set.Compression)
@@ -87,6 +94,10 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string) (Arch
 	if err := mkdirPrivate(s.o.Dir); err != nil {
 		return Archive{}, err
 	}
+	stagingRoot := filepath.Join(filepath.Dir(s.o.DBPath), stagingDirName)
+	// What a killed run left goes first: it can be as large as the database, and
+	// counted as used space it could refuse the run that replaces it.
+	s.sweepInterrupted(stagingRoot)
 	// 2. Retention before the space check: a full disk is the case it exists for.
 	if _, err := s.prune(ctx, set); err != nil {
 		return Archive{}, err
@@ -109,14 +120,12 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string) (Arch
 	if err != nil {
 		return Archive{}, err
 	}
-	stagingRoot := filepath.Join(filepath.Dir(s.o.DBPath), stagingDirName)
 	if err := mkdirPrivate(stagingRoot); err != nil {
 		return Archive{}, err
 	}
 	if err := s.sameDevice(stagingRoot); err != nil {
 		return Archive{}, err
 	}
-	s.sweepStaging(stagingRoot)
 	run, err := newRunDir(filepath.Join(stagingRoot, string(id)))
 	if err != nil {
 		return Archive{}, err
@@ -196,6 +205,12 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string) (Arch
 	if err != nil {
 		return Archive{}, err
 	}
+	if beforePublish != nil {
+		if err := beforePublish(id); err != nil {
+			_ = os.Remove(partial)
+			return Archive{}, err
+		}
+	}
 	name, final, err := s.publish(partial, now, codec.Extension())
 	if err != nil {
 		_ = os.Remove(partial)
@@ -253,6 +268,121 @@ func (s *Svc) sweepStaging(root string) {
 		s.o.log().Warn("backup: removing a stale staging directory", "name", e.Name())
 		_ = os.RemoveAll(filepath.Join(root, e.Name()))
 	}
+}
+
+// sweepInterrupted removes the temporary files a killed run left: the staging
+// root, the partial archives of a create or a rewrap, and the store copies a
+// verification extracted. The catalogue scan and the next verification remove
+// the last two only once they are hours old, by which time an app that is
+// restarted repeatedly could have left several.
+//
+// The caller holds the backup resource, which every writer of a create or
+// rewrap partial holds, and this process holds the store's lock, so a partial
+// here has no writer. Verifications run beside each other without the resource:
+// the ones this process is running are in s.scratches and are left alone. An
+// import's temporary file is never touched, since Import does not take the
+// resource.
+func (s *Svc) sweepInterrupted(stagingRoot string) {
+	s.sweepStaging(stagingRoot)
+	remove := func(dir, name string) {
+		s.o.log().Warn("backup: removing what an interrupted run left", "name", name)
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			s.o.log().Warn("backup: could not remove what an interrupted run left", "name", name, "error", err)
+		}
+	}
+	// A directory that cannot be read has nothing to sweep; the scan that
+	// follows reports the backup directory's own error.
+	ents, _ := os.ReadDir(s.o.Dir)
+	for _, e := range ents {
+		rest, ours := strings.CutPrefix(e.Name(), s.o.Prefix)
+		if ours && e.Type().IsRegular() && strings.HasSuffix(rest, ".partial") &&
+			(strings.HasPrefix(rest, "create-") || strings.HasPrefix(rest, "rewrap-")) {
+			remove(s.o.Dir, e.Name())
+		}
+	}
+	root := filepath.Join(filepath.Dir(s.o.DBPath), verifyScratchDir)
+	ents, _ = os.ReadDir(root)
+	s.scratchMu.Lock()
+	defer s.scratchMu.Unlock()
+	for _, e := range ents {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "v-") && !s.scratches[filepath.Join(root, e.Name())] {
+			remove(root, e.Name())
+		}
+	}
+}
+
+// finishCreated completes the archive an interrupted create run was about to
+// publish: it writes the sidecars the run did not get to and verifies the
+// archive as create would have. ok is false when the archive was never
+// published, and the caller then makes one.
+func (s *Svc) finishCreated(ctx context.Context, id ArchiveID) (a Archive, ok bool, err error) {
+	release, err := s.acquire()
+	if err != nil {
+		return Archive{}, false, err
+	}
+	defer release()
+	f, err := s.find(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return Archive{}, false, nil
+	}
+	if err != nil {
+		return Archive{}, false, err
+	}
+	if f.Provenance != Own {
+		return Archive{}, false, nil
+	}
+	level := VerifyInvalid
+	if s.o.settings().VerifyAfterCreate {
+		level = VerifyOpen
+	}
+	complete := true
+	for _, suf := range []string{ChecksumSidecar, ManifestSidecar} {
+		if _, err := os.Lstat(f.Path + suf); err != nil {
+			complete = false
+		}
+	}
+	if !complete {
+		if err := s.rewriteSidecars(ctx, f); err != nil {
+			return f.Archive, true, err
+		}
+		// The checksum was taken from the file as it is now, so it vouches for
+		// nothing: the entries are checked against the signed manifest, whatever
+		// the setting.
+		level = max(level, VerifyEntries)
+	}
+	if level != VerifyInvalid && (!complete || f.Verified == nil || !f.Verified.OK || f.Verified.Level < level) {
+		end := s.phase(ctx, "verify")
+		res, verr := s.verifyArchive(ctx, f.Path, f.ID, level)
+		end()
+		f.Verified = &res
+		if verr != nil {
+			return f.Archive, true, fmt.Errorf("backup: the new archive %s failed verification: %w", f.ID, verr)
+		}
+	}
+	s.o.Metrics.Created(ctx, f.Size, f.CreatedAt)
+	s.o.Metrics.Run(context.WithoutCancel(ctx), runReasonLabel(f.Manifest.Reason), "ok")
+	return f.Archive, true, nil
+}
+
+// rewriteSidecars writes f's checksum and manifest sidecars from the archive.
+func (s *Svc) rewriteSidecars(ctx context.Context, f found) error {
+	a, err := openArchive(f.Path, s.limits())
+	if err != nil {
+		return err
+	}
+	manifest := a.ManifestBytes
+	if err := a.Close(); err != nil {
+		return err
+	}
+	file, _, err := backuparchive.OpenRegular(f.Path, 0)
+	if err != nil {
+		return err
+	}
+	sum, _, err := copySum(ctxReader{ctx, file}, io.Discard)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return s.writeSidecars(f.Path, f.Name, sum, manifest)
 }
 
 // checkReadsBack is the write side's copy of the read side's test: the manifest

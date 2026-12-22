@@ -744,6 +744,8 @@ export async function getOperationV2(
 }
 export interface SystemStatus {
   status: string;
+  /** Health tokens of what is not working right now, for example 'backup_overdue'. */
+  degraded?: string[];
   version?: string;
   library_book_count?: number;
   import_book_count?: number;

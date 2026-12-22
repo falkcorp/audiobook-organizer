@@ -101,6 +101,7 @@ func TestCreateTaskBody(t *testing.T) {
 		t.Fatalf("catalogue = %+v", list)
 	}
 	// The default reason of a run that was not scheduled.
+	rc = taskstest.NewFakeRun(context.Background(), backup.KindCreate).RC()
 	res, err = backup.TaskCreate(e.svc, rc, backup.CreateParams{})
 	if err != nil {
 		t.Fatal(err)

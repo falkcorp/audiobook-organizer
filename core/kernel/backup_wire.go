@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/backuphttp"
 	"github.com/falkcorp/mediacore/internal/bootseam"
@@ -436,6 +437,42 @@ func (k *Kernel) buildBackup(ctx context.Context) error {
 		return err
 	}
 	k.backup = svc
+	return k.registerBackupAge(ctx)
+}
+
+// registerBackupAge registers core.backup.age over the service buildBackup
+// built. A boot with no health registry has nowhere to show it.
+func (k *Kernel) registerBackupAge(ctx context.Context) error {
+	if k.healthReg == nil {
+		return nil
+	}
+	bh, ok := handleOf[backupSettings](k.cfgBoot.handles)
+	if !ok {
+		return errors.New("kernel: backup: the core.backup section is not registered")
+	}
+	th, ok := handleOf[tasksSettings](k.cfgBoot.handles)
+	if !ok {
+		return errors.New("kernel: backup: the core.tasks section is not registered")
+	}
+	_, err := k.healthReg.Register(health.Check{
+		ID: componentBackupAge, Title: "Age of the last backup", Interval: backupAgeInterval,
+		Probe: backupAgeProbe(backupAgeSource{
+			Enabled:  func() bool { return bh.Get().Enabled },
+			Schedule: func() tasks.ScheduleConfig { return bh.Get().Schedules.Create },
+			Location: func() *time.Location {
+				if loc, err := (&coreConfig{tasks: th}).location(); err == nil {
+					return loc
+				}
+				return time.Local // the scheduler refused to start on this zone already
+			},
+			LastSuccess: k.backup.LastSuccess,
+			Installed:   k.store.db.Admin().InstalledAt(),
+			Now:         bootClock(ctx),
+		}),
+	})
+	if err != nil {
+		return fmt.Errorf("kernel: backup: health: %w", err)
+	}
 	return nil
 }
 

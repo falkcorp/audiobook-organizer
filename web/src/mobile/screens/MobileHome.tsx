@@ -8,6 +8,7 @@
 
 import { useNavigate } from 'react-router';
 import { Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
+import { BackupOverdueBanner } from '../../components/BackupOverdueBanner';
 import { getDedupStats, getOperationTimeline, getReviewCount, getReviewPage } from '../../services/api';
 import { reviewBadgeCount, useReviewStore } from '../../stores/useReviewStore';
 import { applyQueueParams } from '../applyQueue';
@@ -55,6 +56,7 @@ export function MobileHome() {
 
   return (
     <Stack spacing={1.5}>
+      <BackupOverdueBanner settingsLink={false} />
       <StatCard
         label="Metadata to apply"
         value={show(apply.data?.total_count, apply.error)}
