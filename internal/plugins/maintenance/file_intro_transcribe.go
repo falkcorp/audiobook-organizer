@@ -78,9 +78,14 @@ const fileIntroPauseMaxListErrors = 10
 // Writes note on the def), so the run refuses to start while one is active and
 // re-checks immediately before every batch of writes.
 //
-// The set is every op that reaches the scanner's unlocked batch upsert:
-// library.scan, library.import (its scanner.ScanRequest path) and
-// library.folder-auto-scan (ProcessBooksParallel), plus the bulk metadata apply.
+// The set is the ops that start the scanner's batch upsert: library.scan,
+// library.import (its scanner.ScanRequest path) and library.folder-auto-scan,
+// plus the bulk metadata apply. library.scan and library.folder-auto-scan only
+// DISCOVER files into the pending queue now; the batch upsert itself
+// (ProcessBooksParallel) runs in the books.library.scan-process runs they queue,
+// which are NOT in this set. Pausing for the discovering op is kept as it was;
+// whether a run should also wait for scan-process, which can drain for days, is
+// the owner's call.
 // itunes.import is NOT here: it creates rows with CreateBookFile and edits them
 // with UpdateBookFile, which read under the row's lock, so it cannot erase an
 // intro result between a read and a commit.

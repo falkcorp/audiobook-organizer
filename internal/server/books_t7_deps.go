@@ -304,18 +304,6 @@ func (r booksT7Reads) RunPurgePreview(ctx context.Context, opts audiobooks.Purge
 	return r.purge().RunPurgePreview(ctx, opts)
 }
 
-func (r booksT7Reads) DedupAvailable() bool {
-	return r.folderAutoScan().DedupAvailable()
-}
-
-func (r booksT7Reads) GetBookByFilePath(path string) (*database.Book, error) {
-	return r.folderAutoScan().GetBookByFilePath(path)
-}
-
-func (r booksT7Reads) ScanFolder(ctx context.Context, folderPath string, workers int, scanLog logger.Logger) ([]scanner.Book, error) {
-	return r.folderAutoScan().ScanFolder(ctx, folderPath, workers, scanLog)
-}
-
 func (r booksT7Reads) ValidateImportPath(path string) (string, error) {
 	return headLibraryImport{s: r.s}.ValidateImportPath(path)
 }
@@ -561,18 +549,6 @@ func (w *booksT7Writer) RunPurge(ctx context.Context, opts audiobooks.PurgeOptio
 	return writer.Value(ctx, w.gate, "RunPurge", w.subject(), func() (*audiobooks.PurgeResult, error) {
 		return w.purge().RunPurge(ctx, opts)
 	})
-}
-
-func (w *booksT7Writer) AutoOrganizeScanned(ctx context.Context, books []scanner.Book, scanLog logger.Logger) {
-	w.voidCtx(ctx, "AutoOrganizeScanned", func() { w.folderAutoScan().AutoOrganizeScanned(ctx, books, scanLog) })
-}
-
-func (w *booksT7Writer) CheckBookDuplicates(ctx context.Context, bookID string) (bool, error) {
-	return writer.Value(ctx, w.gate, "CheckBookDuplicates", w.subject(), func() (bool, error) { return w.folderAutoScan().CheckBookDuplicates(ctx, bookID) })
-}
-
-func (w *booksT7Writer) ProcessScanned(ctx context.Context, books []scanner.Book, workers int, scanLog logger.Logger, onWarn func(msg string)) error {
-	return w.gate.Err(ctx, "ProcessScanned", w.subject(), func() error { return w.folderAutoScan().ProcessScanned(ctx, books, workers, scanLog, onWarn) })
 }
 
 func (w *booksT7Writer) RecordImportScan(ctx context.Context, n, bookCount int, at time.Time) error {
