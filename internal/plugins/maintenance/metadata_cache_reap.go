@@ -47,6 +47,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -239,7 +240,9 @@ func (p *Plugin) runMetadataCacheReap(ctx context.Context, rawParams json.RawMes
 func (p *Plugin) metadataCacheReapKind(deps t6g5Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	// indexes: DeleteMetadataCache stages the ident: rows (commitMetadataCacheWrite),
 	// which `indexes` owns (kinds_resources.go).
-	eff := tasks.Writes(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
+	// Both per item: each delete runs under its book's lock (runMetadataCacheReapCore).
+	eff := tasks.Writes(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).
+		PerItem(tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
 	return tasks.Task(metadataCacheReapKind, tasks.TaskSpec[json.RawMessage, reapPlan]{
 		Common: t6g5Common(p.metadataCacheReapDef(), metadataCacheReapKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (reapPlan, error) {
@@ -466,8 +469,21 @@ func planMetadataCacheReapVia(
 			return fmt.Sprintf("Reaped %d/%d rows (revived=%d errs=%d)",
 				i+1, t, revived.Load(), deleteErrs.Load())
 		},
-	}, func(_ context.Context, i int) error {
+	}, func(itemCtx context.Context, i int) error {
 		it := reapable[i]
+		// The re-check and the delete run under the book's lock
+		// (internal/booklock): the row and the ident: rows its delete stages
+		// are that book's, so the kind declares them PerItem and a job
+		// re-creating the book (an import under the same id) waits for this
+		// one row, or this delete waits for it and then spares the row.
+		release, lerr := booklock.Hold(itemCtx, it.sum.BookID)
+		if lerr != nil {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			return lerr
+		}
+		defer release()
 		book, gerr := books.GetBookByID(it.sum.BookID)
 		if gerr != nil {
 			deleteErrs.Add(1)

@@ -245,7 +245,7 @@ func (p *Plugin) introTranscribeNativeKind(deps t6g4Deps, sched *tasks.Schedule)
 		// gated writer on purpose: see t6g4StatsSink.
 		// Each write holds its book (t6g4NewIntroPageStore), so the kind runs
 		// beside the scan and waits only for the book it is writing.
-		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: only_missing re-selects every book still without a transcript), so the 05-tasks mapping is

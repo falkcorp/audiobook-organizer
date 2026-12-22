@@ -111,7 +111,7 @@ func (p *Plugin) extractWAVBatchKind(deps t6g4Deps) tasks.Definition {
 		// the aggregate recompute it can reach, the clips and links on disk.
 		// The hash write-back holds its book (heldFileHashSetter), so the
 		// batch waits only for the book it is writing.
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		// The dispatcher holds the batch's book and book_file rows and, whole-kind,
 		// files (ffmpeg reads the source paths and writes under the library root,
 		// so a mover of those paths must still wait, as it waited behind the whole
@@ -204,7 +204,7 @@ func (p *Plugin) introMigrateBatchKind(deps t6g4Deps) tasks.Definition {
 		Title: "Migrate intro transcripts for one batch of books",
 		Help:  "One batch of intro-migrate-single-file, started by that run for up to 100 books: copies each single-file book's intro transcript onto its one file row. It holds its batch's books and files, and the metadata cache and identity index it writes through each book update, so a write to any other book's row is not held behind it. Started only by its parent run; a start by hand is refused.",
 		// The kind's own write set (see introMigrateSingleFileKind).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		// The batch's rows, and metadata_cache and indexes whole-kind (batchCacheRefs).
 		Subjects:        batchSubjects(func(p introMigrateBatchParams) batchScope { return p.batchScope }, batchCacheRefs()...),
 		Perms:           tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
@@ -435,7 +435,7 @@ func (p *Plugin) fileIntroBatchKind(deps t6g4Deps) tasks.Definition {
 		// parent's; the child persists none. Each write holds its book
 		// (newHeldIntroWriter), so the batch waits only for the book it is
 		// writing.
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		// The batch's rows, and metadata_cache and indexes whole-kind (batchCacheRefs).
 		Subjects:        batchSubjects(func(p fileIntroBatchParams) batchScope { return p.batchScope }, batchCacheRefs()...),
 		Perms:           tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},

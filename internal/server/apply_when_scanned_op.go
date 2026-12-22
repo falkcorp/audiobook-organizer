@@ -289,7 +289,15 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	// queuedApplyLocker, or by the organize handler's lockOrganizeSet): the
 	// book and the copies it writes, re-read under the lock. So the op waits
 	// for that book only, not for every scan batch.
-	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
+	// metadata_cache is per item for the same reason: the change's cache rows
+	// are the locked book's. A queued fetch (apply-when-scanned's QueuedFetch,
+	// FetchMetadataForBook) also fills the shared provider-answer rows, which
+	// no book's lock covers, so that kind writes provider_answers for its run.
+	eff := t7ApplyPathWrites()
+	if def.ID == applyWhenScannedOpID {
+		eff = tasks.Writes(append(eff.WriteSet(), t7Res(ops.ResProviderAnswers)...)...)
+	}
+	c.Effects = eff.PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache)...)
 	if def.ID == applyWhenScannedOpID {
 		// Its params carry rename; the organize twin already requires library.organize.
 		t7GuardFileMoves(&c.Perms, kind)

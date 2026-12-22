@@ -284,32 +284,12 @@ func overlapsSet(a, b []entity.Ref) bool {
 	return false
 }
 
-// writeConflict is the dispatch write-set rule between two runs: aw and bw
-// are their dispatch write sets, ap and bp their kinds' PerItem refs. A pair
-// of refs does not conflict when one is a PerItem ref of its run and the other
-// is an ID ref (held by its run as a subject lock, which the PerItem run's
-// item locks wait on) or a PerItem ref too (both lock per item). Every other
-// pair is tasks.Overlaps, as overlapsSet.
+// writeConflict is the dispatch write-set rule between two runs
+// (tasks.WriteSetsConflict, exported so apps can test their kinds against the
+// same rule): aw and bw are their dispatch write sets, ap and bp their kinds'
+// PerItem refs.
 func writeConflict(aw, ap, bw, bp []entity.Ref) bool {
-	for _, x := range aw {
-		xp := perItemRef(ap, x)
-		for _, y := range bw {
-			if !tasks.Overlaps(x, y) {
-				continue
-			}
-			yp := perItemRef(bp, y)
-			if xp && (y.ID != "" || yp) || yp && x.ID != "" {
-				continue
-			}
-			return true
-		}
-	}
-	return false
-}
-
-// perItemRef reports that r is one of a kind's PerItem refs (always kind-wide).
-func perItemRef(perItem []entity.Ref, r entity.Ref) bool {
-	return r.ID == "" && slices.Contains(perItem, r)
+	return tasks.WriteSetsConflict(aw, ap, bw, bp)
 }
 
 // idRefs is the ID refs of a dispatch write set: the subjects its run holds as
