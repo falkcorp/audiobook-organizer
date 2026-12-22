@@ -44,6 +44,9 @@ func ddMustFile(t *testing.T, s *database.PebbleStore, f *database.BookFile) *da
 	t.Helper()
 	if f.FileSize == 0 {
 		f.FileSize = 50 << 20
+		if f.Duration == nil {
+			f.Duration = database.Secs(600) // a chapter; long files are dedup_books_audio_guard_test's
+		}
 	}
 	if err := s.CreateBookFile(f); err != nil {
 		t.Fatalf("CreateBookFile: %v", err)

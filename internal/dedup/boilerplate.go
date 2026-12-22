@@ -72,6 +72,10 @@ func loadBoilerplatePatterns() {
 	}
 }
 
+// IsBoilerplateTitle is isBoilerplateTitle (defaults plus the deployment's
+// configured extras) for the ops outside this package.
+func IsBoilerplateTitle(title string) bool { return isBoilerplateTitle(title) }
+
 func isBoilerplateTitle(title string) bool {
 	boilerplateInit.Do(loadBoilerplatePatterns)
 

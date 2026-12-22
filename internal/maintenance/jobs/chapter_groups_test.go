@@ -557,7 +557,7 @@ func TestMergeChapterGroups_ApplyRefusesLowAndBlockedSelections(t *testing.T) {
 			dur, fileDur = new(300), 300
 		}
 		b := ddMustBook(t, s, &database.Book{Title: fmt.Sprintf("%02d - Tale", i), FilePath: path, Duration: dur})
-		ddMustFile(t, s, &database.BookFile{BookID: b.ID, FilePath: path, Duration: database.Secs(fileDur)})
+		ddMustFile(t, s, &database.BookFile{BookID: b.ID, FilePath: path, Duration: database.Secs(fileDur), FileSize: 3 << 20})
 		low = append([]*database.Book{b}, low...)
 	}
 	preview := chRun(t, &mergeChapterGroupsJob{}, s, `{"dry_run":true}`, true)

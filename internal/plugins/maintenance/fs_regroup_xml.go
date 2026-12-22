@@ -51,6 +51,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/oklog/ulid/v2"
@@ -727,6 +728,8 @@ func classifyShatteredTarget(t regroup.FSRegroupTarget, idx *fsFileIndex) fsRepa
 //   - two paths claim the same chapter number (track numbers would collide);
 //   - a member with no row has no file on disk (the op must not add a row for a
 //     missing file; the library already holds tens of thousands of those);
+//   - a member may be a whole book by its length (fsMaybeWholeBook): "<series>
+//   - N" is also how the books of a series are named;
 //   - a member has a file outside a "<prefix> - N" chapter folder: its track
 //     number cannot be derived, so it would keep one that can collide. Refused
 //     rather than numbered after the last chapter, which would guess where
@@ -741,6 +744,9 @@ func fsFragmentsRefusal(t regroup.FSRegroupTarget, idx *fsFileIndex) string {
 	for _, m := range t.Members {
 		if !idx.primary[m.ID] {
 			return "member " + m.ID + " is not the primary version"
+		}
+		if why := fsMaybeWholeBook(m.DurationSec, m.FilePath); why != "" {
+			return "member " + m.ID + " " + why
 		}
 		if vg := idx.vgroup[m.ID]; vg != "" {
 			groups[vg] = true
@@ -777,6 +783,19 @@ func fsFragmentsRefusal(t regroup.FSRegroupTarget, idx *fsFileIndex) string {
 		return fmt.Sprintf("members span %d version groups", len(groups))
 	}
 	return ""
+}
+
+// fsMaybeWholeBook says why a single-file member of sec seconds (0: unknown) at
+// path is too long to be a chapter. A member of unknown length is sized by its
+// file; one not on disk is left to the checks that refuse a missing file.
+func fsMaybeWholeBook(sec int, path string) string {
+	var size int64
+	if sec <= 0 && path != "" {
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+			size = fi.Size()
+		}
+	}
+	return audioguard.MaybeWholeBook(sec, size, repairChapterMaxSec())
 }
 
 // classifyLayoutBook reports whether a multi-file book has every file in its
@@ -1218,6 +1237,14 @@ func (a *fsApplier) applyFragments(ctx context.Context, g fsRepairGroup) {
 		rows, err := a.store.GetBookFiles(m.ID)
 		if err != nil {
 			fail("read rows of %s: %v", m.ID, err)
+			return
+		}
+		sec, _ := audioguard.Total(rows)
+		if b.Duration != nil {
+			sec = max(sec, *b.Duration)
+		}
+		if why := fsMaybeWholeBook(sec, b.FilePath); why != "" {
+			skip("member %s %s", m.ID, why)
 			return
 		}
 		paths := make([]string, 0, len(rows))

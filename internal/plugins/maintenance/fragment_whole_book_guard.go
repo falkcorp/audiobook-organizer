@@ -3,7 +3,11 @@
 
 package maintenance
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+)
 
 // fragSkipWholeBook: the "fragment" is long enough to be a book of its own.
 // Being the same audio as a file of a multi-file row does not make it a
@@ -19,22 +23,12 @@ const fragSkipWholeBook = "held_whole_book"
 // it is the author's folder imported as one book and nothing is a chapter of it.
 const fragSkipAuthorFolder = "held_author_folder"
 
-// fragUnknownBytesPerSec sizes up a file whose length was never recorded:
-// 32 kbps, about the lowest rate speech is sold at. A file that would reach the
-// chapter limit at this rate may be a whole book, so it is held. A long
-// chapter at a high rate is held too; that costs a look, not a book.
-const fragUnknownBytesPerSec = 4000
-
 // fragNotAFragment says why c must not be folded into the parent of m, whatever
 // the evidence that their audio is the same. skip is "" when it may be.
 func fragNotAFragment(lib *fragLibrary, c *fragCandidate, m fragMatch) (skip, why string) {
-	limit := repairChapterMaxSec()
 	size := max(c.File.Size, c.DiskSize, m.Row.Size)
-	switch sec := max(c.File.Duration, m.Row.Duration); {
-	case sec >= limit:
-		return fragSkipWholeBook, fmt.Sprintf("%q runs %s, too long for a chapter (limit %s): it may be a whole book", c.Book.Title, fragHours(sec), fragHours(limit))
-	case sec <= 0 && size >= int64(limit)*fragUnknownBytesPerSec:
-		return fragSkipWholeBook, fmt.Sprintf("%q has no recorded length and is %d MB, so it may be a whole book", c.Book.Title, size/(1024*1024))
+	if w := audioguard.MaybeWholeBook(max(c.File.Duration, m.Row.Duration), size, repairChapterMaxSec()); w != "" {
+		return fragSkipWholeBook, fmt.Sprintf("%q %s", c.Book.Title, w)
 	}
 	p, ok := lib.books[m.Row.BookID]
 	if !ok {

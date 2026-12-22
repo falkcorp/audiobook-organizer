@@ -353,6 +353,7 @@ const (
 	guardPairEligibility      = "pair_eligibility"
 	guardPlausibleAudio       = "plausible_audio"
 	guardIdentifiersConflict  = "identifiers_conflict"
+	guardAudioDisagrees       = "audio_disagrees"
 	guardCorroborationSignals = "corroboration_signals"
 	// guardCorroborationLabel admits a pair on a stored label only when the
 	// deterministic rule wrote it: exact dataset.ReasonWholeBookSignatureMatch,
@@ -416,6 +417,9 @@ func (de *Engine) autoResolveEligible(c database.DedupCandidate, bookA, bookB *d
 	}
 	if identifiersConflict(bookA, bookB) {
 		return autoResolveDecision{Reason: "identifiers conflict between the two books", Guard: guardIdentifiersConflict}
+	}
+	if why := de.audioAgainstMerge(bookA, bookB); why != "" {
+		return autoResolveDecision{Reason: why, Guard: guardAudioDisagrees}
 	}
 
 	// Corroboration: ≥2 distinct primary signal kinds with Confidence>0, OR a

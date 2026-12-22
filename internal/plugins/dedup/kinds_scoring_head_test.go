@@ -55,6 +55,22 @@ func (h headScoringReads) GetBookFiles(bookID string) ([]database.BookFile, erro
 	return h.store.GetBookFiles(bookID)
 }
 
+func (h headScoringReads) GetBookFileByPath(path string) (*database.BookFile, error) {
+	lk, ok := database.AsCapability[database.BookFilePathLookup](h.store)
+	if !ok {
+		return nil, database.ErrBookFilesAtPathUnavailable
+	}
+	return lk.GetBookFileByPath(path)
+}
+
+func (h headScoringReads) BookFilesAtPath(path string) ([]database.BookFile, error) {
+	lk, ok := database.AsCapability[database.BookFilePathLookup](h.store)
+	if !ok {
+		return nil, database.ErrBookFilesAtPathUnavailable
+	}
+	return lk.BookFilesAtPath(path)
+}
+
 func (h headScoringReads) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
 	return h.store.GetBooksByVersionGroup(groupID)
 }

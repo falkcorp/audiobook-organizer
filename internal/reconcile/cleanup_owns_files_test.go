@@ -55,6 +55,9 @@ func TestCleanupDuplicateVersionGroups_DuplicateHoldingUserStateIsKept(t *testin
 	if err := os.WriteFile(dupFile, []byte("audio"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, "a.m4b"), []byte("audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	s := newFakeStore()
 	vg := "vg-1"
 	addCore(s, database.BookCore{ID: "01", Title: "t", FilePath: filepath.Join(root, "a.m4b"), VersionGroupID: &vg})

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -292,7 +293,8 @@ func IsRefusal(err error) bool {
 	var softDeleted *SoftDeletedInputError
 	var provisional *ProvisionalScanError
 	var shared *SharedAudioPathError
-	return errors.As(err, &fileless) || errors.As(err, &softDeleted) || errors.As(err, &provisional) ||
+	var unrecorded *audioguard.UnrecordedAudioError
+	return errors.As(err, &unrecorded) || errors.As(err, &fileless) || errors.As(err, &softDeleted) || errors.As(err, &provisional) ||
 		errors.As(err, &shared) || errors.Is(err, ErrITunesProtected)
 }
 
@@ -2013,6 +2015,9 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 		files, err := ms.db.GetBookFiles(id)
 		if err != nil {
 			return nil, fmt.Errorf("load files of %s: %w", id, err)
+		}
+		if err := refuseUnrecordedAbsorbed(ms.db, books[primaryID], b, files); err != nil {
+			return nil, err
 		}
 		a := CombineAbsorbed{
 			BookID:           id,

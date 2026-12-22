@@ -196,6 +196,24 @@ func (r booksReads) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 	return r.src.GetAllBookFilesCore()
 }
 func (r booksReads) GetBookByID(id string) (*database.Book, error) { return r.src.GetBookByID(id) }
+
+// GetBookFileByPath and BookFilesAtPath are database.BookFilePathLookup, reached
+// through the source's decorators. A source without it answers an error, never
+// "no row": the caller keeps the book.
+func (r booksReads) GetBookFileByPath(path string) (*database.BookFile, error) {
+	lk, ok := database.AsCapability[database.BookFilePathLookup](r.src)
+	if !ok {
+		return nil, database.ErrBookFilesAtPathUnavailable
+	}
+	return lk.GetBookFileByPath(path)
+}
+func (r booksReads) BookFilesAtPath(path string) ([]database.BookFile, error) {
+	lk, ok := database.AsCapability[database.BookFilePathLookup](r.src)
+	if !ok {
+		return nil, database.ErrBookFilesAtPathUnavailable
+	}
+	return lk.BookFilesAtPath(path)
+}
 func (r booksReads) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
 	return r.src.GetBooksByVersionGroup(groupID)
 }

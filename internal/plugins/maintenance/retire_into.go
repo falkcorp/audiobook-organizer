@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -138,7 +139,8 @@ type retireOpts struct {
 // Every refusal (an iTunes id on the book, an iTunes id or (unless
 // retireOpts.AllowITunesPath) an iTunes path on one of its rows, or an
 // iTunes id among its external ids; none of them under
-// retireOpts.ITunesDatabaseOnly), and a store that lacks the collection or
+// retireOpts.ITunesDatabaseOnly), audio on disk at the book's own path that no
+// file record names (audioguard.CheckRecorded), and a store that lacks the collection or
 // playlist capability the carry of step 1b needs (resolveCarryStores), or a journal that cannot write a step's rows in one commit (errCarryJournalNotBatched), is
 // checked BEFORE step 1, so a refused retire has written nothing. The count
 // is the steps written, a persisted follow snapshot included, so a failure
@@ -194,6 +196,17 @@ func retireIntoWith(ctx context.Context, p *Plugin, store OpsStore, w *repairs.W
 		// (itunesCopyWhy), and iTunes books are never written.
 		if !itunesOK && !opts.AllowITunesPath && r.ITunesPath != "" {
 			return 0, fmt.Errorf("%w: book %s row %s now carries an iTunes path", repairs.ErrChangedSincePlan, id, r.ID)
+		}
+	}
+	// Step 4 clears file_path. Audio that only that path leads to would be lost,
+	// unless target sits at the same path.
+	tb, err := store.GetBookByID(target)
+	if err != nil {
+		return 0, fmt.Errorf("read target %s: %w", target, err)
+	}
+	if tb == nil || tb.FilePath != b.FilePath {
+		if err := audioguard.CheckRecorded(store, b, rows); err != nil {
+			return 0, fmt.Errorf("%w: %w", repairs.ErrChangedSincePlan, err)
 		}
 	}
 	exts, err := store.GetExternalIDsForBook(id)

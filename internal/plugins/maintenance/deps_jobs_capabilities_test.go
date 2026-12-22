@@ -95,6 +95,7 @@ var jobCapabilityRows = map[string]capRow{
 	"AsCapability[store.SeriesMembershipStore]":                  {capImplemented, "cleanup-series: GetBooksBySeriesIDsAllVersions, a read"},
 	"AsCapability[store.SnapshotPrunePlanner]":                   {capImplemented, "prune-book-snapshots"},
 	"AsCapability[jobs.metricsSweeper]":                          {capImplemented, "sweep-pebble-metrics-ttl: SweepExpiredMetrics, gated"},
+	"AsCapability[store.BookFilePathLookup]":                     {capImplemented, "audioguard: which rows name a path (GetBookFileByPath, BookFilesAtPath), two reads"},
 	"AsCapability[store.RetiredBookFileReader]":                  {capImplemented, "the retired-row helpers (BookFileByPathIncludingRetired and the rest): six reads"},
 	"AsCapability[store.FileProvenanceRecorder]":                 {capImplemented, "scan-composer-tags: AppendFileEvent, gated"},
 	"assert fileops.BookFileHashRecorder":                        {capImplemented, "scan-composer-tags: UpdateBookFileHashes gated, GetBookFileByPath"},

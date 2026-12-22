@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -222,6 +223,12 @@ type VersionGroupCleanupResult struct {
 	// duplicate stays, with its file. Also counted in WriteErrors; never in
 	// StateCarried or DuplicatesRemoved.
 	StateCarriedBookKept int `json:"state_carried_book_kept"`
+	// SkippedAudioNotInKept counts duplicates left in place, file and row,
+	// because their file is audio the kept copy does not have: it is not byte
+	// for byte the kept copy's file. This is the only place in the app that
+	// deletes a book for good together with its audio, so being filed in one
+	// version group is not proof enough.
+	SkippedAudioNotInKept int `json:"skipped_audio_not_in_kept"`
 	// PathCheckErrors counts duplicates left in place, file and row, because
 	// whether a book_file row names the duplicate's path could not be answered
 	// (fail closed): the store has no path lookup, or the lookup is not
@@ -231,10 +238,13 @@ type VersionGroupCleanupResult struct {
 
 // BrokenSegmentResult describes books with missing segment files.
 type BrokenSegmentResult struct {
-	BooksChecked    int                  `json:"books_checked"`
-	BrokenBooks     int                  `json:"broken_books"`
-	MarkedForReview int                  `json:"marked_for_review"`
-	Details         []BrokenSegmentEntry `json:"details"`
+	BooksChecked    int `json:"books_checked"`
+	BrokenBooks     int `json:"broken_books"`
+	MarkedForReview int `json:"marked_for_review"`
+	// KeptWithAudio counts broken books reported but not marked: marking
+	// soft-deletes, and a book missing some of its files still has the rest.
+	KeptWithAudio int                  `json:"kept_with_audio"`
+	Details       []BrokenSegmentEntry `json:"details"`
 }
 
 // BrokenSegmentEntry describes one book with missing segment files.
@@ -245,18 +255,24 @@ type BrokenSegmentEntry struct {
 	TotalSegments   int      `json:"total_segments"`
 	MissingSegments int      `json:"missing_segments"`
 	MissingPaths    []string `json:"missing_paths"`
+	// KeptReason says why the book is only reported and not marked for
+	// deletion: it still has audio on disk, or that could not be told.
+	KeptReason string `json:"kept_reason,omitempty"`
 }
 
 // MergeDuplicatesResult describes the outcome of merging no-VG duplicates into existing version groups.
 type MergeDuplicatesResult struct {
-	TotalNoVG        int                   `json:"total_no_vg"`
-	MatchedToVG      int                   `json:"matched_to_vg"`
-	SelfDuplicates   int                   `json:"self_duplicates"`
-	MetadataMerged   int                   `json:"metadata_merged"`
-	SoftDeleted      int                   `json:"soft_deleted"`
-	RemainingOrphans int                   `json:"remaining_orphans"`
-	Errors           int                   `json:"errors"`
-	Details          []MergeDuplicateEntry `json:"details,omitempty"`
+	TotalNoVG        int `json:"total_no_vg"`
+	MatchedToVG      int `json:"matched_to_vg"`
+	SelfDuplicates   int `json:"self_duplicates"`
+	MetadataMerged   int `json:"metadata_merged"`
+	SoftDeleted      int `json:"soft_deleted"`
+	RemainingOrphans int `json:"remaining_orphans"`
+	// HeldDifferentAudio counts matches left alone because the kept book does
+	// not hold their audio: another recording, not a copy.
+	HeldDifferentAudio int                   `json:"held_different_audio"`
+	Errors             int                   `json:"errors"`
+	Details            []MergeDuplicateEntry `json:"details,omitempty"`
 }
 
 // MergeDuplicateEntry describes one merge action.
@@ -266,6 +282,7 @@ type MergeDuplicateEntry struct {
 	Title        string   `json:"title"`
 	FieldsMerged []string `json:"fields_merged,omitempty"`
 	Action       string   `json:"action"`
+	Reason       string   `json:"reason,omitempty"`
 }
 
 // AssignVGResult holds the result of assigning version groups to orphan library books.
@@ -1024,6 +1041,7 @@ func CleanupDuplicateVersionGroups(store VersionGroupStore, rootDir string, dryR
 		// removed: duplicates a dry run counts as removed, left out of its
 		// projection of the hand-off (keepListed).
 		removed := map[string]bool{}
+		audioOf := map[string]keptAudio{}
 		for i, dup := range libraryCopies {
 			if i == keepIdx {
 				continue
@@ -1059,6 +1077,22 @@ func CleanupDuplicateVersionGroups(store VersionGroupStore, rootDir string, dryR
 				}
 				continue
 			}
+			// The duplicate's file goes with it, so the kept copy must hold
+			// the same audio. Compared here, outside the merge lock (it reads
+			// both files through); removeDuplicate checks under the lock that
+			// neither file has changed since. Dry runs compare too.
+			audio, audioErr := compareWithKept(store, dup.FilePath, libraryCopies[keepIdx].FilePath)
+			if audioErr != nil {
+				pkgLog.Warn("version-group cleanup keeping duplicate %s of group %s and its file: %v",
+					logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(groupID), audioErr)
+				if errors.Is(audioErr, errAudioNotInKept) {
+					result.SkippedAudioNotInKept++
+				} else {
+					result.PathCheckErrors++
+				}
+				continue
+			}
+			audioOf[dup.ID] = audio
 			// A duplicate a user has listening state on is a hard delete
 			// that would drop that state, so the state is carried to the
 			// kept copy first, all or nothing; a carry that does not fully
@@ -1094,7 +1128,7 @@ func CleanupDuplicateVersionGroups(store VersionGroupStore, rootDir string, dryR
 				removed[dup.ID] = true
 				continue
 			}
-			removeDuplicate(store, um, "", dup, groupID, rootDir, result)
+			removeDuplicate(store, um, "", dup, audioOf[dup.ID], groupID, rootDir, result)
 		}
 
 		// Hand the group's primary on with the shared rule. Until 2026-09-24
@@ -1137,7 +1171,7 @@ func CleanupDuplicateVersionGroups(store VersionGroupStore, rootDir string, dryR
 				result.DuplicatesRemoved++
 				continue
 			}
-			if removeDuplicate(store, um, keepID, dup, groupID, rootDir, result) {
+			if removeDuplicate(store, um, keepID, dup, audioOf[dup.ID], groupID, rootDir, result) {
 				result.StateCarried++
 			}
 		}
@@ -1221,7 +1255,7 @@ var errKeepNotListed = errors.New("kept copy is not a book ABS lists")
 //
 // A primary hand-off that does not take the merge lock can still change the
 // kept row after this re-check; the window is the carry itself.
-func removeDuplicate(store VersionGroupStore, um merge.UserProgressMerger, keepID string, dup database.BookCore, groupID, rootDir string, result *VersionGroupCleanupResult) bool {
+func removeDuplicate(store VersionGroupStore, um merge.UserProgressMerger, keepID string, dup database.BookCore, audio keptAudio, groupID, rootDir string, result *VersionGroupCleanupResult) bool {
 	if um == nil {
 		pkgLog.Warn("version-group cleanup keeping duplicate %s of group %s: store cannot re-check or move users' listening state",
 			logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(groupID))
@@ -1257,6 +1291,13 @@ func removeDuplicate(store VersionGroupStore, um merge.UserProgressMerger, keepI
 		why, err := bookFileNamingPath(store, dup.FilePath)
 		if err != nil {
 			return err
+		}
+		if why == "" {
+			// Nothing else names this file, so it goes with the book: only if
+			// it is still the file compared with the kept copy's.
+			if err := audio.stillHeld(); err != nil {
+				return err
+			}
 		}
 		pathChecked, hasFile, namedBy = true, true, why
 		return nil
@@ -1352,6 +1393,10 @@ func removeDuplicate(store VersionGroupStore, um merge.UserProgressMerger, keepI
 		if errors.Is(err, database.ErrBookHoldsRetiredVersions) {
 			result.SkippedHoldsRetired++
 		}
+	case errors.Is(err, errAudioNotInKept):
+		pkgLog.Warn("version-group cleanup keeping duplicate %s of group %s and its file: %v",
+			logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(groupID), err)
+		result.SkippedAudioNotInKept++
 	case errors.Is(err, errPathUnverifiable):
 		pkgLog.Warn("version-group cleanup keeping duplicate %s of group %s and its file: %v",
 			logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(groupID), err)
@@ -1402,7 +1447,9 @@ func handOffRetired(store VersionGroupStore, written *database.Book, rootDir str
 }
 
 // FindBrokenSegmentBooks finds books whose segment files don't exist on disk
-// and optionally marks them as needs_review.
+// and optionally marks the ones with no audio left as needs_review and for
+// deletion. A book with any audio left (a file record on disk, or audio in its
+// folder no record names) is reported and kept (KeptWithAudio).
 func FindBrokenSegmentBooks(store VersionGroupStore, dryRun bool) (*BrokenSegmentResult, error) {
 	allBooks, err := store.GetAllBooksCore(0, 0)
 	if err != nil {
@@ -1429,7 +1476,7 @@ func FindBrokenSegmentBooks(store VersionGroupStore, dryRun bool) (*BrokenSegmen
 	// the global config after a test (or a settings write) replaces it.
 	rootDir := libroot.Dir()
 	entries := make([]*BrokenSegmentEntry, len(allBooks))
-	var booksChecked, brokenBooks, markedForReview int64
+	var booksChecked, brokenBooks, markedForReview, keptWithAudio int64
 	var g errgroup.Group
 	g.SetLimit(cpuPoolLimit())
 	for i := range allBooks {
@@ -1476,6 +1523,11 @@ func FindBrokenSegmentBooks(store VersionGroupStore, dryRun bool) (*BrokenSegmen
 			}
 			atomic.AddInt64(&brokenBooks, 1)
 
+			if why := audioLeft(store, &book, files); why != "" {
+				entries[i].KeptReason = why
+				atomic.AddInt64(&keptWithAudio, 1)
+				return nil
+			}
 			if !dryRun {
 				// ModifyBook re-reads the full row (book is a Core projection
 				// here) under the book's write lock and sets only the three
@@ -1520,12 +1572,70 @@ func FindBrokenSegmentBooks(store VersionGroupStore, dryRun bool) (*BrokenSegmen
 	result.BooksChecked = int(booksChecked)
 	result.BrokenBooks = int(brokenBooks)
 	result.MarkedForReview = int(markedForReview)
+	result.KeptWithAudio = int(keptWithAudio)
 
 	return result, nil
 }
 
-// MergeNoVGDuplicates finds no-VG books that match VG books by title, merges metadata, and soft-deletes.
-// It also deduplicates among the remaining no-VG orphans (keeping one per title, soft-deleting extras).
+// audioLeft says what audio a book with missing files still has, or "" when none
+// is left. A file whose state cannot be read counts as audio.
+func audioLeft(store VersionGroupStore, b *database.BookCore, files []database.BookFile) string {
+	for i := range files {
+		if files[i].FilePath == "" {
+			continue
+		}
+		if _, err := os.Stat(files[i].FilePath); !os.IsNotExist(err) {
+			return "still has " + files[i].FilePath
+		}
+	}
+	if err := audioguard.CheckRecorded(store, &database.Book{ID: b.ID, FilePath: b.FilePath}, files); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// novgKey groups books MergeNoVGDuplicates may treat as one: the same title by
+// the same author (0 for none).
+type novgKey struct {
+	title    string
+	authorID int
+}
+
+func novgKeyOf(b *database.BookCore) novgKey {
+	k := novgKey{title: strings.TrimSpace(strings.ToLower(b.Title))}
+	if b.AuthorID != nil {
+		k.authorID = *b.AuthorID
+	}
+	return k
+}
+
+// novgNotACopy says why dup must not be trashed as a copy of keep, or "" when it
+// may be: keep holds every file of dup (audioguard.NotHeldBy), and no audio of
+// dup's is off the record. Title and author name a work, not a recording.
+func novgNotACopy(store VersionGroupStore, dup, keep *database.BookCore) string {
+	dupFiles, err := store.GetBookFiles(dup.ID)
+	if err != nil {
+		return "its files could not be read: " + err.Error()
+	}
+	keepFiles, err := store.GetBookFiles(keep.ID)
+	if err != nil {
+		return "the files of " + keep.ID + " could not be read: " + err.Error()
+	}
+	d := &database.Book{ID: dup.ID, FilePath: dup.FilePath}
+	if lost := audioguard.NotHeldBy(d, dupFiles, &database.Book{ID: keep.ID, FilePath: keep.FilePath}, keepFiles); lost != "" {
+		return keep.ID + " does not hold its file " + lost
+	}
+	if dup.FilePath != keep.FilePath {
+		if err := audioguard.CheckRecorded(store, d, dupFiles); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
+}
+
+// MergeNoVGDuplicates finds no-VG books that match VG books by title and author, merges metadata, and soft-deletes.
+// It also deduplicates among the remaining no-VG orphans (keeping one per title and author, soft-deleting extras).
+// A match whose audio the kept book does not hold is left alone (HeldDifferentAudio).
 func MergeNoVGDuplicates(store VersionGroupStore, rootDir string, dryRun bool) (*MergeDuplicatesResult, error) {
 	result := &MergeDuplicatesResult{}
 
@@ -1537,15 +1647,14 @@ func MergeNoVGDuplicates(store VersionGroupStore, rootDir string, dryRun bool) (
 	}
 
 	// Index VG primary books by normalized title
-	vgPrimaryByTitle := make(map[string]*database.BookCore)
+	vgPrimaryByTitle := make(map[novgKey]*database.BookCore)
 	var noVGBooks []database.BookCore
 
 	for i := range allBooks {
 		b := &allBooks[i]
 		if b.VersionGroupID != nil && *b.VersionGroupID != "" {
 			if b.IsPrimaryVersion != nil && *b.IsPrimaryVersion {
-				normTitle := strings.TrimSpace(strings.ToLower(b.Title))
-				vgPrimaryByTitle[normTitle] = b
+				vgPrimaryByTitle[novgKeyOf(b)] = b
 			}
 		} else {
 			if rootDir != "" && pathutil.IsWithin(b.FilePath, rootDir) {
@@ -1609,14 +1718,23 @@ func MergeNoVGDuplicates(store VersionGroupStore, rootDir string, dryRun bool) (
 		return full, nil
 	}
 
+	hold := func(dup *database.BookCore, keepID, why string) {
+		result.HeldDifferentAudio++
+		result.Details = append(result.Details, MergeDuplicateEntry{
+			DuplicateID: dup.ID, PrimaryID: keepID, Title: dup.Title, Action: "held_different_audio", Reason: why})
+	}
+
 	// Phase 1: Match no-VG books against existing VG primaries
 	handled := make(map[string]bool)
 
 	for i := range noVGBooks {
 		dupeCore := &noVGBooks[i]
-		normTitle := strings.TrimSpace(strings.ToLower(dupeCore.Title))
-		primaryCore, found := vgPrimaryByTitle[normTitle]
+		primaryCore, found := vgPrimaryByTitle[novgKeyOf(dupeCore)]
 		if !found {
+			continue
+		}
+		if why := novgNotACopy(store, dupeCore, primaryCore); why != "" {
+			hold(dupeCore, primaryCore.ID, why)
 			continue
 		}
 
@@ -1699,14 +1817,14 @@ func MergeNoVGDuplicates(store VersionGroupStore, rootDir string, dryRun bool) (
 	}
 
 	// Phase 2: Deduplicate among remaining no-VG orphans (same title → keep one, delete rest)
-	orphansByTitle := make(map[string][]*database.BookCore)
+	orphansByTitle := make(map[novgKey][]*database.BookCore)
 	for i := range noVGBooks {
 		b := &noVGBooks[i]
 		if handled[b.ID] {
 			continue
 		}
-		normTitle := strings.TrimSpace(strings.ToLower(b.Title))
-		orphansByTitle[normTitle] = append(orphansByTitle[normTitle], b)
+		k := novgKeyOf(b)
+		orphansByTitle[k] = append(orphansByTitle[k], b)
 	}
 
 	for _, group := range orphansByTitle {
@@ -1736,6 +1854,10 @@ func MergeNoVGDuplicates(store VersionGroupStore, rootDir string, dryRun bool) (
 		}
 		for i, dupeCore := range group {
 			if i == bestIdx {
+				continue
+			}
+			if why := novgNotACopy(store, dupeCore, keeperCore); why != "" {
+				hold(dupeCore, keeperCore.ID, why)
 				continue
 			}
 

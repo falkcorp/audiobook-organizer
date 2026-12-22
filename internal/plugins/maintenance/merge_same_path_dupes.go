@@ -40,6 +40,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -93,6 +94,7 @@ type mergeSamePathParams struct {
 type mergeGroupDecision struct {
 	Path string `json:"path"`
 	// Bucket is one of: "mergeable" | "hash-mismatch" | "unverified-hash" |
+	// "different-files" (a loser owns a file the primary does not hold) |
 	// "read-error" | "capped" | "merged" | "refused-itunes" | "merge-failed" |
 	// "changed" (a record changed or went between the plan and its merge).
 	Bucket    string   `json:"bucket"`
@@ -109,6 +111,7 @@ type mergeSamePathPlan struct {
 	Mergeable       int  `json:"mergeable"`         // groups that pass the hash gate
 	HashMismatch    int  `json:"hash_mismatch"`
 	UnverifiedHash  int  `json:"unverified_hash"` // a record had no stored hash for the shared file
+	DifferentFiles  int  `json:"different_files"` // a loser has a file besides the shared one that the primary lacks
 	ReadError       int  `json:"read_error"`      // GetBookFiles failed — a store-health signal, NOT "no hash"
 	Merged          int  `json:"merged"`          // groups actually merged (apply)
 	RecordsMerged   int  `json:"records_merged"`  // loser records soft-deleted (apply)
@@ -146,9 +149,9 @@ func (p mergeSamePathPlan) summary() string {
 		mode = "APPLIED"
 	}
 	return fmt.Sprintf(
-		"%s books=%d shared-paths=%d records-in-shared=%d mergeable=%d capped=%d merged=%d records-merged=%d | refused: hash-mismatch=%d unverified-hash=%d read-error=%d itunes=%d merge-failed=%d changed=%d",
+		"%s books=%d shared-paths=%d records-in-shared=%d mergeable=%d capped=%d merged=%d records-merged=%d | refused: hash-mismatch=%d unverified-hash=%d different-files=%d read-error=%d itunes=%d merge-failed=%d changed=%d",
 		mode, p.BooksScanned, p.SharedPaths, p.RecordsInShared, p.Mergeable, p.Capped,
-		p.Merged, p.RecordsMerged, p.HashMismatch, p.UnverifiedHash, p.ReadError, p.RefusedITunes, p.MergeFailed, p.Changed)
+		p.Merged, p.RecordsMerged, p.HashMismatch, p.UnverifiedHash, p.DifferentFiles, p.ReadError, p.RefusedITunes, p.MergeFailed, p.Changed)
 }
 
 // mergeSamePathStore is the narrow read surface this op needs.
@@ -501,6 +504,7 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 		// Confirm the stored hash is present and identical across every record.
 		var refHash string
 		verified := true
+		filesOf := make(map[string][]database.BookFile, len(g.books))
 		for _, b := range g.books {
 			files, ferr := store.GetBookFiles(b.ID)
 			if ferr != nil {
@@ -513,6 +517,7 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 					reason: "could not read book_files for " + b.ID + ": " + ferr.Error()}
 				break
 			}
+			filesOf[b.ID] = files
 			h := hashForPath(files, g.path)
 			if h == "" {
 				verified = false
@@ -539,6 +544,10 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 				losers = append(losers, b.ID)
 			}
 		}
+		if why := samePathLoserKeepsOtherAudio(g.books, filesOf, primary.ID); why != "" {
+			results[gi] = classified{g: g, bucket: "different-files", primaryID: primary.ID, loserIDs: losers, reason: why}
+			return nil
+		}
 		results[gi] = classified{g: g, mergeable: true, primaryID: primary.ID,
 			loserIDs: losers, bucket: "mergeable", reason: "hash-confirmed same file"}
 		return nil
@@ -557,6 +566,10 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 		case "unverified-hash":
 			plan.UnverifiedHash++
 			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: r.bucket, Reason: r.reason})
+		case "different-files":
+			plan.DifferentFiles++
+			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: r.bucket,
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: r.reason})
 		case "read-error":
 			plan.ReadError++
 			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: r.bucket, Reason: r.reason})
@@ -576,11 +589,11 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 
 	// Every shared path must land in exactly one classification bucket. If this
 	// invariant breaks, a group was silently dropped — fail loud.
-	if sum := plan.HashMismatch + plan.UnverifiedHash + plan.ReadError + plan.Mergeable; sum != plan.SharedPaths {
+	if sum := plan.HashMismatch + plan.UnverifiedHash + plan.DifferentFiles + plan.ReadError + plan.Mergeable; sum != plan.SharedPaths {
 		log.Error("merge-same-path-dupes: bucket counts do not sum to shared paths — a group was dropped",
 			"sum", sum, "shared_paths", plan.SharedPaths,
 			"hash_mismatch", plan.HashMismatch, "unverified_hash", plan.UnverifiedHash,
-			"read_error", plan.ReadError, "mergeable", plan.Mergeable)
+			"different_files", plan.DifferentFiles, "read_error", plan.ReadError, "mergeable", plan.Mergeable)
 	}
 
 	if len(mergeable) > capGroups {
@@ -679,6 +692,7 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 // equal, and primaryID still the one electPrimary picks.
 func recheckSamePathGroup(store mergeSamePathStore, path string, ids []string, primaryID string) string {
 	books := make([]database.BookCore, 0, len(ids))
+	filesOf := make(map[string][]database.BookFile, len(ids))
 	var refHash string
 	for _, id := range ids {
 		b, err := store.GetBookByID(id)
@@ -700,10 +714,27 @@ func recheckSamePathGroup(store mergeSamePathStore, path string, ids []string, p
 			return "the stored hashes for the shared file changed"
 		}
 		refHash = h
+		filesOf[id] = files
 		books = append(books, b.Core())
 	}
 	if electPrimary(books).ID != primaryID {
 		return "a different record would now be the primary"
+	}
+	return samePathLoserKeepsOtherAudio(books, filesOf, primaryID)
+}
+
+// samePathLoserKeepsOtherAudio says which loser owns a file the primary does
+// not hold, or "". One shared file does not make two records one book: a
+// 20-file book can list the single file another record was made from, and
+// merging the 20 files into it would trash the only record of the other 19.
+func samePathLoserKeepsOtherAudio(books []database.BookCore, filesOf map[string][]database.BookFile, primaryID string) string {
+	for i := range books {
+		if books[i].ID == primaryID {
+			continue
+		}
+		if lost := audioguard.NotHeldBy(nil, filesOf[books[i].ID], nil, filesOf[primaryID]); lost != "" {
+			return "record " + books[i].ID + " also owns " + lost + ", which the primary " + primaryID + " does not hold"
+		}
 	}
 	return ""
 }
