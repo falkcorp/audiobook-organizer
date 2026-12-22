@@ -684,7 +684,7 @@ func TestMergeCleanupAndVersionGroupRepairNeverWriteTheSameBook(t *testing.T) {
 	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	f.book(t, "WT", "vg-w", "organized", "true", 10, false, base, func(b *database.Book) { b.Title = "Hush" })
 	f.book(t, "WL", "vg-w", "organized", "nil", 10, false, base.Add(time.Hour), func(b *database.Book) { b.Title = "The Long Halloween" })
-	require.NoError(t, f.s.FlagMetadataHashDuplicate("WT", "WL"))
+	pointMerged(t, f.s, "WT", "WL")
 	// A wrong-work merge needs two signals and a measured runtime on both sides,
 	// which the version-group fixture's bare files do not have.
 	for id, v := range map[string]struct {
@@ -758,7 +758,7 @@ func TestMergeCleanupOriginEvidence(t *testing.T) {
 	// metadata-source hash the pair shares.
 	x.mk("m4-target", mcSpec{title: "Hush", authors: []string{"Selina Kyle"}, files: one(30000), msh: "hash-1"})
 	x.mk("m4-loser", mcSpec{title: "The Long Halloween", authors: []string{"Bruce Wayne"}, files: one(40000), msh: "hash-1"})
-	require.NoError(t, x.st.FlagMetadataHashDuplicate(x.ids["m4-target"], x.ids["m4-loser"]))
+	pointMerged(t, x.st, x.ids["m4-target"], x.ids["m4-loser"])
 	// The pointer and the flag but no shared hash.
 	x.mk("part-target", mcSpec{title: "Hush", authors: []string{"Selina Kyle"}, files: one(30000), msh: "hash-2"})
 	x.mk("part-loser", mcSpec{title: "The Long Halloween", authors: []string{"Bruce Wayne"}, files: one(40000), msh: "hash-3"})

@@ -131,6 +131,14 @@ func RestoreRenderedBookField(b *Book, jsonName, rendered string) error {
 		return err
 	}
 	if rendered == "" {
+		// The merge pointer is cleared to nil: the metadata_source_hash lookup
+		// (GetBooksByMetadataSourceHash) reads any non-nil pointer, "" included,
+		// as merged, so an un-merged book holding "" would never be found as a
+		// duplicate again.
+		if jsonName == "merged_into_book_id" {
+			f.Set(reflect.Zero(f.Type()))
+			return nil
+		}
 		// A *string is emptied to a pointer to "", not nil: updateBookLockedMode
 		// reads a nil Description/VersionNotes as "stripped by the memdb
 		// projection" and puts the stored value back, so nil cannot clear

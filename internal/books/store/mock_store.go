@@ -107,7 +107,6 @@ type MockStore struct {
 	GetScanFailCountFunc                 func(pathHash string) (int, error)
 	IncrScanFailCountFunc                func(pathHash string) (int, error)
 	ResetScanFailCountFunc               func(pathHash string) error
-	FlagMetadataHashDuplicateFunc        func(primaryID, duplicateID string) error
 	RecomputeBookAggregatesFunc          func(bookID string) error
 	OptimizeFunc                         func() error
 	CompactionStatsFunc                  func() CompactionStats
@@ -2799,13 +2798,6 @@ func (m *MockStore) ResetScanFailCount(pathHash string) error {
 	}
 	return nil
 }
-func (m *MockStore) FlagMetadataHashDuplicate(primaryID, duplicateID string) error {
-	if m.FlagMetadataHashDuplicateFunc != nil {
-		return m.FlagMetadataHashDuplicateFunc(primaryID, duplicateID)
-	}
-	return nil
-}
-
 func (m *MockStore) RecomputeBookAggregates(bookID string) error {
 	if m.RecomputeBookAggregatesFunc != nil {
 		return m.RecomputeBookAggregatesFunc(bookID)

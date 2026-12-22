@@ -20,7 +20,7 @@ type mergePrimaryFixture struct {
 	mock *database.MockStore
 
 	mu        sync.Mutex
-	demotions [][2]string // {primaryID, duplicateID} per FlagMetadataHashDuplicate call
+	demotions [][2]string // {primaryID, duplicateID} per book pointed at a survivor
 }
 
 func newMergePrimaryFixture(filesErrFor string) *mergePrimaryFixture {
@@ -43,6 +43,11 @@ func newMergePrimaryFixture(filesErrFor string) *mergePrimaryFixture {
 			return &b, nil
 		},
 		UpdateBookFunc: func(id string, book *database.Book) (*database.Book, error) {
+			if book.MergedIntoBookID != nil {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.demotions = append(f.demotions, [2]string{*book.MergedIntoBookID, id})
+			}
 			return book, nil
 		},
 		GetBooksByMetadataSourceHashFunc: func(h string) ([]database.Book, error) {
@@ -57,12 +62,6 @@ func newMergePrimaryFixture(filesErrFor string) *mergePrimaryFixture {
 				out[i] = database.BookFile{ID: bookID + "-f", BookID: bookID}
 			}
 			return out, nil
-		},
-		FlagMetadataHashDuplicateFunc: func(primaryID, duplicateID string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.demotions = append(f.demotions, [2]string{primaryID, duplicateID})
-			return nil
 		},
 	}
 	return f
@@ -84,7 +83,7 @@ func TestCheckMetadataSourceHashDuplicates_ReadErrorAbortsElection(t *testing.T)
 	f := newMergePrimaryFixture("big")
 	svc := NewService(f.mock)
 
-	err := svc.checkMetadataSourceHashDuplicates("small", "deadbeef")
+	err := svc.checkMetadataSourceHashDuplicates("small", "deadbeef", "")
 	if err == nil {
 		t.Fatal("expected the election to abort on a GetBookFiles read error, got nil")
 	}
@@ -107,7 +106,7 @@ func TestCheckMetadataSourceHashDuplicates_SelfLookupErrorAbortsElection(t *test
 	}
 	svc := NewService(f.mock)
 
-	err := svc.checkMetadataSourceHashDuplicates("third", "deadbeef")
+	err := svc.checkMetadataSourceHashDuplicates("third", "deadbeef", "")
 	if err == nil {
 		t.Fatal("expected the election to abort on a GetBookByID read error, got nil")
 	}
@@ -123,7 +122,7 @@ func TestCheckMetadataSourceHashDuplicates_MostFilesWins(t *testing.T) {
 	f := newMergePrimaryFixture("")
 	svc := NewService(f.mock)
 
-	if err := svc.checkMetadataSourceHashDuplicates("small", "deadbeef"); err != nil {
+	if err := svc.checkMetadataSourceHashDuplicates("small", "deadbeef", ""); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got := f.demoted()

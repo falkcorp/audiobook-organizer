@@ -367,7 +367,10 @@ func TestBookLock_MoveBookFilesSameStripeDoesNotDeadlock(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if err := s.FlagMetadataHashDuplicate(primary, src); err != nil {
+			if _, err := s.ModifyBook(src, func(b *Book) error {
+				b.MergedIntoBookID = &primary
+				return nil
+			}); err != nil {
 				t.Error(err)
 			}
 		})

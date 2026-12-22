@@ -83,7 +83,7 @@ type metadataFieldStateStore interface {
 }
 
 // metafetchBookStore is the book entity: lookup, create, update, plus the two
-// duplicate-detection views and the flag their match writes.
+// duplicate-detection views.
 type metafetchBookStore interface {
 	GetBookByID(id string) (*database.Book, error)
 	CreateBook(book *database.Book) (*database.Book, error)
@@ -92,7 +92,6 @@ type metafetchBookStore interface {
 	GetBookTags(bookID string) ([]string, error)
 	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
 	GetBooksByMetadataSourceHash(hash string) ([]database.Book, error)
-	FlagMetadataHashDuplicate(primaryID, duplicateID string) error
 }
 
 // metafetchFileStore is everything about bytes on disk: the file rows, the

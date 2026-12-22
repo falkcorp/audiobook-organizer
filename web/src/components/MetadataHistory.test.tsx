@@ -83,4 +83,22 @@ describe('MetadataHistory', () => {
     expect(screen.getAllByLabelText(/^Undo this /)).toHaveLength(1);
     expect(screen.queryByLabelText('Undo this Stale series object change')).toBeNull();
   });
+
+  it('shows a merge of copies in words and offers its undo', async () => {
+    vi.mocked(api.getBookMetadataHistory).mockResolvedValue([
+      {
+        ...row(8, 'apply', '2026-12-22T12:00:00Z'),
+        previous_value: undefined,
+        new_value: '{"applied_book":"b2","survivor":"b1","merged":["b2"]}',
+        change_type: 'apply_merge_set',
+        source: 'same-record merge',
+      },
+    ]);
+    vi.mocked(api.getBookCOWVersions).mockResolvedValue([]);
+
+    renderWithProviders(<MetadataHistory bookId="b1" open onClose={() => {}} />);
+
+    await waitFor(() => expect(screen.getByText('1 copy merged')).toBeInTheDocument());
+    expect(screen.getByLabelText('Undo this Merge change')).toBeInTheDocument();
+  });
 });

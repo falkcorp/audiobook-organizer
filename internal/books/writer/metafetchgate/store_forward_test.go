@@ -73,10 +73,6 @@ func (r *forwardRecorder) ModifyBook(id string, fn func(*database.Book) error) (
 	return r.ret.book, r.fail
 }
 func (r *forwardRecorder) DeleteBook(id string) error { r.rec("DeleteBook", id); return r.fail }
-func (r *forwardRecorder) FlagMetadataHashDuplicate(primaryID, duplicateID string) error {
-	r.rec("FlagMetadataHashDuplicate", primaryID, duplicateID)
-	return r.fail
-}
 func (r *forwardRecorder) SetLastWrittenAt(id string, t time.Time) error {
 	r.rec("SetLastWrittenAt", id, t)
 	return r.fail

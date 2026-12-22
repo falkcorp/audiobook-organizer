@@ -251,7 +251,7 @@ func TestMetafetchApplyRows_ModifyBookRulePinned(t *testing.T) {
 	local := writer.MetafetchApplyRows()
 	modify := shared["ModifyBook"]
 	require.NotEmpty(t, modify)
-	for _, m := range []string{"FlagMetadataHashDuplicate", "SetLastWrittenAt"} {
+	for _, m := range []string{"SetLastWrittenAt"} {
 		require.ElementsMatch(t, modify, local[m], "%s is a ModifyBook call", m)
 	}
 	withFile := append([]ops.Resource{ops.ResBookFiles}, modify...)

@@ -32,9 +32,12 @@ import (
 // writes. The scanner's own merge (database.ChangeTypeScan) is listed for the
 // reason the header gives: the scan reading the book is why the apply was
 // queued. Its identity columns (title, author, series) are held on existing
-// rows, so what it records is file-side or a fill of an empty field.
+// rows, so what it records is file-side or a fill of an empty field. A
+// same-record merge (apply_merge.go) is the side effect of another book's apply
+// and only fills empty fields here, so it must not refuse the match a person
+// queued for this one.
 var fileSideChangeTypes = []string{"rename", "write-back", "cover-archive", database.ChangeTypeSeriesObjectDrop,
-	database.ChangeTypeScan}
+	database.ChangeTypeScan, database.ChangeTypeApplyMerge, database.ChangeTypeApplyMergeSet}
 
 // nonApplyHistoryFields are Book fields no metadata apply writes, whoever changes
 // them. A history row for one is not a later edit of anything the queued
