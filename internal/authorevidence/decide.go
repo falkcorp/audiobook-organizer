@@ -10,7 +10,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
@@ -114,7 +116,9 @@ func Read(store any, book *database.Book) (Evidence, error) {
 // or when more than one live record carries the name (live counts them by
 // util.FoldKey): those are namesakes. Metadata that lists none of the candidates
 // contradicts them all, so the tags are not asked. Without applied metadata the
-// file tags decide when they agree on one candidate.
+// file tags decide when they agree on one candidate. A tag never picks a name that
+// is nobody's (NamesPerson); the applied metadata may, because some books really
+// are credited to "Various Authors".
 //
 // lookup supplies the Audible id of a listed author the provider gave none for,
 // when the authority lists hold exactly one at tier O or A. The authority lists
@@ -176,6 +180,12 @@ func decide(cands []Candidate, ev Evidence, live func(string) int, lookup author
 	var tagged []Candidate
 	for _, names := range ev.Tags {
 		for _, n := range names {
+			if clean, ok := authorjunk.CleanedName(n); ok {
+				n = clean // a tagger's sort prefix: "zzJim Butcher"
+			}
+			if !NamesPerson(n) {
+				continue
+			}
 			same := byName(cands, util.FoldKey(n))
 			if len(same) == 0 {
 				continue
@@ -198,6 +208,19 @@ func decide(cands []Candidate, ev Evidence, live func(string) int, lookup author
 		return Verdict{Winner: tagged[0].ID, Tier: TierTag, Why: fmt.Sprintf("%s; the file tags name %q", ev.Applied.Missing, tagged[0].Name)}
 	}
 	return Verdict{Why: ev.Applied.Missing + "; the file tags name more than one of the candidates"}
+}
+
+// NamesPerson reports whether name can be one person's: not a stand-in
+// ("Audiobook", "Various"), a title, a studio, a part marker, or a name behind a
+// tagger's mark ("zzJim Butcher").
+func NamesPerson(name string) bool {
+	if ok, _ := personname.IsPlausibleAuthorName(name); !ok {
+		return false
+	}
+	if _, marked := authorjunk.CleanedName(name); marked {
+		return false
+	}
+	return !personname.HasPartTrackMarker(name) && !authorjunk.ClassifyName(name).Junk()
 }
 
 func byName(cands []Candidate, key string) []Candidate {

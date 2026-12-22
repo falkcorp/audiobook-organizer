@@ -19,8 +19,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
@@ -50,8 +52,8 @@ import (
 //
 // WHAT IS WRITTEN. The winner becomes position 0, AuthorID and the snapshot, in
 // one commit with one undo row. Every other credited author keeps its place
-// after the winner; only the losing record of a same-name pair and a placeholder
-// leave the list. A losing AuthorID that was never credited is credited only
+// after the winner; only the losing record of a same-name pair and a stand-in
+// (isStandInFor) leave the list. A losing AuthorID that was never credited is credited only
 // when the applied metadata lists it too. No author record is merged: the row is
 // flagged author_records_to_merge. The author field is never locked, so a row
 // whose winner the file tags do not name says "tag disagrees": the next scan may
@@ -363,11 +365,11 @@ func (f *authorConflictFixer) evaluate(store OpsStore, idx *authorConflictIndex,
 	}
 	d := &authorConflictDecision{primary: b.AuthorID, snapshot: b.Author, credits: credits,
 		winner: database.Author{ID: winner.ID, Name: winner.Name}}
-	keepLoser := c.primary != winner.ID && !authorname.IsPlaceholder(c.name(c.primary)) &&
+	keepLoser := c.primary != winner.ID && !isStandInFor(c.name(c.primary), winner.Name) &&
 		slices.ContainsFunc(ev.Applied.Authors, func(l authorevidence.Listed) bool {
 			return util.FoldKey(l.Name) == util.FoldKey(c.name(c.primary))
 		})
-	d.next = conflictCredits(bookID, join, winner.ID, c.primary, keepLoser, func(id int) bool { return authorname.IsPlaceholder(c.name(id)) })
+	d.next = conflictCredits(bookID, join, winner.ID, c.primary, keepLoser, func(id int) bool { return isStandInFor(c.name(id), winner.Name) })
 
 	r.Proposed = map[string]string{"primary": winner.Name, "credits": c.show(d.next)}
 	if v.Why != "" {
@@ -505,9 +507,9 @@ func (c *conflictFields) replace(gone, keep int) {
 }
 
 // agreed is the author AuthorID, the first credit and the snapshot all name, 0
-// when they differ or the author is a placeholder.
+// when they differ or the author is nobody's name ("Audiobook").
 func (c *conflictFields) agreed(join []database.BookAuthor) int {
-	if c.primary == 0 || (c.snapshot != 0 && c.snapshot != c.primary) || authorname.IsPlaceholder(c.name(c.primary)) {
+	if c.primary == 0 || (c.snapshot != 0 && c.snapshot != c.primary) || !authorevidence.NamesPerson(c.name(c.primary)) {
 		return 0
 	}
 	for _, ba := range database.NormalizeBookAuthors(join, nil) {
@@ -529,6 +531,18 @@ func (c *conflictFields) evidenceCandidates() []authorevidence.Candidate {
 		}
 	}
 	return out
+}
+
+// isStandInFor reports whether name is a credit that says nothing beside winner:
+// a stand-in ("Unknown Author", "Audiobook", "Various"), or winner's own name
+// behind a tagger's mark ("zzJim Butcher"). A title or a studio credited as an
+// author is left for the junk-author fixer.
+func isStandInFor(name, winner string) bool {
+	if ok, why := personname.IsPlausibleAuthorName(name); !ok && why == personname.RejectPlaceholder {
+		return true
+	}
+	clean, ok := authorjunk.CleanedName(name)
+	return ok && util.FoldKey(clean) == util.FoldKey(winner)
 }
 
 // sameNameRecord picks which record of one name a book keeps, 0 when the group

@@ -209,7 +209,7 @@ func (p *authorIDPlan) decideDangling(store authorIDRepairStore, idx *authorIDIn
 	switch {
 	case v.Winner != 0:
 		p.primary, p.reason = v.Winner, authorIDRepairReasonEvidence
-	case credited == 1:
+	case credited == 1 && authorevidence.NamesPerson(cands[0].Name):
 		p.primary, p.reason = cands[0].ID, authorIDRepairReasonOnly
 	case len(cands) == 0 && len(ev.Applied.Authors) == 0:
 		p.primary, p.reason = placeholder, authorIDRepairReasonUnknown

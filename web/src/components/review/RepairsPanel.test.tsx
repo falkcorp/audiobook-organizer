@@ -1090,6 +1090,7 @@ describe('SKIP_KIND_LABEL', () => {
       'skipped_split_refused',
       'skipped_implausible_part',
       'skipped_contributor_role',
+      'skipped_part_is_narrator',
       'skipped_doubled_author',
       'skipped_anthology',
       'skipped_names_a_title',

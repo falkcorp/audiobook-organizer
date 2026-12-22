@@ -494,6 +494,7 @@ export const SKIP_KIND_LABEL: Record<string, string> = {
   skipped_split_refused: 'Splitter will not split the name',
   skipped_implausible_part: 'A part looks like a title or junk',
   skipped_contributor_role: 'Names contributor roles (translator, editor)',
+  skipped_part_is_narrator: 'One of the names is the narrator, and nothing proves they wrote it',
   skipped_doubled_author: 'Same author repeated',
   skipped_anthology: 'Too many names (anthology or cast)',
   skipped_names_a_title: 'The name is a book or series title',

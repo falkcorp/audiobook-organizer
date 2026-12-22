@@ -5,10 +5,12 @@ package maintenance
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -84,6 +86,63 @@ func combinedAppliedParts(store OpsStore, idx *combinedAuthorIndex, applied auth
 		return nil, "", fmt.Sprintf("the applied metadata lists %s, which is not one person's name", strings.Join(unusable, ", ")), nil
 	}
 	return parts, "", "", nil
+}
+
+// combinedDropReaders takes the narrators out of names, the authors a record
+// splits into. A name is a reader's when the book credits it as narrator, or the
+// authority lists know it as a narrator and not as an author. The applied metadata
+// decides about each: listed, they are an author; not listed while another of the
+// names is, they are dropped. With no such list why holds the row. A name already
+// credited as an author on its own is left alone.
+func combinedDropReaders(store OpsStore, idx *combinedAuthorIndex, b *database.Book, credits []database.BookAuthor, nameOf func(int) string,
+	names []string, creditedByKey map[string]int,
+) (keep, readers []string, why string, err error) {
+	narrators := map[string]bool{}
+	for _, n := range authorcredit.LooseParts(derefString(b.Narrator)) {
+		narrators[authorcredit.LettersKey(n)] = true
+	}
+	for _, ba := range credits {
+		if ba.Role == "narrator" {
+			narrators[authorcredit.LettersKey(nameOf(ba.AuthorID))] = true
+		}
+	}
+	for _, n := range names {
+		k := authorcredit.LettersKey(n)
+		reads := narrators[k]
+		if !reads && idx.authorityReady {
+			e := idx.authority.Person(n)
+			reads = e.Qualifies(authority.RoleNarrator) && !e.Qualifies(authority.RoleAuthor)
+		}
+		if reads && creditedByKey[k] == 0 {
+			readers = append(readers, n)
+		} else {
+			keep = append(keep, n)
+		}
+	}
+	if len(readers) == 0 {
+		return names, nil, "", nil
+	}
+	applied, err := authorevidence.Applied(store, b)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	listed := map[string]bool{}
+	for _, a := range applied.Authors {
+		listed[authorcredit.LettersKey(a.Name)] = true
+	}
+	keep, readers = nil, slices.DeleteFunc(readers, func(n string) bool { return listed[authorcredit.LettersKey(n)] })
+	proven := false
+	for _, n := range names {
+		if !slices.Contains(readers, n) {
+			keep = append(keep, n)
+			proven = proven || listed[authorcredit.LettersKey(n)]
+		}
+	}
+	if len(readers) > 0 && !proven {
+		return nil, nil, fmt.Sprintf("%s is a narrator, and nothing proves they also wrote the book; %s",
+			strings.Join(readers, ", "), combinedAppliedLine(applied)), nil
+	}
+	return keep, readers, "", nil
 }
 
 // combinedNamesPerson reports whether every word of person's name is a word

@@ -40,6 +40,24 @@ func TestFindDuplicateAuthors_FoldsAccentsAndInitials(t *testing.T) {
 		{"Bo Li", "B. O. Li", false},
 		{"JN Chaney", "J. K. Chaney", false},
 		{"ED McDonald", "Ed McDonald", true},
+		// Prod 2026-12-22: different given names of one surname were grouped.
+		{"Christopher Golden", "Christie Golden", false},
+		{"Joe Hill", "Joey W. Hill", false},
+		{"Joe Hill", "Joey Hill", false},
+		{"Eric Stone", "Erica Stone", false},
+		{"Paul Stone", "Paula Stone", false},
+		{"Daniel Stone", "Danielle Stone", false},
+		{"Mary Stone", "Mark Stone", false},
+		// Spellings and typos of one given name.
+		{"Steven Stone", "Stephen Stone", true},
+		{"Jon Stone", "John Stone", true},
+		{"Eric Stone", "Erik Stone", true},
+		{"Sara Stone", "Sarah Stone", true},
+		{"Brandon Stone", "Brendon Stone", true},
+		{"Mary Ann Stone", "Maryann Stone", true},
+		{"Jean-Paul Stone", "Jean Paul Stone", true},
+		{"George Martin", "George R. R. Martin", true},
+		{"J. N. Chaney", "J. Chaney", false},
 	} {
 		t.Run(tc.a+"|"+tc.b, func(t *testing.T) {
 			require.Equal(t, tc.want, len(FindDuplicateAuthors(dupNames(tc.a, tc.b), 0.9, tenBooks)) == 1)

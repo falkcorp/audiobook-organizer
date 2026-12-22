@@ -263,3 +263,33 @@ func TestAuthorConflictFixer_AChangeSinceThePlanRefuses(t *testing.T) {
 	require.NoError(t, l.store.SetBookAuthors("b", []database.BookAuthor{{BookID: "b", AuthorID: bob, Role: "author"}}))
 	require.Zero(t, l.apply(plan, "b").Applied)
 }
+
+// A record that names nobody never becomes, or stays, a book's main author
+// (prod preview 2026-12-22: "Audiobook", "Various", "zzJim Butcher").
+func TestAuthorConflictFixer_AStandInNeverWins(t *testing.T) {
+	l := newConflictLib(t)
+	jim, bob := l.author("Jim Butcher"), l.author("Bob Stone")
+	zz := l.twin("zzJim Butcher", "zz placeholder")
+	audiobook := l.twin("Audiobook", "audiobook placeholder")
+	various := l.twin("Various", "various placeholder")
+
+	l.book("tagged", bob, 0, "Audiobook", audiobook, bob)
+	l.book("listed", audiobook, 0, "", bob, audiobook)
+	applyMetadataForTest(t, l.store, "listed", "B00BOOK011", listedAuthor("Bob Stone", ""))
+	l.book("various", various, bob, "Various; Bob Stone")
+	l.book("sorted", zz, 0, "zzJim Butcher", jim, zz)
+	// Two records of the stand-in agree with each other, which proves nothing.
+	other := l.twin("AUDIOBOOK", "other placeholder")
+	l.book("twins", audiobook, 0, "", other, audiobook)
+
+	plan, rows := l.plan()
+	require.Equal(t, authorConflictSkipUndecided, rows["tagged"].Skipped, "%+v", rows["tagged"])
+	require.Equal(t, authorConflictSkipUndecided, rows["twins"].Skipped, "%+v", rows["twins"])
+	for _, id := range []string{"listed", "various", "sorted"} {
+		require.True(t, rows[id].Applicable(), "%s: %s", id, rows[id].SkipReason)
+	}
+	require.Equal(t, 3, l.apply(plan, "listed", "various", "sorted").Applied)
+	l.requireState("listed", bob, bob)
+	l.requireState("various", bob, bob)
+	l.requireState("sorted", jim, jim)
+}

@@ -78,49 +78,80 @@ func extractBaseAuthor(name string) string {
 	return strings.TrimSpace(name)
 }
 
-// isInitialMatch checks if one name is an initial form of the other.
-// "J." matches "James", "J. K." matches "J. K.", "J.K." matches "J. K."
-func isInitialMatch(a, b string) bool {
-	aParts := strings.Fields(a)
-	bParts := strings.Fields(b)
-
-	// Must have same number of name parts
-	if len(aParts) != len(bParts) {
+// sameGivenNames reports whether two given-name strings ("j. k.", "mary ann") can
+// be one person's. Words are compared in order: an initial fits any word it
+// starts, and two full words must be spellings of one name (sameGivenWord). One
+// side may leave out later names ("George" / "George R. R."), but only behind a
+// full first name: "J." is not "J. N.".
+func sameGivenNames(a, b string) bool {
+	split := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '.' || r == '-' })
+	}
+	aw, bw := split(a), split(b)
+	if len(aw) == 0 || len(bw) == 0 {
 		return false
 	}
-
-	for i := range aParts {
-		ap := strings.TrimRight(aParts[i], ".")
-		bp := strings.TrimRight(bParts[i], ".")
-
-		// If both are single char (initials), they must match
-		if len(ap) == 1 && len(bp) == 1 {
-			if !strings.EqualFold(ap, bp) {
-				return false
-			}
-			continue
-		}
-
-		// If one is an initial and the other is a full name, initial must match first letter
-		if len(ap) == 1 {
-			if !strings.HasPrefix(strings.ToLower(bp), strings.ToLower(ap)) {
-				return false
-			}
-			continue
-		}
-		if len(bp) == 1 {
-			if !strings.HasPrefix(strings.ToLower(ap), strings.ToLower(bp)) {
-				return false
-			}
-			continue
-		}
-
-		// Both are full names — must be very similar
-		if jaroWinklerSimilarity(ap, bp) < 0.92 {
+	// "Mary Ann" is "Maryann", but "B. O." is not "Bo".
+	initial := func(w string) bool { return utf8.RuneCountInString(w) == 1 }
+	if !slices.ContainsFunc(append(slices.Clone(aw), bw...), initial) && strings.Join(aw, "") == strings.Join(bw, "") {
+		return true
+	}
+	if len(aw) != len(bw) && (initial(aw[0]) || initial(bw[0])) {
+		return false
+	}
+	for i := range min(len(aw), len(bw)) {
+		if !sameGivenWord(aw[i], bw[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// givenSpelling folds the letters one given name is commonly spelled with:
+// Stephen / Stefan, Erick / Eric / Erik.
+var givenSpelling = strings.NewReplacer("ph", "f", "ck", "k", "c", "k")
+
+// sameGivenWord reports whether two lower-case words are one given name: equal
+// after common spellings and a silent h (John / Jon, Sarah / Sara), an initial of
+// the other, or one letter apart inside a name of five letters or more. A last
+// letter that differs or is added makes another name (Eric / Erica, Joe / Joey,
+// Daniel / Daniela), and so does any other letter in a short one (Mary / Mark).
+func sameGivenWord(a, b string) bool {
+	ar, br := []rune(a), []rune(b)
+	if len(ar) == 1 || len(br) == 1 {
+		return ar[0] == br[0]
+	}
+	fold := func(s string) []rune {
+		r := []rune(givenSpelling.Replace(s))
+		return append(r[:1:1], slices.DeleteFunc(r[1:], func(c rune) bool { return c == 'h' })...)
+	}
+	ar, br = fold(a), fold(b)
+	if slices.Equal(ar, br) {
+		return true
+	}
+	return min(len(ar), len(br)) >= 5 && ar[len(ar)-1] == br[len(br)-1] && oneEditApart(ar, br)
+}
+
+// oneEditApart reports whether a and b differ by one inserted, removed, replaced
+// or swapped-with-its-neighbor rune at most.
+func oneEditApart(a, b []rune) bool {
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(a) && a[i] == b[i] {
+		i++
+	}
+	if len(a) < len(b) {
+		return slices.Equal(a[i:], b[i+1:])
+	}
+	if i == len(a) || slices.Equal(a[i+1:], b[i+1:]) {
+		return true
+	}
+	return i+1 < len(a) && a[i] == b[i+1] && a[i+1] == b[i] && slices.Equal(a[i+2:], b[i+2:])
 }
 
 // jwScratch is the working memory of one Jaro-Winkler comparison: the two
@@ -829,11 +860,5 @@ func areAuthorsDuplicatePrecomputed(a, b *authorPrecomputed) bool {
 		return a.last == b.last
 	}
 
-	// First names/initials must also be similar
-	if isInitialMatch(a.first, b.first) || isInitialMatch(a.firstSpaced, b.firstSpaced) {
-		return true
-	}
-
-	firstSim := jaroWinklerSimilarity(a.first, b.first)
-	return firstSim >= 0.85
+	return sameGivenNames(a.first, b.first) || sameGivenNames(a.firstSpaced, b.firstSpaced)
 }
