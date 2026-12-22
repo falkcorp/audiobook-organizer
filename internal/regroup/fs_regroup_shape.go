@@ -269,16 +269,15 @@ func baseNoExt(p string) string {
 
 // sameNumbers reports whether b's original file name holds the same set of numbers
 // as other's. "03 Cobra" and "04 Cobra" are two chapters even when both are now
-// called Cobra; "Cobra 060 of 151" and "60 Cobra 060 of 151" are one. A member with
-// no recorded original name is judged by the name it has.
+// called Cobra; "Cobra 060 of 151" and "60 Cobra 060 of 151" are one. When either
+// original name is unknown there is nothing to tell them apart by.
 func sameNumbers(b, other ShatterBook) bool {
+	if b.OriginalName == "" || other.OriginalName == "" {
+		return true
+	}
 	set := func(b ShatterBook) map[int]bool {
-		name := b.OriginalName
-		if name == "" {
-			name = b.FilePath
-		}
 		out := map[int]bool{}
-		for _, d := range numberRe.FindAllString(copyMarkRe.ReplaceAllString(baseNoExt(name), ""), -1) {
+		for _, d := range numberRe.FindAllString(copyMarkRe.ReplaceAllString(baseNoExt(b.OriginalName), ""), -1) {
 			if n, err := strconv.Atoi(d); err == nil {
 				out[n] = true
 			}
@@ -344,34 +343,39 @@ func copiedTracks(members []memberInfo) (a, b ShatterBook, copies int) {
 
 // numberFromOriginals gives chapters that the organizer renamed to one title their
 // own track numbers back. "X.mp3" and "X_copy1.mp3" say nothing about order (the
-// mark is the order they were moved in), but "04 X.mp3" and "03 X.mp3" did. Only
-// names that carry a mark somewhere in the group are touched, and only members
-// whose present name has no number.
+// mark is the order they were moved in), but "04 X.mp3" and "03 X.mp3" did. A number
+// in the shared title ("Cobra War 01_copy7") is no track either. Files whose
+// original names agree are copies of one track and keep the number they show.
 func numberFromOriginals(members []memberInfo) {
-	stem := func(m memberInfo) string {
-		return filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
-	}
-	marked := map[string]bool{}
-	for _, m := range members {
-		if organizerCopyRe.MatchString(m.fileBase) {
-			marked[stem(m)] = true
-		}
-	}
+	named := map[string][]*memberInfo{}
 	for i := range members {
 		m := &members[i]
-		if m.structure == "chapter" || m.book.OriginalName == "" || !marked[stem(*m)] {
+		if m.structure != "chapter" {
+			stem := filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
+			named[stem] = append(named[stem], m)
+		}
+	}
+	for _, same := range named {
+		var known ShatterBook // the first whose original name is recorded
+		differ := false
+		for _, m := range same {
+			if known.OriginalName == "" {
+				known = m.book
+			}
+			differ = differ || !sameNumbers(known, m.book)
+		}
+		if !differ {
 			continue
 		}
-		if _, has := fileTrackNum(m.fileBase); has {
-			continue
-		}
-		n, ok := fileTrackNum(baseNoExt(m.book.OriginalName))
-		if !ok {
-			continue
-		}
-		m.sortTrack = n
-		if m.structure != "disc" {
-			m.num, m.hasNum = n, true
+		for _, m := range same {
+			n, ok := fileTrackNum(baseNoExt(m.book.OriginalName))
+			if !ok {
+				continue
+			}
+			m.sortTrack = n
+			if m.structure != "disc" {
+				m.num, m.hasNum = n, true
+			}
 		}
 	}
 }
