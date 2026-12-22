@@ -53,3 +53,16 @@ func TestDecideKeep_DifferentBooks(t *testing.T) {
 		})
 	}
 }
+
+// Elect ranks a proven fragment below the whole copy even when most of its
+// files are left; the pair is held with the fragment's reason, not a pick.
+func TestDecideKeep_FragmentWithMostFilesLeft(t *testing.T) {
+	cand := database.DedupCandidate{EntityType: "book", EntityAID: "a", EntityBID: "b"}
+	k := decideKeep(cand, []versionprimary.Member{
+		{Book: &database.Book{ID: "a"}, Signals: versionprimary.Signals{Live: true, ActiveFiles: 5, FilesLost: 3, PresentSec: 7200, AudioSec: 20600, AudioPartial: true}},
+		{Book: &database.Book{ID: "b"}, Signals: versionprimary.Signals{Live: true, ActiveFiles: 5, PresentSec: 20640, AudioSec: 20640}},
+	})
+	if !k.Held || !strings.Contains(k.Why, "A has 5 of its 8 files left") {
+		t.Fatalf("want held as a fragment, got %+v", k)
+	}
+}

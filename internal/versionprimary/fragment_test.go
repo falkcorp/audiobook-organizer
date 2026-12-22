@@ -38,6 +38,11 @@ func TestElect_FragmentRanksBelowTheWholeCopy(t *testing.T) {
 		{"right length by Audible", m4b(3*h, 4, 3*h, true), set(16 * h), 180, "A"},
 		{"other counts the audio twice", m4b(8*h, 9, 16*h, false), set(16 * h), 0, "A"},
 		{"other holds several books", m4b(9*h, 9, 9*h, true), several, 0, "A"},
+		{"most files left, most audio lost", func() Signals {
+			s := m4b(2*h-600, 3, 6*h, true)
+			s.ActiveFiles, s.SingleM4B, s.BitrateKbps = 5, false, 320
+			return s
+		}(), set(6*h - 60), 0, "B"},
 		{"nothing lost", m4b(3*h, 0, 3*h, false), set(16 * h), 0, "A"},
 		{"lengths unknown", m4b(0, 4, 0, true), set(16 * h), 0, "A"},
 	} {
