@@ -278,8 +278,7 @@ func TestDeliver_InstanceDisabledAfterStagingIsACountedRetry(t *testing.T) {
 		t.Fatalf("disable: %v", err)
 	}
 	off.Store(false)
-	eventually(t, "the entry dead-lettered at max_attempts", func() bool {
-		r.clock.advance(2 * time.Minute)
+	eventuallyStepping(t, r.clock, 2*time.Minute, "the entry dead-lettered at max_attempts", func() bool {
 		return len(r.dead()) == 1
 	})
 	if d := r.dead()[0]; d.Attempts != 2 {
@@ -318,8 +317,7 @@ func TestDeliver_DisabledAtSendKeepsAttempts(t *testing.T) {
 	r.publish(signalNote("Bane"))
 	// Three refusals, then a transient failure, then the send: max_attempts 2
 	// is only enough for the last two if the refusals cost nothing.
-	eventually(t, "the fifth send", func() bool {
-		r.clock.advance(2 * time.Minute)
+	eventuallyStepping(t, r.clock, 2*time.Minute, "the fifth send", func() bool {
 		return r.fake.Sent() == 5
 	})
 	stays(t, "never dead-lettered", 150*time.Millisecond, func() bool { return len(r.dead()) == 0 })
@@ -339,8 +337,8 @@ func TestDeliver_DisabledEntryStillExpires(t *testing.T) {
 	eventually(t, "a refused attempt", func() bool { return counted(r, commissioner, "disabled") >= 1 })
 	time.Sleep(50 * time.Millisecond) // the refusal's retry is on the books
 	r.clock.advance(3 * time.Hour)
-	eventually(t, "the expired dead letter", func() bool {
-		r.clock.advance(2 * time.Minute) // past the wait the refused attempt was given
+	// past the wait the refused attempt was given
+	eventuallyStepping(t, r.clock, 2*time.Minute, "the expired dead letter", func() bool {
 		return len(r.dead()) == 1
 	})
 	if r.fake.Sent() != 0 {
@@ -455,8 +453,7 @@ func TestDeliver_HugeRetryAfterIsClampedAndTheEntryExpires(t *testing.T) {
 	if len(r.dead()) != 0 {
 		t.Fatalf("dead-lettered %d entries before max_age", len(r.dead()))
 	}
-	eventually(t, "the entry expired", func() bool {
-		r.clock.advance(30 * time.Minute)
+	eventuallyStepping(t, r.clock, 30*time.Minute, "the entry expired", func() bool {
 		return len(r.dead()) == 1 && counted(r, commissioner, "expired") == 1
 	})
 }
@@ -479,8 +476,7 @@ func TestDeliver_LocalRefusalWaitsOrDeadLetters(t *testing.T) {
 		eventually(t, "the refused send", func() bool { return r.fake.Sent() == 1 })
 		stays(t, "no second send before the hold ends, and no dead letter", 300*time.Millisecond,
 			func() bool { return r.fake.Sent() == 1 && len(r.dead()) == 0 })
-		eventually(t, "the second send after the hold", func() bool {
-			r.clock.advance(3 * time.Minute)
+		eventuallyStepping(t, r.clock, 3*time.Minute, "the second send after the hold", func() bool {
 			return r.fake.Sent() == 2
 		})
 		stays(t, "never dead-lettered", 150*time.Millisecond, func() bool { return len(r.dead()) == 0 })
@@ -494,8 +490,7 @@ func TestDeliver_LocalRefusalWaitsOrDeadLetters(t *testing.T) {
 		r.putRule(rule("roof", []string{signalName}, commissioner))
 		r.publish(signalNote("Hush"))
 		eventually(t, "the refused send", func() bool { return r.fake.Sent() == 1 })
-		eventually(t, "the entry expired", func() bool {
-			r.clock.advance(30 * time.Minute)
+		eventuallyStepping(t, r.clock, 30*time.Minute, "the entry expired", func() bool {
 			return len(r.dead()) == 1 && counted(r, commissioner, "expired") == 1
 		})
 	})
