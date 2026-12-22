@@ -7,7 +7,8 @@
 //
 //   - Is this book long enough to be a whole book? A chapter or a leftover may be
 //     folded into another book; a novel may not. (MaybeWholeBook)
-//   - Would its audio still be findable afterwards? (Unrecorded, NotHeldBy)
+//   - Would its audio still be findable afterwards? (Unrecorded, NotHeldBy, and
+//     NotOnDisk for the copy that is kept)
 //
 // They exist because of what jobs without them did: on 2026-10-08 and
 // 2026-12-16 a repair folded hundreds of novels into rows that were an author's
@@ -151,6 +152,30 @@ func Unrecorded(store any, b *database.Book, rows []database.BookFile) (string, 
 		}
 	}
 	return "", nil
+}
+
+// NotOnDisk says why the audio b's records describe is not known to be what is
+// on disk, or "" when every file they name is there at its recorded size. A
+// record alone is not a copy: a file that is gone, or one another book's audio
+// has replaced, still has a row with the old hash and length. A row with no
+// recorded size is checked for presence only, and a book with no rows has
+// nothing to show.
+func NotOnDisk(b *database.Book, rows []database.BookFile) string {
+	if len(rows) == 0 {
+		return fmt.Sprintf("book %s has no file on record", b.ID)
+	}
+	for i := range rows {
+		fi, err := os.Stat(rows[i].FilePath)
+		switch {
+		case err != nil:
+			return fmt.Sprintf("a file book %s records could not be read on disk: %v", b.ID, err)
+		case !fi.Mode().IsRegular():
+			return fmt.Sprintf("book %s records %s, which is not a file", b.ID, rows[i].FilePath)
+		case rows[i].FileSize > 0 && fi.Size() != rows[i].FileSize:
+			return fmt.Sprintf("%s is %d bytes on disk and %d on record, so it may hold other audio", rows[i].FilePath, fi.Size(), rows[i].FileSize)
+		}
+	}
+	return ""
 }
 
 func unnamed(store any, path string) (string, error) {

@@ -648,7 +648,7 @@ func dedupDefaults() dedupSettings {
 	return dedupSettings{
 		AuthorHighThreshold: 0.92,
 		AuthorLowThreshold:  0.8,
-		AutoMergeEnabled:    true,
+		AutoMergeEnabled:    false,
 		AutoResolveEnabled:  false,
 		Boilerplate: dedupBoilerplate{
 			ExtraPrefixPatterns: []string{},

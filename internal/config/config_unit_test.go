@@ -316,7 +316,7 @@ func TestFactoryDefaultsShipped(t *testing.T) {
 		assert.InDelta(t, 0.85, d.Dedup.BookLowThreshold, 0.001)
 		assert.InDelta(t, 0.92, d.Dedup.AuthorHighThreshold, 0.001)
 		assert.InDelta(t, 0.80, d.Dedup.AuthorLowThreshold, 0.001)
-		assert.True(t, d.Dedup.AutoMergeEnabled)
+		assert.False(t, d.Dedup.AutoMergeEnabled)
 		assert.False(t, d.Dedup.LLMAutoMergeHighConfidence)
 	})
 

@@ -148,3 +148,25 @@ func TestNotHeldBy(t *testing.T) {
 		}
 	}
 }
+
+func TestNotOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	file := write(t, filepath.Join(dir, "book.m4b"))
+	for _, c := range []struct {
+		name string
+		rows []database.BookFile
+		ok   bool
+	}{
+		{"there at its size", []database.BookFile{{FilePath: file, FileSize: 5}}, true},
+		{"there, size never recorded", []database.BookFile{{FilePath: file}}, true},
+		{"another size", []database.BookFile{{FilePath: file, FileSize: 6}}, false},
+		{"one of two is gone", []database.BookFile{{FilePath: file}, {FilePath: filepath.Join(dir, "no.m4b")}}, false},
+		{"a folder", []database.BookFile{{FilePath: dir}}, false},
+		{"no path", []database.BookFile{{}}, false},
+		{"no rows", nil, false},
+	} {
+		if why := NotOnDisk(&database.Book{ID: "b"}, c.rows); (why == "") != c.ok {
+			t.Errorf("%s: NotOnDisk = %q, want ok %v", c.name, why, c.ok)
+		}
+	}
+}

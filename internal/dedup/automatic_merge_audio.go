@@ -19,6 +19,9 @@ import (
 //   - a book's audio is on disk with no file record naming it
 //     (audioguard.CheckRecorded), so everything read from its records is about
 //     some other file;
+//   - a file its records name is gone or has another size
+//     (audioguard.NotOnDisk). Both books are asked, since which one is kept is
+//     decided later;
 //   - both runtimes are known and are those of different recordings (runtimeGap);
 //   - one is a single file far shorter than the other's many (partVsWholeRuntime).
 //
@@ -79,6 +82,9 @@ func (de *Engine) pairAudioOf(b *database.Book) (pairAudio, string) {
 	}
 	if err := audioguard.CheckRecorded(de.bookStore, b, files); err != nil {
 		return pairAudio{}, err.Error()
+	}
+	if why := de.notOnDisk(b, files); why != "" {
+		return pairAudio{}, why
 	}
 	hashes := map[string]struct{}{}
 	for i := range files {

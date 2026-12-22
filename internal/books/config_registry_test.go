@@ -366,6 +366,9 @@ var defaultsMovedSinceHEAD = map[config.Path]struct{ head, now any }{
 		head: []any{"year", "created_at"},
 		now:  []any{"year", "created_at", "added_at"},
 	},
+	// 2026-12-22: automatic merging put 44 books in the trash whose only whole
+	// copy they were. It runs only where someone switched it on.
+	"modules.books.dedup.auto_merge_enabled": {head: true, now: false},
 }
 
 func isString(v any) bool { _, ok := v.(string); return ok }

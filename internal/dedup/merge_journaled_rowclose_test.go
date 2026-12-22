@@ -40,6 +40,7 @@ func engineOn(t *testing.T, f *vptest.Fixture, svcStore database.Store) (*Engine
 	es := database.NewEmbeddingStoreFromStore(f.S)
 	engine, err := NewEngine(es, f.S, nil, nil, merge.NewService(svcStore), unified.DefaultScoreConfig())
 	require.NoError(t, err)
+	withoutFiles(engine)
 	return engine, es
 }
 

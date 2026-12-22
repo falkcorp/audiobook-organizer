@@ -202,8 +202,7 @@ export function autoMergeRisks(
 ): string[] {
   const risks: string[] = [];
   if (!config.dedup) {
-    // The server's own default for auto_merge_enabled is TRUE, so a missing
-    // block is not "off" -- say we could not tell.
+    // A missing block is not "off" -- say we could not tell.
     return [
       kind === 'all'
         ? 'The server did not report its automatic-merge settings, so the scan may link identical copies and the AI review may merge pairs it is sure about.'

@@ -67,6 +67,7 @@ func setupTestEngine(t *testing.T) (*Engine, *database.MockStore, *database.Embe
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
+	withoutFiles(engine)
 
 	return engine, mock, es
 }

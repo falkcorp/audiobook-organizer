@@ -76,7 +76,7 @@
   "DatabaseType": "pebble",
   "Dedup.AuthorHighThreshold": 0.92,
   "Dedup.AuthorLowThreshold": 0.8,
-  "Dedup.AutoMergeEnabled": true,
+  "Dedup.AutoMergeEnabled": false,
   "Dedup.AutoResolveEnabled": false,
   "Dedup.BookHighThreshold": 0.95,
   "Dedup.BookLowThreshold": 0.85,

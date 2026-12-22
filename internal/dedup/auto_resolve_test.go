@@ -378,6 +378,7 @@ func setupRealStoreEngine(t *testing.T) (*Engine, database.Store, *database.Embe
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
+	withoutFiles(engine)
 	return engine, store, es
 }
 
@@ -545,6 +546,7 @@ func TestAutoMergeCertain_ProvisionalJournalFailureSkipsMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}
+	withoutFiles(engine)
 
 	for _, id := range []string{"JA", "JB"} {
 		if _, err := store.CreateBook(arPlausibleBook(id, "Dup Title "+id)); err != nil {
