@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -1298,9 +1299,15 @@ type junkAuthorBookDecision struct {
 	// name, a fragment of the junk name or the book's title. A row left with
 	// no answer and some refusals is held, not unlinked.
 	Refused []string
-	// RefusedKeys is Refused as "name [source] code" (junkRefuse*): what the
-	// fingerprint hashes.
+	// RefusedKeys is Refused as "name [source] code" (junkRefuse*): what a
+	// held row's fingerprint hashes.
 	RefusedKeys []string
+
+	// People are the weak-junk author ids (idx.weakJunk) this decision
+	// weighed as people. Only the plan can say so: it reads every book of a
+	// weak row to confirm it. Stored with the row (junkAuthorPlanState) so
+	// Replan weighs the same evidence.
+	People []int
 
 	AuthorLocked, SeriesLocked bool
 	// Series is the existing series row to link, when proposed.
@@ -1309,6 +1316,13 @@ type junkAuthorBookDecision struct {
 	Skip, SkipReason string
 	// ReadErr is set when a read failed: the row is not applicable.
 	ReadErr error
+}
+
+// junkAuthorPlanState is a stored row's State: what the plan settled over the
+// whole library that Replan, reading one book, cannot.
+type junkAuthorPlanState struct {
+	// People is junkAuthorBookDecision.People.
+	People []int `json:"people,omitempty"`
 }
 
 type junkAuthorEvidenceReader interface {
@@ -1818,7 +1832,11 @@ func decideBook(r junkAuthorEvidenceReader, idx *junkAuthorIndex, a database.Aut
 	// until evidence names a real author (a relink), or a real co-author exists.
 	// Replan runs this again at apply time, so a credit that became the sole one
 	// since the plan is held then too.
-	if d.Skip == "" && d.Decision == junkAuthorDecUnlink && !hasOtherRealAuthorCredit(d.Credits, a.ID, junk) {
+	//
+	// Here every weak row counts as junk, also one the plan did not confirm:
+	// "not shown to be junk" is not enough to leave a book with it alone.
+	notAuthor := func(id int) bool { _, weak := idx.weakJunk[id]; return weak || junk(id) }
+	if d.Skip == "" && d.Decision == junkAuthorDecUnlink && !hasOtherRealAuthorCredit(d.Credits, a.ID, notAuthor) {
 		d.Skip, d.SkipReason = junkAuthorSkipHeldSoleCredit, fmt.Sprintf(
 			"%q is the book's only author credit and no real author was found; the credit is held so the book is never left without an author", a.Name)
 	}
@@ -2125,7 +2143,17 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep rep
 		done.Store(0)
 		return taskkit.RunItems(ctx, rep, list, func(_ context.Context, pr *pair) error {
 			defer done.Add(1)
-			pr.out = decideBook(store, idx, pr.c.author, pr.c.verdict, pr.b, isJunk)
+			people := map[int]bool{}
+			pr.out = decideBook(store, idx, pr.c.author, pr.c.verdict, pr.b, func(id int) bool {
+				if isJunk(id) {
+					return true
+				}
+				if _, weak := idx.weakJunk[id]; weak {
+					people[id] = true
+				}
+				return false
+			})
+			pr.out.People = slices.Sorted(maps.Keys(people))
 			return nil
 		}, taskkit.ItemsOptions{
 			Concurrency: runtime.NumCPU(), ErrMode: taskkit.ErrModeCollect,
@@ -2200,6 +2228,13 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep rep
 		}
 		r := junkAuthorRow(&pr.out)
 		r.Detail = nil
+		if len(pr.out.People) > 0 {
+			state, err := json.Marshal(junkAuthorPlanState{People: pr.out.People})
+			if err != nil {
+				return nil, fmt.Errorf("%s: row %s: encode plan state: %w", junkAuthorFixerID, r.RowID, err)
+			}
+			r.State = state
+		}
 		rows = append(rows, r)
 	}
 	return rows, nil
@@ -2244,36 +2279,42 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned
 			SkipReason: "the book is gone"}, nil
 	}
 	core := bookCoreOf(full)
-	// Strong rows are never targets; weak rows are not either, except the
-	// target the plan chose (it was weighed then: unconfirmed, so a person).
-	// A weak row newly chosen here moves the fingerprint: changed_since_plan.
-	plannedTarget := 0
+	// Strong rows are never targets; weak rows are not either, except the ones
+	// the plan weighed as people for this row (junkAuthorPlanState) and its
+	// target. Taking those for junk too dropped evidence the plan had weighed,
+	// so the row was refused as changed on every apply (#5630).
+	people := map[int]bool{}
+	if len(planned.State) > 0 {
+		var st junkAuthorPlanState
+		if err := json.Unmarshal(planned.State, &st); err != nil {
+			return repairs.Row{}, fmt.Errorf("row %s: plan state: %w", planned.RowID, err)
+		}
+		for _, id := range st.People {
+			people[id] = true
+		}
+	}
 	if v := planned.Proposed["author_id"]; v != "" {
 		n, perr := strconv.Atoi(v)
 		if perr != nil {
 			return repairs.Row{}, fmt.Errorf("row %s: planned author_id %q: %w", planned.RowID, v, perr)
 		}
-		plannedTarget = n
+		people[n] = true
 	}
-	// Deliberately stricter than the plan's final junk set: the plan drops
-	// weak rows it found unconfirmed (that needs every one of their books
-	// read), Replan keeps every weak row but the planned target as junk. That
-	// can only make apply hold a book the preview showed as actionable (a
-	// co-credit that is weak junk by name does not count as another author),
-	// never strip a credit the plan would have held: it fails closed.
+	// Any other weak row is junk here: one that became weak since the plan was
+	// never weighed. That can only move the fingerprint and refuse the row.
 	isJunk := func(id int) bool {
 		if _, ok := idx.strongJunk[id]; ok {
 			return true
 		}
 		_, weak := idx.weakJunk[id]
-		return weak && id != plannedTarget
+		return weak && !people[id]
 	}
 	d := decideBook(store, idx, *a, v, core, isJunk)
 	if d.ReadErr != nil {
 		return repairs.Row{}, d.ReadErr
 	}
 	r := junkAuthorRow(&d)
-	r.RowID = planned.RowID
+	r.RowID, r.State = planned.RowID, planned.State
 	return r, nil
 }
 
@@ -2662,7 +2703,13 @@ func junkAuthorRow(d *junkAuthorBookDecision) repairs.Row {
 		"l", strconv.FormatBool(d.AuthorLocked), strconv.FormatBool(d.SeriesLocked),
 		"d", d.Decision, d.Source, d.Target.Name, strconv.Itoa(d.Target.ID), d.Skip,
 		"e", strconv.FormatBool(d.Corroborated), d.Variant, strconv.FormatBool(d.NarratorAnswer), d.NarratorDropped,
-		"r", strings.Join(d.RefusedKeys, ";"),
+	}
+	// The refusals explain a held row. On a row with a decision they are
+	// answers it did not use, and their codes read library-wide counts
+	// (workTarget, narratedBooks) that the run's own writes move: a refusal
+	// that matters changes the decision, the source or the hold above.
+	if d.Skip != "" {
+		parts = append(parts, "r", strings.Join(d.RefusedKeys, ";"))
 	}
 	if d.Series != nil {
 		parts = append(parts, "ser", strconv.Itoa(d.Series.ID))
