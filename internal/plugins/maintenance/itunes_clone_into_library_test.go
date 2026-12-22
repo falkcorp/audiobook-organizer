@@ -755,3 +755,34 @@ func TestITunesClone_RefusesDestinationThroughSymlinkIntoITunes(t *testing.T) {
 	require.Contains(t, g.Error, "unsafe clone destination")
 	require.NoFileExists(t, f.itunes("Escape/book.m4b"))
 }
+
+// A file already at the destination is adopted only when no other book outside
+// the trash records it: the clone would be a second entry for the same file.
+// The other book's title differs, so the title and ASIN check cannot see it.
+func TestITunesClone_SkipsAFileAnotherBookAlreadyRecords(t *testing.T) {
+	for name, tc := range map[string]struct {
+		trash   bool
+		skipped bool
+	}{"live owner": {false, true}, "trashed owner": {true, false}} {
+		t.Run(name, func(t *testing.T) {
+			f := newICFixture(t)
+			f.book(t, "S", "group", "Parts", []string{f.itunes("01.mp3")})
+			there := filepath.Join(f.root, "Author", "Parts", "01.mp3")
+			require.NoError(t, os.MkdirAll(filepath.Dir(there), 0o755))
+			require.NoError(t, os.WriteFile(there, []byte("audio-01.mp3"), 0o644))
+			f.book(t, "OWNER", "other-group", "Quite Another Title", []string{there})
+			if tc.trash {
+				_, err := f.s.ModifyBook("OWNER", func(b *database.Book) error { b.MarkedForDeletion = new(true); return nil })
+				require.NoError(t, err)
+			}
+			g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: []string{"group"}}), "group")
+			if !tc.skipped {
+				require.Equal(t, icOutcomeApplied, g.Outcome, g.Error)
+				return
+			}
+			require.Equal(t, "already_in_library", g.Reason, g.Error)
+			require.Equal(t, []string{"OWNER"}, g.LibraryCopies)
+			require.Empty(t, g.CloneBookID)
+		})
+	}
+}
