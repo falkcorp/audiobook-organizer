@@ -73,15 +73,35 @@ vet:
 ## percent more time than 1500 s and stays inside core-ci.yml's step limit (50 minutes, 60
 ## for the merge queue) with the build and vet that run before this target
 ## and the gates after it; a hung test now prints Go's goroutine dump at 40m
-## instead of 25m. test-nightly keeps 25m: its job limit is 30 minutes.
+## instead of 25m. test-nightly has the same limit for the same reason.
 TEST_SHORT_RACE ?= -race
 test-short:
 	go test ./... -short $(TEST_SHORT_RACE) -covermode=atomic -count=1 -timeout 40m -coverprofile=coverage.out
 
 ## test-nightly: everything -short skips (property tests and the rest), for
-## nightly.yml's core job. Not part of ci.
+## nightly.yml's core jobs. Not part of ci.
+##
+## NIGHTLY_PART=<name> runs one part of it: a name with a NIGHTLY_PKGS_<name>
+## list below runs those packages, and `rest` runs every package no list names,
+## so a new package is never left out. Empty runs everything. The lists hold the
+## CPU-bound packages: on one 4-vCPU runner they competed with each other, and
+## examples/hello took 1228 s one night and passed 1500 s the next with no
+## failing test (2026-12-22).
+NIGHTLY_PART ?=
+NIGHTLY_PKGS_hello := ./examples/hello/...
+NIGHTLY_PKGS_archtest := ./archtest/...
+NIGHTLY_PKGS_crash := ./coretest/... ./internal/executor/...
+NIGHTLY_PKGS_LISTED := $(NIGHTLY_PKGS_hello) $(NIGHTLY_PKGS_archtest) $(NIGHTLY_PKGS_crash)
 test-nightly:
-	go test ./... -race -count=1 -timeout 25m
+	@set -e; \
+	case "$(NIGHTLY_PART)" in \
+	"") pkgs=./... ;; \
+	rest) all="$$(go list ./...)"; listed="$$(go list $(NIGHTLY_PKGS_LISTED))"; \
+		pkgs="$$(printf '%s\n' "$$all" | grep -vxF "$$listed")" ;; \
+	*) pkgs="$(NIGHTLY_PKGS_$(NIGHTLY_PART))" ;; \
+	esac; \
+	if [ -z "$$pkgs" ]; then echo "test-nightly: no packages for NIGHTLY_PART=$(NIGHTLY_PART)"; exit 1; fi; \
+	set -x; go test $$pkgs -race -count=1 -timeout 40m
 
 ## fmt-check: gofmt -l, excluding the npm trees (they ship .go files).
 fmt-check:
