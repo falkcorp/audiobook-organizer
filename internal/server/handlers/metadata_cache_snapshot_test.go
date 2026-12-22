@@ -592,6 +592,7 @@ func keyOf(s *reviewSnapshot) snapKey {
 // are current.
 func TestReviewSnapshot_IncrementalEqualsFull(t *testing.T) {
 	store, svc := reviewSeed(t, 120)
+	store.WaitForWarmup()
 	// A book with no file rows (DeleteBook refuses one that owns files) for
 	// the row -> orphan transition.
 	fileless, err := store.CreateBook(&database.Book{Title: "Fileless", FilePath: "/lib/Fileless/Fileless", Format: "mp3"})
@@ -607,6 +608,11 @@ func TestReviewSnapshot_IncrementalEqualsFull(t *testing.T) {
 	require.False(t, first.incremental)
 	require.Equal(t, store.MetadataCacheGeneration(), first.cacheGen)
 	require.Equal(t, store.LibraryGeneration().Value(), first.bookGen)
+	// The snapshot shares its books with the in-memory library: a second copy
+	// of every cached book was most of the snapshot's memory.
+	for id, bk := range first.books {
+		require.Same(t, store.SharedBookRow(bk), bk, "book %s is the snapshot's own copy", id)
+	}
 
 	// Nothing changed: an incremental build that re-reads nothing.
 	*clock = clock.Add(time.Minute)

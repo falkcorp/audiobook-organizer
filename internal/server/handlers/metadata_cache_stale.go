@@ -6,6 +6,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -258,21 +259,41 @@ func (l *cacheRowLoader) forEachChunk(ctx context.Context, rows []loadedCacheRow
 	return ctx.Err()
 }
 
-// lookupBooks reads the books of ids in ONE batch read, with a point read for
-// any id the batch missed (or every id when the batch call itself failed), so
+// lookupBooks reads the books of ids in batch reads of loadChunkSize, with a
+// point read for any id a batch missed (or every id of one that failed), so
 // a partial batch degrades in behavior-preserving fashion rather than
 // dropping rows. The lookup returns (nil, nil) for a book that does not
 // exist and the error of a point read that failed: the two must not be
 // confused, since an orphan is published for as long as the snapshot lives.
 // The returned lookup is for the calling goroutine only.
+//
+// The books are database.SharedBookRows: without Description, VersionNotes and
+// the book signature, which no reader of a cache row uses, and shared with the
+// store's in-memory library, so they must not be modified. The review snapshot
+// keeps every one of them for hours; as full copies they were most of its
+// memory. The batches are chunked so the full books are never all held at once.
 func lookupBooks(store cacheRowBookReader, ids []string) func(id string) (*database.Book, error) {
+	chunks := slices.Collect(slices.Chunk(ids, loadChunkSize))
+	loaded := make([][]*database.Book, len(chunks))
+	var g errgroup.Group
+	g.SetLimit(reviewListConcurrency)
+	for i, chunk := range chunks {
+		g.Go(func() error { // each worker writes only its own chunk's slot
+			fetched, berr := store.GetBooksByIDs(chunk)
+			if berr != nil {
+				metadataCacheLog.Warn("batch book fetch failed; falling back to per-book reads: %v", berr)
+				return nil
+			}
+			loaded[i] = database.SharedBookRows(store, fetched)
+			return nil
+		})
+	}
+	_ = g.Wait()
 	booksByID := make(map[string]*database.Book, len(ids))
-	if fetched, berr := store.GetBooksByIDs(ids); berr == nil {
-		for i := range fetched {
-			booksByID[fetched[i].ID] = &fetched[i]
+	for _, books := range loaded {
+		for _, b := range books {
+			booksByID[b.ID] = b
 		}
-	} else {
-		metadataCacheLog.Warn("batch book fetch failed; falling back to per-book reads: %v", berr)
 	}
 	return func(id string) (*database.Book, error) {
 		if b, ok := booksByID[id]; ok {
@@ -283,6 +304,7 @@ func lookupBooks(store cacheRowBookReader, ids []string) func(id string) (*datab
 			return nil, err
 		}
 		if b != nil {
+			b = database.SharedBookRows(store, []database.Book{*b})[0]
 			booksByID[id] = b
 		}
 		return b, nil
@@ -290,8 +312,8 @@ func lookupBooks(store cacheRowBookReader, ids []string) func(id string) (*datab
 }
 
 // loadCacheRows lists every metadata-cache summary, resolves each one's book
-// in ONE batch read (with a per-book fallback), drops the orphans, and reads
-// every surviving row's cached candidates over a bounded worker pool.
+// in chunked batch reads (with a per-book fallback), drops the orphans, and
+// reads every surviving row's cached candidates over a bounded worker pool.
 //
 // The batch book read replaced a GetBookByID per summary (2N point reads,
 // measured at 21.7s and 35.2s on production). The candidate reads run over

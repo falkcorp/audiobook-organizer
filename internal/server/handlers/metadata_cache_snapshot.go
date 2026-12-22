@@ -124,7 +124,9 @@ type reviewSnapshot struct {
 	// order, which the page's grouping and paging depend on).
 	rows []snapshotRow
 	// books is the book of every row as read when the row was last read; the
-	// overlay replaces the ones written since (BooksChangedSince).
+	// overlay replaces the ones written since (BooksChangedSince). They are
+	// lookupBooks' shared rows: some heavy fields are absent, and they must
+	// not be modified.
 	books map[string]*database.Book
 	// orphanIDs is every cache row whose book did not resolve.
 	orphanIDs map[string]struct{}
