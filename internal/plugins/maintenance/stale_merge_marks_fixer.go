@@ -15,7 +15,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -53,6 +55,7 @@ const (
 	smSkipElsewhere  = "target_in_other_group"
 	smSkipLoop       = "mark_loop"
 	smSkipNoAudio    = "no_playable_audio"
+	smSkipNotOnDisk  = "files_not_as_recorded"
 	smSkipShell      = "retired_shell"
 	smSkipShorter    = "shorter_than_target"
 	smSkipNotListed  = "not_listed"
@@ -65,6 +68,15 @@ const (
 // book. The mark is what stops maintenance.backfill-sync-ids from removing that
 // redirect, so that job has to run after an apply.
 const smFlagSyncRedirect = "sync_redirect_present"
+
+// smFlagSizeDrift: a file is not exactly its recorded size, by no more than
+// smSizeSlack.
+const smFlagSizeDrift = "size_differs_from_record"
+
+// smSizeSlack is how far a file may be from its recorded size. A tag write that
+// did not update the record moves it by a few kilobytes; other audio moves it
+// by far more. Nothing is removed on the strength of this check.
+const smSizeSlack = 256 << 10
 
 // smMinRuntimePermille is how much of the target's runtime a book must have
 // before its mark is called stale without a person: a shorter book may be a
@@ -83,11 +95,12 @@ const smMinRuntimePermille = 950
 // maintains.
 //
 // WHAT IT CLEARS. A listed book whose files are all on disk at their recorded
-// size, when the marks lead to a book that is gone, or to an unlisted book of
-// its own version group that is not longer than it.
+// size (within smSizeSlack), when the marks lead to a book that is gone, or to an
+// unlisted book of its own version group, and that book is not longer than it.
 //
 // WHAT IT HOLDS. A book with another listed copy (a real duplicate pair: which
-// one to keep is the owner's choice), one whose target is a live book of
+// one to keep is the owner's choice), also when only the recording says so and
+// not a mark or a version group, one whose target is a live book of
 // another group, one shorter than its target, one with no playable audio, and
 // a loop. Held rows are listed with the reason and never written.
 //
@@ -102,7 +115,14 @@ const smMinRuntimePermille = 950
 //
 // CONCURRENCY. The plan is a bounded pool over the listed marked books. Each
 // worker writes only its own row slot; nothing is written to a book.
-type staleMergeMarksFixer struct{ p *Plugin }
+type staleMergeMarksFixer struct {
+	p *Plugin
+
+	// listed is the listing Replan reuses for up to hcIndexTTL.
+	mu      sync.Mutex
+	listed  []hcListedBook
+	indexed time.Time
+}
 
 func newStaleMergeMarksFixer(p *Plugin) *staleMergeMarksFixer { return &staleMergeMarksFixer{p: p} }
 
@@ -117,7 +137,7 @@ func (f *staleMergeMarksFixer) Description() string {
 		"the genre, description and matching jobs skip them. Apply removes the mark when the other book is gone, or " +
 		"is an older, unlisted copy in the same version group, and this book's audio is on disk. It changes nothing " +
 		"else: no book is merged, trashed or hidden and no file is touched. Books with a second listed copy, books " +
-		"whose target is in another version group, books shorter than their target and books with no playable audio " +
+		"whose target is in another version group, books shorter than the other book and books with no playable audio " +
 		"are listed held and are not written."
 }
 
@@ -157,6 +177,10 @@ func (f *staleMergeMarksFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 	if err != nil {
 		return nil, fmt.Errorf("list books: %w", err)
 	}
+	others, err := f.listing(ctx, store, cores)
+	if err != nil {
+		return nil, err
+	}
 	listed := database.ABSLibraryFilter()
 	var ids, titles []string
 	for i := range cores {
@@ -168,7 +192,7 @@ func (f *staleMergeMarksFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 	var done atomic.Int64
 	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(ids)), func(_ context.Context, i int) error {
 		defer done.Add(1)
-		row, err := classifyStaleMark(store, ids[i])
+		row, err := classifyStaleMark(store, others, ids[i])
 		if err != nil {
 			row = smHeld(repairs.Row{RowID: ids[i], BookIDs: []string{ids[i]}, Title: titles[i], Class: smClassError},
 				smSkipError, err.Error())
@@ -194,7 +218,33 @@ func (f *staleMergeMarksFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 	if err != nil {
 		return repairs.Row{}, err
 	}
-	return classifyStaleMark(store, planned.RowID)
+	others, err := f.listing(ctx, store, nil)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	return classifyStaleMark(store, others, planned.RowID)
+}
+
+// listing is every listed book with audio. Plan passes the books it just read;
+// Replan passes nil and gets the last listing while it is fresh.
+func (f *staleMergeMarksFixer) listing(ctx context.Context, store OpsStore, cores []database.BookCore) ([]hcListedBook, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if cores == nil {
+		if !f.indexed.IsZero() && time.Since(f.indexed) < hcIndexTTL {
+			return f.listed, nil
+		}
+		var err error
+		if cores, err = store.GetAllBooksCoreComplete(0, 0); err != nil {
+			return nil, fmt.Errorf("list books: %w", err)
+		}
+	}
+	listed, err := hcListed(ctx, store, cores)
+	if err != nil {
+		return nil, err
+	}
+	f.listed, f.indexed = listed, time.Now()
+	return listed, nil
 }
 
 // Apply clears the mark, a compare-and-set inside the write lock: a book whose
@@ -236,8 +286,9 @@ func smHeld(r repairs.Row, kind, why string) repairs.Row {
 }
 
 // classifyStaleMark reads one marked book, the books its marks lead to and
-// their version groups, and decides the row.
-func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
+// their version groups, and decides the row. others are the books Audiobookshelf
+// lists.
+func classifyStaleMark(store staleMergeReader, others []hcListedBook, id string) (repairs.Row, error) {
 	r := repairs.Row{RowID: id, BookIDs: []string{id}, Risk: repairs.RiskLow}
 	b, err := store.GetBookByID(id)
 	if err != nil {
@@ -284,7 +335,7 @@ func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
 	if err := smNoteSyncRedirect(store, &r); err != nil {
 		return r, err
 	}
-	others, err := smOtherListed(store, b, chain)
+	pairs, err := smOtherListed(store, b, chain)
 	if err != nil {
 		return r, err
 	}
@@ -292,7 +343,7 @@ func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
 	group := mcDeref(b.VersionGroupID)
 	target := smChainEnd(chain)
 	switch {
-	case len(others) > 0:
+	case len(pairs) > 0:
 		r.Class = smClassBothListed
 	case chain.End == mcEndDead:
 		r.Class = smClassTargetGone
@@ -319,10 +370,10 @@ func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
 		r.Current["target_runtime_seconds"] = strconv.Itoa(theirs.Seconds)
 	}
 
-	if len(others) > 0 {
-		r.Current["other_listed"] = strings.Join(others, ",")
-		r.BookIDs = mcUnique(append(r.BookIDs, others...))
-		return smHeld(r, smSkipBothListed, "another copy of this book is listed too ("+strings.Join(others, ", ")+"); which one to keep is a person's choice"), nil
+	if len(pairs) > 0 {
+		r.Current["other_listed"] = strings.Join(pairs, ",")
+		r.BookIDs = mcUnique(append(r.BookIDs, pairs...))
+		return smHeld(r, smSkipBothListed, "another copy of this book is listed too ("+strings.Join(pairs, ", ")+"); which one to keep is a person's choice"), nil
 	}
 	if r.Class == smClassLoop {
 		return smHeld(r, smSkipLoop, "the merged marks loop or never end"), nil
@@ -337,13 +388,24 @@ func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
 	if len(present) == 0 {
 		return smHeld(r, smSkipNoAudio, "the book has no file that is not marked missing"), nil
 	}
+	if why := audioguard.NotOnDiskWithin(b, present, smSizeSlack); why != "" {
+		return smHeld(r, smSkipNotOnDisk, why), nil
+	}
+	onDisk := fmt.Sprintf("%d file(s) on disk at their recorded size", len(present))
 	if why := audioguard.NotOnDisk(b, present); why != "" {
-		return smHeld(r, smSkipNoAudio, why), nil
+		r.Risk = repairs.RiskReview
+		r.Flags = append(r.Flags, smFlagSizeDrift)
+		r.Current["size_drift"] = why
+		onDisk = fmt.Sprintf("%d file(s) on disk, within %d KB of their recorded size", len(present), smSizeSlack>>10)
 	}
 	if r.Class == smClassElsewhere {
 		return smHeld(r, smSkipElsewhere, "the mark leads to "+target.ID+", a live book in another version group that is not listed"), nil
 	}
-	if r.Class == smClassOwnGroup {
+	if why := hcListedElsewhere(&hcCopy{book: b, present: present}, others); why != "" {
+		r.Class = smClassBothListed
+		return smHeld(r, smSkipBothListed, why+"; which one to keep is a person's choice"), nil
+	}
+	if target != nil {
 		mine, okMine := own.KnownSeconds()
 		full, okFull := theirs.KnownSeconds()
 		switch {
@@ -357,12 +419,14 @@ func classifyStaleMark(store staleMergeReader, id string) (repairs.Row, error) {
 		default:
 			r.Evidence = append(r.Evidence, fmt.Sprintf("%d seconds of audio against the target's %d", mine, full))
 		}
+	}
+	if r.Class == smClassOwnGroup {
 		r.Reason = "the mark leads to " + target.ID + ", an unlisted copy in this book's own version group; this book is the group's listed copy"
 	} else {
 		r.Reason = "the mark leads to " + chain.LastID() + ", which is " + map[bool]string{true: "in the trash", false: "gone"}[chain.LastState() == mcHopTrashed] +
 			"; nothing live took this book's place"
 	}
-	r.Evidence = append(r.Evidence, "Audiobookshelf lists this book", fmt.Sprintf("%d file(s) on disk at their recorded size", len(present)))
+	r.Evidence = append(r.Evidence, "Audiobookshelf lists this book", onDisk)
 	if len(files) > len(present) {
 		r.Risk = repairs.RiskReview
 		r.Evidence = append(r.Evidence, fmt.Sprintf("%d more file(s) are marked missing", len(files)-len(present)))

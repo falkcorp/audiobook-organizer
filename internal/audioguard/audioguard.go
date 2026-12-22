@@ -161,6 +161,13 @@ func Unrecorded(store any, b *database.Book, rows []database.BookFile) (string, 
 // recorded size is checked for presence only, and a book with no rows has
 // nothing to show.
 func NotOnDisk(b *database.Book, rows []database.BookFile) string {
+	return NotOnDiskWithin(b, rows, 0)
+}
+
+// NotOnDiskWithin is NotOnDisk for a check that removes nothing: a file may
+// differ from its recorded size by up to slack bytes, which is what a tag write
+// that never updated the record leaves behind.
+func NotOnDiskWithin(b *database.Book, rows []database.BookFile, slack int64) string {
 	if len(rows) == 0 {
 		return fmt.Sprintf("book %s has no file on record", b.ID)
 	}
@@ -171,7 +178,7 @@ func NotOnDisk(b *database.Book, rows []database.BookFile) string {
 			return fmt.Sprintf("a file book %s records could not be read on disk: %v", b.ID, err)
 		case !fi.Mode().IsRegular():
 			return fmt.Sprintf("book %s records %s, which is not a file", b.ID, rows[i].FilePath)
-		case rows[i].FileSize > 0 && fi.Size() != rows[i].FileSize:
+		case rows[i].FileSize > 0 && max(fi.Size()-rows[i].FileSize, rows[i].FileSize-fi.Size()) > slack:
 			return fmt.Sprintf("%s is %d bytes on disk and %d on record, so it may hold other audio", rows[i].FilePath, fi.Size(), rows[i].FileSize)
 		}
 	}

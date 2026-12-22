@@ -106,6 +106,7 @@ func TestStaleMergeMarks_Classification(t *testing.T) {
 		class, held string
 	}{
 		"target in the trash":           {target: smBook{state: "deleted", trashed: true, secs: hour}, class: smClassTargetGone},
+		"a fragment of a trashed book":  {target: smBook{state: "deleted", trashed: true, secs: 10 * hour}, mod: func(b *smBook) { b.secs = hour }, class: smClassTargetGone, held: smSkipShorter},
 		"older copy in its own group":   {target: smBook{group: "g", state: source.state, secs: 10 * hour}, group: "g", class: smClassOwnGroup},
 		"target in its group, no files": {target: smBook{group: "g", state: source.state}, group: "g", class: smClassOwnGroup},
 		"a fragment of its target":      {target: smBook{group: "g", state: source.state, secs: 10 * hour}, group: "g", mod: func(b *smBook) { b.secs = hour }, class: smClassOwnGroup, held: smSkipShorter},
@@ -149,7 +150,7 @@ func TestStaleMergeMarks_LoopAndUnlistedAndMissing(t *testing.T) {
 	l := newSMLibrary(t)
 	gone := l.add(smBook{state: "organized", primary: true, secs: 60, mark: "01NOSUCHBOOK"})
 	unlisted := l.add(smBook{state: "organized_source", secs: 60, mark: gone})
-	loop := l.add(smBook{state: "organized", primary: true, secs: 60})
+	loop := l.add(smBook{state: "organized", primary: true, secs: 600})
 	back := l.add(smBook{state: "organized_source", secs: 60, mark: loop})
 	_, err := l.st.ModifyBook(loop, func(b *database.Book) error { b.MergedIntoBookID = &back; return nil })
 	require.NoError(t, err)
@@ -160,13 +161,40 @@ func TestStaleMergeMarks_LoopAndUnlistedAndMissing(t *testing.T) {
 	assert.NotContains(t, rows, unlisted, "a marked book Audiobookshelf does not list is a real merge loser, not a row")
 }
 
-// A file replaced by other audio is not this book's audio.
-func TestStaleMergeMarks_FileSizeChangedHolds(t *testing.T) {
+// A file replaced by other audio is not this book's audio. One a tag write
+// moved by a few bytes is, and the row says so.
+func TestStaleMergeMarks_FileSizeChanged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		size int
+		held string
+	}{
+		"other audio": {size: smSizeSlack + 6, held: smSkipNotOnDisk},
+		"a tag write": {size: smSizeSlack + 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newSMLibrary(t)
+			id := l.add(smBook{state: "organized", primary: true, secs: 60, mark: "01NOSUCHBOOK"})
+			require.NoError(t, os.WriteFile(l.book(id).FilePath, make([]byte, tc.size), 0o600))
+			_, rows := l.plan(l.fixer())
+			require.Equal(t, tc.held, rows[id].Skipped, rows[id].SkipReason)
+			if tc.held == "" {
+				assert.Contains(t, rows[id].Flags, smFlagSizeDrift)
+				assert.Equal(t, repairs.RiskReview, rows[id].Risk)
+			}
+		})
+	}
+}
+
+// A second listed copy that no mark and no version group joins to the book is
+// still a duplicate pair, and which one to keep is a person's choice.
+func TestStaleMergeMarks_UnlinkedListedCopyHolds(t *testing.T) {
 	l := newSMLibrary(t)
-	id := l.add(smBook{state: "organized", primary: true, secs: 60, mark: "01NOSUCHBOOK"})
-	require.NoError(t, os.WriteFile(l.book(id).FilePath, []byte("other audio"), 0o600))
+	other := l.add(smBook{group: "h", state: "organized", primary: true, secs: 36000})
+	id := l.add(smBook{group: "g", state: "organized", primary: true, secs: 35900, mark: "01NOSUCHBOOK"})
 	_, rows := l.plan(l.fixer())
-	assert.Equal(t, smSkipNoAudio, rows[id].Skipped)
+	assert.Equal(t, smSkipBothListed, rows[id].Skipped)
+	assert.Equal(t, smClassBothListed, rows[id].Class)
+	assert.Contains(t, rows[id].SkipReason, other)
 }
 
 // Apply clears the mark and nothing else, and the operation's revert puts it
@@ -176,8 +204,8 @@ func TestStaleMergeMarks_ApplyAndRevert(t *testing.T) {
 	f := l.fixer()
 	target := l.add(smBook{state: "deleted", trashed: true})
 	id := l.add(smBook{state: "organized", primary: true, secs: 60, mark: target})
-	other := l.add(smBook{state: "organized", primary: true, secs: 60})
-	pair := l.add(smBook{state: "organized", primary: true, secs: 60, mark: other})
+	other := l.add(smBook{state: "organized", primary: true, secs: 600})
+	pair := l.add(smBook{state: "organized", primary: true, secs: 600, mark: other})
 	before := l.book(id)
 	require.True(t, before.IsRetired())
 	res, _ := l.plan(f)
