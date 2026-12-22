@@ -64,8 +64,8 @@ func IsChapterOnlyTitle(title string) bool {
 // authorname.IsPlaceholderTitle), a bare chapter position ("Chapter 3", "03";
 // IsChapterOnlyTitle), a chapter fragment of a shattered book ("06 Chapter
 // 6", "Elantris_copy179"; IsLikelyChapterFragment), a bare file-copy name
-// ("copy1"; bareCopyTitleRe), or a labelled position
-// in digits ("Book 1",
+// ("copy1"; bareCopyTitleRe), the opening or closing credits
+// (creditsTitleRe), or a labelled position in digits ("Book 1",
 // "Vol. 2", "Episode 3"). A catalog answers any of these with whatever it
 // ranks first.
 //
@@ -88,7 +88,7 @@ func IsChapterOnlyTitle(title string) bool {
 // title one path refuses to search cannot be searched verbatim by another.
 func IsUnsearchableTitle(title string) bool {
 	return authorname.IsPlaceholderTitle(title) || IsChapterOnlyTitle(title) || bareCopyTitleRe.MatchString(strings.TrimSpace(title)) ||
-		IsLikelyChapterFragment(title) || sectionDigitTitleRe.MatchString(normHeading(title))
+		IsLikelyChapterFragment(title) || creditsTitleRe.MatchString(normHeading(title)) || sectionDigitTitleRe.MatchString(normHeading(title))
 }
 
 // MayBeUnsearchableTitle is IsUnsearchableTitle or IsSectionHeadingTitle: a
@@ -123,6 +123,13 @@ func NeedsFolderEvidence(title string) bool {
 // it ("copy1", "copy2"; the 2026-10-05 no-match census): a catalog answers it
 // with whatever it ranks first.
 var bareCopyTitleRe = regexp.MustCompile(`(?i)^_?copy\s*\d+$`)
+
+// creditsTitleRe is a file's opening or closing credits track. A whole book in
+// one file takes that name from its first chapter, so file count and track
+// number do not give it away (IsSectionHeadingTitle's corroboration), and a
+// catalog answers it with the "OPENING CREDITS" podcast. "End Credits" is left
+// out: it is a real book's title.
+var creditsTitleRe = regexp.MustCompile(`^(?:opening|closing) credits(?: \d+)?$`)
 
 // sectionLabels are the labels a section position is written after.
 const sectionLabels = `(?:chapter|chap|ch|part|pt|book|bk|volume|vol|episode|ep|section|sect|act|disc|disk|cd|track)`
