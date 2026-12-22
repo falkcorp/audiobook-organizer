@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
+	"github.com/falkcorp/audiobook-organizer/internal/feedback"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/flight"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
@@ -174,6 +175,12 @@ func (s *Server) SetRestorePolicy(read func() taskkit.Thresholds, restart func(s
 // pairs in the unified review queue.
 func (s *Server) SetQueueDupes(on func() bool) { s.queueDupes = on }
 
+// SetFeedbackTarget installs the live reader of where feedback reports are
+// filed. Without it reports are stored and wait.
+func (s *Server) SetFeedbackTarget(f func(context.Context) (feedback.Target, error)) {
+	s.feedbackTarget = f
+}
+
 // Server represents the HTTP server.
 type Server struct {
 	restorePoints     backup.RestorePoints
@@ -221,6 +228,11 @@ type Server struct {
 	// queueDupes reads modules.books.review_queue.dupes_enabled
 	// (SetQueueDupes); nil is off.
 	queueDupes func() bool
+	// feedbackSender files what people send with the feedback button
+	// (wireFeedbackRoutes); feedbackTarget is where (SetFeedbackTarget), nil
+	// until it is set up.
+	feedbackSender *feedback.Sender
+	feedbackTarget func(context.Context) (feedback.Target, error)
 	// metadataCacheH is the metadata-cache handler, kept so the startup
 	// warmer can build its review snapshot (warmMetadataReviewSnapshot).
 	metadataCacheH *handlers.MetadataCacheHandler

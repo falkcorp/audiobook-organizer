@@ -94,6 +94,7 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.dedup", dedupDefaults()),
 		booksSection("modules.books.download", downloadDefaults()),
 		booksSection("modules.books.embedding", embeddingDefaults()),
+		booksSection("modules.books.feedback", feedbackSettings{}),
 		booksSection("modules.books.fingerprint", fingerprintDefaults()),
 		booksSection("modules.books.identity", identityDefaults()),
 		module.Settings(config.Define("modules.books.itunes", appconfig.GuardPaths{},
@@ -275,6 +276,19 @@ type embeddingSettings struct {
 	Model                 string `json:"model"`
 	RequestTimeoutSeconds int    `json:"request_timeout_seconds"`
 	VectorBackend         string `json:"vector_backend"`
+}
+
+// feedbackSettings is modules.books.feedback: where a report sent with the
+// feedback button is filed. Both keys are operator-only (environment or
+// operator file): no settings page or API shows or changes them, so nobody
+// signed in to the app can point people's reports at another repository.
+type feedbackSettings struct {
+	// GitHubRepo is "owner/name" of a private repository. Empty: reports are
+	// kept on the server until it is set.
+	GitHubRepo string `json:"github_repo" protect:"operator"`
+	// GitHubToken needs read and write on that repository's issues and
+	// nothing else.
+	GitHubToken secrets.Ref `json:"github_token" protect:"operator"`
 }
 
 type fingerprintSettings struct {

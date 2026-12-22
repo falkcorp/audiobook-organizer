@@ -23,6 +23,8 @@ export const BOOKS_STORAGE_KEYS = {
   DEDUP_PAGE_SIZE: 'dedup-page-size',
   DEDUP_MULTI_SELECT: 'dedup-multi-select',
   LIBRARY_TAG_CLOUD_EXPANDED: 'library-tag-cloud-expanded',
+  /** Unsent feedback, one entry per account: this name plus ':<user id>'. */
+  FEEDBACK_DRAFT: 'feedback-draft',
 } as const;
 
 export type BooksStorageKey = (typeof BOOKS_STORAGE_KEYS)[keyof typeof BOOKS_STORAGE_KEYS];

@@ -59,6 +59,7 @@ var exemptRoutes = map[string]string{
 	"POST /api/v1/openlibrary/upload":                           "uploads dump content to the configured dump dir",
 	"PUT /api/v1/preferences/:key":                              "the caller's own UI preferences",
 	"DELETE /api/v1/preferences/:key":                           "the caller's own UI preferences",
+	"POST /api/v1/feedback":                                     "stores the caller's own message for the owner; changes no credential, session, key or role",
 	"PUT /api/v1/content-permissions/:user_id":                  "users.manage only: which hidden or explicit books one user may see; changes no credential, session, key or role",
 	"PUT /api/v1/content-preferences":                           "the caller's own explicit-content opt-in; never reveals owner-hidden books",
 	"POST /api/v1/setup/validate-openai-key":                    "test call to a third-party API; stores nothing",

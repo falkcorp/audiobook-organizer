@@ -11,7 +11,7 @@ import (
 	"github.com/falkcorp/mediacore/secrets"
 )
 
-// TestSecretAdmit_IsTheTableAndNothingElse: every secret target the rename
+// TestSecretAdmit_IsTheTableAndNothingElse: every secret in nativeSecrets and every secret target the rename
 // table lists is admitted (a placeholder filled with one segment), and names
 // the table does not list are not: another module's, a sibling field, one
 // segment too many or too few, a placeholder filled with nothing.
@@ -49,9 +49,15 @@ func TestSecretAdmit_IsTheTableAndNothingElse(t *testing.T) {
 	for _, out := range []secrets.Name{
 		"modules.bane.venom", "core.http.basic_gate.user", "integrations.ai.openai.url",
 		"integrations.metadata..credentials.key", "integrations.notify.webhook-3", "", "core",
+		"modules.books.feedback.github_repo", "modules.books.feedback.github_token.extra",
 	} {
 		if admit(out) {
 			t.Errorf("%q admitted though no table row maps it", out)
+		}
+	}
+	for _, in := range nativeSecrets {
+		if !admit(in) {
+			t.Errorf("native secret %q is not admitted", in)
 		}
 	}
 	for _, in := range []secrets.Name{

@@ -209,6 +209,7 @@ export const booksModule = defineModule(booksManifest, {
   banners: [{ id: 'books-banners', lazy: async () => ({ default: BooksBanners }) }],
   topBarItems: [
     { id: 'library-search', lazy: page(() => import('./layout/LibrarySearch'), 'LibrarySearch') },
+    { id: 'feedback', lazy: page(() => import('../../components/feedback/FeedbackButton'), 'FeedbackButton') },
     // ABO's operations bell (the books feed, its row actions and details panel).
     { id: 'operations', lazy: page(() => import('../../components/layout/OperationsIndicator'), 'OperationsIndicator') },
   ],
