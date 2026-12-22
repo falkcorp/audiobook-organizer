@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -32,7 +31,7 @@ func runTwinBook(t *testing.T, oldDur int, rows ...database.BookFile) bookProces
 		GetBookFilesFunc: func(string) ([]database.BookFile, error) { return rows, nil },
 	}
 	book := database.Book{ID: "b1", Duration: new(oldDur)}
-	return processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	return processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 }
 
 // A moved file leaves its old row behind with the same fingerprint duration.

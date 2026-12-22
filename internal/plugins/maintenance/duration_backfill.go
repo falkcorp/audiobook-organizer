@@ -471,7 +471,16 @@ type bookProcessResult struct {
 	example              string
 }
 
-// processBookForReextractMode evaluates one book: computes the real duration
+// durationBookOpts is how one book is examined: the run's skip threshold and
+// which of its rows are read or written.
+type durationBookOpts struct {
+	skipBefore time.Time
+	zeroRows   bool
+	// remeasure probes every present row, stored length or not.
+	remeasure bool
+}
+
+// processBookForReextractOpts evaluates one book: computes the real duration
 // from stored fingerprint values (fast) or ffprobe (slow), and returns what
 // should be written. It never writes to the store. skipBefore is the age
 // threshold: books verified after skipBefore are returned with
@@ -483,26 +492,6 @@ type bookProcessResult struct {
 //
 // warns caps per-file read-error warnings across the run; one limiter is
 // shared by every worker.
-func processBookForReextractMode(
-	ctx context.Context,
-	store bookFileLister,
-	book database.Book,
-	skipBefore time.Time,
-	zeroRows bool,
-	warns *readWarnLimiter,
-) bookProcessResult {
-	return processBookForReextractOpts(ctx, store, book, durationBookOpts{skipBefore: skipBefore, zeroRows: zeroRows}, warns)
-}
-
-// durationBookOpts is how one book is examined: the run's skip threshold and
-// which of its rows are read or written.
-type durationBookOpts struct {
-	skipBefore time.Time
-	zeroRows   bool
-	// remeasure probes every present row, stored length or not.
-	remeasure bool
-}
-
 func processBookForReextractOpts(
 	ctx context.Context,
 	store bookFileLister,

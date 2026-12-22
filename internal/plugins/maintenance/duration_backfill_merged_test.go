@@ -390,7 +390,7 @@ func TestDurationBackfill_NormalModeMeasuresCountedRowsOnly(t *testing.T) {
 	}
 	store := bookWithSegs(t, segs, &segWrites, &bookWrites)
 	book := database.Book{ID: "b1", Title: "B", FilePath: "/lib/B", Duration: new(15500)}
-	res := processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	res := processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 	if want := 3600 + 4000 + 1900; res.newDur != want {
 		t.Errorf("newDur = %d, want the counted sum %d", res.newDur, want)
 	}
