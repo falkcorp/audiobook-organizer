@@ -96,6 +96,7 @@ var jobCapabilityRows = map[string]capRow{
 	"AsCapability[store.SeriesMembershipStore]":                  {capImplemented, "cleanup-series: GetBooksBySeriesIDsAllVersions, a read"},
 	"AsCapability[store.SnapshotPrunePlanner]":                   {capImplemented, "prune-book-snapshots"},
 	"AsCapability[jobs.metricsSweeper]":                          {capImplemented, "sweep-pebble-metrics-ttl: SweepExpiredMetrics, gated"},
+	"AsCapability[store.BookFileByFileIDReader]":                 {capImplemented, "the combine undo: whether a dead record is gone or moved (GetBookFileByFileID), a read"},
 	"AsCapability[store.BookFilePathLookup]":                     {capImplemented, "audioguard: which rows name a path (GetBookFileByPath, BookFilesAtPath), two reads"},
 	"AsCapability[store.RetiredBookFileReader]":                  {capImplemented, "the retired-row helpers (BookFileByPathIncludingRetired and the rest): six reads"},
 	"AsCapability[store.FileProvenanceRecorder]":                 {capImplemented, "scan-composer-tags: AppendFileEvent, gated"},
@@ -312,7 +313,7 @@ func wrapperSource(t *testing.T) map[string]wrapperMethod {
 var jobsCapabilityReads = []string{
 	"AuditMergeJournalSnapshots", "CheckSnapshotPins", "FindAuthorByAlias", "GetAllBookFilesCoreIncludingRetired",
 	"GetAllSeriesBookRefCounts", "GetBookAlternativeTitles", "GetBookAtVersion", "GetBookFileByAcoustID",
-	"GetBookFileByPIDIncludingRetired", "GetBookFileByPathIncludingRetired", "GetBookFilesIncludingRetired",
+	"GetBookFileByFileID", "GetBookFileByPIDIncludingRetired", "GetBookFileByPathIncludingRetired", "GetBookFilesIncludingRetired",
 	"GetBookSnapshots", "GetBooksByAuthorIDCore", "GetBooksByAuthorIDWithRoleCore", "GetBooksByMetadataSourceHash",
 	"GetBooksBySeriesIDsAllVersions", "GetDuplicateBooks", "GetDuplicateBooksByMetadataCore", "GetFolderDuplicatesCore",
 	"GetRetiredBookFiles", "GetRetiredVersionsFromBook", "GetSyncFileID", "GetSyncIDForBook", "GetUserByID",
