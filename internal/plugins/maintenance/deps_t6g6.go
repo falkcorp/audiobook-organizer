@@ -279,6 +279,18 @@ func (w *booksT6G6Writer) ModifyBookFile(bookID, fileID string, fn func(*databas
 	return f, err
 }
 
+func (w *booksT6G6Writer) ModifyBookFileNewAudio(bookID, fileID string, fn func(*database.BookFile) error) (f *database.BookFile, err error) {
+	err = w.gate.do(runless(), "ModifyBookFileNewAudio", bookRef(bookID), func(context.Context) error {
+		r, e := srcCap[rbfNewAudioWriter](w.src, "new-audio file row writer")
+		if e != nil {
+			return e
+		}
+		f, e = r.ModifyBookFileNewAudio(bookID, fileID, fn)
+		return e
+	})
+	return f, err
+}
+
 func (w *booksT6G6Writer) RecomputeBookAggregates(bookID string) error {
 	return w.gate.do(runless(), "RecomputeBookAggregates", bookRef(bookID), func(context.Context) error {
 		return w.src.RecomputeBookAggregates(bookID)

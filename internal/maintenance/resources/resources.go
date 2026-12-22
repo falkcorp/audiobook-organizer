@@ -220,6 +220,7 @@ func Table() map[string][]ops.Resource {
 		"BatchUpsertBookFiles":    fileRow,
 		"UpdateBookFiles":         fileRow,
 		"ModifyBookFile":          fileRow,
+		"ModifyBookFileNewAudio":  fileRow,
 		"SetBookFileHash":         fileRow,
 		"MoveBookFilesToBook":     fileRow,
 		"MoveBookFilesToBookBulk": fileRow,

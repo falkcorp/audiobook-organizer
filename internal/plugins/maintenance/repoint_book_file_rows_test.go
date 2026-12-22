@@ -707,6 +707,18 @@ func TestRepointBookFileRows_LiveReplacesWrongFile(t *testing.T) {
 	require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: ownerRow, BookID: rbfOtherBook,
 		FilePath: f.oldPath, FileSize: int64(len(wrong))}))
 
+	// What the row holds was measured from the wrong file.
+	transcript := "This is another book."
+	_, err = f.s.ModifyBookFile(f.book, f.row, func(r *database.BookFile) error {
+		r.AcoustIDFingerprint = []byte{1, 2, 3, 4}
+		r.AcoustIDFPVersion = 1
+		r.IntroTranscription = &transcript
+		r.Codec = "mp3"
+		r.Title = "Chapter 1"
+		return nil
+	})
+	require.NoError(t, err)
+
 	it := f.item()
 	it.ReplaceWrongFile = true
 	opID := "01RBFOPWRONG000000000000ZZ"
@@ -718,7 +730,15 @@ func TestRepointBookFileRows_LiveReplacesWrongFile(t *testing.T) {
 	require.Equal(t, []string{ownerRow}, r.OldPathOtherRows)
 	require.NotContains(t, strings.Join(r.Warnings, "|"), "no other row records the wrong file")
 
-	require.Equal(t, f.newPath, f.storedRow(t).FilePath)
+	row := f.storedRow(t)
+	require.Equal(t, f.newPath, row.FilePath)
+	require.Empty(t, row.AcoustIDFingerprint, "the other book's fingerprint must not follow the row")
+	require.Zero(t, row.AcoustIDFPVersion)
+	require.Nil(t, row.IntroTranscription)
+	require.Nil(t, row.Duration, "the length was the wrong file's; the backfill measures the right one")
+	require.Empty(t, row.Codec)
+	require.Equal(t, "Chapter 1", row.Title)
+	require.Equal(t, 1, row.TrackNumber)
 	owner, err := f.s.GetBookFileByID(rbfOtherBook, ownerRow)
 	require.NoError(t, err)
 	require.Equal(t, f.oldPath, owner.FilePath)
@@ -731,9 +751,24 @@ func TestRepointBookFileRows_LiveReplacesWrongFile(t *testing.T) {
 	var old database.BookFile
 	require.NoError(t, json.Unmarshal([]byte(standing[0].OldValue), &old))
 	require.Equal(t, f.oldPath, old.FilePath)
+	require.Equal(t, []byte{1, 2, 3, 4}, old.AcoustIDFingerprint, "the journal keeps what was cleared")
+	require.NotNil(t, old.IntroTranscription)
 
 	// A second run finds the row already on new_path.
 	again := runRBF(t, f.s, true, nil, it)
 	require.Equal(t, rbfStatusRefused, again.Repoints[0].Status)
 	require.Contains(t, again.Repoints[0].Reason, "already points at new_path")
+}
+
+// Without the writer that can clear the wrong file's measurements, the row is
+// left as it was rather than moved with another book's fingerprint.
+func TestRepointBookFileRows_WrongFileNeedsTheClearingWriter(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	writeRBFFile(t, f.oldPath, []byte("another book's audio"))
+	r := rbfResult{RowID: f.row, BookID: f.book, NewPath: f.newPath, OldPath: f.oldPath,
+		RowSize: int64(len(f.content)), RowHash: f.contentHash, DiskSize: int64(len(f.content)),
+		DiskHash: f.contentHash, WrongFileReplaced: true}
+	reason := rbfApplyOne(rbfEnv{store: f.s}, &r, nil, "01RBFOPNOWRITER0000000000ZZ")
+	require.Contains(t, reason, "cannot clear")
+	require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
 }

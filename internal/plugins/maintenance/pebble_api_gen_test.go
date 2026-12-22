@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (808). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (809). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -590,6 +590,7 @@ type pebbleAPI interface {
 	ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error)
 	ModifyBookFile(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	ModifyBookFileDeferAggregates(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
+	ModifyBookFileNewAudio(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	ModifyBookFileReportingRecompute(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	ModifyBookFileUnlessPathHeld(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	ModifyBookNarrators(bookID string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error)

@@ -123,12 +123,33 @@ func (s *PebbleStore) ModifyBookFileReportingRecompute(bookID, fileID string, fn
 	return s.modifyBookFileReporting(bookID, fileID, fn, modifyBookFileOpts{recompute: true, report: true})
 }
 
+// ModifyBookFileNewAudio is ModifyBookFile for a row that fn moves to a file
+// holding OTHER audio than the one it was measured from (a row that named another
+// book's file). Everything derived from the decoded audio is cleared after fn runs
+// (clearAudioDerivedFields), so the wrong file's length, fingerprint and
+// transcript do not follow the row; whatever fn sets in those fields is cleared
+// too. Clearing them in a ModifyBookFile callback does not work: its merge
+// restores the fingerprint and transcript when they arrive empty, because there an
+// empty value means "not loaded".
+//
+// A callback that returns ErrSkipBookFileWrite or an error clears nothing. The
+// rest is ModifyBookFile's contract. The caller owns re-measuring: until a
+// backfill runs, the row's duration is unknown and it has no fingerprint.
+//
+// Like ModifyBookFileDeferAggregates it is deliberately NOT a Store method
+// (TestStoreFlattenedWidth lets Store only narrow); a consumer declares it as its
+// own interface and resolves it with AsCapability.
+func (s *PebbleStore) ModifyBookFileNewAudio(bookID, fileID string, fn func(*BookFile) error) (*BookFile, error) {
+	return s.modifyBookFileReporting(bookID, fileID, fn, modifyBookFileOpts{recompute: true, newAudio: true})
+}
+
 // modifyBookFileOpts says how modifyBookFileReporting writes: recompute whether
 // the write refreshes the book's aggregates, report whether a failed refresh is
 // returned (ErrBookAggregatesStale) rather than logged, unlessPathHeld whether a
-// move to a path another row holds is refused at the commit (ErrBookFilePathHeld).
+// move to a path another row holds is refused at the commit (ErrBookFilePathHeld),
+// newAudio whether the audio-derived fields are cleared (ModifyBookFileNewAudio).
 type modifyBookFileOpts struct {
-	recompute, report, unlessPathHeld bool
+	recompute, report, unlessPathHeld, newAudio bool
 }
 
 // modifyBookFileReporting is the one body of every ModifyBookFile variant;
@@ -177,6 +198,11 @@ func (s *PebbleStore) modifyBookFileReporting(bookID, fileID string, fn func(*Bo
 			return modified{}, fmt.Errorf("ModifyBookFile: callback changed the identity of %s (id %q→%q, book %q→%q)",
 				fileID, stored.ID, row.ID, stored.BookID, row.BookID)
 		}
+		merge := bookFileMergeReplace
+		if opts.newAudio {
+			clearAudioDerivedFields(&row)
+			merge = bookFileMergeNewAudio
+		}
 		// The path is judged at the commit, under the index mutex, so only the
 		// intent is captured here (updateBookFileOver merges the row).
 		var verify func() error
@@ -184,7 +210,7 @@ func (s *PebbleStore) modifyBookFileReporting(bookID, fileID string, fn func(*Bo
 			newPath := row.FilePath
 			verify = func() error { return s.requirePathNotHeld(newPath, fileID) }
 		}
-		n, err := s.updateBookFileOver(stored, raw, &row, bookFileMergeReplace, recompute, verify)
+		n, err := s.updateBookFileOver(stored, raw, &row, merge, recompute, verify)
 		if errors.Is(err, errBookFileRowVanished) {
 			return modified{}, err // lost the compare-and-swap: rmwBookFile re-reads and re-runs fn
 		}

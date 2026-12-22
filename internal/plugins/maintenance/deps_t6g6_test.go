@@ -45,6 +45,9 @@ func g6WriterCalls(bookID string) map[string]func(w t6g6Writer) {
 		"ModifyBookFile": func(w t6g6Writer) {
 			_, _ = w.ModifyBookFile(bookID, "f", func(*database.BookFile) error { return nil })
 		},
+		"ModifyBookFileNewAudio": func(w t6g6Writer) {
+			_, _ = w.ModifyBookFileNewAudio(bookID, "f", func(*database.BookFile) error { return nil })
+		},
 		"RecomputeBookAggregates": func(w t6g6Writer) { _ = w.RecomputeBookAggregates(bookID) },
 		"CreateOperationChange": func(w t6g6Writer) {
 			_ = w.CreateOperationChange(&database.OperationChange{OperationID: "op", BookID: bookID, ChangeType: "metadata_update"})
