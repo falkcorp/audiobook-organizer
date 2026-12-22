@@ -218,7 +218,7 @@ func (p *Plugin) titleRepairNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	c.Help = titleRepairHelp
 	// ModifyBook writes the whole row: books, the metadata cache stamp, the ident
 	// rows and the author join (the shared row, kinds_resources.go).
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// FromZero after a restart: titles are derived from file tags and written by
 	// compare-and-write, so a re-run rewrites nothing already fixed.
 	c.Resume = tasks.ResumeFromZero

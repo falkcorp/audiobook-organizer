@@ -104,8 +104,8 @@ func TestBooksTaskLists_MissingInputsRefuse(t *testing.T) {
 
 // metadata-upgrade declares exactly the resources its sweep writes today, traced
 // call by call in extra_ops.go (metadataUpgradeNative): the books row and its
-// metadata_cache and indexes, authors, series, field_states, book_files, the
-// operation cursor, and the shared provider-answer rows its search fills. A narrower declaration is refused by the fence after the
+// metadata_cache and indexes, authors, series, field_states, book_files and the
+// operation cursor. A narrower declaration is refused by the fence after the
 // flip; a wider one is access the sweep does not use.
 func TestBooksT7_MetadataUpgradeDeclaresExactlyItsTracedWrites(t *testing.T) {
 	defs, err := BooksTaskLists(booksT7Inputs(&countingUpgrader{}))
@@ -116,7 +116,7 @@ func TestBooksT7_MetadataUpgradeDeclaresExactlyItsTracedWrites(t *testing.T) {
 	}
 	sort.Strings(got)
 	require.Equal(t, []string{
-		"authors", "book_files", "books", "field_states", "indexes", "metadata_cache", "operations", "provider_answers", "series",
+		"authors", "book_files", "books", "field_states", "indexes", "metadata_cache", "operations", "series",
 	}, got)
 }
 

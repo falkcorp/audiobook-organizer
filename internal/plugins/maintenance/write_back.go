@@ -62,7 +62,7 @@ func (p *Plugin) bulkWriteBackNative(deps t6g7Deps, sched func(tasks.Kind) *task
 	// book rows and logs the batch (the shared row, kinds_resources.go).
 	// Books are written per item: the server's pass holds each book and its
 	// version group (runBulkWriteBack's lockBook) from its re-read to its last write.
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["RunBulkWriteBack"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["RunBulkWriteBack"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.bulk-write-back")

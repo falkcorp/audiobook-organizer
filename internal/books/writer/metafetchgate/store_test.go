@@ -119,11 +119,11 @@ func TestNoGatedMethodReachesTheStoreWhenTheWriterRefuses(t *testing.T) {
 			// Raw writes are classified by key: give them a key in a known family.
 			switch m {
 			case "SetRaw":
-				args[0] = reflect.ValueOf("pcache:q:x")
+				args[0] = reflect.ValueOf("pcache:x")
 			case "DeleteRaw":
-				args[0] = reflect.ValueOf("pcache:q:x")
+				args[0] = reflect.ValueOf("pcache:x")
 			case "DeleteRawBatch":
-				args[0] = reflect.ValueOf([]string{"pcache:q:x"})
+				args[0] = reflect.ValueOf([]string{"pcache:x"})
 			}
 			var out []reflect.Value
 			require.NotPanics(t, func() { out = fn.Call(args) }, "%s reached the nil inner store past the gate", m)
@@ -136,7 +136,7 @@ func TestNoGatedMethodReachesTheStoreWhenTheWriterRefuses(t *testing.T) {
 			// qualified by its key family.
 			name := w.Refusals()[0].Write.Name
 			if strings.HasPrefix(m, "SetRaw") || strings.HasPrefix(m, "DeleteRaw") {
-				require.Equal(t, "books."+m+"/pcache:q", name)
+				require.Equal(t, "books."+m+"/pcache", name)
 			} else {
 				require.Equal(t, "books."+m, name)
 			}
@@ -152,13 +152,8 @@ func TestRawWritesAreClassifiedByKeyFamilyAndFailClosed(t *testing.T) {
 	for name, err := range map[string]error{
 		"SetRaw unknown":        g.SetRaw("mystery:1", nil),
 		"DeleteRaw unknown":     g.DeleteRaw("mystery:1"),
-		"DeleteRawBatch":        g.DeleteRawBatch([]string{"pcache:q:a", "metadata_fetch_cache:b"}),
+		"DeleteRawBatch":        g.DeleteRawBatch([]string{"pcache:a", "metadata_fetch_cache:b"}),
 		"DeleteRawBatch unknwn": g.DeleteRawBatch([]string{"mystery:1"}),
-		// A pcache: key outside its three families, and a batch spanning a
-		// book's pointer row (metadata_cache) and a shared answer
-		// (provider_answers), which are two resources.
-		"SetRaw bare pcache":        g.SetRaw("pcache:x", nil),
-		"DeleteRawBatch two pcache": g.DeleteRawBatch([]string{"pcache:q:a", "pcache:book:b"}),
 	} {
 		require.ErrorIs(t, err, tasks.ErrOutsideEffects, name)
 		require.ErrorIs(t, err, writer.ErrNoRow, name)
@@ -224,7 +219,7 @@ func TestWrapPassesTheRunContextToTheWriter(t *testing.T) {
 	probe := &ctxProbe{}
 	ctx := context.WithValue(t.Context(), ctxKey{}, "run")
 	g := metafetchgate.Wrap(ctx, &recordingStore{}, writer.New(probe, rows))
-	require.NoError(t, g.DeleteRawBatch([]string{"pcache:q:a"}))
+	require.NoError(t, g.DeleteRawBatch([]string{"pcache:a"}))
 	require.NotNil(t, probe.got, "the writer was never asked")
 	require.Equal(t, "run", probe.got.Value(ctxKey{}))
 }
@@ -243,7 +238,7 @@ func TestEmptyRawBatchWritesNothingAndIsNotStamped(t *testing.T) {
 	require.Empty(t, w.Writes())
 	require.Empty(t, w.Refusals())
 
-	require.ErrorIs(t, g.DeleteRawBatch([]string{"pcache:q:a"}), tasks.ErrOutsideEffects, "one key is a stamped write")
+	require.ErrorIs(t, g.DeleteRawBatch([]string{"pcache:a"}), tasks.ErrOutsideEffects, "one key is a stamped write")
 	require.Len(t, inner.batches, 1, "the refused batch never reached the store")
 }
 
@@ -323,7 +318,7 @@ func TestRejectionKeysAreInNoRawFamily(t *testing.T) {
 	for _, f := range writer.RawFamilies() {
 		prefixes = append(prefixes, f.Prefix)
 	}
-	require.ElementsMatch(t, []string{"metadata_fetch_cache:", "pcache:book:", "pcache:q:", "pcache:asin:"}, prefixes)
+	require.ElementsMatch(t, []string{"metadata_fetch_cache:", "pcache:"}, prefixes)
 
 	g, w := refuseAll(t)
 	for _, key := range []string{"rejected_candidate:b", "metadata_rejection:b"} {

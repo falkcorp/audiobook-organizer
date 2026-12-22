@@ -423,7 +423,7 @@ func (p *Plugin) rewritePathPrefixNative(deps t6g7Deps, sched func(tasks.Kind) *
 	// The per-row report is a file written in Preview too.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBook"],
 		t6WriterResources["ModifyBookFile"], t6WriterResources["RecordPathChange"],
-		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
 	// HEAD: ResumeRestart. Continue: the body restores the books an interrupted
 	// apply spent against max and appends to its report (run_cap.go).
 	c.Resume = tasks.ResumeContinue

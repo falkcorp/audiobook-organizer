@@ -1176,7 +1176,7 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 	// books as ID subjects, and waits only on the books the batch holds. The
 	// other kind-wide writes stay plain: book_files, files and the rest
 	// conflict with any run that names them, as before.
-	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache)...)
+	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, batchApplyResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (batchApplyResult, error) {

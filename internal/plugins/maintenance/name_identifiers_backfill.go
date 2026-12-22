@@ -663,7 +663,7 @@ func (p *Plugin) nameIdentifiersBackfillNative(deps t6g7Deps, sched func(tasks.K
 	c := t6g7Common(nameIdentifiersBackfillKind, sched)
 	c.Title = "Backfill identifiers read from file and folder names"
 	c.Help = nameIdentifiersBackfillNativeHelp
-	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ModifyBookPreservingUpdatedAt"]...)...).PerItem(t6g3Res(ops.ResBooks))
 	// From zero (HEAD dropped it): the live path takes explicit ids and fills
 	// only empty fields, so a restart re-runs the same ids and changes nothing
 	// already written; a preview writes nothing.

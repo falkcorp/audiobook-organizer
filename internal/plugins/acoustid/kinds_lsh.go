@@ -28,7 +28,7 @@ func (p *Plugin) lshBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+		PerItem(res(ops.ResBooks)...)
 	// FromZero after a restart (HEAD was Drop): the pass is idempotent, and rows
 	// HasLSHIndex already covers are skipped on a re-run.
 	c.Resume = tasks.ResumeFromZero

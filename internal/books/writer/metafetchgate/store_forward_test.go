@@ -252,12 +252,12 @@ func sentinelArgs(m string, fn reflect.Value) []reflect.Value {
 	}
 	switch m {
 	case "SetRaw":
-		in[0] = reflect.ValueOf("pcache:q:s0")
+		in[0] = reflect.ValueOf("pcache:s0")
 		in[1] = reflect.ValueOf([]byte{1, 2, 3})
 	case "DeleteRaw":
-		in[0] = reflect.ValueOf("pcache:q:s0")
+		in[0] = reflect.ValueOf("pcache:s0")
 	case "DeleteRawBatch":
-		in[0] = reflect.ValueOf([]string{"pcache:q:a", "pcache:q:b"})
+		in[0] = reflect.ValueOf([]string{"pcache:a", "pcache:b"})
 	}
 	return in
 }

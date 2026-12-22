@@ -37,7 +37,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -387,19 +386,6 @@ func (s *Server) runBulkMetadataFetchAll(
 		w := work[i]
 		bookID := w.book.ID
 		currentAuthor := w.authorName
-		release, lerr := bulkFetchHoldBook(gctx, bookID)
-		if lerr != nil {
-			if gctx.Err() != nil {
-				return lerr // the run stopping, not this book
-			}
-			// The lock itself failed: this book is not fetched this run and,
-			// with no ledger row, stays owed for the next one. Counted as an
-			// error; the other books go on.
-			errored.Add(1)
-			reportOutcome(bookID, "warn", "error: could not lock the book: "+logger.SanitizeLogValue(lerr.Error()))
-			return nil
-		}
-		defer release()
 
 		// A title that is empty, a placeholder, a chapter number or a
 		// chapter fragment ("06 Chapter 6") is never searched as-is: a
@@ -976,27 +962,6 @@ func (h headBulkFetch) EnqueueContinuation(ctx context.Context, next bulkMetadat
 	return h.reg.EnqueueOp(ctx, bulkMetadataFetchOpID, next, actor.options()...)
 }
 
-// bulkFetchHoldBook locks one book (internal/booklock) for its whole step of a
-// bulk fetch: the chain walk and every write of the book's own cache rows
-// (its metadata_fetch_cache:<id>: rows and its pcache:book:<id> pointer row),
-// the promise behind the kind's PerItem(metadata_cache). A job writing this
-// book waits for this one book only. The book was read when the work list
-// was built, before the lock; the rows the walk writes carry the search
-// identity they were fetched for, so a row fetched for a title the book has
-// since lost is never served for the new one. A cancelled wait is the run's
-// cancellation, returned as such; any other failure is the caller's to count
-// as this book's error, without stopping the other books.
-func bulkFetchHoldBook(ctx context.Context, bookID string) (func(), error) {
-	release, err := booklock.Hold(ctx, bookID)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, context.Cause(ctx)
-		}
-		return nil, fmt.Errorf("lock book %s: %w", bookID, err)
-	}
-	return release, nil
-}
-
 // bulkMetadataFetchNative is the native books.library.bulk-metadata-fetch kind.
 // HEAD has no preview, so a Preview run is refused. It writes the chain's result
 // ledger and the metadata cache, not the book rows. The engines run their own
@@ -1005,12 +970,7 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 	kind := t7KindFor(bulkMetadataFetchOpID)
 	c := t7Common(s.bulkMetadataFetchDef(nil), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, false)
-	// metadata_cache per item: each book's fetch rows and pointer row are
-	// written while the book is held (bulkFetchHoldBook). provider_answers:
-	// the chain walk fills the shared pcache:q: rows, which no book's lock
-	// covers.
-	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache, ops.ResProviderAnswers).
-		PerItem(t7Res(ops.ResMetadataCache)...)
+	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
 	// A chain's next link is a run of this same kind (EnqueueContinuation).
 	c.Enqueues = []tasks.Kind{kind}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
@@ -1215,19 +1175,6 @@ func (s *Server) runBulkMetadataFetchForBookIDs(
 		}
 		w := work[i]
 		bookID := w.book.ID
-		release, lerr := bulkFetchHoldBook(gctx, bookID)
-		if lerr != nil {
-			if gctx.Err() != nil {
-				return lerr // the run stopping, not this book
-			}
-			// The lock itself failed: this book is not fetched this run and,
-			// with no ledger row, stays owed for the next one. Counted as an
-			// error; the other books go on.
-			errored.Add(1)
-			reportOutcome(bookID, "warn", "error: could not lock the book: "+logger.SanitizeLogValue(lerr.Error()))
-			return nil
-		}
-		defer release()
 
 		// A title not worth searching is replaced by a stand-in, or the book
 		// is skipped with its own line (see runBulkMetadataFetchAll). The full
