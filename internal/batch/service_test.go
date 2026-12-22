@@ -267,19 +267,19 @@ func (m *MockBookStore) ResetScanFailCount(pathHash string) error               
 func (m *MockBookStore) GetMergeResultSummary(primaryID string) (*database.Book, error) {
 	return nil, nil
 }
-func (m *MockBookStore) AddBookTag(id, tag string) error                               { return nil }
-func (m *MockBookStore) RemoveBookTag(id, tag string) error                            { return nil }
-func (m *MockBookStore) GetBookTags(id string) ([]string, error)                       { return nil, nil }
-func (m *MockBookStore) GetBooksWithTag(tag string) ([]string, error)                  { return nil, nil }
-func (m *MockBookStore) GetAllBookTags() ([]string, error)                             { return nil, nil }
-func (m *MockBookStore) AddBookUserTag(id, tag string) error                           { return nil }
-func (m *MockBookStore) RemoveBookUserTag(id, tag string) error                        { return nil }
-func (m *MockBookStore) GetBookUserTags(id string) ([]string, error)                   { return nil, nil }
-func (m *MockBookStore) GetBooksWithUserTag(tag string) ([]string, error)              { return nil, nil }
-func (m *MockBookStore) GetAllBookUserTags() ([]string, error)                         { return nil, nil }
-func (m *MockBookStore) AdjustRating(id string, delta int) (*database.Book, error)     { return nil, nil }
-func (m *MockBookStore) RecomputeBookAggregates(_ string) error                        { return nil }
-func (m *MockBookStore) ListBookIDs() ([]string, error)                                { return nil, nil }
+func (m *MockBookStore) AddBookTag(id, tag string) error                           { return nil }
+func (m *MockBookStore) RemoveBookTag(id, tag string) error                        { return nil }
+func (m *MockBookStore) GetBookTags(id string) ([]string, error)                   { return nil, nil }
+func (m *MockBookStore) GetBooksWithTag(tag string) ([]string, error)              { return nil, nil }
+func (m *MockBookStore) GetAllBookTags() ([]string, error)                         { return nil, nil }
+func (m *MockBookStore) AddBookUserTag(id, tag string) error                       { return nil }
+func (m *MockBookStore) RemoveBookUserTag(id, tag string) error                    { return nil }
+func (m *MockBookStore) GetBookUserTags(id string) ([]string, error)               { return nil, nil }
+func (m *MockBookStore) GetBooksWithUserTag(tag string) ([]string, error)          { return nil, nil }
+func (m *MockBookStore) GetAllBookUserTags() ([]string, error)                     { return nil, nil }
+func (m *MockBookStore) AdjustRating(id string, delta int) (*database.Book, error) { return nil, nil }
+func (m *MockBookStore) RecomputeBookAggregates(_ string) error                    { return nil }
+func (m *MockBookStore) ListBookIDs() ([]string, error)                            { return nil, nil }
 func (m *MockBookStore) ListBooksByITunesPID(limit, offset int) ([]database.Book, error) {
 	return nil, nil
 }
