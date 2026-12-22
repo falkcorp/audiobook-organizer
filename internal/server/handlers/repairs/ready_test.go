@@ -57,3 +57,24 @@ func TestReady_ListAndCountAgree(t *testing.T) {
 	ops.settings[repairs.LastCompletedPlanKey(id)] = "op-plan-2"
 	check(true, "a newer trial found more")
 }
+
+// A trial whose rows could not be read in time is asked about again, not
+// remembered as having nothing to apply.
+func TestCountReady_DoesNotRememberAFailedRead(t *testing.T) {
+	_, h, core, _, _ := setupCore(t)
+	core.rowsErr = context.DeadlineExceeded
+	_, err := h.CountReady(context.Background())
+	require.NoError(t, err)
+	core.rowsErr = nil
+	n, err := h.CountReady(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+}
+
+func TestCountReady_ADeadlineIsAnErrorNotAShorterCount(t *testing.T) {
+	_, h, _, _, _ := setupCore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := h.CountReady(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+}

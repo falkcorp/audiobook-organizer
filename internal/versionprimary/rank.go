@@ -99,6 +99,14 @@ type Signals struct {
 	// FilesMissingOnDisk counts active rows whose path does not stat as a
 	// regular file.
 	FilesMissingOnDisk int
+	// FilesLost counts rows flagged Missing that match no active row: content
+	// the book had and the disk lacks. An m4b made from a set of mp3s also
+	// leaves such rows, so on its own it does not mean audio is gone; compare
+	// PresentSec with another copy (LostMostOf).
+	FilesLost int
+	// PresentSec is the known length of the active rows alone (0 = unknown),
+	// where RuntimeSec counts lost chapters too.
+	PresentSec int
 	// AllUnderRoot: every active row's path lies under the library root.
 	AllUnderRoot bool
 	// UnknownAuthorPath: some active row's path has an "Unknown Author"
@@ -268,6 +276,17 @@ func ineligibleReason(b *database.Book, s Signals) string {
 		return IneligibleOutsideLibrary
 	}
 	return ""
+}
+
+// LostMostOf reports whether s is what is left of a book that other holds more
+// of: at least as many files lost as present, and clearly less audio than
+// other. An unknown length on either side counts as less, because nothing then
+// shows that the lost files were only an older form of the same audio.
+func (s Signals) LostMostOf(other Signals) bool {
+	if s.ActiveFiles == 0 || s.FilesLost < s.ActiveFiles || other.ActiveFiles == 0 || other.FilesMissingOnDisk > 0 {
+		return false
+	}
+	return s.PresentSec == 0 || other.PresentSec == 0 || s.PresentSec*10 < other.PresentSec*9
 }
 
 func runtimeMatches(b *database.Book, s Signals) bool {

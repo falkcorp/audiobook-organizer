@@ -85,6 +85,17 @@ describe('explainPair', () => {
     expect(e.action).toMatch(/no audio is lost/);
   });
 
+  it('leaves the pick to the server when it sent one', () => {
+    const p = pair({
+      rules: ['title_author'],
+      book_a: { id: 'A', title: 'X', duration: 3600, asin: 'B1' },
+      book_b: { id: 'B', title: 'X', duration: 3600 },
+    });
+    expect(explainPair(p).action).toMatch(/Suggested keep: A/);
+    const side = { content: '', chapters: 0, chapter_source: 'n/a', files: 1, in_library: true, summary: '' };
+    expect(explainPair({ ...p, keep: { side: 'b', keep_id: 'B', why: 'w', a: side, b: side } } as typeof p).action).toBe('');
+  });
+
   it('labels the rule instead of "exact"', () => {
     expect(pairReason(pair({ rules: ['isbn_asin'] }))).toBe('Shared ISBN/ASIN');
     expect(pairReason(pair({ rules: [] }))).toBe('Exact match (rule not recorded)');

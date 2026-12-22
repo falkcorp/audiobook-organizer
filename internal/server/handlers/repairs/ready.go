@@ -51,6 +51,10 @@ func (h *Handler) CountReady(ctx context.Context) (int, error) {
 			n++
 		}
 	}
+	// A deadline that hit during the last read left that fixer unread.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	return n, nil
 }
 
@@ -78,9 +82,12 @@ func (h *Handler) fixerReady(ctx context.Context, id string) bool {
 	// Under core the completed-plan pointer moves when the newest plan is read
 	// (coreRef), so read that first, as ListFixers does.
 	last := ref(repairs.LastPlanKey(id))
-	now.ready = planReady(ref(repairs.LastCompletedPlanKey(id)), ref(repairs.LastApplyKey(id)))
+	plan := ref(repairs.LastCompletedPlanKey(id))
+	now.ready = planReady(plan, ref(repairs.LastApplyKey(id)))
 	// A plan still running will finish under the same id: ask again next time.
-	if last == nil || last.CompletedAt == nil {
+	// So will one whose rows could not be read (the summary's deadline hit):
+	// remembering that as "not ready" hid the fixer until its next trial.
+	if last == nil || last.CompletedAt == nil || plan == nil || plan.Applicable == nil || ctx.Err() != nil {
 		return now.ready
 	}
 	now.plan = h.pointer(repairs.LastCompletedPlanKey(id))

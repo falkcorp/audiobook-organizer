@@ -112,3 +112,22 @@ func TestLoader_EmptyRootMakesNothingEligible(t *testing.T) {
 		t.Fatalf("empty root: %+v err=%v", s, err)
 	}
 }
+
+// A missing row that is the old path of a present file is not lost content; one
+// that matches nothing present is.
+func TestLoader_CountsLostFilesAndPresentLength(t *testing.T) {
+	root := t.TempDir()
+	kept := touch(t, filepath.Join(root, "A", "B", "01.mp3"))
+	files := stubFiles{"P": {
+		{ID: "1", BookID: "P", FilePath: kept, Duration: database.Secs(600), FileSize: 10, FileHash: "h1", TrackNumber: 1},
+		{ID: "2", BookID: "P", FilePath: filepath.Join(root, "old", "01.mp3"), Duration: database.Secs(600), FileSize: 10, FileHash: "h1", TrackNumber: 1, Missing: true},
+		{ID: "3", BookID: "P", FilePath: filepath.Join(root, "A", "B", "02.mp3"), Duration: database.Secs(900), FileSize: 20, TrackNumber: 2, Missing: true},
+	}}
+	s, err := Loader{Files: files, Chapters: stubChapters{}, RootDir: root}.Load(context.Background(), &database.Book{ID: "P"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ActiveFiles != 1 || s.FilesLost != 1 || s.PresentSec != 600 {
+		t.Fatalf("got %+v, want 1 present, 1 lost, 600 s present", s)
+	}
+}

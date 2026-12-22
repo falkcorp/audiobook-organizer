@@ -25,7 +25,7 @@ func newOwnedEmbeddingStoreForTest(db *pebble.DB) *EmbeddingStore {
 	return &EmbeddingStore{db: gated, closeDB: closeDB}
 }
 
-func newTestEmbeddingStore(t *testing.T) *EmbeddingStore {
+func newTestEmbeddingStore(t testing.TB) *EmbeddingStore {
 	t.Helper()
 	db, err := pebble.Open("embeddings.pebble", &pebble.Options{FS: vfs.NewMem()})
 	require.NoError(t, err)

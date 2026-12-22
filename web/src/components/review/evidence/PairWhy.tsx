@@ -24,9 +24,11 @@ export function PairWhy({ candidate }: { candidate: DedupCandidate }) {
           </Typography>
         ))}
       </Box>
-      <Alert severity={doubtful ? 'warning' : 'info'} sx={{ mt: 0.5, py: 0 }}>
-        {action}
-      </Alert>
+      {action && (
+        <Alert severity={doubtful ? 'warning' : 'info'} sx={{ mt: 0.5, py: 0 }}>
+          {action}
+        </Alert>
+      )}
     </Box>
   );
 }
