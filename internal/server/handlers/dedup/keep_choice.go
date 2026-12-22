@@ -65,8 +65,11 @@ type keepChoice struct {
 	KeepID string `json:"keep_id,omitempty"`
 	// Side is "a" or "b", empty when Held.
 	Side string `json:"side,omitempty"`
-	// Held: the better copy is not in the library, so the reviewer picks.
+	// Held: no safe pick (the better copy is not in the library, one side is
+	// a fragment, or DifferentBooks), so the reviewer picks.
 	Held bool `json:"held,omitempty"`
+	// DifferentBooks: held because the files say the two are not one book.
+	DifferentBooks bool `json:"different_books,omitempty"`
 	// Why is the reason, as a sentence the card shows.
 	Why string        `json:"why"`
 	A   keepSideFacts `json:"a"`
@@ -140,6 +143,10 @@ func decideKeep(cand database.DedupCandidate, ms []versionprimary.Member) keepCh
 		out.Held, out.Why = true, why
 		return out
 	}
+	if why := differentBooksHold(cand, ms); why != "" {
+		out.Held, out.DifferentBooks, out.Why = true, true, why
+		return out
+	}
 
 	sideOf := func(id string) string {
 		if id == cand.EntityAID {
@@ -204,16 +211,7 @@ func decideKeep(cand database.DedupCandidate, ms []versionprimary.Member) keepCh
 // complete mp3 set), and what it does hold may be missing from the other side,
 // so neither a pick nor a bulk merge is safe.
 func fragmentHold(cand database.DedupCandidate, ms []versionprimary.Member) string {
-	var a, b versionprimary.Signals
-	for _, m := range ms {
-		switch {
-		case m.Book == nil:
-		case m.Book.ID == cand.EntityAID:
-			a = m.Signals
-		case m.Book.ID == cand.EntityBID:
-			b = m.Signals
-		}
-	}
+	a, b := pairSignals(cand, ms)
 	part, whole, ps, ws := a, b, "A", "B"
 	switch {
 	case a.LostMostOf(b):
@@ -228,6 +226,71 @@ func fragmentHold(cand database.DedupCandidate, ms []versionprimary.Member) stri
 			lost, hoursMinutes(part.PresentSec), hoursMinutes(whole.PresentSec), ws, ws, ws)
 	}
 	return fmt.Sprintf("Pick by hand: %s, and the lengths are not all known, so it may be a fragment of %s.", lost, ws)
+}
+
+func pairSignals(cand database.DedupCandidate, ms []versionprimary.Member) (a, b versionprimary.Signals) {
+	for _, m := range ms {
+		switch {
+		case m.Book == nil:
+		case m.Book.ID == cand.EntityAID:
+			a = m.Signals
+		case m.Book.ID == cand.EntityBID:
+			b = m.Signals
+		}
+	}
+	return a, b
+}
+
+// differentBooksHold is why a pair is held because the two sides do not hold
+// the same audio, or "". The rank rule only says which copy is the better
+// format; it would crown a side holding another book, or a catch-all row whose
+// folder holds an author's whole shelf.
+//
+// The lengths are summed from the file rows, never read from Book.Duration: a
+// 617-file catch-all was stored at one book's 15h 54m while its rows held
+// 1,110 hours, so its card showed two books of about the same length. A length
+// 2 to 4 times the other is one book counted twice (pairReason.ts), unless the
+// longer side names several whole books.
+func differentBooksHold(cand database.DedupCandidate, ms []versionprimary.Member) string {
+	a, b := pairSignals(cand, ms)
+	long, short, ls, ss := a, b, "A", "B"
+	if b.AudioSec > a.AudioSec {
+		long, short, ls, ss = b, a, "B", "A"
+	}
+	lengthsAgree := short.AudioSec > 0 && short.AudioSec*5 >= long.AudioSec*4
+	if lengthsAgree {
+		return ""
+	}
+	severalText := func(side string, n int) string {
+		return fmt.Sprintf("Pick by hand: %s holds %d different books, so it is not a copy of the other side. Split %s before merging anything into it.", side, n, side)
+	}
+	switch {
+	case long.SeparateBooks >= 2 && short.SeparateBooks != long.SeparateBooks:
+		return severalText(ls, long.SeparateBooks)
+	case short.SeparateBooks >= 2 && short.SeparateBooks != long.SeparateBooks:
+		return severalText(ss, short.SeparateBooks)
+	case short.AudioSec == 0 || (!long.AudioPartial && !short.AudioPartial && wholeMultiple(short.AudioSec, long.AudioSec)):
+		return ""
+	}
+	return fmt.Sprintf("Pick by hand: %s holds %s of audio and %s holds %s, so they look like different books or recordings, not two copies of one.",
+		ls, audioLength(long), ss, audioLength(short))
+}
+
+// wholeMultiple reports whether hi is 2 to 4 times lo within 2%.
+func wholeMultiple(lo, hi int) bool {
+	for k := 2; k <= 4; k++ {
+		if d := k*lo - hi; max(d, -d)*50 <= hi {
+			return true
+		}
+	}
+	return false
+}
+
+func audioLength(s versionprimary.Signals) string {
+	if s.AudioPartial {
+		return "at least " + hoursMinutes(s.AudioSec)
+	}
+	return hoursMinutes(s.AudioSec)
 }
 
 func hoursMinutes(sec int) string { return fmt.Sprintf("%dh %02dm", sec/3600, sec%3600/60) }

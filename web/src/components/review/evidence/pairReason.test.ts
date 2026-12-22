@@ -96,6 +96,20 @@ describe('explainPair', () => {
     expect(explainPair({ ...p, keep: { side: 'b', keep_id: 'B', why: 'w', a: side, b: side } } as typeof p).action).toBe('');
   });
 
+  it('doubts a pair the server says holds different books, whatever the stored lengths', () => {
+    const p = pair({
+      rules: ['title_author'],
+      book_a: { id: 'A', title: 'X', duration: 3600 },
+      book_b: { id: 'B', title: 'X', duration: 3600 },
+    });
+    const side = { content: '', chapters: 0, chapter_source: 'n/a', files: 1, in_library: true, summary: '' };
+    const keep = { held: true, different_books: true, why: 'w', a: side, b: side };
+    expect(explainPair(p).doubtful).toBe(false);
+    const e = explainPair({ ...p, keep } as typeof p);
+    expect(e.doubtful).toBe(true);
+    expect(e.action).toMatch(/Not dupes/);
+  });
+
   it('labels the rule instead of "exact"', () => {
     expect(pairReason(pair({ rules: ['isbn_asin'] }))).toBe('Shared ISBN/ASIN');
     expect(pairReason(pair({ rules: [] }))).toBe('Exact match (rule not recorded)');

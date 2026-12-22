@@ -128,6 +128,7 @@ func (l Loader) Load(ctx context.Context, b *database.Book, live bool) (Signals,
 	for i := range active {
 		s.PresentSec += database.BookFileRuntimeSec(&active[i])
 	}
+	s.AudioSec, s.AudioPartial, s.SeparateBooks = rt.Seconds, rt.Partial(), rt.SeparateBooks
 	if rt.Complete() {
 		if sec, ok := rt.KnownSeconds(); ok {
 			s.RuntimeSec = sec

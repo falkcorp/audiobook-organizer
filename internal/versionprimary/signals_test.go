@@ -131,3 +131,21 @@ func TestLoader_CountsLostFilesAndPresentLength(t *testing.T) {
 		t.Fatalf("got %+v, want 1 present, 1 lost, 600 s present", s)
 	}
 }
+
+// The audio total comes from the rows, not the stored Book.Duration.
+func TestLoader_AudioTotalIgnoresTheStoredDuration(t *testing.T) {
+	stored := 57240
+	sec := 3600
+	files := stubFiles{"C": {
+		{FilePath: "/x/1.mp3", Duration: new(sec * 1000), FileSize: 1 << 24},
+		{FilePath: "/x/2.mp3", Duration: new(sec * 1000), FileSize: 1 << 24, Missing: true},
+		{FilePath: "/x/3.mp3"},
+	}}
+	s, err := Loader{Files: files, Chapters: stubChapters{}}.Load(context.Background(), &database.Book{ID: "C", Duration: &stored}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.AudioSec != 2*sec || !s.AudioPartial || s.SeparateBooks != 0 {
+		t.Fatalf("AudioSec=%d partial=%v books=%d, want 7200, partial, 0", s.AudioSec, s.AudioPartial, s.SeparateBooks)
+	}
+}

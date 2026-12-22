@@ -114,6 +114,10 @@ export function explainPair(c: DedupCandidate): PairExplanation {
   let countedTwice: 'A' | 'B' | null = null;
   let multiple = 0;
 
+  // The server sums each side's file rows; the lengths below are the stored
+  // ones, which can hide a row holding many books.
+  if (c.keep?.different_books) doubtful = true;
+
   const rules = (c.score_breakdown?.signals ?? [])
     .filter((s) => s.kind === 'exact_rule' && s.rule)
     .map((s) => s.rule as string);
@@ -190,7 +194,7 @@ export function explainPair(c: DedupCandidate): PairExplanation {
     action = 'Two database rows for one file: merging removes the extra row and no audio is lost.';
   } else if (doubtful) {
     action =
-      'Check before merging: the lengths say these are likely different recordings. Use "Not dupes" if they are different editions you want to keep.';
+      'Check before merging: the files say these are likely different books or recordings. Use "Not dupes" if they are different editions you want to keep.';
   } else {
     // The card shows the server's pick and its reason on its own line. A second
     // pick from metadata alone could name the other copy.

@@ -6853,6 +6853,8 @@ export interface DedupKeepChoice {
   side?: 'a' | 'b';
   /** The better copy is outside the library: the reviewer picks. */
   held?: boolean;
+  /** Held because the files say these are not two copies of one book. */
+  different_books?: boolean;
   /** The reason, as a sentence. */
   why: string;
   a: DedupKeepSideFacts;
