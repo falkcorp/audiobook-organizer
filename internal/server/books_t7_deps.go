@@ -30,6 +30,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -819,12 +820,12 @@ func (w *booksT7Writer) WriteBackBooks(ctx context.Context, opID string, bookIDs
 	})
 }
 
-func (w *booksT7Writer) DownloadOLDump(dumpType string, targetDir string) error {
+func (w *booksT7Writer) DownloadOLDump(dumpType string, targetDir string, progress openlibrary.ProgressFunc) error {
 	if w.s.olService == nil {
 		return fmt.Errorf("openlibrary.download: OpenLibrary service not initialized")
 	}
 	return w.gate.Err(context.Background(), "DownloadOLDump", w.subject(), func() error {
-		return headOLDownloadWriter{tracker: w.s.olService.Tracker}.DownloadOLDump(dumpType, targetDir)
+		return headOLDownloadWriter{tracker: w.s.olService.Tracker}.DownloadOLDump(dumpType, targetDir, progress)
 	})
 }
 

@@ -113,7 +113,7 @@ func TestDownloadFresh(t *testing.T) {
 	target := filepath.Join(t.TempDir(), DumpFilename("authors"))
 	tracker := NewDownloadTracker()
 
-	require.NoError(t, downloadFromURL("authors", srv.URL, target, tracker))
+	require.NoError(t, downloadFromURL("authors", srv.URL, target, tracker, nil))
 
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
@@ -135,7 +135,7 @@ func TestDownloadNeverAppendsToExistingDump(t *testing.T) {
 	target := filepath.Join(t.TempDir(), DumpFilename("editions"))
 	require.NoError(t, os.WriteFile(target, old, 0o644))
 
-	require.NoError(t, downloadFromURL("editions", srv.URL, target, nil))
+	require.NoError(t, downloadFromURL("editions", srv.URL, target, nil, nil))
 
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
@@ -153,7 +153,7 @@ func TestDownloadResumesPartWithMatchingValidator(t *testing.T) {
 	require.NoError(t, os.WriteFile(target+partSuffix, content[:half], 0o644))
 	require.NoError(t, os.WriteFile(target+partSuffix+validatorSuffix, []byte(`"same"`), 0o644))
 
-	require.NoError(t, downloadFromURL("works", srv.URL, target, nil))
+	require.NoError(t, downloadFromURL("works", srv.URL, target, nil, nil))
 
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestDownloadRestartsPartWhenRemoteChanged(t *testing.T) {
 	require.NoError(t, os.WriteFile(target+partSuffix, stale[:len(stale)/2], 0o644))
 	require.NoError(t, os.WriteFile(target+partSuffix+validatorSuffix, []byte(`"old"`), 0o644))
 
-	require.NoError(t, downloadFromURL("works", srv.URL, target, nil))
+	require.NoError(t, downloadFromURL("works", srv.URL, target, nil, nil))
 
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
@@ -185,7 +185,7 @@ func TestDownloadRestartsPartWithoutValidator(t *testing.T) {
 	target := filepath.Join(t.TempDir(), DumpFilename("authors"))
 	require.NoError(t, os.WriteFile(target+partSuffix, []byte("unknown bytes"), 0o644))
 
-	require.NoError(t, downloadFromURL("authors", srv.URL, target, nil))
+	require.NoError(t, downloadFromURL("authors", srv.URL, target, nil, nil))
 
 	got, err := os.ReadFile(target)
 	require.NoError(t, err)
@@ -201,7 +201,7 @@ func TestDownloadRejectsCorruptGzipAndKeepsExistingDump(t *testing.T) {
 	target := filepath.Join(t.TempDir(), DumpFilename("editions"))
 	require.NoError(t, os.WriteFile(target, good, 0o644))
 
-	err := downloadFromURL("editions", srv.URL, target, nil)
+	err := downloadFromURL("editions", srv.URL, target, nil, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a valid gzip stream")
 
@@ -226,3 +226,24 @@ func TestParseContentRange(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestDownloadReportsProgressWhileDownloadingAndVerifying(t *testing.T) {
+	content := gzipBytes(t, strings.Repeat("progress line\n", 50000))
+	srv := serveDump(t, content, `"p"`, nil)
+	target := filepath.Join(t.TempDir(), DumpFilename("authors"))
+
+	var phases []string
+	var lastDownloaded int64
+	err := downloadFromURL("authors", srv.URL, target, nil, func(phase string, done, total int64) {
+		if len(phases) == 0 || phases[len(phases)-1] != phase {
+			phases = append(phases, phase)
+		}
+		if phase == "downloading" {
+			lastDownloaded = done
+			assert.Equal(t, int64(len(content)), total)
+		}
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"downloading", "verifying"}, phases)
+	assert.Equal(t, int64(len(content)), lastDownloaded)
+}
