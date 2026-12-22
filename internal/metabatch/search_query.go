@@ -8,7 +8,6 @@ package metabatch
 import (
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
@@ -17,7 +16,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // Sources of a candidate search title, recorded on CandidateResult.SearchQuerySource
@@ -628,16 +626,7 @@ func normTitle(s string) string {
 // single-file book's only file belongs. Stable, so equal positions keep the
 // store's order.
 func sortByPosition(files []database.BookFile) {
-	sort.SliceStable(files, func(i, j int) bool {
-		a, b := files[i], files[j]
-		if a.DiscNumber != b.DiscNumber {
-			return a.DiscNumber < b.DiscNumber
-		}
-		if a.TrackNumber != b.TrackNumber {
-			return a.TrackNumber < b.TrackNumber
-		}
-		return util.NaturalLess(a.FilePath, b.FilePath)
-	})
+	database.SortBookFilesForPlay(files)
 }
 
 // trimmed dereferences p and trims it, "" for nil.

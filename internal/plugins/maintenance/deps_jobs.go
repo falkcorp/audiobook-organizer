@@ -266,7 +266,7 @@ var jobsWriteLabels = []string{
 	"SetRaw/merge_journal", "SetRaw/group_redirect", "SetRaw/user_state",
 	"DeleteRaw/merge_journal", "DeleteRaw/group_redirect", "DeleteRaw/user_state", "DeleteRaw/dead_book_index",
 	// capability writes with a row in the shared table
-	"MintOrGetSyncID", "RecordSyncMerge", "MintOrGetSyncFileID", "RepointSyncFile", "RepointSyncFileToBook", "CreateBookmark",
+	"MintOrGetSyncID", "RecordSyncMerge", "ClearSyncRedirect", "MintOrGetSyncFileID", "RepointSyncFile", "RepointSyncFileToBook", "CreateBookmark",
 	"ModifyBookFileDeferAggregates", "MarkBookAggregatesBackfillDone", "DeleteSeriesIfUnreferenced", "UpdateBookFileHashes",
 	"AppendFileEvent", "ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteSeries", "SetBookAuthors", "SetUserPositionAt",
 	"SweepExpiredMetrics", "ModifyBookCredits",
@@ -283,7 +283,7 @@ var jobsWriteLabels = []string{
 // job's Effects must admit; this list shrinks as that happens, and TestBooksJobsStore_RefusedLabelsHaveNoRowAndNeverReachTheStore
 // fails on a label that gains a row while still listed.
 var jobsRefusedLabels = []string{
-	"AddBookTagWithSource", "ClearSyncMerge", "ClearSyncRedirect", "DeleteBookmark", "DeleteUserBookState",
+	"AddBookTagWithSource", "ClearSyncMerge", "DeleteBookmark", "DeleteUserBookState",
 	"MarkIdentDirty", "MintOrGetSyncFileIDs", "RemoveBookTagsByPrefix", "RepointSyncItem",
 	"ModifyBookNarrators", "ReplaceUserPositions", "RevertBookToVersion", "UpdateBookmarkTitle", "UpdateSeriesName",
 }

@@ -24,14 +24,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 var splitMergeLog = logger.New("dedup.split-merge")
@@ -608,15 +606,7 @@ func splitPlayOrder(keepID string, ownFiles []database.BookFile, plans []splitSr
 	owner := map[string]string{}
 	sorted := func(files []database.BookFile) []database.BookFile {
 		out := append([]database.BookFile(nil), files...)
-		sort.SliceStable(out, func(i, j int) bool {
-			if out[i].DiscNumber != out[j].DiscNumber {
-				return out[i].DiscNumber < out[j].DiscNumber
-			}
-			if out[i].TrackNumber != out[j].TrackNumber {
-				return out[i].TrackNumber < out[j].TrackNumber
-			}
-			return util.NaturalLess(out[i].FilePath, out[j].FilePath)
-		})
+		database.SortBookFilesForPlay(out)
 		return out
 	}
 	var byBooks []string

@@ -118,3 +118,24 @@ func TestFollowVersionHandover_DestinationInoWinsOverTheCarriedOne(t *testing.T)
 	require.True(t, has)
 	require.Equal(t, own, got)
 }
+
+// A source restored from a bad merge can still carry that merge's redirect.
+// The organized copy takes the identity over, and must not take the redirect:
+// ABS would count the copy and list it nowhere.
+func TestFollowVersionHandover_DropsAStaleMergeRedirect(t *testing.T) {
+	store := setupTestStore(t)
+	ids := database.AsSyncIdentityStore(store)
+	copyID, srcID := seedSyncBooks(t, store)
+	wrong, err := store.CreateBook(&database.Book{Title: "Wrong Survivor", FilePath: "/lib/wrong-survivor"})
+	require.NoError(t, err)
+	syncID, err := ids.MintOrGetSyncID(srcID)
+	require.NoError(t, err)
+	require.NoError(t, ids.RecordSyncMerge(srcID, wrong.ID))
+
+	FollowVersionHandover(store, srcID, copyID, nil)
+
+	item, err := ids.ResolveSyncItem(syncID)
+	require.NoError(t, err)
+	require.Equal(t, syncID, item.SyncID)
+	require.Equal(t, copyID, item.CurrentBookID)
+}

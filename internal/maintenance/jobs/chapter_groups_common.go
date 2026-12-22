@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 var chapterLog = logger.New("chapter-groups")
@@ -378,15 +377,7 @@ func chapterFileOrder(st *chapterGroupState) []string {
 	var out []string
 	for _, b := range st.books {
 		files := append([]database.BookFile(nil), st.files[b.ID]...)
-		sort.SliceStable(files, func(i, j int) bool {
-			if files[i].DiscNumber != files[j].DiscNumber {
-				return files[i].DiscNumber < files[j].DiscNumber
-			}
-			if files[i].TrackNumber != files[j].TrackNumber {
-				return files[i].TrackNumber < files[j].TrackNumber
-			}
-			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
-		})
+		database.SortBookFilesForPlay(files)
 		for _, f := range files {
 			out = append(out, f.ID)
 		}

@@ -33,7 +33,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -2508,15 +2507,7 @@ func nthAudioFile(store bookFileLister, book database.Book, n int) (audioFileRef
 	// Kept as an explicit re-sort rather than relying on GetBookFiles' ordering:
 	// `store` is the database.Store INTERFACE, and no implementation is
 	// contractually bound to return files in any particular order.
-	sort.Slice(audio, func(i, j int) bool {
-		if audio[i].DiscNumber != audio[j].DiscNumber {
-			return audio[i].DiscNumber < audio[j].DiscNumber
-		}
-		if audio[i].TrackNumber != audio[j].TrackNumber {
-			return audio[i].TrackNumber < audio[j].TrackNumber
-		}
-		return util.NaturalLess(audio[i].FilePath, audio[j].FilePath)
-	})
+	database.SortBookFilesForPlay(audio)
 
 	if n >= len(audio) {
 		return audioFileRef{}, nil

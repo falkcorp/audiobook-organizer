@@ -181,6 +181,7 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 
 		"MintOrGetSyncID":       func(w jobs.Store) { _, _ = asCaps(w).MintOrGetSyncID(bookID) },
 		"RecordSyncMerge":       func(w jobs.Store) { _ = asCaps(w).RecordSyncMerge(bookID, bookID) },
+		"ClearSyncRedirect":     func(w jobs.Store) { _, _, _ = asCaps(w).ClearSyncRedirect(bookID) },
 		"MintOrGetSyncFileID":   func(w jobs.Store) { _, _ = asCaps(w).MintOrGetSyncFileID(bookID, "f") },
 		"RepointSyncFile":       func(w jobs.Store) { _ = asCaps(w).RepointSyncFile(bookID, "a", "b") },
 		"RepointSyncFileToBook": func(w jobs.Store) { _ = asCaps(w).RepointSyncFileToBook(bookID, bookID, "f") },
@@ -216,12 +217,8 @@ func jobsRefusedCalls(bookID string) map[string]func(w jobs.Store) error {
 	return map[string]func(w jobs.Store) error{
 		"AddBookTagWithSource": func(w jobs.Store) error { return asCaps(w).AddBookTagWithSource(bookID, "t", "s") },
 		"ClearSyncMerge":       func(w jobs.Store) error { return asCaps(w).ClearSyncMerge(bookID, bookID) },
-		"ClearSyncRedirect": func(w jobs.Store) error {
-			_, _, err := asCaps(w).ClearSyncRedirect(bookID)
-			return err
-		},
-		"DeleteBookmark":      func(w jobs.Store) error { return asCaps(w).DeleteBookmark("u", bookID, 1) },
-		"DeleteUserBookState": func(w jobs.Store) error { return asCaps(w).DeleteUserBookState("u", bookID) },
+		"DeleteBookmark":       func(w jobs.Store) error { return asCaps(w).DeleteBookmark("u", bookID, 1) },
+		"DeleteUserBookState":  func(w jobs.Store) error { return asCaps(w).DeleteUserBookState("u", bookID) },
 		"MarkIdentDirty": func(w jobs.Store) error {
 			_, err := asCaps(w).MarkIdentDirty(bookID)
 			return err
