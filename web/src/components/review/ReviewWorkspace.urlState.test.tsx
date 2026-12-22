@@ -172,18 +172,20 @@ describe('lane', () => {
   it('a lane click writes ?lane= with replace, and the default lane leaves the URL', async () => {
     const user = userEvent.setup();
     renderWorkspace('/review');
-    await metadataReady();
+    await screen.findByTestId('inbox-view');
     await user.click(screen.getByTestId('lane-tab-regroup'));
     await screen.findByTestId('regroup-rail');
     expect(loc()).toBe('/review?lane=regroup');
     expect(screen.getByTestId('nav-type').textContent).toBe('REPLACE');
     await user.click(screen.getByTestId('lane-tab-metadata'));
+    await waitFor(() => expect(loc()).toBe('/review?lane=metadata'));
+    await user.click(screen.getByTestId('lane-tab-all'));
     await waitFor(() => expect(loc()).toBe('/review'));
   });
 
   it('a lane switch is still ONE fetch per lane with the mirror running', async () => {
     const user = userEvent.setup();
-    renderWorkspace('/review');
+    renderWorkspace('/review?lane=metadata');
     await metadataReady();
     await user.click(screen.getByTestId('lane-tab-repairs'));
     await screen.findByTestId('repairs-panel');
@@ -240,12 +242,36 @@ describe('metadata chip', () => {
   });
 
   it('an unknown ?chip= is never sent to the server', async () => {
-    renderWorkspace('/review?chip=nope');
+    renderWorkspace('/review?lane=metadata&chip=nope');
     await metadataReady();
     await waitFor(() => expect(api.getReviewPage).toHaveBeenCalled());
     expect(
       vi.mocked(api.getReviewPage).mock.calls.some((c) => c[0]?.chip !== undefined)
     ).toBe(false);
+  });
+});
+
+describe('the queue of everything', () => {
+  it('?chip= alone still opens the metadata lane', async () => {
+    renderWorkspace('/review?chip=failed_files');
+    await metadataReady();
+    expect(loc()).toContain('chip=failed_files');
+  });
+
+  it('?section= stays in the address bar and scrolls to that section', async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    vi.mocked(api.getReviewSummary).mockResolvedValue({
+      sections: [{ id: 'regroup', state: 'ok', actionable: 1 }],
+      total_actionable: 1,
+      generated_at: '',
+    });
+    renderWorkspace('/review?lane=all&section=regroup');
+    await screen.findByTestId('inbox-section-regroup');
+    await waitFor(() => expect(scrolled).toEqual(['inbox-regroup']));
+    expect(loc()).toContain('section=regroup');
   });
 });
 

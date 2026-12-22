@@ -68,7 +68,7 @@ describe('owner-rejected candidates on /review', () => {
   it('marks only the rows whose candidate the owner rejected', async () => {
     seed([makeResult('a', { owner_rejected: true }), makeResult('b')]);
     render(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={['/review?lane=metadata']}>
         <ToastProvider>
           <ReviewWorkspace />
         </ToastProvider>
@@ -82,7 +82,7 @@ describe('owner-rejected candidates on /review', () => {
   it('warns, instead of showing unmarked rows, when the rejections could not be read', async () => {
     seed([makeResult('a'), makeResult('b')], true);
     render(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={['/review?lane=metadata']}>
         <ToastProvider>
           <ReviewWorkspace />
         </ToastProvider>
@@ -97,7 +97,7 @@ describe('owner-rejected candidates on /review', () => {
   it('shows no warning when the rejections were read', async () => {
     seed([makeResult('a')]);
     render(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={['/review?lane=metadata']}>
         <ToastProvider>
           <ReviewWorkspace />
         </ToastProvider>

@@ -128,6 +128,11 @@ export interface MatchExplanation {
   action: string;
   /** True when something in the evidence argues against applying. */
   caution: boolean;
+  /**
+   * True when the checks agree it is the same book: a complete runtime, and
+   * either the ASIN or both title and author. "Apply all ready" sends only these.
+   */
+  ready: boolean;
 }
 
 const loose = (s?: string) =>
@@ -152,7 +157,7 @@ const SEARCH_SOURCE: Record<string, string> = {
 export function explainMatch(r: CandidateResult): MatchExplanation {
   const b = r.book;
   const c = r.candidate;
-  if (!c) return { why: [], action: '', caution: false };
+  if (!c) return { why: [], action: '', caution: false, ready: false };
   const why: string[] = [];
   let caution = false;
   let sameId = false;
@@ -250,5 +255,7 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
     : agrees
       ? `${what} ${sameId ? 'The ASIN' : 'Title and author'} and the runtime agree, so this is the same book; Undo is available after.`
       : `${what} Not every check could confirm it (see above), so compare the fields before applying.`;
-  return { why, action, caution };
+  const ready =
+    agrees && !caution && b.runtime_status !== 'partial' && !c.transcription_runtime_check;
+  return { why, action, caution, ready };
 }

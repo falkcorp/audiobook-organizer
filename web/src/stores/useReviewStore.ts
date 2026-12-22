@@ -3,7 +3,7 @@
 
 import { create } from 'zustand';
 import * as api from '../services/api';
-import { type ReviewItem, type ReviewItemsFilter } from '../services/api';
+import { type ReviewItem, type ReviewItemsFilter, type ReviewSummary } from '../services/api';
 
 /**
  * True when two count breakdowns hold exactly the same kinds and the same
@@ -27,8 +27,17 @@ function sameCounts(a: Record<string, number>, b: Record<string, number>): boole
 // plenty; SSE is an optional fast-follow.
 const DEFAULT_POLL_INTERVAL_MS = 30_000;
 
+// The per-section summary counts whole sources (every metadata match, every
+// fixer's plan) and the server keeps it for a minute, so asking sooner only
+// reads the same answer again.
+const SUMMARY_POLL_INTERVAL_MS = 60_000;
+
 interface ReviewState {
-  /** Number of PENDING items — drives the banner + sidebar badge. */
+  /** What needs the owner, per section of the unified review queue; undefined until it loads. */
+  summary: ReviewSummary | undefined;
+  /** Why the last summary read failed, in words; cleared by the next good one. */
+  summaryError: string | undefined;
+  /** Number of PENDING held items — drives the banner. */
   count: number;
   /** Pending count broken down by Kind (regroup.multidisc → 12, ...). */
   byKind: Record<string, number>;
@@ -45,7 +54,10 @@ interface ReviewState {
   /** setInterval handle for the count poller — kept here so it can be cleared
    *  on stopPolling, mirroring useOperationsStore's _liveTimer. */
   _pollTimer: ReturnType<typeof setInterval> | null;
+  _summaryTimer: ReturnType<typeof setInterval> | null;
 
+  /** loadSummary reads the per-section counts; `refresh` makes the server recount. */
+  loadSummary: (refresh?: boolean) => Promise<void>;
   /** loadCount fetches the pending count + byKind breakdown (REST). */
   loadCount: () => Promise<void>;
   /** loadItems fetches items for the given filter (default: pending). */
@@ -66,6 +78,19 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
   items: [],
   itemsLoading: false,
   _pollTimer: null,
+  _summaryTimer: null,
+  summary: undefined,
+  summaryError: undefined,
+
+  loadSummary: async (refresh = false) => {
+    try {
+      const summary = await api.getReviewSummary({ refresh });
+      set({ summary, summaryError: undefined });
+    } catch (err) {
+      // The badge keeps its last value; the queue shows this when it has none.
+      set({ summaryError: err instanceof Error ? err.message : String(err) });
+    }
+  },
 
   loadCount: async () => {
     try {
@@ -119,8 +144,10 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
     // Fire once immediately so the badge reflects reality without waiting a
     // full interval.
     void get().loadCount();
+    void get().loadSummary();
     const timer = setInterval(() => void get().loadCount(), intervalMs);
-    set({ _pollTimer: timer });
+    const summaryTimer = setInterval(() => void get().loadSummary(), SUMMARY_POLL_INTERVAL_MS);
+    set({ _pollTimer: timer, _summaryTimer: summaryTimer });
   },
 
   stopPolling: () => {
@@ -129,5 +156,21 @@ export const useReviewStore = create<ReviewState>()((set, get) => ({
       clearInterval(timer);
       set({ _pollTimer: null });
     }
+    const summaryTimer = get()._summaryTimer;
+    if (summaryTimer !== null) {
+      clearInterval(summaryTimer);
+      set({ _summaryTimer: null });
+    }
   },
 }));
+
+/**
+ * What the Review entry's badge shows: everything in the unified queue. A
+ * summary that is missing, or that only the owner may read, leaves the count of
+ * held items, which is what the badge showed before the queue existed.
+ */
+export function reviewBadgeCount(s: Pick<ReviewState, 'summary' | 'count'>): number {
+  const sections = s.summary?.sections;
+  if (!sections || sections.some((x) => x.reason?.code === 'owner_only')) return s.count;
+  return s.summary!.total_actionable;
+}

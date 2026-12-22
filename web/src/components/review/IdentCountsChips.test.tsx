@@ -26,7 +26,7 @@ const COUNTS = {
 
 function renderChips(counts = COUNTS) {
   return render(
-    <MemoryRouter initialEntries={[pagePaths.review]}>
+    <MemoryRouter initialEntries={[`${pagePaths.review}?lane=metadata`]}>
       <Routes>
         <Route path={pagePaths.review} element={<IdentCountsChips counts={counts} />} />
         <Route path={pagePaths.library} element={<LibraryProbe />} />

@@ -1351,7 +1351,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       // so this was already a takeover; navigating is strictly less trapping,
       // and Library keeps its filters and page in the URL, so coming back
       // restores them.
-      navigate(pagePaths.review);
+      navigate(`${pagePaths.review}?lane=metadata`);
       toast('Metadata fetch complete — review results.', 'success');
     } else {
       toast('Metadata fetch failed.', 'error');
@@ -2427,7 +2427,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         );
         return;
       }
-      navigate(pagePaths.review);
+      navigate(`${pagePaths.review}?lane=metadata`);
       toast(`${cached.total} book${cached.total === 1 ? '' : 's'} ready for review.`, 'info');
     } catch {
       toast('Failed to load pending review', 'error');

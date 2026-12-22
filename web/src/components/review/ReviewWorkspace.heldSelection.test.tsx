@@ -64,7 +64,7 @@ describe('a held selection and the palette commands', () => {
   it('Write details into audio files and Search again for selected refuse while the selection is held', async () => {
     const user = userEvent.setup();
     render(
-      <MemoryRouter initialEntries={['/review']}>
+      <MemoryRouter initialEntries={['/review?lane=metadata']}>
         <ToastProvider>
           <ReviewWorkspace />
         </ToastProvider>

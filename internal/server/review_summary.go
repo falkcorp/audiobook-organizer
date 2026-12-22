@@ -125,7 +125,7 @@ func (s *Server) countQueueAuthors(context.Context) reviewhandler.SectionCount {
 		}
 	}
 	if !scanned {
-		return reviewhandler.Unavailable("needs_scan", "No author or series scan has run since the last restart.")
+		return reviewhandler.Unavailable("needs_scan", "There is no current scan of author and series names. A restart or a merge clears the last one.")
 	}
 	return reviewhandler.Counted(n)
 }

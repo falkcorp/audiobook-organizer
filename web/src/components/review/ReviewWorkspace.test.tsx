@@ -44,7 +44,7 @@ function makeResult(id: string, overrides: Partial<api.CandidateResult> = {}) {
   } as unknown as api.CandidateResult;
 }
 
-function renderWorkspace(initialEntries: string[] = ['/review']) {
+function renderWorkspace(initialEntries: string[] = ['/review?lane=metadata']) {
   // The dupes lane reads ?book= and ?band= from the URL -- a deep link from the
   // fingerprint column is one of its entry points -- so the workspace now needs
   // a router in tests as well as in the app.
@@ -118,14 +118,13 @@ describe('lane default', () => {
     ).toBeInTheDocument();
   });
 
-  it('opens on metadata, NOT on the first lane in LANE_ORDER', async () => {
-    // LANE_ORDER starts with 'dupes' because the switcher lists widest-scope
-    // work first, but the spine's renderers are metadata-shaped and dupes is not
-    // ported. `useState(LANE_ORDER[0])` would land /review on a lane that cannot
-    // render anything -- a blank screen on the feature's first paint.
-    renderWorkspace();
-    await waitFor(() => expect(screen.getByTestId('compare-spine')).toBeInTheDocument());
-    expect(screen.queryByTestId('lane-unported-dupes')).not.toBeInTheDocument();
+  it('opens on the queue of everything when the URL names no lane', async () => {
+    renderWorkspace(['/review']);
+    expect(await screen.findByTestId('inbox-view')).toBeInTheDocument();
+    expect(screen.getByTestId('lane-tab-all')).toHaveAttribute('aria-selected', 'true');
+    // No lane is showing, so none of them has fetched, and there is no layout toggle.
+    expect(screen.queryByTestId('compare-spine')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Comparison layout')).not.toBeInTheDocument();
   });
 
   it('renders the regroup lane -- no lane points at an old surface any more', async () => {
@@ -294,10 +293,10 @@ describe('the lane comes from the URL', () => {
     expect(screen.getByTestId('layer-chip-all')).toHaveClass('MuiChip-filled');
   });
 
-  it('falls back to metadata when ?lane= names something that is not a lane', async () => {
+  it('falls back to the queue when ?lane= names something that is not a lane', async () => {
     // A stale bookmark or a typo must not blank the screen.
     renderWorkspace(['/review?lane=nonsense']);
-    await waitFor(() => expect(screen.getByTestId('compare-spine')).toBeInTheDocument());
+    expect(await screen.findByTestId('inbox-view')).toBeInTheDocument();
   });
 
   it('lets ?lane= win over an inferred one', async () => {

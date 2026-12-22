@@ -10,7 +10,8 @@
 // disagree about it.
 
 import { LANE_ORDER } from './lanes';
-import type { ReviewLane } from './reviewActions';
+import { isSectionId, type SectionId } from '../inbox/sections';
+import type { ReviewView } from './reviewActions';
 import { parseDupesSubView, type DupesSubView } from './lanes/useDupesLabels';
 import { parseDedupBand, parseDedupLayer } from './lanes/useDupesLane';
 import { parseAuthorsSubView, type AuthorsSubView } from './lanes/useAuthorsLane';
@@ -42,19 +43,28 @@ export function parseUrlId(raw: string | null | undefined): number | null {
  * The lane a URL names. `?lane=` is explicit and wins; `?book=` and `?band=` are
  * the dupes lane's own filters, so a link carrying either is a link to that lane
  * even when it does not say so (which is what makes the deep link from a book's
- * status alert work). Null when the URL says nothing: a mounted workspace then
- * stays where it is, and a fresh one opens on metadata.
+ * status alert work), and `?chip=` is the metadata lane's in the same way, as
+ * `?section=` is the queue's. Null when the URL says nothing: a mounted workspace then stays where it is, and a
+ * fresh one opens on the queue of everything (`all`).
  */
-export function laneNamedBy(params: URLSearchParams): ReviewLane | null {
+export function laneNamedBy(params: URLSearchParams): ReviewView | null {
   const named = params.get('lane');
-  if (named && (LANE_ORDER as string[]).includes(named)) return named as ReviewLane;
+  if (named === 'all' || (named && (LANE_ORDER as string[]).includes(named))) {
+    return named as ReviewView;
+  }
   if (params.get('book') || parseDedupBand(params.get('band'))) return 'dupes';
+  if (parseChipFilter(params.get('chip'))) return 'metadata';
+  if (isSectionId(params.get('section') ?? '')) return 'all';
   return null;
+}
+
+function parseSection(raw: string | null): SectionId | null {
+  return raw && isSectionId(raw) ? raw : null;
 }
 
 export interface ReviewUrlState {
   /** Null: the URL names no lane. */
-  lane: ReviewLane | null;
+  lane: ReviewView | null;
   mode: SpineViewMode;
   dupesView: DupesSubView;
   layer: DedupLayer | null;
@@ -67,11 +77,12 @@ export interface ReviewUrlState {
   authorId: string | null;
   repairs: RepairsUrlSeed;
   /**
-   * `?chip=`: the metadata lane's summary chip (matched, failed_files, ...). Read
-   * for the metadata lane, and for a URL naming no lane (which opens there);
-   * null for any unknown value.
+   * `?chip=`: the metadata lane's summary chip (matched, failed_files, ...), which
+   * names that lane on its own; null for any unknown value.
    */
   chip: ChipFilter | null;
+  /** `?section=`: the section of the `all` queue to scroll to. */
+  section: SectionId | null;
 }
 
 /**
@@ -92,7 +103,8 @@ export function readReviewUrl(params: URLSearchParams): ReviewUrlState {
     bySeries: lane === 'dupes' && params.get('group') === 'series',
     authorsView: lane === 'authors' ? parseAuthorsSubView(view) : 'authors',
     authorId: lane === 'authors' ? params.get('author') : null,
-    chip: lane === null || lane === 'metadata' ? parseChipFilter(params.get('chip')) : null,
+    chip: lane === 'metadata' ? parseChipFilter(params.get('chip')) : null,
+    section: lane === 'all' ? parseSection(params.get('section')) : null,
     repairs:
       lane === 'repairs'
         ? {

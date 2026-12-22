@@ -35,7 +35,7 @@ function makeResult(id: string, overrides: Partial<api.CandidateResult> = {}) {
 
 function renderWorkspace() {
   return render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={['/review?lane=metadata']}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>

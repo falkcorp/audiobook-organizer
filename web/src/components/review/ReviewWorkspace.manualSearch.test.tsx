@@ -80,7 +80,7 @@ beforeEach(() => {
 
 async function openWorkspace() {
   render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={['/review?lane=metadata']}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>
