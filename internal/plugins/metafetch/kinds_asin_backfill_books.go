@@ -85,7 +85,8 @@ func (p *Plugin) asinBackfillBooksNative(d KindDeps, _ func(tasks.Kind) *tasks.S
 	// apply instead of the Activity page's System section.
 	c.Notify = tasks.NotifyAlert
 	// The walk's write set (asinBackfillNative): the same body.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResIndexes)...).
+		WholeKindOf(reasonASINPointerDuringLookup, res(ops.ResMetadataCache)...)
 	c.Subjects = backfillSubjects
 	// A run of book ids takes no checkpoint; a restart re-checks them all.
 	c.Resume = tasks.ResumeFromZero

@@ -457,7 +457,7 @@ func (p *Plugin) repointMissingToFolderAudioNative(deps t6g7Deps, sched func(tas
 	// The one write is a book's rows in a single UpdateBookFiles call; the per-row
 	// report is a file written in Preview too.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["UpdateBookFiles"],
-		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks))
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	// FromZero after a restart (HEAD was Drop): a book is written in one
 	// UpdateBookFiles call and a repointed row is no longer missing, so a re-run
 	// skips it; the per-op report file is simply overwritten.

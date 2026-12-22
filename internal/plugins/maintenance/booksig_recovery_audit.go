@@ -425,7 +425,7 @@ func t6g2BookSigRecoveryAuditMeta() t6g2Meta {
 		// effects say what the apply does (R7: preview is supported). The write is
 		// ModifyBook, whose shared row (kinds_resources.go) also stamps the metadata
 		// cache stale on an identity change and stages the ident: rows.
-		Effects: tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["ModifyBook"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		// FromZero after a restart: apply restores only fields still empty at write
 		// time, so books restored before the restart drop out of a re-run.
 		Resume:   tasks.ResumeFromZero,

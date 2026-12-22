@@ -97,7 +97,7 @@ func (p *Plugin) checkBookNative(d ScoringKindDeps, _ func(tasks.Kind) *tasks.Sc
 	// version groups for the whole merge, a duration tag its one book — so a
 	// check waits only for the books it actually writes.
 	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(checkBookKind))

@@ -971,7 +971,7 @@ func (h headEntities) GetBookByID(id string) (*database.Book, error) {
 func (s *Server) resolveProductionAuthorNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(resolveProductionAuthorOpID)
 	c := t7Common(s.resolveProductionAuthorDef(), sched)
-	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

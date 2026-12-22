@@ -310,7 +310,7 @@ func (p *Plugin) libraryStateRepairKind(deps t6g5Deps, sched func(tasks.Kind) *t
 	// a book write carries (the stale stamp, the ident: rows;
 	// the shared bookW row of kinds_resources.go).
 	eff := tasks.Writes(tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
+		tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(libraryStateRepairKind, tasks.TaskSpec[json.RawMessage, libraryStateRepairResult]{
 		Common: t6g5Common(p.repairLibraryStateDef(), libraryStateRepairKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (libraryStateRepairResult, error) {

@@ -869,7 +869,7 @@ func (p *Plugin) creditsBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *task
 		// t6g3RunCreditsBackfillRun), so the run dispatches beside a scan
 		// batch; a live apply then parks the batch (ScanProcessKey) before it
 		// plans, so nothing it reads or creates moves under it.
-		PerItem(t6g3Res(ops.ResBooks))
+		PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	return tasks.Task(t6g3CreditsBackfillKind, tasks.TaskSpec[json.RawMessage, creditsBackfillResult]{
 		Common: t6g3Common(p.creditsBackfillDef(), t6g3CreditsBackfillKind, eff, sched),
 		Run: func(rc *tasks.RC, raw json.RawMessage) (creditsBackfillResult, error) {

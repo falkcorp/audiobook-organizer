@@ -31,7 +31,7 @@ func (p *Plugin) fingerprintRescanNative(d KindDeps, sched func(tasks.Kind) *tas
 	// re-read and the write; the slow decode or lookup runs unlocked.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles,
 		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	// FromZero after a restart (HEAD was Drop): without force, files already
 	// fingerprinted are skipped; with force a re-run recomputes all of them, which
 	// costs time but writes the same values (plus one extra ineligible report).

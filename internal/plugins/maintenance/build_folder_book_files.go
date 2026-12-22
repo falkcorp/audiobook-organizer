@@ -678,7 +678,7 @@ func t6g2BuildFolderBookFilesMeta() t6g2Meta {
 		Help:  t6g2BuildFolderBookFilesHelp,
 		// BatchCreateBookFiles recomputes the books aggregate: the shared row of
 		// t6WriterResources, not a retyped list (kinds_resources.go).
-		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks)),
+		Effects: tasks.Writes(t6g2Res(t6WriterResources["BatchCreateBookFiles"]...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		// HEAD: ResumeRestart. Continue: the body restores the books an
 		// interrupted apply spent against limit (run_cap.go).
 		Resume:   tasks.ResumeContinue,
