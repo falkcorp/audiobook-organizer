@@ -29,6 +29,27 @@ const (
 	ChangeTypeNarratorMergeDelete  = "narrator_merge_delete"
 )
 
+// ChangeTypeNarratorOrphanUnlink records narrator credits dropped from a book id
+// that no longer has a book. It is record-only: there is no book to put them
+// back on.
+const ChangeTypeNarratorOrphanUnlink = "narrator_orphan_unlink"
+
+// NewNarratorOrphanUnlinkRow builds that record; the caller journals it.
+func NewNarratorOrphanUnlinkRow(bookID string, before, after []database.BookNarrator) (*database.OperationChange, error) {
+	oldV, err := json.Marshal(before)
+	if err != nil {
+		return nil, err
+	}
+	newV, err := json.Marshal(after)
+	if err != nil {
+		return nil, err
+	}
+	return &database.OperationChange{
+		BookID: bookID, ChangeType: ChangeTypeNarratorOrphanUnlink, FieldName: "book_narrators",
+		OldValue: string(oldV), NewValue: string(newV),
+	}, nil
+}
+
 // NarratorCredits is one side of a ChangeTypeNarratorMergeCredits row: the
 // narrator column and the book_narrators list, in order. Narrators is a pointer
 // so a missing field is told apart from an empty list.

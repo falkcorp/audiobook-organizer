@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (823). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (824). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -65,6 +65,7 @@ type pebbleAPI interface {
 	BookFilesAtPath(path string) ([]database.BookFile, error)
 	BookFilesWithHash(hash string) ([]database.BookFile, error)
 	BookIDsAtPath(path string) ([]string, error)
+	BookIDsWithNarratorText(match func(text string) bool) ([]string, error)
 	BookNarratorsLinking(narratorIDs map[int]bool) (map[string][]database.BookNarrator, error)
 	BookPublisherRefs() ([]database.BookPublisherRef, error)
 	BooksByFileHash(hash string) ([]*database.Book, error)

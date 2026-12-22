@@ -874,7 +874,7 @@ func splitJoinedNarratorsCore(ctx context.Context, params splitJoinedNarratorsPa
 				ID:          ulid.Make().String(),
 				OperationID: opID,
 				BookID:      bookID,
-				ChangeType:  "narrator_orphan_unlink",
+				ChangeType:  undo.ChangeTypeNarratorOrphanUnlink,
 				FieldName:   "book_narrators",
 				OldValue:    string(before),
 				NewValue:    "[]",

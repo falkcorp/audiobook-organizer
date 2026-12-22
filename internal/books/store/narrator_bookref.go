@@ -307,3 +307,24 @@ func (p *PebbleStore) BookNarratorsLinking(narratorIDs map[int]bool) (map[string
 	}
 	return out, nil
 }
+
+// BookIDsWithNarratorText returns, in key order, the ids of the books (any
+// state) whose non-empty Narrator text match accepts. One pass over the book
+// rows of the live store; an undecodable row is an error, as above.
+func (p *PebbleStore) BookIDsWithNarratorText(match func(text string) bool) ([]string, error) {
+	var ids []string
+	err := forEachBookRow(p.db, func(id string, value []byte) error {
+		var b narratorTextOnly
+		if err := json.Unmarshal(value, &b); err != nil {
+			return fmt.Errorf("narrator text scan: undecodable book row %q: %w", id, err)
+		}
+		if b.Narrator != nil && strings.TrimSpace(*b.Narrator) != "" && match(*b.Narrator) {
+			ids = append(ids, id)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
+}

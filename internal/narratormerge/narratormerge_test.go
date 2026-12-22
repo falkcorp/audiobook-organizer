@@ -176,3 +176,69 @@ func TestMerge_RevertRefusesALaterEdit(t *testing.T) {
 	require.Equal(t, []int{f.kr.ID}, narrIDs(t, f.st, f.b1), "a later edit is not overwritten")
 	require.Equal(t, []int{f.dotted.ID, f.spaced.ID}, narrIDs(t, f.st, f.b2), "other books still go back")
 }
+
+// A purged book can leave its book_narrators row behind. It must not stop the
+// merge (prod, 2026-12-22: "still credited on 10 book(s), not deleted").
+func TestMerge_ClearsCreditsOfBooksThatAreGone(t *testing.T) {
+	f := seed(t)
+	const ghost = "01GHOSTBOOK000000000000000"
+	require.NoError(t, f.st.SetBookNarrators(ghost, []database.BookNarrator{
+		{BookID: ghost, NarratorID: f.kr.ID, Role: "narrator"},
+		{BookID: ghost, NarratorID: f.spaced.ID, Role: "co-narrator", Position: 1},
+	}))
+	res, err := narratormerge.Merge(context.Background(), f.st, "op-ghost", f.dotted.ID, []int{f.spaced.ID}, narratormerge.Options{})
+	require.NoError(t, err)
+	require.Empty(t, res.Failures)
+	require.Equal(t, 1, res.Merged)
+	require.Equal(t, 1, res.OrphansCleared)
+	require.Equal(t, 3, res.BooksUpdated, "a gone book is not an updated book")
+	require.Equal(t, []int{f.kr.ID}, narrIDs(t, f.st, ghost), "only the merged-away credit goes")
+
+	_, err = audiobooks.NewRevertService(f.st).RevertOperation("op-ghost")
+	require.NoError(t, err)
+	require.Equal(t, []int{f.spaced.ID}, narrIDs(t, f.st, f.b1), "the books that exist are put back")
+}
+
+// Books that spell the name the old way in text only: linked to the keeper by
+// the store's fold lookup, or to nobody.
+func TestMerge_RespellsTextOnlyBooks(t *testing.T) {
+	f := seed(t)
+	ctx := context.Background()
+	mk := func(title, text string, rows ...database.BookNarrator) string {
+		b, err := f.st.CreateBook(&database.Book{Title: title, FilePath: "/lib/" + title + ".m4b", Narrator: strp(text)})
+		require.NoError(t, err)
+		require.NoError(t, f.st.SetBookNarrators(b.ID, rows))
+		return b.ID
+	}
+	linked := mk("Linked", "R. C. Bray", database.BookNarrator{NarratorID: f.dotted.ID, Role: "narrator"})
+	bare := mk("Bare", "Kate Reading & RC Bray")
+	right := mk("Right", "Kate Reading & R.C. Bray")
+	other := mk("Other", "R. D. Bray")
+
+	res, err := narratormerge.Merge(ctx, f.st, "op-text", f.dotted.ID, []int{f.spaced.ID}, narratormerge.Options{})
+	require.NoError(t, err)
+	require.Empty(t, res.Failures)
+	require.Equal(t, 2, res.TextOnlyUpdated)
+	require.Equal(t, 5, res.BooksUpdated)
+	require.Equal(t, "R.C. Bray", narrText(t, f.st, linked))
+	require.Equal(t, []int{f.dotted.ID}, narrIDs(t, f.st, linked))
+	require.Equal(t, "Kate Reading, R.C. Bray", narrText(t, f.st, bare))
+	require.Empty(t, narrIDs(t, f.st, bare), "the pass respells text; it links nobody")
+	require.Equal(t, "Kate Reading & R.C. Bray", narrText(t, f.st, right), "a right spelling is not rewritten")
+	require.Equal(t, "R. D. Bray", narrText(t, f.st, other))
+
+	_, err = audiobooks.NewRevertService(f.st).RevertOperation("op-text")
+	require.NoError(t, err)
+	require.Equal(t, "R. C. Bray", narrText(t, f.st, linked))
+	require.Equal(t, "Kate Reading & RC Bray", narrText(t, f.st, bare))
+
+	// Repeating a merge whose narrators are gone still finishes the text.
+	_, err = narratormerge.Merge(ctx, f.st, "op-again-1", f.dotted.ID, []int{f.spaced.ID}, narratormerge.Options{})
+	require.NoError(t, err)
+	late := mk("Late", "R. C. Bray", database.BookNarrator{NarratorID: f.dotted.ID, Role: "narrator"})
+	res, err = narratormerge.Merge(ctx, f.st, "op-again-2", f.dotted.ID, []int{f.spaced.ID}, narratormerge.Options{})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.AlreadyGone)
+	require.Equal(t, 1, res.TextOnlyUpdated)
+	require.Equal(t, "R.C. Bray", narrText(t, f.st, late))
+}
