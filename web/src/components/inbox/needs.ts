@@ -17,6 +17,12 @@ export interface Needs {
 
 /** Why a match is waiting for the owner instead of having been applied. */
 export function matchNeedsYou(row: CandidateResult): Needs {
+  if (row.book.all_files_missing) {
+    return {
+      warn: true,
+      text: "None of this book's files are on disk. A match only fixes the details; it does not bring the audio back.",
+    };
+  }
   const { caution, ready } = explainMatch(row);
   if (caution) {
     return {
