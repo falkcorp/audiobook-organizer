@@ -122,6 +122,16 @@ const regroupShatteredAIHelp = "Scans the whole library, groups the single-file 
 // regroupShatteredAIKind is rule R3's kind for the def above.
 const regroupShatteredAIKind = tasks.Kind("books.maintenance.regroup-shattered-ai")
 
+// regroupFileSec is a file's runtime as the scan counts it, 0 when unknown. The
+// apply path measures with it too, so the two compare like with like.
+func regroupFileSec(f *database.BookFile) int {
+	sec, ok := f.DurationSec()
+	if !ok {
+		return 0
+	}
+	return database.NormalizeDurationSec(f.FileSize, sec)
+}
+
 // regroupShatteredAIStore is the reads the scan and the preview make.
 type regroupShatteredAIStore interface {
 	ListBookIDs() ([]string, error)
@@ -265,9 +275,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 		// the guard that depends on this.
 		durationSec := 0
 		for i := range files {
-			if sec, ok := files[i].DurationSec(); ok {
-				durationSec += database.NormalizeDurationSec(files[i].FileSize, sec)
-			}
+			durationSec += regroupFileSec(&files[i])
 		}
 
 		v := regroup.ShatterBook{

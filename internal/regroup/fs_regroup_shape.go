@@ -175,6 +175,11 @@ type ShatterBook struct {
 // group.
 const bookLengthSec = 90 * 60
 
+// IsBookLength reports whether a member of sec seconds is long enough to be a
+// book on its own: the test behind RecommendationEvidence.BookLengthMembers,
+// for the apply path, which asks it again.
+func IsBookLength(sec int) bool { return sec >= bookLengthSec }
+
 // membersAreBookLength reports whether most members are individually long enough
 // to BE books, which means the group is a series and must never be collapsed.
 //

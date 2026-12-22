@@ -109,3 +109,18 @@ func (p pairAudio) against(o pairAudio) string {
 	}
 	return ""
 }
+
+// DifferentRecordings says why two books, given their file rows, are not one
+// recording by runtime, or "" when their runtimes do not show it. It is
+// runtimeGap for a merge a person has approved: an unknown runtime, or one a
+// whole multiple of the other (audio counted twice), does not refuse.
+func DifferentRecordings(a *database.Book, aFiles []database.BookFile, b *database.Book, bFiles []database.BookFile) string {
+	rtA, _, _ := runtimeFromFiles(a, aFiles, nil)
+	rtB, _, _ := runtimeFromFiles(b, bFiles, nil)
+	if refuse, _ := runtimeGap(rtA, rtB); !refuse {
+		return ""
+	}
+	sa, _ := rtA.KnownSeconds()
+	sb, _ := rtB.KnownSeconds()
+	return fmt.Sprintf("they run %s and %s", formatRuntime(sa), formatRuntime(sb))
+}
