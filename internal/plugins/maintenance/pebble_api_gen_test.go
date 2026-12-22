@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (818). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (819). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -773,6 +773,7 @@ type pebbleAPI interface {
 	SetUserPreferenceForUser(userID string, key string, value string) error
 	SetUserStatus(userID string, status string) (*database.User, error)
 	SetWindowIndexBuilt() error
+	SharedBookRow(lean *database.Book) *database.Book
 	SuperviseIdentIndex(ctx context.Context)
 	SweepBookFileSegDrop(ctx context.Context, dryRun bool, batchSize int, progress func(rewrite int, total int)) (database.SweepBookFileSegDropResult, error)
 	SyncAliasUseSeedCutoff(now time.Time) (time.Time, error)
