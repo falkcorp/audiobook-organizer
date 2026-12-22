@@ -127,3 +127,25 @@ func TestRepointOwnPath_RowAddedSincePlanIsSkipped(t *testing.T) {
 	require.Equal(t, rfOutcomeChanged, rfOnly(t, rfRun(t, store, root, false)).Outcome)
 	require.Empty(t, store.updates)
 }
+
+// A record whose dead path is in the iTunes tree is repointed to a library
+// file; a book whose own file is in that tree is not.
+func TestRepointOwnPath_ITunes(t *testing.T) {
+	root, itunes := t.TempDir(), t.TempDir()
+	rfStubProbe(t, 3600)
+	store, target := seedOwnPath(t, root, 1000)
+	row := &store.rows["b1"][0]
+	row.FilePath, row.ITunesPath, row.ITunesPersistentID = filepath.Join(itunes, "gone.m4b"), "file://localhost/gone.m4b", "PID1"
+	run := func(roots ...string) rfBookResult {
+		return rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, itunesRoots: roots, queue: fsQueue{}}, false))
+	}
+
+	require.Equal(t, "itunes-path", run(itunes, root).Reason)
+	require.Empty(t, store.updates)
+
+	require.Equal(t, rfOutcomeApplied, run(itunes).Outcome)
+	got := store.rows["b1"][0]
+	require.Equal(t, target, got.FilePath)
+	require.Empty(t, got.ITunesPath)
+	require.Equal(t, "PID1", got.ITunesPersistentID)
+}

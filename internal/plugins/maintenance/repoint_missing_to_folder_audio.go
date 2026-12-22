@@ -76,23 +76,14 @@
 //     pass over every book's plan, so the outcome never depends on scheduling.
 //   - itunes-path: a row, folder or target under an iTunes root is never
 //     written (books/itunes/** is the live iTunes library).
-//   - itunes-path-unmappable: a repointed row carries an iTunes link, and the
-//     configured library -> iTunes path mapping (metafetch.ComputeITunesPath,
-//     the one organize, path-reconcile and recompute-itunes-paths use) gives
-//     no path for its new file. An empty or guessed itunes_path is never
-//     written.
 //
 // ITUNES-LINKED ROWS (owner decision 2026-09-25, "Repoint + fix iTunes path"):
 // a repointed row that carries an iTunes link (itunes_path or a persistent ID)
-// gets itunes_path rewritten to its NEW file's mapped path; the persistent ID
-// is kept, so the same iTunes track now points at the new file. Only repointed
-// rows change: a consolidation's superseded rows (Missing=true) keep their
-// itunes_path and PID, and a row with no link is not given one. After a book
-// with a changed itunes_path is written it is enqueued for iTunes write-back,
-// whose batcher emits a location update for every PID whose itunes_path
-// differs from the ITL's current location. The book-level itunes_sync_status
-// "dirty" value is NOT set: nothing reads it (GetITunesDirtyBooks has no
-// production caller), so the enqueue is the only thing that moves the track.
+// gets itunes_path rewritten to its NEW file's mapped path, or cleared when no
+// mapping covers the file. Since iTunes support was removed (2026-12)
+// metafetch.ComputeITunesPath always answers "no mapping", so a repoint clears
+// it, as every rename does. The persistent ID is kept. Only repointed rows
+// change: a consolidation's superseded rows keep their itunes_path and PID.
 //
 // CONCURRENCY: three phases, like missing-file-repoint. (1) a parallel stat of
 // every scoped book's active rows; (2) a parallel per-book plan (directory
@@ -341,7 +332,7 @@ type rfPlan struct {
 	// the read decided about the target's duration (see rfProbe).
 	Probes map[string]rfProbe
 	// ITunesNew maps a repointed, iTunes-linked row ID to the itunes_path
-	// written with it (never ""). ITunesOld holds that row's itunes_path and
+	// written with it ("" when no mapping covers the new file). ITunesOld holds that row's itunes_path and
 	// persistent ID as planned, so the write can refuse a row an iTunes
 	// import touched since.
 	ITunesNew map[string]string
@@ -452,10 +443,9 @@ const rfHelp = "Points a live book's one dead book_file row at the audio file at
 	"book has a record of that file. Then, for primary + organized books whose active book_file rows point at files that no longer exist, " +
 	"repoints them at the audio actually in the book's folder: N chapter rows collapsed into one file keep ONE " +
 	"row (repointed) and mark the rest missing; rows with an exact size match each repoint 1:1. Anything " +
-	"ambiguous (several candidates, none, a file another book references, anything under an iTunes root, an " +
-	"iTunes-linked row whose new file has no mapped iTunes path) is reported and left alone. A repointed row " +
-	"with an iTunes link gets itunes_path rewritten to the new file's mapped path (persistent ID kept) and the " +
-	"book is enqueued for iTunes write-back. Never deletes a row. Fills Duration with a header read. DRY-RUN BY DEFAULT: {\"dryRun\":false} to write; " +
+	"ambiguous (several candidates, none, a file another book references, anything under an iTunes root) " +
+	"is reported and left alone. A repointed row's stored iTunes path is replaced by the new file's, or cleared " +
+	"when it has none (persistent ID kept). Never deletes a row. Fills Duration with a header read. DRY-RUN BY DEFAULT: {\"dryRun\":false} to write; " +
 	"optional book_ids and limit."
 
 // repointMissingToFolderAudioNative is the native kind. Preview is the dry run
@@ -951,10 +941,10 @@ func planRFOwnPath(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookRe
 	row, target := *b.only, filepath.Clean(b.core.FilePath)
 	r := rfBookResult{BookID: b.core.ID, Title: b.core.Title, ActiveRows: len(b.rows), MissingRows: 1,
 		Folder: filepath.Dir(target), Candidates: []string{target}, CandidateCount: 1}
-	for _, p := range []string{row.FilePath, target} {
-		if underITunes(p, env.itunesRoots) {
-			return rfAmbiguous(r, "itunes-path", p)
-		}
+	// Only the target counts: the row's old file is gone, so a dead path under
+	// an iTunes root protects nothing.
+	if underITunes(target, env.itunesRoots) {
+		return rfAmbiguous(r, "itunes-path", target)
 	}
 	claim, err := rfAnyClaim(env.store, liveBooks, b.core.ID, target)
 	switch {
@@ -1198,7 +1188,8 @@ func finishRFPlan(env rfPlanEnv, r rfBookResult, plan *rfPlan) rfBookResult {
 		}
 	}
 	// An iTunes-linked row that is repointed gets its new file's mapped
-	// iTunes path. No mapping, no write: the book is ambiguous.
+	// iTunes path, or none when no mapping covers it: the stored one names the
+	// old file. Every rename does the same.
 	for id, target := range plan.Repoints {
 		if !plan.ITunesOld[id].linked() {
 			continue
@@ -1206,9 +1197,6 @@ func finishRFPlan(env rfPlanEnv, r rfBookResult, plan *rfPlan) rfBookResult {
 		want := ""
 		if env.itunesPathFor != nil {
 			want = env.itunesPathFor(target)
-		}
-		if want == "" {
-			return amb("itunes-path-unmappable", "row "+id+" carries an iTunes link and no iTunes path mapping covers "+target)
 		}
 		plan.ITunesNew[id] = want
 	}
