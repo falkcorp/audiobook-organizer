@@ -463,6 +463,30 @@ func (mfs *Service) persistRenamedBookPath(ctx context.Context, id string, book 
 	return nil
 }
 
+// persistBookPathAfterRename points the book at the files a rename just moved:
+// the file itself for a one-file book, the folder for a multi-file book that
+// has it to itself (organizer.BookPathForFiles). files are the book's rows,
+// already carrying their new paths.
+//
+// Until 2026-12-22 both rename pipelines used the first moved file's folder
+// whatever the book held, so renaming a one-file book in a shared folder made
+// it claim every other book in there.
+func (mfs *Service) persistBookPathAfterRename(ctx context.Context, id string, book *database.Book, moved []FileRenameEntry, files []database.BookFile) error {
+	landed := make([]string, 0, len(moved))
+	for _, e := range moved {
+		landed = append(landed, e.TargetPath)
+	}
+	newPath := organizer.BookPathForFiles(mfs.db, id, landed, files)
+	if newPath == book.FilePath {
+		return nil
+	}
+	if err := mfs.persistRenamedBookPath(ctx, id, book, book.FilePath, newPath); err != nil {
+		return err
+	}
+	renameSyncLog.Info("updated book path for %s to %s", logger.SanitizeLogValue(id), logger.SanitizeLogValue(newPath))
+	return nil
+}
+
 // writeMovedBookFile writes a book_file row whose file has already moved to
 // bf.FilePath, retrying and recording the pair on final failure.
 func (mfs *Service) writeMovedBookFile(ctx context.Context, bookID string, bf *database.BookFile, oldPath string) error {
@@ -613,16 +637,10 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 			}
 		}
 
-		// Update the book's file_path to match the new segment directory.
-		// For multi-file books, file_path is the parent directory of the segments.
+		// Update the book's file_path to follow its files.
 		if len(renameResult.Succeeded) > 0 {
-			newBookPath := filepath.Dir(renameResult.Succeeded[0].TargetPath)
-			if newBookPath != book.FilePath {
-				if err := mfs.persistRenamedBookPath(ctx, id, book, book.FilePath, newBookPath); err != nil {
-					dbSyncErrs = append(dbSyncErrs, err)
-				} else {
-					renameSyncLog.Info("updated book path for %s to %s", logger.SanitizeLogValue(id), newBookPath)
-				}
+			if err := mfs.persistBookPathAfterRename(ctx, id, book, renameResult.Succeeded, bookFiles); err != nil {
+				dbSyncErrs = append(dbSyncErrs, err)
 			}
 		}
 

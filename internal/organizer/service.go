@@ -40,6 +40,9 @@ type OrganizerBookReader interface {
 	GetBookByID(id string) (*database.Book, error)
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
+	// LiveBookIDsAtPath is BookPathForFiles' check that a folder, or a file no
+	// book_file row names, is not another book's path.
+	LiveBookIDsAtPath(path string) ([]string, error)
 }
 
 // OrganizerBookWriter persists book rows after a move, and flags a book for
@@ -2750,6 +2753,27 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 				bookfileaudio.EnsureDuration(&newBF, known, log)
 			}
 			newFiles = append(newFiles, &newBF)
+		}
+	}
+
+	// A directory landing's folder is the copy's path only when the copy is a
+	// multi-file book that has the folder to itself (BookPathForFiles).
+	if isDir {
+		var landed []string
+		rows := make([]database.BookFile, 0, len(newFiles))
+		onDisk := make(map[string]bool, len(landing.Files))
+		for _, p := range landing.Files {
+			onDisk[p] = true
+		}
+		for _, f := range newFiles {
+			rows = append(rows, *f)
+			if onDisk[f.FilePath] {
+				landed = append(landed, f.FilePath)
+			}
+		}
+		if len(landed) > 0 {
+			newPath = BookPathForFiles(orgSvc.db, newBookID, landed, rows)
+			newBook.FilePath = newPath
 		}
 	}
 
