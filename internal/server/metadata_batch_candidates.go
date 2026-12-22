@@ -838,10 +838,23 @@ func candidateResultFromEntry(
 // Query params: limit (default 100, 0=all), offset (default 0).
 // Response includes total_count so the frontend can render correct pagination controls
 // without loading all results.
+//
+// The id of a bulk-apply dry run answers its report instead
+// (serveBulkApplyPreviewReport).
 func (s *Server) handleGetOperationResults(c *gin.Context) {
 	opID := c.Param("id")
 	if opID == "" {
 		httputil.RespondWithBadRequest(c, "operation id is required")
+		return
+	}
+
+	preview, err := s.coreRunView(c.Request.Context(), opID, bulkApplyPreviewOpID)
+	if err != nil {
+		httputil.InternalError(c, "failed to get bulk apply preview", err)
+		return
+	}
+	if preview != nil {
+		s.serveBulkApplyPreviewReport(c, *preview)
 		return
 	}
 
