@@ -4035,6 +4035,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if why := book.handBack.refusal(found); why != "" {
 			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
 		}
+		// Before any author, series, work or version link is written for it.
+		if skip, err := refuseNewFrozenITunesBook(ctx, book, found); skip != nil || err != nil {
+			return skip, err
+		}
 		// An EXISTING row keeps its title, author, series and position
 		// whatever source the scanned value came from (a tag, the file name,
 		// the folder or the AI parse; scan_identity_hold.go), and the
