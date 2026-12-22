@@ -62,6 +62,12 @@ import (
 // skips the group as possibly_in_library, a separate reason because a title
 // with no author behind it is weaker evidence (owner, 2026-09-24).
 //
+// Title and ASIN miss a library copy that is titled differently. When the plan
+// would then adopt a file already at its destination, that file's records say
+// who has it: if another book outside the trash does, the group is skipped as
+// already_in_library too (2026-12-19: 191 clones were made over files another
+// live book already recorded, one duplicate entry each).
+//
 // Guards: dry run by default; apply and rollback need explicit group_ids;
 // refuses while library.scan runs and holds the scan stand-down; Doctor Who /
 // Big Finish / Torchwood are never touched (applygate.IsOwnerManualOnly);
@@ -1285,6 +1291,15 @@ func (r *icRunner) plan(ctx context.Context, gid string) (icGroupReport, *icPlan
 			}
 			g.Bytes += f.Source.FileSize
 		}
+		owners, err := r.adoptedFileOwners(p.clone)
+		if err != nil {
+			g.Decision, g.Error = icDecisionSkip, "who has the file already at the destination: "+err.Error()
+			return g, nil
+		}
+		if len(owners) > 0 {
+			g.LibraryCopies = owners
+			return skipped(g, "already_in_library"), nil
+		}
 	} else {
 		for i, f := range active {
 			if !pathutil.UnderFrozenITunesTree(f.FilePath) {
@@ -1733,22 +1748,56 @@ func (r *icRunner) undo(ctx context.Context, rec *icRecord) icGroupReport {
 	return g
 }
 
+// rowsNaming is every book_file row, live or retired, that names path.
+func (r *icRunner) rowsNaming(path string) ([]database.BookFile, error) {
+	if r.pathRows != nil {
+		return r.pathRows(path)
+	}
+	lk, ok := database.AsCapability[database.BookFilePathLookup](r.reads)
+	if !ok {
+		return nil, errors.New("the store cannot look up which rows name a path")
+	}
+	return database.BookFileRowsAtPathStrict(lk, path)
+}
+
+// adoptedFileOwners are the books outside the trash, sorted, that already record
+// a file the plan would adopt. The clone would be a second entry for each of
+// them. A file only a trashed book or a deleted one records is free to adopt.
+func (r *icRunner) adoptedFileOwners(plan []organizer.CloneFile) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range plan {
+		if !f.Adopted {
+			continue
+		}
+		rows, err := r.rowsNaming(f.Destination)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			if row.Retired || seen[row.BookID] {
+				continue
+			}
+			seen[row.BookID] = true
+			b, err := r.store.GetBookByID(row.BookID)
+			if err != nil {
+				return nil, fmt.Errorf("read %s: %w", row.BookID, err)
+			}
+			if b != nil && !b.IsSoftDeleted() {
+				out = append(out, row.BookID)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 // clonePathClaim returns "" when no book_file row, live or retired, names path,
 // and a description of the first row that does otherwise. It needs the
 // complete multi-row lookup (database.BookFileRowsAtPathStrict): a store that
 // cannot give it is an error, never "nobody claims it".
 func (r *icRunner) clonePathClaim(path string) (string, error) {
-	var rows []database.BookFile
-	var err error
-	if r.pathRows != nil {
-		rows, err = r.pathRows(path)
-	} else {
-		lk, ok := database.AsCapability[database.BookFilePathLookup](r.reads)
-		if !ok {
-			return "", errors.New("the store cannot look up which rows name a path")
-		}
-		rows, err = database.BookFileRowsAtPathStrict(lk, path)
-	}
+	rows, err := r.rowsNaming(path)
 	if err != nil {
 		return "", err
 	}
