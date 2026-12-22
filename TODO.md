@@ -12,6 +12,16 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **SERVER-WITHOUT-IDENTITY-BRANCHES** `internal/server` still carries the branches a server built without core's identity takes (`s.identity == nil`, `authbridge.IdentityFrom` answering false; about 40 sites). Production always passes `server.WithIdentity`, so only tests reach them. Move the test servers that build without an identity (about 100 test files) onto one shared identity fixture, make the identity a required `NewServer` input, then delete the branches and books' own session, key and user reads behind them (`RequireAuth`, `ResolveBearer`, `ResolveAPIKey`).
+
+- [ ] **Edits that still do not reach the file tags** (left from #5592)
+  - Renaming or merging an author, narrator or series does not mark its books,
+    so their files keep the old name. Marking them rewrites many files at once:
+    needs the owner's OK first.
+  - Clearing a field leaves the old value in the file: `BuildFullTagMap` omits
+    empty values.
+  - An undo that only puts author credits back does not mark the book.
+
 - [ ] **SIDE-RECORDS-STORE-METHODS** After iTunes removal (HANDOFF row 19a), delete the five legacy store methods `CreateOperationResult`, `GetOperationResults`, `SaveOperationState`, `GetOperationState`, `DeleteOperationState` (Store interface, mocks, wrappers, `taskResultPrefix`/`taskStatePrefix`) and the unused `store` parameters in `internal/operations/state.go`. Level 5 (18i) retired the families, so on a level-5 store every Set is refused.
 - [ ] **SUBJIX-FRESH-INSTALL** A fresh install records `books.side-records-cutover` done without running its Finish, so it never writes the rows-by-subject `subjix` mark and readers fall back to the scan. Have core's fresh install write the mark (the index is empty and complete there).
 - [ ] **SIDE-RECORDS-CORPUS-CASE** Add an r2corpus case (write_r0_corpus.py) with `taskresult:`/`taskstate:`/`tasksummary:` rows and `head-v1-result:` checkpoints, with answers for level 5. 18i covers it with the in-package corpus in `internal/books/sidecutover/step_test.go`; 18j's prod-copy rehearsal covers real data.
