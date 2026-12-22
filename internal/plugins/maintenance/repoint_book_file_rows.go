@@ -13,11 +13,23 @@
 //   - missing-file-repoint only handles its fixed shape rules;
 //   - recover-missing-files needs a unique, unclaimed size match.
 //
-// GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]}. Each is
+// WRONG FILE. A row can also point at a file that EXISTS and is another book's:
+// the 2026-08 organize runs recorded whatever same-named file they found at the
+// target path. The item's replace_wrong_file accepts a present old file, but only
+// when the row's recorded size says that file is not the one it describes: the
+// file at its path has a different size and new_path has the row's. (A tag edit
+// also changes a size, so the caller still has to know the file is wrong; the
+// gate only rules out replacing a file that matches.) A present file of the row's
+// own size is refused, flag or not. The wrong file is left on disk, with a
+// warning when no other row records it.
+//
+// GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]
+// [, replace_wrong_file]}. Each is
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
 // time, and a row that fails any of them is refused, never guessed:
 //   - the row exists under book_id, and its recorded file is MISSING on disk
-//     (only fs.ErrNotExist counts; any other stat error refuses);
+//     (only fs.ErrNotExist counts; any other stat error refuses), or is shown
+//     not to match the row's size under replace_wrong_file (above);
 //   - new_path exists and is a regular file (os.Stat follows a symlink; a
 //     symlink is reported as a warning, not refused, because rows organized
 //     with OrganizeMethod "symlink" point at one);
@@ -125,6 +137,9 @@ type rbfRepoint struct {
 	BookID            string `json:"book_id"`
 	NewPath           string `json:"new_path"`
 	AllowHashMismatch bool   `json:"allow_hash_mismatch,omitempty"`
+	// ReplaceWrongFile accepts a row whose file is present, when that file's
+	// size differs from the size the row records (see WRONG FILE above).
+	ReplaceWrongFile bool `json:"replace_wrong_file,omitempty"`
 }
 
 type rbfParams struct {
@@ -169,6 +184,10 @@ type rbfResult struct {
 	// HashMismatchAllowed is true when the sizes match, the hashes differ and
 	// the item set allow_hash_mismatch.
 	HashMismatchAllowed bool `json:"hash_mismatch_allowed,omitempty"`
+	// WrongFileReplaced is true when the row's old file is present, its size
+	// (OldDiskSize) is not the row's, and the item set replace_wrong_file.
+	WrongFileReplaced bool  `json:"wrong_file_replaced,omitempty"`
+	OldDiskSize       int64 `json:"old_disk_size_bytes,omitempty"`
 	// StubBookIDs are live books whose Book.FilePath is new_path. A book's
 	// file_path is not a book_file row, so it does not block the repoint; it
 	// is reported so the owner can deal with the stub afterwards.
@@ -251,6 +270,8 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"{\"repoints\":[{\"row_id\":..., \"book_id\":..., \"new_path\":...}]}. Keeps the row's id, track, book " +
 	"and history. Refuses unless the row's file is missing, new_path is a regular file outside iTunes that " +
 	"no row owns, and its size equals the row's (or, for a row with no size, its hash equals the row's). " +
+	"\"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: " +
+	"its size must differ from the size the row records. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 
@@ -323,8 +344,8 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 	// The shared fileRow of kinds_resources.go: a book_file row write also
 	// recomputes the owning book (books, metadata_cache, indexes).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks))
-	// A re-run is safe: a repointed row's file is present, so it is refused at
-	// the old-path-missing gate.
+	// A re-run is safe: a repointed row already points at new_path, so it is
+	// refused before any gate.
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + rbfOpID)
@@ -634,14 +655,27 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]string, books map
 func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResult, claims map[string][]string) string {
 	// Old file must be missing. Only "does not exist" counts: a permission or
 	// I/O error is not proof the file is gone.
-	if _, err := rbfStat(row.FilePath); err == nil {
+	old, err := rbfStat(row.FilePath)
+	switch {
+	case err == nil:
 		r.Gates.OldPathMissing = rbfGateFail
-		return "the row's file is present on disk: " + row.FilePath
-	} else if !errors.Is(err, fs.ErrNotExist) {
+		if !rp.ReplaceWrongFile {
+			return "the row's file is present on disk: " + row.FilePath
+		}
+		if reason := rbfNotWrongFile(row, old); reason != "" {
+			return reason
+		}
+		r.WrongFileReplaced = true
+		r.OldDiskSize = old.Size()
+		if len(r.OldPathOtherRows) == 0 {
+			r.addWarning("no other row records the wrong file; it stays on disk without a row: " + row.FilePath)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
 		r.Gates.OldPathMissing = rbfGateFail
 		return "cannot prove the row's file is missing: " + err.Error()
+	default:
+		r.Gates.OldPathMissing = rbfGatePass
 	}
-	r.Gates.OldPathMissing = rbfGatePass
 
 	info, err := rbfStat(rp.NewPath)
 	if err != nil {
@@ -731,6 +765,22 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	return ""
 }
 
+// rbfNotWrongFile returns why the present file at the row's path cannot be called
+// the wrong one, or "" when its size is not the one the row records. Size is the
+// measure because it is what new_path is matched on: a present file of that size
+// may well be the row's own.
+func rbfNotWrongFile(row *database.BookFile, old fs.FileInfo) string {
+	switch {
+	case !old.Mode().IsRegular():
+		return "the row's path is present and is not a regular file: " + row.FilePath
+	case row.FileSize <= 0:
+		return "the row has no recorded size, so nothing proves the file at its path is the wrong one"
+	case old.Size() == row.FileSize:
+		return "the file at the row's path has the row's recorded size; it is not proven wrong: " + row.FilePath
+	}
+	return ""
+}
+
 func (r *rbfResult) addWarning(w string) {
 	if slices.Contains(r.Warnings, w) {
 		return
@@ -751,7 +801,8 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]string, opID stri
 		return "row vanished since the plan"
 	}
 	planned := *r
-	rp := rbfRepoint{RowID: r.RowID, BookID: r.BookID, NewPath: r.NewPath, AllowHashMismatch: r.HashMismatchAllowed}
+	rp := rbfRepoint{RowID: r.RowID, BookID: r.BookID, NewPath: r.NewPath, AllowHashMismatch: r.HashMismatchAllowed,
+		ReplaceWrongFile: r.WrongFileReplaced}
 	if reason := rbfCheckDisk(env, rp, row, r, claims); reason != "" {
 		return "apply-time re-check: " + reason
 	}
