@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -20,8 +21,15 @@ var errBatchBookBusy = errors.New("book busy")
 
 // batchLockSet is the sorted rows a batch organize of book locks: the book
 // and, for a protected original, the library copy ResolveLibraryCopy maps it
-// to (see Service.ResolveLibraryCopy).
-func (orgSvc *Service) batchLockSet(book *database.Book) []string {
+// to (see Service.ResolveLibraryCopy); every member of their version groups
+// (booklock.WithVersionGroups, capped at booklock.MaxVersionGroup), because
+// the copy's primary hand-off (versionprimary.EnsureSinglePrimary) rewrites
+// the flags of the group's members and with them their ident: rows; and also,
+// the ids of rows the organize may create (the organized copy, held from
+// before it exists: Landing.CopyID). A group that cannot be read is an error:
+// a set built without it would let the hand-off write members it never
+// locked.
+func (orgSvc *Service) batchLockSet(book *database.Book, also ...string) ([]string, error) {
 	ids := []string{book.ID}
 	// A retired-only copy leaves the subject as the book itself, which is the
 	// row the batch organize acts on either way; the error is for the
@@ -29,32 +37,45 @@ func (orgSvc *Service) batchLockSet(book *database.Book) []string {
 	if subject, _ := ResolveOrganizeSubject(orgSvc.ResolveLibraryCopy, book); subject != nil && subject.ID != book.ID {
 		ids = append(ids, subject.ID)
 	}
-	slices.Sort(ids)
-	return ids
+	if orgSvc.db != nil {
+		grouped, err := booklock.WithVersionGroups(orgSvc.db, ids...)
+		if err != nil {
+			return nil, err
+		}
+		ids = grouped
+	}
+	return booklock.Set(append(ids, also...)...), nil
 }
 
-// lockBatchBook takes batchLockSet(book) with lock (booklock.Hold or
+// lockBatchBook takes batchLockSet(book, also...) with lock (booklock.Hold or
 // booklock.TryHold: each book's core ref, then its scan lock) and re-resolves
-// it from the stored row UNDER the lock: when the copy changed meanwhile it
-// releases and retries, at most batchLockTries times, then releases
-// everything and returns errBatchBookBusy. It never returns a hold that
-// misses the copy the stored row resolves to. A book that cannot be re-read
-// keeps the set it holds; organizeOne re-reads it and reports the error.
-func (orgSvc *Service) lockBatchBook(book *database.Book, lock func([]string) (release func(), err error)) (func(), error) {
+// it from the stored row UNDER the lock: when the copy or a version group
+// changed meanwhile it releases and retries, at most batchLockTries times,
+// then releases everything and returns errBatchBookBusy. It never returns a
+// hold that misses the copy or a group member the stored row resolves to. A
+// book that cannot be re-read keeps the set it holds; organizeOne re-reads it
+// and reports the error. also are ids of rows the unit will create (the
+// organized copy's, Landing.CopyID), held from before they exist; empty ones
+// are ignored.
+func (orgSvc *Service) lockBatchBook(book *database.Book, also string, lock func([]string) (release func(), err error)) (func(), error) {
 	for range batchLockTries {
-		want := orgSvc.batchLockSet(book)
+		want, err := orgSvc.batchLockSet(book, also)
+		if err != nil {
+			return nil, err
+		}
 		release, err := lock(want)
 		if err != nil {
 			return nil, err
 		}
-		if orgSvc.ResolveLibraryCopy == nil || orgSvc.db == nil {
+		if orgSvc.db == nil {
 			return release, nil
 		}
 		fresh, ferr := orgSvc.db.GetBookByID(book.ID)
 		if ferr != nil || fresh == nil {
 			return release, nil
 		}
-		if slices.Equal(orgSvc.batchLockSet(fresh), want) {
+		again, gerr := orgSvc.batchLockSet(fresh, also)
+		if gerr == nil && slices.Equal(again, want) {
 			return release, nil
 		}
 		// The next try locks the set the STORED row resolves to, not the

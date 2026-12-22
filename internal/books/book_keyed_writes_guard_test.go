@@ -90,26 +90,11 @@ type bookKeyedWritePath struct {
 // declare, by kind and resource, with why the declaration is not made. The
 // list may only shrink.
 var bookKeyedWriteGaps = map[string]map[ops.Resource]string{
-	// The scan batch creates books (CreateBook stages their ident: rows),
-	// rewrites them on a rescan (the stale stamp and ident: rows of a title or
-	// author change) and marks changed primaries dirty
-	// (internal/scanner/scanner.go markNewPrimaryIdentDirty,
-	// markRescanIdentDirty). It is a whole-run books writer narrowed by
-	// Subjects (WholeKind "scan batch"), and a book it creates is not among
-	// the subjects computed at enqueue, so the rows cannot be declared per
-	// item; declared for the whole run they would put it over the caps of
-	// BookKeyedRowsGuard (metadata_cache 7, indexes 4), which only the owner
-	// may raise.
-	"books.library.scan-process": {
-		ops.ResIndexes:       "scan batch creates books outside its Subjects; whole-run would exceed the indexes cap (owner decision)",
-		ops.ResMetadataCache: "scan batch rewrites books outside its Subjects; whole-run would exceed the metadata_cache cap (owner decision)",
-	},
-	// The same folder scanner, run by an import (WholeKind: the scanner locks
-	// books with the scan lock only).
-	"books.library.import": {
-		ops.ResIndexes:       "runs the folder scanner (scan lock only); whole-run would exceed the indexes cap (owner decision)",
-		ops.ResMetadataCache: "runs the folder scanner (scan lock only); whole-run would exceed the metadata_cache cap (owner decision)",
-	},
+	// Emptied 2026-12-22: books.library.scan-process and books.library.import
+	// declare metadata_cache and indexes per item. The scanner holds each book
+	// it writes (its core ref and its scan lock) and mints and holds the id of
+	// a book it creates before creating it; the auto-organize hook and the
+	// import's auto-quarantine pass write each book under its lock.
 }
 
 // bookKeyedFixture is the books a path writes: one with a candidate row (so a
@@ -239,8 +224,11 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 			},
 			row: table["CreateBook"],
 			// The transcode records its output as a new book, under a hold
-			// that names the new id before it exists (recordTranscodedVersion).
-			writers: append(slices.Clone(scanner), "books.library.transcode"),
+			// that names the new id before it exists (recordTranscodedVersion);
+			// the scanner creates a new book under the id it minted and holds
+			// (scanner Book.newRowID); organize creates the organized copy
+			// under the id it holds with the book (organizer Landing.CopyID).
+			writers: append(slices.Clone(scanner), "books.library.transcode", "books.library.organize"),
 		},
 		{
 			name: "merge.Service.MergeBooksWithOptions",
@@ -449,9 +437,6 @@ const tracedNeither = "traced 2026-12-22, writes neither: "
 // starts with tracedNeither must be a writer of a measured path in
 // bookWritesWithoutBookKeyedRows.
 var bookWritersWithoutBookKeyedRows = map[string]string{
-	// Listed in bookKeyedWriteGaps: declaring them needs a whole-run exception.
-	"books.library.scan-process": "see bookKeyedWriteGaps",
-	"books.library.import":       "see bookKeyedWriteGaps",
 	// Index passes and housekeeping whose own WholeKind reason says they write
 	// keys under the books resource, not book rows.
 	"books.maintenance.ident-index-rebuild":        "rebuilds the ident: index itself (declares indexes); writes no candidate row",

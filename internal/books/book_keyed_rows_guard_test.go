@@ -7,7 +7,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/tasks"
+	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -127,5 +129,70 @@ func TestBookKeyedRowsGuard_CandidateFetchBesideMaintenance(t *testing.T) {
 	sweep := effects("books.metafetch.pcache-sweep")
 	if !tasks.WriteSetsConflict(cf.WriteSet(), cf.PerItemSet(), sweep.WriteSet(), sweep.PerItemSet()) {
 		t.Error("candidate-fetch and pcache-sweep no longer conflict: the sweep deletes across books for its whole run")
+	}
+}
+
+// TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters: a scan batch
+// (books.library.scan-process) and a folder import (books.library.import)
+// declare the book-keyed rows per item, so neither defers a per-book writer
+// of those rows (metadata.candidate-fetch, maintenance.movement-atom-cleanup)
+// on them, nor is deferred by one; they still wait for a whole-run writer of
+// them (ident-index-rebuild, pcache-sweep), which writes across books with no
+// book's lock. Checked with the dispatcher's own rule on each scan kind's
+// dispatch write set: for scan-process the refs its Subjects return for a
+// concrete batch (the dispatcher uses only those), for import its declared
+// writes; restricted to the book-keyed rows, since the scan kinds' other
+// whole-run writes (books for the import, files) are not what this is about.
+func TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters(t *testing.T) {
+	kinds := registeredBooksKinds(t)
+	effects := func(k tasks.Kind) tasks.Effects {
+		t.Helper()
+		d, ok := kinds[k]
+		if !ok {
+			t.Fatalf("%s is not registered", k)
+		}
+		return tasks.CommonOf(d).Effects
+	}
+	rows := []entity.Ref{tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))}
+	onRows := func(ws []entity.Ref) []entity.Ref {
+		var out []entity.Ref
+		for _, r := range ws {
+			for _, row := range rows {
+				if tasks.Overlaps(r, row) {
+					out = append(out, r)
+					break
+				}
+			}
+		}
+		return out
+	}
+	require.NotNil(t, tasks.CommonOf(kinds["books.library.scan-process"]).Subjects, "scan-process no longer narrows with Subjects: update this test")
+	// A concrete batch's Subjects (internal/server processSubjects, pinned by
+	// TestScanProcessSubjects): its folders, the books already in them, and
+	// the book-keyed rows kind-wide.
+	batch := append([]entity.Ref{tasks.ResID("books", string(ops.ResScanPending), "folder"),
+		tasks.ResID("books", string(ops.ResBooks), "owner")}, rows...)
+	scans := map[tasks.Kind][]entity.Ref{
+		"books.library.scan-process": batch,
+		"books.library.import":       effects("books.library.import").WriteSet(),
+	}
+	for scan, ws := range scans {
+		sw, sp := onRows(ws), effects(scan).PerItemSet()
+		require.ElementsMatch(t, rows, sw, "%s's dispatch write set does not name the book-keyed rows: a whole-run writer of them would run beside it", scan)
+		for _, o := range []tasks.Kind{"books.metadata.candidate-fetch", "books.maintenance.movement-atom-cleanup"} {
+			oe := effects(o)
+			ow := onRows(oe.WriteSet())
+			require.NotEmpty(t, ow, "%s no longer writes the book-keyed rows: update this test", o)
+			if tasks.WriteSetsConflict(sw, sp, ow, oe.PerItemSet()) || tasks.WriteSetsConflict(ow, oe.PerItemSet(), sw, sp) {
+				t.Errorf("%s and %s defer each other on the book-keyed rows (%v / %v vs %v / %v)", scan, o, sw, sp, ow, oe.PerItemSet())
+			}
+		}
+		for _, o := range []tasks.Kind{"books.maintenance.ident-index-rebuild", "books.metafetch.pcache-sweep"} {
+			oe := effects(o)
+			ow := onRows(oe.WriteSet())
+			if !tasks.WriteSetsConflict(sw, sp, ow, oe.PerItemSet()) {
+				t.Errorf("%s no longer waits for %s: a whole-run writer of the book-keyed rows must exclude the scan", scan, o)
+			}
+		}
 	}
 }

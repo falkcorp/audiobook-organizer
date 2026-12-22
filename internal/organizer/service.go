@@ -317,9 +317,12 @@ type Request struct {
 	// FetchMetadataFirst fetch, and each already-correct stamp. So a library
 	// scan cannot read and merge a book while its files are being moved and
 	// its version row written, and a per-item job (PerItem(books)) never
-	// writes it at the same time. Set by the library.organize op. The
-	// post-scan auto-organize hook leaves it false: it runs inside the scan,
-	// which must never wait on its own lock table.
+	// writes it at the same time. Set by the library.organize op and by the
+	// post-scan auto-organize hook, which runs after the scan has released
+	// every book it processed (ProcessBooksParallel has returned), so it
+	// waits only on other runs' holds. The batch lock set is the book, its
+	// library copy, their version groups and the id the organized copy will
+	// be created under (Landing.CopyID).
 	LockBooksAgainstScan bool
 	// RequireReadableAudio holds back a book whose audio shows a recorded file
 	// fault: a present book_file whose duration probes failed (it has failed at
@@ -469,7 +472,7 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 			if req.LockBooksAgainstScan {
 				// The fetch writes the book and, for a protected original,
 				// its library copy: the same set an organize of it locks.
-				release, lerr := orgSvc.lockBatchBook(book, func(ids []string) (func(), error) {
+				release, lerr := orgSvc.lockBatchBook(book, "", func(ids []string) (func(), error) {
 					return booklock.Hold(ctx, ids...)
 				})
 				if lerr != nil {
@@ -1773,6 +1776,17 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 		recheckGate = &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
 	}
 
+	// copyIDs[i] is the id the organized copy of booksToOrganize[i] is
+	// created under when lockBooks is set: minted before the book is locked
+	// and held with it (lockBatchBook), so the new row is held from before it
+	// exists. Unused by a book that is renamed in place.
+	copyIDs := make([]string, len(booksToOrganize))
+	if lockBooks {
+		for i := range copyIDs {
+			copyIDs[i] = ulid.Make().String()
+		}
+	}
+
 	// organizeOne is one book's organize: file operations, rows, iTunes
 	// write-back and progress. The caller holds the book's lock
 	// (internal/booklock) when lockBooks is set.
@@ -2035,6 +2049,11 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 			// auto-scan, metafetch's library copy) had grown its own
 			// copy of it -- three of them skipping the row writes.
 			var outcome LandingOutcome
+			if lockBooks {
+				// The id the copy is created under, held with the book
+				// (lockBatchBook) since before the copy exists.
+				landing.CopyID = copyIDs[i]
+			}
 			outcome, _, commitErr = orgSvc.CommitLanding(&book, landing, operationID, log)
 			statsMu.Lock()
 			switch {
@@ -2099,7 +2118,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 					// this organize, then its scan lock.
 					var release func()
 					if waitCtx == nil {
-						r, lerr := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (func(), error) {
+						r, lerr := orgSvc.lockBatchBook(&booksToOrganize[i], copyIDs[i], func(ids []string) (func(), error) {
 							rel, ok, err := booklock.TryHold(ctx, ids...)
 							switch {
 							case err != nil:
@@ -2117,7 +2136,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 						}
 						release = r
 					} else {
-						r, err := orgSvc.lockBatchBook(&booksToOrganize[i], func(ids []string) (func(), error) {
+						r, err := orgSvc.lockBatchBook(&booksToOrganize[i], copyIDs[i], func(ids []string) (func(), error) {
 							return booklock.Hold(waitCtx, ids...)
 						})
 						if err != nil {
@@ -2595,7 +2614,10 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 	}
 	newPath := landing.Path
 	isDir := landing.IsDir()
-	newBookID := ulid.Make().String()
+	newBookID := landing.CopyID
+	if newBookID == "" {
+		newBookID = ulid.Make().String()
+	}
 	isPrimary := true
 	isNotPrimary := false
 	organizedState := "organized"

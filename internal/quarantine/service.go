@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -889,7 +890,15 @@ func relUnder(dir, p string) (string, bool) {
 
 // AutoQuarantineFailedScans checks for books whose scan-fail counter has reached
 // the threshold and quarantines them automatically.
-func (qs *QuarantineService) AutoQuarantineFailedScans() {
+//
+// Each book is quarantined under its lock (internal/booklock: its core ref in
+// ctx's run, then its scan lock), taken for that book alone and released
+// before the next, and re-read under it: the quarantine rewrites the book row
+// and, as the book leaves the Library's default view, its ident: rows, which
+// a run declares per item. It runs at the end of a folder scan (the import's
+// PostScanFn), so a book another run holds longer than autoQuarantineLockWait
+// is left for the next scan's pass rather than written beside that run.
+func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 	if qs.store == nil {
 		return
 	}
@@ -908,9 +917,12 @@ func (qs *QuarantineService) AutoQuarantineFailedScans() {
 		autoQuarantineLog.Warn("auto-quarantine skipped: listing books failed: %v", err)
 		return
 	}
-	var readErrs, quarantineErrs int
+	var readErrs, quarantineErrs, busy int
 	var firstReadErr error
 	for _, b := range books {
+		if ctx.Err() != nil {
+			return
+		}
 		if b.QuarantinedAt != nil {
 			continue
 		}
@@ -925,12 +937,20 @@ func (qs *QuarantineService) AutoQuarantineFailedScans() {
 		}
 		if n >= scanFailThreshold {
 			slog.Info("auto-quarantine (fail count)", "filePath", b.FilePath, "failCount", n)
-			if err := qs.QuarantineBook(b.ID, fmt.Sprintf("taglib failed to read file after %d consecutive scan attempts", n)); err != nil {
+			held, err := qs.quarantineHeld(ctx, b.ID, fmt.Sprintf("taglib failed to read file after %d consecutive scan attempts", n))
+			switch {
+			case err != nil:
 				autoQuarantineMoveErrCount.Add(1)
 				quarantineErrs++
 				autoQuarantineLog.Warn("auto-quarantine of book %s (fail count %d) failed: %v", b.ID, n, err)
+			case !held:
+				autoQuarantineBusyCount.Add(1)
+				busy++
 			}
 		}
+	}
+	if busy > 0 {
+		autoQuarantineLog.Info("auto-quarantine: %d book(s) over the fail threshold were held by another job; the next scan's pass quarantines them", busy)
 	}
 	if readErrs > 0 {
 		// One summary line, not one per book: a store that cannot be read
@@ -948,7 +968,30 @@ var (
 	autoQuarantineListErrCount atomic.Int64 // GetAllBooksCore failed: the whole pass was skipped
 	autoQuarantineReadErrCount atomic.Int64 // GetScanFailCount failed: that book was not checked
 	autoQuarantineMoveErrCount atomic.Int64 // QuarantineBook failed for a book over the threshold
+	autoQuarantineBusyCount    atomic.Int64 // the book was held by another job past autoQuarantineLockWait
 )
+
+// autoQuarantineLockWait bounds how long the pass waits for one book's lock.
+// A var so tests can shorten it.
+var autoQuarantineLockWait = 30 * time.Second
+
+// quarantineHeld quarantines bookID while holding its lock (booklock.Hold),
+// waiting at most autoQuarantineLockWait for it. held is false, with no error,
+// when the lock was not free in time; QuarantineBook re-reads the book under
+// the lock and leaves one already quarantined alone.
+func (qs *QuarantineService) quarantineHeld(ctx context.Context, bookID, reason string) (held bool, err error) {
+	wctx, cancel := context.WithTimeout(ctx, autoQuarantineLockWait)
+	defer cancel()
+	release, err := booklock.Hold(wctx, bookID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		return false, nil
+	}
+	defer release()
+	return true, qs.QuarantineBook(bookID, reason)
+}
 
 // autoQuarantineLog carries the auto-quarantine failure lines through the
 // sanitizing logger rather than log/slog (TestGuard_NoDirectSlogCalls).

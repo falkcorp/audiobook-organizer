@@ -6,7 +6,11 @@ package quarantine
 import (
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/falkcorp/mediacore/tasks/taskstest"
+
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/require"
@@ -59,7 +63,7 @@ func TestAutoQuarantine_ReadErrorIsCountedNotTreatedAsZero(t *testing.T) {
 	}
 	before := snapshotAutoQuarantine()
 
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans()
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context())
 
 	require.Equal(t, autoQuarantineCounters{read: 1}, before.delta())
 }
@@ -70,7 +74,33 @@ func TestAutoQuarantine_ListErrorIsCounted(t *testing.T) {
 	store := &autoQuarantineStore{listErr: errors.New("boom")}
 	before := snapshotAutoQuarantine()
 
-	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans()
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context())
 
 	require.Equal(t, autoQuarantineCounters{list: 1}, before.delta())
+}
+
+// TestAutoQuarantine_ABookAnotherJobHoldsIsLeftForTheNextPass: the pass writes
+// each book only under its lock (internal/booklock). A book another run's item
+// holds past autoQuarantineLockWait is counted busy and not touched: the store
+// here panics on QuarantineBook's first read, so reaching it fails the test.
+func TestAutoQuarantine_ABookAnotherJobHoldsIsLeftForTheNextPass(t *testing.T) {
+	old := autoQuarantineLockWait
+	autoQuarantineLockWait = 50 * time.Millisecond
+	t.Cleanup(func() { autoQuarantineLockWait = old })
+	run := taskstest.NewFakeRun(t.Context(), "books.library.import").RC().Context()
+	release, err := booklock.Hold(run, "b-held")
+	require.NoError(t, err)
+	defer release()
+
+	store := &autoQuarantineStore{
+		books:  []database.BookCore{{ID: "b-held", FilePath: "/lib/held.mp3"}},
+		counts: map[string]int{database.ScanFailKey("/lib/held.mp3"): scanFailThreshold},
+	}
+	before := autoQuarantineBusyCount.Load()
+	moves := snapshotAutoQuarantine()
+
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+
+	require.Equal(t, int64(1), autoQuarantineBusyCount.Load()-before)
+	require.Equal(t, autoQuarantineCounters{}, moves.delta())
 }

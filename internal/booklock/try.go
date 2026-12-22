@@ -27,16 +27,8 @@ func TryHold(ctx context.Context, ids ...string) (release func(), ok bool, err e
 	if len(set) == 0 {
 		return func() {}, true, nil
 	}
-	now, cancel := context.WithCancel(ctx)
-	cancel()
-	relCore, err := tasks.LockRefs(now, Refs(set)...)
-	switch {
-	case errors.Is(err, tasks.ErrNoRunContext):
-		relCore = func() {}
-	case err != nil && ctx.Err() == nil && errors.Is(err, context.Canceled):
-		// Our own cancel: a ref is held by someone else.
-		return nil, false, nil
-	case err != nil:
+	relCore, ok, err := TryCore(ctx, set...)
+	if err != nil || !ok {
 		return nil, false, err
 	}
 	hold, free := scanlock.Books.TryLockSet(set)
@@ -48,4 +40,30 @@ func TryHold(ctx context.Context, ids ...string) (release func(), ok bool, err e
 		hold.Release()
 		relCore()
 	}, true, nil
+}
+
+// TryCore is the core half of TryHold alone: it takes the books' core ref
+// locks (books/books#<id>) if all of them are free now, and returns ok false,
+// holding nothing, if any one is held. Outside a task run there is no run to
+// exclude and it holds nothing and reports ok. For a caller that takes the
+// scan locks itself in a form Hold does not offer (the scanner, which also
+// waits for pending file work): it takes these first, as Hold does.
+func TryCore(ctx context.Context, ids ...string) (release func(), ok bool, err error) {
+	set := Set(ids...)
+	if len(set) == 0 {
+		return func() {}, true, nil
+	}
+	now, cancel := context.WithCancel(ctx)
+	cancel()
+	relCore, err := tasks.LockRefs(now, Refs(set)...)
+	switch {
+	case errors.Is(err, tasks.ErrNoRunContext):
+		return func() {}, true, nil
+	case err != nil && ctx.Err() == nil && errors.Is(err, context.Canceled):
+		// Our own cancel: a ref is held by someone else.
+		return nil, false, nil
+	case err != nil:
+		return nil, false, err
+	}
+	return relCore, true, nil
 }

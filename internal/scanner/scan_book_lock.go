@@ -15,6 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
@@ -30,6 +33,17 @@ import (
 // overlays the tags the worker read onto the row as it stands at WRITE time.
 // Locking only the write would still overlay pre-apply tag values onto a
 // post-apply row -- the clobber this exists to stop.
+//
+// The lock is the book's whole lock (internal/booklock): its core ref
+// books/books#<id> first, so a scan batch excludes another run's per-item
+// work on the book (an item's ExclusiveRefs, a booklock hold) and another
+// run's subjects, then its scan lock. The scanner takes the two halves
+// itself, never waiting on one while holding the other, because its scan-lock
+// half also waits for pending file work (LockSetIdle). Rows keyed by a book
+// (its metadata_cache and ident: rows) are covered by that book's lock, which
+// is what lets the scan kinds declare them PerItem. A row the scan creates is
+// held from before it exists: its id is minted first (Book.newRowID) and is
+// in every lock set.
 //
 // THE SCANNER NEVER WAITS FIRST. Round 0 only TRIES the lock; a book an apply
 // is writing goes to the back of the chunk and the worker moves on. Each later
@@ -87,9 +101,31 @@ func scanBeatFrom(ctx context.Context) func(string) {
 // scanLockBeatEvery while it blocks. ctx supplies the beat (see
 // withScanBeat); waitCtx bounds the wait.
 func lockSetIdleBeating(ctx, waitCtx context.Context, ids []string, path string) (*scanlock.Hold, error) {
+	var h *scanlock.Hold
+	err := waitBeating(ctx, path, func() (err error) {
+		h, err = scanlock.Books.LockSetIdle(waitCtx, ids)
+		return err
+	})
+	return h, err
+}
+
+// coreBeating is booklock.Core (the books' core ref locks) with the same beat,
+// bounded by waitCtx.
+func coreBeating(ctx, waitCtx context.Context, ids []string, path string) (func(), error) {
+	var release func()
+	err := waitBeating(ctx, path, func() (err error) {
+		release, err = booklock.Core(waitCtx, ids...)
+		return err
+	})
+	return release, err
+}
+
+// waitBeating runs wait, reporting a progress beat every scanLockBeatEvery
+// until it returns. ctx supplies the beat (see withScanBeat).
+func waitBeating(ctx context.Context, path string, wait func() error) error {
 	beat := scanBeatFrom(ctx)
 	if beat == nil {
-		return scanlock.Books.LockSetIdle(waitCtx, ids)
+		return wait()
 	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -105,10 +141,10 @@ func lockSetIdleBeating(ctx, waitCtx context.Context, ids []string, path string)
 			}
 		}
 	})
-	h, err := scanlock.Books.LockSetIdle(waitCtx, ids)
+	err := wait()
 	close(stop)
 	wg.Wait()
-	return h, err
+	return err
 }
 
 // Process-wide counters; ProcessBooksParallel reports each run's delta.
@@ -302,7 +338,8 @@ func mergeScannedKeepingForeignEdits(cur, scanned *database.Book, locked map[str
 // resolveScanLockSet returns the book rows the worker must hold for b: the row
 // at its path, for a multi-file book also the row at its directory and the
 // owner of its first segment (the holder, for a retired version's row), plus every member of each such row's version
-// group (capped), plus any rows a previous attempt discovered mid-save.
+// group (capped), plus any rows a previous attempt discovered mid-save, plus
+// the id a row the save creates will get (Book.newRowID), which no row has yet.
 //
 // The version group is what lets an apply lock only its own book: the scanner
 // reaching a protected book's library copy S locks {S, X} and so waits for an
@@ -390,12 +427,25 @@ func resolveScanLockSet(b *Book) ([]string, map[string]*database.Book, error) {
 			}
 		}
 	}
-	ids := make([]string, 0, len(rows))
+	ids := make([]string, 0, len(rows)+1)
 	for id := range rows {
 		ids = append(ids, id)
 	}
+	// The row the save may create, held from before it exists.
+	if _, ok := rows[b.mintNewRowID()]; !ok {
+		ids = append(ids, b.newRowID)
+	}
 	slices.Sort(ids)
 	return ids, rows, nil
+}
+
+// mintNewRowID returns the id a row this scan creates for b is created under,
+// minting it the first time (see Book.newRowID).
+func (b *Book) mintNewRowID() string {
+	if b.newRowID == "" {
+		b.newRowID = ulid.Make().String()
+	}
+	return b.newRowID
 }
 
 // contentIDs is every content hash a row carries (FileHash,
@@ -442,6 +492,20 @@ const (
 	scanLockUnreadable
 )
 
+// scanBookHold is the scanner's hold of one book's lock set: the core refs
+// (booklock.TryCore / booklock.Core) and the scan locks.
+type scanBookHold struct {
+	scan *scanlock.Hold
+	core func()
+}
+
+// Release lets go of the scan locks, then the core refs (the reverse of the
+// order they were taken in).
+func (h *scanBookHold) Release() {
+	h.scan.Release()
+	h.core()
+}
+
 // acquireScanBookLock takes the lock set for b. Round 0 never waits. Rounds
 // >= 1 first try, then wait until waitCtx's deadline -- the round's shared
 // deadline, which may already have passed when the book reaches a worker; the
@@ -454,33 +518,15 @@ const (
 // snapshot is retaken now. The AI-phase re-save passes false: its baseline is
 // what the main pass last wrote (rememberRow), and a row another writer
 // changed since then must keep that change. Rows with no snapshot yet get one.
-func acquireScanBookLock(ctx, waitCtx context.Context, b *Book, round int, freshSnaps bool) (_ *scanlock.Hold, _ scanLockOutcome, readErr error) {
+func acquireScanBookLock(ctx, waitCtx context.Context, b *Book, round int, freshSnaps bool) (_ *scanBookHold, _ scanLockOutcome, readErr error) {
 	for range scanLockResolveTries {
 		ids, _, rerr := resolveScanLockSet(b)
 		if rerr != nil {
 			return nil, scanLockUnreadable, rerr
 		}
-		h, ok := scanlock.Books.TryLockSetIdle(ids)
-		if !ok {
-			if round == 0 {
-				return nil, scanLockBusy, nil
-			}
-			if ctx.Err() != nil {
-				return nil, scanLockCanceled, nil
-			}
-			// Try first, THEN wait: with the shared deadline already past,
-			// LockSetIdle's select could pick ctx.Done over a free key.
-			if waitCtx.Err() != nil {
-				return nil, scanLockGaveUp, nil
-			}
-			var err error
-			h, err = lockSetIdleBeating(ctx, waitCtx, ids, b.FilePath)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil, scanLockCanceled, nil
-				}
-				return nil, scanLockGaveUp, nil
-			}
+		h, outcome := lockScanBookSet(ctx, waitCtx, ids, round, b.FilePath)
+		if outcome != scanLockHeld {
+			return nil, outcome, nil
 		}
 		// Re-resolve under the lock: an apply that held a row may have renamed
 		// or regrouped it while we waited.
@@ -489,7 +535,7 @@ func acquireScanBookLock(ctx, waitCtx context.Context, b *Book, round int, fresh
 			h.Release()
 			return nil, scanLockUnreadable, rerr
 		}
-		if !subset(again, h) {
+		if !subset(again, h.scan) {
 			h.Release()
 			if round == 0 {
 				return nil, scanLockBusy, nil
@@ -511,6 +557,60 @@ func acquireScanBookLock(ctx, waitCtx context.Context, b *Book, round int, fresh
 		return h, scanLockHeld, nil
 	}
 	return nil, scanLockGaveUp, nil
+}
+
+// lockScanBookSet takes ids' core refs, then their scan locks (idle: no
+// pending file work), never waiting on one half while holding the other: a
+// writer holding the core ref may be about to take the scan lock, and a
+// pending file job may need the core ref before it clears its mark. Round 0
+// only tries. A later round waits for the half it could not take, holding
+// nothing, then tries the other, until waitCtx ends.
+func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path string) (*scanBookHold, scanLockOutcome) {
+	// stop reports why a wait ended or a later round may not start one.
+	stop := func() scanLockOutcome {
+		if ctx.Err() != nil {
+			return scanLockCanceled
+		}
+		return scanLockGaveUp
+	}
+	for {
+		core, ok, err := booklock.TryCore(ctx, ids...)
+		if err != nil {
+			scanLockLog.Warn("scan lock: core ref locks of %s could not be tried: %v", path, err)
+			return nil, stop()
+		}
+		if !ok {
+			if round == 0 {
+				return nil, scanLockBusy
+			}
+			if ctx.Err() != nil || waitCtx.Err() != nil {
+				return nil, stop()
+			}
+			if core, err = coreBeating(ctx, waitCtx, ids, path); err != nil {
+				return nil, stop()
+			}
+		}
+		if scan, ok := scanlock.Books.TryLockSetIdle(ids); ok {
+			return &scanBookHold{scan: scan, core: core}, scanLockHeld
+		}
+		core()
+		if round == 0 {
+			return nil, scanLockBusy
+		}
+		// Try first, THEN wait: with the shared deadline already past,
+		// LockSetIdle's select could pick ctx.Done over a free key.
+		if ctx.Err() != nil || waitCtx.Err() != nil {
+			return nil, stop()
+		}
+		scan, err := lockSetIdleBeating(ctx, waitCtx, ids, path)
+		if err != nil {
+			return nil, stop()
+		}
+		if core, ok, err := booklock.TryCore(ctx, ids...); err == nil && ok {
+			return &scanBookHold{scan: scan, core: core}, scanLockHeld
+		}
+		scan.Release()
+	}
 }
 
 // saveBookUnderScanLock is the AI phase's save: it runs after the worker has
@@ -538,7 +638,7 @@ func saveBookUnderScanLock(ctx context.Context, book *Book, save func(context.Co
 		}
 		// The skip record is for the scan workers; this caller only needs the
 		// errFileOwnedByOtherBook signal.
-		_, serr := save(scanlock.WithHold(ctx, hold), book)
+		_, serr := save(scanlock.WithHold(ctx, hold.scan), book)
 		hold.Release()
 		if w, ok := asWiden(serr); ok {
 			book.scanLockExtra = append(book.scanLockExtra, w.ids...)

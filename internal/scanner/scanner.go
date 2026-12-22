@@ -951,6 +951,14 @@ type Book struct {
 	// scanLockExtra lists rows a previous attempt at this book discovered
 	// mid-save without holding their lock; the restart locks them up front.
 	scanLockExtra []string
+	// newRowID is the id a row this scan creates for the book is created
+	// under. It is minted once, before the book is locked, and is in every
+	// lock set the scanner takes for the book (resolveScanLockSet), so the
+	// new row is held (its core ref and its scan lock) from before it exists:
+	// no other run can list and lock it while the scan is still writing it,
+	// and the rows CreateBook stages with it (its ident: rows) are written
+	// under its lock. Cleared once the row is created.
+	newRowID string
 }
 
 // ScanDirectory scans the given directory for audiobook files.
@@ -1899,7 +1907,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			return
 		}
 		defer hold.Release()
-		ctx := scanlock.WithHold(ctx, hold)
+		ctx := scanlock.WithHold(ctx, hold.scan)
 		// widened handles a save that found a row it does not hold: restart
 		// the book with that row locked (never add a key while holding).
 		widened := func(err error) bool {
@@ -4489,6 +4497,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 					}
 				}
 			} else {
+				// The new row gets the id the worker minted and holds
+				// (Book.newRowID, in every lock set resolveScanLockSet builds),
+				// so it is created already locked. A hold that does not cover
+				// it restarts the book with it (no-op outside the worker).
+				if id := book.newRowID; id != "" {
+					if err := requireHeld(ctx, id); err != nil {
+						unlockPath()
+						return nil, err
+					}
+					dbBook.ID = id
+				}
 				parentDir := filepath.Dir(book.FilePath)
 				unlockVersionLink := lockVersionLinkFor(dbBook, parentDir)
 				if versionLinkEligible(dbBook) {
@@ -4512,6 +4531,9 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				// the whole point of the lock.
 				unlockPath()
 				if err == nil {
+					// The id is spent: a later create for this book (its row
+					// deleted and re-imported) mints and locks a fresh one.
+					book.newRowID = ""
 					// The scanner's own write: an AI-phase re-save must see it as
 					// the baseline, not as another writer's change -- and, being
 					// this scan's new import, takes values the identity hold
