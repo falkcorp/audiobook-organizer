@@ -91,15 +91,23 @@ func decodeRun(id string, v []byte) (RunRecord, error) {
 	if err != nil {
 		return RunRecord{}, fmt.Errorf("%w: undecodable run record: %w", ErrRunMalformed, err)
 	}
-	if string(r.ID) != id {
-		return RunRecord{}, fmt.Errorf("%w: the row under run %s names run %q", ErrRunMalformed, id, r.ID)
-	}
-	if r.Kind == "" {
-		// No definition, resume rule or approval can be looked up for it, and the
-		// store's validation refuses to write one: it is not a run of anything.
-		return RunRecord{}, fmt.Errorf("%w: the row under run %s names no kind", ErrRunMalformed, id)
+	if err := checkRunIdentity(id, r.ID, r.Kind); err != nil {
+		return RunRecord{}, err
 	}
 	return r, nil
+}
+
+// checkRunIdentity refuses a decoded run row that is not the run its key names.
+func checkRunIdentity(id string, got RunID, kind Kind) error {
+	if string(got) != id {
+		return fmt.Errorf("%w: the row under run %s names run %q", ErrRunMalformed, id, got)
+	}
+	if kind == "" {
+		// No definition, resume rule or approval can be looked up for it, and the
+		// store's validation refuses to write one: it is not a run of anything.
+		return fmt.Errorf("%w: the row under run %s names no kind", ErrRunMalformed, id)
+	}
+	return nil
 }
 
 // knownState reports the RunState vocabulary NativeStores stores.
@@ -540,63 +548,131 @@ func listLimit(n int) int {
 	}
 }
 
-// listedBefore reports whether a lists before b: Created descending, then
-// RunID descending.
-func listedBefore(a, b RunRecord) bool {
-	if !a.Created.Equal(b.Created) {
-		return a.Created.After(b.Created)
+// runHead is what List filters and sorts a run row on. Decoding only this
+// leaves a run's Params and Result, which hold most of a row's bytes, unread
+// for every row that is not on the page.
+type runHead struct {
+	ID      RunID
+	Kind    Kind
+	State   RunState
+	Parent  RunID
+	Created time.Time
+}
+
+func headOf(r RunRecord) runHead {
+	return runHead{ID: r.ID, Kind: r.Kind, State: r.State, Parent: r.Parent, Created: r.Created}
+}
+
+// decodeHead is decodeRun for a runHead, under the same refusals of a row that
+// is not the run its key names.
+func decodeHead(id string, v []byte) (runHead, error) {
+	h, err := decodeValue[runHead](v)
+	if err != nil {
+		return runHead{}, fmt.Errorf("%w: undecodable run record: %w", ErrRunMalformed, err)
 	}
-	return a.ID > b.ID
+	if err := checkRunIdentity(id, h.ID, h.Kind); err != nil {
+		return runHead{}, err
+	}
+	return h, nil
+}
+
+// compareListed orders heads as List does: Created descending, then RunID
+// descending.
+func compareListed(a, b runHead) int {
+	if c := b.Created.Compare(a.Created); c != 0 {
+		return c
+	}
+	return strings.Compare(string(b.ID), string(a.ID))
 }
 
 // List implements RunStore.List. The candidates come from the state index
 // when States is set, else from the kind index when Kinds is set, else from
-// every run row; every filter is then applied to the decoded row, the
-// matches are sorted into RunFilter order and the page after After is
-// yielded. Retention (Prune) bounds the history it reads.
+// every run row. Only the fields the filters and the order need are decoded
+// for them; the page's own rows are then read in full, one at a time as they
+// are yielded. Retention (Prune) bounds the history it reads.
+//
+// A page row that is gone, no longer matches or does not decode by the time it
+// is read is not part of the page, and the page is filled from the rows after
+// it, so a short page always means the end of the list.
 func (r *nativeRuns) List(ctx context.Context, q RunQuery) iter.Seq2[RunRecord, error] {
 	return func(yield func(RunRecord, error) bool) {
-		var cursor *RunRecord
+		var cursor *runHead
 		if q.After != "" {
 			c, err := r.Get(ctx, q.After)
 			if err != nil {
 				yield(RunRecord{}, fmt.Errorf("tasks: list cursor: %w", err))
 				return
 			}
-			cursor = &c
+			h := headOf(c)
+			cursor = &h
 		}
-		var matches []RunRecord
-		for rec, err := range r.candidates(ctx, q) {
-			if err != nil {
-				if !yield(RunRecord{}, err) {
-					return
-				}
-				continue
-			}
-			if listMatches(q, rec) && (cursor == nil || listedBefore(*cursor, rec)) {
-				matches = append(matches, rec)
-			}
-		}
-		slices.SortFunc(matches, func(a, b RunRecord) int {
-			switch {
-			case listedBefore(a, b):
-				return -1
-			case listedBefore(b, a):
-				return 1
-			default:
-				return 0
-			}
-		})
-		for i, rec := range matches {
-			if i == listLimit(q.Limit) || !yield(rec, nil) {
+		// The rows that do not decode are reported by the first selection only.
+		report := func(err error) bool { return yield(RunRecord{}, err) }
+		for left := listLimit(q.Limit); left > 0; {
+			want := left
+			page, ok := r.selectPage(ctx, q, cursor, want, report)
+			if !ok {
 				return
 			}
+			for _, h := range page {
+				rec, err := r.Get(ctx, h.ID)
+				switch {
+				case errors.Is(err, ErrRunNotFound):
+					continue
+				case errors.Is(err, ErrRunMalformed):
+					if !yield(RunRecord{}, fmt.Errorf("run %s: %w", h.ID, err)) {
+						return
+					}
+					continue
+				case err != nil:
+					yield(RunRecord{}, err)
+					return
+				case !listMatches(q, headOf(rec)):
+					continue
+				}
+				if !yield(rec, nil) {
+					return
+				}
+				left--
+			}
+			if len(page) < want {
+				return // the end of the list
+			}
+			cursor = &page[len(page)-1]
+			report = func(error) bool { return true }
 		}
 	}
 }
 
+// selectPage returns the first n heads of the list after cursor (nil = from
+// the start), in list order. It holds at most 2n heads at a time, however long
+// the history is. An error of the walk is given to report, which says whether
+// to go on; ok is false when it said no.
+func (r *nativeRuns) selectPage(ctx context.Context, q RunQuery, cursor *runHead, n int, report func(error) bool) (page []runHead, ok bool) {
+	trim := func() {
+		slices.SortFunc(page, compareListed)
+		page = page[:min(n, len(page))]
+	}
+	for h, err := range r.candidates(ctx, q) {
+		if err != nil {
+			if !report(err) {
+				return nil, false
+			}
+			continue
+		}
+		if !listMatches(q, h) || (cursor != nil && compareListed(*cursor, h) >= 0) {
+			continue
+		}
+		if page = append(page, h); len(page) >= 2*n {
+			trim()
+		}
+	}
+	trim()
+	return page, true
+}
+
 // candidates is List's source of rows (see List).
-func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[RunRecord, error] {
+func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[runHead, error] {
 	var prefixes [][]byte
 	switch {
 	case len(q.States) > 0:
@@ -608,42 +684,53 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[RunRe
 			prefixes = append(prefixes, taskstore.KindIndexPrefix(string(k)))
 		}
 	default:
-		return func(yield func(RunRecord, error) bool) {
-			for kv, err := range r.st.Scan(ctx, taskstore.RunPrefix(), nil, 0) {
+		return func(yield func(runHead, error) bool) {
+			for kv, err := range r.st.View(ctx, taskstore.RunPrefix()) {
 				if err != nil {
-					yield(RunRecord{}, err)
+					yield(runHead{}, err)
 					return
 				}
 				id, err := taskstore.ParseRunKey(kv.Key)
 				if err != nil {
 					err = fmt.Errorf("%w: %w", ErrRunMalformed, err)
 				}
-				var rec RunRecord
+				var h runHead
 				if err == nil {
-					rec, err = decodeRun(id, kv.Value)
+					h, err = decodeHead(id, kv.Value)
 				}
-				if !yield(rec, err) {
+				if !yield(h, err) {
 					return
 				}
 			}
 		}
 	}
-	return func(yield func(RunRecord, error) bool) {
+	return func(yield func(runHead, error) bool) {
 		seen := map[string]bool{}
 		for _, p := range prefixes {
-			ids := func(yield func(string, error) bool) {
-				for id, err := range r.st.IDs(ctx, p) {
-					if err == nil && seen[id] {
-						continue
-					}
-					seen[id] = true
-					if !yield(id, err) {
+			for id, err := range r.st.IDs(ctx, p) {
+				if err != nil {
+					if !yield(runHead{}, err) {
 						return
 					}
+					continue
 				}
-			}
-			for rec, err := range r.records(ctx, ids) {
-				if !yield(rec, err) {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				v, found, err := r.st.Get(ctx, taskstore.RunKey(id))
+				if err != nil {
+					yield(runHead{}, err)
+					return
+				}
+				if !found {
+					continue // an index entry read before a concurrent delete
+				}
+				h, err := decodeHead(id, v)
+				if err != nil {
+					err = fmt.Errorf("run %s: %w", id, err)
+				}
+				if !yield(h, err) {
 					return
 				}
 			}
@@ -652,17 +739,17 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[RunRe
 }
 
 // listMatches applies every RunQuery filter but the cursor.
-func listMatches(q RunQuery, rec RunRecord) bool {
-	if len(q.Kinds) > 0 && !slices.Contains(q.Kinds, rec.Kind) {
+func listMatches(q RunQuery, h runHead) bool {
+	if len(q.Kinds) > 0 && !slices.Contains(q.Kinds, h.Kind) {
 		return false
 	}
-	if len(q.States) > 0 && !slices.Contains(q.States, rec.State) {
+	if len(q.States) > 0 && !slices.Contains(q.States, h.State) {
 		return false
 	}
-	if q.Parent != "" && rec.Parent != q.Parent {
+	if q.Parent != "" && h.Parent != q.Parent {
 		return false
 	}
-	return q.Since.IsZero() || !rec.Created.Before(q.Since)
+	return q.Since.IsZero() || !h.Created.Before(q.Since)
 }
 
 // Counts implements RunStore.Counts from the state index.

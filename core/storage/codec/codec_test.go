@@ -37,6 +37,20 @@ func TestJSONRoundTripAndEnvelope(t *testing.T) {
 	}
 }
 
+// A value of the right version that Encode did not write (spacing, member
+// order) still decodes: the version is then read from the envelope.
+func TestJSONDecodesAnEnvelopeWrittenAnotherWay(t *testing.T) {
+	type hero struct{ Name string }
+	for _, raw := range []string{`j{ "v": 3, "Name": "robin" }`, `j{"Name":"robin","v":3}`} {
+		if got, err := JSON[hero](3).Decode([]byte(raw)); err != nil || got.Name != "robin" {
+			t.Errorf("Decode(%s) = %+v, %v", raw, got, err)
+		}
+		if _, err := JSON[hero](30).Decode([]byte(raw)); !errors.Is(err, ErrUnknownVersion) {
+			t.Errorf("Decode(%s) as version 30 = %v, want ErrUnknownVersion", raw, err)
+		}
+	}
+}
+
 func TestJSONEmptyObject(t *testing.T) {
 	c := JSON[struct{}](1)
 	b, err := c.Encode(struct{}{})

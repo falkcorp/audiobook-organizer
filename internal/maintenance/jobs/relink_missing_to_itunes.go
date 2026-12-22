@@ -130,9 +130,14 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 					unresolved++
 					break
 				}
+				fi, fitErr := rmt_checkTarget(store, book.ID, newFP, organizerRoot)
+				if fitErr != nil {
+					slog.Warn("relink-missing-to-itunes match does not fit the book's file rows, skipping", "book", book.ID, "error", fitErr)
+					unresolved++
+					break
+				}
 				relinked++
 				if !dryRun {
-					fi, _ := os.Stat(newFP)
 					if upErr := rmt_writeFilePath(store, book.ID, newFP); upErr != nil {
 						slog.Warn("relink-missing-to-itunes ModifyBook", "book", book.ID, "upErr", upErr)
 						relinked--
@@ -150,9 +155,14 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 						unresolved++
 						break
 					}
+					fi, fitErr := rmt_checkTarget(store, book.ID, best, organizerRoot)
+					if fitErr != nil {
+						slog.Warn("relink-missing-to-itunes match does not fit the book's file rows, skipping", "book", book.ID, "error", fitErr)
+						unresolved++
+						break
+					}
 					relinked++
 					if !dryRun {
-						fi, _ := os.Stat(best)
 						if upErr := rmt_writeFilePath(store, book.ID, best); upErr != nil {
 							slog.Warn("relink-missing-to-itunes ModifyBook", "book", book.ID, "upErr", upErr)
 							relinked--
@@ -177,7 +187,6 @@ func (j *relinkMissingToITunesJob) Run(ctx context.Context, store maintenance.Jo
 	return nil
 }
 
-// rmt_updateBookFiles updates all book_file rows that pointed to the old organizer path.
 // rmt_writeFilePath records the relinked path on the book row. It sets only
 // FilePath, under the book's write lock (ModifyBook), so columns another writer
 // commits while this job walks the iTunes tree are kept. A book that vanished
@@ -200,6 +209,43 @@ func rmt_writeFilePath(store maintenance.JobStore, bookID, newFP string) error {
 	return nil
 }
 
+// bookFileLister is what rmt_checkTarget reads.
+type bookFileLister interface {
+	GetBookFiles(bookID string) ([]database.BookFile, error)
+}
+
+// rmt_checkTarget stats target and says whether the book's library rows can be
+// pointed at it. rmt_updateBookFiles gives every one of them this one path, so
+// target must be a file, and there must be at most one such row: a matched album
+// folder used to become the path of every file record of the book. A book with no
+// library rows may take a folder, which then only becomes the book's own path.
+func rmt_checkTarget(store bookFileLister, bookID, target, organizerRoot string) (os.FileInfo, error) {
+	fi, err := os.Stat(target)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := store.GetBookFiles(bookID)
+	if err != nil {
+		return nil, fmt.Errorf("read file rows: %w", err)
+	}
+	inLibrary := 0
+	for i := range rows {
+		if pathutil.IsWithin(rows[i].FilePath, organizerRoot) {
+			inLibrary++
+		}
+	}
+	switch {
+	case inLibrary > 0 && !fi.Mode().IsRegular():
+		return nil, fmt.Errorf("the book has %d file rows and the match is a folder: %s", inLibrary, target)
+	case inLibrary > 1:
+		return nil, fmt.Errorf("the book has %d file rows and the match is one file: %s", inLibrary, target)
+	}
+	return fi, nil
+}
+
+// rmt_updateBookFiles updates the book_file row that pointed to the old organizer
+// path. The caller has passed rmt_checkTarget: there is at most one, and newFP is
+// a file when there is one.
 func rmt_updateBookFiles(store bookFileMutator, bookID, newFP string, fi os.FileInfo, organizerRoot string) {
 	bookFiles, bfErr := store.GetBookFiles(bookID)
 	if bfErr != nil {

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -195,6 +196,9 @@ func (r *Remuxer) RemuxMalformedFiles(ctx context.Context, progress func(process
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return fmt.Errorf("RemuxMalformedFiles: ffmpeg not found: %w", err)
 	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		return fmt.Errorf("RemuxMalformedFiles: ffprobe not found: %w", err)
+	}
 	if !protectedListLoaded(r.protected) {
 		return fmt.Errorf("RemuxMalformedFiles: %w", errProtectedListNotLoaded)
 	}
@@ -326,8 +330,13 @@ func (r *Remuxer) RemuxMalformedFiles(ctx context.Context, progress func(process
 // RemuxFile re-muxes an M4B/M4A file in-place using ffmpeg -c copy.
 // Writes to a temp file first, then atomically renames over the original.
 // ffmpeg runs under ctx, and a ctx cancelled before the rename returns its
-// error with the original left in place.
+// error with the original left in place. So does a file whose audio is already
+// damaged or cut short (refuseDamaged): the new index would hide the damage. An
+// output without all the original's audio is dropped (audioutil.ErrAudioLost).
 func RemuxFile(ctx context.Context, path string) error {
+	if err := refuseDamaged(ctx, path); err != nil {
+		return err
+	}
 	tmp := path + ".remux.tmp"
 	defer os.Remove(tmp)
 
@@ -348,5 +357,23 @@ func RemuxFile(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := audioutil.CheckSameAudio(ctx, path, tmp); err != nil {
+		return err
+	}
+	return fileops.ReplaceFile(tmp, path)
+}
+
+// refuseDamaged returns fileops.ErrAudioDamaged for a file whose index points
+// at audio it does not have, and audioutil.ErrAudioCutShort for one whose end is
+// missing. Other errors are dropped: these passes exist for files with a broken
+// layout, and ffmpeg may well read what the checks cannot. What it writes is
+// checked before it replaces the file.
+func refuseDamaged(ctx context.Context, path string) error {
+	if err := fileops.CheckNotDamaged(path); errors.Is(err, fileops.ErrAudioDamaged) {
+		return err
+	}
+	if err := audioutil.CheckNotCutShort(ctx, path); errors.Is(err, audioutil.ErrAudioCutShort) {
+		return err
+	}
+	return nil
 }

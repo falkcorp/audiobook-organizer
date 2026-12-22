@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // Package fileops — the single byte-copy implementation.
@@ -84,6 +86,24 @@ func syncPath(path string) error {
 	}
 	defer f.Close()
 	return syncFile(f)
+}
+
+// ReplaceFile puts the finished file tmp in path's place: tmp is synced to disk
+// first, so a full disk or an I/O error is reported while path still holds its
+// old bytes, then renamed over it. Both must be on the same filesystem.
+func ReplaceFile(tmp, path string) error {
+	if err := syncPath(tmp); err != nil {
+		return fmt.Errorf("sync %s: %w", tmp, err)
+	}
+	if err := renameFile(tmp, path); err != nil {
+		return err
+	}
+	// The new file is in place and complete, so a refusal here is not a failure.
+	if err := syncDir(filepath.Dir(path)); err != nil {
+		logger.New("fileops").Warn("directory not synced after a rename: path=%s error=%v",
+			logger.SanitizeLogValue(path), err)
+	}
+	return nil
 }
 
 // syncDir fsyncs a directory so that a newly created file's NAME is durable,

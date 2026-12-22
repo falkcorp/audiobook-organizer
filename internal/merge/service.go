@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -2147,6 +2148,9 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 	}
 	for _, a := range journal.Absorbed {
 		if len(movedFiles[a.BookID]) == 0 && a.FilePath != "" && !arriving[a.FilePath] {
+			if err := refuseFolderAsFile(a.BookID, a.FilePath); err != nil {
+				return nil, fmt.Errorf("combine refused: absorbed book %s: %w", a.BookID, err)
+			}
 			if _, err := ms.resolvePathHolder(a.FilePath, survivor.ID); err != nil {
 				return nil, fmt.Errorf("combine refused: absorbed book %s: %w", a.BookID, err)
 			}
@@ -2997,6 +3001,23 @@ func (ms *Service) planOwnFile(b *database.Book, arriving map[string]bool) (virt
 	return ms.planVirtualFile(b, b.ID, arriving)
 }
 
+// ErrFolderWithoutFileRows refuses a combine of a book that has no file rows and
+// whose path is a folder.
+var ErrFolderWithoutFileRows = errors.New("the book's path is a folder and it has no file records; record its files first")
+
+// refuseFolderAsFile returns ErrFolderWithoutFileRows when path is a folder on
+// disk. The virtual-segment model reads a rowless book's FilePath as its one
+// audio file; for a folder book that made a file record of the folder, which
+// nothing can play. A path that cannot be read is not refused: a missing file
+// keeps its record, as before.
+func refuseFolderAsFile(bookID, path string) error {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	return fmt.Errorf("%w (book %s, %s)", ErrFolderWithoutFileRows, bookID, path)
+}
+
 // planVirtualFile plans a BookFile at book.FilePath owned by targetBookID.
 // Reattach-safe per #1549: an existing row at that path is MOVED (its BookID
 // can't be changed in place -- the primary key embeds it), never duplicated.
@@ -3021,6 +3042,9 @@ func (ms *Service) planOwnFile(b *database.Book, arriving map[string]bool) (virt
 func (ms *Service) planVirtualFile(b *database.Book, targetBookID string, arriving map[string]bool) (virtualFilePlan, error) {
 	if arriving[b.FilePath] {
 		return virtualFilePlan{}, nil
+	}
+	if err := refuseFolderAsFile(b.ID, b.FilePath); err != nil {
+		return virtualFilePlan{}, err
 	}
 	holder, err := ms.resolvePathHolder(b.FilePath, targetBookID)
 	if err != nil {

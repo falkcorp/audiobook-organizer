@@ -229,7 +229,7 @@ func keepBackup(path string, now time.Time) (name string, linked bool, err error
 // wraps this function around the in-place writer) and tagger.WriteTagsInPlace.
 func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTagsSafeOptions) (originalHash, postHash string, err error) {
 	// Step 0: a file that was damaged before is reported, not tagged.
-	if err := checkNotDamaged(path); err != nil {
+	if err := CheckNotDamaged(path); err != nil {
 		return "", "", fmt.Errorf("WriteTagsSafe: %s not tagged: %w", path, err)
 	}
 

@@ -7,12 +7,12 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CandidateResult, OtherAuthor } from '../../services/api';
 import { MetadataCard } from './MetadataCard';
 
-function show(others: OtherAuthor[]) {
+function show(others: OtherAuthor[], book: Partial<CandidateResult['book']> = {}) {
   const onApply = vi.fn();
   const row = {
     status: 'matched',
     candidate_hash: 'h',
-    book: { id: '1', title: 'Earthborn', author: others[0].name, file_path: '/x', other_authors: others },
+    book: { id: '1', title: 'Earthborn', author: others[0].name, file_path: '/x', other_authors: others, ...book },
     candidate: { title: 'Earthborn', author: 'Orson Scott Card', source: 'audible', score: 0.9 },
   } as unknown as CandidateResult;
   render(
@@ -45,5 +45,13 @@ describe('MetadataCard replace author', () => {
   it('offers no choice for an author the apply drops by itself', () => {
     show([{ id: 7, name: 'Stefan Rudnicki', drops: 'narrator' }]);
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('MetadataCard missing files', () => {
+  it('says so when none of the files are on disk', () => {
+    show([{ id: 7, name: 'Peter Purves' }], { all_files_missing: true });
+    expect(screen.getByText('files missing')).toBeInTheDocument();
+    expect(screen.getByText(/None of this book's files are on disk/)).toBeInTheDocument();
   });
 });

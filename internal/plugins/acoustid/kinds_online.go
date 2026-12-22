@@ -27,7 +27,7 @@ func (p *Plugin) onlineLookupNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// PerItem(books): each file's save holds its book (booklock) for the
 	// re-read and the write; the slow decode or lookup runs unlocked.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	// HEAD ResumeRequeue maps to FromZero: the pass skips files already stamped, so
 	// a re-run is cheap, but HEAD never read a checkpoint.
 	c.Resume = tasks.ResumeFromZero

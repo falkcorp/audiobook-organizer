@@ -209,7 +209,7 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 	// version groups (booklock, through bookLocked) from the re-read through
 	// the merge and the winner's tag, so dispatch need not fence all books.
 	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Resume = tasks.ResumeContinue
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key(string(autoResolveKind))
@@ -254,7 +254,7 @@ func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks
 	// bookLocked): a Layer-1 merge holds the pair and their version groups for
 	// the whole merge, a duration tag holds its one book.
 	c.Effects = tasks.Writes(res(mergeWrites...)...).AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key(string(fullScanKind))
@@ -415,7 +415,7 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	// (groupLocker) for the soft-delete and the hand-off.
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
 		AlsoReads(res(ops.ResBookFiles)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(quarantineChapterArtifactsKind))
@@ -538,7 +538,7 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 		ops.ResSplitBookCandidates)...).
 		// PerItem(books): each candidate holds its books and their version
 		// groups (groupLocker) for its whole merge.
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-merge")

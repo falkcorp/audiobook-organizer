@@ -3579,21 +3579,10 @@ into one of the curated sections below, is a normal direct edit.
       and reports what was dropped per cache. Needs a preview mode and an
       admin-only permission.
 
-- [ ] **01-P81I-PREVIEWREPORT** Bring back a way to read the bulk-apply dry-run
-      report. 01-P81i retired `GET /api/v1/metadata/bulk-apply-preview/:id`, the
-      only reader of the per-book rows the `metadata.bulk-apply-preview` op writes
-      (candidate, gate verdict, field changes, rename, plus a summary by verdict
-      and reason, paging, filters and a download). The dry run is still the
-      default of `POST /api/v1/metadata/batch-apply-candidates` and
-      `POST /api/v1/audiobooks/metadata/batch-apply-cached`, and the op still
-      writes the rows and an `_sibling_index` row, but nothing can read them over
-      HTTP any more. What is left is the one-line summary in the finished
-      operation's message (`GET /api/v1/operations/v2/:id`). Decide whether to add
-      a reader (option a: a typed results view on the operations API, which
-      needs `GET /operations/:id/results` to accept this op, today it only
-      resolves candidate-fetch operations), restore the old route (b), or drop
-      the per-book rows and the `_sibling_index` row (c). Whichever is chosen,
-      note that those rows (`op_result:` keys) have no deleter and grow forever.
+- [x] **01-P81I-PREVIEWREPORT** (done 2026-12-22, option a) The per-book rows of
+      the bulk-apply dry run are served by `GET /api/v1/operations/:id/results`,
+      with counts by verdict and reason. The rows are core run rows now, so they
+      go with the run when its history is pruned.
 - [ ] **01-P81I-COVERRESTORE** Decide how to restore an archived cover. 01-P81i
       retired `GET /api/v1/audiobooks/:id/cover-history` and
       `POST /api/v1/audiobooks/:id/cover-history/restore`. The web UI never had a

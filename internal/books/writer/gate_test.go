@@ -196,7 +196,9 @@ func TestMerge_And_MetafetchApplyRows_AgreeWithTheSharedTable(t *testing.T) {
 func TestRawRows_AreQualifiedByFamily(t *testing.T) {
 	require.Equal(t, "SetRaw/metadata_fetch_cache", writer.RawMethod("SetRaw", "metadata_fetch_cache:"))
 	rows := writer.RawRows()
-	require.Equal(t, []ops.Resource{ops.ResMetadataCache}, rows["DeleteRaw/pcache"])
+	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, rows["DeleteRaw/pcache:q"])
+	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, rows["SetRaw/pcache:asin"])
+	require.Equal(t, []ops.Resource{ops.ResMetadataCache}, rows["SetRaw/pcache:book"])
 	require.Equal(t, []ops.Resource{ops.ResMetadataCache}, rows["SetRaw/metadata_fetch_cache"])
 	require.NotContains(t, rows, "SetRaw/metadata_rejection", "metafetch's apply never raw-writes a rejection (round 2, m4)")
 	require.Len(t, rows, 3*len(writer.RawFamilies()))

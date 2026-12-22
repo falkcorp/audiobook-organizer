@@ -597,7 +597,7 @@ func (p *Plugin) itunesCloneIntoLibraryKind(deps t6g5Deps, sched func(tasks.Kind
 		tasks.Res("books", string(ops.ResIndexes))).
 		// PerItem(books): a writing run holds each group's books
 		// (icRunner.holdGroup) for the whole group.
-		PerItem(tasks.Res("books", string(ops.ResBooks)))
+		PerItem(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
 	c := t6g5Common(p.itunesCloneIntoLibraryDef(), itunesCloneIntoLibraryKind, eff, sched)
 	// The clone rewrites rows and files a scan rewrites; a running scan holds it.
 	c.NotWhile = nativeScanNotWhile()

@@ -182,6 +182,9 @@ func TestTranscodeMalformedFiles_MarksUnfixableOnlyFromRecordedState(t *testing.
 	if err := os.WriteFile(filepath.Join(bin, "ffmpeg"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(bin, "ffprobe"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", bin)
 	root := t.TempDir()
 	withRemuxAppDirs(t, root, true)

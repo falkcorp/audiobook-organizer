@@ -106,11 +106,25 @@ func SplitNarrators(s string) []string {
 	return out
 }
 
+// readerCreditRe is a credit that says itself it names a reader: "Narrated by:
+// X", "read by narrator", "X (narrator)". The suffix form takes one name only,
+// so "Author, Reader (narrator)" does not match.
+var readerCreditRe = regexp.MustCompile(`(?i)^\s*(?:(?:read|narrated|performed)\s+by\b|[^,;&/]+\(\s*(?:narrator|reader)\s*\)\s*$)`)
+
+// byRe counts the "by" phrases of a credit: "Read by X, written by Y" names an
+// author too.
+var byRe = regexp.MustCompile(`(?i)\bby\b`)
+
+func isReaderCredit(name string) bool {
+	return readerCreditRe.MatchString(name) && len(byRe.FindAllString(name, 2)) < 2
+}
+
 // Why JunkReason calls a credit junk.
 const (
 	// JunkNotAName: a URL piece, a bracketed label, a publisher line or no letters.
 	JunkNotAName = "not_a_name"
-	// JunkNarrator: the name of the book's or the match's narrator.
+	// JunkNarrator: the name of the book's or the match's narrator, or a credit
+	// that says it is a reader's ("Narrated by X").
 	JunkNarrator = "narrator"
 	// JunkTitle: the book's title, series or folder name.
 	JunkTitle = "title"
@@ -120,6 +134,8 @@ const (
 // owner-picked match may drop, or "" for a credit that is not junk:
 //
 //   - hard junk (isHardJunk), whatever the match says;
+//   - a credit worded as a reader's (isReaderCredit), whatever the match says:
+//     when the author reads their own book the match credits them by name;
 //   - otherwise, never a name that agrees with one of the match's authors (an
 //     author who narrates their own book stays);
 //   - a narrator's name, or a title, series or folder name (LettersKey
@@ -130,6 +146,9 @@ func junkReason(name string, ctx JunkContext) string {
 	}
 	if isHardJunk(name) {
 		return JunkNotAName
+	}
+	if isReaderCredit(name) {
+		return JunkNarrator
 	}
 	if AgreesWithMatch(name, ctx.MatchAuthors) {
 		return ""
