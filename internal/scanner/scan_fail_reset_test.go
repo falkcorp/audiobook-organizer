@@ -138,7 +138,7 @@ func TestScanFailKeyIsSharedWithQuarantine(t *testing.T) {
 	incrScanFailCount(scanFailTestPath, logger.New("test"))
 
 	reader := &quarantineKeyStore{books: []database.BookCore{{ID: "b1", FilePath: scanFailTestPath}}}
-	quarantine.NewQuarantineService(reader, &config.Config{}, nil).AutoQuarantineFailedScans()
+	quarantine.NewQuarantineService(reader, &config.Config{}, nil).AutoQuarantineFailedScans(t.Context())
 
 	require.Len(t, writer.incrKeys, 1)
 	require.Equal(t, writer.incrKeys, reader.readKeys,

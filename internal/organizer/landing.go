@@ -19,6 +19,14 @@ type Landing struct {
 	// library clone. Ordinary organizes still require a full landing.
 	cloneSources map[string]string
 
+	// CopyID, when set, is the id the organized copy's row is created under
+	// (createOrganizedVersion). A caller that holds the book's lock also holds
+	// this id from before the copy exists (organizeBooksHeld), so no other
+	// run can list and lock the new row while this organize is still writing
+	// it, and the ident: rows CreateBook stages with it are written under its
+	// lock. Empty mints one, unheld (callers that hold no book lock).
+	CopyID string
+
 	// Path is the book's new path: the target directory for a multi-file book,
 	// the organized file otherwise.
 	Path string

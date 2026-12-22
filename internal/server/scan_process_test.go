@@ -41,6 +41,14 @@ func TestScanProcessSubjects(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, refs, tasks.ResID("books", "books", "owner"))
 	require.Contains(t, refs, tasks.ResID("books", "scan_pending", "folder"))
+	// The book-keyed rows, kind-wide: declared PerItem, so they defer only a
+	// whole-run writer of them (the dispatcher uses only what Subjects
+	// returns).
+	require.Contains(t, refs, tasks.Res("books", "metadata_cache"))
+	require.Contains(t, refs, tasks.Res("books", "indexes"))
+	perItem := scanProcessEffects().PerItemSet()
+	require.Contains(t, perItem, tasks.Res("books", "metadata_cache"))
+	require.Contains(t, perItem, tasks.Res("books", "indexes"))
 	for _, ref := range refs {
 		require.False(t, tasks.Overlaps(ref, tasks.ResID("books", "books", "unrelated")))
 		require.False(t, tasks.Overlaps(ref, tasks.Res("books", "library_scan")))

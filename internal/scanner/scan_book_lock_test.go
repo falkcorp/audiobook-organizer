@@ -321,7 +321,7 @@ func TestScanBookLock_AIPhaseSaveOverlaysMainPassButKeepsUserEdit(t *testing.T) 
 	b := &Book{FilePath: p, Title: "Main Pass Title", Author: "A. Author", Publisher: "Main Pub", Format: ".m4b"}
 	hold, outcome, _ := acquireScanBookLock(context.Background(), context.Background(), b, 1, true)
 	require.Equal(t, scanLockHeld, outcome)
-	requireSaved(t)(saveBookToDatabase(scanlock.WithHold(context.Background(), hold), b))
+	requireSaved(t)(saveBookToDatabase(scanlock.WithHold(context.Background(), hold.scan), b))
 	hold.Release()
 
 	// A user apply between the main pass and the AI phase.
@@ -564,9 +564,12 @@ func TestScanBookLock_CappedGroupStillLocksTheSameContentOriginal(t *testing.T) 
 		require.NoError(t, err)
 	}
 
-	ids, _, err := resolveScanLockSet(&Book{FilePath: p})
+	b := &Book{FilePath: p}
+	ids, _, err := resolveScanLockSet(b)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []string{s.ID, x.ID}, ids, "a capped group must still lock the same-content original, and nothing else")
+	// b.newRowID is the id a row the save creates would get, locked with the
+	// rows (Book.newRowID).
+	require.ElementsMatch(t, []string{s.ID, x.ID, b.newRowID}, ids, "a capped group must still lock the same-content original, and nothing else")
 }
 
 // groupErrStore fails every version-group lookup.

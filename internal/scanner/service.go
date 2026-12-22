@@ -63,8 +63,11 @@ type ScanService struct {
 	missingRoots     sync.Map // cleaned path -> struct{}, cleared when accessible again
 	db               scanServiceStore
 	embedStore       *database.EmbeddingStore
-	PostScanFn       func() // optional hook called after each full scan completes
-	activityWriter   *activity.Writer
+	// PostScanFn is an optional hook called after each non-batch scan
+	// completes, with the scan's context (its run's, so the hook's book locks
+	// are the run's).
+	PostScanFn     func(ctx context.Context)
+	activityWriter *activity.Writer
 	// AutoOrganizeFn is an optional hook called after books are processed in a
 	// folder. The server layer wires in the auto-organize logic here to avoid
 	// an import cycle (organizer → scanner → organizer).
@@ -511,7 +514,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	}
 	ss.reportCompletion(int(discoveredBooks.Load()), int(processedFiles.Load()), stats, failures.Total(), log)
 	if ss.PostScanFn != nil {
-		ss.PostScanFn()
+		ss.PostScanFn(ctx)
 	}
 	return nil
 }

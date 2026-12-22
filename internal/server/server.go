@@ -1817,8 +1817,17 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// earlier scanner-side key was never set in production: PerformScan passes
 	// "" for its op ID. Outside a tracked op the ID is "" and no rows are
 	// written.
+	// LockBooksAgainstScan: each book is organized under its lock
+	// (internal/booklock), its version group and the organized copy's id with
+	// it, as library.organize does. The hook runs after the folder's books are
+	// processed (ProcessBooksParallel has returned, so the scan holds none of
+	// them), and a scan batch declares the books' keyed rows (metadata_cache,
+	// indexes) per item: an organize write, the copy's create and the
+	// primary hand-off stage those rows, so they too are written only while
+	// the book is held. A book another run holds is skipped for the next
+	// organize, as library.organize skips it.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true, LockBooksAgainstScan: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.

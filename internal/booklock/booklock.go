@@ -86,11 +86,8 @@ func Hold(ctx context.Context, ids ...string) (release func(), err error) {
 	if len(set) == 0 {
 		return func() {}, nil
 	}
-	relCore, err := tasks.LockRefs(ctx, Refs(set)...)
-	switch {
-	case errors.Is(err, tasks.ErrNoRunContext):
-		relCore = func() {}
-	case err != nil:
+	relCore, err := Core(ctx, set...)
+	if err != nil {
 		return nil, err
 	}
 	hold, err := scanlock.Books.LockSet(ctx, set)
@@ -102,6 +99,24 @@ func Hold(ctx context.Context, ids ...string) (release func(), err error) {
 		hold.Release()
 		relCore()
 	}, nil
+}
+
+// Core is the core half of Hold alone: it waits for the books' core ref locks
+// (books/books#<id>) until all are free or ctx ends. Outside a task run it
+// holds nothing. For a caller that takes the scan locks itself (see TryCore).
+func Core(ctx context.Context, ids ...string) (release func(), err error) {
+	set := Set(ids...)
+	if len(set) == 0 {
+		return func() {}, nil
+	}
+	relCore, err := tasks.LockRefs(ctx, Refs(set)...)
+	switch {
+	case errors.Is(err, tasks.ErrNoRunContext):
+		return func() {}, nil
+	case err != nil:
+		return nil, err
+	}
+	return relCore, nil
 }
 
 // Do runs fn with ids held and releases them after, whatever fn returns.

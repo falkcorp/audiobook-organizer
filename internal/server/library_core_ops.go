@@ -276,7 +276,12 @@ type libraryScanNativeParams struct {
 // updates, the files its organize hook moves, its activity entries and the
 // dedup candidates it files.
 func libraryScanEffects() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
+	return t7Writes(libraryScanResources()...)
+}
+
+// libraryScanResources are the resources of libraryScanEffects.
+func libraryScanResources() []ops.Resource {
+	return []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan}
 }
 
 // fastScanSubjects is the dispatch claim of every scan kind: discovery holds the
@@ -505,17 +510,30 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 }
 
 // reasonScannerImport: the run is a library scan of one folder
-// (scanner.PerformScan). Its books are found and created as the walk goes, and
-// the scanner locks each one with the scan lock alone, so it can declare
-// PerItem(books) only once the scanner's own locks are internal/booklock holds.
-const reasonScannerImport = "runs the folder scanner, which locks books with the scan lock only"
+// (scanner.PerformScan). Its books are found and created as the walk goes, not
+// known at enqueue, and it has no Subjects to narrow its books to them, so its
+// book, file, author and series writes are declared for the whole run.
+const reasonScannerImport = "runs the folder scanner, whose books are found and created as the walk goes"
+
+// libraryImportEffects is books.library.import's Effects: the scan's writes for
+// the whole run, and the rows keyed by one book per item (scanBookRows). The
+// scanner writes those only while it holds the book (a book it creates
+// included, under the id it minted and holds first), the auto-organize hook
+// organizes each book under its lock, and the closing auto-quarantine pass
+// (PostScanFn) quarantines each book under its lock.
+func libraryImportEffects() tasks.Effects {
+	whole := libraryScanResources()
+	return t7Writes(append(whole, scanBookRows...)...).
+		PerItem(t7Res(scanBookRows...)...).
+		WholeKindOf(reasonScannerImport, t7Res(whole...)...)
+}
 
 // libraryImportNative is the native books.library.import kind. HEAD has no
 // preview and the import writes, so a Preview run is refused.
 func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryImportOpID)
 	c := t7Common(s.libraryImportDef(), sched)
-	c.Effects = libraryScanEffects().WholeKind(reasonScannerImport)
+	c.Effects = libraryImportEffects()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

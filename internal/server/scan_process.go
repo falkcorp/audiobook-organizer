@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -25,6 +26,27 @@ import (
 
 // reasonScan: the scan batch itself; its Subjects hold the batch's books.
 const reasonScan = "scan batch: narrows to its books with Subjects"
+
+// scanBookRows are the rows keyed by one book that a scan batch writes (a new
+// book's ident: rows, a rescan's stale stamp and ident: rows, the dirty
+// marks), declared per item: the scanner writes them only while it holds the
+// book (its core ref and its scan lock, internal/scanner scan_book_lock.go),
+// a book it creates included, whose id it mints and holds first; the
+// auto-organize hook organizes each book under its lock (with the organized
+// copy's id). So a batch runs beside the per-book writers of these rows
+// (metadata.candidate-fetch, the maintenance fixers) and waits only for the
+// books both touch, and still waits for a whole-run writer of them
+// (ident-index-rebuild, pcache-sweep): processSubjects names them.
+var scanBookRows = []ops.Resource{ops.ResMetadataCache, ops.ResIndexes}
+
+// scanProcessEffects is books.library.scan-process's Effects: the book-keyed
+// rows per item, everything else for the whole run, narrowed by Subjects.
+func scanProcessEffects() tasks.Effects {
+	whole := []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending}
+	return t7Writes(append(slices.Clone(whole), scanBookRows...)...).
+		PerItem(t7Res(scanBookRows...)...).
+		WholeKindOf(reasonScan, t7Res(whole...)...)
+}
 
 const scanProcessKind tasks.Kind = "books.library.scan-process"
 
@@ -55,7 +77,10 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 	if !ok {
 		return nil, errors.New("pending scans unavailable")
 	}
-	var refs []entity.Ref
+	// The book-keyed rows, kind-wide and per item (scanProcessEffects): the
+	// dispatcher uses only what Subjects returns, so without them a whole-run
+	// writer of those rows would run beside the batch.
+	refs := t7Res(scanBookRows...)
 	seen := map[string]bool{}
 	for _, id := range p.IDs {
 		if id == "" {
@@ -105,7 +130,7 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c.Help = "Read tags and process new or changed files in small folder batches."
 	c.Dedupe.Key = processKey
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending).WholeKind(reasonScan)
+	c.Effects = scanProcessEffects()
 	c.Subjects = s.processSubjects
 	c.Yields = true
 	c.Enqueues = []tasks.Kind{scanProcessKind}
