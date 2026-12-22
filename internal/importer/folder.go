@@ -426,7 +426,7 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 	}
 
 	meta := metadataFromAssembled(bm)
-	meta.Title = folderBookTitle(bm, len(files), realDir)
+	meta.Title = metadata.ImportedTitle(folderBookTitle(bm, len(files), realDir), "", 0, nil)
 	book, importAuthors, err := is.newBookFromMetadata(meta, realDir)
 	if err != nil {
 		return nil, err

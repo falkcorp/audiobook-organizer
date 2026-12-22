@@ -144,6 +144,14 @@ func TestClassifyJunkTitle_Table(t *testing.T) {
 		{"01/52 - Leviathan Falls", JunkNumberPrefix}, // position of total
 		{"01/33 Invasive Procedures", JunkNumberPrefix},
 		{"13_Whispers of the Nether", JunkNumberPrefix}, // unpadded underscore, 2+ digits
+		// shapes found on prod 2026-12-22
+		{"[03] One Fell Sweep", JunkNumberPrefix},
+		{"(76/85) Tarkin", JunkNumberPrefix},
+		{"(76 of 85) Tarkin", JunkNumberPrefix},
+		{"049-132 The Sunrise Lands", JunkNumberPrefix},
+		{"(500) Days of Summer", JunkNone},
+		{"[Headphones]", JunkNone},
+		{"100-200", JunkNone},
 		// negatives the new shapes must leave alone
 		{"1984", JunkNone},
 		{"1988 Metrophage", JunkNone},       // year then a title with no separator: a title
@@ -199,6 +207,10 @@ func TestStripJunkTitlePrefix(t *testing.T) {
 		{"4:Historical Crisis", "Historical Crisis", true},
 		{"01/52 - Leviathan Falls", "Leviathan Falls", true},
 		{"13_Whispers of the Nether", "Whispers of the Nether", true},
+		{"[03] One Fell Sweep", "One Fell Sweep", true},
+		{"(76/85) Tarkin", "Tarkin", true},
+		{"049-132 The Sunrise Lands", "The Sunrise Lands", true},
+		{"(500) Days of Summer", "", false},
 		{"77_copy1", "", false}, // chapter-only, nothing to strip to
 		{"02 (138-track)", "", false},
 		{"03 Chapter Two - The Hunter", "", false},
