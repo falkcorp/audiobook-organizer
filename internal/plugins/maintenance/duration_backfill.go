@@ -593,6 +593,7 @@ func processBookForReextractOpts(
 				continue
 			}
 			var segDur int
+			size := f.FileSize // what segDur is judged against
 			fSec, fKnown := f.DurationSec()
 			// A row whose file is gone is never summed from its stored or
 			// fingerprint value: on prod (2026-12-07) 10 of 11 sampled "~2x"
@@ -655,6 +656,13 @@ func processBookForReextractOpts(
 					continue
 				}
 				segDur = info.Duration
+				// The length was just read from the file, so it is judged
+				// against the file's own size: a row that stores another
+				// file's size (497 KB for a 179 MB book) made a right length
+				// look like milliseconds, and the book lost 99.9% of it.
+				if st, statErr := os.Stat(f.FilePath); statErr == nil {
+					size = st.Size()
+				}
 				if fp := int(math.Round(f.AcoustIDFingerprintDurationSec)); opts.remeasure && fp > 0 && durationDiffMeaningful(fp, segDur) {
 					// Every other run takes the fingerprint's length first, so the
 					// measured one would be written back to it on the next run, and
@@ -674,7 +682,7 @@ func processBookForReextractOpts(
 			// never touched. Applied to whatever source produced segDur, because an
 			// ms-valued row can reach this point through the stored-duration fast
 			// path as easily as through the iTunes importer.
-			if durationLooksLikeMillis(f.FileSize, segDur) {
+			if durationLooksLikeMillis(size, segDur) {
 				segDur /= 1000
 				res.msFixed++
 			}
