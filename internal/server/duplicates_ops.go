@@ -838,13 +838,16 @@ type BookCombineOpResult struct {
 	// stays pending and the revert replays it.
 	JournalPending string   `json:"journal_pending,omitempty"`
 	Warnings       []string `json:"warnings,omitempty"`
-	Message        string   `json:"message,omitempty"`
-	Failed         bool     `json:"failed,omitempty"`
-	Incomplete     bool     `json:"incomplete,omitempty"`
-	Error          string   `json:"error,omitempty"`
-	RetryLater     bool     `json:"retry_later,omitempty"`
-	RetryReason    string   `json:"retry_reason,omitempty"`
-	RetryCause     string   `json:"retry_cause,omitempty"`
+	// HiddenFromABS is why Audiobookshelf does not list the combined book
+	// (merge.CombineResult.HiddenFromABS); Warnings says it in words.
+	HiddenFromABS string `json:"hidden_from_abs,omitempty"`
+	Message       string `json:"message,omitempty"`
+	Failed        bool   `json:"failed,omitempty"`
+	Incomplete    bool   `json:"incomplete,omitempty"`
+	Error         string `json:"error,omitempty"`
+	RetryLater    bool   `json:"retry_later,omitempty"`
+	RetryReason   string `json:"retry_reason,omitempty"`
+	RetryCause    string `json:"retry_cause,omitempty"`
 }
 
 // The causes a retry-later combine reports in BookCombineOpResult.RetryCause.
@@ -891,6 +894,7 @@ func newBookCombineOpResult(res *merge.CombineResult, opID string) BookCombineOp
 		OperationID:    cmp.Or(res.OperationID, opID),
 		JournalPending: res.JournalPending,
 		Warnings:       res.Warnings,
+		HiddenFromABS:  res.HiddenFromABS,
 	}
 	done := fmt.Sprintf("Combined %d files onto book; moved %d absorbed entries to trash", res.FilesMoved, res.BooksDeleted)
 	if res.JournalPending != "" {

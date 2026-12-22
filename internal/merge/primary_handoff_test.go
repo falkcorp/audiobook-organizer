@@ -6,13 +6,16 @@ package merge
 import (
 	"errors"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
@@ -278,4 +281,104 @@ func TestMergeBooks_SoftDeletedLoserNotInSurvivorGroup_Refused(t *testing.T) {
 		require.False(t, sd.AsPrimary, "order %v", order)
 		require.Equal(t, before, snapshot(), "order %v: a refused merge must write nothing", order)
 	}
+}
+
+func combineFixture(t *testing.T) *vptest.Fixture {
+	t.Helper()
+	f := vptest.New(t)
+	prev := libroot.Dir()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prev) }) })
+	return f
+}
+
+// loseAudio removes a member's file from disk, leaving its record.
+func loseAudio(t *testing.T, f *vptest.Fixture, id string) {
+	t.Helper()
+	files, err := f.S.GetBookFiles(id)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	for _, bf := range files {
+		require.NoError(t, os.Remove(bf.FilePath))
+	}
+}
+
+// The combined book is whole and its group's old main version has lost its
+// audio: the combine makes the whole book the main version, or Audiobookshelf
+// keeps showing the broken one. No absorbed book was in that group. Undoing
+// the combine gives the flag back, since the kept book is a fragment again.
+func TestCombineBooks_SurvivorTakesFlagFromBrokenPrimary(t *testing.T) {
+	f := combineFixture(t)
+	keep := f.Book(t, vptest.Spec{ID: "keep", Group: "g-k", Primary: "false"})
+	broken := f.Book(t, vptest.Spec{ID: "broken", Group: "g-k", Primary: "true"})
+	part := f.Book(t, vptest.Spec{ID: "part"})
+	loseAudio(t, f, broken)
+
+	svc := NewService(f.S)
+	res, err := svc.CombineBooks([]string{keep, part}, keep, nil)
+	require.NoError(t, err)
+	f.RequireSinglePrimary(t, "g-k", keep)
+	require.Empty(t, res.HiddenFromABS)
+	require.Empty(t, res.Warnings)
+
+	_, err = svc.UndoCombine(res.JournalID)
+	require.NoError(t, err)
+	f.RequireSinglePrimary(t, "g-k", broken)
+}
+
+// A user who picks another main version after the combine keeps that pick
+// through an undo.
+func TestUndoCombine_KeepsAMainVersionPickedSince(t *testing.T) {
+	f := combineFixture(t)
+	keep := f.Book(t, vptest.Spec{ID: "keep", Group: "g-k", Primary: "false"})
+	broken := f.Book(t, vptest.Spec{ID: "broken", Group: "g-k", Primary: "true"})
+	other := f.Book(t, vptest.Spec{ID: "other", Group: "g-k", Primary: "false"})
+	part := f.Book(t, vptest.Spec{ID: "part"})
+	loseAudio(t, f, broken)
+
+	svc := NewService(f.S)
+	res, err := svc.CombineBooks([]string{keep, part}, keep, nil)
+	require.NoError(t, err)
+	_, err = versionprimary.Crown(f.S, "g-k", other)
+	require.NoError(t, err)
+
+	_, err = svc.UndoCombine(res.JournalID)
+	require.NoError(t, err)
+	f.RequireSinglePrimary(t, "g-k", other)
+}
+
+// A healthy main version keeps its flag, and the combine says that
+// Audiobookshelf shows that version instead of the combined book.
+func TestCombineBooks_HealthyPrimaryKeptAndReported(t *testing.T) {
+	f := combineFixture(t)
+	keep := f.Book(t, vptest.Spec{ID: "keep", Group: "g-k", Primary: "false"})
+	main := f.Book(t, vptest.Spec{ID: "main", Group: "g-k", Primary: "true"})
+	part := f.Book(t, vptest.Spec{ID: "part"})
+
+	res, err := NewService(f.S).CombineBooks([]string{keep, part}, keep, nil)
+	require.NoError(t, err)
+	f.RequireSinglePrimary(t, "g-k", main)
+	require.Equal(t, HiddenFromABSNotPrimary, res.HiddenFromABS)
+	require.Len(t, res.Warnings, 1)
+	require.Contains(t, res.Warnings[0], main)
+}
+
+// The absorbed book was the main version and the combined book holds a record
+// whose file is gone, so no member may be crowned: the group is left with no
+// main version and the title disappears from Audiobookshelf. The combine must
+// say so.
+func TestCombineBooks_NoMainVersionLeftIsReported(t *testing.T) {
+	f := combineFixture(t)
+	keep := f.Book(t, vptest.Spec{ID: "keep", Group: "g-k", Primary: "false"})
+	part := f.Book(t, vptest.Spec{ID: "part", Group: "g-k", Primary: "true"})
+	require.NoError(t, f.S.CreateBookFile(&database.BookFile{
+		ID: "bf-dead", BookID: keep, FilePath: filepath.Join(f.Root, "gone.mp3"),
+	}))
+
+	res, err := NewService(f.S).CombineBooks([]string{keep, part}, keep, nil)
+	require.NoError(t, err)
+	require.Empty(t, f.LivePrimaries(t, "g-k"))
+	require.Equal(t, HiddenFromABSNotPrimary, res.HiddenFromABS)
+	require.Len(t, res.Warnings, 1)
+	require.Contains(t, res.Warnings[0], "no main version")
 }
