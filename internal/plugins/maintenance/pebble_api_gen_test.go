@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (818). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (823). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -139,6 +139,7 @@ type pebbleAPI interface {
 	CreateCollection(col *database.Collection) (*database.Collection, error)
 	CreateDeferredITunesUpdate(bookID string, persistentID string, oldPath string, newPath string, updateType string) error
 	CreateExternalIDMapping(mapping *database.ExternalIDMapping) error
+	CreateFeedback(rec database.FeedbackReport) (bool, error)
 	CreateGuestServiceToken(rec database.GuestServiceToken) error
 	CreateInvite(invite *database.Invite) (*database.Invite, error)
 	CreateNarrator(name string) (*database.Narrator, error)
@@ -185,6 +186,7 @@ type pebbleAPI interface {
 	DeleteCollection(id string) error
 	DeleteExpiredABSSessions(now time.Time) (int, error)
 	DeleteExpiredSessions(now time.Time) (int, error)
+	DeleteFeedback(id string) error
 	DeleteFingerprintWindows(ref database.FingerprintWindowRef) (int, error)
 	DeleteInvite(token string) error
 	DeleteInviteEmailGrant(email string, userID string) (*database.InviteEmailGrant, error)
@@ -517,6 +519,7 @@ type pebbleAPI interface {
 	ListCollections(collectionType string, limit int, offset int) ([]database.Collection, int, error)
 	ListDirtyUserPlaylists() ([]database.UserPlaylist, error)
 	ListDoneRunsSinceV3(since time.Time, limit int) ([]database.RunRecord, bool, error)
+	ListFeedback() ([]database.FeedbackReport, error)
 	ListFileCompletions(sub database.OpSubject, opType string) (res map[string]uint64, err error)
 	ListGuestServiceTokens() ([]database.GuestServiceToken, error)
 	ListIntentsV3(id string) ([]database.Intent, error)
@@ -773,6 +776,7 @@ type pebbleAPI interface {
 	SetUserPreferenceForUser(userID string, key string, value string) error
 	SetUserStatus(userID string, status string) (*database.User, error)
 	SetWindowIndexBuilt() error
+	SharedBookRow(lean *database.Book) *database.Book
 	SuperviseIdentIndex(ctx context.Context)
 	SweepBookFileSegDrop(ctx context.Context, dryRun bool, batchSize int, progress func(rewrite int, total int)) (database.SweepBookFileSegDropResult, error)
 	SyncAliasUseSeedCutoff(now time.Time) (time.Time, error)
@@ -796,6 +800,7 @@ type pebbleAPI interface {
 	UpdateCollection(col *database.Collection) error
 	UpdateCollectionBooks(id string, fn func(current []string) ([]string, error)) (*database.Collection, error)
 	UpdateCollectionBooksAndMark(id string, fn func(current []string) ([]string, error), mark database.OperationMark) (*database.Collection, error)
+	UpdateFeedback(id string, fn func(*database.FeedbackReport)) error
 	UpdateGuestServiceToken(userID string, fn func(*database.GuestServiceToken) error) (*database.GuestServiceToken, error)
 	UpdateOpCheckpointV2(id string, newHWM int) error
 	UpdateOpPhaseV2(id string, phase *string) error

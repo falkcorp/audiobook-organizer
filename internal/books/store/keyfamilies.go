@@ -72,6 +72,7 @@ var keyFamilies = []KeyFamily{
 	{"guestcftoken:", "per-guest Cloudflare service token records (token id + secret hash, never the secret)", "internal/books/store/pebble_store_guest_tokens.go"},
 	{"inviteallow:", "SSO sign-in grants for emails of accepted invites", "internal/books/store/pebble_store_invite_delivery.go"},
 	{"invitemail:", "books' delivery record of a core invite's e-mail (sent-at, recipient; never a token)", "internal/books/store/pebble_store_invite_mail.go"},
+	{"feedback:", "reports sent with the feedback button and their delivery state (deleted 30 days after they were filed)", "internal/books/store/pebble_store_feedback.go"},
 	{"guestpolicy:", "books' record of the Cloudflare guest-policy entries it added under core identity, one per address (user id, invite id, cf_added; never a token)", "internal/books/store/pebble_store_guest_policy.go"},
 	{"guestpolicyout:", "outcome of the guest-policy sync per core invite id (status, short detail)", "internal/books/store/pebble_store_guest_policy.go"},
 	{"acceptedinvite:", "books' record of an accepted invite under core identity, per invite id (user id, username, address, accept time, binding, grant, displaced ids; never a token)", "internal/books/store/pebble_store_invite_accepts.go"},

@@ -1416,6 +1416,9 @@ func (s *Server) startCacheWarmers() {
 	s.bgWG.Go("apikey-expiry-sweep", func() {
 		s.warnExpiringAPIKeys()
 	})
+	if s.feedbackSender != nil {
+		s.bgWG.Go("feedback-sender", func() { s.feedbackSender.Run(s.bgCtx) })
+	}
 }
 
 // R1Listener is HEAD's listener stack, which books hands the kernel through

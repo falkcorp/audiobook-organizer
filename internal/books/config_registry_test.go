@@ -520,6 +520,8 @@ var booksPinned = map[config.Path]config.Protection{
 	"modules.books.cfaccess.allowed_emails":        config.ProtectOwner,
 	"modules.books.abs.jwt_secret":                 config.ProtectOperator,
 	"modules.books.cfguests.policy_api_token":      config.ProtectOperator,
+	"modules.books.feedback.github_repo":           config.ProtectOperator,
+	"modules.books.feedback.github_token":          config.ProtectOperator,
 }
 
 // TestBooksSettings_ProtectionMatchesTable: the books half of

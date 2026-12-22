@@ -4,11 +4,18 @@
 package appconfig
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/configkeys"
 	"github.com/falkcorp/mediacore/secrets"
 )
+
+// FeedbackGitHubToken is the token the feedback button's reports are filed with.
+const FeedbackGitHubToken secrets.Name = "modules.books.feedback.github_token"
+
+// nativeSecrets are the secrets books reads that the rename table does not map.
+var nativeSecrets = []secrets.Name{FeedbackGitHubToken}
 
 // SecretAdmit is module.AppConfigSpec.Secrets for books: it admits exactly the
 // secret names the rename table maps (a TargetSecret target), derived from the
@@ -20,6 +27,9 @@ import (
 // The OIDC client secrets the fold writes are named by the fold's providers,
 // not by a TargetSecret row of their own other than the two it lists, which the
 // table carries as concrete targets.
+//
+// nativeSecrets are admitted too: secrets that never had a flat name, so the
+// table has no row for them.
 func SecretAdmit() func(secrets.Name) bool {
 	var patterns [][]string
 	for _, r := range configkeys.Table().Rows {
@@ -30,6 +40,9 @@ func SecretAdmit() func(secrets.Name) bool {
 		}
 	}
 	return func(n secrets.Name) bool {
+		if slices.Contains(nativeSecrets, n) {
+			return true
+		}
 		segs := strings.Split(string(n), ".")
 		for _, pat := range patterns {
 			if matches(pat, segs) {

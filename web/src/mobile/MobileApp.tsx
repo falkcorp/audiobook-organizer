@@ -31,6 +31,7 @@ import HomeIcon from '@mui/icons-material/Home';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import TimelineIcon from '@mui/icons-material/Timeline';
+import { FeedbackButton } from '../components/feedback/FeedbackButton';
 import { InboxView } from '../components/inbox/InboxView';
 import { reviewBadgeCount, useReviewStore } from '../stores/useReviewStore';
 import { MobileHome } from './screens/MobileHome';
@@ -92,9 +93,10 @@ export default function MobileApp() {
               <ArrowBackIosNewIcon fontSize="small" />
             </IconButton>
           )}
-          <Typography variant="h6" component="h1" noWrap>
+          <Typography variant="h6" component="h1" noWrap sx={{ flexGrow: 1 }}>
             {title}
           </Typography>
+          <FeedbackButton />
         </Toolbar>
       </AppBar>
 
