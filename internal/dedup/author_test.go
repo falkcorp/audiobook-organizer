@@ -335,12 +335,12 @@ func TestAreAuthorsDuplicatePrecomputed_Table(t *testing.T) {
 	}
 }
 
-// A parenthetical role suffix is stripped by extractBaseAuthor, so the two
+// A parenthetical suffix is stripped by extractBaseAuthor, so the two
 // names share a base author through the live precompute path. Normalization
 // alone leaves them distinct (norm differs); only the base-author rule matches.
 func TestAreAuthorsDuplicatePrecomputed_SharedBase(t *testing.T) {
 	a := newAuthorPrecomputed(0, database.Author{Name: "Dorian Pell"})
-	b := newAuthorPrecomputed(1, database.Author{Name: "Dorian Pell (Editor)"})
+	b := newAuthorPrecomputed(1, database.Author{Name: "Dorian Pell (aka Wren Pell)"})
 	if a.skip || b.skip {
 		t.Fatalf("fixtures must not be skipped: a=%v b=%v", a.skip, b.skip)
 	}

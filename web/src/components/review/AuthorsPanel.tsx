@@ -25,7 +25,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link as RouterLink, useNavigate } from 'react-router';
 import {
   Alert,
   Box,
@@ -52,7 +52,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import MergeIcon from '@mui/icons-material/MergeType';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import type { Book } from '../../services/api';
+import type { AuthorNameToFix, Book } from '../../services/api';
 import { isAbortError } from '../../utils/apiFetch';
 import { BulkConfirmDialog } from '@mediacore/ui-kit';
 import { SelectAllMatchingBanner } from '../common/SelectAllMatchingBanner';
@@ -72,7 +72,7 @@ import { NarratorsPanel } from './NarratorsPanel';
 import { SeriesPanel } from './SeriesPanel';
 import { AIScansPanel } from './AIScansPanel';
 import type { AIScansLane } from './lanes/useAIScans';
-import { bookPath } from '../../lib/pagePaths';
+import { bookPath, pagePaths, withQuery } from '../../lib/pagePaths';
 
 const KIND_CHIPS: ReadonlyArray<{ value: AuthorKindFilter; label: string }> = [
   { value: 'all', label: 'All groups' },
@@ -350,6 +350,80 @@ function CandidatesSection({ authors }: { authors: AuthorsLane }) {
 }
 
 // ---------------------------------------------------------------------------
+// Names to fix first (records whose name is not one person's)
+// ---------------------------------------------------------------------------
+
+const NAME_REASONS: Record<AuthorNameToFix['reason'], string> = {
+  combined: 'Several people',
+  role: 'Name with a role',
+  not_a_person: 'Not a person',
+};
+
+const NAMES_PAGE = 25;
+
+function repairPath(fixer: string): string {
+  return withQuery(pagePaths.review, `lane=repairs&fixer=${encodeURIComponent(fixer)}`);
+}
+
+function NamesToFixSection({ names }: { names: AuthorNameToFix[] }) {
+  const [open, setOpen] = useState(false);
+  const [wantedPage, setPage] = useState(0);
+  if (names.length === 0) return null;
+  // A rescan can shorten the list under the open page.
+  const page = Math.min(wantedPage, Math.ceil(names.length / NAMES_PAGE) - 1);
+  return (
+    <Box data-testid="author-names-to-fix" sx={{ px: 2, pb: 1 }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Button
+          size="small"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          data-testid="author-names-to-fix-toggle"
+        >
+          {`Fix these names first (${names.length})`}
+        </Button>
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          Lists of people, names with a role, and titles. They are left out of the groups below.
+        </Typography>
+        <Button size="small" component={RouterLink} to={repairPath('maintenance.repair-combined-author-credits')}>
+          Split combined names
+        </Button>
+        <Button size="small" component={RouterLink} to={repairPath('maintenance.repair-junk-authors')}>
+          Fix junk authors
+        </Button>
+      </Stack>
+      <Collapse in={open} unmountOnExit>
+        <Stack spacing={0.5} sx={{ mt: 1 }}>
+          {names.slice(page * NAMES_PAGE, (page + 1) * NAMES_PAGE).map((n) => (
+            <Stack
+              key={n.author.id}
+              direction="row"
+              spacing={1}
+              data-testid={`author-name-to-fix-${n.author.id}`}
+              sx={{ alignItems: 'center' }}
+            >
+              <Typography variant="body2">{n.author.name}</Typography>
+              <Chip size="small" variant="outlined" label={NAME_REASONS[n.reason] ?? n.reason} />
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {n.book_count} book{n.book_count === 1 ? '' : 's'}
+              </Typography>
+            </Stack>
+          ))}
+        </Stack>
+        <TablePagination
+          component="div"
+          count={names.length}
+          page={page}
+          rowsPerPage={NAMES_PAGE}
+          rowsPerPageOptions={[NAMES_PAGE]}
+          onPageChange={(_, p) => setPage(p)}
+        />
+      </Collapse>
+    </Box>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // The panel
 // ---------------------------------------------------------------------------
 
@@ -481,6 +555,7 @@ function AuthorsView({ authors }: { authors: AuthorsLane }) {
         </Alert>
       )}
 
+      <NamesToFixSection names={authors.needsSplit} />
       <CandidatesSection authors={authors} />
 
       {authors.bulk?.entity === 'author' && (

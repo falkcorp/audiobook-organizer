@@ -2375,6 +2375,13 @@ export interface AuthorDedupGroup {
   is_production_company?: boolean;
 }
 
+/** An author record whose name is not one person's (a list, a role, a title). */
+export interface AuthorNameToFix {
+  author: Author;
+  book_count: number;
+  reason: 'combined' | 'role' | 'not_a_person';
+}
+
 export interface MergeAuthorsResult {
   merged: number;
   errors: string[];

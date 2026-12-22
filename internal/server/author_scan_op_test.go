@@ -15,6 +15,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 )
 
 // maintenance.author-dedup-scan (merged into dedup.author-scan, 04-P14a) once
@@ -44,9 +45,10 @@ func TestAuthorScanOp_SucceedsAndCachesGroups(t *testing.T) {
 	s := &Server{
 		store: &database.MockStore{
 			GetAllAuthorsFunc: func() ([]database.Author, error) {
-				return []database.Author{{ID: 1, Name: "Alice Example"}, {ID: 2, Name: "Alice  Example"}}, nil
+				return []database.Author{{ID: 1, Name: "Alice Example"}, {ID: 2, Name: "Alice  Example"},
+					{ID: 3, Name: "Alice Example, Bob Sample"}}, nil
 			},
-			GetAllAuthorBookCountsFunc: func() (map[int]int, error) { return map[int]int{1: 3, 2: 1}, nil },
+			GetAllAuthorBookCountsFunc: func() (map[int]int, error) { return map[int]int{1: 3, 2: 1, 3: 2}, nil },
 		},
 		dedupCache: cache.NewWithLimit[gin.H]("dedup-test", time.Hour, 10),
 	}
@@ -59,5 +61,7 @@ func TestAuthorScanOp_SucceedsAndCachesGroups(t *testing.T) {
 
 	got, ok := s.dedupCache.Get("author-duplicates")
 	require.True(t, ok, "the scan must cache its groups under author-duplicates")
-	require.Equal(t, 1, got["count"])
+	require.Equal(t, 2, got["count"], "the pair, and the combined name as a split")
+	require.Equal(t, []dedup.NameToFix{{Author: database.Author{ID: 3, Name: "Alice Example, Bob Sample"}, BookCount: 2,
+		Reason: dedup.NameCombined}}, got["needs_split"])
 }

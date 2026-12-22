@@ -191,7 +191,7 @@ func TestDedupScanCores_ReturnTheResultAndPublishOnlyWhenWired(t *testing.T) {
 		}{
 			{"series-duplicates", 0, []string{"count", "groups", "total_series"}},
 			{"book-dedup-scan", 30 * time.Minute, []string{"duplicate_count", "group_count", "groups"}},
-			{"author-duplicates", 0, []string{"count", "groups"}},
+			{"author-duplicates", 0, []string{"count", "groups", "needs_split"}},
 		}
 		if len(cache.sets) != len(want) {
 			t.Fatalf("cache writes = %d, want %d", len(cache.sets), len(want))

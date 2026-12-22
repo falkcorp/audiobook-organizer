@@ -287,6 +287,42 @@ describe('the sub-view control and the rail', () => {
   });
 });
 
+describe('names to fix first', () => {
+  it('counts the records left out of the groups, lists them, and links to the repairs', async () => {
+    const user = userEvent.setup();
+    vi.mocked(reads.fetchAuthorGroups).mockResolvedValue({
+      groups: [wire(1, 'Author A', ['Author A.'])],
+      needsSplit: Array.from({ length: 26 }, (_, i) => ({
+        author: { id: 900 + i, name: `Author ${i}, Author Z`, created_at: '' },
+        book_count: 26 - i,
+        reason: 'combined' as const,
+      })),
+      needsRefresh: false,
+    });
+    renderLane();
+    const toggle = await screen.findByTestId('author-names-to-fix-toggle');
+    expect(toggle).toHaveTextContent('Fix these names first (26)');
+    expect(screen.getByRole('link', { name: 'Split combined names' })).toHaveAttribute(
+      'href',
+      `${pagePaths.review}?lane=repairs&fixer=maintenance.repair-combined-author-credits`
+    );
+    await user.click(toggle);
+    expect(screen.getAllByTestId(/^author-name-to-fix-\d+$/)).toHaveLength(25);
+    expect(screen.getByTestId('author-name-to-fix-900')).toHaveTextContent('Several people');
+    await user.click(
+      within(screen.getByTestId('author-names-to-fix')).getByRole('button', { name: /next page/i })
+    );
+    expect(screen.getAllByTestId(/^author-name-to-fix-\d+$/)).toHaveLength(1);
+  });
+
+  it('is not shown when every name is a person', async () => {
+    serve([wire(1, 'Author A', ['Author A.'])]);
+    renderLane();
+    await screen.findByRole('heading', { name: 'Author A' });
+    expect(screen.queryByTestId('author-names-to-fix')).not.toBeInTheDocument();
+  });
+});
+
 describe('a group card', () => {
   it('shows the pencil, the suggested-name chip, and the variants with role toggle and remove', async () => {
     serve([wire(1, 'Author A', ['Author A.', 'A. Author'], { suggested_name: 'Author A Suggested' })]);

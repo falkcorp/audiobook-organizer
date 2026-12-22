@@ -15,9 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
 // AuthorDedupGroup represents a group of potentially duplicate authors.
@@ -333,6 +331,12 @@ func isMultiAuthorString(name string) bool {
 func authorNameScore(name string) int {
 	score := 0
 
+	// A decorated name is never the one to keep, however complete it is: this
+	// outweighs every other penalty together.
+	if decoratedNameRe.MatchString(name) {
+		score += 1000
+	}
+
 	// Penalize garbage characters
 	if strings.Contains(name, "/") {
 		score += 25 // slash usually means "Author/Narrator" composite — not a clean author name
@@ -483,40 +487,45 @@ type ProgressCallback func(current, total int, message string)
 // authorPrecomputed holds pre-computed data for an author to avoid redundant
 // string operations during O(n²) comparison.
 type authorPrecomputed struct {
-	index     int
-	author    database.Author
-	skip      bool   // dirty, multi-author, composite, part/track-marker or lone marker phrase
-	norm      string // lowercased normalized name
-	base      string // lowercased base author (before slash etc.)
-	first     string // first name part
-	last      string // last name part
-	lastLower string // lowercased last name for bucketing
+	index  int
+	author database.Author
+	skip   bool   // dirty, multi-author, composite, part/track-marker or lone marker phrase
+	norm   string // lowercased normalized name
+	base   string // lowercased base author (before slash etc.)
+	first  string // first name part
+	last   string // last name part
+	// firstSpaced is first with run-together initials written apart ("jn" from
+	// "JN Chaney" is "j. n."); equal to first for every other name.
+	firstSpaced string
+	// splitNames is the people a combined name lists, nil for any other name.
+	splitNames []string
+	lastLower  string // lowercased last name for bucketing
 }
 
-// newAuthorPrecomputed builds the comparison form of one author: dirty,
-// multi-author, composite and part/track-marker names ("Charles Dickens CD2",
-// "Copperfield 07"; personname.HasPartTrackMarker), lone marker phrases
-// ("Book 2 (Unabridged)", "[Track 003] 2"; personname.IsLoneMarkerPhrase) and
-// names the junk-author classifier says are not people (titles, taglines,
-// series, studios: "A Sci-Fi LitRPG Adventure", owner 2026-12-21, "these are
-// not authors"; authorjunk.ClassifyName) are marked skip and carry no name
-// parts. The junk-author fixer in Repairs relinks their books;
-// every other name gets its normalized, base, first/last parts filled in.
+// newAuthorPrecomputed builds the comparison form of one author. A name that is
+// not one person (nameProblem) is marked skip and carries no name parts; every
+// other name gets its normalized, base, first/last parts filled in, with
+// diacritics folded ("Éric Vall" and "Eric Vall" are one name).
 func newAuthorPrecomputed(index int, a database.Author) authorPrecomputed {
-	pre := authorPrecomputed{
-		index:  index,
-		author: a,
-	}
-	if isMultiAuthorString(a.Name) || isCompositeAuthorName(a.Name) || IsDirtyAuthorName(a.Name) || personname.HasPartTrackMarker(a.Name) || personname.IsLoneMarkerPhrase(a.Name) || authorjunk.ClassifyName(a.Name).Junk() {
+	return precomputeAuthor(index, a, nil)
+}
+
+// precomputeAuthor is newAuthorPrecomputed with the library's own authors: exists
+// (nil for none) reports that a name is one of them, which is how a list the
+// shared splitter refuses is still read as several people.
+func precomputeAuthor(index int, a database.Author, exists func(string) bool) authorPrecomputed {
+	pre := authorPrecomputed{index: index, author: a}
+	var problem string
+	if problem, pre.splitNames = nameProblem(a.Name, exists); problem != "" {
 		pre.skip = true
-	} else {
-		pre.norm = strings.ToLower(NormalizeAuthorName(a.Name))
-		pre.base = strings.ToLower(extractBaseAuthor(NormalizeAuthorName(a.Name)))
-		pre.first, pre.last = splitAuthorParts(pre.base)
-		if pre.last != "" {
-			pre.lastLower = strings.ToLower(pre.last)
-		}
+		return pre
 	}
+	name := foldDiacritics(NormalizeAuthorName(a.Name))
+	pre.norm = strings.ToLower(name)
+	pre.base = strings.ToLower(extractBaseAuthor(name))
+	pre.first, pre.last = splitAuthorParts(pre.base)
+	pre.firstSpaced, _ = splitAuthorParts(strings.ToLower(extractBaseAuthor(NormalizeAuthorName(spaceInitials(name)))))
+	pre.lastLower = strings.ToLower(pre.last)
 	return pre
 }
 
@@ -535,10 +544,11 @@ func FindDuplicateAuthors(authors []database.Author, threshold float64, bookCoun
 	}
 
 	// Phase 1: Pre-compute normalized names and filter skippable authors
+	exists := knownAuthorNames(authors)
 	precomputed := make([]authorPrecomputed, len(authors))
 	lastNameBuckets := make(map[string][]int) // lastLower → indices into precomputed
 	for i, a := range authors {
-		pre := newAuthorPrecomputed(i, a)
+		pre := precomputeAuthor(i, a, exists)
 		precomputed[i] = pre
 
 		// Bucket by last name for faster comparison
@@ -766,8 +776,7 @@ func FindDuplicateAuthors(authors []database.Author, threshold float64, bookCoun
 		if used[authors[i].ID] {
 			continue
 		}
-		splitNames := SplitCompositeAuthorName(authors[i].Name)
-		if len(splitNames) > 1 {
+		if splitNames := precomputed[i].splitNames; len(splitNames) > 1 {
 			groups = append(groups, AuthorDedupGroup{
 				Canonical:  authors[i],
 				Variants:   []database.Author{},
@@ -831,7 +840,7 @@ func areAuthorsDuplicatePrecomputed(a, b *authorPrecomputed) bool {
 	}
 
 	// First names/initials must also be similar
-	if isInitialMatch(a.first, b.first) {
+	if isInitialMatch(a.first, b.first) || isInitialMatch(a.firstSpaced, b.firstSpaced) {
 		return true
 	}
 
