@@ -64,12 +64,14 @@ func isHardJunk(name string) bool {
 	return personname.IsDirtyAuthorName(name)
 }
 
-// agreesWithMatch reports a credit naming one of the match's authors.
+// AgreesWithMatch reports a credit naming one of the match's authors. Many
+// matches carry all their authors in one string ("Brandon Sanderson, Mary
+// Robinette Kowal"), so each name in it counts.
 // util.AuthorAgrees passes any heard name of three characters or fewer, so a
 // short credit must equal the match author letter for letter instead.
-func agreesWithMatch(name string, match []string) bool {
+func AgreesWithMatch(name string, match []string) bool {
 	key := LettersKey(name)
-	for _, m := range match {
+	for _, m := range matchNames(match) {
 		if key != "" && key == LettersKey(m) {
 			return true
 		}
@@ -78,6 +80,18 @@ func agreesWithMatch(name string, match []string) bool {
 		}
 	}
 	return false
+}
+
+// matchNames is match plus the single names inside each combined string. The
+// whole string stays: a split "Surname, First" or title would lose it.
+func matchNames(match []string) []string {
+	out := append([]string(nil), match...)
+	for _, m := range match {
+		if parts := LooseParts(m); len(parts) > 1 && !OnePersonShape(m) {
+			out = append(out, parts...)
+		}
+	}
+	return out
 }
 
 // SplitNarrators splits "A, B & C" / "A and B" into names.
@@ -117,7 +131,7 @@ func junkReason(name string, ctx JunkContext) string {
 	if isHardJunk(name) {
 		return JunkNotAName
 	}
-	if agreesWithMatch(name, ctx.MatchAuthors) {
+	if AgreesWithMatch(name, ctx.MatchAuthors) {
 		return ""
 	}
 	key := LettersKey(name)
@@ -165,7 +179,7 @@ func JunkReasons(names []string, ctx JunkContext) []string {
 	}
 	if fromURL {
 		for i, n := range names {
-			if out[i] == "" && IsSingleWord(n) && !agreesWithMatch(n, ctx.MatchAuthors) {
+			if out[i] == "" && IsSingleWord(n) && !AgreesWithMatch(n, ctx.MatchAuthors) {
 				out[i] = JunkNotAName
 			}
 		}

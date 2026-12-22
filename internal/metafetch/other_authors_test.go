@@ -40,7 +40,6 @@ func TestOtherAuthors_AgreesWithTheApply(t *testing.T) {
 	cand := MetadataCandidate{Title: "Earthborn", Author: "Orson Scott Card", Narrator: "Stefan Rudnicki", Source: "audible"}
 	people := fakePeople{authority.Empty(), map[string]map[authority.Role]authority.RoleStat{
 		"Peter Purves": {authority.RoleNarrator: stat(9), authority.RoleAuthor: stat(3)},
-		"O. S. Card":   {authority.RoleNarrator: stat(5), authority.RoleAuthor: stat(2)},
 	}}
 
 	got, err := OtherAuthors(store, book, cand, "", people)
@@ -49,7 +48,6 @@ func TestOtherAuthors_AgreesWithTheApply(t *testing.T) {
 		{ID: ids[0], Name: "Stefan Rudnicki", Drops: "narrator"},
 		{ID: ids[1], Name: "Earthborn", Drops: "title"},
 		{ID: ids[2], Name: "Peter Purves", Narrator: true},
-		{ID: ids[3], Name: "O. S. Card"},
 	}, got)
 
 	_, err = svc.ApplyMetadataCandidate(book.ID, cand, nil)
@@ -59,6 +57,34 @@ func TestOtherAuthors_AgreesWithTheApply(t *testing.T) {
 	none, err := OtherAuthors(store, book, MetadataCandidate{Title: "Earthborn"}, "", people)
 	require.NoError(t, err)
 	require.Empty(t, none, "a match with no author replaces nobody")
+}
+
+// Matches often carry every author in one string (2026-12-22: 458 credits on
+// 271 live cards were offered for replacement by a match that names them).
+func TestOtherAuthors_NamedInACombinedAuthorString(t *testing.T) {
+	for match, credits := range map[string][]string{
+		"Brandon Sanderson, Mary Robinette Kowal": {"Brandon Sanderson", "Mary Robinette Kowal"},
+		"J.N. Chaney, Scott Moon":                 {"J. N. Chaney"},
+		"James Falcon, Chris Ford & Wolfe Locke":  {"James Falcon", "Wolfe Locke"},
+		"Ann Lee and Bo":                          {"Bo", "Ann Lee"},
+		"Card, Orson Scott":                       {"Orson Scott Card"},
+	} {
+		t.Run(match, func(t *testing.T) {
+			store, err := database.NewPebbleStore(t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close() })
+			book, ids := junkAuthoredBook(t, store, database.Book{Title: "The Original", FilePath: "/library/original.m4b"}, credits...)
+			cand := MetadataCandidate{Title: "The Original", Author: match, Narrator: credits[len(credits)-1], Source: "audible"}
+			got, err := OtherAuthors(store, book, cand, "", authority.Empty())
+			require.NoError(t, err)
+			require.Empty(t, got)
+
+			// A stale page can still ask: the named authors stay.
+			_, err = NewService(store).ApplyMetadataCandidateWithOptions(book.ID, cand, nil, ApplyOptions{DropAuthors: ids})
+			require.NoError(t, err)
+			require.Subset(t, creditNames(t, store, book.ID), credits)
+		})
+	}
 }
 
 func TestApplyAuthorCredit_OwnerReplacesChosenAuthors(t *testing.T) {

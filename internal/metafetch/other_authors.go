@@ -40,10 +40,6 @@ func OtherAuthors(store database.BookAuthorReader, book *database.Book, c Metada
 		return nil, err
 	}
 	ctx := junkContext(book, meta, series)
-	named := map[string]bool{}
-	for _, m := range ctx.MatchAuthors {
-		named[authorcredit.LettersKey(m)] = true
-	}
 	names := make([]string, len(credits))
 	for i, cr := range credits {
 		names[i] = cr.Name
@@ -51,7 +47,7 @@ func OtherAuthors(store database.BookAuthorReader, book *database.Book, c Metada
 	why := authorcredit.JunkReasons(names, ctx)
 	var out []OtherAuthor
 	for i, cr := range credits {
-		if why[i] == "" && named[authorcredit.LettersKey(cr.Name)] {
+		if why[i] == "" && authorcredit.AgreesWithMatch(cr.Name, ctx.MatchAuthors) {
 			continue
 		}
 		out = append(out, OtherAuthor{ID: cr.ID, Name: cr.Name, Drops: why[i], Narrator: mostlyNarrator(people, cr.Name)})
