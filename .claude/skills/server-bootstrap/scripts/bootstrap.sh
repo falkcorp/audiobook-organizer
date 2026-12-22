@@ -153,7 +153,9 @@ echo "✓ Token written to $TOKEN_FILE"
 
 # Step 4: Schedule cleanup
 echo "[4/4] Scheduling cleanup in ${EXPIRES_IN_SECONDS}s..."
-nohup sh -c "sleep $EXPIRES_IN_SECONDS && rm -f '$TOKEN_FILE' && echo 'Cleaned up $TOKEN_FILE'" > /dev/null 2>&1 &
+# Only while the file still holds THIS run's key: a later run overwrites it, and
+# this timer would otherwise delete the newer key.
+nohup sh -c "sleep $EXPIRES_IN_SECONDS; grep -qxF 'expires_at=$EXPIRES_AT' '$TOKEN_FILE' && rm -f '$TOKEN_FILE'" > /dev/null 2>&1 &
 
 echo ""
 echo "✅ Bootstrap complete! ($MODE mode)"
