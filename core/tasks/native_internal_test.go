@@ -28,7 +28,7 @@ type nativeEnv struct {
 	imp  *nativeImporter
 }
 
-func newNativeEnv(t *testing.T) nativeEnv {
+func newNativeEnv(t testing.TB) nativeEnv {
 	t.Helper()
 	ks := openTasksKeyspace(t)
 	s := NativeStores(ks)
@@ -43,7 +43,7 @@ func newNativeEnv(t *testing.T) nativeEnv {
 // coretest imports app, app imports kernel and kernel's imports reach this
 // package (through internal/storagemigrate), so an in-package test that
 // imports coretest is an import cycle.
-func openTasksKeyspace(t *testing.T) storage.Keyspace {
+func openTasksKeyspace(t testing.TB) storage.Keyspace {
 	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{

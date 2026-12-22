@@ -336,6 +336,13 @@ func (s *Store) Scan(ctx context.Context, prefix, after []byte, limit int) iter.
 	}
 }
 
+// View is Scan over the whole prefix without the copies: a pair is valid only
+// until the next step, so the caller keeps nothing of it that it did not copy
+// or decode. It is for a walk that reads little of each large value.
+func (s *Store) View(ctx context.Context, prefix []byte) iter.Seq2[storage.KV, error] {
+	return s.ks.Scan(ctx, storage.ScanOptions{Start: prefix, End: keys.PrefixEnd(prefix)})
+}
+
 // IDs yields the last segment of every key under prefix (a run ID for the
 // index and queue families), in key order. A key that does not split yields
 // ErrMalformedKey and the walk goes on if the consumer does; a storage failure
