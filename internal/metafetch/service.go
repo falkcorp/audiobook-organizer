@@ -995,6 +995,10 @@ func virtualBookFiles(id string, book *database.Book) []database.BookFile {
 // version, or rename files an apply of the same book was writing. A caller
 // must not hold any key from the same lock table around it.
 //
+// It renames only book id's own files. A protected book's are never moved and its
+// library copy is another book, so for one it makes the copy if there is none
+// and returns ErrRenameOtherBook.
+//
 // The caller's book is not used: it was read before these locks, and a job
 // that held them may have moved the files since. The book is re-read under
 // them instead.
@@ -1019,6 +1023,9 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	}
 	if target == nil {
 		return fmt.Errorf("no library copy for protected book %s", id)
+	}
+	if target.ID != id {
+		return fmt.Errorf("rename files: %w: %s", ErrRenameOtherBook, renameOtherBookReason(target.ID))
 	}
 	id, book = target.ID, target
 	release := mfs.lockPath(book.FilePath)

@@ -91,3 +91,25 @@ func TestWriteBack_RenameThenTags200(t *testing.T) {
 		t.Fatalf("want renamed:true: %s", w.Body.String())
 	}
 }
+
+// A rename that left another book's files alone is not a failure: the tags are
+// written, and the answer says why nothing was renamed.
+func TestWriteBack_RenameOfALibraryCopySkippedStillTags(t *testing.T) {
+	h, d := newHandler(t)
+	h.SetPermissionHolds(organizerHolder)
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
+	d.mfs.EXPECT().RenameOnlyPreflight("b1").Return(nil)
+	d.mfs.EXPECT().RunApplyPipelineRenameOnly(mock.Anything, "b1", mock.Anything, metafetch.Interactive).
+		Return(fmt.Errorf("rename files: %w: organize copy-9", metafetch.ErrRenameOtherBook))
+	d.mfs.EXPECT().WriteBackMetadataForBook("b1", metafetch.Interactive).Return(3, nil)
+
+	w := doReq(h.WriteBackAudiobookMetadata, http.MethodPost, "/audiobooks/b1/write-back", renameBody, idParam("b1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	for _, want := range []string{`"renamed":false`, `"rename_skipped":true`, `"written_count":3`, "organize copy-9"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("body lacks %s: %s", want, w.Body.String())
+		}
+	}
+}
