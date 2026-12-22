@@ -553,7 +553,6 @@ type t7StoreLibrary interface {
 // t7StoreLibraryFiles is the reads of the library file, import and collection definitions.
 type t7StoreLibraryFiles interface {
 	purgeSoftDeletedStore
-	folderAutoScanStore
 	libraryImportStore
 	libraryTranscodeStore
 	collectionRefreshStore

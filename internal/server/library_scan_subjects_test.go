@@ -68,11 +68,7 @@ func TestLibraryScanKinds_UseScanSubjects(t *testing.T) {
 			continue
 		}
 		got, err := c.Subjects(nil)
-		want := 2
-		if def.Kind() == "books.library.folder-auto-scan" {
-			want = 1
-		}
-		if err != nil || len(got) != want || got[0] != tasks.Res("books", string(ops.ResLibraryScan)) || (want == 2 && got[1] != tasks.Res("books", string(ops.ResScanPending))) {
+		if err != nil || len(got) != 2 || got[0] != tasks.Res("books", string(ops.ResLibraryScan)) || got[1] != tasks.Res("books", string(ops.ResScanPending)) {
 			t.Errorf("%s: Subjects = %v, %v; want scan and discovery claims", def.Kind(), got, err)
 		}
 		if !tasks.Covers(c.Effects.WriteSet(), tasks.Res("books", string(ops.ResLibraryScan))) {

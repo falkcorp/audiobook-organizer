@@ -5,7 +5,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -154,11 +153,12 @@ func assertRowsLandedInLibrary(t *testing.T, f rowWritersFixture) *database.Book
 	return organized
 }
 
-// TestAutoOrganizeScannedBooksWritesBookFileRows covers the folder-auto-scan
-// caller. library.folder-auto-scan ran its own organize loop that called
+// TestAutoOrganizeScannedBooksWritesBookFileRows covers the scan hook.
+// library.folder-auto-scan once ran its own organize loop that called
 // OrganizeBookDirectory and threw the returned path map away, so a multi-file
-// book it organized kept every row at the pre-organize path. It now delegates
-// to this hook, which routes through PerformOrganize.
+// book it organized kept every row at the pre-organize path. Every scan now
+// organizes through this hook (scanService.AutoOrganizeFn, run by scan-process
+// for each folder it processes), which routes through PerformOrganize.
 func TestAutoOrganizeScannedBooksWritesBookFileRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("touches the filesystem and the full organize pipeline")
@@ -421,87 +421,6 @@ func (r *rowWritersReporter) joined() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return strings.Join(r.logs, "\n")
-}
-
-// TestFolderAutoScanOpDelegatesToTheOrganizeHook is the delegation half, and
-// it is deliberately independent of metadata extraction and author
-// resolution: it asserts only that the op REACHES autoOrganizeScannedBooks,
-// whose completion line it cannot produce any other way. Deleting the call --
-// which is what the op did before 2026-09-02, in favour of its own loop --
-// makes this line disappear.
-func TestFolderAutoScanOpDelegatesToTheOrganizeHook(t *testing.T) {
-	if testing.Short() {
-		t.Skip("scans a directory")
-	}
-	store := rowWritersStore(t)
-
-	folder := t.TempDir()
-	// Real audio of a measurable length: a scan defers a new single-file book
-	// whose tags and audio both fail to read, and the auto-organize hook holds
-	// back a book with no duration, so placeholder bytes never reach organize.
-	tooltest.WriteSilentAudio(t, filepath.Join(folder, "Some Author - Some Title.m4b"), 3)
-
-	scanner.SetStore(store)
-	t.Cleanup(func() { scanner.SetStore(nil) })
-
-	old := config.Snapshot()
-	t.Cleanup(func() { config.ReplaceForTest(old) })
-	cowV1 := t.TempDir()
-	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(cowV1) })
-	config.SetForTest(func(c *config.Config) {
-		c.AutoOrganize = true
-		c.OrganizationStrategy = "copy"
-	})
-	// The scan matches on this list; unset (the zero AppConfig a test binary
-	// starts with) means every file is skipped and the op finds zero books,
-	// which would make the assertion below vacuous.
-	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".m4b"} })
-
-	reg := opsregistry.New(store, slog.New(slog.DiscardHandler), 1, nil)
-	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
-	require.NoError(t, srv.RegisterFolderAutoScanOp(reg))
-	def, ok := reg.Def("library.folder-auto-scan")
-	require.True(t, ok)
-
-	params, err := json.Marshal(folderAutoScanOpParams{FolderPath: folder})
-	require.NoError(t, err)
-
-	// The op ID is placed only the way production places it: the registry's
-	// run-context decorator calls maintenanceplugin.WithOpID.
-	const autoScanOp = "op-folder-auto-scan-under-test"
-	reporter := &rowWritersReporter{}
-	require.NoError(t, def.Run(maintenanceplugin.WithOpID(context.Background(), autoScanOp), params, reporter))
-
-	// "Organizing: n/n books" is PerformOrganize's own progress line. The op's
-	// pre-2026-09-02 inline loop called OrganizeBookDirectory directly and
-	// never reached PerformOrganize, so it could not produce this.
-	require.Contains(t, reporter.joined(), "Organizing:",
-		"the op must hand its scanned books to autoOrganizeScannedBooks -> PerformOrganize; "+
-			"no other code path in this op reports that phase")
-
-	// And the outcome, not just the call: the scanned book has a library copy
-	// whose book_file rows name files under the root. Asserting the rows here
-	// too is what keeps this test from passing against a delegation that
-	// organizes zero books.
-	core, err := store.GetAllBooksCore(0, 0)
-	require.NoError(t, err)
-	var organizedID string
-	for i := range core {
-		if strings.HasPrefix(core[i].FilePath, libroot.Dir()) {
-			organizedID = core[i].ID
-		}
-	}
-	require.NotEmpty(t, organizedID, "the scan found books but none were organized into the library")
-
-	rows, err := store.GetBookFiles(organizedID)
-	require.NoError(t, err)
-	require.NotEmpty(t, rows, "the organized book must own at least one book_file row")
-	for _, r := range rows {
-		require.True(t, strings.HasPrefix(r.FilePath, libroot.Dir()),
-			"book_file %s still names a path outside the library: %s", r.ID, r.FilePath)
-	}
-
-	requireChangesUnderOp(t, store, autoScanOp)
 }
 
 // requireChangesUnderOp asserts organize wrote at least one change row and
