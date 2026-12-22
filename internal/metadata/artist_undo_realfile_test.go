@@ -6,7 +6,6 @@ package metadata
 import (
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -21,7 +20,7 @@ func editThenUndo(t *testing.T, path, key, newValue string) map[string][]string 
 	old, known := before[key]
 	require.True(t, known, "the pre-write value of %s must be restorable", key)
 
-	require.NoError(t, WriteMetadataToFile(path, map[string]any{key: newValue}, fileops.OperationConfig{}))
+	require.NoError(t, writeTestTags(path, map[string]any{key: newValue}))
 	require.NoError(t, WriteTagProperties(path, map[string]string{key: old}))
 
 	raw, err := readTagsWithTaglib(path)
@@ -85,7 +84,7 @@ func TestWriteBackAuthorEdit_LeavesComposer(t *testing.T) {
 			path := makeTestAudioExt(t, ext, map[string][]string{
 				"ARTIST": {"Old Author"}, "COMPOSER": {"Owner Composer"},
 			})
-			require.NoError(t, WriteMetadataToFile(path, map[string]any{"artist": "New Author"}, fileops.OperationConfig{}))
+			require.NoError(t, writeTestTags(path, map[string]any{"artist": "New Author"}))
 			raw, err := readTagsWithTaglib(path)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"New Author"}, raw["ARTIST"])

@@ -32,48 +32,8 @@ import (
 
 var taglibAvailable = true
 
-// writeMetadataWithTaglib performs metadata writing using native TagLib (CGO).
-//
-// If packageSafeWriteDeps is configured, a protected (Deluge-managed) path is
-// refused with tagger.ErrProtectedPathWrite; it is never imported (see SetSafeWriteDeps).
-//
-// The write keeps a .bak-* sibling when tagger.BackupWanted(ctx) says so.
-func writeMetadataWithTaglib(ctx context.Context, filePath string, metadata map[string]interface{}, _ fileops.OperationConfig) error {
-	abs, err := filepath.Abs(filePath)
-	if err != nil {
-		return fmt.Errorf("taglib abs path: %w", err)
-	}
-
-	tags := tagger.FoldTagKeys(buildWriteTagMap(metadata))
-	if len(tags) == 0 {
-		return fmt.Errorf("no writable metadata supplied")
-	}
-
-	// Run the pre-flight protection check. If the path is protected and the
-	// importer is wired, this returns the library copy path; otherwise it
-	// returns abs unchanged.
-	effectivePath, err := resolvePathForWrite(ctx, abs)
-	if err != nil {
-		return fmt.Errorf("taglib write resolve: %w", err)
-	}
-
-	opts := writeOptions(ctx, effectivePath)
-	_, postHash, err := fileops.WriteTagsSafe(effectivePath, func(tmpPath string) error {
-		return writeTagMapWithTaglib(effectivePath, tmpPath, tags)
-	}, opts)
-	if err != nil {
-		return fmt.Errorf("taglib write: %w", err)
-	}
-	// verify_after_write, through the code tagger.WriteTagsSafe uses: this is
-	// the writer production builds (-tags native_taglib) run.
-	if err := verifyNativeWrite(effectivePath, tags, opts.BookFileID, postHash); err != nil {
-		return fmt.Errorf("taglib write: %w", err)
-	}
-	return nil
-}
-
 // writeMetadataWithTaglibInPlace writes tags straight to filePath, skipping the
-// fileops.WriteTagsSafe wrapper that writeMetadataWithTaglib applies.
+// fileops.WriteTagsSafe wrapper.
 //
 // Contract: the caller MUST already be operating on a temp copy created by an
 // outer fileops.WriteTagsSafe, and MUST have already resolved the protected-path
@@ -161,16 +121,9 @@ func writePropertiesWithTaglib(ctx context.Context, abs string, tags map[string]
 	return nil
 }
 
-// verifyNativeWrite reads path back and checks every key in want when
-// verify_after_write is on. The provenance recorder and the event's digest come
-// from the installed book_file hash store and postHash, as they do for
-// tagger.WriteTagsSafe.
-func verifyNativeWrite(path string, want map[string][]string, bookFileID, postHash string) error {
-	return WithBookFileHashes(packageSafeWriteDeps).VerifyWritten(path, want, bookFileID, postHash)
-}
-
-// verifyNativeWriteVia is verifyNativeWrite with rec (nil: none) as the hash
-// store and provenance recorder instead of the installed one.
+// verifyNativeWriteVia reads path back and checks every key in want when
+// verify_after_write is on, with rec (nil: none) as the hash store and
+// provenance recorder and postHash as the event's digest.
 func verifyNativeWriteVia(rec fileops.BookFileHashRecorder, path string, want map[string][]string, bookFileID, postHash string) error {
 	deps := packageSafeWriteDeps
 	if rec != nil {

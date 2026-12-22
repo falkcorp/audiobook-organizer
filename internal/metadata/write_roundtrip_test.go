@@ -72,9 +72,9 @@ func TestCustomTagConstants_NoDuplicateValues(t *testing.T) {
 }
 
 // TestCustomTagConsistency_TaglibWriter checks that the customPairs in
-// writeMetadataWithTaglib covers every non-Version tag constant.
+// writeMetadataWithTaglibInPlace covers every non-Version tag constant.
 func TestCustomTagConsistency_TaglibWriter(t *testing.T) {
-	// Build the tag map the same way writeMetadataWithTaglib does, using a
+	// Build the tag map the same way writeMetadataWithTaglibInPlace does, using a
 	// fully-populated metadata map.
 	metadata := map[string]any{
 		"book_id":         "id-1",
@@ -88,7 +88,7 @@ func TestCustomTagConsistency_TaglibWriter(t *testing.T) {
 		"print_year":      "2021",
 	}
 
-	// Simulate the custom pairs loop from writeMetadataWithTaglib.
+	// Simulate the custom pairs loop from writeMetadataWithTaglibInPlace.
 	tags := make(map[string][]string)
 	customPairs := [][2]string{
 		{TagBookID, "book_id"}, {TagISBN10, "isbn10"}, {TagISBN13, "isbn13"},
@@ -346,7 +346,7 @@ func TestCustomTagConsistency_ProvenanceFieldsCoverMetadata(t *testing.T) {
 // TestCustomTagConsistency_WriteAndReadKeysAlign ensures the tag keys written
 // by the taglib writer are the same keys read by BuildMetadataFromTag.
 func TestCustomTagConsistency_WriteAndReadKeysAlign(t *testing.T) {
-	// Keys written by writeMetadataWithTaglib for custom tags.
+	// Keys written by writeMetadataWithTaglibInPlace for custom tags.
 	writtenKeys := map[string]bool{}
 	for _, p := range expectedCustomPairs() {
 		writtenKeys[p[0]] = true
@@ -375,7 +375,7 @@ func TestCustomTagConsistency_WriteAndReadKeysAlign(t *testing.T) {
 	// Every read key should be written.
 	for k := range readKeys {
 		if !writtenKeys[k] {
-			t.Errorf("tag %q is read but not written by writeMetadataWithTaglib", k)
+			t.Errorf("tag %q is read but not written by writeMetadataWithTaglibInPlace", k)
 		}
 	}
 }
@@ -430,10 +430,10 @@ func (m *mockTagMetadata) Raw() map[string]any    { return m.raw }
 var _ tag.Metadata = (*mockTagMetadata)(nil)
 
 // TestCustomTagWriteTagMap_StandardFieldsCovered verifies that
-// writeMetadataWithTaglib handles all the standard (non-custom) metadata fields
+// writeMetadataWithTaglibInPlace handles all the standard (non-custom) metadata fields
 // by simulating the tag map construction.
 func TestCustomTagWriteTagMap_StandardFieldsCovered(t *testing.T) {
-	// Simulate what writeMetadataWithTaglib does with the standard fields.
+	// Simulate what writeMetadataWithTaglibInPlace does with the standard fields.
 	metadata := map[string]any{
 		"title":        "My Book",
 		"artist":       "Jane Author",
@@ -467,7 +467,7 @@ func TestCustomTagWriteTagMap_StandardFieldsCovered(t *testing.T) {
 }
 
 // buildStandardTagMap replicates the standard-field portion of
-// writeMetadataWithTaglib's tag construction for testing purposes.
+// writeMetadataWithTaglibInPlace's tag construction for testing purposes.
 func buildStandardTagMap(metadata map[string]any) map[string][]string {
 	tags := make(map[string][]string)
 

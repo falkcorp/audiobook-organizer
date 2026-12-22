@@ -40,7 +40,7 @@ const metadataDir = "../../metadata"
 
 // taglibWriteEntries are the functions both variants define that write a file.
 var taglibWriteEntries = []string{
-	"writeMetadataWithTaglib", "writeMetadataWithTaglibInPlace",
+	"writeMetadataWithTaglibInPlace",
 	"writeSingleTagWithTaglibVia", "writePropertiesWithTaglib",
 }
 
@@ -62,7 +62,7 @@ var taglibWriteHelpers = []taglibHelper{
 // taglibSafeWriters are the entry points that run the whole safe write; the
 // in-place writer is the caller-already-holds-a-temp-copy contract and reaches
 // none of the helpers.
-var taglibSafeWriters = []string{"writeMetadataWithTaglib", "writeSingleTagWithTaglibVia", "writePropertiesWithTaglib"}
+var taglibSafeWriters = []string{"writeSingleTagWithTaglibVia", "writePropertiesWithTaglib"}
 
 // helperOf names the helper an SSA function is, or "".
 func helperOf(f *ssa.Function) taglibHelper {

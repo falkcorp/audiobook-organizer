@@ -152,6 +152,13 @@ func TestQueueBatchEditWriteBack(t *testing.T) {
 	imports, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	roots.AddImportRootForTest(t, imports, "Import")
+	forgetImportPaths := func() { // the list isProtectedPath keeps for a few seconds
+		importPathCacheMu.Lock()
+		defer importPathCacheMu.Unlock()
+		importPathCache, importPathCacheAt = nil, time.Time{}
+	}
+	forgetImportPaths()
+	t.Cleanup(forgetImportPaths)
 	inLibrary := e.book(t, filepath.Join(e.dir, "a.mp3"))
 	protected := e.book(t, filepath.Join(imports, "b.mp3"))
 

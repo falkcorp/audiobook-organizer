@@ -14,7 +14,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -785,8 +784,8 @@ func TestGetIntPtrField(t *testing.T) {
 	}
 }
 
-func TestWriteMetadataToFile_BackupFailed(t *testing.T) {
-	// Create a temporary file in a read-only directory to test backup failure
+func TestWriteMetadataToFileAtomic_ReadOnlyFolderFails(t *testing.T) {
+	// Create a temporary file in a read-only directory
 	tmpDir := t.TempDir()
 	testFile := filepath.Join(tmpDir, "test.m4b")
 
@@ -795,22 +794,16 @@ func TestWriteMetadataToFile_BackupFailed(t *testing.T) {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	// Make directory read-only to prevent backup creation
+	// Make directory read-only so the temp copy cannot be created
 	if err := os.Chmod(tmpDir, 0444); err != nil {
 		t.Skipf("Cannot change directory permissions: %v", err)
 	}
 	defer os.Chmod(tmpDir, 0755) // Restore permissions for cleanup
 
-	config := fileops.DefaultConfig()
-	metadata := map[string]any{
-		"title": "Test",
-	}
+	err := writeTestTags(testFile, map[string]any{"title": "Test"})
 
-	err := WriteMetadataToFile(testFile, metadata, config)
-
-	// Should fail due to backup creation failure
 	if err == nil {
-		t.Error("Expected error when backup creation fails")
+		t.Error("Expected error when the temp copy cannot be created")
 	}
 }
 

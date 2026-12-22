@@ -161,36 +161,22 @@ func backupNameTime(name string, now time.Time) (time.Time, bool) {
 	return t, true
 }
 
-// KeepBackupCopy makes a fresh sibling <path>.bak-<unix>[-N] that is a full,
-// fsynced COPY of path, and returns its name. It is for writers that rewrite
-// path in place (the AtomicParsley/eyeD3/metaflac CLI fallbacks): a hardlink
-// there would share the inode the writer is about to change, and the backup
-// would end up holding the new bytes.
-func KeepBackupCopy(path string) (string, error) {
-	name, _, err := keepBackup(path, time.Now(), false)
-	return name, err
-}
-
 // keepBackup makes a fresh sibling named <path>.bak-<unix> (adding -N when
 // that name is taken) holding path's current bytes, and returns its name and
-// whether it is a hardlink. With allowLink it hardlinks a regular file and
-// copies when the link fails for any reason but a taken name, or when path is
-// not a regular file; without it, it always copies (CopyFileExclusive:
-// O_EXCL, fsynced file and directory). Both steps are exclusive, so an
-// existing backup is never overwritten.
-func keepBackup(path string, now time.Time, allowLink bool) (name string, linked bool, err error) {
+// whether it is a hardlink. It hardlinks a regular file, and copies
+// (CopyFileExclusive: O_EXCL, fsynced file and directory) when the link fails
+// for any reason but a taken name, or when path is not a regular file. Both
+// steps are exclusive, so an existing backup is never overwritten.
+func keepBackup(path string, now time.Time) (name string, linked bool, err error) {
 	base := path + backupInfix + strconv.FormatInt(now.Unix(), 10)
-	useLink := allowLink
-	if useLink {
-		// Lstat, not Stat: os.Link does not follow a symlink on Linux, so a
-		// link of a symlink-strategy entry would back up the symlink, not the
-		// bytes it points at.
-		fi, lerr := os.Lstat(path)
-		if lerr != nil {
-			return "", false, lerr
-		}
-		useLink = fi.Mode().IsRegular()
+	// Lstat, not Stat: os.Link does not follow a symlink on Linux, so a link of
+	// a symlink-strategy entry would back up the symlink, not the bytes it
+	// points at.
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return "", false, err
 	}
+	useLink := fi.Mode().IsRegular()
 	name = base
 	for i := 1; i <= maxBackupNameAttempts; {
 		if useLink {
@@ -315,7 +301,7 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 	// so path never stops existing.
 	var backupPath string
 	if opts.KeepBackup {
-		if backupPath, _, err = keepBackup(path, time.Now(), true); err != nil {
+		if backupPath, _, err = keepBackup(path, time.Now()); err != nil {
 			return originalHash, "", fmt.Errorf("WriteTagsSafe: backup original: %w", err)
 		}
 	}
