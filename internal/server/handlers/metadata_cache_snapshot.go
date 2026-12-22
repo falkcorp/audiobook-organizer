@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/querygrammar"
 )
 
 // What the review snapshot holds, and when it is rebuilt.
@@ -89,7 +89,7 @@ type snapshotRow struct {
 	// button echoes back in its pin.
 	hash string
 	// title is the book's title as read when the row was built, and
-	// titleFold its strings.ToLower: what a substring Title filter compares
+	// titleFold its querygrammar.Fold: what a substring Title filter compares
 	// against (the server-side review query, metadata_cache_query.go), so a
 	// keystroke does not lower-case every title in the library again. A book
 	// the overlay re-read is matched on its live title instead
@@ -98,7 +98,7 @@ type snapshotRow struct {
 	titleFold string
 }
 
-// foldedTitle returns strings.ToLower(title), from the precomputed fold when
+// foldedTitle returns querygrammar.Fold(title), from the precomputed fold when
 // title equals the one the row was built with. The equality is a string
 // comparison, not a pointer check: it compares lengths first and then the
 // bytes, and the bytes compare is cheap in the usual case only because the
@@ -108,7 +108,7 @@ func (r *snapshotRow) foldedTitle(title string) string {
 	if title == r.title {
 		return r.titleFold
 	}
-	return strings.ToLower(title)
+	return querygrammar.Fold(title)
 }
 
 // reviewSnapshot is never mutated after it is published.
@@ -322,7 +322,7 @@ func (d *decodeTally) row(r loadedCacheRow) snapshotRow {
 	}
 	if r.book != nil {
 		sr.title = r.book.Title
-		sr.titleFold = strings.ToLower(r.book.Title)
+		sr.titleFold = querygrammar.Fold(r.book.Title)
 	}
 	// Neither is read after this point: the decoded candidate replaces the
 	// raw one, and the snapshot's books map (then the overlay) the book.

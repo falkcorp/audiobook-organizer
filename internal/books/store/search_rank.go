@@ -94,17 +94,108 @@ func SubstringSearchRank(id, title string, narrator *string, authorID *int, auth
 		}
 		return r, true
 	}
+	if tier, ok := WordSearchTier(lt, lowerQuery); ok {
+		r.Tier = tier
+		return r, true
+	}
 	if authorID != nil {
-		if name, ok := authorNames[*authorID]; ok && authorMatchesQuery(searchFold(name), lowerQuery) {
+		if name, ok := authorNames[*authorID]; ok && (authorMatchesQuery(searchFold(name), lowerQuery) || matchesByWords(name, lowerQuery)) {
 			r.Tier = SearchTierAuthor
 			return r, true
 		}
 	}
-	if narrator != nil && strings.Contains(searchFold(strings.ToLower(*narrator)), lowerQuery) {
-		r.Tier = SearchTierNarrator
-		return r, true
+	if narrator != nil {
+		ln := searchFold(strings.ToLower(*narrator))
+		if strings.Contains(ln, lowerQuery) || matchesByWords(ln, lowerQuery) {
+			r.Tier = SearchTierNarrator
+			return r, true
+		}
 	}
 	return SearchRank{}, false
+}
+
+// WordSearchTier matches a lower-cased name against a lower-cased query with
+// punctuation set aside on both sides: "dune messiah" finds "Dune: Messiah",
+// "cant hurt me" and "can’t hurt me" find "Can't Hurt Me". It is the second try,
+// after the substring match on the text as written, so it only adds matches.
+//
+// The query has to start at the start of a word, and when it was typed with
+// punctuation or a space after its last word that word has to be whole ("dune:"
+// is not "dunes"). A query with fewer than two letters or digits is left to the
+// substring match: without its punctuation "c++" is any title with a c in it.
+// The tier is one of SearchTierExactTitle, SearchTierTitlePrefix and
+// SearchTierTitleWord.
+func WordSearchTier(lowerName, lowerQuery string) (int, bool) {
+	q, qChanged := wordFold(lowerQuery)
+	if utf8.RuneCountInString(q) < 2 {
+		return 0, false
+	}
+	n, nChanged := wordFold(lowerName)
+	if !qChanged && !nChanged {
+		return 0, false // the substring match already compared exactly these
+	}
+	if n == q {
+		return SearchTierExactTitle, true
+	}
+	last, _ := utf8.DecodeLastRuneInString(lowerQuery)
+	wholeWord := !isFoldWordRune(last)
+	for from := 0; from <= len(n)-len(q); {
+		i := strings.Index(n[from:], q)
+		if i < 0 {
+			break
+		}
+		start := from + i
+		end := start + len(q)
+		if (start == 0 || n[start-1] == ' ') && (!wholeWord || end == len(n) || n[end] == ' ') {
+			if start == 0 {
+				return SearchTierTitlePrefix, true
+			}
+			return SearchTierTitleWord, true
+		}
+		from = end
+	}
+	return 0, false
+}
+
+func matchesByWords(lowerName, lowerQuery string) bool {
+	_, ok := WordSearchTier(lowerName, lowerQuery)
+	return ok
+}
+
+// wordFold keeps the words of s, one space apart: an apostrophe is dropped (can't
+// and cant are one word) and any other punctuation separates words. changed is
+// false, and nothing is allocated, when s holds only words and spaces: how it is
+// spaced is searchFold's business, so "rock " still does not match "Punk Rock".
+func wordFold(s string) (folded string, changed bool) {
+	if strings.IndexFunc(s, func(r rune) bool { return r != ' ' && !isFoldWordRune(r) }) < 0 {
+		return strings.TrimSpace(s), false
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	gap := false
+	for _, r := range s {
+		switch {
+		case isFoldWordRune(r):
+			if gap && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			gap = false
+			b.WriteRune(r)
+		case r == '\'' || r == '\u2018' || r == '\u2019':
+		default:
+			gap = true
+		}
+	}
+	return b.String(), true
+}
+
+// isFoldWordRune is isWordRune plus combining marks, which belong to the letter
+// before them.
+func isFoldWordRune(r rune) bool {
+	if r < utf8.RuneSelf {
+		return 'a' <= r && r <= 'z' || '0' <= r && r <= '9' || 'A' <= r && r <= 'Z'
+	}
+	return isWordRune(r) || unicode.IsMark(r)
 }
 
 // authorMatchesQuery reports whether the stored, already-normalized author name

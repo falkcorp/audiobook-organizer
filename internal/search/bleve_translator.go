@@ -14,6 +14,7 @@ package search
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/analysis"
 	"github.com/blevesearch/bleve/v2/analysis/lang/en"
+	unicodetok "github.com/blevesearch/bleve/v2/analysis/tokenizer/unicode"
 	"github.com/blevesearch/bleve/v2/registry"
 	"github.com/blevesearch/bleve/v2/search/query"
 )
@@ -199,10 +201,14 @@ func dropStopwordOnlyConjuncts(children []Node) []Node {
 	kept := make([]Node, 0, len(children))
 	dropped := 0
 	for _, c := range children {
-		if ft, ok := c.(*FreeTextNode); ok && !ft.Quoted && !ft.Prefix && !ft.Fuzzy &&
-			isStopwordOnly(ft.Value) {
-			dropped++
-			continue
+		if ft, ok := c.(*FreeTextNode); ok && !ft.Quoted && !ft.Fuzzy {
+			// "Who ?*": a prefix of nothing but punctuation names no word either.
+			// A lone * keeps its meaning, every book.
+			if (!ft.Prefix && isStopwordOnly(ft.Value)) ||
+				(ft.Prefix && ft.Value != "" && len(indexWords(ft.Value)) == 0) {
+				dropped++
+				continue
+			}
 		}
 		kept = append(kept, c)
 	}
@@ -334,6 +340,9 @@ func translateField(n *FieldNode, tc *translateCtx, negated bool) (query.Query, 
 		return fq, nil
 	}
 	if n.Prefix && !n.Wildcard {
+		if words := indexWords(n.Value); len(words) > 0 && !isOneWord(words, n.Value) {
+			return wordsThenPrefix(n.Field, words, n.Boost), nil
+		}
 		pq := bleve.NewPrefixQuery(patternTerm(n.Value))
 		pq.SetField(n.Field)
 		if n.Boost > 0 {
@@ -577,6 +586,9 @@ func translateFreeText(n *FreeTextNode) query.Query {
 		return underscorePatternQuery("", n.Value, n.Prefix, n.Fuzzy, 0)
 	}
 	if n.Prefix {
+		if words := indexWords(n.Value); len(words) > 0 && !isOneWord(words, n.Value) {
+			return wordsThenPrefix("", words, 0)
+		}
 		return bleve.NewPrefixQuery(patternTerm(n.Value))
 	}
 	if n.Fuzzy {
@@ -584,20 +596,110 @@ func translateFreeText(n *FreeTextNode) query.Query {
 		// fragment named one call site — there are two.
 		return bleve.NewFuzzyQuery(patternTerm(n.Value))
 	}
+	spellings := apostropheSpellings(n.Value)
 	if n.Quoted {
-		return bleve.NewMatchPhraseQuery(n.Value)
+		if len(spellings) == 1 {
+			return bleve.NewMatchPhraseQuery(n.Value)
+		}
+		phrases := make([]query.Query, 0, len(spellings))
+		for _, v := range spellings {
+			phrases = append(phrases, bleve.NewMatchPhraseQuery(v))
+		}
+		return bleve.NewDisjunctionQuery(phrases...)
 	}
-	children := make([]query.Query, 0, len(textFieldBoosts)+1)
-	for _, fb := range textFieldBoosts {
-		mq := bleve.NewMatchQuery(n.Value)
-		mq.SetField(fb.Field)
-		mq.SetBoost(fb.Boost)
-		children = append(children, mq)
+	children := make([]query.Query, 0, len(spellings)*(len(textFieldBoosts)+1))
+	for _, v := range spellings {
+		for _, fb := range textFieldBoosts {
+			mq := bleve.NewMatchQuery(v)
+			mq.SetField(fb.Field)
+			mq.SetBoost(fb.Boost)
+			children = append(children, mq)
+		}
+		// Unfielded child preserves recall: anything that matched via _all
+		// before (tags, genre, isbn text) still matches, at neutral weight.
+		children = append(children, bleve.NewMatchQuery(v))
 	}
-	// Unfielded child preserves recall: anything that matched via _all
-	// before (tags, genre, isbn text) still matches, at neutral weight.
-	children = append(children, bleve.NewMatchQuery(n.Value))
 	return bleve.NewDisjunctionQuery(children...)
+}
+
+// apostropheSpellings lists the ways to write s with a straight or a curly
+// apostrophe, s first. The index keeps an apostrophe inside a word (can't and
+// can’t are different terms), titles come with either, and a phone keyboard
+// types the curly one, so a search asks for both. Text without one is itself.
+func apostropheSpellings(s string) []string {
+	out := []string{s}
+	straight := strings.NewReplacer("‘", "'", "’", "'").Replace(s)
+	for _, v := range []string{straight, strings.ReplaceAll(straight, "'", "’")} {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// wordTokenizer is the tokenizer the index's text analyzers cut fields with. nil
+// if the registry lookup fails; callers then keep the term as typed.
+var wordTokenizer = func() analysis.Tokenizer {
+	t, err := registry.NewCache().TokenizerNamed(unicodetok.Name)
+	if err != nil {
+		return nil
+	}
+	return t
+}()
+
+// indexWords cuts a prefix term into the words the index would have cut it into.
+// A prefix query is not analysed, so "catch-22*" asked for a stored term
+// "catch-22" where the index holds "catch" and "22", and found nothing. A
+// possessive ending is dropped as the English analyzer drops it.
+func indexWords(s string) []string {
+	if wordTokenizer == nil {
+		return []string{s}
+	}
+	var words []string
+	for _, tok := range wordTokenizer.Tokenize([]byte(s)) {
+		w := string(tok.Term)
+		for _, suffix := range []string{"'s", "’s", "'S", "’S"} {
+			w = strings.TrimSuffix(w, suffix)
+		}
+		if w != "" {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+func isOneWord(words []string, typed string) bool {
+	return len(words) == 1 && words[0] == typed && len(apostropheSpellings(typed)) == 1
+}
+
+// wordsThenPrefix matches every word but the last whole and the last as a prefix.
+func wordsThenPrefix(field string, words []string, boost float64) query.Query {
+	children := make([]query.Query, 0, len(words))
+	for i, w := range words {
+		var spelled []query.Query
+		for _, v := range apostropheSpellings(w) {
+			if i < len(words)-1 {
+				mq := bleve.NewMatchQuery(v)
+				mq.SetField(field)
+				mq.SetBoost(max(boost, 1))
+				spelled = append(spelled, mq)
+				continue
+			}
+			pq := bleve.NewPrefixQuery(patternTerm(v))
+			pq.SetField(field)
+			pq.SetBoost(max(boost, 1))
+			spelled = append(spelled, pq)
+		}
+		if len(spelled) == 1 {
+			children = append(children, spelled[0])
+		} else {
+			children = append(children, bleve.NewDisjunctionQuery(spelled...))
+		}
+	}
+	if len(children) == 1 {
+		return children[0]
+	}
+	return bleve.NewConjunctionQuery(children...)
 }
 
 // buildNumericRange constructs a NumericRangeQuery for the given
