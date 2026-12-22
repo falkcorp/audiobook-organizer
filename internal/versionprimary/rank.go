@@ -16,6 +16,10 @@
 // exists only outside the library, the group is HELD for the owner rather
 // than crowned with the worse copy.
 //
+// Before any of that, what is left of a book (one m4b of a set whose other
+// files are gone) ranks below every whole copy: the rule compares two copies
+// of one book, and a fragment is not a copy of it (fragmentOf).
+//
 // This file is pure: Elect takes each member's book row and the signals
 // signals.go loaded for it, and decides. Nothing here reads the store or the
 // disk.
@@ -66,7 +70,8 @@ const (
 // Hold reasons. A held group is never written.
 const (
 	// HoldBetterCopyNotInLibrary: a live member that is not eligible has a
-	// strictly higher content tier than every eligible member. Crowning an
+	// strictly higher content tier than every eligible member, or is the whole
+	// book where every eligible member is a fragment of it. Crowning an
 	// eligible member would promote the worse copy; the owner decides whether
 	// to organize the better one or restore the library copy from it.
 	HoldBetterCopyNotInLibrary = "better_copy_not_in_library"
@@ -157,6 +162,8 @@ type MemberEval struct {
 	BitrateKbps   int           `json:"bitrate_kbps,omitempty"`
 	ActiveFiles   int           `json:"active_files"`
 	FilesMissing  int           `json:"files_missing_on_disk,omitempty"`
+	// FragmentOf is the live member this one is a leftover piece of.
+	FragmentOf string `json:"fragment_of,omitempty"`
 
 	book *database.Book
 }
@@ -168,8 +175,8 @@ type Decision struct {
 	// WinnerID is the member to crown. Empty when held.
 	WinnerID string `json:"winner_id,omitempty"`
 	Reason   string `json:"reason"`
-	// BestTier is the best content tier over every live member;
-	// BestEligibleTier over eligible members only.
+	// BestTier is the best content tier over every live member that is not a
+	// fragment; BestEligibleTier over the eligible ones only.
 	BestTier         int `json:"best_tier"`
 	BestEligibleTier int `json:"best_eligible_tier"`
 	// MetadataBestID is the eligible member with the best metadata score.
@@ -297,12 +304,50 @@ func (s Signals) LostMostOf(other Signals) bool {
 	return s.PresentSec == 0 || other.PresentSec == 0 || s.PresentSec*10 < other.PresentSec*9
 }
 
-func runtimeMatches(b *database.Book, s Signals) bool {
-	if b.AudibleRuntimeMin == nil || *b.AudibleRuntimeMin <= 0 || s.RuntimeSec <= 0 {
+// WholeMultiple reports whether hi is 2 to 4 times lo within 2%: the shape of
+// one book whose rows count the same audio several times.
+func WholeMultiple(lo, hi int) bool {
+	for k := 2; k <= 4; k++ {
+		if d := k*lo - hi; max(d, -d)*50 <= hi {
+			return true
+		}
+	}
+	return false
+}
+
+// fragmentOf reports whether m is provably what is left of the book that whole
+// holds. It is stricter than LostMostOf, which only holds a pair for a person:
+// this one moves a primary with nobody looking. An m4b made from a set of mp3s
+// also leaves lost rows, so lost rows and a shorter length are not enough. It
+// refuses when:
+//   - either length is unknown, or whole holds several books;
+//   - m's present audio is the length Audible gives for the book;
+//   - whole is a multiple of m, which may be m's audio counted twice;
+//   - every row of m has a length and their total is not whole's (within 10%),
+//     so the lost rows were not the rest of this book;
+//   - some lost row has no length and m still holds at least half of whole.
+func fragmentOf(m, whole Member) bool {
+	s, w := m.Signals, whole.Signals
+	switch {
+	case !s.LostMostOf(w) || s.PresentSec <= 0 || w.PresentSec <= 0 || w.SeparateBooks >= 2:
+		return false
+	case matchesAudible(m.Book, s.PresentSec) || WholeMultiple(s.PresentSec, w.PresentSec):
+		return false
+	case s.AudioPartial:
+		return s.PresentSec*2 < w.PresentSec
+	}
+	d := s.AudioSec - w.PresentSec
+	return max(d, -d)*10 <= w.PresentSec
+}
+
+func runtimeMatches(b *database.Book, s Signals) bool { return matchesAudible(b, s.RuntimeSec) }
+
+func matchesAudible(b *database.Book, sec int) bool {
+	if b.AudibleRuntimeMin == nil || *b.AudibleRuntimeMin <= 0 || sec <= 0 {
 		return false
 	}
 	want := *b.AudibleRuntimeMin * 60
-	diff := s.RuntimeSec - want
+	diff := sec - want
 	if diff < 0 {
 		diff = -diff
 	}
@@ -370,10 +415,34 @@ func tieBreak(a, b *database.Book) bool {
 	return a.ID < b.ID
 }
 
-// better reports whether a outranks b: tier, then metadata score, then the
+// evaluateAll evaluates every member that has a book, fragments marked against
+// the live members whose files are on disk.
+func evaluateAll(members []Member) []MemberEval {
+	evals := make([]MemberEval, 0, len(members))
+	for _, m := range members {
+		if m.Book == nil {
+			continue
+		}
+		e := evaluate(m)
+		for _, o := range members {
+			if o.Book != nil && o.Book.ID != m.Book.ID && o.Signals.Live && Tier(o.Signals) > TierNone && fragmentOf(m, o) {
+				e.FragmentOf = o.Book.ID
+				break
+			}
+		}
+		evals = append(evals, e)
+	}
+	return evals
+}
+
+// better reports whether a outranks b: a whole copy before a fragment, then
+// tier, then metadata score, then the
 // other signals (runtime within 2% of Audible's, higher bitrate, already the
 // explicit primary so a re-run changes nothing), then the tie-break.
 func better(a, b *MemberEval) bool {
+	if af, bf := a.FragmentOf != "", b.FragmentOf != ""; af != bf {
+		return bf
+	}
 	if a.Tier != b.Tier {
 		return a.Tier > b.Tier
 	}
@@ -405,13 +474,7 @@ func metadataBetter(a, b *MemberEval) bool {
 // members are reported but never ranked, never counted toward BestTier, and
 // never written by the callers.
 func Elect(members []Member) Decision {
-	evals := make([]MemberEval, 0, len(members))
-	for _, m := range members {
-		if m.Book == nil {
-			continue
-		}
-		evals = append(evals, evaluate(m))
-	}
+	evals := evaluateAll(members)
 	sort.Slice(evals, func(i, j int) bool { return evals[i].BookID < evals[j].BookID })
 	d := Decision{Members: evals}
 
@@ -421,13 +484,13 @@ func Elect(members []Member) Decision {
 		if !e.Live {
 			continue
 		}
-		if e.Tier > d.BestTier {
+		if e.FragmentOf == "" && e.Tier > d.BestTier {
 			d.BestTier = e.Tier
 		}
 		if !e.Eligible {
 			continue
 		}
-		if e.Tier > d.BestEligibleTier {
+		if e.FragmentOf == "" && e.Tier > d.BestEligibleTier {
 			d.BestEligibleTier = e.Tier
 		}
 		if winner == nil || better(e, winner) {
@@ -442,6 +505,10 @@ func Elect(members []Member) Decision {
 	case winner == nil:
 		d.Kind, d.HoldReason = DecisionHeld, HoldNeedsOrganizeOrRestore
 		d.Reason = "no live member is organized with all of its files present under the library root"
+		return d
+	case winner.FragmentOf != "":
+		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
+		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is outside the library"
 		return d
 	case d.BestTier > d.BestEligibleTier:
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
@@ -495,13 +562,7 @@ func tierName(t int) string {
 // report it, not crown BestLive's pick over the library copy.
 func BestLive(members []Member) (MemberEval, bool) {
 	var best *MemberEval
-	evals := make([]MemberEval, 0, len(members))
-	for _, m := range members {
-		if m.Book == nil {
-			continue
-		}
-		evals = append(evals, evaluate(m))
-	}
+	evals := evaluateAll(members)
 	for i := range evals {
 		e := &evals[i]
 		if !e.Live {

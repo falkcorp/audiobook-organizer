@@ -269,21 +269,11 @@ func differentBooksHold(cand database.DedupCandidate, ms []versionprimary.Member
 		return severalText(ls, long.SeparateBooks)
 	case short.SeparateBooks >= 2 && short.SeparateBooks != long.SeparateBooks:
 		return severalText(ss, short.SeparateBooks)
-	case short.AudioSec == 0 || (!long.AudioPartial && !short.AudioPartial && wholeMultiple(short.AudioSec, long.AudioSec)):
+	case short.AudioSec == 0 || (!long.AudioPartial && !short.AudioPartial && versionprimary.WholeMultiple(short.AudioSec, long.AudioSec)):
 		return ""
 	}
 	return fmt.Sprintf("Pick by hand: %s holds %s of audio and %s holds %s, so they look like different books or recordings, not two copies of one.",
 		ls, audioLength(long), ss, audioLength(short))
-}
-
-// wholeMultiple reports whether hi is 2 to 4 times lo within 2%.
-func wholeMultiple(lo, hi int) bool {
-	for k := 2; k <= 4; k++ {
-		if d := k*lo - hi; max(d, -d)*50 <= hi {
-			return true
-		}
-	}
-	return false
 }
 
 func audioLength(s versionprimary.Signals) string {
