@@ -1699,6 +1699,22 @@ func (s *Server) markDuplicatesFlaggedDirty(reason string) {
 // many times inside a single scan and must never take its own.
 func scanAutoOrganizeEnabled() bool { return config.AppConfig.AutoOrganize }
 
+// scannedBookRow is the library row of a scanned book, nil when it has none. A
+// book of several files is stored under its folder once it has file rows, but
+// the scan hands an unchanged one over under its first file, where no book is
+// stored; its row is then the owner of that file.
+func (server *Server) scannedBookRow(b *scanner.Book) (*database.Book, error) {
+	row, err := server.store.GetBookByFilePath(b.FilePath)
+	if err != nil || row != nil || len(b.SegmentFiles) < 2 {
+		return row, err
+	}
+	file, err := server.store.GetBookFileByPath(b.SegmentFiles[0])
+	if err != nil || file == nil || file.BookID == "" {
+		return nil, err
+	}
+	return server.store.GetBookByID(file.BookID)
+}
+
 // autoOrganizeScannedBooks is the post-scan auto-organize hook, wired to
 // scanService.AutoOrganizeFn. It is a named method rather than an inline
 // closure so it can be tested: as a closure it was unreachable from any test,
@@ -1749,7 +1765,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 		if l.IsCanceled() {
 			break
 		}
-		dbBook, err := server.store.GetBookByFilePath(books[i].FilePath)
+		dbBook, err := server.scannedBookRow(&books[i])
 		if err != nil {
 			// A lookup ERROR and a book that genuinely is not in the DB are
 			// different things, and collapsing them into one bare `continue`
