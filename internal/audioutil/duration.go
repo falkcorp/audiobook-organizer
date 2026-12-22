@@ -57,6 +57,10 @@ func LookupFFprobe() (string, error) {
 // value mediainfo cannot answer confidently is answered by ffprobe exactly as
 // before, so this changes which tool answers, not what an answer means.
 //
+// The one exception is an MP3 made by joining several end to end: both tools get
+// its length wrong without an error, so its frames are counted instead (see
+// joinedMP3Duration). ctx bounds that count too.
+//
 // This consolidates what were previously three independent ffprobe-shelling
 // implementations (internal/mediainfo.realDurationSec, internal/fingerprint's
 // unexported probeDuration, and internal/transcode's unexported probeDuration /
@@ -79,6 +83,9 @@ func LookupFFprobe() (string, error) {
 // helper) is intentional — this is a consolidation of the probe mechanism,
 // not a change to each caller's duration semantics.
 func ProbeDurationSeconds(ctx context.Context, ffprobePath, filePath string) (float64, error) {
+	if secs, joined, err := joinedMP3Duration(ctx, filePath); joined {
+		return secs, err
+	}
 	if bin, err := LookupMediaInfo(); err == nil {
 		secs, mierr := probeDurationMediaInfo(ctx, bin, filePath)
 		if mierr == nil {

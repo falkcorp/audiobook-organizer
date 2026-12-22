@@ -49,9 +49,11 @@ type MediaInfo struct {
 	DurationErr error `json:"-"`
 }
 
-// ffprobeDurationTimeout bounds the per-file ffprobe call. ffprobe only reads the
-// container header, so this is generous even for large audiobooks. A variable
-// only so a test can exercise the timeout path.
+// ffprobeDurationTimeout bounds the per-file length read. Normally only the
+// container header is read, so this is generous even for large audiobooks; the
+// exception is an MP3 joined from several, which is read whole
+// (audioutil.ProbeDurationSeconds). A variable only so a test can exercise the
+// timeout path.
 var ffprobeDurationTimeout = 20 * time.Second
 
 // realDurationSec reads the TRUE container duration via ffprobe (the stream's own
