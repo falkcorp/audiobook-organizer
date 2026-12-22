@@ -93,3 +93,38 @@ func IsChapterFolderFile(fp string) (parent, prefix string, ok bool) {
 	}
 	return parent, prefix, true
 }
+
+// discFolderRe matches a disc folder name: "CD1", "Disc 2", "Disk_03",
+// "My Book - CD 2". The rest before the marker is kept by DiscFolder.
+var discFolderRe = regexp.MustCompile(`(?i)^(.*?)[\s\-–_.(\[]*\b(?:cd|disc|disk)[\s_\-.]*(\d{1,3})[)\]]?\s*$`)
+
+// DiscFolder reports whether a folder name is a disc folder of a multi-disc
+// set ("CD1", "Disc 2", "My Book - Disc 3"): the disc number and the name
+// with the marker removed ("" for a bare "CD1").
+func DiscFolder(name string) (rest string, disc int, ok bool) {
+	m := discFolderRe.FindStringSubmatch(strings.TrimSpace(name))
+	if m == nil {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(m[2])
+	if err != nil || n <= 0 {
+		return "", 0, false
+	}
+	return strings.Trim(m[1], " -–_.([)]"), n, true
+}
+
+// DiscFolderSiblings reports whether a and b are files in two different disc
+// folders ("CD 02", "CD 03") of one multi-disc set: same parent directory,
+// same name around the disc marker, different disc numbers.
+func DiscFolderSiblings(a, b string) bool {
+	da, db := filepath.Dir(a), filepath.Dir(b)
+	if filepath.Dir(da) != filepath.Dir(db) {
+		return false
+	}
+	ra, na, ok := DiscFolder(filepath.Base(da))
+	if !ok {
+		return false
+	}
+	rb, nb, ok := DiscFolder(filepath.Base(db))
+	return ok && na != nb && NormPrefix(ra) == NormPrefix(rb)
+}

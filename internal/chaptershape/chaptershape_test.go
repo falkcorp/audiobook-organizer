@@ -83,3 +83,26 @@ func TestNormPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscFolderSiblings(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"/b/Dune/CD 02/Track01.mp3", "/b/Dune/CD 03/Track01.mp3", true},
+		{"/b/Dune/Dune - Disc 1/01.mp3", "/b/Dune/Dune - Disc 2/01.mp3", true},
+		{"/b/Dune/CD 02/Track01.mp3", "/b/Dune/CD 02/Track02.mp3", false},
+		{"/b/Dune/CD1/01.mp3", "/b/Dune/CD 01/01.mp3", false},
+		{"/b/Alpha - CD1/01.mp3", "/b/Beta - CD2/01.mp3", false},
+		{"/b/Dune/CD 02/01.mp3", "/itunes/Dune/CD 03/01.mp3", false},
+		{"/b/Dune/CD 02/01.mp3", "/b/Dune/Extras/01.mp3", false},
+	}
+	for _, tc := range cases {
+		if got := DiscFolderSiblings(tc.a, tc.b); got != tc.want {
+			t.Errorf("DiscFolderSiblings(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+		if got := DiscFolderSiblings(tc.b, tc.a); got != tc.want {
+			t.Errorf("DiscFolderSiblings(%q, %q) = %v, want %v", tc.b, tc.a, got, tc.want)
+		}
+	}
+}

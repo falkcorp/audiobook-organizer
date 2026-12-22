@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 )
 
 // Moved here from internal/scanner (chapter_consolidation.go) on 2026-09-28 so
@@ -395,21 +397,9 @@ func (p chapterStem) position() (ChapterPos, bool) {
 	return p.pos, true
 }
 
-// discFolderRe matches a disc folder name: "CD1", "Disc 2", "Disk_03",
-// "My Book - CD 2". The rest before the marker is kept by DiscFolder.
-var discFolderRe = regexp.MustCompile(`(?i)^(.*?)[\s\-–_.(\[]*\b(?:cd|disc|disk)[\s_\-.]*(\d{1,3})[)\]]?\s*$`)
-
 // DiscFolder reports whether a folder name is a disc folder of a multi-disc
 // set ("CD1", "Disc 2", "My Book - Disc 3"): the disc number and the name
 // with the marker removed ("" for a bare "CD1").
 func DiscFolder(name string) (rest string, disc int, ok bool) {
-	m := discFolderRe.FindStringSubmatch(strings.TrimSpace(name))
-	if m == nil {
-		return "", 0, false
-	}
-	n, err := strconv.Atoi(m[2])
-	if err != nil || n <= 0 {
-		return "", 0, false
-	}
-	return strings.Trim(m[1], " -–_.([)]"), n, true
+	return chaptershape.DiscFolder(name)
 }
