@@ -490,8 +490,29 @@ type BookPublisherRef struct {
 	Trashed bool
 }
 
-// BookPublisherRefs returns every book row (any state) that carries a publisher.
+func newBookPublisherRef(id string, publisher *string, trashed *bool) (BookPublisherRef, bool) {
+	if publisher == nil || strings.TrimSpace(*publisher) == "" {
+		return BookPublisherRef{}, false
+	}
+	return BookPublisherRef{BookID: id, Publisher: *publisher, Trashed: trashed != nil && *trashed}, true
+}
+
+// BookPublisherRefs returns every book row (any state) that carries a
+// publisher. It reads the memdb when that holds every book: the scan reads each
+// whole row from disk, which took 10 s and more on a copy of the prod library
+// (rehearsal 2026-12-22), once per duplicates list and once per merge.
 func (p *PebbleStore) BookPublisherRefs() ([]BookPublisherRef, error) {
+	if mem := p.memOrFallback("BookPublisherRefs"); mem != nil {
+		if refs, err := mem.BookPublisherRefs(); err == nil {
+			return refs, nil
+		}
+	}
+	return p.scanBookPublisherRefs()
+}
+
+// scanBookPublisherRefs is BookPublisherRefs from the rows themselves. The boot
+// reconcile uses it: it runs before the memdb is ready.
+func (p *PebbleStore) scanBookPublisherRefs() ([]BookPublisherRef, error) {
 	snap := p.db.NewSnapshot()
 	defer func() { _ = snap.Close() }()
 	var out []BookPublisherRef
@@ -503,8 +524,8 @@ func (p *PebbleStore) BookPublisherRefs() ([]BookPublisherRef, error) {
 		if err := json.Unmarshal(value, &b); err != nil {
 			return fmt.Errorf("publisher scan: undecodable book row %q: %w", id, err)
 		}
-		if b.Publisher != nil && strings.TrimSpace(*b.Publisher) != "" {
-			out = append(out, BookPublisherRef{BookID: id, Publisher: *b.Publisher, Trashed: b.MarkedForDeletion != nil && *b.MarkedForDeletion})
+		if ref, ok := newBookPublisherRef(id, b.Publisher, b.MarkedForDeletion); ok {
+			out = append(out, ref)
 		}
 		return nil
 	})
@@ -527,7 +548,7 @@ type PublisherReconcileReport struct {
 func (p *PebbleStore) ReconcilePublishers(ctx context.Context) (PublisherReconcileReport, error) {
 	start := time.Now()
 	var rep PublisherReconcileReport
-	refs, err := p.BookPublisherRefs()
+	refs, err := p.scanBookPublisherRefs()
 	if err != nil {
 		return rep, err
 	}
