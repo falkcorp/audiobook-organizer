@@ -45,8 +45,8 @@ would go red on a correct tree.
      the shared reusable workflows' language matrix, which takes a minor).
   3. ``go.mod`` -- the ``go`` directive is a minimum: same ``X.Y`` as the pin,
      patch <= the pin's patch, and no ``toolchain`` directive at all. The same
-     rule holds for ``core/go.mod``, every ``core/tools/*/go.mod`` and every
-     ``tools/*/go.mod`` (13 §13.2.2 item 1).
+     rule holds for ``core/go.mod``, every ``core/tools/*/go.mod``, every
+     ``tools/*/go.mod`` (13 §13.2.2 item 1) and every ``third_party/*/go.mod``.
 
 No pin literal outside the guarded copies (13 §13.2.2 item 4): a ``go1.N.N``
 literal in ``scripts/**``, ``core/scripts/**`` or a workflow ``run:`` step
@@ -265,9 +265,10 @@ def check_ci_remote(c: Checker, pin_full: str) -> None:
 
 
 def _module_gomods(root: pathlib.Path) -> list[str]:
-    """``tools/*/go.mod`` and ``core/tools/*/go.mod`` (tier 3, 13 §13.2.2 item 1)."""
+    """``tools/*/go.mod``, ``core/tools/*/go.mod`` (tier 3, 13 §13.2.2 item 1) and
+    ``third_party/*/go.mod``."""
     found = []
-    for pattern in ("tools/*/go.mod", "core/tools/*/go.mod"):
+    for pattern in ("tools/*/go.mod", "core/tools/*/go.mod", "third_party/*/go.mod"):
         found += [p.relative_to(root).as_posix() for p in root.glob(pattern) if p.is_file()]
     return sorted(found)
 
