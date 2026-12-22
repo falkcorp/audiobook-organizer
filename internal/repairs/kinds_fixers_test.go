@@ -49,7 +49,7 @@ func registryAt(t *testing.T) *repairs.Registry {
 
 func TestRepairsKinds_Count(t *testing.T) {
 	fixers := registryAt(t).List()
-	require.Len(t, fixers, 26, "the maintenance plugin registers 26 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup, maintenance.auto-filled-status, maintenance.import-library-state, maintenance.added-at-from-source and maintenance.partial-download-copies, less the iTunes stale-path fixer removed with iTunes in 19a)")
+	require.Len(t, fixers, 27, "the maintenance plugin registers 27 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup, maintenance.auto-filled-status, maintenance.import-library-state, maintenance.added-at-from-source, maintenance.partial-download-copies and maintenance.resolve-author-conflicts, less the iTunes stale-path fixer removed with iTunes in 19a)")
 	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
 	require.Len(t, defs, len(fixers))
 

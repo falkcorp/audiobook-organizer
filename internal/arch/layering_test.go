@@ -189,9 +189,11 @@ var layerOf = map[string]int{
 	"internal/appdirs":                  3, // computed: max of imports=3, floored at 3
 	"internal/applygate":                3, // computed: max of imports=3, floored at 3
 	"internal/audio":                    3, // computed: max of imports=3, floored at 3
+	"internal/audioguard":               3, // computed: max of imports=2, floored at 3
 	"internal/audiobooks":               3, // table: domain
 	"internal/auth":                     3, // computed: max of imports=2, floored at 3
 	"internal/authorcredit":             3, // computed: max of imports=3, floored at 3
+	"internal/authorevidence":           3, // computed: max of imports=3 (authorcredit, authority), floored at 3
 	"internal/authority":                3, // computed: max of imports=2, floored at 3
 	"internal/authorjunk":               3, // computed: max of imports=0, floored at 3
 	"internal/fixgroups":                0, // computed: imports no module package (the fix-group table)

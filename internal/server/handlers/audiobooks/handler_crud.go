@@ -143,7 +143,7 @@ func (h *Handler) writeBatchToFiles(ctx context.Context, resp *batch.BatchRespon
 	}
 	opID, err := h.batchWriteBack(ctx, resp.TagsChanged)
 	if err != nil {
-		slog.Error("bulk edit saved, but its file write-back was not queued; the nightly write-back will write it",
+		logger.ErrorCtx(ctx, "bulk edit saved, but its file write-back was not queued; the nightly write-back will write it",
 			"books", len(resp.TagsChanged), "err", logger.SanitizeLogValue(err.Error()))
 		return
 	}

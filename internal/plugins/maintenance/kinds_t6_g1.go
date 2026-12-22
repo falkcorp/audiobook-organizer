@@ -19,7 +19,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
-	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -495,27 +494,6 @@ func t6g1NativeStandDown(rc *tasks.RC, key tasks.Key) func(ctx context.Context, 
 	}
 }
 
-// t6g1HeadStore is HEAD's store: the plugin's OpsStore plus the reads that
-// are a helper over it rather than a method of it.
-type t6g1HeadStore struct{ OpsStore }
-
-// GetAuthorEvidence is authorevidence.Read over the plugin's store.
-func (s t6g1HeadStore) GetAuthorEvidence(book *database.Book) (authorevidence.Evidence, error) {
-	return authorevidence.Read(s.OpsStore, book)
-}
-
-// AuthorRefCounts is the unfiltered per-author reference count, through the
-// decorator chain.
-func (s t6g1HeadStore) AuthorRefCounts() (map[int]int, error) {
-	return database.AuthorRefCounts(s.OpsStore)
-}
-
-// AuthorFileRefCounts is the unfiltered per-author file count over every book
-// that references the author by any route, in any state.
-func (s t6g1HeadStore) AuthorFileRefCounts() (map[int]int, error) {
-	return database.AuthorFileRefCounts(s.OpsStore)
-}
-
 // t6g1MergeReader is the reads an author merge makes beyond the library lists.
 type t6g1MergeReader interface {
 	// The user's field locks: a merge leaves a book whose author the user locked
@@ -542,30 +520,6 @@ type t6g1MergeWriter interface {
 	MergeDeleteAuthor(opID string, from, into database.Author) (authormerge.DeleteResult, error)
 	// RenameAuthorJournaled renames an author in place under the name check.
 	RenameAuthorJournaled(opID string, author database.Author, name string) error
-}
-
-// AuthorRefBucketCounts is the per-author reference count split into live,
-// trashed and dangling references.
-func (s t6g1HeadStore) AuthorRefBucketCounts() (map[int]database.AuthorRefBuckets, error) {
-	return database.AuthorRefBucketCounts(s.OpsStore)
-}
-
-// CanMergeDelete is whether the plugin's store merge-deletes authors.
-func (s t6g1HeadStore) CanMergeDelete() bool {
-	_, ok := database.AsCapability[database.AuthorMergeDeleter](s.OpsStore)
-	return ok
-}
-
-// CanModifyBookCredits is whether the plugin's store commits a book's credits and
-// row together.
-func (s t6g1HeadStore) CanModifyBookCredits() bool {
-	_, ok := database.AsCapability[database.BookCreditsModifier](s.OpsStore)
-	return ok
-}
-
-// VerifyAuthorUnlinked is the shared pre-delete link check.
-func (s t6g1HeadStore) VerifyAuthorUnlinked(authorID int) error {
-	return database.VerifyAuthorUnlinked(s.OpsStore, authorID)
 }
 
 // t6g1Kinds returns every native kind of group 1 in file order (author.go's two

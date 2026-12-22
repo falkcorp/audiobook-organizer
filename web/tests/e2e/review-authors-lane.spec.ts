@@ -169,10 +169,10 @@ async function showBell(page: Page) {
 // ── The lane ──
 
 test.describe('Authors lane', () => {
-  test('is the fourth lane, before Repairs, and opens from ?lane=authors', async ({ page }) => {
+  test('sits right before Repairs, and opens from ?lane=authors', async ({ page }) => {
     await openLane(page);
     const tabs = page.getByRole('tab');
-    await expect(tabs).toHaveText(['Duplicates', 'Metadata', 'Review queue', 'Authors & series', 'Repairs']);
+    await expect(tabs).toHaveText(['All', 'Duplicates', 'Metadata', 'Review queue', 'Authors & series', 'Repairs']);
     await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('authors-subview-authors')).toHaveText('Authors');
   });

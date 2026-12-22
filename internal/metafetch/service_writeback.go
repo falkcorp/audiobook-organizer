@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1250,7 +1251,8 @@ func (mfs *Service) dropProtectedRenameEntries(bookID string, entries []FileRena
 //     sharing a folder rewrote each other's files on every write-back;
 //   - records that are all missing, or unreadable: an error, because which
 //     files are the book's is not known;
-//   - no records at all: the folder's files, less those another book records.
+//   - no records at all: the folder's files, less those another book or a
+//     retired version records.
 //
 // active is rows without the missing ones, after any segment filter.
 func (mfs *Service) ownFilesInFolder(book *database.Book, rows, active []database.BookFile, rowsErr error) (target string, files []string, err error) {
@@ -1266,13 +1268,13 @@ func (mfs *Service) ownFilesInFolder(book *database.Book, rows, active []databas
 		return "", nil, fmt.Errorf("write-back for book %s: its path is a folder and all %d of its recorded files are missing", book.ID, len(rows))
 	}
 	for _, f := range AudioFilesInDir(book.FilePath) {
-		row, rowErr := mfs.db.GetBookFileByPath(f)
+		held, rowErr := mfs.db.BookFilesAtPath(f)
 		if rowErr != nil {
 			return "", nil, fmt.Errorf("write-back for book %s: could not check which book owns %s: %w", book.ID, f, rowErr)
 		}
-		if row != nil && row.BookID != book.ID {
-			writeBackLog.Info("write-back for book %s leaves %s alone: it is recorded on book %s",
-				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(f), logger.SanitizeLogValue(row.BookID))
+		if i := slices.IndexFunc(held, func(r database.BookFile) bool { return r.Retired || r.BookID != book.ID }); i >= 0 {
+			writeBackLog.Info("write-back for book %s leaves %s alone: it is recorded on book %s (retired version: %t)",
+				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(f), logger.SanitizeLogValue(held[i].BookID), held[i].Retired)
 			continue
 		}
 		files = append(files, f)

@@ -36,7 +36,7 @@ type AuthorDedupGroup struct {
 // used by extractBaseAuthor. SplitCompositeAuthorName moved to
 // internal/personname on 2026-10-04 (see authorname_reexport.go).
 var (
-	// extractBaseAuthor's: called once per author, in newAuthorPrecomputed,
+	// extractBaseAuthor's: called once per author, in precomputeAuthor,
 	// when the prefilter index is built.
 	authorParenSuffixRe = regexp.MustCompile(`\s*\([^)]*\)\s*$`)
 )
@@ -66,7 +66,7 @@ func splitAuthorParts(name string) (first, last string) {
 func extractBaseAuthor(name string) string {
 	// Strip " (anything)" parenthetical that looks like a role
 	// authorParenSuffixRe: see the note on authorSpaceRe. extractBaseAuthor is
-	// called once per author, in newAuthorPrecomputed, when the prefilter
+	// called once per author, in precomputeAuthor, when the prefilter
 	// index is built.
 	name = authorParenSuffixRe.ReplaceAllString(name, "")
 
@@ -76,11 +76,6 @@ func extractBaseAuthor(name string) string {
 	}
 
 	return strings.TrimSpace(name)
-}
-
-// isCompositeAuthorName returns true if the name contains multiple real authors
-func isCompositeAuthorName(name string) bool {
-	return len(SplitCompositeAuthorName(name)) > 1
 }
 
 // isInitialMatch checks if one name is an initial form of the other.
@@ -502,17 +497,12 @@ type authorPrecomputed struct {
 	lastLower  string // lowercased last name for bucketing
 }
 
-// newAuthorPrecomputed builds the comparison form of one author. A name that is
+// precomputeAuthor builds the comparison form of one author. A name that is
 // not one person (nameProblem) is marked skip and carries no name parts; every
 // other name gets its normalized, base, first/last parts filled in, with
-// diacritics folded ("Éric Vall" and "Eric Vall" are one name).
-func newAuthorPrecomputed(index int, a database.Author) authorPrecomputed {
-	return precomputeAuthor(index, a, nil)
-}
-
-// precomputeAuthor is newAuthorPrecomputed with the library's own authors: exists
-// (nil for none) reports that a name is one of them, which is how a list the
-// shared splitter refuses is still read as several people.
+// diacritics folded ("Éric Vall" and "Eric Vall" are one name). exists (nil for
+// none) reports that a name is one of the library's own authors, which is how a
+// list the shared splitter refuses is still read as several people.
 func precomputeAuthor(index int, a database.Author, exists func(string) bool) authorPrecomputed {
 	pre := authorPrecomputed{index: index, author: a}
 	var problem string

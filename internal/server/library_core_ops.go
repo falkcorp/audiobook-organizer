@@ -279,14 +279,10 @@ func libraryScanEffects() tasks.Effects {
 	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan)
 }
 
-// The inline folder scan retains its own scan claim. Discovery also
-// publishes pending records but does not write catalog tables.
+// fastScanSubjects is the dispatch claim of every scan kind: discovery holds the
+// scan claim and publishes pending records, but does not write catalog tables.
 func fastScanSubjects(json.RawMessage) ([]entity.Ref, error) {
 	return t7Res(ops.ResLibraryScan, ops.ResScanPending), nil
-}
-
-func libraryScanSubjects(json.RawMessage) ([]entity.Ref, error) {
-	return t7Res(ops.ResLibraryScan), nil
 }
 
 // libraryScanYields: both scan kinds may be quiesced by a stand-down (core's
