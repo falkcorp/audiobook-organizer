@@ -129,6 +129,9 @@ func g5Calls(bookID string) map[string]func(w t6g5Writer) error {
 			return err
 		},
 		"MoveBookFilesToBookBulk": func(w t6g5Writer) error { return w.MoveBookFilesToBookBulk(nil, bookID) },
+		"RecordMetadataChange": func(w t6g5Writer) error {
+			return w.RecordMetadataChange(&database.MetadataChangeRecord{BookID: bookID, Field: "cover_url", ChangeType: "bulk_update"})
+		},
 		"RecordOperationChange": func(w t6g5Writer) error {
 			return w.RecordOperationChange(&database.OperationChange{OperationID: "op", BookID: bookID, ChangeType: "metadata_update"})
 		},

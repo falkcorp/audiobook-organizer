@@ -48,6 +48,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
@@ -110,7 +111,8 @@ type mergeGroupDecision struct {
 	LoserIDs  []string `json:"loser_ids,omitempty"`
 	Reason    string   `json:"reason"`
 	// KeptLacks are the details a retired book has and the kept one does not
-	// (approved groups only). The merge does not copy them.
+	// (approved groups only). An apply copies them first, except author and
+	// series, which are only reported.
 	KeptLacks []string `json:"kept_lacks,omitempty"`
 }
 
@@ -223,6 +225,10 @@ type mergeSamePathMerger interface {
 	// MergeBooks merges bookIDs into primaryID under opID (the sibling-move undo
 	// journal key) and returns the loser count.
 	MergeBooks(opID string, bookIDs []string, primaryID string) (int, error)
+	// ModifyBook and RecordMetadataChange fill the kept book of an approved group
+	// (carryApprovedDetails).
+	repairs.BookModifier
+	repairs.HistoryRecorder
 }
 
 // mergeSamePathDupesKind is the native kind of maintenance.merge-same-path-dupes (F5-10).
@@ -649,6 +655,9 @@ type plannedMerge struct {
 	// recheck says why the merge no longer stands, or "". ids is the primary
 	// and then the losers, all held.
 	recheck func(ids []string) string
+	// carry, when set, runs with the books held just before the merge. Its
+	// failure stops the merge.
+	carry func() error
 }
 
 // applyMergeGroups caps the planned merges, and merges them when env.Live.
@@ -718,6 +727,16 @@ func applyMergeGroups(ctx context.Context, store mergeSamePathStore, mergeFn boo
 				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: why + "; left for the next run"})
 			log.Info("merge-same-path-dupes: group changed since it was planned; skipped", "path", r.path, "why", why)
 			continue
+		}
+		if r.carry != nil {
+			if cErr := r.carry(); cErr != nil {
+				release()
+				plan.MergeFailed++
+				plan.record(mergeGroupDecision{Path: r.path, Bucket: "merge-failed",
+					PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: cErr.Error()})
+				log.Warn("merge-same-path-dupes: details not copied, so not merged", "primary", r.primaryID, "err", cErr)
+				continue
+			}
 		}
 		merged, mErr := mergeFn(allIDs, r.primaryID)
 		release()

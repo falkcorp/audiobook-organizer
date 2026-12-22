@@ -8,6 +8,7 @@ It now also accepts `groups` (`[{"keep_id": "…", "retire_ids": ["…"]}]`): th
 says which entry to keep, and the job checks, from the records and the disk, that
 the kept book names every file the retired ones have. A file only the retired book
 names, a file the kept book marks missing, or a path that cannot be read holds the
-group. The check runs again with the books locked, right before each merge. The
-report has a new last column, `kept_lacks`, for details (cover, ASIN, series) that
-only a retired book has; the merge does not copy them.
+group. The check runs again with the books locked, right before each merge.
+Details the kept book lacks (cover, description, ASIN and so on) are copied from
+the retired ones first, with history rows. The report's new last column,
+`kept_lacks`, names them; an author or series is only reported.

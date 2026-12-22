@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // approvedFixture is a two-track book on disk recorded by "keep" and "dup".
@@ -181,4 +182,44 @@ func TestMergeSamePathGroups_TheListIsItsOwnCap(t *testing.T) {
 	plan, _ := runApproved(t, store, true, groups...)
 	require.Equal(t, len(groups), plan.Merged)
 	require.Zero(t, plan.Capped)
+}
+
+// An apply through a real store and the real merge: the kept book ends with the
+// retired one's cover, a locked field and a value it had stay, the retired book
+// is in the trash with its file records, and both rows have history.
+func TestMergeSamePathGroups_FillsTheKeptBookThenMerges(t *testing.T) {
+	st := newRepairPebble(t)
+	dir := t.TempDir()
+	one := filepath.Join(dir, "1.mp3")
+	require.NoError(t, os.WriteFile(one, []byte("audio"), 0o644))
+	for _, b := range []*database.Book{
+		{ID: "keep", Title: "Book", FilePath: dir, Publisher: new("Kept")},
+		{ID: "dup", Title: "Book", FilePath: one, Publisher: new("Other"), CoverURL: new("/covers/x.jpg"), Description: new("text")},
+	} {
+		_, err := st.CreateBook(b)
+		require.NoError(t, err)
+		require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: one}))
+	}
+	require.NoError(t, st.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: "keep", Field: "description", OverrideLocked: true}))
+
+	r, _ := t6g5RunNativeDiff(t, st, New(fakeDeps{store: st, root: dir}), tasks.ModeLive, "maintenance.merge-same-path-dupes", t6g5ScanKey,
+		`{"groups":[{"keep_id":"keep","retire_ids":["dup"]}],"reportPath":"`+filepath.Join(dir, ".reports", "r.tsv")+`"}`, t6g5MergeThroughStore(st))
+	require.NoError(t, r.err)
+	r.requireWriter(t)
+
+	keep, err := st.GetBookByID("keep")
+	require.NoError(t, err)
+	require.Equal(t, "/covers/x.jpg", *keep.CoverURL)
+	require.Equal(t, "Kept", *keep.Publisher)
+	require.Nil(t, keep.Description, "a locked field was filled")
+	dup, err := st.GetBookByID("dup")
+	require.NoError(t, err)
+	require.True(t, dup.IsSoftDeleted())
+	rows, err := st.GetBookFiles("dup")
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the retired book lost its file records")
+	hist, err := st.GetBookChangeHistory("keep", 10)
+	require.NoError(t, err)
+	require.NotEmpty(t, hist)
+	require.FileExists(t, one)
 }

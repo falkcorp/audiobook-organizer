@@ -324,6 +324,12 @@ func (w *booksT6G5Writer) ModifyBook(id string, fn func(*database.Book) error) (
 	})
 }
 
+func (w *booksT6G5Writer) RecordMetadataChange(rec *database.MetadataChangeRecord) error {
+	return w.gate.do(runless(), "RecordMetadataChange", kindRef(ops.ResBooks), func(context.Context) error {
+		return recordMetadataChange(w.src, rec)
+	})
+}
+
 func (w *booksT6G5Writer) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	return gatedValue(w.gate, "ModifyBookFile", bookRef(bookID), func() (*database.BookFile, error) {
 		return w.src.ModifyBookFile(bookID, fileID, fn)

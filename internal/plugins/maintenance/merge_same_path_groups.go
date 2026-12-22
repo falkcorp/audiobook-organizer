@@ -27,6 +27,11 @@
 // one file, and rows that disagree about it are stale records of the same audio.
 // A path that cannot be read, other than "not there", holds the group.
 //
+// Before the merge, the kept book's empty details (cover, description, ASIN,
+// ...: versionprimary's carry-over) are filled from the retired ones. A value it
+// has, and a field a person locked, never change. An author or series only a
+// retired book has is reported, not copied.
+//
 // The merge itself is the op's: losers go to the trash with their file records,
 // nothing on disk changes, and the run is undone from the Operations page.
 
@@ -43,6 +48,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -128,6 +134,7 @@ func planApprovedGroups(ctx context.Context, store mergeSamePathStore, params me
 					}
 					return ""
 				},
+				carry: func() error { return carryApprovedDetails(store, env.Writer, g) },
 			})
 			continue
 		}
@@ -239,6 +246,59 @@ func checkApprovedGroup(store mergeSamePathStore, g mergeSamePathGroup) approved
 	out.keptLacks = slices.Compact(out.keptLacks)
 	out.reason = fmt.Sprintf("the kept book names every file on disk of the %d retired", retired)
 	return out
+}
+
+// samePathHistorySource names the op on the history rows of a filled detail.
+const samePathHistorySource = "merge-same-path-dupes"
+
+// carryApprovedDetails fills the kept book's empty details from the books about
+// to be retired, the best described first, with a history row per field.
+func carryApprovedDetails(store mergeSamePathStore, writer mergeSamePathMerger, g mergeSamePathGroup) error {
+	keep, err := store.GetBookByID(g.KeepID)
+	if err != nil || keep == nil {
+		return fmt.Errorf("copy details: read kept book %s: found=%v: %w", g.KeepID, keep != nil, err)
+	}
+	var donors []*database.Book
+	needed := false
+	for _, id := range g.RetireIDs {
+		b, err := store.GetBookByID(id)
+		if err != nil || b == nil {
+			return fmt.Errorf("copy details: read %s: found=%v: %w", id, b != nil, err)
+		}
+		donors = append(donors, b)
+		needed = needed || len(versionprimary.PlanCarryOver(keep, b).Fills) > 0
+	}
+	if !needed {
+		return nil
+	}
+	locks, ok := database.AsCapability[database.MetadataFieldStateReader](store)
+	if !ok {
+		return errors.New("copy details: the store cannot read which fields are locked")
+	}
+	slices.SortStableFunc(donors, func(a, b *database.Book) int {
+		return versionprimary.MetadataScore(b) - versionprimary.MetadataScore(a)
+	})
+	w := repairs.NewWriter(writer, writer, samePathHistorySource, "bulk_update", samePathHistorySource+"-")
+	if _, err := w.Modify(g.KeepID, func(row *database.Book) error {
+		_, lerr := database.ApplyRespectingLocks(locks, row, func(b *database.Book) {
+			for _, d := range donors {
+				versionprimary.ApplyCarryOver(b, d)
+			}
+		})
+		return lerr
+	}); err != nil {
+		return fmt.Errorf("copy details to %s: %w", g.KeepID, err)
+	}
+	return nil
+}
+
+// recordMetadataChange writes one history row through a store that can.
+func recordMetadataChange(store OpsStore, rec *database.MetadataChangeRecord) error {
+	h, ok := database.AsCapability[repairs.HistoryRecorder](store)
+	if !ok {
+		return errors.New("the store cannot record metadata history")
+	}
+	return h.RecordMetadataChange(rec)
 }
 
 // regularFile reports whether path is a file on disk. Only "not there" is a no;
