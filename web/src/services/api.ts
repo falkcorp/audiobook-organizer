@@ -5033,7 +5033,9 @@ export type ReviewChip =
   | 'outside_view'
   | 'failed_search'
   | 'failed_apply'
-  | 'failed_files';
+  | 'failed_files'
+  /** Books whose last apply broke while it ran (not gate refusals). */
+  | 'apply_stuck';
 
 /**
  * The filter half of a view=page request: everything that decides WHICH rows
@@ -5071,6 +5073,11 @@ export interface ReviewQueryParams {
   applying?: string[];
   /** A chip view; it pauses every filter but q. */
   chip?: ReviewChip;
+  /**
+   * 'actionable': only matches that still need a decision, the list the unified
+   * review queue shows and GET /review/summary counts. Not with chip or bucket.
+   */
+  preset?: 'actionable';
   bucket?: ReviewBucket;
   sort?: 'title' | 'confidence';
 }
@@ -5209,6 +5216,7 @@ function reviewQueryString(
   if (params.skipped?.length) out.set('skipped', params.skipped.join(','));
   if (params.applying?.length) out.set('applying', params.applying.join(','));
   text('chip', params.chip);
+  text('preset', params.preset);
   if (params.bucket && params.bucket !== 'reviewable') out.set('bucket', params.bucket);
   text('sort', params.sort);
   if (params.limit !== undefined) out.set('limit', String(params.limit));
@@ -8444,6 +8452,37 @@ export interface ReviewItem {
   apply_abandoned_action?: string;
 }
 
+/** One section of the unified review queue, as GET /review/summary counts it. */
+export interface ReviewSummarySection {
+  id: string;
+  /** disabled: switched off or not set up. unavailable: it could not be counted now. */
+  state: 'ok' | 'disabled' | 'unavailable';
+  actionable: number;
+  reason?: { code: string; text: string };
+}
+
+export interface ReviewSummary {
+  sections: ReviewSummarySection[];
+  total_actionable: number;
+  generated_at: string;
+}
+
+/**
+ * What needs the owner, per section of the unified review queue. The server
+ * keeps the counts for a minute; `refresh` recounts (after an action).
+ */
+export async function getReviewSummary(
+  opts: { refresh?: boolean; signal?: AbortSignal } = {}
+): Promise<ReviewSummary> {
+  const response = await apiFetch(
+    `${API_BASE}/review/summary${opts.refresh ? '?refresh=true' : ''}`,
+    { signal: opts.signal, timeoutMs: REVIEW_ITEMS_TIMEOUT_MS }
+  );
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the review queue');
+  const body = await response.json();
+  return body.data;
+}
+
 /** GET /review/count → data.{count, by_kind, applying, needs_attention}. count and
  *  by_kind cover PENDING items only; applying counts items held by an apply claim
  *  (running now, applied but not yet recorded, or interrupted), and needs_attention
@@ -8786,6 +8825,8 @@ export interface RepairFixer {
    */
   last_completed_plan?: RepairOpRef;
   last_apply?: RepairOpRef;
+  /** The newest finished plan has rows waiting for an apply. Absent on an older server. */
+  ready?: boolean;
   /** The fixer only previews: the server refuses its apply (409) and the lane shows no Apply control. */
   plan_only?: boolean;
   /**

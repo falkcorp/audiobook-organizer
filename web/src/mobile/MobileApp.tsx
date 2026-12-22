@@ -16,6 +16,7 @@
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import {
   AppBar,
+  Badge,
   BottomNavigation,
   BottomNavigationAction,
   Box,
@@ -30,6 +31,8 @@ import HomeIcon from '@mui/icons-material/Home';
 import RateReviewIcon from '@mui/icons-material/RateReview';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import TimelineIcon from '@mui/icons-material/Timeline';
+import { InboxView } from '../components/inbox/InboxView';
+import { reviewBadgeCount, useReviewStore } from '../stores/useReviewStore';
 import { MobileHome } from './screens/MobileHome';
 import { MobileReviewQueue } from './screens/MobileReviewQueue';
 import { MobileDedup } from './screens/MobileDedup';
@@ -51,7 +54,12 @@ export default function MobileApp() {
   const navigate = useNavigate();
   const tab = activeTab(location.pathname);
   const root = isTabRoot(location.pathname);
-  const title = root ? (TABS.find((t) => t.path === tab)?.label ?? 'Admin') : 'Book';
+  const title = root
+    ? (TABS.find((t) => t.path === tab)?.label ?? 'Admin')
+    : location.pathname.startsWith(`${MOBILE_BASE}/review/`)
+      ? 'Folder groups'
+      : 'Book';
+  const waiting = useReviewStore(reviewBadgeCount);
 
   const back = () => {
     // react-router's history index: 0 means this is the first entry the app
@@ -103,7 +111,8 @@ export default function MobileApp() {
         <Routes>
           <Route index element={<MobileHome />} />
           <Route path="apply" element={<MobileApply />} />
-          <Route path="review" element={<MobileReviewQueue />} />
+          <Route path="review" element={<InboxView />} />
+          <Route path="review/regroup" element={<MobileReviewQueue />} />
           <Route path="dupes" element={<MobileDedup />} />
           <Route path="ops" element={<MobileOps />} />
           <Route path="book/:id" element={<MobileBookDetail />} />
@@ -121,7 +130,15 @@ export default function MobileApp() {
               key={t.path}
               value={t.path}
               label={t.label}
-              icon={t.icon}
+              icon={
+                t.label === 'Review' ? (
+                  <Badge badgeContent={waiting} max={999} color="primary">
+                    {t.icon}
+                  </Badge>
+                ) : (
+                  t.icon
+                )
+              }
               sx={{ minWidth: 0, px: 0.5 }}
             />
           ))}

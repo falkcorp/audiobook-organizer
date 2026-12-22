@@ -9,6 +9,7 @@
 import { useNavigate } from 'react-router';
 import { Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
 import { getDedupStats, getOperationTimeline, getReviewCount, getReviewPage } from '../../services/api';
+import { reviewBadgeCount, useReviewStore } from '../../stores/useReviewStore';
 import { applyQueueParams } from '../applyQueue';
 import { useLoad } from '../useLoad';
 import { MOBILE_BASE } from '../paths';
@@ -41,6 +42,8 @@ const show = (n: number | undefined, err?: string) => (err ? '!' : n === undefin
 export function MobileHome() {
   const apply = useLoad((signal) => getReviewPage(applyQueueParams([], [], 1), signal));
   const review = useLoad(() => getReviewCount());
+  // The Review tab's queue, once it is counted; the held folder groups until then.
+  const queue = useReviewStore((s) => (s.summary ? reviewBadgeCount(s) : undefined));
   const dedup = useLoad(() => getDedupStats());
   const ops = useLoad(() => getOperationTimeline());
 
@@ -59,8 +62,8 @@ export function MobileHome() {
         to={`${MOBILE_BASE}/apply`}
       />
       <StatCard
-        label="Review queue"
-        value={show(review.data?.count, review.error)}
+        label="Needs you"
+        value={show(queue ?? review.data?.count, queue === undefined ? review.error : undefined)}
         sub={review.data?.needs_attention ? `${review.data.needs_attention} need attention` : undefined}
         to={`${MOBILE_BASE}/review`}
       />

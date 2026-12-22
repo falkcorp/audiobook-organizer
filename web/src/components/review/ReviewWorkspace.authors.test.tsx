@@ -93,10 +93,11 @@ beforeEach(() => {
 });
 
 describe('Authors & series in the workspace', () => {
-  it('the lane switcher lists Duplicates, Metadata, Review queue, Authors & series, Repairs, in that order', async () => {
+  it('the lane switcher lists All, Duplicates, Metadata, Review queue, Authors & series, Repairs, in that order', async () => {
     renderWorkspace('/review?lane=metadata');
     const tabs = await screen.findAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual([
+      'All',
       'Duplicates',
       'Metadata',
       'Review queue',

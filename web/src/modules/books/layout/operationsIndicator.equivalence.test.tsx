@@ -354,7 +354,7 @@ describe('operations bell equivalence: completed rows', () => {
     it('is offered for a completed metadata_candidate_fetch and goes to /review', () => {
       openCompleted([op({ id: 'd1', type: 'metadata_candidate_fetch', status: 'completed', finishedAt: NOW })]);
       fireEvent.click(within(popover()).getByRole('button', { name: 'Review' }));
-      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(pagePaths.review);
+      expect(navigateSpy).toHaveBeenCalledExactlyOnceWith(`${pagePaths.review}?lane=metadata`);
       expect(screen.queryByTestId('activity-panel')).not.toBeInTheDocument();
     });
 

@@ -222,18 +222,19 @@ Owner's ask: the default review queue shows everything that needs him (metadata 
 dupe merges, other review items, job outcomes), one section per type, desktop and phone;
 the Dedup and Metadata tabs go away later. Read
 [unified-review-queue/README](unified-review-queue/README.md) and the
-[design](../plans/2026-12-20-unified-review-queue.md) first. Row 27d waits for the owner's
-yes on D4; 27g waits for the dupes length fix to be deployed.
+[design](../plans/2026-12-20-unified-review-queue.md) first (§9 lists what was
+built differently). 27a-27g shipped 2026-12-22; 27h is the check on the live library, and
+the Duplicates section stays off until its spot check passes.
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 27a | `GET /review/summary`: Metadata, Needs attention, Folder groups counts | Opus | [unified-review-queue/TASK-01](unified-review-queue/TASK-01-summary-route.md) | No deps |
-| 27b | Shared inbox kit + Metadata section (one card for phone and desktop) | Sonnet | [unified-review-queue/TASK-02](unified-review-queue/TASK-02-shared-inbox-metadata.md) | After phone apply PR; stub 27a |
-| 27c | Desktop "All" lane as default, phone Review tab = queue, badges | Sonnet | [unified-review-queue/TASK-03](unified-review-queue/TASK-03-desktop-and-phone-shells.md) | After 27a + 27b |
-| 27d | Metadata "Apply all ready (N)" | Sonnet | [unified-review-queue/TASK-04](unified-review-queue/TASK-04-apply-all-ready.md) | After 27c; owner D4 |
-| 27e | Needs-attention + Folder-group sections | Sonnet | [unified-review-queue/TASK-05](unified-review-queue/TASK-05-attention-and-regroup-cards.md) | After 27c |
-| 27f | Authors & series + Repairs sections | Sonnet | [unified-review-queue/TASK-06](unified-review-queue/TASK-06-authors-repairs-sources.md) | After 27c; beside 27e |
-| 27g | Duplicates section behind a setting | Opus | [unified-review-queue/TASK-07](unified-review-queue/TASK-07-dupes-source.md) | After 27c and the dupes fix |
+| 27a | [x] `GET /review/summary`: Metadata, Needs attention, Folder groups counts | Opus | [unified-review-queue/TASK-01](unified-review-queue/TASK-01-summary-route.md) | No deps |
+| 27b | [x] Shared inbox kit + Metadata section (one card for phone and desktop) | Sonnet | [unified-review-queue/TASK-02](unified-review-queue/TASK-02-shared-inbox-metadata.md) | After phone apply PR; stub 27a |
+| 27c | [x] Desktop "All" lane as default, phone Review tab = queue, badges | Sonnet | [unified-review-queue/TASK-03](unified-review-queue/TASK-03-desktop-and-phone-shells.md) | After 27a + 27b |
+| 27d | [x] Metadata "Apply all ready (N)" | Sonnet | [unified-review-queue/TASK-04](unified-review-queue/TASK-04-apply-all-ready.md) | After 27c; owner D4 |
+| 27e | [x] Needs-attention + Folder-group sections | Sonnet | [unified-review-queue/TASK-05](unified-review-queue/TASK-05-attention-and-regroup-cards.md) | After 27c |
+| 27f | [x] Authors & series + Repairs sections | Sonnet | [unified-review-queue/TASK-06](unified-review-queue/TASK-06-authors-repairs-sources.md) | After 27c; beside 27e |
+| 27g | [x] Duplicates section behind a setting | Opus | [unified-review-queue/TASK-07](unified-review-queue/TASK-07-dupes-source.md) | After 27c and the dupes fix |
 | 27h | Prod check, dupes switch-on, drop phone Dupes tab | Claude | [unified-review-queue/TASK-08](unified-review-queue/TASK-08-prod-check.md) | After all deploy |
 
 ### P1: review and library usability (2026-12-21)

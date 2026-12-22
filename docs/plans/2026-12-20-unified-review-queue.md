@@ -240,3 +240,31 @@ each other after 3. 7 waits for the dupes fix to be deployed.
 
 Every phase is additive. The All lane can be dropped from `LANE_ORDER` and the phone
 Review tab pointed back at `MobileReviewQueue`; the summary route is read-only.
+
+## 9. As built (2026-12-22)
+
+D1 to D5 went with the recommended option. What differs from the text above, and why:
+
+- **"Needs attention" is only what broke.** The `failed_apply` chip also holds every refusal by
+  the apply gate and every match that went stale. Those are answers, not failures, and there
+  can be thousands, so the section uses a narrower chip, `apply_stuck` (the job itself failed,
+  or its files could not be renamed). A book in it is left out of Metadata, so it counts once.
+- **Metadata leaves out matches the owner already rejected**, not only rows marked "no match".
+- **The counts are for whoever may see the whole library.** Hidden books are left out of other
+  users' lists, and a total would reveal them; everyone else gets `owner_only` and keeps the
+  old badge.
+- **Reasons are built in the web app**, from evidence the rows already carry (as #5515 did for
+  the match and pair explanations). Each card opens with why nothing settled it on its own.
+- **"Apply all ready" sends at most 500 books at a time**, best first, and shows the number
+  once it has checked the list, not on the button. "Ready" means the whole length agrees and
+  either the ASIN or both the title and author do. It fills empty fields only.
+- **Repairs only links out**, and a fixer counts once its newest trial has rows and no apply
+  has started since.
+- **The banner still counts held folder groups only.** A permanent "4,000 to review" on every
+  page would be noise; the Review badge has the full number.
+- **`all` is a view, not a lane.** It has no actions or verbs of its own, so it is not in
+  `LANES`; `?chip=` alone still opens Metadata, and `?book=` / `?band=` still open Duplicates.
+- **Author and series groups come from the last scan, held in memory.** A restart or a merge
+  clears it, and the section then offers "Scan now".
+- **Duplicates is behind `modules.books.review_queue.dupes_enabled`** (off) and shows only pairs
+  in the CERTAIN band.

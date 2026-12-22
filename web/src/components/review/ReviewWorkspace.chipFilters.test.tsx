@@ -199,7 +199,7 @@ function seed() {
 
 async function openWorkspace() {
   render(
-    <MemoryRouter initialEntries={[pagePaths.review]}>
+    <MemoryRouter initialEntries={[`${pagePaths.review}?lane=metadata`]}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>

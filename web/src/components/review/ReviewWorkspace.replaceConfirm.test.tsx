@@ -81,7 +81,7 @@ async function openWorkspace(mode: api.BulkApplyMode | null, results: api.Candid
 
 async function renderWorkspace() {
   const view = render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={['/review?lane=metadata']}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>

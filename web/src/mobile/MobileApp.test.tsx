@@ -203,7 +203,7 @@ describe('MobileApp', () => {
       total: 1,
     });
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
-    renderAt(`${MOBILE_BASE}/review`);
+    renderAt(`${MOBILE_BASE}/review/regroup`);
     expect(await screen.findByText('Two discs of one book')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Approve: Keep separate' }));
     await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalled());
@@ -394,7 +394,7 @@ describe('MobileApp', () => {
           ReturnType<typeof api.getBook>
         >
     );
-    renderAt(`${MOBILE_BASE}/review`);
+    renderAt(`${MOBILE_BASE}/review/regroup`);
     expect(await screen.findByText('01 - Dune.mp3')).toBeInTheDocument();
     expect(screen.getByText('02 - Dune.mp3')).toBeInTheDocument();
     expect(screen.getByText('03 - Dune.mp3')).toBeInTheDocument();
@@ -420,7 +420,7 @@ describe('MobileApp', () => {
     };
     vi.mocked(api.getReviewItems).mockResolvedValue({ items: [item], count: 1, limit: 25, offset: 0, total: 1 });
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
-    renderAt(`${MOBILE_BASE}/review`);
+    renderAt(`${MOBILE_BASE}/review/regroup`);
     expect(await screen.findByRole('button', { name: 'Pick a decision' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Link as editions' }));
     await userEvent.click(screen.getByRole('button', { name: 'Approve: Link as editions' }));
@@ -435,7 +435,7 @@ describe('MobileApp', () => {
       needs_attention: 0,
     });
     vi.mocked(api.getReviewItems).mockResolvedValue({ items: [], count: 0, limit: 25, offset: 0, total: 0 });
-    renderAt(`${MOBILE_BASE}/review`);
+    renderAt(`${MOBILE_BASE}/review/regroup`);
     // Collapsed: the kind chips are not on screen until the panel opens.
     expect(screen.queryByText('Multi-disc groups (4)')).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));

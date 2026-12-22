@@ -6,12 +6,12 @@
 //
 // WHICH LANE OPENS
 //
-// The URL decides, then `metadata` as the fallback. `LANE_ORDER` opens with
-// `dupes` because the switcher lists widest-scope work first, but display order
-// is not a default: metadata is the lane with something to show on a library
-// nobody has deep-linked into.
+// The URL decides, then `all` as the fallback: the queue of everything that needs
+// the owner, one section per source (components/inbox/InboxView), each linking to
+// its lane. It was `metadata` until 2026-12-22, which hid the other lanes' work
+// behind tabs nobody opened. Every lane keeps its own URL.
 //
-// This used to be a bare `useState('metadata')`, which quietly broke the dupes
+// The lane was once a bare `useState('metadata')`, which quietly broke the dupes
 // lane's own entry point. A `?book=` link arrived, the workspace opened on
 // metadata, and `useDupesLane(..., lane === 'dupes', ...)` therefore stayed
 // inactive -- so the server-side entity filter the link exists to trigger never
@@ -97,7 +97,9 @@ import { useAuthorsLane } from './lanes/useAuthorsLane';
 import { useAIScans } from './lanes/useAIScans';
 import { useDedupPipeline } from './useDedupPipeline';
 import { LANES, LANE_ORDER } from './lanes';
-import type { ReviewLane } from './reviewActions';
+import { InboxView } from '../inbox/InboxView';
+import type { SectionId } from '../inbox/sections';
+import type { ReviewLane, ReviewView } from './reviewActions';
 import { isAbortError } from '../../utils/apiFetch';
 
 /**
@@ -124,7 +126,7 @@ const VIEW_MODE_BUTTONS = [
  * What each position is called on a lane. The repairs lane maps the same
  * three modes onto its own views: Compact rows, Details, Grouped by fix.
  */
-function viewModeLabel(lane: ReviewLane, mode: SpineViewMode): string {
+function viewModeLabel(lane: ReviewView, mode: SpineViewMode): string {
   if (lane === 'repairs') {
     return mode === 'compact' ? 'Compact rows' : mode === 'two-column' ? 'Details' : 'Grouped by fix';
   }
@@ -184,7 +186,8 @@ export function ReviewWorkspace() {
   // THIS, not from live `searchParams`, so the mirror's own writes can never change
   // a hook input -- see the note at the top of the file.
   const [urlAtMount] = useState(() => readReviewUrl(searchParams));
-  const [lane, setLane] = useState<ReviewLane>(() => urlAtMount.lane ?? 'metadata');
+  const [lane, setLane] = useState<ReviewView>(() => urlAtMount.lane ?? 'all');
+  const [section, setSection] = useState<SectionId | null>(urlAtMount.section);
   // The dupes lane's sub-view (Queue | Labels | Suspicious), seeded from
   // `?view=labels|suspicious` when the URL lands on the dupes lane and mirrored
   // back to it. "Manage labels" sets it.
@@ -315,10 +318,11 @@ export function ReviewWorkspace() {
       // The metadata lane's summary chip (docs/reference/ui-deep-links.md): a
       // link to the failed_files list lands on that list.
       chip: lane === 'metadata' ? metadata.chipFilter : null,
+      section: lane === 'all' ? section : null,
     },
     {
       defaults: {
-        ...(hasDupesFilter ? {} : { lane: 'metadata' }),
+        ...(hasDupesFilter ? {} : { lane: 'all' }),
         mode: 'compact',
         view: dupesOn ? 'queue' : 'authors',
         ctab: 'files',
@@ -330,8 +334,7 @@ export function ReviewWorkspace() {
       // agrees would reset its offset, filter or focus for nothing.
       onExternalChange: (params) => {
         const next = readReviewUrl(params);
-        // The chip belongs to the metadata lane, which is also where a URL
-        // naming no lane leaves us: adopt it before that early return.
+        // A bare URL while the metadata lane shows clears its chip and stays there.
         if ((next.lane === null && lane === 'metadata') || next.lane === 'metadata') {
           if (next.chip !== metadata.chipFilter) metadata.selectChipFilter(next.chip);
         }
@@ -341,6 +344,7 @@ export function ReviewWorkspace() {
         if (next.lane === null) return;
         const target = next.lane;
         if (target !== lane) setLane(target);
+        if (target === 'all' && next.section !== section) setSection(next.section);
         if (next.mode !== viewMode) setViewMode(next.mode);
         if (target === 'dupes') {
           if (next.dupesView !== dupesSubView) setDupesSubView(next.dupesView);
@@ -875,7 +879,7 @@ export function ReviewWorkspace() {
     ]
   );
 
-  const unported = UNPORTED[lane];
+  const unported = lane === 'all' ? undefined : UNPORTED[lane];
 
   return (
     <Box
@@ -896,10 +900,11 @@ export function ReviewWorkspace() {
       >
         <Tabs
           value={lane}
-          onChange={(_, v: ReviewLane) => setLane(v)}
+          onChange={(_, v: ReviewView) => setLane(v)}
           aria-label="Review lane"
           sx={{ minHeight: 48 }}
         >
+          <Tab value="all" label="All" data-testid="lane-tab-all" />
           {LANE_ORDER.map((id) => (
             <Tab key={id} value={id} label={LANES[id].label} data-testid={`lane-tab-${id}`} />
           ))}
@@ -907,9 +912,10 @@ export function ReviewWorkspace() {
 
         <CommandBar menus={menus} />
 
-        {/* Hidden on lanes that ignore it (regroup, authors, and any unported lane):
+        {/* Hidden on views that ignore it (all, regroup, authors, and any unported lane):
             three buttons that do nothing read as broken. */}
-        {lane !== 'regroup' &&
+        {lane !== 'all' &&
+          lane !== 'regroup' &&
           lane !== 'authors' &&
           !unported &&
           !(lane === 'dupes' && dupesSubView !== 'queue') && (
@@ -942,7 +948,13 @@ export function ReviewWorkspace() {
 
       {/* Every lane has an explicit branch: the last one falls through to
           metadata, so a lane missing here would silently show metadata. */}
-      {lane === 'repairs' ? (
+      {lane === 'all' ? (
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', p: 2 }}>
+          <Box sx={{ maxWidth: 900, mx: 'auto' }}>
+            <InboxView focus={section} />
+          </Box>
+        </Box>
+      ) : lane === 'repairs' ? (
         <RepairsPanel repairs={repairs} viewMode={viewMode} />
       ) : lane === 'authors' ? (
         <AuthorsPanel

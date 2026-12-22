@@ -29,6 +29,13 @@
 /** The five review lanes. */
 export type ReviewLane = 'dupes' | 'metadata' | 'regroup' | 'repairs' | 'authors';
 
+/**
+ * What the Review page can show: a lane, or `all`, the queue of everything that
+ * needs the owner (components/inbox). `all` is not a lane: it has no actions,
+ * evidence or verbs of its own, only the other lanes' cards.
+ */
+export type ReviewView = ReviewLane | 'all';
+
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------

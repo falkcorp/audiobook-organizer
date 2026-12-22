@@ -165,7 +165,7 @@ function seed(reviewable: api.CandidateResult[] = [matched('m1')], bulkCap?: num
 async function openNoCandidates() {
   const user = userEvent.setup();
   render(
-    <MemoryRouter initialEntries={['/review']}>
+    <MemoryRouter initialEntries={['/review?lane=metadata']}>
       <ToastProvider>
         <ReviewWorkspace />
       </ToastProvider>
