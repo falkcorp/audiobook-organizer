@@ -230,12 +230,12 @@ func TestRepointBookFileRows_Gates(t *testing.T) {
 				it.ReplaceWrongFile = true
 			},
 			reason: "no recorded size", gate: func(g rbfGates) string { return g.OldPathMissing }},
-		{name: "the row's path is a directory, flag set", rowSize: -1, rowHash: "-",
-			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
-				require.NoError(t, os.MkdirAll(f.oldPath, 0o755))
-				it.ReplaceWrongFile = true
-			},
-			reason: "not a regular file", gate: func(g rbfGates) string { return g.OldPathMissing }},
+		{name: "the row's path is a folder", rowSize: -1, rowHash: "-",
+			setup:   func(t *testing.T, f *rbfFixture, _ *rbfRepoint) { require.NoError(t, os.MkdirAll(f.oldPath, 0o755)) },
+			planned: true, warnings: "is a folder, not a file"},
+		{name: "the row's path is a folder but new path is not the row's size", rowSize: 12345, rowHash: "-",
+			setup:  func(t *testing.T, f *rbfFixture, _ *rbfRepoint) { require.NoError(t, os.MkdirAll(f.oldPath, 0o755)) },
+			reason: "size differs", gate: func(g rbfGates) string { return g.SizeMatch }},
 		{name: "wrong file present but new path is not the row's size", rowSize: 12345, rowHash: "-",
 			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
 				writeRBFFile(t, f.oldPath, []byte("another book"))

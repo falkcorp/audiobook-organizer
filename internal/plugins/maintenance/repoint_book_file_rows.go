@@ -34,8 +34,10 @@
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
 // time, and a row that fails any of them is refused, never guessed:
 //   - the row exists under book_id, and its recorded file is MISSING on disk
-//     (only fs.ErrNotExist counts; any other stat error refuses), or is shown
-//     not to match the row's size under replace_wrong_file (above);
+//     (only fs.ErrNotExist counts; any other stat error refuses), or its path is
+//     a folder (a 2026-04-27 iTunes path repair stored the book's folder in its
+//     rows), or is shown not to match the row's size under replace_wrong_file
+//     (above);
 //   - new_path exists and is a regular file (os.Stat follows a symlink; a
 //     symlink is reported as a warning, not refused, because rows organized
 //     with OrganizeMethod "symlink" point at one);
@@ -702,6 +704,11 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	// I/O error is not proof the file is gone.
 	old, err := rbfStat(row.FilePath)
 	switch {
+	case err == nil && old.IsDir():
+		// A folder is not an audio file, so this row has no file at its path. The
+		// size gate below still has to prove new_path is the row's file.
+		r.Gates.OldPathMissing = rbfGatePass
+		r.addWarning("the row's path is a folder, not a file: " + row.FilePath)
 	case err == nil:
 		r.Gates.OldPathMissing = rbfGateFail
 		if !rp.ReplaceWrongFile {
