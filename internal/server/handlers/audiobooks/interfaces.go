@@ -140,6 +140,9 @@ type AudiobookTrashService interface {
 	// TrashProgress flags the trashed books a user still has listening
 	// state on (the state the nightly purge keeps them for).
 	TrashProgress(ctx context.Context, bookIDs []string) (map[string]audiobookspkg.TrashProgressInfo, error)
+	// CheckProgress answers whether anyone has listening state on each book,
+	// in the trash or not, without saying who.
+	CheckProgress(ctx context.Context, bookIDs []string) ([]audiobookspkg.ProgressCheck, error)
 	// DiscardProgressAndPurge clears every user's listening state on one
 	// trashed book and purges it. It refuses a book not in the trash.
 	DiscardProgressAndPurge(ctx context.Context, id, actor string) (*audiobookspkg.DiscardProgressResult, error)

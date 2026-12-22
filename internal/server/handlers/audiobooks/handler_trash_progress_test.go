@@ -168,6 +168,38 @@ func TestListSoftDeletedAudiobooks_FlagsProgress(t *testing.T) {
 	}
 }
 
+// The check passes the ids through, answers every one, and refuses an empty or
+// oversized list without asking the service.
+func TestCheckProgress_AnswersAndBounds(t *testing.T) {
+	h, d := newHandler(t)
+	d.svc.EXPECT().CheckProgress(mock.Anything, []string{"a", "b"}).
+		Return([]audiobookspkg.ProgressCheck{{ID: "a", HasProgress: true}, {ID: "b", Unknown: true}}, nil).Once()
+	c, w := newCtx("POST", "/audiobooks/progress-check", map[string]any{"ids": []string{"a", "b"}}, nil)
+	h.CheckProgress(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	var body struct {
+		Data struct {
+			Items []map[string]any `json:"items"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Data.Items) != 2 || body.Data.Items[0]["has_progress"] != true || body.Data.Items[1]["progress_unknown"] != true {
+		t.Fatalf("items: %v", body.Data.Items)
+	}
+
+	for name, ids := range map[string][]string{"empty": {}, "too many": make([]string, 501)} {
+		c, w := newCtx("POST", "/audiobooks/progress-check", map[string]any{"ids": ids}, nil)
+		h.CheckProgress(c)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: want 400, got %d", name, w.Code)
+		}
+	}
+}
+
 func TestDiscardProgressAndPurge_StatusMapping(t *testing.T) {
 	cases := []struct {
 		name     string

@@ -39,6 +39,9 @@ func (s *Server) wireAudiobooksRoutes(
 	// (library.delete), not settings.manage like the generic operation cancel,
 	// and only the requester's own preview op.
 	protected.DELETE("/audiobooks/purge-soft-deleted/preview/:id", s.perm(auth.PermLibraryDelete), s.cancelPurgePreview)
+	// Whether anyone has listened to a book, for a cleanup about to trash it.
+	// Read-only; library.delete because it reveals that some user has.
+	protected.POST("/audiobooks/progress-check", s.perm(auth.PermLibraryDelete), audiobooksH.CheckProgress)
 	protected.POST("/audiobooks/:id/restore", s.perm(auth.PermLibraryOrganize), audiobooksH.RestoreAudiobook)
 	// The owner's explicit "discard progress and purge" for one trashed book
 	// the nightly purge keeps because a user has listening state on it.

@@ -1058,6 +1058,32 @@ func (h *Handler) withTrashProgress(c *gin.Context, books []database.Book) []tra
 	return items
 }
 
+// maxProgressCheckIDs caps one progress check.
+const maxProgressCheckIDs = 500
+
+// CheckProgress handles POST /audiobooks/progress-check: whether anyone has
+// listening state on each of the given books, so a cleanup can leave those
+// alone. It changes nothing and never says whose state it is.
+func (h *Handler) CheckProgress(c *gin.Context) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondWithBadRequest(c, "invalid request body")
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > maxProgressCheckIDs {
+		httputil.RespondWithBadRequest(c, fmt.Sprintf("ids must hold 1 to %d book ids", maxProgressCheckIDs))
+		return
+	}
+	items, err := h.audiobookService.CheckProgress(c.Request.Context(), req.IDs)
+	if err != nil {
+		httputil.InternalError(c, "failed to check listening progress", err)
+		return
+	}
+	httputil.RespondWithOK(c, gin.H{"items": items})
+}
+
 // DiscardProgressAndPurge handles POST /audiobooks/:id/discard-progress-and-purge:
 // the owner's explicit choice to drop every user's listening state on one
 // book in the trash and purge it. 404 for an unknown book, 409 for a book

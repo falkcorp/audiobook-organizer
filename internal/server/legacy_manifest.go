@@ -587,6 +587,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/audiobooks/metadata/cache/review", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/metadata/cache/review/selection", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/audiobooks/metadata/cached", pAtom("library.view"), fRated},
+		{http.MethodPost, "/api/v1/audiobooks/progress-check", pAtom("library.delete"), fRated},
 		{http.MethodDelete, "/api/v1/audiobooks/purge-soft-deleted", pAtom("library.delete"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/purge-soft-deleted/forget-waiting-file-records", pAtom("library.delete"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/purge-soft-deleted/preview", pAtom("library.delete"), fRated},

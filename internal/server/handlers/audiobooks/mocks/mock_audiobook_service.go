@@ -120,6 +120,74 @@ func (_c *MockAudiobookService_BatchUpdateUserTags_Call) RunAndReturn(run func(b
 	return _c
 }
 
+// CheckProgress provides a mock function for the type MockAudiobookService
+func (_mock *MockAudiobookService) CheckProgress(ctx context.Context, bookIDs []string) ([]audiobooks.ProgressCheck, error) {
+	ret := _mock.Called(ctx, bookIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CheckProgress")
+	}
+
+	var r0 []audiobooks.ProgressCheck
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) ([]audiobooks.ProgressCheck, error)); ok {
+		return returnFunc(ctx, bookIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, []string) []audiobooks.ProgressCheck); ok {
+		r0 = returnFunc(ctx, bookIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]audiobooks.ProgressCheck)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, []string) error); ok {
+		r1 = returnFunc(ctx, bookIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAudiobookService_CheckProgress_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CheckProgress'
+type MockAudiobookService_CheckProgress_Call struct {
+	*mock.Call
+}
+
+// CheckProgress is a helper method to define mock.On call
+//   - ctx context.Context
+//   - bookIDs []string
+func (_e *MockAudiobookService_Expecter) CheckProgress(ctx any, bookIDs any) *MockAudiobookService_CheckProgress_Call {
+	return &MockAudiobookService_CheckProgress_Call{Call: _e.mock.On("CheckProgress", ctx, bookIDs)}
+}
+
+func (_c *MockAudiobookService_CheckProgress_Call) Run(run func(ctx context.Context, bookIDs []string)) *MockAudiobookService_CheckProgress_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 []string
+		if args[1] != nil {
+			arg1 = args[1].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAudiobookService_CheckProgress_Call) Return(progressChecks []audiobooks.ProgressCheck, err error) *MockAudiobookService_CheckProgress_Call {
+	_c.Call.Return(progressChecks, err)
+	return _c
+}
+
+func (_c *MockAudiobookService_CheckProgress_Call) RunAndReturn(run func(ctx context.Context, bookIDs []string) ([]audiobooks.ProgressCheck, error)) *MockAudiobookService_CheckProgress_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CountAudiobooks provides a mock function for the type MockAudiobookService
 func (_mock *MockAudiobookService) CountAudiobooks(ctx context.Context) (int, error) {
 	ret := _mock.Called(ctx)
