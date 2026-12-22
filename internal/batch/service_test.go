@@ -278,7 +278,6 @@ func (m *MockBookStore) GetBookUserTags(id string) ([]string, error)            
 func (m *MockBookStore) GetBooksWithUserTag(tag string) ([]string, error)              { return nil, nil }
 func (m *MockBookStore) GetAllBookUserTags() ([]string, error)                         { return nil, nil }
 func (m *MockBookStore) AdjustRating(id string, delta int) (*database.Book, error)     { return nil, nil }
-func (m *MockBookStore) FlagMetadataHashDuplicate(primaryID, duplicateID string) error { return nil }
 func (m *MockBookStore) RecomputeBookAggregates(_ string) error                        { return nil }
 func (m *MockBookStore) ListBookIDs() ([]string, error)                                { return nil, nil }
 func (m *MockBookStore) ListBooksByITunesPID(limit, offset int) ([]database.Book, error) {

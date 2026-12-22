@@ -345,9 +345,23 @@ func TestVGPrimaryRepair_ReportsNonLiveEffectivePrimaries(t *testing.T) {
 	require.Equal(t, "false", f.flag(t, "OK2"))
 }
 
+// pointMerged leaves dup the way a same-record merge (MATCH-4) does: pointed at
+// survivor, with an explicit false primary flag.
+func pointMerged(t *testing.T, s interface {
+	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
+}, survivor, dup string) {
+	t.Helper()
+	_, err := s.ModifyBook(dup, func(b *database.Book) error {
+		primary := false
+		b.MergedIntoBookID, b.IsPrimaryVersion = &survivor, &primary
+		return nil
+	})
+	require.NoError(t, err)
+}
+
 // seedBackwardsMerge builds prod's backwards MATCH-4 shape through the real
 // store path: SRC (organized_source, older) and ORG (organized, the library
-// copy, same tier) in vg-rev, then FlagMetadataHashDuplicate(SRC, ORG), which
+// copy, same tier) in vg-rev, then pointMerged(SRC, ORG), which
 // writes ORG merged_into=SRC and is_primary_version=false exactly as MATCH-4
 // did. SRC keeps its explicit true, so the live members look correct.
 func (f *vgRepairFixture) seedBackwardsMerge(t *testing.T, gid, src, org string) {
@@ -357,7 +371,7 @@ func (f *vgRepairFixture) seedBackwardsMerge(t *testing.T, gid, src, org string)
 		b.Description = new("source description")
 	})
 	f.book(t, org, gid, "organized", "true", 10, false, base.Add(time.Hour), nil)
-	require.NoError(t, f.s.FlagMetadataHashDuplicate(src, org))
+	pointMerged(t, f.s, src, org)
 	require.Equal(t, "false", f.flag(t, org))
 }
 
@@ -434,7 +448,7 @@ func TestVGPrimaryRepair_ReviveRefusedWhenSourceIsBetter(t *testing.T) {
 	base := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	f.book(t, "SRC", "vg-rev", "organized_source", "true", 10, false, base, nil)
 	f.book(t, "ORG", "vg-rev", "organized", "true", 1, false, base.Add(time.Hour), nil)
-	require.NoError(t, f.s.FlagMetadataHashDuplicate("SRC", "ORG"))
+	pointMerged(t, f.s, "SRC", "ORG")
 	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-rev"}})
 	require.NoError(t, err)
 	require.Equal(t, versionprimary.DecisionHeld, findGroup(t, rep, "vg-rev").Kind)
@@ -455,7 +469,7 @@ func TestVGPrimaryRepair_ReviveRefusesITunes(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte("m4b"), 0o644))
 	require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: "bf-ORG", BookID: "ORG", FilePath: path}))
 	f.chapters[path] = 10
-	require.NoError(t, f.s.FlagMetadataHashDuplicate("SRC", "ORG"))
+	pointMerged(t, f.s, "SRC", "ORG")
 	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-rev"}})
 	require.NoError(t, err)
 	// Since 2026-09-26 the whole group is skipped before ranking.
@@ -472,7 +486,7 @@ func TestVGPrimaryRepair_LeftoverMergedElsewhereIsReportOnly(t *testing.T) {
 	f.book(t, "SRC", "vg-left", "organized_source", "nil", 10, false, base, nil)
 	f.book(t, "ORG", "vg-left", "organized", "true", 10, false, base.Add(time.Hour), nil)
 	f.book(t, "OTHER", "vg-other", "organized", "true", 10, false, base, nil)
-	require.NoError(t, f.s.FlagMetadataHashDuplicate("OTHER", "ORG"))
+	pointMerged(t, f.s, "OTHER", "ORG")
 	rep, err := f.run(t, fakeDeps{store: f.s}, vgPrimaryRepairParams{Apply: true, GroupIDs: []string{"vg-left"}})
 	require.NoError(t, err)
 	g := findGroup(t, rep, "vg-left")

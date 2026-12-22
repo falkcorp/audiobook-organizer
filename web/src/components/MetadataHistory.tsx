@@ -51,6 +51,9 @@ const FIELD_LABELS: Record<string, string> = {
   edition: 'Edition',
   work_id: 'Work ID',
   series_object: 'Stale series object',
+  merged_into_book_id: 'Merged into',
+  is_primary_version: 'Main version',
+  apply: 'Merge',
 };
 
 /**
@@ -73,6 +76,8 @@ const CHANGE_TYPE_COLORS: Record<
   search: 'default',
   revert: 'success',
   'series-object-drop': 'warning',
+  apply_merge: 'secondary',
+  apply_merge_set: 'secondary',
 };
 
 function parseJsonValue(raw?: string): string {
@@ -88,6 +93,20 @@ function parseJsonValue(raw?: string): string {
 
 function fieldLabel(field: string): string {
   return FIELD_LABELS[field] || field.replace(/_/g, ' ');
+}
+
+/**
+ * The new-value text of a row. An apply_merge_set row marks a merge of copies
+ * that carry the same record; its value is the list of books, not a field value.
+ */
+function newValueText(record: MetadataChangeRecord): string {
+  if (record.change_type !== 'apply_merge_set') return parseJsonValue(record.new_value);
+  try {
+    const merged = (JSON.parse(record.new_value ?? '') as { merged?: string[] }).merged ?? [];
+    return `${merged.length} ${merged.length === 1 ? 'copy' : 'copies'} merged`;
+  } catch {
+    return 'Copies merged';
+  }
 }
 
 interface MetadataHistoryProps {
@@ -310,7 +329,7 @@ export const MetadataHistory = ({
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                {parseJsonValue(record.new_value)}
+                                {newValueText(record)}
                               </Typography>
                             </Stack>
                           )}

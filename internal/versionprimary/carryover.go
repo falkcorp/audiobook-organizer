@@ -93,15 +93,23 @@ func PlanCarryOver(winner, donor *database.Book) CarryPlan {
 // still empty. It re-checks emptiness on dst itself, so a value another
 // writer set since the plan is kept. Returns the fields it filled.
 func ApplyCarryOver(dst, donor *database.Book) []string {
-	var filled []string
+	return ApplyCarryOverWhere(dst, donor, nonEmpty)
+}
+
+// ApplyCarryOverWhere is ApplyCarryOver with the caller's own test of whether
+// a column holds a real value. The metadata apply passes one that also counts a
+// placeholder ("Unknown", "N/A") as empty, on both sides: it is filled on dst
+// and never carried from the donor.
+func ApplyCarryOverWhere(dst, donor *database.Book, filled func(*string) bool) []string {
+	var out []string
 	for _, f := range carryFields {
 		d := *f.get(donor)
-		if !nonEmpty(d) || nonEmpty(*f.get(dst)) {
+		if !filled(d) || filled(*f.get(dst)) {
 			continue
 		}
 		v := *d
 		*f.get(dst) = &v
-		filled = append(filled, f.name)
+		out = append(out, f.name)
 	}
-	return filled
+	return out
 }

@@ -4969,18 +4969,6 @@ func (p *PebbleStore) GetBooksByMetadataSourceHash(hash string) ([]Book, error) 
 	return books, nil
 }
 
-// FlagMetadataHashDuplicate marks duplicateID as absorbed into primaryID.
-// PebbleStore stub — metadata dedup is only performed by SQLiteStore in production.
-func (p *PebbleStore) FlagMetadataHashDuplicate(primaryID, duplicateID string) error {
-	_, err := p.ModifyBook(duplicateID, func(book *Book) error {
-		f := false
-		book.MergedIntoBookID = &primaryID
-		book.IsPrimaryVersion = &f
-		return nil
-	})
-	return err
-}
-
 // Import path operations
 
 // Operation operations

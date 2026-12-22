@@ -355,12 +355,8 @@ type BookScanFailStore interface {
 	ResetScanFailCount(pathHash string) error
 }
 
-// BookAggregateWriter performs merges and aggregate recomputation.
+// BookAggregateWriter performs aggregate recomputation.
 type BookAggregateWriter interface {
-	// FlagMetadataHashDuplicate marks duplicateID as absorbed into primaryID by
-	// setting merged_into_book_id=primaryID and is_primary_version=0 on the
-	// duplicate. Used by MATCH-4 auto-dedup at metadata-apply time.
-	FlagMetadataHashDuplicate(primaryID, duplicateID string) error
 	// RecomputeBookAggregates sums Duration and FileSize from the book's
 	// BookFile records and writes the result back to the Book row.
 	// Applies the partial-data rule: if the existing snapshot was computed

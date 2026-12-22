@@ -237,8 +237,14 @@ func (h *Handler) UndoLastApply(c *gin.Context) {
 	if undone == nil {
 		undone = []string{}
 	}
+	message := fmt.Sprintf("Undid %d field(s)", len(undone))
+	if n := len(res.Unmerged); n > 0 {
+		message += fmt.Sprintf(" and separated %d merged book(s)", n)
+	}
 	httputil.RespondWithOK(c, gin.H{
-		"message":                 fmt.Sprintf("Undid %d field(s)", len(undone)),
+		"message":                 message,
+		"unmerged_books":          res.Unmerged,
+		"left_merged_books":       res.LeftMerged,
 		"undone_fields":           undone,
 		"changed_since_fields":    res.ChangedSince,
 		"already_restored_fields": res.AlreadyRestored,

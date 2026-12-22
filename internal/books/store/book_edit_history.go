@@ -85,6 +85,19 @@ const ChangeTypeManual = "manual"
 // merge must not refuse it.
 const ChangeTypeScan = "scan"
 
+// ChangeTypeApplyMerge is the change_type of the field rows a same-record merge
+// records: the merge pointer and primary flag of each book merged away, and the
+// fields filled on the survivor. They are not "fetched": no provider was asked,
+// and a queued apply on the book must not read them as a later edit
+// (metafetch isFieldEdit).
+const ChangeTypeApplyMerge = "apply_merge"
+
+// ChangeTypeApplyMergeSet is the change_type of the marker row every book of a
+// merge carries, the applied book included, under the merge's own batch id. Its
+// NewValue is the merge as JSON (metafetch mergeSet), so an undo started on any one of them finds the
+// rest.
+const ChangeTypeApplyMergeSet = "apply_merge_set"
+
 // RecordBookEditHistory records one change-history row for EVERY tracked Book
 // field whose stored value differs between before and after -- including a
 // clear (old value -> empty) -- and nothing for a field that did not change.

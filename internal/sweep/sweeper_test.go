@@ -183,7 +183,6 @@ func (m *MockBookStore) CreateBookTombstone(book *database.Book) error          
 func (m *MockBookStore) GetScanFailCount(pathHash string) (int, error)                 { return 0, nil }
 func (m *MockBookStore) IncrScanFailCount(pathHash string) (int, error)                { return 0, nil }
 func (m *MockBookStore) ResetScanFailCount(pathHash string) error                      { return nil }
-func (m *MockBookStore) FlagMetadataHashDuplicate(primaryID, duplicateID string) error { return nil }
 func (m *MockBookStore) RecomputeBookAggregates(_ string) error                        { return nil }
 func (m *MockBookStore) ListBookIDs() ([]string, error)                                { return nil, nil }
 func (m *MockBookStore) ListBooksByITunesPID(limit, offset int) ([]database.Book, error) {

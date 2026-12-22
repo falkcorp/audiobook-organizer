@@ -179,8 +179,6 @@ func TestF518b_LocalRowsCoverWhatTheStoreWrites(t *testing.T) {
 		{"RecordPathChange", nil, func(s *database.PebbleStore) error {
 			return s.RecordPathChange(&database.BookPathChange{BookID: "bk", OldPath: "/lib/a", NewPath: "/lib/b", ChangeType: "rename", CreatedAt: now})
 		}, []string{"books"}},
-		{"FlagMetadataHashDuplicate", func(t *testing.T, s *database.PebbleStore) { repairBook(t, s, "bk2", nil) },
-			func(s *database.PebbleStore) error { return s.FlagMetadataHashDuplicate("bk", "bk2") }, nil},
 		{"SetLastWrittenAt", nil, func(s *database.PebbleStore) error { return s.SetLastWrittenAt("bk", now) }, []string{"books"}},
 		{"MarkNeedsRescan", withFile, func(s *database.PebbleStore) error { return s.MarkNeedsRescan("bk") }, []string{"books", "book_files"}},
 		{"PatchBookFileFields", withStaleAggregate, func(s *database.PebbleStore) error {

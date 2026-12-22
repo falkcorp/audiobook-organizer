@@ -34,7 +34,7 @@ func SharedRows() Rows { return Rows(resources.Table()) }
 //   - PutMetadataCache: the metadata_cache: row and the book's ident: state in
 //     one batch (metadata_cache, indexes), as DeleteMetadataCache.
 //   - RecordPathChange: path_history: (books: a record keyed on a book).
-//   - FlagMetadataHashDuplicate, SetLastWrittenAt: a ModifyBook call, so the
+//   - SetLastWrittenAt: a ModifyBook call, so the
 //     whole book write.
 //   - MarkNeedsRescan: ModifyBook, then the same flag mirrored onto the book's
 //     one file row (book_files).
@@ -53,20 +53,19 @@ func MetafetchApplyRows() Rows {
 	bookW := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
 	fileRow := resources.Union([]ops.Resource{ops.ResBookFiles}, bookW)
 	return Rows{
-		"AddBookTagWithSource":      {ops.ResBooks},
-		"RemoveBookTagsByPrefix":    {ops.ResBooks},
-		"CreateSeries":              {ops.ResSeries},
-		"UpsertMetadataFieldState":  {ops.ResFieldStates},
-		"DeleteMetadataFieldState":  {ops.ResFieldStates},
-		"RecordMetadataChange":      {ops.ResBooks},
-		"PutMetadataCache":          {ops.ResMetadataCache, ops.ResIndexes},
-		"RecordPathChange":          {ops.ResBooks},
-		"FlagMetadataHashDuplicate": slices.Clone(bookW),
-		"SetLastWrittenAt":          slices.Clone(bookW),
-		"MarkNeedsRescan":           resources.Union([]ops.Resource{ops.ResBookFiles}, bookW),
-		"PatchBookFileFields":       fileRow,
-		"SetUserPreference":         {ops.ResUserState},
-		"DeleteUserPreference":      {ops.ResUserState},
+		"AddBookTagWithSource":     {ops.ResBooks},
+		"RemoveBookTagsByPrefix":   {ops.ResBooks},
+		"CreateSeries":             {ops.ResSeries},
+		"UpsertMetadataFieldState": {ops.ResFieldStates},
+		"DeleteMetadataFieldState": {ops.ResFieldStates},
+		"RecordMetadataChange":     {ops.ResBooks},
+		"PutMetadataCache":         {ops.ResMetadataCache, ops.ResIndexes},
+		"RecordPathChange":         {ops.ResBooks},
+		"SetLastWrittenAt":         slices.Clone(bookW),
+		"MarkNeedsRescan":          resources.Union([]ops.Resource{ops.ResBookFiles}, bookW),
+		"PatchBookFileFields":      fileRow,
+		"SetUserPreference":        {ops.ResUserState},
+		"DeleteUserPreference":     {ops.ResUserState},
 	}
 }
 

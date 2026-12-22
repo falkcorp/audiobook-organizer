@@ -82,7 +82,7 @@ func TestMatch4_SameVersionGroupIsNeverFlagged(t *testing.T) {
 	f.book(t, "org", "vg-lsg", "organized", f.root, 1, match4Base.Add(time.Hour))
 
 	svc := NewService(f.store)
-	require.NoError(t, svc.checkMetadataSourceHashDuplicates("org", f.hash))
+	require.NoError(t, svc.checkMetadataSourceHashDuplicates("org", f.hash, ""))
 	require.Empty(t, f.mergedInto(t, "org"), "the organized copy must not be merged into its own source")
 	require.Empty(t, f.mergedInto(t, "src"))
 }
@@ -95,7 +95,7 @@ func TestMatch4_EligibleCopyWinsAcrossGroups(t *testing.T) {
 	f.book(t, "library", "vg-b", "organized", f.root, 1, match4Base.Add(time.Hour))
 
 	svc := NewService(f.store)
-	require.NoError(t, svc.checkMetadataSourceHashDuplicates("library", f.hash))
+	require.NoError(t, svc.checkMetadataSourceHashDuplicates("library", f.hash, ""))
 	require.Empty(t, f.mergedInto(t, "library"))
 	require.Equal(t, "library", f.mergedInto(t, "outside"))
 }
@@ -108,7 +108,7 @@ func TestMatch4_NoEligibleCandidateKeepsOldRule(t *testing.T) {
 	f.book(t, "newer", "vg-b", "organized_source", f.newbooks, 1, match4Base.Add(time.Hour))
 
 	svc := NewService(f.store)
-	require.NoError(t, svc.checkMetadataSourceHashDuplicates("newer", f.hash))
+	require.NoError(t, svc.checkMetadataSourceHashDuplicates("newer", f.hash, ""))
 	require.Empty(t, f.mergedInto(t, "older"))
 	require.Equal(t, "older", f.mergedInto(t, "newer"))
 }
@@ -123,7 +123,7 @@ func TestMatch4_OnlyOtherGroupsAreFlagged(t *testing.T) {
 	f.book(t, "stray", "", "imported", f.newbooks, 1, match4Base.Add(-time.Hour))
 
 	svc := NewService(f.store)
-	require.NoError(t, svc.checkMetadataSourceHashDuplicates("stray", f.hash))
+	require.NoError(t, svc.checkMetadataSourceHashDuplicates("stray", f.hash, ""))
 	require.Empty(t, f.mergedInto(t, "org"))
 	require.Empty(t, f.mergedInto(t, "src"))
 	require.Equal(t, "org", f.mergedInto(t, "stray"))

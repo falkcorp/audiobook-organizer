@@ -47,7 +47,7 @@ const (
 	mcFlagGroupNeedsHandoff = "group_needs_handoff"
 	mcFlagSyncRedirect      = "sync_redirect_present"
 	mcFlagOwnerSaysDistinct = "owner_says_distinct"
-	// Origin evidence. MATCH-4 (metafetch FlagMetadataHashDuplicate) is the only
+	// Origin evidence. MATCH-4 (metafetch mergeSameRecord) is the only
 	// writer that leaves a pointer on a book it does not also trash, and it
 	// writes exactly two fields: the pointer and an explicit false primary flag.
 	// match4: that signature AND the metadata-source hash the pair was merged on.

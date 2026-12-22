@@ -4,12 +4,10 @@
 package metafetch
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -25,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
 // renderableCoverURL decides what cover_url to persist during an apply.
@@ -1265,6 +1262,11 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 			}
 		}
 	}
+	// The merge below records which apply caused it, so the batch id is fixed
+	// here rather than drawn when the history rows are written.
+	if opts.BatchID == "" {
+		opts.BatchID = newApplyBatchID()
+	}
 	updatedBook, updateErr := mfs.commitApplyUnderStripe(id, before, book, credits, historySource, opts.BatchID, commitGuard, claimStripe)
 	if updatedBook == nil {
 		return nil, updateErr
@@ -1283,14 +1285,13 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 		historyErr = fmt.Errorf("%s apply of %s: change history not recorded: %w", opts.historyKind(), id, updateErr)
 	}
 
-	// Check whether any other book already carries the same hash — if so,
-	// emit a dedup candidate so the user can review the potential duplicate.
-	// The apply itself has already succeeded, so a failed duplicate check is
-	// logged at Error level and does not fail the apply: the next apply of any
-	// book in the cluster re-runs the election, and nothing was demoted here.
+	// Merge the other books that carry the same record (same-record merge,
+	// apply_merge.go). The apply itself has already succeeded, so a failure
+	// here is logged at Error level and does not fail the apply: the next apply
+	// of any book in the cluster runs the election again.
 	if book.MetadataSourceHash != nil && !opts.SkipHashElection {
-		if err := mfs.checkMetadataSourceHashDuplicates(id, *book.MetadataSourceHash); err != nil {
-			slog.Error("MATCH-4 auto-merge skipped: primary election aborted on a read error; no book was demoted",
+		if err := mfs.checkMetadataSourceHashDuplicates(id, *book.MetadataSourceHash, opts.BatchID); err != nil {
+			slog.Error("MATCH-4 same-record merge did not finish",
 				"id", logger.SanitizeLogValue(id), "hash", *book.MetadataSourceHash, "error", logger.SanitizeLogValue(err.Error()))
 		}
 	}
@@ -1453,7 +1454,9 @@ func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
 	}
 	if updated == nil {
 		slog.Warn("background cover art: book vanished before cover_url update", "id", logger.SanitizeLogValue(bookID))
+		return
 	}
+	mfs.coverForMergeSurvivor(updated, coverURL)
 }
 
 // appendOwnerReviewedNote records one owner-reviewed override on the book's
@@ -1480,157 +1483,6 @@ func appendMetadataVersionNote(book *database.Book, marker string) {
 	}
 	notes := strings.TrimSpace(*book.VersionNotes) + "\n" + marker
 	book.VersionNotes = &notes
-}
-
-// match4Log is MATCH-4's logger.New printf-style logger.
-var match4Log = logger.New("metafetch.match4")
-
-// match4Candidate is one book of a metadata-source-hash cluster as the
-// survivor choice sees it.
-type match4Candidate struct {
-	book     database.Book
-	files    int
-	eligible bool
-	tier     int
-	// unit is the version group id, or "book:<id>" for an ungrouped book.
-	// Books of one unit are versions of each other and never duplicates.
-	unit string
-}
-
-// match4Better orders two cluster candidates. When rank is true (some
-// candidate in the cluster is eligible) the versionprimary signals come
-// first: an eligible copy, then the better content tier. The final
-// tie-break is the pre-2026-09-24 rule: most book_files, then the earliest
-// created_at (nil last), then the lowest id so the answer is deterministic.
-func match4Better(a, b *match4Candidate, rank bool) bool {
-	if rank {
-		if a.eligible != b.eligible {
-			return a.eligible
-		}
-		if a.tier != b.tier {
-			return a.tier > b.tier
-		}
-	}
-	if a.files != b.files {
-		return a.files > b.files
-	}
-	ac, bc := a.book.CreatedAt, b.book.CreatedAt
-	switch {
-	case ac != nil && bc != nil && !ac.Equal(*bc):
-		return ac.Before(*bc)
-	case ac != nil && bc == nil:
-		return true
-	case ac == nil && bc != nil:
-		return false
-	}
-	return a.book.ID < b.book.ID
-}
-
-// checkMetadataSourceHashDuplicates auto-flags any existing non-merged book
-// that shares the same metadata_source_hash as bookID (MATCH-4): every book
-// outside the survivor's version group gets merged_into_book_id set to the
-// survivor.
-//
-// Two rules changed on 2026-09-24, after prod showed 146 version groups
-// whose organized library copy had been merged into its own unorganized
-// source (the organize pair: equal file counts, the source created first, so
-// "most files, then earliest" always kept the source ABS cannot list):
-//
-//   - Members of one version group are versions of each other by design, not
-//     duplicates, so they are never flagged against each other. A cluster
-//     whose books all sit in one group writes nothing.
-//   - The survivor is chosen with versionprimary's signals when any candidate
-//     is eligible (live, organized, every file present under the library
-//     root): eligible first, then content tier, then the old rule. When no
-//     candidate is eligible the old rule alone decides, as before.
-//
-// Every read the election depends on is completed BEFORE any book is
-// demoted, and a failure on any of them aborts the whole cluster with an
-// error and no write. Until 2026-09-11 a GetBookFiles error was scored as
-// zero files — the same score a book with no files gets — so a transient
-// read error on the book that actually had the most files made it lose the
-// election, and every other book in the cluster (itself included) was then
-// demoted to a primary chosen on bad data, with no log line saying why.
-func (mfs *Service) checkMetadataSourceHashDuplicates(bookID, hash string) error {
-	matches, err := mfs.db.GetBooksByMetadataSourceHash(hash)
-	if err != nil {
-		return fmt.Errorf("MATCH-4 metadata-source-hash lookup for book %s: %w", bookID, err)
-	}
-
-	// Build the full set of non-merged books sharing this hash; ensure bookID is included.
-	allMap := make(map[string]database.Book, len(matches)+1)
-	for _, b := range matches {
-		allMap[b.ID] = b
-	}
-	if _, ok := allMap[bookID]; !ok {
-		self, err := mfs.db.GetBookByID(bookID)
-		if err != nil {
-			return fmt.Errorf("MATCH-4 load book %s for the primary election: %w", bookID, err)
-		}
-		if self != nil {
-			allMap[bookID] = *self
-		}
-	}
-
-	if len(allMap) < 2 {
-		return nil // no duplicates
-	}
-
-	// Score first, decide second: a read error on ANY candidate aborts the
-	// election before a primary is chosen, so it can never be mistaken for a
-	// book that legitimately has zero files. The chapter probe is not run
-	// here (this is the metadata-apply path); a single m4b's chapter count
-	// comes from the chapter table.
-	loader := versionprimary.Loader{Files: mfs.db, Chapters: mfs.db, RootDir: libroot.Dir()}
-	cands := make([]match4Candidate, 0, len(allMap))
-	units := map[string]bool{}
-	anyEligible := false
-	for id, b := range allMap {
-		files, err := mfs.db.GetBookFiles(id)
-		if err != nil {
-			return fmt.Errorf("MATCH-4 count files for book %s in hash cluster %s: %w", id, hash, err)
-		}
-		sig, err := loader.Load(context.Background(), &b, true)
-		if err != nil {
-			return fmt.Errorf("MATCH-4 rank book %s in hash cluster %s: %w", id, hash, err)
-		}
-		c := match4Candidate{book: b, files: len(files), eligible: versionprimary.Eligible(&b, sig), tier: versionprimary.Tier(sig), unit: "book:" + id}
-		if b.VersionGroupID != nil && *b.VersionGroupID != "" {
-			c.unit = *b.VersionGroupID
-		}
-		anyEligible = anyEligible || c.eligible
-		units[c.unit] = true
-		cands = append(cands, c)
-	}
-	if len(units) < 2 {
-		return nil // every candidate is a version of the same book
-	}
-
-	best := 0
-	for i := 1; i < len(cands); i++ {
-		if match4Better(&cands[i], &cands[best], anyEligible) {
-			best = i
-		}
-	}
-	// Copied out before the sort below reorders cands.
-	primaryID, survivorUnit := cands[best].book.ID, cands[best].unit
-
-	sort.Slice(cands, func(i, j int) bool { return cands[i].book.ID < cands[j].book.ID })
-	for i := range cands {
-		c := &cands[i]
-		if c.unit == survivorUnit {
-			continue
-		}
-		id := c.book.ID
-		if err := mfs.db.FlagMetadataHashDuplicate(primaryID, id); err != nil {
-			match4Log.Warn("MATCH-4 failed to flag book %s as duplicate of %s: %s",
-				logger.SanitizeLogValue(id), logger.SanitizeLogValue(primaryID), logger.SanitizeLogValue(err.Error()))
-		} else {
-			match4Log.Info("MATCH-4 auto-flagged book %s as merged into primary %s (hash %s)",
-				logger.SanitizeLogValue(id), logger.SanitizeLogValue(primaryID), logger.SanitizeLogValue(hash))
-		}
-	}
-	return nil
 }
 
 // ApplyMetadataSystemTags writes the metadata:source:* and

@@ -102,24 +102,58 @@ func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *Au
 		}
 		return newApplyBatchID()
 	}
-	changed, err := database.ChangedBookFields(before, after)
+	changed, err := changedForHistory(before, after, credits)
 	if err != nil {
 		batchID := batchOr()
 		applyHistoryLog.Error("apply history for %s not recorded: %v", logger.SanitizeLogValue(after.ID), err)
 		mfs.markApplyIncomplete(after.ID, batchID, source)
 		return batchID, fmt.Errorf("%w: %v", ErrApplyHistoryIncomplete, err)
 	}
-	// An add-only apply (applyAuthorCredit) can add an author credit without
-	// moving author_id, so the column diff alone would record nothing and the
-	// added credit could never be undone. Record the author row whenever the
-	// join this apply wrote differs from the join it read.
-	if credits != nil && !slices.Contains(changed, "author_id") && !sameAuthorCredits(credits.Before, credits.After) {
-		changed = append(changed, "author_id")
-	}
 	if len(changed) == 0 {
 		return "", nil
 	}
 	batchID := batchOr()
+	if err := mfs.recordRows(before, after, changed, credits, source, batchID, "fetched"); err != nil {
+		mfs.markApplyIncomplete(after.ID, batchID, source)
+		return batchID, err
+	}
+	return batchID, nil
+}
+
+// changedForHistory is the columns before and after differ in, plus the author
+// when only its credits changed.
+//
+// An add-only apply (applyAuthorCredit) can add an author credit without
+// moving author_id, so the column diff alone would record nothing and the added
+// credit could never be undone. The author row is recorded whenever the join
+// that was written differs from the join that was read.
+func changedForHistory(before, after *database.Book, credits *AuthorCredits) ([]string, error) {
+	changed, err := database.ChangedBookFields(before, after)
+	if err != nil {
+		return nil, err
+	}
+	if credits.Changed() && !slices.Contains(changed, "author_id") {
+		changed = append(changed, "author_id")
+	}
+	return changed, nil
+}
+
+// recordFieldRows records one history row of changeType per field that differs
+// between before and after. An error means at least one row is missing; the
+// caller decides what that costs.
+func (mfs *Service) recordFieldRows(before, after *database.Book, credits *AuthorCredits, source, batchID, changeType string) error {
+	changed, err := changedForHistory(before, after, credits)
+	if err != nil {
+		return err
+	}
+	return mfs.recordRows(before, after, changed, credits, source, batchID, changeType)
+}
+
+func (mfs *Service) recordRows(before, after *database.Book, changed []string, credits *AuthorCredits, source, batchID, changeType string) error {
+	verb := "Applied"
+	if changeType == database.ChangeTypeApplyMerge {
+		verb = "Merge set"
+	}
 	failed := 0
 	now := time.Now()
 	activityTitle := after.Title
@@ -130,7 +164,7 @@ func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *Au
 		rec := &database.MetadataChangeRecord{
 			BookID:     after.ID,
 			Field:      jsonToHistory(jsonName),
-			ChangeType: "fetched",
+			ChangeType: changeType,
 			Source:     source,
 			ChangedAt:  now,
 			BatchID:    batchID,
@@ -175,16 +209,15 @@ func (mfs *Service) recordApplyHistory(before, after *database.Book, credits *Au
 				Level:   "info",
 				Source:  "background",
 				BookID:  after.ID,
-				Summary: fmt.Sprintf("%s: Applied %s: %s → %s", activityTitle, rec.Field, displayOrNone(truncateActivity(oldVal, 50)), truncateActivity(newVal, 50)),
+				Summary: fmt.Sprintf("%s: %s %s: %s → %s", activityTitle, verb, rec.Field, displayOrNone(truncateActivity(oldVal, 50)), truncateActivity(newVal, 50)),
 				Details: map[string]any{"field": rec.Field, "old_value": oldVal, "new_value": newVal, "source": source, "batch_id": batchID},
 			})
 		}
 	}
 	if failed > 0 {
-		mfs.markApplyIncomplete(after.ID, batchID, source)
-		return batchID, fmt.Errorf("%w: %d of %d rows of %s not recorded", ErrApplyHistoryIncomplete, failed, len(changed), after.ID)
+		return fmt.Errorf("%w: %d of %d rows of %s not recorded", ErrApplyHistoryIncomplete, failed, len(changed), after.ID)
 	}
-	return batchID, nil
+	return nil
 }
 
 // AuthorCredits is the book_authors join an apply read and the join it wrote,
@@ -423,7 +456,7 @@ func (mfs *Service) authorCreditNames(credits []database.BookAuthor) string {
 func (mfs *Service) markApplyIncomplete(bookID, batchID, source string) {
 	if err := mfs.db.RecordMetadataChange(&database.MetadataChangeRecord{
 		BookID:     bookID,
-		Field:      "apply",
+		Field:      historyFieldApply,
 		ChangeType: ChangeTypeApplyIncomplete,
 		Source:     source,
 		ChangedAt:  time.Now(),
@@ -470,8 +503,11 @@ var ErrApplyAlreadyUndone = errors.New("the last metadata apply has already been
 // row, or a pre-batch "fetched" row that names its provider. The per-field
 // state service also records "fetched" rows, with no source; those are not
 // applies to the book row.
+//
+// A same-record merge's rows are not an apply either: the merge belongs to the
+// apply that caused it, and is undone with it (undoMerges).
 func isApplyRow(r *database.MetadataChangeRecord) bool {
-	if r.ChangeType == ChangeTypeApplyUndo {
+	if r.ChangeType == ChangeTypeApplyUndo || isMergeRow(r) {
 		return false
 	}
 	if r.BatchID != "" {
@@ -505,6 +541,11 @@ type UndoApplyResult struct {
 	// RevertedTo is the history row's pre-change value that UndoFieldChange
 	// put back, or found already back. Nil when nothing was restored.
 	RevertedTo *string `json:"reverted_to,omitempty"`
+	// Unmerged are the books the undo separated again: a same-record merge had
+	// marked them merged into another copy.
+	Unmerged []string `json:"unmerged,omitempty"`
+	// LeftMerged is every book of such a merge that was not separated, and why.
+	LeftMerged map[string]string `json:"left_merged,omitempty"`
 
 	authorRefused []string
 }
@@ -521,12 +562,7 @@ func (mfs *Service) UndoLastApply(bookID string) (*UndoApplyResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read change history: %w", err)
 	}
-	undone := map[string]bool{}
-	for _, r := range history {
-		if r.ChangeType == ChangeTypeApplyUndo && r.BatchID != "" {
-			undone[r.BatchID] = true
-		}
-	}
+	undone := undoneBatches(history)
 	// The target is the newest apply on the book, full stop. An apply that
 	// has already been undone is refused, never skipped: skipping it made a
 	// second click revert the apply before it, which nobody asked for.
@@ -540,15 +576,30 @@ func (mfs *Service) UndoLastApply(bookID string) (*UndoApplyResult, error) {
 			latest = r
 		}
 	}
+	// A merge this book was part of since that apply goes back with it: the
+	// books were merged because they carried the same record, which undoing
+	// the apply takes away.
+	merges := slices.DeleteFunc(liveMerges(history), func(m liveMerge) bool {
+		return latest != nil && m.set.ApplyBatch != latest.BatchID && m.at.Before(latest.ChangedAt)
+	})
+	var refused error
 	switch {
 	case latest == nil:
-		return nil, ErrNoApplyToUndo
+		refused = ErrNoApplyToUndo
 	case latest.BatchID == "":
-		return nil, ErrApplyPredatesBatches
+		refused = ErrApplyPredatesBatches
 	case undone[latest.BatchID]:
-		return nil, ErrApplyAlreadyUndone
+		refused = ErrApplyAlreadyUndone
 	}
-	return mfs.undoBatch(bookID, latest.BatchID, latest.Source, history, true)
+	if refused != nil {
+		if len(merges) == 0 {
+			return nil, refused
+		}
+		// The merge is the only thing left to undo on this book.
+		res := &UndoApplyResult{BatchID: merges[0].batchID, Source: mergeHistorySource}
+		return res, mfs.undoMerges(merges, res)
+	}
+	return mfs.undoBatch(bookID, latest.BatchID, latest.Source, history, true, merges)
 }
 
 // UndoApplyBatch reverts the one metadata apply whose change-history rows
@@ -590,17 +641,19 @@ func (mfs *Service) UndoApplyBatch(bookID, batchID string) (*UndoApplyResult, er
 	if !found {
 		return nil, ErrNoApplyToUndo
 	}
-	return mfs.undoBatch(bookID, batchID, source, history, false)
+	merges := slices.DeleteFunc(liveMerges(history), func(m liveMerge) bool { return m.set.ApplyBatch != batchID })
+	return mfs.undoBatch(bookID, batchID, source, history, false, merges)
 }
 
 // undoBatch reverts the rows of batchID in history (the book's whole change
 // history). refuseOpJournaled refuses a batch carrying the op-journaled
-// marker, which only the operation's own revert may undo.
-func (mfs *Service) undoBatch(bookID, batchID, source string, history []database.MetadataChangeRecord, refuseOpJournaled bool) (*UndoApplyResult, error) {
-	latest := &database.MetadataChangeRecord{BatchID: batchID, Source: source}
+// marker, which only the operation's own revert may undo. merges are the
+// same-record merges to take back with it, newest first; they go first, since
+// they were written last.
+func (mfs *Service) undoBatch(bookID, batchID, source string, history []database.MetadataChangeRecord, refuseOpJournaled bool, merges []liveMerge) (*UndoApplyResult, error) {
 	var rows []database.MetadataChangeRecord
 	for _, r := range history {
-		if r.BatchID != latest.BatchID || r.ChangeType == ChangeTypeApplyUndo {
+		if r.BatchID != batchID || r.ChangeType == ChangeTypeApplyUndo {
 			continue
 		}
 		// Some of this apply's rows were never written: undoing the rest
@@ -616,8 +669,25 @@ func (mfs *Service) undoBatch(bookID, batchID, source string, history []database
 		}
 		rows = append(rows, r)
 	}
+	if len(merges) == 0 {
+		return mfs.undoRows(bookID, batchID, source, "undo-last-apply", rows, history)
+	}
+	var merged UndoApplyResult
+	if err := mfs.undoMerges(merges, &merged); err != nil {
+		return nil, err
+	}
+	res, err := mfs.undoRows(bookID, batchID, source, "undo-last-apply", rows, history)
+	if res != nil {
+		res.Unmerged, res.LeftMerged = merged.Unmerged, merged.LeftMerged
+	}
+	return res, err
+}
 
-	res := &UndoApplyResult{BatchID: latest.BatchID, Source: latest.Source}
+// undoRows puts back each field of rows, the rows of one batch on one book,
+// that still holds what the batch wrote, and records an undo row (source
+// undoSource) for each it did.
+func (mfs *Service) undoRows(bookID, batchID, source, undoSource string, rows, history []database.MetadataChangeRecord) (*UndoApplyResult, error) {
+	res := &UndoApplyResult{BatchID: batchID, Source: source}
 	rows = mfs.dropUnrevertableAuthorRows(bookID, rows, res)
 	var restoredLocked []string
 	updated, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
@@ -665,7 +735,7 @@ func (mfs *Service) undoBatch(bookID, batchID, source string, history []database
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("undo apply %s on %s: %w", latest.BatchID, bookID, err)
+		return nil, fmt.Errorf("undo apply %s on %s: %w", batchID, bookID, err)
 	}
 	if updated == nil {
 		return nil, fmt.Errorf("undo apply: book %s not found", bookID)
@@ -700,9 +770,9 @@ func (mfs *Service) undoBatch(bookID, batchID, source string, history []database
 			PreviousRef:   r.NewRef,
 			NewRef:        r.PreviousRef,
 			ChangeType:    ChangeTypeApplyUndo,
-			Source:        "undo-last-apply",
+			Source:        undoSource,
 			ChangedAt:     now,
-			BatchID:       latest.BatchID,
+			BatchID:       batchID,
 		}); err != nil {
 			applyHistoryLog.Warn("undo apply: recording undo of %s.%s failed: %v", logger.SanitizeLogValue(bookID), r.Field, err)
 		}
@@ -970,6 +1040,21 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 	}
 	if latest == nil {
 		return nil, ErrNoApplyToUndo
+	}
+	// A merge is undone whole, on every book it touched: the pointer alone
+	// would leave the book unmerged and still not its own primary.
+	if latest.ChangeType == database.ChangeTypeApplyMergeSet ||
+		(latest.ChangeType == database.ChangeTypeApplyMerge && (field == historyFieldMerged || field == historyFieldPrimary)) {
+		merges := slices.DeleteFunc(liveMerges(history), func(m liveMerge) bool { return m.batchID != latest.BatchID })
+		if len(merges) == 0 {
+			return nil, ErrFieldAlreadyUndone
+		}
+		res := &UndoApplyResult{BatchID: latest.BatchID, Source: latest.Source}
+		if err := mfs.undoMerges(merges, res); err != nil {
+			return nil, err
+		}
+		res.Reverted, res.RevertedTo = []string{field}, latest.PreviousValue
+		return res, nil
 	}
 	// The newest change is an undo: the field is already back. Undoing that
 	// row would put the undone value back, which a second click must not do.

@@ -270,24 +270,6 @@ func TestSQLiteStore_QuarantinedBooks(t *testing.T) {
 	assert.Equal(t, 1, count)
 }
 
-// ---- FlagMetadataHashDuplicate ----
-
-func TestSQLiteStore_FlagMetadataHashDuplicate(t *testing.T) {
-	store := setupCoverageDB(t)
-	s := store.(*PebbleStore)
-
-	primary := createTestBook(t, store, "Primary Meta", "/tmp/primary_meta.m4b", nil, nil)
-	dup := createTestBook(t, store, "Duplicate Meta", "/tmp/dup_meta.m4b", nil, nil)
-
-	err := s.FlagMetadataHashDuplicate(primary, dup)
-	require.NoError(t, err)
-
-	book, err := store.GetBookByID(dup)
-	require.NoError(t, err)
-	require.NotNil(t, book.MergedIntoBookID)
-	assert.Equal(t, primary, *book.MergedIntoBookID)
-}
-
 // ---- UpdateBookFileHashes + SetBookFileHash ----
 
 func TestSQLiteStore_UpdateAndSetBookFileHashes(t *testing.T) {

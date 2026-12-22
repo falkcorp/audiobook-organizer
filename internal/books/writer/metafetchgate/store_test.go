@@ -30,7 +30,7 @@ import (
 var gatedMethods = []string{
 	"AddBookTagWithSource", "BatchCreateBookFiles", "CreateAuthor", "CreateBook", "CreateBookFile", "CreateOperationChange",
 	"CreateSeries", "DeleteBook", "DeleteMetadataCache", "DeleteMetadataFieldState", "DeleteOperationState", "DeleteRaw",
-	"DeleteRawBatch", "DeleteUserPreference", "FlagMetadataHashDuplicate", "MarkNeedsRescan", "ModifyBook", "ModifyBookAuthors",
+	"DeleteRawBatch", "DeleteUserPreference", "MarkNeedsRescan", "ModifyBook", "ModifyBookAuthors",
 	"PatchBookFileFields", "PutMetadataCache", "RecordMetadataChange", "RecordPathChange", "RemoveBookTagsByPrefix",
 	"SetBookAuthors", "SetBookNarrators", "SetLastWrittenAt", "SetRaw", "SetUserPreference", "SetUserPreferenceForUser",
 	"UpdateBook", "UpdateBookFile", "UpdateBookFileHashes", "UpsertMetadataFieldState",
@@ -257,7 +257,7 @@ var subjectOf = map[string]struct {
 	arg  int
 }{
 	"UpdateBook": {"books", 0}, "ModifyBook": {"books", 0}, "DeleteBook": {"books", 0},
-	"FlagMetadataHashDuplicate": {"books", 1}, "SetLastWrittenAt": {"books", 0}, "MarkNeedsRescan": {"books", 0},
+	"SetLastWrittenAt": {"books", 0}, "MarkNeedsRescan": {"books", 0},
 	"AddBookTagWithSource": {"books", 0}, "RemoveBookTagsByPrefix": {"books", 0}, "SetBookNarrators": {"books", 0},
 	"CreateAuthor": {"authors", 0}, "SetBookAuthors": {"books", 0}, "ModifyBookAuthors": {"books", 0},
 	"CreateSeries": {"series", 0}, "UpdateBookFile": {"book_files", 0}, "UpdateBookFileHashes": {"book_files", 0},

@@ -104,6 +104,12 @@ func (svc *ChangelogService) GetBookChangelog(bookID string, mayRead func(*datab
 			switch {
 			case mh.ChangeType == database.ChangeTypeSeriesObjectDrop:
 				summary = seriesObjectDropSummary(mh)
+			case mh.ChangeType == database.ChangeTypeApplyMergeSet:
+				summary = "Merged with other copies of the same record"
+			case mh.ChangeType == database.ChangeTypeApplyMerge:
+				summary = fmt.Sprintf("Merged copies — %s set to %s", mh.Field, DerefStrDisplay(mh.NewValue))
+			case mh.ChangeType == "undo" && mh.Field == "apply":
+				summary = "Merge with other copies undone"
 			case mh.ChangeType == "override" || mh.ChangeType == "clear" || mh.ChangeType == "undo":
 				entryType = "tag_write"
 				summary = fmt.Sprintf("Tag written — %s set to %s (%s)", mh.Field, DerefStrDisplay(mh.NewValue), mh.ChangeType)

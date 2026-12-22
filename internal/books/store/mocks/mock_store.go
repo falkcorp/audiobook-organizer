@@ -10357,63 +10357,6 @@ func (_c *MockStore_FindAuthorByAlias_Call) RunAndReturn(run func(aliasName stri
 	return _c
 }
 
-// FlagMetadataHashDuplicate provides a mock function for the type MockStore
-func (_mock *MockStore) FlagMetadataHashDuplicate(primaryID string, duplicateID string) error {
-	ret := _mock.Called(primaryID, duplicateID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for FlagMetadataHashDuplicate")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, string) error); ok {
-		r0 = returnFunc(primaryID, duplicateID)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockStore_FlagMetadataHashDuplicate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FlagMetadataHashDuplicate'
-type MockStore_FlagMetadataHashDuplicate_Call struct {
-	*mock.Call
-}
-
-// FlagMetadataHashDuplicate is a helper method to define mock.On call
-//   - primaryID string
-//   - duplicateID string
-func (_e *MockStore_Expecter) FlagMetadataHashDuplicate(primaryID any, duplicateID any) *MockStore_FlagMetadataHashDuplicate_Call {
-	return &MockStore_FlagMetadataHashDuplicate_Call{Call: _e.mock.On("FlagMetadataHashDuplicate", primaryID, duplicateID)}
-}
-
-func (_c *MockStore_FlagMetadataHashDuplicate_Call) Run(run func(primaryID string, duplicateID string)) *MockStore_FlagMetadataHashDuplicate_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockStore_FlagMetadataHashDuplicate_Call) Return(err error) *MockStore_FlagMetadataHashDuplicate_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockStore_FlagMetadataHashDuplicate_Call) RunAndReturn(run func(primaryID string, duplicateID string) error) *MockStore_FlagMetadataHashDuplicate_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // ForEachWork provides a mock function for the type MockStore
 func (_mock *MockStore) ForEachWork(ctx context.Context, visit func(store.Work) error) error {
 	ret := _mock.Called(ctx, visit)

@@ -115,10 +115,6 @@ func (s *Store) DeleteBook(id string) error {
 	return s.do("DeleteBook", book(id), func() error { return s.innerStore.DeleteBook(id) })
 }
 
-func (s *Store) FlagMetadataHashDuplicate(primaryID, duplicateID string) error {
-	return s.do("FlagMetadataHashDuplicate", book(duplicateID), func() error { return s.innerStore.FlagMetadataHashDuplicate(primaryID, duplicateID) })
-}
-
 func (s *Store) SetLastWrittenAt(id string, t time.Time) error {
 	return s.do("SetLastWrittenAt", book(id), func() error { return s.innerStore.SetLastWrittenAt(id, t) })
 }

@@ -233,7 +233,6 @@ type pebbleAPI interface {
 	FindFileEventsByHash(hash string) ([]database.FileEvent, error)
 	FindPublisher(name string) (*database.Publisher, error)
 	FinishReviewItemApply(id string, token string) (*database.ReviewItem, error)
-	FlagMetadataHashDuplicate(primaryID string, duplicateID string) error
 	ForEachWork(ctx context.Context, visit func(database.Work) error) error
 	GetABSSession(id string) (*database.ABSSession, error)
 	GetABSSessionByRefreshHash(hash string) (*database.ABSSession, error)
