@@ -209,8 +209,9 @@ func keepBackup(path string, now time.Time) (name string, linked bool, err error
 // WriteTagsSafe writes audio metadata tags to path safely:
 //  1. Copies the file to a sibling temp file in the same directory
 //  2. Calls writeFn(tmpPath) to perform the actual tag write on the copy
-//  3. With opts.KeepBackup, hardlinks (or copies) the original to <path>.bak-<unix>
-//  4. On success: atomically renames the temp file over the original
+//  3. Syncs the copy to disk and checks that its audio is still the original's
+//  4. With opts.KeepBackup, hardlinks (or copies) the original to <path>.bak-<unix>
+//  5. On success: atomically renames the temp file over the original
 //
 // When BOTH opts.BookFileID and opts.Store are set it additionally computes
 // original_file_hash before the write and post_metadata_hash after it, and
@@ -218,14 +219,20 @@ func keepBackup(path string, now time.Time) (name string, linked bool, err error
 // so they are skipped entirely when there is no row to persist them against.
 //
 // Returns (originalHash, postHash, error); the hashes are "" when not computed.
-// On writeFn failure the original file is left untouched and the temp file is
-// removed.
+// On writeFn failure, or when the copy's audio no longer matches (ErrAudioChanged),
+// the original file is left untouched and the temp file is removed. A file that
+// is already damaged is refused before anything is written (ErrAudioDamaged).
 //
 // writeFn receives a temp copy, so a writer that itself wraps its work in
 // WriteTagsSafe would double the copy-and-hash cost. Writers meant to be called
 // from here have in-place variants — see metadata.WriteMetadataToFileAtomic (which
 // wraps this function around the in-place writer) and tagger.WriteTagsInPlace.
 func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTagsSafeOptions) (originalHash, postHash string, err error) {
+	// Step 0: a file that was damaged before is reported, not tagged.
+	if err := checkNotDamaged(path); err != nil {
+		return "", "", fmt.Errorf("WriteTagsSafe: %s not tagged: %w", path, err)
+	}
+
 	// The hashes exist solely to be persisted against a book_file row. When no
 	// row is supplied there is nothing to persist and every caller discards the
 	// return values, so computing them is pure waste — and it is expensive waste:
@@ -295,7 +302,25 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 		return originalHash, "", fmt.Errorf("WriteTagsSafe: writeFn: %w", err)
 	}
 
-	// Step 4a: keep the pre-write bytes beside the file (see KeepBackup). This
+	// Step 4a: nothing below may publish a copy that is not complete and on
+	// disk. A tag library can report success for a save the disk cut short, and
+	// a fallback writer can be handed a copy the first one left half-written
+	// (see audioIntact), so the audio is compared with the original's. The sync
+	// comes first: a filesystem that allocates late reports a full disk there,
+	// and without it a power cut after the rename could leave the new name on
+	// bytes that were never written.
+	if err = syncPath(tmpPath); err != nil {
+		return originalHash, "", fmt.Errorf("WriteTagsSafe: sync tagged copy: %w", err)
+	}
+	if ierr := audioIntact(path, tmpPath); errors.Is(ierr, errAudioNotCheckable) {
+		logger.New("fileops").Debug("WriteTagsSafe: audio not compared after the tag write, container not recognised: path=%s",
+			logger.SanitizeLogValue(path))
+	} else if ierr != nil {
+		err = fmt.Errorf("WriteTagsSafe: %s left as it was: %w", path, ierr)
+		return originalHash, "", err
+	}
+
+	// Step 4b: keep the pre-write bytes beside the file (see KeepBackup). This
 	// runs only after writeFn succeeded, so a failed tag write leaves no
 	// backup, and it links or copies rather than renaming the original away,
 	// so path never stops existing.
@@ -313,6 +338,13 @@ func WriteTagsSafe(path string, writeFn func(tmpPath string) error, opts WriteTa
 			_ = os.Remove(backupPath)
 		}
 		return originalHash, "", fmt.Errorf("WriteTagsSafe: rename: %w", err)
+	}
+
+	// Make the rename itself durable. The new file is already in place and
+	// complete, so a refusal here is not a failed write.
+	if serr := syncDir(dir); serr != nil {
+		logger.New("fileops").Warn("WriteTagsSafe: directory not synced after the rename: path=%s error=%v",
+			logger.SanitizeLogValue(path), serr)
 	}
 
 	// Step 6: fingerprint the result (only when it will be persisted).
