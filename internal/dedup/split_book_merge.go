@@ -27,6 +27,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -675,6 +676,11 @@ func planSplitSource(store Store, srcID string, canReassign bool) (splitSrcPlan,
 	files, err := store.GetBookFiles(srcID)
 	if err != nil {
 		return splitSrcPlan{}, fmt.Errorf("get files for %s: %v", srcID, err)
+	}
+	// The merge moves the rows and clears FilePath. Audio only that path leads
+	// to would be lost with it.
+	if err := audioguard.CheckRecorded(store, src, files); err != nil {
+		return splitSrcPlan{}, fmt.Errorf("%w; left untouched", err)
 	}
 	mappings, err := store.GetExternalIDsForBook(srcID)
 	if err != nil {

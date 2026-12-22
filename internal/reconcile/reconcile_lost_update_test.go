@@ -95,7 +95,7 @@ func TestFindBrokenSegmentBooks_DoesNotRevertConcurrentColumns(t *testing.T) {
 	defer func() { config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(prevRoot) }) }()
 
 	dir := t.TempDir()
-	seg0 := writeFile(t, dir, "seg0.m4b", "s0")
+	seg0 := dir + "/seg0-missing.m4b"
 	seg1 := dir + "/seg1-missing.m4b" // never written -> missing
 
 	inner := newFakeStore()

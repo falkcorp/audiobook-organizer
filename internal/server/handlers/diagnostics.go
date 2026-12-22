@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
@@ -550,6 +551,9 @@ func (h *DiagnosticsHandler) ApplySuggestions(c *gin.Context) {
 
 		case "delete_orphan":
 			for _, bookID := range suggestion.BookIDs {
+				if applyErr = refuseRealAudioOrphan(store, bookID); applyErr != nil {
+					break
+				}
 				// ModifyBook sets only the deletion flag on the stored row; the
 				// old GetBookByID -> UpdateBook(book) wrote the whole stale row
 				// back and reverted any column written meanwhile.
@@ -634,6 +638,33 @@ func (h *DiagnosticsHandler) ApplySuggestions(c *gin.Context) {
 		"skipped_reasons": skippedReasons,
 		"merges":          merges,
 	})
+}
+
+// refuseRealAudioOrphan refuses to trash a suggested orphan that is not one. The
+// suggestion is a model's reading of titles and paths; a book long enough to be a
+// whole book, or whose audio no file record names (audioguard.CheckRecorded), is
+// for a person to look at and delete themselves.
+func refuseRealAudioOrphan(store diagnosticsStore, bookID string) error {
+	b, err := store.GetBookByID(bookID)
+	if err != nil {
+		return fmt.Errorf("read book %s: %w", bookID, err)
+	}
+	if b == nil {
+		return nil // the write below reports it
+	}
+	files, err := store.GetBookFiles(bookID)
+	if err != nil {
+		return fmt.Errorf("read files of book %s: %w", bookID, err)
+	}
+	if err := audioguard.CheckRecorded(store, b, files); err != nil {
+		return err
+	}
+	cfg := config.Snapshot()
+	sec, size := audioguard.Total(files)
+	if why := audioguard.MaybeWholeBook(sec, size, cfg.ResolveRepairChapterMaxMin()*60); why != "" {
+		return fmt.Errorf("book %s %s, so it is not trashed as an orphan", bookID, why)
+	}
+	return nil
 }
 
 // applySuggestionRespectingLocks runs mutate on each named book and saves it,

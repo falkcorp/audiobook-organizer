@@ -225,8 +225,15 @@ func (s *Server) startReconcile(c *gin.Context) {
 	httputil.RespondWithSuccess(c, http.StatusAccepted, op)
 }
 
+// legacyCleanupDryRun is the mode of the three whole-library cleanups below: a
+// preview unless the caller says dry_run=false. They trash books (the first
+// deletes files), and until 2026-12-22 a bare POST ran them for real.
+func legacyCleanupDryRun(c *gin.Context) bool {
+	return c.DefaultQuery("dry_run", "true") != "false"
+}
+
 func (s *Server) cleanupDuplicateVersionGroupsHandler(c *gin.Context) {
-	dryRun := c.Query("dry_run") == "true"
+	dryRun := legacyCleanupDryRun(c)
 	result, err := reconcile.CleanupDuplicateVersionGroups(s.storeForWiring(), libroot.Dir(), dryRun)
 	if err != nil {
 		httputil.InternalError(c, "failed to cleanup version groups", err)
@@ -239,7 +246,7 @@ func (s *Server) cleanupDuplicateVersionGroupsHandler(c *gin.Context) {
 }
 
 func (s *Server) markBrokenSegmentBooksHandler(c *gin.Context) {
-	dryRun := c.Query("dry_run") == "true"
+	dryRun := legacyCleanupDryRun(c)
 	result, err := reconcile.FindBrokenSegmentBooks(s.storeForWiring(), dryRun)
 	if err != nil {
 		httputil.InternalError(c, "failed to find broken segments", err)
@@ -252,7 +259,7 @@ func (s *Server) markBrokenSegmentBooksHandler(c *gin.Context) {
 }
 
 func (s *Server) mergeNoVGDuplicatesHandler(c *gin.Context) {
-	dryRun := c.Query("dry_run") == "true"
+	dryRun := legacyCleanupDryRun(c)
 	result, err := reconcile.MergeNoVGDuplicates(s.storeForWiring(), libroot.Dir(), dryRun)
 	if err != nil {
 		httputil.InternalError(c, "failed to merge duplicates", err)

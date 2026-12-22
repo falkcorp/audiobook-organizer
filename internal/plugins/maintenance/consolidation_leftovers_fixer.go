@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
@@ -80,6 +81,12 @@ const (
 	leftoverSkipNoEvidence    = "held_no_twin_evidence"
 	leftoverSkipTwinAmbiguous = "held_twin_ambiguous"
 	leftoverSkipNotListed     = "held_combined_not_listed"
+	// The two ways a match is not a leftover, shared with fragment
+	// consolidation (fragment_whole_book_guard.go): the "leftover" is long
+	// enough to be a book of its own, or the "combined book" is an author's
+	// folder.
+	leftoverSkipWholeBook     = fragSkipWholeBook
+	leftoverSkipAuthorFolder  = fragSkipAuthorFolder
 	leftoverRolesLeftover     = "leftover"
 	leftoverRolesCombined     = "combined"
 	leftoverRolesGroupSibling = "version_group"
@@ -734,6 +741,11 @@ func (s *leftoverSource) decide(ctx context.Context, id string, st *leftoverStat
 	if err != nil {
 		return repairs.Row{}, false, err
 	}
+	if skip, why, err := s.notALeftover(&core, cb, matches, len(crows)); err != nil {
+		return repairs.Row{}, false, err
+	} else if skip != "" {
+		return finish(leftoverClassHeld, skip, why)
+	}
 	if !database.ABSLibraryFilter().MatchesCore(cb) {
 		return finish(leftoverClassHeld, leftoverSkipNotListed, fmt.Sprintf("the combined book %s is not listed by Audiobookshelf (not an organized, unquarantined primary): its listening state would be stranded", combinedID))
 	}
@@ -1251,4 +1263,46 @@ func (f *consolidationLeftoversFixer) Apply(ctx context.Context, w *repairs.Writ
 		return partial(err)
 	}
 	return nil
+}
+
+// notALeftover says why a book whose files all belong to cb must not be retired
+// into it. Owning a copy of a book's file does not make cb that book: a row that
+// is an author's whole folder owns a copy of every novel in it. skip is "" when
+// the retire may go on. A combined book of one file is the same book whatever
+// its length.
+func (s *leftoverSource) notALeftover(core, cb *database.BookCore, matches []leftoverMatch, combinedFiles int) (skip, why string, err error) {
+	if combinedFiles <= 1 {
+		return "", "", nil
+	}
+	sec, size, known := 0, int64(0), true
+	for _, m := range matches {
+		n := 0
+		for _, d := range []*int{m.row.Duration, m.twin.Duration} {
+			if d != nil {
+				n = max(n, *d)
+			}
+		}
+		known = known && n > 0
+		sec += n
+		size += m.row.FileSize
+	}
+	if !known {
+		sec = 0
+	}
+	if w := audioguard.MaybeWholeBook(sec, size, repairChapterMaxSec()); w != "" {
+		return leftoverSkipWholeBook, fmt.Sprintf("%q %s, and %s holds %d files", core.Title, w, cb.ID, combinedFiles), nil
+	}
+	for _, b := range []*database.BookCore{cb, core} {
+		if b.AuthorID == nil {
+			continue
+		}
+		a, err := s.store.GetAuthorByID(*b.AuthorID)
+		if err != nil {
+			return "", "", fmt.Errorf("author of %s: %w", b.ID, err)
+		}
+		if a != nil && folderNamesAuthor(cb.Title, a.Name) {
+			return leftoverSkipAuthorFolder, fmt.Sprintf("%s is titled %q, the author's name: it is an author's folder, not a combined book", cb.ID, cb.Title), nil
+		}
+	}
+	return "", "", nil
 }

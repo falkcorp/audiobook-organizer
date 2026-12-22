@@ -129,8 +129,8 @@ func TestCheckExactFileHash_AutoMerge_ElectsOnMeritNotIndexOwnership(t *testing.
 
 	hash := "HASH-MERIT"
 	title := "Merit Book"
-	scanned := database.Book{ID: "SCANNED", Title: title, FileHash: &hash, Format: "mp3"}
-	owner := database.Book{ID: "OWNER", Title: title, FileHash: &hash, Format: "m4b"} // BookIsBetter would pick it on format
+	scanned := database.Book{ID: "SCANNED", Title: title, FileHash: &hash, Format: "mp3", Duration: new(36000)}
+	owner := database.Book{ID: "OWNER", Title: title, FileHash: &hash, Format: "m4b", Duration: new(36000)} // BookIsBetter would pick it on format
 	rs := newMergeRaceStore([]database.Book{scanned, owner})
 
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) { return rs.get(id), nil }

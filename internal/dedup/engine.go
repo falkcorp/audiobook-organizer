@@ -1616,6 +1616,13 @@ func (de *Engine) handleFileHashMatch(ctx context.Context, book, other *database
 			}
 			return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
 		}
+		// One shared file is not a shared book: a stray first chapter, or the
+		// one file of a many-book row, shares a hash with the whole. Unless the
+		// two hold the same audio, a person decides.
+		if why := de.sharedFileIsWholeBook(book, other); why != "" {
+			verdictLog.Info("exact-file-hash auto-merge of %s and %s queued for review: %s", book.ID, other.ID, why)
+			return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
+		}
 		// MergeBooks serializes its own read-modify-write internally (a mutex
 		// on the singleton merge.Service), so two FullScan Layer-1 workers
 		// merging into the same "other" book at once are made atomic there —
@@ -4544,6 +4551,13 @@ func (de *Engine) ApplyVerdicts(verdicts []aitypes.DedupPairVerdict, byIndex map
 		// time, and a pin can land after the verdict write. See
 		// automated_guard.go.
 		if why, refused := RecheckAutomatedMerge(de.embedStore, candidate.ID, "pending", bookA, bookB); refused {
+			verdictLog.Info("LLM auto-merge for candidate %d (%s, %s) skipped: %s", candidate.ID, candidate.EntityAID, candidate.EntityBID, why)
+			continue
+		}
+
+		// The model judged titles and metadata. Books whose audio says they
+		// differ keep the verdict and wait for a person.
+		if why := de.audioAgainstMerge(bookA, bookB); why != "" {
 			verdictLog.Info("LLM auto-merge for candidate %d (%s, %s) skipped: %s", candidate.ID, candidate.EntityAID, candidate.EntityBID, why)
 			continue
 		}

@@ -231,6 +231,10 @@ func (s *scoringSpy) GetAllBooksCore(int, int) ([]database.BookCore, error) {
 	return append([]database.BookCore(nil), s.books...), s.booksErr
 }
 
+func (s *scoringSpy) GetBookFileByPath(string) (*database.BookFile, error) { return nil, nil }
+
+func (s *scoringSpy) BookFilesAtPath(string) ([]database.BookFile, error) { return nil, nil }
+
 func (s *scoringSpy) GetBookFiles(id string) ([]database.BookFile, error) {
 	if err := s.fileErr[id]; err != nil {
 		return nil, err
@@ -368,7 +372,7 @@ func newScoringSpy() (*scoringSpy, ScoringKindDeps) {
 		drainRes:   &dedupengine.DrainStaleResult{Inspected: 5, WouldPurge: 2, Kept: 3, ReasonCounts: map[string]int{"title_leak": 2}},
 	}
 	for _, id := range []string{"year-one-1", "year-one-2", "year-one-3", "year-one-4", "year-one-5"} {
-		s.books = append(s.books, database.BookCore{ID: id, Title: "Batman: Year One"})
+		s.books = append(s.books, database.BookCore{ID: id, Title: "Opening Credits"})
 		s.files[id] = []database.BookFile{{ID: id + "-f", AcoustIDFingerprintDurationSec: 30}}
 	}
 	s.books = append(s.books, database.BookCore{ID: "hush", Title: "Hush"})

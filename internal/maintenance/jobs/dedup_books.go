@@ -14,9 +14,11 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -121,6 +123,9 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 			return lockErr
 		}
 		hit, delErr := ddJunkSharesLivePath(store, book, livePaths)
+		if delErr == nil {
+			delErr = ddRefuseUnrecorded(store, book)
+		}
 		if delErr == nil {
 			delErr = ddRetireBook(store, sim, book, nil, dryRun, true)
 		}
@@ -940,11 +945,56 @@ func ddRetireMergedDup(store ddMergeStore, sim *ddSim, keeper, dup *database.Boo
 		dup.ID, keeper.ID, lastErr)
 }
 
+// ddRefuseUnrecorded refuses to retire book, whose FilePath the retirement
+// clears, while that path is the only pointer to audio on disk.
+func ddRefuseUnrecorded(store ddMergeStore, book *database.Book) error {
+	files, err := store.GetBookFiles(book.ID)
+	if err != nil {
+		return fmt.Errorf("read files of %s: %w", book.ID, err)
+	}
+	return ddUnrecordedRefusal(audioguard.CheckRecorded(store, book, files))
+}
+
+func ddUnrecordedRefusal(err error) error {
+	if _, ok := errors.AsType[*audioguard.UnrecordedAudioError](err); ok {
+		return fmt.Errorf("%w: %w", errDDRefused, err)
+	}
+	return err
+}
+
+// ddRefuseLosingAudio refuses a merge that would fold a whole book away. The
+// pair was matched on its path or on its title, author and folder, and none of
+// those says the two hold the same audio: a second recording, or the next book
+// under one title, matches as well. So a dup long enough to be a whole book
+// merges only when the keeper already holds every file of it (by path or by
+// content hash), and a dup whose audio no file record names does not merge at
+// all, unless the keeper sits at the same path.
+func ddRefuseLosingAudio(store ddMergeStore, keeper, dup *database.Book, dupFiles []database.BookFile) error {
+	if keeper.FilePath != dup.FilePath {
+		if err := ddUnrecordedRefusal(audioguard.CheckRecorded(store, dup, dupFiles)); err != nil {
+			return err
+		}
+	}
+	sec, size := audioguard.Total(dupFiles)
+	why := audioguard.MaybeWholeBook(sec, size, dedup.RepairChapterMaxSec())
+	if why == "" {
+		return nil
+	}
+	keepFiles, err := store.GetBookFiles(keeper.ID)
+	if err != nil {
+		return fmt.Errorf("read files of keeper %s: %w", keeper.ID, err)
+	}
+	if lost := audioguard.NotHeldBy(dup, dupFiles, keeper, keepFiles); lost != "" {
+		return fmt.Errorf("%w: dup %s %s, and keeper %s does not hold %s", errDDRefused, dup.ID, why, keeper.ID, lost)
+	}
+	return nil
+}
+
 // ddMergeDuplicateBookSim folds dup into keeper and soft-deletes dup.
 //
 // Order, and why:
-//  1. Guards (both modes): iTunes, the dup's file list is readable, and the
-//     primary hand-off. Dry-run stops here.
+//  1. Guards (both modes): iTunes, the dup's file list is readable, no audio
+//     is lost (ddRefuseLosingAudio), and the primary hand-off. Dry-run stops here.
 //  2. Keeper field-fill under the keeper's lock (gap-fill only, respecting the
 //     user's field locks). A failure here writes nothing anywhere.
 //  3. Move the dup's book_file rows with MoveBookFilesToBook. This used to set
@@ -1005,6 +1055,9 @@ func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, keeper *database.Bo
 	files, err := store.GetBookFiles(dup.ID)
 	if err != nil {
 		return fmt.Errorf("read files of dup %s: %w", dup.ID, err)
+	}
+	if err := ddRefuseLosingAudio(store, keeper, dup, files); err != nil {
+		return err
 	}
 	successor, err := ddPlanPrimaryHandoff(store, sim, dup, keeper)
 	if err != nil {

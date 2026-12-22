@@ -12,15 +12,18 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
@@ -42,9 +45,15 @@ var purgeUALog = logger.New("purge-ua-duplicates")
 //     copy and its correctly-tagged twin even when the audio is identical.
 //   - The twin must exist ON DISK right now, outside the Unknown Author tree,
 //     and belong to a live (non-soft-deleted) book.
-//   - EVERY active file of the UA book must have a verified twin, or the book
-//     is left alone. A size match alone proves nothing (fixed-bitrate rips
-//     collide); the ~314 UA-only survivors must never match.
+//   - EVERY file of the UA book must have a verified twin in ONE live book, or
+//     the book is left alone. Twins spread over several books prove no copy of
+//     this one, and a row marked missing is a file nobody compared.
+//   - The files compared must be the book's audio: a UA book whose own path is
+//     audio no file record names is left alone (audioguard.CheckRecorded).
+//   - A UA book long enough to be a whole book is not purged for a twin book
+//     with more files than it has: such a row can be an author's whole folder,
+//     which holds a copy of every novel in it.
+//   - A size match alone proves nothing (fixed-bitrate rips collide); the ~314 UA-only survivors must never match.
 //   - Purge = soft-delete (MarkedForDeletion), the same reversible state every
 //     other deletion path uses. Files are not touched here; the normal trash
 //     lifecycle owns them (blocks are ZFS-cloned — there is no space to win,
@@ -95,11 +104,18 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 
 	// Candidate twins: files OUTSIDE the UA tree owned by live books, indexed
 	// by size. UA-side files grouped per owning book.
-	twinBySize := make(map[int64][]string)
+	twinBySize := make(map[int64][]uaTwin)
+	rowsOfBook := make(map[string]int) // every row with a path, missing ones included
+	hasMissing := make(map[string]bool)
 	uaFilesByBook := make(map[string][]database.BookFileCore)
 	for i := range files {
 		f := &files[i]
-		if f.FilePath == "" || f.Missing {
+		if f.FilePath == "" {
+			continue
+		}
+		rowsOfBook[f.BookID]++
+		if f.Missing {
+			hasMissing[f.BookID] = true
 			continue
 		}
 		if _, live := liveBook[f.BookID]; !live {
@@ -108,25 +124,24 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 		if strings.HasPrefix(f.FilePath, uaPrefix) {
 			uaFilesByBook[f.BookID] = append(uaFilesByBook[f.BookID], *f)
 		} else if f.FileSize > 0 {
-			twinBySize[f.FileSize] = append(twinBySize[f.FileSize], f.FilePath)
+			twinBySize[f.FileSize] = append(twinBySize[f.FileSize], uaTwin{BookID: f.BookID, Path: f.FilePath})
 		}
 	}
 
 	// A UA book qualifies for the sweep only if ALL its active files sit in
 	// the UA tree — a book with files on both sides is not "the Unknown copy".
 	var uaBooks []string
+	var heldIncomplete, heldBiggerTwin int64
 	for id, uaFiles := range uaFilesByBook {
 		b := liveBook[id]
 		if b == nil || !strings.HasPrefix(b.FilePath, uaPrefix) {
 			continue
 		}
-		total := 0
-		for i := range files {
-			if files[i].BookID == id && files[i].FilePath != "" && !files[i].Missing {
-				total++
-			}
+		if hasMissing[id] {
+			heldIncomplete++
+			continue
 		}
-		if total == len(uaFiles) {
+		if rowsOfBook[id] == len(uaFiles) {
 			uaBooks = append(uaBooks, id)
 		}
 	}
@@ -151,7 +166,22 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 				return err
 			}
 			defer release()
-			ok, reason := uaBookFullyTwinned(uaFilesByBook[id], twinBySize)
+			if why := uaAudioOffRecord(store, liveBook[id], uaFilesByBook[id]); why != nil {
+				purgeUALog.Warn("purge-ua-duplicates: keeping %s: %v", logger.SanitizeLogValue(id), why)
+				atomic.AddInt64(&heldIncomplete, 1)
+				return nil
+			}
+			ok, reason := uaBookFullyTwinned(uaFilesByBook[id], twinBySize, func(twinID string) string {
+				// The census is as old as the run: the copy must be live now.
+				tb, err := store.GetBookByID(twinID)
+				if err != nil || tb == nil || tb.IsSoftDeleted() {
+					return "no-twin"
+				}
+				if rowsOfBook[twinID] > len(uaFilesByBook[id]) && uaMaybeWholeBook(uaFilesByBook[id]) {
+					return "bigger-twin"
+				}
+				return ""
+			})
 			switch {
 			case ok:
 				atomic.AddInt64(&verified, 1)
@@ -201,6 +231,8 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 						atomic.AddInt64(&errCount, 1)
 					}
 				}
+			case reason == "bigger-twin":
+				atomic.AddInt64(&heldBiggerTwin, 1)
 			case reason == "no-twin":
 				atomic.AddInt64(&skippedNoTwin, 1)
 			default:
@@ -219,6 +251,7 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 	slog.Info("purge-ua-duplicates: complete",
 		"ua_books", len(uaBooks), "verified_duplicates", verified, "purged", purged,
 		"kept_no_twin", skippedNoTwin, "kept_content_differs", skippedMismatch,
+		"kept_audio_not_compared", heldIncomplete, "kept_whole_book_in_bigger_row", heldBiggerTwin,
 		"errors", errCount, "dry_run", dryRun)
 	if errCount > 0 {
 		return fmt.Errorf("purge-ua-duplicates: %d books failed", errCount)
@@ -226,28 +259,78 @@ func (j *purgeUADuplicatesJob) Run(ctx context.Context, store maintenance.JobSto
 	return nil
 }
 
-// uaBookFullyTwinned reports whether EVERY file has an interior-verified twin.
-// reason is "no-twin" when some file had no size candidate at all, "mismatch"
-// when candidates existed but none matched content.
-func uaBookFullyTwinned(uaFiles []database.BookFileCore, twinBySize map[int64][]string) (bool, string) {
+// uaTwin is a candidate copy of a UA file: a present file of a live book outside
+// the Unknown Author tree.
+type uaTwin struct{ BookID, Path string }
+
+// uaBookFullyTwinned reports whether ONE live book holds an interior-verified
+// twin of every file. accept says why a book that does is still not a copy to
+// purge for ("" accepts it). reason is "no-twin" when some file had no size
+// candidate at all, "mismatch" when candidates existed but no one book matched
+// them all, else what accept said.
+func uaBookFullyTwinned(uaFiles []database.BookFileCore, twinBySize map[int64][]uaTwin, accept func(bookID string) string) (bool, string) {
+	var holders map[string]bool // books holding every file so far; nil before the first
 	for _, f := range uaFiles {
 		cands := twinBySize[f.FileSize]
 		if len(cands) == 0 {
 			return false, "no-twin"
 		}
-		matched := false
+		matched := map[string]bool{}
 		for _, cand := range cands {
-			same, err := interiorContentEqual(f.FilePath, cand, f.FileSize)
-			if err == nil && same {
-				matched = true
-				break
+			if matched[cand.BookID] || (holders != nil && !holders[cand.BookID]) {
+				continue
+			}
+			if same, err := interiorContentEqual(f.FilePath, cand.Path, f.FileSize); err == nil && same {
+				matched[cand.BookID] = true
 			}
 		}
-		if !matched {
+		if len(matched) == 0 {
 			return false, "mismatch"
 		}
+		holders = matched
 	}
-	return true, ""
+	reason := "mismatch"
+	ids := make([]string, 0, len(holders))
+	for id := range holders {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		if reason = accept(id); reason == "" {
+			return true, ""
+		}
+	}
+	return false, reason
+}
+
+// uaAudioOffRecord is the refusal of a UA book whose own path is not one of the
+// files about to be compared and is audio no file record names.
+func uaAudioOffRecord(store maintenance.JobStore, b *database.BookCore, uaFiles []database.BookFileCore) error {
+	rows := make([]database.BookFile, 0, len(uaFiles))
+	for i := range uaFiles {
+		if uaFiles[i].FilePath == b.FilePath {
+			return nil
+		}
+		rows = append(rows, database.BookFile{BookID: b.ID, FilePath: uaFiles[i].FilePath})
+	}
+	return audioguard.CheckRecorded(store, &database.Book{ID: b.ID, FilePath: b.FilePath}, rows)
+}
+
+// uaMaybeWholeBook reports whether the files together may be a whole book.
+func uaMaybeWholeBook(files []database.BookFileCore) bool {
+	sec, size, known := 0, int64(0), true
+	for i := range files {
+		if d := files[i].Duration; d != nil && *d > 0 {
+			sec += *d
+		} else {
+			known = false
+		}
+		size += files[i].FileSize
+	}
+	if !known {
+		sec = 0
+	}
+	return audioguard.MaybeWholeBook(sec, size, dedup.RepairChapterMaxSec()) != ""
 }
 
 // interiorContentEqual compares two files at 25/50/75% offsets (uaProbeSize

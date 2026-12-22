@@ -186,13 +186,15 @@ func TestFindBrokenSegmentBooks_ParallelOrderAndCounts(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
-		// Segment 0 always present on disk.
-		seg0 := writeFile(t, dir, "seg0.m4b", "s0")
+		// A broken book has no audio left; one that has some is kept
+		// (TestFindBrokenSegmentBooks_BookWithAudioLeftIsNotTrashed in destructive_audio_guard_test.go).
+		seg0 := filepath.Join(dir, "seg0.m4b")
 		var seg1 string
 		if brokenSet[i] {
 			seg1 = filepath.Join(dir, "seg1-missing.m4b") // never written → missing
 			wantBrokenIDs = append(wantBrokenIDs, id)
 		} else {
+			writeFile(t, dir, "seg0.m4b", "s0")
 			seg1 = writeFile(t, dir, "seg1.m4b", "s1")
 		}
 		store.books = append(store.books, database.BookCore{ID: id, Title: id, FilePath: dir})
@@ -339,7 +341,7 @@ func TestFindBrokenSegmentBooks_RealStoreConcurrent(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
-		seg0 := writeFile(t, dir, "seg0.m4b", "s0")    // present
+		seg0 := filepath.Join(dir, "seg0-missing.m4b") // never written → missing
 		seg1 := filepath.Join(dir, "seg1-missing.m4b") // never written → missing
 		book, err := ps.CreateBook(&database.Book{Title: fmt.Sprintf("book %d", i), FilePath: dir})
 		if err != nil {

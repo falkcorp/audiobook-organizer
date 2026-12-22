@@ -10,6 +10,10 @@
 // bogus candidates (DEDUP-CANDIDATE-EXPLOSION-2026-06-18).
 //
 // A book is treated as a chapter artifact when ALL hold:
+//   - its title is a known ident/credits title (dedup.IsBoilerplateTitle: the
+//     compiled-in list plus dedup_boilerplate extras). Sharing a title is not
+//     enough: fifty rows called "Chapter 01" are fifty books' first chapters,
+//     and trashing them loses fifty chapters;
 //   - its normalized title is shared by >= MinTitleCollisions OTHER books
 //     (a real book title is not held by 5+ books; "Opening Credits" is held by many);
 //   - it is a SINGLE-file book (not a multi-file audiobook);
@@ -19,6 +23,11 @@
 //     confirm it's a segment). Long single files are never touched.
 //
 // Never quarantined, in either mode (so dry-run counts match apply):
+//   - a book of unknown length whose file is big enough to reach MaxDurationSec
+//     (audioguard.MaybeWholeBook), counted as held_may_be_whole;
+//   - a book whose audio is on disk at its own path with no file record naming
+//     it (audioguard.Unrecorded): the row judged above is not its audio.
+//     Counted as held_unrecorded;
 //   - a book counting as its version group's primary (nil or true) while the
 //     group keeps members that are not artifacts and none of those is an
 //     explicit primary -- decided per group over the whole artifact set, so
@@ -44,8 +53,10 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -96,6 +107,8 @@ func normalizeQuarantineSettings(minColl, maxDur, minUnscanned int) quarantineSe
 type quarantineChapterArtifactsStore interface {
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
+	// BookFilePathLookup tells whether any record names a book's own path.
+	database.BookFilePathLookup
 	// GetBookByID and GetBooksByVersionGroup expand an artifact to its
 	// version group for its lock (booklock.WithVersionGroups).
 	booklock.GroupReader
@@ -133,6 +146,10 @@ type quarantineChapterArtifactsResult struct {
 	ReadErrors     int `json:"read_errors"`
 	SkippedPrimary int `json:"skipped_primary"`
 	SkippedITunes  int `json:"skipped_itunes"`
+	// HeldMayBeWhole and HeldUnrecorded are the books left alone because they
+	// may be whole books, or because no file record names their audio.
+	HeldMayBeWhole int `json:"held_may_be_whole"`
+	HeldUnrecorded int `json:"held_unrecorded"`
 }
 
 // quarantineChapterArtifactsCore is the body of runQuarantineChapterArtifacts,
@@ -212,7 +229,7 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 			continue
 		}
 		norm := util.NormalizeTitle(b.Title)
-		if norm == "" || titleCount[norm] < params.MinTitleCollisions {
+		if norm == "" || titleCount[norm] < params.MinTitleCollisions || !dedupengine.IsBoilerplateTitle(b.Title) {
 			continue
 		}
 		c := candidate{ID: b.ID, Title: b.Title, Norm: norm, FilePath: b.FilePath}
@@ -234,6 +251,8 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 		readErrors     int
 		skippedPrimary int
 		skippedITunes  int
+		heldMayBeWhole int
+		heldUnrecorded int
 		sampleByTitle  = make(map[string]int)
 	)
 	if err := env.Items(ctx, quarantineScanPar(), len(candidates), kindItemsOptions{
@@ -277,6 +296,26 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 			if titleCount[c.Norm] < params.MinTitleCollisionsUnscanned {
 				return nil
 			}
+			if audioguard.MaybeWholeBook(0, files[0].FileSize, params.MaxDurationSec) != "" {
+				mu.Lock()
+				heldMayBeWhole++
+				mu.Unlock()
+				return nil
+			}
+		}
+		lost, lerr := audioguard.Unrecorded(env.Store, &database.Book{ID: c.ID, FilePath: c.FilePath}, files)
+		if lerr != nil {
+			mu.Lock()
+			readErrors++
+			mu.Unlock()
+			env.Logger.Error("quarantine could not tell whether the book's audio is on record", "book_id", c.ID, "error", lerr)
+			return nil
+		}
+		if lost != "" {
+			mu.Lock()
+			heldUnrecorded++
+			mu.Unlock()
+			return nil
 		}
 		if gerr := merge.GuardITunesProtectedLoaded(
 			[]*database.Book{{ID: c.ID, FilePath: c.FilePath}},
@@ -420,8 +459,8 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 	quarantined := int(quarantinedCount)
 	failed := int(failedCount)
 
-	summary := fmt.Sprintf("examined=%d artifacts=%d quarantined=%d failed=%d gone=%d read_errors=%d skipped_primary=%d skipped_itunes=%d (apply=%v) top: %s",
-		examined, len(artifacts), quarantined, failed, goneCount, readErrors, skippedPrimary, skippedITunes, apply, sampleStr.String())
+	summary := fmt.Sprintf("examined=%d artifacts=%d quarantined=%d failed=%d gone=%d read_errors=%d skipped_primary=%d skipped_itunes=%d held_may_be_whole=%d held_unrecorded=%d (apply=%v) top: %s",
+		examined, len(artifacts), quarantined, failed, goneCount, readErrors, skippedPrimary, skippedITunes, heldMayBeWhole, heldUnrecorded, apply, sampleStr.String())
 	env.Logger.Info("quarantine-chapter-artifacts complete", "summary", summary)
 	if !apply {
 		env.Progress(3, 3, fmt.Sprintf(
@@ -431,7 +470,8 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 		env.Progress(3, 3, fmt.Sprintf("Soft-deleted %d chapter-artifact book(s). %s", quarantined, summary))
 	}
 	out := quarantineChapterArtifactsResult{Examined: examined, Artifacts: len(artifacts), Quarantined: quarantined,
-		Failed: failed, Gone: int(goneCount), ReadErrors: readErrors, SkippedPrimary: skippedPrimary, SkippedITunes: skippedITunes}
+		Failed: failed, Gone: int(goneCount), ReadErrors: readErrors, SkippedPrimary: skippedPrimary, SkippedITunes: skippedITunes,
+		HeldMayBeWhole: heldMayBeWhole, HeldUnrecorded: heldUnrecorded}
 	if failed > 0 || readErrors > 0 {
 		return out, errors.Join(errQuarantineIncomplete,
 			fmt.Errorf("%d soft-delete(s) failed and %d book(s) could not be read: %s", failed, readErrors, summary))

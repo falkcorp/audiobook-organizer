@@ -5,6 +5,9 @@ package merge
 
 import (
 	"fmt"
+
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
 // PreflightCombine answers, before a combine is queued as the dedup.book-combine
@@ -16,8 +19,9 @@ import (
 // substitute for the Service's own checks, which stay authoritative (a book can
 // change between this check and the operation). Checked, in the service's
 // order: at least two distinct books, the keep book among them, every book
-// exists (BookNotFoundError), none is soft-deleted (SoftDeletedInputError), and
-// none is in the iTunes library (ITunesProtectedError). A failure of the combine
+// exists (BookNotFoundError), none is soft-deleted (SoftDeletedInputError),
+// none is in the iTunes library (ITunesProtectedError), and none to absorb has
+// audio no file record names (audioguard.UnrecordedAudioError). A failure of the combine
 // after its undo pointer is journaled (CombineIncompleteError) cannot be known
 // here and is reported in the operation's result.
 //
@@ -33,6 +37,7 @@ func PreflightCombine(store linkPreflightStore, keepID string, mergeIDs []string
 		return fmt.Errorf("need at least 2 books to combine")
 	}
 	seen := make(map[string]bool, len(ids))
+	books := make(map[string]*database.Book, len(ids))
 	for _, id := range ids {
 		if seen[id] {
 			return fmt.Errorf("duplicate book id %s", id)
@@ -48,8 +53,34 @@ func PreflightCombine(store linkPreflightStore, keepID string, mergeIDs []string
 		if b.IsSoftDeleted() {
 			return &SoftDeletedInputError{BookID: id, AsPrimary: id == keepID}
 		}
+		books[id] = b
 	}
-	return GuardITunesProtected(store, ids)
+	if err := GuardITunesProtected(store, ids); err != nil {
+		return err
+	}
+	keep := books[keepID]
+	for _, id := range mergeIDs {
+		files, err := store.GetBookFiles(id)
+		if err != nil {
+			return fmt.Errorf("load files of %s: %w", id, err)
+		}
+		if err := refuseUnrecordedAbsorbed(store, keep, books[id], files); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseUnrecordedAbsorbed refuses to absorb a book whose file rows are not its
+// audio (audioguard.UnrecordedAudioError): the combine moves the rows onto the
+// survivor and clears the book's path, the only pointer to the audio. A book with
+// no rows at all is not refused, since the combine attaches its path as a row,
+// nor is one at the survivor's own path.
+func refuseUnrecordedAbsorbed(store any, keep, b *database.Book, files []database.BookFile) error {
+	if len(files) == 0 || (keep != nil && keep.FilePath == b.FilePath) {
+		return nil
+	}
+	return audioguard.CheckRecorded(store, b, files)
 }
 
 // PreflightCombine is the Service's PreflightCombine, over its own store.

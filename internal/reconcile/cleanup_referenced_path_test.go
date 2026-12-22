@@ -39,8 +39,11 @@ func newCleanupFixture(t *testing.T) *cleanupFixture {
 	if err := os.MkdirAll(filepath.Dir(f.dupFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(f.dupFile, []byte("audio"), 0o644); err != nil {
-		t.Fatal(err)
+	// The kept copy holds the same bytes: only then may the duplicate's go.
+	for _, p := range []string{f.dupFile, filepath.Join(root, "a.m4b")} {
+		if err := os.WriteFile(p, []byte("audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	vg := "vg-cleanup"
 	for _, b := range []database.Book{

@@ -239,8 +239,8 @@ func TestFullScanLayer1AutoMergeConcurrent_NoRace(t *testing.T) {
 		pairs[p] = pair{loserID: loserID, winnerID: winnerID, hash: hash}
 		hashToWinner[hash] = winnerID
 		fixture = append(fixture,
-			database.Book{ID: loserID, Title: title, FileHash: &hash},
-			database.Book{ID: winnerID, Title: title, FileHash: &hash},
+			database.Book{ID: loserID, Title: title, FileHash: &hash, Duration: new(36000)},
+			database.Book{ID: winnerID, Title: title, FileHash: &hash, Duration: new(36000)},
 		)
 	}
 

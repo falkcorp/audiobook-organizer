@@ -39,8 +39,8 @@ func fileHashPairEngine(t *testing.T) (*Engine, *atomic.Bool) {
 	engine, mock, _ := setupTestEngine(t)
 	engine.AutoMergeEnabled = true
 	authorID := 1
-	bookA := &database.Book{ID: "BOOK_A", Title: "Same Title", AuthorID: &authorID, FileHash: new("hash999")}
-	bookB := &database.Book{ID: "BOOK_B", Title: "Same Title", AuthorID: &authorID, FileHash: new("hash999")}
+	bookA := &database.Book{ID: "BOOK_A", Title: "Same Title", AuthorID: &authorID, FileHash: new("hash999"), Duration: new(36000)}
+	bookB := &database.Book{ID: "BOOK_B", Title: "Same Title", AuthorID: &authorID, FileHash: new("hash999"), Duration: new(36000)}
 	mock.GetBookByIDFunc = func(id string) (*database.Book, error) {
 		switch id {
 		case "BOOK_A":
