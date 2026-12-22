@@ -256,7 +256,7 @@ match, then the file tag; ties are held).
 
 | # | Task | Model | File | Notes |
 | --- | --- | --- | --- | --- |
-| 30a | Combined-author fixer: settle the held books from applied metadata | Opus | [author-index/TASK-01](author-index/TASK-01-combined-author-leftovers.md) | No deps; beside 30b |
+| 30a | [x] Combined-author fixer: settle the held books from applied metadata | Opus | [author-index/TASK-01](author-index/TASK-01-combined-author-leftovers.md) | No deps; beside 30b |
 | 30b | Fix authors: extend author-id-repair (dangling, tombstoned) and add one member for the rest (snapshot conflict, not primary, duplicate name) | Opus | [author-index/TASK-02](author-index/TASK-02-author-conflict-resolver.md) | No deps; skips combined books (30a) |
 | 30c | Prod run of both fixers + backfill, confirm the index is trusted | Claude | [author-index/TASK-03](author-index/TASK-03-prod-run.md) | After 30a + 30b deploy |
 
