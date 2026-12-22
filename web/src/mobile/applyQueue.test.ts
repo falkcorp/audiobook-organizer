@@ -58,4 +58,27 @@ describe('explainMatch', () => {
     );
     expect(e.why[0]).toMatch(/by searching the title spoken in the audio intro: "Long Way Home"/);
   });
+
+  it('sends an ASIN match with a different author to a person, and says the author is added', () => {
+    const same = { asin: 'B06XWW14Y4', duration_seconds: 27130 };
+    const cand = { asin: 'B06XWW14Y4', duration_sec: 27120 };
+    expect(explainMatch(row(same, cand)).ready).toBe(true);
+    const e = explainMatch(row(same, { ...cand, author: 'Someone Else' }));
+    expect(e.ready).toBe(false);
+    expect(e.action).toMatch(/adds Someone Else as an author/);
+    expect(e.action).not.toMatch(/replaces/);
+  });
+
+  it('does not take an unread author for a missing one', () => {
+    const e = explainMatch(
+      row({ author: '', author_unread: true, asin: 'B1', duration_seconds: 27130 }, { asin: 'B1', duration_sec: 27120 })
+    );
+    expect(e.ready).toBe(false);
+    expect(e.action).not.toMatch(/fills/);
+  });
+
+  it('does not say an apply fills fields the row does not carry', () => {
+    const e = explainMatch(row({}, { year: 2010, publisher: 'P' }));
+    expect(e.action).not.toMatch(/year|publisher/);
+  });
 });

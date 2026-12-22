@@ -4656,6 +4656,8 @@ export interface CandidateBookInfo {
   id: string;
   title: string;
   author: string;
+  /** The author could not be read, so an empty `author` does not mean the book has none. */
+  author_unread?: boolean;
   file_path: string;
   itunes_path?: string;
   cover_url?: string;

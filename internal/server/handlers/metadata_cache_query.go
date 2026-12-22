@@ -1571,12 +1571,13 @@ func reviewFacets(l *reviewResultList) gin.H {
 // rejected. applyCap is
 // the effective bulk apply cap, sent as bulk_apply_max_items so the lane
 // enforces the limit the server enforces without a settings permission.
-func reviewPageResponse(l *reviewResultList, q *ReviewQuery, series metabatch.SeriesBatchGetter,
+func reviewPageResponse(l *reviewResultList, q *ReviewQuery, series metabatch.SeriesBatchGetter, authors database.BookAuthorReader,
 	rejected map[string]metafetch.RejectedSet, rejectionsUnavailable bool, applyCap int) gin.H {
 	start := min(q.Offset, len(l.refs))
 	end := min(start+q.Limit, len(l.refs))
 	cutoff := l.base.rows.freshCutoff
 	results := make([]metabatch.CandidateResult, 0, end-start)
+	books := make([]*database.Book, 0, end-start)
 	for _, ref := range l.refs[start:end] {
 		if ref >= 0 {
 			r := &l.base.rows.reviewable[ref]
@@ -1585,11 +1586,14 @@ func reviewPageResponse(l *reviewResultList, q *ReviewQuery, series metabatch.Se
 			// page's copy has its large fields stripped.
 			res.OwnerRejected = rejected[r.row.book.ID].HasCandidate(r.row.cand)
 			results = append(results, res)
+			books = append(books, r.row.book)
 			continue
 		}
 		u := &l.base.rows.unreviewable[-ref-1]
 		results = append(results, u.result(u.row.book, cutoff))
+		books = append(books, u.row.book)
 	}
+	metabatch.ResolveAuthorNames(authors, books, results)
 	metabatch.ResolveSeriesNames(series, results)
 	return gin.H{
 		"results":     results,
@@ -1818,6 +1822,7 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 		httputil.RespondWithOK(c, reviewIDsResponse(l, q.Pins, applycap.Effective(config.AppConfig.BulkApplyMaxItems)))
 	} else {
 		series, _ := database.AsCapability[metabatch.SeriesBatchGetter](h.store)
+		authors, _ := database.AsCapability[database.BookAuthorReader](h.store)
 		// The owner's rejections, read in ONE scan per request (never per
 		// row), live and not from the snapshot: a rejection is a raw key
 		// that moves no cache generation. A failed read marks nothing; every
@@ -1837,7 +1842,7 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 				metadataCacheLog.Warn("review page: owner rejections unreadable; rows are not marked: %v", rerr)
 			}
 		}
-		resp := reviewPageResponse(l, q, series, rejected, rejectionsUnavailable, applycap.Effective(config.AppConfig.BulkApplyMaxItems))
+		resp := reviewPageResponse(l, q, series, authors, rejected, rejectionsUnavailable, applycap.Effective(config.AppConfig.BulkApplyMaxItems))
 		// The rail reads its counts from facets in page mode, so the
 		// identification counts ride there too.
 		resp["facets"].(gin.H)["ident_counts"] = identCountsSummary(h.store)

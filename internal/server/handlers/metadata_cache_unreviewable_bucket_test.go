@@ -73,6 +73,7 @@ type unreviewableBody struct {
 func unreviewableFixture(t *testing.T, allowFileReads bool) *handlers.MetadataCacheHandler {
 	t.Helper()
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -84,6 +85,7 @@ func unreviewableFixture(t *testing.T, allowFileReads bool) *handlers.MetadataCa
 	// by the legacy filter, the resolver and the book info; the expectation
 	// is set where the store is built). That batch is the only file read; a
 	// per-row GetBookFiles still fails the strict mock.
+	store.EXPECT().GetAuthorByID(7).Return(&database.Author{ID: 7, Name: "Frank Herbert"}, nil).Maybe()
 	svc := handlersmocks.NewMockMetadataCacheFetchService(t)
 
 	now := time.Now()
@@ -106,7 +108,7 @@ func unreviewableFixture(t *testing.T, allowFileReads bool) *handlers.MetadataCa
 		{ID: "rev-stale", Title: "Reviewable Stale"},
 		{
 			ID: "empty-fresh", Title: "Dune", FilePath: "/books/Dune",
-			Author: &database.Author{Name: "Frank Herbert"}, Duration: intptr(75600),
+			AuthorID: intptr(7), Duration: intptr(75600),
 		},
 		{ID: "empty-stale", Title: "Old Empty"},
 		{ID: "resolved-empty", Title: "Settled", MetadataReviewStatus: strptr("no_match")},
@@ -223,6 +225,7 @@ func TestGetCacheReviewResults_DefaultBucketUnchanged(t *testing.T) {
 
 func TestGetCacheReviewResults_RejectsUnknownBucket(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people

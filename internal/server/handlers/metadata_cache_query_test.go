@@ -856,6 +856,8 @@ func (f queryFakeStore) ScanPrefix(string) ([]database.KVPair, error) { return n
 
 func (f queryFakeStore) GetBookByID(id string) (*database.Book, error) { return f.books[id], nil }
 
+func (f queryFakeStore) GetBookAuthors(string) ([]database.BookAuthor, error) { return nil, nil }
+
 type queryFakeSvc struct{ MetadataCacheFetchService }
 
 // TestReviewQuery_OverlayBoundedAt2000: a query whose overlay finds more than

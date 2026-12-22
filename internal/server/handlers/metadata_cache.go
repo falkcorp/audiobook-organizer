@@ -759,6 +759,7 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	// to the lane (all=true), so a per-row read here would be an N+1 over the
 	// library. A store without the batch read leaves those names empty.
 	seriesStore, _ := database.AsCapability[metabatch.SeriesBatchGetter](h.store)
+	authorStore, _ := database.AsCapability[database.BookAuthorReader](h.store)
 	// respond writes the response and then, past slowReviewListing, logs the
 	// phase timings. Handler time, not client-observed latency: this turns
 	// "sometimes slow" into a line that can be correlated with a concurrent
@@ -830,13 +831,16 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 			}
 		}
 		rows := make([]metabatch.CandidateResult, 0, len(pageRows))
+		books := make([]*database.Book, 0, len(pageRows))
 		for i := range pageRows {
 			book := lookupBook(pageRows[i].row.sum.BookID)
 			if book == nil {
 				continue
 			}
 			rows = append(rows, pageRows[i].result(book, freshCutoff))
+			books = append(books, book)
 		}
+		metabatch.ResolveAuthorNames(authorStore, books, rows)
 		metabatch.ResolveSeriesNames(seriesStore, rows)
 		summary["results"] = rows
 		summary["bucket"] = reviewBucketUnreviewable
@@ -893,6 +897,7 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 		metadataCacheLog.Warn("review list: owner rejections unreadable; rows are not marked: %v", rerr)
 	}
 	results := make([]metabatch.CandidateResult, 0, len(page))
+	books := make([]*database.Book, 0, len(page))
 	for i := range page {
 		book := lookupBook(page[i].row.sum.BookID)
 		if book == nil {
@@ -903,8 +908,10 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 		// holds for a row whose large fields have been stripped (pageResult).
 		res.OwnerRejected = rejectedByBook[book.ID].HasCandidate(page[i].row.cand)
 		results = append(results, res)
+		books = append(books, book)
 	}
 
+	metabatch.ResolveAuthorNames(authorStore, books, results)
 	metabatch.ResolveSeriesNames(seriesStore, results)
 	summary["results"] = results
 	summary["total_count"] = len(reviewable)
