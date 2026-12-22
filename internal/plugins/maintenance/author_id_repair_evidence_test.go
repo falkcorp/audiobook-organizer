@@ -125,3 +125,80 @@ func TestAuthorIDRepair_FollowsMergesAndDropsDeadCredits(t *testing.T) {
 	_, _, joins = l.state("dead-credit")
 	require.Equal(t, []int{bob, deadAuthorID}, joins)
 }
+
+// A dead main author on a book with no credits is never filed under Unknown
+// Author while something names its author: the folder does, or tags nobody has
+// read yet may.
+func TestAuthorIDRepair_UnknownAuthorOnlyWhenNothingNamesOne(t *testing.T) {
+	l := newConflictLib(t)
+	ian := l.author("Ian Sainsbury")
+	l.author("Luke Daniels")
+	l.author("David Weber & John Ringo")
+	l.author("Warhammer 40K The Horus Heresy")
+	noArtist := map[string]string{"TSSE": "Lavf57.21.100"}
+	add := func(id, path, narrator string, tags map[string]string) {
+		dead := deadAuthorID
+		repairBook(t, l.store, id, &dead)
+		_, err := l.store.ModifyBook(id, func(b *database.Book) error {
+			b.FilePath, b.Narrator = path, &narrator
+			return nil
+		})
+		require.NoError(t, err)
+		require.NoError(t, l.store.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, Format: "mp3", RawTags: tags}))
+	}
+	add("folder", "/lib/Ian Sainsbury/The World Walker/001.mp3", "", noArtist)
+	add("folder-unread", "/lib/Ian Sainsbury/The Unmaking Engine/001.mp3", "", nil)
+	add("broken-key", "/lib/misc/x1/001.mp3", "", map[string]string{"\ufffdART": "Ian Sainsbury"})
+	add("unread", "/lib/misc/x2/001.mp3", "", nil)
+	add("narrator-folder", "/lib/Luke Daniels/x3/001.mp3", "Luke Daniels", nil)
+	add("two-names", "/lib/David Weber & John Ringo/x4/001.mp3", "", nil)
+	add("franchise", "/lib/Warhammer 40K The Horus Heresy/x5/001.mp3", "", nil)
+	add("tag-is-narrator", "/lib/misc/x6/001.mp3", "Dan Abnett", map[string]string{"artist": "Dan Abnett"})
+	add("nothing", "/lib/misc/x7/001.mp3", "", noArtist)
+
+	_, planned := l.repair(`{"skip_duplicates":true}`)
+	for _, id := range []string{"folder", "folder-unread", "broken-key"} {
+		require.Equal(t, ian, planned[id].NewAuthorID, "%s: %+v", id, planned[id])
+	}
+	require.Equal(t, authorIDRepairReasonPath, planned["folder"].Reason)
+	for _, id := range []string{"unread", "narrator-folder", "two-names", "franchise", "tag-is-narrator"} {
+		require.Empty(t, planned[id].Reason, "%s is held: %+v", id, planned[id])
+		require.NotEmpty(t, planned[id].Why, id)
+	}
+	require.Equal(t, authorIDRepairReasonUnknown, planned["nothing"].Reason)
+}
+
+// A book whose main author is no person keeps its dead credits: dropping them
+// would leave, or write, the junk name as its author.
+func TestAuthorIDRepair_AMainAuthorWhoIsNobodyIsHeld(t *testing.T) {
+	l := newConflictLib(t)
+	junk, unknown, ann := l.author("Unknown Title"), l.author(database.UnknownAuthorName), l.author("Ann Leckie")
+	l.book("junk", junk, 0, "", deadAuthorID)
+	l.book("unknown", unknown, 0, "", deadAuthorID)
+	l.book("person", ann, 0, "", deadAuthorID)
+
+	res, _ := l.repair(`{"dry_run":false,"skip_duplicates":true}`)
+	require.Equal(t, 2, res.DanglingOutcomes[authorIDRepairHeldNotAPerson], "%+v", res.DanglingChanges)
+	require.Equal(t, 1, res.DanglingOutcomes[authorIDRepairCreditsRepaired])
+	for id, author := range map[string]int{"junk": junk, "unknown": unknown} {
+		got, _, joins := l.state(id)
+		require.Equal(t, author, got, id)
+		require.Equal(t, []int{deadAuthorID}, joins, id)
+	}
+	l.requireState("person", ann, ann)
+}
+
+// Doctor Who and Big Finish books are the owner's to fix by hand.
+func TestAuthorIDRepair_OwnerManualBooksAreHeld(t *testing.T) {
+	l := newConflictLib(t)
+	tom := l.author("Tom Baker")
+	l.book("dw", deadAuthorID, 0, "Tom Baker", tom)
+	_, err := l.store.ModifyBook("dw", func(b *database.Book) error { b.Title = "Doctor Who: The Relics of Time"; return nil })
+	require.NoError(t, err)
+
+	res, _ := l.repair(`{"dry_run":false,"skip_duplicates":true}`)
+	require.Equal(t, 1, res.DanglingOutcomes[authorIDRepairHeldOwnerManual], "%+v", res.DanglingOutcomes)
+	got, _, joins := l.state("dw")
+	require.Equal(t, deadAuthorID, got)
+	require.Equal(t, []int{tom}, joins)
+}

@@ -1100,7 +1100,7 @@ func TestT6G1Kinds_RefusesUnwiredWritersAndReaders(t *testing.T) {
 	require.Positive(t, previews, "no Preview run reached the writer guard; the Preview half pins nothing")
 
 	// One reader missing at a time, each named in the refusal. Series is a leg
-	// only of the two BookManualOnly kinds; auto-match builds its own.
+	// only of the BookManualOnly kinds; auto-match builds its own.
 	readers := []struct {
 		name   string
 		clear  func(*t6g1Deps)
@@ -1111,7 +1111,7 @@ func TestT6G1Kinds_RefusesUnwiredWritersAndReaders(t *testing.T) {
 		{"ManualOnly.Tags", func(d *t6g1Deps) { d.ManualOnly.Tags = nil }, false},
 		{"ManualOnly.Series", func(d *t6g1Deps) { d.ManualOnly.Series = nil }, true},
 	}
-	for _, kind := range []tasks.Kind{authorPathLinkKind, authorStripMergeKind, autoMatchTranscribedKind} {
+	for _, kind := range []tasks.Kind{authorPathLinkKind, authorStripMergeKind, authorIDRepairKind, autoMatchTranscribedKind} {
 		for _, r := range readers {
 			if r.series && kind == autoMatchTranscribedKind {
 				continue
