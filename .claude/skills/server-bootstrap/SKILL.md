@@ -183,6 +183,7 @@ client subsequently fails to parse the response.
 it is **8 hours** by default (config `bootstrap_key_ttl`, a Go duration such
 as `8h`; capped at 24h). The 8-hour `.claude/.api-token` cleanup above now
 matches it: when the file disappears, the key behind it has expired too.
+A run's cleanup leaves the file alone when a later run has replaced the key.
 Until 2026-10-07 the server default was 30 days and only the local file went
 away after 8 hours.
 
