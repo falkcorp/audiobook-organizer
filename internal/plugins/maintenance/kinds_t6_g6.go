@@ -423,6 +423,7 @@ type t6g6StoreCleanup interface {
 	opChangeBookIndexStore
 	probeDirectoryBooksStore
 	rbfReader
+	rbfJournalReader
 }
 
 type t6g6StoreRepair interface {

@@ -142,6 +142,13 @@ type durationReextractParams struct {
 	SkipAgeDays int `json:"skipAgeDays"`
 	// Force ignores DurationVerifiedAt entirely and re-examines every book.
 	Force bool `json:"force"`
+	// Remeasure reads every named book's files again even when a length is
+	// already stored. The other book-grain runs trust a stored length of a
+	// non-iTunes row, so a length that an older build read wrong (only the first
+	// part of a joined MP3, an overflowed M4B header) is never looked at again.
+	// Needs BookIDs: over the whole library it would be a header read per file.
+	// Ignores DurationVerifiedAt, as Force does.
+	Remeasure bool `json:"remeasure,omitempty"`
 	// OnlyMissingDuration, if true, skips books whose Duration is already known
 	// and positive (Book.Duration != nil && *Book.Duration > 0). Use this to
 	// scope a run to the Duration=0/nil residual (DEDUP-4) instead of
@@ -457,8 +464,11 @@ type bookProcessResult struct {
 	// same whole-book file kept under two names (Ashes Fall, Hunter's Oath on
 	// prod, 2026-12-07). Counted once.
 	sameLengthCopies int
-	recentlyVerified bool // skipped because DurationVerifiedAt is within skipBefore threshold
-	example          string
+	// fingerprintDisagrees counts rows a remeasure run left alone because the
+	// measured length is not the one the row's fingerprint was made over.
+	fingerprintDisagrees int
+	recentlyVerified     bool // skipped because DurationVerifiedAt is within skipBefore threshold
+	example              string
 }
 
 // processBookForReextractMode evaluates one book: computes the real duration
@@ -481,6 +491,26 @@ func processBookForReextractMode(
 	zeroRows bool,
 	warns *readWarnLimiter,
 ) bookProcessResult {
+	return processBookForReextractOpts(ctx, store, book, durationBookOpts{skipBefore: skipBefore, zeroRows: zeroRows}, warns)
+}
+
+// durationBookOpts is how one book is examined: the run's skip threshold and
+// which of its rows are read or written.
+type durationBookOpts struct {
+	skipBefore time.Time
+	zeroRows   bool
+	// remeasure probes every present row, stored length or not.
+	remeasure bool
+}
+
+func processBookForReextractOpts(
+	ctx context.Context,
+	store bookFileLister,
+	book database.Book,
+	opts durationBookOpts,
+	warns *readWarnLimiter,
+) bookProcessResult {
+	skipBefore, zeroRows := opts.skipBefore, opts.zeroRows
 	res := bookProcessResult{book: book}
 	if !skipBefore.IsZero() && book.DurationVerifiedAt != nil && book.DurationVerifiedAt.After(skipBefore) {
 		res.recentlyVerified = true
@@ -581,9 +611,9 @@ func processBookForReextractMode(
 				continue
 			}
 			switch {
-			case f.AcoustIDFingerprintDurationSec > 0:
+			case !opts.remeasure && f.AcoustIDFingerprintDurationSec > 0:
 				segDur = int(math.Round(f.AcoustIDFingerprintDurationSec))
-			case f.ITunesPersistentID == "" && book.ITunesPersistentID == nil && fKnown:
+			case !opts.remeasure && f.ITunesPersistentID == "" && book.ITunesPersistentID == nil && fKnown:
 				// Stored-duration fast path: non-iTunes segment with a known Duration.
 				// The iTunes-ms bug (durations stored as milliseconds instead of seconds)
 				// only affects iTunes-imported segments; organized-library files have
@@ -624,6 +654,17 @@ func processBookForReextractMode(
 					continue
 				}
 				segDur = info.Duration
+				if fp := int(math.Round(f.AcoustIDFingerprintDurationSec)); opts.remeasure && fp > 0 && durationDiffMeaningful(fp, segDur) {
+					// Every other run takes the fingerprint's length first, so the
+					// measured one would be written back to it on the next run, and
+					// a print made over another length may not cover the file. Not
+					// settled here: the row is left alone and named.
+					durLog.Warn("duration-backfill: remeasure: row %s of book %s measures %ds but its fingerprint says %ds; left alone",
+						logger.SanitizeLogValue(f.ID), logger.SanitizeLogValue(book.ID), segDur, fp)
+					res.fingerprintDisagrees++
+					res.unresolved++
+					continue
+				}
 			}
 			// Millisecond correction, folded in from the former
 			// maintenance.duration-backfill / maintenance.purge-millisecond-durations
@@ -722,6 +763,22 @@ func processBookForReextractMode(
 		res.example += fmt.Sprintf(" +%d copies untouched", res.copies)
 	}
 	return res
+}
+
+// validateRemeasureParams refuses a remeasure run that names no books, or that
+// is combined with a scope it would contradict.
+func validateRemeasureParams(p durationReextractParams, zeroRows bool) error {
+	switch {
+	case !p.Remeasure:
+		return nil
+	case len(p.BookIDs)+len(p.BookIDsSnake) == 0:
+		return errors.New("invalid params: remeasure needs bookIds: it reads every named book's files again")
+	case zeroRows || p.OnlyMissingDuration:
+		return errors.New("invalid params: remeasure re-reads known lengths; zeroRowsOnly and onlyMissingDuration skip them. Send one")
+	case p.Mode != "" || len(p.FileIDs)+len(p.FileIDsSnake) > 0:
+		return fmt.Errorf("invalid params: remeasure is a book-grain flag; it has no effect with mode=%q", durationModeUnknownRows)
+	}
+	return nil
 }
 
 // durationFileMissing reports whether a row's file is absent on disk. A var
@@ -919,6 +976,7 @@ type durationBackfillNativeParams struct {
 	Workers             int             `json:"workers"`
 	SkipAgeDays         json.RawMessage `json:"skipAgeDays,omitempty"`
 	Force               bool            `json:"force"`
+	Remeasure           bool            `json:"remeasure,omitempty"`
 	OnlyMissingDuration bool            `json:"onlyMissingDuration"`
 	BookIDs             []string        `json:"bookIds,omitempty"`
 	BookIDsSnake        []string        `json:"book_ids,omitempty"`
@@ -933,32 +991,35 @@ type durationBackfillNativeParams struct {
 // durationBackfillResult is the run's outcome. The book-grain run fills the
 // counters; the unknownRows mode fills UnknownRows instead.
 type durationBackfillResult struct {
-	DryRun             bool               `json:"dry_run"`
-	Examined           int                `json:"examined"`
-	Eligible           int                `json:"eligible"`
-	FromFingerprint    int                `json:"from_fingerprint"`
-	FromStored         int                `json:"from_stored"`
-	FromFfprobe        int                `json:"from_ffprobe"`
-	WouldChange        int                `json:"would_change"`
-	RoughlyDouble      int                `json:"roughly_double"`
-	MSCorrectedRows    int                `json:"ms_corrected_rows"`
-	Incomplete         int                `json:"incomplete_books"`
-	RecentlyVerified   int                `json:"recently_verified_skipped"`
-	Estimated          int                `json:"estimated_segments"`
-	MissingOnDisk      int                `json:"missing_on_disk"`
-	ReadErrors         int                `json:"read_errors"`
-	WriteErrors        int                `json:"write_errors"`
-	NoFilePath         int                `json:"no_filepath"`
-	NoOwnFolderSkipped int                `json:"no_own_folder_skipped"`
-	ITunesSkipped      int                `json:"itunes_skipped"`
-	CopyBooks          int                `json:"copy_books"`
-	CopyRows           int                `json:"copy_rows_untouched"`
-	StaleTwinRows      int                `json:"stale_twin_rows"`
-	ITunesTwinRows     int                `json:"itunes_twin_rows"`
-	SameLengthCopyRows int                `json:"same_length_copy_rows"`
-	Corrected          int                `json:"corrected"`
-	Summary            string             `json:"summary,omitempty"`
-	UnknownRows        *UnknownRowsResult `json:"unknown_rows,omitempty"`
+	DryRun             bool `json:"dry_run"`
+	Examined           int  `json:"examined"`
+	Eligible           int  `json:"eligible"`
+	FromFingerprint    int  `json:"from_fingerprint"`
+	FromStored         int  `json:"from_stored"`
+	FromFfprobe        int  `json:"from_ffprobe"`
+	WouldChange        int  `json:"would_change"`
+	RoughlyDouble      int  `json:"roughly_double"`
+	MSCorrectedRows    int  `json:"ms_corrected_rows"`
+	Incomplete         int  `json:"incomplete_books"`
+	RecentlyVerified   int  `json:"recently_verified_skipped"`
+	Estimated          int  `json:"estimated_segments"`
+	MissingOnDisk      int  `json:"missing_on_disk"`
+	ReadErrors         int  `json:"read_errors"`
+	WriteErrors        int  `json:"write_errors"`
+	NoFilePath         int  `json:"no_filepath"`
+	NoOwnFolderSkipped int  `json:"no_own_folder_skipped"`
+	ITunesSkipped      int  `json:"itunes_skipped"`
+	CopyBooks          int  `json:"copy_books"`
+	CopyRows           int  `json:"copy_rows_untouched"`
+	StaleTwinRows      int  `json:"stale_twin_rows"`
+	ITunesTwinRows     int  `json:"itunes_twin_rows"`
+	SameLengthCopyRows int  `json:"same_length_copy_rows"`
+	// FingerprintDisagrees counts rows a remeasure run left alone (see
+	// bookProcessResult.fingerprintDisagrees).
+	FingerprintDisagrees int                `json:"fingerprint_disagrees,omitempty"`
+	Corrected            int                `json:"corrected"`
+	Summary              string             `json:"summary,omitempty"`
+	UnknownRows          *UnknownRowsResult `json:"unknown_rows,omitempty"`
 }
 
 // durationBackfillKindDef is the native shell (rule R2 item 3). HEAD has a
@@ -973,6 +1034,7 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 			"A preview counts what would change (incl. fingerprint vs ffprobe split); start in live mode to apply. " +
 			"Workers param (default 4) controls ffprobe concurrency — higher = faster ffprobe tail. " +
 			"Set onlyMissingDuration=true to scope the run to books with no known duration. " +
+			"Set remeasure=true with bookIds to read those books' files again even when a length is stored. " +
 			"mode=unknownRows is the row-grain pass: it walks book_file rows in ANY book (copies and books/itunes rows included, read-only on disk) that no one has measured, " +
 			"borrows a duration from a sibling row at the same path, promotes the fingerprint duration, then ffprobes the rest (absent files are not probed; rows excluded from scanning are skipped); narrow it with fileIds / bookIds. On demand only.",
 		// Declared write-set (as HEAD, dispatcher Gate 3b): this op rewrites
@@ -1005,7 +1067,7 @@ func (p *Plugin) durationBackfillKind(deps t6g4Deps, sched *tasks.Schedule) task
 			}
 			params := durationReextractParams{
 				Workers: 4, SkipAgeDays: 90, // safe defaults, as HEAD's shell
-				Limit: in.Limit, Force: in.Force, OnlyMissingDuration: in.OnlyMissingDuration,
+				Limit: in.Limit, Force: in.Force, Remeasure: in.Remeasure, OnlyMissingDuration: in.OnlyMissingDuration,
 				BookIDs: in.BookIDs, BookIDsSnake: in.BookIDsSnake,
 				ZeroRowsOnly: in.ZeroRowsOnly, ZeroRowsOnlySnake: in.ZeroRowsOnlySnake,
 				Mode: in.Mode, FileIDs: in.FileIDs, FileIDsSnake: in.FileIDsSnake,
@@ -1050,8 +1112,12 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 	// rescans zeroed the rows (fixed by 196f83c55) is exactly what hid them.
 	zeroRows := params.ZeroRowsOnly || params.ZeroRowsOnlySnake
 	var skipBefore time.Time
-	if !params.Force && !zeroRows && params.SkipAgeDays > 0 {
+	if !params.Force && !params.Remeasure && !zeroRows && params.SkipAgeDays > 0 {
 		skipBefore = time.Now().AddDate(0, 0, -params.SkipAgeDays)
+	}
+
+	if err := validateRemeasureParams(params, zeroRows); err != nil {
+		return durationBackfillResult{DryRun: dryRun}, err
 	}
 
 	if dryRun {
@@ -1138,11 +1204,13 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		msFixedRows int
 		// staleTwinRows and itunesTwinRows count rows left out of a book's
 		// total as a second copy of a file that is already counted.
-		staleTwinRows    int
-		itunesTwinRows   int
-		sameLengthCopies int
-		examples         = make([]string, 0, exampleCap)
-		lastLog          = time.Now()
+		staleTwinRows  int
+		itunesTwinRows int
+		// fingerprintDisagrees counts the rows a remeasure run left alone.
+		fingerprintDisagrees int
+		sameLengthCopies     int
+		examples             = make([]string, 0, exampleCap)
+		lastLog              = time.Now()
 	)
 
 	// snap is the result so far; only the collector (this goroutine) calls it.
@@ -1155,7 +1223,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			MissingOnDisk: missingOnDisk, ReadErrors: readErrs, WriteErrors: writeErrs,
 			NoFilePath: noPath, NoOwnFolderSkipped: noOwnFolder, ITunesSkipped: itunesSkipped,
 			CopyBooks: copyBooks, CopyRows: copyRows, Corrected: written,
-			StaleTwinRows: staleTwinRows, ITunesTwinRows: itunesTwinRows, SameLengthCopyRows: sameLengthCopies,
+			StaleTwinRows: staleTwinRows, ITunesTwinRows: itunesTwinRows, SameLengthCopyRows: sameLengthCopies, FingerprintDisagrees: fingerprintDisagrees,
 		}
 	}
 
@@ -1188,7 +1256,8 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 	// (atomic).
 	warns := &readWarnLimiter{}
 	process := func(bctx context.Context, book database.Book) bool {
-		res := processBookForReextractMode(bctx, store, book, skipBefore, zeroRows, warns)
+		res := processBookForReextractOpts(bctx, store, book,
+			durationBookOpts{skipBefore: skipBefore, zeroRows: zeroRows, remeasure: params.Remeasure}, warns)
 		if bctx.Err() != nil {
 			// The result was built under an expired context: it may stop part-way
 			// through the book, so it is never sent (a random select between the
@@ -1357,6 +1426,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 		staleTwinRows += res.staleTwins
 		itunesTwinRows += res.itunesTwins
 		sameLengthCopies += res.sameLengthCopies
+		fingerprintDisagrees += res.fingerprintDisagrees
 		// Probe failures of present files are recorded on their rows whether or
 		// not the book is eligible, and never in a dry run. This precedes the
 		// eligibility check on purpose: an all-failed book is ineligible.
