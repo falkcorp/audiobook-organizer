@@ -718,6 +718,9 @@ func (h *Handler) LinkSelectedDedupCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids must name at least one pair")
 		return
 	}
+	if h.refuseHiddenCandidates(c, ids...) {
+		return
+	}
 	if ex := applycap.Refuse("dedup/link-selected", len(ids), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return

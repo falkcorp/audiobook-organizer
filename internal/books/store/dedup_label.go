@@ -143,8 +143,11 @@ type LabeledExampleFilter struct {
 	Band              string
 	FolderRelation    string
 	SignatureRelation string
-	Limit             int
-	Offset            int
+	// HiddenBookIDs are the books the caller may not see: an example naming one
+	// on either side does not match.
+	HiddenBookIDs map[string]struct{}
+	Limit         int
+	Offset        int
 }
 
 // LabelFilterUnlabeled is the LabeledExampleFilter.Label value that selects the
@@ -176,6 +179,12 @@ func (f LabeledExampleFilter) matches(ex *LabeledExample) bool {
 		return false
 	}
 	if f.SignatureRelation != "" && ex.SignatureRelation != f.SignatureRelation {
+		return false
+	}
+	if _, ok := f.HiddenBookIDs[ex.EntityAID]; ok {
+		return false
+	}
+	if _, ok := f.HiddenBookIDs[ex.EntityBID]; ok {
 		return false
 	}
 	return true

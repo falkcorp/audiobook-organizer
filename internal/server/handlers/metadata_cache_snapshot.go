@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -650,6 +652,15 @@ func (o reviewOverlay) book(id string) *database.Book {
 		return b
 	}
 	return o.snap.books[id]
+}
+
+// narrowTo drops the rows of books a may not see, judged on the book as read
+// for this request.
+func (o *reviewOverlay) narrowTo(a audience.Audience) {
+	if a == audience.Everything {
+		return
+	}
+	o.rows = slices.DeleteFunc(o.rows, func(r snapshotRow) bool { return !a.Allows(r.book) })
 }
 
 // errOverlayAllReadsFailed: not one of the overlay's book reads succeeded.

@@ -108,14 +108,12 @@ func counted(b *database.Book) bool {
 	return database.EffectiveIsPrimaryVersion(b.IsPrimaryVersion) && !b.IsSoftDeleted()
 }
 
-// NarrowAuthors returns resp without what ex hides: book counts lose the
-// excluded books, and an author left with no visible book (who had some) is
-// dropped. resp is not modified.
-func (ex *Excluded) NarrowAuthors(resp *AuthorWithCountListResponse) *AuthorWithCountListResponse {
-	if ex == nil || resp == nil {
-		return resp
-	}
+// CountedByAuthor is how many of each author's counted books ex hides.
+func (ex *Excluded) CountedByAuthor() map[int]int {
 	minus := map[int]int{}
+	if ex == nil {
+		return minus
+	}
 	for i := range ex.Books {
 		if counted(&ex.Books[i]) {
 			for _, id := range ex.AuthorIDs[ex.Books[i].ID] {
@@ -123,6 +121,31 @@ func (ex *Excluded) NarrowAuthors(resp *AuthorWithCountListResponse) *AuthorWith
 			}
 		}
 	}
+	return minus
+}
+
+// CountedBySeries is CountedByAuthor for series.
+func (ex *Excluded) CountedBySeries() map[int]int {
+	minus := map[int]int{}
+	if ex == nil {
+		return minus
+	}
+	for i := range ex.Books {
+		if b := &ex.Books[i]; b.SeriesID != nil && counted(b) {
+			minus[*b.SeriesID]++
+		}
+	}
+	return minus
+}
+
+// NarrowAuthors returns resp without what ex hides: book counts lose the
+// excluded books, and an author left with no visible book (who had some) is
+// dropped. resp is not modified.
+func (ex *Excluded) NarrowAuthors(resp *AuthorWithCountListResponse) *AuthorWithCountListResponse {
+	if ex == nil || resp == nil {
+		return resp
+	}
+	minus := ex.CountedByAuthor()
 	out := &AuthorWithCountListResponse{Items: make([]AuthorWithCount, 0, len(resp.Items))}
 	for _, a := range resp.Items {
 		if m := minus[a.ID]; m > 0 {
@@ -142,12 +165,7 @@ func (ex *Excluded) NarrowSeries(resp *SeriesWithCountsResponse) *SeriesWithCoun
 	if ex == nil || resp == nil {
 		return resp
 	}
-	minus := map[int]int{}
-	for i := range ex.Books {
-		if b := &ex.Books[i]; b.SeriesID != nil && counted(b) {
-			minus[*b.SeriesID]++
-		}
-	}
+	minus := ex.CountedBySeries()
 	out := &SeriesWithCountsResponse{Items: make([]SeriesWithCount, 0, len(resp.Items))}
 	for _, s := range resp.Items {
 		if m := minus[s.ID]; m > 0 {

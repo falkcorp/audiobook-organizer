@@ -40,7 +40,7 @@ func w2rawReq(t *testing.T, fn gin.HandlerFunc, url, rawBody string, withContent
 	if withContentType {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	c.Request = req
+	c.Request = asOwner(req)
 	fn(c)
 	return w
 }

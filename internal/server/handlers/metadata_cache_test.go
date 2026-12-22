@@ -542,7 +542,7 @@ func withBulkApplyCap(t *testing.T, n int) {
 func reviewCtx(query string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/audiobooks/metadata/cache/review?"+query, nil)
+	req := handlers.AsOwner(httptest.NewRequest(http.MethodGet, "/audiobooks/metadata/cache/review?"+query, nil))
 	c, _ := gin.CreateTestContext(w)
 	c.Request = req
 	return c, w
@@ -788,7 +788,7 @@ func TestGetCacheReviewResults_FlagsStaleRows(t *testing.T) {
 func cachedCtx(query string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/audiobooks/metadata/cached?"+query, nil)
+	req := handlers.AsOwner(httptest.NewRequest(http.MethodGet, "/audiobooks/metadata/cached?"+query, nil))
 	c, _ := gin.CreateTestContext(w)
 	c.Request = req
 	return c, w

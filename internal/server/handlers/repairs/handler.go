@@ -50,6 +50,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"net/http"
 	"net/url"
 	"slices"
@@ -504,7 +505,18 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 	if !ok {
 		return
 	}
-	page, err := plan.Page(opID, c.Query("filter"), c.Query("class"), offset, limit)
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.ops)
+	if err != nil {
+		httputil.InternalError(c, "failed to read which books you can see", err)
+		return
+	}
+	if len(hidden) > 0 {
+		plan, err = plan.Without(hidden.Has)
+	}
+	var page *repairs.RowsPage
+	if err == nil {
+		page, err = plan.Page(opID, c.Query("filter"), c.Query("class"), offset, limit)
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, repairs.ErrUnknownFilter):

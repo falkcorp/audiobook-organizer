@@ -261,7 +261,7 @@ func serveReview(t testing.TB, h *MetadataCacheHandler, query string) (reviewRes
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/metadata/cache/review?"+query, nil)
+	c.Request = asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/metadata/cache/review?"+query, nil))
 	h.GetCacheReviewResults(c)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var r reviewResp

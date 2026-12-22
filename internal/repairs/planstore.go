@@ -250,6 +250,48 @@ func (p *PlanResult) refs() ([]rowRef, error) {
 	return out, nil
 }
 
+// Without is the plan as someone who may not see the books hidden reports
+// sees it: the rows that touch none of them, tallied again. It reads every row
+// of a stored plan, since the index does not name a row's books.
+func (p *PlanResult) Without(hidden func(bookID string) bool) (*PlanResult, error) {
+	visible := func(r Row) bool {
+		return !slices.ContainsFunc(r.BookIDs, hidden) &&
+			!slices.ContainsFunc(r.Members, func(m RowMember) bool { return hidden(m.BookID) })
+	}
+	rows := []Row{}
+	if p.stored == nil {
+		for _, r := range p.Rows {
+			if visible(r) {
+				rows = append(rows, r)
+			}
+		}
+		return tallyPlan(p.FixerID, p.Params, p.PlannedAt, rows), nil
+	}
+	refs, err := p.refs()
+	if err != nil {
+		return nil, err
+	}
+	for chunk := range slices.Chunk(refs, 1000) {
+		ids := make([]string, len(chunk))
+		for i := range chunk {
+			ids[i] = chunk[i].id
+		}
+		read, err := p.stored.readRows(ids)
+		if err != nil {
+			return nil, err
+		}
+		if len(read) != len(ids) {
+			return nil, fmt.Errorf("%w: %s holds %d of the %d rows its index lists", ErrPlanRowsIncomplete, p.stored.opID, len(read), len(ids))
+		}
+		for _, r := range read {
+			if visible(r) {
+				rows = append(rows, r)
+			}
+		}
+	}
+	return tallyPlan(p.FixerID, p.Params, p.PlannedAt, rows), nil
+}
+
 // Select returns a copy of the plan holding only the rows named in ids (those
 // the plan has, in the order the plan lists them for an in-memory plan and in
 // the order of ids for a stored one); an unknown id is simply absent. A stored

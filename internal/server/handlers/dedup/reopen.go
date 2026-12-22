@@ -47,6 +47,9 @@ func (h *Handler) ReopenDedupCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids is required")
 		return
 	}
+	if h.refuseHiddenCandidates(c, body.CandidateIDs...) {
+		return
+	}
 	if ex := applycap.Refuse("dedup/reopen", len(body.CandidateIDs), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return

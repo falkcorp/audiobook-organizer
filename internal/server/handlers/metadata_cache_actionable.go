@@ -6,6 +6,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -128,6 +129,8 @@ func (h *MetadataCacheHandler) CountStuckApplies(ctx context.Context) (int, erro
 }
 
 func (h *MetadataCacheHandler) countReview(ctx context.Context, params map[string]string) (int, error) {
+	// The unified queue is the owner's (SummaryHandler answers no one else).
+	ctx = audience.WithResolver(ctx, func() audience.Audience { return audience.Everything })
 	q, err := parseReviewQuery(func(k string) string { return params[k] })
 	if err != nil {
 		return 0, err

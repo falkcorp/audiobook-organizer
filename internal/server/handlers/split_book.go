@@ -10,7 +10,9 @@ package handlers
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"net/http"
+	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -75,6 +77,12 @@ func (h *SplitBookHandler) ListSplitBookCandidates(c *gin.Context) {
 		httputil.InternalError(c, "failed to list split-book candidates", err)
 		return
 	}
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.mergeStore)
+	if err != nil {
+		httputil.InternalError(c, "failed to list split-book candidates", err)
+		return
+	}
+	cands = slices.DeleteFunc(cands, func(sc dedup.SplitBookCandidate) bool { return hidden.HasAny(sc.BookIDs...) })
 	if cands == nil {
 		cands = []dedup.SplitBookCandidate{}
 	}

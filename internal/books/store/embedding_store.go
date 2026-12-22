@@ -253,6 +253,10 @@ type CandidateFilter struct {
 	SeriesScoped  bool
 	SeriesBookIDs map[string]struct{}
 
+	// HiddenBookIDs are the books the caller may not see: a book pair naming
+	// one on either side is left out, before pagination.
+	HiddenBookIDs map[string]struct{}
+
 	Limit  int
 	Offset int
 }
@@ -1329,6 +1333,9 @@ func matchesCandidateFilter(c DedupCandidate, f CandidateFilter, checkStatus boo
 			return false
 		}
 	}
+	if namesHiddenBook(c.EntityType, c.EntityAID, c.EntityBID, f.HiddenBookIDs) {
+		return false
+	}
 	// Search unions across two SOURCES -- the candidate row and the book joined
 	// to it -- which is what makes it different from the EntityID clause above.
 	// That one also accepts either side, but of a single row. Everything here
@@ -1338,6 +1345,15 @@ func matchesCandidateFilter(c DedupCandidate, f CandidateFilter, checkStatus boo
 		return false
 	}
 	return true
+}
+
+func namesHiddenBook(entityType, a, b string, hidden map[string]struct{}) bool {
+	if entityType != "book" {
+		return false
+	}
+	_, aHidden := hidden[a]
+	_, bHidden := hidden[b]
+	return aHidden || bHidden
 }
 
 // candidateMatchesSearch reports whether c matches f.Search, on either the
@@ -2225,6 +2241,12 @@ func (s *EmbeddingStore) CanonicalizeCandidates() (rewritten, deleted int, err e
 
 // GetCandidateStats returns row counts grouped by entity_type, layer, and status.
 func (s *EmbeddingStore) GetCandidateStats() ([]CandidateStat, error) {
+	return s.GetCandidateStatsHiding(nil)
+}
+
+// GetCandidateStatsHiding is GetCandidateStats without the book pairs that name
+// a book in hidden.
+func (s *EmbeddingStore) GetCandidateStatsHiding(hidden map[string]struct{}) ([]CandidateStat, error) {
 	s.closeMu.RLock()
 	defer s.closeMu.RUnlock()
 	prefix := []byte(dedupRecPfx)
@@ -2242,6 +2264,9 @@ func (s *EmbeddingStore) GetCandidateStats() ([]CandidateStat, error) {
 	for iter.First(); iter.Valid(); iter.Next() {
 		var rec candRec
 		if err := json.Unmarshal(iter.Value(), &rec); err != nil {
+			continue
+		}
+		if namesHiddenBook(rec.EntityType, rec.EntityAID, rec.EntityBID, hidden) {
 			continue
 		}
 		counts[statKey{rec.EntityType, rec.Layer, rec.Status}]++
