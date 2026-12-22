@@ -70,6 +70,11 @@ func positiveIntTag(v any) (string, bool) {
 
 // buildWriteTagMap converts metadata map[string]interface{} to the
 // map[string][]string format that TagLib's property API expects.
+//
+// A field missing from metadata is left out, never blanked: write-back passes
+// only the tags that differ from the file, so a missing album means the file's
+// album is already right. Until 2026-12-22 a series without an album wrote
+// ALBUM="", and changing only a book's series erased its album.
 func buildWriteTagMap(metadata map[string]any) map[string][]string {
 	tags := make(map[string][]string)
 
@@ -117,9 +122,6 @@ func buildWriteTagMap(metadata map[string]any) map[string][]string {
 	if series, ok := metadata["series"].(string); ok && series != "" {
 		tags["SERIES"] = []string{series}
 		tags["GROUPING"] = []string{series}
-		if _, hasAlbum := metadata["album"]; !hasAlbum {
-			tags["ALBUM"] = []string{""}
-		}
 	}
 	if si, ok := positiveIntTag(metadata["series_index"]); ok {
 		tags["SERIES_INDEX"] = []string{si}
