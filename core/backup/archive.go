@@ -21,7 +21,7 @@ import (
 )
 
 // ctxReader fails a read once its context is done, so every long copy stops
-// between chunks (§5B.6).
+// between chunks (§5B.6), and reports what it read to the context's Progress.
 type ctxReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -31,7 +31,9 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	if err := c.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return c.r.Read(p)
+	n, err := c.r.Read(p)
+	moved(c.ctx, n)
+	return n, err
 }
 
 type countWriter struct {
@@ -85,6 +87,7 @@ func writeArchive(ctx context.Context, sp archiveSpec) (sum string, size int64, 
 			err = errors.Join(err, rerr)
 		}
 	}()
+	startStep(ctx, "Writing the archive", totalBytes(sp.Entries))
 	outer := sha256.New()
 	cw := &countWriter{w: io.MultiWriter(f, outer)}
 	zw, err = sp.Codec.NewWriter(cw, sp.Level)
@@ -256,6 +259,7 @@ func (a *openedArchive) consume(ctx context.Context, ex *backuparchive.Extractor
 	for _, e := range a.Manifest.Entries {
 		want[e.Path] = e
 	}
+	startStep(ctx, "Checking the archive's files", totalBytes(a.Manifest.Entries))
 	seen := 0
 	for {
 		if err := ctx.Err(); err != nil {

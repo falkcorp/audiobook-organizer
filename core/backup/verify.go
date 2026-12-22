@@ -162,6 +162,7 @@ func (s *Svc) runVerify(ctx context.Context, path string, l VerifyLevel, skipSum
 	if err != nil {
 		return "", err
 	}
+	startStep(ctx, "Opening the archived database", 0)
 	info, err := s.o.Inspector.Inspect(ctx, scratch)
 	if err != nil {
 		return "", openRefusal("the archived store does not open", err)
@@ -341,10 +342,11 @@ func checkSumFile(ctx context.Context, path string) (string, error) {
 	if _, err := hex.DecodeString(want); err != nil || len(want) != 64 {
 		return "", fmt.Errorf("%w: the sidecar is not a SHA-256", ErrNoChecksum)
 	}
-	f, _, err := backuparchive.OpenRegular(path, 0)
+	f, fi, err := backuparchive.OpenRegular(path, 0)
 	if err != nil {
 		return "", err
 	}
+	startStep(ctx, "Checking the archive's checksum", fi.Size())
 	h := sha256.New()
 	_, err = io.Copy(h, ctxReader{ctx, f})
 	if err := errors.Join(err, f.Close()); err != nil {

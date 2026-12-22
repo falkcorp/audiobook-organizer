@@ -871,7 +871,9 @@ before the rename in step 6, so a published archive is finished, not written a s
 first removes what a killed run left: staging, its own `create-`/`rewrap-` `.partial` files and verification copies.
 
 Progress uses the existing phase model (checkpoint / archive / checksum / verify) with counters from
-real work (`backup.go:51-82`) mapped onto `tasks` progress.
+real work (`backup.go:51-82`) mapped onto `tasks` progress. Every read
+of the archive's bytes stamps the run's liveness, so the watchdog stops only a backup that is stuck; amounts go to
+the status line, not the position, because an interrupted create keeps none of its work.
 
 Verification task `core.backup.verify` (`Schedule: tasks.ScheduleFromConfig("core.backup.schedules.verify")`)
 re-verifies the newest `core.backup.verify_keep` archives at `VerifyEntries` and the newest at

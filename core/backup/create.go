@@ -144,6 +144,7 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string, befor
 		return Archive{}, fmt.Errorf("backup: read journal boundaries: %w", err)
 	}
 	endPhase := s.phase(ctx, "checkpoint")
+	startStep(ctx, "Taking a snapshot of the database", 0)
 	if err := s.o.Store.Checkpoint(ctx, filepath.Join(run.path, "db")); err != nil {
 		return Archive{}, fmt.Errorf("backup: checkpoint: %w", err)
 	}
@@ -163,6 +164,7 @@ func (s *Svc) create(ctx context.Context, co CreateOptions, reason string, befor
 	}
 	endPhase()
 	endPhase = s.phase(ctx, "checksum")
+	startStep(ctx, "Hashing the files to back up", est)
 	entries, err := run.hashTree(ctx, set.HashWorkers)
 	if err != nil {
 		return Archive{}, err

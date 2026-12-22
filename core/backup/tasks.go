@@ -215,7 +215,7 @@ func StageRestoreFromPointTask(s *Svc) tasks.Definition {
 	var run func(*tasks.RC, StagePointParams) (StageResult, error)
 	if s != nil {
 		run = func(rc *tasks.RC, p StagePointParams) (StageResult, error) {
-			pr, err := s.StageRestoreFromPoint(rc.Context(), p.Name, RestoreOptions{Restart: true})
+			pr, err := s.StageRestoreFromPoint(WithProgress(rc.Context(), runProgress{rc}), p.Name, RestoreOptions{Restart: true})
 			return StageResult{Pending: pr, RestartRequired: true}, err
 		}
 	}
@@ -268,7 +268,7 @@ type createCheckpoint struct {
 // a second. An attempt interrupted earlier has published nothing: the next one
 // starts over, and create first removes the temporary files it left.
 func (s *Svc) taskCreate(rc *tasks.RC, p CreateParams) (CreateResult, error) {
-	ctx := WithProgress(rc.Context(), rc)
+	ctx := WithProgress(rc.Context(), runProgress{rc})
 	var ck createCheckpoint
 	resumed, err := rc.Restore(&ck)
 	if err != nil {
@@ -319,7 +319,7 @@ func createResult(a Archive) CreateResult {
 // Every archive is attempted; any failed verification fails the run, after the
 // rest were tried.
 func (s *Svc) taskVerify(rc *tasks.RC, _ Empty) (VerifyTaskResult, error) {
-	ctx := WithProgress(rc.Context(), rc)
+	ctx := WithProgress(rc.Context(), runProgress{rc})
 	var res VerifyTaskResult
 	all, err := s.List(ctx)
 	if err != nil {
@@ -387,7 +387,7 @@ func (s *Svc) taskStage(rc *tasks.RC, p StageParams) (StageResult, error) {
 	default:
 		return StageResult{}, fmt.Errorf("backup: unknown verify level %q", p.Verify)
 	}
-	pr, err := s.StageRestore(rc.Context(), p.ArchiveID, RestoreOptions{
+	pr, err := s.StageRestore(WithProgress(rc.Context(), runProgress{rc}), p.ArchiveID, RestoreOptions{
 		Verify: level, AllowWeakVerify: p.AllowWeakVerify, Foreign: p.Foreign, ReplaceConfig: p.ReplaceConfig,
 		AcceptUnreadableSecrets: p.AcceptUnreadableSecrets, Restart: p.Restart,
 	})
