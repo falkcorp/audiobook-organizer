@@ -159,3 +159,7 @@ require (
 ignore ./web
 
 replace github.com/falkcorp/mediacore => ./core
+
+// go-memdb's radix tree without the two unused watch channels per key; see
+// third_party/go-immutable-radix/README.md.
+replace github.com/hashicorp/go-immutable-radix => ./third_party/go-immutable-radix
