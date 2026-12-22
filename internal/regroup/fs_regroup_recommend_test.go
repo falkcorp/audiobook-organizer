@@ -559,3 +559,39 @@ func TestRecommend_NeverEmitsDuplicateOf(t *testing.T) {
 		}
 	}
 }
+
+// Approving "combine" on a track and its own copy puts the track in the book twice.
+func TestRecommend_CopiedTracksAreNotCombined(t *testing.T) {
+	const dir = shatterRoot + "/Author/Cobra"
+	members := func(files map[string]int) []memberInfo {
+		var out []memberInfo
+		for name, sec := range files {
+			out = append(out, memberInfo{book: ShatterBook{BookID: name, FilePath: dir + "/" + name, DurationSec: sec}})
+		}
+		return out
+	}
+	cases := []struct {
+		name  string
+		files map[string]int
+		want  string
+	}{
+		{"organizer copy", map[string]int{"Cobra 062 of 151.mp3": 240, "Cobra 062 of 151_copy1.mp3": 241}, ActionInsufficientEvidence},
+		{"file manager copy", map[string]int{"01.mp3": 240, "01 - Copy.mp3": 240}, ActionInsufficientEvidence},
+		{"two marked copies, no original", map[string]int{"01_copy1.mp3": 240, "01_copy2.mp3": 240}, ActionInsufficientEvidence},
+		{"other format", map[string]int{"01.mp3": 240, "01.m4a": 240}, ActionInsufficientEvidence},
+		{"one copy among real tracks", map[string]int{"01.mp3": 240, "02.mp3": 300, "03.mp3": 280, "02_copy1.mp3": 300}, ActionInsufficientEvidence},
+		{"copy mark on another recording", map[string]int{"01.mp3": 240, "01_copy1.mp3": 400}, ActionCombine},
+		{"tracks of equal length", map[string]int{"01.mp3": 240, "02.mp3": 240}, ActionCombine},
+		{"a title ending in the word", map[string]int{"The Copy 1.mp3": 240, "The Copy 2.mp3": 900}, ActionCombine},
+		{"same name on two discs", map[string]int{"Disc 1/01.mp3": 240, "Disc 2/01.mp3": 240}, ActionCombine},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := members(tc.files)
+			got, reason := recommendAction(gatherEvidence(m, 1, len(m), "flat"), m, 1)
+			if got != tc.want {
+				t.Fatalf("action=%q, want %q (%s)", got, tc.want, reason)
+			}
+		})
+	}
+}

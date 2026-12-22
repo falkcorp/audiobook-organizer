@@ -205,7 +205,7 @@ var groups = []Group{
 			off(mt("dedup-books"), whyMerges),
 			off(mt("purge-unknown-author-duplicates"), whyMerges),
 			off(mt("dedup-exact-triage"), "Changes the review state of every exact-match candidate at once."),
-			off(mt("regroup-shattered-ai"), whyAI),
+			off(mt("regroup-shattered-ai"), "Replaces the waiting folder group review cards; it changes no books."),
 			input(mt("merge-chapter-groups"), "Applied from the Chapter Consolidation card, which shows each group first."),
 		},
 	},
