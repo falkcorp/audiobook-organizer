@@ -385,6 +385,7 @@ func TestCombineBooks_NoMainVersionLeftIsReported(t *testing.T) {
 
 // A dead record the kept book had before the combine (its file is gone) can be
 // removed afterwards without losing the undo: there is nothing to put back.
+// A trashed book naming the same missing file changes nothing.
 func TestUndoCombine_KeptBooksDeadRecordRemovedSince(t *testing.T) {
 	f := combineFixture(t)
 	keep := f.Book(t, vptest.Spec{ID: "keep"})
@@ -392,6 +393,11 @@ func TestUndoCombine_KeptBooksDeadRecordRemovedSince(t *testing.T) {
 	require.NoError(t, f.S.CreateBookFile(&database.BookFile{
 		ID: "bf-dead", BookID: keep, FilePath: filepath.Join(f.Root, "gone.mp3"),
 	}))
+	trashed := f.Book(t, vptest.Spec{ID: "trashed"})
+	require.NoError(t, f.S.CreateBookFile(&database.BookFile{
+		ID: "bf-trashed", BookID: trashed, FilePath: filepath.Join(f.Root, "gone.mp3"),
+	}))
+	f.SoftDelete(t, trashed)
 	svc := NewService(f.S)
 	res, err := svc.CombineBooks([]string{keep, part}, keep, nil)
 	require.NoError(t, err)
@@ -406,10 +412,10 @@ func TestUndoCombine_KeptBooksDeadRecordRemovedSince(t *testing.T) {
 	require.Len(t, files, 1)
 }
 
-// The same record still refuses the undo when its audio exists, or when
-// another book holds its path: then the row was taken, not cleaned up.
+// The same record still refuses the undo when its audio exists, or when the
+// record itself now belongs to another book: it was taken, not cleaned up.
 func TestUndoCombine_KeptBooksOwnRecordTakenStillRefuses(t *testing.T) {
-	for _, c := range []string{"file on disk", "held by another book"} {
+	for _, c := range []string{"file on disk", "moved to another book"} {
 		t.Run(c, func(t *testing.T) {
 			f := combineFixture(t)
 			keep := f.Book(t, vptest.Spec{ID: "keep"})
@@ -420,11 +426,11 @@ func TestUndoCombine_KeptBooksOwnRecordTakenStillRefuses(t *testing.T) {
 			svc := NewService(f.S)
 			res, err := svc.CombineBooks([]string{keep, part}, keep, nil)
 			require.NoError(t, err)
-			require.NoError(t, f.S.DeleteBookFile("bf-own"))
 			if c == "file on disk" {
+				require.NoError(t, f.S.DeleteBookFile("bf-own"))
 				require.NoError(t, os.WriteFile(path, []byte("mp3"), 0o644))
 			} else {
-				require.NoError(t, f.S.CreateBookFile(&database.BookFile{ID: "bf-other", BookID: other, FilePath: path}))
+				require.NoError(t, f.S.MoveBookFilesToBook([]string{"bf-own"}, keep, other))
 			}
 			_, err = svc.UndoCombine(res.JournalID)
 			var refused *CombineUndoRefusedError

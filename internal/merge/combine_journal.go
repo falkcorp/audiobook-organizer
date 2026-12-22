@@ -1652,12 +1652,13 @@ func (ms *Service) restoreSurvivorFileNumbers(j *CombineJournal, fm CombineFileM
 }
 
 // ownDeadRecordRemoved reports whether fm, a row the survivor had before the
-// combine, was a dead record that has been cleaned up since: the row is gone,
-// its file is not on disk, and no other row (a retired one included) names the
-// path. The combine never moved such a row, so an undo has nothing to put
-// back. A row that is gone while its audio exists, or whose path another book
-// now holds, was taken from the survivor and still refuses the undo. An error
-// means that could not be decided.
+// combine, was a dead record that has been cleaned up since: the row exists
+// under no book and its file is not on disk. The combine never moved such a
+// row, so an undo has nothing to put back. A row that now belongs to another
+// book was taken from the survivor, and one that is gone while its audio exists
+// left that audio unrecorded: both still refuse the undo. Another book's own
+// record of the same missing file does not matter. An error means that could
+// not be decided; a store that cannot look a row up by ID alone answers false.
 func (ms *Service) ownDeadRecordRemoved(survivorID string, fm CombineFileMove) (bool, error) {
 	f, err := ms.db.GetBookFileByID(survivorID, fm.FileID)
 	if err != nil {
@@ -1671,11 +1672,15 @@ func (ms *Service) ownDeadRecordRemoved(survivorID string, fm CombineFileMove) (
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("check file %s on disk: %w", fm.FileID, err)
 	}
-	rows, err := database.BookFileRowsAtPathStrict(ms.db, fm.FilePath)
-	if err != nil {
-		return false, fmt.Errorf("cannot tell who holds the path of file %s: %w", fm.FileID, err)
+	byID, ok := database.AsCapability[database.BookFileByFileIDReader](ms.db)
+	if !ok {
+		return false, nil
 	}
-	return len(rows) == 0, nil
+	row, err := byID.GetBookFileByFileID(fm.FileID)
+	if err != nil {
+		return false, fmt.Errorf("cannot tell whether file %s belongs to another book: %w", fm.FileID, err)
+	}
+	return row == nil, nil
 }
 
 // primaryAuthorOf picks the book row's AuthorID from the author links left
