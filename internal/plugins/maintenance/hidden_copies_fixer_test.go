@@ -5,7 +5,9 @@ package maintenance
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -204,4 +206,68 @@ func TestHiddenCopies_ChangedSincePlan(t *testing.T) {
 			assert.False(t, l.listed(win))
 		})
 	}
+}
+
+// addTracks is a book of several files with the given lengths, titled title.
+func (l *smLibrary) addTracks(title string, c smBook, secs ...int) string {
+	l.t.Helper()
+	c.secs = 0
+	id := l.add(c)
+	dir := filepath.Join(l.dir, id)
+	require.NoError(l.t, os.Mkdir(dir, 0o700))
+	for i, s := range secs {
+		path := filepath.Join(dir, fmt.Sprintf("%02d.mp3", i))
+		require.NoError(l.t, os.WriteFile(path, []byte("audio"), 0o600))
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, FileSize: 5, Duration: new(s)}))
+	}
+	l.edit(id, func(b *database.Book) { b.Title, b.FilePath = title, dir })
+	return id
+}
+
+// A copy listed under a chapter's title is the same book: bringing the hidden
+// one back would list it twice.
+func TestHiddenCopies_ListedUnderAnotherTitle(t *testing.T) {
+	listed := smBook{group: "h", state: "organized", primary: true}
+	hidden := smBook{group: "g", state: "organized", mark: "01NOSUCHBOOK"}
+	for name, tc := range map[string]struct {
+		title string
+		secs  []int
+		held  string
+	}{
+		"same tracks and a prologue":      {title: "Prologue 01", secs: []int{100, 3001, 2500, 4100, 3700}, held: hcSkipOtherTitle},
+		"one file, title inside a longer": {title: "Ch01  The Glass Harbor", secs: []int{13400}, held: hcSkipOtherTitle},
+		"same length, other tracks":       {title: "Prologue 01", secs: []int{3100, 2400, 4000, 3800}},
+		"same tracks among many books":    {title: "Ann Example", secs: []int{3000, 2500, 4100, 3700, 90000}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newSMLibrary(t)
+			l.addTracks(tc.title, listed, tc.secs...)
+			id := l.addTracks("The Glass Harbor", hidden, 3000, 2500, 4100, 3700)
+			_, rows := l.planHidden(l.hidden())
+			require.Contains(t, rows, id)
+			assert.Equal(t, tc.held, rows[id].Skipped, rows[id].SkipReason)
+		})
+	}
+	t.Run("equal pieces identify nothing", func(t *testing.T) {
+		l := newSMLibrary(t)
+		l.addTracks("Some Other Book", listed, 3600, 3600, 3600, 1800)
+		id := l.addTracks("The Glass Harbor", hidden, 3600, 3600, 3600, 1800)
+		_, rows := l.planHidden(l.hidden())
+		require.Contains(t, rows, id)
+		assert.Empty(t, rows[id].Skipped, rows[id].SkipReason)
+	})
+	t.Run("two hidden copies under two titles", func(t *testing.T) {
+		l := newSMLibrary(t)
+		a := l.addTracks("The Glass Harbor", hidden, 3000, 2500, 4100, 3700)
+		other := hidden
+		other.group, other.mark = "k", "01NOSUCHEITHER"
+		b := l.addTracks("Prologue 01", other, 3000, 2500, 4100, 3700)
+		f := l.hidden()
+		res, rows := l.planHidden(f)
+		require.Len(t, rows, 2)
+		assert.Empty(t, rows[a].Skipped)
+		assert.Equal(t, hcSkipSecondCopy, rows[b].Skipped)
+		assert.Equal(t, 1, l.applyHidden(f, res, a, b).Applied)
+		assert.NotEqual(t, l.listed(a), l.listed(b), "exactly one is listed")
+	})
 }
