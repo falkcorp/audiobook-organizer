@@ -24,13 +24,22 @@
 //     source or target; a row, source or target path under an iTunes root; a
 //     row carrying an iTunes link (itunes_path or persistent ID — this op does
 //     not move external-ID mappings, so it will not strand them); a filename
-//     with no track number; a track number another row of the target already
-//     holds; the same row named twice.
+//     with no track number, unless the row is the target's own file (below); a
+//     track number another row of the target already holds; the same row named
+//     twice.
+//   - Accepts a filename with no track number when the target is a single-file
+//     book waiting for exactly this file: the row is present, the target's
+//     file_path IS the row's file, and every row the target has is missing
+//     (mbfOwnFileRefusal). The row becomes track 1; its old number counted its
+//     place in the source book. The target's missing rows are left alone and
+//     named in a warning: until they are removed
+//     (maintenance.dedupe-book-file-rows, remove_row_ids) their durations can
+//     still count toward the target's total.
 //   - Moves the rows with MoveBookFilesToBookBulk, one call per target. That
 //     rewrites the whole row under its new owner (hashes, sizes, fingerprints
 //     and every other field kept), refreshes memdb and recomputes BOTH books'
 //     aggregates (duration, size, file count).
-//   - Sets the moved row's track number from its filename when it differs
+//   - Sets the moved row's track number to the planned one when it differs
 //     (ModifyBookFile). This is a second write: a failure here is reported per
 //     row as track_failed with the move itself already committed.
 //
@@ -163,8 +172,8 @@ func (p *Plugin) moveBookFileRowsDef() sdk.OperationDef {
 		Description: "Reassigns named book_file rows to a named book: {\"moves\":[{\"row_id\":..., \"to_book_id\":...}]} " +
 			"(optional from_book_id pins the current owner). Keeps every field of the row (hashes, size, fingerprints), " +
 			"sets the track number from the filename, and recomputes both books' duration and size. Refuses missing or " +
-			"soft-deleted books, iTunes paths or iTunes-linked rows, filenames without a track number, and a track the " +
-			"target already has. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
+			"soft-deleted books, iTunes paths or iTunes-linked rows, filenames without a track number (unless the file is " +
+			"the target's own file_path and the target has no present row), and a track the target already has. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
 			"{\"dry_run\":false} to write.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  mbfOpID,
@@ -595,16 +604,23 @@ func mbfPlanOne(rd mbfReader, itunesRoots []string, mv mbfMove, owner string, se
 		return refuse("row carries an iTunes link; this op does not move external-ID mappings")
 	}
 
-	track, ok := trackFromFilename(row.FilePath)
-	if !ok {
-		return refuse("no track number in filename " + filepath.Base(row.FilePath))
-	}
-	r.NewTrack = track
-
 	rows, err := getTargetRows(mv.ToBookID)
 	if err != nil {
 		return r, fmt.Errorf("%s: list rows of book %s: %w", mbfOpName, mv.ToBookID, err)
 	}
+	track, ok := trackFromFilename(row.FilePath)
+	if !ok {
+		if why := mbfOwnFileRefusal(row, dst, rows, len(claimed[mv.ToBookID])); why != "" {
+			return refuse("no track number in filename " + filepath.Base(row.FilePath) + ", and " + why)
+		}
+		track = 1
+		for i := range rows {
+			r.Warnings = append(r.Warnings, "target keeps its missing row "+rows[i].ID+" ("+rows[i].FilePath+
+				"); remove it after the move so its duration is not counted too")
+		}
+	}
+	r.NewTrack = track
+
 	dir := filepath.Dir(row.FilePath)
 	for i := range rows {
 		if filepath.Dir(rows[i].FilePath) == dir {
@@ -635,6 +651,27 @@ func mbfPlanOne(rd mbfReader, itunesRoots []string, mv mbfMove, owner string, se
 	}
 	r.Status = mbfStatusPlanned
 	return r, nil
+}
+
+// mbfOwnFileRefusal says why row, whose filename has no track number, is not the
+// one file the single-file book dst is waiting for, or "" when it is. claimed is
+// how many rows this run already plans to move to dst.
+func mbfOwnFileRefusal(row *database.BookFile, dst *database.Book, dstRows []database.BookFile, claimed int) string {
+	if row.Missing {
+		return "the row's own file is missing"
+	}
+	if row.FilePath == "" || dst.FilePath != row.FilePath {
+		return "the target book's file_path is not this file"
+	}
+	for i := range dstRows {
+		if !dstRows[i].Missing {
+			return "the target already has a present row (" + dstRows[i].ID + ")"
+		}
+	}
+	if claimed > 0 {
+		return "another row is already planned for the target in this run"
+	}
+	return ""
 }
 
 func mbfBookStates(ids []string, books map[string]*database.Book) []mbfBookState {
