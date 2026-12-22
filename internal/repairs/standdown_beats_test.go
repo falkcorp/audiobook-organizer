@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // memFiles is a book_file store: rows by id, each on one book.
@@ -270,4 +271,9 @@ func TestWriter_LockWaitingStopsOnLostLeaseOrContext(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, w2.LockWaiting(ctx, "test lock", mu.Lock, mu.Unlock), context.DeadlineExceeded)
 	mu.Unlock()
+}
+
+// Writes implements Fixer: MoveBookFiles and SetTrackNumber (book_files, operations) and Recompute.
+func (f *fileGroupFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResOperations}
 }

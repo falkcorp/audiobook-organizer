@@ -111,20 +111,6 @@ func (f *lostCandidatesFixer) NoScanStandDown() bool { return true }
 
 var _ repairs.NoScanStandDown = (*lostCandidatesFixer)(nil)
 
-// SharedWrites: the refetch is the candidate-fetch op's per-book fetch, which
-// fills the shared provider answers (pcache:q:, pcache:asin:) as well as the
-// book's own cache rows. Two books asking the same question share those rows,
-// so no book's lock covers them and the kind writes provider_answers for its
-// whole run, as metadata.candidate-fetch does. The book's own rows
-// (metadata_cache:<id>, metadata_fetch_cache:<id>:, pcache:book:<id> and the
-// ident: rows the cache write stages) are the per-item metadata_cache and
-// indexes every fixer declares.
-func (f *lostCandidatesFixer) SharedWrites() []ops.Resource {
-	return []ops.Resource{ops.ResProviderAnswers}
-}
-
-var _ repairs.SharedWriter = (*lostCandidatesFixer)(nil)
-
 // lostCandidateInput is everything one row's decision reads.
 type lostCandidateInput struct {
 	book    database.BookCore
@@ -341,6 +327,17 @@ var errRefetchSkipped = errors.New("refetch skipped")
 // errRefetchDeferred marks a refetch whose fallback lookup was put off to a
 // later run: the chain found nothing and Google Books was not asked yet.
 var errRefetchDeferred = errors.New("refetch deferred: the chain found nothing and a fallback lookup was put off to a later run")
+
+// Writes implements repairs.Fixer: nothing through the Writer (NoScanStandDown: it refuses every write).
+// The refetch is the candidate-fetch op's per-book fetch, which fills the
+// shared provider answers (pcache:q:, pcache:asin:) as well as the book's own
+// cache rows. Two books asking the same question share those rows, so no
+// book's lock covers them and the kind writes provider_answers for its whole
+// run, as metadata.candidate-fetch does. The book's own rows
+// (metadata_cache:<id>, metadata_fetch_cache:<id>:, pcache:book:<id> and the
+// ident: rows the cache write stages) are the per-item metadata_cache and
+// indexes every fixer declares.
+func (f *lostCandidatesFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
 
 // Apply refetches the book's candidates. It writes nothing through w: the
 // candidate cache is not book data, and nothing is applied.

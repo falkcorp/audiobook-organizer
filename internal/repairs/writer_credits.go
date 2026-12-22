@@ -64,7 +64,7 @@ type BookCreditsRowStore interface {
 // credit write (an author row just created, a series link about to be
 // written). A failure is ErrNotJournaled: do not make the write.
 func (w *Writer) RecordChange(bookID string, e UndoEntry) error {
-	if err := w.denyTagsOnly("RecordChange"); err != nil {
+	if err := w.denyWrite("RecordChange"); err != nil {
 		return err
 	}
 	return w.Journal(bookID, e.ChangeType, e.Field, e.Old, e.New)
@@ -80,7 +80,7 @@ func (w *Writer) ModifyCredits(bookID string, fn func(cur []database.BookAuthor)
 	if err := w.checkBook(bookID); err != nil {
 		return nil, err
 	}
-	if err := w.denyTagsOnly("ModifyCredits"); err != nil {
+	if err := w.denyWrite("ModifyCredits"); err != nil {
 		return nil, err
 	}
 	if w.credits == nil {
@@ -137,7 +137,7 @@ func (w *Writer) ModifyBookAndCredits(bookID string, fn func(book *database.Book
 	if err := w.checkBook(bookID); err != nil {
 		return nil, err
 	}
-	if err := w.denyTagsOnly("ModifyBookAndCredits"); err != nil {
+	if err := w.denyWrite("ModifyBookAndCredits"); err != nil {
 		return nil, err
 	}
 	if w.creditsRow == nil {
@@ -204,7 +204,7 @@ func (w *Writer) SetPrimaryAuthorFrom(bookID string, from *int, to *database.Aut
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("SetPrimaryAuthor"); err != nil {
+	if err := w.denyWrite("SetPrimaryAuthor"); err != nil {
 		return err
 	}
 	if err := w.beat("primary author of book " + bookID); err != nil {

@@ -586,6 +586,11 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 	if deps.Writer != nil && AllowsBookTagsOnly(f) {
 		deps.Writer.restrictToTags()
 	}
+	// The kind declares what f's Writes lists and nothing more; the writer
+	// refuses a write of anything else (ErrUndeclaredWrite).
+	if deps.Writer != nil {
+		deps.Writer.declare(f.Writes())
+	}
 	// One resolver for the run (the guard's per-folder symlink memo).
 	deps.paths = NewPathResolver()
 	// Owner rows (owner.go) come only from deps.Owner, the run's consumed

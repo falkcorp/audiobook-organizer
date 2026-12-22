@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
 )
 
@@ -1171,6 +1172,16 @@ func (f *consolidationLeftoversFixer) Replan(ctx context.Context, _ json.RawMess
 		return changedRow(planned, "the book is no longer a consolidation leftover (a file is present, it was retired, or its rows changed)"), nil
 	}
 	return r, nil
+}
+
+// Writes implements repairs.Fixer: RepointBookFile and the journal steps (book_files, operations), and
+// retireIntoWith and the merge follow it calls: the user state, positions,
+// ratings and playlists moved onto the survivor and the pending-repair record
+// (user_state), the user collections it was in (collections), its sync id
+// (sync_identity), its external ids (ReassignExternalID, external_ids) and the
+// combine journal (operations).
+func (f *consolidationLeftoversFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResOperations, ops.ResUserState, ops.ResCollections, ops.ResSyncIdentity, ops.ResExternalIDs}
 }
 
 // Apply writes one fresh row under merge.LockMergeRMW: re-plan and compare

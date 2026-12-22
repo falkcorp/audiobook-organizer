@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // booksStores is a WriterStores over the package's in-memory store: the
@@ -96,6 +97,49 @@ func TestBooksWriter_JournalsUnderTheRunID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "run-nightwing", other.OpID(), "one writer per run")
 	require.NotSame(t, w, other)
+}
+
+// declaringFixer is a trimFixer that lists res in Writes.
+type declaringFixer struct {
+	*trimFixer
+	res []ops.Resource
+}
+
+func (f declaringFixer) Writes() []ops.Resource { return f.res }
+
+// The run's Writer gets the credit, field-state, tag and user-state surfaces
+// only when the fixer's Writes covers the methods that use them, and is
+// declared with them: what the fixer did not list is neither wired nor allowed.
+func TestBooksWriter_WiresOnlyTheDeclaredSurfaces(t *testing.T) {
+	in := booksInputs(t)
+	st := newUSStore(t)
+	in.TagWriter, in.UserState = st, st
+	mk := newBooksWriter(in)
+	trim := in.Fixers[0].(*trimFixer)
+
+	bare, err := mk(context.Background(), "run-1", trim)
+	require.NoError(t, err)
+	require.Nil(t, bare.credits)
+	require.Nil(t, bare.fieldStates)
+	require.Nil(t, bare.tags)
+	require.Nil(t, bare.userState)
+	require.NotNil(t, bare.declared.Load(), "the Writer is declared with the fixer's Writes")
+	require.ErrorIs(t, bare.Journal("b1", "metadata_update", "title", "a", "b"), ErrUndeclaredWrite)
+
+	all, err := mk(context.Background(), "run-2", declaringFixer{trim, []ops.Resource{
+		ops.ResOperations, ops.ResAuthors, ops.ResFieldStates, ops.ResUserState}})
+	require.NoError(t, err)
+	require.NotNil(t, all.credits)
+	require.NotNil(t, all.fieldStates)
+	require.NotNil(t, all.tags)
+	require.NotNil(t, all.userState)
+
+	credits, err := mk(context.Background(), "run-3", declaringFixer{trim, []ops.Resource{ops.ResOperations, ops.ResAuthors}})
+	require.NoError(t, err)
+	require.NotNil(t, credits.credits)
+	require.NotNil(t, credits.tags, "AddBookTag writes only the book's tags and the journal")
+	require.Nil(t, credits.fieldStates)
+	require.Nil(t, credits.userState)
 }
 
 func TestBooksTaskInputs_EveryRequiredFieldIsCoveredByTheRefusal(t *testing.T) {

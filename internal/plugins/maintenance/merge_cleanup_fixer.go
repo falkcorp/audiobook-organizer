@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -180,6 +181,9 @@ func (f *mergeCleanupFixer) NoScanStandDown() bool { return true }
 // PlanOnly: there is no apply path in this release; the routes and the lane
 // refuse an apply, and Apply refuses again itself.
 func (f *mergeCleanupFixer) PlanOnly() bool { return true }
+
+// Writes implements repairs.Fixer: nothing: it is plan-only and its Apply refuses.
+func (f *mergeCleanupFixer) Writes() []ops.Resource { return nil }
 
 // Apply refuses: this release is the census.
 func (f *mergeCleanupFixer) Apply(_ context.Context, _ *repairs.Writer, fresh repairs.Row) error {

@@ -58,6 +58,9 @@ func (w *Writer) AddBookTag(bookID, tag, source string) (bool, error) {
 	if w.noWrites.Load() {
 		return false, fmt.Errorf("%w (AddBookTag)", ErrNoWritesWriter)
 	}
+	if err := w.undeclared("AddBookTag"); err != nil {
+		return false, err
+	}
 	if w.tags == nil {
 		return false, errors.New("repairs: writer has no tag store")
 	}
@@ -104,14 +107,16 @@ var ErrNoWritesWriter = errors.New("repairs: this fixer runs without the scan st
 // RunApply sets it for a NoScanStandDown fixer before the first Apply.
 func (w *Writer) restrictToNothing() { w.noWrites.Store(true) }
 
-// denyTagsOnly refuses a non-tag write for a BookTagsOnly fixer, and any write
-// for a NoScanStandDown one (the tag primitive checks the latter itself).
-func (w *Writer) denyTagsOnly(method string) error {
+// denyWrite refuses a non-tag write for a BookTagsOnly fixer, any write for a
+// NoScanStandDown one (the tag primitive checks both of those itself), and a
+// write whose rows the fixer's Writes does not declare (ErrUndeclaredWrite).
+// method is the Writer method's name in writerMethodStores.
+func (w *Writer) denyWrite(method string) error {
 	if w.noWrites.Load() {
 		return fmt.Errorf("%w (%s)", ErrNoWritesWriter, method)
 	}
 	if w.tagsOnly.Load() {
 		return fmt.Errorf("%w (%s)", ErrTagsOnlyWriter, method)
 	}
-	return nil
+	return w.undeclared(method)
 }

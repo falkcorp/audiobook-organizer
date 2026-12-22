@@ -117,6 +117,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const dcFixerID = "duplicate-copies"
@@ -1791,6 +1792,16 @@ func dcMoveRow(lib *fbLib, id, from, to string) {
 }
 
 // ---- apply ------------------------------------------------------------------
+
+// Writes implements repairs.Fixer: RepointBookFile, MoveBookFiles and the journal steps (book_files,
+// operations), and retireIntoWith and the merge follow it calls: the user state, positions,
+// ratings and playlists moved onto the survivor and the pending-repair record
+// (user_state), the user collections it was in (collections), its sync id
+// (sync_identity), its external ids (ReassignExternalID, external_ids) and the
+// combine journal (operations).
+func (f *duplicateCopiesFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResOperations, ops.ResUserState, ops.ResCollections, ops.ResSyncIdentity, ops.ResExternalIDs}
+}
 
 // Apply writes one fresh row under merge.LockMergeRMW: re-plan and compare
 // the fingerprint, elect each led version group's heir (refusing before any

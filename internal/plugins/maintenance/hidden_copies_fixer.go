@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const hiddenCopiesFixerID = "maintenance.hidden-copies"
@@ -330,6 +331,9 @@ func (f *hiddenCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 	}
 	return hcDecide(ctx, store, loader, listed, ids, planned.RowID)
 }
+
+// Writes implements repairs.Fixer: Modify only: nothing beyond its books.
+func (f *hiddenCopiesFixer) Writes() []ops.Resource { return nil }
 
 // Apply crowns the winner through version-group-primary-repair's writer, which
 // re-reads the group and compares each member under its write lock.

@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // --- Repairs lane: junk authors ---
@@ -2316,6 +2317,13 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned
 	r := junkAuthorRow(&d)
 	r.RowID, r.State = planned.RowID, planned.State
 	return r, nil
+}
+
+// Writes implements repairs.Fixer: ModifyCredits and RecordChange (authors, operations), SetPrimaryAuthor
+// (the book row), and the author rows it mints and deletes through its store
+// (MintAuthor, DeleteAuthor: authors).
+func (f *junkAuthorFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResAuthors, ops.ResOperations}
 }
 
 // Apply writes one fresh row through w: an author row created first when the

@@ -25,6 +25,7 @@ import (
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -857,3 +858,6 @@ func TestPlanRowsRoute_DamagedOperationRecordInRealStoreIsAConflict(t *testing.T
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"code":"`+PlanNeedsRerunCode+`"`)
 }
+
+// Writes implements repairs.Fixer: it writes nothing.
+func (stubFixer) Writes() []ops.Resource { return nil }

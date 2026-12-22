@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // authorNamedSeriesFixerID is the Repairs-lane id of the author-named series
@@ -483,6 +484,12 @@ func ansFingerprint(r repairs.Row, extra string) string {
 // errNoSeriesHolder: the store cannot hold a series row, so the row is not
 // written (its undo could be lost to the orphan prune).
 var errNoSeriesHolder = errors.New("the store cannot hold series rows")
+
+// Writes implements repairs.Fixer: Journal (operations) beside Modify, and HoldSeries, which writes the
+// series row's holder (series).
+func (f *authorNamedSeriesFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResSeries, ops.ResOperations}
+}
 
 // Apply holds the series row, then clears the book's series link and
 // position.

@@ -15,6 +15,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // previewThatCouldApply is plan-only, and its Apply would succeed: the only
@@ -98,3 +99,6 @@ func TestRepairsOps_ApplyOpRefusesAPlanOnlyFixerBeforeReadingAnything(t *testing
 	ops.cmu.Unlock()
 	require.Zero(t, fx.applies.Load(), "nothing was applied")
 }
+
+// Writes implements repairs.Fixer: it writes nothing.
+func (f *previewThatCouldApply) Writes() []ops.Resource { return nil }

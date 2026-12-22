@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // tagFranchiseFixerID is the Repairs-lane id of the franchise tagger.
@@ -512,6 +513,9 @@ func tfFingerprint(r repairs.Row, missing []string) string {
 	sum := sha256.Sum256([]byte(sb.String()))
 	return hex.EncodeToString(sum[:])[:32]
 }
+
+// Writes implements repairs.Fixer: AddBookTag: the book's tag rows (books), journaled (operations).
+func (f *tagFranchiseFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
 
 // Apply adds the missing tags, each journaled under this run's source; a tag
 // the book gained since the re-plan is left alone (Writer.AddBookTag).

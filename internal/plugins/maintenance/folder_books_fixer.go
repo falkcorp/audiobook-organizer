@@ -218,6 +218,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const fbFixerID = "folder-books"
@@ -2970,6 +2971,14 @@ func (f *folderBooksFixer) Replan(ctx context.Context, _ json.RawMessage, planne
 		return gone("another folder-book with this file set now sorts first"), nil
 	}
 	return f.buildRowVia(f.p.fixerStores(ctx), lib, store, ev, members, &st), nil
+}
+
+// Writes implements repairs.Fixer: the journal steps and SupersedeChanges (operations), and through its
+// store the book it creates with its credits (CreateBook, SetBookAuthors:
+// authors) and the book_file rows it creates and moves (CreateBookFile,
+// ModifyBookFile: book_files).
+func (f *folderBooksFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResAuthors, ops.ResOperations}
 }
 
 // Apply writes one row under the merge lock: elect each version group's heir

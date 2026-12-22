@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // partialCopiesFixerID is the Repairs-lane id of the partial-download-copies
@@ -347,6 +348,9 @@ func (f *partialCopiesFixer) NoScanStandDown() bool { return true }
 // PlanOnly: there is no apply path yet; the routes and the lane refuse an
 // apply, and Apply refuses again itself.
 func (f *partialCopiesFixer) PlanOnly() bool { return true }
+
+// Writes implements repairs.Fixer: nothing: it is plan-only and its Apply refuses.
+func (f *partialCopiesFixer) Writes() []ops.Resource { return nil }
 
 // Apply refuses: this release is the preview.
 func (f *partialCopiesFixer) Apply(_ context.Context, _ *repairs.Writer, fresh repairs.Row) error {

@@ -311,9 +311,8 @@ func TestLostCandidatesFixer_DeclaresTheSharedProviderAnswers(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
 	f, ok := p.Repairs().Get(lostCandidatesFixerID)
 	require.True(t, ok)
-	sw, ok := f.(repairs.SharedWriter)
-	require.True(t, ok, "the refetch fills the shared provider answers; the fixer must say so (repairs.SharedWriter)")
-	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, sw.SharedWrites())
+	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, f.Writes(),
+		"the refetch fills the shared provider answers; the fixer must say so (repairs.Fixer.Writes)")
 }
 
 // The fixer is registered in the Repairs lane.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/stretchr/testify/require"
 )
 
@@ -101,3 +102,6 @@ func TestGroups_Order(t *testing.T) {
 	require.Equal(t, "", GroupTitle("no-such-group"))
 
 }
+
+// Writes implements Fixer: it writes nothing.
+func (metaFixer) Writes() []ops.Resource { return nil }

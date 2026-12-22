@@ -118,7 +118,7 @@ func (w *Writer) RetireVersion(spec RetireSpec) error {
 	if err := w.checkBook(spec.Holder); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("RetireVersion"); err != nil {
+	if err := w.denyWrite("RetireVersion"); err != nil {
 		return err
 	}
 	if w.files == nil {
@@ -184,7 +184,7 @@ func (w *Writer) retireStores() (database.RetiredBookFileWriter, retireVersionSt
 // (TestWriterMethodSetPinned) so a fixer sees exactly the write primitives the
 // framework offers, and a capability probe is not one of them.
 func CheckRetireSupport(w *Writer) error {
-	if err := w.denyTagsOnly("RetireVersion"); err != nil {
+	if err := w.denyWrite("RetireVersion"); err != nil {
 		return err
 	}
 	_, _, err := w.retireStores()
@@ -356,7 +356,7 @@ func (w *Writer) RehomeRetiredVersion(versionID, newHolder string) error {
 	if err := w.checkBook(newHolder); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("RehomeRetiredVersion"); err != nil {
+	if err := w.denyWrite("RehomeRetiredVersion"); err != nil {
 		return err
 	}
 	if w.files == nil {

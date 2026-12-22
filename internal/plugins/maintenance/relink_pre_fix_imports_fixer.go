@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // relinkPreFixFixerID is the Repairs-lane id of the pre-fix import relink.
@@ -930,6 +931,13 @@ func pfrRow(d *pfrDecision) repairs.Row {
 		strings.Join(d.disagree, ",")}, "\n")))
 	r.Fingerprint = hex.EncodeToString(sum[:])[:32]
 	return r
+}
+
+// Writes implements repairs.Fixer: JournalStep (operations), and through its store the book_file rows it
+// relinks (ModifyBookFile: book_files) and the version it adopts them into
+// (CreateBookVersion, the book's).
+func (f *relinkPreFixFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResOperations}
 }
 
 // Apply links one fresh would_link or same_book_version row (see the type

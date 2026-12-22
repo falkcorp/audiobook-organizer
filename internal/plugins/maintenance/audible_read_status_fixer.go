@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // audibleReadStatusFixerID is the Repairs-lane id of the Audible read-status
@@ -1003,6 +1004,11 @@ func (f *audibleReadStatusFixer) Replan(ctx context.Context, _ json.RawMessage, 
 	}
 	t.related = arsRelatedIDs(st.Target, members, hits)
 	return f.decide(us, base, st, t), nil
+}
+
+// Writes implements repairs.Fixer: SetUserState: the user's listening state and positions (user_state), journaled (operations).
+func (f *audibleReadStatusFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes the planned state through the Writer, which re-reads it first
