@@ -3,7 +3,7 @@
 
 # Release tracks by promotion (issue #5306). Every build is published once, by
 # prerelease.yml, as a plain version and a GitHub prerelease; this workflow
-# only moves the channel pointers (manifests on the release-channels branch,
+# moves the channel pointers (manifests on the release-channels branch,
 # see .github/workflows/scripts/release_channels.py) and the GitHub flags:
 #
 #   bleeding-edge  called by prerelease.yml after each release.
@@ -12,7 +12,8 @@
 #   stable         daily, and by hand (optionally naming a version): the newest
 #                  nightly that has held STABLE_PROMOTE_DAYS (default 3) with
 #                  nothing in it reverted since. Clears the prerelease flag and
-#                  marks the release Latest. RELEASE_FREEZE stops it.
+#                  marks the release Latest, then collects its changelog on
+#                  main. RELEASE_FREEZE stops it.
 #
 # Nothing here builds anything.
 name: Release Channels
@@ -62,6 +63,7 @@ jobs:
     outputs:
       changed: ${{ steps.move.outputs.changed }}
       tag: ${{ steps.move.outputs.tag }}
+      commit: ${{ steps.move.outputs.commit }}
       channel: ${{ steps.move.outputs.channel }}
     if: >-
       github.event_name != 'workflow_run' ||
@@ -146,6 +148,79 @@ jobs:
             gh api -X PATCH "repos/${REPO}/releases/${id}" -F body=@"$notes" >/dev/null
           fi
           echo "::notice::${NEW_TAG} is now ${CHANNEL}."
+
+  collect-changelog:
+    name: Collect stable changelog
+    needs: promote
+    if: needs.promote.outputs.changed == 'true' && needs.promote.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ci-bot
+    # A manual promotion can follow a scheduled one before its notes land.
+    concurrency:
+      group: stable-changelog
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.promote.outputs.tag }}
+      COMMIT: ${{ needs.promote.outputs.commit }}
+    steps:
+      - name: Checkout main with release tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          # Only the app may push to main. Don't override it with GITHUB_TOKEN.
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Collect pending fragments from the promoted commit
+        id: collect
+        run: |
+          set -euo pipefail
+          # Match the parser used by changelog-check.yml.
+          python -m pip install --disable-pip-version-check scriv
+          python .github/workflows/scripts/collect_changelog.py "$TAG" --commit "${COMMIT:?}"
+          if git diff --quiet -- CHANGELOG.md; then
+            exit 0
+          fi
+          git add -u -- CHANGELOG.md ':(glob)changelog.d/*.md' ':(exclude)changelog.d/README.md'
+          echo "pending=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mint CI bot app token
+        if: steps.collect.outputs.pending == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Push the changelog and consumed fragments to main
+        if: steps.collect.outputs.pending == 'true'
+        env:
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci/set_bot_git_identity.sh "$APP_SLUG"
+          git commit -m "docs(changelog): collect ${TAG}" -m "[skip ci]"
+          # As in todo-collect.yml, constrain the app's ruleset bypass.
+          test "$(git rev-parse HEAD^)" = "$(git rev-parse origin/main)"
+          git diff --quiet --no-renames HEAD^ HEAD -- . ':(exclude)CHANGELOG.md' ':(exclude,glob)changelog.d/*.md'
+          git diff --quiet --no-renames --diff-filter=d HEAD^ HEAD -- changelog.d
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for attempt in 1 2 3 4 5; do
+            if git push "$remote" HEAD:main; then exit 0; fi
+            if [ "$attempt" -eq 5 ]; then exit 1; fi
+            sleep $((2 ** attempt))
+            git pull --rebase "$remote" main
+          done
 
   # What release-prod.yml's core-checkpoint job did for a rebuilt stable cut,
   # done for the promoted release (12 §12.4.1). Non-blocking, as there.

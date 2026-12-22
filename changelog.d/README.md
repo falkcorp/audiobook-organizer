@@ -5,9 +5,9 @@
 
 `CHANGELOG.md` is **assembled** from the fragment files in this directory — you
 do **not** edit `CHANGELOG.md` by hand. Every change that is worth recording
-drops a small, uniquely-named Markdown fragment here instead. At release time
-the automation folds all fragments into a new dated section of `CHANGELOG.md`
-and deletes them.
+drops a small, uniquely-named Markdown fragment here instead. Each stable
+promotion folds the pending notes for that release into a dated section of
+`CHANGELOG.md`.
 
 This exists because many contributors and AI agents open PRs in parallel. If
 everyone edited the single `## [Unreleased]` block in `CHANGELOG.md` directly,
@@ -78,10 +78,13 @@ the new stable version.
 
 ## How assembly works
 
-- `scriv collect --version <tag>` (run by the shared release workflow
-  `reusable-release.yml` on stable releases) inserts a new
+- When stable advances, the `collect-changelog` job in `release-channels.yml`
+  runs `scriv collect --version <tag>` on the promoted commit's fragments
+  that are still pending on `main`. This inserts a new
   `## <version> — <date>` section at the `<!-- scriv-insert-here -->` marker in
-  `CHANGELOG.md`, grouped by category, and removes the collected fragments.
+  `CHANGELOG.md`, grouped by category. The CI bot pushes the section and removes
+  the collected fragments from `main`. A fragment edited since the tag contributes
+  its original text, and the edit stays pending alongside any newer fragments.
 - The PR fragment check comes from this repo's `changelog-check.yml` workflow.
   Both the check and the collect step activate for any repo that has this
   `changelog.d/scriv.ini`. The check passes without a fragment for a

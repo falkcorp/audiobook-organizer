@@ -235,7 +235,9 @@ def stable_target(d: Path, repo: Path, head: str, days: int, now: dt.datetime) -
             return None
         commit = nightly_commit(repo, h)
         if commit is None:
-            print(f"stable: skipping {h['tag']}: neither its tag nor its recorded commit is in this repo")
+            print(
+                f"stable: skipping {h['tag']}: neither its tag nor its recorded commit is in this repo"
+            )
             continue
         hits = reverted_in(repo, commit, head)
         if hits:
@@ -309,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
             f.write(f"changed={'true' if m else 'false'}\n")
             if m:
                 f.write(f"tag={m['tag']}\n")
+                f.write(f"commit={m['commit']}\n")
     return 0
 
 
