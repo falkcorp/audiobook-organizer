@@ -31,6 +31,13 @@ func TestIsUnsearchableTitle(t *testing.T) {
 		{"Vol. 2", true},
 		{"Volume 2", true},
 		{"Episode 3 of 12", true},
+		// A whole book in one file, named after its first chapter.
+		{"Opening Credits", true},
+		{"opening credits 1", true},
+		{"Closing Credits", true},
+		// "End Credits" is a real book.
+		{"End Credits", false},
+		{"Opening Credits of a Life", false},
 		// Real titles as well as headings: never refused unconditionally.
 		{"Act One", false},
 		{"Book Two", false},
