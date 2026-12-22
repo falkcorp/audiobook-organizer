@@ -961,7 +961,9 @@ func (h *Handler) pruneBookCOWVersionsImpl(c *gin.Context) {
 }
 
 // writeBackAudiobookMetadata handles POST /api/v1/audiobooks/:id/write-back.
-// It writes current DB metadata to audio files AND renames files if AutoRenameOnApply is enabled.
+// It writes current DB metadata to audio files AND renames files when the
+// request says rename:true, or says nothing about it and AutoRenameOnApply is enabled.
+// rename:false never renames.
 func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 	id := c.Param("id")
 	if id == "" {
@@ -993,7 +995,12 @@ func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 	// scan holds is queued with doRename as it stands now (QueuedApply.Rename)
 	// and replayed later with no principal.
 	explicitRename := body.Rename != nil && *body.Rename
-	wantsRename := explicitRename || metafetch.AutoRenamePolicy()
+	wantsRename := explicitRename
+	if body.Rename == nil {
+		// The setting answers only a request that did not: rename:false asks for
+		// tags alone, and used to be read as "not set".
+		wantsRename = metafetch.AutoRenamePolicy()
+	}
 	mayRename := !wantsRename || h.mayOrganize(c)
 	if explicitRename && !mayRename {
 		httputil.RespondWithForbidden(c, organizeDeniedMessage)

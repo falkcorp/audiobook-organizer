@@ -277,6 +277,31 @@ func TestWriteBack_AutoRenameStillRunsForOrganizer(t *testing.T) {
 	}
 }
 
+// rename:false asks for tags alone: the setting must not turn it into a rename,
+// and a rename nobody wanted is not reported as skipped.
+func TestWriteBack_ExplicitNoRenameBeatsTheSetting(t *testing.T) {
+	withAutoRename(t, true)
+	h, d := newHandler(t)
+	h.SetPermissionHolds(organizerHolder)
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Year One"}, nil)
+	// No RenameOnlyPreflight / RunApplyPipelineRenameOnly expectation: reaching either fails.
+	d.mfs.EXPECT().WriteBackMetadataForBook("b1", metafetch.Interactive).Return(1, nil)
+	w := doReq(h.WriteBackAudiobookMetadata, http.MethodPost, "/audiobooks/b1/write-back",
+		map[string]any{"rename": false}, idParam("b1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var env struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := env.Data["rename_skipped"]; has || env.Data["renamed"] != false {
+		t.Fatalf("want tags only and no skip notice: %v", env.Data)
+	}
+}
+
 // A request the scan holds is queued with the rename decision made NOW and
 // replayed later with no principal; the policy-only rename must not be queued
 // for a caller who could not have asked for it.
