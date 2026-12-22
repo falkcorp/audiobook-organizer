@@ -90,6 +90,10 @@ var capabilities = []capability{
 		sinks: []string{"AsSyncIdentityStore"}},
 	{name: "database.FileProvenanceRecorder", class: hiddenWrite, has: has[database.FileProvenanceRecorder],
 		sinks: []string{"AsCapability[database.FileProvenanceRecorder]"}},
+	// metafetch's explicit-mark spread to a version group's other copies: a
+	// gated apply skips it and the explicit backfill does it instead.
+	{name: "database.BookModifierPreservingUpdatedAt", class: hiddenWrite, has: has[database.BookModifierPreservingUpdatedAt],
+		sinks: []string{"AsCapability[database.BookModifierPreservingUpdatedAt]"}},
 
 	{name: "authorcredit alias lookup", class: forwardedRead, has: has[authorcredit.AliasFinder],
 		sinks: []string{"AsCapability[AliasFinder]"}, methods: []string{"FindAuthorByAlias"}},
