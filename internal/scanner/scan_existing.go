@@ -58,6 +58,10 @@ type scanExisting struct {
 	// that would read the retired version as the book's own file and
 	// version-link a new row to it.
 	retired *retiredContentHit
+	// copyOf is the book the file's organizer-ID tag names when that book is
+	// still at its own path and no other book is at this one: the file is a
+	// second copy, and is not imported (see relinkIsMove).
+	copyOf *database.Book
 }
 
 // retiredContentHit names the retired version a scanned file or segment list
@@ -118,7 +122,26 @@ func lookupScanExisting(book *Book, verdict fileOwnershipVerdict, fileHash *stri
 		case oerr != nil:
 			e.orgErr = oerr
 		case b != nil && b.FilePath != book.FilePath:
-			e.byOrgID = b
+			move, merr := relinkIsMove(store, b, book)
+			switch {
+			case merr != nil:
+				return nil, fmt.Errorf("skipping import of %s: whether its book moved is undeterminable: %w", book.FilePath, merr)
+			case move:
+				e.byOrgID = b
+			default:
+				// A retired shell is not a book at its own file: the content
+				// check below decides what its tag means.
+				shell, serr := isRetiredShell(store, b.ID)
+				if serr != nil {
+					return nil, fmt.Errorf("skipping import of %s: retired-version check undeterminable: %w", book.FilePath, serr)
+				}
+				if shell {
+					e.byOrgID = b
+				} else if e.byPath == nil && e.byOwner == nil {
+					e.copyOf = b
+					return e, nil
+				}
+			}
 		}
 	}
 	if e.byPath != nil || e.byOrgID != nil {

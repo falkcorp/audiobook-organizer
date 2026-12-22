@@ -94,6 +94,15 @@ func (s *rfFakeStore) LiveBookIDsAtPath(path string) ([]string, error) {
 	return s.liveAtPath[path], nil
 }
 
+func (s *rfFakeStore) GetBookByID(id string) (*database.Book, error) {
+	for _, b := range s.books {
+		if b.ID == id {
+			return &database.Book{ID: b.ID, FilePath: b.FilePath}, nil
+		}
+	}
+	return nil, nil
+}
+
 func (s *rfFakeStore) BookAtPathIndexBuilt() (bool, error) { return !s.indexNotBuilt, nil }
 
 func (s *rfFakeStore) UpdateBookFiles(_ context.Context, files []*database.BookFile, afterRow func(int, bool)) (int, error) {

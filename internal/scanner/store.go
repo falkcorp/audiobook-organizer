@@ -70,6 +70,8 @@ type scanBookWriter interface {
 	// ModifyBook is the lost-update-safe write for a site that read the row
 	// earlier (the organizer-ID relink, the queued AI parse).
 	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
+	// ModifyBookFile moves a row along with its book (moveRowsWithRelink).
+	ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	// BatchUpsertScannedBookFiles, not BatchUpsertBookFiles: the scanner stats
 	// every file it writes, so it is the one caller allowed to clear Missing.
 	BatchUpsertScannedBookFiles(rows []database.ScannedBookFile) error

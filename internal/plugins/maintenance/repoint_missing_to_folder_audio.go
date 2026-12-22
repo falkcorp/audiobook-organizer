@@ -47,6 +47,20 @@
 // maintenance.mark-missing-files represents it: Missing=true, every other field
 // untouched. Rows are NEVER deleted.
 //
+// OWN PATH (2026-12-22). Until 2026-09-05 (13a592164) organize moved a
+// single-file book on disk and wrote book.file_path, but not the book_file row.
+// The scanner stops at a book that already has rows, so about 2,600 live books
+// kept one dead row while their audio sat at their own path. Step 0, for EVERY
+// live book (not only the ones ABS lists) and whatever the row's Missing flag:
+// a book with exactly one row, whose file is gone, and whose file_path is an
+// audio file on disk gets that row pointed at file_path (decision own-path).
+// The book's own path is the evidence, so no folder is searched. Refused when
+// ANY other book -- live, trashed or gone -- has a row at that file, when
+// another live book has the same file_path, or when a recorded size is more
+// than rfOwnPathSizeTolerance off (a re-tag changes the size a little; more
+// is a different file). A book with several rows is never decided here:
+// clearing one of them would add its length to the others'.
+//
 // Guards, each a reason in the report:
 //   - folder-shared-with-other-book: the folder holds audio another live book
 //     references. A lone unowned file beside another book's chapters is a
@@ -92,6 +106,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -133,12 +148,17 @@ const (
 	rfSizeRatioMin = 0.2
 	rfSizeRatioMax = 5.0
 
+	// rfOwnPathSizeTolerance is how far the file at a book's own path may be
+	// from the row's recorded size, as a fraction of the recorded size.
+	rfOwnPathSizeTolerance = 0.01
+
 	// rfMaxChangesPerBook caps the per-row changes listed in the op result;
 	// the TSV report carries every row.
 	rfMaxChangesPerBook = 20
 
 	rfDecisionConsolidated = "consolidated"
 	rfDecisionSizeMatch    = "size-match"
+	rfDecisionOwnPath      = "own-path"
 	rfDecisionAmbiguous    = "ambiguous"
 
 	rfActionRepoint     = "repoint"
@@ -263,7 +283,11 @@ type rfReport struct {
 	// ScopedBooks is how many primary + organized books were examined;
 	// BooksWithMissing how many had at least one active row whose file is gone;
 	// Planned how many of those were decided (Limit may cap it).
-	ScopedBooks       int            `json:"scoped_books"`
+	ScopedBooks int `json:"scoped_books"`
+	// OwnPathBooks is how many live books, ABS-listed or not, have one dead
+	// row and an audio file at their own path. Those ABS does not list, or
+	// whose row is already flagged missing, are counted here only.
+	OwnPathBooks      int            `json:"own_path_books"`
 	BooksWithMissing  int            `json:"books_with_missing"`
 	Planned           int            `json:"planned"`
 	CappedAt          int            `json:"capped_at,omitempty"`
@@ -272,8 +296,8 @@ type rfReport struct {
 	ByOutcome         map[string]int `json:"by_outcome,omitempty"`
 	RowsRepointed     int            `json:"rows_repointed"`
 	RowsMarkedMissing int            `json:"rows_marked_missing"`
-	// OutOfScope lists requested book_ids that are not live primary +
-	// organized books, so a book_ids run that plans nothing says why.
+	// OutOfScope lists requested book_ids that are neither live primary +
+	// organized books nor own-path books, so a book_ids run that plans nothing says why.
 	OutOfScope []string       `json:"out_of_scope,omitempty"`
 	ReportPath string         `json:"report_path,omitempty"`
 	Aborted    string         `json:"aborted,omitempty"`
@@ -307,6 +331,12 @@ type rfPlan struct {
 	// file (consolidation with a size change): every field that describes the
 	// old bytes is cleared before the duration is filled.
 	ResetContent bool
+	// OwnPath is the own-path decision: the row's Missing flag is cleared, and
+	// the fields about the file's origin survive a content reset, because the
+	// file is the row's own file after a move and a re-tag.
+	OwnPath bool
+	// WasMissing is each planned row's Missing flag as the plan saw it.
+	WasMissing map[string]bool
 	// Probes holds the header read of each target, keyed by path, with what
 	// the read decided about the target's duration (see rfProbe).
 	Probes map[string]rfProbe
@@ -341,6 +371,7 @@ type rfReads interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	BookFilesAtPath(path string) ([]database.BookFile, error)
 	LiveBookIDsAtPath(path string) ([]string, error)
+	GetBookByID(id string) (*database.Book, error)
 	// BookAtPathIndexBuilt must be true before asking LiveBookIDsAtPath per
 	// item: until the index is built each call scans every book row.
 	BookAtPathIndexBuilt() (bool, error)
@@ -417,7 +448,8 @@ func (env rfPlanEnv) planProbeLog() logger.LevelLogger {
 const rfKind = tasks.Kind("books.maintenance.repoint-missing-to-folder-audio")
 
 // rfHelp is the def's Description, which the native kind carries as its Help.
-const rfHelp = "For primary + organized books whose active book_file rows point at files that no longer exist, " +
+const rfHelp = "Points a live book's one dead book_file row at the audio file at the book's own path, when no other " +
+	"book has a record of that file. Then, for primary + organized books whose active book_file rows point at files that no longer exist, " +
 	"repoints them at the audio actually in the book's folder: N chapter rows collapsed into one file keep ONE " +
 	"row (repointed) and mark the rest missing; rows with an exact size match each repoint 1:1. Anything " +
 	"ambiguous (several candidates, none, a file another book references, anything under an iTunes root, an " +
@@ -527,6 +559,28 @@ type rfBook struct {
 	// failed for any other reason.
 	missing    []bool
 	unreadable bool
+	// scoped is true for a book ABS lists that has active rows: the folder
+	// decisions apply to it.
+	scoped bool
+	// only is the book's one row, whatever its Missing flag (nil when the book
+	// has several). ownPath is set by the stat sweep when that row's file is
+	// gone and the book's file_path is an audio file on disk.
+	only    *database.BookFileCore
+	ownPath os.FileInfo
+}
+
+// statOwnPath fills ownPath.
+func (b *rfBook) statOwnPath() {
+	target := strings.TrimSpace(b.core.FilePath)
+	if b.only == nil || target == "" || !linkintegrity.IsAudioFile(target) || filepath.Clean(b.only.FilePath) == filepath.Clean(target) {
+		return
+	}
+	if _, err := os.Stat(b.only.FilePath); !os.IsNotExist(err) {
+		return
+	}
+	if st, err := os.Stat(target); err == nil && st.Mode().IsRegular() {
+		b.ownPath = st
+	}
 }
 
 func (b *rfBook) missingCount() int {
@@ -570,17 +624,6 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 	if err != nil {
 		return report, err
 	}
-	if len(requested) > 0 {
-		in := map[string]bool{}
-		for _, c := range books.scoped {
-			in[c.ID] = true
-		}
-		for _, id := range requested {
-			if !in[id] {
-				report.OutOfScope = append(report.OutOfScope, id)
-			}
-		}
-	}
 	liveBooks := books.live
 	// The default list: retired rows are never repaired. Their claim on a path is
 	// honoured separately, by rfPathClaim, which counts a retired row as a claim
@@ -591,22 +634,38 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 	}
 	byBook := map[string]*rfBook{}
 	for _, c := range books.scoped {
+		byBook[c.ID] = &rfBook{core: c, scoped: true}
+	}
+	for _, c := range books.others {
 		byBook[c.ID] = &rfBook{core: c}
 	}
+	rowCount := map[string]int{}
 	for i := range files {
-		if b := byBook[files[i].BookID]; b != nil && !files[i].Missing && strings.TrimSpace(files[i].FilePath) != "" {
+		b := byBook[files[i].BookID]
+		if b == nil {
+			continue
+		}
+		rowCount[files[i].BookID]++
+		b.only = nil
+		if rowCount[files[i].BookID] == 1 && strings.TrimSpace(files[i].FilePath) != "" {
+			b.only = &files[i]
+		}
+		if b.scoped && !files[i].Missing && strings.TrimSpace(files[i].FilePath) != "" {
 			b.rows = append(b.rows, files[i])
 		}
 	}
 	scoped := make([]*rfBook, 0, len(byBook))
 	for _, b := range byBook {
-		if len(b.rows) > 0 {
+		b.scoped = len(b.rows) > 0
+		if b.scoped || b.only != nil {
 			scoped = append(scoped, b)
+		}
+		if b.scoped {
+			report.ScopedBooks++
 		}
 	}
 	sort.Slice(scoped, func(i, j int) bool { return scoped[i].core.ID < scoped[j].core.ID })
-	report.ScopedBooks = len(scoped)
-	log.Info(rfOpName+" start", "dry_run", dryRun, "scoped_books", len(scoped), "limit", params.Limit)
+	log.Info(rfOpName+" start", "dry_run", dryRun, "scoped_books", report.ScopedBooks, "stat_books", len(scoped), "limit", params.Limit)
 
 	// --- phase 1: stat every active row (parallel, I/O bound) ---
 	var statDone atomic.Int64
@@ -618,6 +677,7 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 	}, func(_ context.Context, i int) error {
 		b := scoped[i]
 		defer statDone.Add(1)
+		b.statOwnPath()
 		b.missing = make([]bool, len(b.rows))
 		for i := range b.rows {
 			_, serr := os.Stat(b.rows[i].FilePath)
@@ -634,10 +694,25 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 	if err != nil {
 		return report, fmt.Errorf("%s: stat sweep: %w", rfOpName, err)
 	}
-	var affected []*rfBook
+	var affected []*rfBook // ABS-listed books with a dead active row, and own-path books
 	for _, b := range scoped {
-		if b.missingCount() > 0 {
+		if b.ownPath != nil {
+			report.OwnPathBooks++
+		}
+		if b.missingCount() > 0 || b.ownPath != nil {
 			affected = append(affected, b)
+		}
+	}
+	inScope := map[string]bool{}
+	for _, c := range books.scoped {
+		inScope[c.ID] = true
+	}
+	for _, b := range affected {
+		inScope[b.core.ID] = true
+	}
+	for _, id := range requested {
+		if !inScope[id] {
+			report.OutOfScope = append(report.OutOfScope, id)
 		}
 	}
 	report.BooksWithMissing = len(affected)
@@ -799,6 +874,9 @@ func repointMissingToFolderAudioCore(ctx context.Context, params rfParams, env r
 // rfScope is the primary + organized books and every book's liveness.
 type rfScope struct {
 	scoped []database.BookCore
+	// others are the live books ABS does not list; only the own-path decision
+	// applies to them.
+	others []database.BookCore
 	// live maps EVERY book ID to whether it is live (not marked for deletion),
 	// so a candidate's owner check is a map read, not a store read.
 	live map[string]bool
@@ -824,10 +902,11 @@ func rfScopedBooks(store rfReads, only []string) (rfScope, error) {
 			b := page[i]
 			live := !b.IsSoftDeleted()
 			s.live[b.ID] = live
-			if !live || !absLists.MatchesCore(&b) {
+			if !live || (len(want) > 0 && !want[b.ID]) {
 				continue
 			}
-			if len(want) > 0 && !want[b.ID] {
+			if !absLists.MatchesCore(&b) {
+				s.others = append(s.others, b)
 				continue
 			}
 			s.scoped = append(s.scoped, b)
@@ -854,8 +933,93 @@ func rfAmbiguous(r rfBookResult, reason, detail string) rfBookResult {
 	return r
 }
 
-// planRFBook decides one book. Read-only apart from the header probe.
+// planRFBook decides one book: the own-path decision first, then, for a book
+// ABS lists that it refused, the folder decisions. Read-only apart from the
+// header probe.
 func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResult {
+	if b.ownPath != nil {
+		r := planRFOwnPath(env, liveBooks, b)
+		if r.plan != nil || !b.scoped || b.missingCount() == 0 || r.Reason == "owner-check-unavailable" {
+			return r
+		}
+	}
+	return planRFFolder(env, liveBooks, b)
+}
+
+// planRFOwnPath points the book's one dead row at the book's own file.
+func planRFOwnPath(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResult {
+	row, target := *b.only, filepath.Clean(b.core.FilePath)
+	r := rfBookResult{BookID: b.core.ID, Title: b.core.Title, ActiveRows: len(b.rows), MissingRows: 1,
+		Folder: filepath.Dir(target), Candidates: []string{target}, CandidateCount: 1}
+	for _, p := range []string{row.FilePath, target} {
+		if underITunes(p, env.itunesRoots) {
+			return rfAmbiguous(r, "itunes-path", p)
+		}
+	}
+	claim, err := rfAnyClaim(env.store, liveBooks, b.core.ID, target)
+	switch {
+	case errors.Is(err, database.ErrBookFilesAtPathUnavailable):
+		return rfAmbiguous(r, "owner-check-unavailable", err.Error())
+	case err != nil:
+		return rfAmbiguous(r, "owner-check-failed", err.Error())
+	case claim != "":
+		return rfAmbiguous(r, "own-path-held-by-other-book", target+" is "+claim)
+	}
+	size := b.ownPath.Size()
+	if row.FileSize > 0 {
+		r.SizeRatio = float64(size) / float64(row.FileSize)
+		if math.Abs(r.SizeRatio-1) > rfOwnPathSizeTolerance {
+			return rfAmbiguous(r, "own-path-size-differs", fmt.Sprintf("file %d bytes vs row %d bytes", size, row.FileSize))
+		}
+	}
+	plan := rfNewPlan()
+	plan.OwnPath = true
+	plan.ResetContent = row.FileSize != size
+	plan.Repoints[row.ID] = target
+	plan.noteRow(row)
+	r.Decision = rfDecisionOwnPath
+	r.Reason = "1 row -> the book's own file"
+	r.NewPaths = []string{target}
+	r.Changes = []rfChange{{FileID: row.ID, Action: rfActionRepoint, OldPath: row.FilePath, NewPath: target}}
+	return finishRFPlan(env, r, plan)
+}
+
+// rfAnyClaim describes what holds path against bookID, or "". Unlike
+// rfPathClaim it counts a row of a trashed or vanished book too: restoring that
+// book would put two rows on one file, so which of them owns it is a decision
+// for a person.
+func rfAnyClaim(store rfReads, liveBooks map[string]bool, bookID, path string) (string, error) {
+	claim, err := rfPathClaim(store, liveBooks, bookID, path)
+	if err != nil {
+		return "", err
+	}
+	if claim.held() {
+		return claim.describe(), nil
+	}
+	rows, err := store.BookFilesAtPath(path)
+	if err != nil {
+		return "", err
+	}
+	for i := range rows {
+		return "recorded by book " + rows[i].BookID + ", which is not a live book", nil
+	}
+	return "", nil
+}
+
+func rfNewPlan() *rfPlan {
+	return &rfPlan{Repoints: map[string]string{}, OldPaths: map[string]string{}, WasMissing: map[string]bool{},
+		Probes: map[string]rfProbe{}, ITunesNew: map[string]string{}, ITunesOld: map[string]rfITunesLink{}}
+}
+
+// noteRow records f as the plan saw it, for the apply's re-check.
+func (p *rfPlan) noteRow(f database.BookFileCore) {
+	p.OldPaths[f.ID] = f.FilePath
+	p.WasMissing[f.ID] = f.Missing
+	p.ITunesOld[f.ID] = rfITunesLink{Path: f.ITunesPath, PID: f.ITunesPersistentID}
+}
+
+// planRFFolder decides one ABS-listed book by what is in its folder.
+func planRFFolder(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResult {
 	r := rfBookResult{BookID: b.core.ID, Title: b.core.Title, ActiveRows: len(b.rows), MissingRows: b.missingCount()}
 	amb := func(reason, detail string) rfBookResult { return rfAmbiguous(r, reason, detail) }
 
@@ -935,8 +1099,7 @@ func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResul
 	}
 
 	allMissing := r.MissingRows == r.ActiveRows
-	plan := &rfPlan{Repoints: map[string]string{}, OldPaths: map[string]string{}, Probes: map[string]rfProbe{},
-		ITunesNew: map[string]string{}, ITunesOld: map[string]rfITunesLink{}}
+	plan := rfNewPlan()
 
 	switch {
 	case allMissing && len(cands) == 1:
@@ -974,8 +1137,7 @@ func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResul
 		r.Decision = rfDecisionConsolidated
 		r.Reason = fmt.Sprintf("%d row(s) -> 1 file", len(rows))
 		plan.Repoints[keep.ID] = target.path
-		plan.OldPaths[keep.ID] = keep.FilePath
-		rfNoteITunes(plan, keep)
+		plan.noteRow(keep)
 		// Reset whenever rows collapse: the kept row described ONE chapter,
 		// so even an equal size is a coincidence, and a chapter duration left
 		// in place would survive EnsureDuration (it never overwrites > 0).
@@ -983,8 +1145,7 @@ func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResul
 		r.Changes = append(r.Changes, rfChange{FileID: keep.ID, Action: rfActionRepoint, OldPath: keep.FilePath, NewPath: target.path})
 		for _, f := range rows[1:] {
 			plan.MarkMissing = append(plan.MarkMissing, f.ID)
-			plan.OldPaths[f.ID] = f.FilePath
-			rfNoteITunes(plan, f)
+			plan.noteRow(f)
 			r.Changes = append(r.Changes, rfChange{FileID: f.ID, Action: rfActionMarkMissing, OldPath: f.FilePath})
 		}
 		r.NewPaths = []string{target.path}
@@ -1017,14 +1178,20 @@ func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResul
 			}
 			used[match[0]] = f.ID
 			plan.Repoints[f.ID] = match[0]
-			plan.OldPaths[f.ID] = f.FilePath
-			rfNoteITunes(plan, f)
+			plan.noteRow(f)
 			r.Changes = append(r.Changes, rfChange{FileID: f.ID, Action: rfActionRepoint, OldPath: f.FilePath, NewPath: match[0]})
 			r.NewPaths = append(r.NewPaths, match[0])
 		}
 		r.Decision = rfDecisionSizeMatch
 		r.Reason = fmt.Sprintf("%d row(s) matched 1:1 by size", len(plan.Repoints))
 	}
+	return finishRFPlan(env, r, plan)
+}
+
+// finishRFPlan is the tail every decision shares: the iTunes rules, the header
+// read of each target, and the plan put on the result.
+func finishRFPlan(env rfPlanEnv, r rfBookResult, plan *rfPlan) rfBookResult {
+	amb := func(reason, detail string) rfBookResult { return rfAmbiguous(r, reason, detail) }
 	for _, target := range r.NewPaths {
 		if underITunes(target, env.itunesRoots) {
 			return amb("itunes-path", target)
@@ -1087,11 +1254,6 @@ func planRFBook(env rfPlanEnv, liveBooks map[string]bool, b *rfBook) rfBookResul
 	r.ChangeCount = len(r.Changes)
 	r.plan = plan
 	return r
-}
-
-// rfNoteITunes records f's iTunes link as the plan saw it.
-func rfNoteITunes(plan *rfPlan, f database.BookFileCore) {
-	plan.ITunesOld[f.ID] = rfITunesLink{Path: f.ITunesPath, PID: f.ITunesPersistentID}
 }
 
 // rfFolder picks the book's folder: the one existing directory of its missing
@@ -1227,6 +1389,15 @@ func applyRFBook(ctx context.Context, env rfCoreEnv, liveBooks map[string]bool, 
 		if claim.held() {
 			return rfOutcomeChanged, target + " is now " + claim.describe()
 		}
+		if plan.OwnPath {
+			held, err := rfAnyClaim(env.Reads, liveBooks, r.BookID, target)
+			if err != nil {
+				return rfOutcomeFailed, "owner re-check: " + err.Error()
+			}
+			if held != "" {
+				return rfOutcomeChanged, target + " is now " + held
+			}
+		}
 	}
 	rows, err := env.Reads.GetBookFiles(r.BookID)
 	if err != nil {
@@ -1236,10 +1407,23 @@ func applyRFBook(ctx context.Context, env rfCoreEnv, liveBooks map[string]bool, 
 	for i := range rows {
 		byID[rows[i].ID] = &rows[i]
 	}
+	if plan.OwnPath {
+		// Another job may have moved the book or given it rows since.
+		if len(rows) != 1 {
+			return rfOutcomeChanged, fmt.Sprintf("the book has %d rows now, not 1", len(rows))
+		}
+		cur, err := env.Reads.GetBookByID(r.BookID)
+		if err != nil {
+			return rfOutcomeFailed, "load book: " + err.Error()
+		}
+		if cur == nil || cur.IsSoftDeleted() || filepath.Clean(cur.FilePath) != r.NewPaths[0] {
+			return rfOutcomeChanged, "the book was moved or removed since the plan"
+		}
+	}
 	var out []*database.BookFile
 	for id, old := range plan.OldPaths {
 		f := byID[id]
-		if f == nil || f.Missing || f.FilePath != old {
+		if f == nil || f.Missing != plan.WasMissing[id] || f.FilePath != old {
 			return rfOutcomeChanged, "row " + id + " changed since the plan"
 		}
 		if (rfITunesLink{Path: f.ITunesPath, PID: f.ITunesPersistentID}) != plan.ITunesOld[id] {
@@ -1266,7 +1450,14 @@ func applyRFBook(ctx context.Context, env rfCoreEnv, liveBooks map[string]bool, 
 			if serr != nil {
 				return rfOutcomeChanged, "target vanished: " + target
 			}
+			name, hash, kind := f.OriginalFilename, f.OriginalFileHash, f.OriginalFileHashKind
 			rfResetContent(f, target, st.Size())
+			if plan.OwnPath {
+				f.OriginalFilename, f.OriginalFileHash, f.OriginalFileHashKind = name, hash, kind
+			}
+		}
+		if plan.OwnPath {
+			f.Missing = false
 		}
 		rfApplyProbe(f, plan.Probes[target])
 		if want, ok := plan.ITunesNew[id]; ok {
