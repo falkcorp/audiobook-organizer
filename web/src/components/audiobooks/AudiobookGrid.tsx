@@ -8,6 +8,14 @@ import { LoadingWithCancel } from './LoadingWithCancel';
 import type { Audiobook } from '../../types';
 import type { ColumnDefinition } from '../../config/columnDefinitions';
 
+// Past this many cards the browser may skip drawing the ones off screen. A
+// skipped card takes a guessed height until it is drawn, so scrolling moves
+// everything below it. Chrome hides that by adjusting the scroll position;
+// Safari does not, and a click on the page buttons under the grid missed them.
+// A page this size or smaller is cheap enough to draw in full.
+const SKIP_OFFSCREEN_ABOVE = 100;
+const SX_SKIP_OFFSCREEN = { contentVisibility: 'auto', containIntrinsicSize: 'auto 420px' };
+
 interface AudiobookGridProps {
   audiobooks: Audiobook[];
   loading?: boolean;
@@ -81,7 +89,7 @@ export const AudiobookGrid: React.FC<AudiobookGridProps> = ({
         <Grid
           key={audiobook.id}
           data-book-id={audiobook.id}
-          sx={{ contentVisibility: 'auto', containIntrinsicSize: '1px 420px' }}
+          sx={audiobooks.length > SKIP_OFFSCREEN_ABOVE ? SX_SKIP_OFFSCREEN : undefined}
           size={{
             xs: 12,
             sm: 6,
