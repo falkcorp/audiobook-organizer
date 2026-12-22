@@ -239,11 +239,7 @@ func (h *Handler) collapsedItemsPage(c *gin.Context, ordered []string, titleKeys
 // resolved every member's client id when it was built, so rendering reads no
 // store.
 func collapsedSeries(rep *database.Book, g collapseGroup, name string) *collapsedSeriesDTO {
-	var seq *string
-	if rep.SeriesSequence != nil {
-		s := strconv.Itoa(*rep.SeriesSequence)
-		seq = &s
-	}
+	seq, _ := seriesSequence(rep)
 	return &collapsedSeriesDTO{
 		ID:               strconv.Itoa(g.seriesID),
 		Name:             name,

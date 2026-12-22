@@ -309,3 +309,35 @@ func TestCleanupStaleTempFiles_DryRunCountsWithoutDeleting(t *testing.T) {
 		t.Fatalf("fresh file removed: %v", err)
 	}
 }
+
+// A multi-disc book restarts its track numbers on every disc, and files with
+// no numbers play in the order people read their names.
+func TestCollectInputFiles_PlayOrder(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name string, disc, track int) database.BookFile {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("audio"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return database.BookFile{ID: name, FilePath: p, DiscNumber: disc, TrackNumber: track}
+	}
+	for _, tc := range []struct {
+		files []database.BookFile
+		want  []string
+	}{
+		{[]database.BookFile{file("d2t1.mp3", 2, 1), file("d1t2.mp3", 1, 2), file("d1t1.mp3", 1, 1)},
+			[]string{"d1t1.mp3", "d1t2.mp3", "d2t1.mp3"}},
+		{[]database.BookFile{file("Chapter 10.mp3", 0, 0), file("Chapter 2.mp3", 0, 0)},
+			[]string{"Chapter 2.mp3", "Chapter 10.mp3"}},
+	} {
+		got, err := CollectInputFiles(&database.Book{ID: "b"}, tc.files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range tc.want {
+			if filepath.Base(got[i]) != tc.want[i] {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		}
+	}
+}

@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // transcodeStore is what this package actually calls, measured by emptying the
@@ -57,16 +58,21 @@ func FindFFprobe() (string, error) {
 	return path, nil
 }
 
-// CollectInputFiles gathers audio files for a book, sorted by track number.
+// CollectInputFiles gathers audio files for a book, in play order.
 // If the book has files, those are used; otherwise the book's file_path is used.
 func CollectInputFiles(book *database.Book, files []database.BookFile) ([]string, error) {
 	if len(files) > 0 {
-		// Sort by track number, then by file path as tiebreaker
+		// Play order: disc, track, then path as people read it (2 before 10).
+		// Without the disc, a multi-disc book was joined as track 1 of every
+		// disc, then track 2 of every disc.
 		sort.Slice(files, func(i, j int) bool {
+			if files[i].DiscNumber != files[j].DiscNumber {
+				return files[i].DiscNumber < files[j].DiscNumber
+			}
 			if files[i].TrackNumber != files[j].TrackNumber {
 				return files[i].TrackNumber < files[j].TrackNumber
 			}
-			return files[i].FilePath < files[j].FilePath
+			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 		})
 		var paths []string
 		for _, f := range files {

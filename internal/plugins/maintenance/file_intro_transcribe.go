@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -270,7 +271,7 @@ func selectFileIntroWork(cores []database.BookFileCore, opts fileIntroSelectOpts
 			if files[i].TrackNumber != files[j].TrackNumber {
 				return files[i].TrackNumber < files[j].TrackNumber
 			}
-			return files[i].FilePath < files[j].FilePath
+			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 		})
 		for ord, f := range files {
 			// Ordinal is the file's place among ALL the book's files, scoped or not;

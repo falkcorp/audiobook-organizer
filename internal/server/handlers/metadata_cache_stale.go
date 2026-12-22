@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // This file holds the ONE definition of "a stale metadata-cache row", shared by
@@ -180,7 +181,7 @@ func filesForChunk(store cacheRowBookReader, rows []loadedCacheRow) chunkFiles {
 			if files[i].TrackNumber != files[j].TrackNumber {
 				return files[i].TrackNumber < files[j].TrackNumber
 			}
-			return files[i].FilePath < files[j].FilePath
+			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 		})
 		byBook[id] = files
 	}

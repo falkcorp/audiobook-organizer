@@ -170,7 +170,7 @@ func planTargetPaths(rootDir, folderPattern, filePattern string, files []databas
 		} else if tj != 0 {
 			return false
 		}
-		return sorted[i].FilePath < sorted[j].FilePath
+		return util.NaturalLess(sorted[i].FilePath, sorted[j].FilePath)
 	})
 
 	// totalTracks counts every row, INCLUDING rows flagged Missing, which are

@@ -17,6 +17,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // Sources of a candidate search title, recorded on CandidateResult.SearchQuerySource
@@ -635,7 +636,7 @@ func sortByPosition(files []database.BookFile) {
 		if a.TrackNumber != b.TrackNumber {
 			return a.TrackNumber < b.TrackNumber
 		}
-		return a.FilePath < b.FilePath
+		return util.NaturalLess(a.FilePath, b.FilePath)
 	})
 }
 

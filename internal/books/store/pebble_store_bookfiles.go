@@ -22,6 +22,7 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // getBookFileByID fetches a BookFile by its primary key (book_file:<bookID>:<fileID>).
@@ -1023,7 +1024,9 @@ func (s *PebbleStore) bookFilesForBook(bookID string, filter bookFileRetiredFilt
 	}); err != nil {
 		return nil, err
 	}
-	// Sort: disc ASC, track ASC, file_path ASC — matches SQLite ORDER BY.
+	// Play order: disc, track, then path as people read it. A plain string
+	// compare put "Chapter 10" before "Chapter 2" for files with no track number,
+	// and the write-back then numbered them in that order.
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].DiscNumber != files[j].DiscNumber {
 			return files[i].DiscNumber < files[j].DiscNumber
@@ -1031,7 +1034,7 @@ func (s *PebbleStore) bookFilesForBook(bookID string, filter bookFileRetiredFilt
 		if files[i].TrackNumber != files[j].TrackNumber {
 			return files[i].TrackNumber < files[j].TrackNumber
 		}
-		return files[i].FilePath < files[j].FilePath
+		return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 	})
 	return files, nil
 }
@@ -1150,7 +1153,7 @@ func (s *PebbleStore) getBookFilesCoreForBook(bookID string) ([]BookFileCore, er
 	}); err != nil {
 		return nil, err
 	}
-	// Sort: disc ASC, track ASC, file_path ASC -- the order GetBookFiles uses.
+	// Sort: disc ASC, track ASC, then natural path -- the order GetBookFiles uses.
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].DiscNumber != files[j].DiscNumber {
 			return files[i].DiscNumber < files[j].DiscNumber
@@ -1158,7 +1161,7 @@ func (s *PebbleStore) getBookFilesCoreForBook(bookID string) ([]BookFileCore, er
 		if files[i].TrackNumber != files[j].TrackNumber {
 			return files[i].TrackNumber < files[j].TrackNumber
 		}
-		return files[i].FilePath < files[j].FilePath
+		return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 	})
 	return files, nil
 }

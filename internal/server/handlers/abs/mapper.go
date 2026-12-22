@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"golang.org/x/sync/errgroup"
@@ -35,8 +36,8 @@ type itemView struct {
 	SyncID string
 	Files  []fileView
 
-	// Chapters is the whole-book chapter timeline: the persisted chapters when the
-	// scanner extracted any, otherwise one synthesized chapter per track.
+	// Chapters is the whole-book chapter timeline: the persisted chapters when
+	// they fit the book's files, otherwise one synthesized chapter per track.
 	Chapters []audioutil.Chapter
 
 	// DurationSec is THE authoritative duration: the sum of the per-file durations.
@@ -255,7 +256,7 @@ func (h *Handler) loadOneItemView(
 		if files[a].TrackNumber != files[b].TrackNumber {
 			return files[a].TrackNumber < files[b].TrackNumber
 		}
-		return files[a].FilePath < files[b].FilePath
+		return util.NaturalLess(files[a].FilePath, files[b].FilePath)
 	})
 
 	// Mint every file's sync id in ONE call rather than one per file inside the
@@ -357,14 +358,14 @@ func (h *Handler) loadFileView(f database.BookFile, syncFileID string) (*fileVie
 
 // loadChapters returns the whole-book chapter timeline.
 //
-// Persisted chapters (extracted by the scanner from a container's embedded markers)
-// win. When there are none, one chapter per track is synthesized with cumulative
-// offsets — which is exactly what real ABS does for a multi-file book, titling each
-// chapter from the embedded track title rather than the filename
-// (testdata/abs-fixtures/README.md item 4).
+// Persisted chapters win when they describe the files the book has now
+// (storedChaptersFit). Otherwise one chapter per track is synthesized with
+// cumulative offsets — which is exactly what real ABS does for a multi-file
+// book, titling each chapter from the embedded track title rather than the
+// filename (testdata/abs-fixtures/README.md item 4).
 func (h *Handler) loadChapters(bookID string, files []fileView) []audioutil.Chapter {
 	if h.chapters != nil {
-		if stored, err := h.chapters.GetChaptersForBook(bookID); err == nil && len(stored) > 0 {
+		if stored, err := h.chapters.GetChaptersForBook(bookID); err == nil && storedChaptersFit(stored, files) {
 			out := make([]audioutil.Chapter, len(stored))
 			for i, c := range stored {
 				out[i] = audioutil.Chapter{ID: i, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title}
@@ -384,6 +385,66 @@ func (h *Handler) loadChapters(bookID string, files []fileView) []audioutil.Chap
 		}
 	}
 	return audioutil.SynthesizeChapters(tracks)
+}
+
+// storedChaptersFit reports whether a book's persisted chapters still describe
+// its files.
+//
+// A chapter set is saved once and no later change of the book's files updates
+// it: combining, splitting, restoring or removing copies leaves the old set. A
+// combined book then showed chapters for its first file only, and a split book
+// kept chapters past its own end. Judging the set against the files at read
+// time covers every such path, including the ones that ran before this rule.
+//
+//   - A set that was itself one chapter per file is never served for a
+//     multi-file book: rebuilding it from the current rows gives the same
+//     chapters with the current titles, and with the start offsets the tracks
+//     are served with. The stored ones came from unrounded probes, while track
+//     offsets add up whole seconds, so they drift apart over many files and
+//     "next chapter" lands inside a track.
+//   - Any other set must end where the audio ends. On a single file a set that
+//     ends EARLY is kept (a container may stop marking chapters before its
+//     end); one that ends late belongs to audio the book no longer has.
+//
+// When a file's duration is unknown the total is an undercount, so nothing can
+// be judged and the stored set is kept.
+func storedChaptersFit(stored []database.Chapter, files []fileView) bool {
+	if len(stored) == 0 {
+		return false
+	}
+	if len(files) == 0 {
+		return true
+	}
+	total := 0.0
+	for i := range files {
+		if files[i].DurationSec <= 0 {
+			return true
+		}
+		total += files[i].DurationSec
+	}
+	end := 0.0
+	for i := range stored {
+		end = max(end, stored[i].EndSec)
+	}
+	slack := max(60, total*0.02)
+	if end > total+slack {
+		return false
+	}
+	if len(files) == 1 {
+		return true
+	}
+	if end < total-slack {
+		return false
+	}
+	switch database.ChapterSetSource(stored) {
+	case chaptersource.Synthesized:
+		return false
+	case chaptersource.Unknown:
+		// Stored before sources were recorded: one chapter per file is what
+		// the scanner built for a multi-file book.
+		return len(stored) != len(files)
+	}
+	return true
 }
 
 // resolveNarrators picks the AUTHORITATIVE narrator source.
@@ -501,12 +562,7 @@ func (h *Handler) metadata(v *itemView) bookMetadataDTO {
 	seriesRefs := []seriesRefDTO{}
 	seriesName := ""
 	if v.Series != nil {
-		var seq *string
-		if b.SeriesSequence != nil {
-			// A STRING, never a number: §1.7.2 / §1.8.5 item 12.
-			s := strconv.Itoa(*b.SeriesSequence)
-			seq = &s
-		}
+		seq, _ := seriesSequence(b)
 		seriesRefs = append(seriesRefs, seriesRefDTO{
 			ID: strconv.Itoa(v.Series.ID), Name: v.Series.Name, Sequence: seq,
 		})
@@ -530,7 +586,7 @@ func (h *Handler) metadata(v *itemView) bookMetadataDTO {
 	}
 
 	return bookMetadataDTO{
-		Abridged:         false,
+		Abridged:         b.Abridged != nil && *b.Abridged,
 		ASIN:             b.ASIN,
 		AuthorName:       strings.Join(authorNames, ", "),
 		AuthorNameLF:     lastFirstJoin(authorNames),
@@ -551,9 +607,8 @@ func (h *Handler) metadata(v *itemView) bookMetadataDTO {
 		Publisher:     b.Publisher,
 		Series:        seriesRefs,
 		SeriesName:    seriesName,
-		// Book has no Subtitle column (spec §1). The key still has to EXIST —
-		// requirement 14 — so it is emitted as an explicit null rather than dropped.
-		Subtitle:          nil,
+		// null when the book has none: the key must always exist (requirement 14).
+		Subtitle:          firstNonEmpty(b.Subtitle),
 		Title:             title,
 		TitleIgnorePrefix: titleIgnorePrefix(title),
 	}
