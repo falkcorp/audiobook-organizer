@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -28,10 +29,9 @@ func listSeed(t testing.TB, e nativeEnv, n, size int) []RunID {
 		b := e.ks.NewIndexedBatch()
 		for i := start; i < min(start+500, n); i++ {
 			at := base.Add(time.Duration(i) * time.Minute)
-			rec := RunRecord{Result: result, RunView: RunView{
+			rec := RunRecord{Result: result,
 				ID: RunID(fmt.Sprintf("run-%06d", i)), Kind: "gotham.patrol", State: StateSucceeded,
-				Created: at, Started: at, Finished: at.Add(time.Second),
-			}}
+				Created: at, Started: at, Finished: at.Add(time.Second)}
 			if err := e.runs.Insert(context.Background(), b, rec); err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +99,7 @@ func TestList_PagesCoverTheHistoryOnce(t *testing.T) {
 	var got []RunID
 	var after RunID
 	for {
-		page, errs := listIDs(e, RunQuery{RunFilter: RunFilter{After: after, Limit: 10}})
+		page, errs := listIDs(e, RunQuery{After: after, Limit: 10})
 		if len(errs) > 0 {
 			t.Fatal(errs)
 		}
@@ -114,22 +114,28 @@ func TestList_PagesCoverTheHistoryOnce(t *testing.T) {
 	}
 }
 
-// TestList_DoesNotReadResultsOffThePage: listing a few runs must not cost the
-// stored results of all of them. On a long history that was 0.5 GB a request.
-func TestList_DoesNotReadResultsOffThePage(t *testing.T) {
-	const runs, size = 400, 32 << 10
-	e := newNativeEnv(t)
-	listSeed(t, e, runs, size)
-	res := testing.Benchmark(func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			if ids, errs := listIDs(e, RunQuery{RunFilter: RunFilter{Limit: 5}}); len(ids) != 5 || len(errs) != 0 {
-				b.Fatalf("List = %v, %v", ids, errs)
-			}
-		}
-	})
-	if got, all := res.AllocedBytesPerOp(), int64(runs*size); got > all/4 {
-		t.Errorf("a page of 5 allocated %d bytes; the results of every run are %d", got, all)
+// TestDecodeHead_LeavesTheResultUnread: List decodes a head for every stored
+// run, so a head must not cost the run's result. When it did, one request on a
+// long history took 0.5 GB. The decode alone is measured, on one large value:
+// List's own allocations include the storage engine's, which vary by run.
+func TestDecodeHead_LeavesTheResultUnread(t *testing.T) {
+	const size = 8 << 20
+	rec := RunRecord{Result: json.RawMessage(`"` + string(bytes.Repeat([]byte("x"), size)) + `"`)}
+	rec.ID, rec.Kind, rec.State, rec.Parent = "run-1", "gotham.patrol", StateSucceeded, "run-0"
+	rec.Created = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	raw, err := encodeValue(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	h, err := decodeHead("run-1", raw)
+	runtime.ReadMemStats(&after)
+	if err != nil || h != headOf(rec) {
+		t.Fatalf("decodeHead = %+v, %v, want %+v", h, err, headOf(rec))
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > size/4 {
+		t.Errorf("decoding a head allocated %d bytes; the result it skips is %d", got, size)
 	}
 }
 
@@ -137,6 +143,6 @@ func BenchmarkList(b *testing.B) {
 	e := newNativeEnv(b)
 	listSeed(b, e, 20000, 8<<10)
 	for b.Loop() {
-		listIDs(e, RunQuery{RunFilter: RunFilter{Limit: 200}})
+		listIDs(e, RunQuery{Limit: 200})
 	}
 }
