@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -171,14 +172,17 @@ func (l Loader) Load(ctx context.Context, b *database.Book, live bool) (Signals,
 // lostOnlyRepeats reports whether every missing row has the length of a present
 // one, each length lost once: a book whose folder held every part twice and
 // lost some second copies. A set cut into equal parts loses the same length
-// several times, which proves nothing, so that is not a repeat.
+// several times, which proves nothing, so that is not a repeat. Two encodings of
+// one part may differ by 0.2% of its length (at least 1 s), the slack
+// wholebooks allows two copies of one file.
 func lostOnlyRepeats(files []database.BookFile) bool {
-	present, lost := map[int]bool{}, map[int]bool{}
+	var present []int
+	lost := map[int]bool{}
 	for i := range files {
 		sec := database.BookFileRuntimeSec(&files[i])
 		switch {
 		case !files[i].Missing:
-			present[sec] = true
+			present = append(present, sec)
 		case sec <= 0 || lost[sec]:
 			return false
 		default:
@@ -186,7 +190,7 @@ func lostOnlyRepeats(files []database.BookFile) bool {
 		}
 	}
 	for sec := range lost {
-		if !present[sec] && !present[sec-1] && !present[sec+1] {
+		if !slices.ContainsFunc(present, func(p int) bool { return max(p-sec, sec-p) <= max(1, sec/500) }) {
 			return false
 		}
 	}
