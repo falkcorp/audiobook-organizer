@@ -6,6 +6,7 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 
@@ -382,6 +383,21 @@ func (w *booksT6G5Writer) SetBookNarrators(bookID string, narrators []database.B
 	return w.gate.do(runless(), "SetBookNarrators", bookRef(bookID), func(context.Context) error {
 		return w.src.SetBookNarrators(bookID, narrators)
 	})
+}
+
+// ModifyBookCredits writes a book's row and its credit lists in one commit, or
+// refuses with database.ErrBookCreditsUnsupported (as booksT6G1Writer's does).
+func (w *booksT6G5Writer) ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (b *database.Book, edit database.BookCreditsEdit, err error) {
+	err = w.gate.do(runless(), "ModifyBookCredits", bookRef(bookID), func(context.Context) error {
+		m, ok := database.AsCapability[database.BookCreditsModifier](w.src)
+		if !ok {
+			return fmt.Errorf("%w: store is %T", database.ErrBookCreditsUnsupported, w.src)
+		}
+		var e error
+		b, edit, e = m.ModifyBookCredits(bookID, fn)
+		return e
+	})
+	return b, edit, err
 }
 
 func (w *booksT6G5Writer) SetUserPreferenceForUser(userID, key, value string) error {

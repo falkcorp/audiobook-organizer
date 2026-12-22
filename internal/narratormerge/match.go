@@ -4,6 +4,8 @@
 package narratormerge
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -24,22 +26,51 @@ import (
 // Two names are the same person here only when every part of them agrees:
 //
 //   - the same letters (util.FoldKey), or
-//   - the same surname and first name, where one side leaves out or shortens to
-//     an initial a MIDDLE part ("Kevin Collins" / "Kevin T. Collins"), or
+//   - the same surname and first name (or its everyday short form, "Chris
+//     Boucher" / "Christopher Boucher"), where one side leaves out or shortens to
+//     an initial a MIDDLE part ("Kevin Collins" / "Kevin T. Collins", "Eric
+//     Summerer" / "Eric Michael Summerer"), or
 //   - one typing slip (one letter added, dropped, swapped or, in the surname,
 //     replaced) in a part of five letters or more, everything else equal.
 //
-// "Surname, Given" is read as "Given Surname", and a "(Narrator)" or "Read by"
-// role is not part of the name. A one-word name matches by FoldKey only.
+// "Surname, Given" is read as "Given Surname". A role, the character read, or a
+// note in brackets is not part of the name: "Glynn Stewart (Evasion)" and "By:
+// Daniel Arenson" are the name alone. A one-word name matches by FoldKey only.
+// Only same-letter groups are offered in bulk (Group.Exact); the rest are shown
+// for a person to check, so a rule here has to be likely, not certain.
 
 // slipMinLetters is the shortest name part a typing slip is accepted in: in a
 // short part one letter is a different name (Jon / Ron, Lee / Leo).
 const slipMinLetters = 5
 
+// bracketNote is a note at the end of a name: "(aka Caerulex)", "(Evasion)".
+var bracketNote = regexp.MustCompile(`\s*\([^()]*\)\s*$`)
+
+// shortNames maps an everyday short first name to the full names it is short
+// for. "Chris" is left out for Christine and Christian: it is most often
+// Christopher, and a wrong pair costs more than a missed one.
+var shortNames = map[string][]string{
+	"alex": {"alexander"}, "andy": {"andrew"}, "ben": {"benjamin"}, "bill": {"william"}, "bob": {"robert"},
+	"chris": {"christopher"}, "dan": {"daniel"}, "dave": {"david"}, "ed": {"edward"}, "greg": {"gregory"},
+	"jeff": {"jeffrey"}, "jim": {"james"}, "joe": {"joseph"}, "matt": {"matthew"}, "mike": {"michael"},
+	"nick": {"nicholas"}, "pete": {"peter"}, "rob": {"robert"}, "sam": {"samuel"},
+	"steve": {"steven", "stephen"}, "tom": {"thomas"}, "tony": {"anthony"}, "will": {"william"},
+}
+
+func sameFirstName(a, b string) bool {
+	return a == b || slices.Contains(shortNames[a], b) || slices.Contains(shortNames[b], a)
+}
+
 // nameParts are a narrator name's folded parts, given names first, surname
 // last. Initials written together ("R.C.") are separate parts.
 func nameParts(name string) []string {
 	bare, _ := metadata.ClassifyContributor(name)
+	if person, _, ok := util.NarratorCreditPiecePerson(bare); ok {
+		bare = person
+	}
+	if b := strings.TrimSpace(bracketNote.ReplaceAllString(bare, "")); b != "" {
+		bare = b
+	}
 	if l, r, ok := strings.Cut(bare, ","); ok && !strings.Contains(r, ",") {
 		if l, r = strings.TrimSpace(l), strings.TrimSpace(r); l != "" && r != "" {
 			bare = r + " " + l
@@ -82,7 +113,7 @@ func samePerson(a, b []string) bool {
 	aLast, bLast := a[len(a)-1], b[len(b)-1]
 	aMid, bMid := a[1:len(a)-1], b[1:len(b)-1]
 
-	if aFirst == bFirst && aLast == bLast {
+	if sameFirstName(aFirst, bFirst) && aLast == bLast {
 		// A bare initial and a surname ("J. Smith" / "J. A. Smith") is too
 		// little to say who it is.
 		return len([]rune(aFirst)) > 1 && middlesAgree(aMid, bMid)
@@ -100,16 +131,10 @@ func samePerson(a, b []string) bool {
 }
 
 // middlesAgree reports whether two lists of middle parts can belong to one
-// person: one is empty and the other holds initials only, or they pair up in
-// order with each pair equal or an initial of the other. A left-out full middle
-// name is not enough ("Michael Hall" / "Michael Stewart Hall").
+// person: one is empty, or they pair up in order with each pair equal or an
+// initial of the other.
 func middlesAgree(a, b []string) bool {
 	if len(a) == 0 || len(b) == 0 {
-		for _, m := range append(append([]string(nil), a...), b...) {
-			if len([]rune(m)) > 1 {
-				return false
-			}
-		}
 		return true
 	}
 	if len(a) != len(b) {
@@ -168,7 +193,7 @@ func oneSlip(a, b string, replace bool) bool {
 // chain cannot join two people through a third name ("John A. Smith" and "John
 // B. Smith" both agree with "John Smith", but not with each other). Same-letter
 // names always land together. Names are compared only inside a bucket of equal
-// first letters (first name and surname), which samePerson requires of every
+// first letters (full first name and surname), which samePerson requires of every
 // pair it accepts apart from same-letter ones; those are joined first by key.
 func clusterSimilar(names []string) [][]int {
 	parts := make([][]string, len(names))
@@ -199,7 +224,11 @@ func clusterSimilar(names []string) [][]int {
 		if len(p) < 2 {
 			continue
 		}
-		k := [2]rune{[]rune(p[0])[0], []rune(p[len(p)-1])[0]}
+		first := p[0]
+		if full := shortNames[first]; full != nil {
+			first = full[0] // Bob is looked for beside Robert
+		}
+		k := [2]rune{[]rune(first)[0], []rune(p[len(p)-1])[0]}
 		joined := false
 		for _, other := range buckets[k] {
 			ok := true

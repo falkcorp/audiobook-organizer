@@ -1008,6 +1008,18 @@ func (w headT6g5Writer) SetBookNarrators(bookID string, narrators []database.Boo
 	return st.SetBookNarrators(bookID, narrators)
 }
 
+func (w headT6g5Writer) ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
+	st, err := w.opsStore()
+	if err != nil {
+		return nil, database.BookCreditsEdit{}, err
+	}
+	m, ok := database.AsCapability[database.BookCreditsModifier](st)
+	if !ok {
+		return nil, database.BookCreditsEdit{}, fmt.Errorf("%w: store is %T", database.ErrBookCreditsUnsupported, st)
+	}
+	return m.ModifyBookCredits(bookID, fn)
+}
+
 func (s headT6g5Store) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
 	st, err := s.opsStore()
 	if err != nil {

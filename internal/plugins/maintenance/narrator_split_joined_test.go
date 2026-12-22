@@ -8,6 +8,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/stretchr/testify/require"
@@ -75,7 +76,7 @@ func splitNamesOf(t *testing.T, s *database.PebbleStore, bookID string) []string
 func TestSplitJoinedNarrators_DryRunReportsAndWritesNothing(t *testing.T) {
 	f := newSplitJoinedFixture(t)
 	p := &Plugin{deps: fakeDeps{store: f.s}}
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, rep.Joined, "Le Guin, Ursula is one person")
 	require.Equal(t, 3, rep.BooksAffected)
@@ -89,7 +90,7 @@ func TestSplitJoinedNarrators_DryRunReportsAndWritesNothing(t *testing.T) {
 func TestSplitJoinedNarrators_ApplySplitsInPlaceAndDeletesJoined(t *testing.T) {
 	f := newSplitJoinedFixture(t)
 	p := &Plugin{deps: fakeDeps{store: f.s}}
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 3, rep.BooksRewritten)
 	require.Equal(t, 2, rep.NarratorsDeleted)
@@ -111,7 +112,7 @@ func TestSplitJoinedNarrators_ApplySplitsInPlaceAndDeletesJoined(t *testing.T) {
 		require.Nil(t, n, "joined narrator %d should be deleted", id)
 	}
 
-	again, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	again, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Zero(t, again.Joined, "idempotent")
 }
@@ -121,7 +122,7 @@ func TestSplitJoinedNarrators_ApplySplitsInPlaceAndDeletesJoined(t *testing.T) {
 func TestSplitJoinedNarrators_LimitHoldsStillLinkedJoined(t *testing.T) {
 	f := newSplitJoinedFixture(t)
 	p := &Plugin{deps: fakeDeps{store: f.s}}
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true, Limit: 1}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true, Limit: 1}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.BooksRewritten)
 	require.Equal(t, 2, rep.NarratorsHeld+rep.NarratorsDeleted)
@@ -169,7 +170,7 @@ func TestSplitJoinedNarrators_AppliesCreditRulesPerBook(t *testing.T) {
 	bTrans := mkBook("trans", withTranslator, "Some Author")
 
 	p := &Plugin{deps: fakeDeps{store: s}}
-	dry, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{}, &fakeReporter{})
+	dry, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, dry.HeldForReview, "authors-only and URL credits are held in the dry run")
 	require.Equal(t, 2, dry.BooksWithDrops, "the author and the translator/By: pieces are dropped")
@@ -188,7 +189,7 @@ func TestSplitJoinedNarrators_AppliesCreditRulesPerBook(t *testing.T) {
 	require.Equal(t, []string{"Craig Martelle, Michael Anderle"}, preview[bAuthors].After, "held credits preview unchanged")
 	require.Empty(t, preview[bAuthors].Dropped)
 
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, rep.HeldForReview)
 	require.Equal(t, 2, rep.BooksRewritten)
@@ -236,7 +237,7 @@ func TestSplitJoinedNarrators_OrphanLinksAreClearedNotSplit(t *testing.T) {
 	require.NoError(t, f.s.SetBookNarrators(gone, []database.BookNarrator{{NarratorID: f.joined2.ID, Role: "narrator"}}))
 	p := &Plugin{deps: fakeDeps{store: f.s}}
 
-	dry, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{}, &fakeReporter{})
+	dry, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, dry.OrphanLinks)
 	require.Equal(t, []string{gone}, dry.OrphanLinkSample)
@@ -254,7 +255,7 @@ func TestSplitJoinedNarrators_OrphanLinksAreClearedNotSplit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "dry run writes nothing")
 
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.OrphanLinksCleared)
 	require.Equal(t, 3, rep.BooksRewritten)
@@ -279,7 +280,7 @@ func TestSplitJoinedNarrators_BookWithNoAuthorsIsHeld(t *testing.T) {
 	require.NoError(t, s.SetBookNarrators(b.ID, []database.BookNarrator{{NarratorID: n.ID, Role: "narrator"}}))
 	p := &Plugin{deps: fakeDeps{store: s}}
 
-	rep, err := p.splitJoinedNarrators(context.Background(), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 1, rep.HeldForReview)
 	require.Equal(t, splitReasonNoAuthors, rep.HeldForReviewSample[0].Reason)
@@ -305,14 +306,81 @@ func TestSplitJoinedNarrators_AResumedApplyTakesOnlyWhatLimitHasLeft(t *testing.
 		}
 		return rep.Checkpoint(v)
 	}}
-	first, err := p.splitJoinedNarratorsResumed(context.Background(), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resume)
+	first, err := p.splitJoinedNarratorsResumed(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resume)
 	require.Error(t, err)
 	require.Equal(t, 1, first.BooksRewritten)
 
 	resumed, err := (&ckptHeadRun{t: t, raw: resumedParams(t, `{"apply":true,"limit":2}`, rep.checkpoint())}).resume()
 	require.NoError(t, err)
-	second, err := p.splitJoinedNarratorsResumed(context.Background(), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resumed)
+	second, err := p.splitJoinedNarratorsResumed(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true, Limit: 2}, rep, resumed)
 	require.NoError(t, err)
 	require.Equal(t, 1, second.BooksRewritten, "limit 2, one spent before the restart")
 	require.Equal(t, 1, second.BooksAffected-second.BooksRewritten, "the third book is left for the next run")
+}
+
+// A role written into one person's name is cleaned like a cast is split, the
+// book's narrator text follows, and undoing the run puts back the text, the
+// credits and the deleted records.
+func TestSplitJoinedNarrators_CleansRolesAndUndoes(t *testing.T) {
+	f := newSplitJoinedFixture(t)
+	role, err := f.s.CreateNarrator("Ray Porter (Narrator)")
+	require.NoError(t, err)
+	require.NoError(t, f.s.SetBookNarrators(f.bk4, []database.BookNarrator{{NarratorID: role.ID, Role: "narrator"}}))
+	setText := func(id, text string) {
+		_, err := f.s.ModifyBook(id, func(b *database.Book) error { b.Narrator = &text; return nil })
+		require.NoError(t, err)
+	}
+	textOf := func(id string) string {
+		b, err := f.s.GetBookByID(id)
+		require.NoError(t, err)
+		require.NotNil(t, b.Narrator)
+		return *b.Narrator
+	}
+	setText(f.bk4, "Ray Porter (Narrator)")
+	// Setting the text relinks the credits by person; put the joined one back.
+	require.NoError(t, f.s.SetBookNarrators(f.bk4, []database.BookNarrator{{NarratorID: role.ID, Role: "narrator"}}))
+
+	p := &Plugin{deps: fakeDeps{store: f.s}}
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, 4, rep.BooksRewritten)
+	require.Equal(t, 3, rep.NarratorsDeleted)
+	require.Equal(t, []string{"Ray Porter"}, splitNamesOf(t, f.s, f.bk4))
+	require.Equal(t, "Ray Porter", textOf(f.bk4))
+
+	_, err = audiobooks.NewRevertService(f.s).RevertOperation("op-split")
+	require.NoError(t, err)
+	require.Equal(t, []string{"Ray Porter (Narrator)"}, splitNamesOf(t, f.s, f.bk4))
+	require.Equal(t, "Ray Porter (Narrator)", textOf(f.bk4))
+	require.Equal(t, []string{"Kate Reading, Michael Kramer"}, splitNamesOf(t, f.s, f.book1))
+	require.Equal(t, []string{"Dorrie Sacks & Jeff Hays", "Le Guin, Ursula"}, splitNamesOf(t, f.s, f.book3))
+}
+
+// "Steve Blum, Logic" reads as "Surname, Given"; only the library knows Steve
+// Blum is a narrator of his own. On a book by the first name the second may be a
+// pen name, so that book is held.
+func TestSplitJoinedNarrators_KnownNarratorBeforeTheComma(t *testing.T) {
+	f := newSplitJoinedFixture(t)
+	for _, n := range []string{"Steve Blum", "Modesitt"} {
+		_, err := f.s.CreateNarrator(n)
+		require.NoError(t, err)
+	}
+	joined, err := f.s.CreateNarrator("Steve Blum, Logic")
+	require.NoError(t, err)
+	link := func(id string) {
+		require.NoError(t, f.s.SetBookNarrators(id, []database.BookNarrator{{NarratorID: joined.ID, Role: "narrator"}}))
+	}
+	link(f.book1)
+	link(f.book2)
+	blum, err := f.s.CreateAuthor("Steve Blum")
+	require.NoError(t, err)
+	require.NoError(t, f.s.SetBookAuthors(f.book2, []database.BookAuthor{{AuthorID: blum.ID, Role: "author"}}))
+
+	p := &Plugin{deps: fakeDeps{store: f.s}}
+	rep, err := p.splitJoinedNarrators(WithOpID(context.Background(), "op-split"), splitJoinedNarratorsParams{Apply: true}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Steve Blum", "Logic"}, splitNamesOf(t, f.s, f.book1))
+	require.Equal(t, []string{"Steve Blum, Logic"}, splitNamesOf(t, f.s, f.book2))
+	require.Equal(t, []heldSplitCredit{{BookID: f.book2, Name: "Steve Blum, Logic", Reason: splitReasonAlias}}, rep.HeldForReviewSample)
+	require.Equal(t, []string{"Le Guin, Ursula"}, splitNamesOf(t, f.s, f.bk4))
 }

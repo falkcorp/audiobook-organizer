@@ -351,6 +351,11 @@ func (s *t6g5Spy) CreateNarrator(name string) (*database.Narrator, error) {
 	return s.inner.CreateNarrator(name)
 }
 
+func (s *t6g5Spy) ModifyBookCredits(bookID string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
+	defer s.note("ModifyBookCredits")()
+	return s.inner.ModifyBookCredits(bookID, fn)
+}
+
 func (s *t6g5Spy) SetBookNarrators(bookID string, narrators []database.BookNarrator) error {
 	defer s.note("SetBookNarrators")()
 	return s.inner.SetBookNarrators(bookID, narrators)
@@ -726,7 +731,7 @@ func TestT6G5Native_SplitJoinedNarrators(t *testing.T) {
 	var rep splitJoinedReport
 	require.NoError(t, json.Unmarshal(r.out, &rep))
 	assert.Positive(t, rep.BooksRewritten)
-	assert.Positive(t, r.spy.count("SetBookNarrators"), "the rewrite reached the writer")
+	assert.Positive(t, r.spy.count("ModifyBookCredits"), "the rewrite reached the writer")
 	assert.Positive(t, r.spy.count("RecordOperationChange"))
 }
 
