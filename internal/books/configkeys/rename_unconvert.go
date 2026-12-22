@@ -61,9 +61,10 @@ var errUnknownConverter = errors.New(errUnknownConverterMessage)
 const headLogRetentionKeepForever = -1
 
 // Unconvert is Convert's inverse for t: the HEAD value of t's row that
-// the canonical value in determines. A schedule's window placement is HEAD's
-// own (its maintenance order), so a value placed where t's placement says, or
-// in no window, is representable and anything else is refused.
+// the canonical value in determines. A schedule's window is HEAD's own (its
+// maintenance order), so a value in t's window, or in no window, is
+// representable and one in another window is refused. The position in the window
+// is not weighed: see decodeCanonSchedule.
 func Unconvert(t Target, in json.RawMessage) (json.RawMessage, error) {
 	if isScheduleConvert(t.Convert) {
 		bad := func(what string) error { return fmt.Errorf("%w: %s: %s", ErrConvertInput, t.Convert, what) }
@@ -223,9 +224,15 @@ type scheduleIntent struct {
 }
 
 // decodeCanonSchedule reads a ScheduleConfig and refuses what HEAD's entries
-// cannot say: a time of day, a cron line, a window or position other than
-// t's placement (HEAD's maintenance order, which no entry holds), and a
-// negative interval.
+// cannot say: a time of day, a cron line, a window other than t's, a position
+// with no window, and a negative interval.
+//
+// A position other than t's is accepted. No HEAD entry has a field for it, core's
+// scheduler takes it from the canonical value, and a stored value keeps the
+// position it was written with while t's moves whenever the maintenance order
+// gains a member. Refusing it lost the entry's enabled and interval as well: a
+// stored library_scan of 24h at position 19 read as the 6h default once
+// the order had it at 20, and the error was logged on every settings change.
 func decodeCanonSchedule(t Target, in json.RawMessage, bad, unrep func(string) error) (scheduleIntent, error) {
 	var out scheduleIntent
 	var c canonSchedule
@@ -240,8 +247,8 @@ func decodeCanonSchedule(t Target, in json.RawMessage, bad, unrep func(string) e
 	switch {
 	case c.Window == "" && c.Order != 0:
 		return out, unrep("a position with no window")
-	case c.Window != "" && (c.Window != t.Window || (c.Order != 0 && c.Order != t.Order)):
-		return out, unrep("HEAD's maintenance order fixes each task's window and position")
+	case c.Window != "" && c.Window != t.Window:
+		return out, unrep("HEAD's maintenance order fixes each task's window")
 	}
 	if c.Every.Std() < 0 {
 		return out, unrep("a negative interval")
