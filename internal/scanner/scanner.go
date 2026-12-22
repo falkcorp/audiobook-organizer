@@ -4017,6 +4017,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// a version another book keeps out of its live files.
 			return found.retired.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
+		if found.copyOf != nil {
+			return &ownershipSkip{Path: book.FilePath, Owners: []string{found.copyOf.ID},
+				Reason: fmt.Sprintf("a second copy of book %s, which is still at %s", found.copyOf.ID, found.copyOf.FilePath)}, errFileOwnedByOtherBook
+		}
 		// The organizer-ID half of the handed-back check
 		// (refuseHandedBackPart ran the path and owner half before the hash
 		// step): the book the file's tag names must be the part's book too.
@@ -4167,6 +4171,13 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				}
 				oldPath := existingByOrgID.FilePath
 				relinked := false
+				files, ferr := scannedFilesOf(book)
+				if ferr != nil {
+					return nil, ferr
+				}
+				if err := moveRowsWithRelink(existingByOrgID.ID, files); err != nil {
+					return nil, fmt.Errorf("re-link book %s to %s: %w", existingByOrgID.ID, book.FilePath, err)
+				}
 				// FilePath is the only field this relink owns. It is set on a
 				// FRESH copy inside ModifyBook, not via a whole-row UpdateBook of
 				// the row read above, which would revert every field another

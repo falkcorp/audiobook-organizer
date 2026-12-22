@@ -1514,6 +1514,7 @@ func TestSaveBookToDatabaseRelinkByOrgID(t *testing.T) {
 
 	existingBook := &database.Book{ID: "org-123", Title: "Moved Book", FilePath: "/old/path.m4b"}
 	store.EXPECT().GetBookByID("org-123").Return(existingBook, nil)
+	store.EXPECT().GetBookFiles("org-123").Return(nil, nil).Maybe()
 	// The relink writes through ModifyBook on a fresh copy, not UpdateBook.
 	store.EXPECT().ModifyBook("org-123", mock.Anything).RunAndReturn(
 		func(_ string, fn func(*database.Book) error) (*database.Book, error) {
