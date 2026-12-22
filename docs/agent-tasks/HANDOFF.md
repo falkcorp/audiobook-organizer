@@ -301,7 +301,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | 12 | [x] Port the first-boot "no catch-up storm" scheduler test onto the R2 fixture | [post-r4/TASK-03](post-r4/TASK-03-no-catchup-storm-port.md) |
 | 12a | [x] Merge-chapter repair: close the title-guard gaps (junk titles, subtitle-only overlap); plan an audio hash for retagged copies | [post-r4/TASK-05](post-r4/TASK-05-fragment-fixer-guard-gaps.md) |
 | 29 | [x] **Sonnet. P2.** Every finished job says what it did: add summaries to the ~70 job definitions that still show a bare "success" (mechanism from #5560/#5563) | [job-summaries/TASK-01](job-summaries/TASK-01-summaries-for-no-result-kinds.md) |
-| 23 | **Opus. P2.** Remove the legacy sign-in code the identity flip left (`internal/legacyoauth`, the `legacyauth` adapter, dead account routes and gates, the second Access verifier). Keep Audiobookshelf sign-in working | [post-r4/TASK-07](post-r4/TASK-07-remove-legacy-sign-in.md) |
+| 23 | [x] **Opus. P2.** Remove the legacy sign-in code the identity flip left (`internal/legacyoauth`, the `legacyauth` adapter, dead account routes and gates, the second Access verifier). Keep Audiobookshelf sign-in working | [post-r4/TASK-07](post-r4/TASK-07-remove-legacy-sign-in.md) |
 
 ### P3: plans to write (no code until the owner approves)
 

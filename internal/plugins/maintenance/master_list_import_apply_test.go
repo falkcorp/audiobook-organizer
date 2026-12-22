@@ -698,11 +698,11 @@ type vanishingUsers struct {
 	gone *atomic.Bool
 }
 
-func (v vanishingUsers) GetUserByID(id string) (*database.User, error) {
+func (v vanishingUsers) ListUsers() ([]database.User, error) {
 	if v.gone.Load() {
 		return nil, nil
 	}
-	return v.UserReadStateStore.GetUserByID(id)
+	return v.UserReadStateStore.ListUsers()
 }
 
 type vanishingDeps struct {
@@ -807,7 +807,7 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 			f := &actingFixer{masterListImportFixer: l.fixer, after: func() { gone.Store(true) }}
 			res := l.applyWith(f, plan, []string{rowID}, false)
 			require.Equal(t, repairs.OutcomeChangedSincePlan, res[rowID].Outcome, "%+v", res[rowID])
-			require.Contains(t, res[rowID].Error, "no longer exists")
+			require.Contains(t, res[rowID].Error, "is no longer an active user")
 			nothingWritten(t, l, true)
 		})
 	}
@@ -821,7 +821,7 @@ func TestMasterListImport_ApplyRechecksTargetBookAndUser(t *testing.T) {
 			res := l.apply(plan, []string{"asin:B100000001"}, dry)
 			r := res["asin:B100000001"]
 			require.Equal(t, repairs.OutcomeFailed, r.Outcome, "dry=%v: %+v", dry, r)
-			require.Contains(t, r.Error, "no longer exists", "a dry run must not say would_apply for a user who is gone")
+			require.Contains(t, r.Error, "is no longer an active user", "a dry run must not say would_apply for a user who is gone")
 		}
 		nothingWritten(t, l, false)
 	})

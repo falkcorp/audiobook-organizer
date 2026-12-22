@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/abs_test.go
+// file: internal/server/authbridge/abs_test.go
 // guid: 1c6e9b42-3d75-4f8a-a0b9-5e2d8c7f4a13
 
-package legacyauth
+package authbridge
 
 import (
 	"context"
@@ -105,7 +105,7 @@ func TestABSRequireAuth_Refusals(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			rec := serveABS(ABSRequireAuth(tc.compat, tc.resolve, routePerm))
+			rec := serveABS(ABSRequireAuthThen(tc.compat, tc.resolve, routePerm, nil, nil))
 			if rec.Code != tc.status {
 				t.Fatalf("status = %d (%s), want %d", rec.Code, rec.Body.String(), tc.status)
 			}
@@ -125,14 +125,14 @@ func TestABSRequireAuth_Refusals(t *testing.T) {
 // the route's Perm, and the principal and its checker are bound.
 func TestABSRequireAuth_ResolvesThroughCompat(t *testing.T) {
 	f := &fakeCompat{p: absPrincipal()}
-	if rec := serveABS(ABSRequireAuth(f, credOf(ABSCredential{Key: "abk_riddler"}, nil), routePerm)); rec.Code != 200 {
+	if rec := serveABS(ABSRequireAuthThen(f, credOf(ABSCredential{Key: "abk_riddler"}, nil), routePerm, nil, nil)); rec.Code != 200 {
 		t.Fatalf("key: %d %s", rec.Code, rec.Body.String())
 	}
 	if len(f.keys) != 1 || f.keys[0] != "abk_riddler" || len(f.users) != 0 {
 		t.Errorf("key path asked keys=%v users=%v", f.keys, f.users)
 	}
 	scopes := []rbac.Permission{"books:view"}
-	if rec := serveABS(ABSRequireAuth(f, credOf(ABSCredential{User: &coreauth.User{ID: bruceID}, Epoch: 7, Scopes: scopes}, nil), routePerm)); rec.Code != 200 {
+	if rec := serveABS(ABSRequireAuthThen(f, credOf(ABSCredential{User: &coreauth.User{ID: bruceID}, Epoch: 7, Scopes: scopes}, nil), routePerm, nil, nil)); rec.Code != 200 {
 		t.Fatalf("user: %d %s", rec.Code, rec.Body.String())
 	}
 	if len(f.users) != 1 || f.users[0] != bruceID || f.epochs[0] != 7 || len(f.scopes[0]) != 1 {

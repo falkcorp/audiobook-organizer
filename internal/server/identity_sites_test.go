@@ -19,7 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -29,7 +29,7 @@ import (
 // of both.
 type siteWorld struct {
 	head, core *Server
-	id         *legacyauth.Identity
+	id         *authbridge.Identity
 	bruce      *database.User
 	store      database.Store
 }
@@ -67,7 +67,7 @@ func newSiteWorld(t *testing.T, withUser, authOn bool, atoms ...string) *siteWor
 func (w *siteWorld) ctxOf(bound bool, headPerms []auth.Permission, p *coreauth.Principal, c rbac.Checker) context.Context {
 	ctx := context.Background()
 	if bound {
-		ctx = legacyauth.WithIdentity(ctx, w.id)
+		ctx = authbridge.WithIdentity(ctx, w.id)
 	}
 	if headPerms != nil {
 		ctx = auth.WithPermissions(auth.WithUser(ctx, w.bruce), headPerms)

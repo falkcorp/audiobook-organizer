@@ -15,7 +15,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // F4-08 B7: the default StrictAuthz().Holds asks the bridge under core identity
@@ -43,7 +43,7 @@ func TestBridgeSites_StrictAuthz(t *testing.T) {
 			if len(tc.headPerms) > 0 {
 				c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(), tc.headPerms))
 			}
-			var id *legacyauth.Identity
+			var id *authbridge.Identity
 			if tc.bound {
 				id = bridgeIdentity(t, string(auth.PermUsersManage))
 			}

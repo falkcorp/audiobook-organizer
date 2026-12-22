@@ -15,8 +15,8 @@ import (
 	"github.com/go-playground/validator/v10"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
 )
@@ -99,7 +99,7 @@ func (s *Server) credGuardMiddleware(guarded func(*gin.Context) bool) gin.Handle
 		if guarded != nil {
 			return func(c *gin.Context) { c.Next() }
 		}
-		return legacyauth.RequireCredentialChange()
+		return authbridge.RequireCredentialChange()
 	}
 	if !config.AppConfig.EnableAuth {
 		return func(c *gin.Context) { c.Next() }

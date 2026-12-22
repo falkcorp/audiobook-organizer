@@ -471,7 +471,7 @@ func TestAPIKeyRoutes_OwnerSubset(t *testing.T) {
 // (no user yet). Six refuse the auth-disabled principal with 403, never 401, so
 // a no-auth install's SPA is not signed out (F4-08 ruling G5(a);
 // 09-abo-on-core §9.2.6). The four reads and DELETE reach the handler, whose
-// no-user refusal (legacyauth.RespondNoUser) answers 403 FORBIDDEN with
+// no-user refusal (authbridge.RespondNoUser) answers 403 FORBIDDEN with
 // "turn authentication on to use this route" byte for byte; HEAD answered 401
 // there. POST /api-keys and PATCH /api-keys/:id are refused with 403 before the
 // handler: auth-off tightening, SEC5-8 (05-rbac §4.11(a), 05-authn §4.11, the R2

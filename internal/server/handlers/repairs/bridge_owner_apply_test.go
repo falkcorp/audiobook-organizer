@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // bindCoreOwner gives c a core principal of method m holding scopes and
@@ -26,13 +26,13 @@ import (
 // binds it, and the Identity when id is non-nil. That is the form in which
 // stage 12 hands the owner proof to a handler under core identity. A nil id
 // leaves the request as a LegacyAuthGin server serves it.
-func bindCoreOwner(c *gin.Context, id *legacyauth.Identity, m coreauth.Method, a coreauth.Assurance, scopes ...rbac.Permission) {
+func bindCoreOwner(c *gin.Context, id *authbridge.Identity, m coreauth.Method, a coreauth.Assurance, scopes ...rbac.Permission) {
 	chk := bridgeChecker(scopes)
 	p := &coreauth.Principal{Method: m, Perms: chk, Assurance: a}
 	ctx := coreauth.WithPrincipal(c.Request.Context(), p)
 	ctx = rbac.WithChecker(ctx, chk)
 	if id != nil {
-		ctx = legacyauth.WithIdentity(ctx, id)
+		ctx = authbridge.WithIdentity(ctx, id)
 	}
 	c.Request = c.Request.WithContext(ctx)
 }
@@ -58,7 +58,7 @@ func TestOwnerApply_CoreAdminIsAFurtherRefusalUnderCoreIdentity(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inner, enq, _ := ownerSetup(t, caller)
-			var id *legacyauth.Identity
+			var id *authbridge.Identity
 			if tc.bound {
 				id = bridgeIdentity(t, string(auth.PermLibraryEditMetadata))
 			}

@@ -16,8 +16,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge/accesstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -28,7 +28,7 @@ const absTestSecret = "0123456789abcdef0123456789abcdef"
 type fakeCFVerifier struct {
 	// byToken maps a raw assertion to the identity it verifies to. Anything not in
 	// the map fails verification, which is what a forged/malformed header looks like.
-	byToken map[string]*legacyoauth.IdentityClaims
+	byToken map[string]*cfaccess.IdentityClaims
 	// nonIdentity holds assertions that are cryptographically VALID but carry no
 	// email claim -- the shape Cloudflare mints for a service token. Distinct from
 	// "not in byToken", which means the token did not verify at all. nil by default,
@@ -38,7 +38,7 @@ type fakeCFVerifier struct {
 	mu          sync.Mutex
 }
 
-func (f *fakeCFVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (f *fakeCFVerifier) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	f.mu.Lock()
 	f.calls++
 	f.mu.Unlock()
@@ -200,10 +200,8 @@ func newABSHarness(t *testing.T, modes string, allowed []string) *absHarness {
 		t.Fatalf("absauth.Load: %v", err)
 	}
 	store := newFakeABSStore()
-	verifier := &fakeCFVerifier{byToken: map[string]*legacyoauth.IdentityClaims{}}
-	oauthCfg := legacyoauth.New(legacyoauth.Config{AllowedEmails: allowed, DefaultRole: "viewer"})
-
-	resolver := NewABSIdentityResolver(cfg, verifier, oauthCfg, store)
+	verifier := &fakeCFVerifier{byToken: map[string]*cfaccess.IdentityClaims{}}
+	resolver := NewABSIdentityResolver(cfg, verifier, accesstest.AllowList(store, allowed...), store)
 	r := gin.New()
 	r.GET("/api/me", ABSRequireAuth(resolver), func(c *gin.Context) {
 		u, _ := CurrentUser(c)
@@ -309,8 +307,8 @@ func TestABSAuth_SpoofableEmailHeaderIsNeverTrusted(t *testing.T) {
 // rule: verified is NOT authorized.
 func TestABSAuth_NonAllowlistedEmailIs403AndNeverProvisions(t *testing.T) {
 	h := newABSHarness(t, "cf,jwt", []string{"owner@example.com"})
-	h.verifier.byToken["good-stranger"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|stranger",
+	h.verifier.byToken["good-stranger"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|stranger",
 		Email: "stranger@example.com", EmailVerified: true,
 	}
 
@@ -327,8 +325,8 @@ func TestABSAuth_NonAllowlistedEmailIs403AndNeverProvisions(t *testing.T) {
 
 func TestABSAuth_VerifiedAssertionJITProvisionsAllowlistedUser(t *testing.T) {
 	h := newABSHarness(t, "cf,jwt", []string{"owner@example.com"})
-	h.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: "owner@example.com", EmailVerified: true,
 	}
 
@@ -365,8 +363,8 @@ func TestABSAuth_AssertionWinsOverBearer(t *testing.T) {
 	cfUser := h.store.addUser(activeUser("cf-user", "owner"))
 	h.store.addUser(activeUser("jwt-user", "someoneelse"))
 	h.store.addSession(liveABSSession("s1", "jwt-user"))
-	h.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: cfUser.Email, EmailVerified: true,
 	}
 
@@ -520,8 +518,8 @@ func TestABSAuth_JWTOnlyModeIgnoresAssertion(t *testing.T) {
 	h := newABSHarness(t, "jwt", []string{"owner@example.com"})
 	h.store.addUser(activeUser("u1", "owner"))
 	h.store.addSession(liveABSSession("s1", "u1"))
-	h.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: "owner@example.com", EmailVerified: true,
 	}
 	// With cf disabled the assertion is not consulted at all, so a valid bearer wins

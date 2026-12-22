@@ -39,7 +39,7 @@ import (
 // s.identity branch, or a refusal).
 
 // UserDirectory lists every account core holds, in HEAD's user record
-// (legacyauth.LegacyUserFromCore): every status, the system user included, as
+// (authbridge.LegacyUserFromCore): every status, the system user included, as
 // HEAD's ListUsers listed every u: row. An error must be returned as an error,
 // never as an empty or partial list.
 type UserDirectory func() ([]User, error)

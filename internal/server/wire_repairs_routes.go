@@ -15,9 +15,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -82,7 +82,7 @@ func (s *Server) permHolds() repairshandler.PermissionCheck {
 	// which M3 drains, and take its first-run bypass on every migrated install.
 	if s.identity != nil {
 		return func(c *gin.Context, p auth.Permission) bool {
-			held, bridged := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
+			held, bridged := authbridge.HeldOrAuthOff(c.Request.Context(), string(p))
 			return bridged && held
 		}
 	}
@@ -123,7 +123,7 @@ func (s *Server) permHoldsLive() repairshandler.PermissionCheck {
 		// re-resolved (Identity.Refresh), so a disabled, removed or demoted
 		// account stops holding what it lost, as HEAD's recheck below did
 		// against books' store, which is no longer the account record.
-		if held, bridged := legacyauth.HeldLive(c.Request.Context(), string(p)); bridged {
+		if held, bridged := authbridge.HeldLive(c.Request.Context(), string(p)); bridged {
 			return held
 		}
 		if !authOn {

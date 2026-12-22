@@ -30,8 +30,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -844,7 +844,7 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, p
 // permissions at all: under core identity (a bridged principal) always, and
 // otherwise only when the legacy wiring enforces them.
 func (h *OperationsV2Handler) permissionsEnforced(c *gin.Context) bool {
-	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	_, bridged := authbridge.BridgeFrom(c.Request.Context())
 	return bridged || h.enforcePerms
 }
 
@@ -853,12 +853,12 @@ func (h *OperationsV2Handler) permissionsEnforced(c *gin.Context) bool {
 // identity, by the legacy permission set otherwise, and as held when neither
 // enforces (auth off).
 func (h *OperationsV2Handler) callerHolds(c *gin.Context, p auth.Permission) bool {
-	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	_, bridged := authbridge.BridgeFrom(c.Request.Context())
 	if !bridged && !h.enforcePerms {
 		return true
 	}
 	if bridged {
-		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
+		held, _ := authbridge.HeldOrAuthOff(c.Request.Context(), string(p))
 		return held
 	}
 	return auth.Can(c.Request.Context(), p)

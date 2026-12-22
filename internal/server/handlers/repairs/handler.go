@@ -71,8 +71,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -196,7 +196,7 @@ func (h *Handler) ownerWhyNot(c *gin.Context) string {
 	// makes (cfaccess.OwnerProofWhyNotCore); the legacy context the gin
 	// Access binder filled does not exist there. Owner status and owner apply
 	// both ask this, so they cannot disagree.
-	if _, ok := legacyauth.IdentityFrom(ctx); ok {
+	if _, ok := authbridge.IdentityFrom(ctx); ok {
 		p, _ := coreauth.PrincipalFrom(ctx)
 		return cfaccess.OwnerProofWhyNotCore(p, email, cfaccess.OwnerPublicHost(c.Request))
 	}
@@ -213,7 +213,7 @@ func (h *Handler) ownerWhyNot(c *gin.Context) string {
 // same comparison (repairs.OwnerGrants).
 func (h *Handler) ownerProven(c *gin.Context) (auth.Method, string) {
 	ctx := c.Request.Context()
-	if _, ok := legacyauth.IdentityFrom(ctx); ok {
+	if _, ok := authbridge.IdentityFrom(ctx); ok {
 		email := ""
 		if h.ownerEmail != nil {
 			email = strings.TrimSpace(h.ownerEmail())
@@ -641,7 +641,7 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 	case !slices.Contains(user.Roles, auth.SeedRoleAdmin):
 		httputil.RespondWithForbidden(c, "owner apply needs the admin role")
 		return
-	case legacyauth.AdminRefused(ctx):
+	case authbridge.AdminRefused(ctx):
 		// Under core identity (F4-08 B7) the caller must also hold core:admin;
 		// the role test above stays as HEAD's.
 		httputil.RespondWithForbidden(c, "owner apply needs the admin role")

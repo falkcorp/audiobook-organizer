@@ -25,7 +25,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/ui"
@@ -854,12 +854,12 @@ func TestLegacyManifest_DriftFailsBoot(t *testing.T) {
 	require.NoError(t, checkLegacyManifest(withHead, m))
 }
 
-// TestAbsAuthMethod_MatchesTheLegacyauthMapping (F4-08 B10b1): legacyauth
+// TestAbsAuthMethod_MatchesTheLegacyauthMapping (F4-08 B10b1): authbridge
 // spells books' compat method for itself (it never imports books), and maps
 // it to HEAD's abs/api_key. If books renames its method this fails, rather
 // than every ABS principal becoming unmapped (401) at the flip.
 func TestAbsAuthMethod_MatchesTheLegacyauthMapping(t *testing.T) {
-	if absAuthMethod != string(legacyauth.MethodBooksABS) {
-		t.Errorf("absAuthMethod = %q, legacyauth maps %q", absAuthMethod, legacyauth.MethodBooksABS)
+	if absAuthMethod != string(authbridge.MethodBooksABS) {
+		t.Errorf("absAuthMethod = %q, authbridge maps %q", absAuthMethod, authbridge.MethodBooksABS)
 	}
 }

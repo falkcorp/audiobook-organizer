@@ -11,7 +11,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreaudit "github.com/falkcorp/mediacore/audit"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -25,7 +25,7 @@ import (
 // core's: books' store holds no user rows after M3, and before M3 an epoch bump
 // or a disable lands in core only, so a read of books' row would judge the
 // account from the wrong source (and, after M3, refuse every phone-app login
-// and refresh). A request bound to a legacyauth.Identity (Identity.Bind, set
+// and refresh). A request bound to a authbridge.Identity (Identity.Bind, set
 // only by a server built with server.WithIdentity) therefore sends the account
 // question to core's compat handle. What stays the surface's own is unchanged:
 // the abs_sess record, the refresh rotation, the access token, the failure
@@ -47,7 +47,7 @@ import (
 // charged. A source core throttles is 429 with Retry-After, not charged. Every
 // other failure (the store down, the hashing semaphore busy) is a 5xx, never a
 // 401: the credential is not known to be dead.
-func (h *Handler) loginThroughCore(c *gin.Context, id *legacyauth.Identity, username, password, ip, accountKey, throttleKey string, deviceInfo json.RawMessage, now time.Time) {
+func (h *Handler) loginThroughCore(c *gin.Context, id *authbridge.Identity, username, password, ip, accountKey, throttleKey string, deviceInfo json.RawMessage, now time.Time) {
 	u, err := id.Compat.VerifyPassword(c.Request.Context(), username, password, id.Client(c.Request))
 	record := func(outcome coreaudit.Outcome, userID, reason string) {
 		absauth.AttemptLog.Record(coreaudit.AuthAttempt{
@@ -98,7 +98,7 @@ func (h *Handler) loginThroughCore(c *gin.Context, id *legacyauth.Identity, user
 	}
 
 	h.throttle.Clear(accountKey, throttleKey)
-	h.issueSession(c, legacyauth.BooksUserFromCore(u), deviceInfo, servermiddleware.ABSModeJWT, "", now)
+	h.issueSession(c, authbridge.BooksUserFromCore(u), deviceInfo, servermiddleware.ABSModeJWT, "", now)
 }
 
 // refreshUserThroughCore is refreshUser under core identity: the session's user,
@@ -111,7 +111,7 @@ func (h *Handler) loginThroughCore(c *gin.Context, id *legacyauth.Identity, user
 // session from before a deactivation is 403 here, 401 credentials-changed at
 // HEAD), and core answers a user it cannot find with ErrInactiveUser (403 where
 // HEAD answered 401 session-user-missing).
-func (h *Handler) refreshUserThroughCore(c *gin.Context, id *legacyauth.Identity, ip string, session *database.ABSSession, mode string) (*database.User, bool) {
+func (h *Handler) refreshUserThroughCore(c *gin.Context, id *authbridge.Identity, ip string, session *database.ABSSession, mode string) (*database.User, bool) {
 	p, err := id.Compat.PrincipalFor(c.Request.Context(), &coreauth.User{ID: coreauth.UserID(session.UserID)}, nil, session.CredentialEpoch, id.Client(c.Request))
 	deny := func(outcome coreaudit.Outcome, reason string) {
 		absauth.AttemptLog.Record(coreaudit.AuthAttempt{
@@ -122,7 +122,7 @@ func (h *Handler) refreshUserThroughCore(c *gin.Context, id *legacyauth.Identity
 	}
 	switch {
 	case err == nil && p != nil && p.User != nil:
-		return legacyauth.BooksUserFromCore(p.User), true
+		return authbridge.BooksUserFromCore(p.User), true
 	case err == nil:
 		h.errorRefresh(c, ip, "core-no-user", "could not load user")
 	case errors.Is(err, coreauth.ErrStaleEpoch):

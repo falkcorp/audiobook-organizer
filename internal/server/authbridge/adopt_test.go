@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/adopt_test.go
+// file: internal/server/authbridge/adopt_test.go
 // guid: 3d8f1b52-6a49-4e07-9c2d-1f5b7a0e4c86
 
-package legacyauth
+package authbridge
 
 import (
 	"context"

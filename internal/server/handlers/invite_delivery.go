@@ -38,7 +38,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
@@ -397,7 +397,7 @@ func (h *UserHandler) sendInviteEmail(ctx context.Context, inv *database.Invite)
 // ResendInvite handles POST /api/v1/users/invites/:id/resend: the invite is
 // named by its ID (database.InviteID), never its token.
 func (h *UserHandler) ResendInvite(c *gin.Context) {
-	if idn, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if idn, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.resendInviteUnderIdentity(c, idn)
 		return
 	}

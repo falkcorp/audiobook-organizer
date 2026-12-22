@@ -12,7 +12,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 const sDay = 24 * time.Hour
@@ -95,8 +94,8 @@ func TestRefresh_GraceReplaySlidesSessionExpiry(t *testing.T) {
 
 func TestRefresh_CFReuseSlidesSessionExpiry(t *testing.T) {
 	ch := newClockedHarness(t, []string{"owner@example.com"})
-	ch.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true,
+	ch.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true,
 	}
 	refresh := str(t, userObj(t, ch.login(t, "owner", "pw-pw-pw-pw")), "refreshToken")
 	sessionID := ch.onlySession(t).ID
@@ -302,8 +301,8 @@ func TestRefresh_StaleCredentialEpochIsRefusedBeforeAnyWrite(t *testing.T) {
 // mints a fresh one under the current epoch instead.
 func TestRefresh_CFDoesNotReuseAStaleEpochSession(t *testing.T) {
 	ch := newClockedHarness(t, []string{"owner@example.com"})
-	ch.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true,
+	ch.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true,
 	}
 	refresh := str(t, userObj(t, ch.login(t, "owner", "pw-pw-pw-pw")), "refreshToken")
 	old := ch.onlySession(t)

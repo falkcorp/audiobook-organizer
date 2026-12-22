@@ -243,6 +243,23 @@ func (f *audibleReadStatusFixer) storeVia(st FixerStores) (OpsStore, UserReadSta
 	return store, us, nil
 }
 
+// activeUser is the account a listening-state import may write for, or nil when id
+// names no such account: an unknown id, one that is not active, or core's own
+// _system. It reads the account list, which answers from core's accounts; the
+// store's point read by id covers books' retired user rows only.
+func activeUser(users UserReadStateStore, id string) (*database.User, error) {
+	all, err := users.ListUsers()
+	if err != nil {
+		return nil, err
+	}
+	for i := range all {
+		if all[i].ID == id && all[i].Status == "active" {
+			return &all[i], nil
+		}
+	}
+	return nil, nil
+}
+
 // parseARSParams reads and checks the plan params: a target user that exists
 // (and is not the iTunes sync user) and at least one item.
 func parseARSParams(raw json.RawMessage, users UserReadStateStore) (arsParams, error) {
@@ -260,12 +277,12 @@ func parseARSParams(raw json.RawMessage, users UserReadStateStore) (arsParams, e
 	if p.TargetUserID == arsLocalUserID {
 		return p, fmt.Errorf("%s: target_user_id %q is the iTunes sync user; its finishes are pushed into the iTunes library, which this import must not reach", audibleReadStatusFixerID, arsLocalUserID)
 	}
-	u, err := users.GetUserByID(p.TargetUserID)
+	u, err := activeUser(users, p.TargetUserID)
 	if err != nil {
 		return p, fmt.Errorf("%s: read user %s: %w", audibleReadStatusFixerID, p.TargetUserID, err)
 	}
 	if u == nil {
-		return p, fmt.Errorf("%s: target_user_id %s is not a user", audibleReadStatusFixerID, p.TargetUserID)
+		return p, fmt.Errorf("%s: target_user_id %s is not an active user", audibleReadStatusFixerID, p.TargetUserID)
 	}
 	if len(p.items()) == 0 {
 		return p, fmt.Errorf("%s: the export has no items", audibleReadStatusFixerID)

@@ -17,7 +17,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // The "Sign-ins & data" drawer under core identity (F4-08 B10fp). HEAD answered
@@ -54,7 +53,7 @@ func bootFootprint(t *testing.T) (*runningApp, *identityFixture) {
 	fx.env = append(fx.env, "ABO_BOOKS_CFACCESS_ALLOWED_EMAILS="+fpSelina)
 	r := bootIdentityStore(t, fx)
 	require.NoError(t, r.mod.idw.verifier.Bind(accessAssertions{
-		"selina": &legacyoauth.IdentityClaims{Provider: cfaccessProvider, Subject: fpSubject, Email: fpSelina, EmailVerified: true},
+		"selina": &cfaccess.IdentityClaims{Provider: cfaccessProvider, Subject: fpSubject, Email: fpSelina, EmailVerified: true},
 	}))
 	return r, fx
 }

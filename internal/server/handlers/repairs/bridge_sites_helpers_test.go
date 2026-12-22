@@ -16,10 +16,10 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
-// The F4-08 B7 adopted sites ask legacyauth.Held (and its siblings) of the
+// The F4-08 B7 adopted sites ask authbridge.Held (and its siblings) of the
 // request context. These helpers build the two worlds those sites run in: a
 // context with no Identity (a LegacyAuthGin server, where HEAD's own code
 // decides) and one that carries an Identity and the principal and checker stage
@@ -65,13 +65,13 @@ func (t bridgeTable) Atoms() []string { return slices.Clone(t) }
 type bridgeCompat struct{ coreauth.Compat }
 
 // bridgeIdentity is an Identity over a table that knows atoms.
-func bridgeIdentity(t testing.TB, atoms ...string) *legacyauth.Identity {
+func bridgeIdentity(t testing.TB, atoms ...string) *authbridge.Identity {
 	t.Helper()
-	b, err := legacyauth.New(bridgeTable(atoms), func(context.Context, coreauth.UserID) (*database.User, error) {
+	b, err := authbridge.New(bridgeTable(atoms), func(context.Context, coreauth.UserID) (*database.User, error) {
 		return nil, errors.New("no user lookup in this test")
 	}, nil)
 	require.NoError(t, err)
-	return &legacyauth.Identity{
+	return &authbridge.Identity{
 		Bridge:  b,
 		Compat:  bridgeCompat{},
 		Client:  func(*http.Request) coreauth.ClientInfo { return coreauth.ClientInfo{} },

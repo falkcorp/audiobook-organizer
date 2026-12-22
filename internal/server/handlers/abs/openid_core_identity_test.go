@@ -21,7 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // coreLikeCompat answers PrincipalFor as core's compat does, over the
@@ -52,13 +52,13 @@ type coreLikeCompat struct {
 	core map[string]*coreRecord
 
 	// accessFn is core's account resolver as the Access sign-in reaches it
-	// (legacyauth.Identity.Access); nil answers an error, as a resolver core
+	// (authbridge.Identity.Access); nil answers an error, as a resolver core
 	// has not bound does. accessCalls records what it was asked.
-	accessFn    func(legacyauth.AccessClaims) (*coreauth.User, error)
-	accessCalls []legacyauth.AccessClaims
+	accessFn    func(authbridge.AccessClaims) (*coreauth.User, error)
+	accessCalls []authbridge.AccessClaims
 }
 
-func (c *coreLikeCompat) resolveAccess(_ context.Context, a legacyauth.AccessClaims) (*coreauth.User, error) {
+func (c *coreLikeCompat) resolveAccess(_ context.Context, a authbridge.AccessClaims) (*coreauth.User, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.accessCalls = append(c.accessCalls, a)
@@ -269,7 +269,7 @@ func (c *coreLikeCompat) recorded() []coreCall {
 func (h *harness) underCoreIdentity(t *testing.T) *coreLikeCompat {
 	t.Helper()
 	compat := &coreLikeCompat{h: h, throttle: coreauth.NewThrottle(coreauth.ThrottleLimits{}, nil, nil)}
-	id := &legacyauth.Identity{
+	id := &authbridge.Identity{
 		Compat: compat,
 		Access: compat.resolveAccess,
 		// The client is the visitor a test names with visitorHeader, else the
@@ -289,7 +289,7 @@ func (h *harness) underCoreIdentity(t *testing.T) *coreLikeCompat {
 	}
 	r.Use(id.Bind())
 	h.handler.Register(r)
-	h.router = r
+	h.router, h.access = r, compat.resolveAccess
 	return compat
 }
 
@@ -557,7 +557,7 @@ func TestOpenIDCoreIdentity_HopTwoMintsForThePersonCoreResolves(t *testing.T) {
 	compat := h.underCoreIdentity(t)
 	const coreID = "u-core-bruce"
 	compat.core = map[string]*coreRecord{coreID: {status: "active", epoch: 4, username: "bruce-core", email: "owner@example.com"}}
-	compat.accessFn = func(legacyauth.AccessClaims) (*coreauth.User, error) {
+	compat.accessFn = func(authbridge.AccessClaims) (*coreauth.User, error) {
 		return &coreauth.User{ID: coreID, Username: "bruce-core", Email: "owner@example.com", Status: coreauth.StatusActive, CredentialEpoch: 4}, nil
 	}
 	users := h.userCount()
@@ -570,7 +570,7 @@ func TestOpenIDCoreIdentity_HopTwoMintsForThePersonCoreResolves(t *testing.T) {
 		t.Fatalf("users %d -> %d: hop 2 provisioned a user outside core", users, got)
 	}
 	for _, a := range compat.accessCalls {
-		if a != (legacyauth.AccessClaims{Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true}) {
+		if a != (authbridge.AccessClaims{Subject: "cf|owner", Email: "owner@example.com", EmailVerified: true}) {
 			t.Fatalf("core's resolver was asked %+v", a)
 		}
 	}
@@ -593,7 +593,7 @@ func TestOpenIDCoreIdentity_HopTwoRefusesAPersonCoreDoesNotAdmit(t *testing.T) {
 	h := newOIDCHarness(t)
 	browser := h.hop1(t, s256(oidcVerifier), "client-state-1")
 	compat := h.underCoreIdentity(t)
-	compat.accessFn = func(legacyauth.AccessClaims) (*coreauth.User, error) {
+	compat.accessFn = func(authbridge.AccessClaims) (*coreauth.User, error) {
 		return nil, fmt.Errorf("resolve: %w", coreoidc.ErrEmailNotAllowed)
 	}
 	users := h.userCount()

@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/abs_then_test.go
+// file: internal/server/authbridge/abs_then_test.go
 // guid: 8d4a1f73-6b92-4c0e-a5d8-3e7b9c2f1a64
 
-package legacyauth
+package authbridge
 
 import (
 	"errors"
@@ -24,14 +24,14 @@ func TestABSRequireAuth_InactiveAccountIs403(t *testing.T) {
 		"reset required": coreauth.ErrResetRequired,
 	} {
 		t.Run(name, func(t *testing.T) {
-			rec := serveABS(ABSRequireAuth(&fakeCompat{authErr: err}, credOf(user, nil), routePerm))
+			rec := serveABS(ABSRequireAuthThen(&fakeCompat{authErr: err}, credOf(user, nil), routePerm, nil, nil))
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("status = %d (%s), want 403", rec.Code, rec.Body.String())
 			}
 		})
 	}
 	// A stale epoch stays 401: it is not an account standing refusal.
-	rec := serveABS(ABSRequireAuth(&fakeCompat{authErr: coreauth.ErrStaleEpoch}, credOf(user, nil), routePerm))
+	rec := serveABS(ABSRequireAuthThen(&fakeCompat{authErr: coreauth.ErrStaleEpoch}, credOf(user, nil), routePerm, nil, nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("a stale epoch answered %d, want 401", rec.Code)
 	}

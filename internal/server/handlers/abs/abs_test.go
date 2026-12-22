@@ -19,8 +19,9 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge/accesstest"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/conformance"
@@ -306,7 +307,7 @@ func (f *fakeStore) RevokeAllABSSessionsForUser(userID string) (int, error) {
 // ── fake CF verifier ────────────────────────────────────────────────────────
 
 type fakeVerifier struct {
-	byToken map[string]*legacyoauth.IdentityClaims
+	byToken map[string]*cfaccess.IdentityClaims
 	// serviceTokens maps a raw assertion to a service token's common_name. Such
 	// an assertion verifies but names no person, which is exactly what Cloudflare
 	// mints for a request admitted on a service token (the shape SSO hop 1 and,
@@ -314,7 +315,7 @@ type fakeVerifier struct {
 	serviceTokens map[string]string
 }
 
-func (f *fakeVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (f *fakeVerifier) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	if c, ok := f.byToken[raw]; ok {
 		return c, nil
 	}
@@ -375,6 +376,9 @@ type harness struct {
 	cfg      *absauth.Config
 	verifier *fakeVerifier
 	handler  *abshandler.Handler
+	// access resolves a verified Access person; a test under core identity
+	// replaces it with core's.
+	access authbridge.AccessResolver
 }
 
 type harnessOpt func(*abshandler.Options)
@@ -391,8 +395,10 @@ func newHarness(t *testing.T, modes string, allowed []string, opts ...harnessOpt
 		t.Fatalf("absauth.Load: %v", err)
 	}
 	store := newFakeStore()
-	verifier := &fakeVerifier{byToken: map[string]*legacyoauth.IdentityClaims{}, serviceTokens: map[string]string{}}
-	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier, legacyoauth.New(legacyoauth.Config{AllowedEmails: allowed, DefaultRole: "viewer"}), store)
+	verifier := &fakeVerifier{byToken: map[string]*cfaccess.IdentityClaims{}, serviceTokens: map[string]string{}}
+	hn := &harness{store: store, cfg: cfg, verifier: verifier, access: accesstest.AllowList(store, allowed...)}
+	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier,
+		func(ctx context.Context, c authbridge.AccessClaims) (*coreauth.User, error) { return hn.access(ctx, c) }, store)
 
 	o := abshandler.Options{Config: cfg, Store: store, Resolver: resolver}
 	for _, fn := range opts {
@@ -408,7 +414,8 @@ func newHarness(t *testing.T, modes string, allowed []string, opts ...harnessOpt
 
 	r := gin.New()
 	h.Register(r)
-	return &harness{router: r, store: store, cfg: cfg, verifier: verifier, handler: h}
+	hn.router, hn.handler = r, h
+	return hn
 }
 
 type request struct {
@@ -926,8 +933,8 @@ func TestLogin_MalformedBodyIs400NotPanic(t *testing.T) {
 
 func TestLogin_VerifiedAssertionSkipsPasswordCheck(t *testing.T) {
 	h := newHarness(t, "cf,jwt", []string{"owner@example.com"})
-	h.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: "owner@example.com", EmailVerified: true,
 	}
 	w, body := h.do(t, request{
@@ -966,8 +973,8 @@ func TestLogin_InvalidAssertionIsHard401EvenWithGoodPassword(t *testing.T) {
 
 func TestLogin_NonAllowlistedAssertionIs403AndProvisionsNothing(t *testing.T) {
 	h := newHarness(t, "cf,jwt", []string{"owner@example.com"})
-	h.verifier.byToken["stranger"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|stranger",
+	h.verifier.byToken["stranger"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|stranger",
 		Email: "stranger@example.com", EmailVerified: true,
 	}
 	w, _ := h.do(t, request{method: http.MethodPost, path: "/login",
@@ -1185,8 +1192,8 @@ func TestRefresh_AcceptsBodyForm(t *testing.T) {
 // — even with no refresh token at all.
 func TestRefresh_WithVerifiedAssertionAlwaysSucceeds(t *testing.T) {
 	h := newHarness(t, "cf,jwt", []string{"owner@example.com"})
-	h.verifier.byToken["good"] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken["good"] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: "owner@example.com", EmailVerified: true,
 	}
 	for _, hdrs := range []map[string]string{

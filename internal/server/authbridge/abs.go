@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/abs.go
+// file: internal/server/authbridge/abs.go
 // guid: 4d9b7e2c-1a68-4c35-8f0b-6e3a2d5c9f17
 
-package legacyauth
+package authbridge
 
 import (
 	"context"
@@ -96,7 +96,7 @@ type ABSRefusal struct {
 	Message string
 }
 
-func (e *ABSRefusal) Error() string { return "legacyauth: abs refusal: " + e.Message }
+func (e *ABSRefusal) Error() string { return "authbridge: abs refusal: " + e.Message }
 
 // ABSAdmitted is called once the compat handle admitted the credential and the
 // principal and its checker are bound into the request context, and before the
@@ -112,7 +112,7 @@ type ABSAdmitted func(c *gin.Context, p *coreauth.Principal, cred ABSCredential)
 // write a response.
 type ABSRefused func(c *gin.Context, status int, err error)
 
-// ABSRequireAuth is the adapter of HEAD's ABSRequireAuth for an OwnAuth route
+// ABSRequireAuthThen is the adapter of HEAD's ABSRequireAuth for an OwnAuth route
 // (05-http-api §8.3 ABS row), which stage 13 skips. It resolves the request
 // through books' method-bound compat handle, never *auth.Service (SEC-1): a
 // key through Compat.AuthenticateKey (stage 12's status, expiry and purpose
@@ -127,12 +127,8 @@ type ABSRefused func(c *gin.Context, status int, err error)
 // or HTML body): 401 for no or a refused credential, 403 for a confined one or
 // an account that is not active, 429 when throttled, 503 when the store is unavailable, and 500 when the
 // adapter was built without a handle or resolver.
-func ABSRequireAuth(compat coreauth.Compat, resolve ABSResolver, perm rbac.Requirement) gin.HandlerFunc {
-	return ABSRequireAuthThen(compat, resolve, perm, nil, nil)
-}
-
-// ABSRequireAuthThen is ABSRequireAuth with the two hooks of a surface that
-// keeps more than the principal (F4-08 B10b1): admitted runs after the
+//
+// Two hooks serve a surface that keeps more than the principal: admitted runs after the
 // principal is admitted and bound, and refused sees every refusal. Either may
 // be nil. A resolver error that is an *ABSRefusal answers its own status and
 // message; any other resolver error is 401.

@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/user_record.go
+// file: internal/server/authbridge/user_record.go
 // guid: a171c7c0-b4c4-4e60-bbf2-3da97b4c89d5
 
-package legacyauth
+package authbridge
 
 import (
 	"context"
@@ -47,7 +47,7 @@ func LegacyUserFromCore(u *coreauth.User) database.User {
 
 // ErrNoUserDirectory is UserDirectory's refusal when it was given no
 // account lister to read.
-var ErrNoUserDirectory = errors.New("legacyauth: no core identities to list the accounts from")
+var ErrNoUserDirectory = errors.New("authbridge: no core identities to list the accounts from")
 
 // AccountLister is the one read UserDirectory makes of core: its account
 // list. coreauth.Identities is one (the serve path, core's auth service), and

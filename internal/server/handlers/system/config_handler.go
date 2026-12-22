@@ -19,7 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -289,7 +289,7 @@ func (h *Handler) configActor(c *gin.Context, f config.Facade) config.Actor {
 // words the refusal with it, so the two cannot disagree.
 func (h *Handler) ownerProofWhyNot(c *gin.Context, ownerEmail string) string {
 	ctx := c.Request.Context()
-	if _, bridged := legacyauth.IdentityFrom(ctx); bridged {
+	if _, bridged := authbridge.IdentityFrom(ctx); bridged {
 		p, _ := coreauth.PrincipalFrom(ctx)
 		return cfaccess.OwnerProofWhyNotCore(p, ownerEmail, "")
 	}
@@ -308,7 +308,7 @@ func (h *Handler) configCan(c *gin.Context) func(string) bool {
 		// scopes include it, and there is no first-run grant: it read books'
 		// own user count, which is not the account record once core owns
 		// identity.
-		if id, bridged := legacyauth.IdentityFrom(c.Request.Context()); bridged {
+		if id, bridged := authbridge.IdentityFrom(c.Request.Context()); bridged {
 			return h.configCanBridged(c, id.Bridge, perm)
 		}
 		if perm == config.FirstRunPerm {
@@ -339,7 +339,7 @@ func (h *Handler) configCan(c *gin.Context) func(string) bool {
 // principal must also hold core:admin (AdminHeld). Holding core:admin alone,
 // as through a custom role granted it after the cutover, is not HEAD's admin
 // (F4-08 B10y, item 5).
-func (h *Handler) configCanBridged(c *gin.Context, b *legacyauth.Bridge, perm string) bool {
+func (h *Handler) configCanBridged(c *gin.Context, b *authbridge.Bridge, perm string) bool {
 	ctx := c.Request.Context()
 	switch {
 	case perm == config.FirstRunPerm:

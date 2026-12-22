@@ -15,7 +15,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // The checks HEAD wrote as "holds every atom" under core identity (F4-08 B10y,
@@ -69,7 +69,7 @@ func (s atomSetChecker) Concrete() []rbac.Permission { return s }
 // seed.go), and refuses one that does not.
 func TestAtomResolver_EditorCanCreatePlaylists(t *testing.T) {
 	user := &database.User{ID: "u-robin", Username: "robin", Status: "active"}
-	b, err := legacyauth.New(newAtomResolver(), func(context.Context, coreauth.UserID) (*database.User, error) { return user, nil }, nil)
+	b, err := authbridge.New(newAtomResolver(), func(context.Context, coreauth.UserID) (*database.User, error) { return user, nil }, nil)
 	require.NoError(t, err)
 	ctxWith := func(c rbac.Checker) context.Context {
 		p := &coreauth.Principal{Method: coreauth.MethodSession, Perms: c,

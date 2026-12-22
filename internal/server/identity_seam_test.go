@@ -14,7 +14,7 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // TestIdentitySeam_ModeComesFromHowTheServerWasBuilt: a server built without
@@ -30,7 +30,7 @@ func TestIdentitySeam_ModeComesFromHowTheServerWasBuilt(t *testing.T) {
 	probe := func(s *Server) func(*http.Request, *coreauth.Principal) (bridged bool, code int) {
 		var seen bool
 		s.router.GET("/__identity_probe", func(g *gin.Context) {
-			_, seen = legacyauth.BridgeFrom(g.Request.Context())
+			_, seen = authbridge.BridgeFrom(g.Request.Context())
 			g.Status(http.StatusNoContent)
 		})
 		return func(req *http.Request, p *coreauth.Principal) (bool, int) {
@@ -77,7 +77,7 @@ func TestIdentitySeam_ModeComesFromHowTheServerWasBuilt(t *testing.T) {
 func TestIdentity_ValidateRefusesAPartialWiring(t *testing.T) {
 	full := adoptIdentity(t, []string{"library.view"}, nil, nil)
 	require.NoError(t, full.Validate())
-	for name, id := range map[string]*legacyauth.Identity{
+	for name, id := range map[string]*authbridge.Identity{
 		"nil":        nil,
 		"no bridge":  {Compat: full.Compat, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},
 		"no compat":  {Bridge: full.Bridge, Client: full.Client, Refresh: full.Refresh, Access: full.Access, Admin: full.Admin},

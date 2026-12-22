@@ -17,7 +17,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // The Access-only install of F4-08 B10o: Cloudflare Access verifies the person,
@@ -33,7 +32,7 @@ const (
 
 // accessAssertions is the test verifier the late handle takes: a token names the
 // verified claims it stands for, and an unknown token is a forgery.
-type accessAssertions map[string]*legacyoauth.IdentityClaims
+type accessAssertions map[string]*cfaccess.IdentityClaims
 
 func (a accessAssertions) VerifyIssued(_ context.Context, raw string) (*cfaccess.VerifiedAssertion, error) {
 	c, ok := a[raw]
@@ -43,7 +42,7 @@ func (a accessAssertions) VerifyIssued(_ context.Context, raw string) (*cfaccess
 	return &cfaccess.VerifiedAssertion{Claims: c, IssuedAt: time.Now().Add(-time.Minute), ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
-func (a accessAssertions) Verify(ctx context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (a accessAssertions) Verify(ctx context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	va, err := a.VerifyIssued(ctx, raw)
 	if err != nil {
 		return nil, err
@@ -52,8 +51,8 @@ func (a accessAssertions) Verify(ctx context.Context, raw string) (*legacyoauth.
 }
 
 func newAccessAssertions() accessAssertions {
-	mint := func(sub, email string) *legacyoauth.IdentityClaims {
-		return &legacyoauth.IdentityClaims{Provider: cfaccessProvider, Subject: sub, Email: email, EmailVerified: true}
+	mint := func(sub, email string) *cfaccess.IdentityClaims {
+		return &cfaccess.IdentityClaims{Provider: cfaccessProvider, Subject: sub, Email: email, EmailVerified: true}
 	}
 	return accessAssertions{
 		"owner":   mint("sub-bruce", accessOwner),

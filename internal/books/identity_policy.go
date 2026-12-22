@@ -12,7 +12,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -35,24 +34,21 @@ const cfaccessAllowedEmailsKey coreconfig.Path = "modules.books.cfaccess.allowed
 
 // identityPolicy is the admission policy of a Cloudflare Access sign-in under
 // core identity, built from exactly the inputs HEAD's gate read: the allow-list
-// (the books key above, which was OAUTH_ALLOWED_EMAILS; normalized by
-// legacyoauth.New, the same function that built HEAD's) and the role of a newly
-// created user (OAUTH_DEFAULT_ROLE, "viewer" when empty, again legacyoauth.New's
-// rule). There is no domain rule: HEAD's
+// (the books key above, which was OAUTH_ALLOWED_EMAILS; normalized) and
+// the role of a newly created user (OAUTH_DEFAULT_ROLE, "viewer" when empty). There is no domain rule: HEAD's
 // IsEmailAllowed matched an exact address and nothing else, so AllowedDomains
 // stays empty and an address that is not on the list is refused, as at HEAD (an
 // empty list admits nobody). The invite allow-list HEAD's ExtraAllowed read is
 // core's own (the Store's InviteAllowed), not an input here. Accounts are linked
-// by a verified e-mail as HEAD's ResolveUser step 4 did.
+// by a verified e-mail.
 func identityPolicy(allowedEmails, defaultRole string) oidc.Policy {
-	c := legacyoauth.New(legacyoauth.Config{
-		AllowedEmails: legacyoauth.ParseAllowedEmails(allowedEmails),
-		DefaultRole:   defaultRole,
-	})
+	if defaultRole == "" {
+		defaultRole = "viewer"
+	}
 	return oidc.Policy{
 		Provider:            cfaccessProvider,
-		AllowedEmails:       c.AllowedEmails,
-		DefaultRole:         rbac.RoleName(c.DefaultRole),
+		AllowedEmails:       cfaccess.ParseAllowedEmails(allowedEmails),
+		DefaultRole:         rbac.RoleName(defaultRole),
 		LinkExistingByEmail: true,
 	}
 }
@@ -88,7 +84,7 @@ func cfaccessAllowedEmails(acc module.ConfigReads) (string, error) {
 // (cfaccessAllowedEmails) and the new-user role from the config snapshot. The
 // role keeps the snapshot's OAuthDefaultRole, which is the OIDC fold's
 // default_role: an Access-only install has no provider entry, so it reads the
-// legacyoauth default ("viewer"), the narrowest role.
+// default ("viewer"), the narrowest role.
 func identityPolicyFrom(acc module.ConfigReads, c config.Config) (oidc.Policy, error) {
 	emails, err := cfaccessAllowedEmails(acc)
 	if err != nil {

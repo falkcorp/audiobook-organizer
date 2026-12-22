@@ -95,7 +95,7 @@
   "internal/server/handlers/repairs": 120,
   "internal/server/handlers/review": 170,
   "internal/server/handlers/tools": 30,
-  "internal/server/legacyauth": 80,
+  "internal/server/authbridge": 80,
   "internal/server/middleware": 120,
   "internal/tagger": 90,
   "internal/telemetry": 30,

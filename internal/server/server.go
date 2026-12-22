@@ -49,12 +49,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
 	"github.com/falkcorp/mediacore/backup"
@@ -192,7 +192,7 @@ type Server struct {
 	// identity is non-nil only on a server built to run under core identity
 	// (WithIdentity); every adopted auth site reads it, or the request's bound
 	// copy, and takes HEAD's path when it is nil.
-	identity *legacyauth.Identity
+	identity *authbridge.Identity
 	// accessVerifier is WithAccessVerifier's value.
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
@@ -821,7 +821,7 @@ type ServerOption func(*serverOptions)
 type serverOptions struct {
 	log      *slog.Logger
 	extend   func(step string)
-	identity *legacyauth.Identity
+	identity *authbridge.Identity
 	// accessVerifier checks the Cloudflare Access assertion a request carries,
 	// for the failure throttle's visitor bucket under core identity.
 	accessVerifier cfaccess.CFAssertionVerifier
@@ -958,7 +958,7 @@ func WithAccessVerifier(v cfaccess.CFAssertionVerifier) ServerOption {
 // HEAD's, byte for byte: books mounts it with httpapi.LegacyAuthGin and the
 // flip's last commit (B10) passes the option together with LegacyAuthCore.
 // An incomplete Identity is a wiring fault and NewServer refuses it.
-func WithIdentity(id *legacyauth.Identity) ServerOption {
+func WithIdentity(id *authbridge.Identity) ServerOption {
 	return func(o *serverOptions) { o.identity = id }
 }
 

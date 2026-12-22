@@ -16,7 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/gin-gonic/gin"
 
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // F4-08 B10fp: under core identity the footprint route is live. The service is
@@ -161,7 +161,7 @@ func TestUserMergeRoutes_FootprintUnderIdentityKeepsItsGuards(t *testing.T) {
 			e := gin.New()
 			e.Use(func(c *gin.Context) {
 				c.Set("auth_user", r.actor)
-				ctx := rbac.WithChecker(legacyauth.WithIdentity(c.Request.Context(), bridgeIdentity(t)), bridgeChecker(tc.scopes))
+				ctx := rbac.WithChecker(authbridge.WithIdentity(c.Request.Context(), bridgeIdentity(t)), bridgeChecker(tc.scopes))
 				if tc.principal {
 					ctx = coreauth.WithPrincipal(ctx, &coreauth.Principal{User: &coreauth.User{ID: coreauth.UserID(r.actor.ID)},
 						CredentialID: idCredential, Method: coreauth.MethodSession, Perms: bridgeChecker(tc.scopes)})

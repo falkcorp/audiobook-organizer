@@ -13,7 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // F4-08 B7: canManageCollections asks the bridge under core identity and HEAD's
@@ -24,7 +24,7 @@ import (
 // serveWithCore re-serves h's routes with the principal stage 12 would bind
 // (holding scopes) and, when id is non-nil, the Identity of a server built
 // under core identity.
-func (h *harness) serveWithCore(t *testing.T, id *legacyauth.Identity, scopes ...rbac.Permission) {
+func (h *harness) serveWithCore(t *testing.T, id *authbridge.Identity, scopes ...rbac.Permission) {
 	t.Helper()
 	r := gin.New()
 	if err := r.SetTrustedProxies(nil); err != nil {

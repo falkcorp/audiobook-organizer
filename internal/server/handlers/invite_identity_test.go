@@ -18,8 +18,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
 	"github.com/falkcorp/mediacore/rbac"
@@ -315,7 +315,7 @@ func newIdentityInviteFixture(t *testing.T, scopes ...rbac.Permission) *identity
 // useIdentity re-serves the routes under id with a principal for user holding
 // scopes, and HEAD's admin as the books-side user so SetUserEmail's own gate
 // passes (it keeps HEAD's role test and adds core:admin).
-func (f *inviteFixture) useIdentity(id *legacyauth.Identity, user string, scopes ...rbac.Permission) {
+func (f *inviteFixture) useIdentity(id *authbridge.Identity, user string, scopes ...rbac.Permission) {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if f.actor != nil {
@@ -325,7 +325,7 @@ func (f *inviteFixture) useIdentity(id *legacyauth.Identity, user string, scopes
 		p := &coreauth.Principal{Method: coreauth.MethodSession, Perms: chk, User: &coreauth.User{ID: coreauth.UserID(user)}}
 		ctx := coreauth.WithPrincipal(c.Request.Context(), p)
 		ctx = rbac.WithChecker(ctx, chk)
-		ctx = legacyauth.WithIdentity(ctx, id)
+		ctx = authbridge.WithIdentity(ctx, id)
 		c.Request = c.Request.WithContext(ctx)
 	})
 	r.POST("/users/invite", f.h.CreateInvite)

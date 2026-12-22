@@ -17,8 +17,6 @@ import (
 	"time"
 
 	oidc "github.com/coreos/go-oidc/v3/oidc"
-
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // ErrNonIdentityAssertion reports an Access token that is cryptographically VALID —
@@ -83,7 +81,7 @@ var ErrKeysUnavailable = errors.New("cfaccess: signing keys unavailable")
 // JWKS endpoint. It moved here from internal/server/middleware/absauth.go
 // (04 §2.4), so the import runs absauth -> cfaccess and never back.
 type CFAssertionVerifier interface {
-	Verify(ctx context.Context, rawJWT string) (*legacyoauth.IdentityClaims, error)
+	Verify(ctx context.Context, rawJWT string) (*IdentityClaims, error)
 }
 
 // CFAccessHeader is the request header Cloudflare Access injects with the signed
@@ -144,7 +142,7 @@ func newCFAccessVerifier(ctx context.Context, teamDomain, aud string, o verifier
 // VerifiedAssertion is a verified Access token: the identity, and when
 // Cloudflare issued the token.
 type VerifiedAssertion struct {
-	Claims *legacyoauth.IdentityClaims
+	Claims *IdentityClaims
 	// IssuedAt is the token's iat; zero when the token has none. It is when
 	// Cloudflare authenticated the user, which is what an auth time means.
 	IssuedAt time.Time
@@ -157,7 +155,7 @@ type VerifiedAssertion struct {
 // Verify checks the signature, issuer, expiry, and aud of a Cloudflare Access JWT and
 // returns the verified identity. Cloudflare only mints this token after its own IdP
 // login, so the email is verified.
-func (v *CFAccessVerifier) Verify(ctx context.Context, rawJWT string) (*legacyoauth.IdentityClaims, error) {
+func (v *CFAccessVerifier) Verify(ctx context.Context, rawJWT string) (*IdentityClaims, error) {
 	va, err := v.VerifyIssued(ctx, rawJWT)
 	if err != nil {
 		return nil, err
@@ -201,8 +199,8 @@ func (v *CFAccessVerifier) VerifyIssued(ctx context.Context, rawJWT string) (*Ve
 		subject = claims.Email // fall back to email as the stable id
 	}
 	return &VerifiedAssertion{
-		Claims: &legacyoauth.IdentityClaims{
-			Provider:      legacyoauth.ProviderCFAccess,
+		Claims: &IdentityClaims{
+			Provider:      Provider,
 			Subject:       subject,
 			Email:         claims.Email,
 			EmailVerified: true,

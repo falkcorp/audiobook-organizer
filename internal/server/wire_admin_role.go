@@ -11,7 +11,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/mediacore/rbac"
 )
@@ -169,7 +169,7 @@ func (s *Server) bridgedAdminGate(kind adminRouteKind) gin.HandlerFunc {
 			if kind == adminRouteAlwaysAuthenticated {
 				// A 403, not HEAD's 401: a 401 would end a no-auth install's
 				// SPA session (F4-08 ruling G5(a)). The route stays refused.
-				legacyauth.RespondNoUser(c, "authentication required")
+				authbridge.RespondNoUser(c, "authentication required")
 				return
 			}
 			if b.CheckAdmin(c, req) {

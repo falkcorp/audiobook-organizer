@@ -6,14 +6,12 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccesspolicy"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -24,47 +22,6 @@ var inviteAccessLog = logger.New("server.invites")
 
 // guestPolicySyncTimeout bounds one accept-time Cloudflare sync (GET + PUT).
 const guestPolicySyncTimeout = 30 * time.Second
-
-// inviteGrantAllowed returns the legacyoauth.Config.ExtraAllowed check for SSO
-// grants written by accepted invites, or nil when the store cannot answer.
-//
-// Why not edit OAuthAllowedEmails: that setting comes from the environment
-// (OAUTH_ALLOWED_EMAILS), it is an owner trust-root field (only the owner may
-// change it), and the
-// allowlist is parsed once at wiring, so a runtime edit would reach no login
-// path until a restart. The grant instead lives in the store, written in the
-// same batch as the accept.
-//
-// A grant exists only when the invitation was emailed to that address and
-// its creator was an active admin (ConsumeInvite). It counts only while it
-// still describes a live account: the user it names exists, is active, and
-// still has exactly this email, so it fails closed even before
-// revokeGuestAccess deletes it on deactivation or an email change. Any error
-// is a refusal.
-func inviteGrantAllowed(store any) func(string) bool {
-	grants, ok := database.AsCapability[database.InviteEmailGrantStore](store)
-	if !ok {
-		return nil
-	}
-	users, ok := store.(interface {
-		GetUserByID(id string) (*database.User, error)
-	})
-	if !ok {
-		return nil
-	}
-	return func(email string) bool {
-		email = coreauth.NormalizeEmail(email)
-		g, err := grants.GetInviteEmailGrant(email)
-		if err != nil || g == nil || g.UserID == "" {
-			return false
-		}
-		u, err := users.GetUserByID(g.UserID)
-		if err != nil || u == nil {
-			return false
-		}
-		return u.Status == "active" && coreauth.NormalizeEmail(u.Email) == email
-	}
-}
 
 // inviteDelivery builds the handler's delivery dependencies from config. Each
 // func reads the config snapshot when called.
@@ -351,13 +308,13 @@ func (s *Server) keepGuestPolicyEmail(ctx context.Context, userID, email string)
 		if err != nil {
 			return "the Cloudflare Access allow-list could not be read, so it cannot be ruled out that this address is on it"
 		}
-		for _, allowed := range legacyoauth.ParseAllowedEmails(list) {
+		for _, allowed := range cfaccess.ParseAllowedEmails(list) {
 			if coreauth.SameEmail(allowed, email) {
 				return "it is on the Cloudflare Access allow-list"
 			}
 		}
 	} else {
-		for _, allowed := range legacyoauth.ParseAllowedEmails(snap.OAuthAllowedEmails) {
+		for _, allowed := range cfaccess.ParseAllowedEmails(snap.OAuthAllowedEmails) {
 			if coreauth.SameEmail(allowed, email) {
 				return "it is on OAUTH_ALLOWED_EMAILS"
 			}
@@ -375,39 +332,4 @@ func (s *Server) keepGuestPolicyEmail(ctx context.Context, userID, email string)
 		return "another active user has this as their verified email"
 	}
 	return ""
-}
-
-// emailDisplacedByInvite is the provider value recordEmailDisplaced gets
-// when an accepted emailed invitation, not an SSO login, took the address.
-const emailDisplacedByInvite = "invite"
-
-// recordEmailDisplaced is legacyoauth.Config.OnEmailDisplaced, and is also called
-// by handleAcceptInvite: it writes an audit activity entry when a verified SSO
-// login or an accepted emailed invitation took its address back from accounts
-// that held it unverified, so an admin can see whose profile lost its email
-// and why. Account ids only; the address is not recorded.
-func (s *Server) recordEmailDisplaced(newUserID string, displacedUserIDs []string, provider string) {
-	if s.activityService == nil {
-		return
-	}
-	how, source := fmt.Sprintf("a verified %s sign-in", provider), "oauth"
-	if provider == emailDisplacedByInvite {
-		how, source = "an accepted emailed invitation", "invite"
-	}
-	if err := s.activityService.Record(database.ActivityEntry{
-		Timestamp: time.Now().UTC(),
-		Tier:      "audit",
-		Type:      activity.TypeAuthEmailDisplaced,
-		Level:     "warn",
-		Source:    source,
-		Summary: fmt.Sprintf("%s claimed an email that %d account(s) had set without verification; their email was cleared and account %s was created",
-			how, len(displacedUserIDs), newUserID),
-		Details: map[string]any{
-			"new_user_id":        newUserID,
-			"displaced_user_ids": displacedUserIDs,
-			"provider":           provider,
-		},
-	}); err != nil {
-		inviteAccessLog.Warn("recording the email-displacement audit entry failed: %v", err)
-	}
 }

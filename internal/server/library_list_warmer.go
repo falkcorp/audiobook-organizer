@@ -222,8 +222,15 @@ func (s *Server) resolveDefaultUserID() string {
 		return u.ID
 	}
 	users, err := store.ListUsers()
-	if err == nil && len(users) > 0 {
-		return users[0].ID
+	if err != nil {
+		return ""
+	}
+	// The list is core's, _system and disabled accounts included; nobody browses
+	// as either.
+	for _, u := range users {
+		if u.Status == "active" {
+			return u.ID
+		}
 	}
 	return ""
 }

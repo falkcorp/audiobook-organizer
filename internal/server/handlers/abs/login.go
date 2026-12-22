@@ -12,7 +12,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreaudit "github.com/falkcorp/mediacore/audit"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -120,7 +120,7 @@ func (h *Handler) Login(c *gin.Context) {
 	accountKey := coreauth.AccountKey(username)
 	// Under core identity (F4-08 B10b1fu) the account is core's, not books'
 	// store's: the password, the epoch and the status are core's to judge.
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.loginThroughCore(c, id, username, req.Password, ip, accountKey, throttleKey, req.DeviceInfo, now)
 		return
 	}

@@ -29,7 +29,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/gin-gonic/gin"
@@ -43,7 +43,7 @@ const inviteLinkTokenMarker = "#token="
 // identityAccounts returns core's actor-checked admin handle for a route that
 // runs under core identity. ok is false after it answered 503 for a server whose
 // Identity carries none.
-func identityAccounts(c *gin.Context, id *legacyauth.Identity) (coreauth.Admin, bool) {
+func identityAccounts(c *gin.Context, id *authbridge.Identity) (coreauth.Admin, bool) {
 	if id.Admin == nil {
 		httputil.RespondWithServiceUnavailable(c, "this server's identity wiring has no account administration handle; invitations and e-mail changes are unavailable")
 		return nil, false
@@ -56,7 +56,7 @@ func identityAccounts(c *gin.Context, id *legacyauth.Identity) (coreauth.Admin, 
 func requestPrincipal(c *gin.Context) (*coreauth.Principal, bool) {
 	p, ok := coreauth.PrincipalFrom(c.Request.Context())
 	if !ok || p == nil || p.User == nil {
-		legacyauth.RespondNoUser(c, "authentication required")
+		authbridge.RespondNoUser(c, "authentication required")
 		return nil, false
 	}
 	return p, true
@@ -119,7 +119,7 @@ func inviteForEmail(r coreauth.InviteView) *database.Invite {
 // here: the invite is (or is about to be) flagged and its marker may set the
 // flag, which needs core:admin. It is wording only; core decides at accept.
 func willBind(ctx context.Context, flagged bool) bool {
-	return flagged && !legacyauth.AdminRefused(ctx)
+	return flagged && !authbridge.AdminRefused(ctx)
 }
 
 // inviteLimitKey is the key of the per-invite resend bucket under core identity.
@@ -206,7 +206,7 @@ const notMarkedEmailedMessage = "the invitation was sent, but it was not marked 
 // from its in-process return and is never persisted; the mail goes out through
 // HEAD's delivery code, and only after it reports success is the invite
 // flagged. A failed or unconfigured send never fails the request, as at HEAD.
-func (h *UserHandler) createInviteUnderIdentity(c *gin.Context, id *legacyauth.Identity) {
+func (h *UserHandler) createInviteUnderIdentity(c *gin.Context, id *authbridge.Identity) {
 	acc, ok := identityAccounts(c, id)
 	if !ok {
 		return
@@ -291,7 +291,7 @@ func (h *UserHandler) createInviteUnderIdentity(c *gin.Context, id *legacyauth.I
 // resend is "sent, but not marked as e-mailed" (email_binding_error), not an
 // error. That is stricter than HEAD, whose emailed state belonged to the
 // invite's creator and survived a resend by anyone.
-func (h *UserHandler) resendInviteUnderIdentity(c *gin.Context, id *legacyauth.Identity) {
+func (h *UserHandler) resendInviteUnderIdentity(c *gin.Context, id *authbridge.Identity) {
 	acc, ok := identityAccounts(c, id)
 	if !ok {
 		return
@@ -367,7 +367,7 @@ func (h *UserHandler) resendInviteUnderIdentity(c *gin.Context, id *legacyauth.I
 // read only after core's gate has let the caller through: AdminInvites checks
 // inside its sequence, so a refused caller has been answered before the family
 // is touched.
-func (h *UserHandler) listInvitesUnderIdentity(c *gin.Context, id *legacyauth.Identity) {
+func (h *UserHandler) listInvitesUnderIdentity(c *gin.Context, id *authbridge.Identity) {
 	acc, ok := identityAccounts(c, id)
 	if !ok {
 		return
@@ -474,7 +474,7 @@ func (h *UserHandler) pruneMailRecords() {
 // (InviteAdmin.AdminDeleteInvite: users.manage through any method, or auth
 // off), and the delivery record goes with it. It asks for no user: HEAD's
 // route needed none, and a 401 here would end the SPA's session (F4-08 B10y).
-func (h *UserHandler) deleteInviteUnderIdentity(c *gin.Context, id *legacyauth.Identity) {
+func (h *UserHandler) deleteInviteUnderIdentity(c *gin.Context, id *authbridge.Identity) {
 	acc, ok := identityAccounts(c, id)
 	if !ok {
 		return
@@ -495,7 +495,7 @@ func (h *UserHandler) deleteInviteUnderIdentity(c *gin.Context, id *legacyauth.I
 // already run. Revoking what the previous address was granted is the account
 // event's job under identity (core's EmailChanged hook), so books' own revoker
 // is not called here.
-func (h *UserHandler) setUserEmailUnderIdentity(c *gin.Context, id *legacyauth.Identity, target, email string) {
+func (h *UserHandler) setUserEmailUnderIdentity(c *gin.Context, id *authbridge.Identity, target, email string) {
 	acc, ok := identityAccounts(c, id)
 	if !ok {
 		return

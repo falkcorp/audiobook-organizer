@@ -22,7 +22,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // The ABS surface's Cloudflare Access sign-in under core identity (F4-08 B10n),
@@ -48,15 +47,15 @@ const (
 // network verifier: it accepts exactly the assertions it was given.
 type fakeAccessVerifier struct {
 	mu     sync.Mutex
-	byTok  map[string]*legacyoauth.IdentityClaims
+	byTok  map[string]*cfaccess.IdentityClaims
 	svcTok map[string]string // assertion -> service token common_name
 	calls  int
 }
 
 func newFakeAccessVerifier() *fakeAccessVerifier {
-	f := &fakeAccessVerifier{byTok: map[string]*legacyoauth.IdentityClaims{}, svcTok: map[string]string{accessSvc: "family"}}
-	person := func(sub, email string, verified bool) *legacyoauth.IdentityClaims {
-		return &legacyoauth.IdentityClaims{Provider: legacyoauth.ProviderCFAccess, Subject: sub, Email: email, EmailVerified: verified}
+	f := &fakeAccessVerifier{byTok: map[string]*cfaccess.IdentityClaims{}, svcTok: map[string]string{accessSvc: "family"}}
+	person := func(sub, email string, verified bool) *cfaccess.IdentityClaims {
+		return &cfaccess.IdentityClaims{Provider: cfaccess.Provider, Subject: sub, Email: email, EmailVerified: verified}
 	}
 	f.byTok[accessAlfred] = person("cf|alfred", "alfred@example.test", true)
 	f.byTok[accessJoker] = person("cf|joker", "joker@example.test", true)
@@ -64,7 +63,7 @@ func newFakeAccessVerifier() *fakeAccessVerifier {
 	return f
 }
 
-func (f *fakeAccessVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (f *fakeAccessVerifier) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	f.mu.Lock()
 	f.calls++
 	f.mu.Unlock()

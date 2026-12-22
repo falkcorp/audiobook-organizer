@@ -26,7 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreaudit "github.com/falkcorp/mediacore/audit"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -1122,11 +1122,11 @@ func (h *Handler) OpenIDCallback(c *gin.Context) {
 		return
 	}
 
-	// Under core identity (F4-08 B7, legacyauth.WithIdentity) the account's
+	// Under core identity (F4-08 B7, authbridge.WithIdentity) the account's
 	// epoch and standing are core's, not books' store's: once the identity
 	// cutover has run, an epoch bump or a disable lands in core's store only,
 	// and HEAD's read below would miss it (A7 flip gap).
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.openIDSessionThroughCore(c, id, pending, now)
 		return
 	}
@@ -1187,7 +1187,7 @@ func (h *Handler) OpenIDCallback(c *gin.Context) {
 // is 403 account-inactive here where HEAD's order (epoch first) answered 401
 // credentials-changed. Both refuse and neither issues a session; only the
 // status differs, and it is recorded in the F4-08 B7 report.
-func (h *Handler) openIDSessionThroughCore(c *gin.Context, id *legacyauth.Identity, pending oidcPendingCode, now time.Time) {
+func (h *Handler) openIDSessionThroughCore(c *gin.Context, id *authbridge.Identity, pending oidcPendingCode, now time.Time) {
 	p, err := id.Compat.PrincipalFor(c.Request.Context(), &coreauth.User{ID: coreauth.UserID(pending.UserID)}, nil, pending.CredentialEpoch, id.Client(c.Request))
 	if err != nil {
 		h.refuseOpenIDCore(c, pending, err)
@@ -1198,7 +1198,7 @@ func (h *Handler) openIDSessionThroughCore(c *gin.Context, id *legacyauth.Identi
 		return
 	}
 	u := p.User
-	h.issueSession(c, legacyauth.BooksUserFromCore(u), nil, oidcAuthMethod, pending.Email, now)
+	h.issueSession(c, authbridge.BooksUserFromCore(u), nil, oidcAuthMethod, pending.Email, now)
 }
 
 // refuseOpenIDCore answers a PrincipalFor refusal: audited with a reason that

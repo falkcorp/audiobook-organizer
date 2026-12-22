@@ -13,8 +13,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge/accesstest"
 	"github.com/gin-gonic/gin"
 )
 
@@ -65,7 +65,7 @@ func newAPIKeyHarness(t *testing.T) *apiKeyHarness {
 		t.Fatalf("absauth.Load: %v", err)
 	}
 	store := newAPIKeyStore(newFakeABSStore())
-	verifier := &fakeCFVerifier{byToken: map[string]*legacyoauth.IdentityClaims{}}
+	verifier := &fakeCFVerifier{byToken: map[string]*cfaccess.IdentityClaims{}}
 
 	resolver := NewABSIdentityResolver(cfg, verifier, nil, store)
 	r := gin.New()
@@ -259,10 +259,10 @@ func TestABSAPIKey_WinsOverAccessAssertion(t *testing.T) {
 	store := newAPIKeyStore(newFakeABSStore())
 	store.addUser(&database.User{ID: "u1", Username: "owner", Email: "owner@example.com", Status: "active"})
 	store.addKey("abk_valid", &database.APIKey{ID: "k1", UserID: "u1", Status: "active"})
-	verifier := &fakeCFVerifier{byToken: map[string]*legacyoauth.IdentityClaims{
-		"human": {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-owner", Email: "owner@example.com", EmailVerified: true},
+	verifier := &fakeCFVerifier{byToken: map[string]*cfaccess.IdentityClaims{
+		"human": {Provider: cfaccess.Provider, Subject: "sub-owner", Email: "owner@example.com", EmailVerified: true},
 	}}
-	resolver := NewABSIdentityResolver(cfg, verifier, legacyoauth.New(legacyoauth.Config{AllowedEmails: []string{"owner@example.com"}}), store)
+	resolver := NewABSIdentityResolver(cfg, verifier, accesstest.AllowList(store, "owner@example.com"), store)
 	r := gin.New()
 	var method auth.Method
 	r.GET("/api/me", ABSRequireAuth(resolver), func(c *gin.Context) {

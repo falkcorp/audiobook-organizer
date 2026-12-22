@@ -7,8 +7,6 @@ import (
 	"context"
 	"errors"
 	"sync/atomic"
-
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // ErrNotConfigured is a verifier's answer when Cloudflare Access is not
@@ -54,7 +52,7 @@ func (l *LateVerifier) Unbind() { l.cur.Store(nil) }
 func (l *LateVerifier) Bound() bool { return l.cur.Load() != nil }
 
 // Verify implements CFAssertionVerifier.
-func (l *LateVerifier) Verify(ctx context.Context, rawJWT string) (*legacyoauth.IdentityClaims, error) {
+func (l *LateVerifier) Verify(ctx context.Context, rawJWT string) (*IdentityClaims, error) {
 	p := l.cur.Load()
 	if p == nil {
 		return nil, ErrNotConfigured

@@ -16,10 +16,10 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
-// The F4-08 B7 adopted sites ask legacyauth.Held (and its siblings) of the
+// The F4-08 B7 adopted sites ask authbridge.Held (and its siblings) of the
 // request context. These helpers build the two worlds those sites run in: a
 // context with no Identity (a LegacyAuthGin server, where HEAD's own code
 // decides) and one that carries an Identity and the principal and checker stage
@@ -86,13 +86,13 @@ func (bridgeSignedIn) CheckCredentialFor(*coreauth.Principal, rbac.Requirement) 
 // bridgeIdentityFor is bridgeIdentity for a request that also passes the ABS
 // surface's own auth: the user lookup reads h's store and the Compat is
 // bridgeSignedIn.
-func bridgeIdentityFor(t testing.TB, h *harness, atoms ...string) *legacyauth.Identity {
+func bridgeIdentityFor(t testing.TB, h *harness, atoms ...string) *authbridge.Identity {
 	t.Helper()
-	b, err := legacyauth.New(bridgeTable(atoms), func(_ context.Context, id coreauth.UserID) (*database.User, error) {
+	b, err := authbridge.New(bridgeTable(atoms), func(_ context.Context, id coreauth.UserID) (*database.User, error) {
 		return h.store.GetUserByID(string(id))
 	}, nil)
 	require.NoError(t, err)
-	return &legacyauth.Identity{
+	return &authbridge.Identity{
 		Bridge:  b,
 		Compat:  bridgeSignedIn{},
 		Client:  func(*http.Request) coreauth.ClientInfo { return coreauth.ClientInfo{} },
@@ -103,13 +103,13 @@ func bridgeIdentityFor(t testing.TB, h *harness, atoms ...string) *legacyauth.Id
 // bindCore gives c a core principal of method m holding scopes, as stage 12
 // binds it, and the Identity when id is non-nil. A nil id leaves the request as
 // a LegacyAuthGin server serves it: a principal in the context changes nothing.
-func bindCore(c *gin.Context, id *legacyauth.Identity, m coreauth.Method, scopes ...rbac.Permission) {
+func bindCore(c *gin.Context, id *authbridge.Identity, m coreauth.Method, scopes ...rbac.Permission) {
 	chk := bridgeChecker(scopes)
 	p := &coreauth.Principal{Method: m, Perms: chk}
 	ctx := coreauth.WithPrincipal(c.Request.Context(), p)
 	ctx = rbac.WithChecker(ctx, chk)
 	if id != nil {
-		ctx = legacyauth.WithIdentity(ctx, id)
+		ctx = authbridge.WithIdentity(ctx, id)
 	}
 	c.Request = c.Request.WithContext(ctx)
 }

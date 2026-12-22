@@ -11,14 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge/accesstest"
 )
 
 // verifierFunc adapts a function to cfaccess.CFAssertionVerifier.
-type verifierFunc func(raw string) (*legacyoauth.IdentityClaims, error)
+type verifierFunc func(raw string) (*cfaccess.IdentityClaims, error)
 
-func (f verifierFunc) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (f verifierFunc) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	return f(raw)
 }
 
@@ -42,12 +42,12 @@ func TestCFCallerKey(t *testing.T) {
 	}
 	store := newFakeABSStore()
 	v := &fakeCFVerifier{
-		byToken: map[string]*legacyoauth.IdentityClaims{
-			"person": {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|p", Email: "Owner@Example.com", EmailVerified: true},
+		byToken: map[string]*cfaccess.IdentityClaims{
+			"person": {Provider: cfaccess.Provider, Subject: "cf|p", Email: "Owner@Example.com", EmailVerified: true},
 		},
 	}
 	svc := &cfaccess.NonIdentityAssertionError{CommonName: "family"}
-	r := NewABSIdentityResolver(cfg, verifierFunc(func(raw string) (*legacyoauth.IdentityClaims, error) {
+	r := NewABSIdentityResolver(cfg, verifierFunc(func(raw string) (*cfaccess.IdentityClaims, error) {
 		if raw == "svc" {
 			return nil, svc
 		}
@@ -55,7 +55,7 @@ func TestCFCallerKey(t *testing.T) {
 			return nil, &cfaccess.NonIdentityAssertionError{Subject: "s"}
 		}
 		return v.Verify(context.Background(), raw)
-	}), legacyoauth.New(legacyoauth.Config{AllowedEmails: []string{"owner@example.com"}}), store)
+	}), accesstest.AllowList(store, "owner@example.com"), store)
 
 	cases := []struct {
 		assertion, want string
@@ -82,7 +82,7 @@ func TestCFCallerKey(t *testing.T) {
 	}
 
 	jwtOnly, _ := absauth.Load(absauth.Settings{Enabled: true, JWTSecret: absTestSecret, AuthModes: "jwt"})
-	if _, ok := NewABSIdentityResolver(jwtOnly, v, legacyoauth.New(legacyoauth.Config{}), store).CFCallerKey(callerKeyContext("person")); ok {
+	if _, ok := NewABSIdentityResolver(jwtOnly, v, accesstest.AllowList(store), store).CFCallerKey(callerKeyContext("person")); ok {
 		t.Fatal("with cf mode off there is no verified caller key")
 	}
 }

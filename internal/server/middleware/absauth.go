@@ -13,9 +13,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	coreaudit "github.com/falkcorp/mediacore/audit"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/gin-gonic/gin"
@@ -50,7 +49,7 @@ const (
 // ABSIdentityStore is the narrow store slice the ABS identity resolver needs.
 // database.Store satisfies it (PebbleStore implements GetABSSession).
 type ABSIdentityStore interface {
-	legacyoauth.UserStore
+	GetUserByID(id string) (*database.User, error)
 	GetRoleByID(id string) (*database.Role, error)
 	GetABSSession(id string) (*database.ABSSession, error)
 	// ExtendABSSession is how authenticated use keeps a session alive (sliding
@@ -89,8 +88,10 @@ type ABSIdentityStore interface {
 type ABSIdentityResolver struct {
 	cfg      *absauth.Config
 	verifier cfaccess.CFAssertionVerifier
-	oauthCfg *legacyoauth.Config
-	store    ABSIdentityStore
+	// access resolves a verified Access person to an account: core's resolver
+	// under the Access admission policy (authbridge.Identity.Access).
+	access authbridge.AccessResolver
+	store  ABSIdentityStore
 	// now is the clock for token expiry, session liveness and session extension.
 	// time.Now until UseClock binds it (abs.New binds it to the ABS handler's
 	// clock, so refresh and bearer verification share one timeline).
@@ -99,8 +100,8 @@ type ABSIdentityResolver struct {
 
 // NewABSIdentityResolver wires the resolver. A nil cfg, or a cfg whose ABS API is
 // disabled, makes every request 401 — a wiring mistake must never open a door.
-func NewABSIdentityResolver(cfg *absauth.Config, verifier cfaccess.CFAssertionVerifier, oauthCfg *legacyoauth.Config, store ABSIdentityStore) *ABSIdentityResolver {
-	return &ABSIdentityResolver{cfg: cfg, verifier: verifier, oauthCfg: oauthCfg, store: store, now: time.Now}
+func NewABSIdentityResolver(cfg *absauth.Config, verifier cfaccess.CFAssertionVerifier, access authbridge.AccessResolver, store ABSIdentityStore) *ABSIdentityResolver {
+	return &ABSIdentityResolver{cfg: cfg, verifier: verifier, access: access, store: store, now: time.Now}
 }
 
 // UseClock makes fn the resolver's clock; a nil fn is ignored. abs.New calls it
@@ -179,10 +180,10 @@ func (r *ABSIdentityResolver) Config() *absauth.Config {
 
 // CFAssertionsEnabled reports whether ResolveCFAssertion can ever resolve a person:
 // the resolver is enabled, ABS_AUTH_MODES includes cf, and a verifier and
-// allowlist config are wired. Single sign-on (/auth/openid) uses it to refuse up
+// an account resolver are wired. Single sign-on (/auth/openid) uses it to refuse up
 // front instead of sending a browser through a sign-in that cannot complete.
 func (r *ABSIdentityResolver) CFAssertionsEnabled() bool {
-	return r.Enabled() && r.cfg.Modes.CF && r.verifier != nil && r.oauthCfg != nil
+	return r.Enabled() && r.cfg.Modes.CF && r.verifier != nil && r.access != nil
 }
 
 // CFCallerKey verifies the request's Cloudflare Access assertion WITHOUT resolving
@@ -238,7 +239,7 @@ func (r *ABSIdentityResolver) CFCallerKey(c *gin.Context) (string, bool) {
 // the edge already authenticated a real person against the IdP, so login skips the
 // password check and refresh always succeeds (§3.0.1).
 func (r *ABSIdentityResolver) ResolveCFAssertion(c *gin.Context) (*ABSIdentity, *ABSAuthError) {
-	if !r.Enabled() || !r.cfg.Modes.CF || r.verifier == nil || r.oauthCfg == nil {
+	if !r.Enabled() || !r.cfg.Modes.CF || r.verifier == nil {
 		return nil, nil
 	}
 	raw := absAssertionFromRequest(c)
@@ -278,35 +279,7 @@ func (r *ABSIdentityResolver) ResolveCFAssertion(c *gin.Context) (*ABSIdentity, 
 			"invalid Cloudflare Access assertion", ABSModeCF)
 	}
 
-	if id, bound := legacyauth.IdentityFrom(c.Request.Context()); bound {
-		// Under core identity the account record is core's: the person is
-		// resolved by core's account resolver under the Access admission
-		// policy, and nothing below (books' store) is read or written.
-		return r.resolveCFThroughCore(c, id, claims)
-	}
-
-	user, err := r.oauthCfg.ResolveUser(r.store, *claims)
-	if err != nil {
-		// A verified identity that is not on the allowlist is 403 and provisions
-		// nothing. Anything else is a store failure, which is a 500 — reporting it as
-		// 401/403 would tell the client its credential is dead when it is not.
-		if errors.Is(err, legacyoauth.ErrEmailNotAllowed) || errors.Is(err, legacyoauth.ErrEmailNotVerified) {
-			return nil, &ABSAuthError{
-				Status: http.StatusForbidden, Reason: "email-not-allowed",
-				Message: "identity is not authorized for this server",
-				Mode:    ABSModeCF, Email: claims.Email,
-			}
-		}
-		return nil, &ABSAuthError{
-			Status: http.StatusInternalServerError, Reason: "identity-resolve-error",
-			Message: "could not resolve identity", Mode: ABSModeCF, Email: claims.Email,
-		}
-	}
-	if e := absCheckUserActive(user, ABSModeCF); e != nil {
-		e.Email = claims.Email
-		return nil, e
-	}
-	return &ABSIdentity{User: user, Mode: ABSModeCF, Email: claims.Email}, nil
+	return r.resolveAccessPerson(c, claims)
 }
 
 // ResolveBearer runs ONLY step 2 — our own access JWT plus its abs_sess record.
@@ -625,8 +598,8 @@ func ABSRequireAuth(r *ABSIdentityResolver) gin.HandlerFunc {
 		// A server built to run under core identity (server.WithIdentity)
 		// authenticates the surface through core's compat handle: the credential
 		// is core's, not books' store's. The mode is the wiring's, never the
-		// request's (legacyauth.Identity.Bind).
-		if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		// request's (authbridge.Identity.Bind).
+		if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 			r.requireThroughCore(c, id)
 			return
 		}
@@ -774,14 +747,14 @@ var (
 
 // IsABSAPIKey reports whether tok is an application API key on c's ABS
 // surface: an "abk_" token on a HEAD server, and an "abk_" or "mck_" token on
-// a server running under core identity (legacyauth.IdentityFrom; the mode is
+// a server running under core identity (authbridge.IdentityFrom; the mode is
 // the wiring's, never the request's). It is the one rule every ABS reader
 // shares: a key never reaches the access-token path and an access token never
 // reaches the key path, so a key is never parsed as an ABS JWT.
 func IsABSAPIKey(c *gin.Context, tok string) bool {
 	prefixes := absHEADKeyPrefixes
 	if c != nil && c.Request != nil {
-		if _, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		if _, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 			prefixes = absIdentityKeyPrefixes
 		}
 	}

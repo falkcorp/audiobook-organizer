@@ -583,3 +583,21 @@ func TestWaitForMemdbWarmupBoundHit(t *testing.T) {
 	}
 	assert.True(t, warned, "the bound-hit must be logged at Warn")
 }
+
+// The account list is core's: it starts with _system and keeps disabled people,
+// and neither browses the library, so the warmer must not warm for them.
+func TestResolveDefaultUserID_PicksAPersonWhoCanSignIn(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	users := []database.User{
+		{ID: "_system", Username: "_system", Status: "system"},
+		{ID: "u-disabled", Username: "gone", Status: "disabled"},
+		{ID: "u-owner", Username: "owner", Status: "active"},
+	}
+	st.SetUserDirectory(func() ([]database.User, error) { return users, nil })
+	s := &Server{store: st}
+	require.Equal(t, "u-owner", s.resolveDefaultUserID())
+	users = users[:2]
+	require.Empty(t, s.resolveDefaultUserID())
+}

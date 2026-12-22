@@ -16,13 +16,13 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
 // coreauthBind puts the Identity and the principal and checker on ctx.
 func coreauthBind(ctx context.Context, w *adminGateWorld, p *coreauth.Principal, c rbac.Checker) context.Context {
-	ctx = legacyauth.WithIdentity(ctx, w.core.identity)
+	ctx = authbridge.WithIdentity(ctx, w.core.identity)
 	if p != nil {
 		ctx = coreauth.WithPrincipal(ctx, p)
 		if c != nil {

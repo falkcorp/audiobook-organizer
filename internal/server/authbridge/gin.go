@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/gin.go
+// file: internal/server/authbridge/gin.go
 // guid: 8c5e2a19-7d43-4f06-b1a8-2e9f4d6c3b75
 
-package legacyauth
+package authbridge
 
 import (
 	"github.com/gin-gonic/gin"

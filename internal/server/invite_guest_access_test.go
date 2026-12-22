@@ -6,7 +6,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cockroachdb/pebble/v2"
-	"github.com/cockroachdb/pebble/v2/vfs"
-	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccesspolicy"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -112,31 +108,6 @@ func (f *fakeGuestPolicy) snapshot() (added, removed []string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.emails...), append([]string(nil), f.removed...)
-}
-
-// The displacement hook writes an audit entry an admin can find, naming the
-// accounts and never the address.
-func TestRecordEmailDisplaced_WritesAnAuditEntry(t *testing.T) {
-	db, err := pebble.Open("act.pebble", &pebble.Options{FS: vfs.NewMem()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	svc := activity.NewService(database.NewPebbleActivityStore(database.NewGatedDB(db)))
-	s := &Server{activityService: svc}
-	s.recordEmailDisplaced("new-user-1", []string{"squatter-1"}, "google")
-	entries, _, err := svc.Query(context.Background(), database.ActivityFilter{Type: "auth_email_displaced", Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 || entries[0].Tier != "audit" || !strings.Contains(entries[0].Summary, "new-user-1") {
-		t.Fatalf("entries = %+v", entries)
-	}
-	// Stored as JSON, so the list reads back as []any.
-	if got := fmt.Sprint(entries[0].Details["displaced_user_ids"]); got != "[squatter-1]" {
-		t.Fatalf("displaced_user_ids = %s", got)
-	}
-	(&Server{}).recordEmailDisplaced("x", nil, "google") // no activity service: no panic
 }
 
 // Invitation email on without the Cloudflare guest-policy sync is the dead end

@@ -7,7 +7,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -47,7 +47,7 @@ func (h *Handler) resolveAudience(c *gin.Context) audience.Audience {
 		return audience.Clean
 	}
 	ctx := c.Request.Context()
-	held, bridged := legacyauth.HeldOrAuthOff(ctx, string(auth.PermUsersManage))
+	held, bridged := authbridge.HeldOrAuthOff(ctx, string(auth.PermUsersManage))
 	if !bridged {
 		held = auth.Can(ctx, auth.PermUsersManage)
 	}

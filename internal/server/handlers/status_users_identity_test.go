@@ -20,9 +20,9 @@ import (
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
 
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
 // Under core identity GET /api/v1/auth/status and GET /api/v1/users read core's
@@ -88,21 +88,21 @@ func migratedAccounts() []*coreauth.User {
 }
 
 // identityWithUsers is a bridged Identity whose core account view is users.
-func identityWithUsers(t *testing.T, users coreauth.Identities) *legacyauth.Identity {
+func identityWithUsers(t *testing.T, users coreauth.Identities) *authbridge.Identity {
 	t.Helper()
 	id := bridgeIdentity(t, "users.manage")
 	id.Users = users
 	return id
 }
 
-func serveUnderIdentity(t *testing.T, id *legacyauth.Identity, path string, h gin.HandlerFunc) *httptest.ResponseRecorder {
+func serveUnderIdentity(t *testing.T, id *authbridge.Identity, path string, h gin.HandlerFunc) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, path, nil)
 	if id != nil {
-		c.Request = c.Request.WithContext(legacyauth.WithIdentity(c.Request.Context(), id))
+		c.Request = c.Request.WithContext(authbridge.WithIdentity(c.Request.Context(), id))
 	}
 	h(c)
 	return w

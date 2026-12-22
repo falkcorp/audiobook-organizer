@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -38,14 +38,14 @@ func gone(replacement string) gin.HandlerFunc {
 
 // goneToAUser is gone for a route whose live handler refused a caller with no
 // user (the auth-disabled principal) before anything else, as HEAD's own
-// account routes do (legacyauth.RespondNoUser, 401). That refusal is kept, so
+// account routes do (authbridge.RespondNoUser, 401). That refusal is kept, so
 // the set of callers the route refuses is the live handler's, and only a
 // caller the live handler answered learns that the route is gone.
 func goneToAUser(replacement string) gin.HandlerFunc {
 	retired := gone(replacement)
 	return func(c *gin.Context) {
 		if _, ok := servermiddleware.CurrentUser(c); !ok {
-			legacyauth.RespondNoUser(c, "not authenticated")
+			authbridge.RespondNoUser(c, "not authenticated")
 			return
 		}
 		retired(c)
