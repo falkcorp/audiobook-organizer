@@ -200,6 +200,10 @@ type junkIndex struct {
 	// duplicate guard reads it when the stored author is junk and "<author
 	// id>|<title>" in titles cannot be keyed.
 	titleAuthors map[string][]int
+	// titleHolders lists, under the same key, each live book that holds the
+	// title: titleTaken asks who it is and whether it is only another version
+	// of the judged book.
+	titleHolders map[string][]titleHolder
 	// authorNames maps util.NormalizeAuthor of every author name that is not
 	// junk to the ids of the author rows that carry it, and authorBooks counts
 	// the live books credited to each id (isLibraryAuthor): a filename's or
@@ -375,7 +379,8 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 	idx := &junkIndex{dirBooks: map[string]int{}, dirChapters: map[string]int{}, titles: map[string]bool{},
 		authors: map[int]string{}, series: map[int]string{}, owners: map[string][]string{},
 		authorTitles: map[int]map[string]string{}, titleAuthors: map[string][]int{},
-		authorNames: map[string][]int{}, authorBooks: map[int]int{}, bookAuthors: map[string][]int{},
+		titleHolders: map[string][]titleHolder{},
+		authorNames:  map[string][]int{}, authorBooks: map[int]int{}, bookAuthors: map[string][]int{},
 		narratorBooks: map[string]int{}}
 	allAuthors, err := store.GetAllAuthors()
 	if err != nil {
@@ -466,6 +471,7 @@ func (f *junkTitleFixer) buildJunkIndexSnapshotVia(st FixerStores) (*junkIndex, 
 					aid = *b.AuthorID
 				}
 				k := util.TitleSortKey(b.Title)
+				idx.titleHolders[k] = append(idx.titleHolders[k], titleHolder{authorID: aid, version: junkVersionOf(*b)})
 				if !slices.Contains(idx.titleAuthors[k], aid) {
 					idx.titleAuthors[k] = append(idx.titleAuthors[k], aid)
 				}
@@ -622,6 +628,9 @@ func (f *junkTitleFixer) Plan(ctx context.Context, _ json.RawMessage, rep repair
 			for b := a + 1; b < len(ix); b++ {
 				da, _ := rows[ix[a]].Detail.(*junkDecision)
 				db, _ := rows[ix[b]].Detail.(*junkDecision)
+				if da.whole && db.whole && da.version.isHiddenTwinOf(db.version) {
+					continue
+				}
 				if ownersMayBeSame(da.owner, db.owner) {
 					clash[ix[a]]++
 					clash[ix[b]]++
@@ -681,6 +690,10 @@ type junkDecision struct {
 	// owner is whose title the proposal would be: Plan holds two rows that
 	// propose one title for owners that may be the same person.
 	owner junkOwner
+	// version is the book's place in its version group. Two whole books of
+	// one group are copies of one work, so one title for both is no clash.
+	version junkVersion
+	whole   bool
 }
 
 // Apply writes the title, and only the title, while it is still the junk one
@@ -1426,7 +1439,9 @@ func (f *junkTitleFixer) evaluateVia(st FixerStores, idx *junkIndex, b database.
 		ownerFetchedAuthor = ""
 	}
 	owner := f.proposalOwner(idx, b, author, ownerFetchedAuthor, paths)
-	if f.titleTakenVia(st, idx, owner, best.title) {
+	version := junkVersionOf(b)
+	whole := runtimeKnown && f.minDurationSec > 0 && runtimeSec >= f.minDurationSec
+	if f.titleTakenVia(st, idx, owner, best.title, version, whole) {
 		who := "this author already has"
 		if owner.junk {
 			who = "a book by " + owner.describe() + " already has"
@@ -1470,7 +1485,8 @@ func (f *junkTitleFixer) evaluateVia(st FixerStores, idx *junkIndex, b database.
 	if best.source == junkSrcTranscribed && spokenCore != strings.TrimSpace(transcribed) {
 		r.Reason += fmt.Sprintf("; the series or book tail of the transcription %q was dropped", transcribed)
 	}
-	r.Detail = &junkDecision{bookID: b.ID, oldTitle: b.Title, newTitle: best.title, owner: owner}
+	r.Detail = &junkDecision{bookID: b.ID, oldTitle: b.Title, newTitle: best.title, owner: owner,
+		version: version, whole: whole}
 	// The provider's recorded title is an input: one that appears or changes
 	// between plan and apply is a different decision.
 	// So is a transcription that was overruled: one that changes may no longer
@@ -2177,6 +2193,34 @@ func ownersMayBeSame(a, b junkOwner) bool {
 	return util.NormalizeAuthor(a.name) == util.NormalizeAuthor(b.name) || authorjunk.SamePersonName(a.name, b.name)
 }
 
+// titleHolder is one live book that holds a real title: its author id (0 for
+// none) and its place in its version group.
+type titleHolder struct {
+	authorID int
+	version  junkVersion
+}
+
+// junkVersion is a book's place in its version group.
+type junkVersion struct {
+	group   string
+	primary bool
+}
+
+func junkVersionOf(b database.BookCore) junkVersion {
+	v := junkVersion{primary: b.IsPrimaryVersion != nil && *b.IsPrimaryVersion}
+	if b.VersionGroupID != nil {
+		v.group = strings.TrimSpace(*b.VersionGroupID)
+	}
+	return v
+}
+
+// isHiddenTwinOf reports whether v and o are versions of one book of which at
+// most one is the listed one. Two primaries in one group are a broken group,
+// not two versions, so they still count as duplicates.
+func (v junkVersion) isHiddenTwinOf(o junkVersion) bool {
+	return v.group != "" && v.group == o.group && !(v.primary && o.primary)
+}
+
 // proposalOwner resolves the junkOwner of a book's proposal.
 func (f *junkTitleFixer) proposalOwner(idx *junkIndex, b database.BookCore, author, fetchedAuthor string, paths []string) junkOwner {
 	if b.AuthorID != nil && !junkStoredAuthor(author) {
@@ -2217,8 +2261,17 @@ func folderAuthor(idx *junkIndex, paths []string) string {
 // author id, of a duplicate row of the same person under another id, or one
 // whose author is junk or missing (an unknown owner: it may be the very book
 // this one is) counts. A skipped row costs far less than a duplicate.
-func (f *junkTitleFixer) titleTakenVia(st FixerStores, idx *junkIndex, o junkOwner, title string) bool {
-	for _, id := range idx.titleAuthors[util.TitleSortKey(title)] {
+//
+// A holder that is only another version of the judged book is not a duplicate:
+// the two are copies of one work and belong under one title. That needs the
+// judged book to run as long as a whole book (whole), because the scanner also
+// links a lone chapter file to its book as a version.
+func (f *junkTitleFixer) titleTakenVia(st FixerStores, idx *junkIndex, o junkOwner, title string, version junkVersion, whole bool) bool {
+	for _, h := range idx.titleHolders[util.TitleSortKey(title)] {
+		if whole && version.isHiddenTwinOf(h.version) {
+			continue
+		}
+		id := h.authorID
 		holder := junkOwner{id: &id}
 		if id != 0 {
 			// A holder with no real author name (a placeholder, a credit line)
