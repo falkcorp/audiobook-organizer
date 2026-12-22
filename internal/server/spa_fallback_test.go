@@ -72,25 +72,6 @@ func TestIsNonSPAPath(t *testing.T) {
 	}
 }
 
-// The fix must not shadow a REGISTERED /auth route. NoRoute only fires for
-// unmatched paths, so /auth/temp-login is dispatched by gin long beforehand —
-// this pins that reasoning rather than trusting it.
-func TestAuthTempLoginStillRoutes(t *testing.T) {
-	server, cleanup := setupTestServer(t)
-	defer cleanup()
-
-	w := httptest.NewRecorder()
-	server.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/auth/temp-login?token=nope", nil))
-
-	// The handler redirects to /login with an error for a bad token. What
-	// matters is that it REACHED the handler: a 404 would mean the new prefix
-	// swallowed a live route.
-	require.NotEqual(t, http.StatusNotFound, w.Code,
-		"/auth/temp-login is a registered route and must not be captured by the SPA fallback")
-	require.Equal(t, http.StatusSeeOther, w.Code)
-	require.Contains(t, w.Header().Get("Location"), "/login")
-}
-
 // End-to-end shape of the bug: an unimplemented auth endpoint must answer 404,
 // not 200-with-HTML.
 func TestUnimplementedAuthEndpointIs404(t *testing.T) {

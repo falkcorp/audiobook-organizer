@@ -4,7 +4,6 @@
 package handlers_test
 
 import (
-	"errors"
 	"net/http"
 	"testing"
 
@@ -84,38 +83,6 @@ func TestBridgeSites_APIKeyList_ShowAllIsJudgedByTheWorld(t *testing.T) {
 			if w.bound {
 				require.NotNil(t, keys.all, "core's key listing was not asked")
 				require.Equal(t, w.allowed, *keys.all, "?all=true reached core as the wrong verdict")
-			}
-		})
-	}
-}
-
-func TestBridgeSites_ChangePassword_ResetAnotherUserIsJudgedByTheWorld(t *testing.T) {
-	for _, w := range bridgeWorlds(auth.PermUsersManage) {
-		t.Run(w.name, func(t *testing.T) {
-			store := handlersmocks.NewMockAuthStore(t)
-			if w.allowed {
-				// Past the check: the target is looked up, and this one is gone.
-				store.EXPECT().GetUserByID("u-target").Return(nil, errors.New("gone"))
-			}
-			h := handlers.NewAuthHandler(store, true)
-			c, rec := newAuthCtx(http.MethodPut, "/api/v1/auth/me/password",
-				map[string]any{"user_id": "u-target", "new_password": "new-password-123"})
-			setAuthUser(c, &database.User{ID: "u-bruce", Status: "active"})
-			if len(w.headPerms) > 0 {
-				c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(), w.headPerms))
-			}
-			var id = bridgeIdentity(t, string(auth.PermUsersManage))
-			if !w.bound {
-				id = nil
-			}
-			if w.bound || len(w.scopes) > 0 {
-				bindCore(c, id, coreauth.MethodSession, w.scopes...)
-			}
-			h.ChangePassword(c)
-			if w.allowed {
-				require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-			} else {
-				require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 			}
 		})
 	}

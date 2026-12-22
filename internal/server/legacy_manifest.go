@@ -153,43 +153,14 @@ func legacyManifest(absEnabled bool) []httpapi.LegacyRoute {
 // §8.2), so a route added without a reviewed row fails boot.
 func (s *Server) LegacyManifest() ([]httpapi.LegacyRoute, error) {
 	m := legacyManifest(config.AppConfig.ABSAPIEnabled)
-	// Under core identity the rows core serves are core's, not the mount's, and
-	// the rows the flip deleted are nobody's.
+	// The rows the tasks flip deleted are nobody's.
 	m = slices.DeleteFunc(m, func(lr httpapi.LegacyRoute) bool {
-		return s.servedByCore(lr.Method, lr.GinPath) || s.deletedAtTheFlip(lr.Method, lr.GinPath)
+		return s.deletedAtTheTasksFlip(lr.Method, lr.GinPath)
 	})
 	if err := checkLegacyManifest(s.router.Routes(), m); err != nil {
 		return nil, err
 	}
 	return m, nil
-}
-
-// servedByCore reports whether method and ginPath are one of the exact routes core
-// serves on its fixed group under core identity (httpapi.CoreExactPatterns: HEAD's
-// OAuth start and callback, kept at HEAD's paths so no identity provider's
-// registered redirect URI changes). Router.Build refuses a legacy mount route over
-// such a path (ErrPrefixCollision), and gin must not register one either, so both
-// the manifest and the gin wiring ask here. Always false on a server that is not
-// under core identity: HEAD's own handler serves the path there.
-func (s *Server) servedByCore(method, ginPath string) bool {
-	if s.identity == nil {
-		return false
-	}
-	return slices.Contains(httpapi.CoreExactPatterns(), method+" "+muxPath(ginPath))
-}
-
-// routesDeletedAtTheFlip are HEAD's routes the identity flip deletes and core's
-// native routes replace (F4-08 spec step 3; 07 §7.4.3, the fragment link forms):
-// the temp-login mint, whose successor is POST /api/core/v1/users/{id}/temp-login,
-// and its consumer at the root, whose successor is POST
-// /api/core/v1/auth/temp-login/consume behind the SPA's /login/temp#token=. Under
-// core identity gin does not register them and the mount's manifest leaves them
-// out, so a request answers 404 (the "auth" segment never falls through to the
-// SPA). The rows stay in the static table while the pre-flip engine still serves
-// them; B10h deletes both with it.
-var routesDeletedAtTheFlip = []string{
-	"GET /auth/temp-login",
-	"POST /api/v1/auth/temp-tokens",
 }
 
 // routesDeletedAtTheTasksFlip are HEAD's run and task routes the tasks flip
@@ -235,27 +206,11 @@ var routesDeletedAtTheTasksFlip = []string{
 	"GET /api/v1/system/logs",
 }
 
-// deletedAtTheFlip reports whether method and ginPath are a route a flip
-// deleted: the identity flip's routesDeletedAtTheFlip, or the tasks flip's
-// routesDeletedAtTheTasksFlip. Always false on a server under neither flip:
-// HEAD's own handler serves the path there.
-func (s *Server) deletedAtTheFlip(method, ginPath string) bool {
-	key := method + " " + ginPath
-	if s.identity != nil && slices.Contains(routesDeletedAtTheFlip, key) {
-		return true
-	}
-	return s.tasksOnCore != nil && slices.Contains(routesDeletedAtTheTasksFlip, key)
-}
-
-// muxPath is a gin path in net/http ServeMux form: ":name" segments become "{name}".
-func muxPath(ginPath string) string {
-	segs := strings.Split(ginPath, "/")
-	for i, seg := range segs {
-		if name, ok := strings.CutPrefix(seg, ":"); ok {
-			segs[i] = "{" + name + "}"
-		}
-	}
-	return strings.Join(segs, "/")
+// deletedAtTheTasksFlip reports whether method and ginPath are a route the
+// tasks flip deleted (routesDeletedAtTheTasksFlip). Always false on a server
+// not under it: HEAD's own handler serves the path there.
+func (s *Server) deletedAtTheTasksFlip(method, ginPath string) bool {
+	return s.tasksOnCore != nil && slices.Contains(routesDeletedAtTheTasksFlip, method+" "+ginPath)
 }
 
 // checkLegacyManifest compares a gin route walk with a manifest.
@@ -613,14 +568,11 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPatch, "/api/v1/auth/me", pAuth, fRated | fInteractive},
 		{http.MethodPut, "/api/v1/auth/me/password", pAuth, fRated | fInteractive},
 		{http.MethodGet, "/api/v1/auth/oauth-providers", pPublic, fRated},
-		{http.MethodGet, "/api/v1/auth/oauth/:provider/callback", pPublic, fRated},
-		{http.MethodGet, "/api/v1/auth/oauth/:provider/start", pPublic, fRated},
 		{http.MethodPost, "/api/v1/auth/phone-key/claim", pAuth, fRated | fInteractive},
 		{http.MethodGet, "/api/v1/auth/sessions", pAuth, fRated},
 		{http.MethodDelete, "/api/v1/auth/sessions/:id", pAuth, fRated},
 		{http.MethodPost, "/api/v1/auth/setup", pPublic, fRated},
 		{http.MethodGet, "/api/v1/auth/status", pPublic, fRated},
-		{http.MethodPost, "/api/v1/auth/temp-tokens", pAtom("users.manage"), fRated | fInteractive},
 		{http.MethodGet, "/api/v1/authors", pAtom("library.view"), fRated},
 		{http.MethodDelete, "/api/v1/authors/:id", pAtom("library.delete"), fRated},
 		{http.MethodGet, "/api/v1/authors/:id", pAtom("library.view"), fRated},
@@ -942,7 +894,6 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/auth/openid/browser", pPublic, fABSOnly},
 		{http.MethodGet, "/auth/openid/callback", pPublic, fABSOnly},
 		{http.MethodPost, "/auth/refresh", pPublic, fABSOnly},
-		{http.MethodGet, "/auth/temp-login", pPublic, 0},
 		{http.MethodGet, "/health", pPublic, fBasicExempt},
 		{http.MethodPost, "/login", pPublic, fABSOnly},
 		{http.MethodPost, "/logout", pABS, fABSOnly},

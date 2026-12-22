@@ -1483,8 +1483,8 @@ type inviteAcceptPlan struct {
 }
 
 // planInviteAcceptLocked decides, without writing, everything accepting token
-// at now would do, or returns the refusal ConsumeInvite would return
-// (IsInviteRefusal). Caller holds inviteMu; ConsumeInvite also holds
+// at now would do, or returns the refusal ConsumeInvite would return.
+// Caller holds inviteMu; ConsumeInvite also holds
 // userWriteMu, because it rewrites the displaced holders it reads here.
 func (p *PebbleStore) planInviteAcceptLocked(token string, now time.Time) (*inviteAcceptPlan, error) {
 	inv, err := p.GetInvite(token)
@@ -1578,7 +1578,7 @@ type InviteAcceptPreview struct {
 type InviteAcceptChecker interface {
 	// CheckInviteAcceptable returns the preview when accepting token now would
 	// succeed as far as the store can tell, or the refusal ConsumeInvite would
-	// return (IsInviteRefusal), or a storage error. It writes nothing.
+	// return, or a storage error. It writes nothing.
 	CheckInviteAcceptable(token string) (InviteAcceptPreview, error)
 }
 

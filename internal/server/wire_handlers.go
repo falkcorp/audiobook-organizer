@@ -39,15 +39,10 @@ import (
 // wireHandlers instantiates handler structs and registers their routes.
 // Called from Start() after the protected group is created.
 // Route registration is delegated to per-domain wire*Routes methods.
-func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFunc, protected *gin.RouterGroup, oauthH *handlers.OAuthHandler) {
+func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFunc, protected *gin.RouterGroup) {
 	authH := handlers.NewAuthHandler(s.storeForWiring(), config.AppConfig.EnableAuth)
-	// The login throttle charges the tunnel visitor, not the connector.
-	authH.SetThrottleKeyFunc(loginThrottleKey)
-	// ...and shares its counters with the Audiobookshelf-compatible /login.
-	authH.SetThrottle(s.loginThrottle())
 	apiKeyH := handlers.NewAPIKeyHandler(s.storeForWiring())
 
-	// Built before the auth routes: the public invite lookup is one of them.
 	userH := handlers.NewUserHandler(s.storeForWiring())
 	userH.SetAuthEnabled(config.AppConfig.EnableAuth)
 	userH.SetInviteDelivery(s.inviteDelivery())
@@ -57,11 +52,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if um := s.UserMerge(); um != nil && s.opRegistry != nil {
 		userH.SetUserMerge(um, s.opRegistry, usermerge.DefaultGrants)
 	}
-	authH.SetGuestAccessRevoker(s.revokeGuestAccess)
-	// Per-guest service token: revoked on deactivation, not on an email change.
-	userH.SetGuestTokenRevoker(s.RevokeGuestKeyForAccount)
 
-	s.wireAuthRoutes(api, authMiddleware, authH, apiKeyH, oauthH, userH)
+	s.wireAuthRoutes(api, authMiddleware, authH, apiKeyH)
 
 	// ── Build split-book candidate store ─────────────────────────────────────
 	var splitBookCands handlers.SplitBookCandidateStore

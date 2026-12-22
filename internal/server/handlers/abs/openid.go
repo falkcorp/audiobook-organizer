@@ -460,9 +460,7 @@ type oidcPendingRequest struct {
 	SourceIP string
 }
 
-// oidcCodes is package-level because the web OAuth deep-link flow
-// (internal/server/handlers) mints into it through MintAppAuthorizationCode.
-// Codes are owned by the user they were minted for.
+// oidcCodes holds the codes minted and not yet redeemed. Codes are owned by the user they were minted for.
 var oidcCodes = newOIDCTTLStore[oidcPendingCode](oidcStoreCap)
 
 // OIDCRedirectURIsEnvVar overrides the redirect_uri allowlist (comma-separated,
@@ -507,44 +505,9 @@ func oidcRedirectAllowed(uri string) bool {
 	return false
 }
 
-// ── seam for the web OAuth deep-link flow (internal/server/handlers) ────────
-//
-// The web provider flow (/auth/oauth/:provider/start) can hand a native client back
-// to its own URL scheme instead of the SPA root. It resolves identity through
-// Google/GitHub rather than through a Cloudflare Access assertion, but the last hop
-// is IDENTICAL: mint a single-use PKCE-bound code here and let the client redeem it
-// at /auth/openid/callback. These functions are the only way in.
-//
-// They are exported rather than the code store itself so there is exactly one place
-// that decides what a valid app callback is, and so no caller can put a code into
-// the store without a challenge and a redirect_uri to bind it to.
-
-// AppRedirectURIAllowed reports whether uri is a registered native-client callback.
-//
-// It is the SAME exact-match allowlist /auth/openid enforces (see
-// oidcRedirectAllowed): this is the control that prevents account takeover, and a
-// second flow reaching the same code store must not get a second, looser opinion
-// about which targets are legitimate.
-func AppRedirectURIAllowed(uri string) bool { return oidcRedirectAllowed(uri) }
-
-// MintAppAuthorizationCode issues a single-use authorization code bound to challenge
-// (the CLIENT's PKCE challenge — never the server's own IdP verifier), to
-// redirectURI, and to the resolved user. It expires in oidcCodeTTL and is
-// redeemable exactly once, at /auth/openid/callback.
-//
-// challenge is required, and must have the S256 shape (43 base64url characters).
-// A code minted without one would be a bearer credential
-// sitting in a URL on a custom scheme that any other installed app can register —
-// which is precisely the takeover PKCE exists to stop — so this refuses rather than
-// defaulting to an unbound code. redirectURI must be on the allowlist, re-checked
-// here so no caller can bind a code to a target the allowlist never approved.
-//
-// user is the record the caller just resolved; the code carries its
-// CredentialEpoch (see oidcPendingCode).
-func MintAppAuthorizationCode(user *database.User, email, challenge, redirectURI string) (string, error) {
-	return mintOIDCCode(user, email, challenge, redirectURI, time.Now())
-}
-
+// mintOIDCCode is the only way into the code store: it mints a single-use code
+// bound to the client's PKCE challenge and redirect_uri, which the client redeems
+// at /auth/openid/callback.
 func mintOIDCCode(user *database.User, email, challenge, redirectURI string, now time.Time) (string, error) {
 	if user == nil || strings.TrimSpace(user.ID) == "" {
 		return "", errors.New("abs: cannot mint an authorization code with no user")
@@ -571,12 +534,6 @@ func mintOIDCCode(user *database.User, email, challenge, redirectURI string, now
 		CredentialEpoch: user.CredentialEpoch,
 	}, now, oidcCodeTTL)
 	return code, nil
-}
-
-// AppRedirectURL assembles the callback URL a native client is sent back to. Empty
-// params are skipped, and the custom scheme survives verbatim.
-func AppRedirectURL(target, code, state string) string {
-	return buildOIDCRedirect(target, map[string]string{"code": code, "state": state})
 }
 
 // OpenIDAuthorize handles GET /auth/openid — hop 1, called by the app's own HTTP

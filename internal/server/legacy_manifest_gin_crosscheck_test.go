@@ -91,7 +91,8 @@ var nonGateElements = []string{
 	"internal/server.(*Server).setupRoutes.func2",
 	"internal/server/middleware.MaxRequestBodySize.func1",
 	"internal/server/middleware.(*IPRateLimiter).Middleware.func1",
-	"internal/server.loginCeilingMiddleware.func1",
+	// Caps the ABS login body; it refuses no caller.
+	"internal/server.absLoginBody",
 	"internal/server.(*inviteRateLimits).middleware.func1",
 	"internal/server.(*Server).endStreamsOnShutdown.func1",
 	"internal/server/handlers/fpworker.(*Handler).flagGuard-fm",

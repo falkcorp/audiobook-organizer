@@ -98,7 +98,8 @@ The skill will:
 4. POST the token to the mode's route and take the key from its response:
    - HEAD: `POST /api/v1/auth/bootstrap`, key at `.data.api_key`.
    - identity: `POST /api/core/v1/auth/bootstrap` with `{"token":"..."}`, key at `.key`.
-     `POST /api/v1/auth/bootstrap` answers `401 invalid bootstrap token` under identity, always.
+     `POST /api/v1/auth/bootstrap` never redeems a token under identity: `410` naming core's
+     route (builds before 2026-12-22: `401 invalid bootstrap token`).
 5. Write key + expiry to `.claude/.api-token` (shared, .gitignored)
 6. Schedule cleanup after 8 hours (non-blocking background process). That
    is also when the server-side key expires (default `bootstrap_key_ttl` = 8h).
@@ -228,7 +229,7 @@ See [references/bootstrap-api.md](references/bootstrap-api.md) for full API deta
 - **Token file missing / empty**: The service takes time to initialize and write the fresh file. Wait before reading it.
 - **`401 invalid bootstrap token` immediately after restart**: The token file was read before the fresh startup token replaced the previous file. Restart once, wait 90 seconds, then read and exchange the new value.
 - **Successful exchange but the key is empty**: HEAD mode parses `.data.api_key` (standard `data` envelope); identity mode parses `.key` (bare body). The one-time bootstrap token has already been consumed, so restart and repeat if the issued key was discarded.
-- **`401 invalid bootstrap token` from `/api/v1/auth/bootstrap` on an identity host**: expected; that route always refuses under identity. Use `/api/core/v1/auth/bootstrap`.
+- **`410` (or, on older builds, `401 invalid bootstrap token`) from `/api/v1/auth/bootstrap` on an identity host**: expected; that route always refuses under identity. Use `/api/core/v1/auth/bootstrap`.
 - **`401 bootstrap_invalid` from the core route**: stale or wrong file. Confirm the token came from `<state dir>/.bootstrap-token` and not `.readonly-key`, and that it was read after the 90 s wait.
 - **Permission denied reading the token file**: The file is mode 0600 owned by the service user, so use `sudo cat` (over `ssh -tt`). If sudo is unavailable, `journalctl` shows the file name or path but not the value; you'll need filesystem access to that path.
 - **Neither journal line appears**: the service has not finished starting (wait longer) or failed to write a token; check `journalctl -u audiobook-organizer.service`. Do not fall back to a bare `token_file=` grep (see the trap above).

@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
@@ -798,21 +797,6 @@ func TestOpenIDHop2_IgnoresQueryRedirectURIAndState(t *testing.T) {
 		if q.Get("error") != "access_denied" || q.Get("state") != "real-state" {
 			t.Fatalf("assertion %q: params %v: want access_denied with the stored state", assertion, q)
 		}
-	}
-}
-
-// The web OAuth deep-link seam binds every code to an allow-listed redirect_uri.
-func TestMintAppAuthorizationCode_RefusesUnregisteredRedirect(t *testing.T) {
-	t.Setenv(abshandler.OIDCRedirectURIsEnvVar, "")
-	abshandler.IsolateOIDCCodesForTest(t)
-	if _, err := abshandler.MintAppAuthorizationCode(&database.User{ID: "u1"}, "e@example.com", s256(oidcVerifier), "https://evil.example/cb"); err == nil {
-		t.Fatal("minting for an unregistered redirect_uri must fail")
-	}
-	if _, err := abshandler.MintAppAuthorizationCode(&database.User{ID: "u1"}, "e@example.com", s256(oidcVerifier), "audiobooth://oauth"); err != nil {
-		t.Fatalf("minting for the registered redirect_uri: %v", err)
-	}
-	if _, err := abshandler.MintAppAuthorizationCode(&database.User{ID: "u1"}, "e@example.com", "not-an-s256-challenge", "audiobooth://oauth"); err == nil {
-		t.Fatal("minting with a challenge that is not S256-shaped must fail")
 	}
 }
 

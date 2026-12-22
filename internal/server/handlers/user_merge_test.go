@@ -99,7 +99,6 @@ func newMergeRig(t *testing.T) *mergeRig {
 	f.router.GET("/users/:id/footprint", setActor, f.h.UserFootprint)
 	f.router.POST("/users/:id/merge-into/:target/preview", setActor, f.h.PreviewUserMerge)
 	f.router.POST("/users/:id/merge-into/:target/apply", setActor, f.h.ApplyUserMerge)
-	f.router.POST("/users/:id/reactivate", setActor, f.h.ReactivateUser)
 	return r
 }
 
@@ -265,19 +264,12 @@ func TestUserMergeRoutes_TheSystemAccountIsNeverMerged(t *testing.T) {
 	}
 }
 
-func TestUserMergeRoutes_ReactivateRefusesAMergedAwayAccount(t *testing.T) {
+func TestUserMergeRoutes_UndoIsListedAndEnqueued(t *testing.T) {
 	r := newMergeRig(t)
 	digest := r.previewDigest(t)
 	if _, err := r.svc.Apply(context.Background(), usermerge.ApplyRequest{ActorID: r.admin.ID, SurvivorID: r.admin.ID,
 		AbsorbedID: r.absorbed.ID, Digest: digest}, nil); err != nil {
 		t.Fatalf("apply: %v", err)
-	}
-	w, _ := r.do(t, http.MethodPost, "/users/"+r.absorbed.ID+"/reactivate", nil)
-	if w.Code != http.StatusConflict {
-		t.Fatalf("reactivate a merged account: %d %s, want 409", w.Code, w.Body.String())
-	}
-	if u, _ := r.store.GetUserByID(r.absorbed.ID); u.Status == "active" {
-		t.Error("a merged-away account was reactivated")
 	}
 	// Undo is the way back: the journal list shows the merge and undo enqueues.
 	w, data := r.do(t, http.MethodGet, "/users/merges", nil)

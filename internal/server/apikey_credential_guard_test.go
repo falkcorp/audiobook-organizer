@@ -162,26 +162,26 @@ type guardedRoute struct {
 	okCode int
 }
 
+// guardedRoutes: the account routes core replaced answer a session 410, but the
+// credential guard still refuses a key first, as it did before.
 func guardedRoutes() []guardedRoute {
 	return []guardedRoute{
 		{"admin password reset", http.MethodPut, func(*credGuardFixture) string { return "/api/v1/auth/me/password" },
 			func(f *credGuardFixture) any {
 				return map[string]any{"user_id": f.targetID, "new_password": "synthetic-pass-123"}
-			}, http.StatusNoContent},
+			}, http.StatusGone},
 		{"email change", http.MethodPatch, func(*credGuardFixture) string { return "/api/v1/auth/me" },
-			func(*credGuardFixture) any { return map[string]any{"email": "changed@example.test"} }, http.StatusOK},
-		{"temp-login mint", http.MethodPost, func(*credGuardFixture) string { return "/api/v1/auth/temp-tokens" },
-			func(f *credGuardFixture) any { return map[string]any{"user_id": f.targetID} }, http.StatusCreated},
+			func(*credGuardFixture) any { return map[string]any{"email": "changed@example.test"} }, http.StatusGone},
 		{"reset-password link", http.MethodPost, func(f *credGuardFixture) string { return "/api/v1/users/" + f.targetID + "/reset-password" },
-			func(*credGuardFixture) any { return nil }, http.StatusOK},
+			func(*credGuardFixture) any { return nil }, http.StatusGone},
 		{"invite (user create)", http.MethodPost, func(*credGuardFixture) string { return "/api/v1/users/invite" },
 			func(*credGuardFixture) any {
 				return map[string]any{"username": "synthetic-new", "role_id": auth.SeedRoleAdmin}
 			}, http.StatusCreated},
 		{"deactivate user", http.MethodPost, func(f *credGuardFixture) string { return "/api/v1/users/" + f.targetID + "/deactivate" },
-			func(*credGuardFixture) any { return nil }, http.StatusOK},
+			func(*credGuardFixture) any { return nil }, http.StatusGone},
 		{"reactivate user", http.MethodPost, func(f *credGuardFixture) string { return "/api/v1/users/" + f.targetID + "/reactivate" },
-			func(*credGuardFixture) any { return nil }, http.StatusOK},
+			func(*credGuardFixture) any { return nil }, http.StatusGone},
 		{"api key for another user", http.MethodPost, func(*credGuardFixture) string { return "/api/v1/auth/api-keys" },
 			func(f *credGuardFixture) any { return map[string]any{"name": "for target", "user_id": f.targetID} }, http.StatusCreated},
 		{"rotate another user's key (retired: a session reaches the 410)", http.MethodPost, func(f *credGuardFixture) string { return "/api/v1/auth/api-keys/" + f.targetKeyID + "/rotate" },

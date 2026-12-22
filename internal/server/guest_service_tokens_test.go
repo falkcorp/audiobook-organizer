@@ -27,7 +27,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
-	"github.com/falkcorp/mediacore/coretest"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -175,41 +174,36 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	return f
 }
 
-type acceptResp struct {
-	Data struct {
-		PhoneApp map[string]any `json:"phone_app"`
-		User     map[string]any `json:"user"`
-	} `json:"data"`
-	PhoneApp map[string]any `json:"phone_app"`
-}
-
-// phoneApp returns the response's phone_app object (nil when absent), however
-// the success envelope wraps it.
-func phoneApp(t *testing.T, body string) map[string]any {
+// acceptGuest makes the account an accepted emailed invite leaves behind and mints
+// its key as the claim and the admin's issue-a-key action do: a pending record,
+// then mintGuestTokenCore. It returns the credential as a response renders it.
+func (f *tokenFixture) acceptGuest(t *testing.T, tok, username string) (map[string]any, *database.User) {
 	t.Helper()
-	var r acceptResp
-	if err := json.Unmarshal([]byte(body), &r); err != nil {
-		t.Fatalf("response is not JSON: %v: %s", err, body)
-	}
-	if r.Data.PhoneApp != nil {
-		return r.Data.PhoneApp
-	}
-	return r.PhoneApp
+	u := f.acceptedGuest(t, tok, username)
+	pa := f.mint(t, u).response()
+	f.srv.bgWG.Wait()
+	return pa, u
 }
 
-func (f *tokenFixture) acceptGuest(t *testing.T, tok, username string) (*httptest.ResponseRecorder, *database.User) {
+func (f *tokenFixture) acceptedGuest(t *testing.T, tok, username string) *database.User {
 	t.Helper()
 	createEmailInvite(t, f.store, "admin", true, tok, username, username+"@example.com")
-	w := acceptInvite(t, f.srv, tok)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("accept: %d %s", w.Code, w.Body.String())
+	u, err := f.store.ConsumeInvite(tok, "bcrypt", "h")
+	if err != nil {
+		t.Fatal(err)
 	}
-	f.srv.bgWG.Wait()
-	u, _ := f.store.GetUserByUsername(username)
-	if u == nil {
-		t.Fatal("guest account missing")
+	return u
+}
+
+func (f *tokenFixture) mint(t *testing.T, u *database.User) *guestTokenIssue {
+	t.Helper()
+	if err := f.tokens.CreateGuestServiceToken(database.GuestServiceToken{
+		UserID: u.ID, Name: cfservicetoken.Name(u.ID), Status: database.GuestTokenPending,
+	}); err != nil {
+		t.Error(err)
 	}
-	return w, u
+	issue, _ := f.srv.mintGuestTokenCore(context.Background(), f.srv.guestUsers(), f.tokens, u, "")
+	return issue
 }
 
 func (f *tokenFixture) auditTypes(t *testing.T, typ string) []database.ActivityEntry {
@@ -221,15 +215,11 @@ func (f *tokenFixture) auditTypes(t *testing.T, typ string) []database.ActivityE
 	return entries
 }
 
-func TestGuestToken_AcceptMintsOwnTokenAndShowsSecretOnce(t *testing.T) {
+func TestGuestToken_MintsOwnTokenAndShowsSecretOnce(t *testing.T) {
 	f := newTokenFixture(t)
 	logs := logtest.Capture(t, slog.LevelDebug)
-	w, u := f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
+	pa, u := f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
 
-	if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
-		t.Fatalf("accept response Cache-Control = %q, want no-store", cc)
-	}
-	pa := phoneApp(t, w.Body.String())
 	if pa["status"] != "issued" || pa["client_id"] != "abcdef0123456789.access" || pa["client_secret"] != fakeSecret {
 		t.Fatalf("phone_app = %v", pa)
 	}
@@ -277,33 +267,10 @@ func TestGuestToken_AcceptMintsOwnTokenAndShowsSecretOnce(t *testing.T) {
 	}
 }
 
-func TestGuestToken_OffByDefaultTouchesNothing(t *testing.T) {
-	f := newTokenFixture(t)
-	config.Mutate(func(c *config.Config) { c.CFGuestServiceTokens = false })
-	w, u := f.acceptGuest(t, strings.Repeat("b", 64), "guestb")
-	// Flag off = the response a server without the feature would send.
-	if cc := w.Header().Get("Cache-Control"); cc != "" {
-		t.Fatalf("Cache-Control = %q with the feature off, want none", cc)
-	}
-	if pa := phoneApp(t, w.Body.String()); pa != nil {
-		t.Fatalf("phone_app = %v with the feature off", pa)
-	}
-	if pa := phoneApp(t, w.Body.String()); pa != nil {
-		t.Fatalf("phone_app present with the flag off: %v", pa)
-	}
-	if len(f.api.created)+len(f.policy.ensured) != 0 {
-		t.Fatal("Cloudflare was called with the flag off")
-	}
-	if rec, _ := f.tokens.GetGuestServiceToken(u.ID); rec != nil {
-		t.Fatalf("a record was written with the flag off: %+v", rec)
-	}
-}
-
 func TestGuestToken_403FailsClosedWithAdminMessage(t *testing.T) {
 	f := newTokenFixture(t)
 	f.api.createErr = &cfservicetoken.APIError{Status: 403, Codes: []int{10000}}
-	w, u := f.acceptGuest(t, strings.Repeat("c", 64), "guestc")
-	pa := phoneApp(t, w.Body.String())
+	pa, u := f.acceptGuest(t, strings.Repeat("c", 64), "guestc")
 	if pa["status"] != "unavailable" || pa["client_secret"] != nil {
 		t.Fatalf("phone_app = %v", pa)
 	}
@@ -327,8 +294,8 @@ func TestGuestToken_403FailsClosedWithAdminMessage(t *testing.T) {
 func TestGuestToken_PolicyFailureDeletesTheToken(t *testing.T) {
 	f := newTokenFixture(t)
 	f.policy.ensureErr = errors.New("cfaccesspolicy: save policy: HTTP 500: boom")
-	w, u := f.acceptGuest(t, strings.Repeat("d", 64), "guestd")
-	if pa := phoneApp(t, w.Body.String()); pa["status"] != "unavailable" {
+	pa, u := f.acceptGuest(t, strings.Repeat("d", 64), "guestd")
+	if pa["status"] != "unavailable" {
 		t.Fatalf("phone_app = %v", pa)
 	}
 	if !reflect.DeepEqual(f.api.revoked, f.api.created) || len(f.api.created) != 1 {
@@ -355,34 +322,13 @@ func TestGuestToken_PolicyFailureAndCleanupFailureIsVisibleToTheAdmin(t *testing
 func TestGuestToken_UnverifiedPolicyWriteCountsAsAdded(t *testing.T) {
 	f := newTokenFixture(t)
 	f.policy.ensureErr = fmt.Errorf("%w: verify: x", cfaccesspolicy.ErrWriteUnverified)
-	w, u := f.acceptGuest(t, strings.Repeat("f", 64), "guestf")
-	if pa := phoneApp(t, w.Body.String()); pa["status"] != "issued" {
+	pa, u := f.acceptGuest(t, strings.Repeat("f", 64), "guestf")
+	if pa["status"] != "issued" {
 		t.Fatalf("phone_app = %v", pa)
 	}
 	rec, _ := f.tokens.GetGuestServiceToken(u.ID)
 	if rec == nil || rec.Status != database.GuestTokenActive || !strings.Contains(rec.Detail, "check the books policy") {
 		t.Fatalf("record = %+v", rec)
-	}
-}
-
-func TestGuestToken_OnlyGrantedInvitesGetAToken(t *testing.T) {
-	f := newTokenFixture(t)
-	// Creator is an editor: no SSO grant, so no Cloudflare admission either.
-	createEmailInvite(t, f.store, "editor", true, strings.Repeat("1", 64), "guestg", "guestg@example.com")
-	// Never emailed: the address is unproven.
-	createEmailInvite(t, f.store, "admin", false, strings.Repeat("2", 64), "guesth", "guesth@example.com")
-	for _, tok := range []string{strings.Repeat("1", 64), strings.Repeat("2", 64)} {
-		w := acceptInvite(t, f.srv, tok)
-		if w.Code != http.StatusCreated {
-			t.Fatalf("accept: %d %s", w.Code, w.Body.String())
-		}
-		if pa := phoneApp(t, w.Body.String()); pa != nil {
-			t.Fatalf("phone_app present for an ungranted invite: %v", pa)
-		}
-	}
-	f.srv.bgWG.Wait()
-	if len(f.api.created) != 0 {
-		t.Fatal("a token was minted for an invite without an SSO grant")
 	}
 }
 
@@ -395,12 +341,7 @@ func TestGuestToken_DeactivationRevokesTheGuestsOwnTokenOnly(t *testing.T) {
 	}
 	idA, idB := f.api.created[0], f.api.created[1]
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/users/"+a.ID+"/deactivate", nil)
-	w := httptest.NewRecorder()
-	f.srv.router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("deactivate: %d %s", w.Code, w.Body.String())
-	}
+	f.srv.RevokeGuestKeyForAccount(a.ID, "user deactivated")
 	f.srv.bgWG.Wait()
 
 	if !reflect.DeepEqual(f.api.revoked, []string{idA}) || !reflect.DeepEqual(f.policy.removed, []string{idA}) {
@@ -428,8 +369,8 @@ func TestGuestToken_DeactivationRevokesTheGuestsOwnTokenOnly(t *testing.T) {
 func TestGuestToken_EmailChangeDoesNotRevoke(t *testing.T) {
 	f := newTokenFixture(t)
 	_, u := f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
-	// The email-change path is revokeGuestAccess; it must leave the token alone.
-	f.srv.revokeGuestAccess(u.ID, "guesta@example.com", "email changed")
+	// The email-change path is revokeGuestAccessCtx; it must leave the token alone.
+	f.srv.revokeGuestAccessCtx(t.Context(), u.ID, "guesta@example.com", "email changed")
 	f.srv.bgWG.Wait()
 	rec, _ := f.tokens.GetGuestServiceToken(u.ID)
 	if rec.Status != database.GuestTokenActive || len(f.api.revoked) != 0 || len(f.policy.removed) != 0 {
@@ -441,21 +382,17 @@ func TestGuestToken_RevokeDuringMintDeletesTheNewToken(t *testing.T) {
 	f := newTokenFixture(t)
 	f.api.entered, f.api.release = make(chan struct{}), make(chan struct{})
 	tok := strings.Repeat("a", 64)
-	createEmailInvite(t, f.store, "admin", true, tok, "guesta", "guesta@example.com")
-	done := make(chan *httptest.ResponseRecorder, 1)
-	go func() { done <- acceptInvite(t, f.srv, tok) }()
+	u := f.acceptedGuest(t, tok, "guesta")
+	done := make(chan *guestTokenIssue, 1)
+	go func() { done <- f.mint(t, u) }()
 	<-f.api.entered // Cloudflare is mid-answer; the pending record exists
-	u, _ := f.store.GetUserByUsername("guesta")
 	if err := f.srv.revokeGuestServiceToken(context.Background(), u.ID, "deactivated", ""); err != nil {
 		t.Fatal(err)
 	}
 	close(f.api.release)
-	w := <-done
+	pa := (<-done).response()
 	f.srv.bgWG.Wait()
-	if w.Code != http.StatusCreated {
-		t.Fatalf("accept: %d", w.Code)
-	}
-	if pa := phoneApp(t, w.Body.String()); pa["status"] != "unavailable" || pa["client_secret"] != nil {
+	if pa["status"] != "unavailable" || pa["client_secret"] != nil {
 		t.Fatalf("a revoked mint must not hand out a secret: %v", pa)
 	}
 	if !reflect.DeepEqual(f.api.revoked, f.api.created) || len(f.api.created) != 1 {
@@ -489,7 +426,7 @@ func TestGuestToken_DeactivatedBeforeMintMintsNothing(t *testing.T) {
 	if _, err := locker.SetUserStatus(u.ID, "locked"); err != nil {
 		t.Fatal(err)
 	}
-	issue := f.srv.mintGuestServiceToken(context.Background(), tok, u)
+	issue := f.mint(t, u)
 	if issue == nil || issue.Issued {
 		t.Fatalf("issue = %+v", issue)
 	}
@@ -708,10 +645,10 @@ func TestGuestToken_CloudflareFreeTextNeverReachesAnyOutput(t *testing.T) {
 
 	f := newTokenFixture(t)
 	f.api.createErr = errors.New("net/http: " + evil)
-	w, u := f.acceptGuest(t, strings.Repeat("e", 64), "gueste")
+	pa, u := f.acceptGuest(t, strings.Repeat("e", 64), "gueste")
 	rec, _ := f.tokens.GetGuestServiceToken(u.ID)
-	if rec == nil || strings.Contains(rec.Detail, evil) || strings.Contains(w.Body.String(), evil) {
-		t.Fatalf("free text leaked: record=%+v body=%s", rec, w.Body.String())
+	if rec == nil || strings.Contains(rec.Detail, evil) || strings.Contains(fmt.Sprint(pa), evil) {
+		t.Fatalf("free text leaked: record=%+v response=%v", rec, pa)
 	}
 	for _, e := range f.auditTypes(t, auditGuestTokenMintFailed) {
 		if b, _ := json.Marshal(e); strings.Contains(string(b), evil) {
@@ -745,8 +682,8 @@ func TestGuestToken_AmbiguousCreateFailureReapsTheOrphanByExactName(t *testing.T
 			{ID: orphan, Name: name},
 		}
 	}
-	w, u := f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
-	if pa := phoneApp(t, w.Body.String()); pa["status"] != "unavailable" {
+	pa, u := f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
+	if pa["status"] != "unavailable" {
 		t.Fatalf("phone_app = %v", pa)
 	}
 	if !reflect.DeepEqual(f.api.revoked, []string{orphan}) {
@@ -774,53 +711,6 @@ func TestGuestToken_AmbiguousCreateFailureReapsTheOrphanByExactName(t *testing.T
 	rec3, _ := f3.tokens.GetGuestServiceToken(u3.ID)
 	if rec3 == nil || !strings.Contains(rec3.Detail, "check the dashboard") {
 		t.Fatalf("record = %+v", rec3)
-	}
-}
-
-func TestGuestToken_PublicLookupAnnouncesTheKeyOnlyWhenItWillBeMinted(t *testing.T) {
-	f := newTokenFixture(t)
-	createEmailInvite(t, f.store, "admin", true, strings.Repeat("a", 64), "guesta", "guesta@example.com")
-	lookup := func(tok string) map[string]any {
-		w := httptest.NewRecorder()
-		f.srv.router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/invite/"+tok, nil))
-		if w.Code != http.StatusOK {
-			t.Fatalf("lookup: %d %s", w.Code, w.Body.String())
-		}
-		var r struct {
-			Data map[string]any `json:"data"`
-		}
-		_ = json.Unmarshal(w.Body.Bytes(), &r)
-		if r.Data != nil {
-			return r.Data
-		}
-		var m map[string]any
-		_ = json.Unmarshal(w.Body.Bytes(), &m)
-		return m
-	}
-	if got := lookup(strings.Repeat("a", 64)); got["phone_app_token"] != true {
-		t.Fatalf("lookup = %v, want phone_app_token true", got)
-	}
-	config.Mutate(func(c *config.Config) { c.CFGuestServiceTokens = false })
-	if got := lookup(strings.Repeat("a", 64)); got["phone_app_token"] == true {
-		t.Fatalf("lookup = %v, want phone_app_token false with the flag off", got)
-	}
-}
-
-func TestGuestToken_EmailOptInSendsPostAcceptMail(t *testing.T) {
-	f := newTokenFixture(t)
-	rec := &coretest.MailRecorder{}
-	f.srv.mailSenderOverride = rec
-	// Default off: no mail.
-	_, _ = f.acceptGuest(t, strings.Repeat("a", 64), "guesta")
-	if n := len(rec.Sent()); n != 0 {
-		t.Fatalf("%d emails sent with INVITE_EMAIL_SERVICE_TOKEN off", n)
-	}
-	config.Mutate(func(c *config.Config) { c.InviteEmailServiceToken = true })
-	_, _ = f.acceptGuest(t, strings.Repeat("b", 64), "guestb")
-	sent := rec.Sent()
-	if len(sent) != 1 || sent[0].To != "guestb@example.com" ||
-		!strings.Contains(sent[0].Text, fakeSecret) || !strings.Contains(sent[0].Text, "CF-Access-Client-Secret") {
-		t.Fatalf("sent = %+v", sent)
 	}
 }
 

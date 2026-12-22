@@ -17,11 +17,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
 	"github.com/falkcorp/mediacore/coretest"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
 	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/mock"
 )
 
 const (
@@ -81,7 +79,6 @@ func newInviteFixture(t *testing.T) *inviteFixture {
 	r.POST("/users/invite", f.h.CreateInvite)
 	r.GET("/users/invites", f.h.ListInvites)
 	r.POST("/users/invites/:id/resend", f.h.ResendInvite)
-	r.GET("/auth/invite/:token", f.h.PublicInvite)
 	f.router = r
 	return f
 }
@@ -340,99 +337,6 @@ func TestResendInvite_Refusals(t *testing.T) {
 	}
 }
 
-func TestPublicInvite_OnlyLiveTokensAndOnlyAllowedFields(t *testing.T) {
-	f := newInviteFixture(t)
-	_, data := f.do(t, http.MethodPost, "/users/invite", map[string]any{"username": "guest", "role_id": "viewer", "email": "guest@example.com"})
-	token := fmt.Sprint(data["token"])
-
-	w, pub := f.do(t, http.MethodGet, "/auth/invite/"+token, nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("live token: %d", w.Code)
-	}
-	if w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("public invite response must not be cached")
-	}
-	for k := range pub {
-		if k != "username" && k != "expires_at" && k != "email_login" && k != "phone_app_token" {
-			t.Fatalf("public invite returned extra field %q", k)
-		}
-	}
-	if _, present := pub["phone_app_token"]; present {
-		t.Fatalf("phone_app_token = %v, want the field absent with per-guest tokens off", pub["phone_app_token"])
-	}
-	if pub["username"] != "guest" || pub["email_login"] != false {
-		t.Fatalf("public invite = %v (email_login must be false without a policy sync)", pub)
-	}
-	assertNoGuestHeaderInstructions(t, "public invite lookup", w.Body.String())
-	if strings.Contains(w.Body.String(), "guest@example.com") {
-		t.Fatal("public invite must not reveal the email")
-	}
-
-	// Missing, used and expired answer identically.
-	missing, _ := f.do(t, http.MethodGet, "/auth/invite/"+strings.Repeat("0", 64), nil)
-	if _, err := f.store.ConsumeInvite(token, "bcrypt", "h"); err != nil {
-		t.Fatal(err)
-	}
-	used, _ := f.do(t, http.MethodGet, "/auth/invite/"+token, nil)
-	if _, err := f.store.CreateInvite(&database.Invite{Token: strings.Repeat("e", 64), Username: "late", RoleID: "viewer",
-		CreatedAt: time.Now().Add(-2 * time.Hour), ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	expired, _ := f.do(t, http.MethodGet, "/auth/invite/"+strings.Repeat("e", 64), nil)
-	for name, r := range map[string]*httptest.ResponseRecorder{"missing": missing, "used": used, "expired": expired} {
-		if r.Code != http.StatusNotFound || r.Body.String() != missing.Body.String() {
-			t.Fatalf("%s: %d %s, want the same 404 as missing", name, r.Code, r.Body.String())
-		}
-		assertNoGuestHeaderInstructions(t, "admin response", r.Body.String())
-	}
-}
-
-// NIT5: the lookup answers 404 whenever accept would refuse, not only for
-// missing, used and expired tokens. A 200 here followed by a refused accept
-// would tell the link holder that the invited username or address already has
-// an account.
-func TestPublicInvite_NotFoundWhenAcceptWouldRefuse(t *testing.T) {
-	f := newInviteFixture(t)
-	missing, _ := f.do(t, http.MethodGet, "/auth/invite/"+strings.Repeat("0", 64), nil)
-	admin, err := f.store.CreateUser("boss", "boss@example.com", "bcrypt", "h", []string{"admin"}, "active")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// An admin emailed an invite to an address another account holds verified.
-	taken := strings.Repeat("a", 64)
-	if _, err := f.store.CreateInvite(&database.Invite{Token: taken, Username: "newcomer", Email: "held@example.com",
-		RoleID: "viewer", CreatedByUserID: admin.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.store.MarkInviteEmailSent(taken, "held@example.com", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if w, _ := f.do(t, http.MethodGet, "/auth/invite/"+taken, nil); w.Code != http.StatusOK {
-		t.Fatalf("before the address is held: %d, want 200", w.Code)
-	}
-	if _, err := f.store.CreateUser("holder", "held@example.com", "bcrypt", "h", []string{"viewer"}, "active"); err != nil {
-		t.Fatal(err)
-	}
-	// Someone took the invited username since the invite was made.
-	dup := strings.Repeat("b", 64)
-	if _, err := f.store.CreateInvite(&database.Invite{Token: dup, Username: "squat", RoleID: "viewer", ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.store.CreateUser("squat", "", "bcrypt", "h", []string{"viewer"}, "active"); err != nil {
-		t.Fatal(err)
-	}
-	for name, tok := range map[string]string{"address held verified": taken, "username taken": dup} {
-		w, _ := f.do(t, http.MethodGet, "/auth/invite/"+tok, nil)
-		if w.Code != http.StatusNotFound || w.Body.String() != missing.Body.String() {
-			t.Fatalf("%s: %d %s, want the same 404 as a missing token", name, w.Code, w.Body.String())
-		}
-		assertNoGuestHeaderInstructions(t, "admin response", w.Body.String())
-		if _, err := f.store.ConsumeInvite(tok, "bcrypt", "h"); !database.IsInviteRefusal(err) {
-			t.Fatalf("%s: accept = %v, want a refusal (the lookup and accept must agree)", name, err)
-		}
-	}
-}
-
 func TestListInvites_StatusFlagsAndAcceptedWithoutTokens(t *testing.T) {
 	f := newInviteFixture(t)
 	_, data := f.do(t, http.MethodPost, "/users/invite", map[string]any{"username": "acc", "role_id": "viewer", "email": "acc@example.com"})
@@ -478,50 +382,6 @@ func TestInviteEmail_HTMLEscapesValues(t *testing.T) {
 	html := f.rec.Sent()[0].HTML
 	if strings.Contains(html, "<script>") || !strings.Contains(html, "&lt;script&gt;") {
 		t.Fatal("username was not HTML-escaped in the email")
-	}
-}
-
-func TestUpdateMe_EmailChangeRevokesGuestAccessForOldEmail(t *testing.T) {
-	mockStore := handlersmocks.NewMockAuthStore(t)
-	mockStore.EXPECT().UpdateUser(mock.Anything).Return(nil)
-	h := handlers.NewAuthHandler(mockStore, true)
-	var calls []string
-	h.SetGuestAccessRevoker(func(userID, email, reason string) { calls = append(calls, userID+"|"+email+"|"+reason) })
-
-	c, w := newAuthCtx(http.MethodPatch, "/api/v1/auth/me", map[string]any{"email": "new@example.com"})
-	setAuthUser(c, &database.User{ID: "u1", Status: "active", Email: "old@example.com"})
-	h.UpdateMe(c)
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d", w.Code)
-	}
-	if len(calls) != 1 || calls[0] != "u1|old@example.com|email changed" {
-		t.Fatalf("revoker calls = %v", calls)
-	}
-
-	// Same address, different case: not a change, nothing revoked.
-	calls = nil
-	c, _ = newAuthCtx(http.MethodPatch, "/api/v1/auth/me", map[string]any{"email": "NEW@example.com"})
-	setAuthUser(c, &database.User{ID: "u1", Status: "active", Email: "new@example.com"})
-	h.UpdateMe(c)
-	if len(calls) != 0 {
-		t.Fatalf("revoked on a case-only change: %v", calls)
-	}
-}
-
-func TestDeactivateUser_RevokesGuestAccess(t *testing.T) {
-	f := newInviteFixture(t)
-	u, err := f.store.CreateUser("guest", "guest@example.com", "bcrypt", "h", []string{"viewer"}, "active")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls []string
-	f.h.SetGuestAccessRevoker(func(userID, email, reason string) { calls = append(calls, userID+"|"+email+"|"+reason) })
-	f.router.POST("/users/:id/deactivate", f.h.DeactivateUser)
-	if w, _ := f.do(t, http.MethodPost, "/users/"+u.ID+"/deactivate", nil); w.Code != http.StatusOK {
-		t.Fatalf("deactivate: %d %s", w.Code, w.Body.String())
-	}
-	if len(calls) != 1 || calls[0] != u.ID+"|guest@example.com|user deactivated" {
-		t.Fatalf("revoker calls = %v", calls)
 	}
 }
 
@@ -751,60 +611,6 @@ func TestDeleteInvite_ByIDNotToken(t *testing.T) {
 	}
 	if w, _ := f.do(t, http.MethodDelete, "/users/invites/"+id, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("delete again: %d, want 404", w.Code)
-	}
-}
-
-// email_login on the public lookup is exactly the condition under which accept
-// will add the address to the Cloudflare guest policy, so the page and the
-// email agree: policy sync configured, the invite emailed to its address, and
-// an active admin as creator.
-func TestPublicInvite_EmailLoginMatchesWhatAcceptWillGrant(t *testing.T) {
-	f := newInviteFixture(t)
-	admin, err := f.store.CreateUser("boss", "boss@example.org", "bcrypt", "h", []string{"admin"}, "active")
-	if err != nil {
-		t.Fatal(err)
-	}
-	viewer, err := f.store.CreateUser("viewer1", "viewer1@example.org", "bcrypt", "h", []string{"viewer"}, "active")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mk := func(tok, username, email, creator string, emailed bool) string {
-		token := strings.Repeat(tok, 64)
-		if _, err := f.store.CreateInvite(&database.Invite{Token: token, Username: username, Email: email, RoleID: "viewer",
-			CreatedByUserID: creator, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-			t.Fatal(err)
-		}
-		if emailed {
-			if _, err := f.store.MarkInviteEmailSent(token, email, time.Now()); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return token
-	}
-	tests := []struct {
-		name  string
-		token string
-		sync  bool
-		want  bool
-	}{
-		{"admin, emailed, sync on", mk("1", "g1", "g1@example.com", admin.ID, true), true, true},
-		{"admin, emailed, sync off", mk("2", "g2", "g2@example.com", admin.ID, true), false, false},
-		{"admin, copy-link (not emailed), sync on", mk("3", "g3", "g3@example.com", admin.ID, false), true, false},
-		{"non-admin creator, emailed, sync on", mk("4", "g4", "g4@example.com", viewer.ID, true), true, false},
-		{"no email on the invite, sync on", mk("5", "g5", "", admin.ID, false), true, false},
-	}
-	for _, tt := range tests {
-		f.syncOn = tt.sync
-		w, pub := f.do(t, http.MethodGet, "/auth/invite/"+tt.token, nil)
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", tt.name, w.Code, w.Body.String())
-		}
-		if pub["email_login"] != tt.want {
-			t.Errorf("%s: email_login = %v, want %v", tt.name, pub["email_login"], tt.want)
-		}
-		if strings.Contains(w.Body.String(), "@example.com") {
-			t.Errorf("%s: the lookup revealed the address", tt.name)
-		}
 	}
 }
 

@@ -95,7 +95,7 @@ func normalizeNonSPAPath(p string) string {
 // SPA shell.
 //
 // Only UNMATCHED paths reach here -- this runs from NoRoute, so real routes such
-// as /auth/temp-login are dispatched by gin long before it, and adding a prefix
+// as /auth/refresh are dispatched by gin long before it, and adding a prefix
 // here cannot shadow a registered handler. Both the embedded and non-embedded
 // static handlers consult this before they diverge, so one entry fixes both.
 func isNonSPAPath(p string) bool {

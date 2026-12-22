@@ -28,7 +28,7 @@ func (s *Server) wireSystemRoutes(
 	protected.GET("/system/storage", s.perm(auth.PermSettingsManage), systemH.GetSystemStorage)
 	// Under the tasks flip GET /api/core/v1/system/logs (the core log journal)
 	// replaces it (routesDeletedAtTheTasksFlip).
-	if !s.deletedAtTheFlip(http.MethodGet, "/api/v1/system/logs") {
+	if !s.deletedAtTheTasksFlip(http.MethodGet, "/api/v1/system/logs") {
 		protected.GET("/system/logs", s.perm(auth.PermSettingsManage), systemH.GetSystemLogs)
 	}
 	protected.GET("/system/activity-log", s.perm(auth.PermSettingsManage), systemH.GetSystemActivityLog)

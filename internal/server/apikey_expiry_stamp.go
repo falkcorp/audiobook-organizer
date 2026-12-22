@@ -8,7 +8,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
@@ -114,17 +113,4 @@ func stampNeverExpiringAPIKeys(store apiKeyExpiryStampStore, now time.Time) (api
 	res.FlagSet = true
 	apiKeyExpiryLog.Info("api key expiry stamp done: stamped=%d expires_at=%v", res.Stamped, expiresAt)
 	return res, nil
-}
-
-// logBootstrapKeyTTLConfig logs, once at startup, the bootstrap key lifetime
-// in effect and any warning about how it was configured (a deprecated days
-// value, a cap, an unparseable duration).
-func logBootstrapKeyTTLConfig() {
-	cfg := config.Snapshot()
-	ttl, warning := cfg.ResolveBootstrapKeyTTL()
-	if warning != "" {
-		apiKeyExpiryLog.Warn("bootstrap key lifetime config: %s: ttl=%s", warning, ttl.String())
-		return
-	}
-	apiKeyExpiryLog.Info("bootstrap key lifetime: ttl=%s", ttl.String())
 }

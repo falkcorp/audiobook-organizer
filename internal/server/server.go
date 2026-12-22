@@ -57,7 +57,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/tools"
-	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup"
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
@@ -491,13 +490,6 @@ type Server struct {
 	// guestPolicy is the ONE shared client, built once on first accept;
 	// guestPolicyOverride, when set before the first accept, replaces it
 	// (tests only).
-	loginCeilingOnce   sync.Once
-	loginCeilingState  *coreauth.LoginCeiling  // shared by the web and ABS password logins (login_gate.go)
-	loginCeilingExempt func(*gin.Context) bool // verified Access identity test, set by buildOAuthWiring
-	// loginThrottleState is the ONE failed-login throttle (per-source budget,
-	// per-account soft delay) the web and ABS password logins share.
-	loginThrottleOnce   sync.Once
-	loginThrottleState  *coreauth.Throttle
 	guestPolicyOnce     sync.Once
 	guestPolicy         guestPolicyEnsurer
 	guestPolicyErr      error

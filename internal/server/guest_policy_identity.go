@@ -22,7 +22,7 @@ import (
 // concern and the guest phone-app key's beside each other. What each event does is what HEAD did at the matching call
 // site, over the same sync and revoke code:
 //
-//	InviteAccepted                  startGuestPolicySync (auth_accept_invite.go)
+//	InviteAccepted                  the guest-policy sync
 //	StatusChanged to disabled       revokeGuestAccess "user deactivated" (handlers/user.go)
 //	EmailChanged                    revokeGuestAccess "email changed" / "...by an admin"
 //	UserDeleted, UserMergedAway     none at HEAD (a deleted or merged account kept its
@@ -68,7 +68,7 @@ func (s *Server) guestOutcomeRecorder(inviteID, userID string) func(status, deta
 	}
 }
 
-// guestOnInviteAccepted is startGuestPolicySync over a core accept. HEAD's gates,
+// guestOnInviteAccepted runs the guest-policy sync for a core accept. HEAD's gates,
 // in HEAD's order, from the event's facts:
 //
 //   - no address on the invite: nothing, as HEAD (it returned silently);

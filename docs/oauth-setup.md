@@ -7,6 +7,10 @@ All of this is **off unless configured**. Nothing here exposes credentials; fill
 values from your own IdP + Cloudflare dashboards. Infra-specific values (real team
 domain, tunnel IDs) live in the private ops repo, not here.
 
+> **GitHub and Google sign-in are not available at present.** Core owns sign-in and its
+> server build constructs no OIDC flow yet, so the `OAUTH_*` client settings below have no
+> effect (`OIDC-PROVIDERS-SPLIT` in `TODO.md`). Cloudflare Access sign-in works.
+
 ## Configuration (env vars or config.yaml keys)
 
 | Env var | config.yaml key | Purpose |

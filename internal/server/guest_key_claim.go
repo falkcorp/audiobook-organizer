@@ -21,7 +21,7 @@ import (
 // The guest's phone-app key under core identity (F4-08 B10s).
 //
 // At HEAD the accept response carried the key: books consumed the invite and
-// minted in the same request (mintGuestServiceToken). Under core identity core
+// minted in the same request. Under core identity core
 // consumes the invite and its accept response cannot carry a books secret, so
 // the guest's page makes a second call, POST /api/v1/auth/phone-key/claim, with
 // the session the accept just gave it. This file is that call.
@@ -201,8 +201,8 @@ func refuseGuestKeyClaim(c *gin.Context) {
 // It is registered through credRoute (an API key, an ABS token or an unknown
 // method is refused before this runs; a delegated session, which is what an
 // accept gives, is allowed) and carries the manifest's fRated class: the /api
-// rate limiter that guards the other credential routes (POST /auth/temp-tokens,
-// POST /auth/api-keys, PUT /auth/me/password), core's stage 10 RateDefault
+// rate limiter that guards the other credential routes (POST /auth/api-keys,
+// PUT /auth/me/password), core's stage 10 RateDefault
 // bucket under identity and gin's /api limiter otherwise. The route has no
 // guessable input (the entitlement is the caller's own), so the limiter only
 // bounds hammering. Every answer, refusals included, is no-store.

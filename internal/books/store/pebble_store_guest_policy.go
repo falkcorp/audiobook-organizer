@@ -68,7 +68,7 @@ type GuestPolicyStore interface {
 	// GuestPolicyGrants is the bookkeeping as an InviteEmailGrantStore, so the
 	// sync and the revoke run unchanged over it. Its Set and Delete take the
 	// same lock as PutGuestPolicyGrant, so exactly one side of a racing add and
-	// revoke sees the add (see Server.startGuestPolicySync).
+	// revoke sees the add (see Server.syncGuestPolicy).
 	GuestPolicyGrants() InviteEmailGrantStore
 	// PutGuestPolicyGrant stores the bookkeeping of g.Email for g.UserID, with
 	// CFAdded false, replacing any row for the address.

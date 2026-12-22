@@ -377,19 +377,21 @@ func TestReissue_RowIsBlockedWhileAWorkerIsIssuing(t *testing.T) {
 	}
 }
 
-func TestAccept_EmailedKeyTrimsTheBaseURLSlashAndOmitsTheOldKeyLine(t *testing.T) {
+func TestClaim_EmailedKeyTrimsTheBaseURLSlashAndOmitsTheOldKeyLine(t *testing.T) {
 	r := newReissueFixture(t)
 	config.Mutate(func(c *config.Config) {
 		c.InviteEmailServiceToken = true
 		c.PublicBaseURL = "https://books.example.com/"
 	})
-	_, _ = r.acceptGuest(t, strings.Repeat("a", 64), "robin")
+	u := r.acceptedGuest(t, strings.Repeat("a", 64), "robin")
+	r.srv.emailGuestToken(u, r.mint(t, u))
+	r.srv.bgWG.Wait()
 	sent := r.mail.Sent()
 	if len(sent) != 1 {
 		t.Fatalf("sent = %d", len(sent))
 	}
 	if strings.Contains(sent[0].Text, "example.com/") || strings.Contains(sent[0].HTML, "example.com/") {
-		t.Fatalf("the accept-time email keeps the base URL's trailing slash: %s", sent[0].Text)
+		t.Fatalf("the claim-time email keeps the base URL's trailing slash: %s", sent[0].Text)
 	}
 	if strings.Contains(sent[0].Text, "old key") {
 		t.Fatalf("a first-key email mentions an old key: %s", sent[0].Text)

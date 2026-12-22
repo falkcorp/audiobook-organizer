@@ -6,11 +6,8 @@ POST /api/v1/auth/bootstrap
 GET /api/v1/auth/invite/:token
 POST /api/v1/auth/login
 GET /api/v1/auth/oauth-providers
-GET /api/v1/auth/oauth/:provider/callback
-GET /api/v1/auth/oauth/:provider/start
 POST /api/v1/auth/setup
 GET /api/v1/auth/status
-GET /auth/temp-login
 GET /health
 # abs_on
 GET /api/items/:id/cover
@@ -20,8 +17,6 @@ POST /api/v1/auth/bootstrap
 GET /api/v1/auth/invite/:token
 POST /api/v1/auth/login
 GET /api/v1/auth/oauth-providers
-GET /api/v1/auth/oauth/:provider/callback
-GET /api/v1/auth/oauth/:provider/start
 POST /api/v1/auth/setup
 GET /api/v1/auth/status
 GET /auth/openid
@@ -29,7 +24,6 @@ GET /auth/openid/browser
 POST /auth/openid/browser
 GET /auth/openid/callback
 POST /auth/refresh
-GET /auth/temp-login
 GET /health
 POST /login
 GET /ping

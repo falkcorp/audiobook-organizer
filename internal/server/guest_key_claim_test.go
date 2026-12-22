@@ -221,6 +221,28 @@ func (f *claimFixture) assertSecretNowhere(t *testing.T, logs fmtStringer) {
 
 type fmtStringer interface{ String() string }
 
+type claimResp struct {
+	Data struct {
+		PhoneApp map[string]any `json:"phone_app"`
+		User     map[string]any `json:"user"`
+	} `json:"data"`
+	PhoneApp map[string]any `json:"phone_app"`
+}
+
+// phoneApp returns the response's phone_app object (nil when absent), however
+// the success envelope wraps it.
+func phoneApp(t *testing.T, body string) map[string]any {
+	t.Helper()
+	var r claimResp
+	if err := json.Unmarshal([]byte(body), &r); err != nil {
+		t.Fatalf("response is not JSON: %v: %s", err, body)
+	}
+	if r.Data.PhoneApp != nil {
+		return r.Data.PhoneApp
+	}
+	return r.PhoneApp
+}
+
 func claimPhoneApp(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -447,7 +469,7 @@ func TestClaimGuestKey_ThrottledLikeTheOtherCredentialRoutes(t *testing.T) {
 	}
 	claim, ok := classes["POST "+claimPath]
 	require.True(t, ok, "the claim route has a manifest row")
-	for _, sibling := range []string{"POST /api/v1/auth/temp-tokens", "POST /api/v1/auth/api-keys", "PUT /api/v1/auth/me/password"} {
+	for _, sibling := range []string{"POST /api/v1/auth/api-keys", "PUT /api/v1/auth/me/password"} {
 		assert.Equal(t, classes[sibling], claim, "same rate class as %s", sibling)
 	}
 	assert.Equal(t, httpapi.RateDefault, claim, "the /api limiter, never exempt")

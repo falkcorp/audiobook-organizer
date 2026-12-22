@@ -17,7 +17,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -25,39 +24,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// UserInviteStore is the invite half of UserStore: creating, reading, listing,
-// deleting and consuming invitations.
+// UserInviteStore is the invite half of UserStore: creating, reading, listing
+// and deleting invitations.
 type UserInviteStore interface {
 	CreateInvite(invite *database.Invite) (*database.Invite, error)
 	GetInvite(token string) (*database.Invite, error)
 	ListActiveInvites() ([]database.Invite, error)
 	DeleteInvite(token string) error
-	ConsumeInvite(token, algo, hash string) (*database.User, error)
 }
 
-// UserStore is the narrow persistence interface required by UserHandler. Split
-// on 2026-10-30 (the interface-width ratchet, when the web-session cleanup
-// added two methods); the name is the composition of the pieces, so no consumer
-// moves and the method set is the old one plus WebSessionRevoker's two.
+// UserStore is the narrow persistence interface required by UserHandler.
 type UserStore interface {
 	UserInviteStore
-	// WebSessionRevoker tidies a user's web sessions after a deactivation or
-	// reactivation (RevokeStaleWebSessions).
-	WebSessionRevoker
 	ListUsers() ([]database.User, error)
-	CreateSession(userID, ip, ua string, ttl time.Duration, credentialEpoch int64) (*database.Session, error)
 	GetUserByID(id string) (*database.User, error)
 }
 
 // UserHandler handles user-management and invite HTTP endpoints.
 type UserHandler struct {
 	store UserStore
-	// absSessions signs a user out of every ABS client on deactivation and
-	// reactivation. nil when the store has no ABS keyspace.
-	absSessions ABSSessionRevoker
-	// creds changes Status (SetUserStatus bumps the credential epoch with it).
-	// nil when the store lacks the capability; status changes then refuse.
-	creds database.UserCredentialWriter
 	// deliveryStore records invitation email sends and lists accepted
 	// invites. nil when the store lacks the capability; sends still go out.
 	deliveryStore database.InviteDeliveryStore
@@ -66,12 +51,10 @@ type UserHandler struct {
 	delivery *InviteDelivery
 	// sendLimiter bounds invitation emails per invite and per admin.
 	sendLimiter *inviteSendLimiter
-	// revokeGuestAccess ends invite-granted SSO / Cloudflare access on
-	// deactivation; nil = nothing to revoke (SetGuestAccessRevoker).
+	// revokeGuestAccess ends invite-granted SSO / Cloudflare access when
+	// an admin changes the account's email; nil = nothing to revoke
+	// (SetGuestAccessRevoker).
 	revokeGuestAccess GuestAccessRevoker
-	// revokeGuestToken revokes the user's per-guest Cloudflare service token on
-	// deactivation (not on an email change).
-	revokeGuestToken GuestTokenRevoker
 	// emailSetter sets another user's email as verified (SetUserEmail). nil
 	// when the store lacks the capability; SetUserEmail then refuses.
 	emailSetter database.AdminEmailSetter
@@ -88,10 +71,6 @@ type UserHandler struct {
 	// guest_policy_* members (acceptedInvitesUnderIdentity). nil when the store
 	// lacks the capability.
 	outcomes database.GuestPolicyStore
-	// acceptChecker runs accept's own checks for the public lookup, so it
-	// answers 404 whenever accept would refuse. nil when the store lacks the
-	// capability; the lookup then checks only missing, used and expired.
-	acceptChecker database.InviteAcceptChecker
 	// inviteByID resolves the admin routes' invite ID; nil when the store
 	// lacks the capability, and the pending list is searched instead.
 	inviteByID database.InviteIDLookup
@@ -109,7 +88,7 @@ type UserHandler struct {
 
 // NewUserHandler constructs a UserHandler backed by the given UserStore.
 func NewUserHandler(store UserStore) *UserHandler {
-	h := &UserHandler{store: store, absSessions: ResolveABSSessionRevoker(store), creds: ResolveUserCredentialWriter(store), sendLimiter: newInviteSendLimiter(), authEnabled: true}
+	h := &UserHandler{store: store, sendLimiter: newInviteSendLimiter(), authEnabled: true}
 	if ds, ok := database.AsCapability[database.InviteDeliveryStore](store); ok {
 		h.deliveryStore = ds
 	}
@@ -124,9 +103,6 @@ func NewUserHandler(store UserStore) *UserHandler {
 	}
 	if ia, ok := database.AsCapability[database.InviteAcceptStore](store); ok {
 		h.accepts = ia
-	}
-	if ac, ok := database.AsCapability[database.InviteAcceptChecker](store); ok {
-		h.acceptChecker = ac
 	}
 	if il, ok := database.AsCapability[database.InviteIDLookup](store); ok {
 		h.inviteByID = il
@@ -431,94 +407,6 @@ func (h *UserHandler) DeleteInvite(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"deleted": id})
 }
 
-// AcceptInvite handles POST /api/v1/auth/accept-invite — consumes an invite and creates a user session.
-func (h *UserHandler) AcceptInvite(c *gin.Context) {
-	var req struct {
-		Token    string `json:"token" binding:"required"`
-		Password string `json:"password" binding:"required"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-	if len(req.Password) < 8 {
-		httputil.RespondWithBadRequest(c, "password must be at least 8 characters")
-		return
-	}
-
-	algo, hash, err := absauth.Passwords.Hash(req.Password)
-	if err != nil {
-		httputil.InternalError(c, "hash password", err)
-		return
-	}
-
-	user, err := h.store.ConsumeInvite(req.Token, algo, hash)
-	if err != nil {
-		httputil.RespondWithBadRequest(c, err.Error())
-		return
-	}
-
-	sess, err := h.store.CreateSession(user.ID, c.ClientIP(), c.Request.UserAgent(), 30*24*time.Hour, user.CredentialEpoch)
-	if err != nil {
-		httputil.InternalError(c, "create session", err)
-		return
-	}
-
-	// SetSessionCookie is exported from handlers/auth.go; user.go is in the
-	// same package so we can call it directly.
-	SetSessionCookie(c, sess.ID, sess.ExpiresAt)
-	// Session token is delivered via the HttpOnly cookie only — never in the
-	// JSON body (would expose the bearer token to page JS, defeating HttpOnly).
-	// Return the safe user shape, not the raw *database.User, which would leak
-	// the password hash (pen-test finding CRIT-2).
-	httputil.RespondWithCreated(c, gin.H{"user": buildAuthUserResponse(user), "expires_at": sess.ExpiresAt})
-}
-
-// DeactivateUser handles POST /api/v1/users/:id/deactivate — soft-deactivates a user.
-func (h *UserHandler) DeactivateUser(c *gin.Context) {
-	id := c.Param("id")
-	user, err := h.store.GetUserByID(id)
-	if err != nil {
-		httputil.InternalError(c, "get user", err)
-		return
-	}
-	if user == nil {
-		httputil.RespondWithNotFound(c, "user", id)
-		return
-	}
-
-	// Lock and bump CredentialEpoch in ONE write on the fresh row. The lock
-	// refuses the account at once; the epoch bump means every ABS session issued
-	// before it stays dead after a later reactivation, whether or not the cleanup
-	// revoke below lands.
-	if h.creds == nil {
-		httputil.RespondWithInternalError(c, "status changes are not supported by this store")
-		return
-	}
-	userID := user.ID
-	user, err = h.creds.SetUserStatus(userID, "locked")
-	if err != nil {
-		if errors.Is(err, database.ErrUserNotFound) {
-			// Defensive: nothing deletes users today, but the store reports a
-			// missing row as ErrUserNotFound, and that is a 404, not a 500.
-			httputil.RespondWithNotFound(c, "user", userID)
-			return
-		}
-		httputil.InternalError(c, "deactivate user", err)
-		return
-	}
-	RevokeAllABSSessions(h.absSessions, user.ID, "user-deactivated")
-	RevokeStaleWebSessions(h.store, user.ID, user.CredentialEpoch, "user-deactivated")
-	if h.revokeGuestAccess != nil {
-		h.revokeGuestAccess(user.ID, user.Email, "user deactivated")
-	}
-	if h.revokeGuestToken != nil {
-		h.revokeGuestToken(user.ID, "user deactivated")
-	}
-	// Safe shape only — never echo the raw *database.User (leaks password hash, CRIT-2).
-	httputil.RespondWithOK(c, gin.H{"user": buildAuthUserResponse(user)})
-}
-
 // adminRole is the role whose holders may set another user's email as
 // verified: the role middleware.RequireAdmin requires, and the one an
 // invitation's creator needs for its accept to bind an address.
@@ -591,52 +479,6 @@ func (h *UserHandler) SetUserEmail(c *gin.Context) {
 		httputil.InternalError(c, "get user", err)
 		return
 	}
-	// Safe shape only — never echo the raw *database.User (leaks password hash, CRIT-2).
-	httputil.RespondWithOK(c, gin.H{"user": buildAuthUserResponse(user)})
-}
-
-// ReactivateUser handles POST /api/v1/users/:id/reactivate — reactivates a locked user.
-func (h *UserHandler) ReactivateUser(c *gin.Context) {
-	id := c.Param("id")
-	user, err := h.store.GetUserByID(id)
-	if err != nil {
-		httputil.InternalError(c, "get user", err)
-		return
-	}
-	if user == nil {
-		httputil.RespondWithNotFound(c, "user", id)
-		return
-	}
-	// A merged-away account stays locked: reactivating it would put a second
-	// live account back on sign-ins and data that now belong to the survivor.
-	// Undoing the merge is the way back.
-	if user.MergedIntoUserID != "" {
-		httputil.RespondWithConflict(c, "this account was merged into another account; undo the merge instead of reactivating it")
-		return
-	}
-
-	// Unlock and bump CredentialEpoch again in one write: every ABS session
-	// issued before this instant (pre-deactivation ones, legacy unstamped ones,
-	// any a failed cleanup left behind) is refused by construction. The revoke
-	// after it only tidies the device list.
-	if h.creds == nil {
-		httputil.RespondWithInternalError(c, "status changes are not supported by this store")
-		return
-	}
-	userID := user.ID
-	user, err = h.creds.SetUserStatus(userID, "active")
-	if err != nil {
-		if errors.Is(err, database.ErrUserNotFound) {
-			// Defensive: nothing deletes users today, but the store reports a
-			// missing row as ErrUserNotFound, and that is a 404, not a 500.
-			httputil.RespondWithNotFound(c, "user", userID)
-			return
-		}
-		httputil.InternalError(c, "reactivate user", err)
-		return
-	}
-	RevokeAllABSSessions(h.absSessions, user.ID, "user-reactivated")
-	RevokeStaleWebSessions(h.store, user.ID, user.CredentialEpoch, "user-reactivated")
 	// Safe shape only — never echo the raw *database.User (leaks password hash, CRIT-2).
 	httputil.RespondWithOK(c, gin.H{"user": buildAuthUserResponse(user)})
 }

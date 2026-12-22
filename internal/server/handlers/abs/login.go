@@ -136,23 +136,6 @@ func (h *Handler) Login(c *gin.Context) {
 	// Everything below is keyed on the normalised SUBMITTED username, never on the
 	// user row, so a name that does not exist behaves exactly like one that does.
 	accountKey := coreauth.AccountKey(username)
-	absauth.NoteLoginAccount(c, accountKey) // for the login ceilings' same-account refund
-	// While the aggregate login ceilings are spent (absauth.MarkLoginSaturated) the
-	// login is delayed before any password work, and refused only when the
-	// submitted name has already failed SoftThreshold times; the answer does not
-	// tell a caller whether the name exists.
-	if absauth.LoginSaturated(c) &&
-		absauth.RefuseSaturatedLogin(c, h.throttle, accountKey) {
-		absauth.AttemptLog.Record(coreaudit.AuthAttempt{
-			Action: "login", Outcome: coreaudit.Throttled, SourceIP: ip,
-			Username: username, Reason: "login-ceiling-account-failures",
-			Path: c.Request.URL.Path, UserAgent: c.Request.UserAgent(),
-		})
-		absauth.SetRetryAfter(c)
-		respondError(c, http.StatusTooManyRequests, "too many failed login attempts — try again later")
-		return
-	}
-
 	// Under core identity (F4-08 B10b1fu) the account is core's, not books'
 	// store's: the password, the epoch and the status are core's to judge.
 	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {

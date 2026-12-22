@@ -316,42 +316,6 @@ func (s *Server) reapOrphanedMint(parent context.Context, api guestTokenCloudfla
 	return "", true
 }
 
-// mintGuestServiceToken is called by handleAcceptInvite after the account and
-// session exist. It returns nil when the feature does not apply to this accept
-// (off, or the invite did not earn an SSO grant), otherwise the issue to put
-// in the response. It never fails the accept and never logs the secret.
-//
-// The accept-only parts live here (the flag, the invite's SSO gate, writing the
-// pending record, the opt-in email); the mint itself is mintGuestTokenCore,
-// shared with the admin's issue-a-key action.
-func (s *Server) mintGuestServiceToken(parent context.Context, inviteToken string, user *database.User) *guestTokenIssue {
-	snap := config.Snapshot()
-	if !snap.CFGuestServiceTokens {
-		return nil
-	}
-	store := s.storeForWiring()
-	inv, err := store.GetInvite(inviteToken)
-	if err != nil || inv == nil || inv.SSOGrant != database.InviteSSOGranted {
-		return nil // same gate as the guest-policy sync: emailed, active admin created it
-	}
-	tokens, ok := database.AsCapability[database.GuestServiceTokenStore](store)
-	if !ok {
-		inviteAccessLog.Warn("guest service token: the store cannot hold token records, none minted")
-		return &guestTokenIssue{Message: guestTokenUnavailableMsg}
-	}
-	if err := tokens.CreateGuestServiceToken(database.GuestServiceToken{
-		UserID: user.ID, Name: cfservicetoken.Name(user.ID), Status: database.GuestTokenPending,
-	}); err != nil {
-		inviteAccessLog.Warn("guest service token: writing the pending record failed, none minted: %v", logger.SanitizeLogValue(err.Error()))
-		return &guestTokenIssue{Message: guestTokenUnavailableMsg}
-	}
-	issue, _ := s.mintGuestTokenCore(parent, s.guestUsers(), tokens, user, "")
-	if issue.Issued {
-		s.emailGuestToken(user, issue)
-	}
-	return issue
-}
-
 // mintGuestTokenCore mints user's service token once the PENDING record exists:
 // the caller wrote it (accept created it, an admin issue created or reopened
 // it). It checks the settings, re-reads the user, creates the token at

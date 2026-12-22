@@ -23,7 +23,7 @@ func (s *Server) wireOperationsRoutes(
 	// reg registers a route unless the tasks flip deleted it: core's task
 	// routes (/api/core/v1/tasks) replace it (routesDeletedAtTheTasksFlip).
 	reg := func(method, path string, h ...gin.HandlerFunc) {
-		if !s.deletedAtTheFlip(method, "/api/v1"+path) {
+		if !s.deletedAtTheTasksFlip(method, "/api/v1"+path) {
 			protected.Handle(method, path, h...)
 		}
 	}

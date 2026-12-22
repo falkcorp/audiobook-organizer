@@ -90,8 +90,8 @@ const (
 //     (internal/server/wire_auth_routes.go:44-45), the redirect URIs identity
 //     providers have registered. Core serves exactly those two patterns on its
 //     fixed group at this base (httpapi.CoreExactPatterns, 05-authn §4.13), so no
-//     provider is re-registered. The server drops its own gin routes and manifest
-//     rows for them under core identity (Server.servedByCore).
+//     provider is re-registered. The server registers no gin route and holds no
+//     manifest row for them.
 //   - InviteSessionTTL 30 days: HEAD's accept-invite opens a 30-day session
 //     (origin/main internal/server/handlers/user.go:380,
 //     CreateSession(..., 30*24*time.Hour, ...)), longer than its remember-me login
