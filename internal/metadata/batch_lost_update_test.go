@@ -94,4 +94,9 @@ func TestBatchUpdateMetadata_DoesNotRevertConcurrentWrite(t *testing.T) {
 	if got.Title != "New Title" {
 		t.Errorf("Title: want %q, got %q", "New Title", got.Title)
 	}
+
+	// The files' tags do not hold the new title yet: the row says so.
+	if got.MetadataUpdatedAt == nil {
+		t.Error("the bulk apply did not mark the book for the write-back")
+	}
 }

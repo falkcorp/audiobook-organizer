@@ -393,7 +393,11 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 					p.prev = copyIntPtr(cur.SeriesID)
 				}
 			}
+			stored := *cur
 			_, merr := database.MergeBookChanges(cur, before, book)
+			if merr == nil {
+				database.MarkTagChanges(&stored, cur, false)
+			}
 			return merr
 		})
 		if err != nil {

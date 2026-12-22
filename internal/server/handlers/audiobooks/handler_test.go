@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
@@ -1381,18 +1381,21 @@ func TestUpdateAudiobook_CleanSaveHasNoWarningsKey(t *testing.T) {
 	}
 }
 
+// tagEdited is book b1 as the update service returns it from an edit that
+// changed something a file tag holds.
+func tagEdited(path string) *database.Book {
+	now := time.Now().Add(time.Minute)
+	return &database.Book{ID: "b1", Title: "New", FilePath: path, MetadataUpdatedAt: &now}
+}
+
 // writeBackWarnings runs PUT /audiobooks/b1 for a book with a file, with the
 // write-back failing as writeErr says, and returns the response's "warnings".
 func writeBackWarnings(t *testing.T, existing []string, writeErr error) []any {
 	t.Helper()
-	restore := audiobookshandler.SwapWriteMetadataBack(
-		func(context.Context, string, map[string]any, fileops.OperationConfig) error { return writeErr })
-	defer restore()
 	h, d := newHandler(t)
+	h.SetEditWriteBack(func(context.Context, string) error { return writeErr })
 	d.updater.EXPECT().UpdateAudiobookWithWarnings(mock.Anything, "b1", mock.Anything).
-		Return(&database.Book{ID: "b1", Title: "New", FilePath: "/lib/book.m4b"}, existing, nil)
-	d.store.EXPECT().GetBookAuthors("b1").Return([]database.BookAuthor{}, nil).Maybe()
-	d.store.EXPECT().GetBookNarrators("b1").Return([]database.BookNarrator{}, nil).Maybe()
+		Return(tagEdited("/lib/book.m4b"), existing, nil)
 	d.svc.EXPECT().InvalidateListCache().Return()
 	c, w := newCtx("PUT", "/audiobooks/b1", map[string]any{"title": "New"}, p("id", "b1"))
 	h.UpdateAudiobook(c)
@@ -1442,6 +1445,84 @@ func TestUpdateAudiobook_WriteBackFailureWarns(t *testing.T) {
 	}
 }
 
+// A write that goes on after the reply is said as such, not as a failure.
+func TestUpdateAudiobook_PendingWriteBackSaysSo(t *testing.T) {
+	ws := writeBackWarnings(t, nil, audiobookshandler.ErrWriteBackPending)
+	if len(ws) != 1 || ws[0] != audiobookshandler.ErrWriteBackPending.Error() {
+		t.Fatalf("got %v", ws)
+	}
+}
+
+// The write-back gets the request's ctx values, so an opt-out such as
+// tagger.WithoutBackup reaches the tag writer.
+func TestUpdateAudiobook_WriteBackGetsTheRequestContext(t *testing.T) {
+	h, d := newHandler(t)
+	var wanted []bool
+	h.SetEditWriteBack(func(ctx context.Context, id string) error {
+		if id != "b1" {
+			t.Errorf("wrote book %q", id)
+		}
+		wanted = append(wanted, tagger.BackupWanted(ctx))
+		return nil
+	})
+	d.updater.EXPECT().UpdateAudiobookWithWarnings(mock.Anything, "b1", mock.Anything).
+		Return(tagEdited("/lib/book.m4b"), nil, nil)
+	d.svc.EXPECT().InvalidateListCache().Return()
+	c, _ := newCtx("PUT", "/audiobooks/b1", map[string]any{"title": "New"}, p("id", "b1"))
+	c.Request = c.Request.WithContext(tagger.WithoutBackup(c.Request.Context()))
+	h.UpdateAudiobook(c)
+	if len(wanted) != 1 || wanted[0] {
+		t.Fatalf("BackupWanted at the write-back = %v, want [false]", wanted)
+	}
+}
+
+// A bulk edit queues one file write for the books whose tags it changed, and
+// names the job in the reply. With none changed it queues nothing.
+func TestBatchUpdateAudiobooks_QueuesTheFileWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changed []string
+		err     error
+		wantOp  string
+	}{
+		{"tags changed", []string{"b1", "b2"}, nil, "op-1"},
+		{"no tag changed", nil, nil, ""},
+		{"job not queued", []string{"b1"}, errors.New("registry stopped"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, d := newHandler(t)
+			var queued [][]string
+			h.SetBatchWriteBack(func(_ context.Context, ids []string) (string, error) {
+				queued = append(queued, ids)
+				if tc.err != nil {
+					return "", tc.err
+				}
+				return "op-1", nil
+			})
+			d.batchSvc.EXPECT().UpdateAudiobooks(mock.Anything).
+				Return(&batch.BatchResponse{Success: 2, Total: 2, TagsChanged: tc.changed})
+			d.svc.EXPECT().InvalidateListCache().Return().Maybe()
+			c, w := newCtx("POST", "/audiobooks/batch",
+				map[string]any{"ids": []string{"b1", "b2"}, "updates": map[string]any{"publisher": "P"}}, nil)
+			h.BatchUpdateAudiobooks(c)
+			if w.Code != http.StatusOK {
+				t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
+			}
+			if len(tc.changed) == 0 && len(queued) != 0 || len(tc.changed) > 0 && (len(queued) != 1 || !slices.Equal(queued[0], tc.changed)) {
+				t.Errorf("queued %v, want %v once", queued, tc.changed)
+			}
+			var body struct {
+				Data struct {
+					Op string `json:"write_back_operation_id"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Data.Op != tc.wantOp {
+				t.Errorf("operation id = %q (%v), want %q", body.Data.Op, err, tc.wantOp)
+			}
+		})
+	}
+}
+
 func TestWriteBackWarning_Shapes(t *testing.T) {
 	if got := audiobookshandler.WriteBackWarning(tagger.ErrVerifyAfterWrite); !strings.Contains(got, "could not be verified") {
 		t.Fatalf("a bare ErrVerifyAfterWrite names no keys: %q", got)
@@ -1456,22 +1537,18 @@ func TestUpdateAudiobook_ProtectedPathSkipsWriteBack(t *testing.T) {
 	h, d := newHandler(t)
 	d.rec.protectedReturn = true // isProtectedPath returns true → write-back skipped
 	d.updater.EXPECT().UpdateAudiobookWithWarnings(mock.Anything, "b1", mock.Anything).
-		Return(&database.Book{ID: "b1", Title: "New", FilePath: "/protected/book.m4b"}, nil, nil)
-	// The write-back tagMap gets "title" but no "artist"/"narrator", so the
-	// handler probes the author/narrator join tables; return ≤1 each so the
-	// multi-value join branch is skipped. (Protected-path short-circuits before
-	// any metadata.WriteMetadataToFile / SetLastWrittenAt.)
-	d.store.EXPECT().GetBookAuthors("b1").Return([]database.BookAuthor{{AuthorID: 1}}, nil).Maybe()
-	d.store.EXPECT().GetBookNarrators("b1").Return([]database.BookNarrator{}, nil).Maybe()
+		Return(tagEdited("/protected/book.m4b"), nil, nil)
+	h.SetEditWriteBack(func(context.Context, string) error {
+		t.Error("a protected book's files were written")
+		return nil
+	})
 	d.svc.EXPECT().InvalidateListCache().Return()
 	c, w := newCtx("PUT", "/audiobooks/b1", map[string]any{"title": "New"}, p("id", "b1"))
 	h.UpdateAudiobook(c)
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
 	}
-	// isProtectedPath must have been consulted with the updated file path, and the
-	// protected branch must have prevented a metadata.WriteMetadataToFile call
-	// (asserted implicitly: no SetLastWrittenAt expectation was registered).
+	// isProtectedPath must have been consulted with the updated file path.
 	if len(d.rec.protectedPaths) != 1 || d.rec.protectedPaths[0] != "/protected/book.m4b" {
 		t.Fatalf("expected isProtectedPath called once with the file path, got %v", d.rec.protectedPaths)
 	}

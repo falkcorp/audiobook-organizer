@@ -24,11 +24,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/gin-gonic/gin"
 )
@@ -38,7 +36,7 @@ import (
 // the file, enqueues iTunes write-back, and invalidates caches.
 func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	id := c.Param("id")
-	store := h.store
+	started := time.Now()
 
 	var payload map[string]any
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -75,77 +73,28 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	// for six fields and only for non-empty values, so any other field -- or
 	// a clear -- left no history, and a queued metadata apply overwrote it.
 
-	// Write updated metadata back to the audio file. The joined authors and
-	// narrators below go along with any edit, so an edit of the path alone is
-	// left out here: it changes nothing a tag holds.
-	if updatedBook.FilePath != "" && !isPathOnlyEdit(payload) {
-		tagMap := make(map[string]any)
-		if v, ok := payload["title"].(string); ok && v != "" {
-			tagMap["title"] = v
-		}
-		if v, ok := payload["author_name"].(string); ok && v != "" {
-			tagMap["artist"] = v
-		}
-		if v, ok := payload["publisher"].(string); ok && v != "" {
-			tagMap["publisher"] = v
-		}
-		// The narrator goes to the narrator key (NARRATOR/PERFORMER). It was
-		// sent as album_artist, a key no tag writer maps, so a narrator edit
-		// never reached the file; ALBUMARTIST is the author, written from
-		// "artist" (owner decision 2026-09-14).
-		if v, ok := payload["narrator"].(string); ok && v != "" {
-			tagMap["narrator"] = v
-		}
-		if v, ok := payload["audiobook_release_year"].(float64); ok && v != 0 {
-			tagMap["year"] = int(v)
-		}
-		// If we have multiple authors in join table, combine with " & " for file tags
-		if _, hasAuthor := tagMap["artist"]; !hasAuthor && store != nil {
-			if authors, err := store.GetBookAuthors(id); err == nil && len(authors) > 1 {
-				names := make([]string, 0, len(authors))
-				for _, ba := range authors {
-					if a, err := store.GetAuthorByID(ba.AuthorID); err == nil && a != nil {
-						names = append(names, a.Name)
-					}
-				}
-				if len(names) > 0 {
-					tagMap["artist"] = strings.Join(names, ", ")
-				}
-			}
-		}
-		// If we have multiple narrators in join table, combine with " & " for file tags
-		if _, hasNarr := tagMap["narrator"]; !hasNarr && store != nil {
-			if narrators, err := store.GetBookNarrators(id); err == nil && len(narrators) > 1 {
-				names := make([]string, 0, len(narrators))
-				for _, bn := range narrators {
-					if n, err := store.GetNarratorByID(bn.NarratorID); err == nil && n != nil {
-						names = append(names, n.Name)
-					}
-				}
-				if len(names) > 0 {
-					tagMap["narrator"] = strings.Join(names, " & ")
-				}
-			}
-		}
-		if len(tagMap) > 0 {
-			if h.isProtectedPath(updatedBook.FilePath) {
-				slog.Info("skipping write-back for protected path", "updatedBook", logger.SanitizeLogValue(updatedBook.FilePath))
-			} else {
-				opConfig := fileops.OperationConfig{VerifyChecksums: true}
-				// The request's ctx, as the per-book write-back passes it, so
-				// the create_backups decision follows the caller's context.
-				snapshot := time.Now()
-				if writeErr := writeMetadataBack(c.Request.Context(), updatedBook.FilePath, tagMap, opConfig); writeErr != nil {
-					slog.Warn("write-back failed for", "updatedBook", logger.SanitizeLogValue(updatedBook.FilePath), "writeErr", logger.SanitizeLogValue(fmt.Sprint(writeErr)))
-					// The edit is committed, so this stays a 200; the warning
-					// is how the client learns the file does not hold it.
-					warnings = append(warnings, writeBackWarning(writeErr))
-				} else {
-					// Stamp last_written_at after successful write-back.
-					if stampErr := store.SetLastWrittenAt(updatedBook.ID, snapshot); stampErr != nil {
-						slog.Warn("failed to stamp last_written_at for book", "updatedBook", logger.SanitizeLogValue(updatedBook.ID), "stampErr", logger.SanitizeLogValue(fmt.Sprint(stampErr)))
-					}
-				}
+	// Write the edit to the book's audio files: each of its own files, with
+	// every field the row holds. Whether the edit changed anything a tag holds
+	// is read off the saved row, not guessed from the payload, so a path-only
+	// edit, a rating or a save that changed nothing writes no file.
+	//
+	// Until 2026-12-22 this handler built its own tag map from five payload
+	// fields and wrote it to Book.FilePath, which for a multi-file book is a
+	// folder: the write failed and none of the book's files got the edit. An
+	// edit of any other field (series, language, description, ISBN, ASIN) was
+	// not written at all.
+	if updatedBook.FilePath != "" && updatedBook.TagsEditedSince(started) {
+		switch {
+		case h.isProtectedPath(updatedBook.FilePath):
+			slog.Info("skipping write-back for protected path", "updatedBook", logger.SanitizeLogValue(updatedBook.FilePath))
+		case h.editWriteBack == nil:
+			slog.Warn("no file write-back is wired; the edit stays pending for the nightly write-back", "book_id", logger.SanitizeLogValue(id))
+		default:
+			if writeErr := h.editWriteBack(c.Request.Context(), id); writeErr != nil {
+				slog.Warn("write-back of an edit not finished", "book_id", logger.SanitizeLogValue(id), "writeErr", logger.SanitizeLogValue(writeErr.Error()))
+				// The edit is committed, so this stays a 200; the warning
+				// is how the client learns the files do not hold it.
+				warnings = append(warnings, writeBackWarning(writeErr))
 			}
 		}
 	}
@@ -167,15 +116,39 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	httputil.RespondWithOK(c, bookWithWarnings{book: h.enrichBook(updatedBook), warnings: warnings})
 }
 
-// isPathOnlyEdit reports whether file_path is all the request sent.
-func isPathOnlyEdit(payload map[string]any) bool {
-	_, ok := payload["file_path"]
-	return ok && len(payload) == 1
-}
+// EditWriteBack writes an edited book's metadata into its own audio files. It
+// answers ErrWriteBackPending when the write goes on after it returned, and any
+// other error when some or all of the files do not hold the edit.
+type EditWriteBack func(ctx context.Context, bookID string) error
 
-// writeMetadataBack is the file write-back of an edit; a variable so a test
-// can make it fail (a verify_after_write failure needs a lossy tag writer).
-var writeMetadataBack = metadata.WriteMetadataToFileContext
+// ErrWriteBackPending says the files are still being written in the background.
+var ErrWriteBackPending = errors.New("the audio files are still being written in the background")
+
+// SetEditWriteBack installs the file write-back of PUT /audiobooks/:id.
+func (h *Handler) SetEditWriteBack(fn EditWriteBack) { h.editWriteBack = fn }
+
+// BatchWriteBack queues the job that writes the books' metadata into their
+// files and returns its operation id.
+type BatchWriteBack func(ctx context.Context, bookIDs []string) (string, error)
+
+// SetBatchWriteBack installs the file write-back of the two batch endpoints.
+func (h *Handler) SetBatchWriteBack(fn BatchWriteBack) { h.batchWriteBack = fn }
+
+// writeBatchToFiles queues the file write of a batch request's edits. The rows
+// are saved and marked as not yet written, so a job that cannot be queued is
+// logged and the nightly write-back picks the books up.
+func (h *Handler) writeBatchToFiles(ctx context.Context, resp *batch.BatchResponse) {
+	if resp == nil || len(resp.TagsChanged) == 0 || h.batchWriteBack == nil {
+		return
+	}
+	opID, err := h.batchWriteBack(ctx, resp.TagsChanged)
+	if err != nil {
+		slog.Error("bulk edit saved, but its file write-back was not queued; the nightly write-back will write it",
+			"books", len(resp.TagsChanged), "err", logger.SanitizeLogValue(err.Error()))
+		return
+	}
+	resp.WriteBackOperationID = opID
+}
 
 // maxWriteBackWarningErr bounds the error text a write-back warning carries.
 const maxWriteBackWarningErr = 200
@@ -185,6 +158,9 @@ const maxWriteBackWarningErr = 200
 // it. A verify_after_write failure (tagger.ErrVerifyAfterWrite) names the tag
 // keys that did not stick; any other failure carries the (bounded) error.
 func writeBackWarning(err error) string {
+	if errors.Is(err, ErrWriteBackPending) {
+		return ErrWriteBackPending.Error()
+	}
 	var verr *tagger.VerifyAfterWriteError
 	if errors.As(err, &verr) && len(verr.Keys) > 0 {
 		return fmt.Sprintf("the edit was saved, but these tags did not stick when written to the audio file: %s",
@@ -407,6 +383,7 @@ func (h *Handler) BatchUpdateAudiobooks(c *gin.Context) {
 	}
 
 	resp := h.batchService.UpdateAudiobooks(&req)
+	h.writeBatchToFiles(c.Request.Context(), resp)
 
 	httputil.RespondWithOK(c, resp)
 }
@@ -441,6 +418,7 @@ func (h *Handler) BatchOperations(c *gin.Context) {
 	}
 
 	resp := h.batchService.ExecuteOperations(&req)
+	h.writeBatchToFiles(c.Request.Context(), resp)
 
 	// A hard delete that went through ends like the single-book one. The
 	// service answers every operation with exactly one result, in order, so the

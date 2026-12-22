@@ -5,8 +5,6 @@
 package audiobooksmocks
 
 import (
-	"time"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/store"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -45,130 +43,6 @@ type MockAudiobooksStore_Expecter struct {
 
 func (_m *MockAudiobooksStore) EXPECT() *MockAudiobooksStore_Expecter {
 	return &MockAudiobooksStore_Expecter{mock: &_m.Mock}
-}
-
-// GetAuthorByID provides a mock function for the type MockAudiobooksStore
-func (_mock *MockAudiobooksStore) GetAuthorByID(id int) (*store.Author, error) {
-	ret := _mock.Called(id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetAuthorByID")
-	}
-
-	var r0 *store.Author
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int) (*store.Author, error)); ok {
-		return returnFunc(id)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int) *store.Author); ok {
-		r0 = returnFunc(id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.Author)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int) error); ok {
-		r1 = returnFunc(id)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockAudiobooksStore_GetAuthorByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAuthorByID'
-type MockAudiobooksStore_GetAuthorByID_Call struct {
-	*mock.Call
-}
-
-// GetAuthorByID is a helper method to define mock.On call
-//   - id int
-func (_e *MockAudiobooksStore_Expecter) GetAuthorByID(id any) *MockAudiobooksStore_GetAuthorByID_Call {
-	return &MockAudiobooksStore_GetAuthorByID_Call{Call: _e.mock.On("GetAuthorByID", id)}
-}
-
-func (_c *MockAudiobooksStore_GetAuthorByID_Call) Run(run func(id int)) *MockAudiobooksStore_GetAuthorByID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int
-		if args[0] != nil {
-			arg0 = args[0].(int)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetAuthorByID_Call) Return(author *store.Author, err error) *MockAudiobooksStore_GetAuthorByID_Call {
-	_c.Call.Return(author, err)
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetAuthorByID_Call) RunAndReturn(run func(id int) (*store.Author, error)) *MockAudiobooksStore_GetAuthorByID_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetBookAuthors provides a mock function for the type MockAudiobooksStore
-func (_mock *MockAudiobooksStore) GetBookAuthors(bookID string) ([]store.BookAuthor, error) {
-	ret := _mock.Called(bookID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBookAuthors")
-	}
-
-	var r0 []store.BookAuthor
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]store.BookAuthor, error)); ok {
-		return returnFunc(bookID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []store.BookAuthor); ok {
-		r0 = returnFunc(bookID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]store.BookAuthor)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(bookID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockAudiobooksStore_GetBookAuthors_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBookAuthors'
-type MockAudiobooksStore_GetBookAuthors_Call struct {
-	*mock.Call
-}
-
-// GetBookAuthors is a helper method to define mock.On call
-//   - bookID string
-func (_e *MockAudiobooksStore_Expecter) GetBookAuthors(bookID any) *MockAudiobooksStore_GetBookAuthors_Call {
-	return &MockAudiobooksStore_GetBookAuthors_Call{Call: _e.mock.On("GetBookAuthors", bookID)}
-}
-
-func (_c *MockAudiobooksStore_GetBookAuthors_Call) Run(run func(bookID string)) *MockAudiobooksStore_GetBookAuthors_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetBookAuthors_Call) Return(bookAuthors []store.BookAuthor, err error) *MockAudiobooksStore_GetBookAuthors_Call {
-	_c.Call.Return(bookAuthors, err)
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetBookAuthors_Call) RunAndReturn(run func(bookID string) ([]store.BookAuthor, error)) *MockAudiobooksStore_GetBookAuthors_Call {
-	_c.Call.Return(run)
-	return _c
 }
 
 // GetBookByID provides a mock function for the type MockAudiobooksStore
@@ -493,68 +367,6 @@ func (_c *MockAudiobooksStore_GetBookFiles_Call) RunAndReturn(run func(bookID st
 	return _c
 }
 
-// GetBookNarrators provides a mock function for the type MockAudiobooksStore
-func (_mock *MockAudiobooksStore) GetBookNarrators(bookID string) ([]store.BookNarrator, error) {
-	ret := _mock.Called(bookID)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetBookNarrators")
-	}
-
-	var r0 []store.BookNarrator
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(string) ([]store.BookNarrator, error)); ok {
-		return returnFunc(bookID)
-	}
-	if returnFunc, ok := ret.Get(0).(func(string) []store.BookNarrator); ok {
-		r0 = returnFunc(bookID)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]store.BookNarrator)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
-		r1 = returnFunc(bookID)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockAudiobooksStore_GetBookNarrators_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetBookNarrators'
-type MockAudiobooksStore_GetBookNarrators_Call struct {
-	*mock.Call
-}
-
-// GetBookNarrators is a helper method to define mock.On call
-//   - bookID string
-func (_e *MockAudiobooksStore_Expecter) GetBookNarrators(bookID any) *MockAudiobooksStore_GetBookNarrators_Call {
-	return &MockAudiobooksStore_GetBookNarrators_Call{Call: _e.mock.On("GetBookNarrators", bookID)}
-}
-
-func (_c *MockAudiobooksStore_GetBookNarrators_Call) Run(run func(bookID string)) *MockAudiobooksStore_GetBookNarrators_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetBookNarrators_Call) Return(bookNarrators []store.BookNarrator, err error) *MockAudiobooksStore_GetBookNarrators_Call {
-	_c.Call.Return(bookNarrators, err)
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetBookNarrators_Call) RunAndReturn(run func(bookID string) ([]store.BookNarrator, error)) *MockAudiobooksStore_GetBookNarrators_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // GetBookTagsDetailed provides a mock function for the type MockAudiobooksStore
 func (_mock *MockAudiobooksStore) GetBookTagsDetailed(bookID string) ([]store.BookTag, error) {
 	ret := _mock.Called(bookID)
@@ -797,68 +609,6 @@ func (_c *MockAudiobooksStore_GetMetadataChangeHistory_Call) Return(metadataChan
 }
 
 func (_c *MockAudiobooksStore_GetMetadataChangeHistory_Call) RunAndReturn(run func(bookID string, field string, limit int) ([]store.MetadataChangeRecord, error)) *MockAudiobooksStore_GetMetadataChangeHistory_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetNarratorByID provides a mock function for the type MockAudiobooksStore
-func (_mock *MockAudiobooksStore) GetNarratorByID(id int) (*store.Narrator, error) {
-	ret := _mock.Called(id)
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetNarratorByID")
-	}
-
-	var r0 *store.Narrator
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(int) (*store.Narrator, error)); ok {
-		return returnFunc(id)
-	}
-	if returnFunc, ok := ret.Get(0).(func(int) *store.Narrator); ok {
-		r0 = returnFunc(id)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*store.Narrator)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func(int) error); ok {
-		r1 = returnFunc(id)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// MockAudiobooksStore_GetNarratorByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNarratorByID'
-type MockAudiobooksStore_GetNarratorByID_Call struct {
-	*mock.Call
-}
-
-// GetNarratorByID is a helper method to define mock.On call
-//   - id int
-func (_e *MockAudiobooksStore_Expecter) GetNarratorByID(id any) *MockAudiobooksStore_GetNarratorByID_Call {
-	return &MockAudiobooksStore_GetNarratorByID_Call{Call: _e.mock.On("GetNarratorByID", id)}
-}
-
-func (_c *MockAudiobooksStore_GetNarratorByID_Call) Run(run func(id int)) *MockAudiobooksStore_GetNarratorByID_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 int
-		if args[0] != nil {
-			arg0 = args[0].(int)
-		}
-		run(
-			arg0,
-		)
-	})
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetNarratorByID_Call) Return(narrator *store.Narrator, err error) *MockAudiobooksStore_GetNarratorByID_Call {
-	_c.Call.Return(narrator, err)
-	return _c
-}
-
-func (_c *MockAudiobooksStore_GetNarratorByID_Call) RunAndReturn(run func(id int) (*store.Narrator, error)) *MockAudiobooksStore_GetNarratorByID_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1111,63 +861,6 @@ func (_c *MockAudiobooksStore_RecordMetadataChange_Call) Return(err error) *Mock
 }
 
 func (_c *MockAudiobooksStore_RecordMetadataChange_Call) RunAndReturn(run func(record *store.MetadataChangeRecord) error) *MockAudiobooksStore_RecordMetadataChange_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// SetLastWrittenAt provides a mock function for the type MockAudiobooksStore
-func (_mock *MockAudiobooksStore) SetLastWrittenAt(bookID string, t time.Time) error {
-	ret := _mock.Called(bookID, t)
-
-	if len(ret) == 0 {
-		panic("no return value specified for SetLastWrittenAt")
-	}
-
-	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(string, time.Time) error); ok {
-		r0 = returnFunc(bookID, t)
-	} else {
-		r0 = ret.Error(0)
-	}
-	return r0
-}
-
-// MockAudiobooksStore_SetLastWrittenAt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetLastWrittenAt'
-type MockAudiobooksStore_SetLastWrittenAt_Call struct {
-	*mock.Call
-}
-
-// SetLastWrittenAt is a helper method to define mock.On call
-//   - bookID string
-//   - t time.Time
-func (_e *MockAudiobooksStore_Expecter) SetLastWrittenAt(bookID any, t any) *MockAudiobooksStore_SetLastWrittenAt_Call {
-	return &MockAudiobooksStore_SetLastWrittenAt_Call{Call: _e.mock.On("SetLastWrittenAt", bookID, t)}
-}
-
-func (_c *MockAudiobooksStore_SetLastWrittenAt_Call) Run(run func(bookID string, t time.Time)) *MockAudiobooksStore_SetLastWrittenAt_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 string
-		if args[0] != nil {
-			arg0 = args[0].(string)
-		}
-		var arg1 time.Time
-		if args[1] != nil {
-			arg1 = args[1].(time.Time)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockAudiobooksStore_SetLastWrittenAt_Call) Return(err error) *MockAudiobooksStore_SetLastWrittenAt_Call {
-	_c.Call.Return(err)
-	return _c
-}
-
-func (_c *MockAudiobooksStore_SetLastWrittenAt_Call) RunAndReturn(run func(bookID string, t time.Time) error) *MockAudiobooksStore_SetLastWrittenAt_Call {
 	_c.Call.Return(run)
 	return _c
 }

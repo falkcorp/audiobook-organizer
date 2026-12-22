@@ -3,19 +3,5 @@
 
 package audiobookshandler
 
-import (
-	"context"
-
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
-)
-
-// SwapWriteMetadataBack replaces the file write-back of PUT /audiobooks/:id
-// and returns a func that restores it.
-func SwapWriteMetadataBack(fn func(ctx context.Context, path string, md map[string]any, cfg fileops.OperationConfig) error) (restore func()) {
-	old := writeMetadataBack
-	writeMetadataBack = fn
-	return func() { writeMetadataBack = old }
-}
-
 // WriteBackWarning exposes writeBackWarning.
 func WriteBackWarning(err error) string { return writeBackWarning(err) }

@@ -190,6 +190,12 @@ type Handler struct {
 	// reads as success to the caller. The server installs it with
 	// SetDirtyFolderScope.
 	dirtyFolderInScope func(dir string) (bool, error)
+
+	// editWriteBack and batchWriteBack put an edit into the audio files
+	// (SetEditWriteBack, SetBatchWriteBack). nil leaves the saved rows marked
+	// for the nightly write-back.
+	editWriteBack  EditWriteBack
+	batchWriteBack BatchWriteBack
 }
 
 // SetDirtyFolderScope installs the scope check ForceRescanAudiobook asks before

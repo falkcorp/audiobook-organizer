@@ -547,15 +547,16 @@ func recoverApplyMetadataFileOp(svc applyMetadataRecoverer, bookID string, inten
 	}
 }
 
-// fileWorkRecoverer is the slice of *metafetch.Service both recovery
+// fileWorkRecoverer is the slice of *metafetch.Service the recovery
 // registrations need.
 type fileWorkRecoverer interface {
 	applyMetadataRecoverer
 	autoFetchRecoverer
+	editWriteBackRecoverer
 }
 
-// registerFileOpRecoveries registers the two replay handlers the server's file
-// jobs persist under: apply_metadata and auto-fetch's own op type. svc yields
+// registerFileOpRecoveries registers the replay handlers the server's file
+// jobs persist under: apply_metadata, auto-fetch's own op type and the edit write-back's. svc yields
 // the metadata service, or nil when the server has none.
 //
 // Each handler passes the replayed job's intent (the persisted
@@ -579,6 +580,14 @@ func registerFileOpRecoveries(svc func() fileWorkRecoverer) {
 			return
 		}
 		recoverAutoFetchFileOp(s, bookID, intent)
+	})
+	RegisterFileOpRecovery(editFileOpType, func(bookID string, intent metafetch.FetchIntent, _ *bool) {
+		s := svc()
+		if s == nil {
+			lifecycleLog.Warn("no server instance for edit write-back recovery of book %s", logger.SanitizeLogValue(bookID))
+			return
+		}
+		recoverEditWriteBack(s, bookID, intent)
 	})
 }
 

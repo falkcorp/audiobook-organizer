@@ -29,7 +29,6 @@ package audiobookshandler
 
 import (
 	"context"
-	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
@@ -92,19 +91,6 @@ type AudiobookFacetStore interface {
 	GetDistinctLanguages() ([]string, error)
 }
 
-// AudiobookCreditStore reads authors and narrators.
-type AudiobookCreditStore interface {
-	GetAuthorByID(id int) (*database.Author, error)
-	GetNarratorByID(id int) (*database.Narrator, error)
-	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
-	GetBookNarrators(bookID string) ([]database.BookNarrator, error)
-}
-
-// AudiobookSyncStore records write-out timestamps.
-type AudiobookSyncStore interface {
-	SetLastWrittenAt(bookID string, t time.Time) error
-}
-
 // AudiobooksStore is the narrow database.Store subset the audiobooks handlers
 // require for direct store access (i.e. the calls the handlers made through
 // s.Ops() that are part of the stable database.Store contract). The concrete
@@ -120,17 +106,15 @@ type AudiobookSyncStore interface {
 // type of the value the provider returns (s.Ops(), the concrete store), so
 // they keep working as long as getStore returns the un-stripped store.
 //
-// Split into the 8 interfaces above on 2026-08-18. This name is retained as
-// their composition so the method set is byte-identical and no consumer moves; the
-// type checker proves it.
+// Split into the interfaces above on 2026-08-18; this name is their
+// composition. The author, narrator and write-out stamp methods left on
+// 2026-12-22 with the handler's own tag writing (see SetEditWriteBack).
 type AudiobooksStore interface {
 	AudiobookBookStore
 	AudiobookFileStore
 	AudiobookHistoryStore
 	AudiobookTagStore
 	AudiobookFacetStore
-	AudiobookCreditStore
-	AudiobookSyncStore
 }
 
 // AudiobookReader AudiobookReader is the plain read side: fetch one book, its tag comparison view, and the library count.

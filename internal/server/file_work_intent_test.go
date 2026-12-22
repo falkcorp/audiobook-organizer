@@ -263,12 +263,19 @@ func (s *intentSvc) FinishAutoFetchFileWork(_ context.Context, id, _ string, _ b
 	return nil
 }
 
-// The two handlers the server registers pass the replayed intent to the file
-// work (a mutant that hard-codes either side fails one of the four rows).
+func (s *intentSvc) WriteBackEditedBook(_ context.Context, id string, intent metafetch.FetchIntent) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, fmt.Sprintf("edit:%s:%s", id, intent))
+	return 1, nil
+}
+
+// The handlers the server registers pass the replayed intent to the file
+// work (a mutant that hard-codes either side fails one of the rows).
 func TestRegisteredFileOpRecoveries_HandTheReplayedIntentToTheFileWork(t *testing.T) {
 	recoveryDispatchMu.Lock()
 	prev := map[string]FileOpRecoveryFunc{}
-	for _, op := range []string{"apply_metadata", autoFetchFileOpType} {
+	for _, op := range []string{"apply_metadata", autoFetchFileOpType, editFileOpType} {
 		prev[op] = recoveryDispatch[op]
 	}
 	recoveryDispatchMu.Unlock()
@@ -296,6 +303,8 @@ func TestRegisteredFileOpRecoveries_HandTheReplayedIntentToTheFileWork(t *testin
 		{"apply_metadata", metafetch.Unattended, "apply:b2:unattended"},
 		{autoFetchFileOpType, metafetch.Interactive, "autofetch:b3:interactive"},
 		{autoFetchFileOpType, metafetch.Unattended, "autofetch:b4:unattended"},
+		{editFileOpType, metafetch.Interactive, "edit:b6:interactive"},
+		{editFileOpType, metafetch.Unattended, "edit:b7:unattended"},
 	} {
 		fn, ok := lookupFileOpRecovery(tc.op)
 		require.True(t, ok, tc.op)

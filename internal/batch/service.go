@@ -172,6 +172,20 @@ type BatchResponse struct {
 	Success int           `json:"success"`
 	Failed  int           `json:"failed"`
 	Total   int           `json:"total"`
+	// TagsChanged lists the books whose stored row this request changed in
+	// something their files' tags hold: the caller has their files to write.
+	TagsChanged []string `json:"-"`
+	// WriteBackOperationID is the job writing TagsChanged to the files; empty
+	// when there was nothing to write.
+	WriteBackOperationID string `json:"write_back_operation_id,omitempty"`
+}
+
+// noteTagChange adds the book to TagsChanged when the write that began at
+// started marked it (applyEdit).
+func (r *BatchResponse) noteTagChange(b *database.Book, started time.Time) {
+	if b.TagsEditedSince(started) {
+		r.TagsChanged = append(r.TagsChanged, b.ID)
+	}
 }
 
 func newBatchResponse(total int) *BatchResponse {
@@ -242,6 +256,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchResponse
 	}
 	mergeGate := newMergeGate()
 	for _, id := range req.IDs {
+		started := time.Now()
 		book, err := bs.db.GetBookByID(id)
 		if err != nil || book == nil {
 			resp.addError(id, "not found")
@@ -274,7 +289,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchResponse
 				// Released by defer: a panic in the restore must not leave the
 				// merge lock held for every later merge and purge.
 				defer unlock()
-				res, err = merge.RestoreFromTrashLocked(bs.db, id, func(b *database.Book) { applyUpdates(b, req.Updates) },
+				res, err = merge.RestoreFromTrashLocked(bs.db, id, func(b *database.Book) { applyEdit(b, req.Updates) },
 					req.Caller.restoreJudge(req.Updates),
 					func(_, after *database.Book) { bs.handOffPrimary(book, after, req.Updates) }, joinGroups(req.Updates)...)
 			}()
@@ -285,7 +300,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchResponse
 					return database.ErrSkipBookWrite
 				}
 				pre = *b
-				applyUpdates(b, req.Updates)
+				applyEdit(b, req.Updates)
 				// Judged on the row as locked, after the payload: a
 				// library_state edit that takes a trashed book out of the
 				// trash is a restore whatever the request looked like.
@@ -300,6 +315,7 @@ func (bs *BatchService) UpdateAudiobooks(req *BatchUpdateRequest) *BatchResponse
 			resp.addError(id, "not found")
 			continue
 		}
+		resp.noteTagChange(updated, started)
 		if !isRestore(req.Updates) {
 			bs.handOffPrimary(book, updated, req.Updates)
 		}
@@ -351,6 +367,7 @@ func (bs *BatchService) ExecuteOperations(req *BatchOperationsRequest) *BatchRes
 	for _, op := range req.Operations {
 		switch op.Action {
 		case "update":
+			started := time.Now()
 			book, err := bs.db.GetBookByID(op.ID)
 			if err != nil || book == nil {
 				resp.addError(op.ID, "not found")
@@ -370,7 +387,7 @@ func (bs *BatchService) ExecuteOperations(req *BatchOperationsRequest) *BatchRes
 				var res merge.TrashRestoreResult
 				func() {
 					defer unlock() // a panic in the restore must not strand the merge lock
-					res, err = merge.RestoreFromTrashLocked(bs.db, op.ID, func(b *database.Book) { applyUpdates(b, op.Updates) },
+					res, err = merge.RestoreFromTrashLocked(bs.db, op.ID, func(b *database.Book) { applyEdit(b, op.Updates) },
 						req.Caller.restoreJudge(op.Updates),
 						func(_, after *database.Book) { bs.handOffPrimary(book, after, op.Updates) }, joinGroups(op.Updates)...)
 				}()
@@ -381,7 +398,7 @@ func (bs *BatchService) ExecuteOperations(req *BatchOperationsRequest) *BatchRes
 						return database.ErrSkipBookWrite
 					}
 					before := *b
-					applyUpdates(b, op.Updates)
+					applyEdit(b, op.Updates)
 					return req.Caller.checkRow(&before, b, op.Updates)
 				})
 			}
@@ -393,6 +410,7 @@ func (bs *BatchService) ExecuteOperations(req *BatchOperationsRequest) *BatchRes
 				resp.addError(op.ID, "not found")
 				continue
 			}
+			resp.noteTagChange(updated, started)
 			if !isRestore(op.Updates) {
 				bs.handOffPrimary(book, updated, op.Updates)
 			}
@@ -608,6 +626,19 @@ func (bs *BatchService) recordUserLocks(bookID string, updates map[string]any) e
 func isRestore(updates map[string]any) bool {
 	v, ok := updates["marked_for_deletion"].(bool)
 	return ok && !v
+}
+
+// applyEdit is applyUpdates that also marks the row when the edit changed
+// something a file tag holds (database.MarkTagChanges), as the single-book edit
+// does. Until 2026-12-22 a bulk edit set no mark, so nothing, not even the
+// nightly write-back, ever wrote it to the files.
+//
+// applyUpdates replaces fields rather than writing through their pointers, so
+// a shallow copy keeps the old values.
+func applyEdit(book *database.Book, updates map[string]any) {
+	before := *book
+	applyUpdates(book, updates)
+	database.MarkTagChanges(&before, book, false)
 }
 
 func applyUpdates(book *database.Book, updates map[string]any) {

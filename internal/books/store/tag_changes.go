@@ -31,3 +31,10 @@ func MarkTagChanges(before, after *Book, creditsChanged bool) {
 		after.MetadataUpdatedAt = &now
 	}
 }
+
+// TagsEditedSince reports whether an edit marked b (MarkTagChanges) at or after
+// t: a caller that noted t before its write knows from the row it got back
+// whether the write changed anything a file tag holds.
+func (b *Book) TagsEditedSince(t time.Time) bool {
+	return b != nil && b.MetadataUpdatedAt != nil && !b.MetadataUpdatedAt.Before(t)
+}

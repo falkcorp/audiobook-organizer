@@ -988,6 +988,7 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 	// series row of the same batch names it.
 	env := undoEnv{seriesExists: mfs.seriesExists, pair: batchSeriesRow(sameBatch(history, latest))}
 	updated, err := mfs.db.ModifyBook(bookID, func(row *database.Book) error {
+		beforeUndo := *row
 		restored, lockErr := database.ApplyRespectingLocks(mfs.db, row, func(b *database.Book) {
 			outcome, why = undoOneField(b, &rows[0], env)
 		})
@@ -1001,6 +1002,7 @@ func (mfs *Service) UndoFieldChange(bookID, field string) (*UndoApplyResult, err
 		if outcome != undoReverted {
 			return database.ErrSkipBookWrite
 		}
+		database.MarkTagChanges(&beforeUndo, row, false)
 		return nil
 	})
 	if err != nil {
