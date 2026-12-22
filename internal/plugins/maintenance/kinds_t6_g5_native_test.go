@@ -233,6 +233,11 @@ func (s *t6g5Spy) ModifyBook(id string, fn func(*database.Book) error) (*databas
 	return s.inner.ModifyBook(id, fn)
 }
 
+func (s *t6g5Spy) RecordMetadataChange(rec *database.MetadataChangeRecord) error {
+	defer s.note("RecordMetadataChange")()
+	return s.inner.RecordMetadataChange(rec)
+}
+
 func (s *t6g5Spy) SetLibraryStateOrganized(id, from string) (bool, bool, error) {
 	defer s.note("SetLibraryStateOrganized")()
 	return s.inner.SetLibraryStateOrganized(id, from)

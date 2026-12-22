@@ -932,6 +932,14 @@ func (w headT6g5Writer) ModifyBookFile(bookID, fileID string, fn func(*database.
 	return st.ModifyBookFile(bookID, fileID, fn)
 }
 
+func (w headT6g5Writer) RecordMetadataChange(rec *database.MetadataChangeRecord) error {
+	st, err := w.opsStore()
+	if err != nil {
+		return err
+	}
+	return recordMetadataChange(st, rec)
+}
+
 func (w headT6g5Writer) MergeBooks(opID string, bookIDs []string, primaryID string) (int, error) {
 	return w.p.deps.MergeBooks(opID, bookIDs, primaryID)
 }
