@@ -2259,7 +2259,7 @@ func (s *Server) startBackfills() {
 	// binary without the index leaves some). It has no persistent sentinel: a
 	// clean reconcile trusts it for this process only, so author listings
 	// (GET /authors/:id/books among them) read it instead of scanning the
-	// library while memdb warms, until a write revokes that trust
+	// library while memdb warms
 	// (pebble_store_author_books_trust.go). runAuthorBooksIndexBoot has the
 	// sequence. Resolved through resolveAuthorBooksIndexer for the reason
 	// resolveVGBackfiller exists. Never blocks startup.
@@ -3178,10 +3178,10 @@ func resolveAuthorBooksIndexer(s any) (authorBooksIndexer, bool) {
 // for warmup would extend the window in which readers fall back to the scan.
 // The reconcile writes only absent keys, so a boot that finds a complete index
 // is a read-mostly pass. A failure is logged and leaves readers on the scan for
-// the life of the process: an unreadable credit row, or a listable book whose
-// AuthorID its credit list does not hold (the index cannot list it), keeps the
-// index untrusted until a later boot reconciles clean. A clean one trusts it
-// until a write that could uncover a book revokes that (pebble_store_author_books_trust.go).
+// the life of the process: an unreadable credit row keeps the index untrusted
+// until a later boot reconciles clean. A listable book whose AuthorID its credit
+// list does not hold does not: the reconcile keeps its link in memory
+// (pebble_store_author_books_trust.go).
 func runAuthorBooksIndexBoot(ctx context.Context, b authorBooksIndexer) {
 	if _, err := b.ReconcileAuthorBooksIndex(ctx); err != nil {
 		lifecycleLog.Warn("author-books-index: reconcile failed, authors' book lists keep scanning until a boot completes it: err=%s", logger.SanitizeLogValue(err.Error()))

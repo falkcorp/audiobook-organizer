@@ -4,52 +4,142 @@
 package store
 
 import (
+	"maps"
 	"slices"
+	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
-// Keeping the author -> books index's per-boot trust true only while it holds
+// The books the author -> books index has no key for
 // (pebble_store_author_books_index.go, TRUST).
 //
-// The reconcile proves, once per process, that every listable book's
-// Book.AuthorID is in its credit row. The writes after it can break that: a book
-// row given an AuthorID its credits do not hold, a book made listable again
-// with such an AuthorID, or a credit row losing an author. The index then
-// cannot list that book under its AuthorID while the scan and memdb do, so
-// those writes revoke the trust (authorBooksVerifiedThisBoot) for the rest of
-// the process; readers fall back to the scan. No write restores it: a later
-// credit write cannot prove that no OTHER book is uncovered, so only a later
-// reconcile, which checks every book again, can.
+// The index is built from the credit rows, and the listings (the scan and memdb)
+// also link a book through Book.AuthorID. A listable book whose credit row does
+// not hold its AuthorID is uncovered: no key names it. authorBooksUncovered holds
+// those links in memory, and the index reader takes them as candidates beside its
+// keys. They come from
 //
-// Writes no key: revocation is in memory only, so a book-row or credit write
-// still writes no authors-family key beyond the credit-row keys it already
-// owned (F5-18j's narrowing of the book write).
+//   - the reconcile, for every uncovered listable book its scan finds, and
+//   - every write after the store opened that can uncover one: a book row given
+//     an AuthorID its credits do not hold, a book made listable again with such
+//     an AuthorID, and a credit row losing an author (which may be the AuthorID).
 //
-// ORDERING. A revoking write revokes twice, before its batch commits and after:
+// A kept link is never removed. One that no longer holds is an extra candidate,
+// which the reader's point-verify drops, as it drops an extra key.
 //
-//   - Before the commit, for readers. booksByAuthorIDFromIndex loads the flag,
-//     takes its snapshot, and loads the flag again. A snapshot that contains the
-//     revoking commit was taken after the pre-commit revoke, so the second load
-//     sees false and the reader scans instead.
-//   - After the commit, for a concurrent reconcile. The reconcile samples
-//     authorBooksTrustGen before its scans and, after storing a clean result,
-//     reads it again and withdraws the trust if it moved. A commit its scans
-//     missed (its iterators are point-in-time) landed after they began, so the
-//     post-commit bump either precedes the reconcile's second read (which then
-//     withdraws) or follows its Store(true) (and the post-commit revoke clears
-//     it). The pre-commit revoke alone is not enough: a Store(true) can land
-//     between it and the commit.
+// Writes no key: the links are in memory only, so a book-row or credit write
+// still writes no authors-family key beyond the credit-row keys it already owned
+// (F5-18j's narrowing of the book write).
+//
+// ORDERING. A write records its link BEFORE its batch commits.
+//
+//   - A reader takes its snapshot and then reads the links, so a snapshot that
+//     holds the commit is followed by a read that sees the link.
+//   - A reconcile whose point-in-time scans missed the commit needs nothing
+//     from them: the write recorded the link itself.
+//
+// REVOKING. The trust (authorBooksVerifiedThisBoot) is withdrawn only where the
+// links cannot be known: a credit write replacing a row that does not decode
+// (what it dropped is unknown), more links than the cap, and a memdb warmup that
+// ended unpublished. Readers then scan. Such a write revokes before its commit,
+// for readers (booksByAuthorIDFromIndex loads the flag again after its
+// snapshot), and after it, for a concurrent reconcile (which reads
+// authorBooksTrustGen before its scans and again after storing a clean result,
+// and withdraws the trust if it moved).
 //
 // DELETE. deleteBook removes a book row and its credit row in one batch, under
 // the book stripe and the book_authors stripe, so no instant exists in which a
-// listable row has lost its credit; it revokes nothing. A credit write that
-// commits after the delete (SetBookAuthors holds only the book_authors stripe)
-// leaves credit-row keys naming a book that is gone: extra keys, which the
-// reader's point-verify drops.
+// listable row has lost its credit. A credit write that commits after the delete
+// (SetBookAuthors holds only the book_authors stripe) leaves credit-row keys
+// naming a book that is gone: extra keys, which the point-verify drops.
+
+// authorBooksUncoveredMax caps the kept links. Prod holds about 2,000; a process
+// that passes the cap scans instead of growing without bound.
+const authorBooksUncoveredMax = 200_000
+
+// authorBooksUncoveredLinks is the set of (author, book) links without a key.
+type authorBooksUncoveredLinks struct {
+	mu    sync.RWMutex
+	links map[int]map[string]struct{}
+	n     int
+	// max is authorBooksUncoveredMax when zero.
+	max int
+	// lost is set for good once a link did not fit.
+	lost bool
+}
+
+// add keeps the link and reports false when it did not fit.
+func (u *authorBooksUncoveredLinks) add(authorID int, bookID string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, ok := u.links[authorID][bookID]; ok {
+		return true
+	}
+	limit := u.max
+	if limit == 0 {
+		limit = authorBooksUncoveredMax
+	}
+	if u.n >= limit {
+		u.lost = true
+		return false
+	}
+	if u.links == nil {
+		u.links = map[int]map[string]struct{}{}
+	}
+	if u.links[authorID] == nil {
+		u.links[authorID] = map[string]struct{}{}
+	}
+	u.links[authorID][bookID] = struct{}{}
+	u.n++
+	return true
+}
+
+func (u *authorBooksUncoveredLinks) books(authorID int) []string {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return slices.Collect(maps.Keys(u.links[authorID]))
+}
+
+func (u *authorBooksUncoveredLinks) incomplete() bool {
+	u.mu.RLock()
+	defer u.mu.RUnlock()
+	return u.lost
+}
+
+// noteAuthorBooksUncovered records that bookID may be listed under each of
+// authorIDs with no key saying so. Call it before the write that makes it so
+// commits (see ORDERING).
+func (p *PebbleStore) noteAuthorBooksUncovered(bookID string, authorIDs ...int) {
+	for _, id := range authorIDs {
+		if !p.authorBooksUncovered.add(id, bookID) {
+			p.revokeAuthorBooksTrust("too many books with an uncredited AuthorID", bookID)
+			return
+		}
+	}
+}
+
+// noteCreditRowChange is noteAuthorBooksUncovered for a credit row moving from
+// oldIDs to next: the authors it loses are recorded. An old row that did not
+// decode (oldOK false) held nobody knows whom, so it revokes the trust instead
+// and reports true: the caller revokes again after its commit (see REVOKING).
+func (p *PebbleStore) noteCreditRowChange(bookID string, oldIDs []int, oldOK bool, next []int) (revoked bool) {
+	if !oldOK {
+		p.revokeAuthorBooksTrust(authorBooksUndecodableReplaced, bookID)
+		return true
+	}
+	for _, id := range oldIDs {
+		if !slices.Contains(next, id) {
+			p.noteAuthorBooksUncovered(bookID, id)
+		}
+	}
+	return false
+}
+
+const authorBooksUndecodableReplaced = "an undecodable credit row was replaced"
 
 // revokeAuthorBooksTrust withdraws this process's trust in the index and moves
-// the generation a running reconcile checks (see ORDERING). Logs once, on the
+// the generation a running reconcile checks (see REVOKING). Logs once, on the
 // transition.
 func (p *PebbleStore) revokeAuthorBooksTrust(reason, bookID string) {
 	p.authorBooksTrustGen.Add(1)
@@ -94,31 +184,16 @@ func bookRowNeedsCoverageCheck(old, next *Book) bool {
 // authorIDUncredited reports whether book bookID's credit row lacks authorID.
 // pending, when given, is the credit row the same batch writes (ModifyBookCredits
 // stages it beside the book row); otherwise the stored row is read. A missing,
-// undecodable or unreadable row counts as lacking it: revoking is always safe.
+// undecodable or unreadable row counts as lacking it: an extra link is harmless.
 func (p *PebbleStore) authorIDUncredited(bookID string, authorID int, pending []int, pendingGiven bool) bool {
 	if pendingGiven {
 		return !slices.Contains(pending, authorID)
 	}
 	ids, found, ok, err := readCreditAuthorIDs(p.db, bookID)
 	if err != nil {
-		authorBooksIndexLog.Warn("author-books-index: credit row of book %s unreadable during a book write, revoking trust: err=%s",
+		authorBooksIndexLog.Warn("author-books-index: credit row of book %s unreadable during a book write, taken as not crediting the author: err=%s",
 			logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(err.Error()))
 		return true
 	}
 	return !found || !ok || !slices.Contains(ids, authorID)
-}
-
-// creditRowDropsAnAuthor reports whether a credit row moving from oldIDs to
-// next removes any author id. An undecodable old row (oldOK false) counts as
-// dropping one: what it held is unknown.
-func creditRowDropsAnAuthor(oldIDs []int, oldOK bool, next []int) bool {
-	if !oldOK {
-		return true
-	}
-	for _, id := range oldIDs {
-		if !slices.Contains(next, id) {
-			return true
-		}
-	}
-	return false
 }

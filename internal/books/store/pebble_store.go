@@ -184,14 +184,16 @@ type PebbleStore struct {
 	// single-valued keys.
 	bookHashTrusted atomic.Bool
 	// authorBooksVerifiedThisBoot is set when this process finished a clean
-	// ReconcileAuthorBooksIndex (every credit row decoded, every listable
-	// book's AuthorID credited). The author -> books index reader requires it
-	// (pebble_store_author_books_index.go, TRUST). A write that can uncover a
-	// listable book clears it (pebble_store_author_books_trust.go).
+	// ReconcileAuthorBooksIndex (every credit row decoded, every link without a
+	// key kept in authorBooksUncovered). The author -> books index reader
+	// requires it (pebble_store_author_books_index.go, TRUST).
 	authorBooksVerifiedThisBoot atomic.Bool
+	// authorBooksUncovered holds the author -> book links that have no index key
+	// (pebble_store_author_books_trust.go).
+	authorBooksUncovered authorBooksUncoveredLinks
 	// authorBooksTrustGen moves on every trust revocation; a reconcile keeps
 	// its clean result only if it did not move while it ran
-	// (pebble_store_author_books_trust.go, ORDERING).
+	// (pebble_store_author_books_trust.go, REVOKING).
 	authorBooksTrustGen atomic.Uint64
 	// memWarmupUnpublished is set, and never cleared, when the memdb warmup
 	// ends without publishing (init, warm or publish failed): reads stay on
@@ -2338,8 +2340,8 @@ func (p *PebbleStore) bookIDsInAuthorJunction(authorID int) (map[string]struct{}
 // internal/books/store/author_getter_conformance_test.go.
 func (p *PebbleStore) getBooksByAuthorIDFull(authorID int) ([]Book, error) {
 	// Once this boot's reconcile has verified the author -> books index (every
-	// credit row decoded, every listable book's AuthorID credited) the listing
-	// is a prefix scan plus point reads. Until then the scan below is the
+	// credit row decoded, every link without a key found) the listing is a
+	// prefix scan plus point reads. Until then the scan below is the
 	// answer. See pebble_store_author_books_index.go (TRUST).
 	if books, trusted, err := p.booksByAuthorIDFromIndex(authorID); err != nil || trusted {
 		return books, err
@@ -2855,19 +2857,17 @@ func (p *PebbleStore) createBook(book *Book, opts bookCreateOpts) (*Book, error)
 		}
 	}
 	// A listable book created with an AuthorID its credit row lacks is one the
-	// index cannot list, so the index's trust is revoked before and after the
-	// commit (pebble_store_author_books_trust.go). The row this batch writes
+	// index has no key for, so the link is kept in memory before the commit
+	// (pebble_store_author_books_trust.go). The row this batch writes
 	// counts as the credit row (creditIDs given, as in ModifyBookCredits); when
 	// it writes none, the stored row is read. A create that replaces a stored
-	// row (a caller-supplied id) and drops one of its authors revokes too.
-	uncovers := bookRowNeedsCoverageCheck(nil, book) &&
-		p.authorIDUncredited(book.ID, *book.AuthorID, bookAuthorIDsOf(credits.rows), len(credits.rows) > 0)
-	drops := len(credits.rows) > 0 && credits.oldFound &&
-		creditRowDropsAnAuthor(credits.oldIDs, credits.oldKnown, bookAuthorIDsOf(credits.rows))
-	revoke := uncovers || drops
-	if revoke {
-		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID or replaces a credit row", book.ID)
+	// row (a caller-supplied id) and drops one of its authors keeps that link too.
+	if bookRowNeedsCoverageCheck(nil, book) &&
+		p.authorIDUncredited(book.ID, *book.AuthorID, bookAuthorIDsOf(credits.rows), len(credits.rows) > 0) {
+		p.noteAuthorBooksUncovered(book.ID, *book.AuthorID)
 	}
+	revoked := len(credits.rows) > 0 && credits.oldFound &&
+		p.noteCreditRowChange(book.ID, credits.oldIDs, credits.oldKnown, bookAuthorIDsOf(credits.rows))
 
 	// Version-group index (PERF-VERSIONS): O(N) full-scan in
 	// GetBooksByVersionGroup was costing ~15s on a 10K-book library.
@@ -2950,8 +2950,8 @@ func (p *PebbleStore) createBook(book *Book, opts bookCreateOpts) (*Book, error)
 	if err := p.commitIdentBatch(batch, identTx, pebble.Sync); err != nil {
 		return nil, err
 	}
-	if revoke {
-		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID or replaces a credit row", book.ID)
+	if revoked {
+		p.revokeAuthorBooksTrust(authorBooksUndecodableReplaced, book.ID)
 	}
 	unlockIdentBook()
 	identBookLocked = false
@@ -3364,16 +3364,14 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 
 	// No author -> books index key here either: the credit-row keys belong to
 	// the credit writers, and the Book.AuthorID family is retired (F5-18j,
-	// pebble_store_author_books_index.go). What the index cannot see is a
+	// pebble_store_author_books_index.go). What the index has no key for is a
 	// listable book whose AuthorID its credits lack, so a write that can make
 	// one (a new AuthorID, or a book made listable) reads the credit row once
-	// and revokes the index's trust before and after the commit when the
-	// AuthorID is not in it (pebble_store_author_books_trust.go). It writes no
-	// key.
-	uncovers := bookRowNeedsCoverageCheck(oldBook, book) &&
-		p.authorIDUncredited(id, *book.AuthorID, opts.creditIDs, opts.creditIDsGiven)
-	if uncovers {
-		p.revokeAuthorBooksTrust("book row has an uncredited AuthorID", id)
+	// and keeps the link in memory before the commit when the AuthorID is not in
+	// it (pebble_store_author_books_trust.go). It writes no key.
+	if bookRowNeedsCoverageCheck(oldBook, book) &&
+		p.authorIDUncredited(id, *book.AuthorID, opts.creditIDs, opts.creditIDsGiven) {
+		p.noteAuthorBooksUncovered(id, *book.AuthorID)
 	}
 
 	// Update version-group index (PERF-VERSIONS).
@@ -3579,9 +3577,6 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	// released below.
 	if err := p.commitIdentBatch(batch, identTx, pebble.Sync); err != nil {
 		return nil, err
-	}
-	if uncovers {
-		p.revokeAuthorBooksTrust("book row has an uncredited AuthorID", id)
 	}
 	if unlockCache != nil {
 		unlockCache()

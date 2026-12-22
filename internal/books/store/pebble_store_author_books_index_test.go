@@ -472,81 +472,56 @@ func TestReconcileAuthorBooksIndex_UnreadableCreditRevokesTrust(t *testing.T) {
 	require.True(t, trusted)
 }
 
-// TestReconcileAuthorBooksIndex_UncoveredAuthorIDHoldsTrust: the index cannot
-// find a listable book linked only through Book.AuthorID, which the scan and
-// memdb list, so such a book holds trust (both shapes: no credit row, and a
-// credit row naming someone else). Trashed and non-primary uncovered books do
-// not: no listing returns them. Crediting the author restores trust and the
-// index then lists the book.
-func TestReconcileAuthorBooksIndex_UncoveredAuthorIDHoldsTrust(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		credits func(fx abBatmanFixture, id string) []BookAuthor
-	}{
-		{"no credit row", func(abBatmanFixture, string) []BookAuthor { return nil }},
-		{"credit row names another author", func(fx abBatmanFixture, id string) []BookAuthor { return abCredits(id, fx.other) }},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := newAuthorBooksPebble(t)
-			fx := buildABBatmanFixture(t, p)
-			yes, no := true, false
+// TestReconcileAuthorBooksIndex_ListsUncoveredBooks: a listable book linked only
+// through Book.AuthorID (no credit row, or a credit row naming someone else) has
+// no key, so a new process's reconcile finds it and the index lists it as the
+// scan and memdb do. Trashed and non-primary ones are not counted or listed.
+func TestReconcileAuthorBooksIndex_ListsUncoveredBooks(t *testing.T) {
+	p := newAuthorBooksPebble(t)
+	fx := buildABBatmanFixture(t, p)
+	yes, no := true, false
+	before, err := p.GetBooksByAuthorIDCore(fx.author)
+	require.NoError(t, err)
 
-			// Uncovered but not listable: never holds trust.
-			np := abMakeLegacyBook(t, p, "Batman: Year Two", fx.author)
-			np.IsPrimaryVersion = &no
-			_, err := p.UpdateBook(np.ID, np)
-			require.NoError(t, err)
-			tr := abMakeLegacyBook(t, p, "Batman: Venom", fx.author)
-			tr.MarkedForDeletion = &yes
-			_, err = p.UpdateBook(tr.ID, tr)
-			require.NoError(t, err)
-			rep, err := p.ReconcileAuthorBooksIndex(context.Background())
-			require.NoError(t, err)
-			require.True(t, rep.Trusted, "trashed and non-primary uncovered books do not hold trust")
-			require.Zero(t, rep.UncoveredBooks)
+	np := abMakeLegacyBook(t, p, "Batman: Year Two", fx.author)
+	np.IsPrimaryVersion = &no
+	_, err = p.UpdateBook(np.ID, np)
+	require.NoError(t, err)
+	tr := abMakeLegacyBook(t, p, "Batman: Venom", fx.author)
+	tr.MarkedForDeletion = &yes
+	_, err = p.UpdateBook(tr.ID, tr)
+	require.NoError(t, err)
+	noRow := abMakeLegacyBook(t, p, "Batman: Hush Returns", fx.author)
+	elsewhere := abMakeLegacyBook(t, p, "Batman: The Cult", fx.author)
+	require.NoError(t, p.SetBookAuthors(elsewhere.ID, abCredits(elsewhere.ID, fx.other)))
 
-			// Uncovered and listable: holds trust. The write that uncovers the
-			// book already revoked it (pebble_store_author_books_trust.go), and
-			// the reconcile does not grant it back.
-			hush := abMakeLegacyBook(t, p, "Batman: Hush Returns", fx.author)
-			if c := tc.credits(fx, hush.ID); c != nil {
-				require.NoError(t, p.SetBookAuthors(hush.ID, c))
-			}
-			rep, err = p.ReconcileAuthorBooksIndex(context.Background())
-			require.Error(t, err)
-			require.ErrorContains(t, err, "credits-backfill")
-			require.False(t, rep.WasTrusted, "the uncredited create revoked it")
-			require.False(t, rep.Trusted)
-			require.Equal(t, 1, rep.UncoveredBooks)
-			require.Equal(t, []string{"book:" + hush.ID}, rep.SampleUncovered)
-			_, trusted, err := p.booksByAuthorIDFromIndex(fx.author)
-			require.NoError(t, err)
-			require.False(t, trusted)
+	// A restart: neither the trust nor the links the writes above recorded survive.
+	p.authorBooksVerifiedThisBoot.Store(false)
+	p.authorBooksUncovered = authorBooksUncoveredLinks{}
 
-			p.UseMemDB = false
-			defer func() { p.UseMemDB = true }()
-			got, err := p.GetBooksByAuthorIDCore(fx.author)
-			require.NoError(t, err)
-			require.Contains(t, abIDs(got), hush.ID, "the scan lists the AuthorID-only book")
-
-			require.NoError(t, p.SetBookAuthors(hush.ID, abCredits(hush.ID, fx.author)))
-			rep, err = p.ReconcileAuthorBooksIndex(context.Background())
-			require.NoError(t, err)
-			require.True(t, rep.Trusted)
-			indexed, trusted, err := p.booksByAuthorIDFromIndex(fx.author)
-			require.NoError(t, err)
-			require.True(t, trusted)
-			require.Contains(t, abIDs(coresOf(indexed)), hush.ID)
-		})
+	rep, err := p.ReconcileAuthorBooksIndex(context.Background())
+	require.NoError(t, err)
+	require.True(t, rep.Trusted)
+	require.Equal(t, 2, rep.UncoveredBooks)
+	require.ElementsMatch(t, []string{"book:" + noRow.ID, "book:" + elsewhere.ID}, rep.SampleUncovered)
+	indexed, trusted, err := p.booksByAuthorIDFromIndex(fx.author)
+	require.NoError(t, err)
+	require.True(t, trusted)
+	ids := make([]string, 0, len(indexed))
+	for _, b := range indexed {
+		ids = append(ids, b.ID)
 	}
-}
+	require.IsIncreasing(t, ids, "ascending by book id, as the scan lists them")
+	require.ElementsMatch(t, append(abIDs(before), noRow.ID, elsewhere.ID), ids)
+	abRequireListingMatchesScan(t, p, fx.author, ids...)
 
-func coresOf(books []Book) []BookCore {
-	out := make([]BookCore, len(books))
-	for i := range books {
-		out[i] = books[i].Core()
-	}
-	return out
+	// Credited since: the kept link and the new key name one book, listed once.
+	require.NoError(t, p.SetBookAuthors(noRow.ID, abCredits(noRow.ID, fx.author)))
+	abRequireListingMatchesScan(t, p, fx.author, ids...)
+	// Moved to another author: the kept link no longer lists it.
+	_, err = p.ModifyBook(elsewhere.ID, func(b *Book) error { b.AuthorID = &fx.other; return nil })
+	require.NoError(t, err)
+	abRequireListingMatchesScan(t, p, fx.author, append(abIDs(before), noRow.ID)...)
 }
 
 // TestAuthorBooksIndex_FreshProcessScansUntilReconcile: trust is never carried
@@ -577,12 +552,13 @@ func TestAuthorBooksIndex_FreshProcessScansUntilReconcile(t *testing.T) {
 	require.Contains(t, abIDs(got), drift.ID)
 
 	rep, err := p.ReconcileAuthorBooksIndex(context.Background())
-	require.Error(t, err)
-	require.False(t, rep.WasTrusted)
-	require.Equal(t, 1, rep.UncoveredBooks)
-	trusted, err = p.AuthorBooksIndexTrusted()
 	require.NoError(t, err)
-	require.False(t, trusted)
+	require.False(t, rep.WasTrusted)
+	require.True(t, rep.Trusted)
+	require.Equal(t, 1, rep.UncoveredBooks)
+	got, err = p.GetBooksByAuthorIDCore(fx.author)
+	require.NoError(t, err)
+	require.Contains(t, abIDs(got), drift.ID, "the index lists it too")
 }
 
 // TestReconcileAuthorBooksIndex_DeletesTheV1Sentinel: a build before F5-18j
@@ -596,7 +572,7 @@ func TestReconcileAuthorBooksIndex_DeletesTheV1Sentinel(t *testing.T) {
 			p := newAuthorBooksPebble(t)
 			fx := buildABBatmanFixture(t, p)
 			if !clean {
-				abMakeLegacyBook(t, p, "Batman: The Black Mirror", fx.author)
+				require.NoError(t, p.db.Set(bookAuthorsKey(fx.unrelated), []byte("{not json"), pebble.Sync))
 			}
 			require.NoError(t, p.db.Set([]byte(authorBooksIndexSentinelV1), []byte("rev-old"), pebble.Sync))
 			rep, err := p.ReconcileAuthorBooksIndex(context.Background())

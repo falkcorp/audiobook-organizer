@@ -176,9 +176,9 @@ func TestCreateBook_CallerSuppliedIDKeepsAnExistingCreditRow(t *testing.T) {
 	require.ErrorIs(t, err, pebble.ErrNotFound, "the dropped author's index key is deleted with the old row")
 }
 
-// The author -> books index stays trusted when the create credits its own
-// AuthorID, and is revoked when it cannot (a refused fill leaves a listable
-// book whose AuthorID has no credit).
+// The author -> books index stays trusted across a create, and lists the book
+// also when its AuthorID could not be credited (a refused fill leaves a listable
+// book whose AuthorID has no credit, so no key).
 func TestCreateBook_AuthorBooksTrustFollowsTheStagedCredit(t *testing.T) {
 	s := newNarratorSyncTestStore(t)
 	bruce := cbcAuthor(t, s, "Bruce Wayne")
@@ -189,9 +189,13 @@ func TestCreateBook_AuthorBooksTrustFollowsTheStagedCredit(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, s.authorBooksVerifiedThisBoot.Load(), "a credited create must not cost the index its trust")
 
-	_, err = s.CreateBook(&Book{Title: "Batman: The Killing Joke", FilePath: "/tmp/cbc-trust-bad.m4b", AuthorID: &placeholder.ID})
+	bad, err := s.CreateBook(&Book{Title: "Batman: The Killing Joke", FilePath: "/tmp/cbc-trust-bad.m4b", AuthorID: &placeholder.ID})
 	require.NoError(t, err)
-	require.False(t, s.authorBooksVerifiedThisBoot.Load(), "an uncredited AuthorID must revoke trust")
+	books, trusted, err := s.booksByAuthorIDFromIndex(placeholder.ID)
+	require.NoError(t, err)
+	require.True(t, trusted)
+	require.Len(t, books, 1)
+	require.Equal(t, bad.ID, books[0].ID)
 }
 
 // The derived fill honours the owner's hands-off rules, through the same
