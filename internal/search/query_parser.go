@@ -10,7 +10,7 @@
 //   notExpr  := ('-' | 'NOT') notExpr | primary
 //   primary  := '(' expr ')' | fieldOrToken
 //   fieldOrToken
-//            := field ':' (value | valueAlt)
+//            := field ':' (value | valueAlt)     (known field names only)
 //             | token
 //   valueAlt := '(' value ( '|' value )* ')'
 //   value    := quotedStr | operated
@@ -19,6 +19,10 @@
 //
 // Operator precedence (tightest to loosest): NOT → AND → OR.
 // Grouping with ( … ) overrides precedence.
+//
+// A colon makes a field term only after a name IsQueryField knows. After any
+// other word it is punctuation, so the title "Dune: Messiah" is two words of
+// free text and not the field "Dune" (see parseColonText).
 //
 // Whitespace is AND. Backward compat: existing queries like
 //   author:smith tag:scifi -tag:romance
@@ -261,18 +265,78 @@ func (p *parser) parseFieldOrToken() (Node, error) {
 		p.pos++
 	}
 	head := p.input[start:p.pos]
+	if p.peek() == ':' {
+		field, ok := p.fieldName(head)
+		if !ok {
+			return p.parseColonText(start)
+		}
+		p.pos++
+		return p.parseFieldValue(field)
+	}
 	if head == "" {
 		return nil, fmt.Errorf("expected token at position %d", p.pos)
 	}
 
-	if p.peek() != ':' {
-		// Bare token → FreeTextNode.
-		return parseFreeText(head), nil
-	}
+	return parseFreeText(head), nil
+}
 
-	// Consume ':' and parse the value.
-	p.pos++
-	return p.parseFieldValue(head)
+// fieldName reports whether head, which the cursor's ':' follows, names a field,
+// and under which name.
+//
+// A name written with capitals (Title:dune, what a phone keyboard types) is the
+// field when a value is glued to the colon. Followed by a space it is how a book
+// is titled ("Series: A Novel") and is text. A per-user name keeps its capitals
+// and is always a field term, so checkFieldCase refuses it by name instead of
+// the search quietly ignoring a listening-state filter.
+func (p *parser) fieldName(head string) (string, bool) {
+	if IsQueryField(head) {
+		return head, true
+	}
+	if checkFieldCase(head) != nil {
+		return head, true
+	}
+	lower := strings.ToLower(head)
+	if !IsQueryField(lower) || p.pos+1 >= len(p.input) || unicode.IsSpace(rune(p.input[p.pos+1])) {
+		return "", false
+	}
+	return lower, true
+}
+
+// parseColonText reads text with a colon in it that names no field, from start;
+// the cursor is on the colon. "Dune: Messiah" gives the word Dune (the rest is
+// the next token), and a glued "Re:Zero" matches either as written, which is how
+// the index's tokenizer stores a colon between letters, or as its separate words.
+func (p *parser) parseColonText(start int) (Node, error) {
+	head := p.input[start:p.pos]
+	if next := p.pos + 1; next < len(p.input) && head != "" &&
+		(p.input[next] == '"' || p.input[next] == '(') {
+		p.pos++
+		rest, err := p.parsePrimary()
+		if err != nil {
+			return nil, err
+		}
+		return &AndNode{Children: []Node{parseFreeText(head), rest}}, nil
+	}
+	for p.pos < len(p.input) {
+		c := p.peek()
+		if unicode.IsSpace(rune(c)) || c == ')' || c == '(' || p.peekN(2) == "||" || p.peekN(2) == "&&" {
+			break
+		}
+		p.pos++
+	}
+	raw := p.input[start:p.pos]
+	words := strings.FieldsFunc(raw, func(r rune) bool { return r == ':' })
+	switch len(words) {
+	case 0:
+		return &FreeTextNode{Value: raw}, nil
+	case 1:
+		return parseFreeText(words[0]), nil
+	}
+	split := &AndNode{Children: make([]Node, 0, len(words))}
+	for _, w := range words {
+		split.Children = append(split.Children, parseFreeText(w))
+	}
+	return &OrNode{Children: []Node{parseFreeText(strings.Trim(raw, ":")), split}}, nil
 }
 
 func parseFreeText(tok string) Node {

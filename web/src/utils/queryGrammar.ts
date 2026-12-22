@@ -325,12 +325,24 @@ export interface ValueMatcher {
 
 const MATCH_NOTHING = () => false;
 
+/**
+ * The form a plain or quoted value and the field are compared in: lower case,
+ * curly quotes written straight (a phone keyboard types the curly ones). The Go
+ * twin is querygrammar.Fold.
+ */
+function foldText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"');
+}
+
 /** Compiles one text value (not numeric forms) for client-side evaluation. */
 export function compileValue(raw: string, quoted = false): ValueMatcher {
   if (!raw) return { test: MATCH_NOTHING, error: 'empty value' };
   if (quoted) {
-    const needle = raw.toLowerCase();
-    return { test: (s) => s.toLowerCase().includes(needle), error: null };
+    const needle = foldText(raw);
+    return { test: (s) => foldText(s).includes(needle), error: null };
   }
   if (raw.startsWith('/')) {
     const pre = regexValueError(raw);
@@ -344,8 +356,8 @@ export function compileValue(raw: string, quoted = false): ValueMatcher {
     const re = new RegExp(`^${raw.split('*').map(escapeLiteral).join('.*')}$`, 'is');
     return { test: (s) => re.test(s.trim()), error: null };
   }
-  const needle = raw.toLowerCase();
-  return { test: (s) => s.toLowerCase().includes(needle), error: null };
+  const needle = foldText(raw);
+  return { test: (s) => foldText(s).includes(needle), error: null };
 }
 
 export interface TitleFilter extends ValueMatcher {

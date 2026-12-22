@@ -2761,7 +2761,8 @@ func matchSeriesNames(all []database.Series, lower string) []database.Series {
 	var out []database.Series
 	for _, s := range all {
 		name := strings.ToLower(s.Name)
-		if strings.Contains(name, lower) || strings.Contains(name, query) {
+		_, byWords := database.WordSearchTier(name, query)
+		if byWords || strings.Contains(name, lower) || strings.Contains(name, query) {
 			out = append(out, s)
 		}
 	}
@@ -2802,6 +2803,10 @@ func nameMatchTier(name, lower string) int {
 		return 1
 	case strings.Contains(n, lower):
 		return 2
+	}
+	// Punctuation set aside: "o’brien" finds "O'Brien".
+	if tier, ok := database.WordSearchTier(n, lower); ok {
+		return tier
 	}
 	return -1
 }
@@ -2857,6 +2862,7 @@ func rankSeriesMatches(all []database.Series, lower string, visible map[int]int,
 		}
 		name := strings.ToLower(s.Name)
 		bare := stripArticle(name)
+		wordTier, byWords := database.WordSearchTier(bare, query)
 		var tier int
 		switch {
 		case name == lower || bare == query:
@@ -2865,6 +2871,8 @@ func rankSeriesMatches(all []database.Series, lower string, visible map[int]int,
 			tier = 1
 		case strings.Contains(name, lower) || strings.Contains(name, query):
 			tier = 2
+		case byWords:
+			tier = wordTier
 		default:
 			continue
 		}

@@ -120,7 +120,9 @@ describe('relative dates (client pre-check)', () => {
   });
 
   it('firstSearchError names the date token, and skips quoted values', () => {
-    expect(firstSearchError(parseSearch('last_played:>-30d date_added:-1y..now').fieldFilters)).toBeNull();
+    expect(
+      firstSearchError(parseSearch('last_played:>-30d date_added:-1y..now').fieldFilters)
+    ).toBeNull();
     expect(firstSearchError(parseSearch('added:>30d').fieldFilters)).toMatch(
       /^added:>30d — date offset "30d" needs a sign: write -30d/
     );
@@ -183,6 +185,16 @@ describe('compileValue', () => {
 });
 
 describe('compileTitleFilter (Review Title box follow-up)', () => {
+  it.each([
+    ['Dune: Messiah', 'Dune: Messiah'],
+    ['can\u2019t hurt', "Can't Hurt Me"],
+    ["don't", 'Don\u2019t Panic'],
+  ])('finds a title by its own punctuation: %s', (typed, title) => {
+    const f = compileTitleFilter(typed);
+    expect(f.error).toBeNull();
+    expect(f.test(title)).toBe(true);
+  });
+
   it('a blank box passes everything', () => {
     const f = compileTitleFilter('  ');
     expect(f.active).toBe(false);

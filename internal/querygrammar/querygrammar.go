@@ -170,7 +170,7 @@ const (
 type TextMatcher struct {
 	Raw    string
 	Kind   Kind
-	needle string         // lower-cased, KindSubstring
+	needle string         // Fold(raw), KindSubstring
 	re     *regexp.Regexp // KindGlob, KindRegex
 	// endSensitive: whether a match depends on where the field ENDS (an end
 	// anchor, a word boundary, a glob with no trailing *). Such a match found
@@ -207,7 +207,7 @@ func CompileText(raw string, quoted bool) (*TextMatcher, error) {
 		return nil, err
 	}
 	if quoted {
-		return &TextMatcher{Raw: raw, Kind: KindSubstring, needle: strings.ToLower(raw)}, nil
+		return &TextMatcher{Raw: raw, Kind: KindSubstring, needle: Fold(raw)}, nil
 	}
 	if IsRegexForm(raw, false) {
 		re, err := compileRegexForm(raw)
@@ -236,7 +236,7 @@ func CompileText(raw string, quoted bool) (*TextMatcher, error) {
 		// rest); `*a` and `a*b` do not.
 		return &TextMatcher{Raw: raw, Kind: KindGlob, re: re, endSensitive: !strings.HasSuffix(raw, "*")}, nil
 	}
-	return &TextMatcher{Raw: raw, Kind: KindSubstring, needle: strings.ToLower(raw)}, nil
+	return &TextMatcher{Raw: raw, Kind: KindSubstring, needle: Fold(raw)}, nil
 }
 
 // Test hooks: unset in production. Atomic, like the slot pool, so a test can
@@ -377,6 +377,21 @@ func closingSlash(raw string) int {
 	return -1
 }
 
+// Fold is the form a plain or quoted value and the field are compared in: lower
+// case, with curly quotes written straight. Titles come with either kind and a
+// phone keyboard types the curly one, so "can’t hurt" has to find "Can't Hurt Me".
+// A regex or a glob sees the field as written.
+func Fold(s string) string {
+	s = strings.ToLower(s)
+	if !strings.Contains(s, "\u2018") && !strings.Contains(s, "\u2019") &&
+		!strings.Contains(s, "\u201c") && !strings.Contains(s, "\u201d") {
+		return s
+	}
+	return curlyQuotes.Replace(s)
+}
+
+var curlyQuotes = strings.NewReplacer("\u2018", "'", "\u2019", "'", "\u201c", `"`, "\u201d", `"`)
+
 // Match reports whether s satisfies the value. It is MatchExact without the
 // exactness: use MatchExact (or Budget.Match, which refuses the search) where
 // a wrong true must not pass.
@@ -421,7 +436,7 @@ func (m *TextMatcher) MatchExact(s string) (matched, exact bool) {
 	case KindNonEmpty:
 		return strings.TrimSpace(s) != "", true
 	default:
-		return strings.Contains(strings.ToLower(s), m.needle), true
+		return strings.Contains(Fold(s), m.needle), true
 	}
 }
 

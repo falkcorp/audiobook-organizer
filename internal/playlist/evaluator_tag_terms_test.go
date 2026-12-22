@@ -143,7 +143,7 @@ func TestEvaluate_ATagTermFailsClosedOnAStoreThatCannotListATag(t *testing.T) {
 // N4: a stored regex the grammar cannot parse (its parentheses and pipes are the
 // grammar's own) reads as the regex refusal, not as "parse query: ...", with and
 // without a viewer and before the index state is looked at. A parenthesised title
-// that is no regex, and a URL, keep the plain parse error.
+// that is no regex keeps the plain parse error, and a URL is plain text.
 func TestEvaluate_AnUnparsableRegexReadsAsTheRegexRefusal(t *testing.T) {
 	store, idx := tagFixture(t)
 	for _, q := range []string{
@@ -166,10 +166,13 @@ func TestEvaluate_AnUnparsableRegexReadsAsTheRegexRefusal(t *testing.T) {
 			}
 		})
 	}
-	for _, q := range []string{"title:(unclosed", "Batman (Year One", "http://example.invalid/a(b)/"} {
+	for _, q := range []string{"title:(unclosed", "Batman (Year One"} {
 		_, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, q, "", 0, "alice")
 		require.Error(t, err, q)
 		assert.False(t, search.IsRegexValueError(err), "%s: %v", q, err)
 		assert.Contains(t, err.Error(), "parse query", q)
 	}
+	ids, err := EvaluateSmartPlaylist(context.Background(), store, idx.Searcher, "http://example.invalid/a(b)/", "", 0, "alice")
+	require.NoError(t, err)
+	assert.Empty(t, ids)
 }

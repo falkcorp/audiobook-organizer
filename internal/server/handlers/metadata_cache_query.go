@@ -659,7 +659,7 @@ func compileReviewTitleFilter(input string) (*reviewTitleFilter, error) {
 		}
 		p := reviewTitlePart{m: m, negated: f.negated}
 		if m.Kind == querygrammar.KindSubstring {
-			p.needle = strings.ToLower(m.Raw)
+			p.needle = querygrammar.Fold(m.Raw)
 		}
 		out.parts = append(out.parts, p)
 	}
@@ -682,7 +682,7 @@ func (f *reviewTitleFilter) costly() bool {
 
 // match reports whether a row's live title passes every part. A substring
 // part compares against the row's precomputed fold (exactly what
-// TextMatcher.Match does after lower-casing); a regex or glob part gets the
+// TextMatcher.Match does after folding); a regex or glob part gets the
 // title as written, so (?-i) keeps its meaning.
 func (f *reviewTitleFilter) match(row *snapshotRow, title string, budget *querygrammar.Budget) bool {
 	for i := range f.parts {

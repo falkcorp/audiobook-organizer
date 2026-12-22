@@ -64,6 +64,33 @@ func IsIndexedField(name string) bool {
 	return ok
 }
 
+// filterOnlyFields are the field names the library's filter layer answers and the
+// index does not. The parser has to know them so that codec:flac stays a field
+// term, which the list handler refuses with a message naming the field, instead
+// of becoming a search for the word "codec". The filter layer imports this
+// package, so the names are repeated here; TestEveryFilterFieldIsAQueryField
+// (internal/audiobooks) fails when one is missing.
+var filterOnlyFields = map[string]struct{}{
+	"edition": {}, "codec": {}, "quality": {}, "metadata_review_status": {},
+	"review": {}, "has_written": {}, "needs_writeback": {}, "has_organized": {},
+	"itunes_sync_status": {}, "has_duration": {}, "metadata": {}, "bitrate": {},
+	"file_size": {}, "sample_rate": {}, "work_id": {}, "version_group_id": {},
+	"ident": {}, "created_at": {}, "updated_at": {}, "marked_for_deletion": {},
+	"user_rating_overall": {}, "user_rating_story": {}, "user_rating_performance": {},
+}
+
+// IsQueryField reports whether the query grammar reads name: as a field term. A
+// colon after any other word is punctuation: "Dune: Messiah" used to parse as
+// the field "Dune", which the index refuses, so no title with a colon could be
+// found by typing it.
+func IsQueryField(name string) bool {
+	if name == TagField || IsIndexedField(name) {
+		return true
+	}
+	_, ok := filterOnlyFields[name]
+	return ok
+}
+
 // IsPerUserField reports whether name is a per-user field: its value comes from
 // the evaluating user's own state (UserBookState), not from the book.
 func IsPerUserField(name string) bool {
