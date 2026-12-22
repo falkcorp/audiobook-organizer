@@ -316,8 +316,10 @@ func WholeMultiple(lo, hi int) bool {
 }
 
 // fragmentOf reports whether m is provably what is left of the book that whole
-// holds. It is stricter than LostMostOf, which only holds a pair for a person:
-// this one moves a primary with nobody looking. An m4b made from a set of mp3s
+// holds: files lost, and clearly less audio left. It asks for more proof than
+// LostMostOf, which only holds a pair for a person: this one moves a primary
+// with nobody looking. It does not ask that most files are lost: a copy with 5
+// of 8 files left can hold a third of the audio. An m4b made from a set of mp3s
 // also leaves lost rows, so lost rows and a shorter length are not enough. It
 // refuses when:
 //   - either length is unknown, or whole holds several books;
@@ -329,7 +331,7 @@ func WholeMultiple(lo, hi int) bool {
 func fragmentOf(m, whole Member) bool {
 	s, w := m.Signals, whole.Signals
 	switch {
-	case !s.LostMostOf(w) || s.PresentSec <= 0 || w.PresentSec <= 0 || w.SeparateBooks >= 2:
+	case s.ActiveFiles == 0 || s.FilesLost == 0 || s.PresentSec <= 0 || w.SeparateBooks >= 2 || s.PresentSec*10 >= w.PresentSec*9:
 		return false
 	case matchesAudible(m.Book, s.PresentSec) || WholeMultiple(s.PresentSec, w.PresentSec):
 		return false
@@ -508,7 +510,7 @@ func Elect(members []Member) Decision {
 		return d
 	case winner.FragmentOf != "":
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
-		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is outside the library"
+		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is not an organized library copy"
 		return d
 	case d.BestTier > d.BestEligibleTier:
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary

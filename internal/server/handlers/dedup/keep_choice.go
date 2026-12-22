@@ -214,8 +214,8 @@ func fragmentHold(cand database.DedupCandidate, ms []versionprimary.Member) stri
 	a, b := pairSignals(cand, ms)
 	part, whole, ps, ws := a, b, "A", "B"
 	switch {
-	case a.LostMostOf(b):
-	case b.LostMostOf(a):
+	case a.LostMostOf(b) || isFragment(cand.EntityAID, ms):
+	case b.LostMostOf(a) || isFragment(cand.EntityBID, ms):
 		part, whole, ps, ws = b, a, "B", "A"
 	default:
 		return ""
@@ -226,6 +226,16 @@ func fragmentHold(cand database.DedupCandidate, ms []versionprimary.Member) stri
 			lost, hoursMinutes(part.PresentSec), hoursMinutes(whole.PresentSec), ws, ws, ws)
 	}
 	return fmt.Sprintf("Pick by hand: %s, and the lengths are not all known, so it may be a fragment of %s.", lost, ws)
+}
+
+// isFragment is the election's own verdict on book id among ms.
+func isFragment(id string, ms []versionprimary.Member) bool {
+	for _, e := range versionprimary.Elect(ms).Members {
+		if e.BookID == id {
+			return e.FragmentOf != ""
+		}
+	}
+	return false
 }
 
 func pairSignals(cand database.DedupCandidate, ms []versionprimary.Member) (a, b versionprimary.Signals) {
