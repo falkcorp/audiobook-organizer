@@ -157,6 +157,9 @@ const (
 	// combinedSkipPrimaryOrder: the rewrite would not keep a real primary
 	// author at position 0 (the organizer files by position 0).
 	combinedSkipPrimaryOrder = "skipped_primary_not_first"
+	// combinedSkipNarrator: the record names the book's narrator, and no
+	// applied metadata says whether they also wrote it.
+	combinedSkipNarrator = "skipped_part_is_narrator"
 )
 
 // combinedMaxAuthorParts is the most distinct names a combined record may
@@ -961,12 +964,23 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 		for _, n := range cn.singleWord {
 			singleWord[n] = true
 		}
+		names, readers, nwhy, nerr := combinedDropReaders(store, idx, b, credits, nameOf, cn.names, creditedByKey)
+		if nerr != nil {
+			return repairs.Row{}, false, nerr
+		}
+		if nwhy != "" {
+			return finish(combinedSkipNarrator, nwhy, true)
+		}
+		for _, n := range readers {
+			roleStripped = true
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%q is a narrator and the applied metadata does not list them as an author; the split leaves them off the book's authors", n))
+		}
 		rec := combinedRecordPlan{id: id, name: name}
-		for _, n := range cn.names {
+		for _, n := range names {
 			rec.parts = append(rec.parts, combinedPart{name: n, creditedID: creditedByKey[authorcredit.LettersKey(n)]})
 		}
 		recs = append(recs, rec)
-		fp = append(fp, "names", strings.Join(cn.names, "\x1f"))
+		fp = append(fp, "names", strings.Join(names, "\x1f"))
 	}
 
 	locks, err := database.LoadFieldLocks(store, bookID)

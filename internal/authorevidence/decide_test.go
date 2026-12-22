@@ -66,6 +66,21 @@ func TestDecide(t *testing.T) {
 		"a tag two live records carry is a tie": {
 			cands: []Candidate{ann, bob}, ev: Evidence{Applied: none, Tags: [][]string{{"Bob Stone"}}}, live: func(string) int { return 2 }, why: "2 authors",
 		},
+		"a tag naming nobody decides nothing": {
+			cands: []Candidate{{ID: 4, Name: "Audiobook"}, bob}, ev: Evidence{Applied: none, Tags: [][]string{{"Audiobook"}}}, why: "none of the candidates",
+		},
+		"the person after a stand-in in the tag wins": {
+			cands: []Candidate{{ID: 4, Name: "Various"}, bob}, ev: Evidence{Applied: none, Tags: [][]string{{"Various", "Bob Stone"}}},
+			winner: 2, tier: TierTag,
+		},
+		"a sort prefix in the tag names the clean record": {
+			cands: []Candidate{{ID: 4, Name: "zzBob Stone"}, bob}, ev: Evidence{Applied: none, Tags: [][]string{{"zzBob Stone"}}},
+			winner: 2, tier: TierTag, disagree: true, // a rescan reads "zzBob Stone" back
+		},
+		"applied metadata may credit a collective": {
+			cands: []Candidate{{ID: 4, Name: "Various Authors"}, bob}, ev: Evidence{Applied: list(Listed{Name: "Various Authors"})},
+			winner: 4, tier: TierApplied,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			live := tc.live
@@ -79,6 +94,16 @@ func TestDecide(t *testing.T) {
 			require.Contains(t, v.Why, tc.why)
 			require.NotEmpty(t, v.Why)
 		})
+	}
+}
+
+func TestNamesPerson(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Jim Butcher": true, "pirateaba": true, "J. N. Chaney": true, "Le Guin, Ursula K.": true, "ZZ Packer": true,
+		"Audiobook": false, "Unknown": false, "Unknown Author": false, "Various": false, "Various Authors": false,
+		"zzJim Butcher": false, "+Brandon Sanderson": false, "Charles Dickens CD2": false, "": false,
+	} {
+		require.Equal(t, want, NamesPerson(name), name)
 	}
 }
 

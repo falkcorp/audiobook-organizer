@@ -314,7 +314,7 @@ func TestAreAuthorsDuplicatePrecomputed_Table(t *testing.T) {
 		{"Rowan Q. P. Vale", "Rowan Q.P. Vale", true},
 		{"Tamsin Orrel", "Tamsin  Orrel", true},
 		{"T. R. Quill", "T.R. Quill", true},
-		// fuzzy first name (JW >= 0.85)
+		// another spelling of one first name
 		{"Stefan Marlowe", "Stephan Marlowe", true},
 		// slash-composite names are skipped by the scan, never matched
 		{"Dorian Pell", "Dorian Pell/Wren Hollis", false},

@@ -174,3 +174,34 @@ func TestCombinedAuthorFixer_ListsAnUncreditedCombinedAuthorID(t *testing.T) {
 	require.Equal(t, []string{"Turner Tellborn@0/author", "Marcus Sloss@1/author"}, l.credits("legacy"))
 	require.Equal(t, "Turner Tellborn", l.primary("legacy"))
 }
+
+// A name in the record that the book credits as its narrator is an author only
+// when the applied metadata lists it (prod preview 2026-12-22: a reader became
+// an author of the book they read).
+func TestCombinedAuthorFixer_TheBooksNarratorIsNotSplitIntoAnAuthor(t *testing.T) {
+	const record = "Philip Dorn, David Baker"
+	l := newCombinedLib(t)
+	l.author("Philip Dorn")
+	l.author("David Baker")
+	for _, key := range []string{"noproof", "listed", "coauthor", "clean"} {
+		l.book(key, "Book "+key, record, combinedLibRoot+key+"/a.m4b", credit{record, "author", 0})
+		if key != "clean" {
+			reader := "David Baker"
+			_, err := l.store.ModifyBook(l.ids[key], func(b *database.Book) error { b.Narrator = &reader; return nil })
+			require.NoError(t, err)
+		}
+	}
+	l.applied("listed", "B00DORN001", listedAuthor("Philip Dorn", ""))
+	l.applied("coauthor", "B00DORN002", listedAuthor("Philip Dorn", ""), listedAuthor("David Baker", ""))
+
+	plan, rows := l.plan()
+	require.Equal(t, combinedSkipNarrator, rows["noproof"].Skipped, "%+v", rows["noproof"])
+	require.Contains(t, rows["noproof"].SkipReason, "David Baker")
+	require.Equal(t, "Philip Dorn @0", rows["listed"].Proposed["credits"], "%+v", rows["listed"])
+	require.Equal(t, repairs.RiskReview, rows["listed"].Risk)
+	require.Equal(t, "Philip Dorn @0, David Baker @1", rows["coauthor"].Proposed["credits"])
+	require.Equal(t, "Philip Dorn @0, David Baker @1", rows["clean"].Proposed["credits"])
+
+	require.Equal(t, 1, l.apply(plan, []string{rows["listed"].RowID}).Applied)
+	require.Equal(t, []string{"Philip Dorn@0/author"}, l.credits("listed"))
+}
