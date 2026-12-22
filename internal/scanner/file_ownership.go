@@ -57,10 +57,12 @@ var errFileOwnedByOtherBook = errors.New("scanned files already belong to anothe
 var errFileHashBlocked = errors.New("scanned file's content hash is on the block list")
 
 // isSaveSkip reports whether err is one of saveBookToDatabase's not-saved
-// signals (errFileOwnedByOtherBook, errFileHashBlocked): the record returned
-// beside it says why, and no by-path follow-up may run for the book.
+// signals (errFileOwnedByOtherBook, errFileHashBlocked, errFrozenITunesNew):
+// the record returned beside it says why, and no by-path follow-up may run for
+// the book.
 func isSaveSkip(err error) bool {
-	return errors.Is(err, errFileOwnedByOtherBook) || errors.Is(err, errFileHashBlocked)
+	return errors.Is(err, errFileOwnedByOtherBook) || errors.Is(err, errFileHashBlocked) ||
+		errors.Is(err, errFrozenITunesNew)
 }
 
 // ownershipSkip is the per-book record of an ownership skip.
@@ -660,7 +662,7 @@ func (c *OwnershipSkips) Record(scanLog logger.Logger, e *ownershipSkip) {
 	}
 	c.mu.Unlock()
 	if n <= MaxFileFailureSamples {
-		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, see reason (its files belong to another book, or its content is blocked or retired)",
+		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, see reason (its files belong to another book, its content is blocked or retired, or it is an unlisted iTunes file)",
 			slog.String("file_path", e.Path),
 			slog.String("owners", strings.Join(e.Owners, ",")),
 			slog.String("reason", e.Reason))
@@ -686,7 +688,7 @@ func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 		return
 	}
 	logger.LogWithAttrs(scanLog, slog.LevelWarn,
-		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book or their content is blocked or retired; %d listed individually", total, listed),
+		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book, their content is blocked or retired, or they are unlisted iTunes files; %d listed individually", total, listed),
 		slog.Int("books_skipped_owned", total),
 		slog.Int("books_listed", listed))
 }
