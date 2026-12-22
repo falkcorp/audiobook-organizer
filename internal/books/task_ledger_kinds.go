@@ -275,6 +275,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.maintenance.reparse-folder-names",
 	"books.repairs.maintenance.resolve-author-conflicts",
 	"books.repairs.maintenance.scan-title-revert",
+	"books.repairs.maintenance.stale-merge-marks",
 	"books.repairs.maintenance.tag-franchise",
 	"books.repairs.maintenance.version-twin-metadata",
 	"books.repairs.master-list-import",

@@ -182,6 +182,57 @@ func TestInPlace_IdenticalOccupant_Adopts(t *testing.T) {
 	}
 }
 
+// An occupant made primary over the book it was marked as merged into loses the
+// mark: it is the listed copy now, and a marked book counts as retired. A mark
+// naming some other book stays, and a failed adopt puts the mark back.
+func TestInPlace_Adopt_ClearsTheOccupantsMarkOnlyWhenItNamesTheBook(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mark      string
+		failWrite bool
+		want      string
+	}{
+		"names the adopted book": {mark: "book-b", want: ""},
+		"names another book":     {mark: "book-z", want: "book-z"},
+		"adopt rolled back":      {mark: "book-b", failWrite: true, want: "book-b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, store, root := setupInPlace(t)
+			audio := filled(4096, 0xA1)
+			b := addInPlaceBook(t, store, "book-b", "Title", filepath.Join(root, "incoming", "x.mp3"), audio, nil, 0)
+			occ := addInPlaceBook(t, store, "book-o", "Title", targetFor(t, svc, b), audio, nil, 0)
+			if _, err := store.ModifyBook(occ.ID, func(cur *database.Book) error { cur.MergedIntoBookID = &tc.mark; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if tc.failWrite {
+				svc = NewService(&faultyInPlaceStore{PebbleStore: store, failUpdate: b.ID})
+			}
+			landing, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{})
+			if (err != nil) != tc.failWrite {
+				t.Fatalf("OrganizeOneBook: %v", err)
+			}
+			if got := derefString(getInPlaceBook(t, store, occ.ID).MergedIntoBookID); got != tc.want {
+				t.Fatalf("occupant's merged mark = %q, want %q", got, tc.want)
+			}
+			if tc.failWrite || tc.want != "" {
+				return
+			}
+			if _, _, err := svc.CommitLanding(b, landing, "op-mark", &noopLogger{}); err != nil {
+				t.Fatal(err)
+			}
+			changes, err := store.GetOperationChanges("op-mark")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range changes {
+				if c.BookID == occ.ID && c.FieldName == "merged_into_book_id" && c.OldValue == b.ID && c.NewValue == "" {
+					return
+				}
+			}
+			t.Fatalf("no ledger row for the cleared mark in %d rows", len(changes))
+		})
+	}
+}
+
 // A genuinely different occupant keeps its path and the book moves to the
 // shared _copyN name.
 func TestInPlace_DifferentOccupant_Suffixes(t *testing.T) {

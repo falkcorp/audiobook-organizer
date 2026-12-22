@@ -367,6 +367,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.repairs.maintenance.reparse-folder-names", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.resolve-author-conflicts", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.scan-title-revert", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.stale-merge-marks", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.tag-franchise", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.version-twin-metadata", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.master-list-import", Need: floorEdit},
