@@ -57,6 +57,7 @@ package regroup
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -142,10 +143,14 @@ type ShatterBook struct {
 	// (see ClassifyShatteredFolders). Empty for non-iTunes books (the common prod case),
 	// where grouping falls back to FilePath alone with no behavior change.
 	ITunesPath string
-	FileCount  int    // BookFiles owned; > 1 means already a real multi-file book
-	IsPrimary  bool   // non-primary version members are ignored
-	Title      string // scanner-derived title (album tag); may be empty
-	Author     string // display author when known; never used for the FOLDER key
+	// OriginalName is the file's name before the organizer renamed it, when known.
+	// Several chapters renamed to one title become "X.mp3", "X_copy1.mp3", …, and only
+	// this still says which chapter each one was.
+	OriginalName string
+	FileCount    int    // BookFiles owned; > 1 means already a real multi-file book
+	IsPrimary    bool   // non-primary version members are ignored
+	Title        string // scanner-derived title (album tag); may be empty
+	Author       string // display author when known; never used for the FOLDER key
 
 	// DurationSec is the book's total runtime in SECONDS, 0 when unknown.
 	//
@@ -252,39 +257,129 @@ func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
 // first: the organizer's "_copy1", or a file manager's " copy" and " - Copy 2".
 var copyMarkRe = regexp.MustCompile(`(?i)(?:_copy|\s+(?:-\s+)?copy)[\s_]*\d*$`)
 
+// organizerCopyRe is the organizer's own mark, "_copy" or "_copy3".
+var organizerCopyRe = regexp.MustCompile(`(?i)_copy\d*$`)
+
+var numberRe = regexp.MustCompile(`\d+`)
+
+func baseNoExt(p string) string {
+	b := filepath.Base(p)
+	return strings.TrimSuffix(b, filepath.Ext(b))
+}
+
+// sameNumbers reports whether b's original file name holds the same set of numbers
+// as other's. "03 Cobra" and "04 Cobra" are two chapters even when both are now
+// called Cobra; "Cobra 060 of 151" and "60 Cobra 060 of 151" are one. A member with
+// no recorded original name is judged by the name it has.
+func sameNumbers(b, other ShatterBook) bool {
+	set := func(b ShatterBook) map[int]bool {
+		name := b.OriginalName
+		if name == "" {
+			name = b.FilePath
+		}
+		out := map[int]bool{}
+		for _, d := range numberRe.FindAllString(copyMarkRe.ReplaceAllString(baseNoExt(name), ""), -1) {
+			if n, err := strconv.Atoi(d); err == nil {
+				out[n] = true
+			}
+		}
+		return out
+	}
+	return maps.Equal(set(b), set(other))
+}
+
+// maxAlike is how many files of one name can share a length before the length stops
+// meaning anything: a book cut into four-minute parts has a hundred of them.
+const maxAlike = 4
+
 // copiedTracks finds members shorter than a book that sit in one folder twice: the
-// same file name apart from a copy mark or the extension, and nearly the same
-// length. Combining them would put the track in the book twice. It returns the
-// first pair and how many files are second copies.
+// same file name apart from a copy mark or the extension, nearly the same length,
+// and original names that do not number them as different tracks. Combining them
+// would put the track in the book twice. It returns the first pair and how many
+// files are second copies.
 //
-// Names alone are not enough, since the organizer also adds "_copy1" when two
+// The name alone is not enough, since the organizer also adds "_copy1" when two
 // different recordings want one name.
 func copiedTracks(members []memberInfo) (a, b ShatterBook, copies int) {
-	firsts := make(map[string][]ShatterBook, len(members))
+	named := make(map[string][]ShatterBook, len(members))
+	var names []string
 	for _, m := range members {
 		if m.book.DurationSec <= 0 || m.book.DurationSec >= bookLengthSec {
 			continue
 		}
 		p := m.book.FilePath
-		name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
-		key := filepath.Join(filepath.Dir(p), strings.ToLower(copyMarkRe.ReplaceAllString(name, "")))
-		isCopy := false
-		for _, f := range firsts[key] {
-			lo, hi := min(f.DurationSec, m.book.DurationSec), max(f.DurationSec, m.book.DurationSec)
-			if hi-lo > max(sameRecordingSec, hi/100) {
+		key := filepath.Join(filepath.Dir(p), strings.ToLower(copyMarkRe.ReplaceAllString(baseNoExt(p), "")))
+		if _, seen := named[key]; !seen {
+			names = append(names, key)
+		}
+		named[key] = append(named[key], m.book)
+	}
+	alike := func(x, y ShatterBook) bool {
+		lo, hi := min(x.DurationSec, y.DurationSec), max(x.DurationSec, y.DurationSec)
+		return hi-lo <= max(sameRecordingSec, hi/100)
+	}
+	for _, key := range names {
+		files := named[key]
+		for i, x := range files {
+			sharing, first := 0, -1
+			for j, y := range files {
+				if !alike(x, y) {
+					continue
+				}
+				sharing++
+				if first < 0 && j < i && sameNumbers(x, y) {
+					first = j
+				}
+			}
+			if first < 0 || sharing > maxAlike {
 				continue
 			}
-			isCopy = true
 			if copies++; copies == 1 {
-				a, b = f, m.book
+				a, b = files[first], x
 			}
-			break
-		}
-		if !isCopy {
-			firsts[key] = append(firsts[key], m.book)
 		}
 	}
 	return a, b, copies
+}
+
+// numberFromOriginals gives chapters that the organizer renamed to one title their
+// own track numbers back. "X.mp3" and "X_copy1.mp3" say nothing about order (the
+// mark is the order they were moved in), but "04 X.mp3" and "03 X.mp3" did. Only
+// names that carry a mark somewhere in the group are touched, and only members
+// whose present name has no number.
+func numberFromOriginals(members []memberInfo) {
+	stem := func(m memberInfo) string {
+		return filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
+	}
+	marked := map[string]bool{}
+	for _, m := range members {
+		if organizerCopyRe.MatchString(m.fileBase) {
+			marked[stem(m)] = true
+		}
+	}
+	for i := range members {
+		m := &members[i]
+		if m.structure == "chapter" || m.book.OriginalName == "" || !marked[stem(*m)] {
+			continue
+		}
+		if _, has := fileTrackNum(m.fileBase); has {
+			continue
+		}
+		n, ok := fileTrackNum(baseNoExt(m.book.OriginalName))
+		if !ok {
+			continue
+		}
+		m.sortTrack = n
+		if m.structure != "disc" {
+			m.num, m.hasNum = n, true
+		}
+	}
+}
+
+// fileTrackNum is trackNum without the organizer's copy mark, whose number is not a
+// track.
+func fileTrackNum(fileBase string) (int, bool) {
+	return trackNum(organizerCopyRe.ReplaceAllString(fileBase, ""))
 }
 
 // folderAndFile is p's last folder and file name: "01.mp3" alone names nothing.
@@ -662,7 +757,7 @@ func folderKeyOf(fp string) (key string, mi memberInfo) {
 		// Play order: physical disc first, then the within-disc chapter from the
 		// filename (so Disc 1's chapters precede Disc 2's when we flatten to tracks).
 		mi.sortDisc = mi.num
-		mi.sortTrack, _ = trackNum(fileBase)
+		mi.sortTrack, _ = fileTrackNum(fileBase)
 		return filepath.Dir(parent), mi
 
 	case chapterSubdirRe.MatchString(pbase):
@@ -684,7 +779,7 @@ func folderKeyOf(fp string) (key string, mi memberInfo) {
 		mi.structure = "edition"
 		mi.prefix = stripEditionMarkers(pbase)
 		mi.normPrefix = normTitle(mi.prefix)
-		mi.num, mi.hasNum = trackNum(fileBase)
+		mi.num, mi.hasNum = fileTrackNum(fileBase)
 		mi.sortTrack = mi.num // no disc; order by filename track
 		return filepath.Dir(parent), mi
 
@@ -692,8 +787,8 @@ func folderKeyOf(fp string) (key string, mi memberInfo) {
 		// Flat multi-track: the file sits directly in the book folder. Numbering comes
 		// from the filename; the identity vote is the filename's title remainder (weak).
 		mi.structure = "flat"
-		mi.num, mi.hasNum = trackNum(fileBase)
-		mi.prefix = titleRemainder(fileBase)
+		mi.num, mi.hasNum = fileTrackNum(fileBase)
+		mi.prefix = titleRemainder(organizerCopyRe.ReplaceAllString(fileBase, ""))
 		mi.normPrefix = normTitle(mi.prefix)
 		mi.sortTrack = mi.num // no disc; order by filename track
 		return parent, mi
@@ -842,6 +937,9 @@ func ClassifyShatteredFolders(books []ShatterBook) ([]RegroupGroup, ShapeStats) 
 		kept = append(kept, mi)
 	}
 
+	// The caller scans in parallel, so books arrive in a different order each run.
+	sort.Slice(kept, func(i, j int) bool { return kept[i].book.BookID < kept[j].book.BookID })
+
 	byRoot := make(map[string][]memberInfo)
 	for _, mi := range kept {
 		root := uf.find(mi.fpKey)
@@ -926,6 +1024,7 @@ func displayFolderRef(members []memberInfo, groupKey string) string {
 
 func classifyGroup(members []memberInfo) (RegroupGroup, bool) {
 	n := len(members)
+	numberFromOriginals(members)
 
 	// FolderRef = the dominant FilePath book-folder among the members (deterministic).
 	// mergedViaItunes is true when the set spans MORE THAN ONE distinct FilePath folder,
@@ -1189,11 +1288,12 @@ func majorityStructure(disc, chapter, flat int) string {
 	return "flat"
 }
 
-// topStr returns the most-voted key and its count.
+// topStr returns the most-voted key and its count. A tie goes to the shorter key, then
+// the earlier one, so that every run picks the same.
 func topStr(votes map[string]int) (string, int) {
 	bestKey, best := "", 0
 	for k, v := range votes {
-		if v > best {
+		if v > best || (v == best && (len(k) < len(bestKey) || (len(k) == len(bestKey) && k < bestKey))) {
 			bestKey, best = k, v
 		}
 	}
