@@ -31,6 +31,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Risk values of a Row.
@@ -221,6 +222,27 @@ type PermissionScoped interface {
 // Apply must still refuse: this is the front door, not the only lock.
 type PlanOnly interface {
 	PlanOnly() bool
+}
+
+// SharedWriter is implemented by a fixer whose Apply, besides the rows every
+// fixer declares (the row's books and every row keyed by them, written while
+// the row's books are held, and series), writes rows no book's lock covers:
+// rows keyed by something two books share, such as the shared provider answers
+// (ops.ResProviderAnswers) a metadata refetch fills
+// (maintenance.refetch-lost-candidates). The kind declares each returned
+// resource as a write for its whole run, so it waits for, and holds up, every
+// run that writes the same resource, whatever books either touches.
+type SharedWriter interface {
+	SharedWrites() []ops.Resource
+}
+
+// sharedWrites is what f writes for its whole run (SharedWriter); nil when it
+// writes nothing beyond its rows' books.
+func sharedWrites(f Fixer) []ops.Resource {
+	if x, ok := f.(SharedWriter); ok {
+		return x.SharedWrites()
+	}
+	return nil
 }
 
 // ErrPlanOnly is what starting an apply of a PlanOnly fixer answers.

@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The real executor lives in core/internal/executor, which the root module may
@@ -1768,4 +1769,35 @@ func TestRepairsKinds_PlanOfErrorIsLogged(t *testing.T) {
 	rs2, err := kt2.k.runState(rc2)
 	require.NoError(t, err)
 	require.Equal(t, "plan-1", rs2.writer.Provenance().PlanOpID)
+}
+
+// ---- effects ----
+
+// sharedFixer is a fixer whose Apply also fills a resource no book's lock
+// covers.
+type sharedFixer struct{ *trimFixer }
+
+func (sharedFixer) SharedWrites() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
+
+// Every fixer writes its rows' books through Writer.Modify (the store's
+// ModifyBook), which stages the book's metadata_cache stale stamp and its
+// ident: rows in the same batch: all three are per item, because the row's
+// item holds those books. A SharedWriter's extra resources are kind-wide.
+func TestRepairsKinds_EffectsCoverTheBookKeyedRowsPerItem(t *testing.T) {
+	res := func(rs ...ops.Resource) []entity.Ref {
+		out := make([]entity.Ref, 0, len(rs))
+		for _, r := range rs {
+			out = append(out, tasks.Res("books", string(r)))
+		}
+		return out
+	}
+	perItem := res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
+
+	plain := fixerEffects(&trimFixer{s: newMemStore()})
+	require.ElementsMatch(t, res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries), plain.WriteSet())
+	require.ElementsMatch(t, perItem, plain.PerItemSet())
+
+	shared := fixerEffects(sharedFixer{&trimFixer{s: newMemStore()}})
+	require.ElementsMatch(t, res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries, ops.ResProviderAnswers), shared.WriteSet())
+	require.ElementsMatch(t, perItem, shared.PerItemSet(), "a shared write is never per item: no book's lock covers it")
 }

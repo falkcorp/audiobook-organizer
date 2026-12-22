@@ -1155,10 +1155,21 @@ func batchApplyOverlay(p, ck batchApplyOpParams) batchApplyOpParams {
 
 // t7ApplyPathWrites is the write set of a cached-candidate apply: the book's
 // fields, authors and series, the files it renames and tags, the candidate cache
-// row an identity change drops, and the change history. Shared by every kind
-// that runs the apply path.
+// row an identity change drops, the identification rows the book write stages
+// (indexes: ModifyBook/UpdateBook stage the book's ident: rows in the same
+// batch, internal/maintenance/resources), and the change history. Shared by
+// every kind that runs the apply path, with t7ApplyPathPerItem.
 func t7ApplyPathWrites() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity)
+	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResIndexes, ops.ResActivity)
+}
+
+// t7ApplyPathPerItem is what an apply-path kind writes per item: the book row
+// and every row keyed by that book (its metadata_cache rows and its ident:
+// rows, which the book write stages in its own batch). Each kind that runs the
+// apply path writes a book only while holding it (internal/booklock), and a
+// book's lock covers its rows of all three.
+func t7ApplyPathPerItem() []entity.Ref {
+	return t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
 }
 
 // batchApplyNative is the native books.metadata.batch-apply-cached kind. HEAD
@@ -1176,7 +1187,7 @@ func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 	// books as ID subjects, and waits only on the books the batch holds. The
 	// other kind-wide writes stay plain: book_files, files and the rest
 	// conflict with any run that names them, as before.
-	c.Effects = t7ApplyPathWrites().PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache)...)
+	c.Effects = t7ApplyPathWrites().PerItem(t7ApplyPathPerItem()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, batchApplyResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (batchApplyResult, error) {

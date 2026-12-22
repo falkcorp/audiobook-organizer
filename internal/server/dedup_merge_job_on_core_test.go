@@ -36,10 +36,11 @@ func TestDedupMergeJobStarter_NilWithoutTheTaskClient(t *testing.T) {
 }
 
 // The merge run writes books only under each book's ref lock, so it declares
-// PerItem(books) and dispatches beside a scan-process batch (row 26f).
+// PerItem(books) and dispatches beside a scan-process batch (row 26f); the
+// rows keyed by the merged books (metadata_cache, indexes) go with them.
 func TestDedupMergeJobNative_DeclaresBooksPerItem(t *testing.T) {
 	eff := tasks.CommonOf((&Server{}).dedupMergeJobNative()).Effects
-	assert.Equal(t, t7Res(ops.ResBooks), eff.PerItemSet())
+	assert.Equal(t, t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes), eff.PerItemSet())
 }
 
 // A merge waits for the scan lock of a book it merges, and only that book:

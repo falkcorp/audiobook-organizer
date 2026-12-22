@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // lostCandidatesFixerID is the Repairs-lane id of the lost-candidates fixer.
@@ -100,14 +101,29 @@ func (f *lostCandidatesFixer) Meta() repairs.Meta {
 func (f *lostCandidatesFixer) ITunesDatabaseOnly() bool { return true }
 
 // NoScanStandDown: the fixer writes no library row the scan writes (only the
-// candidate cache, which the store guards with its own per-book lock), and a
-// run is one provider round trip per row -- ten to twenty minutes for a full
-// selection. Holding the library-scan stand-down for that whole time parked
-// every scan for nothing, so the engine takes none for this fixer, and the
-// Writer it is handed refuses every write (repairs.NoScanStandDown).
+// book's candidate cache rows, written while the framework holds the row's
+// book: see Apply), and a run is one provider round trip per row -- ten to
+// twenty minutes for a full selection. Holding the library-scan stand-down for
+// that whole time parked every scan for nothing, so the engine takes none for
+// this fixer, and the Writer it is handed refuses every write
+// (repairs.NoScanStandDown).
 func (f *lostCandidatesFixer) NoScanStandDown() bool { return true }
 
 var _ repairs.NoScanStandDown = (*lostCandidatesFixer)(nil)
+
+// SharedWrites: the refetch is the candidate-fetch op's per-book fetch, which
+// fills the shared provider answers (pcache:q:, pcache:asin:) as well as the
+// book's own cache rows. Two books asking the same question share those rows,
+// so no book's lock covers them and the kind writes provider_answers for its
+// whole run, as metadata.candidate-fetch does. The book's own rows
+// (metadata_cache:<id>, metadata_fetch_cache:<id>:, pcache:book:<id> and the
+// ident: rows the cache write stages) are the per-item metadata_cache and
+// indexes every fixer declares.
+func (f *lostCandidatesFixer) SharedWrites() []ops.Resource {
+	return []ops.Resource{ops.ResProviderAnswers}
+}
+
+var _ repairs.SharedWriter = (*lostCandidatesFixer)(nil)
 
 // lostCandidateInput is everything one row's decision reads.
 type lostCandidateInput struct {
@@ -328,7 +344,21 @@ var errRefetchDeferred = errors.New("refetch deferred: the chain found nothing a
 
 // Apply refetches the book's candidates. It writes nothing through w: the
 // candidate cache is not book data, and nothing is applied.
-func (f *lostCandidatesFixer) Apply(ctx context.Context, _ *repairs.Writer, fresh repairs.Row) error {
+//
+// The refetch writes the book's cache rows (metadata_cache and the ident: rows
+// the write stages), which the kind declares per item: the framework holds the
+// row's books (internal/booklock, through the repairs engine's lockedReplan)
+// from the re-plan until Apply returns, so the whole fetch -- the read of the
+// book, the provider asks and the cache write -- runs under the book's lock,
+// as the candidate-fetch op's per-book step does. That hold is checked here
+// before the fetch (repairs.CheckBooks), so a framework change that stopped
+// holding the book fails the row instead of writing the cache unlocked.
+func (f *lostCandidatesFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repairs.Row) error {
+	if w != nil {
+		if err := repairs.CheckBooks(w, fresh.RowID); err != nil {
+			return err
+		}
+	}
 	res, err := f.p.deps.RefetchMetadataCandidates(ctx, fresh.RowID)
 	if err != nil {
 		return fmt.Errorf("refetch candidates of %s: %w", fresh.RowID, err)

@@ -135,12 +135,17 @@ func TestBookCombineCore_WaitsOnlyForItsHeldBooks(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
-// Both native kinds write books per merge and say so.
+// Both native kinds write books per merge and say so, with the rows keyed by
+// the merged books: the stale stamp on a candidate row (metadata_cache) and the
+// ident: rows the book writes stage and the survivor's dirty mark (indexes).
 func TestBookMergeAndCombineNative_DeclareBooksPerItem(t *testing.T) {
 	defs := t7ServerDefs(t, t7TestDeps(t))
+	perItem := t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
 	for _, id := range []string{dedupBookMergeOpID, dedupBookCombineOpID} {
 		eff := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(id))).Effects
-		require.Equal(t, t7Res(ops.ResBooks), eff.PerItemSet(), id)
-		require.Contains(t, eff.WriteSet(), t7Res(ops.ResBooks)[0], id)
+		require.Equal(t, perItem, eff.PerItemSet(), id)
+		for _, r := range perItem {
+			require.Contains(t, eff.WriteSet(), r, id)
+		}
 	}
 }

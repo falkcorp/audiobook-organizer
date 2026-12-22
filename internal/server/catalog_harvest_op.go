@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/catalog"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -235,9 +236,9 @@ type catalogHarvestStore interface {
 }
 
 // catalogHarvestWriter is the writes of catalog.harvest-authors (resource
-// catalog; never books or files): the harvest's per-author listing and state
-// writes, the marks it leaves for identification.advance, the gauges and the
-// alias backfill.
+// catalog, and the books' ident:dirty: marks, resource indexes; never books or
+// files): the harvest's per-author listing and state writes, the marks it
+// leaves for identification.advance, the gauges and the alias backfill.
 type catalogHarvestWriter interface {
 	// RunHarvest harvests the due authors, calling checkpoint as the run's
 	// liveness save, and marks the books of an author whose catalog changed for
@@ -390,12 +391,15 @@ func (h headCatalogHarvest) FinishHarvest(ctx context.Context) {
 
 // catalogHarvestNative is the native books.catalog.harvest-authors kind. The mode
 // is the start request's: Preview is HEAD's default dry run (a census from a
-// small page-0 sample), Live harvests. It writes the author catalog only
-// (resource catalog). The harvester runs its own pool at p.Concurrency.
+// small page-0 sample), Live harvests. It writes the author catalog (resource
+// catalog) for its whole run, and marks a changed author's unanswered books
+// for identification (their ident:dirty: rows, resource indexes) one book at a
+// time under that book's lock (harvestMarksIdentDirty), so indexes is per
+// item. The harvester runs its own pool at p.Concurrency.
 func (s *Server) catalogHarvestNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(catalogHarvestOpID)
 	c := t7Common(s.catalogHarvestDef(), sched)
-	c.Effects = t7Writes(ops.ResCatalog)
+	c.Effects = t7Writes(ops.ResCatalog, ops.ResIndexes).PerItem(t7Res(ops.ResIndexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -444,14 +448,30 @@ type authorBooksLister interface {
 // or held are left alone. Nil (no hook) when the store has no
 // identification index.
 //
+// The mark is a book's ident:dirty: row, one of the rows keyed by that book
+// (indexes), so it is written under the book's lock (internal/booklock), as
+// every other per-book writer of those rows does: the kind declares
+// PerItem(indexes) on that promise. A book that reads unanswered without the
+// lock is locked, read again and marked, then released before the next book;
+// the hook holds nothing when it is called and one book at a time inside it.
+// A book whose lock cannot be had (the run is stopping) is not marked; the
+// failure is logged.
+//
 // It runs inside the harvest's RunItems workers; every call it makes is safe
 // for concurrent use, and MarkIdentDirtyBestEffort never fails the harvest.
-func harvestMarksIdentDirty(store authorBooksLister) func(catalog.ScopeAuthor, database.CatalogAuthorState) {
+func harvestMarksIdentDirty(store authorBooksLister) func(context.Context, catalog.ScopeAuthor, database.CatalogAuthorState) {
 	reader, ok := database.AsCapability[identStateReader](store)
 	if !ok {
 		return nil
 	}
-	return func(a catalog.ScopeAuthor, st database.CatalogAuthorState) {
+	unanswered := func(bookID string) bool {
+		v, ok, err := reader.IdentStateFor(bookID)
+		if err != nil || !ok || !v.Primary {
+			return false
+		}
+		return v.State == database.IdentUnasked || v.State == database.IdentAskedEmpty
+	}
+	return func(ctx context.Context, a catalog.ScopeAuthor, st database.CatalogAuthorState) {
 		if st.State != database.CatalogHarvestComplete || (st.Created == 0 && st.MarkedStale == 0) {
 			return
 		}
@@ -464,16 +484,20 @@ func harvestMarksIdentDirty(store authorBooksLister) func(catalog.ScopeAuthor, d
 				continue
 			}
 			for i := range books {
-				v, ok, err := reader.IdentStateFor(books[i].ID)
-				if err != nil || !ok || !v.Primary {
+				id := books[i].ID
+				if !unanswered(id) {
 					continue
 				}
-				if v.State != database.IdentUnasked && v.State != database.IdentAskedEmpty {
+				release, err := booklock.Hold(ctx, id)
+				if err != nil {
+					catalogHarvestLog.Warn("author %q: book %s not marked for identification: lock: %v",
+						logger.SanitizeLogValue(a.Name), logger.SanitizeLogValue(id), err)
 					continue
 				}
-				if database.MarkIdentDirtyBestEffort(store, books[i].ID, "catalog harvest") {
+				if unanswered(id) && database.MarkIdentDirtyBestEffort(store, id, "catalog harvest") {
 					marked++
 				}
+				release()
 			}
 		}
 		if marked > 0 {

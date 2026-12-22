@@ -14,8 +14,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 const lcTestOpID = "op-lost-candidates-apply"
@@ -37,6 +39,10 @@ type lcDeps struct {
 
 	mu        sync.Mutex
 	refetched []string
+	// heldDuring records, per refetched book, whether the book's lock
+	// (internal/booklock) was held by someone when the refetch ran: a
+	// TryHold of it failed.
+	heldDuring map[string]bool
 }
 
 func (d *lcDeps) LatestCandidateFetchOutcomes() (map[string]CandidateFetchOutcome, error) {
@@ -48,9 +54,18 @@ func (d *lcDeps) LatestCandidateFetchOutcome(id string) (CandidateFetchOutcome, 
 	return o, ok, nil
 }
 
-func (d *lcDeps) RefetchMetadataCandidates(_ context.Context, id string) (CandidateRefetchResult, error) {
+func (d *lcDeps) RefetchMetadataCandidates(ctx context.Context, id string) (CandidateRefetchResult, error) {
+	held := true
+	if release, ok, err := booklock.TryHold(ctx, id); err == nil && ok {
+		release()
+		held = false
+	}
 	d.mu.Lock()
 	d.refetched = append(d.refetched, id)
+	if d.heldDuring == nil {
+		d.heldDuring = map[string]bool{}
+	}
+	d.heldDuring[id] = held
 	d.mu.Unlock()
 	if detail, ok := d.skipped[id]; ok {
 		return CandidateRefetchResult{Status: "skipped", Detail: "skipped: " + detail, Retired: d.retiredSkip[id]}, nil
@@ -265,6 +280,40 @@ func TestLostCandidatesFixer_ChangedSincePlanIsNotRefetched(t *testing.T) {
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["lost"]).Outcome)
 	require.Equal(t, repairs.OutcomeChangedSincePlan, lcRowResult(res, l.ids["applied-later"]).Outcome)
 	require.Empty(t, l.deps.refetched)
+}
+
+// The refetch writes the book's cache rows (metadata_cache and the ident: rows
+// the write stages), which the kind declares per item: the book is held, by
+// the repairs framework, for the whole refetch, so a scan batch or another job
+// writing the book waits for it and nothing else does. A refetch that ran with
+// the book free would write those rows unlocked.
+func TestLostCandidatesFixer_RefetchRunsWithTheBookHeld(t *testing.T) {
+	l := newLCLib(t)
+	l.book("lost", "/lib/H/Lost", "matched", nil)
+	l.deps.found[l.ids["lost"]] = 1
+	plan, rows := l.plan()
+	require.True(t, rows["lost"].Applicable())
+
+	res := l.apply(plan, false, "lost")
+	require.Equal(t, repairs.OutcomeApplied, lcRowResult(res, l.ids["lost"]).Outcome)
+	require.Equal(t, map[string]bool{l.ids["lost"]: true}, l.deps.heldDuring,
+		"the refetch ran while its book was not locked")
+	// Released after the row: nothing is left held.
+	release, ok, err := booklock.TryHold(context.Background(), l.ids["lost"])
+	require.NoError(t, err)
+	require.True(t, ok, "the book is still locked after the apply")
+	release()
+}
+
+// What the refetch writes beyond its book's own rows: the shared provider
+// answers, which the kind declares for its whole run.
+func TestLostCandidatesFixer_DeclaresTheSharedProviderAnswers(t *testing.T) {
+	p := &Plugin{deps: fakeDeps{}}
+	f, ok := p.Repairs().Get(lostCandidatesFixerID)
+	require.True(t, ok)
+	sw, ok := f.(repairs.SharedWriter)
+	require.True(t, ok, "the refetch fills the shared provider answers; the fixer must say so (repairs.SharedWriter)")
+	require.Equal(t, []ops.Resource{ops.ResProviderAnswers}, sw.SharedWrites())
 }
 
 // The fixer is registered in the Repairs lane.

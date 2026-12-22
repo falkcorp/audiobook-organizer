@@ -749,10 +749,11 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	// PerItem(books): with LockBooksAgainstScan the organizer writes each
 	// book (its organize, its FetchMetadataFirst fetch, its already-correct
 	// stamp) under that book's lock, with its library copy, and the book's
-	// cache rows with it (metadata_cache per item). The FetchMetadataFirst
-	// fetch also fills the shared provider-answer rows (provider_answers),
-	// which no book's lock covers.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResProviderAnswers, ops.ResActivity).PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache)...)
+	// keyed rows with it: its cache rows (metadata_cache) and the ident: rows
+	// its book and cache writes stage (indexes), per item like the book. The
+	// FetchMetadataFirst fetch also fills the shared provider-answer rows
+	// (provider_answers), which no book's lock covers.
+	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResActivity).PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

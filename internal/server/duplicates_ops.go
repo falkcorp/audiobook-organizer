@@ -572,10 +572,10 @@ func bookMergeCore(ctx context.Context, p dedup.BookMergeParams, env bookMergeEn
 func (s *Server) bookMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookMergeOpID)
 	c := t7Common(s.bookMergeDef(), sched)
-	// PerItem(books): the merge writes its books only under Lock
-	// (lockBooksForMerge), which holds each one's core ref.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
-		PerItem(t7Res(ops.ResBooks)...)
+	// PerItem(books, metadata_cache, indexes): the merge writes its books
+	// only under Lock (lockBooksForMerge), which holds each one's core ref
+	// (t7BookMergeEffects).
+	c.Effects = t7BookMergeEffects()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, BookMergeOpResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (BookMergeOpResult, error) {
@@ -785,10 +785,10 @@ func bookCombineCore(ctx context.Context, p dedup.BookCombineParams, env bookCom
 func (s *Server) bookCombineNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookCombineOpID)
 	c := t7Common(s.bookCombineDef(), sched)
-	// PerItem(books): the merge writes its books only under Lock
-	// (lockBooksForMerge), which holds each one's core ref.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings).
-		PerItem(t7Res(ops.ResBooks)...)
+	// PerItem(books, metadata_cache, indexes): the merge writes its books
+	// only under Lock (lockBooksForMerge), which holds each one's core ref
+	// (t7BookMergeEffects).
+	c.Effects = t7BookMergeEffects()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, BookCombineOpResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (BookCombineOpResult, error) {
