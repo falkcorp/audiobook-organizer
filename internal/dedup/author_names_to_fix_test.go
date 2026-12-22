@@ -58,10 +58,38 @@ func TestFindDuplicateAuthors_FoldsAccentsAndInitials(t *testing.T) {
 		{"Jean-Paul Stone", "Jean Paul Stone", true},
 		{"George Martin", "George R. R. Martin", true},
 		{"J. N. Chaney", "J. Chaney", false},
+		{"Kate Davies", "Kat Davis", false},
+		{"Cassandra Clare", "Cassandra Rose Clarke", false},
+		{"C. Clarke", "Cassandra Clare", false},
+		{"Jael Richardson", "Joel Richards", false},
+		{"R. P. James", "C. P. James", false},
+		{"Noelle Stevenson", "Nell Stevens", false},
+		{"Terry Pratchett", "Terry Pratchette", true},
 	} {
 		t.Run(tc.a+"|"+tc.b, func(t *testing.T) {
 			require.Equal(t, tc.want, len(FindDuplicateAuthors(dupNames(tc.a, tc.b), 0.9, tenBooks)) == 1)
 		})
+	}
+}
+
+// A short form that fits two people joins one of them, not both.
+func TestFindDuplicateAuthors_AShortFormDoesNotJoinTwoPeople(t *testing.T) {
+	groups := FindDuplicateAuthors(dupNames("R. Scott", "Rick Scott", "Ruby Scott", "John Miller", "John E. Miller", "John J. Miller"), 0.9, tenBooks)
+	require.Len(t, groups, 2)
+	for _, g := range groups {
+		require.Len(t, g.Variants, 1, "%q: %+v", g.Canonical.Name, g.Variants)
+	}
+}
+
+// A list holding a one-word pen name is several people; "Last, First" is one.
+func TestNameProblem_APenNameInAList(t *testing.T) {
+	exists := knownAuthorNames(dupNames("Jae", "Radclyffe", "Roiphe", "Martin"))
+	for name, want := range map[string]string{
+		"Jae, Alison Grey": NameCombined, "Radclyffe, A. Zavarelli, Natasha Knight": NameCombined, "Hamuo, Mo, Taishi": NameCombined,
+		"Roiphe, Anne": "", "Martin, George R. R.": "", "Nobody, Alison Grey": "",
+	} {
+		got, _ := nameProblem(name, exists)
+		require.Equal(t, want, got, name)
 	}
 }
 

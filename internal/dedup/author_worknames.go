@@ -6,6 +6,7 @@ package dedup
 import (
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
@@ -25,13 +26,17 @@ import (
 // in Repairs judges every record with fuller evidence; this only keeps the
 // dupes page to people.
 //
+// So is one Audible or the owner's lists know as an author (known), or that carries
+// an Audible author id: his books may all be filed under a co-author, or under a
+// swapped row (prod 2026-12-22: "Richard Dawkins", "C.J. Cherryh").
+//
 // A book counts as the record's own other work only when its title is a real
 // title of something else: not the name with a part number ("Wyrd Sisters
 // 03") and not a track or file label ("Track 1").
 //
 // Books are matched on their primary author id. One pass over books and
 // series; no per-author scan.
-func WorkNamedAuthors(authors []database.Author, books []database.BookCore, series []database.Series) map[int]bool {
+func WorkNamedAuthors(authors []database.Author, books []database.BookCore, series []database.Series, known authority.Lookup) map[int]bool {
 	seriesName := make(map[int]string, len(series))
 	for _, s := range series {
 		seriesName[s.ID] = util.FoldKey(s.Name)
@@ -105,12 +110,19 @@ func WorkNamedAuthors(authors []database.Author, books []database.BookCore, seri
 		if !authorjunk.Classify(a.Name, ev).Junk() {
 			continue
 		}
-		if personname.LooksLikePersonName(a.Name) && o != nil && o.books > o.named {
+		if personname.LooksLikePersonName(a.Name) && ((o != nil && o.books > o.named) || len(a.ASINs) > 0 || provenAuthor(known, a.Name)) {
 			continue
 		}
 		out[a.ID] = true
 	}
 	return out
+}
+
+// provenAuthor reports whether the authority lists hold name as an author on
+// Audible's or the owner's word.
+func provenAuthor(known authority.Lookup, name string) bool {
+	e := known.Person(name)
+	return e.Qualifies(authority.RoleAuthor) && (e.Tier == authority.TierO || e.Tier == authority.TierA)
 }
 
 // realWorkTitle reports whether title names a work other than the author key

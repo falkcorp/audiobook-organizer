@@ -117,7 +117,7 @@ func Read(store any, book *database.Book) (Evidence, error) {
 // util.FoldKey): those are namesakes. Metadata that lists none of the candidates
 // contradicts them all, so the tags are not asked. Without applied metadata the
 // file tags decide when they agree on one candidate. A tag never picks a name that
-// is nobody's (NamesPerson); the applied metadata may, because some books really
+// is nobody's (NamesPerson) or a known reader's (OnlyNarrates); the applied metadata may, because some books really
 // are credited to "Various Authors".
 //
 // lookup supplies the Audible id of a listed author the provider gave none for,
@@ -183,7 +183,7 @@ func decide(cands []Candidate, ev Evidence, live func(string) int, lookup author
 			if clean, ok := authorjunk.CleanedName(n); ok {
 				n = clean // a tagger's sort prefix: "zzJim Butcher"
 			}
-			if !NamesPerson(n) {
+			if !NamesPerson(n) || OnlyNarrates(lookup, n) {
 				continue
 			}
 			same := byName(cands, util.FoldKey(n))
@@ -221,6 +221,13 @@ func NamesPerson(name string) bool {
 		return false
 	}
 	return !personname.HasPartTrackMarker(name) && !authorjunk.ClassifyName(name).Junk()
+}
+
+// OnlyNarrates reports whether the authority lists know name as a narrator and
+// not as an author.
+func OnlyNarrates(lookup authority.Lookup, name string) bool {
+	e := lookup.Person(name)
+	return e.Qualifies(authority.RoleNarrator) && !e.Qualifies(authority.RoleAuthor)
 }
 
 func byName(cands []Candidate, key string) []Candidate {

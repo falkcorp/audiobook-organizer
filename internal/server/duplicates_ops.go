@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
@@ -1178,7 +1179,8 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 		op.SetStatus("failed")
 		return authorDedupScanResult{}, fmt.Errorf("author scan: list series: %w", err)
 	}
-	works := dedup.WorkNamedAuthors(authors, books, series)
+	known, _ := authorcredit.AwaitAuthority(ctx, env.Store)
+	works := dedup.WorkNamedAuthors(authors, books, series, known)
 	needsSplit := dedup.NamesToFix(authors, works, bookCountFn)
 	if len(works) > 0 {
 		people := authors[:0:0]

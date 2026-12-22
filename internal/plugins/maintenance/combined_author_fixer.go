@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -247,6 +248,9 @@ type combinedAuthorIndex struct {
 	// whose decision did not change.
 	authority      authority.Lookup
 	authorityReady bool
+	// readers holds the letters key of every narrator who is the author of no
+	// book: naming one in a combined credit says who read it.
+	readers map[string]bool
 }
 
 // authorityLine is the evidence line for a part apply would create, or ""
@@ -372,6 +376,22 @@ func (f *combinedAuthorFixer) buildIndex(ctx context.Context, await bool) (*comb
 	for i := range series {
 		if k := authorcredit.LettersKey(series[i].Name); k != "" {
 			idx.titles[k] = true
+		}
+	}
+	narrators, err := store.ListNarrators()
+	if err != nil {
+		return nil, fmt.Errorf("ListNarrators: %w", err)
+	}
+	counts, err := store.GetAllAuthorBookCounts()
+	if err != nil {
+		return nil, fmt.Errorf("GetAllAuthorBookCounts: %w", err)
+	}
+	idx.readers = make(map[string]bool, len(narrators))
+	for _, n := range narrators {
+		k := authorcredit.LettersKey(n.Name)
+		wrote := slices.ContainsFunc(idx.byKey[k], func(a database.Author) bool { return counts[a.ID] > 0 })
+		if k != "" && !wrote {
+			idx.readers[k] = true
 		}
 	}
 	if await {
@@ -895,6 +915,7 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 		}
 	}
 
+	bookReads := combinedBookNarrators(b, credits, nameOf)
 	var recs []combinedRecordPlan
 	// byLed / singleWord: review-only shapes (owner decision 2026-10-04).
 	byLed := false
@@ -964,7 +985,7 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 		for _, n := range cn.singleWord {
 			singleWord[n] = true
 		}
-		names, readers, nwhy, nerr := combinedDropReaders(store, idx, b, credits, nameOf, cn.names, creditedByKey)
+		names, readers, nwhy, nerr := combinedDropReaders(store, idx, b, bookReads, cn.names, creditedByKey)
 		if nerr != nil {
 			return repairs.Row{}, false, nerr
 		}
@@ -1186,6 +1207,15 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 				pn = d
 			} else {
 				pn = nameOf(pid)
+			}
+		}
+		if bookReads[authorcredit.LettersKey(strings.TrimSuffix(pn, " (new author)"))] {
+			applied, aerr := authorevidence.Applied(store, b)
+			if aerr != nil {
+				return repairs.Row{}, false, aerr
+			}
+			if !combinedListsAuthor(applied, pn) {
+				return finish(combinedSkipNarrator, fmt.Sprintf("the split would make the book's narrator %q its main author; %s", pn, combinedAppliedLine(applied)), true)
 			}
 		}
 		r.Proposed["primary"] = pn

@@ -84,10 +84,7 @@ func extractBaseAuthor(name string) string {
 // side may leave out later names ("George" / "George R. R."), but only behind a
 // full first name: "J." is not "J. N.".
 func sameGivenNames(a, b string) bool {
-	split := func(s string) []string {
-		return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '.' || r == '-' })
-	}
-	aw, bw := split(a), split(b)
+	aw, bw := givenWords(a), givenWords(b)
 	if len(aw) == 0 || len(bw) == 0 {
 		return false
 	}
@@ -121,11 +118,7 @@ func sameGivenWord(a, b string) bool {
 	if len(ar) == 1 || len(br) == 1 {
 		return ar[0] == br[0]
 	}
-	fold := func(s string) []rune {
-		r := []rune(givenSpelling.Replace(s))
-		return append(r[:1:1], slices.DeleteFunc(r[1:], func(c rune) bool { return c == 'h' })...)
-	}
-	ar, br = fold(a), fold(b)
+	ar, br = foldGivenWord(a), foldGivenWord(b)
 	if slices.Equal(ar, br) {
 		return true
 	}
@@ -609,6 +602,7 @@ func FindDuplicateAuthors(authors []database.Author, threshold float64, bookCoun
 
 			group := AuthorDedupGroup{Canonical: pi.author, Variants: []database.Author{}}
 
+			var members []*authorPrecomputed
 			// Compare against rest of same bucket
 			for bj := bi + 1; bj < len(bucket); bj++ {
 				j := bucket[bj]
@@ -616,7 +610,10 @@ func FindDuplicateAuthors(authors []database.Author, threshold float64, bookCoun
 				if used[pj.author.ID] || pj.skip {
 					continue
 				}
-				if areAuthorsDuplicatePrecomputed(pi, pj) {
+				// One initial or short form can fit two people ("R. Scott" is Rick
+				// or Ruby), so a new member must fit everybody in the group.
+				if areAuthorsDuplicatePrecomputed(pi, pj) && fitsAll(members, pj) {
+					members = append(members, pj)
 					group.Variants = append(group.Variants, pj.author)
 					used[pj.author.ID] = true
 				}
@@ -758,10 +755,16 @@ func FindDuplicateAuthors(authors []database.Author, threshold float64, bookCoun
 						found := false
 						for gi := range groups {
 							if groups[gi].Canonical.ID == pi.author.ID {
+								found = true
+								if slices.ContainsFunc(groups[gi].Variants, func(v database.Author) bool {
+									pv := precomputeAuthor(0, v, nil)
+									return !areAuthorsDuplicatePrecomputed(&pv, pj)
+								}) {
+									break
+								}
 								groups[gi].Variants = append(groups[gi].Variants, pj.author)
 								used[pj.author.ID] = true
 								groups[gi].BookCount += bookCountFn(pj.author.ID)
-								found = true
 								break
 							}
 						}
@@ -860,5 +863,32 @@ func areAuthorsDuplicatePrecomputed(a, b *authorPrecomputed) bool {
 		return a.last == b.last
 	}
 
+	if a.last != b.last {
+		// Two surnames spelled apart ("Clare" / "Clarke") are one person only
+		// when the full given names are the same.
+		return len([]rune(strings.Trim(a.first, "."))) > 1 && foldedGiven(a.first) == foldedGiven(b.first)
+	}
 	return sameGivenNames(a.first, b.first) || sameGivenNames(a.firstSpaced, b.firstSpaced)
+}
+
+func fitsAll(members []*authorPrecomputed, p *authorPrecomputed) bool {
+	return !slices.ContainsFunc(members, func(m *authorPrecomputed) bool { return !areAuthorsDuplicatePrecomputed(m, p) })
+}
+
+func foldedGiven(s string) string {
+	var out []string
+	for _, w := range givenWords(s) {
+		out = append(out, string(foldGivenWord(w)))
+	}
+	return strings.Join(out, " ")
+}
+
+func givenWords(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == '.' || r == '-' })
+}
+
+// foldGivenWord drops a silent h and folds the common spellings of a given name.
+func foldGivenWord(s string) []rune {
+	r := []rune(givenSpelling.Replace(s))
+	return append(r[:1:1], slices.DeleteFunc(r[1:], func(c rune) bool { return c == 'h' })...)
 }

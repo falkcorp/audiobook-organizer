@@ -30,6 +30,9 @@ type AppliedAuthors struct {
 	Authors []Listed
 	// Source says where the list was read, for a row's evidence line.
 	Source string
+	// Audible: the list is Audible's own. Other providers list narrators and
+	// translators as authors (prod 2026-12-22: Open Library, two narrators).
+	Audible bool
 	// Missing says why there is no list; "" when Authors is not empty.
 	Missing string
 }
@@ -91,7 +94,7 @@ func Applied(store any, book *database.Book) (AppliedAuthors, error) {
 		return missing(fmt.Sprintf("no author list is stored for the applied ASIN %s", asin))
 	}
 	asins := metadata.AuthorASINsByName(credits)
-	out := AppliedAuthors{Source: source}
+	out := AppliedAuthors{Source: source, Audible: strings.Contains(source, "Audible")}
 	for _, n := range authors {
 		out.Authors = append(out.Authors, Listed{Name: n, ASIN: asins[n]})
 	}
