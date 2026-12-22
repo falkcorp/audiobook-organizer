@@ -23,9 +23,9 @@ import (
 // old COMPOSER back over a later edit.
 //
 // A revert reads and writes through this table and never through
-// buildWriteTagMap, which is not the inverse of the reader: it sets ALBUM=""
-// for a lone series, drops every empty value (so a tag could never be
-// removed), and ignores album_artist and composer.
+// buildWriteTagMap, which is not the inverse of the reader: it drops every
+// empty value (so a tag could never be removed), and ignores album_artist and
+// composer.
 //
 // A key with more than one property is recorded as a per-property snapshot
 // (encodeTagSnapshot): each property's own pre-write value, or its absence.
