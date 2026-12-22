@@ -19,10 +19,10 @@ var errExplicitSpreadStale = errors.New("group member no longer takes the explic
 // mark on one copy alone leaves the book visible through another.
 //
 // Each member is re-checked inside its own write. The write keeps the
-// member's updated_at when the store can, because the flag is not in the
-// audio tags and must not make the tag writer rewrite its files. A failure is
-// logged and leaves the apply standing: the explicit backfill repairs the
-// group on its next run.
+// member's updated_at, because the flag is not in the audio tags and must not
+// make the tag writer rewrite its files; a store that cannot do that skips the
+// spread. A failure is logged and leaves the apply standing: the explicit
+// backfill repairs the group on its next run.
 func (mfs *Service) spreadExplicitToGroup(src *database.Book) {
 	if src == nil || src.VersionGroupID == nil || *src.VersionGroupID == "" {
 		return
@@ -33,12 +33,22 @@ func (mfs *Service) spreadExplicitToGroup(src *database.Book) {
 			"id", logger.SanitizeLogValue(src.ID), "error", logger.SanitizeLogValue(err.Error()))
 		return
 	}
-	modify := mfs.db.ModifyBook
-	if p, ok := mfs.db.(database.BookModifierPreservingUpdatedAt); ok {
-		modify = p.ModifyBookPreservingUpdatedAt
+	targets := database.ExplicitSpreadTargets(src, members)
+	if len(targets) == 0 {
+		return
 	}
-	for _, id := range database.ExplicitSpreadTargets(src, members) {
-		_, err := modify(id, func(fresh *database.Book) error {
+	// A run's gated store hides this write (metafetchgate: hidden write), and
+	// a plain ModifyBook would bump updated_at and make the tag writer
+	// rewrite the member's files for a flag that is not in its tags. So a
+	// gated apply leaves the group to the explicit backfill.
+	p, ok := database.AsCapability[database.BookModifierPreservingUpdatedAt](mfs.db)
+	if !ok {
+		slog.Info("explicit mark not spread to version group: store cannot keep updated_at; the explicit backfill will",
+			"id", logger.SanitizeLogValue(src.ID), "members", len(targets))
+		return
+	}
+	for _, id := range targets {
+		_, err := p.ModifyBookPreservingUpdatedAt(id, func(fresh *database.Book) error {
 			if !database.ExplicitSpreadApplies(src, fresh) {
 				return errExplicitSpreadStale
 			}
