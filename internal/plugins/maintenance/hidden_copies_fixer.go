@@ -47,7 +47,11 @@ const (
 	hcSkipTooMany       = "too_many_linked_books"
 	hcSkipNoHiddenAudio = "no_hidden_audio"
 	hcSkipQuarantined   = "still_not_listed"
-	hcSkipError         = "error"
+	// hcSkipOtherTitle: the same recording is listed as another title.
+	hcSkipOtherTitle = "listed_under_another_title"
+	// hcSkipSecondCopy: another row of the plan brings back this recording.
+	hcSkipSecondCopy = "another_copy_comes_back"
+	hcSkipError      = "error"
 )
 
 // Flags.
@@ -106,7 +110,9 @@ const (
 // WHAT IT HOLDS. A best copy that is not organized
 // (maintenance.repair-library-state settles that first), one shorter or much
 // longer than the book is known to be, one whose files are not on disk at
-// their recorded size, and a set of links too large to be one book.
+// their recorded size, one that Audiobookshelf already lists under another
+// title (hcListedElsewhere), a second hidden copy of a recording another row
+// brings back (hcHoldSecondCopies), and a set of links too large to be one book.
 //
 // CONCURRENCY. The plan is a bounded pool over the link sets, which are
 // disjoint; a worker writes only its own row slot and nothing is written to a
@@ -119,6 +125,7 @@ type hiddenCopiesFixer struct {
 
 	mu      sync.Mutex
 	index   map[string][]string
+	listed  []hcListedBook
 	indexed time.Time
 }
 
@@ -132,8 +139,8 @@ func (f *hiddenCopiesFixer) Description() string {
 	return "Books whose only copy with audio is hidden: Audiobookshelf lists a copy that has no files, or no copy at " +
 		"all, while a whole copy sits in the library marked as merged or not as the main version. Apply makes the best " +
 		"such copy the main version of its group and removes its merged mark. One copy is brought back per book. " +
-		"Nothing is merged, trashed or moved. A copy that is not organized, is shorter than the book, or whose files " +
-		"are not on disk as recorded is listed held and is not written."
+		"Nothing is merged, trashed or moved. A copy that is not organized, is shorter than the book, is already listed under another " +
+		"title, or whose files are not on disk as recorded is listed held and is not written."
 }
 
 // Meta implements repairs.Fixer.
@@ -167,18 +174,22 @@ func (f *hiddenCopiesFixer) loader(ctx context.Context, rep repairs.Reporter) (O
 
 // links groups every book that is not in the trash with the books it is linked
 // to. The result maps a book to its set; the sets are disjoint.
-func (f *hiddenCopiesFixer) links(store OpsStore, reuse bool) (map[string][]string, []database.BookCore, error) {
+// listed is every book Audiobookshelf lists with audio, from the same listing.
+func (f *hiddenCopiesFixer) links(ctx context.Context, store OpsStore, reuse bool) (sets map[string][]string, listed []hcListedBook, cores []database.BookCore, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if reuse && f.index != nil && time.Since(f.indexed) < hcIndexTTL {
-		return f.index, nil, nil
+		return f.index, f.listed, nil, nil
 	}
-	cores, err := store.GetAllBooksCoreComplete(0, 0)
+	cores, err = store.GetAllBooksCoreComplete(0, 0)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list books: %w", err)
+		return nil, nil, nil, fmt.Errorf("list books: %w", err)
 	}
-	f.index, f.indexed = hcLinks(cores), time.Now()
-	return f.index, cores, nil
+	if listed, err = hcListed(ctx, store, cores); err != nil {
+		return nil, nil, nil, err
+	}
+	f.index, f.listed, f.indexed = hcLinks(cores), listed, time.Now()
+	return f.index, f.listed, cores, nil
 }
 
 // hcLinks is the union of the four links over cores. A trashed book is in no
@@ -247,7 +258,7 @@ func (f *hiddenCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep rep
 	if err != nil {
 		return nil, err
 	}
-	links, cores, err := f.links(store, false)
+	links, listed, cores, err := f.links(ctx, store, false)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +277,7 @@ func (f *hiddenCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep rep
 	var done atomic.Int64
 	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(sets)), func(ictx context.Context, i int) error {
 		defer done.Add(1)
-		row, err := hcDecide(ictx, store, loader, sets[i], "")
+		row, err := hcDecide(ictx, store, loader, listed, sets[i], "")
 		if err != nil {
 			row = smHeld(repairs.Row{RowID: sets[i][0], BookIDs: []string{sets[i][0]}, Class: hcClassError}, hcSkipError, err.Error())
 		}
@@ -282,6 +293,9 @@ func (f *hiddenCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep rep
 	})
 	if runErr != nil {
 		return nil, runErr
+	}
+	if err := hcHoldSecondCopies(store, rows); err != nil {
+		return nil, err
 	}
 	var out []repairs.Row
 	holds := map[string]int{}
@@ -306,7 +320,7 @@ func (f *hiddenCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 	if err != nil {
 		return repairs.Row{}, err
 	}
-	links, _, err := f.links(store, true)
+	links, listed, _, err := f.links(ctx, store, true)
 	if err != nil {
 		return repairs.Row{}, err
 	}
@@ -314,7 +328,7 @@ func (f *hiddenCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, plann
 	if len(ids) == 0 {
 		ids = []string{planned.RowID}
 	}
-	return hcDecide(ctx, store, loader, ids, planned.RowID)
+	return hcDecide(ctx, store, loader, listed, ids, planned.RowID)
 }
 
 // Apply crowns the winner through version-group-primary-repair's writer, which
@@ -379,7 +393,7 @@ func hcLengthProblem(c *hcCopy, longest int) (why string, known bool) {
 
 // hcDecide reads one set of linked books and decides its row. rowID keeps the
 // planned row's id on a re-plan, so a different winner shows as a change.
-func hcDecide(ctx context.Context, store OpsStore, loader versionprimary.Loader, ids []string, rowID string) (repairs.Row, error) {
+func hcDecide(ctx context.Context, store OpsStore, loader versionprimary.Loader, listed []hcListedBook, ids []string, rowID string) (repairs.Row, error) {
 	r := repairs.Row{RowID: rowID, Risk: repairs.RiskLow, Class: hcClassNotListed, Current: map[string]string{}}
 	filter := database.ABSLibraryFilter()
 	var copies []*hcCopy
@@ -483,6 +497,10 @@ func hcDecide(ctx context.Context, store OpsStore, loader versionprimary.Loader,
 	mark := mcDeref(win.book.MergedIntoBookID)
 	if mark != "" {
 		r.Current[staleMergeMarkField] = mark
+	}
+
+	if why := hcListedElsewhere(win, listed); why != "" {
+		return smHeld(r, hcSkipOtherTitle, why), nil
 	}
 
 	// The winner's group is what a write touches, so it is what the framework's
