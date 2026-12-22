@@ -22,7 +22,7 @@ const (
 	// The two bulk-apply-preview stubs carry JSON and ":id" in their message,
 	// so their expected bodies are built the way gone() builds them.
 	lifecycleGoneBulkPreviewBody = "POST /api/v1/operations/v2 {\"def_id\":\"metadata.bulk-apply-preview\",\"params\":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)"
-	lifecycleGoneBulkReportBody  = "GET /api/v1/operations/v2/:id (the finished operation's message carries the summary; the per-book report is no longer served)"
+	lifecycleGoneBulkReportBody  = "GET /api/v1/operations/:id/results (the per-book report; the finished operation's message carries the summary)"
 )
 
 // goneBodyFor is the exact body gone(replacement) answers.
