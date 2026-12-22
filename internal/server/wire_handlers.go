@@ -658,6 +658,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		}
 		return s.opRegistry.EnqueueOp(ctx, purgeSoftDeletedOpID, params, opts...)
 	})
+	audiobooksH.SetEditWriteBack(s.writeEditToFiles)
+	audiobooksH.SetBatchWriteBack(s.queueBatchEditWriteBack)
 	// A force-rescan flags a book only where a scan would walk its folder
 	// (scanner.ScanService.DirtyFolderInScope). s.scanService is read at call
 	// time: it is assigned after the handlers are wired.

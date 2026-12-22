@@ -22,6 +22,8 @@ type tagWriteTally struct {
 	written, failed, verifyBad int
 	firstWriteErr, firstVerify string
 	fileID                     string
+	// firstErr is the first failure of either kind, "<file>: <cause>".
+	firstErr error
 }
 
 // ok counts a file whose tags were written.
@@ -37,6 +39,9 @@ func (t *tagWriteTally) fail(path, fileID string, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	msg := fmt.Sprintf("%s: %v", filepath.Base(path), err)
+	if t.firstErr == nil {
+		t.firstErr = fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
 	if errors.Is(err, tagger.ErrVerifyAfterWrite) {
 		t.verifyBad++
 		if t.firstVerify == "" {
@@ -48,6 +53,18 @@ func (t *tagWriteTally) fail(path, fileID string, err error) {
 	if t.firstWriteErr == "" {
 		t.firstWriteErr, t.fileID = msg, fileID
 	}
+}
+
+// explain is err, or an error naming the first file when some files failed:
+// the write-back itself returns nil once any file was written.
+func (t *tagWriteTally) explain(err error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.firstErr == nil {
+		return err
+	}
+	failed := t.failed + t.verifyBad
+	return fmt.Errorf("%d of %d file(s) failed; first: %w", failed, failed+t.written, t.firstErr)
 }
 
 // recordTagWrite turns one write-back's tally (and its return error, which also

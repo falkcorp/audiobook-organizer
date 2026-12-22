@@ -1,0 +1,274 @@
+// file: internal/metafetch/writeback_edited_book_test.go
+// guid: 325aada5-2c81-4d47-bc3b-365031452b67
+
+package metafetch
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
+)
+
+// tagWrites records the tag map each file was written with, by file name.
+type tagWrites struct {
+	mu     sync.Mutex
+	byFile map[string]map[string]any
+	fail   map[string]error
+}
+
+func (w *tagWrites) write(path string, tags map[string]any) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.fail[filepath.Base(path)]; err != nil {
+		return err
+	}
+	w.byFile[filepath.Base(path)] = tags
+	return nil
+}
+
+func (w *tagWrites) files() []string {
+	var out []string
+	for f := range w.byFile {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out
+}
+
+type editedBookFixture struct {
+	store *database.PebbleStore
+	svc   *Service
+	dir   string
+	w     *tagWrites
+}
+
+// newEditedBookFixture is a real store, a folder in the library holding names,
+// and a service whose per-file tag write is recorded.
+func newEditedBookFixture(t *testing.T, names ...string) *editedBookFixture {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	dir := filepath.Join(root, "Author", "Book")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	for _, n := range names {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, n), []byte(n), 0o600))
+	}
+	saved := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(saved) })
+	libroot.SetForTest(t, root)
+	metadata.SetMetadataExtractor(unreadableTags{})
+	t.Cleanup(func() { metadata.SetMetadataExtractor(nil) })
+
+	store, err := database.NewPebbleStore(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	f := &editedBookFixture{store: store, svc: NewService(store), dir: dir,
+		w: &tagWrites{byFile: map[string]map[string]any{}, fail: map[string]error{}}}
+	f.svc.fileTagWrite = f.w.write
+	return f
+}
+
+// book creates a book whose path is the folder, with a record per name.
+func (f *editedBookFixture) book(t *testing.T, title string, names ...string) *database.Book {
+	t.Helper()
+	b, err := f.store.CreateBook(&database.Book{Title: title, FilePath: f.dir, Publisher: new("Some Publisher"), Language: new("en")})
+	require.NoError(t, err)
+	for i, n := range names {
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: filepath.Join(f.dir, n), TrackNumber: i + 1}))
+	}
+	return b
+}
+
+// Issue 5592: an edit of a multi-file book, whose path is a folder, reaches
+// each of the book's own files, and no file another book owns.
+func TestWriteBackEditedBook_WritesEachOwnFileOfAMultiFileBook(t *testing.T) {
+	f := newEditedBookFixture(t, "01.mp3", "02.mp3", "other.mp3")
+	b := f.book(t, "Edited Title", "01.mp3", "02.mp3")
+	f.book(t, "Another Book", "other.mp3")
+
+	n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []string{"01.mp3", "02.mp3"}, f.w.files())
+	for name, tags := range f.w.byFile {
+		require.Equal(t, "Edited Title", tags["album"], name)
+		require.Contains(t, tags["title"], "Edited Title", name)
+		require.Equal(t, "Some Publisher", tags["publisher"], name)
+		require.Equal(t, "English", tags["language"], name)
+	}
+	row, err := f.store.GetBookByID(b.ID)
+	require.NoError(t, err)
+	require.NotNil(t, row.LastWrittenAt, "a complete write is acknowledged")
+}
+
+// Two books of one file each in one folder: each write-back leaves the other's
+// file alone. Before, each rewrote both, for ever.
+func TestWriteBack_OneRecordFolderBookWritesOnlyItsFile(t *testing.T) {
+	f := newEditedBookFixture(t, "a.mp3", "b.mp3", "unrecorded.mp3")
+	a := f.book(t, "Book A", "a.mp3")
+	f.book(t, "Book B", "b.mp3")
+
+	n, err := f.svc.WriteBackMetadataForBook(a.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []string{"a.mp3"}, f.w.files())
+}
+
+// A folder book with no records at all writes the folder's files, less those
+// recorded on another book.
+func TestWriteBack_RecordlessFolderBookSkipsOtherBooksFiles(t *testing.T) {
+	f := newEditedBookFixture(t, "a.mp3", "b.mp3", "c.mp3")
+	b := f.book(t, "No Records")
+	f.book(t, "Book C", "c.mp3")
+
+	n, err := f.svc.WriteBackMetadataForBook(b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.Equal(t, []string{"a.mp3", "b.mp3"}, f.w.files())
+}
+
+// When every record is missing, which files in the folder are the book's is
+// not known: nothing is written and the caller is told.
+func TestWriteBack_FolderBookWithOnlyMissingRecordsIsAnError(t *testing.T) {
+	f := newEditedBookFixture(t, "a.mp3")
+	b, err := f.store.CreateBook(&database.Book{Title: "Gone", FilePath: f.dir})
+	require.NoError(t, err)
+	require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: filepath.Join(f.dir, "old.mp3"), Missing: true}))
+
+	_, err = f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.ErrorContains(t, err, "missing")
+	require.Empty(t, f.w.files())
+}
+
+// Writing one selected file of a book keeps its place among all the files.
+func TestWriteBack_SelectedFileKeepsItsTrackNumber(t *testing.T) {
+	f := newEditedBookFixture(t, "01.mp3", "02.mp3", "03.mp3")
+	b := f.book(t, "Three Parts", "01.mp3", "02.mp3", "03.mp3")
+	rows, err := f.store.GetBookFiles(b.ID)
+	require.NoError(t, err)
+	i := slices.IndexFunc(rows, func(r database.BookFile) bool { return strings.HasSuffix(r.FilePath, "02.mp3") })
+
+	n, err := f.svc.WriteBackMetadataForBook(b.ID, Interactive, []string{rows[i].ID})
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []string{"02.mp3"}, f.w.files())
+	require.Equal(t, "2/3", f.w.byFile["02.mp3"]["track"])
+
+	_, err = f.svc.WriteBackMetadataForBook(b.ID, Interactive, []string{"no-such-file"})
+	require.Error(t, err, "a selection matching no file must not fall back to the folder")
+}
+
+// Some files written and one failed: the edit's caller hears of it, and the
+// book stays marked for the nightly write-back.
+func TestWriteBackEditedBook_PartialFailureIsReported(t *testing.T) {
+	f := newEditedBookFixture(t, "01.mp3", "02.mp3")
+	b := f.book(t, "Half", "01.mp3", "02.mp3")
+	cause := errors.New("read-only file")
+	f.w.fail["02.mp3"] = cause
+
+	n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.Equal(t, 1, n)
+	require.ErrorIs(t, err, cause)
+	require.ErrorContains(t, err, "1 of 2 file(s) failed")
+	row, err := f.store.GetBookByID(b.ID)
+	require.NoError(t, err)
+	require.Nil(t, row.LastWrittenAt)
+}
+
+// A version-linked copy that is a folder cannot be opened by a tag writer. It
+// is left alone and does not keep the book from being acknowledged; an edit
+// writes no linked copy at all.
+func TestWriteBack_LinkedCopies(t *testing.T) {
+	f := newEditedBookFixture(t, "01.mp3")
+	b := f.book(t, "Main", "01.mp3")
+	copyDir := filepath.Join(filepath.Dir(f.dir), "Copy")
+	require.NoError(t, os.MkdirAll(copyDir, 0o755))
+	copyFile := filepath.Join(filepath.Dir(f.dir), "copy.mp3")
+	require.NoError(t, os.WriteFile(copyFile, []byte("c"), 0o600))
+	for _, p := range []string{copyDir, copyFile} {
+		_, err := f.store.CreateBook(&database.Book{Title: "Main", FilePath: p, VersionGroupID: new("vg-1"), IsPrimaryVersion: new(false)})
+		require.NoError(t, err)
+	}
+	_, err := f.store.ModifyBook(b.ID, func(r *database.Book) error { r.VersionGroupID = new("vg-1"); return nil })
+	require.NoError(t, err)
+
+	_, err = f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, []string{"01.mp3"}, f.w.files(), "an edit writes the book's own files only")
+
+	_, err = f.svc.WriteBackMetadataForBook(b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, []string{"01.mp3", "copy.mp3"}, f.w.files())
+	row, err := f.store.GetBookByID(b.ID)
+	require.NoError(t, err)
+	require.NotNil(t, row.LastWrittenAt)
+}
+
+// End to end with real audio files: both files of the book hold the edit, and
+// each file's record gets the hash of its new bytes, so the next scan does not
+// take the files for replaced ones.
+func TestWriteBackEditedBook_RealFilesHoldTheEditAndTheirNewHash(t *testing.T) {
+	ffmpeg := tooltest.Require(t, "ffmpeg")
+	f := newEditedBookFixture(t)
+	metadata.SetMetadataExtractor(nil)
+	f.svc.fileTagWrite = nil
+	names := []string{"01.mp3", "02.mp3"}
+	for _, n := range names {
+		out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "1",
+			"-c:a", "libmp3lame", "-b:a", "64k", filepath.Join(f.dir, n)).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	b := f.book(t, "A New Title", names...)
+	metadata.SetBookFileHashStore(f.store)
+	t.Cleanup(func() { metadata.SetBookFileHashStore(nil) })
+
+	n, err := f.svc.WriteBackEditedBook(context.Background(), b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	for _, name := range names {
+		path := filepath.Join(f.dir, name)
+		md, err := metadata.ExtractMetadata(path, nil)
+		require.NoError(t, err)
+		require.Equal(t, "A New Title", md.Album, name)
+		require.Equal(t, "Some Publisher", md.Publisher, name)
+		hash, err := filehash.BookFileHash(path)
+		require.NoError(t, err)
+		row, err := f.store.GetBookFileByPath(path)
+		require.NoError(t, err)
+		require.Equal(t, hash, row.FileHash, name)
+	}
+}
+
+// Undoing one field leaves the files holding the undone value, so it marks the
+// book for the write-back like any other edit.
+func TestUndoFieldChange_MarksTheBookForWriteBack(t *testing.T) {
+	store, svc, book := queuedApplyFixture(t)
+	before := *book
+	updated, err := store.ModifyBook(book.ID, func(b *database.Book) error { b.Publisher = new("Wrong House"); return nil })
+	require.NoError(t, err)
+	_, err = database.RecordBookEditHistory(store, &before, updated, database.ChangeTypeManual, "manual", *updated.UpdatedAt, nil)
+	require.NoError(t, err)
+	require.Nil(t, updated.MetadataUpdatedAt, "fixture: not marked yet")
+
+	_, err = svc.UndoFieldChange(book.ID, "publisher")
+	require.NoError(t, err)
+	after, err := store.GetBookByID(book.ID)
+	require.NoError(t, err)
+	require.NotNil(t, after.MetadataUpdatedAt)
+}
