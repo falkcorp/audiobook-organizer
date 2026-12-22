@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -638,6 +639,10 @@ func applyUpdates(book *database.Book, updates map[string]any) {
 	if v, ok := updates["series_sequence"].(float64); ok {
 		seq := int(v)
 		book.SeriesSequence = &seq
+		// The raw position holds what the int cannot (2.5), and a decimal there
+		// outranks the int, so one left from before this edit would undo it.
+		raw := strconv.FormatFloat(v, 'f', -1, 64)
+		book.SeriesPositionRaw = &raw
 	}
 	if v, ok := updates["version_group_id"].(string); ok {
 		book.VersionGroupID = &v

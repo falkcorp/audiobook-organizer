@@ -30,6 +30,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 var splitMergeLog = logger.New("dedup.split-merge")
@@ -613,7 +614,7 @@ func splitPlayOrder(keepID string, ownFiles []database.BookFile, plans []splitSr
 			if out[i].TrackNumber != out[j].TrackNumber {
 				return out[i].TrackNumber < out[j].TrackNumber
 			}
-			return out[i].FilePath < out[j].FilePath
+			return util.NaturalLess(out[i].FilePath, out[j].FilePath)
 		})
 		return out
 	}

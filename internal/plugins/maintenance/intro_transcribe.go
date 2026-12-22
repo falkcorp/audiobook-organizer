@@ -33,6 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -2514,7 +2515,7 @@ func nthAudioFile(store bookFileLister, book database.Book, n int) (audioFileRef
 		if audio[i].TrackNumber != audio[j].TrackNumber {
 			return audio[i].TrackNumber < audio[j].TrackNumber
 		}
-		return audio[i].FilePath < audio[j].FilePath
+		return util.NaturalLess(audio[i].FilePath, audio[j].FilePath)
 	})
 
 	if n >= len(audio) {

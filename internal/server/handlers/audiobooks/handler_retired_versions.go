@@ -17,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/gin-gonic/gin"
 )
 
@@ -147,7 +148,7 @@ func (h *Handler) ListRetiredVersions(c *gin.Context) {
 			if rows[i].TrackNumber != rows[j].TrackNumber {
 				return rows[i].TrackNumber < rows[j].TrackNumber
 			}
-			return rows[i].FilePath < rows[j].FilePath
+			return util.NaturalLess(rows[i].FilePath, rows[j].FilePath)
 		})
 	}
 

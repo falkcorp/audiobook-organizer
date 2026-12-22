@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // writeBackLog carries the write-back's protected-skip and summary lines.
@@ -366,7 +367,7 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 		} else if tj != 0 {
 			return false
 		}
-		return bookFiles[i].FilePath < bookFiles[j].FilePath
+		return util.NaturalLess(bookFiles[i].FilePath, bookFiles[j].FilePath)
 	})
 
 	totalTracks := len(bookFiles)

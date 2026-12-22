@@ -4,6 +4,7 @@
 package abs
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -993,9 +994,10 @@ func (h *Handler) LibrarySeries(c *gin.Context) {
 		// Same rule as the counts above: a series page missing its book lists is
 		// worth serving; a 500 is not. But it must be VISIBLE — this is exactly the
 		// silent-empty that hid the bug for so long.
-		_ = berr
+		slog.Warn("abs: series books unavailable, listing series without their books", "err", berr)
 		bySeries = map[int]seriesBooksBuilt{}
 	}
+	series = h.seriesWithBooks(h.audienceOf(c), series, bySeries, berr)
 
 	// ORDER FIRST, THEN SLICE. GetAllSeries makes no ordering promise, and paginating
 	// an unstable order lets pages overlap and skip — the client would see some series
@@ -1079,6 +1081,30 @@ func (h *Handler) LibrarySeries(c *gin.Context) {
 		Limit:   limit,
 		Page:    page,
 	})
+}
+
+// seriesWithBooks keeps the series that hold at least one book the caller can
+// see, as real ABS does: a series row outlives its books here (merges, renames
+// and re-matches leave it behind), and an empty one is a blank tile that opens
+// an empty page. Its name can also give away a hidden book.
+//
+// When the grouping could not be read (err), nothing is known to be empty: the
+// full list is served to a caller who may see every book, and none of it to one
+// who may not.
+func (h *Handler) seriesWithBooks(aud audience.Audience, series []database.Series, bySeries map[int]seriesBooksBuilt, err error) []database.Series {
+	if err != nil {
+		if aud == audience.Everything {
+			return series
+		}
+		return nil
+	}
+	kept := make([]database.Series, 0, len(bySeries))
+	for _, s := range series {
+		if len(bySeries[s.ID].bookIDs) > 0 {
+			kept = append(kept, s)
+		}
+	}
+	return kept
 }
 
 // filterSeries applies a series-tab ?filter= token. It writes the response
@@ -1242,14 +1268,35 @@ func (h *Handler) seriesPageBooks(
 	}
 
 	byID := make(map[string]libraryItemDTO, len(views))
+	position := make(map[string]float64, len(views))
 	for i := range views {
-		byID[views[i].Book.ID] = h.minifiedItem(&views[i])
+		id := views[i].Book.ID
+		byID[id] = h.minifiedItem(&views[i])
+		if text, at := seriesSequence(views[i].Book); text != nil {
+			position[id] = at
+		}
 	}
 
 	for _, s := range series {
 		built := bySeries[s.ID]
-		items := make([]any, 0, len(built.bookIDs))
-		for _, id := range built.bookIDs {
+		// The grouping is ordered by the summaries' whole-number position,
+		// which puts 1.5 level with 1. The full rows carry the decimal.
+		ordered := slices.Clone(built.bookIDs)
+		slices.SortStableFunc(ordered, func(a, b string) int {
+			pa, oka := position[a]
+			pb, okb := position[b]
+			switch {
+			case oka && okb:
+				return cmp.Compare(pa, pb)
+			case oka:
+				return -1
+			case okb:
+				return 1
+			}
+			return 0
+		})
+		items := make([]any, 0, len(ordered))
+		for _, id := range ordered {
 			dto, ok := byID[id]
 			if !ok {
 				// A book that vanished between the cached grouping and now.
@@ -2479,25 +2526,18 @@ func (h *Handler) buildFilterData(ctx context.Context, aud audience.Audience) (r
 	// Series is still row-derived: it has no entry in the contributor index, so
 	// moving it is a separate change with its own measurement, not a drive-by.
 	//
-	// Except for an audience that may not see every book: a series name is
-	// enough to say what a hidden book is, so for them the list keeps only the
-	// series with a book they can see (the Series tab's own grouping), and the
-	// genre counts below are counted over the books they can see.
+	// Only series with a book the caller can see are listed, the same set the
+	// Series tab shows (seriesWithBooks). For an audience that may not see every
+	// book the genre counts below are counted over the books they can see.
 	restricted := aud != audience.Everything
-	var seen map[int]seriesBooksBuilt
-	if restricted {
-		var err error
-		if seen, err = h.seriesBooksCached(aud); err != nil {
-			degraded("series", err)
-		}
+	seen, seenErr := h.seriesBooksCached(aud)
+	if seenErr != nil {
+		degraded("series", seenErr)
 	}
 	if series, err := h.library.GetAllSeries(); err != nil {
 		degraded("series", err)
 	} else {
-		for _, s := range series {
-			if _, ok := seen[s.ID]; restricted && !ok {
-				continue
-			}
+		for _, s := range h.seriesWithBooks(aud, series, seen, seenErr) {
 			resp.Series = append(resp.Series, idNameDTO{ID: strconv.Itoa(s.ID), Name: s.Name})
 		}
 	}

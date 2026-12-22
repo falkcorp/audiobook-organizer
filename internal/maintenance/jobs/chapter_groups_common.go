@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 var chapterLog = logger.New("chapter-groups")
@@ -384,7 +385,7 @@ func chapterFileOrder(st *chapterGroupState) []string {
 			if files[i].TrackNumber != files[j].TrackNumber {
 				return files[i].TrackNumber < files[j].TrackNumber
 			}
-			return files[i].FilePath < files[j].FilePath
+			return util.NaturalLess(files[i].FilePath, files[j].FilePath)
 		})
 		for _, f := range files {
 			out = append(out, f.ID)
