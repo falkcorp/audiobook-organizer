@@ -59,8 +59,8 @@ func LookupFFprobe() (string, error) {
 //
 // Two kinds of file are answered here instead, because the tools get them wrong
 // without an error: an MP3 made by joining several end to end (its frames are
-// counted, see joinedMP3Duration; ctx bounds that count too), and an MP4 too long
-// for its own 32-bit length fields (see overflowedMP4Duration).
+// counted, see joinedMP3Duration; ctx bounds that count too), and an MP4 whose
+// headers do not say how long its sound is (see mp4SoundDuration).
 //
 // This consolidates what were previously three independent ffprobe-shelling
 // implementations (internal/mediainfo.realDurationSec, internal/fingerprint's
@@ -87,7 +87,7 @@ func ProbeDurationSeconds(ctx context.Context, ffprobePath, filePath string) (fl
 	if secs, joined, err := joinedMP3Duration(ctx, filePath); joined {
 		return secs, err
 	}
-	if secs, ok := overflowedMP4Duration(filePath); ok {
+	if secs, ok := mp4SoundDuration(filePath); ok {
 		return secs, nil
 	}
 	if bin, err := LookupMediaInfo(); err == nil {

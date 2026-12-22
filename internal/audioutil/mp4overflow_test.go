@@ -53,12 +53,12 @@ func TestProbeDurationSeconds_MP4LengthTooBigForItsHeaders(t *testing.T) {
 	if err != nil || math.Abs(got-60) > 0.5 {
 		t.Fatalf("duration = %v, %v; want about 60", got, err)
 	}
-	if _, ok := overflowedMP4Duration(p); !ok {
+	if _, ok := mp4SoundDuration(p); !ok {
 		t.Fatal("the overflow was not recognised")
 	}
 }
 
-func TestOverflowedMP4Duration_LeavesOtherFilesAlone(t *testing.T) {
+func TestMP4SoundDuration_LeavesOtherFilesAlone(t *testing.T) {
 	ffmpegPath, _ := b4RequireFFmpeg(t)
 	fits := m4aWithMovieScale(t, ffmpegPath, 90_000)
 	whole, err := os.ReadFile(fits)
@@ -80,8 +80,37 @@ func TestOverflowedMP4Duration_LeavesOtherFilesAlone(t *testing.T) {
 		"empty":     write("empty.m4b", nil),
 		"missing":   filepath.Join(dir, "missing.m4b"),
 	} {
-		if secs, ok := overflowedMP4Duration(p); ok {
+		if secs, ok := mp4SoundDuration(p); ok {
 			t.Errorf("%s: answered %v, want the ordinary probe", name, secs)
 		}
+	}
+}
+
+// A book whose sound was cut short keeps a movie header (and chapter track) of
+// the full length; what plays is the sound.
+func TestProbeDurationSeconds_MP4MovieLongerThanItsSound(t *testing.T) {
+	ffmpegPath, _ := b4RequireFFmpeg(t)
+	p := m4aWithMovieScale(t, ffmpegPath, 1000)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mvhd := bytes.Index(b, []byte("mvhd"))
+	for _, tc := range []struct {
+		movieSec uint32
+		want     bool
+	}{{61, false}, {110, false}, {140, true}} {
+		binary.BigEndian.PutUint32(b[mvhd+4+16:], tc.movieSec*1000)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		secs, ok := mp4SoundDuration(p)
+		if ok != tc.want || ok && math.Abs(secs-60) > 0.5 {
+			t.Errorf("movie of %d s over 60 s of sound: got %v, %v; want answered=%v", tc.movieSec, secs, ok, tc.want)
+		}
+	}
+	got, err := ProbeDurationSeconds(context.Background(), "", p)
+	if err != nil || math.Abs(got-60) > 0.5 {
+		t.Fatalf("duration = %v, %v; want about 60", got, err)
 	}
 }
