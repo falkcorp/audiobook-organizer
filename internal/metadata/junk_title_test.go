@@ -138,6 +138,8 @@ func TestClassifyJunkTitle_Table(t *testing.T) {
 		{"01.Victory", JunkNumberPrefix}, // dot, no space
 		{"01.The Kings Buccaneer", JunkNumberPrefix},
 		{"12.1 Aftermath", JunkNumberPrefix}, // decimal position
+		{"10.1 - Aftermath", JunkNumberPrefix},
+		{"2.5 - Men", JunkNone},
 		{"02.02 What Have I Done?", JunkNumberPrefix},
 		{"4:Historical Crisis", JunkNumberPrefix}, // colon, 1-3 digits
 		{"01: A New Beginning", JunkNumberPrefix},
@@ -204,6 +206,7 @@ func TestStripJunkTitlePrefix(t *testing.T) {
 		{"1987 - In the Flesh (Palmer) 64k 06.57.57 {193mb}", "In the Flesh (Palmer) 64k 06.57.57 {193mb}", true},
 		{"01.Victory", "Victory", true},
 		{"12.1 Aftermath", "Aftermath", true},
+		{"10.1 - Aftermath", "Aftermath", true},
 		{"4:Historical Crisis", "Historical Crisis", true},
 		{"01/52 - Leviathan Falls", "Leviathan Falls", true},
 		{"13_Whispers of the Nether", "Whispers of the Nether", true},

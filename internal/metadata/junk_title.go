@@ -103,7 +103,7 @@ var (
 	//   - yearPrefixRe "1987 - In the Flesh": a four-digit year is a prefix
 	//     only with a spaced hyphen after it ("1988 Metrophage" is a title).
 	//   - dotNoSpacePrefixRe "01.Victory": zero-padded only ("1.5" stays).
-	//   - decimalPositionRe "12.1 Aftermath", "02.02 What Have I Done?": a
+	//   - decimalPositionRe "12.1 Aftermath", "10.1 - Aftermath": a
 	//     two-digit or zero-padded position with a decimal part ("2.5 Men"
 	//     stays).
 	//   - colonPrefixRe "4:Historical Crisis", "01: A New Beginning": 1-3
@@ -122,7 +122,7 @@ var (
 	discTrackPrefixRe      = regexp.MustCompile(`^\d{1,2}-\d{2,3}\s+(\S.*)$`)
 	yearPrefixRe           = regexp.MustCompile(`^(?:1[89]|20)\d\d\s+-+\s+(\S.*)$`)
 	dotNoSpacePrefixRe     = regexp.MustCompile(`^0\d{1,2}\.(\pL.*)$`)
-	decimalPositionRe      = regexp.MustCompile(`^(?:0\d|\d{2,3})\.\d{1,2}\s+(\pL.*)$`)
+	decimalPositionRe      = regexp.MustCompile(`^(?:0\d|\d{2,3})\.\d{1,2}\s+(?:-+\s+)?(\pL.*)$`)
 	colonPrefixRe          = regexp.MustCompile(`^\d{1,3}:\s*(\pL.*)$`)
 	positionOfTotalRe      = regexp.MustCompile(`^\d{1,3}/\d{1,3}\s+(?:-+\s+)?(\S.*)$`)
 	wideUnderscorePrefixRe = regexp.MustCompile(`^\d{2,3}_+(\pL.*)$`)

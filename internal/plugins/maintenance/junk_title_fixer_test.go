@@ -614,6 +614,59 @@ func TestJunkTitleFixer_SameProposalTwiceIsAPossibleFragment(t *testing.T) {
 	}
 }
 
+// A title held only by another version of the same book is not taken, whether
+// that version already has the real title or still has the junk one. A second
+// listed book, another group and a short file keep the refusal.
+func TestJunkTitleFixer_OtherVersionsOfTheBookDoNotHoldItsTitle(t *testing.T) {
+	yes, no := true, false
+	long, short := 8*3600, 240
+	type book struct {
+		title, group string
+		primary      *bool
+		secs         *int
+	}
+	for name, tc := range map[string]struct {
+		judged, other book
+		applies       bool
+	}{
+		"hidden version has the title":   {book{"02 - Brosk", "g1", &yes, &long}, book{"Brosk", "g1", &no, &long}, true},
+		"hidden version is junk as well": {book{"02 - Brosk", "g1", &yes, &long}, book{"02 - Brosk", "g1", &no, &long}, true},
+		"both are listed":                {book{"02 - Brosk", "g1", &yes, &long}, book{"Brosk", "g1", &yes, &long}, false},
+		"another version group":          {book{"02 - Brosk", "g1", &yes, &long}, book{"Brosk", "g2", &no, &long}, false},
+		"no version group":               {book{"02 - Brosk", "", &yes, &long}, book{"Brosk", "", &no, &long}, false},
+		"a chapter linked to its book":   {book{"02 - Brosk", "g1", &yes, &short}, book{"Brosk", "g1", &no, &long}, false},
+		"length unknown":                 {book{"02 - Brosk", "g1", &yes, nil}, book{"Brosk", "g1", &no, &long}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, err := database.NewPebbleStoreInMemory(t.TempDir())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = st.Close() })
+			author, err := st.CreateAuthor("Some Author")
+			require.NoError(t, err)
+			add := func(dir string, b book) string {
+				path := "/lib/" + dir + "/" + b.title + ".m4b"
+				row := &database.Book{Title: b.title, FilePath: path, AuthorID: &author.ID, Duration: b.secs, IsPrimaryVersion: b.primary}
+				if b.group != "" {
+					row.VersionGroupID = &b.group
+				}
+				created, err := st.CreateBook(row)
+				require.NoError(t, err)
+				require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: created.ID, FilePath: path}))
+				return created.ID
+			}
+			id := add("a", tc.judged)
+			add("b", tc.other)
+			row := planRows(t, st)[id]
+			if tc.applies {
+				require.Empty(t, row.Skipped, row.SkipReason)
+				require.Equal(t, "Brosk", row.Proposed["title"])
+				return
+			}
+			require.Equal(t, junkSkipPossibleFragment, row.Skipped, row.SkipReason)
+		})
+	}
+}
+
 // planRows plans the fixer over st and returns the rows by book id.
 func planRows(t *testing.T, st *database.PebbleStore) map[string]repairs.Row {
 	t.Helper()
