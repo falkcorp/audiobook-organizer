@@ -520,6 +520,12 @@ type BookSummary struct {
 	IsPrimaryVersion     *bool      `json:"is_primary_version,omitempty"`
 	VersionGroupID       *string    `json:"version_group_id,omitempty"`
 	MetadataReviewStatus *string    `json:"metadata_review_status,omitempty"`
+	// Audience fields ride along so list responses can show them to the owner
+	// (who sees every book) without a per-row fetch. See Book for meanings.
+	Explicit         *bool    `json:"explicit,omitempty"`
+	ExplicitSetBy    string   `json:"explicit_set_by,omitempty"`
+	HiddenFromOthers bool     `json:"hidden_from_others,omitempty"`
+	SharedWith       []string `json:"shared_with,omitempty"`
 }
 
 // Work represents a logical title-level grouping that may span multiple editions,

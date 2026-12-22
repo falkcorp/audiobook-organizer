@@ -316,35 +316,7 @@ func (m *MemStore) GetBookSummaries(limit, offset int, f BookSummaryFilter) ([]B
 			continue
 		}
 
-		out = append(out, BookSummary{
-			ID:                   b.ID,
-			Title:                b.Title,
-			AuthorID:             b.AuthorID,
-			SeriesID:             b.SeriesID,
-			SeriesSequence:       b.SeriesSequence,
-			FilePath:             b.FilePath,
-			Format:               b.Format,
-			Duration:             b.Duration,
-			OriginalFilename:     b.OriginalFilename,
-			FileSize:             b.FileSize,
-			FileHash:             b.FileHash,
-			OriginalFileHash:     b.OriginalFileHash,
-			OrganizedFileHash:    b.OrganizedFileHash,
-			LibraryState:         b.LibraryState,
-			QuarantinedAt:        b.QuarantinedAt,
-			QuarantineReason:     b.QuarantineReason,
-			CoverURL:             b.CoverURL,
-			Narrator:             b.Narrator,
-			NarratorsJSON:        b.NarratorsJSON,
-			TranscribedTitle:     b.TranscribedTitle,
-			CreatedAt:            b.CreatedAt,
-			AddedAt:              b.AddedAt,
-			UpdatedAt:            b.UpdatedAt,
-			MetadataUpdatedAt:    b.MetadataUpdatedAt,
-			IsPrimaryVersion:     b.IsPrimaryVersion,
-			VersionGroupID:       b.VersionGroupID,
-			MetadataReviewStatus: b.MetadataReviewStatus,
-		})
+		out = append(out, bookToSummary(b))
 
 		if len(out) >= limit {
 			break

@@ -1313,6 +1313,9 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	}
 	mfs.persistFetchedMetadata(id, fetched)
 
+	// An Audible explicit mark covers the other copies of the same work.
+	mfs.spreadExplicitToGroup(updatedBook)
+
 	// Generate segment titles (fast, DB-only)
 	if err := mfs.generateSegmentTitles(id, updatedBook.Title); err != nil {
 		slog.Warn("generate segment titles failed for", "id", logger.SanitizeLogValue(id), "error", err)

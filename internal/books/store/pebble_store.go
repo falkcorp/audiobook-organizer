@@ -1269,6 +1269,10 @@ func bookToSummary(b *Book) BookSummary {
 		IsPrimaryVersion:     b.IsPrimaryVersion,
 		VersionGroupID:       b.VersionGroupID,
 		MetadataReviewStatus: b.MetadataReviewStatus,
+		Explicit:             b.Explicit,
+		ExplicitSetBy:        b.ExplicitSetBy,
+		HiddenFromOthers:     b.HiddenFromOthers,
+		SharedWith:           b.SharedWith,
 	}
 }
 

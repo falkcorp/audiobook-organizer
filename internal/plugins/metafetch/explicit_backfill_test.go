@@ -91,3 +91,56 @@ func TestExplicitBackfill_LiveWritesAudibleFlag(t *testing.T) {
 	require.EqualValues(t, 0, again.Rewritten)
 	require.EqualValues(t, 3, again.AlreadyCurrent)
 }
+
+// groupFixture is one work with Audible's adult flag in a version group with
+// its organized copy (no ASIN, same title), an owner-cleared copy, and a
+// different book grouped by mistake (other ASIN; other title).
+func groupFixture(t *testing.T, flagged bool) (*database.PebbleStore, *fakeAudible, map[string]string) {
+	t.Helper()
+	yes, no := true, false
+	fa := &fakeAudible{byASIN: map[string]*metadata.AudibleIdentity{}}
+	_, s := newASINTestPlugin(t, fa)
+	fa.byASIN["B010"] = &metadata.AudibleIdentity{ASIN: "B010", Title: "Night Work", Explicit: &yes}
+	fa.byASIN["B011"] = &metadata.AudibleIdentity{ASIN: "B011", Title: "Other", Explicit: &no}
+	g := descStrPtr("vg-1")
+	var src *bool
+	if flagged {
+		src = &yes
+	}
+	ids := map[string]string{}
+	for name, b := range map[string]*database.Book{
+		"src":        {Title: "Night Work", ASIN: descStrPtr("B010"), VersionGroupID: g, Explicit: src},
+		"organized":  {Title: "night  work", VersionGroupID: g},
+		"owner":      {Title: "Night Work", VersionGroupID: g, Explicit: &no, ExplicitSetBy: database.ExplicitSetByOwner},
+		"otherasin":  {Title: "Night Work", ASIN: descStrPtr("B011"), VersionGroupID: g},
+		"othertitle": {Title: "Day Work", VersionGroupID: g},
+	} {
+		ids[name] = mkBook(t, s, b).ID
+	}
+	return s, fa, ids
+}
+
+func TestExplicitBackfill_SpreadsToSameWorkInGroup(t *testing.T) {
+	s, fa, ids := groupFixture(t, false)
+	res := runExplicitBackfill(t, s, fa, true)
+	require.EqualValues(t, 1, res.Spread)
+	require.True(t, *explicitOf(t, s, ids["src"]))
+	require.True(t, *explicitOf(t, s, ids["organized"]), "the organized copy takes the mark")
+	require.False(t, *explicitOf(t, s, ids["owner"]), "an owner-set flag is never overwritten")
+	require.False(t, *explicitOf(t, s, ids["otherasin"]), "a different ASIN keeps its own flag")
+	require.Nil(t, explicitOf(t, s, ids["othertitle"]), "a different title is a different book")
+}
+
+func TestExplicitBackfill_RerunRepairsGroupOfFlaggedBook(t *testing.T) {
+	s, fa, ids := groupFixture(t, true)
+	prev := runExplicitBackfill(t, s, fa, false)
+	require.EqualValues(t, 1, prev.Spread, "preview counts the spread")
+	require.Nil(t, explicitOf(t, s, ids["organized"]), "preview writes nothing")
+
+	res := runExplicitBackfill(t, s, fa, true)
+	require.EqualValues(t, 1, res.Spread)
+	require.True(t, *explicitOf(t, s, ids["organized"]))
+
+	again := runExplicitBackfill(t, s, fa, true)
+	require.EqualValues(t, 0, again.Spread)
+}
