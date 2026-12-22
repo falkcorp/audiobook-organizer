@@ -120,3 +120,30 @@ func TestEngine_UnrepresentableValueNoRowHoldsIsReported(t *testing.T) {
 		t.Fatalf("errors logged = %v, want one naming operation_log_retention_days", errs)
 	}
 }
+
+// TestEngine_ScheduleAtAnOlderPositionKeepsItsInterval: prod's stored
+// library_scan (24h, written when the maintenance order had it at 19) is read
+// into HEAD's Config, not replaced by the 6h base, and logs no error.
+func TestEngine_ScheduleAtAnOlderPositionKeepsItsInterval(t *testing.T) {
+	f := newFake()
+	f.vals["modules.books.scheduler.schedules.library_scan"] = json.RawMessage(`{"enabled":true,"every":"24h","window":"nightly","order":19}`)
+	f.vals["modules.books.scan.periodic_enabled"] = json.RawMessage(`false`)
+	e, logs := loggedEngine(f)
+	if err := e.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Snapshot().Scheduled.LibraryScan.Interval; got != 1440 {
+		t.Errorf("interval = %d minutes, want 1440", got)
+	}
+	// The schedule key is always enabled; periodic_enabled is the switch, and
+	// reading the schedule must not turn a scan that is off back on.
+	if e.Snapshot().Scheduled.LibraryScan.Enabled {
+		t.Error("the periodic scan reads as on, want off")
+	}
+	if u := e.Unrepresentable(); len(u) != 0 {
+		t.Errorf("Unrepresentable = %v, want none", u)
+	}
+	if errs := logs.lines("ERROR"); len(errs) != 0 {
+		t.Errorf("errors logged: %v", errs)
+	}
+}

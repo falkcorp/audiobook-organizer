@@ -6,6 +6,7 @@ package configkeys
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -524,3 +525,29 @@ func TestUnfoldOIDC_ExtrasAreIgnored(t *testing.T) {
 }
 
 // ---- the library roots ----
+
+// TestUnconvert_ScheduleAtAnOlderPosition: a stored schedule keeps the window
+// position it was written with, while the rename table's moves when the
+// maintenance order gains a member. The position has no field in HEAD's entry, so
+// the entry's own fields are still read. Another window is still refused.
+func TestUnconvert_ScheduleAtAnOlderPosition(t *testing.T) {
+	for _, conv := range []string{ConvertScheduleStandard, ConvertScheduleLibraryScan} {
+		target := Target{Convert: conv, Window: HeadMaintenanceWindow, Order: 20}
+		for _, order := range []int{0, 19, 20, 21} {
+			in := fmt.Sprintf(`{"enabled":true,"every":"24h","window":%q,"order":%d}`, HeadMaintenanceWindow, order)
+			got, err := Unconvert(target, json.RawMessage(in))
+			if err != nil {
+				t.Errorf("%s at position %d: %v", conv, order, err)
+				continue
+			}
+			var e struct{ Interval int }
+			if err := json.Unmarshal(got, &e); err != nil || e.Interval != 1440 {
+				t.Errorf("%s at position %d = %s (%v), want an interval of 1440 minutes", conv, order, got, err)
+			}
+		}
+		in := `{"enabled":true,"every":"24h","window":"other","order":20}`
+		if _, err := Unconvert(target, json.RawMessage(in)); !errors.Is(err, ErrNotRepresentable) {
+			t.Errorf("%s in another window: err = %v, want ErrNotRepresentable", conv, err)
+		}
+	}
+}
