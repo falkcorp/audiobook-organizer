@@ -185,31 +185,32 @@ func BuildChapterMetadataWithProber(inputFiles []string, prober func(string) (fl
 	return f.Name(), nil
 }
 
-// outputPaths are the final and temporary output paths of a transcode of book
-// whose inputs are inputFiles: beside the first input, named after the book's
-// file, with the .m4b extension.
-func outputPaths(book *database.Book, inputFiles []string) (outputPath, tmpOutput string) {
+// plannedOutput is where a transcode of book, whose inputs are inputFiles,
+// wants its output: beside the first input, named after the book's file, with
+// the .m4b extension. publishOutput picks another name when it is taken.
+func plannedOutput(book *database.Book, inputFiles []string) string {
 	baseDir := filepath.Dir(inputFiles[0])
 	baseName := strings.TrimSuffix(filepath.Base(book.FilePath), filepath.Ext(book.FilePath))
 	if baseName == "" {
 		baseName = book.Title
 	}
-	return filepath.Join(baseDir, baseName+".m4b"), filepath.Join(baseDir, baseName+"-transcode.tmp.m4b")
+	return filepath.Join(baseDir, baseName+".m4b")
 }
 
-// PlannedOutputPath is the path Transcode would write book's M4B to, given its
-// file rows: what a re-run looks for to recognise an output an interrupted
-// earlier run already wrote and recorded.
+// PlannedOutputPath is the path Transcode writes book's M4B to when that name is
+// free, given its file rows. With IsOutputName it is what a re-run uses to
+// recognise an output an interrupted earlier run already wrote and recorded.
 func PlannedOutputPath(book *database.Book, files []database.BookFile) (string, error) {
 	inputFiles, err := CollectInputFiles(book, append([]database.BookFile(nil), files...))
 	if err != nil {
 		return "", err
 	}
-	out, _ := outputPaths(book, inputFiles)
-	return out, nil
+	return plannedOutput(book, inputFiles), nil
 }
 
-// Transcode converts audio files for a book into a single M4B.
+// Transcode converts audio files for a book into a single M4B and returns its
+// path. It never replaces an existing file, the book's own included: a book that
+// already is the .m4b is re-encoded beside it (publishOutput).
 func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, progress operations.ProgressReporter) (string, error) {
 	ffmpegPath, err := FindFFmpeg()
 	if err != nil {
@@ -251,7 +252,10 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 		progress.Log("info", fmt.Sprintf("  Input %d: %s", i+1, f), nil)
 	}
 
-	outputPath, tmpOutput := outputPaths(book, inputFiles)
+	outputPath := plannedOutput(book, inputFiles)
+	outputDir := filepath.Dir(outputPath)
+	removeLeftoverScratch(outputDir, book.ID)
+	tmpOutput := scratchPath(outputDir, book.ID)
 
 	// Track all temp files for cleanup on failure
 	tempFiles := []string{tmpOutput}
@@ -380,7 +384,7 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 		} else {
 			defer os.Remove(chapterFile)
 
-			chapteredOutput := outputPath + ".ch.m4b"
+			chapteredOutput := tmpOutput + ".ch.m4b"
 			tempFiles = append(tempFiles, chapteredOutput)
 			chapterArgs := []string{
 				"-y",
@@ -430,10 +434,14 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 		}
 	}
 
-	// Atomic rename to final path
-	if err := os.Rename(tmpOutput, outputPath); err != nil {
+	published, err := publishOutput(tmpOutput, outputPath)
+	if err != nil {
 		return "", fmt.Errorf("failed to finalize output file: %w", err)
 	}
+	if published != outputPath {
+		progress.Log("info", fmt.Sprintf("%s already exists and was kept; the output is %s", outputPath, published), nil)
+	}
+	outputPath = published
 
 	success = true
 	progress.UpdateProgress(5, 5, "Complete")

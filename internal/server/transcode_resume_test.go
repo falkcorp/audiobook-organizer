@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -43,6 +44,9 @@ type fakeTranscodeWriter struct {
 	store      *database.PebbleStore
 	transcodes int
 	dieOnce    bool
+	// taken makes the output's planned name an existing file, so that the
+	// output gets the _copy1 name transcode.Transcode would give it.
+	taken bool
 }
 
 func (w *fakeTranscodeWriter) Transcode(_ context.Context, opts transcode.TranscodeOpts, _ operations.ProgressReporter) (string, error) {
@@ -55,6 +59,9 @@ func (w *fakeTranscodeWriter) Transcode(_ context.Context, opts transcode.Transc
 	out, err := transcode.PlannedOutputPath(b, files)
 	if err != nil {
 		return "", err
+	}
+	if w.taken {
+		out = strings.TrimSuffix(out, ".m4b") + "_copy1.m4b"
 	}
 	return out, os.WriteFile(out, []byte("m4b output"), 0o644)
 }
@@ -130,6 +137,57 @@ func TestLibraryTranscode_ReRunAfterKillFinishesWithoutTranscodingAgain(t *testi
 	require.NoError(t, err)
 	require.Len(t, files, 1, "the re-run adds the file row the killed run never wrote")
 	f.RequireSinglePrimary(t, "g", outputs[0])
+}
+
+// An .m4b edition in the same version group that owns the planned name is not
+// the output of an earlier run: the book is transcoded, and the re-run after a
+// kill recognises the _copy1 output instead.
+func TestLibraryTranscode_OtherEditionWithTheOutputNameIsNotAnEarlierRun(t *testing.T) {
+	f := vptest.New(t)
+	origCfg := config.Snapshot()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
+
+	dir := filepath.Join(f.Root, "Author", "Dune")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	place := func(id, name string) string {
+		bookID := f.Book(t, vptest.Spec{ID: id, Group: "g", Primary: "false", NoFile: true})
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(name), 0o644))
+		require.NoError(t, f.S.CreateBookFile(&database.BookFile{ID: "bf-" + id, BookID: bookID, FilePath: p}))
+		_, err := f.S.ModifyBook(bookID, func(b *database.Book) error { b.FilePath = p; return nil })
+		require.NoError(t, err)
+		return bookID
+	}
+	orig := place("orig", "Dune.mp3")
+	edition := place("edition", "Dune.m4b")
+
+	w := &fakeTranscodeWriter{store: f.S, dieOnce: true, taken: true}
+	var summary string
+	env := dedupTestEnv(true, "op-t", nil)
+	env.Summary = func(msg string) { summary = msg }
+	run := func() error {
+		return libraryTranscodeCore(context.Background(), libraryTranscodeParams{BookID: orig},
+			libraryTranscodeEnv{t7Env: env, Store: f.S, Writer: w})
+	}
+	require.PanicsWithValue(t, transcodeKilled{}, func() { _ = run() })
+	require.Equal(t, 1, w.transcodes, "the other edition was taken for this book's output")
+
+	require.NoError(t, run(), "the re-run")
+	require.Equal(t, "recovered the M4B file from an earlier run", summary)
+	require.Equal(t, 1, w.transcodes)
+	members, err := f.S.GetBooksByVersionGroup("g")
+	require.NoError(t, err)
+	paths := map[string]string{}
+	for _, m := range members {
+		paths[filepath.Base(m.FilePath)] = m.ID
+	}
+	require.Len(t, paths, 3)
+	require.Equal(t, edition, paths["Dune.m4b"])
+	files, err := f.S.GetBookFiles(paths["Dune_copy1.m4b"])
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	require.Equal(t, filepath.Join(dir, "Dune_copy1.m4b"), files[0].FilePath)
 }
 
 func TestLibraryTranscode_ResumePolicies(t *testing.T) {
