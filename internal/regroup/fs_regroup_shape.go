@@ -248,6 +248,45 @@ func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
 	return a, b, false
 }
 
+// copyMarkRe matches the mark a file name gets when a second copy lands beside the
+// first: the organizer's "_copy1", or a file manager's " copy" and " - Copy 2".
+var copyMarkRe = regexp.MustCompile(`(?i)(?:_copy|\s+(?:-\s+)?copy)[\s_]*\d*$`)
+
+// copiedTracks finds members shorter than a book that sit in one folder twice: the
+// same file name apart from a copy mark or the extension, and nearly the same
+// length. Combining them would put the track in the book twice. It returns the
+// first pair and how many files are second copies.
+//
+// Names alone are not enough, since the organizer also adds "_copy1" when two
+// different recordings want one name.
+func copiedTracks(members []memberInfo) (a, b ShatterBook, copies int) {
+	firsts := make(map[string][]ShatterBook, len(members))
+	for _, m := range members {
+		if m.book.DurationSec <= 0 || m.book.DurationSec >= bookLengthSec {
+			continue
+		}
+		p := m.book.FilePath
+		name := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+		key := filepath.Join(filepath.Dir(p), strings.ToLower(copyMarkRe.ReplaceAllString(name, "")))
+		isCopy := false
+		for _, f := range firsts[key] {
+			lo, hi := min(f.DurationSec, m.book.DurationSec), max(f.DurationSec, m.book.DurationSec)
+			if hi-lo > max(sameRecordingSec, hi/100) {
+				continue
+			}
+			isCopy = true
+			if copies++; copies == 1 {
+				a, b = f, m.book
+			}
+			break
+		}
+		if !isCopy {
+			firsts[key] = append(firsts[key], m.book)
+		}
+	}
+	return a, b, copies
+}
+
 // folderAndFile is p's last folder and file name: "01.mp3" alone names nothing.
 func folderAndFile(p string) string {
 	return filepath.Join(filepath.Base(filepath.Dir(p)), filepath.Base(p))
@@ -432,6 +471,13 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 	// the majority-known gate above, that is positive evidence of genuine
 	// disc/chapter fragments — the only branch that recommends a destructive merge.
 	if ev.BookLengthMembers == 0 {
+		if a, b, copies := copiedTracks(members); copies > 0 {
+			return ActionInsufficientEvidence, fmt.Sprintf(
+				"%q and %q have the same name and nearly the same length (%s and %s), so they look like "+
+					"the same track twice; %d of the %d files here are second copies, and combining would keep both",
+				folderAndFile(a.FilePath), folderAndFile(b.FilePath), humanRuntime(a.DurationSec), humanRuntime(b.DurationSec),
+				copies, n)
+		}
 		return ActionCombine, fmt.Sprintf(
 			"all %d members with a known runtime are under 90 min (median %s) — "+
 				"chapter- or disc-length fragments of one book",
