@@ -5,6 +5,7 @@ package regroup
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -593,5 +594,80 @@ func TestRecommend_CopiedTracksAreNotCombined(t *testing.T) {
 				t.Fatalf("action=%q, want %q (%s)", got, tc.want, reason)
 			}
 		})
+	}
+}
+
+// The organizer renames chapters that share a title to "X", "X_copy1", … Only the
+// original names tell those from a real second copy.
+func TestRecommend_OriginalNamesTellChaptersFromCopies(t *testing.T) {
+	const dir = shatterRoot + "/Author/Cobra/"
+	type file struct {
+		name, original string
+		sec            int
+	}
+	parts := make([]file, 0, 9)
+	parts = append(parts, file{"Cobra.mp3", "", 240})
+	for i := 1; i < 9; i++ {
+		parts = append(parts, file{fmt.Sprintf("Cobra_copy%d.mp3", i), "", 240})
+	}
+	cases := []struct {
+		name  string
+		files []file
+		want  string
+	}{
+		{"different chapters", []file{{"Cobra.mp3", "03 Cobra.mp3", 240}, {"Cobra_copy1.mp3", "04 Cobra.mp3", 240}}, ActionCombine},
+		{"one chapter, two naming styles", []file{
+			{"Cobra 060 of 151.mp3", "Timothy Zahn - Cobra 060 of 151.mp3", 240},
+			{"Cobra 060 of 151_copy1.mp3", "60 Cobra 060 of 151.mp3", 240},
+		}, ActionInsufficientEvidence},
+		{"one original name unknown", []file{{"Cobra.mp3", "", 240}, {"Cobra_copy1.mp3", "Cobra.mp3", 240}}, ActionInsufficientEvidence},
+		{"equal parts with no original names", parts, ActionCombine},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var m []memberInfo
+			for _, f := range tc.files {
+				m = append(m, memberInfo{book: ShatterBook{FilePath: dir + f.name, OriginalName: f.original, DurationSec: f.sec}})
+			}
+			got, reason := recommendAction(gatherEvidence(m, 1, len(m), "flat"), m, 1)
+			if got != tc.want {
+				t.Fatalf("action=%q, want %q (%s)", got, tc.want, reason)
+			}
+		})
+	}
+}
+
+func TestClassify_CopyMarkIsNeitherTitleNorTrack(t *testing.T) {
+	base := shatterRoot + "/Author/Misfiled/"
+	var books []ShatterBook
+	for i, original := range []string{"05 Bear Head.mp3", "02 Bear Head.mp3", "04 Bear Head.mp3", "01 Bear Head.mp3", "03 Bear Head.mp3"} {
+		name := "Bear Head.mp3"
+		if i > 0 {
+			name = fmt.Sprintf("Bear Head_copy%d.mp3", i)
+		}
+		b := sbD(fmt.Sprintf("b%d", i), base+name, 600+i*60)
+		b.OriginalName = original
+		books = append(books, b)
+	}
+	for run := range 20 {
+		rand.Shuffle(len(books), func(i, j int) { books[i], books[j] = books[j], books[i] })
+		groups, _ := ClassifyShatteredFolders(books)
+		g := findGroup(t, groups, "Misfiled")
+		if g.SurvivorTitle != "Bear Head" || g.RecommendedAction != ActionCombine {
+			t.Fatalf("run %d: title %q, action %q (%s)", run, g.SurvivorTitle, g.RecommendedAction, g.RecommendationReason)
+		}
+		for i, m := range g.Members {
+			if want := fmt.Sprintf("%02d Bear Head.mp3", i+1); m.OriginalName != want {
+				t.Fatalf("run %d: track %d is %q, want %q", run, i+1, m.OriginalName, want)
+			}
+		}
+	}
+}
+
+func TestTopStr_TiesAreStable(t *testing.T) {
+	for range 50 {
+		if k, n := topStr(map[string]int{"bearheadcopy": 2, "bearhead": 2, "aardvarks": 2, "x": 1}); k != "bearhead" || n != 2 {
+			t.Fatalf("got %q (%d), want bearhead (2)", k, n)
+		}
 	}
 }
