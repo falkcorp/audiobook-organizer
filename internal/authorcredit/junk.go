@@ -102,18 +102,14 @@ const (
 	JunkTitle = "title"
 )
 
-// IsJunkCredit reports whether an existing author credit is junk an
-// owner-picked match may drop:
+// junkReason says which rule makes an existing author credit junk an
+// owner-picked match may drop, or "" for a credit that is not junk:
 //
 //   - hard junk (isHardJunk), whatever the match says;
 //   - otherwise, never a name that agrees with one of the match's authors (an
 //     author who narrates their own book stays);
 //   - a narrator's name, or a title, series or folder name (LettersKey
 //     equality: "TheEdgeofWorlds" is "The Edge of Worlds").
-func IsJunkCredit(name string, ctx JunkContext) bool { return junkReason(name, ctx) != "" }
-
-// junkReason is IsJunkCredit with the rule that decided it, "" for a credit
-// that is not junk.
 func junkReason(name string, ctx JunkContext) string {
 	if strings.TrimSpace(name) == "" {
 		return ""
@@ -144,7 +140,7 @@ func junkReason(name string, ctx JunkContext) string {
 }
 
 // JunkCredits judges a book's credit names together and returns one verdict
-// per name. It is IsJunkCredit plus one rule that needs the whole list: when
+// per name. It is junkReason plus one rule that needs the whole list: when
 // any credit is a URL piece, the credits were split from a link
 // ("https://kickass.to/user/Morrogoth"), so a single-word credit beside it
 // that does not agree with the match is the uploader's handle and junk too.
