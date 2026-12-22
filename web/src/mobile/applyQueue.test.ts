@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { CandidateResult } from '../services/api';
-import { explainMatch } from './applyQueue';
+import { explainMatch, replaceableAuthors } from './applyQueue';
 
 function row(book: Record<string, unknown>, cand: Record<string, unknown>): CandidateResult {
   return {
@@ -67,6 +67,19 @@ describe('explainMatch', () => {
     expect(e.ready).toBe(false);
     expect(e.action).toMatch(/adds Someone Else as an author/);
     expect(e.action).not.toMatch(/replaces/);
+  });
+
+  it('says what an apply does with each current author', () => {
+    const others = [
+      { id: 1, name: 'Stefan Rudnicki', drops: 'narrator' },
+      { id: 2, name: 'Peter Purves', narrator: true },
+    ];
+    const r = row({ author: 'Stefan Rudnicki', other_authors: others }, { author: 'Orson Scott Card' });
+    expect(explainMatch(r).action).toMatch(/replaces the author Stefan Rudnicki \(the narrator\) with Orson Scott Card/);
+    expect(explainMatch(r).action).not.toMatch(/Purves|adds/);
+    expect(explainMatch(r, [2]).action).toMatch(/Rudnicki \(the narrator\), Peter Purves with/);
+    expect(replaceableAuthors(r).map((a) => a.id)).toEqual([2]);
+    expect(replaceableAuthors(row({ other_authors: others }, { author: '' }))).toEqual([]);
   });
 
   it('does not take an unread author for a missing one', () => {

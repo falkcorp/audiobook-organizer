@@ -91,6 +91,10 @@ type CandidatePin struct {
 	ISBN        string             `json:"isbn,omitempty"`
 	ISBN10      string             `json:"isbn10,omitempty"`
 	ISBN13      string             `json:"isbn13,omitempty"`
+	// DropAuthorIDs are the book's current authors the reviewer chose to
+	// replace with the match's (ApplyOptions.DropAuthors). Read only from a
+	// single row's pin.
+	DropAuthorIDs []int `json:"drop_author_ids,omitempty"`
 }
 
 // CandidateHash is the hex SHA-256 of c's canonical JSON: encoding/json over
@@ -338,6 +342,22 @@ type ApplyOptions struct {
 	// with the response, as OwnerReviewed, OwnerReplace and RankUpgrade do:
 	// the caller's revert reads that history. The write itself stands.
 	RequireHistory bool
+	// DropAuthors are author credits the owner chose to replace: an
+	// owner-picked apply (ownerPicked) that credits the match's authors drops
+	// them as it drops junk ones (applyAuthorCredit). Undo puts them back.
+	// Ignored on every other apply.
+	DropAuthors []int
+}
+
+// ownerPick is what an owner-picked apply may do to the author credits beyond
+// adding to them. A nil one adds only.
+type ownerPick struct{ dropAuthors []int }
+
+func (o ApplyOptions) ownerPick() *ownerPick {
+	if !o.ownerPicked() {
+		return nil
+	}
+	return &ownerPick{dropAuthors: o.DropAuthors}
 }
 
 // automatic reports whether nobody picked this candidate: a fill-only apply,

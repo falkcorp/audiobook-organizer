@@ -271,7 +271,7 @@ func TestOwnerReview_QueuedMergeKeepsPins(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Pins["a"] != a || got.Pins["b"] != b2 || len(got.Pins) != 2 {
+	if !reflect.DeepEqual(got.Pins["a"], a) || !reflect.DeepEqual(got.Pins["b"], b2) || len(got.Pins) != 2 {
 		t.Fatalf("merged pins %+v, want a kept and b from the newer request", got.Pins)
 	}
 }
@@ -296,7 +296,7 @@ func TestOwnerReview_QueuedMergeJoinsRowPinnedClicks(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got.BookIDs, []string{"a", "c"}) || got.Pins["a"] != rowA || got.Pins["c"] != rowC || len(got.Pins) != 2 {
+	if !reflect.DeepEqual(got.BookIDs, []string{"a", "c"}) || !reflect.DeepEqual(got.Pins["a"], rowA) || !reflect.DeepEqual(got.Pins["c"], rowC) || len(got.Pins) != 2 {
 		t.Fatalf("merged %+v, want books a and c each with its own row pin", got)
 	}
 	for name, pair := range map[string][2]json.RawMessage{
@@ -350,7 +350,7 @@ func TestOwnerReview_QueuedMergeUnpinnedDropsPin(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Pins) != 1 || got.Pins["a"] != a {
+	if len(got.Pins) != 1 || !reflect.DeepEqual(got.Pins["a"], a) {
 		t.Fatalf("merged pins %+v, want only a (b was re-requested unpinned)", got.Pins)
 	}
 	if got.pinOf("b") != nil || got.pinOf("c") != nil {
@@ -585,5 +585,18 @@ func TestSeriesPicksBatchOutcomes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(svc.appliedIDs, params.BookIDs) {
 		t.Fatalf("applied %v", svc.appliedIDs)
+	}
+}
+
+// Only a single reviewed row may replace the authors the owner picked.
+func TestDropAuthors_RowPinOnly(t *testing.T) {
+	books, cand := ownerReviewFixture()
+	svc := &fakeApplySvc{candidates: candidateJSON(t, cand)}
+	for origin, want := range map[string][]int{metafetch.PinOriginRow: {7}, metafetch.PinOriginReviewBulk: nil, "": nil} {
+		pin := metafetch.PinOf(cand)
+		pin.Origin, pin.DropAuthorIDs = origin, []int{7}
+		if got := planCachedApply(svc, books, "b1", nil, &pin).applyOptions().DropAuthors; !reflect.DeepEqual(got, want) {
+			t.Errorf("origin %q: DropAuthors = %v, want %v", origin, got, want)
+		}
 	}
 }

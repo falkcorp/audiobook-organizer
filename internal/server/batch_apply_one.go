@@ -320,6 +320,9 @@ type cachedApplyPlan struct {
 	// checks read, so a book retired between this plan and the commit is
 	// refused for every pin except this one, bulk "Replace existing" included.
 	AllowRetired bool
+	// DropAuthors are the current authors the owner chose to replace, taken
+	// from a single row's pin only (metafetch.ApplyOptions.DropAuthors).
+	DropAuthors []int
 	// BulkReplace: the owner switched the review page's bulk toggle to
 	// "Replace existing" (owner ruling 2026-09-27) and this book carries a
 	// review_bulk pin (hash-checked or the hashless marker), so the bulk
@@ -421,7 +424,7 @@ func (p cachedApplyPlan) withBulkMode(pin *metafetch.CandidatePin, mode string) 
 // a fill.
 func (p cachedApplyPlan) applyOptions() metafetch.ApplyOptions {
 	overridden := p.OwnerReviewed || p.reviewOnly()
-	opts := metafetch.ApplyOptions{FillOnly: !(p.ReviewApproved || p.BulkReplace || p.reviewOnly()), AllowRetired: p.AllowRetired}
+	opts := metafetch.ApplyOptions{FillOnly: !(p.ReviewApproved || p.BulkReplace || p.reviewOnly()), AllowRetired: p.AllowRetired, DropAuthors: p.DropAuthors}
 	if p.BulkReplace {
 		opts.OwnerReplace = true
 		opts.UnseenCandidate = p.UnseenBulk
@@ -668,6 +671,9 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 		AllowRetired: metafetch.PinAllowsRetired(retirementPin),
 		Judged: &applyRefusalInputs{RawCandidate: entry.Candidates[0], SearchFingerprint: entry.SearchFingerprint, CacheStale: entry.Stale,
 			Book: book, Authors: authors, Files: files}}
+	if rowReview {
+		plan.DropAuthors = pin.DropAuthorIDs
+	}
 	if !v.Allowed && folderExplains && !rowReview {
 		// Without a row pin the folder query stays identity_stale. Say whether
 		// a row pin would lift it, so the preview and the lane agree with the

@@ -153,7 +153,7 @@ func (mfs *Service) loadFieldLocks(bookID string) (database.FieldLocks, error) {
 // It also returns the author join the apply read and wrote under the store's
 // book_authors lock (nil when no author was applied), for commitApply's history.
 func (mfs *Service) guardedApply(book *database.Book, meta metadata.BookMetadata, source string) (metadata.BookMetadata, []string, *AuthorCredits, error) {
-	meta, skipped, credits, _, err := mfs.guardedApplyWith(book, meta, source, false, false)
+	meta, skipped, credits, _, err := mfs.guardedApplyWith(book, meta, source, false, nil)
 	return meta, skipped, credits, err
 }
 
@@ -175,10 +175,10 @@ func applyLocks(locks database.FieldLocks, handPicked bool) database.FieldLocks 
 // candidate (applyLocks). claimed lists the repair-locked keys the candidate
 // carries a value for, which a hand-picked apply may write: the caller hands
 // the ones it changed to database.ClaimRepairLocksLocked in the commit's hold
-// of the book's field-state stripe (commitApplyUnderStripe). ownerPick says
-// the owner picked this match for this book (ApplyOptions.ownerPicked), which
-// lets the author step replace junk credits (applyAuthorCredit).
-func (mfs *Service) guardedApplyWith(book *database.Book, meta metadata.BookMetadata, source string, handPicked, ownerPick bool) (metadata.BookMetadata, []string, *AuthorCredits, []string, error) {
+// of the book's field-state stripe (commitApplyUnderStripe). pick is set when
+// the owner picked this match for this book (ApplyOptions.ownerPick), which
+// lets the author step replace credits (applyAuthorCredit).
+func (mfs *Service) guardedApplyWith(book *database.Book, meta metadata.BookMetadata, source string, handPicked bool, pick *ownerPick) (metadata.BookMetadata, []string, *AuthorCredits, []string, error) {
 	if book == nil {
 		return meta, nil, nil, nil, fmt.Errorf("apply metadata: nil book")
 	}
@@ -203,7 +203,7 @@ func (mfs *Service) guardedApplyWith(book *database.Book, meta metadata.BookMeta
 	// then refused. Callers record with RecordApplyHistory after the write.
 	var bodyErr error
 	var credits *AuthorCredits
-	restored := locks.Apply(book, func(b *database.Book) { credits, bodyErr = mfs.applyMetadataUnguarded(b, meta, ownerPick) })
+	restored := locks.Apply(book, func(b *database.Book) { credits, bodyErr = mfs.applyMetadataUnguarded(b, meta, pick) })
 	if bodyErr != nil {
 		return meta, nil, nil, nil, fmt.Errorf("apply metadata to %s: %w", book.ID, bodyErr)
 	}

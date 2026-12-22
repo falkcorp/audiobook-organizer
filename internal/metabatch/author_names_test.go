@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 type fakeCredits struct {
@@ -57,4 +58,23 @@ func TestResolveAuthorNames(t *testing.T) {
 
 	ResolveAuthorNames(nil, books[:1], results[:1])
 	require.True(t, results[0].Book.AuthorUnread, "no store to ask is not the same as no author")
+}
+
+func TestResolveAuthorNames_OtherAuthors(t *testing.T) {
+	store := fakeCredits{
+		links: map[string][]database.BookAuthor{"same": {{AuthorID: 1}}, "other": {{AuthorID: 2}}},
+		names: map[int]string{1: "Ann One", 2: "The Saga"},
+	}
+	books := []*database.Book{{ID: "same"}, {ID: "other"}, {ID: "unmatched"}}
+	results := make([]CandidateResult, len(books))
+	for i, b := range books {
+		results[i].Book = BuildCandidateBookInfoNoFiles(b)
+		results[i].Candidate = &metafetch.MetadataCandidate{Title: "T", Author: "Ann One"}
+	}
+	results[1].Book.Series = "The Saga"
+	results[2].Candidate = nil
+	ResolveAuthorNames(store, books, results)
+	require.Empty(t, results[0].Book.OtherAuthors)
+	require.Equal(t, []metafetch.OtherAuthor{{ID: 2, Name: "The Saga", Drops: "title"}}, results[1].Book.OtherAuthors)
+	require.Empty(t, results[2].Book.OtherAuthors)
 }

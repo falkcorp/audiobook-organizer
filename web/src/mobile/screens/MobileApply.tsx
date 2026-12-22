@@ -149,7 +149,7 @@ export function MobileApply() {
             key={row.book.id}
             row={row}
             busy={m.busy}
-            onApply={() => void m.apply(row)}
+            onApply={(drop) => void m.apply(row, drop)}
             onSkip={() => m.skip(row.book.id)}
             onNoMatch={() => void m.noMatch(row.book.id)}
           />

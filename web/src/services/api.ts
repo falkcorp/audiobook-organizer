@@ -4652,12 +4652,27 @@ export async function undoMetadataChange(
 
 // Batch metadata candidate types and functions
 
+/** A current author the match does not name (server: metafetch.OtherAuthor). */
+export interface OtherAuthor {
+  id: number;
+  name: string;
+  /**
+   * Why applying the match from its own card drops this author by itself.
+   * Absent: they stay beside the match's author unless `drop_author_ids` names them.
+   */
+  drops?: 'narrator' | 'title' | 'not_a_name';
+  /** Credited far more often as a narrator than as an author. */
+  narrator?: boolean;
+}
+
 export interface CandidateBookInfo {
   id: string;
   title: string;
   author: string;
   /** The author could not be read, so an empty `author` does not mean the book has none. */
   author_unread?: boolean;
+  /** The book's current authors the match does not name, and what an apply does with each. */
+  other_authors?: OtherAuthor[];
   file_path: string;
   itunes_path?: string;
   cover_url?: string;
@@ -5390,6 +5405,8 @@ export interface CandidatePin {
   isbn?: string;
   isbn10?: string;
   isbn13?: string;
+  /** Current authors to replace with the match's. The server reads it from a 'row' pin only. */
+  drop_author_ids?: number[];
 }
 
 /**

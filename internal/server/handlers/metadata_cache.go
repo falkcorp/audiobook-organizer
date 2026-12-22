@@ -840,8 +840,8 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 			rows = append(rows, pageRows[i].result(book, freshCutoff))
 			books = append(books, book)
 		}
-		metabatch.ResolveAuthorNames(authorStore, books, rows)
 		metabatch.ResolveSeriesNames(seriesStore, rows)
+		metabatch.ResolveAuthorNames(authorStore, books, rows)
 		summary["results"] = rows
 		summary["bucket"] = reviewBucketUnreviewable
 		summary["total_count"] = len(unreviewableRows)
@@ -911,8 +911,8 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 		books = append(books, book)
 	}
 
-	metabatch.ResolveAuthorNames(authorStore, books, results)
 	metabatch.ResolveSeriesNames(seriesStore, results)
+	metabatch.ResolveAuthorNames(authorStore, books, results)
 	summary["results"] = results
 	summary["total_count"] = len(reviewable)
 	// Whether `results` is the whole reviewable set, and the page size that
