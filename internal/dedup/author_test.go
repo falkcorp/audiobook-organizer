@@ -128,7 +128,7 @@ func TestIsCompositeAuthorName(t *testing.T) {
 		"Author One; Author Two",
 	}
 	for _, name := range composite {
-		if !isCompositeAuthorName(name) {
+		if len(SplitCompositeAuthorName(name)) < 2 {
 			t.Errorf("expected %q to be composite", name)
 		}
 	}
@@ -147,7 +147,7 @@ func TestIsCompositeAuthorName(t *testing.T) {
 		"John Smith Jane Doe",
 	}
 	for _, name := range single {
-		if isCompositeAuthorName(name) {
+		if len(SplitCompositeAuthorName(name)) > 1 {
 			t.Errorf("expected %q to NOT be composite", name)
 		}
 	}
@@ -294,8 +294,8 @@ func TestPickCanonicalAuthor(t *testing.T) {
 // areNamesDuplicate runs the live scan predicate over two raw names, exactly
 // as the scan does (skipped names never reach the predicate and never match).
 func areNamesDuplicate(a, b string) bool {
-	pa := newAuthorPrecomputed(0, database.Author{ID: 1, Name: a})
-	pb := newAuthorPrecomputed(1, database.Author{ID: 2, Name: b})
+	pa := precomputeAuthor(0, database.Author{ID: 1, Name: a}, nil)
+	pb := precomputeAuthor(1, database.Author{ID: 2, Name: b}, nil)
 	if pa.skip || pb.skip {
 		return false
 	}
@@ -339,8 +339,8 @@ func TestAreAuthorsDuplicatePrecomputed_Table(t *testing.T) {
 // names share a base author through the live precompute path. Normalization
 // alone leaves them distinct (norm differs); only the base-author rule matches.
 func TestAreAuthorsDuplicatePrecomputed_SharedBase(t *testing.T) {
-	a := newAuthorPrecomputed(0, database.Author{Name: "Dorian Pell"})
-	b := newAuthorPrecomputed(1, database.Author{Name: "Dorian Pell (aka Wren Pell)"})
+	a := precomputeAuthor(0, database.Author{Name: "Dorian Pell"}, nil)
+	b := precomputeAuthor(1, database.Author{Name: "Dorian Pell (aka Wren Pell)"}, nil)
 	if a.skip || b.skip {
 		t.Fatalf("fixtures must not be skipped: a=%v b=%v", a.skip, b.skip)
 	}

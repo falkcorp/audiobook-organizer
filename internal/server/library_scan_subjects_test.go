@@ -12,15 +12,15 @@ import (
 )
 
 // A running scan must not hold other jobs in the queue: its dispatch write set
-// is only the scan's own claim, which no apply, merge or maintenance kind names
+// is only the scan and pending-record claims, which no apply, merge or maintenance kind names
 // (only books.operations.revert, which writes every resource).
 func TestLibraryScanSubjects_DoNotOverlapBookWriters(t *testing.T) {
-	subjects, err := libraryScanSubjects(nil)
+	subjects, err := fastScanSubjects(nil)
 	if err != nil {
-		t.Fatalf("libraryScanSubjects: %v", err)
+		t.Fatalf("fastScanSubjects: %v", err)
 	}
-	if len(subjects) != 1 || subjects[0] != tasks.Res("books", string(ops.ResLibraryScan)) {
-		t.Fatalf("subjects = %v, want only books/library_scan", subjects)
+	if want := t7Res(ops.ResLibraryScan, ops.ResScanPending); !slices.Equal(subjects, want) {
+		t.Fatalf("subjects = %v, want %v", subjects, want)
 	}
 
 	// The executor refuses a subject outside Effects.Writes, and the run-time

@@ -45,7 +45,7 @@ func TestIsDirtyAuthorName_CopyrightAndEntityShrapnel(t *testing.T) {
 // "Charles Dickens CD2" is not a person, so rows of it are never grouped; nor
 // is a lone label such as "Book 2 (Unabridged)" (owner-approved 2026-10-21). Every pair below is one the code BEFORE this
 // rule grouped (identical or case-only twins), so the test fails against the
-// old newAuthorPrecomputed; the last pair is the positive control that real
+// old author precompute; the last pair is the positive control that real
 // duplicates are still found.
 func TestFindDuplicateAuthors_ExcludesPartTrackMarkers(t *testing.T) {
 	authors := []database.Author{

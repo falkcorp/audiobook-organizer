@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -43,7 +42,7 @@ type editWriteBackRecoverer interface {
 // Bulk, like the other replays: no .bak-* sibling per file (D69).
 func recoverEditWriteBack(svc editWriteBackRecoverer, bookID string, intent metafetch.FetchIntent) {
 	if _, err := svc.WriteBackEditedBook(tagger.WithoutBackup(context.Background()), bookID, intent); err != nil {
-		slog.Warn("recovery edit write-back failed", "bookID", bookID, "err", err)
+		logger.WarnCtx(context.Background(), "recovery edit write-back failed", "bookID", bookID, "err", err)
 	}
 }
 
@@ -73,7 +72,7 @@ func (s *Server) writeEditToFiles(ctx context.Context, bookID string) error {
 		if qerr != nil {
 			return fmt.Errorf("the library scan is reading this book, and the write could not be queued behind it: %w", qerr)
 		}
-		slog.Info("edit write-back queued behind the library scan", "book_id", logger.SanitizeLogValue(bookID), "operation_id", opID)
+		logger.InfoCtx(ctx, "edit write-back queued behind the library scan", "book_id", logger.SanitizeLogValue(bookID), "operation_id", opID)
 		return audiobookshandler.ErrWriteBackPending
 	case err != nil:
 		return err
@@ -85,7 +84,7 @@ func (s *Server) writeEditToFiles(ctx context.Context, bookID string) error {
 	accepted := pool.SubmitTyped(bookID, editFileOpType, metafetch.Interactive, func() {
 		_, werr := mfs.WriteBackEditedBook(ctx, bookID, metafetch.Interactive)
 		if werr != nil {
-			slog.Warn("edit write-back failed", "book_id", logger.SanitizeLogValue(bookID), "err", logger.SanitizeLogValue(werr.Error()))
+			logger.WarnCtx(ctx, "edit write-back failed", "book_id", logger.SanitizeLogValue(bookID), "err", logger.SanitizeLogValue(werr.Error()))
 		}
 		done <- werr
 	})

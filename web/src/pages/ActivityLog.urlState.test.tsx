@@ -16,6 +16,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router';
 import ActivityLog from './ActivityLog';
 import { fetchActivitySources } from '../services/activityApi';
+import { getOperationResult } from '../services/api';
 import { groupOperations } from '@mediacore/shell';
 import type { ActiveOperation } from '../stores/useOperationsStore';
 
@@ -113,6 +114,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   vi.mocked(fetchActivitySources).mockResolvedValue({ sources: [] });
+  vi.mocked(getOperationResult).mockResolvedValue({ result_data: null });
   feedMock.mockResolvedValue({ entries: [], total: 0 });
   digestMock.mockResolvedValue({ entries: [], total: 0 });
   operationsStoreState.activeOperations = [];

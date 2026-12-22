@@ -277,11 +277,8 @@ func (r *authorSplitRun) relinkBook(it *authorSplitItem) {
 // built), not of the adapter this package wraps it in: the refusals name the
 // store, and wrapping it for the gate must not change what they say.
 func storeTypeName(s any) string {
-	switch w := s.(type) {
-	case t6g1HeadStore:
-		return fmt.Sprintf("%T", w.OpsStore)
-	case booksT6G1Store:
-		return fmt.Sprintf("%T", w.src)
+	if w, ok := s.(interface{ wrappedStore() any }); ok {
+		s = w.wrappedStore()
 	}
 	return fmt.Sprintf("%T", s)
 }

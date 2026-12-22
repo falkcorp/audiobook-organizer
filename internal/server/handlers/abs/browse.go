@@ -996,7 +996,7 @@ func (h *Handler) LibrarySeries(c *gin.Context) {
 		// Same rule as the counts above: a series page missing its book lists is
 		// worth serving; a 500 is not. But it must be VISIBLE — this is exactly the
 		// silent-empty that hid the bug for so long.
-		slog.Warn("abs: series books unavailable, listing series without their books", "err", berr)
+		logger.WarnCtx(c.Request.Context(), "abs: series books unavailable, listing series without their books", "err", berr)
 		bySeries = map[int]seriesBooksBuilt{}
 	}
 	series = h.seriesWithBooks(h.audienceOf(c), series, bySeries, berr)

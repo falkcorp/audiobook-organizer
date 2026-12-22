@@ -159,6 +159,7 @@ beforeEach(() => {
   localStorage.clear();
   mockedFetchSources.mockResolvedValue({ sources: [] });
   mockedFetchDigests.mockResolvedValue({ entries: [], total: 0 });
+  vi.mocked(getOperationResult).mockResolvedValue({ result_data: null });
 });
 
 afterEach(() => {

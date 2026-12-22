@@ -115,7 +115,9 @@ type metafetchFileStore interface {
 // path is checked against.
 type metafetchFileReader interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
-	GetBookFileByPath(filePath string) (*database.BookFile, error)
+	// BookFilesAtPath answers every row on a path, retired versions' included: a
+	// folder write must not take a retired version's file for a free one.
+	BookFilesAtPath(path string) ([]database.BookFile, error)
 	// GetBookFileByID rehydrates the FULL record. The collision resolver
 	// (organizer.CollisionStore) needs it because UpdateBookFile is a
 	// full-record replacement: repointing from a partial record would wipe the

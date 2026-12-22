@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -140,6 +141,30 @@ func TestWriteBack_RecordlessFolderBookSkipsOtherBooksFiles(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
 	require.Equal(t, []string{"a.mp3", "b.mp3"}, f.w.files())
+}
+
+// A file only a retired version records is that version's file, not a free one.
+func TestWriteBack_RecordlessFolderBookSkipsRetiredVersionsFiles(t *testing.T) {
+	f := newEditedBookFixture(t, "a.mp3", "old.mp3")
+	b := f.book(t, "No Records")
+	holder, shell := f.book(t, "Holder"), f.book(t, "Shell", "old.mp3")
+	rows, err := f.store.GetBookFiles(shell.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	now := time.Now()
+	_, err = f.store.CreateBookVersion(&database.BookVersion{ID: "v1", BookID: holder.ID,
+		Status: database.BookVersionStatusRetired, RetiredFromBookID: shell.ID, RetiredAt: &now})
+	require.NoError(t, err)
+	f.store.WaitForWarmup()
+	require.NoError(t, f.store.RetireBookFiles([]database.BookFileMove{{FileIDs: []string{rows[0].ID}, SourceBookID: shell.ID}}, holder.ID, "v1"))
+	live, err := f.store.GetBookFileByPath(filepath.Join(f.dir, "old.mp3"))
+	require.NoError(t, err)
+	require.Nil(t, live, "fixture: the live-only lookup calls the file free")
+
+	n, err := f.svc.WriteBackMetadataForBook(b.ID, Interactive)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.Equal(t, []string{"a.mp3"}, f.w.files())
 }
 
 // When every record is missing, which files in the folder are the book's is

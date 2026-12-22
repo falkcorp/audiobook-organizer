@@ -281,7 +281,8 @@ var serialisedParents = []tasks.Kind{
 	"books.dedup.label-refinement", "books.dedup.lsh-index-build", "books.dedup.run-all",
 	"books.fix.authors", "books.fix.duplicates", "books.fix.files", "books.fix.indexes",
 	"books.fix.metadata", "books.fix.series", "books.fix.titles", "books.fix.versions",
-	"books.library.bulk-metadata-fetch", "books.library.scan", "books.library.scan-full", "books.library.scan-process",
+	"books.library.bulk-metadata-fetch", "books.library.folder-auto-scan",
+	"books.library.scan", "books.library.scan-full", "books.library.scan-process",
 	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
 	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",
 }

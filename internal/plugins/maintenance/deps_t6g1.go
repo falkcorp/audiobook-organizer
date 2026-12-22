@@ -246,6 +246,9 @@ func (a booksT6G1Activity) ReconcileSupport() error {
 // store interface of t6g1Stores, none of which writes.
 type booksT6G1Store struct{ src OpsStore }
 
+// wrappedStore is the store the server built, for storeTypeName.
+func (s booksT6G1Store) wrappedStore() any { return s.src }
+
 // GetAuthorEvidence is authorevidence.Read over the store.
 func (s booksT6G1Store) GetAuthorEvidence(book *database.Book) (authorevidence.Evidence, error) {
 	return authorevidence.Read(s.src, book)
