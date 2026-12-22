@@ -2241,9 +2241,9 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep rep
 }
 
 // Replan re-reads one row's book and decides it again with the apply-time
-// index. The author's class comes from the name again (strong) or from the
-// stored row (weak: its library evidence was confirmed over every book of
-// the row at plan time and is not re-derived per row).
+// index. The author's verdict comes from the name again or, when the name alone
+// says nothing, from the stored row: its library evidence was weighed over
+// every book of the row at plan time and is not re-derived per row.
 func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
@@ -2268,7 +2268,12 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned
 	}
 	v := idx.classifyName(a.Name)
 	if !v.Junk() {
+		// Library evidence, which is not always weak: a title held by its own
+		// books only (RuleOwnTitles) is strong.
 		v = authorjunk.Verdict{Class: authorjunk.Class(planned.Current["class"]), Strength: authorjunk.Weak, Rule: planned.Current["rule"]}
+		if planned.Current["strength"] == strengthName(authorjunk.Strong) {
+			v.Strength = authorjunk.Strong
+		}
 	}
 	full, err := store.GetBookByID(bookID)
 	if err != nil {
