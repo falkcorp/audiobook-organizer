@@ -63,7 +63,7 @@ func (w *Writer) LockFields(bookID string, keys ...string) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("LockFields"); err != nil {
+	if err := w.denyWrite("LockFields"); err != nil {
 		return err
 	}
 	if w.fieldStates == nil {

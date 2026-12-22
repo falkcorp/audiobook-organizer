@@ -14,6 +14,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // partitionFixer plans n rows that all share one book, so partitionRows puts
@@ -330,3 +331,6 @@ func TestApply_FencedWritesNeverRenewTheLease(t *testing.T) {
 		})
 	}
 }
+
+// Writes implements Fixer: Modify only.
+func (f *partitionFixer) Writes() []ops.Resource { return nil }

@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // vgPrimaryFixerID is the Repairs-lane id of the version-group primary
@@ -150,6 +151,9 @@ func (f *vgPrimaryFixer) Replan(ctx context.Context, _ json.RawMessage, planned 
 	}
 	return r, nil
 }
+
+// Writes implements repairs.Fixer: Modify only: nothing beyond its books.
+func (f *vgPrimaryFixer) Writes() []ops.Resource { return nil }
 
 // Apply writes one fresh group through the op's writer.
 func (f *vgPrimaryFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repairs.Row) error {

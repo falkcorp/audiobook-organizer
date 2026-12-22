@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // --- Repairs lane: books whose author fields disagree ---
@@ -622,6 +623,11 @@ func conflictCredits(bookID string, join []database.BookAuthor, winner, loser in
 		out[i].Position = i
 	}
 	return out
+}
+
+// Writes implements repairs.Fixer: ModifyBookAndCredits: the book row and its credit junction (authors), journaled (operations).
+func (f *authorConflictFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResAuthors, ops.ResOperations}
 }
 
 // Apply writes one fresh row in one commit: the credit list, AuthorID and the

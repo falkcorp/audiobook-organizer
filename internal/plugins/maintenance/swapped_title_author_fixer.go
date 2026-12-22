@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // swappedFixerID is the Repairs-lane id of the swapped title/author fixer.
@@ -1166,6 +1167,14 @@ func swapAuthorNames(raw string) (names []string, skip, why string) {
 		}
 	}
 	return names, "", ""
+}
+
+// Writes implements repairs.Fixer: ModifyCredits, RecordChange and JournalStep (authors, operations),
+// LockFields (field_states, user_state), SetPrimaryAuthor (the book row), and
+// the author rows it mints and deletes through its store (MintAuthor,
+// DeleteAuthor: authors).
+func (f *swappedTitleAuthorFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResAuthors, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes one fresh row through w, in this order: authors resolved (an

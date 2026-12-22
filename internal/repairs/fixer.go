@@ -98,6 +98,28 @@ type Fixer interface {
 	// Apply writes one fresh row, through w only. Returning
 	// ErrChangedSincePlan (wrapped or not) marks the row changed_since_plan.
 	Apply(ctx context.Context, w *Writer, fresh Row) error
+	// Writes is every resource Apply writes beyond the rows every fixer
+	// declares per item (the row's books, their metadata_cache and indexes
+	// rows: see fixerEffects): the rows of each Writer method it calls
+	// (writerMethodRows; Modify and Recompute have none beyond the book) and
+	// the rows it writes outside the Writer, through its own stores or a
+	// helper it hands them to. The kind declares each one for its whole run,
+	// so it waits for, and holds up, only the runs that write the same
+	// resources.
+	//
+	// The run's Writer enforces the first half: a Writer method that writes a
+	// resource missing here is refused (ErrUndeclaredWrite) before it journals
+	// or writes anything. The second half is a declaration the Writer cannot
+	// see; it is checked by review and by the fixer's own tests.
+	//
+	// A fixer whose rows can be owner-applicable (Row.OwnerApplicable) lists
+	// operations: the engine journals the owner's audit note through the same
+	// Writer before the row's first write (journalOwnerApply), and the Writer
+	// refuses it otherwise, failing the row with nothing written.
+	//
+	// It is required, not optional, so a fixer cannot be added without saying
+	// what it writes. nil: Apply writes only its books, through Modify.
+	Writes() []ops.Resource
 }
 
 // Reporter is what a fixer's Plan and Replan report to: the run's progress, the
@@ -222,27 +244,6 @@ type PermissionScoped interface {
 // Apply must still refuse: this is the front door, not the only lock.
 type PlanOnly interface {
 	PlanOnly() bool
-}
-
-// SharedWriter is implemented by a fixer whose Apply, besides the rows every
-// fixer declares (the row's books and every row keyed by them, written while
-// the row's books are held, and series), writes rows no book's lock covers:
-// rows keyed by something two books share, such as the shared provider answers
-// (ops.ResProviderAnswers) a metadata refetch fills
-// (maintenance.refetch-lost-candidates). The kind declares each returned
-// resource as a write for its whole run, so it waits for, and holds up, every
-// run that writes the same resource, whatever books either touches.
-type SharedWriter interface {
-	SharedWrites() []ops.Resource
-}
-
-// sharedWrites is what f writes for its whole run (SharedWriter); nil when it
-// writes nothing beyond its rows' books.
-func sharedWrites(f Fixer) []ops.Resource {
-	if x, ok := f.(SharedWriter); ok {
-		return x.SharedWrites()
-	}
-	return nil
 }
 
 // ErrPlanOnly is what starting an apply of a PlanOnly fixer answers.

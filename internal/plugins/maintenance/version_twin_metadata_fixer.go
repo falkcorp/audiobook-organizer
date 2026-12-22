@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // versionTwinFixerID is the Repairs-lane id of the version twin fixer.
@@ -1550,6 +1551,16 @@ func vtBatchID(opID, primaryID string) string { return opID + ":" + primaryID }
 // vtHistorySource is what the apply's change history records as its source.
 func vtHistorySource(d *vtDetail) string {
 	return fmt.Sprintf("%s (from twin %s, %s record)", versionTwinFixerID, d.twinID, d.cand.Source)
+}
+
+// Writes implements repairs.Fixer: Journal (operations), and the metadata apply it runs
+// (ApplyMetadataCandidateWithOptions, BookRowOnly): the book row, its author
+// credits and the authors it resolves (ModifyBookAuthors, CreateAuthor:
+// authors) and the series it resolves (CreateSeries: series). The candidate
+// copy and re-rank write the primary's own cache row (metadata_cache, per
+// item).
+func (f *versionTwinFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResAuthors, ops.ResSeries, ops.ResOperations}
 }
 
 // Apply writes one fresh row: the twin's record applied to the primary, or

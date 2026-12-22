@@ -33,6 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/text/unicode/norm"
 )
@@ -718,6 +719,12 @@ type junkDecision struct {
 	// one group are copies of one work, so one title for both is no clash.
 	version junkVersion
 	whole   bool
+}
+
+// Writes implements repairs.Fixer: JournalStep (operations) and LockFields (field_states, and the
+// pre-migration preference blob it deletes: user_state).
+func (f *junkTitleFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes the title, and only the title, while it is still the junk one

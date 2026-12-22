@@ -212,63 +212,37 @@ func (k *repairKind) common() tasks.Common {
 	return c
 }
 
-// fixerEffects is f's kind's write set. Every fixer's rows are books and the
-// series they name; the single Write the apply makes per row (see apply) is a
-// "books" write.
+// fixerEffects is f's kind's write set. The single Write the apply makes per
+// row (see apply) is a "books" write.
 //
-// Per item: the row's books, and every row keyed by one of them. A fixer
-// writes a book through Writer.Modify, which is the store's ModifyBook: the
-// book row, the stale stamp on the book's candidate row when the write changes
-// its search identity (metadata_cache) and the identification rows it stages
-// (indexes), all in one batch (internal/maintenance/resources, THE RULE). Every
-// such write is of a book the row's item holds (lockedReplan, and the Writer's
-// tracker check refuses any other), and a book's lock covers its rows of both
-// (internal/booklock), so all three are PerItem.
+// Per item, for every fixer: the row's books, and every row keyed by one of
+// them. A fixer writes a book through Writer.Modify, which is the store's
+// ModifyBook: the book row, the stale stamp on the book's candidate row when
+// the write changes its search identity (metadata_cache) and the
+// identification rows it stages (indexes), all in one batch
+// (internal/maintenance/resources, THE RULE). Every such write is of a book the
+// row's item holds (lockedReplan, and the Writer's tracker check refuses any
+// other), and a book's lock covers its rows of both (internal/booklock), so all
+// three are PerItem.
 //
-// Kind-wide: series, what the Writer itself can write that no book's lock
-// covers (writerSharedWrites), and whatever the fixer says it writes beyond the
-// Writer (SharedWriter).
+// Kind-wide: what the fixer says it writes beyond those (Fixer.Writes): the
+// rows of the Writer methods it calls, which the run's Writer holds it to
+// (ErrUndeclaredWrite), and what it writes through its own stores. Each fixer
+// declares only what it touches, so a run of it waits only for the runs that
+// write the same resources.
 func fixerEffects(f Fixer) tasks.Effects {
-	perItem := []entity.Ref{
-		tasks.Res("books", string(ops.ResBooks)),
-		tasks.Res("books", string(ops.ResMetadataCache)),
-		tasks.Res("books", string(ops.ResIndexes)),
+	perItem := make([]entity.Ref, 0, len(perItemResources))
+	for _, r := range perItemResources {
+		perItem = append(perItem, tasks.Res("books", string(r)))
 	}
-	writes := append(slices.Clone(perItem), tasks.Res("books", string(ops.ResSeries)))
-	for _, r := range writerSharedWrites {
-		writes = append(writes, tasks.Res("books", string(r)))
-	}
-	for _, r := range sharedWrites(f) {
-		writes = append(writes, tasks.Res("books", string(r)))
+	writes := slices.Clone(perItem)
+	for _, r := range f.Writes() {
+		ref := tasks.Res("books", string(r))
+		if !slices.Contains(writes, ref) {
+			writes = append(writes, ref)
+		}
 	}
 	return tasks.Writes(writes...).PerItem(perItem...)
-}
-
-// writerSharedWrites is what the run's Writer (newBooksWriter wires every
-// capability into every fixer's Writer) can write beyond the books it holds
-// and their keyed rows, by its store methods' rows (internal/maintenance/
-// resources and internal/books/writer):
-//
-//   - book_files: RepointBookFile, SetTrackNumber, ClearBookFileITunesPath
-//     (ModifyBookFile), MoveBookFiles (MoveBookFilesToBook) and RetireVersion
-//     write book_file rows and their path index, which two books' rows share;
-//   - authors: ModifyCredits (ModifyBookAuthors), ModifyBookAndCredits and
-//     SetPrimaryAuthor (ModifyBookCredits) write the credit junction and its
-//     author-side index;
-//   - user_state: SetUserState (SetUserBookState), and LockFields' delete of
-//     the pre-migration preference blob (DeleteUserPreference);
-//   - field_states: LockFields (UpsertMetadataFieldState);
-//   - operations: the undo journal every apply writes (Journal, Step,
-//     JournalStep(s), RecordChange: CreateOperationChange(s);
-//     SupersedeChanges: MarkOperationChangesReverted) and RetireVersion's
-//     merge:combine-retire link, an undo link of the combine journal
-//     (SetRaw/merge_journal).
-//
-// AddBookTag (book_tag: rows) and RetireVersion's version rows are books,
-// covered per item. These are declared for every fixer, whether its Apply
-// reaches the capability or not, because every fixer's Writer has them.
-var writerSharedWrites = []ops.Resource{
-	ops.ResBookFiles, ops.ResAuthors, ops.ResUserState, ops.ResFieldStates, ops.ResOperations,
 }
 
 // RouteGate is the permission HEAD's Repairs run-read routes demand before the
@@ -811,6 +785,9 @@ func (k *repairKind) newRunState(rc *tasks.RC) (*runState, error) {
 		if AllowsBookTagsOnly(f) {
 			w.restrictToTags()
 		}
+		// The kind declared what f's Writes lists and nothing more; the
+		// writer refuses a write of anything else.
+		w.declare(f.Writes())
 		runCtx := rc.Context()
 		w.setFence(func() error {
 			if err := runCtx.Err(); err != nil {

@@ -215,7 +215,7 @@ func (w *Writer) Touch() {
 // identical row (same book, type, field and values) is already in the op's
 // journal: a resumed apply re-journals the step it was cut off in.
 func (w *Writer) Journal(bookID, changeType, field, oldV, newV string) error {
-	if err := w.denyTagsOnly("Journal"); err != nil {
+	if err := w.denyWrite("Journal"); err != nil {
 		return err
 	}
 	_, err := w.journalRow(bookID, changeType, field, oldV, newV)
@@ -486,7 +486,7 @@ func (w *Writer) forgetVoided(rows []journaledRow) {
 // old value back over the later one's write. Voiding covers refusals only;
 // the crash window stays.
 func (w *Writer) JournalStep(bookID string, e UndoEntry, write func() error) error {
-	if err := w.denyTagsOnly("JournalStep"); err != nil {
+	if err := w.denyWrite("JournalStep"); err != nil {
 		return err
 	}
 	return w.journalStep(bookID, e, write)
@@ -519,7 +519,7 @@ type BookStep struct {
 // The crash window of JournalStep stands: a crash between the rows and the
 // write leaves them live.
 func (w *Writer) JournalSteps(steps []BookStep, write func() (done []bool, err error)) error {
-	if err := w.denyTagsOnly("JournalSteps"); err != nil {
+	if err := w.denyWrite("JournalSteps"); err != nil {
 		return err
 	}
 	// All the rows of the call are created in one commit, then write runs. A
@@ -568,7 +568,7 @@ func (w *Writer) journalStep(bookID string, e UndoEntry, write func() error) err
 // Step journals one change and then makes it (write). write's error is
 // returned as is; the journal row stands (see JOURNAL FIRST).
 func (w *Writer) Step(bookID, changeType, field, oldV, newV string, write func() error) error {
-	if err := w.denyTagsOnly("Step"); err != nil {
+	if err := w.denyWrite("Step"); err != nil {
 		return err
 	}
 	if err := w.Journal(bookID, changeType, field, oldV, newV); err != nil {
@@ -585,7 +585,7 @@ func (w *Writer) Step(bookID, changeType, field, oldV, newV string, write func()
 // already reverted. A journal that is not a ChangeReverter returns
 // ErrSupersedeUnsupported and marks nothing.
 func (w *Writer) SupersedeChanges(opID string, ids []string) error {
-	if err := w.denyTagsOnly("SupersedeChanges"); err != nil {
+	if err := w.denyWrite("SupersedeChanges"); err != nil {
 		return err
 	}
 	if len(ids) == 0 {
@@ -623,7 +623,7 @@ func (w *Writer) RepointBookFile(bookID, fileID string, expect, to database.Book
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("RepointBookFile"); err != nil {
+	if err := w.denyWrite("RepointBookFile"); err != nil {
 		return err
 	}
 	if w.files == nil {
@@ -696,7 +696,7 @@ func (w *Writer) MoveBookFiles(fileIDs []string, source, target string) error {
 	if err := w.checkBook(target); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("MoveBookFiles"); err != nil {
+	if err := w.denyWrite("MoveBookFiles"); err != nil {
 		return err
 	}
 	if w.files == nil {
@@ -724,7 +724,7 @@ func (w *Writer) SetTrackNumber(bookID, fileID string, from, to int) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("SetTrackNumber"); err != nil {
+	if err := w.denyWrite("SetTrackNumber"); err != nil {
 		return err
 	}
 	if w.files == nil {
@@ -762,7 +762,7 @@ func (w *Writer) ClearBookFileITunesPath(bookID, fileID, expect string) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("ClearBookFileITunesPath"); err != nil {
+	if err := w.denyWrite("ClearBookFileITunesPath"); err != nil {
 		return err
 	}
 	if w.files == nil {
@@ -798,7 +798,7 @@ func (w *Writer) ClearBookITunesPath(bookID, expect string) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("ClearBookITunesPath"); err != nil {
+	if err := w.denyWrite("ClearBookITunesPath"); err != nil {
 		return err
 	}
 	if expect == "" {
@@ -830,7 +830,7 @@ func (w *Writer) Recompute(bookID string) error {
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("Recompute"); err != nil {
+	if err := w.denyWrite("Recompute"); err != nil {
 		return err
 	}
 	if w.files == nil {

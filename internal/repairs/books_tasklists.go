@@ -135,16 +135,26 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 // repairs.apply builds its own.
 func newBooksWriter(in BooksTaskInputs) func(ctx context.Context, run tasks.RunID, f Fixer) (*Writer, error) {
 	return func(_ context.Context, run tasks.RunID, f Fixer) (*Writer, error) {
+		// Every Writer gets the journal and book_file stores (OpID, Recompute
+		// and the journal steps need them); the credit, field-state, tag and
+		// user-state surfaces only when f's Writes covers the methods that use
+		// them, and the declaration refuses every other write method.
+		declared := declaredOf(f.Writes())
 		w := NewWriter(in.Stores, in.Stores, f.ID(), writerChangeType, writerBatchPrefix).
-			WithJournal(in.Stores, in.Stores, string(run)).
-			WithCredits(in.Stores).
-			WithFieldStates(in.Stores)
-		if in.TagWriter != nil {
+			WithJournal(in.Stores, in.Stores, string(run))
+		if declared.allows("ModifyCredits") || declared.allows("ModifyBookAndCredits") {
+			w.WithCredits(in.Stores)
+		}
+		if declared.allows("LockFields") {
+			w.WithFieldStates(in.Stores)
+		}
+		if in.TagWriter != nil && declared.allows("AddBookTag") {
 			w.WithTags(in.TagWriter)
 		}
-		if in.UserState != nil {
+		if in.UserState != nil && declared.allows("SetUserState") {
 			w.WithUserState(in.UserState)
 		}
+		w.declare(f.Writes())
 		return w, nil
 	}
 }

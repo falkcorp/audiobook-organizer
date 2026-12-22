@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // reparseFolderNamesFixerID is the Repairs-lane id of the folder re-parse
@@ -302,6 +303,12 @@ func (f *reparseFolderNamesFixer) evaluateVia(st FixerStores, b database.BookCor
 		rows = append(rows, r)
 	}
 	return rows, nil
+}
+
+// Writes implements repairs.Fixer: JournalStep and RecordChange (operations) and LockFields (field_states,
+// and the pre-migration preference blob it deletes: user_state).
+func (f *reparseFolderNamesFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes one approved row.

@@ -22,6 +22,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ---- fakes ----
@@ -1306,3 +1307,6 @@ func TestGuardBooks_Credits(t *testing.T) {
 	_, _, err = GuardBooks(broken, nil, nil, NewPathResolver(), []string{"b"})
 	require.Error(t, err, "an unreadable author never clears the book")
 }
+
+// Writes implements Fixer: Modify only.
+func (f *trimFixer) Writes() []ops.Resource { return nil }

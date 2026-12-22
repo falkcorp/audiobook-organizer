@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1778,63 +1779,127 @@ func TestRepairsKinds_PlanOfErrorIsLogged(t *testing.T) {
 // covers.
 type sharedFixer struct{ *trimFixer }
 
-func (sharedFixer) SharedWrites() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
+func (sharedFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResProviderAnswers} }
+
+// perItemFixer lists a per-item resource among its Writes, which must not make
+// it kind-wide.
+type perItemFixer struct{ *trimFixer }
+
+func (perItemFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBooks, ops.ResOperations, ops.ResOperations}
+}
+
+func refsOf(rs ...ops.Resource) []entity.Ref {
+	out := make([]entity.Ref, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, tasks.Res("books", string(r)))
+	}
+	return out
+}
 
 // Every fixer writes its rows' books through Writer.Modify (the store's
 // ModifyBook), which stages the book's metadata_cache stale stamp and its
 // ident: rows in the same batch: all three are per item, because the row's
-// item holds those books. A SharedWriter's extra resources are kind-wide.
-func TestRepairsKinds_EffectsCoverTheBookKeyedRowsPerItem(t *testing.T) {
-	res := func(rs ...ops.Resource) []entity.Ref {
-		out := make([]entity.Ref, 0, len(rs))
-		for _, r := range rs {
-			out = append(out, tasks.Res("books", string(r)))
-		}
-		return out
-	}
-	perItem := res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
-
-	kindWide := append([]ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries}, writerSharedWrites...)
+// item holds those books. What the fixer's Writes lists is kind-wide, and
+// nothing else is declared: a fixer that writes only its books conflicts with
+// no run on anything else.
+func TestRepairsKinds_EffectsAreThePerItemRowsAndTheFixersWrites(t *testing.T) {
+	perItem := refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
 
 	plain := fixerEffects(&trimFixer{s: newMemStore()})
-	require.ElementsMatch(t, res(kindWide...), plain.WriteSet())
+	require.ElementsMatch(t, perItem, plain.WriteSet(), "a fixer that writes only its books declares only them")
 	require.ElementsMatch(t, perItem, plain.PerItemSet())
 
 	shared := fixerEffects(sharedFixer{&trimFixer{s: newMemStore()}})
-	require.ElementsMatch(t, res(append(kindWide, ops.ResProviderAnswers)...), shared.WriteSet())
+	require.ElementsMatch(t, refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers), shared.WriteSet())
 	require.ElementsMatch(t, perItem, shared.PerItemSet(), "a shared write is never per item: no book's lock covers it")
+
+	listed := fixerEffects(perItemFixer{&trimFixer{s: newMemStore()}})
+	require.ElementsMatch(t, refsOf(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResOperations), listed.WriteSet(),
+		"a per-item resource in Writes stays per item, and a repeated one is declared once")
+	require.ElementsMatch(t, perItem, listed.PerItemSet())
 }
 
-// Every fixer's Writer is wired with every capability (newBooksWriter), so a
-// fixer's kind declares every resource the Writer's store methods write, by
-// those methods' rows in the shared tables: the book_file rows, the credits,
-// listening state, field states and the undo journal, not only the books.
-func TestRepairsKinds_EffectsCoverTheWriterSurface(t *testing.T) {
-	rows := writer.SharedRows()
+// Every store method a Writer method calls has a row: the shared tables'
+// (internal/maintenance/resources, internal/books/writer) or, for the retire
+// surface no converted kind calls, localStoreRows. A local row for a method
+// the shared tables gained is a reconciliation waiting to happen: it fails
+// here, so the day it moves there is a deletion.
+func TestWriterMethodRows_EveryStoreMethodHasARow(t *testing.T) {
+	shared := writer.SharedRows()
 	for m, r := range writer.MetafetchApplyRows() {
-		rows[m] = r
+		shared[m] = r
 	}
-	// The store methods the Writer's capabilities call (writer*.go). Not
-	// listed: CreateOperationChanges (the batched CreateOperationChange) and
-	// CreateBookVersion (RetireVersion's version row, books), which have no
-	// row of their own.
-	methods := []string{
-		"ModifyBook", "RecordMetadataChange", // Modify
-		"CreateOperationChange", "MarkOperationChangesReverted", // Journal, SupersedeChanges
-		"ModifyBookFile", "MoveBookFilesToBook", "RecomputeBookAggregates", // the book_file surface
-		"ModifyBookAuthors", "ModifyBookCredits", // credits
-		"SetUserBookState",                                 // SetUserState
-		"AddBookTagWithSource",                             // AddBookTag
-		"UpsertMetadataFieldState", "DeleteUserPreference", // LockFields
-		"SetRaw/merge_journal", // RetireVersion's combine-retire link
+	for m := range localStoreRows {
+		_, dup := shared[m]
+		require.False(t, dup, "%s has a row in the shared tables now; drop it from localStoreRows", m)
 	}
-	eff := fixerEffects(&trimFixer{s: newMemStore()})
-	for _, m := range methods {
-		row, ok := rows[m]
-		require.True(t, ok, "%s has no row in the shared tables", m)
-		for _, r := range row {
-			require.True(t, slices.Contains(eff.WriteSet(), tasks.Res("books", string(r))),
-				"the Writer reaches %s, which writes %s, and fixerEffects does not declare it", m, r)
+	for wm, stores := range writerMethodStores {
+		for _, s := range stores {
+			_, inShared := shared[s]
+			_, inLocal := localStoreRows[s]
+			require.True(t, inShared || inLocal, "Writer.%s calls %s, which has no row", wm, s)
 		}
+		require.NotContains(t, writerMethodRows()[wm], ops.Resource(""), wm)
+	}
+	// The journal is operations wherever a method journals.
+	for _, m := range []string{"Journal", "Step", "JournalStep", "JournalSteps", "RecordChange", "SupersedeChanges",
+		"RepointBookFile", "SetTrackNumber", "ClearBookFileITunesPath", "ClearBookITunesPath", "MoveBookFiles",
+		"RetireVersion", "RehomeRetiredVersion", "ModifyCredits", "ModifyBookAndCredits", "LockFields", "SetUserState", "AddBookTag"} {
+		require.Contains(t, writerMethodRows()[m], ops.ResOperations, "%s journals", m)
+	}
+	// What each surface writes beyond the books, by its store methods' rows.
+	beyond := func(m string) []ops.Resource {
+		var out []ops.Resource
+		for _, r := range writerMethodRows()[m] {
+			if !slices.Contains(perItemResources, r) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	require.Empty(t, beyond("Modify"))
+	require.Empty(t, beyond("Recompute"))
+	require.Empty(t, beyond("SetPrimaryAuthor"), "the primary-author scalars are the book row (ModifyBook)")
+	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("RepointBookFile"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("MoveBookFiles"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResBookFiles, ops.ResOperations}, beyond("RetireVersion"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResAuthors, ops.ResOperations}, beyond("ModifyCredits"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResAuthors, ops.ResOperations}, beyond("ModifyBookAndCredits"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResFieldStates, ops.ResUserState, ops.ResOperations}, beyond("LockFields"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResUserState, ops.ResOperations}, beyond("SetUserState"))
+	require.ElementsMatch(t, []ops.Resource{ops.ResOperations}, beyond("AddBookTag"))
+}
+
+// Every exported method of the Writer is either a write method in
+// writerMethodStores (by the name its refusal check uses) or one that writes
+// nothing. A new write method fails here until it has a row, so a fixer's
+// declaration cannot miss what it writes.
+func TestWriterMethodRows_EveryWriteMethodIsListed(t *testing.T) {
+	notWrites := map[string]bool{
+		"Beat": true, "LockWaiting": true, "Touch": true, "HistoryFailed": true, "HistoryRows": true,
+		"Journaled": true, "JournaledValue": true, "JournalsInBatches": true, "OpID": true, "Provenance": true,
+		"Writes": true, "WithCredits": true, "WithFieldStates": true, "WithJournal": true, "WithLiveness": true,
+		"WithTags": true, "WithUserState": true,
+	}
+	checkedAs := map[string]string{"SetPrimaryAuthorFrom": "SetPrimaryAuthor", "SetUserStateChecked": "SetUserState"}
+	listed := map[string]bool{}
+	for method := range reflect.TypeFor[*Writer]().Methods() {
+		name := method.Name
+		if notWrites[name] {
+			continue
+		}
+		if as, ok := checkedAs[name]; ok {
+			name = as
+		}
+		_, ok := writerMethodStores[name]
+		require.True(t, ok, "Writer.%s writes and has no row in writerMethodStores", method.Name)
+		listed[name] = true
+	}
+	for m := range writerMethodStores {
+		require.True(t, listed[m], "writerMethodStores lists %s, which is no Writer method", m)
 	}
 }
+
+// Writes implements Fixer: it writes nothing.
+func (f *pairFixer) Writes() []ops.Resource { return nil }

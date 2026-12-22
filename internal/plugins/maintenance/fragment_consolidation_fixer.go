@@ -244,6 +244,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -8404,6 +8405,17 @@ func changedRow(planned repairs.Row, why string) repairs.Row {
 }
 
 // ---- apply ----------------------------------------------------------------
+
+// Writes implements repairs.Fixer: RepointBookFile, MoveBookFiles, SetTrackNumber and the journal steps
+// (book_files, operations), ModifyBookAndCredits (authors), and
+// retireIntoWith and the merge follow it calls: the user state, positions,
+// ratings and playlists moved onto the survivor and the pending-repair record
+// (user_state), the user collections it was in (collections), its sync id
+// (sync_identity), its external ids (ReassignExternalID, external_ids) and the
+// combine journal (operations).
+func (f *fragmentFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResBookFiles, ops.ResAuthors, ops.ResOperations, ops.ResUserState, ops.ResCollections, ops.ResSyncIdentity, ops.ResExternalIDs}
+}
 
 // Apply writes one fresh row. It takes merge.LockMergeRMW for the whole row
 // and re-plans the row under it, so nothing a merge could change lands

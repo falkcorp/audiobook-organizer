@@ -16,6 +16,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // importStateFixerID is the Repairs-lane id of the import-state fixer.
@@ -256,6 +257,9 @@ func isFingerprint(r repairs.Row, extra string) string {
 	sum := sha256.Sum256([]byte(r.RowID + "\n" + r.Class + "\n" + r.Skipped + "\n" + extra))
 	return hex.EncodeToString(sum[:])[:32]
 }
+
+// Writes implements repairs.Fixer: Journal (operations) beside Modify.
+func (f *importStateFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
 
 // Apply sets library_state to imported on a book that still has none, a
 // compare-and-set inside the write lock: a state written since the plan (a scan

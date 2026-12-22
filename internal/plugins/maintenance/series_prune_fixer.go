@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // seriesPruneFixerID is the Repairs-lane id of the series prune fixer. It is
@@ -765,6 +766,12 @@ func spJournalFirst(w *repairs.Writer) dedup.SeriesPruneLedger {
 	return func(c *database.OperationChange, write func() error) (error, error) {
 		return w.JournalStep(c.BookID, repairs.UndoEntry{ChangeType: c.ChangeType, Field: c.FieldName, Old: c.OldValue, New: c.NewValue}, write), nil
 	}
+}
+
+// Writes implements repairs.Fixer: JournalStep (operations) beside Modify, and the series rows it deletes
+// through its store (DeleteSeries, DeleteSeriesIfUnreferenced: series).
+func (f *seriesPruneFixer) Writes() []ops.Resource {
+	return []ops.Resource{ops.ResSeries, ops.ResOperations}
 }
 
 // Apply writes one fresh row through the extracted cores.

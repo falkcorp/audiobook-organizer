@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // addedAtBackfillFixerID is the Repairs-lane id of the added-at backfill.
@@ -760,6 +761,9 @@ func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 	}
 	return aaRow(r, &core), nil
 }
+
+// Writes implements repairs.Fixer: Journal (operations) beside Modify.
+func (f *addedAtBackfillFixer) Writes() []ops.Resource { return []ops.Resource{ops.ResOperations} }
 
 // Apply sets the copy's AddedAt, a compare-and-set on "still unset". The
 // metadata-history row Writer.Modify writes is what "undo last apply"

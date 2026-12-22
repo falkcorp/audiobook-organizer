@@ -161,3 +161,6 @@ func TestRegister_FixerKindsEffectsAreDeclared(t *testing.T) {
 	defs := repairs.Kinds([]repairs.Fixer{batmanFixer{}}, repairs.KindDeps{})
 	require.NotZero(t, requireEffectsDeclared(t, registeredResources(t), defs), "no fixer kind writes anything")
 }
+
+// Writes implements repairs.Fixer: it writes nothing.
+func (batmanFixer) Writes() []ops.Resource { return nil }

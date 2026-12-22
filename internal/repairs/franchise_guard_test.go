@@ -13,6 +13,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 type tagMap map[string][]database.BookTag
@@ -195,3 +196,6 @@ func TestBookTagAdd_PerRunSource(t *testing.T) {
 	require.Error(t, undo.CheckBookTagAdd(tags, rowsA[0]), "run A's revert must not remove run B's tag")
 	require.NotErrorIs(t, undo.CheckBookTagAdd(tags, rowsA[0]), undo.ErrAlreadyRestored)
 }
+
+// Writes implements Fixer: it writes nothing.
+func (testFixer) Writes() []ops.Resource { return nil }

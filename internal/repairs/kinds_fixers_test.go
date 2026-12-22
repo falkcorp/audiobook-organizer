@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -17,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // These tests build the real maintenance plugin's registry, as that package's
@@ -97,5 +99,53 @@ func TestRepairsKinds_EveryFixersGateResolves(t *testing.T) {
 		route, ok := atomScopes(repairs.RouteGate)
 		require.True(t, ok, "the route gate resolves")
 		require.ElementsMatch(t, append(slices.Clone(route), want...), c.Perms.View.Permissions(), f.ID())
+	}
+}
+
+// For every registered fixer, its kind declares the rows of every Writer
+// method its declaration lets it call: the run's Writer refuses any other
+// (repairs.ErrUndeclaredWrite), so what the Writer can do for that fixer is
+// exactly what the kind holds the lock for. The books and their keyed rows
+// stay per item for every fixer, and a fixer that lists nothing writes nothing
+// kind-wide. The table is logged for review.
+func TestRepairsKinds_EveryFixersEffectsCoverItsWriter(t *testing.T) {
+	fixers := registryAt(t).List()
+	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
+	perItem := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+	rows := repairs.WriterMethodRows()
+	for i, f := range fixers {
+		eff := tasks.CommonOf(defs[i]).Effects
+		declared := f.Writes()
+		var perItemRefs, writes []entity.Ref
+		for _, r := range perItem {
+			perItemRefs = append(perItemRefs, tasks.Res("books", string(r)))
+		}
+		writes = slices.Clone(perItemRefs)
+		for _, r := range declared {
+			require.NotContains(t, perItem, r, "%s lists %s, which every fixer declares per item", f.ID(), r)
+			writes = append(writes, tasks.Res("books", string(r)))
+		}
+		require.ElementsMatch(t, perItemRefs, eff.PerItemSet(), "%s: the books and their keyed rows are per item", f.ID())
+		require.ElementsMatch(t, writes, eff.WriteSet(), "%s: the kind declares its per-item rows and its Writes, nothing else", f.ID())
+
+		var allowed []string
+		for m, row := range rows {
+			ok := true
+			for _, r := range row {
+				if !slices.Contains(perItem, r) && !slices.Contains(declared, r) {
+					ok = false
+				}
+			}
+			if !ok {
+				continue
+			}
+			allowed = append(allowed, m)
+			for _, r := range row {
+				require.Contains(t, eff.WriteSet(), tasks.Res("books", string(r)),
+					"%s may call Writer.%s, which writes %s, and its kind does not declare it", f.ID(), m, r)
+			}
+		}
+		slices.Sort(allowed)
+		t.Logf("%-55s writes %v; Writer methods allowed: %v", f.ID(), declared, allowed)
 	}
 }

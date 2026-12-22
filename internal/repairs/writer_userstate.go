@@ -78,7 +78,7 @@ func (w *Writer) SetUserStateChecked(ctx context.Context, userID, bookID string,
 	if err := w.checkBook(bookID); err != nil {
 		return err
 	}
-	if err := w.denyTagsOnly("SetUserState"); err != nil {
+	if err := w.denyWrite("SetUserState"); err != nil {
 		return err
 	}
 	if w.userState == nil {

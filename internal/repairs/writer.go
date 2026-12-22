@@ -93,6 +93,10 @@ type Writer struct {
 	// noWrites: the apply's fixer is NoScanStandDown and runs without the
 	// scan stand-down; every write method refuses (restrictToNothing).
 	noWrites atomic.Bool
+	// declared: the apply's fixer's Writes (writer_declared.go); every write
+	// method whose rows it does not cover refuses (ErrUndeclaredWrite). nil
+	// until declare: not limited.
+	declared atomic.Pointer[declaredWrites]
 
 	// userState is the user listening-state surface (writer_userstate.go);
 	// nil until WithUserState. Its writes are journaled through journal
@@ -136,7 +140,7 @@ func NewWriter(store BookModifier, history HistoryRecorder, source, changeType, 
 // database.TrackedBookFields order. An error from fn aborts the write and is
 // returned as is.
 func (w *Writer) Modify(bookID string, fn func(*database.Book) error) ([]string, error) {
-	if err := w.denyTagsOnly("Modify"); err != nil {
+	if err := w.denyWrite("Modify"); err != nil {
 		return nil, err
 	}
 	changed, err := w.core.ModifyBook(context.Background(), bookID, fn)

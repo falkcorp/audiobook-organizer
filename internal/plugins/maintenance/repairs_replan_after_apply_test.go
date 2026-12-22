@@ -21,6 +21,7 @@ import (
 	dbtest "github.com/falkcorp/audiobook-organizer/internal/books/store/storetest"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -735,3 +736,6 @@ func TestRepairsPlanRegistry_AfterApplyOpIDKeepsARefreshFromFoldingIntoARunningP
 	require.NoError(t, err)
 	require.Equal(t, refresh, same)
 }
+
+// Writes implements repairs.Fixer: it writes nothing.
+func (f *refreshFixer) Writes() []ops.Resource { return nil }

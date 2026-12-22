@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // ttlStandDown is a lease with the registry's renewal rule
@@ -221,3 +222,6 @@ func TestWriter_BeatLatchesALostLease(t *testing.T) {
 	require.Equal(t, 1, calls)
 	require.Equal(t, 1, w.Writes())
 }
+
+// Writes implements Fixer: Modify only.
+func (f *chainFixer) Writes() []ops.Resource { return nil }
