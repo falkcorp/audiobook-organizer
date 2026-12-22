@@ -122,10 +122,12 @@ jobs:
         with:
           python-version: "3.13"
 
-      # Unpinned on purpose: the release workflow installs scriv unpinned, and
-      # this check must judge CHANGELOG.md with the parser the release will use.
+      # The same hash-pinned scriv release-channels.yml collects with, so this
+      # check judges CHANGELOG.md with the parser the release will use.
       - name: Install scriv
-        run: python -m pip install --disable-pip-version-check scriv
+        run: >-
+          python -m pip install --disable-pip-version-check --require-hashes
+          --only-binary :all: -r .github/workflows/requirements/scriv.txt
 
       - name: Check CHANGELOG.md and pending fragments
         run: python scripts/check_changelog_scriv.py
