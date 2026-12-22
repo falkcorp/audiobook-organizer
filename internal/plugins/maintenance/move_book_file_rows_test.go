@@ -199,6 +199,77 @@ func TestMoveBookFileRows_Refusals(t *testing.T) {
 	}
 }
 
+// TestMoveBookFileRows_OwnFileWithoutTrackNumber mirrors the two prod rows of
+// 2026-12-22 (Swordfish, Little Witches): a single-file book whose only row is
+// dead, while a multi-book row holds the record of the file at its own path.
+func TestMoveBookFileRows_OwnFileWithoutTrackNumber(t *testing.T) {
+	const (
+		own     = "/lib/Nuttall/Little Witches/Little Witches.m4b"
+		rowID   = "01ROWOWN00000000000000000A"
+		otherID = "01ROWOTHER000000000000000B"
+		deadID  = "01ROWDEAD0000000000000000C"
+		src     = "01SRC0000000000000000000AA"
+		dst     = "01DST0000000000000000000BB"
+	)
+	run := func(t *testing.T, dstPath string, rowMissing, dstRowMissing bool, moves ...mbfMove) (*database.PebbleStore, *mbfReport) {
+		t.Helper()
+		s := newRepairPebble(t)
+		for id, path := range map[string]string{src: "/lib/Nuttall", dst: dstPath} {
+			_, err := s.CreateBook(&database.Book{ID: id, Title: id, FilePath: path})
+			require.NoError(t, err)
+		}
+		for _, f := range []database.BookFile{
+			{ID: rowID, BookID: src, FilePath: own, TrackNumber: 21, Duration: database.Secs(44074), FileHash: "hashown", Missing: rowMissing},
+			{ID: otherID, BookID: src, FilePath: "/lib/Nuttall/The Princess Exile.m4b", TrackNumber: 20, Duration: database.Secs(30000)},
+			{ID: deadID, BookID: dst, FilePath: "/lib/Unknown/Little Witches.m4b", TrackNumber: 1, Missing: dstRowMissing},
+		} {
+			require.NoError(t, s.CreateBookFile(&f))
+		}
+		live := false
+		rep, err := t6g5MbfRunHead(t, s, mbfParams{Moves: moves, DryRunSnake: &live})
+		require.NoError(t, err)
+		return s, rep
+	}
+	move := mbfMove{RowID: rowID, ToBookID: dst, FromBookID: src}
+
+	t.Run("moves as track 1 and leaves the dead row", func(t *testing.T) {
+		s, rep := run(t, own, false, true, move)
+		require.Equal(t, mbfStatusMoved, rep.Moves[0].Status, "%+v", rep.Moves[0])
+		require.Contains(t, rep.Moves[0].Warnings[0], deadID)
+		row, err := s.GetBookFileByID(dst, rowID)
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		require.Equal(t, 1, row.TrackNumber)
+		require.Equal(t, "hashown", row.FileHash)
+		dead, err := s.GetBookFileByID(dst, deadID)
+		require.NoError(t, err)
+		require.NotNil(t, dead)
+		require.True(t, dead.Missing)
+		require.Equal(t, 44074, mbfDuration(t, s, dst))
+		require.Equal(t, 30000, mbfDuration(t, s, src))
+	})
+
+	for name, c := range map[string]struct {
+		dstPath                   string
+		rowMissing, dstRowMissing bool
+		reason                    string
+	}{
+		"target path is another file": {"/lib/Nuttall/Little Witches", false, true, "file_path is not this file"},
+		"target has a present row":    {own, false, false, "already has a present row"},
+		"the row itself is dead":      {own, true, true, "own file is missing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, rep := run(t, c.dstPath, c.rowMissing, c.dstRowMissing, move)
+			require.Equal(t, mbfStatusRefused, rep.Moves[0].Status)
+			require.Contains(t, rep.Moves[0].Reason, "no track number in filename")
+			require.Contains(t, rep.Moves[0].Reason, c.reason)
+			row, err := s.GetBookFileByID(src, rowID)
+			require.NoError(t, err)
+			require.NotNil(t, row, "a refused row must not move")
+		})
+	}
+}
+
 func TestMoveBookFileRows_EmptyMovesAndBadMode(t *testing.T) {
 	f := newMBFFixture(t)
 	_, err := t6g5MbfRunHead(t, f.s, mbfParams{})
