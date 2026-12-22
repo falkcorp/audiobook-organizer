@@ -338,6 +338,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.metafetch.asin-backfill", None: reasonSettingsRoute},
 	{Kind: "books.metafetch.asin-backfill-books", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.calibrate-scoring", Need: floorScan},
+	{Kind: "books.metafetch.cover-backfill", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.description-backfill", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.genre-backfill", None: reasonNoHEADStart},
 	{Kind: "books.metafetch.explicit-backfill", None: reasonNoHEADStart},

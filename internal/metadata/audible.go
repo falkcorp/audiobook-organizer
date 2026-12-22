@@ -293,12 +293,7 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	meta.PublishYearIsAudiobookRelease = true
 
 	// Cover image — prefer largest available
-	for _, size := range []string{"500", "252", "128"} {
-		if imgURL, ok := p.ProductImages[size]; ok && imgURL != "" {
-			meta.CoverURL = imgURL
-			break
-		}
-	}
+	meta.CoverURL = largestCover(p)
 
 	// Series
 	if len(p.Series) > 0 {
@@ -396,8 +391,9 @@ func audibleGenres(p *audibleProduct) []string {
 // audibleResponseGroups on purpose -- adding product_details there would make
 // every metadata fetch start carrying an audiobook ISBN into the apply path.
 // product_extended_attrs is here for publisher_summary (see audibleResponseGroups),
-// category_ladders for the genres the genre backfill writes.
-const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,product_attrs,series,product_details,category_ladders"
+// category_ladders for the genres the genre backfill writes, media for the
+// product images the cover backfill fills from.
+const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,media,product_attrs,series,product_details,category_ladders"
 
 // AudibleIdentityQuery is one catalog search. Title/Author map to Audible's
 // title= and author= filters; Keywords maps to keywords= (an audiobook ISBN
@@ -442,6 +438,9 @@ type AudibleIdentity struct {
 	// Explicit is Audible's adult-content flag (is_adult_product, in
 	// product_attrs); nil when Audible did not say.
 	Explicit *bool
+	// CoverURL is the largest product image (media group); empty when Audible
+	// lists none.
+	CoverURL string
 }
 
 // SearchIdentities runs one catalog search and returns identity views of the
@@ -537,6 +536,16 @@ func (c *AudibleClient) LookupIdentityByASIN(ctx context.Context, asin string) (
 	return &id, nil
 }
 
+// largestCover is the largest cover image the product lists, or "".
+func largestCover(p *audibleProduct) string {
+	for _, size := range []string{"500", "252", "128"} {
+		if imgURL := p.ProductImages[size]; imgURL != "" {
+			return imgURL
+		}
+	}
+	return ""
+}
+
 // productToIdentity is the identity view of one catalog product.
 func productToIdentity(p *audibleProduct) AudibleIdentity {
 	id := AudibleIdentity{
@@ -564,6 +573,7 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 		id.RuntimeMin = *p.RuntimeLengthMin
 	}
 	id.Genres = audibleGenres(p)
+	id.CoverURL = largestCover(p)
 	return id
 }
 

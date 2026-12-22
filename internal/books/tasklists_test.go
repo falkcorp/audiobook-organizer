@@ -261,6 +261,7 @@ func listsFixture(t *testing.T) taskListInputs {
 			Candidates: listsCandidates{},
 			Scoring:    func() config.MetadataScoringConfig { return config.MetadataScoringConfig{} },
 			NewAudible: func() metafetch.AudibleSearcher { return nil },
+			RootDir:    func() string { return "" },
 		},
 		Deluge: deluge.BooksTaskInputs{
 			Source:  store,

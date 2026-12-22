@@ -181,6 +181,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			Candidates: candidates,
 			Scoring:    func() config.MetadataScoringConfig { return config.Snapshot().MetadataScoring },
 			NewAudible: func() metafetchplugin.AudibleSearcher { return metadata.AudibleIdentities() },
+			RootDir:    s.RootDir,
 		},
 		Deluge: delugeplugin.BooksTaskInputs{
 			Source: delugeSrc,

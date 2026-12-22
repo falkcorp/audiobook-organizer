@@ -55,6 +55,7 @@ func booksInputs(src KindSource) BooksTaskInputs {
 		Candidates: fakeCandidates{},
 		Scoring:    func() config.MetadataScoringConfig { return config.MetadataScoringConfig{} },
 		NewAudible: func() AudibleSearcher { return nil },
+		RootDir:    func() string { return "" },
 		Schedules:  func(tasks.Kind) *tasks.Schedule { return nil },
 	}
 }
@@ -176,12 +177,13 @@ func TestBooksTaskLists_MissingInputsRefuse(t *testing.T) {
 	full := booksInputs(&booksSpy{})
 	defs, err := BooksTaskLists(full)
 	require.NoError(t, err)
-	require.Len(t, defs, 7)
+	require.Len(t, defs, 8)
 	for name, mutate := range map[string]func(*BooksTaskInputs){
 		"Source":     func(in *BooksTaskInputs) { in.Source = nil },
 		"Candidates": func(in *BooksTaskInputs) { in.Candidates = nil },
 		"Scoring":    func(in *BooksTaskInputs) { in.Scoring = nil },
 		"NewAudible": func(in *BooksTaskInputs) { in.NewAudible = nil },
+		"RootDir":    func(in *BooksTaskInputs) { in.RootDir = nil },
 		"Schedules":  func(in *BooksTaskInputs) { in.Schedules = nil },
 	} {
 		in := full
@@ -204,6 +206,6 @@ func TestBooksTaskLists_DefinitionsHaveNoProblems(t *testing.T) {
 func TestBooksTaskLists_MissingInputsAreNamedInSortedOrder(t *testing.T) {
 	for range 20 {
 		_, err := BooksTaskLists(BooksTaskInputs{})
-		require.ErrorContains(t, err, "missing input(s): [Candidates NewAudible Schedules Scoring Source]")
+		require.ErrorContains(t, err, "missing input(s): [Candidates NewAudible RootDir Schedules Scoring Source]")
 	}
 }

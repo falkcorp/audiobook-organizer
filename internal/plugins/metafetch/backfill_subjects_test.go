@@ -16,7 +16,7 @@ import (
 func TestBackfillKinds_DispatchOnlyOnTheirOwnClaim(t *testing.T) {
 	claim := tasks.Res("books", string(ops.ResMetafetchBackfill))
 	deps := booksDeps(t, nil)
-	for _, k := range []tasks.Kind{asinBackfillKind, descBackfillKind, genreBackfillKind, explicitBackfillKind} {
+	for _, k := range []tasks.Kind{asinBackfillKind, descBackfillKind, genreBackfillKind, explicitBackfillKind, coverBackfillKind} {
 		c := tasks.CommonOf(kindByName(t, deps, k))
 		if c.Subjects == nil {
 			t.Errorf("%s: no Subjects; its dispatch write set would be every table it writes", k)

@@ -33,7 +33,7 @@ func TestASINBackfillBooksKind_Shape(t *testing.T) {
 	require.Equal(t, walk.ConcurrencyKey, c.ConcurrencyKey, "the follow-on and the walk never run at once")
 	require.Equal(t, refStrings2(walk.Effects.WriteSet()), refStrings2(c.Effects.WriteSet()), "the same body, the same writes")
 	require.Equal(t, walk.NotWhile, c.NotWhile)
-	for _, k := range []tasks.Kind{descBackfillKind, genreBackfillKind, explicitBackfillKind} {
+	for _, k := range []tasks.Kind{descBackfillKind, genreBackfillKind, explicitBackfillKind, coverBackfillKind} {
 		require.Contains(t, tasks.CommonOf(byKind(t, defs, k)).NotWhile, asinBackfillBooksKind,
 			"%s shares Audible's token bucket with the follow-on as with the walk", k)
 	}
