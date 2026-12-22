@@ -355,6 +355,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.repairs.maintenance.audible-read-status", Need: floorEdit},
 	{Kind: "books.repairs.maintenance.author-named-series", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.auto-filled-status", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.hidden-copies", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.import-library-state", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.merge-cleanup", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.partial-download-copies", None: reasonStartCarriesHEAD},

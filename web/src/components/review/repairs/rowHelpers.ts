@@ -202,6 +202,9 @@ const CLASS_LABELS: Record<string, string> = {
   target_elsewhere: 'Merged into an unlisted book in another version group',
   both_listed: 'Another copy is listed too',
   mark_loop: 'Merged marks that loop',
+  // maintenance.hidden-copies: what Audiobookshelf lists instead.
+  dead_copy_listed: 'The listed copy has no audio',
+  no_copy_listed: 'No copy is listed',
   // reconcile.missing-files: a match row's class is the scan's match type.
   no_candidate: 'No candidate file',
   hash: 'Matched by file hash',

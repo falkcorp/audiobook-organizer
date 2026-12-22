@@ -166,6 +166,13 @@ func (f *vgPrimaryFixer) Apply(ctx context.Context, w *repairs.Writer, fresh rep
 	}
 	a := &vgApplier{store: store, apply: true, writer: w, paths: repairs.NewPathResolver()}
 	a.write(g.GroupID, g.planned, g)
+	return vgWriteErr(g)
+}
+
+// vgWriteErr turns the outcome vgApplier.write left on g into the error the
+// Repairs engine classifies. The hidden-copies fixer writes through the same
+// writer and reads its outcome here.
+func vgWriteErr(g *vgRepairGroupReport) error {
 	switch g.Outcome {
 	case vgOutcomeApplied:
 		return nil
