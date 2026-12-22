@@ -424,6 +424,13 @@ func Transcode(ctx context.Context, opts TranscodeOpts, store transcodeStore, pr
 		}
 	}
 
+	// The output becomes the book's main version. ffmpeg exits 0 for an input it
+	// could decode only partly, so what came out is measured against what went in.
+	if err := checkAudioKept(ctx, inputFiles, tmpOutput); err != nil {
+		progress.Log("error", fmt.Sprintf("The new file was not kept: %v", err), nil)
+		return "", err
+	}
+
 	published, err := publishOutput(tmpOutput, outputPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to finalize output file: %w", err)

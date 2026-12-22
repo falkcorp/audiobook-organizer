@@ -54,6 +54,10 @@ type CandidateBookInfo struct {
 	// RuntimeFilesKnown of RuntimeFilesCounted files carried a duration.
 	RuntimeFilesKnown   int `json:"runtime_files_known,omitempty"`
 	RuntimeFilesCounted int `json:"runtime_files_counted,omitempty"`
+	// AllFilesMissing: every file row of the book is flagged missing, so there
+	// is no audio behind it. A book missing only some rows is not reported: an
+	// m4b made from mp3s that were then deleted looks the same.
+	AllFilesMissing bool `json:"all_files_missing,omitempty"`
 	// RuntimeLowerBoundSec is the known-file sum of a PARTIAL runtime: a
 	// lower bound for display, never a total to compare.
 	RuntimeLowerBoundSec int `json:"runtime_lower_bound_seconds,omitempty"`
@@ -604,6 +608,7 @@ func applyRuntimeInfo(info *CandidateBookInfo, rt database.BookRuntime, readErr 
 		rt = database.BookRuntime{Source: database.RuntimeSourceNone, BookAggregateSec: rt.BookAggregateSec}
 	}
 	info.RuntimeStatus = rt.Status()
+	info.AllFilesMissing = rt.AllFilesMissing
 	info.RuntimeFilesKnown, info.RuntimeFilesCounted = rt.FilesKnown, rt.FilesCounted
 	if sec, ok := rt.KnownSeconds(); ok {
 		info.Duration = sec

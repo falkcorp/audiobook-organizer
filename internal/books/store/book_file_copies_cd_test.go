@@ -51,6 +51,46 @@ func TestSplitOwnFolderFiles_CDRipShortTracksAllCount(t *testing.T) {
 	assert.Len(t, countedIDs(rows), 21, "the seven same-size Track01 files are different tracks")
 }
 
+// Many rips tag every file as track 1, or restart the number per disc; the
+// library file names still number the tracks through.
+func TestSplitOwnFolderFiles_CDRipSharedTrackNumbersAllCount(t *testing.T) {
+	for name, number := range map[string]func(i int) int{
+		"every file is track 1":      func(int) int { return 1 },
+		"numbers restart per disc":   func(i int) int { return i%3 + 1 },
+		"no file has a track number": func(int) int { return 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := cdRipRows(7)
+			for i := range rows {
+				rows[i].TrackNumber = number(i)
+				rows[i].FileHash = ""
+			}
+			assert.Len(t, countedIDs(rows), 21)
+		})
+	}
+}
+
+// Before organize the same rip sits in disc folders under one shared name.
+func TestSplitOwnFolderFiles_DiscFoldersAllCount(t *testing.T) {
+	const root = "/lib/Isaac Asimov/Second Foundation"
+	var rows []BookFile
+	for d := 1; d <= 4; d++ {
+		rows = append(rows, BookFile{
+			ID:               fmt.Sprintf("cd%d", d),
+			FilePath:         fmt.Sprintf("%s/CD %02d/Track01.mp3", root, d),
+			OriginalFilename: "Track01.mp3",
+			TrackNumber:      1,
+			FileSize:         20_480,
+			Duration:         Secs(2),
+		})
+	}
+	assert.Equal(t, []string{"cd1", "cd2", "cd3", "cd4"}, countedIDs(rows))
+
+	// A shared hash is still a copy, disc folders or not.
+	rows[2].FileHash, rows[3].FileHash = "same", "same"
+	assert.Equal(t, []string{"cd1", "cd2", "cd3"}, countedIDs(rows))
+}
+
 // The CD exemption must not bring back double counting for true copies in the
 // same folder.
 func TestSplitOwnFolderFiles_CDRipTrueCopiesStillFound(t *testing.T) {

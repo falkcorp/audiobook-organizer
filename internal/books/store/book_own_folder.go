@@ -319,10 +319,13 @@ func restartingNameDirs(files []BookFile, slot []bool) map[string]bool {
 
 // perDiscNameOnly reports whether nothing but an original name that restarts
 // per disc would make a and b copies: they sit in one directory where the
-// original names restart, under different file names, with different track
-// numbers and no shared hash. Two tracks of a CD rip look like that. A
-// `_copyN` twin shares the file name, and two versions of one track carry one
-// track number, so both are still found.
+// original names restart, share no hash, and something says they are two
+// different tracks. That is either two different track numbers, or one file name
+// numbered twice ("Second Foundation - 24.mp3" and "... - 49.mp3"): rips often
+// tag every file as track 1, or restart the number on each disc, so equal
+// numbers say nothing while organize's own numbering does. A `_copyN` twin
+// shares the whole file name, and a version of the track kept under another
+// naming ("24.mp3") matches neither, so both are still found.
 func perDiscNameOnly(a, b BookFile, restarting map[string]bool) bool {
 	if a.FilePath == "" || b.FilePath == "" || a.FileHash != "" && a.FileHash == b.FileHash {
 		return false
@@ -330,10 +333,30 @@ func perDiscNameOnly(a, b BookFile, restarting map[string]bool) bool {
 	if dir := filepath.Dir(a.FilePath); dir != filepath.Dir(b.FilePath) || !restarting[dir] {
 		return false
 	}
-	if a.TrackNumber <= 0 || b.TrackNumber <= 0 || a.TrackNumber == b.TrackNumber {
+	na, nb := stripCopySuffix(filepath.Base(a.FilePath)), stripCopySuffix(filepath.Base(b.FilePath))
+	if na == nb {
 		return false
 	}
-	return stripCopySuffix(filepath.Base(a.FilePath)) != stripCopySuffix(filepath.Base(b.FilePath))
+	if a.TrackNumber > 0 && b.TrackNumber > 0 && a.TrackNumber != b.TrackNumber {
+		return true
+	}
+	return numberedSiblings(na, nb)
+}
+
+// trailingNumberRe splits a file stem into its text and the number it ends in.
+var trailingNumberRe = regexp.MustCompile(`^(.*\D)(\d{1,4})$`)
+
+// numberedSiblings reports whether two file names are one name with two
+// different numbers at the end. The name must have text before the number, and
+// "07" and "7" are the same number.
+func numberedSiblings(a, b string) bool {
+	if filepath.Ext(a) != filepath.Ext(b) {
+		return false
+	}
+	ma := trailingNumberRe.FindStringSubmatch(strings.TrimSuffix(a, filepath.Ext(a)))
+	mb := trailingNumberRe.FindStringSubmatch(strings.TrimSuffix(b, filepath.Ext(b)))
+	return ma != nil && mb != nil && ma[1] == mb[1] &&
+		strings.TrimLeft(ma[2], "0") != strings.TrimLeft(mb[2], "0")
 }
 
 // keeperLess orders rows by how strongly each should be the row its copy
@@ -424,7 +447,9 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // Name evidence never counts between two rows in different "<Book> - N"
 // chapter folders of one book folder (internal/chaptershape): that layout
 // gives every chapter the same file name (`The Shining - 3/58.MP3`), so there
-// the shared name is the layout, not a copy. A shared hash still counts.
+// the shared name is the layout, not a copy. The same holds for two disc folders
+// of one set (`CD 02/Track01.mp3`, `CD 03/Track01.mp3`). A shared hash still
+// counts.
 //
 // Nor does any evidence but a shared hash count between two rows whose paths
 // name different time ranges of a recording (differentTimeRanges): a tool that
@@ -468,7 +493,7 @@ func IsBookFileCopy(a, b BookFile) bool {
 	if sameDir && wholeFileTwins(a, b) {
 		return true
 	}
-	if !sameDir && chapterFolderSiblings(a.FilePath, b.FilePath) {
+	if !sameDir && (chapterFolderSiblings(a.FilePath, b.FilePath) || chaptershape.DiscFolderSiblings(a.FilePath, b.FilePath)) {
 		return false
 	}
 	for _, x := range bookFileNames(a) {

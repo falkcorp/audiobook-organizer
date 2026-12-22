@@ -2002,6 +2002,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			if books[idx].Title == "" || books[idx].Author == "" {
 				extractInfoFromPath(&books[idx])
 			}
+			dropTitlePrefix(&books[idx], "")
 			seriesFromTitle(&books[idx])
 			// Save the book and create segments
 			if skip, err := saveCountedBook(ctx, &books[idx]); err != nil {
@@ -2248,6 +2249,12 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		if books[idx].Title == "" || books[idx].Author == "" {
 			fillInfoFromPath(&books[idx])
 		}
+
+		titleFile := filePath
+		if len(books[idx].SegmentFiles) > 1 {
+			titleFile = ""
+		}
+		dropTitlePrefix(&books[idx], titleFile)
 
 		// Identify series and position based on title and filepath
 		seriesFromTitle(&books[idx])
@@ -4977,6 +4984,26 @@ func creditScannedAuthors(store bookAuthorsModifier, bookID string, primary *int
 	}
 }
 
+// dropTitlePrefix removes a track number in front of a freshly read title
+// (metadata.ImportedTitle). The app's own tag writer numbers the files of a
+// multi-file book "03 - <book title>", so such a file read back on its own
+// otherwise becomes a book titled with its track number. file is the audio
+// file of a single-file book, "" for any other. The folder parse's copy of the
+// title follows, so folderDerivedLocks still recognises it.
+//
+// The number is dropped, not taken as the series position: it is a track as
+// often as a volume. The file name still holds it.
+func dropTitlePrefix(b *Book, file string) {
+	title := metadata.ImportedTitle(b.Title, file, b.Duration, config.AppConfig.SupportedExtensions)
+	if title == b.Title {
+		return
+	}
+	if b.folderParse.Title == b.Title {
+		b.folderParse.Title = title
+	}
+	b.Title = title
+}
+
 // seriesFromTitle fills a book's missing position and series from its title
 // and path: the volume number in the title (metadata.DetectVolumeNumber),
 // then matcher.IdentifySeries, which refuses a series naming the book's
@@ -5262,7 +5289,12 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	}
 
 	// Tag-derived identity fields.
-	if scanned.Title != "" && !locked[database.FieldKeyTitle] {
+	//
+	// A title that differs from the row's only by a track number in front is
+	// no news about the book: taking it would put back a number a repair
+	// removed, or strip the one that tells a chapter row from its siblings.
+	holdTitle := locked[database.FieldKeyTitle] || metadata.SameTitleButForPrefix(dst.Title, scanned.Title)
+	if scanned.Title != "" && !holdTitle {
 		dst.Title = scanned.Title
 	}
 	if scanned.AuthorID != nil && !locked[database.FieldKeyAuthorName] {
@@ -5278,7 +5310,7 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	// CreateWork on the scanned values), so a held title or author holds it
 	// too: a work found or minted for a title the row does not take would
 	// file the row under some other book's work.
-	if scanned.WorkID != nil && !locked[database.FieldKeyTitle] && !locked[database.FieldKeyAuthorName] {
+	if scanned.WorkID != nil && !holdTitle && !locked[database.FieldKeyAuthorName] {
 		dst.WorkID = scanned.WorkID
 	}
 

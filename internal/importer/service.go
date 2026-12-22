@@ -340,6 +340,8 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		}
 	}
 
+	meta.Title = metadata.ImportedTitle(meta.Title, req.FilePath, 0, config.AppConfig.SupportedExtensions)
+
 	// Create the book record (author, series and the other descriptive fields).
 	book, importAuthors, err := is.newBookFromMetadata(meta, req.FilePath)
 	if err != nil {

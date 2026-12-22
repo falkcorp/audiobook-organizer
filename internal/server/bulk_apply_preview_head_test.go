@@ -12,8 +12,8 @@
 // change history or metadata cache. The single thing it writes is its own
 // report: one OperationResult row per book under the preview op's id. Those
 // rows are op bookkeeping, not library state, and the dry-run test's
-// fail-on-write store exempts nothing else. Since 01-P81i no route serves the
-// rows; the finished operation's message carries the summary.
+// fail-on-write store exempts nothing else. GET
+// /api/v1/operations/:id/results serves them.
 //
 // The decision it reports comes from planCachedApply / planOpResultApply, the
 // same functions the real applies call, so the preview cannot disagree with

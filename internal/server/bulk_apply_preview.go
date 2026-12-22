@@ -12,8 +12,9 @@
 // change history or metadata cache. The single thing it writes is its own
 // report: one OperationResult row per book under the preview op's id. Those
 // rows are op bookkeeping, not library state, and the dry-run test's
-// fail-on-write store exempts nothing else. Since 01-P81i no route serves the
-// rows; the finished operation's message carries the summary.
+// fail-on-write store exempts nothing else. GET /api/v1/operations/:id/results
+// serves the rows (bulk_apply_preview_report.go); the finished operation's
+// message carries the summary.
 //
 // The decision it reports comes from planCachedApply / planOpResultApply, the
 // same functions the real applies call, so the preview cannot disagree with
@@ -53,7 +54,7 @@ const bulkApplyPreviewOpID = "metadata.bulk-apply-preview"
 // What the retired POST and GET /metadata/bulk-apply-preview stubs name.
 const (
 	bulkApplyPreviewGone       = `POST /api/v1/operations/v2 {"def_id":"metadata.bulk-apply-preview","params":{...}} (or POST /api/v1/metadata/batch-apply-candidates / POST /api/v1/audiobooks/metadata/batch-apply-cached, which are dry runs unless the body sends dry_run:false)`
-	bulkApplyPreviewReportGone = "GET /api/v1/operations/v2/:id (the finished operation's message carries the summary; the per-book report is no longer served)"
+	bulkApplyPreviewReportGone = "GET /api/v1/operations/:id/results (the per-book report; the finished operation's message carries the summary)"
 )
 
 // Preview verdicts.
@@ -132,6 +133,9 @@ type bulkApplyPreviewRow struct {
 	Reason    string             `json:"reason,omitempty"`
 	Detail    string             `json:"detail,omitempty"`
 	Gate      *applygate.Verdict `json:"gate,omitempty"`
+	// Refusals lists every reason the gate refused the row for. Reason is only
+	// the first one, so it cannot say whether another would still block it.
+	Refusals []string `json:"refusals,omitempty"`
 	// Changes is what the apply would write (after locks, and fill-only
 	// unless only an owner review could land the row). Filled for blocked
 	// books too, so a reviewer sees what the refusal prevented.
@@ -198,6 +202,7 @@ func previewBulkApplyRow(svc previewService, id string, plan cachedApplyPlan, wr
 	case applySkipGateBlocked:
 		row.Verdict, row.Reason = previewVerdictBlocked, plan.Gate.Reason
 		row.Detail = plan.Gate.Detail
+		row.Refusals = plan.Gate.AllRefusals(plan.Candidate)
 	case applySkipAuthorsUnreadable:
 		// Not "nothing to apply": the apply would refuse this book, and a
 		// retry may succeed. Blocked, so it is not read as settled.
@@ -578,7 +583,7 @@ func (s *Server) enqueueBulkApplyPreview(c *gin.Context, p bulkApplyPreviewParam
 	c.JSON(http.StatusAccepted, gin.H{"data": gin.H{
 		"op_id":   opID,
 		"dry_run": true,
-		"note":    "dry run: nothing was applied. The summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
+		"note":    "dry run: nothing was applied. The per-book report is GET /api/v1/operations/:id/results; the summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
 	}})
 }
 

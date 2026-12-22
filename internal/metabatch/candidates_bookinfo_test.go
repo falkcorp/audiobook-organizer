@@ -158,3 +158,22 @@ func TestBuildCandidateBookInfo_PartialRuntimeUpperBound(t *testing.T) {
 		t.Errorf("failed read lower/upper = %d/%d, want 0/0", info.RuntimeLowerBoundSec, info.RuntimeUpperBoundSec)
 	}
 }
+
+func TestBuildCandidateBookInfo_AllFilesMissing(t *testing.T) {
+	sec := 3600
+	row := func(missing bool) database.BookFile { return database.BookFile{Duration: &sec, Missing: missing} }
+	for _, tc := range []struct {
+		files []database.BookFile
+		want  bool
+	}{
+		{[]database.BookFile{row(true), row(true)}, true},
+		{[]database.BookFile{row(true), row(false)}, false},
+		{nil, false},
+	} {
+		b := &database.Book{ID: "b"}
+		got := metabatch.BuildCandidateBookInfoWithFacts(b, metabatch.BookFileFacts{Runtime: database.ComputeBookRuntime(b, tc.files)})
+		if got.AllFilesMissing != tc.want {
+			t.Errorf("%d files: AllFilesMissing = %v, want %v", len(tc.files), got.AllFilesMissing, tc.want)
+		}
+	}
+}

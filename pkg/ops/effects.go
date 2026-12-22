@@ -27,11 +27,18 @@ const (
 	ResCatalog          Resource = "catalog"
 	ResFingerprintIndex Resource = "fingerprint_index"
 
-	ResSettings      Resource = "settings"
-	ResActivity      Resource = "activity"
-	ResFiles         Resource = "files" // bytes on disk
-	ResExternalIDs   Resource = "external_ids"
-	ResUserState     Resource = "user_state"
+	ResSettings    Resource = "settings"
+	ResActivity    Resource = "activity"
+	ResFiles       Resource = "files" // bytes on disk
+	ResExternalIDs Resource = "external_ids"
+	ResUserState   Resource = "user_state"
+	// ResMetadataCache is the metadata rows keyed by one book: the candidate
+	// row metadata_cache:<id> (and the stale or ASIN stamp a book write puts on
+	// it), the per-source fetch rows metadata_fetch_cache:<id>:<source>, and the
+	// book's provider-answer pointer row pcache:book:<id>. Every one belongs to
+	// exactly one book, so the book's lock (internal/booklock) covers it and a
+	// kind that locks each book it writes declares it PerItem. The rows shared
+	// across books are ResProviderAnswers.
 	ResMetadataCache Resource = "metadata_cache"
 	ResFieldStates   Resource = "field_states"
 
@@ -132,6 +139,16 @@ const (
 	// book-writing jobs in the queue for the hours a walk runs
 	// (internal/plugins/metafetch backfillSubjects). No store method stamps it.
 	ResMetafetchBackfill Resource = "metafetch_backfill"
+	// ResProviderAnswers is the shared provider-answer cache rows keyed by the
+	// question, not by a book: pcache:q:<provider>:<endpoint>:<hash> (an answer
+	// to a search) and pcache:asin:<provider>:<ASIN> (a product looked up by id),
+	// internal/books/store/metadata_fetch_cache.go. Two books that ask the same
+	// question share one row, so no book's lock covers it and its writers hold it
+	// for the whole run. It is not ResMetadataCache, which is the rows keyed by a
+	// book (metadata_cache:<id>, metadata_fetch_cache:<id>:<source> and the
+	// book's pointer row pcache:book:<id>) and which a kind that locks each book
+	// it writes declares PerItem.
+	ResProviderAnswers Resource = "provider_answers"
 )
 
 // Resources is every Resource above, in declaration order: the whole resource
@@ -173,6 +190,7 @@ func Resources() []Resource {
 		ResLibraryScan,
 		ResScanPending,
 		ResMetafetchBackfill,
+		ResProviderAnswers,
 	}
 }
 

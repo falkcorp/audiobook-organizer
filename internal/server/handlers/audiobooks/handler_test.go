@@ -33,6 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/topics"
 	"github.com/falkcorp/audiobook-organizer/internal/cache"
@@ -1132,6 +1133,27 @@ func TestRelocateBookFiles_RejectsDisallowedPath(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "not in an allowed directory") {
 		t.Fatalf("expected allow-list rejection, got: %s", w.Body.String())
+	}
+}
+
+// A file record names one audio file. Relocating one onto a folder used to store
+// the folder as its path; the mocked store has no UpdateBookFile expectation, so
+// a write fails the test.
+func TestRelocateBookFiles_RejectsFolderAsFile(t *testing.T) {
+	h, d := newHandler(t)
+	folder := t.TempDir()
+	roots.InstallForTest(t).AddForTest(t, folder, "test")
+	album := filepath.Join(folder, "Album")
+	if err := os.Mkdir(album, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "s1", BookID: "b1"}}, nil)
+	c, w := newCtx("POST", "/audiobooks/b1/relocate",
+		map[string]any{"segment_id": "s1", "new_path": album}, p("id", "b1"))
+	h.RelocateBookFiles(c)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not a file") {
+		t.Fatalf("want 400 naming a folder, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

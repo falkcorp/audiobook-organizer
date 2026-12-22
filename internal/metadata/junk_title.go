@@ -113,6 +113,12 @@ var (
 	//     Procedures": the space is required ("11/22/63" stays).
 	//   - wideUnderscorePrefixRe "13_Whispers of the Nether": two or three
 	//     digits, so "3_Body" keeps its number.
+	// Shapes found on prod 2026-12-22:
+	//   - bracketedPrefixRe "[03] One Fell Sweep": zero-padded only ("(500)
+	//     Days of Summer" stays).
+	//   - bracketedOfTotalRe "(76/85) Tarkin", "(76 of 85) Tarkin".
+	//   - wideTrackOfTotalRe "049-132 The Sunrise Lands": two three-digit
+	//     numbers, then a space.
 	discTrackPrefixRe      = regexp.MustCompile(`^\d{1,2}-\d{2,3}\s+(\S.*)$`)
 	yearPrefixRe           = regexp.MustCompile(`^(?:1[89]|20)\d\d\s+-+\s+(\S.*)$`)
 	dotNoSpacePrefixRe     = regexp.MustCompile(`^0\d{1,2}\.(\pL.*)$`)
@@ -120,7 +126,10 @@ var (
 	colonPrefixRe          = regexp.MustCompile(`^\d{1,3}:\s*(\pL.*)$`)
 	positionOfTotalRe      = regexp.MustCompile(`^\d{1,3}/\d{1,3}\s+(?:-+\s+)?(\S.*)$`)
 	wideUnderscorePrefixRe = regexp.MustCompile(`^\d{2,3}_+(\pL.*)$`)
-	numberPrefixShapes     = []*regexp.Regexp{discTrackPrefixRe, yearPrefixRe, dotNoSpacePrefixRe, decimalPositionRe, colonPrefixRe, positionOfTotalRe, wideUnderscorePrefixRe}
+	bracketedPrefixRe      = regexp.MustCompile(`^(?:\[0\d{1,2}\]|\(0\d{1,2}\))\s*(\S.*)$`)
+	bracketedOfTotalRe     = regexp.MustCompile(`(?i)^[(\[]\s*\d{1,3}\s*(?:/|of)\s*\d{1,3}\s*[)\]]\s*(\S.*)$`)
+	wideTrackOfTotalRe     = regexp.MustCompile(`^\d{3}-\d{3}\s+(\S.*)$`)
+	numberPrefixShapes     = []*regexp.Regexp{bracketedPrefixRe, bracketedOfTotalRe, discTrackPrefixRe, yearPrefixRe, dotNoSpacePrefixRe, decimalPositionRe, colonPrefixRe, positionOfTotalRe, wideUnderscorePrefixRe}
 	// punctuationPrefixRe: leading punctuation that no title starts with.
 	// Quotes, apostrophes, brackets and "¿¡" are excluded ("'Salem's Lot"),
 	// and so are dots touching a letter ("...And Justice for All").
@@ -197,6 +206,10 @@ func ClassifyJunkTitle(title string) JunkTitleKind {
 }
 
 func stripNumberPrefix(t string) (string, bool) {
+	// Before the zero-padded shape, which would stop after the first number.
+	if m := wideTrackOfTotalRe.FindStringSubmatch(t); m != nil {
+		return strings.TrimSpace(m[1]), true
+	}
 	if m := numberPrefixRe.FindStringSubmatch(t); m != nil {
 		return strings.TrimSpace(m[1]), true
 	}

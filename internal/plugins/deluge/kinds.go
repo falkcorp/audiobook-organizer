@@ -298,7 +298,7 @@ func (p *Plugin) centralizeNative(d KindDeps, sched func(tasks.Kind) *tasks.Sche
 	// (booklock) from the row's re-read to its write.
 	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResAuthors,
 		ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	// HEAD Restart: FromZero. The counts-only checkpoint is liveness, not a
 	// resume position (centralizationCheckpoint's doc): the body never reads
 	// it, and a re-run lists exactly the rows still unimported.
@@ -450,7 +450,7 @@ func (p *Plugin) linkBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	// PerItem(books): each row's DelugeHash is written with its book held
 	// (booklock) from ModifyBookFile's re-read to its commit.
 	c.Effects = tasks.Writes(res(ops.ResBookFiles, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...).
-		PerItem(res(ops.ResBooks)...)
+		PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	// R6: HEAD's Permissions [auth.PermIntegrationsManage] through the atom table.
 	c.Perms = tasks.Permissions{Start: rbac.AllOf(integrationsManageScopes...), Manage: taskmanage.Requirement()}
 	// HEAD Restart: FromZero. The body keeps no checkpoint; a linked row is

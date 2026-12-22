@@ -4705,6 +4705,8 @@ export interface CandidateBookInfo {
   runtime_status?: 'complete' | 'book_aggregate' | 'partial' | 'unknown';
   runtime_files_known?: number;
   runtime_files_counted?: number;
+  /** Every file of the book is marked missing: there is no audio behind it. */
+  all_files_missing?: boolean;
   // Known-file sum of a PARTIAL runtime: a lower bound, not the book's length.
   runtime_lower_bound_seconds?: number;
   // The most a PARTIAL runtime can be, from the files' total size; absent when

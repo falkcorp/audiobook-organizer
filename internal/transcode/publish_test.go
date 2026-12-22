@@ -32,9 +32,19 @@ func (silentProgress) UpdateProgress(int, int, string) error { return nil }
 func (silentProgress) Log(string, string, *string) error     { return nil }
 func (silentProgress) IsCanceled() bool                      { return false }
 
-// fakeFFmpeg puts an ffmpeg first on PATH that runs body with $out set to the
-// output path (ffmpeg's last argument).
+// fakeFFmpeg is fakeFFmpegOnly for bodies that write no real audio: the check
+// that the output kept the audio is switched off too.
 func fakeFFmpeg(t *testing.T, body string) {
+	t.Helper()
+	real := checkAudioKept
+	checkAudioKept = func(context.Context, []string, string) error { return nil }
+	t.Cleanup(func() { checkAudioKept = real })
+	fakeFFmpegOnly(t, body)
+}
+
+// fakeFFmpegOnly puts an ffmpeg first on PATH that runs body with $out set to
+// the output path (ffmpeg's last argument).
+func fakeFFmpegOnly(t *testing.T, body string) {
 	t.Helper()
 	bin := t.TempDir()
 	script := "#!/bin/sh\nfor out; do :; done\n" + body + "\n"

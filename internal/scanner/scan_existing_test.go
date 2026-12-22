@@ -308,3 +308,39 @@ func TestSeriesFromTitle_MarksTitlePositions(t *testing.T) {
 		t.Fatalf("tag position must stand: %d fromTitle=%v", tagged.Position, tagged.positionFromTitle)
 	}
 }
+
+// A track number read in front of a title is dropped with the folder parse's
+// copy, and gives no series position.
+func TestDropTitlePrefix(t *testing.T) {
+	b := &Book{Title: "03 - Quillmoor", FilePath: "/srv/x"}
+	b.folderParse.Title = "03 - Quillmoor"
+	dropTitlePrefix(b, "")
+	if b.Title != "Quillmoor" || b.folderParse.Title != "Quillmoor" || b.Position != 0 {
+		t.Fatalf("title %q, folder title %q, position %d", b.Title, b.folderParse.Title, b.Position)
+	}
+	piece := &Book{Title: "03 - Quillmoor", Duration: 600}
+	dropTitlePrefix(piece, "/srv/x/03 - Quillmoor.mp3")
+	if piece.Title != "03 - Quillmoor" {
+		t.Fatalf("a chapter file lost its number: %q", piece.Title)
+	}
+}
+
+// A rescan neither puts a track number back in front of a title nor removes
+// one; a different title still lands.
+func TestApplyScannerFields_TitlePrefixIsNoNews(t *testing.T) {
+	work := "scanned-work"
+	for _, c := range []struct{ stored, scanned, want string }{
+		{"Quillmoor", "03 - Quillmoor", "Quillmoor"},
+		{"03 - Quillmoor", "Quillmoor", "03 - Quillmoor"},
+		{"03 - Quillmoor", "Brackenfall", "Brackenfall"},
+	} {
+		dst := &database.Book{Title: c.stored}
+		applyScannerFields(dst, &database.Book{Title: c.scanned, WorkID: &work}, nil)
+		if dst.Title != c.want {
+			t.Errorf("stored %q, scanned %q: got %q, want %q", c.stored, c.scanned, dst.Title, c.want)
+		}
+		if held := c.want == c.stored; held != (dst.WorkID == nil) {
+			t.Errorf("stored %q, scanned %q: work %v, title held %v", c.stored, c.scanned, dst.WorkID, held)
+		}
+	}
+}

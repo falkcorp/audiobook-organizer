@@ -14,6 +14,7 @@ import (
 
 	ulid "github.com/oklog/ulid/v2"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -24,6 +25,10 @@ const scratchMark = "-transcode.tmp.m4b"
 
 // linkFile is os.Link, replaced by tests of a filesystem without hardlinks.
 var linkFile = os.Link
+
+// checkAudioKept is audioutil.CheckNoAudioLost, replaced by tests whose fake
+// ffmpeg writes no real audio.
+var checkAudioKept = audioutil.CheckNoAudioLost
 
 // scratchPath is a scratch file in dir for one run on book bookID. The name is
 // unique to the run, so no run writes to or deletes another's, and starts with
