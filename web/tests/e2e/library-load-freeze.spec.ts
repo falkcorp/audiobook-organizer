@@ -2,7 +2,7 @@
 // guid: 9f2e4a71-6b3c-4d58-8e19-0c7a5b2d6f34
 
 import { test, expect, type Page } from '@playwright/test';
-import { generateTestBooks, setupLibraryWithBooks } from './utils/test-helpers';
+import { generateTestBooks, setupLibraryWithBooks, waitForTagPanel } from './utils/test-helpers';
 import { libraryPath, paths } from './utils/paths';
 
 /**
@@ -57,7 +57,7 @@ function cardTitles(page: Page) {
 async function softDeletedPanelNodes(page: Page): Promise<number> {
   return page.evaluate(() => {
     const heading = Array.from(document.querySelectorAll('h6')).find(
-      (h) => h.textContent?.trim() === 'Soft-Deleted Books',
+      (h) => h.textContent?.trim() === 'Soft-Deleted Books'
     );
     const panel = heading?.closest('.MuiPaper-root');
     return panel ? panel.getElementsByTagName('*').length : -1;
@@ -73,9 +73,7 @@ async function softDeletedPanelNodes(page: Page): Promise<number> {
  */
 async function mockSoftDeleted(page: Page, total: number, seen: number[]) {
   await page.route('**/api/v1/audiobooks/soft-deleted*', async (route) => {
-    const limit = Number(
-      new URL(route.request().url()).searchParams.get('limit') ?? '100',
-    );
+    const limit = Number(new URL(route.request().url()).searchParams.get('limit') ?? '100');
     seen.push(limit);
     const items = Array.from({ length: Math.min(total, limit) }, (_, i) => ({
       id: `deleted-${i + 1}`,
@@ -94,9 +92,7 @@ async function mockSoftDeleted(page: Page, total: number, seen: number[]) {
 }
 
 test.describe('library load does not build invisible work', () => {
-  test('soft-deleted rows are not rendered while the panel is collapsed', async ({
-    page,
-  }) => {
+  test('soft-deleted rows are not rendered while the panel is collapsed', async ({ page }) => {
     // GIVEN: 3,000 soft-deleted books — a plausible number for a library that
     // has been deduplicated, and 3,000x the ~14 nodes per row that made this a
     // freeze.
@@ -129,9 +125,25 @@ test.describe('library load does not build invisible work', () => {
     expect(Math.max(...requestedLimits)).toBeLessThanOrEqual(1);
   });
 
-  test('expanding the soft-deleted panel loads a bounded page and says so', async ({
-    page,
-  }) => {
+  test('the page buttons stay put after scrolling down to them', async ({ page }) => {
+    await setupLibraryWithBooks(page, generateTestBooks(40));
+    await page.goto(paths.library);
+    await cardTitles(page).first().waitFor();
+    await waitForTagPanel(page);
+    // Safari has no scroll anchoring, which hides a grid that grows as it is
+    // scrolled. Turn it off so Chromium shows the same movement.
+    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+
+    const moved = await page.getByRole('button', { name: 'Go to page 2' }).evaluate(async (el) => {
+      el.scrollIntoView({ block: 'center' });
+      const before = el.getBoundingClientRect().y;
+      for (let i = 0; i < 5; i += 1) await new Promise(requestAnimationFrame);
+      return el.getBoundingClientRect().y - before;
+    });
+    expect(Math.abs(moved)).toBeLessThanOrEqual(1);
+  });
+
+  test('expanding the soft-deleted panel loads a bounded page and says so', async ({ page }) => {
     const requestedLimits: number[] = [];
     await setupLibraryWithBooks(page, generateTestBooks(40));
     await mockSoftDeleted(page, 3000, requestedLimits);
@@ -146,17 +158,13 @@ test.describe('library load does not build invisible work', () => {
     // leaving a 500-row list sitting under a "3000 items" chip.
     await expect(page.getByTestId('soft-deleted-list')).toBeVisible();
     await expect(page.getByTestId('soft-deleted-item')).toHaveCount(500);
-    await expect(
-      page.getByText(/Showing the first 500 of 3,000 soft-deleted books/),
-    ).toBeVisible();
+    await expect(page.getByText(/Showing the first 500 of 3,000 soft-deleted books/)).toBeVisible();
     expect(Math.max(...requestedLimits)).toBeLessThanOrEqual(500);
   });
 });
 
 test.describe('library page size', () => {
-  test('a remembered page size of 1000 does not issue a 1000-row query', async ({
-    page,
-  }) => {
+  test('a remembered page size of 1000 does not issue a 1000-row query', async ({ page }) => {
     // GIVEN: a user who picked 1000 from the items-per-page dropdown at some
     // point in the past, so localStorage still holds it.
     //
@@ -185,9 +193,7 @@ test.describe('library page size', () => {
     await cardTitles(page).first().waitFor();
 
     // THEN: 20 cards, same as before the fix — this is NOT a rendering change.
-    await expect
-      .poll(() => cardTitles(page).count(), { timeout: 30_000 })
-      .toBe(20);
+    await expect.poll(() => cardTitles(page).count(), { timeout: 30_000 }).toBe(20);
 
     // AND: the wasted query is gone. Pre-fix this array is ["1000", "20"];
     // post-fix it is ["20"]. Asserting on the whole array rather than the last
@@ -204,9 +210,7 @@ test.describe('library page size', () => {
 
     await page.goto(libraryPath('limit=1000'));
     await cardTitles(page).first().waitFor();
-    await expect
-      .poll(() => cardTitles(page).count(), { timeout: 60_000 })
-      .toBe(1000);
+    await expect.poll(() => cardTitles(page).count(), { timeout: 60_000 }).toBe(1000);
   });
 
   test('an out-of-range ?limit is clamped to the maximum', async ({ page }) => {
@@ -218,8 +222,6 @@ test.describe('library page size', () => {
 
     await page.goto(libraryPath('limit=50000'));
     await cardTitles(page).first().waitFor();
-    await expect
-      .poll(() => cardTitles(page).count(), { timeout: 60_000 })
-      .toBe(1000);
+    await expect.poll(() => cardTitles(page).count(), { timeout: 60_000 }).toBe(1000);
   });
 });
