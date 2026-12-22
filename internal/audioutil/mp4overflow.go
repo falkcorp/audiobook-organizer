@@ -22,9 +22,19 @@ import (
 // 4.3 h.
 //
 // Whether they overflowed is arithmetic, not a guess: the sample table gives the
-// real length, and it either fits the 32-bit fields or it does not. Only a file
-// where it does not is answered here; every other MP4, edit lists and all, is
-// left to mediainfo/ffprobe.
+// real length, and it either fits the 32-bit fields or it does not.
+//
+// The movie header is as long as the longest track, which need not be the sound:
+// a book whose sound was cut short keeps its chapter track at full length. Seen on
+// prod 2026-12-22: 9.8 h of sound under a 22.8 h movie header, which is what
+// mediainfo and ffprobe report and no player plays.
+//
+// Only these two kinds of file are answered here; every other MP4, edit lists and
+// all, is left to mediainfo/ffprobe.
+
+// mp4SilentTailSec is how much longer than its sound a movie may be before the
+// sound's length is used. Chapter tracks and edit lists run over by a second or two.
+const mp4SilentTailSec = 60
 
 // mp4MaxSTTS bounds the time-to-sample entries read. Audio needs one or two; a
 // table larger than this is not a book's sound track.
@@ -81,22 +91,30 @@ func mp4Child(r *os.File, parent mp4Box, path ...string) (mp4Box, bool) {
 	return parent, true
 }
 
-// mp4HeaderTimescale reads the timescale of an mvhd or mdhd box and whether its
-// duration field is 32 bits wide.
-func mp4HeaderTimescale(r *os.File, b mp4Box) (timescale uint32, narrow, ok bool) {
-	var h [24]byte
-	if b.end-b.start < int64(len(h)) {
-		return 0, false, false
+// mp4HeaderTime reads the timescale and duration (in ticks) of an mvhd or mdhd
+// box and whether its duration field is 32 bits wide.
+func mp4HeaderTime(r *os.File, b mp4Box) (timescale uint32, ticks uint64, narrow, ok bool) {
+	var h [32]byte
+	n := int64(20) // version and flags, two 32-bit dates, timescale, 32-bit duration
+	if b.end-b.start < n {
+		return 0, 0, false, false
 	}
-	if _, err := r.ReadAt(h[:], b.start); err != nil {
-		return 0, false, false
+	if _, err := r.ReadAt(h[:n], b.start); err != nil {
+		return 0, 0, false, false
 	}
-	at := 12 // version and flags, two 32-bit dates
-	if h[0] == 1 {
-		at = 20 // two 64-bit dates
+	if h[0] != 1 {
+		timescale, ticks = binary.BigEndian.Uint32(h[12:]), uint64(binary.BigEndian.Uint32(h[16:]))
+		return timescale, ticks, true, timescale > 0
 	}
-	timescale = binary.BigEndian.Uint32(h[at:])
-	return timescale, h[0] == 0, timescale > 0
+	n = 32 // the dates and the duration are 64 bits wide
+	if b.end-b.start < n {
+		return 0, 0, false, false
+	}
+	if _, err := r.ReadAt(h[:n], b.start); err != nil {
+		return 0, 0, false, false
+	}
+	timescale, ticks = binary.BigEndian.Uint32(h[20:]), binary.BigEndian.Uint64(h[24:])
+	return timescale, ticks, false, timescale > 0
 }
 
 // mp4SampleTicks adds up a time-to-sample table.
@@ -120,10 +138,11 @@ func mp4SampleTicks(r *os.File, stts mp4Box) (uint64, bool) {
 	return ticks, ticks > 0
 }
 
-// overflowedMP4Duration returns the length of an MP4 whose 32-bit length fields
-// cannot hold it, from the sound track's sample table. ok is false for every
-// other file, including one that cannot be read: the ordinary probe then answers.
-func overflowedMP4Duration(filePath string) (secs float64, ok bool) {
+// mp4SoundDuration returns the length of an MP4's sound, from its sample table,
+// when the file's own headers do not say it: they are too small to hold it, or the
+// movie runs on past the sound. ok is false for every other file, including one
+// that cannot be read: the ordinary probe then answers.
+func mp4SoundDuration(filePath string) (secs float64, ok bool) {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".m4b", ".m4a", ".mp4":
 	default:
@@ -150,54 +169,67 @@ func overflowedMP4Duration(filePath string) (secs float64, ok bool) {
 	if !found {
 		return 0, false
 	}
-	movieScale, movieNarrow, found := mp4HeaderTimescale(fh, mvhd)
+	movieScale, movieTicks, movieNarrow, found := mp4HeaderTime(fh, mvhd)
 	if !found {
 		return 0, false
 	}
+	if _, fragmented := mp4Child(fh, moov, "mvex"); fragmented {
+		return 0, false // the sample tables here cover only part of the sound
+	}
+	unread := false
 	mp4Boxes(fh, moov.start, moov.end, func(trak mp4Box) bool {
-		if trak.kind != "trak" {
+		if trak.kind != "trak" || !mp4IsSound(fh, trak) {
 			return true
 		}
-		length, overflowed := mp4SoundTrack(fh, trak, movieScale, movieNarrow)
-		if overflowed && length > secs {
-			secs, ok = length, true
-		}
+		length, overflowed, read := mp4SoundTrack(fh, trak, movieScale, movieNarrow)
+		unread = unread || !read
+		ok = ok || overflowed
+		secs = max(secs, length)
 		return true
 	})
-	return secs, ok
+	if unread || secs <= 0 {
+		return 0, false
+	}
+	if ok || float64(movieTicks)/float64(movieScale)-secs > mp4SilentTailSec {
+		return secs, true
+	}
+	return 0, false
+}
+
+// mp4IsSound reports whether trak is a sound track.
+func mp4IsSound(r *os.File, trak mp4Box) bool {
+	hdlr, ok := mp4Child(r, trak, "mdia", "hdlr")
+	var handler [4]byte
+	if !ok || hdlr.end-hdlr.start < 12 {
+		return false
+	}
+	_, err := r.ReadAt(handler[:], hdlr.start+8)
+	return err == nil && string(handler[:]) == "soun"
 }
 
 // mp4SoundTrack returns a sound track's length and whether a 32-bit field of the
-// file is too small for it. Any other track is (0, false).
-func mp4SoundTrack(r *os.File, trak mp4Box, movieScale uint32, movieNarrow bool) (secs float64, overflowed bool) {
+// file is too small for it. ok is false when the track cannot be read.
+func mp4SoundTrack(r *os.File, trak mp4Box, movieScale uint32, movieNarrow bool) (secs float64, overflowed, ok bool) {
 	mdia, ok := mp4Child(r, trak, "mdia")
 	if !ok {
-		return 0, false
-	}
-	hdlr, ok := mp4Child(r, mdia, "hdlr")
-	var handler [4]byte
-	if !ok || hdlr.end-hdlr.start < 12 {
-		return 0, false
-	}
-	if _, err := r.ReadAt(handler[:], hdlr.start+8); err != nil || string(handler[:]) != "soun" {
-		return 0, false
+		return 0, false, false
 	}
 	mdhd, ok := mp4Child(r, mdia, "mdhd")
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
-	scale, narrow, ok := mp4HeaderTimescale(r, mdhd)
+	scale, _, narrow, ok := mp4HeaderTime(r, mdhd)
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
 	stts, ok := mp4Child(r, mdia, "minf", "stbl", "stts")
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
 	ticks, ok := mp4SampleTicks(r, stts)
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
 	secs = float64(ticks) / float64(scale)
-	return secs, (movieNarrow && secs*float64(movieScale) > math.MaxUint32) || (narrow && ticks > math.MaxUint32)
+	return secs, (movieNarrow && secs*float64(movieScale) > math.MaxUint32) || (narrow && ticks > math.MaxUint32), true
 }

@@ -235,6 +235,16 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		}
 		return nameSize{filepath.Dir(f.FilePath), f.FileSize}, true
 	}
+	// byDirSec buckets renamedWholeFile, whose sizes may differ.
+	type dirSec struct {
+		dir string
+		sec int
+	}
+	byDirSec := map[dirSec][]int{}
+	dirSecKey := func(f BookFile) (dirSec, bool) {
+		sec, known := f.DurationSec()
+		return dirSec{filepath.Dir(f.FilePath), sec}, known && sec >= renamedCopyMinSec && f.FilePath != ""
+	}
 	restarting := restartingNameDirs(files, slot)
 	copyOfKept := func(f BookFile, kept []int) bool {
 		for _, j := range kept {
@@ -264,9 +274,16 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		if !matched && hasDK {
 			matched = copyOfKept(f, byDirSize[dk])
 		}
+		sk, hasSK := dirSecKey(f)
+		for d := -1; !matched && hasSK && d <= 1; d++ {
+			matched = copyOfKept(f, byDirSec[dirSec{sk.dir, sk.sec + d}])
+		}
 		if matched {
 			isCopy[i] = true
 			continue
+		}
+		if hasSK {
+			byDirSec[sk] = append(byDirSec[sk], i)
 		}
 		if f.FileHash != "" {
 			byHash[f.FileHash] = append(byHash[f.FileHash], i)
@@ -471,9 +488,15 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // a 7h 32m book as 15h 4m and made the dedup queue call it a different
 // recording. Chapters are not hours long to the byte and second each, and a
 // numbered split carries different track numbers.
+//
+// A fourth case ignores the track numbers and lets the sizes differ by a tag
+// edit, on stronger name evidence instead: see renamedWholeFile.
 func IsBookFileCopy(a, b BookFile) bool {
 	if a.FileHash != "" && a.FileHash == b.FileHash {
 		return !knownSizesConflict(a, b)
+	}
+	if renamedWholeFile(a, b) {
+		return true
 	}
 	if a.FileSize <= 0 || a.FileSize != b.FileSize {
 		return false
@@ -523,6 +546,72 @@ func wholeFileTwins(a, b BookFile) bool {
 		return false
 	}
 	return a.TrackNumber <= 0 || b.TrackNumber <= 0 || a.TrackNumber == b.TrackNumber
+}
+
+// renamedCopyMinSec is the shortest measured duration at which renamedWholeFile
+// reads two rows of one size as one file. Rows whose sizes differ need
+// wholeFileCopyMinSec.
+const renamedCopyMinSec = 600
+
+// renamedWholeFile reports whether a and b are one whole-book file kept twice in
+// a directory under organize's old and new names: "Title.m4b" beside "Title -
+// Author - read by Narrator.m4b", or a `_copyN` twin. The lengths agree within
+// 1 s and the sizes within 0.1% (the tags were rewritten).
+//
+// The track numbers are not asked: a combine stamps 1..N on the rows it is given,
+// and that kept wholeFileTwins from pairing these (2026-12-22: 374 live books
+// showed twice their length). The names carry the proof instead, so a name that
+// says which part it is never matches a different one (renamedTitle).
+func renamedWholeFile(a, b BookFile) bool {
+	aSec, aKnown := a.DurationSec()
+	bSec, bKnown := b.DurationSec()
+	if !aKnown || !bKnown || a.FileSize <= 0 || b.FileSize <= 0 || a.FilePath == "" ||
+		filepath.Dir(a.FilePath) != filepath.Dir(b.FilePath) || knownDurationsConflict(a, b) {
+		return false
+	}
+	minSec := renamedCopyMinSec
+	if a.FileSize != b.FileSize {
+		minSec = wholeFileCopyMinSec
+		if diff := max(a.FileSize, b.FileSize) - min(a.FileSize, b.FileSize); diff > max(a.FileSize, b.FileSize)/1000 {
+			return false
+		}
+	}
+	return aSec >= minSec && bSec >= minSec && renamedTitle(a.FilePath, b.FilePath) &&
+		!differentTimeRanges(a.FilePath, b.FilePath)
+}
+
+// partWordRe finds what a name uses to say it is one part of several.
+var partWordRe = regexp.MustCompile(`(?i)\d|\b(?:part|disc|disk|cd|side|half|volume|vol|section|track|chapter)\b`)
+
+// readByRe finds the narrator part of organize's file name.
+var readByRe = regexp.MustCompile(`(?i) - read by `)
+
+// renamedTitle reports whether two file names are one title with and without the
+// " - Author - read by Narrator" that organize appends, or with two different
+// ones. What is appended may not name a part or hold a digit, so "Title - Part
+// Two" and "Title 2" are never the title's own file.
+func renamedTitle(a, b string) bool {
+	if !strings.EqualFold(filepath.Ext(a), filepath.Ext(b)) {
+		return false
+	}
+	stem := func(p string) string {
+		n := stripCopySuffix(filepath.Base(p))
+		return strings.TrimSuffix(n, filepath.Ext(n))
+	}
+	sa, sb := stem(a), stem(b)
+	if len(sa) > len(sb) {
+		sa, sb = sb, sa
+	}
+	if sa == "" || sa == sb {
+		return sa != ""
+	}
+	if rest, ok := strings.CutPrefix(sb, sa); ok {
+		return strings.HasPrefix(rest, " - ") && !partWordRe.MatchString(rest)
+	}
+	// Two narrators for one title and author: what comes before must agree.
+	la, lb := readByRe.FindStringIndex(sa), readByRe.FindStringIndex(sb)
+	return la != nil && lb != nil && sa[:la[0]] == sb[:lb[0]] &&
+		!partWordRe.MatchString(sa[la[0]:]) && !partWordRe.MatchString(sb[lb[0]:])
 }
 
 // knownSizesConflict reports whether both rows carry a known size (> 0) and
