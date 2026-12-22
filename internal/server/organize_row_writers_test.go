@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
@@ -393,34 +391,6 @@ func TestOrganizeRollsBackCreatedCopiesWhenRowWriteFails(t *testing.T) {
 		}))
 	}
 	require.Empty(t, leftover, "the copies this organize created must be removed on rollback")
-}
-
-// rowWritersReporter captures what an op writes to its OPERATION record, which
-// is the only observable an op's Run function offers a test.
-type rowWritersReporter struct {
-	opsregistry.Reporter
-	mu   sync.Mutex
-	logs []string
-}
-
-func (r *rowWritersReporter) UpdateProgress(_, _ int, message string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.logs = append(r.logs, message)
-	return nil
-}
-
-func (r *rowWritersReporter) Log(_ slog.Level, message string, _ ...slog.Attr) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.logs = append(r.logs, message)
-	return nil
-}
-
-func (r *rowWritersReporter) joined() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return strings.Join(r.logs, "\n")
 }
 
 // requireChangesUnderOp asserts organize wrote at least one change row and
