@@ -135,7 +135,7 @@ func serveReviewRaw(t testing.TB, h *MetadataCacheHandler, query string) (int, [
 	t.Helper()
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/metadata/cache/review?"+query, nil)
+	c.Request = asOwner(httptest.NewRequest(http.MethodGet, "/api/v1/audiobooks/metadata/cache/review?"+query, nil))
 	h.GetCacheReviewResults(c)
 	return w.Code, w.Body.Bytes(), w.Header()
 }
@@ -1501,7 +1501,7 @@ func serveSelection(t testing.TB, h *MetadataCacheHandler, query string, ids []s
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/audiobooks/metadata/cache/review/selection?"+query, strings.NewReader(string(raw)))
+	c.Request = asOwner(httptest.NewRequest(http.MethodPost, "/api/v1/audiobooks/metadata/cache/review/selection?"+query, strings.NewReader(string(raw))))
 	c.Request.Header.Set("Content-Type", "application/json")
 	h.ReviewSelectionCheck(c)
 	return w.Code, w.Body.Bytes()
@@ -1612,7 +1612,7 @@ func TestReviewSelectionCheck_RefusalsAndMetric(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{not json"))
+	c.Request = asOwner(httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("{not json")))
 	c.Request.Header.Set("Content-Type", "application/json")
 	h.ReviewSelectionCheck(c)
 	require.Equal(t, http.StatusBadRequest, w.Code)
@@ -1735,7 +1735,7 @@ func TestReviewSelectionCheck_ColdSnapshotAnswers503WithRetryAfter(t *testing.T)
 	post := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodPost, "/x?bucket=any", strings.NewReader(string(raw)))
+		c.Request = asOwner(httptest.NewRequest(http.MethodPost, "/x?bucket=any", strings.NewReader(string(raw))))
 		c.Request.Header.Set("Content-Type", "application/json")
 		h.ReviewSelectionCheck(c)
 		return w
@@ -1777,7 +1777,7 @@ func TestReviewSelectionCheck_FailedColdBuildAnswers503WithRemainingBackoff(t *t
 	post := func() *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Request = httptest.NewRequest(http.MethodPost, "/x?bucket=any", strings.NewReader(string(raw)))
+		c.Request = asOwner(httptest.NewRequest(http.MethodPost, "/x?bucket=any", strings.NewReader(string(raw))))
 		c.Request.Header.Set("Content-Type", "application/json")
 		h.ReviewSelectionCheck(c)
 		return w
@@ -1956,7 +1956,7 @@ func TestReviewList_ClientGone(t *testing.T) {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		ctx, cancel := context.WithCancel(context.Background())
-		c.Request = httptest.NewRequestWithContext(ctx, http.MethodGet, "/review?"+q, nil)
+		c.Request = asOwner(httptest.NewRequestWithContext(ctx, http.MethodGet, "/review?"+q, nil))
 		cancel()
 		h.GetCacheReviewResults(c)
 		require.Equal(t, 499, w.Code)
@@ -1964,7 +1964,7 @@ func TestReviewList_ClientGone(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/review", nil)
+	c.Request = asOwner(httptest.NewRequest(http.MethodGet, "/review", nil))
 	reviewReadError(c, "snapshot expired", context.DeadlineExceeded)
 	require.Equal(t, 500, w.Code)
 }

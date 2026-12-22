@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -204,6 +205,11 @@ func (h *Handler) candidateFilterFromQuery(c *gin.Context) (database.CandidateFi
 // cannot disagree about what a parameter means.
 func (h *Handler) candidateFilterFromParams(c *gin.Context, param func(string) string) (database.CandidateFilter, bool) {
 	filter := database.CandidateFilter{}
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return filter, false
+	}
+	filter.HiddenBookIDs = hidden
 	if v := param("entity_type"); v != "" {
 		filter.EntityType = v
 	}
@@ -621,6 +627,9 @@ func (h *Handler) GetDedupCandidateBreakdown(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "candidate", idStr)
 		return
 	}
+	if h.refuseHiddenCandidates(c, id) {
+		return
+	}
 
 	// Fetch both books and their files for the side-by-side comparison view.
 	store := h.store
@@ -997,10 +1006,15 @@ func (h *Handler) ListDedupCandidateSeries(c *gin.Context) {
 		return
 	}
 
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{
-		EntityType: "book",
-		Status:     "pending",
-		Limit:      100000,
+		EntityType:    "book",
+		Status:        "pending",
+		HiddenBookIDs: hidden,
+		Limit:         100000,
 	})
 	if err != nil {
 		httputil.InternalError(c, "failed to list pending candidates", err)
@@ -1141,10 +1155,15 @@ func (h *Handler) LinkDedupCandidateSeries(c *gin.Context) {
 		return
 	}
 
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
 	cands, _, err := es.ListCandidates(database.CandidateFilter{
-		EntityType: "book",
-		Status:     "pending",
-		Limit:      100000,
+		EntityType:    "book",
+		Status:        "pending",
+		HiddenBookIDs: hidden,
+		Limit:         100000,
 	})
 	if err != nil {
 		httputil.InternalError(c, "failed to list pending candidates", err)
@@ -1285,7 +1304,11 @@ func (h *Handler) GetDedupStats(c *gin.Context) {
 		return
 	}
 
-	stats, err := es.GetCandidateStats()
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
+	stats, err := es.GetCandidateStatsHiding(hidden)
 	if err != nil {
 		httputil.InternalError(c, "failed to get dedup stats", err)
 		return
@@ -1504,7 +1527,12 @@ func (h *Handler) bindBulkCandidateFilter(c *gin.Context, verb string) (bulkCand
 		return bulkCandidateRequest{}, false
 	}
 
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return bulkCandidateRequest{}, false
+	}
 	filter := database.CandidateFilter{
+		HiddenBookIDs: hidden,
 		EntityType:    body.EntityType,
 		Status:        body.Status,
 		Layer:         body.Layer,
@@ -1887,6 +1915,9 @@ func (h *Handler) RevertBulkRejectDedupCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids is required")
 		return
 	}
+	if h.refuseHiddenCandidates(c, body.CandidateIDs...) {
+		return
+	}
 	if ex := applycap.Refuse("dedup/bulk-reject-revert", len(body.CandidateIDs), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return
@@ -2024,6 +2055,9 @@ func (h *Handler) LinkDedupCluster(c *gin.Context) {
 			return
 		}
 	}
+	if h.refuseHiddenBooks(c, body.BookIDs...) {
+		return
+	}
 
 	if h.startMergeRun(c, MergeJobParams{Scope: MergeScopeCluster, BookIDs: body.BookIDs, PrimaryBookID: body.PrimaryBookID}) {
 		return
@@ -2081,6 +2115,9 @@ func (h *Handler) RejectDedupCluster(c *gin.Context) {
 		return
 	}
 
+	if h.refuseHiddenBooks(c, body.BookIDs...) {
+		return
+	}
 	inCluster := make(map[string]struct{}, len(body.BookIDs))
 	for _, id := range body.BookIDs {
 		inCluster[id] = struct{}{}
@@ -2232,6 +2269,10 @@ func (h *Handler) RemoveFromDedupCluster(c *gin.Context) {
 		return
 	}
 
+	if h.refuseHiddenBooks(c, append(slices.Collect(maps.Keys(removeSet)), body.ClusterBookIDs...)...) {
+		return
+	}
+
 	// Build the set of "remaining books in this cluster" — cluster
 	// minus the remove set.
 	remaining := make(map[string]struct{}, len(body.ClusterBookIDs))
@@ -2332,6 +2373,9 @@ func (h *Handler) LinkDedupCandidate(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "candidate", idStr)
 		return
 	}
+	if h.refuseHiddenCandidates(c, id) {
+		return
+	}
 
 	// Optional JSON body {"keep_id": "<bookID>"} lets the caller pick
 	// which side of the candidate pair becomes the merge primary. When
@@ -2403,6 +2447,9 @@ func (h *Handler) RejectDedupCandidate(c *gin.Context) {
 		return
 	}
 
+	if h.refuseHiddenCandidates(c, id) {
+		return
+	}
 	if err := es.UpdateCandidateStatus(id, "dismissed"); err != nil {
 		httputil.InternalError(c, "failed to dismiss candidate", err)
 		return
@@ -2564,6 +2611,10 @@ func (h *Handler) HandleCompareAcoustID(c *gin.Context) {
 	bookB, err := store.GetBookByID(idB)
 	if err != nil || bookB == nil {
 		httputil.RespondWithNotFound(c, "book", idB)
+		return
+	}
+
+	if h.refuseHiddenBooks(c, idA, idB) {
 		return
 	}
 

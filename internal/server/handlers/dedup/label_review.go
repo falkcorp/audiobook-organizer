@@ -27,7 +27,12 @@ func (h *Handler) ListDedupLabels(c *gin.Context) {
 		return
 	}
 
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
 	filter := database.LabeledExampleFilter{
+		HiddenBookIDs:     hidden,
 		Label:             c.Query("label"),
 		LabelSource:       c.Query("label_source"),
 		Band:              c.Query("band"),
@@ -127,7 +132,11 @@ func (h *Handler) ListSuspiciousDedupLabels(c *gin.Context) {
 
 	// Limit:0 = load all not_dup rows; the suspicion predicate + pagination are
 	// applied in-handler below.
-	all, err := es.ListLabeledExamples(database.LabeledExampleFilter{Label: labelNotDup, Limit: 0})
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
+	all, err := es.ListLabeledExamples(database.LabeledExampleFilter{Label: labelNotDup, HiddenBookIDs: hidden, Limit: 0})
 	if err != nil {
 		httputil.InternalError(c, "failed to list labeled examples", err)
 		return
@@ -162,13 +171,17 @@ func (h *Handler) GetDedupLabelStats(c *gin.Context) {
 		httputil.RespondWithServiceUnavailable(c, "embedding store not available")
 		return
 	}
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
 	// Count the explicit labels. NOTE: an empty Label means "no filter" (matches
 	// all), so "unlabeled" is DERIVED from total minus the explicit counts — a
 	// Label:"" query would wrongly return everything.
 	byLabel := map[string]int{}
 	labeledSum := 0
 	for _, l := range []string{"true_dup", "not_dup", "unsure"} {
-		n, err := es.CountLabeledExamples(database.LabeledExampleFilter{Label: l})
+		n, err := es.CountLabeledExamples(database.LabeledExampleFilter{Label: l, HiddenBookIDs: hidden})
 		if err != nil {
 			httputil.InternalError(c, "failed to count labels", err)
 			return
@@ -178,14 +191,14 @@ func (h *Handler) GetDedupLabelStats(c *gin.Context) {
 	}
 	bySource := map[string]int{}
 	for _, src := range []string{"human", "auto_high_conf", "rule", "itunes_attr", "llm_judge"} {
-		n, err := es.CountLabeledExamples(database.LabeledExampleFilter{LabelSource: src})
+		n, err := es.CountLabeledExamples(database.LabeledExampleFilter{LabelSource: src, HiddenBookIDs: hidden})
 		if err != nil {
 			httputil.InternalError(c, "failed to count sources", err)
 			return
 		}
 		bySource[src] = n
 	}
-	total, _ := es.CountLabeledExamples(database.LabeledExampleFilter{})
+	total, _ := es.CountLabeledExamples(database.LabeledExampleFilter{HiddenBookIDs: hidden})
 	byLabel["unlabeled"] = total - labeledSum
 	httputil.RespondWithOK(c, gin.H{"total": total, "by_label": byLabel, "by_source": bySource})
 }
@@ -225,6 +238,9 @@ func (h *Handler) OverrideDedupLabel(c *gin.Context) {
 	}
 	if ex == nil {
 		httputil.RespondWithNotFound(c, "labeled example", c.Param("id"))
+		return
+	}
+	if h.refuseHiddenBooks(c, ex.EntityAID, ex.EntityBID) {
 		return
 	}
 
@@ -267,7 +283,12 @@ func (h *Handler) ExportLabeledExamples(c *gin.Context) {
 		return
 	}
 
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
 	filter := database.LabeledExampleFilter{
+		HiddenBookIDs:     hidden,
 		Label:             c.Query("label"),
 		LabelSource:       c.Query("label_source"),
 		Band:              c.Query("band"),

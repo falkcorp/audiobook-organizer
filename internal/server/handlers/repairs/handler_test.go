@@ -233,7 +233,7 @@ func do(r *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, asOwner(req))
 	return w
 }
 

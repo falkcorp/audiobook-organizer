@@ -138,7 +138,7 @@ func doReq(t *testing.T, fn gin.HandlerFunc, method, url string, body any, param
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	c.Request = req
+	c.Request = asOwner(req)
 	c.Params = params
 	fn(c)
 	return w

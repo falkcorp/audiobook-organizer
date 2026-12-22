@@ -468,6 +468,11 @@ func (h *Handler) CombineBooks(c *gin.Context) {
 func (h *Handler) ListDuplicateAuthors(c *gin.Context) {
 	if h.dedupCache != nil {
 		if cached, ok := h.dedupCache.Get("author-duplicates"); ok {
+			cached, err := h.visibleAuthorGroups(c, cached)
+			if err != nil {
+				httputil.InternalError(c, "failed to read which books you can see", err)
+				return
+			}
 			httputil.RespondWithOK(c, cached)
 			return
 		}
@@ -488,6 +493,11 @@ func (h *Handler) RefreshDuplicateAuthors(c *gin.Context) {
 func (h *Handler) ListSeriesDuplicates(c *gin.Context) {
 	if h.dedupCache != nil {
 		if cached, ok := h.dedupCache.Get("series-duplicates"); ok {
+			cached, err := h.visibleSeriesGroups(c, cached)
+			if err != nil {
+				httputil.InternalError(c, "failed to read which books you can see", err)
+				return
+			}
 			httputil.RespondWithOK(c, cached)
 			return
 		}

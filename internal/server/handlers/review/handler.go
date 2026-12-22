@@ -64,6 +64,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -352,6 +353,37 @@ func (e *appliedUnrecordedError) Error() string {
 }
 func (e *appliedUnrecordedError) Unwrap() error { return e.err }
 
+// hiddenBooks is the books the caller may not see (nil for the owner). On false
+// the response is written.
+func (h *Handler) hiddenBooks(c *gin.Context) (audiobooks.HiddenSet, bool) {
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to read which books you can see", err)
+		return nil, false
+	}
+	return hidden, true
+}
+
+// respondNarrowedCount is GetReviewCount for a caller some books are hidden
+// from: the same numbers over the items they can see.
+func (h *Handler) respondNarrowedCount(c *gin.Context, hidden audiobooks.HiddenSet) {
+	items, _, err := h.store.ListReviewItems(database.ReviewFilter{HiddenBookIDs: hidden, Limit: bulkScanLimit})
+	if err != nil {
+		httputil.InternalError(c, "failed to count review items", err)
+		return
+	}
+	byStatus, byKind := map[string]int{}, gin.H{}
+	for i := range items {
+		byStatus[items[i].Status]++
+		if items[i].Status == database.ReviewStatusPending {
+			n, _ := byKind[items[i].Kind].(int)
+			byKind[items[i].Kind] = n + 1
+		}
+	}
+	httputil.RespondWithOK(c, gin.H{"count": byStatus[database.ReviewStatusPending], "by_kind": byKind,
+		"applying": byStatus[database.ReviewStatusApplying], "needs_attention": byStatus[database.ReviewStatusNeedsAttention]})
+}
+
 // GetReviewCount handles GET /api/v1/review/count.
 //
 // Response: { "count": N, "by_kind": { "<kind>": n, ... }, "applying": M,
@@ -367,6 +399,14 @@ func (e *appliedUnrecordedError) Unwrap() error { return e.err }
 func (h *Handler) GetReviewCount(c *gin.Context) {
 	if h.store == nil {
 		httputil.RespondWithServiceUnavailable(c, "review store not available")
+		return
+	}
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
+	if len(hidden) > 0 {
+		h.respondNarrowedCount(c, hidden)
 		return
 	}
 	count, err := h.store.CountReviewItems(database.ReviewStatusPending)
@@ -433,6 +473,11 @@ func (h *Handler) ListReviewItems(c *gin.Context) {
 		Limit:  limit,
 		Offset: offset,
 	}
+	hidden, ok := h.hiddenBooks(c)
+	if !ok {
+		return
+	}
+	filter.HiddenBookIDs = hidden
 	items, total, err := h.store.ListReviewItems(filter)
 	if err != nil {
 		httputil.InternalError(c, "failed to list review items", err)
@@ -1226,11 +1271,17 @@ func (h *Handler) BulkReviewAction(c *gin.Context) {
 
 	ids := req.IDs
 	if len(ids) == 0 {
-		// Kind-scoped: act on every pending item of that Kind.
+		// Kind-scoped: act on every pending item of that Kind the caller can see.
+		hidden, ok := h.hiddenBooks(c)
+		if !ok {
+			return
+		}
 		items, _, err := h.store.ListReviewItems(database.ReviewFilter{
 			Status: database.ReviewStatusPending,
 			Kind:   req.Kind,
 			Limit:  bulkScanLimit,
+
+			HiddenBookIDs: hidden,
 		})
 		if err != nil {
 			httputil.InternalError(c, "failed to list review items for bulk action", err)

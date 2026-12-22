@@ -6,6 +6,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -145,8 +146,12 @@ type ReviewFilter struct {
 	// "matches on the page the caller happened to ask for". Empty means no
 	// narrowing. See reviewSearchMatches for what it looks at and why.
 	Search string
-	Limit  int
-	Offset int
+	// HiddenBookIDs are the books the caller may not see: an item whose payload
+	// names one, or cannot be decoded, is left out before the total is taken.
+	// Nil hides nothing.
+	HiddenBookIDs map[string]struct{}
+	Limit         int
+	Offset        int
 }
 
 // ReviewKindStat holds a count for one (Kind, Status) grouping.
@@ -383,6 +388,10 @@ func (p *PebbleStore) ListReviewItems(f ReviewFilter) ([]ReviewItem, int, error)
 		all = filtered
 	}
 
+	if f.HiddenBookIDs != nil {
+		all = slices.DeleteFunc(all, func(it ReviewItem) bool { return ReviewItemNamesAny(it, f.HiddenBookIDs) })
+	}
+
 	// Apply Search in the same place, for the same reason: both must narrow the
 	// set BEFORE `total` is taken, or the caller gets a count that describes a
 	// different set than the rows beside it.
@@ -501,6 +510,43 @@ func reviewPayloadValuesContain(payload, needle string) bool {
 		return strings.Contains(strings.ToLower(payload), needle)
 	}
 	return jsonStringValuesContain(decoded, needle)
+}
+
+// ReviewItemNamesAny reports whether it is about any of the books in ids: a
+// string value of its payload is one of them. The payload's shape is the
+// producer's, so every value is looked at rather than one known field. A
+// payload that does not decode counts as naming one: nobody can say it does
+// not.
+func ReviewItemNamesAny(it ReviewItem, ids map[string]struct{}) bool {
+	if it.Payload == "" || len(ids) == 0 {
+		return false
+	}
+	var decoded any
+	if json.Unmarshal([]byte(it.Payload), &decoded) != nil {
+		return true
+	}
+	return jsonNamesAny(decoded, ids)
+}
+
+func jsonNamesAny(v any, ids map[string]struct{}) bool {
+	switch t := v.(type) {
+	case string:
+		_, ok := ids[t]
+		return ok
+	case map[string]any:
+		for k, item := range t {
+			if _, ok := ids[k]; ok || jsonNamesAny(item, ids) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range t {
+			if jsonNamesAny(item, ids) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // jsonStringValuesContain walks a decoded JSON value and reports whether any

@@ -16,6 +16,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -237,6 +239,10 @@ type MetadataCacheHandler struct {
 	// (view=page, metadata_cache_query.go). nil on a handler built as a
 	// struct literal; every view=page request is then evaluated afresh.
 	reviewQuery *reviewQueryCache
+	// reviewQueryOthers is reviewQuery for everyone but the owner. It holds one
+	// audience's lists at a time, and is separate so their requests never evict
+	// the owner's.
+	reviewQueryOthers *reviewQueryCache
 }
 
 // OpEnqueuer is the slice of the v2 operations registry this handler needs:
@@ -335,6 +341,7 @@ func NewMetadataCacheHandler(store MetadataCacheBookStore, svc MetadataCacheFetc
 		h.reviewBuilder = b
 		h.reviewSnap = newReviewSnapshotCache(b.build, b.cacheGen)
 		h.reviewQuery = newReviewQueryCache()
+		h.reviewQueryOthers = newReviewQueryCache()
 	}
 	return h
 }
@@ -451,6 +458,11 @@ func (h *MetadataCacheHandler) ListCachedCandidates(c *gin.Context) {
 		bookIDs = append(bookIDs, sum.BookID)
 	}
 	fields := h.cachedListingFields(bookIDs)
+	hidden, err := audiobooks.HiddenFrom(c.Request.Context(), h.store)
+	if err != nil {
+		httputil.InternalError(c, "failed to list metadata cache", err)
+		return
+	}
 
 	// Filter first, then paginate. `total` below is the size of the FILTERED
 	// set, not of the returned page -- a UI rendering "showing 5 of N" needs N
@@ -465,8 +477,8 @@ func (h *MetadataCacheHandler) ListCachedCandidates(c *gin.Context) {
 	filtered := make([]cachedRow, 0, len(summaries))
 	for _, sum := range summaries {
 		f, ok := fields[sum.BookID]
-		if !ok {
-			// A cache row that outlived its book. Dropped, as before.
+		if !ok || hidden.Has(sum.BookID) {
+			// A cache row that outlived its book, or one the caller may not see.
 			continue
 		}
 		switch statusFilter {
@@ -739,6 +751,7 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 		// request: refresh the snapshot so the next request does not.
 		h.reviewSnap.requestRebuild()
 	}
+	set.narrowTo(audience.FromContext(c.Request.Context()))
 	lookupBook := set.book
 	// The cards' book-info block shows the series name; a book row holding
 	// only its SeriesID needs the series table. Resolved in ONE batch read per

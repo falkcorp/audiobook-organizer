@@ -24,6 +24,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -904,6 +905,8 @@ func (b *reviewQueryBase) bucketIndex() map[string]uint8 {
 type reviewBaseKey struct {
 	snap              *reviewSnapshot
 	cacheGen, bookGen uint64
+	// aud is who the list is for: the base holds only the books aud may see.
+	aud audience.Audience
 }
 
 func newReviewQueryBase(key reviewBaseKey, set reviewOverlay, now time.Time) *reviewQueryBase {
@@ -1309,7 +1312,7 @@ func newReviewQueryCache() *reviewQueryCache {
 }
 
 func (k reviewBaseKey) String() string {
-	return fmt.Sprintf("%p|%d|%d", k.snap, k.cacheGen, k.bookGen)
+	return fmt.Sprintf("%p|%d|%d|%s", k.snap, k.cacheGen, k.bookGen, k.aud)
 }
 
 // currentBase returns the cached base for key when it is still young enough.
@@ -1408,6 +1411,7 @@ func (h *MetadataCacheHandler) buildReviewQueryBase(key reviewBaseKey) (*reviewQ
 	if set.rebuild {
 		h.reviewSnap.requestRebuild()
 	}
+	set.narrowTo(key.aud)
 	return newReviewQueryBase(key, set, time.Now()), nil
 }
 
@@ -1432,9 +1436,13 @@ func (h *MetadataCacheHandler) reviewQueryListWith(ctx context.Context, q *Revie
 	if err != nil {
 		return nil, err
 	}
+	aud := audience.FromContext(ctx)
 	cache := h.reviewQuery
+	if aud != audience.Everything {
+		cache = h.reviewQueryOthers
+	}
 	if !tracked || cache == nil {
-		base, err := h.buildReviewQueryBase(reviewBaseKey{snap: snap, cacheGen: snap.cacheGen, bookGen: snap.bookGen})
+		base, err := h.buildReviewQueryBase(reviewBaseKey{snap: snap, cacheGen: snap.cacheGen, bookGen: snap.bookGen, aud: aud})
 		if err != nil {
 			return nil, err
 		}
@@ -1443,7 +1451,7 @@ func (h *MetadataCacheHandler) reviewQueryListWith(ctx context.Context, q *Revie
 		}
 		return runReviewEvaluation(ctx, base, q)
 	}
-	key := reviewBaseKey{snap: snap, cacheGen: cacheGen, bookGen: bookGen}
+	key := reviewBaseKey{snap: snap, cacheGen: cacheGen, bookGen: bookGen, aud: aud}
 	if l := cache.lookup(key, q.normalized); l != nil {
 		return l, nil
 	}

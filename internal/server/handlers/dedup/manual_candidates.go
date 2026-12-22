@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"io"
 	"net/http"
 	"strings"
@@ -126,6 +127,7 @@ func (h *Handler) EnqueueManualDedupCandidates(c *gin.Context) {
 	}
 	dryRun := req.DryRun == nil || *req.DryRun
 
+	aud := audience.FromContext(c.Request.Context())
 	bookCache := make(map[string]*database.Book, len(req.Pairs)*2)
 	lookupErr := make(map[string]error)
 	lookup := func(id string) (*database.Book, error) {
@@ -133,6 +135,9 @@ func (h *Handler) EnqueueManualDedupCandidates(c *gin.Context) {
 			return b, lookupErr[id]
 		}
 		b, err := h.store.GetBookByID(id)
+		if b != nil && !aud.Allows(b) {
+			b = nil // reported as book_not_found, as any other unknown id
+		}
 		bookCache[id] = b
 		if err != nil {
 			lookupErr[id] = err
