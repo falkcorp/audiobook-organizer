@@ -6045,6 +6045,66 @@ export async function getOperationResult(id: string): Promise<{ result_data: unk
   return body.data;
 }
 
+// --- Restore to before a run ---
+//
+// A run that failed badly keeps a restore point and offers to put the database
+// back to it (`restore_offer` in its stored result). Both routes need an
+// interactive owner/admin session: an API key is refused (401/403).
+
+/** The offer a run's stored result carries (generated from the Go result struct). */
+export type RestoreOffer = NonNullable<RepairApplyResult['restore_offer']>;
+
+/** One other run the restore would also undo. */
+export interface RestorePreviewRun {
+  id: string;
+  kind: string;
+  started_at: string;
+}
+
+/** GET /restore-offers/:id (not enveloped; internal/server/operation_restore.go restorePreview). */
+export interface RestorePreview {
+  point: string;
+  taken_at: string;
+  journal_seq: number;
+  current_seq: number;
+  other_runs: RestorePreviewRun[];
+  /** The run moved or retagged files: they are reverted first. */
+  has_file_changes: boolean;
+}
+
+/** POST /operations/:id/restore answers 202 once the restore is staged and the restart begun. */
+export interface RestoreStarted {
+  point: string;
+  restarting: boolean;
+}
+
+/** The 409 body of a restore whose file revert did not finish: nothing restarted. */
+export interface RestoreFileRevertFailure {
+  error: string;
+  /** Journal row ids still not reverted. */
+  failures?: string[];
+  blocked?: string;
+  pending?: boolean;
+  run_id?: string;
+}
+
+export async function getRestorePreview(runId: string): Promise<RestorePreview> {
+  const response = await apiFetch(`${API_BASE}/restore-offers/${encodeURIComponent(runId)}`);
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the restore preview');
+  return (await response.json()) as RestorePreview;
+}
+
+/** `confirm` must equal the run id; the server refuses anything else. */
+export async function restoreToBeforeRun(runId: string): Promise<RestoreStarted> {
+  const response = await apiFetch(`${API_BASE}/operations/${encodeURIComponent(runId)}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: runId }),
+  });
+  if (!response.ok) throw await buildApiError(response, 'The restore failed');
+  return (await response.json()) as RestoreStarted;
+}
+
 // --- AI Scan Pipeline Types ---
 
 export interface AIScan {

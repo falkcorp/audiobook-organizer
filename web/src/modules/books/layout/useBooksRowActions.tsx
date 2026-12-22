@@ -12,6 +12,8 @@ import {
   isUndoRefused,
 } from '../../../utils/revertResult';
 import { pagePaths } from '../../../lib/pagePaths';
+import RestoreOfferAction from '../../../components/operations/RestoreOfferAction';
+import { isTerminal } from '../../../utils/operationPolling';
 
 type RowActions = NonNullable<OperationsIndicatorFrameProps['rowActions']>;
 
@@ -41,6 +43,9 @@ export function useBooksRowActions(): RowActions {
   return useCallback<RowActions>(
     (op, { closePopover }) => (
       <>
+        {!op.group && isTerminal(op.status) && (
+          <RestoreOfferAction opId={op.id} variant="compact" />
+        )}
         {op.type === 'metadata_candidate_fetch' && op.status === 'completed' && (
           <Button
             size="small"
