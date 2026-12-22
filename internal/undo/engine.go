@@ -439,6 +439,16 @@ func preflightRow(store ConflictChecker, c *database.OperationChange, stamps Sof
 		return rowVerdict{refusal: refusal}
 	case ChangeTypeNarratorMergeDelete:
 		return preflightNarratorDelete(store, c)
+	case ChangeTypePublisherMergeBook:
+		// The revert is compare-and-set on the publisher text.
+		book, refusal := CheckRestoreBook(store, c.BookID)
+		if refusal != nil {
+			return rowVerdict{refusal: refusal}
+		}
+		already, err := CheckPublisherMergeBook(book, c)
+		return rowVerdict{already: already, refusal: err}
+	case ChangeTypePublisherMergeRecords:
+		return preflightPublisherRecords(store, c)
 	case ChangeTypeAuthorMergeDelete, ChangeTypeAuthorReclassifyDelete:
 		// The revert recreates the author under its id (RestoreAuthor), refused
 		// only when another author took the name entry it held

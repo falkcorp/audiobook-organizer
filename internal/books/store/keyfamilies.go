@@ -95,6 +95,8 @@ var keyFamilies = []KeyFamily{
 	{"narrator_counter", "narrator id counter (single bare key)", "internal/books/store/pebble_store_authors.go"},
 	{"narrator_fold:", "narrator index by fold key (case, accents, punctuation, spacing folded), one key per fold and narrator id", "internal/books/store/pebble_store_narrator_fold_index.go"},
 	{"narrator_name:", "narrator index by normalized name", "internal/books/store/pebble_store_name_index.go"},
+	{"publisher:", "publisher rows: name and the other spellings that mean it", "internal/books/store/pebble_store_publishers.go"},
+	{"publisher_fold:", "publisher index by fold key (case, accents, punctuation, spacing folded), one key per spelling", "internal/books/store/pebble_store_publishers.go"},
 	{"series:", "series rows", "internal/books/store/pebble_store_series.go"},
 	{"series:name:", "series index by normalized name and author", "internal/books/store/pebble_store_name_index.go"},
 	{"series_tag:", "series tags", "internal/books/store/pebble_store.go"},

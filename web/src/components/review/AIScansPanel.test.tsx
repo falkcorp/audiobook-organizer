@@ -109,7 +109,7 @@ describe('the sub-view control', () => {
     renderPanel();
     expect(await screen.findByTestId('ai-scans-panel')).toBeInTheDocument();
     const control = screen.getByRole('group', { name: 'Authors & series sub-view' });
-    expect(within(control).getAllByRole('button').map((b) => b.textContent)).toEqual(['Authors', 'Series', 'Narrators', 'AI scans']);
+    expect(within(control).getAllByRole('button').map((b) => b.textContent)).toEqual(['Authors', 'Series', 'Narrators', 'Publishers', 'AI scans']);
     expect(screen.getByTestId('authors-subview-ai')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText(/^Books$/)).not.toBeInTheDocument();
     expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument();

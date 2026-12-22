@@ -5,6 +5,11 @@
 
 **Model:** Sonnet · **Priority:** P3 · **Effort:** M · **Topic:** `publisher-variants`
 
+> **Built 2026-12-22, differently from the plan below.** The owner asked for a shared
+> record per publisher, so there is one (`publisher:`), and it owns its old spellings
+> instead of a separate alias table. See
+> [the decision](../../decisions/2026-12-22-publisher-records.md).
+
 Read [README.md](README.md) first. Do after TASK-01 (same view pattern).
 
 ## Why a merge, not a list

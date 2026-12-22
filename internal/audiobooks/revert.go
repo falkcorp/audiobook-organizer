@@ -1228,6 +1228,10 @@ func (rs *RevertService) revertChangeIn(c *database.OperationChange, plan *undo.
 		return rs.revertNarratorMergeCredits(c)
 	case undo.ChangeTypeNarratorMergeDelete:
 		return rs.revertNarratorMergeDelete(c)
+	case undo.ChangeTypePublisherMergeBook:
+		return rs.revertPublisherMergeBook(c)
+	case undo.ChangeTypePublisherMergeRecords:
+		return rs.revertPublisherMergeRecords(c)
 	case undo.ChangeTypeAuthorMergeCredits:
 		return rs.revertAuthorMergeCredits(c)
 	case undo.ChangeTypeAuthorMergeDelete:

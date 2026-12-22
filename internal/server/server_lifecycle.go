@@ -2326,6 +2326,26 @@ func (s *Server) startBackfills() {
 		}
 	})
 
+	// Publisher records (database/pebble_store_publishers.go): one record per
+	// publisher that owns every spelling of it. Every boot reads the books once
+	// and writes a record for each publisher that has none (a build that
+	// predates the records imports books without any). It changes no book.
+	// Until it finishes, a merged spelling is still written under its record's
+	// name, and a publisher with no record is stored as given.
+	s.bgWG.Go("publisher-records", func() {
+		if err := s.bgCtx.Err(); err != nil {
+			return
+		}
+		r, ok := database.AsCapability[database.PublisherReconciler](s.Ops())
+		if !ok {
+			lifecycleLog.Warn("publisher-records: store does not implement ReconcilePublishers, new publishers get no record: store_type=%T", s.Ops())
+			return
+		}
+		if _, err := r.ReconcilePublishers(s.bgCtx); err != nil {
+			lifecycleLog.Warn("publisher-records: reconcile failed, new publishers get no record until a boot completes it: err=%s", logger.SanitizeLogValue(err.Error()))
+		}
+	})
+
 	// opv2 timeline index (pebble_store_ops_v2_timeline.go): opv2:open: and
 	// opv2:done: keys that let ListOperationsV2Since skip decoding every
 	// operation row. Same trust model as the opchange_by_book: index (bootOps): the index
