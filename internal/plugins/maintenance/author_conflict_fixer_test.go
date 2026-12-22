@@ -140,6 +140,8 @@ func TestAuthorConflictFixer_EachClassAndTier(t *testing.T) {
 	require.Contains(t, rows["second"].Flags, authorConflictFlagTagDisagrees)
 	require.NotContains(t, rows["first"].Reason, "tag disagrees")
 	require.Contains(t, rows["snap"].Flags, authorConflictFlagReidentify)
+	require.Contains(t, rows["first"].Flags, authorConflictFlagTagOnly)
+	require.NotContains(t, rows["snap"].Flags, authorConflictFlagTagOnly)
 
 	type st struct {
 		a, s int

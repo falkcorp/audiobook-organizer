@@ -6,6 +6,7 @@ package dedup
 import (
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -18,6 +19,7 @@ func TestWorkNamedAuthors(t *testing.T) {
 		{ID: 4, Name: "Brandon Sanderson"}, // a swapped series row names him
 		{ID: 5, Name: "Mythos"},            // only its own books, titled with it
 		{ID: 6, Name: "Timothy Zahn"},
+		{ID: 7, Name: "Richard Dawkins", ASINs: []string{"B000RD0001"}}, // co-credited only, and a swapped row's title
 	}
 	books := []database.BookCore{
 		{ID: "a", Title: "Wyrd Sisters", AuthorID: ip(1)},
@@ -27,11 +29,12 @@ func TestWorkNamedAuthors(t *testing.T) {
 		{ID: "e", Title: "Track 1", AuthorID: ip(3)},
 		{ID: "f", Title: "The Way of Kings", AuthorID: ip(4)},
 		{ID: "g", Title: "Stray", AuthorID: ip(6), SeriesID: ip(8)},
+		{ID: "i", Title: "Richard Dawkins", AuthorID: ip(6)},
 		{ID: "h", Title: "Mythos", AuthorID: ip(5)},
 	}
 	series := []database.Series{{ID: 7, Name: "Cobra Alliance"}, {ID: 8, Name: "Brandon Sanderson"}, {ID: 9, Name: "Discworld"}}
-	got := WorkNamedAuthors(authors, books, series)
-	for id, want := range map[int]bool{1: false, 2: true, 3: true, 4: false, 5: true, 6: false} {
+	got := WorkNamedAuthors(authors, books, series, authority.Empty())
+	for id, want := range map[int]bool{1: false, 2: true, 3: true, 4: false, 5: true, 6: false, 7: false} {
 		if got[id] != want {
 			t.Errorf("author %d (%s): got %v, want %v", id, authors[id-1].Name, got[id], want)
 		}

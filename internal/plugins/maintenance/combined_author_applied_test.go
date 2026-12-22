@@ -183,8 +183,13 @@ func TestCombinedAuthorFixer_TheBooksNarratorIsNotSplitIntoAnAuthor(t *testing.T
 	l := newCombinedLib(t)
 	l.author("Philip Dorn")
 	l.author("David Baker")
+	l.author("Cleo Writer")
 	for _, key := range []string{"noproof", "listed", "coauthor", "clean"} {
-		l.book(key, "Book "+key, record, combinedLibRoot+key+"/a.m4b", credit{record, "author", 0})
+		name := record
+		if key == "clean" {
+			name = "Philip Dorn, Cleo Writer"
+		}
+		l.book(key, "Book "+key, name, combinedLibRoot+key+"/a.m4b", credit{name, "author", 0})
 		if key != "clean" {
 			reader := "David Baker"
 			_, err := l.store.ModifyBook(l.ids[key], func(b *database.Book) error { b.Narrator = &reader; return nil })
@@ -200,8 +205,32 @@ func TestCombinedAuthorFixer_TheBooksNarratorIsNotSplitIntoAnAuthor(t *testing.T
 	require.Equal(t, "Philip Dorn @0", rows["listed"].Proposed["credits"], "%+v", rows["listed"])
 	require.Equal(t, repairs.RiskReview, rows["listed"].Risk)
 	require.Equal(t, "Philip Dorn @0, David Baker @1", rows["coauthor"].Proposed["credits"])
-	require.Equal(t, "Philip Dorn @0, David Baker @1", rows["clean"].Proposed["credits"])
+	require.Equal(t, "Philip Dorn @0, Cleo Writer @1", rows["clean"].Proposed["credits"])
 
 	require.Equal(t, 1, l.apply(plan, []string{rows["listed"].RowID}).Applied)
 	require.Equal(t, []string{"Philip Dorn@0/author"}, l.credits("listed"))
+}
+
+// A name the library knows only as a narrator is held even when the book does not
+// credit it, and a split never puts the book's narrator first.
+func TestCombinedAuthorFixer_KnownReadersAreHeld(t *testing.T) {
+	const record = "Philip Dorn, Rae Reader"
+	l := newCombinedLib(t)
+	l.author("Philip Dorn")
+	_, err := l.store.CreateNarrator("Rae Reader")
+	require.NoError(t, err)
+	l.book("known", "Book known", record, combinedLibRoot+"known/a.m4b", credit{record, "author", 0})
+
+	l.author("Louis Reads")
+	const second = "Honor Writes, Louis Reads"
+	l.author("Honor Writes")
+	l.book("first", "Book first", second, combinedLibRoot+"first/a.m4b", credit{"Louis Reads", "author", 0}, credit{second, "author", 1})
+	reader := "Louis Reads"
+	_, err = l.store.ModifyBook(l.ids["first"], func(b *database.Book) error { b.Narrator = &reader; return nil })
+	require.NoError(t, err)
+
+	_, rows := l.plan()
+	require.Equal(t, combinedSkipNarrator, rows["known"].Skipped, "%+v", rows["known"])
+	require.Equal(t, combinedSkipNarrator, rows["first"].Skipped, "%+v", rows["first"])
+	require.Contains(t, rows["first"].SkipReason, "main author")
 }

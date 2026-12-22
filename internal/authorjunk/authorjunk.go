@@ -454,7 +454,7 @@ var franchisePhrases = []string{
 
 // productionPhrases mark a production credit anywhere in the name: "Star
 // Wars Full Cast Audio Drama". publisherNames has them as whole names only.
-var productionPhrases = []string{"full cast", "audio drama", "radio drama", "dramatized adaptation"}
+var productionPhrases = []string{"full cast", "audio drama", "radio drama", "radio theatre", "radio theater", "dramatized adaptation"}
 
 // hasPhrase reports whether the normalized name n holds phrase as whole words.
 func hasPhrase(n, phrase string) bool {

@@ -75,6 +75,9 @@ const (
 	authorConflictSkipNone = "skipped_no_conflict"
 
 	authorConflictFlagTagDisagrees = "tag_disagrees"
+	// authorConflictFlagTagOnly: only the file tags name the winner. A tag can
+	// hold a reader or the writer of a foreword, so check these one by one.
+	authorConflictFlagTagOnly      = "decided_by_file_tag"
 	authorConflictFlagReidentify   = "books_to_reidentify"
 	authorConflictFlagMergeRecords = "author_records_to_merge"
 )
@@ -384,6 +387,9 @@ func (f *authorConflictFixer) evaluate(store OpsStore, idx *authorConflictIndex,
 	if v.TagDisagrees {
 		r.Reason += "; tag disagrees, so the next scan may read the tag's author back"
 		r.Flags = append(r.Flags, authorConflictFlagTagDisagrees)
+	}
+	if v.Tier == authorevidence.TierTag {
+		r.Flags = append(r.Flags, authorConflictFlagTagOnly)
 	}
 	after := *b
 	after.AuthorID, after.Author = &d.winner.ID, &d.winner

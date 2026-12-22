@@ -81,10 +81,30 @@ func nameProblem(name string, exists func(string) bool) (string, []string) {
 	if exists != nil && authorcredit.LooksCombined(name, exists) {
 		return NameCombined, authorcredit.LooseParts(name)
 	}
-	if isMultiAuthorString(name) {
+	if exists != nil && listsAPenName(name, exists) {
+		return NameCombined, authorcredit.LooseParts(name)
+	}
+	if commas := strings.Split(name, ","); isMultiAuthorString(name) || (len(commas) == 3 && !authorcredit.IsNameSuffix(commas[2])) {
 		return NameCombined, nil
 	}
 	return "", nil
+}
+
+// listsAPenName reports whether name is a comma list with a one-word pen name in
+// it: "Jae, Alison Grey". "Roiphe, Anne" has the same shape, so the first word must be an author of the library and the rest
+// a full name of its own ("King, Stephen" and "Martin, George R. R." are not).
+func listsAPenName(name string, exists func(string) bool) bool {
+	first, rest, ok := strings.Cut(name, ",")
+	if !ok || strings.Contains(rest, ",") || !authorcredit.IsSingleWord(strings.TrimSpace(first)) || !exists(first) {
+		return false
+	}
+	full := 0
+	for _, w := range strings.Fields(rest) {
+		if len([]rune(strings.Trim(w, "."))) > 1 {
+			full++
+		}
+	}
+	return full > 1
 }
 
 // knownAuthorNames reports whether a name is one of authors, by util.FoldKey.

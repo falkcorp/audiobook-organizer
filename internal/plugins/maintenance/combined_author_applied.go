@@ -10,7 +10,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
-	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -88,58 +87,62 @@ func combinedAppliedParts(store OpsStore, idx *combinedAuthorIndex, applied auth
 	return parts, "", "", nil
 }
 
-// combinedDropReaders takes the narrators out of names, the authors a record
-// splits into. A name is a reader's when the book credits it as narrator, or the
-// authority lists know it as a narrator and not as an author. The applied metadata
-// decides about each: listed, they are an author; not listed while another of the
-// names is, they are dropped. With no such list why holds the row. A name already
-// credited as an author on its own is left alone.
-func combinedDropReaders(store OpsStore, idx *combinedAuthorIndex, b *database.Book, credits []database.BookAuthor, nameOf func(int) string,
-	names []string, creditedByKey map[string]int,
-) (keep, readers []string, why string, err error) {
-	narrators := map[string]bool{}
+// combinedBookNarrators is the letters keys of the people b credits as narrator.
+func combinedBookNarrators(b *database.Book, credits []database.BookAuthor, nameOf func(int) string) map[string]bool {
+	out := map[string]bool{}
 	for _, n := range authorcredit.LooseParts(derefString(b.Narrator)) {
-		narrators[authorcredit.LettersKey(n)] = true
+		out[authorcredit.LettersKey(n)] = true
 	}
 	for _, ba := range credits {
 		if ba.Role == "narrator" {
-			narrators[authorcredit.LettersKey(nameOf(ba.AuthorID))] = true
+			out[authorcredit.LettersKey(nameOf(ba.AuthorID))] = true
 		}
 	}
-	for _, n := range names {
+	return out
+}
+
+// combinedListsAuthor reports whether Audible's own author list for the applied
+// match names name. Other providers list readers as authors.
+func combinedListsAuthor(applied authorevidence.AppliedAuthors, name string) bool {
+	return applied.Audible && slices.ContainsFunc(applied.Authors, func(a authorevidence.Listed) bool {
+		return authorcredit.LettersKey(a.Name) == authorcredit.LettersKey(name)
+	})
+}
+
+// combinedDropReaders takes the narrators out of names, the authors a record
+// splits into. A name is a reader's when the book credits it as narrator (reads),
+// when the library or the authority lists know it as a narrator and not as an
+// author. Audible's list for the applied match decides about each: listed, they
+// are an author; not listed while another of the names is, they are dropped. With
+// no such list why holds the row. A name already credited as an author on its own
+// is left alone.
+func combinedDropReaders(store OpsStore, idx *combinedAuthorIndex, b *database.Book, reads map[string]bool,
+	names []string, creditedByKey map[string]int,
+) (keep, readers []string, why string, err error) {
+	suspect := func(n string) bool {
 		k := authorcredit.LettersKey(n)
-		reads := narrators[k]
-		if !reads && idx.authorityReady {
-			e := idx.authority.Person(n)
-			reads = e.Qualifies(authority.RoleNarrator) && !e.Qualifies(authority.RoleAuthor)
-		}
-		if reads && creditedByKey[k] == 0 {
-			readers = append(readers, n)
-		} else {
-			keep = append(keep, n)
-		}
+		return creditedByKey[k] == 0 &&
+			(reads[k] || idx.readers[k] || (idx.authorityReady && authorevidence.OnlyNarrates(idx.authority, n)))
 	}
-	if len(readers) == 0 {
+	if !slices.ContainsFunc(names, suspect) {
 		return names, nil, "", nil
 	}
 	applied, err := authorevidence.Applied(store, b)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	listed := map[string]bool{}
-	for _, a := range applied.Authors {
-		listed[authorcredit.LettersKey(a.Name)] = true
-	}
-	keep, readers = nil, slices.DeleteFunc(readers, func(n string) bool { return listed[authorcredit.LettersKey(n)] })
 	proven := false
 	for _, n := range names {
-		if !slices.Contains(readers, n) {
+		listed := combinedListsAuthor(applied, n)
+		proven = proven || listed
+		if suspect(n) && !listed {
+			readers = append(readers, n)
+		} else {
 			keep = append(keep, n)
-			proven = proven || listed[authorcredit.LettersKey(n)]
 		}
 	}
 	if len(readers) > 0 && !proven {
-		return nil, nil, fmt.Sprintf("%s is a narrator, and nothing proves they also wrote the book; %s",
+		return nil, nil, fmt.Sprintf("%s is known as a narrator, and Audible's author list does not settle whether they also wrote the book; %s",
 			strings.Join(readers, ", "), combinedAppliedLine(applied)), nil
 	}
 	return keep, readers, "", nil
