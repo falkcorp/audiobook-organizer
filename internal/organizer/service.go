@@ -2612,7 +2612,6 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 		AuthorID:             book.AuthorID,
 		Narrator:             book.Narrator,
 		SeriesID:             book.SeriesID,
-		SeriesSequence:       book.SeriesSequence,
 		FilePath:             newPath,
 		Format:               book.Format,
 		FileSize:             book.FileSize,
@@ -2649,6 +2648,8 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 		// (ToBook), which carries AddedAt and CreatedAt.
 		AddedAt: database.InheritedAddedAt(book),
 	}
+
+	inheritWorkFields(&newBook, orgSvc.workFieldSource(book, log))
 
 	if !isDir {
 		orgSvc.ApplyOrganizedFileMetadata(&newBook, newPath)
