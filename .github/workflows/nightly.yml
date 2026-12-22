@@ -63,14 +63,18 @@ jobs:
   # suite above cannot run them; core's own Makefile runs everything -short
   # skips, under -race, from core/ alone like core-ci.
   core-nightly:
-    name: Core nightly tests
+    name: Core nightly tests (${{ matrix.part }})
     runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
-    # 30 minutes cancelled it (run 49148330166, 2026-12-13): one unsharded
-    # `go test ./... -race` of core holds packages that take 16-20 minutes on
-    # their own (archtest/tasklint, examples/hello), and at the cap it was
-    # still in core's internal/ packages. 75 is an estimate with headroom; the
-    # 25-minute per-package go test timeout still catches a hung package.
-    timeout-minutes: 75
+    # Four parts, by package group: on one runner the CPU-bound packages slowed each other until
+    # examples/hello hit its go test timeout (run 51073217128, 2026-12-22). The
+    # package lists are in core/Makefile (test-nightly); `rest` is everything
+    # they do not name. 60 leaves room for the build around the 40-minute
+    # per-package timeout, which still catches a hung package.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hello, archtest, crash, rest]
     permissions:
       contents: read
     steps:
@@ -102,7 +106,7 @@ jobs:
           module-dir: core
 
       - name: make -C core test-nightly
-        run: make -C core test-nightly
+        run: make -C core test-nightly NIGHTLY_PART=${{ matrix.part }}
 
   # ---------------------------------------------------------------------
   # The repo's own sharded Go suites, every night (NIGHTLY-SHARDS, 2026-11-28).
