@@ -149,9 +149,10 @@ type rbfRepoint struct {
 }
 
 type rbfParams struct {
-	Repoints    []rbfRepoint `json:"repoints"`
-	DryRunSnake *bool        `json:"dry_run,omitempty"`
-	DryRun      *bool        `json:"dryRun,omitempty"`
+	Repoints []rbfRepoint `json:"repoints"`
+	rbfUndoParams
+	DryRunSnake *bool `json:"dry_run,omitempty"`
+	DryRun      *bool `json:"dryRun,omitempty"`
 }
 
 func (p rbfParams) dryRun() (bool, error) {
@@ -226,6 +227,7 @@ type rbfReport struct {
 	Planned   int            `json:"planned"`
 	Refused   int            `json:"refused"`
 	Repointed int            `json:"repointed"`
+	Undone    int            `json:"undone,omitempty"`
 	Failed    int            `json:"failed"`
 	Repoints  []rbfResult    `json:"repoints"`
 	Before    []rbfBookState `json:"books_before"`
@@ -283,6 +285,14 @@ type rbfEnv struct {
 	// newAudio writes the rows that replace a wrong file. nil (a preview, or a
 	// store without it) refuses those rows at apply.
 	newAudio rbfNewAudioWriter
+	// journal reads the changes a run recorded, for undo_from_op. nil refuses it.
+	journal func(operationID string) ([]*database.OperationChange, error)
+}
+
+// rbfJournalReader is the read undo_from_op makes. It is apart from rbfReader,
+// which every fake of the planner implements.
+type rbfJournalReader interface {
+	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
 }
 
 // rbfHelp is the def's Description, which the native kind carries as its Help.
@@ -295,7 +305,8 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"its size must differ from the size the row records. The row's length, fingerprint and transcript are " +
 	"then cleared for the backfills to measure again. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
-	"first. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
+	"first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if " +
+	"they still point where it moved them. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
 
 // rbfClaim is one row holding a path, with the book it says it belongs to.
 type rbfClaim struct {
@@ -359,6 +370,7 @@ func (rbfPreviewWriter) CreateOperationChange(*database.OperationChange) error {
 // switch, which the run's mode decides.
 type rbfNativeParams struct {
 	Repoints []rbfRepoint `json:"repoints"`
+	rbfUndoParams
 }
 
 // repointBookFileRowsNative is the native kind. Preview is the dry run HEAD's
@@ -392,7 +404,7 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 			}
 			live := rc.Mode() == tasks.ModeLive
 			dry := !live
-			params := rbfParams{Repoints: in.Repoints, DryRunSnake: &dry}
+			params := rbfParams{Repoints: in.Repoints, rbfUndoParams: in.rbfUndoParams, DryRunSnake: &dry}
 			if deps.Store == nil {
 				return rbfReport{}, fmt.Errorf("database not initialized")
 			}
@@ -414,7 +426,8 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 				}
 				w, newAudio = nw, nw
 			}
-			env := rbfEnv{store: rbfNativeStore{deps.Store, w}, itunesRoots: roots, allCores: deps.Store.AllBookFilesCoreIncludingRetired, newAudio: newAudio}
+			env := rbfEnv{store: rbfNativeStore{deps.Store, w}, itunesRoots: roots, allCores: deps.Store.AllBookFilesCoreIncludingRetired, newAudio: newAudio,
+				journal: deps.Store.GetOperationChanges}
 			core := t6g6NativeEnv(rc)
 			core.StandDown = t6g6NativeStandDown(rc, deps.StandDownKey)
 			report, runErr := repointBookFileRowsCore(rc.Context(), env, params, core)
@@ -433,6 +446,9 @@ func repointBookFileRowsCore(ctx context.Context, env rbfEnv, params rbfParams, 
 	dryRun, err := params.dryRun()
 	if err != nil {
 		return nil, err
+	}
+	if params.undoing() {
+		return rbfUndo(ctx, env, params, dryRun, core)
 	}
 	if len(params.Repoints) == 0 {
 		return nil, fmt.Errorf("%s: repoints must not be empty", rbfOpName)

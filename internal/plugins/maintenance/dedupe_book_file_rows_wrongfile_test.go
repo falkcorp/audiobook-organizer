@@ -161,3 +161,24 @@ func TestDedupeNamedModes_RefuseUnclearCombinations(t *testing.T) {
 		t.Errorf("plain sweep refused: %v", err)
 	}
 }
+
+// A confirmed duplicate whose iTunes file is gone may be removed; while the file
+// exists the iTunes rule holds (TestRemoveRowIDs_WrongFileAndRestore).
+func TestRemoveRowIDs_ConfirmedDuplicateWithNoITunesFile(t *testing.T) {
+	fx := newWFFixture(t, 50_500, 50_500, 50_000, 50_000)
+	if err := os.Remove(fx.badRow); err != nil {
+		t.Fatal(err)
+	}
+	named := []string{fx.bad}
+	log, err := fx.run(t, "op-1", DedupeBookFileRowsParams{Apply: true, RemoveRowIDs: named})
+	if err != nil || !cfRowIDs(t, fx.s, fx.book)[fx.bad] {
+		t.Fatalf("removed without confirmed_duplicate (err %v):\n%s", err, log)
+	}
+	log, err = fx.run(t, "op-2", DedupeBookFileRowsParams{Apply: true, RemoveRowIDs: named, ConfirmedDuplicate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := cfRowIDs(t, fx.s, fx.book); ids[fx.bad] || !ids[fx.good] {
+		t.Fatalf("rows after the removal = %v\n%s", ids, log)
+	}
+}

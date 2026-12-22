@@ -131,6 +131,11 @@ func repointBookFileRows(ctx context.Context, env rbfEnv, params rbfParams, repo
 	if env.newAudio == nil {
 		env.newAudio, _ = database.AsCapability[rbfNewAudioWriter](env.store)
 	}
+	if env.journal == nil {
+		if j, ok := any(env.store).(rbfJournalReader); ok {
+			env.journal = j.GetOperationChanges
+		}
+	}
 	core := t6g6HeadEnv(reporter, false)
 	// The progress hook keeps HEAD's "progress not recorded" warning, which
 	// the generic hook would drop with the error.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -527,7 +528,9 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 				ok = append(ok, approved{d: d, row: f})
 				continue
 			}
-			if pathutil.UnderFrozenITunesTree(f.FilePath) {
+			// A confirmed duplicate whose file is gone names nothing in the iTunes
+			// tree any more: removing its row touches no file there.
+			if pathutil.UnderFrozenITunesTree(f.FilePath) && !(params.ConfirmedDuplicate && rowFileAbsent(f.FilePath)) {
 				d.Action, d.Reason = decisionSkip, "row is under the iTunes tree (books/itunes/**), which is never mutated"
 				res.decisions = append(res.decisions, d)
 				continue
@@ -669,4 +672,11 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 		}
 	}
 	return res
+}
+
+// rowFileAbsent reports whether path provably does not exist. Any other stat
+// error (a permission, a stalled mount) is not proof.
+func rowFileAbsent(path string) bool {
+	_, err := os.Stat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }

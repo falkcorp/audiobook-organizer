@@ -1,0 +1,86 @@
+// file: internal/plugins/maintenance/duration_backfill_remeasure_test.go
+// guid: 4a42f6d2-6471-4de7-ac4a-48fbadc4732a
+
+package maintenance
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
+)
+
+// remeasureBook is a non-iTunes book whose one present file stores 100 s and
+// measures 200 s.
+func remeasureBook(t *testing.T, fingerprintSec float64) (*database.MockStore, database.Book, *int) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "01.mp3")
+	require.NoError(t, os.WriteFile(path, []byte("audio"), 0o600))
+	probes := 0
+	orig := durationProbe
+	durationProbe = func(context.Context, string) (*mediainfo.MediaInfo, error) {
+		probes++
+		return &mediainfo.MediaInfo{Duration: 200}, nil
+	}
+	t.Cleanup(func() { durationProbe = orig })
+	return &database.MockStore{GetBookFilesFunc: func(string) ([]database.BookFile, error) {
+		return []database.BookFile{{ID: "s1", BookID: "b1", FilePath: path, FileSize: 5_000_000,
+			Duration: database.Secs(100), AcoustIDFingerprintDurationSec: fingerprintSec}}, nil
+	}}, database.Book{ID: "b1", Duration: new(100)}, &probes
+}
+
+func TestDurationRemeasure_ReadsAFileWithAStoredLength(t *testing.T) {
+	store, book, probes := remeasureBook(t, 0)
+
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{}, &readWarnLimiter{})
+	require.Zero(t, *probes, "an ordinary run trusts the stored length")
+	require.False(t, res.wouldChange)
+
+	res = processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+	require.Equal(t, 1, *probes)
+	require.True(t, res.wouldChange)
+	require.Equal(t, 200, res.newDur)
+	require.Len(t, res.changedBFs, 1)
+	sec, known := res.changedBFs[0].DurationSec()
+	require.True(t, known)
+	require.Equal(t, 200, sec)
+}
+
+func TestDurationRemeasure_AnAgreeingFingerprintDoesNotBlock(t *testing.T) {
+	store, book, _ := remeasureBook(t, 201)
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+	require.Equal(t, 200, res.newDur)
+	require.Zero(t, res.fingerprintDisagrees)
+}
+
+func TestDurationRemeasure_ADisagreeingFingerprintLeavesTheRow(t *testing.T) {
+	store, book, _ := remeasureBook(t, 100)
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+	require.Equal(t, 1, res.fingerprintDisagrees)
+	require.Equal(t, 1, res.unresolved, "the book's total must be withheld")
+	require.Empty(t, res.changedBFs)
+	require.False(t, res.wouldChange)
+}
+
+func TestDurationRemeasure_NeedsNamedBooksAndNoOtherScope(t *testing.T) {
+	for name, p := range map[string]durationReextractParams{
+		"no books":     {Remeasure: true},
+		"zero rows":    {Remeasure: true, BookIDs: []string{"b1"}, ZeroRowsOnly: true},
+		"only missing": {Remeasure: true, BookIDs: []string{"b1"}, OnlyMissingDuration: true},
+		"row grain":    {Remeasure: true, BookIDs: []string{"b1"}, Mode: durationModeUnknownRows},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := json.Marshal(p)
+			require.NoError(t, err)
+			err = New(fakeDeps{store: &database.MockStore{}}).runDurationBackfill(t.Context(), raw, &fakeReporter{})
+			require.ErrorContains(t, err, "remeasure")
+		})
+	}
+	require.NoError(t, validateRemeasureParams(durationReextractParams{Remeasure: true, BookIDsSnake: []string{"b1"}}, false))
+}

@@ -71,6 +71,10 @@ func (s *booksT6G6Store) GetBookFileByPath(path string) (*database.BookFile, err
 	return s.src.GetBookFileByPath(path)
 }
 
+func (s *booksT6G6Store) GetOperationChanges(operationID string) ([]*database.OperationChange, error) {
+	return s.src.GetOperationChanges(operationID)
+}
+
 func (s *booksT6G6Store) GetAllBookFilesCore() ([]database.BookFileCore, error) {
 	return s.src.GetAllBookFilesCore()
 }
