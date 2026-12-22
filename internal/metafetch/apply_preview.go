@@ -352,8 +352,8 @@ func (mfs *Service) previewFields(book *database.Book, meta metadata.BookMetadat
 }
 
 // previewRename mirrors the rename leg of runApplyPipeline: no rename for a
-// protected book, whose library copy is another book; otherwise the organizer's target paths, protected entries dropped, the
-// rename checkpoint and the recorded-failure block. All of those are reads:
+// protected book, whose library copy is another book; otherwise the
+// organizer's target paths, protected entries dropped, the rename checkpoint and the recorded-failure block. All of those are reads:
 // the recorded-failure check is ApplyRenameBlockedReadOnly, which reports a
 // stale record as not blocking without clearing it (ApplyRenameBlocked would
 // clear it -- a write, and on behalf of an apply that may yet be refused).
