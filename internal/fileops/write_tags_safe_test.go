@@ -295,7 +295,7 @@ func TestKeepBackup_SameSecondDoesNotOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Unix(1700000000, 0)
-	first, _, err := keepBackup(path, now, true)
+	first, _, err := keepBackup(path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestKeepBackup_SameSecondDoesNotOverwrite(t *testing.T) {
 	if err := os.WriteFile(path, []byte("second"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := keepBackup(path, now, true)
+	second, _, err := keepBackup(path, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,27 +439,6 @@ func TestWriteTagsSafe_KeepBackupOfSymlinkIsACopy(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(baks[0]); !bytes.Equal(got, original) {
 		t.Errorf("backup = %q, want the source bytes", got)
-	}
-}
-
-// KeepBackupCopy never hardlinks: its callers rewrite the file in place.
-func TestKeepBackupCopy_IsACopy(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "audio.mp3")
-	if err := os.WriteFile(path, []byte("synthetic bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	name, err := KeepBackupCopy(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, _ := os.Stat(path)
-	b, err := os.Stat(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if os.SameFile(a, b) {
-		t.Error("KeepBackupCopy hardlinked; an in-place writer would change the backup too")
 	}
 }
 

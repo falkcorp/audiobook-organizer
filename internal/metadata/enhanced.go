@@ -23,7 +23,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
-	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
 // metadataBulkOpConcurrency bounds the worker pool for BatchUpdateMetadata and
@@ -447,8 +446,8 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 	return errs, successCount
 }
 
-// writeMetadataToFileInPlace is WriteMetadataToFile for callers that are ALREADY
-// inside an outer fileops.WriteTagsSafe and are handing us its temp copy
+// writeMetadataToFileInPlace writes metadata into filePath for a caller that is
+// ALREADY inside an outer fileops.WriteTagsSafe and is handing us its temp copy
 // (WriteMetadataToFileAtomic). It reports whether the native taglib writer made
 // the write (false when it failed and a CLI writer ran, or the CLI writer failed
 // too).
@@ -459,7 +458,7 @@ func BatchUpdateMetadata(updates []MetadataUpdate, store batchUpdateStore, valid
 // On NAS-backed audiobooks that redundant I/O dominated write-back time.
 //
 // Do NOT call this on a live library file — it has no atomic-rename safety net.
-// Use WriteMetadataToFile (or WriteMetadataToFileAtomic) for that.
+// Use WriteMetadataToFileAtomic for that.
 func writeMetadataToFileInPlace(filePath string, metadata map[string]any, config fileops.OperationConfig) (native bool, err error) {
 	if taglibAvailable {
 		if err := writeMetadataWithTaglibInPlace(filePath, metadata, config); err == nil {
@@ -475,114 +474,8 @@ func writeMetadataToFileInPlace(filePath string, metadata map[string]any, config
 // a test can stand in for AtomicParsley, eyeD3 and metaflac.
 var cliTagWriter = writeMetadataViaCLI
 
-// WriteMetadataToFile is WriteMetadataToFileContext with a background
-// context, so the write keeps a .bak-* backup when create_backups is on. A
-// caller with a context of its own passes it to WriteMetadataToFileContext,
-// so a tagger.WithoutBackup opt-out on it holds.
-func WriteMetadataToFile(filePath string, metadata map[string]any, config fileops.OperationConfig) error {
-	return WriteMetadataToFileContext(context.Background(), filePath, metadata, config)
-}
-
-// WriteMetadataToFileContext writes metadata to filePath, with ctx reaching
-// the protected-path guard, the native writer and the create_backups
-// decision for the CLI fallback, as WriteSingleTagContextVia does for a single
-// tag.
-//
-// The protected-path guard runs FIRST, for every writer below: the path is
-// resolved once (tagger.ResolvePathForWrite with the package's safe-write
-// deps) and the native writer and the CLI fallback both write the resolved
-// path. A refusal (tagger.ErrProtectedPathWrite) is returned at once. Until
-// 2026-09-14 the guard ran only inside the native writer, and its refusal
-// was treated as a native failure: the CLI writers (AtomicParsley
-// --overWrite, eyeD3, metaflac) then rewrote the ORIGINAL protected file.
-func WriteMetadataToFileContext(ctx context.Context, filePath string, metadata map[string]any, config fileops.OperationConfig) error {
-	target := filePath
-	if abs, err := filepath.Abs(filePath); err == nil {
-		target = abs
-	}
-	target, err := tagger.ResolvePathForWrite(ctx, target, packageSafeWriteDeps)
-	if err != nil {
-		return fmt.Errorf("write metadata to %s: %w", filePath, err)
-	}
-
-	// Attempt native writer first if compiled in.
-	// Upstream taglib v0.11.1+ writes custom freeform atoms natively for MP4.
-	// Do NOT run a CLI writer after a successful taglib write: it would rewrite a
-	// file taglib already tagged, and none of them writes the freeform atoms.
-	if taglibAvailable {
-		nativeErr := writeMetadataWithTaglib(ctx, target, metadata, config)
-		if nativeErr == nil {
-			return nil
-		}
-		if errors.Is(nativeErr, tagger.ErrProtectedPathWrite) {
-			return nativeErr
-		}
-		// verify_after_write found a tag missing after the native write. The
-		// file is already written and renamed into place, so AtomicParsley,
-		// eyeD3 or metaflac would rewrite a file taglib wrote, with a different
-		// tag set (none of them writes the AUDIOBOOK_ORGANIZER_* freeform
-		// tags): report the failed verification instead.
-		if errors.Is(nativeErr, tagger.ErrVerifyAfterWrite) {
-			return fmt.Errorf("write metadata to %s: %w", filePath, nativeErr)
-		}
-		// Native failed; continue with CLI fallback
-	}
-
-	// The CLI writers rewrite the file in place, outside fileops.WriteTagsSafe,
-	// so its KeepBackup never runs for them: take the create_backups backup
-	// here. It must be a COPY (KeepBackupCopy): AtomicParsley --overWrite and
-	// friends may rewrite the same inode, and a hardlink would then hold the
-	// new bytes. A backup that cannot be taken fails the write, as it does on
-	// the native path. A format no CLI writer handles is refused below without
-	// touching the file, so it gets no backup.
-	var bak string
-	var before os.FileInfo
-	if cliWriterSupports(target) && tagger.BackupWanted(ctx) {
-		var berr error
-		if bak, berr = fileops.KeepBackupCopy(target); berr != nil {
-			return fmt.Errorf("write metadata to %s: backup before CLI write: %w", filePath, berr)
-		}
-		var serr error
-		if before, serr = os.Stat(target); serr != nil {
-			// before stays nil, which fileUnchangedSince reads as "changed", so
-			// a failed CLI write keeps the backup rather than dropping it.
-			logger.New("metadata").Debug("stat before CLI tag write: %s", logger.SanitizeLogValue(serr.Error()))
-		}
-		logger.New("metadata").Debug("backup before CLI tag write: %s", logger.SanitizeLogValue(bak))
-	}
-
-	// The CLI writers rewrite the file outside fileops.WriteTagsSafe, so the
-	// new hashes are recorded on the file's row separately.
-	err = writeMetadataViaCLIRecordingHashes(target, metadata, config)
-	if err != nil && bak != "" && fileUnchangedSince(target, before) {
-		// Nothing was written (the tool is missing, or it refused before
-		// touching the file), so the backup only duplicates the live file:
-		// drop it, as WriteTagsSafe does after a failed write. If the file
-		// changed at all -- a partial write, or the writer's own restore --
-		// the backup is kept: it may be the only good copy.
-		_ = os.Remove(bak)
-	}
-	return err
-}
-
-// fileUnchangedSince reports whether path is still the same inode with the
-// same size and mtime as before. A nil before (it could not be read) counts
-// as changed, which keeps the backup.
-func fileUnchangedSince(path string, before os.FileInfo) bool {
-	if before == nil {
-		return false
-	}
-	now, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	return os.SameFile(before, now) && now.Size() == before.Size() && now.ModTime().Equal(before.ModTime())
-}
-
 // writeMetadataViaCLI dispatches to the per-container CLI writers (AtomicParsley for
-// m4b/m4a, eyeD3 for mp3, metaflac for flac; there is no ffmpeg writer). Shared
-// by WriteMetadataToFile and writeMetadataToFileInPlace so the format dispatch
-// exists once.
+// m4b/m4a, eyeD3 for mp3, metaflac for flac; there is no ffmpeg writer).
 func writeMetadataViaCLI(filePath string, metadata map[string]any, config fileops.OperationConfig) error {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".m4b", ".m4a":
@@ -594,16 +487,6 @@ func writeMetadataViaCLI(filePath string, metadata map[string]any, config fileop
 	default:
 		return fmt.Errorf("unsupported file format: %s", filepath.Ext(filePath))
 	}
-}
-
-// cliWriterSupports reports whether writeMetadataViaCLI has a writer for
-// path's container. Keep it in step with that switch.
-func cliWriterSupports(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".m4b", ".m4a", ".mp3", ".flac":
-		return true
-	}
-	return false
 }
 
 // cliWriterTags returns the tags the CLI writer for path's container

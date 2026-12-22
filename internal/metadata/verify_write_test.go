@@ -32,6 +32,11 @@ func setVerifyAfterWrite(t *testing.T, on bool) {
 	t.Cleanup(func() { config.Mutate(func(c *config.Config) { *c = prev }) })
 }
 
+// writeTestTags is the package's whole-map tag write with no options.
+func writeTestTags(path string, md map[string]any) error {
+	return WriteMetadataToFileAtomic(path, md, fileops.OperationConfig{}, fileops.WriteTagsSafeOptions{}, tagger.SafeWriteDeps{})
+}
+
 func noSafeWriteDeps(t *testing.T) {
 	t.Helper()
 	prev := packageSafeWriteDeps
@@ -54,7 +59,7 @@ func TestWriters_VerifyAfterWrite_EmptyValueDeletesVerify(t *testing.T) {
 	for _, name := range fixtureNames {
 		t.Run(name, func(t *testing.T) {
 			path := copyFixture(t, name)
-			require.NoError(t, WriteMetadataToFileContext(ctx, path, map[string]any{"title": "T", "series": "S"}, fileops.OperationConfig{}),
+			require.NoError(t, writeTestTags(path, map[string]any{"title": "T", "series": "S"}),
 				"series without album writes ALBUM:[\"\"]")
 
 			require.NoError(t, WriteSingleTagContextVia(ctx, nil, path, "COMPOSER", "Someone"))
@@ -71,7 +76,7 @@ func TestWriters_VerifyAfterWrite_LossyWriteFails(t *testing.T) {
 	setVerifyAfterWrite(t, true)
 	noSafeWriteDeps(t)
 	path := copyFixture(t, "test_sample.m4b")
-	err := WriteMetadataToFileContext(context.Background(), path, unrepresentableTrack, fileops.OperationConfig{})
+	err := writeTestTags(path, unrepresentableTrack)
 	require.ErrorIs(t, err, tagger.ErrVerifyAfterWrite)
 	var vae *tagger.VerifyAfterWriteError
 	require.True(t, errors.As(err, &vae))
@@ -79,17 +84,17 @@ func TestWriters_VerifyAfterWrite_LossyWriteFails(t *testing.T) {
 
 	// Flag off: the write is not checked.
 	setVerifyAfterWrite(t, false)
-	require.NoError(t, WriteMetadataToFileContext(context.Background(), copyFixture(t, "test_sample.m4b"), unrepresentableTrack, fileops.OperationConfig{}))
+	require.NoError(t, writeTestTags(copyFixture(t, "test_sample.m4b"), unrepresentableTrack))
 }
 
 // verify_after_write fails a write the file already received. The CLI writers
 // (AtomicParsley, eyeD3, metaflac) must not then run over a file taglib wrote: the error
 // comes back as the verification error, not as whatever the fallback did.
-func TestWriteMetadataToFile_VerifyFailureDoesNotFallBackToCLI(t *testing.T) {
+func TestWriteMetadataToFileAtomic_VerifyFailureDoesNotFallBackToCLI(t *testing.T) {
 	setVerifyAfterWrite(t, true)
 	noSafeWriteDeps(t)
 	path := copyFixture(t, "test_sample.m4b")
-	err := WriteMetadataToFile(path, unrepresentableTrack, fileops.OperationConfig{})
+	err := writeTestTags(path, unrepresentableTrack)
 	require.ErrorIs(t, err, tagger.ErrVerifyAfterWrite, "native verification failure must not fall through to the CLI writers")
 	// taglib's write stands.
 	raw, rerr := readTagsWithTaglib(path)
@@ -171,11 +176,10 @@ func TestWriters_VerifyAfterWrite_FullProductionTagMap(t *testing.T) {
 	for _, name := range fixtureNames {
 		t.Run(name, func(t *testing.T) {
 			path := copyFixture(t, name)
-			cfg := fileops.OperationConfig{}
-			require.NoError(t, WriteMetadataToFileContext(ctx, path, full, cfg), "full map")
-			require.NoError(t, WriteMetadataToFileContext(ctx, path, map[string]any{"title": "T", "series": "S"}, cfg), "series without album")
+			require.NoError(t, writeTestTags(path, full), "full map")
+			require.NoError(t, writeTestTags(path, map[string]any{"title": "T", "series": "S"}), "series without album")
 			require.NoError(t, WriteSingleTagContextVia(ctx, nil, path, "COMPOSER", ""), "clear composer")
-			require.NoError(t, WriteMetadataToFileContext(ctx, path, map[string]any{"track": "03"}, cfg), "zero-padded track")
+			require.NoError(t, writeTestTags(path, map[string]any{"track": "03"}), "zero-padded track")
 			require.NoError(t, WriteSingleTagContextVia(ctx, nil, path, "TITLE", "T "), "trailing space")
 		})
 	}

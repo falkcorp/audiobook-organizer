@@ -241,8 +241,8 @@ func NewRevertService(db revertServiceStore) *RevertService {
 // It writes each key to every file property it names and reads the file back
 // (metadata.WriteTagProperties): a key with no property, a value the writer
 // did not store, or a removal it did not make is an error, so the row fails
-// instead of being marked reverted. metadata.WriteMetadataToFile could not be
-// used: its write map drops "" and turns one key into several properties.
+// instead of being marked reverted. The write-back's tag map could not be
+// used: it drops "" and turns one key into several properties.
 //
 // Every write it makes is part of RevertOperation, so it runs under
 // tagger.WithoutBackup: the revert journal (the operation's recorded

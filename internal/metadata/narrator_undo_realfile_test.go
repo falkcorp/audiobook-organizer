@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,7 +57,7 @@ func TestNarratorEditUndo_RestoresEveryNarratorProperty(t *testing.T) {
 	before, err := ReadTagProperties(path)
 	require.NoError(t, err)
 
-	require.NoError(t, WriteMetadataToFile(path, map[string]any{"narrator": "New Narrator"}, fileops.OperationConfig{}))
+	require.NoError(t, writeTestTags(path, map[string]any{"narrator": "New Narrator"}))
 	edited, err := ReadTagValues(path)
 	require.NoError(t, err)
 	require.Equal(t, "New Narrator", edited["narrator"])
@@ -82,7 +81,7 @@ func TestNarratorEditUndo_RemovesPropertiesAbsentBefore(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, before, "narrator")
 
-	require.NoError(t, WriteMetadataToFile(path, map[string]any{"narrator": "New Narrator"}, fileops.OperationConfig{}))
+	require.NoError(t, writeTestTags(path, map[string]any{"narrator": "New Narrator"}))
 	require.NoError(t, WriteTagProperties(path, map[string]string{"narrator": ""}))
 
 	raw, err := readTagsWithTaglib(path)
@@ -101,7 +100,7 @@ func TestNarratorEditUndo_PerformerOnlyFileIsRestorable(t *testing.T) {
 	old, known := before["narrator"]
 	require.True(t, known, "a PERFORMER-only file must have a restorable pre-write narrator")
 
-	require.NoError(t, WriteMetadataToFile(path, map[string]any{"narrator": "New Narrator"}, fileops.OperationConfig{}))
+	require.NoError(t, writeTestTags(path, map[string]any{"narrator": "New Narrator"}))
 	require.NoError(t, WriteTagProperties(path, map[string]string{"narrator": old}))
 
 	raw, err := readTagsWithTaglib(path)

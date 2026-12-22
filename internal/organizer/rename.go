@@ -32,7 +32,7 @@ func resolveNarratorNames(db Store, bookID string, book *database.Book) string {
 	return strings.Join(narratorNames, " & ")
 }
 
-// BuildTagMetadata constructs the metadata map for WriteMetadataToFile.
+// BuildTagMetadata constructs the metadata map for metadata.WriteMetadataToFileAtomic.
 func BuildTagMetadata(book *database.Book, authorName, narratorStr string) map[string]any {
 	meta := map[string]any{
 		"title": book.Title,

@@ -587,7 +587,7 @@ func runCleanupActivityLogCore(ctx context.Context, env cleanupActivityLogEnv) (
 //
 // What keeps the sweep off a backup another op is writing or reading is the age
 // test, not a lock. A backup is named <path>.bak-<unix>[-N] at the moment
-// fileops.WriteTagsSafe or KeepBackupCopy makes it, so it is seconds old by its
+// fileops.WriteTagsSafe makes it, so it is seconds old by its
 // own name however old the audio's mtime is, and retention is at least one day
 // (config.EffectiveBackupRetentionDays never returns less; the run also floors
 // a non-positive value at 30). Nothing in the tree restores from a .bak-* file.

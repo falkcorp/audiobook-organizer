@@ -21,32 +21,6 @@ import (
 // taglibAvailable indicates native taglib path compiled in
 var taglibAvailable = true
 
-// writeMetadataWithTaglib performs metadata writing using TagLib via WASM.
-// The write goes through tagger.WriteTagsSafe (temp copy, then rename), which
-// keeps a .bak-* backup when create_backups is on and ctx does not opt out.
-//
-// If packageSafeWriteDeps is configured, a protected (Deluge-managed) path is
-// refused with tagger.ErrProtectedPathWrite; it is never imported (see SetSafeWriteDeps).
-//
-// ctx reaches tagger.WriteTagsSafe, so a tagger.WithoutBackup opt-out survives.
-func writeMetadataWithTaglib(ctx context.Context, filePath string, metadata map[string]any, _ fileops.OperationConfig) error {
-	abs, err := filepath.Abs(filePath)
-	if err != nil {
-		return fmt.Errorf("taglib abs path: %w", err)
-	}
-
-	tags := buildWriteTagMap(metadata)
-	if len(tags) == 0 {
-		return fmt.Errorf("no writable metadata supplied")
-	}
-
-	if err := tagger.WriteTagsSafe(ctx, abs, tags, 0, WithBookFileHashes(packageSafeWriteDeps)); err != nil {
-		return fmt.Errorf("taglib write: %w", err)
-	}
-
-	return nil
-}
-
 // writeMetadataWithTaglibInPlace writes tags straight to filePath, skipping the
 // tagger.WriteTagsSafe wrapper (which itself wraps fileops.WriteTagsSafe).
 //

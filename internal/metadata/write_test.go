@@ -23,8 +23,8 @@ func createFakeTool(t *testing.T, dir, name string) {
 	}
 }
 
-// TestWriteMetadataToFile_UnsupportedFormat verifies error handling for unsupported file formats
-func TestWriteMetadataToFile_UnsupportedFormat(t *testing.T) {
+// TestWriteMetadataViaCLI_UnsupportedFormat verifies error handling for unsupported file formats
+func TestWriteMetadataViaCLI_UnsupportedFormat(t *testing.T) {
 	// Arrange
 	config := fileops.DefaultConfig()
 	metadata := map[string]any{
@@ -33,7 +33,7 @@ func TestWriteMetadataToFile_UnsupportedFormat(t *testing.T) {
 	}
 
 	// Act
-	err := WriteMetadataToFile("test.txt", metadata, config)
+	err := writeMetadataViaCLI("test.txt", metadata, config)
 
 	// Assert
 	if err == nil {
@@ -214,14 +214,14 @@ func TestWriteMetadata_IntegrationM4B(t *testing.T) {
 	}
 
 	// Act
-	err := WriteMetadataToFile(testFile, metadata, config)
+	err := writeMetadataViaCLI(testFile, metadata, config)
 
 	// Assert
 	if err != nil {
 		if strings.Contains(err.Error(), "AtomicParsley") || strings.Contains(err.Error(), "signal:") {
 			t.Skipf("AtomicParsley unavailable for integration test: %v", err)
 		}
-		t.Fatalf("WriteMetadataToFile failed: %v", err)
+		t.Fatalf("writeMetadataViaCLI failed: %v", err)
 	}
 
 	// Verify backup was created
@@ -264,7 +264,7 @@ func TestWriteMetadata_BackupRestore(t *testing.T) {
 	}
 
 	// Act
-	err := WriteMetadataToFile(testFile, metadata, config)
+	err := writeMetadataViaCLI(testFile, metadata, config)
 
 	// Assert - expect error
 	if err == nil {

@@ -9,12 +9,18 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
+
+type dirProtected struct{ dir string }
+
+func (d dirProtected) IsProtected(path string) bool {
+	return strings.HasPrefix(path, d.dir+string(os.PathSeparator))
+}
 
 // countingImporter records every import the guard asks for. Returning a path
 // under RootDir is what the real adapter did: copy the seeding file there.
@@ -29,7 +35,7 @@ func (c *countingImporter) ImportPath(_ context.Context, _ string, _ string) (st
 }
 
 // The server wires a Deluge LibraryImporterAdapter into SetSafeWriteDeps. Every
-// package-level write (single-tag fixes, tag reverts, WriteMetadataToFile) used
+// package-level write (single-tag fixes, tag reverts) used
 // to hand a protected path to it, which copied the seeding file to
 // RootDir/<basename> and repointed the row there. The package must drop the
 // importer and refuse the write instead.
@@ -52,7 +58,6 @@ func TestPackageWrites_ProtectedPathRefusedNeverImported(t *testing.T) {
 
 	writes := map[string]func() error{
 		"WriteSingleTagContextVia": func() error { return WriteSingleTagContextVia(context.Background(), nil, f, "COMPOSER", "x") },
-		"WriteMetadataToFile":      func() error { return WriteMetadataToFile(f, map[string]any{"title": "T"}, fileops.OperationConfig{}) },
 	}
 	for name, write := range writes {
 		if err := write(); !errors.Is(err, tagger.ErrProtectedPathWrite) {
