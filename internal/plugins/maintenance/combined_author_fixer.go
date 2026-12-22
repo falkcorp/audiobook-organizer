@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -65,10 +66,17 @@ import (
 // That is the combined name's first part except where the existing credits
 // already put another of its parts first; the row reason says so then.
 //
-// HELD (never written):
+//   - split_from_applied_metadata: the splitter refuses the name, or it is a
+//     title in the library, and the metadata applied to the book lists its
+//     authors one by one (authorevidence.Applied): the listed authors replace
+//     the record, each resolved by Audible author ASIN, then by name
+//     (combined_author_applied.go).
+//
+// HELD (never written; the reason or an evidence line says what the applied
+// metadata holds):
 //   - the shared splitter (personname.SplitCompositeAuthorName) refuses the
-//     name, or drops a piece of it (skipped_split_refused): titles split on
-//     "and", "Last, First" names, junk;
+//     name, or drops a piece of it, and no applied metadata settles it
+//     (skipped_split_refused): titles split on "and", "Last, First" names, junk;
 //   - a part fails the creation gate (personname.CleanAuthorNameForCreation:
 //     positional shrapnel, publishers, role credits) (skipped_implausible_part);
 //   - the name carries contributor roles ("- translator", "- editor")
@@ -124,6 +132,10 @@ const (
 	// Douglas Schmitt - translator", Audible's author list). The authors split
 	// off and the contributor credits are dropped. Always a review row.
 	combinedClassContributorRole = "contributor_role"
+	// combinedClassApplied: the shared splitter refuses the name, or it is a
+	// title, and the metadata applied to the book lists its authors one by one:
+	// that list replaces the record. Always a review row.
+	combinedClassApplied = "split_from_applied_metadata"
 )
 
 // Skip kinds of this fixer (the framework adds skipped_owner_manual; skipped_ambiguous_author, skipped_user_locked,
@@ -196,9 +208,10 @@ func (f *combinedAuthorFixer) Description() string {
 		"to the first author credit. A record that opens with a byline (\"By: Brandon Sanderson\") is replaced by " +
 		"the name after it, and a single-word pen name (\"Shirtaloon\") splits off when it is an author or alias " +
 		"already or a metadata provider credited it to the book. A record that adds contributor credits written " +
-		"\"Name - translator\" (Audible's form) splits into its authors and drops the contributor credits. All three " +
-		"are always review rows. " +
-		"Names the shared splitter will not split, parts that look like titles or junk, " +
+		"\"Name - translator\" (Audible's form) splits into its authors and drops the contributor credits. A name the " +
+		"shared splitter will not split, or one that is a title in the library, is replaced by the authors the " +
+		"metadata applied to the book lists. All four are always review rows. " +
+		"Such names with no applied author list, parts that look like titles or junk, " +
 		"other contributor-role forms, a doubled name, credits of more than three names, user-locked authors " +
 		"and Doctor Who / Big Finish / Torchwood are listed, not changed. Only author credits are " +
 		"touched; narrator credits stay. The emptied records are left for maintenance.purge-empty-authors. " +
@@ -492,6 +505,9 @@ type combinedPart struct {
 	// creditedID is the author already credited (author role) under this
 	// name's letters key; 0 when the part is not credited.
 	creditedID int
+	// pinnedID is the author a listed part's Audible author ASIN belongs to
+	// (combinedAppliedParts); 0 resolves the part by name.
+	pinnedID int
 }
 
 // combinedRecordPlan is one combined record a book credits.
@@ -880,15 +896,62 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 	// byLed / singleWord: review-only shapes (owner decision 2026-10-04).
 	byLed := false
 	roleStripped := false
+	fromApplied := false
 	singleWord := map[string]bool{}
 	for _, id := range recIDs {
 		name := nameOf(id)
+		var cn combinedNames
+		var skip, why string
 		if idx.namesTitle(name) {
-			return finish(combinedSkipTitle, fmt.Sprintf("%q is (or begins) the title of a book or series in the library, not a list of authors", name), true)
+			skip, why = combinedSkipTitle, fmt.Sprintf("%q is (or begins) the title of a book or series in the library, not a list of authors", name)
+		} else {
+			cn, skip, why = combinedClassify(name)
 		}
-		cn, skip, why := combinedClassify(name)
+		if skip == "" {
+			missing, merr := f.uncreditedSingleWord(store, idx, bookID, cn.singleWord, creditedByKey, inRec, nameOf)
+			if merr != nil {
+				return repairs.Row{}, false, merr
+			}
+			if missing != "" {
+				// The authority line can grade the name strong, so the reason
+				// says what is missing (a library author and a provider
+				// credit), never that it is no author at all.
+				if line := idx.authorityLine(missing); line != "" {
+					r.Evidence = append(r.Evidence, line)
+				}
+				skip, why = combinedSkipSplitRefused, fmt.Sprintf("%q is one word and no existing author or alias in the library; a single-word name also needs a provider credit, and no metadata provider credited it to this book", missing)
+			}
+		}
 		if skip != "" {
-			return finish(skip, why, true)
+			// What the metadata applied to the book says. It settles a refused
+			// split and a title-shaped record; for every other hold it is shown,
+			// so a review can act on it.
+			applied, aerr := authorevidence.Applied(store, b)
+			if aerr != nil {
+				return repairs.Row{}, false, aerr
+			}
+			if skip != combinedSkipSplitRefused && skip != combinedSkipTitle {
+				r.Evidence = append(r.Evidence, combinedAppliedLine(applied))
+				return finish(skip, why, true)
+			}
+			parts, held, awhy, perr := combinedAppliedParts(store, idx, applied, name, skip == combinedSkipTitle, inRec, creditedByKey, credits)
+			if perr != nil {
+				return repairs.Row{}, false, perr
+			}
+			if awhy != "" {
+				if held == "" {
+					held = skip
+				}
+				return finish(held, why+"; "+awhy, true)
+			}
+			fromApplied = true
+			r.Evidence = append(r.Evidence, combinedAppliedLine(applied))
+			fp = append(fp, "applied")
+			for _, p := range parts {
+				fp = append(fp, p.name, strconv.Itoa(p.pinnedID))
+			}
+			recs = append(recs, combinedRecordPlan{id: id, name: name, parts: parts})
+			continue
 		}
 		byLed = byLed || cn.byLed
 		for _, d := range cn.droppedRoles {
@@ -930,6 +993,12 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 				continue
 			}
 			uncredited++
+			if p.pinnedID != 0 {
+				display[p.pinnedID] = nameOf(p.pinnedID)
+				resolvedID[p.name] = p.pinnedID
+				r.Evidence = append(r.Evidence, fmt.Sprintf("%q is the existing author %q (id %d) by Audible author id", p.name, nameOf(p.pinnedID), p.pinnedID))
+				continue
+			}
 			existing, gerr := combinedExistingPart(store, p.name)
 			if gerr != nil {
 				return repairs.Row{}, false, gerr
@@ -952,19 +1021,11 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 					return finish(swapSkipAmbiguousAuthor, fmt.Sprintf("no author is named %q, but the book already credits %q, one letter away (a misspelling?); a person decides", p.name, near), true)
 				}
 				if singleWord[p.name] {
-					// A one-word name is created only on a provider credit.
+					// A one-word name is created only on a provider credit;
+					// uncreditedSingleWord held the row when there is none.
 					src, perr := combinedProviderCredited(store, bookID, p.name)
 					if perr != nil {
 						return repairs.Row{}, false, perr
-					}
-					if src == "" {
-						// The authority line can grade the name strong, so the
-						// reason says what is missing (a library author and a
-						// provider credit), never that it is no author at all.
-						if line := idx.authorityLine(p.name); line != "" {
-							r.Evidence = append(r.Evidence, line)
-						}
-						return finish(combinedSkipSplitRefused, fmt.Sprintf("%q is one word and no existing author or alias in the library; a single-word name also needs a provider credit, and no metadata provider credited it to this book", p.name), true)
 					}
 					r.Evidence = append(r.Evidence, fmt.Sprintf("%s credited %q to this book", src, p.name))
 				}
@@ -998,6 +1059,9 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 	}
 
 	switch {
+	case fromApplied:
+		r.Class = combinedClassApplied
+		r.Risk = repairs.RiskReview
 	case byLed:
 		r.Class = combinedClassByPrefix
 		r.Risk = repairs.RiskReview
@@ -1078,6 +1142,8 @@ func (f *combinedAuthorFixer) evaluate(store OpsStore, idx *combinedAuthorIndex,
 	case combinedClassDuplicate:
 		r.Reason = fmt.Sprintf("credits the combined record %s and every author in it separately; the combined credit is removed",
 			strings.Join(recNames, ", "))
+	case combinedClassApplied:
+		r.Reason = fmt.Sprintf("credits the record %s; it is replaced by the authors the applied metadata lists", strings.Join(recNames, ", "))
 	default:
 		r.Reason = fmt.Sprintf("credits the combined record %s; it is replaced by its authors", strings.Join(recNames, ", "))
 	}
@@ -1438,7 +1504,14 @@ func (f *combinedAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fres
 				targets[ri] = append(targets[ri], p.creditedID)
 				continue
 			}
-			a, minted, rerr := f.resolvePart(w, store, idx, id, p.name, isRec)
+			var a *database.Author
+			var minted bool
+			var rerr error
+			if p.pinnedID != 0 {
+				a, rerr = livePinnedAuthor(store, id, p)
+			} else {
+				a, minted, rerr = f.resolvePart(w, store, idx, id, p.name, isRec)
+			}
 			if rerr != nil {
 				if mintedHere {
 					return fmt.Errorf("%w: book %s: an author was created before: %w", repairs.ErrPartiallyApplied, id, rerr)
