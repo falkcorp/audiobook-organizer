@@ -121,7 +121,14 @@ func (l Loader) Load(ctx context.Context, b *database.Book, live bool) (Signals,
 			s.BitrateKbps = f.BitrateKbps
 		}
 	}
-	if rt := database.ComputeBookRuntime(b, files); rt.Complete() {
+	rt := database.ComputeBookRuntime(b, files)
+	if len(active) > 0 {
+		s.FilesLost = rt.FilesMissingUnmatched
+	}
+	for i := range active {
+		s.PresentSec += database.BookFileRuntimeSec(&active[i])
+	}
+	if rt.Complete() {
 		if sec, ok := rt.KnownSeconds(); ok {
 			s.RuntimeSec = sec
 		}

@@ -136,6 +136,10 @@ func decideKeep(cand database.DedupCandidate, ms []versionprimary.Member) keepCh
 	}
 	ea, eb := evalOf(cand.EntityAID), evalOf(cand.EntityBID)
 	out := keepChoice{A: sideFacts(ea), B: sideFacts(eb)}
+	if why := fragmentHold(cand, ms); why != "" {
+		out.Held, out.Why = true, why
+		return out
+	}
 
 	sideOf := func(id string) string {
 		if id == cand.EntityAID {
@@ -175,21 +179,58 @@ func decideKeep(cand database.DedupCandidate, ms []versionprimary.Member) keepCh
 	out.KeepID, out.Side = win.BookID, sideOf(win.BookID)
 	ws, lsd := strings.ToUpper(out.Side), strings.ToUpper(sideOf(lose.BookID))
 	wf, lf := sideFacts(win), sideFacts(lose)
+	kinds := "both are " + wf.Summary
+	if wf.Summary != lf.Summary {
+		kinds = fmt.Sprintf("%s is %s and %s is %s", ws, wf.Summary, lsd, lf.Summary)
+	}
 	switch {
 	case win.Tier != lose.Tier:
 		out.Why = fmt.Sprintf("Keep %s: it is %s; %s is %s.", ws, wf.Summary, lsd, lf.Summary)
 	case win.Eligible && !lose.Eligible:
-		out.Why = fmt.Sprintf("Keep %s: both are %s, and %s is the library copy (%s is %s).", ws, wf.Summary, ws, lsd, notInLibraryText(lose.Ineligible))
+		out.Why = fmt.Sprintf("Keep %s: %s, and %s is the library copy (%s is %s).", ws, kinds, ws, lsd, notInLibraryText(lose.Ineligible))
 	case win.MetadataScore != lose.MetadataScore:
-		out.Why = fmt.Sprintf("Keep %s: both are %s; %s has fuller metadata.", ws, wf.Summary, ws)
+		out.Why = fmt.Sprintf("Keep %s: %s; %s has fuller metadata.", ws, kinds, ws)
 	default:
-		out.Why = fmt.Sprintf("Keep %s: both are %s with the same metadata; %s wins on runtime, bitrate or being the older record.", ws, wf.Summary, ws)
+		out.Why = fmt.Sprintf("Keep %s: %s, with the same metadata; %s wins on runtime, bitrate or being the older record.", ws, kinds, ws)
 	}
 	if neitherInLibrary {
 		out.Why += " Neither copy is an organized library copy yet."
 	}
 	return out
 }
+
+// fragmentHold is why a pair is held because one side has lost most of its
+// files, or "". Such a side can still rank higher (one surviving m4b beats a
+// complete mp3 set), and what it does hold may be missing from the other side,
+// so neither a pick nor a bulk merge is safe.
+func fragmentHold(cand database.DedupCandidate, ms []versionprimary.Member) string {
+	var a, b versionprimary.Signals
+	for _, m := range ms {
+		switch {
+		case m.Book == nil:
+		case m.Book.ID == cand.EntityAID:
+			a = m.Signals
+		case m.Book.ID == cand.EntityBID:
+			b = m.Signals
+		}
+	}
+	part, whole, ps, ws := a, b, "A", "B"
+	switch {
+	case a.LostMostOf(b):
+	case b.LostMostOf(a):
+		part, whole, ps, ws = b, a, "B", "A"
+	default:
+		return ""
+	}
+	lost := fmt.Sprintf("%s has %d of its %d files left", ps, part.ActiveFiles, part.ActiveFiles+part.FilesLost)
+	if part.PresentSec > 0 && whole.PresentSec > 0 {
+		return fmt.Sprintf("Pick by hand: %s, %s of audio against %s in %s, so it looks like a fragment. Check that %s has everything in it before keeping %s.",
+			lost, hoursMinutes(part.PresentSec), hoursMinutes(whole.PresentSec), ws, ws, ws)
+	}
+	return fmt.Sprintf("Pick by hand: %s, and the lengths are not all known, so it may be a fragment of %s.", lost, ws)
+}
+
+func hoursMinutes(sec int) string { return fmt.Sprintf("%dh %02dm", sec/3600, sec%3600/60) }
 
 func sideFacts(e versionprimary.MemberEval) keepSideFacts {
 	f := keepSideFacts{

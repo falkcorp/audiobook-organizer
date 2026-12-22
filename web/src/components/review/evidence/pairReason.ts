@@ -192,13 +192,17 @@ export function explainPair(c: DedupCandidate): PairExplanation {
     action =
       'Check before merging: the lengths say these are likely different recordings. Use "Not dupes" if they are different editions you want to keep.';
   } else {
-    const keepNote = better
-      ? `Suggested keep: ${better}, because it has ${has(better === 'A' ? a : b, better === 'A' ? b : a).join(', ') || 'more complete metadata'} that the other lacks.`
-      : 'Neither side has more complete metadata, so pick by format or file quality.';
+    // The card shows the server's pick and its reason on its own line. A second
+    // pick from metadata alone could name the other copy.
+    const keepNote = c.keep
+      ? ''
+      : better
+        ? `Suggested keep: ${better}, because it has ${has(better === 'A' ? a : b, better === 'A' ? b : a).join(', ') || 'more complete metadata'} that the other lacks.`
+        : 'Neither side has more complete metadata, so pick by format or file quality.';
     const twiceNote = countedTwice
       ? ` ${countedTwice}'s ${multiple}x length is a counting problem, not extra content; it is not a reason to keep or drop ${countedTwice}.`
       : '';
-    action = keepNote + twiceNote;
+    action = (keepNote + twiceNote).trim();
   }
   return { why, action, doubtful };
 }

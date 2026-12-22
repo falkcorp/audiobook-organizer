@@ -4,10 +4,13 @@
 package store
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sync/errgroup"
 )
 
 // ─── Vector encoding version constants ───────────────────────────────────────
@@ -1141,42 +1145,83 @@ func (s *EmbeddingStore) listCandidatesByStatusIndex(f CandidateFilter) ([]Dedup
 	}
 	defer iter.Close()
 
-	var all []DedupCandidate
+	var ids []int64
 	for iter.First(); iter.Valid(); iter.Next() {
-		idHex := string(iter.Key()[len(prefix):])
-		id, err := strconv.ParseInt(idHex, 16, 64)
+		id, err := strconv.ParseInt(string(iter.Key()[len(prefix):]), 16, 64)
 		if err != nil {
 			continue
 		}
-		val, closer, err := s.db.Get(dedupRecKey(id))
-		if err == pebble.ErrNotFound {
-			continue // dangling index row — tolerated, never an error.
-		}
-		if err != nil {
-			return nil, fmt.Errorf("list candidates by status index fetch %d: %w", id, err)
-		}
-		var rec candRec
-		unmarshalErr := json.Unmarshal(val, &rec)
-		closer.Close()
-		if unmarshalErr != nil {
-			continue
-		}
-		c := candRecToCandidate(id, rec)
-		// Status is already guaranteed by the index scan; still re-check so a
-		// stale/dangling row pointing at a record whose status has since
-		// changed (write raced the read) cannot leak into the result.
-		if c.Status != f.Status {
-			continue
-		}
-		if !matchesCandidateFilter(c, f, false) {
-			continue
-		}
-		all = append(all, c)
+		ids = append(ids, id)
 	}
 	if err := iter.Error(); err != nil {
 		return nil, fmt.Errorf("list candidates by status index scan: %w", err)
 	}
-	return all, nil
+
+	// The point reads and decodes are the cost here (tens of thousands of
+	// pending rows), so they run on a bounded pool. Each worker owns one
+	// contiguous chunk and one result slot, which keeps the id order.
+	needle := bandNeedle(f.Band)
+	const chunk = 512
+	slots := make([][]DedupCandidate, (len(ids)+chunk-1)/chunk)
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for n := range slots {
+		g.Go(func() error {
+			for _, id := range ids[n*chunk : min((n+1)*chunk, len(ids))] {
+				c, ok, err := s.readCandidateIf(id, needle)
+				if err != nil {
+					return err
+				}
+				// Status is already guaranteed by the index scan; still re-check
+				// so a stale/dangling row pointing at a record whose status has
+				// since changed (write raced the read) cannot leak into the result.
+				if ok && c.Status == f.Status && matchesCandidateFilter(c, f, false) {
+					slots[n] = append(slots[n], c)
+				}
+			}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(slots...), nil
+}
+
+// bandNeedle is the text every stored record of that band contains, or nil for
+// no band. Records are written by json.Marshal, so a record without it is in
+// another band and need not be decoded; one with it is still checked by
+// matchesCandidateFilter.
+func bandNeedle(band string) []byte {
+	if band == "" {
+		return nil
+	}
+	v, err := json.Marshal(band)
+	if err != nil {
+		return nil
+	}
+	return append([]byte(`"band":`), v...)
+}
+
+// readCandidateIf reads and decodes one record. ok is false for a dangling index
+// row, an undecodable record, or one whose text lacks needle.
+func (s *EmbeddingStore) readCandidateIf(id int64, needle []byte) (c DedupCandidate, ok bool, err error) {
+	val, closer, err := s.db.Get(dedupRecKey(id))
+	if err == pebble.ErrNotFound {
+		return c, false, nil
+	}
+	if err != nil {
+		return c, false, fmt.Errorf("list candidates by status index fetch %d: %w", id, err)
+	}
+	defer closer.Close()
+	if len(needle) > 0 && !bytes.Contains(val, needle) {
+		return c, false, nil
+	}
+	var rec candRec
+	if json.Unmarshal(val, &rec) != nil {
+		return c, false, nil
+	}
+	return candRecToCandidate(id, rec), true, nil
 }
 
 // ListCandidatesAfterID is the keyset-paged sibling of ListCandidates, for

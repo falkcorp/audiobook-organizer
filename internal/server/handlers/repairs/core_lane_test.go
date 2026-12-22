@@ -38,6 +38,7 @@ type fakeCore struct {
 	marks    map[tasks.RunID][]string
 	approved map[tasks.RunID][]string
 	starts   []tasks.StartRequest
+	rowsErr  error // what every row read fails with
 }
 
 func newFakeCore() *fakeCore {
@@ -123,6 +124,10 @@ func (f *fakeCore) Rows(_ context.Context, id tasks.RunID) iter.Seq2[tasks.Row, 
 	rows := f.rows[id]
 	f.mu.Unlock()
 	return func(yield func(tasks.Row, error) bool) {
+		if f.rowsErr != nil {
+			yield(tasks.Row{}, f.rowsErr)
+			return
+		}
 		for _, r := range rows {
 			if !yield(r, nil) {
 				return
