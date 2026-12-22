@@ -1,0 +1,3 @@
+### Added
+
+- Publishers are shared records. Each one owns every spelling of its name, so "Tantor Media, Inc." and "Tantor Audio" can be merged once and later imports with an old spelling are stored under the merged name. Review → Authors → Publishers lists the variant groups with the books each spelling is on, lets you pick or type the name to keep, and merges as a run that can be undone from Activity (`GET /api/v1/publishers/duplicates`, `POST /api/v1/publishers/merge`, kind `books.dedup.publisher-merge`). The records are built at the first start and change no book. Design: `docs/decisions/2026-12-22-publisher-records.md`.

@@ -803,7 +803,7 @@ describe('the sub-view control', () => {
     renderLane();
     await screen.findByRole('heading', { name: 'Author A' });
     const group = screen.getByRole('group', { name: 'Authors & series sub-view' });
-    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Authors', 'Series', 'Narrators', 'AI scans']);
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['Authors', 'Series', 'Narrators', 'Publishers', 'AI scans']);
     expect(screen.getByTestId('authors-subview-authors')).toHaveAttribute('aria-pressed', 'true');
     expect(reads.fetchSeriesGroups).not.toHaveBeenCalled();
 

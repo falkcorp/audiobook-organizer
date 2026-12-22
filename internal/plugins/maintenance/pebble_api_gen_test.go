@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (809). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (818). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -43,6 +43,7 @@ type pebbleAPI interface {
 	AppendFileEvent(e database.FileEvent) error
 	AppendLogV3(id string, line database.LogLine) (err error)
 	AppendOpLogsV2(rows []database.OpLogV2Row) (err error)
+	ApplyPublisherMerge(plan database.PublisherMergePlan) error
 	ApplyRawBatch(writes []database.RawWrite) error
 	ApplyUserMergeIdentity(ops []database.UserMergeOp, journalKey string, journal []byte, stage func(b *storage.Batch) error) error
 	ApplyUserMergeOps(ops []database.UserMergeOp, journalKey string, journal []byte) error
@@ -65,6 +66,7 @@ type pebbleAPI interface {
 	BookFilesWithHash(hash string) ([]database.BookFile, error)
 	BookIDsAtPath(path string) ([]string, error)
 	BookNarratorsLinking(narratorIDs map[int]bool) (map[string][]database.BookNarrator, error)
+	BookPublisherRefs() ([]database.BookPublisherRef, error)
 	BooksByFileHash(hash string) ([]*database.Book, error)
 	BooksChangedSince(gen uint64) ([]string, uint64, bool)
 	BuildMemDB(ctx context.Context) error
@@ -226,6 +228,7 @@ type pebbleAPI interface {
 	FindAuthorByASIN(asin string) (*database.Author, error)
 	FindAuthorByAlias(aliasName string) (*database.Author, error)
 	FindFileEventsByHash(hash string) ([]database.FileEvent, error)
+	FindPublisher(name string) (*database.Publisher, error)
 	FinishReviewItemApply(id string, token string) (*database.ReviewItem, error)
 	FlagMetadataHashDuplicate(primaryID string, duplicateID string) error
 	ForEachWork(ctx context.Context, visit func(database.Work) error) error
@@ -410,6 +413,7 @@ type pebbleAPI interface {
 	GetPlaylistByID(id int) (*database.Playlist, error)
 	GetPlaylistBySeriesID(seriesID int) (*database.Playlist, error)
 	GetPlaylistItems(playlistID int) ([]database.PlaylistItem, error)
+	GetPublisherByID(id int) (*database.Publisher, error)
 	GetQuarantinedBooks(limit int, offset int) ([]database.Book, error)
 	GetQuickQueryCounts() ([]database.QuickQueryResult, error)
 	GetRaw(key string) ([]byte, error)
@@ -526,6 +530,7 @@ type pebbleAPI interface {
 	ListOperations(limit int, offset int) ([]database.Operation, int, error)
 	ListOperationsV2Since(since time.Time, limit int) (rows []database.OperationV2Row, err error)
 	ListPlaybackEvents(userID string, bookNumericID int, limit int) ([]database.PlaybackEvent, error)
+	ListPublishers() ([]database.Publisher, error)
 	ListPurgedBookVersions() ([]database.BookVersion, error)
 	ListQueuedOperationsV2() (rows []database.OperationV2Row, err error)
 	ListQueuedRunsV3(limit int) ([]database.RunRecord, error)
@@ -595,6 +600,7 @@ type pebbleAPI interface {
 	ModifyBookFileUnlessPathHeld(bookID string, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	ModifyBookNarrators(bookID string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error)
 	ModifyBookPreservingUpdatedAt(id string, fn func(*database.Book) error) (*database.Book, error)
+	ModifyBookPublisherAsWritten(id string, fn func(*database.Book) error) (*database.Book, error)
 	MoveBookFilesToBook(fileIDs []string, sourceBookID string, targetBookID string) error
 	MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error
 	MoveSegmentsToBook(segmentIDs []string, targetBookNumericID int) error
@@ -607,6 +613,7 @@ type pebbleAPI interface {
 	PatchBookFileFields(bookID string, fileID string, patch database.BookFileFieldPatch) (before *database.BookFile, after *database.BookFile, err error)
 	PebbleMetricsSample() (metrics.PebbleSample, bool)
 	PlanBookSnapshotPrune(id string, keepCount int) (database.BookSnapshotPrunePlan, error)
+	PlanPublisherMerge(keepID int, mergeIDs []int, name string) (database.PublisherMergePlan, error)
 	PromoteToQueued(id string) (err error)
 	PruneBookSnapshots(id string, keepCount int) (int, error)
 	PruneOperationChanges(ctx context.Context, olderThan time.Time, onProgress database.PruneProgressFunc) (int, error)
@@ -640,6 +647,7 @@ type pebbleAPI interface {
 	ReconcileNarratorFoldIndex(ctx context.Context) (database.NarratorFoldIndexReport, error)
 	ReconcileOpsV2TimelineIndex(ctx context.Context) (res database.OpsV2TimelineReconcileResult, err error)
 	ReconcileOpsV3WithV2(ctx context.Context) (rep database.OpsV3ReconcileReport, err error)
+	ReconcilePublishers(ctx context.Context) (database.PublisherReconcileReport, error)
 	ReconcileVerifiedEmails() (database.ReconcileResult, error)
 	RecordFileError(filePath string, bookID string, errClass string, message string) error
 	RecordFingerprintWindowFailure(f *database.FingerprintWindowFailure) error
@@ -689,6 +697,7 @@ type pebbleAPI interface {
 	ResolveTombstoneChains() (int, error)
 	RestoreAuthor(id int, name string, opts database.AuthorRestoreOptions) (*database.AuthorRestoreResult, error)
 	RestoreNarrator(n database.Narrator) error
+	RestorePublishers(plan database.PublisherMergePlan) error
 	RestoreRetiredVersionHolder(versionID string, previousHolderID string) error
 	RestoreSeries(id int, name string, authorID *int) error
 	RetireAuthorBooksLegacy(ctx context.Context, progress database.AuthorBooksLegacyRetireProgress) (database.AuthorBooksLegacyRetireReport, error)

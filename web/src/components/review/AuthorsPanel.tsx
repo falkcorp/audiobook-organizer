@@ -69,6 +69,7 @@ import { fetchBooksByAuthor } from './lanes/authorsReads';
 import { AuthorGroupSpine } from './spine/AuthorGroupSpine';
 import { AuthorsSubViewSwitch } from './AuthorsSubViewSwitch';
 import { NarratorsPanel } from './NarratorsPanel';
+import { PublishersPanel } from './PublishersPanel';
 import { SeriesPanel } from './SeriesPanel';
 import { AIScansPanel } from './AIScansPanel';
 import type { AIScansLane } from './lanes/useAIScans';
@@ -439,6 +440,7 @@ export interface AuthorsPanelProps {
 export function AuthorsPanel({ authors, aiScans, onApplyAIScan }: AuthorsPanelProps) {
   if (authors.view === 'series') return <SeriesPanel authors={authors} />;
   if (authors.view === 'narrators') return <NarratorsPanel authors={authors} />;
+  if (authors.view === 'publishers') return <PublishersPanel authors={authors} />;
   if (authors.view === 'ai') return <AIScansPanel authors={authors} ai={aiScans} onApply={onApplyAIScan} />;
   return <AuthorsView authors={authors} />;
 }

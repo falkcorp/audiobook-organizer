@@ -50,6 +50,9 @@ func (s *Server) wireEntitiesRoutes(
 	// Review → Authors, Narrators view (narrator_dupes.go).
 	protected.GET("/narrators/duplicates", s.perm(auth.PermLibraryView), s.listNarratorDuplicates)
 	protected.POST("/narrators/merge", s.perm(auth.PermLibraryEditMetadata), s.mergeNarrators)
+	// Review → Authors, Publishers view (publisher_dupes.go).
+	protected.GET("/publishers/duplicates", s.perm(auth.PermLibraryView), s.listPublisherDuplicates)
+	protected.POST("/publishers/merge", s.perm(auth.PermLibraryEditMetadata), s.mergePublishers)
 	protected.GET("/audiobooks/:id/narrators", s.perm(auth.PermLibraryView), gone(narratorsGone))
 	protected.PUT("/audiobooks/:id/narrators", s.perm(auth.PermLibraryEditMetadata), gone(narratorsGone))
 

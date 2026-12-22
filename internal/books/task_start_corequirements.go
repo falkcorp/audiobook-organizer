@@ -143,6 +143,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.dedup.lsh-index-build", Need: floorScan},
 	{Kind: "books.dedup.mine-gold-labels", Need: floorScan},
 	{Kind: "books.dedup.narrator-merge", None: reasonNoHEADStart},
+	{Kind: "books.dedup.publisher-merge", None: reasonNoHEADStart},
 	{Kind: "books.dedup.purge-legacy-fp-candidates", Need: floorScan},
 	{Kind: "books.dedup.purge-stale", None: reasonStartCarriesScan},
 	{Kind: "books.dedup.quarantine-chapter-artifacts", Need: floorScan},

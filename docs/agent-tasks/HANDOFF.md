@@ -269,7 +269,7 @@ already exists (Review → Authors); PR #5613 made the scan fill it.
 | --- | --- | --- | --- | --- |
 | 32a | [x] Narrator dupes: finder, merge with undo, Narrators view in the Authors lane (PR #5616). Matcher tightened and combined-name split fixed 2026-12-22 (`books.maintenance.split-joined-narrators`, in the Authors fix group, undoable); running both on prod waits for the owner | Opus | [contributor-dupes/TASK-01](contributor-dupes/TASK-01-narrator-dupes.md) | No deps |
 | 32b | [x] Author dupes list: keep combined/junk names out of person groups, fold accents and initials | Sonnet | [contributor-dupes/TASK-02](contributor-dupes/TASK-02-author-dupe-list-quality.md) | No deps; beside 32a |
-| 32c | Publisher spelling variants: scan, rename across books, Publishers view | Sonnet | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 32a |
+| 32c | Publishers: one record per publisher that owns every spelling, merge with undo, Publishers view in the Authors lane. Built 2026-12-22 (decision: docs/decisions/2026-12-22-publisher-records.md). Left: merge the variant groups on prod (waits for the owner) | Opus | [contributor-dupes/TASK-03](contributor-dupes/TASK-03-publisher-variants.md) | After 32a |
 
 ### P1 (2026-12-21): every job runs beside every other job
 

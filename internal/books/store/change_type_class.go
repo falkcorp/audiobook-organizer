@@ -73,6 +73,8 @@ var undoChangeTypeHoldsUserData = map[string]bool{
 	"merge_carry_narrator":         false, // ChangeTypeMergeCarryNarrator
 	"narrator_merge_credits":       false, // ChangeTypeNarratorMergeCredits
 	"narrator_merge_delete":        false, // ChangeTypeNarratorMergeDelete
+	"publisher_merge_book":         false, // ChangeTypePublisherMergeBook
+	"publisher_merge_records":      false, // ChangeTypePublisherMergeRecords
 	"ai_scan_result_applied":       false, // ChangeTypeAIScanResultApplied
 	"book_tag_add":                 false, // ChangeTypeBookTagAdd
 	"repair_book_create":           false, // ChangeTypeRepairBookCreate

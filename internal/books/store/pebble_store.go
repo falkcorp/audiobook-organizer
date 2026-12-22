@@ -279,6 +279,7 @@ type PebbleStore struct {
 	listingGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
+	publishers               publisherDir         // publisher records' in-memory copy and their writer lock (pebble_store_publishers.go)
 	nameIdx                  nameIndexLocks       // per-family writer locks for the name indexes; lock order in pebble_store_name_index.go
 	apiKeyMu                 sync.Mutex           // serializes the API-key last-used read-modify-write so concurrent requests on one key can't lose UseCount increments (pebble_store_auth.go)
 	inviteMu                 sync.Mutex           // serializes every invite write (create, consume, delete, mark-sent, guest-policy record) so an accept is single-use and a resend cannot resurrect a consumed invite, and every email uniqueness check-then-write (CreateUser, UpdateUser, CreateInvite, ConsumeInvite, MarkUserEmailVerified, SetUserEmailAsAdmin, ReconcileVerifiedEmails) so an email stays unique and the idx:user:email cache of verified emails stays consistent; taken before userWriteMu (pebble_store_auth.go, pebble_store_invite_delivery.go)
@@ -2763,6 +2764,7 @@ func (p *PebbleStore) createBook(book *Book, opts bookCreateOpts) (*Book, error)
 	// nothing is recorded (the result is always nil here).
 	enforceSeriesInvariant(book, nil)
 	book.Language = langnorm.NormalizePtr(book.Language)
+	p.spellPublisher(book, nil)
 
 	// The author credit row this create writes (create_book_credits.go).
 	var credits createCredits
@@ -3071,6 +3073,9 @@ type bookWriteOpts struct {
 	// field no tag carries must not move it. Only ModifyBookPreservingUpdatedAt
 	// sets it (modify_book_preserving_updated_at.go).
 	keepUpdatedAt bool
+	// publisherAsWritten stores Book.Publisher as given instead of under its
+	// publisher record's name. Only ModifyBookPublisherAsWritten sets it.
+	publisherAsWritten bool
 }
 
 // updateBookLockedMode is UpdateBook's body with the variations in opts. The
@@ -3197,6 +3202,10 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	// Language is stored in one spelling (langnorm.Name), so "english", "eng"
 	// and "English" are one language to the filter and the review lane.
 	book.Language = langnorm.NormalizePtr(book.Language)
+	// A publisher this write sets is stored under its record's name.
+	if !opts.publisherAsWritten {
+		p.spellPublisher(book, oldBook)
+	}
 	if clearSig {
 		book.BookSigV1, book.BookSigV1Mask, book.BookSigSegments = nil, nil, nil
 		book.BookSigBuiltAt, book.BookSigCoveragePct, book.BookSigVersion = nil, nil, nil
