@@ -107,6 +107,14 @@ type Signals struct {
 	// PresentSec is the known length of the active rows alone (0 = unknown),
 	// where RuntimeSec counts lost chapters too.
 	PresentSec int
+	// AudioSec is the summed known length of the book's rows, present and lost
+	// (0 = unknown). AudioPartial: some row's length is unknown, so AudioSec is
+	// a lower bound.
+	AudioSec     int
+	AudioPartial bool
+	// SeparateBooks is how many whole books the rows hold when several, else 0
+	// (database.BookRuntime.SeparateBooks).
+	SeparateBooks int
 	// AllUnderRoot: every active row's path lies under the library root.
 	AllUnderRoot bool
 	// UnknownAuthorPath: some active row's path has an "Unknown Author"
