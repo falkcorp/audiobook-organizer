@@ -87,3 +87,22 @@ func TestReplaceJunkCredits(t *testing.T) {
 		require.Equal(t, []database.BookAuthor{ba(9, 0), tr}, next)
 	})
 }
+
+func TestJunkReason_CreditsWordedAsAReader(t *testing.T) {
+	ctx := JunkContext{MatchAuthors: []string{"Neil Gaiman"}}
+	for name, want := range map[string]string{
+		"Narrated by: Christina Traister":          JunkNarrator,
+		"read by narrator":                         JunkNarrator,
+		"Performed by Ray Porter":                  JunkNarrator,
+		"Ray Porter (Narrator)":                    JunkNarrator,
+		"Read by Neil Gaiman":                      JunkNarrator,
+		"Neil Gaiman":                              "",
+		"Read by Ray Porter, written by Andy Weir": "",
+		"Andy Weir, Ray Porter (narrator)":         "",
+		"Reade Byers":                              "",
+	} {
+		if got := junkReason(name, ctx); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}

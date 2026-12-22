@@ -61,6 +61,7 @@ export function MetadataCard(props: MetadataCardProps) {
               {c && <Chip size="small" label={c.source} />}
               {c && <Chip size="small" variant="outlined" label={`score ${Math.round(c.score * 100)}`} />}
               {row.stale && <Chip size="small" color="warning" variant="outlined" label="old match" />}
+              {row.book.all_files_missing && <Chip size="small" color="error" label="files missing" />}
               {row.book.runtime_status === 'partial' && (
                 <Chip size="small" color="warning" variant="outlined" label="length partly known" />
               )}
