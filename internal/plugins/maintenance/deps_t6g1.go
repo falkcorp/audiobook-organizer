@@ -16,6 +16,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/metafetchgate"
@@ -244,6 +245,11 @@ func (a booksT6G1Activity) ReconcileSupport() error {
 // booksT6G1Store is the group's reads: the union of the methods of every
 // store interface of t6g1Stores, none of which writes.
 type booksT6G1Store struct{ src OpsStore }
+
+// GetAuthorEvidence is authorevidence.Read over the store.
+func (s booksT6G1Store) GetAuthorEvidence(book *database.Book) (authorevidence.Evidence, error) {
+	return authorevidence.Read(s.src, book)
+}
 
 func (s booksT6G1Store) AuthorFileRefCounts() (map[int]int, error) {
 	return database.AuthorFileRefCounts(s.src)

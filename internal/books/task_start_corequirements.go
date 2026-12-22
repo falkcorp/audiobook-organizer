@@ -365,6 +365,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.repairs.maintenance.repair-junk-titles", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.repair-swapped-title-author", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.reparse-folder-names", None: reasonStartCarriesHEAD},
+	{Kind: "books.repairs.maintenance.resolve-author-conflicts", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.scan-title-revert", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.tag-franchise", None: reasonStartCarriesHEAD},
 	{Kind: "books.repairs.maintenance.version-twin-metadata", None: reasonStartCarriesHEAD},

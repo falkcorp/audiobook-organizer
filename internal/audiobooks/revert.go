@@ -3733,6 +3733,9 @@ func (rs *RevertService) revertCreditsMove(c *database.OperationChange, snap und
 			book.AuthorID = &id
 			book.Author = primary
 		}
+		if snap.AuthorKnown {
+			book.Author = snap.Author
+		}
 		return nil
 	})
 }

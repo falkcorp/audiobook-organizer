@@ -8,16 +8,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
+	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
+	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
@@ -27,13 +27,15 @@ import (
 //
 // Two library-wide author-id repairs, both by REPOINT and never by clearing:
 //
-//   (a) Dangling scalars. A book whose Book.AuthorID is SET but names no author
-//       row (the leftover of DeleteAuthor paths that swept the join rows but not
-//       the scalar -- SplitCompositeAuthor / ReclassifyAuthorAsNarrator before
-//       this fix) is repointed to its next author by join-row position, or to
-//       the Unknown Author placeholder the name index resolves when none is
-//       left. The same rule DeleteAuthor now applies itself
-//       (database.NextPrimaryAuthorID). A NIL scalar is counted and left alone:
+//   (a) Author ids with no live record, in Book.AuthorID or the credit list
+//       (author_id_repair_dangling.go). An id that was merged away is followed to
+//       its merge target. A dangling AuthorID (the leftover of DeleteAuthor paths
+//       that swept the join rows but not the scalar) goes to the author the
+//       evidence names (internal/authorevidence: applied metadata, then file
+//       tags), or to the only live author the book credits; with several and no
+//       evidence the book is held, and with nobody at all it goes to the Unknown
+//       Author placeholder. Dangling credits are dropped and the picked author is
+//       credited, in the same commit. A NIL scalar is counted and left alone:
 //       sweeping authorless books into Unknown Author would be a library-wide
 //       author assignment, which is unknown-author-audit's backlog, not this.
 //
@@ -60,9 +62,6 @@ import (
 const (
 	authorIDRepairDefaultSample = 25
 	authorIDRepairPageSize      = 5000
-
-	authorIDRepairReasonNext    = "next_author_by_position"
-	authorIDRepairReasonUnknown = "unknown_author_fallback"
 )
 
 // authorIDRepairParams are the op's JSON parameters.
@@ -85,8 +84,12 @@ type authorIDScalarChange struct {
 	OldAuthorID int    `json:"old_author_id"`
 	// NewAuthorID is 0 only in a dry run whose Unknown Author row does not
 	// exist yet; WouldCreateUnknown says so explicitly.
-	NewAuthorID        int    `json:"new_author_id"`
-	Reason             string `json:"reason"`
+	NewAuthorID int    `json:"new_author_id"`
+	Reason      string `json:"reason"`
+	// Why says what the evidence was, or why the book is held.
+	Why string `json:"why,omitempty"`
+	// CreditsChanged: the credit list is rewritten too.
+	CreditsChanged     bool   `json:"credits_changed,omitempty"`
 	WouldCreateUnknown bool   `json:"would_create_unknown_author,omitempty"`
 	Applied            bool   `json:"applied"`
 	Error              string `json:"error,omitempty"`
@@ -143,9 +146,10 @@ type authorIDRepairResult struct {
 
 // authorIDRepairHelp is the def's Description, which the native kind carries as
 // its Help.
-const authorIDRepairHelp = "Phase (a): books whose author_id names a deleted author are repointed to their " +
-	"next author by credit position, or to the 'Unknown Author' row the name index resolves " +
-	"(never cleared). Phase (b): author rows sharing a normalized name are merged onto the id " +
+const authorIDRepairHelp = "Phase (a): a book whose main author or credit names a merged author follows the " +
+	"merge. One that names a deleted author goes to the author its applied metadata, then its file tags, name, " +
+	"or to the only author it still credits; several with no evidence are held, and a book nothing names an " +
+	"author for goes to the 'Unknown Author' row (never cleared). User-locked authors are held. Phase (b): author rows sharing a normalized name are merged onto the id " +
 	"the name index resolves; each duplicate is deleted only after a re-read finds zero credits " +
 	"in both memdb and Pebble. Defaults to dry_run=true; pass dry_run=false to write. The op " +
 	"result lists every planned or applied change."
@@ -163,6 +167,9 @@ type authorIDRepairStore interface {
 	GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error)
 	GetBookByID(id string) (*database.Book, error)
 	GetBookIDsCreditingAuthorDurable(authorID int) ([]string, error)
+	// GetAuthorEvidence is what the book's applied metadata and file tags say about
+	// who wrote it (authorevidence.Read).
+	GetAuthorEvidence(book *database.Book) (authorevidence.Evidence, error)
 }
 
 // authorIDRepairWriter is the writes the op makes: the Unknown Author row, the
@@ -171,6 +178,8 @@ type authorIDRepairWriter interface {
 	t6g1MergeWriter
 	CreateAuthor(name string) (*database.Author, error)
 	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
+	// ModifyBookCredits writes the book row and its credit list in one commit.
+	ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error)
 	// JournalStep writes one undo-ledger row BEFORE the write it describes and
 	// returns the function that voids it (authormerge.Step). Both the row and the
 	// void are writes, so both go through the gate.
@@ -289,6 +298,12 @@ func authorIDRepairCore(ctx context.Context, params authorIDRepairParams, env au
 		PhaseDuplicatesSkip: params.SkipDuplicates,
 	}
 
+	// The authority lists are waited for before the stand-down, never under it.
+	var lists authority.Lookup
+	if !params.SkipDangling {
+		lists, _ = authorcredit.AwaitAuthority(ctx, store)
+	}
+
 	// Stand-down for the write phase only, as author-duplicate-merge does: a
 	// running scan rewrites book rows underneath an apply. A dry run parks nothing.
 	var standDown t6g1Hold
@@ -311,7 +326,7 @@ func authorIDRepairCore(ctx context.Context, params authorIDRepairParams, env au
 	wrote := false
 
 	if !params.SkipDangling {
-		w, err := authorIDRepairDangling(ctx, env, opID, lost, res)
+		w, err := authorIDRepairDangling(ctx, env, opID, lists, lost, res)
 		wrote = wrote || w
 		if err != nil {
 			return res, err
@@ -349,262 +364,6 @@ func firstN[T any](s []T, n int) []T {
 		return s
 	}
 	return s[:n]
-}
-
-// authorIDRepairDangling is phase (a). It reports whether it wrote anything.
-//
-// Parallel via registry.RunItems, partitioned BY BOOK: each item is one book
-// and each book appears once, and the only row an item writes is its own book
-// row, so no two workers can touch the same row.
-func authorIDRepairDangling(
-	ctx context.Context,
-	env authorIDRepairEnv,
-	opID string,
-	lost func() bool,
-	res *authorIDRepairResult,
-) (bool, error) {
-	store, dryRun, log := env.Store, !env.Live, env.Logger
-
-	authors, err := store.GetAllAuthors()
-	if err != nil {
-		return false, fmt.Errorf("author-id-repair: list authors: %w", err)
-	}
-	live := make(map[int]bool, len(authors))
-	for _, a := range authors {
-		live[a.ID] = true
-	}
-
-	// Candidate discovery reads the fail-closed complete list; every candidate is
-	// then re-verified against Pebble before anything is written, so a list that
-	// is stale cannot cause a wrong write -- only a missed one, which the next
-	// run finds.
-	var candidates []database.BookCore
-	for offset := 0; ; offset += authorIDRepairPageSize {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		page, pErr := store.GetAllBooksCoreComplete(authorIDRepairPageSize, offset)
-		if pErr != nil {
-			return false, fmt.Errorf("author-id-repair: list books at offset %d: %w", offset, pErr)
-		}
-		for _, b := range page {
-			res.BooksScanned++
-			if b.AuthorID == nil {
-				res.NilScalarBooks++
-				continue
-			}
-			if !live[*b.AuthorID] {
-				candidates = append(candidates, b)
-			}
-		}
-		env.Progress(res.BooksScanned, 0,
-			fmt.Sprintf("Phase (a): scanned %d books, %d dangling candidates", res.BooksScanned, len(candidates)))
-		if len(page) < authorIDRepairPageSize {
-			break
-		}
-	}
-	res.DanglingBooks = len(candidates)
-	ids := map[int]struct{}{}
-	for _, c := range candidates {
-		ids[*c.AuthorID] = struct{}{}
-	}
-	res.DanglingAuthorIDs = len(ids)
-	if len(candidates) == 0 {
-		return false, nil
-	}
-
-	// The placeholder is resolved ONCE, through the name index. A dry run never
-	// creates it; it reports that the apply would.
-	unknownID := 0
-	if u, uErr := store.GetAuthorByName(database.UnknownAuthorName); uErr != nil {
-		return false, fmt.Errorf("author-id-repair: resolve %q: %w", database.UnknownAuthorName, uErr)
-	} else if u != nil {
-		unknownID = u.ID
-	}
-	resolveUnknown := func() (int, error) {
-		if unknownID != 0 || dryRun {
-			return unknownID, nil
-		}
-		u, cErr := env.Writer.CreateAuthor(database.UnknownAuthorName)
-		if cErr != nil || u == nil || u.ID <= 0 {
-			return 0, fmt.Errorf("create %q: %v", database.UnknownAuthorName, cErr)
-		}
-		unknownID = u.ID
-		return unknownID, nil
-	}
-	var unknownMu sync.Mutex
-	resolveLive := func(id int) (int, bool) {
-		a, gErr := store.GetAuthorByID(id)
-		if gErr != nil || a == nil || a.ID <= 0 {
-			return 0, false
-		}
-		return a.ID, true
-	}
-
-	var mu sync.Mutex
-	done := 0
-	anyWrite := false
-	record := func(ch authorIDScalarChange, outcome string) {
-		mu.Lock()
-		defer mu.Unlock()
-		done++
-		res.DanglingOutcomes[outcome]++
-		if ch.BookID != "" {
-			res.DanglingChanges = append(res.DanglingChanges, ch)
-		}
-		if ch.Applied {
-			anyWrite = true
-		}
-	}
-
-	runErr := env.Items(ctx, len(candidates), t6g1ItemsOptions{
-		Concurrency: runtime.NumCPU(),
-		// Label runs inside each worker goroutine, so it reads done under mu.
-		Label: func(i, total int) string {
-			mu.Lock()
-			d := done
-			mu.Unlock()
-			return fmt.Sprintf("Phase (a): dangling author ids %d/%d (processed %d)", i+1, total, d)
-		},
-	}, func(ctx context.Context, idx int) error {
-		c := candidates[idx]
-		old := *c.AuthorID
-		if !dryRun {
-			// The book is held (internal/booklock) from before the re-read below
-			// until its repoint has landed, so the scan and other writers of this
-			// book wait for it and nothing else waits for the run.
-			release, lerr := booklock.Hold(ctx, c.ID)
-			if lerr != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				record(authorIDScalarChange{BookID: c.ID, OldAuthorID: old, Error: "lock the book: " + lerr.Error()}, "failed")
-				return nil
-			}
-			defer release()
-		}
-		// Pebble re-read: the row decides, not the projection.
-		full, gErr := store.GetBookByID(c.ID)
-		if gErr != nil {
-			record(authorIDScalarChange{BookID: c.ID, OldAuthorID: old, Error: gErr.Error()}, "failed_read")
-			return nil
-		}
-		if full == nil || full.AuthorID == nil || *full.AuthorID != old {
-			record(authorIDScalarChange{}, "changed_since_scan")
-			return nil
-		}
-		if _, ok := resolveLive(old); ok {
-			record(authorIDScalarChange{}, "resolves_on_reread")
-			return nil
-		}
-		joins, jErr := store.GetBookAuthors(c.ID)
-		if jErr != nil {
-			record(authorIDScalarChange{BookID: c.ID, OldAuthorID: old, Error: jErr.Error()}, "failed_read")
-			return nil
-		}
-		ch := authorIDScalarChange{BookID: c.ID, OldAuthorID: old, Reason: authorIDRepairReasonNext}
-		next, ok := database.NextPrimaryAuthorID(joins, old, resolveLive)
-		if !ok {
-			ch.Reason = authorIDRepairReasonUnknown
-			unknownMu.Lock()
-			uid, uErr := resolveUnknown()
-			unknownMu.Unlock()
-			if uErr != nil {
-				ch.Error = uErr.Error()
-				record(ch, "failed")
-				return nil
-			}
-			if uid == 0 {
-				ch.WouldCreateUnknown = true
-			}
-			next = uid
-		}
-		ch.NewAuthorID = next
-		if dryRun {
-			record(ch, "would_repoint")
-			return nil
-		}
-		if lost() {
-			return fmt.Errorf("author-id-repair: scan stand-down lease lost; refusing to keep writing")
-		}
-		target, tErr := store.GetAuthorByID(next)
-		if tErr != nil || target == nil {
-			ch.Error = fmt.Sprintf("successor %d did not resolve: %v", next, tErr)
-			record(ch, "failed")
-			return nil
-		}
-		// Repoint only AuthorID/Author, under the book's write lock
-		// (ModifyBook), so a column another writer commits meanwhile is not
-		// reverted (audit A1#15). The row decides again: a book whose
-		// AuthorID moved off the dangling id meanwhile is left alone.
-		// Journaled BEFORE the write, as the author_id_repoint row the revert
-		// engine reverses (a metadata_update author_id row is record-only).
-		// A row that cannot be recorded means no write; a write that does not
-		// land voids its row.
-		//
-		// The row also journals the Author object the book carries now (full,
-		// the Pebble re-read above), because the write below replaces it and
-		// the revert must put back exactly that. The write lands only while
-		// the row still carries that same object, so the journal never
-		// describes an Author the write did not overwrite.
-		row, rErr := undo.NewAuthorIDRepointRow(c.ID, old, full.Author, target.ID)
-		if rErr != nil {
-			ch.Error = "undo row not built: " + rErr.Error()
-			record(ch, "failed")
-			return nil
-		}
-		journaledAuthor := full.Author
-		void, jErr := env.Writer.JournalStep(opID, row)
-		if jErr != nil {
-			ch.Error = "undo row not recorded: " + jErr.Error()
-			record(ch, "failed")
-			return nil
-		}
-		voidRow := func() {
-			if verr := void(); verr != nil {
-				log.Warn("author-id-repair: could not void the undo row of a write that did not land",
-					"book_id", c.ID, "err", verr)
-			}
-		}
-		repointed := false
-		written, uErr := env.Writer.ModifyBook(c.ID, func(cur *database.Book) error {
-			if cur.AuthorID == nil || *cur.AuthorID != old || !sameAuthorObject(cur.Author, journaledAuthor) {
-				return database.ErrSkipBookWrite
-			}
-			cur.AuthorID = &target.ID
-			cur.Author = target
-			repointed = true
-			return nil
-		})
-		switch {
-		case uErr != nil:
-			voidRow()
-			ch.Error = uErr.Error()
-			record(ch, "failed")
-			return nil
-		case written == nil:
-			voidRow()
-			ch.Error = "book vanished before the repoint"
-			record(ch, "failed")
-			return nil
-		case !repointed:
-			voidRow()
-			record(authorIDScalarChange{}, "changed_since_scan")
-			return nil
-		}
-		ch.Applied = true
-		mu.Lock()
-		res.UndoLedgerRows++
-		mu.Unlock()
-		record(ch, "repointed")
-		return nil
-	})
-	sort.Slice(res.DanglingChanges, func(i, j int) bool { return res.DanglingChanges[i].BookID < res.DanglingChanges[j].BookID })
-	res.UnknownAuthorID = unknownID
-	if runErr != nil {
-		return anyWrite, runErr
-	}
-	return anyWrite, nil
 }
 
 // authorIDRepairDuplicates is phase (b). It reports whether it wrote anything.
