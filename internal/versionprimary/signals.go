@@ -124,6 +124,7 @@ func (l Loader) Load(ctx context.Context, b *database.Book, live bool) (Signals,
 	rt := database.ComputeBookRuntime(b, files)
 	if len(active) > 0 {
 		s.FilesLost = rt.FilesMissingUnmatched
+		s.LostOnlyRepeats = lostOnlyRepeats(files)
 	}
 	for i := range active {
 		s.PresentSec += database.BookFileRuntimeSec(&active[i])
@@ -165,6 +166,31 @@ func (l Loader) Load(ctx context.Context, b *database.Book, live bool) (Signals,
 		s.ChapterSource = ChapterSourceUnknown
 	}
 	return s, nil
+}
+
+// lostOnlyRepeats reports whether every missing row has the length of a present
+// one, each length lost once: a book whose folder held every part twice and
+// lost some second copies. A set cut into equal parts loses the same length
+// several times, which proves nothing, so that is not a repeat.
+func lostOnlyRepeats(files []database.BookFile) bool {
+	present, lost := map[int]bool{}, map[int]bool{}
+	for i := range files {
+		sec := database.BookFileRuntimeSec(&files[i])
+		switch {
+		case !files[i].Missing:
+			present[sec] = true
+		case sec <= 0 || lost[sec]:
+			return false
+		default:
+			lost[sec] = true
+		}
+	}
+	for sec := range lost {
+		if !present[sec] && !present[sec-1] && !present[sec+1] {
+			return false
+		}
+	}
+	return len(lost) > 0
 }
 
 // LoadMembers measures every member of a group. alive decides liveness for

@@ -109,6 +109,9 @@ type Signals struct {
 	// leaves such rows, so on its own it does not mean audio is gone; compare
 	// PresentSec with another copy (LostMostOf).
 	FilesLost int
+	// LostOnlyRepeats: every row flagged Missing is a second copy of a part that
+	// is still on disk, so no audio is gone (lostOnlyRepeats).
+	LostOnlyRepeats bool
 	// PresentSec is the known length of the active rows alone (0 = unknown),
 	// where RuntimeSec counts lost chapters too.
 	PresentSec int
@@ -322,6 +325,7 @@ func WholeMultiple(lo, hi int) bool {
 // of 8 files left can hold a third of the audio. An m4b made from a set of mp3s
 // also leaves lost rows, so lost rows and a shorter length are not enough. It
 // refuses when:
+//   - every lost row repeats a part still on disk;
 //   - either length is unknown, or whole holds several books;
 //   - m's present audio is the length Audible gives for the book;
 //   - whole is a multiple of m, which may be m's audio counted twice;
@@ -331,7 +335,7 @@ func WholeMultiple(lo, hi int) bool {
 func fragmentOf(m, whole Member) bool {
 	s, w := m.Signals, whole.Signals
 	switch {
-	case s.ActiveFiles == 0 || s.FilesLost == 0 || s.PresentSec <= 0 || w.SeparateBooks >= 2 || s.PresentSec*10 >= w.PresentSec*9:
+	case s.ActiveFiles == 0 || s.FilesLost == 0 || s.LostOnlyRepeats || s.PresentSec <= 0 || w.SeparateBooks >= 2 || s.PresentSec*10 >= w.PresentSec*9:
 		return false
 	case matchesAudible(m.Book, s.PresentSec) || WholeMultiple(s.PresentSec, w.PresentSec):
 		return false
@@ -418,7 +422,9 @@ func tieBreak(a, b *database.Book) bool {
 }
 
 // evaluateAll evaluates every member that has a book, fragments marked against
-// the live members whose files are on disk.
+// the live members whose files are on disk. Beside a fragment, a copy that has
+// also lost files and has no known length counts as one too: nothing shows it
+// is any more complete.
 func evaluateAll(members []Member) []MemberEval {
 	evals := make([]MemberEval, 0, len(members))
 	for _, m := range members {
@@ -434,7 +440,37 @@ func evaluateAll(members []Member) []MemberEval {
 		}
 		evals = append(evals, e)
 	}
+	whole := ""
+	for _, e := range evals {
+		if e.Live && e.FragmentOf != "" {
+			whole = e.FragmentOf
+		}
+	}
+	if whole == "" {
+		return evals
+	}
+	for _, m := range members {
+		if m.Book == nil || m.Signals.FilesLost == 0 || m.Signals.PresentSec > 0 {
+			continue
+		}
+		for i := range evals {
+			if evals[i].BookID == m.Book.ID {
+				evals[i].FragmentOf = whole
+			}
+		}
+	}
 	return evals
+}
+
+// anyLivePrimary: some live member is listed as the primary now. An unset flag
+// counts, as every visibility path reads it (database.EffectiveIsPrimaryVersion).
+func anyLivePrimary(evals []MemberEval) bool {
+	for i := range evals {
+		if evals[i].Live && database.EffectiveIsPrimaryVersion(evals[i].book.IsPrimaryVersion) {
+			return true
+		}
+	}
+	return false
 }
 
 // better reports whether a outranks b: a whole copy before a fragment, then
@@ -508,11 +544,13 @@ func Elect(members []Member) Decision {
 		d.Kind, d.HoldReason = DecisionHeld, HoldNeedsOrganizeOrRestore
 		d.Reason = "no live member is organized with all of its files present under the library root"
 		return d
-	case winner.FragmentOf != "":
+	case winner.FragmentOf != "" && anyLivePrimary(evals):
+		// Without a primary now, a hold would leave the book listed nowhere, so
+		// the best piece is crowned instead.
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
 		d.Reason = "every library copy is only a piece of the book; the whole copy " + winner.FragmentOf + " is not an organized library copy"
 		return d
-	case d.BestTier > d.BestEligibleTier:
+	case d.BestTier > max(d.BestEligibleTier, winner.Tier):
 		d.Kind, d.HoldReason = DecisionHeld, HoldBetterCopyNotInLibrary
 		d.Reason = "a copy outside the library has better content (tier " + tierName(d.BestTier) +
 			") than every library copy (tier " + tierName(d.BestEligibleTier) + ")"

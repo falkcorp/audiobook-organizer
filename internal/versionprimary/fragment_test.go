@@ -71,11 +71,17 @@ func TestElect_FragmentInTheLibraryHoldsForTheWholeCopyOutside(t *testing.T) {
 	whole.PresentSec, whole.AudioSec = 5*3600, 5*3600
 	a, b := organizedBook("A", t0), organizedBook("B", t0)
 	b.LibraryState = new("imported")
+	a.IsPrimaryVersion, b.IsPrimaryVersion = new(true), new(false)
 	elect := func() Decision {
 		return Elect([]Member{{Book: a, Signals: frag}, {Book: b, Signals: whole}, {Book: (*database.Book)(nil)}})
 	}
 	if d := elect(); d.Kind != DecisionHeld || d.HoldReason != HoldBetterCopyNotInLibrary || d.WinnerID != "" {
 		t.Fatalf("got %+v, want held", d)
+	}
+	// Held with no primary now would leave the book listed nowhere.
+	a.IsPrimaryVersion = new(false)
+	if d := elect(); d.WinnerID != "A" || d.Kind != DecisionElect {
+		t.Fatalf("no primary now: got %+v, want A elected", d)
 	}
 	whole.Live = false
 	if d := elect(); d.WinnerID != "A" {
@@ -84,5 +90,51 @@ func TestElect_FragmentInTheLibraryHoldsForTheWholeCopyOutside(t *testing.T) {
 	whole.Live, whole.FilesMissingOnDisk = true, 1
 	if d := elect(); d.WinnerID != "A" {
 		t.Fatalf("whole copy off disk: got %+v, want A", d)
+	}
+}
+
+// A copy with files lost and no known length is no better than the fragment
+// beside it, so it does not take the primary from it.
+func TestElect_UnknownLengthBesideAFragmentIsNotWhole(t *testing.T) {
+	frag := good(TierOther)
+	frag.ActiveFiles, frag.FilesLost, frag.PresentSec, frag.AudioSec, frag.AudioPartial = 26, 11, 13*3600, 19*3600, false
+	unknown := good(TierOther)
+	unknown.ActiveFiles, unknown.FilesLost, unknown.BitrateKbps = 26, 11, 320
+	whole := good(TierOther)
+	whole.PresentSec, whole.AudioSec = 19*3600, 19*3600
+	a, b, c := organizedBook("A", t0), organizedBook("B", t0), organizedBook("C", t0)
+	a.IsPrimaryVersion, b.IsPrimaryVersion, c.IsPrimaryVersion = new(true), new(false), new(false)
+	c.LibraryState = new("organized_source")
+	d := Elect([]Member{{Book: a, Signals: frag}, {Book: b, Signals: unknown}, {Book: c, Signals: whole}})
+	if d.Kind != DecisionHeld {
+		t.Fatalf("got %+v, want held", d)
+	}
+}
+
+func TestLostOnlyRepeats(t *testing.T) {
+	rows := func(present, lost []int) []database.BookFile {
+		var out []database.BookFile
+		for _, s := range present {
+			out = append(out, database.BookFile{Duration: new(s)})
+		}
+		for _, s := range lost {
+			out = append(out, database.BookFile{Duration: new(s), Missing: true})
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name          string
+		present, lost []int
+		want          bool
+	}{
+		{"second copies lost", []int{4100, 4250, 3900}, []int{4101, 3900}, true},
+		{"a part lost", []int{4100, 4250}, []int{4100, 3900}, false},
+		{"equal parts", []int{1800, 1800}, []int{1800, 1800, 1800}, false},
+		{"lost length unknown", []int{4100}, []int{0}, false},
+		{"nothing lost", []int{4100}, nil, false},
+	} {
+		if got := lostOnlyRepeats(rows(tc.present, tc.lost)); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
