@@ -1482,14 +1482,16 @@ func TestWithBookFilesLocked_WaitsForAnApplyAndLocksTheCurrentPath(t *testing.T)
 // WriteBackMetadataForBook and RunApplyPipelineRenameOnly take the file work's
 // locks in its order: their own book, the version group (only while a copy is
 // made), the copy, then the path of the files written. Both used to make the
-// copy with no lock at all.
+// copy with no lock at all. The rename makes the copy and stops there
+// (ErrRenameOtherBook): it writes no file of another book, so it takes no path.
 func TestWriteBackAndRenameOnly_TakeTheFileWorkLocksInOrder(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		call func(*Service) error
+		name       string
+		writesCopy bool
+		call       func(*Service) error
 	}{
-		{"WriteBackMetadataForBook", func(s *Service) error { _, err := s.WriteBackMetadataForBook("a", Unattended); return err }},
-		{"RunApplyPipelineRenameOnly", func(s *Service) error {
+		{"WriteBackMetadataForBook", true, func(s *Service) error { _, err := s.WriteBackMetadataForBook("a", Unattended); return err }},
+		{"RunApplyPipelineRenameOnly", false, func(s *Service) error {
 			return s.RunApplyPipelineRenameOnly(context.Background(), "a", &database.Book{ID: "a"}, Unattended)
 		}},
 	} {
@@ -1503,8 +1505,14 @@ func TestWriteBackAndRenameOnly_TakeTheFileWorkLocksInOrder(t *testing.T) {
 			h.mu.Unlock()
 			require.Equal(t, 1, made)
 			keys := locks.taken()
-			require.GreaterOrEqual(t, len(keys), 4, "locks taken: %v", keys)
-			assert.Equal(t, []string{bookLockKey("a"), "vg:vg1", bookLockKey("s"), sPath}, keys[:4])
+			want := []string{bookLockKey("a"), "vg:vg1", bookLockKey("s")}
+			if tc.writesCopy {
+				want = append(want, sPath)
+			} else {
+				require.Len(t, keys, len(want), "a rename that moves nothing locks no path: %v", keys)
+			}
+			require.GreaterOrEqual(t, len(keys), len(want), "locks taken: %v", keys)
+			assert.Equal(t, want, keys[:len(want)])
 		})
 	}
 }

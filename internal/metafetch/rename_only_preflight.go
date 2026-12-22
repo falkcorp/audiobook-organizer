@@ -39,6 +39,11 @@ func (mfs *Service) RenameOnlyPreflight(id string) error {
 		// copy first, so there is no plan to check here.
 		return nil
 	}
+	if target.ID != book.ID {
+		// RunApplyPipelineRenameOnly leaves the copy's files alone
+		// (ErrRenameOtherBook), so no plan of theirs can fail.
+		return nil
+	}
 	files, err := mfs.db.GetBookFiles(target.ID)
 	if err != nil {
 		preflightLog.Warn("rename-only preflight could not list files of book %s; leaving the decision to the rename: %s",

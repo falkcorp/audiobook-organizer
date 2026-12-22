@@ -502,8 +502,9 @@ func (mfs *Service) writeMovedBookFile(ctx context.Context, bookID string, bf *d
 // runApplyPipeline runs the file rename pipeline after metadata is applied.
 // rename is the entry's decision (rename_decision.go), handed in: the pipeline
 // does not read auto_rename_on_apply itself.
-// For protected books (iTunes/import paths), it operates on the library copy
-// instead of the original to avoid moving source files.
+// For protected books (iTunes/import paths), it tags the library copy instead of
+// the original, and renames nothing: the source files must stay where they are,
+// and the copy is another book (ErrRenameOtherBook).
 func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, writeTags, rename bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
 	// If the book is in a protected path, run the pipeline on the library copy
 	// instead: targetID, the one its job locked (lockLibraryCopy). A book that
@@ -521,8 +522,10 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 			"hint", "book lives under a protected path (iTunes/import); rename and tag-write are skipped until a library copy is made")
 		return tagWriteResult{}, nil
 	}
-	if target.ID != book.ID {
-		slog.Info("runApplyPipeline using library copy for protected book", "libCopyID", logger.SanitizeLogValue(target.ID), "bookID", logger.SanitizeLogValue(id))
+	ownFiles := target.ID == book.ID
+	if !ownFiles {
+		slog.Info("runApplyPipeline using library copy for protected book: its tags are written, its files are not renamed",
+			"libCopyID", logger.SanitizeLogValue(target.ID), "bookID", logger.SanitizeLogValue(id))
 		id = target.ID
 		book = target
 	}
@@ -551,15 +554,21 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 	// organize path. The hand-rolled FormatVars + path_format block that used to
 	// live here computed a DIFFERENT target, which is what made organize and
 	// apply drag books back and forth between two answers.
-	entries, err := newPathOrganizer(mfs.db).ComputeTargetPaths(book, bookFiles)
-	if err != nil {
-		// A broken naming pattern must not fall through to a rename.
-		return tagWriteResult{}, fmt.Errorf("compute target paths for book %s: %w", id, err)
-	}
+	//
+	// Only for the book's own files: a library copy is not renamed, so a plan
+	// for it that fails must not stop its tags.
+	var entries []FileRenameEntry
+	if ownFiles {
+		entries, err = newPathOrganizer(mfs.db).ComputeTargetPaths(book, bookFiles)
+		if err != nil {
+			// A broken naming pattern must not fall through to a rename.
+			return tagWriteResult{}, fmt.Errorf("compute target paths for book %s: %w", id, err)
+		}
 
-	// A version sibling's rows can still point into the iTunes tree even when
-	// its book path is under the library. Never move such a file.
-	entries = mfs.dropProtectedRenameEntries(id, entries)
+		// A book's rows can still point into the iTunes tree even when its
+		// book path is under the library. Never move such a file.
+		entries = mfs.dropProtectedRenameEntries(id, entries)
+	}
 
 	if len(entries) > 0 && rename && !hasCheckpoint(mfs.db, id, phaseRename) &&
 		!organizer.ApplyRenameBlocked(mfs.db, id, targetPathsOf(entries)) {

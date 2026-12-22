@@ -47,8 +47,9 @@ type RenameMove struct {
 type RenamePreview struct {
 	WouldRename bool   `json:"would_rename"`
 	Reason      string `json:"reason,omitempty"` // why not, when WouldRename is false
-	// TargetBookID is the book whose files would move: the book itself, or its
-	// library copy when the book lives under a protected (iTunes/import) path.
+	// TargetBookID is the book whose files the apply writes: the book itself,
+	// or its library copy when the book lives under a protected (iTunes/import)
+	// path. A library copy is tagged but never renamed (ErrRenameOtherBook).
 	TargetBookID string       `json:"target_book_id,omitempty"`
 	Moves        []RenameMove `json:"moves,omitempty"`
 	// Blocking is set when the apply's file sequel is KNOWN to fail to land
@@ -350,8 +351,8 @@ func (mfs *Service) previewFields(book *database.Book, meta metadata.BookMetadat
 	return changes, previewAfter{book: after, authorName: newAuthor, seriesName: newSeries}
 }
 
-// previewRename mirrors the rename leg of runApplyPipeline: library copy for a
-// protected book, the organizer's target paths, protected entries dropped, the
+// previewRename mirrors the rename leg of runApplyPipeline: no rename for a
+// protected book, whose library copy is another book; otherwise the organizer's target paths, protected entries dropped, the
 // rename checkpoint and the recorded-failure block. All of those are reads:
 // the recorded-failure check is ApplyRenameBlockedReadOnly, which reports a
 // stale record as not blocking without clearing it (ApplyRenameBlocked would
@@ -366,6 +367,12 @@ func (mfs *Service) previewRename(book *database.Book, after previewAfter, write
 	target, ok := mfs.existingLibraryCopy(book)
 	if !ok || target == nil {
 		return RenamePreview{Reason: "protected book with no library copy: rename and tag write are skipped"}
+	}
+	if target.ID != book.ID {
+		// The apply tags the copy and leaves its files where they are
+		// (ErrRenameOtherBook). Never Blocking: nothing is planned, so
+		// nothing can fail to land.
+		return RenamePreview{TargetBookID: target.ID, Reason: renameOtherBookReason(target.ID)}
 	}
 	files, err := mfs.db.GetBookFiles(target.ID)
 	if err != nil {
@@ -382,9 +389,6 @@ func (mfs *Service) previewRename(book *database.Book, after previewAfter, write
 	// OLD author until the apply rewrites it, so a real ID would plan the move
 	// with the pre-apply author.
 	planned := after.book
-	if target.ID != book.ID {
-		planned.FilePath = target.FilePath
-	}
 	planned.ID = target.ID + "\x00preview"
 	planned.AuthorID = nil
 	planned.Author = &database.Author{Name: after.authorName}

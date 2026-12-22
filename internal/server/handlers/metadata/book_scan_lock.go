@@ -396,6 +396,9 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 type writeBackResult struct {
 	written int
 	renamed bool
+	// renameSkipped is why an asked-for rename moved nothing: the files belong
+	// to the book's library copy (metafetch.ErrRenameOtherBook). "" otherwise.
+	renameSkipped string
 }
 
 // errWriteBackConflict carries an HTTP status and code for a refusal.
@@ -424,7 +427,11 @@ func (h *Handler) writeBackCore(ctx context.Context, id string, segmentIDs []str
 			}
 			return res, fmt.Errorf("rename preflight failed: %w", err)
 		}
-		if err := h.metadataFetchService.RunApplyPipelineRenameOnly(ctx, id, book, metafetch.Interactive); err != nil {
+		err := h.metadataFetchService.RunApplyPipelineRenameOnly(ctx, id, book, metafetch.Interactive)
+		if errors.Is(err, metafetch.ErrRenameOtherBook) {
+			// Nothing moved, on purpose. The tags are still written.
+			res.renameSkipped = err.Error()
+		} else if err != nil {
 			// Some files may have moved; writing tags now would stamp a
 			// half-moved book.
 			status := http.StatusInternalServerError
@@ -432,8 +439,9 @@ func (h *Handler) writeBackCore(ctx context.Context, id string, segmentIDs []str
 				status = http.StatusConflict
 			}
 			return res, &errWriteBackConflict{status: status, code: "rename_failed", msg: "rename failed; no tags were written: " + err.Error()}
+		} else {
+			res.renamed = true
 		}
-		res.renamed = true
 	}
 	if len(segmentIDs) > 0 {
 		res.written, err = h.metadataFetchService.WriteBackMetadataForBook(id, metafetch.Interactive, segmentIDs)

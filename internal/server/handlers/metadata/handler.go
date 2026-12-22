@@ -1055,10 +1055,14 @@ func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 		"written_count": writtenCount,
 		"renamed":       renamed > 0,
 	}
+	skipReason := res.renameSkipped
 	if renameSkipped {
+		skipReason = organizeDeniedMessage
+	}
+	if skipReason != "" {
 		resp["rename_skipped"] = true
-		resp["rename_skipped_reason"] = organizeDeniedMessage
-		resp["message"] = msg + "; files not renamed (" + organizeDeniedMessage + ")"
+		resp["rename_skipped_reason"] = skipReason
+		resp["message"] = msg + "; files not renamed (" + skipReason + ")"
 	}
 	httputil.RespondWithOK(c, resp)
 }
