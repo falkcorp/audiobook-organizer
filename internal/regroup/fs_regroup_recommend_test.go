@@ -720,3 +720,26 @@ func TestClassify_OriginalOrderAcrossParts(t *testing.T) {
 		})
 	}
 }
+
+func TestNumberFromOriginals_PartsInSharedNames(t *testing.T) {
+	var m []memberInfo
+	var want []string
+	for part := 1; part <= 2; part++ {
+		for ch := 1; ch <= 3; ch++ {
+			name := fmt.Sprintf("Emissaries Part %d_copy%d.mp3", part, 4-ch)
+			p := shatterRoot + "/Author/Emissaries/" + name
+			_, mi := folderKeyOf(p)
+			mi.book = ShatterBook{BookID: name, FilePath: p, OriginalName: fmt.Sprintf("Part %d%02d-Chapter %d.mp3", part, ch, ch)}
+			want = append(want, mi.book.OriginalName)
+			m = append(m, mi)
+		}
+	}
+	rand.Shuffle(len(m), func(i, j int) { m[i], m[j] = m[j], m[i] })
+	numberFromOriginals(m)
+	sortMembers(m)
+	for i := range want {
+		if got := m[i].book.OriginalName; got != want[i] {
+			t.Errorf("track %d is %q, want %q", i+1, got, want[i])
+		}
+	}
+}

@@ -354,6 +354,7 @@ func numberFromOriginals(members []memberInfo) {
 		stem := filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
 		named[stem] = append(named[stem], m)
 	}
+	parts := map[*memberInfo]int{}
 	for _, same := range named {
 		var known ShatterBook // the first whose original name is recorded
 		differ := false
@@ -373,9 +374,19 @@ func numberFromOriginals(members []memberInfo) {
 			case "disc":
 				m.sortTrack = n
 			default:
+				if m.hasNum {
+					parts[m] = m.num
+				}
 				m.sortTrack = n
 				m.num, m.hasNum = n, true
 			}
+		}
+	}
+	// "Title Part 1" and "Title Part 2", each with its own chapters: the number in
+	// the shared name is the part, and the parts play one after the other.
+	if len(parts) == len(members) {
+		for m, part := range parts {
+			m.sortDisc = part
 		}
 	}
 }
