@@ -128,6 +128,7 @@ func TestLostOnlyRepeats(t *testing.T) {
 		want          bool
 	}{
 		{"second copies lost", []int{4100, 4250, 3900}, []int{4101, 3900}, true},
+		{"second copy encoded 6 s longer", []int{4579, 3846}, []int{4573, 3846}, true},
 		{"a part lost", []int{4100, 4250}, []int{4100, 3900}, false},
 		{"equal parts", []int{1800, 1800}, []int{1800, 1800, 1800}, false},
 		{"lost length unknown", []int{4100}, []int{0}, false},
