@@ -4,6 +4,7 @@
 import { BatchActivityEntry } from '../../../components/BatchActivityEntry';
 import { operationDisplayName } from '../../../components/layout/operationsFormat';
 import TrashCleanupResultPanel from '../../../components/operations/TrashCleanupResultPanel';
+import RestoreOfferAction from '../../../components/operations/RestoreOfferAction';
 import type { ActivityBindings } from '../../../components/activity/activityFrameTypes';
 import {
   compactActivityLog,
@@ -65,8 +66,11 @@ export const booksActivityBindings: ActivityBindings = {
     <BatchActivityEntry entry={entry} tierColor={tierColor} />
   ),
   renderOpDetails: (op) =>
-    isTrashCleanupDef(op.def_id) && isTerminal(op.status) ? (
-      <TrashCleanupResultPanel opId={op.id} />
+    isTerminal(op.status) && !op.group ? (
+      <>
+        {isTrashCleanupDef(op.def_id) && <TrashCleanupResultPanel opId={op.id} />}
+        <RestoreOfferAction opId={op.id} />
+      </>
     ) : null,
   panes: BOOKS_ACTIVITY_PANES,
 };

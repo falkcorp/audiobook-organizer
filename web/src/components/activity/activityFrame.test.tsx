@@ -6,6 +6,7 @@
 // page-level behaviour is pinned by activityPage.equivalence.test.tsx, written
 // before the cut.
 
+import { Children, type ReactElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -23,6 +24,7 @@ import { readActivityUrl as readBoundActivityUrl } from '../../pages/activityUrl
 import * as oldTracker from '../../modules/books/activity/OperationTrackerProvider';
 import * as booksTracker from '../../modules/books/activity/OperationTrackerProvider';
 import { pagePaths } from '../../lib/pagePaths';
+import TrashCleanupResultPanel from '../operations/TrashCleanupResultPanel';
 
 const entry = (o: Partial<ActivityEntry> = {}): ActivityEntry => ({
   id: 'e1',
@@ -297,8 +299,17 @@ describe('the books bindings', () => {
   it('shows the trash-cleanup panel only for a finished trash-cleanup run', () => {
     const render = booksActivityBindings.renderOpDetails!;
     expect(render(row('x', 'running', { def_id: 'maintenance.trash-cleanup' }))).toBeNull();
-    expect(render(row('x', 'completed', { def_id: 'library.scan' }))).toBeNull();
-    expect(render(row('x', 'completed', { def_id: 'maintenance.trash-cleanup' }))).not.toBeNull();
+    // A finished run of any kind carries the restore-offer action; only trash cleanup adds its panel.
+    const kinds = (node: ReactNode) =>
+      Children.toArray((node as ReactElement<{ children?: ReactNode }>).props.children).map(
+        (c) => (c as ReactElement).type
+      );
+    expect(kinds(render(row('x', 'completed', { def_id: 'library.scan' })))).not.toContain(
+      TrashCleanupResultPanel
+    );
+    expect(kinds(render(row('x', 'completed', { def_id: 'maintenance.trash-cleanup' })))).toContain(
+      TrashCleanupResultPanel
+    );
   });
 });
 
