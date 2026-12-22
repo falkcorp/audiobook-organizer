@@ -1963,8 +1963,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				// FindFirstAudioFile (sort.Strings) picks from the same folder.
 				firstFile, fileCount = slices.Min(held), len(held)
 			} else {
-				firstFile = metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
-				fileCount = countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+				exts := config.AppConfig.SupportedExtensions
+				firstFile = metadata.FindFirstAudioFile(dirPath, exts)
+				fileCount = countAudioFilesInDir(dirPath, exts)
 			}
 			if firstFile == "" {
 				return // No audio files found in directory
