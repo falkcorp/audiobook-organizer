@@ -768,8 +768,19 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 		}
 		for i, f := range files {
 			if f.ID == req.SegmentID {
-				if _, statErr := os.Stat(cleanNewPath); os.IsNotExist(statErr) {
+				info, statErr := os.Stat(cleanNewPath)
+				if os.IsNotExist(statErr) {
 					httputil.RespondWithBadRequest(c, "new path does not exist on disk")
+					return
+				}
+				if statErr != nil {
+					httputil.RespondWithBadRequest(c, "new path cannot be read")
+					return
+				}
+				// A file record names one audio file. A folder here would be
+				// stored as the file's path, and nothing could play it.
+				if !info.Mode().IsRegular() {
+					httputil.RespondWithBadRequest(c, "new_path is not a file; use folder_path for a folder")
 					return
 				}
 				files[i].FilePath = cleanNewPath
@@ -816,6 +827,11 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 				// reported rather than stored.
 				if !relocateTargetAllowed(newPath) {
 					result.Errors = append(result.Errors, fmt.Sprintf("file %s: %s is not in an allowed directory", f.ID, oldName))
+					continue
+				}
+				// ReadDir reports a link to a folder as "not a directory".
+				if info, statErr := os.Stat(newPath); statErr != nil || !info.Mode().IsRegular() {
+					result.Errors = append(result.Errors, fmt.Sprintf("file %s: %s is not a readable file", f.ID, oldName))
 					continue
 				}
 				files[i].FilePath = newPath
