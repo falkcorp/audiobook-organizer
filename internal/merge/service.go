@@ -1592,6 +1592,57 @@ func (ms *Service) absHiddenReason(holderID, notOrganizedWhy string) (string, er
 	}
 }
 
+// otherGroupPrimary is CombineJournal.SurvivorGroupPrimary: the main version of
+// the survivor's group before the combine, when that is a book the combine does
+// not touch; else empty.
+func (ms *Service) otherGroupPrimary(survivor *database.Book, combined map[string]bool) (string, error) {
+	if survivor.VersionGroupID == nil {
+		return "", nil
+	}
+	id, err := versionprimary.IncumbentExcept(ms.db, *survivor.VersionGroupID, "")
+	if err != nil {
+		return "", fmt.Errorf("combine refused: main version of the kept book's group: %w", err)
+	}
+	if combined[id] {
+		return "", nil
+	}
+	return id, nil
+}
+
+// reportCombineListing sets res.HiddenFromABS when Audiobookshelf does not list
+// the survivor, and warns when the main-version flag is the cause. A survivor
+// that is not organized (or is quarantined) was not listed before the combine
+// either, so that is reported in the field only. Best-effort: the combine has applied, so a read
+// that fails is logged and reported as nothing.
+func (ms *Service) reportCombineListing(survivorID string, journal *CombineJournal, res *CombineResult) {
+	why, err := ms.absHiddenReason(survivorID, "")
+	if err != nil {
+		mlog.Warn("combine: could not check whether Audiobookshelf lists the survivor: %s", logger.SanitizeLogValue(fmt.Sprint(err)))
+		return
+	}
+	if why == "" {
+		return
+	}
+	res.HiddenFromABS = why
+	mlog.Info("combine: abs-hidden survivor=%s reason=%s", logger.SanitizeLogValue(survivorID), why)
+	if why != HiddenFromABSNotPrimary {
+		return
+	}
+	msg := "Audiobookshelf does not show the combined book: it is not marked as the main version."
+	if b, err := ms.db.GetBookByID(survivorID); err == nil && b != nil && b.VersionGroupID != nil {
+		switch other, err := versionprimary.IncumbentExcept(ms.db, *b.VersionGroupID, survivorID); {
+		case err != nil:
+			mlog.Warn("combine: could not read the survivor's group: %s", logger.SanitizeLogValue(fmt.Sprint(err)))
+		case other != "":
+			msg = fmt.Sprintf("Audiobookshelf shows another version of this title (%s), not the combined book.", other)
+		default:
+			msg = "Audiobookshelf does not show the combined book: its group has no main version. A file record whose file is gone stops one from being picked."
+		}
+	}
+	journal.Warnings = append(journal.Warnings, msg)
+	res.Warnings = append(res.Warnings, msg)
+}
+
 // groupPrimaryID is Result.GroupPrimaryID: the flag holder when it is not the
 // survivor, else empty.
 func groupPrimaryID(flagHolderID, survivorID string) string {
@@ -1806,6 +1857,10 @@ type CombineResult struct {
 	// Warnings name what the combine did not do that the caller asked for
 	// (an override skipped because its undo could not be journaled).
 	Warnings []string `json:"warnings,omitempty"`
+	// HiddenFromABS is why Audiobookshelf does not list the survivor (one of
+	// the HiddenFromABS* reasons), empty when it does. Warnings says the same
+	// in words.
+	HiddenFromABS string `json:"hidden_from_abs,omitempty"`
 	// OperationID is the operation the combine's undo pointer
 	// (undo.ChangeTypeMergeCombineJournal) is journaled under:
 	// CombineOptions.OperationID, or a correlation id of its own. POST
@@ -1994,6 +2049,9 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 		// survivor's own rows (the regroup apply stamps play order only once
 		// CombineBooks returns).
 		SurvivorNumbering: SurvivorNumberingUntouched,
+	}
+	if journal.SurvivorGroupPrimary, err = ms.otherGroupPrimary(books[primaryID], seen); err != nil {
+		return nil, err
 	}
 	ownFiles, err := ms.db.GetBookFiles(primaryID)
 	if err != nil {
@@ -2384,7 +2442,15 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 	// and aggregates (the survivor may itself be in one of those groups, and
 	// is ranked on the files it now owns). UndoCombine restores such a shell
 	// as non-primary when another member holds the flag by then.
+	//
+	// The survivor's own group goes through the same rule even when no
+	// absorbed book was in it: the survivor may just have become the only
+	// whole copy there, next to a main version that has lost its audio. A
+	// group with a healthy main version keeps it.
 	leftGroups := map[string]bool{}
+	if gid := survivor.VersionGroupID; gid != nil && *gid != "" {
+		leftGroups[*gid] = true
+	}
 	for _, a := range kept {
 		if a.VersionGroupID != nil && *a.VersionGroupID != "" {
 			leftGroups[*a.VersionGroupID] = true
@@ -2449,6 +2515,8 @@ func (ms *Service) CombineBooksWithOptions(bookIDs []string, primaryID string, o
 			res.Warnings = append(res.Warnings, fmt.Sprintf("the combined books' visibility could not be written to the survivor: %v", err))
 		}
 	}
+
+	ms.reportCombineListing(survivor.ID, journal, res)
 
 	journal.Status = CombineJournalApplied
 	res.JournalID = journal.ID

@@ -137,6 +137,10 @@ type CombineJournal struct {
 	// run. A journal written before the field existed has "", read as may
 	// change (the old rule).
 	SurvivorNumbering string `json:"survivor_numbering,omitempty"`
+	// SurvivorGroupPrimary is the main version of the survivor's group before
+	// the combine, when it was a book the combine did not touch. The combine's
+	// hand-off can move the flag to the survivor; the undo gives it back.
+	SurvivorGroupPrimary string `json:"survivor_group_primary,omitempty"`
 
 	// Override is non-nil when the combine applied a metadata override to the
 	// survivor; it records what the survivor held before.
@@ -3012,5 +3016,30 @@ func (ms *Service) applyUndo(j *CombineJournal, rp *retirePlans) (*CombineUndoRe
 			res.Warnings = append(res.Warnings, PlainWarning(fmt.Sprintf("recompute aggregates of %s: %v", id, err)))
 		}
 	}
+
+	// 6. The survivor's group: the survivor is a part again, so the main
+	//    version it replaced takes the flag back.
+	if err := ms.returnGroupPrimary(j); err != nil {
+		res.Warnings = append(res.Warnings, PlainWarning(fmt.Sprintf("give the main-version flag back to %s: %v", j.SurvivorGroupPrimary, err)))
+	}
 	return res, nil
+}
+
+// returnGroupPrimary makes j.SurvivorGroupPrimary its group's main version
+// again while the survivor still holds the flag. A main version picked since
+// the combine is somebody's choice and stays; so does the survivor when the
+// old one is in the trash or has left the group.
+func (ms *Service) returnGroupPrimary(j *CombineJournal) error {
+	if j.SurvivorGroupPrimary == "" {
+		return nil
+	}
+	b, err := ms.db.GetBookByID(j.SurvivorID)
+	if err != nil {
+		return err
+	}
+	if b == nil || b.VersionGroupID == nil || b.IsPrimaryVersion == nil || !*b.IsPrimaryVersion {
+		return nil
+	}
+	_, err = versionprimary.Crown(ms.db, *b.VersionGroupID, j.SurvivorGroupPrimary)
+	return err
 }
