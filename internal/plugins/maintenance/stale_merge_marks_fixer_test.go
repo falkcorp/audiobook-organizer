@@ -51,7 +51,7 @@ func (l *smLibrary) add(c smBook) string {
 	require.NoError(l.t, err)
 	if c.secs > 0 {
 		require.NoError(l.t, os.WriteFile(path, []byte("audio"), 0o600))
-		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, FileSize: 5, Duration: new(c.secs * 1000)}))
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, FileSize: 5, Duration: new(c.secs)}))
 	}
 	_, err = l.st.ModifyBook(b.ID, func(cur *database.Book) error {
 		cur.LibraryState, cur.IsPrimaryVersion = &c.state, &c.primary
