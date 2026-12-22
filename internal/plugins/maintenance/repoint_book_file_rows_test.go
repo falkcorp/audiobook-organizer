@@ -212,6 +212,36 @@ func TestRepointBookFileRows_Gates(t *testing.T) {
 		{name: "old file present", rowSize: -1, rowHash: "-",
 			setup:  func(t *testing.T, f *rbfFixture, _ *rbfRepoint) { writeRBFFile(t, f.oldPath, f.content) },
 			reason: "present on disk", gate: func(g rbfGates) string { return g.OldPathMissing }},
+		{name: "wrong file present, flag set", rowSize: -1, rowHash: "-",
+			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
+				writeRBFFile(t, f.oldPath, []byte("another book"))
+				it.ReplaceWrongFile = true
+			},
+			planned: true, warnings: "no other row records the wrong file"},
+		{name: "present file has the row's size, flag set", rowSize: -1, rowHash: "-",
+			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
+				writeRBFFile(t, f.oldPath, f.content)
+				it.ReplaceWrongFile = true
+			},
+			reason: "not proven wrong", gate: func(g rbfGates) string { return g.OldPathMissing }},
+		{name: "present file and no recorded size, flag set", rowSize: 0, rowHash: "-",
+			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
+				writeRBFFile(t, f.oldPath, []byte("another book"))
+				it.ReplaceWrongFile = true
+			},
+			reason: "no recorded size", gate: func(g rbfGates) string { return g.OldPathMissing }},
+		{name: "the row's path is a directory, flag set", rowSize: -1, rowHash: "-",
+			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
+				require.NoError(t, os.MkdirAll(f.oldPath, 0o755))
+				it.ReplaceWrongFile = true
+			},
+			reason: "not a regular file", gate: func(g rbfGates) string { return g.OldPathMissing }},
+		{name: "wrong file present but new path is not the row's size", rowSize: 12345, rowHash: "-",
+			setup: func(t *testing.T, f *rbfFixture, it *rbfRepoint) {
+				writeRBFFile(t, f.oldPath, []byte("another book"))
+				it.ReplaceWrongFile = true
+			},
+			reason: "size differs", gate: func(g rbfGates) string { return g.SizeMatch }},
 		{name: "new path absent", rowSize: -1, rowHash: "-",
 			setup:  func(_ *testing.T, f *rbfFixture, it *rbfRepoint) { it.NewPath = filepath.Join(f.root, "nope.mp3") },
 			reason: "new_path cannot be read", gate: func(g rbfGates) string { return g.NewPathRegular }},
@@ -344,6 +374,29 @@ func TestRepointBookFileRows_ApplyTimeRecheck(t *testing.T) {
 		rep := runRBF(t, f.s, true, nil, f.item())
 		require.Equal(t, rbfStatusFailed, rep.Repoints[0].Status)
 		require.Contains(t, rep.Repoints[0].Error, "apply-time re-check")
+		require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+	})
+	t.Run("old file reappears although the item allows a wrong file", func(t *testing.T) {
+		// The plan saw a missing file, not a wrong one: the owner has not seen
+		// this file in a preview, so the apply refuses it.
+		f := newRBFFixture(t, -1, "-")
+		it := f.item()
+		it.ReplaceWrongFile = true
+		setRBFHashHook(t, func() { writeRBFFile(t, f.oldPath, []byte("back")) })
+		rep := runRBF(t, f.s, true, nil, it)
+		require.Equal(t, rbfStatusFailed, rep.Repoints[0].Status)
+		require.Contains(t, rep.Repoints[0].Error, "present on disk")
+		require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
+	})
+	t.Run("the wrong file is replaced by one of the row's size", func(t *testing.T) {
+		f := newRBFFixture(t, -1, "-")
+		writeRBFFile(t, f.oldPath, []byte("another book"))
+		it := f.item()
+		it.ReplaceWrongFile = true
+		setRBFHashHook(t, func() { writeRBFFile(t, f.oldPath, f.content) })
+		rep := runRBF(t, f.s, true, nil, it)
+		require.Equal(t, rbfStatusFailed, rep.Repoints[0].Status)
+		require.Contains(t, rep.Repoints[0].Error, "not proven wrong")
 		require.Equal(t, f.oldPath, f.storedRow(t).FilePath)
 	})
 	t.Run("new file changes size", func(t *testing.T) {
@@ -639,4 +692,48 @@ func TestRepointBookFileRows_CallbackFailureVoidsTheEarlierRunsJournalRow(t *tes
 	standing, voided := repointJournalRows(t, f.s, opID)
 	require.Empty(t, standing)
 	require.Len(t, voided, 1)
+}
+
+// A row on another book's file (present, wrong size) moves to its own file. The
+// other book's row and the wrong file itself are left alone, and the journal
+// holds the row as it was.
+func TestRepointBookFileRows_LiveReplacesWrongFile(t *testing.T) {
+	f := newRBFFixture(t, -1, "-")
+	wrong := []byte("another book's audio")
+	writeRBFFile(t, f.oldPath, wrong)
+	_, err := f.s.CreateBook(&database.Book{ID: rbfOtherBook, Title: "owner of the wrong file", FilePath: filepath.Dir(f.oldPath)})
+	require.NoError(t, err)
+	const ownerRow = "01RBFWRONG00000000000000AG"
+	require.NoError(t, f.s.CreateBookFile(&database.BookFile{ID: ownerRow, BookID: rbfOtherBook,
+		FilePath: f.oldPath, FileSize: int64(len(wrong))}))
+
+	it := f.item()
+	it.ReplaceWrongFile = true
+	opID := "01RBFOPWRONG000000000000ZZ"
+	rep := runRBF(t, f.s, true, &opIDReporter{id: opID}, it)
+	r := rep.Repoints[0]
+	require.Equal(t, rbfStatusRepointed, r.Status, r.Reason+r.Error)
+	require.True(t, r.WrongFileReplaced)
+	require.Equal(t, int64(len(wrong)), r.OldDiskSize)
+	require.Equal(t, []string{ownerRow}, r.OldPathOtherRows)
+	require.NotContains(t, strings.Join(r.Warnings, "|"), "no other row records the wrong file")
+
+	require.Equal(t, f.newPath, f.storedRow(t).FilePath)
+	owner, err := f.s.GetBookFileByID(rbfOtherBook, ownerRow)
+	require.NoError(t, err)
+	require.Equal(t, f.oldPath, owner.FilePath)
+	got, err := os.ReadFile(f.oldPath)
+	require.NoError(t, err)
+	require.Equal(t, wrong, got)
+
+	standing, _ := repointJournalRows(t, f.s, opID)
+	require.Len(t, standing, 1)
+	var old database.BookFile
+	require.NoError(t, json.Unmarshal([]byte(standing[0].OldValue), &old))
+	require.Equal(t, f.oldPath, old.FilePath)
+
+	// A second run finds the row already on new_path.
+	again := runRBF(t, f.s, true, nil, it)
+	require.Equal(t, rbfStatusRefused, again.Repoints[0].Status)
+	require.Contains(t, again.Repoints[0].Reason, "already points at new_path")
 }
