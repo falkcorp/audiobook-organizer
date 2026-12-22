@@ -1,73 +1,73 @@
 {
   "schema": 1,
   "channel": "bleeding-edge",
-  "version": "0.235.106",
-  "tag": "v0.235.106",
-  "commit": "86aebb1ed9416c428e6fc34f50baf5a2132e3cf0",
+  "version": "0.235.107",
+  "tag": "v0.235.107",
+  "commit": "701f13b72641e4c3d84c6cecef8d1e2479c20229",
   "prerelease": true,
-  "published_at": "2026-12-22T08:57:28Z",
-  "promoted_at": "2026-12-22T09:01:59+00:00",
-  "release_url": "https://github.com/falkcorp/audiobook-organizer/releases/tag/v0.235.106",
+  "published_at": "2026-12-22T09:06:03Z",
+  "promoted_at": "2026-12-22T09:11:56+00:00",
+  "release_url": "https://github.com/falkcorp/audiobook-organizer/releases/tag/v0.235.107",
   "assets": [
     {
       "name": "CHANGELOG.md",
-      "size": 630,
-      "sha256": "e94b0d5f17569ad9cecf259868658e7767629973eb49d18b28bf0285946bb01d",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/CHANGELOG.md"
+      "size": 137,
+      "sha256": "05cda4e7c6a0eb16aa5284e87a1b487335e6681211a13cad48f95ddfce1b8879",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/CHANGELOG.md"
     },
     {
-      "name": "audiobook-organizer_0.235.106_Darwin_arm64.tar.gz",
-      "size": 52367741,
-      "sha256": "a68e780c663e54a1f982fb8a77b17f3dfe38aa94477cd418c7f12830360425e5",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_0.235.106_Darwin_arm64.tar.gz"
+      "name": "audiobook-organizer_0.235.107_Darwin_arm64.tar.gz",
+      "size": 52367748,
+      "sha256": "37316aa49a0be5f656fb144a99553d2686f61abfcad561ba3c0be54ae64aea2c",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_0.235.107_Darwin_arm64.tar.gz"
     },
     {
-      "name": "audiobook-organizer_0.235.106_Darwin_x86_64.tar.gz",
-      "size": 55385321,
-      "sha256": "6165de30d22a67c4fa34d18ed3cfbd0163c9fae5c7edfb49a40940ee2e2e69d4",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_0.235.106_Darwin_x86_64.tar.gz"
+      "name": "audiobook-organizer_0.235.107_Darwin_x86_64.tar.gz",
+      "size": 55385323,
+      "sha256": "3dbf4105ef2a48084f972256e4b0ba2f2f9370b66e9c9ae7beb74c1fb5f38e9a",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_0.235.107_Darwin_x86_64.tar.gz"
     },
     {
-      "name": "audiobook-organizer_0.235.106_Linux_arm64.tar.gz",
-      "size": 50029221,
-      "sha256": "082df712b5df019bf9ddaa86b566816501cf121186fa7c14dade293db77ae337",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_0.235.106_Linux_arm64.tar.gz"
+      "name": "audiobook-organizer_0.235.107_Linux_arm64.tar.gz",
+      "size": 50029244,
+      "sha256": "37ad14b56537dbb38592e463246c830114e3f6edb898dbdd90cfe02e7678097d",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_0.235.107_Linux_arm64.tar.gz"
     },
     {
-      "name": "audiobook-organizer_0.235.106_Linux_x86_64.tar.gz",
-      "size": 54260415,
-      "sha256": "6c4d5d46ddb7e0137616572039b34eec5a70d7d9b2c70999fe844f771203876f",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_0.235.106_Linux_x86_64.tar.gz"
+      "name": "audiobook-organizer_0.235.107_Linux_x86_64.tar.gz",
+      "size": 54260427,
+      "sha256": "4073ccc9037afaaabed3324bddf5b3533881a9f2349e41e4c9e707081d275451",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_0.235.107_Linux_x86_64.tar.gz"
     },
     {
       "name": "audiobook-organizer_Darwin_arm64",
       "size": 158229362,
-      "sha256": "9354783c4d12ea2f58a5cbf71b620cb3689ea23ac17f14ba6da729673ed2548f",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_Darwin_arm64"
+      "sha256": "7f4b6cf305529467baaa9cd7c09eaf9d1212095545fc3474ff985d368105651c",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_Darwin_arm64"
     },
     {
       "name": "audiobook-organizer_Darwin_x86_64",
       "size": 170763760,
-      "sha256": "b20015b5291e8005abc0617858426384a92436e6a1891ad31052ad850f4a94c5",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_Darwin_x86_64"
+      "sha256": "aeea189bc8eef6200b09dc340ff5f4ba325bb890f6677ccf009560c67ba3accb",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_Darwin_x86_64"
     },
     {
       "name": "audiobook-organizer_Linux_arm64",
       "size": 152961184,
-      "sha256": "2bdb39364b47d3c03fa067e3e44f760f3f7737c97578f0caf669d7ceca96bff8",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_Linux_arm64"
+      "sha256": "7e4aaa75a8f31f32c0171389e168a87b889c1bb6ac1de15cf3b02dde886b4be8",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_Linux_arm64"
     },
     {
       "name": "audiobook-organizer_Linux_x86_64",
       "size": 166645920,
-      "sha256": "6b011de5f52a09bc413cbe4af9c42e90ec6cd73c909c64eefd5cbe739a28f0dc",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/audiobook-organizer_Linux_x86_64"
+      "sha256": "81652c1b4ff7479639476730154afe7ec90404af58c853081ac204f99e856de2",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/audiobook-organizer_Linux_x86_64"
     },
     {
       "name": "checksums.txt",
       "size": 464,
-      "sha256": "862944e11616f4d5ffd15f36d2a8c784a0eea72da646e216f9baba6e8b925f0b",
-      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.106/checksums.txt"
+      "sha256": "0270446db4914142a24605655d54bf14cb3cc6f9c6a461fb6236b791752c0e63",
+      "url": "https://github.com/falkcorp/audiobook-organizer/releases/download/v0.235.107/checksums.txt"
     }
   ]
 }
