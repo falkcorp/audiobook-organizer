@@ -1113,10 +1113,13 @@ func (s *Server) authorDedupScanDef() opsregistry.OperationDef {
 }
 
 // authorDedupScanResult is what dedup.author-scan found: the groups still worth
-// a reviewer's time and their count, HEAD's "author-duplicates" cache entry.
+// a reviewer's time and their count, and the records whose name is not one
+// person's, which join no group until a Repairs-lane fixer handles them. It is the
+// "author-duplicates" cache entry.
 type authorDedupScanResult struct {
-	Groups []dedup.AuthorDedupGroup `json:"groups"`
-	Count  int                      `json:"count"`
+	Groups     []dedup.AuthorDedupGroup `json:"groups"`
+	Count      int                      `json:"count"`
+	NeedsSplit []dedup.NameToFix        `json:"needs_split"`
 }
 
 // authorDedupScanCore is the body of dedup.author-scan, shared by HEAD's shell
@@ -1175,7 +1178,9 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 		op.SetStatus("failed")
 		return authorDedupScanResult{}, fmt.Errorf("author scan: list series: %w", err)
 	}
-	if works := dedup.WorkNamedAuthors(authors, books, series); len(works) > 0 {
+	works := dedup.WorkNamedAuthors(authors, books, series)
+	needsSplit := dedup.NamesToFix(authors, works, bookCountFn)
+	if len(works) > 0 {
 		people := authors[:0:0]
 		for _, a := range authors {
 			if !works[a.ID] {
@@ -1211,17 +1216,17 @@ func authorDedupScanCore(ctx context.Context, env dedupScanEnv) (authorDedupScan
 		}
 	}
 
-	out := authorDedupScanResult{Groups: groups, Count: len(groups)}
+	out := authorDedupScanResult{Groups: groups, Count: len(groups), NeedsSplit: needsSplit}
 	if env.Cache != nil {
 		// No 30-minute TTL: the page went empty half an hour after a scan and
 		// asked for another. Author writes invalidate this key (see
 		// server_maintenance_deps.go and InvalidateDedupCache); the cache's own
 		// 24h default still bounds it, as for series-duplicates.
-		env.Cache.Set("author-duplicates", gin.H{"groups": out.Groups, "count": out.Count})
+		env.Cache.Set("author-duplicates", gin.H{"groups": out.Groups, "count": out.Count, "needs_split": out.NeedsSplit})
 	}
 
 	op.SetStatus("success")
-	sp.Done(fmt.Sprintf("Found %d duplicate groups (after filtering reviewed)", len(groups)))
+	sp.Done(fmt.Sprintf("Found %d duplicate groups (after filtering reviewed), %d names to fix first", len(groups), len(needsSplit)))
 	logger.InfoCtx(ctx, "author duplicate scan complete", "groups", len(groups))
 
 	dedupAnnounce(env.Activity, env.OpID, dedupAuthorScanOpID,

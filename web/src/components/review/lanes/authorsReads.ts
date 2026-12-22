@@ -20,7 +20,7 @@
 // half-way by a re-render, and `pollOperationV2` already takes a signal for the
 // wait that follows.
 
-import type { AuthorDedupGroup, Book, SeriesDupGroup, ValidationResult } from '../../../services/api';
+import type { AuthorDedupGroup, AuthorNameToFix, Book, SeriesDupGroup, ValidationResult } from '../../../services/api';
 import { apiFetch } from '../../../utils/apiFetch';
 
 const API_BASE = '/api/v1';
@@ -41,6 +41,8 @@ async function failure(response: Response, fallback: string): Promise<Error> {
 
 export interface AuthorGroupsResponse {
   groups: AuthorDedupGroup[];
+  /** Records left out of the groups until their name is fixed. Absent before the first scan. */
+  needsSplit?: AuthorNameToFix[];
   /** True when the server has no cached scan: the groups are empty because nobody has scanned. */
   needsRefresh: boolean;
 }
@@ -53,7 +55,7 @@ export async function fetchAuthorGroups(signal: AbortSignal): Promise<AuthorGrou
   });
   if (!response.ok) throw await failure(response, 'Failed to fetch author duplicates');
   const data = (await response.json()).data ?? {};
-  return { groups: data.groups ?? [], needsRefresh: Boolean(data.needs_refresh) };
+  return { groups: data.groups ?? [], needsSplit: data.needs_split, needsRefresh: Boolean(data.needs_refresh) };
 }
 
 /**

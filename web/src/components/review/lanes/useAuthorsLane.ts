@@ -67,6 +67,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import * as api from '../../../services/api';
 import type {
   AuthorDedupGroup,
+  AuthorNameToFix,
   DedupCandidate,
   Operation,
   ValidationResult,
@@ -193,6 +194,8 @@ function applyEditsSince<L>(edits: EditQueue<L>['edits'], since: number, list: L
 
 interface GroupsValue {
   groups: AuthorGroup[];
+  /** The scan's names to fix first, as last read. */
+  needsSplit: AuthorNameToFix[];
   needsScan: boolean;
   /**
    * The server said its cached list is gone (needs_refresh) while this lane
@@ -527,6 +530,8 @@ export interface AuthorsLane {
   error: string | null;
   /** The whole list, unfiltered. */
   groups: AuthorGroup[];
+  /** Records whose name is not one person's: in no group until a repair fixes the name. */
+  needsSplit: AuthorNameToFix[];
   /** Per-kind counts; they sum to `groups.length`. */
   kindCounts: Record<AuthorKindFilter, number>;
   filter: AuthorKindFilter;
@@ -679,6 +684,10 @@ export function useAuthorsLane(
   const groupsLoad = current(groupsResult, groupsKey);
   const groups = useMemo(
     () => (groupsLoad.state === 'ready' ? groupsLoad.value.groups : []),
+    [groupsLoad]
+  );
+  const needsSplit = useMemo(
+    () => (groupsLoad.state === 'ready' ? groupsLoad.value.needsSplit : []),
     [groupsLoad]
   );
   const needsScan = groupsLoad.state === 'ready' && groupsLoad.value.needsScan;
@@ -945,7 +954,8 @@ export function useAuthorsLane(
         // request was sent.
         const prev = groupsRef.current;
         // The list held from the previous read predates every queued edit.
-        const held = applyEditsSince(queued, 0, prev && prev.load.state === 'ready' ? prev.load.value.groups : []);
+        const heldValue = prev && prev.load.state === 'ready' ? prev.load.value : null;
+        const held = applyEditsSince(queued, 0, heldValue ? heldValue.groups : []);
         if (r.needsRefresh && mapped.length === 0 && held.length > 0) {
           // The server's list is gone -- every author write clears it, including
           // this lane's own -- but the lane holds groups that already reflect
@@ -953,13 +963,13 @@ export function useAuthorsLane(
           // real rows; keep them and say they are not backed by a fresh scan.
           commitResult({
             key: groupsKey,
-            load: { state: 'ready', value: { groups: held, needsScan: false, stale: true } },
+            load: { state: 'ready', value: { groups: held, needsSplit: heldValue?.needsSplit ?? [], needsScan: false, stale: true } },
           });
           return;
         }
         commitResult({
           key: groupsKey,
-          load: { state: 'ready', value: { groups: mapped, needsScan: r.needsRefresh, stale: false } },
+          load: { state: 'ready', value: { groups: mapped, needsSplit: r.needsSplit ?? [], needsScan: r.needsRefresh, stale: false } },
         });
         const seed = seedRef.current;
         if (seed !== null) {
@@ -2411,6 +2421,7 @@ export function useAuthorsLane(
     status,
     error: groupsLoad.state === 'error' ? groupsLoad.message : null,
     groups,
+    needsSplit,
     kindCounts,
     filter,
     setFilter,
