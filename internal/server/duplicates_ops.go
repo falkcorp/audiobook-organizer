@@ -1565,7 +1565,7 @@ func (s *Server) seriesDedupNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	// the locker on its ctx) from the re-read to the write and its ledger
 	// row (dedup.DedupSeries), so dispatch need not fence every book. The
 	// scan stand-down it also holds is unchanged.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResSeries, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites(ops.ResSeries, ops.ResOperations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, dedup.SeriesDedupResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (dedup.SeriesDedupResult, error) {

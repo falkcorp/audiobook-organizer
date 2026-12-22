@@ -579,10 +579,10 @@ func (w *booksT7Writer) PerformOrganize(ctx context.Context, req *OrganizeReques
 	})
 }
 
-func (w *booksT7Writer) RecordVersion(ctx context.Context, original *database.Book, outputPath string, bitrate int, rootDir string, logf func(level string, msg string)) (*database.Book, bool, error) {
+func (w *booksT7Writer) RecordVersion(ctx context.Context, original *database.Book, newID, outputPath string, bitrate int, rootDir string, logf func(level string, msg string)) (*database.Book, bool, error) {
 	var inPlace bool
 	b, err := writer.Value(ctx, w.gate, "RecordVersion", w.subject(), func() (*database.Book, error) {
-		nb, ip, e := headLibraryTranscode{s: w.s}.RecordVersion(ctx, original, outputPath, bitrate, rootDir, logf)
+		nb, ip, e := headLibraryTranscode{s: w.s}.RecordVersion(ctx, original, newID, outputPath, bitrate, rootDir, logf)
 		inPlace = ip
 		return nb, e
 	})

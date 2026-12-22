@@ -82,7 +82,7 @@ func (s *Server) publisherMergeNative() tasks.Definition {
 		Title: "Merge publisher names",
 		Help: "Folds the merged publishers into the kept one and writes its name on every book of theirs. " +
 			"Later imports that use an old spelling get the kept name. Undo from Activity puts every book and publisher back.",
-		Effects: t7Writes(ops.ResBooks, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...),
+		Effects: t7HeldBookWrites(ops.ResOperations),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),

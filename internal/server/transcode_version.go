@@ -66,7 +66,7 @@ type transcodeVersionStore interface {
 // flag and the group is handed to EnsureSinglePrimary, instead of being
 // forced to true beside a possible other primary. inPlace reports that.
 func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, original *database.Book,
-	outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (newBook *database.Book, inPlace bool, err error) {
+	newID, outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (newBook *database.Book, inPlace bool, err error) {
 	// The original's role is read from the row under its lock, not from the
 	// snapshot taken before the (long) transcode.
 	wasPrimary := false
@@ -134,8 +134,13 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 		}
 		state = &st
 	}
+	// newID is the caller's: it holds that id from before the book exists
+	// (libraryTranscodeCore). Empty mints one (tests that hold nothing).
+	if newID == "" {
+		newID = ulid.Make().String()
+	}
 	nb := &database.Book{
-		ID:                   ulid.Make().String(),
+		ID:                   newID,
 		Title:                original.Title,
 		FilePath:             outputPath,
 		Format:               m4bFormat,

@@ -26,6 +26,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -1793,11 +1794,47 @@ func TestRepairsKinds_EffectsCoverTheBookKeyedRowsPerItem(t *testing.T) {
 	}
 	perItem := res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)
 
+	kindWide := append([]ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries}, writerSharedWrites...)
+
 	plain := fixerEffects(&trimFixer{s: newMemStore()})
-	require.ElementsMatch(t, res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries), plain.WriteSet())
+	require.ElementsMatch(t, res(kindWide...), plain.WriteSet())
 	require.ElementsMatch(t, perItem, plain.PerItemSet())
 
 	shared := fixerEffects(sharedFixer{&trimFixer{s: newMemStore()}})
-	require.ElementsMatch(t, res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResSeries, ops.ResProviderAnswers), shared.WriteSet())
+	require.ElementsMatch(t, res(append(kindWide, ops.ResProviderAnswers)...), shared.WriteSet())
 	require.ElementsMatch(t, perItem, shared.PerItemSet(), "a shared write is never per item: no book's lock covers it")
+}
+
+// Every fixer's Writer is wired with every capability (newBooksWriter), so a
+// fixer's kind declares every resource the Writer's store methods write, by
+// those methods' rows in the shared tables: the book_file rows, the credits,
+// listening state, field states and the undo journal, not only the books.
+func TestRepairsKinds_EffectsCoverTheWriterSurface(t *testing.T) {
+	rows := writer.SharedRows()
+	for m, r := range writer.MetafetchApplyRows() {
+		rows[m] = r
+	}
+	// The store methods the Writer's capabilities call (writer*.go). Not
+	// listed: CreateOperationChanges (the batched CreateOperationChange) and
+	// CreateBookVersion (RetireVersion's version row, books), which have no
+	// row of their own.
+	methods := []string{
+		"ModifyBook", "RecordMetadataChange", // Modify
+		"CreateOperationChange", "MarkOperationChangesReverted", // Journal, SupersedeChanges
+		"ModifyBookFile", "MoveBookFilesToBook", "RecomputeBookAggregates", // the book_file surface
+		"ModifyBookAuthors", "ModifyBookCredits", // credits
+		"SetUserBookState",                                 // SetUserState
+		"AddBookTagWithSource",                             // AddBookTag
+		"UpsertMetadataFieldState", "DeleteUserPreference", // LockFields
+		"SetRaw/merge_journal", // RetireVersion's combine-retire link
+	}
+	eff := fixerEffects(&trimFixer{s: newMemStore()})
+	for _, m := range methods {
+		row, ok := rows[m]
+		require.True(t, ok, "%s has no row in the shared tables", m)
+		for _, r := range row {
+			require.True(t, slices.Contains(eff.WriteSet(), tasks.Res("books", string(r))),
+				"the Writer reaches %s, which writes %s, and fixerEffects does not declare it", m, r)
+		}
+	}
 }

@@ -33,7 +33,7 @@ func TestRecordTranscodedVersion_WaitsForGroupHolder(t *testing.T) {
 			vptest.RequireWaitsForHolder(t,
 				func() func() { return versionprimary.LockGroup(tc.held) },
 				func() error {
-					_, _, err := recordTranscodedVersion(context.Background(), f.S, b, out, 128, f.Root, noLog)
+					_, _, err := recordTranscodedVersion(context.Background(), f.S, b, "", out, 128, f.Root, noLog)
 					return err
 				},
 				func() bool { return f.GroupOf(t, orig) == tc.group })
@@ -59,7 +59,7 @@ func TestRecordTranscodedVersion_ReplansWhenOriginalMoved(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	nb, _, err := recordTranscodedVersion(context.Background(), f.S, snapshot,
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, snapshot, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.Equal(t, "h", f.GroupOf(t, orig))
@@ -97,7 +97,7 @@ func TestRecordTranscodedVersion_GivesUpUngroupedAfterThreeStalePlans(t *testing
 	snapshot, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 	st := &flipsOnEveryRead{PebbleStore: f.S, id: orig}
-	nb, _, err := recordTranscodedVersion(context.Background(), st, snapshot,
+	nb, _, err := recordTranscodedVersion(context.Background(), st, snapshot, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.NotNil(t, nb)

@@ -301,7 +301,7 @@ func (s *Server) reconcileApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	c := t7Common(s.reconcileApplyDef(), sched)
 	// PerItem(books): reconcile.ExecuteReconcile locks each match's book
 	// before applyMatch reads it and releases it after the match's last write.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles, ops.ResOperations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, error) {

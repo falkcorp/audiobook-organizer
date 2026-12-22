@@ -17,7 +17,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // libraryAIParseParams carries one queued batch of books to AI-parse.
@@ -199,7 +198,7 @@ func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	// PerItem(books): each candidate's save runs under the lock of the books
 	// it may write, the book and its version group
 	// (scanner.saveAIFieldsLocked).
-	c.Effects = t7Writes(ops.ResBooks).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
