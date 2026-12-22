@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnosis"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
@@ -183,6 +184,11 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		return fmt.Errorf("TranscodeMalformedFiles: ffmpeg not found: %w", err)
 	}
+	// Without ffprobe no output could be checked, and every file would be
+	// marked permanently unfixable.
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		return fmt.Errorf("TranscodeMalformedFiles: ffprobe not found: %w", err)
+	}
 	if !protectedListLoaded(t.protected) {
 		return fmt.Errorf("TranscodeMalformedFiles: %w", errProtectedListNotLoaded)
 	}
@@ -315,8 +321,12 @@ func (t *Transcoder) TranscodeMalformedFiles(ctx context.Context, progress func(
 // TranscodeFile re-encodes an M4B/M4A file to 64 kbps AAC in-place.
 // Writes to a temp file first, then atomically renames over the original.
 // ffmpeg runs under ctx, and a ctx cancelled before the rename returns its
-// error with the original left in place.
+// error with the original left in place. A damaged file and an output that lost
+// audio are refused as in RemuxFile.
 func TranscodeFile(ctx context.Context, path string) error {
+	if err := refuseDamaged(ctx, path); err != nil {
+		return err
+	}
 	tmp := path + ".remux.tmp"
 	defer os.Remove(tmp)
 
@@ -337,5 +347,8 @@ func TranscodeFile(ctx context.Context, path string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := audioutil.CheckNoAudioLost(ctx, []string{path}, tmp); err != nil {
+		return err
+	}
+	return fileops.ReplaceFile(tmp, path)
 }

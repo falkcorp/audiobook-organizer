@@ -88,13 +88,13 @@ func audioIntact(original, tagged string) error {
 	}
 }
 
-// checkNotDamaged returns an error wrapping ErrAudioDamaged when path is an MP4
+// CheckNotDamaged returns an error wrapping ErrAudioDamaged when path is an MP4
 // file whose sound track points outside its audio, which is what an interrupted
 // tag write leaves behind (see audioIntact). Tagging such a file again would
 // move the audio a second time, give the damaged file a fresh date and hash,
 // and tell nobody. It reads the headers and tables only, and returns nil for
 // anything it cannot judge.
-func checkNotDamaged(path string) error {
+func CheckNotDamaged(path string) error {
 	f, err := openAudio(path)
 	if err != nil {
 		return err
