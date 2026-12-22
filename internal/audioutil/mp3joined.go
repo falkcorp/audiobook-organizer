@@ -160,7 +160,7 @@ func joinedMP3Duration(ctx context.Context, filePath string) (secs float64, join
 // mp3LooksJoined reports whether the file's first length header covers clearly
 // less audio than the file holds. A file with no length header, or one that
 // records no byte count, is not judged.
-func mp3LooksJoined(r io.ReadSeeker, size int64) (bool, error) {
+func mp3LooksJoined(r *os.File, size int64) (bool, error) {
 	head := make([]byte, 4096)
 	var start int64
 	for range 4 { // more than one leading tag is rare but legal
