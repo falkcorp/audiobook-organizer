@@ -65,8 +65,10 @@ func assertRec(t *testing.T, g RegroupGroup, wantAction string) {
 
 // 137 prod holds. Two members, each a full 15.76 h novel, sharing an edition
 // folder. The classifier's Kind is ambiguous (the 762-of-777 flat-ambiguous
-// branch); the runtimes say these are two separate books.
-func TestRecommend_Ambiguous_MajorityBookLength_Separate(t *testing.T) {
+// branch). Files of the same length to the second in one title folder are the same
+// recording twice, so the reviewer is told that rather than "separate books"
+// (which this expected until the 2026-12-22 check of the live queue).
+func TestRecommend_Ambiguous_SameLengthTwice_LooksLikeCopies(t *testing.T) {
 	base := shatterRoot + "/Ian Tregillis/The Rising (Unabridged)/The Rising (Unabridged)"
 	books := []ShatterBook{
 		sbD("r1", base+"/01.mp3", fifteenHours),
@@ -77,7 +79,10 @@ func TestRecommend_Ambiguous_MajorityBookLength_Separate(t *testing.T) {
 	if g.Kind != KindAmbiguous {
 		t.Fatalf("kind=%q, want %q (the Kind switch must be untouched)", g.Kind, KindAmbiguous)
 	}
-	assertRec(t, g, ActionSeparate)
+	assertRec(t, g, ActionInsufficientEvidence)
+	if !strings.Contains(g.RecommendationReason, "copies of one book") {
+		t.Errorf("reason should say they look like copies, got %q", g.RecommendationReason)
+	}
 	if g.RecommendationEvidence.BookLengthMembers != 2 {
 		t.Errorf("bookLengthMembers=%d, want 2", g.RecommendationEvidence.BookLengthMembers)
 	}
@@ -90,6 +95,18 @@ func TestRecommend_Ambiguous_MajorityBookLength_Separate(t *testing.T) {
 	}
 	if g.SurvivorTitle != "The Rising" {
 		t.Errorf("survivorTitle=%q, want 'The Rising'", g.SurvivorTitle)
+	}
+}
+
+// Two book-length files whose lengths differ are still separate books, and so are
+// numbered sequels that merely run close.
+func TestRecommend_Ambiguous_DifferentLengths_Separate(t *testing.T) {
+	base := shatterRoot + "/A/Some Title (Unabridged)/Some Title (Unabridged)"
+	for _, second := range []int{tenHours, fifteenHours - 60} {
+		groups, _ := ClassifyShatteredFolders([]ShatterBook{
+			sbD("d1", base+"/01.mp3", fifteenHours), sbD("d2", base+"/02.mp3", second),
+		})
+		assertRec(t, findGroup(t, groups, "Some Title (Unabridged)"), ActionSeparate)
 	}
 }
 
@@ -274,7 +291,7 @@ func TestRecommend_MultidiscChapterShells_BookLength_Separate(t *testing.T) {
 	var books []ShatterBook
 	for i := 1; i <= 6; i++ {
 		books = append(books, sbD(fmt.Sprintf("rr%d", i),
-			fmt.Sprintf("%s/Riyria Revelations - %d/01.mp3", base, i), tenHours))
+			fmt.Sprintf("%s/Riyria Revelations - %d/01.mp3", base, i), tenHours+i*300))
 	}
 	groups, _ := ClassifyShatteredFolders(books)
 	g := findGroup(t, groups, "Riyria Revelations")
@@ -384,7 +401,7 @@ func TestSurvivorTitle_AuthorFolder_UsesMemberStem(t *testing.T) {
 	var books []ShatterBook
 	for i := 1; i <= 5; i++ {
 		books = append(books, sbDA(fmt.Sprintf("ph%d", i),
-			fmt.Sprintf("%s/Wraith Knight %02d.mp3", base, i), tenHours, "C. T. Phipps"))
+			fmt.Sprintf("%s/Wraith Knight %02d.mp3", base, i), tenHours+i*300, "C. T. Phipps"))
 	}
 	groups, _ := ClassifyShatteredFolders(books)
 	g := findGroup(t, groups, "C. T. Phipps")

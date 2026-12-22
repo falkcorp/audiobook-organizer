@@ -217,6 +217,42 @@ func membersAreBookLength(members []memberInfo) bool {
 	return long*2 > len(members)
 }
 
+// sameRecordingSec is how far apart two copies of one recording can run.
+const sameRecordingSec = 2
+
+// likelyCopies finds two book-length members that look like the same book twice:
+// one title stem (or, for bare track names, one folder) and nearly the same
+// length. Different numbers usually mean sequels, which share a stem, so those must
+// match to within sameRecordingSec: "01.mp3" and "02.mp3" that both run
+// 15:45:36 are one novel twice, not two.
+func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
+	for i, x := range members {
+		if x.book.DurationSec < bookLengthSec {
+			continue
+		}
+		for _, y := range members[i+1:] {
+			if y.book.DurationSec < bookLengthSec || x.normPrefix != y.normPrefix ||
+				(x.normPrefix == "" && x.parentDir != y.parentDir) {
+				continue
+			}
+			lo, hi := min(x.book.DurationSec, y.book.DurationSec), max(x.book.DurationSec, y.book.DurationSec)
+			slack := hi / 100
+			if x.hasNum && y.hasNum && x.num != y.num {
+				slack = sameRecordingSec
+			}
+			if hi-lo <= slack {
+				return x.book, y.book, true
+			}
+		}
+	}
+	return a, b, false
+}
+
+// folderAndFile is p's last folder and file name: "01.mp3" alone names nothing.
+func folderAndFile(p string) string {
+	return filepath.Join(filepath.Base(filepath.Dir(p)), filepath.Base(p))
+}
+
 // RecommendationEvidence is the numeric case FOR a recommendation — every number
 // the reason sentence quotes, so a reviewer can check the machine's arithmetic
 // instead of trusting it.
@@ -375,7 +411,17 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 	// this folder holds separate books that were grouped by name alone. Reuses the
 	// existing membersAreBookLength helper and its single bookLengthSec threshold —
 	// a second threshold here would be a second thing to get wrong.
+	//
+	// Two copies of one book are also both book-length. "Separate" would tell the
+	// reviewer to keep both, and "combine" would chain one book onto itself, so
+	// say what was seen and leave the choice to the reviewer.
 	if membersAreBookLength(members) {
+		if a, b, ok := likelyCopies(members); ok {
+			return ActionInsufficientEvidence, fmt.Sprintf(
+				"%q and %q have the same title and nearly the same length (%s and %s), so they look like "+
+					"copies of one book, not parts of it or separate books",
+				folderAndFile(a.FilePath), folderAndFile(b.FilePath), humanRuntime(a.DurationSec), humanRuntime(b.DurationSec))
+		}
 		return ActionSeparate, fmt.Sprintf(
 			"%d of %d members run 90 min or longer (longest %s) — each is book-length, "+
 				"so these are separate books, not parts of one",
