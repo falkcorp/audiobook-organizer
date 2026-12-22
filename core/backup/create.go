@@ -292,10 +292,14 @@ func (s *Svc) sweepInterrupted(stagingRoot string) {
 			s.o.log().Warn("backup: could not remove what an interrupted run left", "name", name, "error", err)
 		}
 	}
-	// A directory that cannot be read has nothing to sweep; the scan that
-	// follows reports the backup directory's own error.
-	ents, _ := os.ReadDir(s.o.Dir)
-	for _, e := range ents {
+	list := func(dir string) []os.DirEntry {
+		ents, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.o.log().Warn("backup: could not look for what an interrupted run left", "dir", filepath.Base(dir), "error", err)
+		}
+		return ents
+	}
+	for _, e := range list(s.o.Dir) {
 		rest, ours := strings.CutPrefix(e.Name(), s.o.Prefix)
 		if ours && e.Type().IsRegular() && strings.HasSuffix(rest, ".partial") &&
 			(strings.HasPrefix(rest, "create-") || strings.HasPrefix(rest, "rewrap-")) {
@@ -303,10 +307,9 @@ func (s *Svc) sweepInterrupted(stagingRoot string) {
 		}
 	}
 	root := filepath.Join(filepath.Dir(s.o.DBPath), verifyScratchDir)
-	ents, _ = os.ReadDir(root)
 	s.scratchMu.Lock()
 	defer s.scratchMu.Unlock()
-	for _, e := range ents {
+	for _, e := range list(root) {
 		if e.IsDir() && strings.HasPrefix(e.Name(), "v-") && !s.scratches[filepath.Join(root, e.Name())] {
 			remove(root, e.Name())
 		}
