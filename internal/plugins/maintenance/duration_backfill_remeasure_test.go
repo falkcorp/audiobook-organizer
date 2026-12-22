@@ -95,6 +95,25 @@ func TestDurationRemeasure_ADisagreeingFingerprintLeavesTheRow(t *testing.T) {
 	require.False(t, res.wouldChange)
 }
 
+// A row storing another file's size must not turn a right length into
+// "milliseconds": 497,356 bytes for a 178,899,819-byte, 23,768 s file.
+func TestDurationRemeasure_JudgesTheLengthByTheFilesOwnSize(t *testing.T) {
+	store, book, _ := remeasureBook(t, 0)
+	files, err := store.GetBookFiles("b1")
+	require.NoError(t, err)
+	require.NoError(t, os.Truncate(files[0].FilePath, 178_899_819)) // sparse
+	files[0].FileSize = 497_356
+	files[0].Duration = database.Secs(13)
+	book.Duration = new(13)
+	store.GetBookFilesFunc = func(string) ([]database.BookFile, error) { return files, nil }
+	durationProbe = func(context.Context, string) (*mediainfo.MediaInfo, error) {
+		return &mediainfo.MediaInfo{Duration: 23_768}, nil
+	}
+	res := processBookForReextractOpts(t.Context(), store, book, durationBookOpts{remeasure: true}, &readWarnLimiter{})
+	require.Zero(t, res.msFixed)
+	require.Equal(t, 23_768, res.newDur)
+}
+
 func TestDurationRemeasure_NeedsNamedBooksAndNoOtherScope(t *testing.T) {
 	for name, p := range map[string]durationReextractParams{
 		"no books":     {Remeasure: true},
