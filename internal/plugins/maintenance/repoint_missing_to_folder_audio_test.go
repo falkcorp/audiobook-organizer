@@ -516,7 +516,9 @@ func TestRepointFolderAudio_ITunesLinkedSizeMatchRewritesITunesPath(t *testing.T
 	require.False(t, touched, "a present row is not rewritten")
 }
 
-func TestRepointFolderAudio_ITunesPathUnmappableIsAmbiguous(t *testing.T) {
+// No mapping covers the new file (always so since iTunes support was removed):
+// the stored path names the old file, so it is cleared; the persistent ID stays.
+func TestRepointFolderAudio_ITunesPathUnmappableIsCleared(t *testing.T) {
 	for name, mapping := range map[string]func(string) string{
 		"no mapping configured":           nil,
 		"file outside the mapped root":    func(string) string { return "" },
@@ -528,9 +530,12 @@ func TestRepointFolderAudio_ITunesPathUnmappableIsAmbiguous(t *testing.T) {
 			store, _ := seedITunesConsolidated(t, root)
 			got := rfOnly(t, rfRunEnv(t, rfEnv{store: store, rootDir: root, queue: fsQueue{},
 				itunesPathFor: mapping}, false))
-			require.Equal(t, rfDecisionAmbiguous, got.Decision)
-			require.Equal(t, "itunes-path-unmappable", got.Reason, got.Detail)
-			require.Empty(t, store.updates, "an unmappable book is not written")
+			require.Equal(t, rfOutcomeApplied, got.Outcome, got.Reason+" "+got.Error)
+			kept, ok := store.updateByID("fb")
+			require.True(t, ok)
+			require.Empty(t, kept.ITunesPath)
+			require.NotEmpty(t, kept.ITunesPersistentID)
+			require.NotEmpty(t, got.Changes[0].OldITunesPath, "the report keeps the cleared value")
 		})
 	}
 }
