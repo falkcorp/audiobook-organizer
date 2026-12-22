@@ -272,3 +272,26 @@ func TestUndoFieldChange_MarksTheBookForWriteBack(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, after.MetadataUpdatedAt)
 }
+
+// A book title that already starts with a track number is not numbered twice,
+// and a file that got the doubled number is put right by the next write-back.
+// A real chapter title stays.
+func TestGeneratedChapterTitle_BookTitleWithATrackNumber(t *testing.T) {
+	for _, tc := range []struct {
+		book, current string
+		track, total  int
+		want          string
+	}{
+		{"1 - Agent G: Saboteur", "1 - Agent G: Saboteur", 1, 2, "1 - Agent G: Saboteur"},
+		{"1 - Agent G: Saboteur", "2 - Agent G: Saboteur", 2, 2, "2 - Agent G: Saboteur"},
+		{"1 - Agent G: Saboteur", "1 - 1 - Agent G: Saboteur", 1, 2, "1 - Agent G: Saboteur"},
+		{"1 - Agent G: Saboteur", "", 3, 12, "03 - Agent G: Saboteur"},
+		{"1 - Agent G: Saboteur", "Chapter 1", 1, 2, ""},
+		{"1984 - A Novel", "", 1, 2, "1 - 1984 - A Novel"},
+		{"1 - 2", "", 1, 2, "1 - 2"},
+		{"14", "14", 2, 3, "2 - 14"},
+	} {
+		got := chapterTitleFor(tc.current, generatedChapterTitle(tc.track, tc.total, tc.book), tc.book)
+		require.Equal(t, tc.want, got, "book %q, file title %q", tc.book, tc.current)
+	}
+}

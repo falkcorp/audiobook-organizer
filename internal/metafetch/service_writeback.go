@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -110,10 +111,28 @@ func (mfs *Service) BuildTagMap(
 	return tagMap
 }
 
-// generatedChapterTitleRe matches the synthetic per-file title this package
-// produces for multi-file books: a zero-padded track number, " - ", then the
+// leadingTrackRe matches the track number, or several, in front of a title:
+// "01 - " or "1 - 1 - ". Four digits are a year or a real title ("1984 - ...").
+var leadingTrackRe = regexp.MustCompile(`^(?:\d{1,3} - )+`)
+
+// withoutTrackPrefix is title without the track numbers in front of it. A book
+// title can carry one of its own ("1 - Agent G: Saboteur", taken from its first
+// file); numbering that as it is gave "1 - 1 - Agent G: Saboteur". A title that
+// is nothing but numbers is kept.
+func withoutTrackPrefix(title string) string {
+	title = strings.TrimSpace(title)
+	if bare := strings.TrimSpace(leadingTrackRe.ReplaceAllString(title, "")); bare != "" {
+		return bare
+	}
+	return title
+}
+
+// generatedChapterTitle is the synthetic title of one file of a multi-file
+// book: a track number zero-padded to the width of totalTracks, " - ", then the
 // book title (e.g. "01 - The Long Way Home").
-var generatedChapterTitleRe = regexp.MustCompile(`^\d+ - (.+)$`)
+func generatedChapterTitle(trackNum, totalTracks int, bookTitle string) string {
+	return fmt.Sprintf("%0*d - %s", len(strconv.Itoa(totalTracks)), trackNum, withoutTrackPrefix(bookTitle))
+}
 
 // chapterTitleFor decides what to write into the "title" tag of one file of a
 // multi-file book. It returns the title to write, or "" meaning "leave the
@@ -125,27 +144,14 @@ var generatedChapterTitleRe = regexp.MustCompile(`^\d+ - (.+)$`)
 // unconditionally on every run — so a library's chapter titles were flattened to
 // "01 - Book Title", "02 - Book Title", ... and the original text was gone.
 //
-// A title is treated as ours-to-replace when it is empty, when it is exactly the
-// book title (a bulk tag-set left every file identical, which carries no
-// per-chapter information), or when it already matches the synthetic pattern for
-// this book (so renumbering still works).
+// A title is treated as ours-to-replace when it is empty, or when it is the book
+// title with or without track numbers in front: a bulk tag-set that left every
+// file identical, which carries no per-chapter information, or our own output
+// from a previous run, so renumbering still works. Any other title is a human or
+// publisher chapter title, which we keep.
 func chapterTitleFor(currentTitle, generated, bookTitle string) string {
 	cur := strings.TrimSpace(currentTitle)
-	switch {
-	case cur == "":
-		return generated
-	case cur == bookTitle:
-		// Every file carrying the bare book title tells us nothing about which
-		// chapter it is; numbering them is strictly more informative.
-		return generated
-	case cur == generated:
-		// Already correct. Returning it lets the unchanged-tag filter drop it.
-		return generated
-	}
-	// "NN - <book title>" is our own output from a previous run; refresh it so a
-	// changed track count or book title still propagates. A different suffix means
-	// a human/publisher chapter title, which we keep.
-	if m := generatedChapterTitleRe.FindStringSubmatch(cur); m != nil && m[1] == bookTitle {
+	if cur == "" || withoutTrackPrefix(cur) == withoutTrackPrefix(bookTitle) {
 		return generated
 	}
 	return ""
@@ -953,13 +959,11 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 	bookTitle := originalBook.Title
 	if totalTracks > 1 {
 		// Multi-file: write to each file with per-track title and numbering
-		digits := len(fmt.Sprintf("%d", totalTracks))
-		trackFmt := fmt.Sprintf("%%0%dd", digits)
 		pt.AddFiles(len(activeFiles))
 		mfs.runFileWrites(ctx, len(activeFiles), func(i int) {
 			bf := activeFiles[i]
 			trackNum := trackOf[bf.ID]
-			generated := fmt.Sprintf(trackFmt+" - %s", trackNum, bookTitle)
+			generated := generatedChapterTitle(trackNum, totalTracks, bookTitle)
 			trackStr := fmt.Sprintf("%d/%d", trackNum, totalTracks)
 
 			// One tag read per file, shared by the chapter-title decision and the
