@@ -177,6 +177,8 @@ type KindDeps struct {
 	Scoring func() config.MetadataScoringConfig
 	// NewAudible builds the Audible client per book (asin-backfill).
 	NewAudible func() audibleIdentitySearcher
+	// Covers is the stored cover files (cover-backfill).
+	Covers coverStore
 }
 
 // writerFor builds the run's writer, refusing a run whose owner declared no
@@ -210,6 +212,7 @@ func kindList(p *Plugin, deps KindDeps, sched func(tasks.Kind) *tasks.Schedule) 
 		p.descriptionBackfillNative(deps, sched),
 		p.genreBackfillNative(deps, sched),
 		p.explicitBackfillNative(deps, sched),
+		p.coverBackfillNative(deps, sched),
 	}
 }
 
@@ -382,7 +385,7 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.ConcurrencyKey = tasks.Key("books." + descBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, genreBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, genreBackfillKind, explicitBackfillKind, coverBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(descBackfillKind, tasks.TaskSpec[json.RawMessage, descBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (descBackfillResult, error) {
@@ -427,7 +430,7 @@ func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.S
 	c.ConcurrencyKey = tasks.Key("books." + genreBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, explicitBackfillKind, coverBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(genreBackfillKind, tasks.TaskSpec[json.RawMessage, genreBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (genreBackfillResult, error) {
@@ -472,7 +475,7 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 	c.ConcurrencyKey = tasks.Key("books." + explicitBackfillOpID)
 	c.Timeout = 24 * time.Hour
 	// Shares Audible's token bucket with these.
-	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, genreBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, genreBackfillKind, coverBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
 	return tasks.Task(explicitBackfillKind, tasks.TaskSpec[json.RawMessage, explicitBackfillResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (explicitBackfillResult, error) {
@@ -495,6 +498,54 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 				env.Writer = w
 			}
 			return explicitBackfillCore(rc.Context(), params, env)
+		},
+	})
+}
+
+// coverBackfillNative is the native metafetch.cover-backfill kind.
+// Preview lists the books that would get a cover and downloads nothing; Live
+// stores each image and sets cover_url through the run's writer.
+func (p *Plugin) coverBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := kindCommon(coverBackfillKind, sched)
+	c.Title = "Add missing covers from Audible"
+	c.Help = coverBackfillHelp
+	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
+	// indexes) and the metadata-history row that rides with the book.
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	c.Subjects = backfillSubjects
+	// Continue from the page cursor. A run from zero is also safe: a filled
+	// book has a cover and is skipped without a request.
+	c.Resume = tasks.ResumeContinue
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books." + coverBackfillOpID)
+	c.Timeout = 24 * time.Hour
+	// Shares Audible's token bucket with these.
+	c.NotWhile = []tasks.Kind{asinBackfillKind, asinBackfillBooksKind, descBackfillKind, genreBackfillKind, explicitBackfillKind, "books.catalog.harvest-authors", "books.identification.advance"}
+	return tasks.Task(coverBackfillKind, tasks.TaskSpec[json.RawMessage, coverBackfillResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (coverBackfillResult, error) {
+			params, err := decodeNativeParams[coverBackfillParams](coverBackfillKind, raw)
+			if err != nil {
+				return coverBackfillResult{}, err
+			}
+			if err := errNeed(coverBackfillKind, "Store", d.Store != nil); err != nil {
+				return coverBackfillResult{}, err
+			}
+			if err := errNeed(coverBackfillKind, "NewAudible", d.NewAudible != nil); err != nil {
+				return coverBackfillResult{}, err
+			}
+			if err := errNeed(coverBackfillKind, "Covers", d.Covers != nil); err != nil {
+				return coverBackfillResult{}, err
+			}
+			env := coverBackfillEnv{kindEnv: nativeEnv(rc), Store: d.Store, NewClient: d.NewAudible, Covers: d.Covers}
+			if env.Live {
+				w, err := d.writerFor(coverBackfillKind, rc)
+				if err != nil {
+					return coverBackfillResult{}, err
+				}
+				env.Writer = w
+			}
+			return coverBackfillCore(rc.Context(), params, env)
 		},
 	})
 }

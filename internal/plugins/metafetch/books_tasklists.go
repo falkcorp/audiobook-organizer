@@ -59,6 +59,8 @@ type BooksTaskInputs struct {
 	Scoring func() config.MetadataScoringConfig
 	// NewAudible builds the Audible client per book (asin-backfill).
 	NewAudible func() AudibleSearcher
+	// RootDir is the library root cover-backfill stores covers under.
+	RootDir func() string
 	// Schedules is books' schedule hook.
 	Schedules func(tasks.Kind) *tasks.Schedule
 }
@@ -69,7 +71,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	var missing []string
 	for name, set := range map[string]bool{
 		"Source": in.Source != nil, "Candidates": in.Candidates != nil, "Scoring": in.Scoring != nil,
-		"NewAudible": in.NewAudible != nil, "Schedules": in.Schedules != nil,
+		"NewAudible": in.NewAudible != nil, "RootDir": in.RootDir != nil, "Schedules": in.Schedules != nil,
 	} {
 		if !set {
 			missing = append(missing, name)
@@ -154,6 +156,7 @@ func newBooksKindDeps(in BooksTaskInputs) (KindDeps, error) {
 		Candidates: in.Candidates,
 		Scoring:    in.Scoring,
 		NewAudible: in.NewAudible,
+		Covers:     diskCovers{root: in.RootDir},
 		NewWriter: func(w tasks.Writer) kindWriter {
 			return &booksKindWriter{src: src, gate: writer.ForRun(w, rows)}
 		},

@@ -943,6 +943,19 @@ func (r *asinBackfillRun) bookError(bookID, what string, err error) {
 // The rest of the gate is unchanged: author, vetoes and corroboration still
 // apply to the cleaned title.
 func (r *asinBackfillRun) bookFacts(b *database.Book, title string, authors []string) (asinBookFacts, error) {
+	return loadBookFacts(r.store, b, title, authors)
+}
+
+// bookFactsReads is what loadBookFacts reads.
+type bookFactsReads interface {
+	database.BookFilesGetter
+	GetSeriesByID(id int) (*database.Series, error)
+}
+
+// loadBookFacts is asinBackfillRun.bookFacts over any store with its readers,
+// so cover-backfill judges a stored ASIN by the same facts. authors must not
+// be empty.
+func loadBookFacts(store bookFactsReads, b *database.Book, title string, authors []string) (asinBookFacts, error) {
 	narrator := ""
 	if b.Narrator != nil {
 		narrator = *b.Narrator
@@ -959,13 +972,13 @@ func (r *asinBackfillRun) bookFacts(b *database.Book, title string, authors []st
 	}
 	// An unreadable or partial runtime is simply unknown: it neither
 	// corroborates nor vetoes.
-	if rt, err := database.LoadBookRuntime(r.store, b); err == nil {
+	if rt, err := database.LoadBookRuntime(store, b); err == nil {
 		if sec, ok := rt.KnownSeconds(); ok {
 			f.RuntimeSec = sec
 		}
 	}
 	if b.SeriesID != nil && *b.SeriesID > 0 {
-		s, err := r.store.GetSeriesByID(*b.SeriesID)
+		s, err := store.GetSeriesByID(*b.SeriesID)
 		if err != nil {
 			return f, fmt.Errorf("series %d: %w", *b.SeriesID, err)
 		}
@@ -1052,7 +1065,12 @@ func (r *asinBackfillRun) search(ctx context.Context, bookID string, f asinBookF
 // rejected record's ASIN would anchor every later identity check and
 // Audnexus lookup on the edition the owner said is wrong.
 func (r *asinBackfillRun) ownerRejected(bookID, title, asin, isbn string) (bool, error) {
-	rejected, err := metafetch.LoadRejectedCandidates(r.store, bookID)
+	return audibleRecordRejected(r.store, bookID, title, asin, isbn)
+}
+
+// audibleRecordRejected is ownerRejected over any store that reads rejections.
+func audibleRecordRejected(store metafetch.RejectedCandidateReader, bookID, title, asin, isbn string) (bool, error) {
+	rejected, err := metafetch.LoadRejectedCandidates(store, bookID)
 	if err != nil {
 		return false, fmt.Errorf("read owner rejections: %w", err)
 	}

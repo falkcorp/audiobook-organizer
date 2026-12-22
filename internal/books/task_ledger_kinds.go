@@ -246,6 +246,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.metafetch.asin-backfill",
 	"books.metafetch.asin-backfill-books",
 	"books.metafetch.calibrate-scoring",
+	"books.metafetch.cover-backfill",
 	"books.metafetch.description-backfill",
 	"books.metafetch.explicit-backfill",
 	"books.metafetch.genre-backfill",
