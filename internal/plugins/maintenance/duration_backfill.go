@@ -147,7 +147,8 @@ type durationReextractParams struct {
 	// non-iTunes row, so a length that an older build read wrong (only the first
 	// part of a joined MP3, an overflowed M4B header) is never looked at again.
 	// Needs BookIDs: over the whole library it would be a header read per file.
-	// Ignores DurationVerifiedAt, as Force does.
+	// Ignores DurationVerifiedAt, as Force does, and corrects any length more
+	// than durationAbsToleranceS off, without the 2% floor.
 	Remeasure bool `json:"remeasure,omitempty"`
 	// OnlyMissingDuration, if true, skips books whose Duration is already known
 	// and positive (Book.Duration != nil && *Book.Duration > 0). Use this to
@@ -211,6 +212,17 @@ func durationDiffMeaningful(oldDur, newDur int) bool {
 	}
 	rel := float64(delta) / float64(oldDur)
 	return rel > durationRelTolerance
+}
+
+// worthWriting is durationDiffMeaningful for the run's mode. A remeasure run
+// names its books because their stored lengths are known to be wrong, so only
+// the absolute floor applies: 1.5% of a 15-hour book is 13 minutes, which the
+// relative floor would leave uncorrected.
+func (o durationBookOpts) worthWriting(oldDur, newDur int) bool {
+	if o.remeasure && oldDur > 0 {
+		return math.Abs(float64(newDur-oldDur)) > durationAbsToleranceS
+	}
+	return durationDiffMeaningful(oldDur, newDur)
 }
 
 // extractTimeout is the per-file wall-clock cap for mediainfo.Extract. The call
@@ -672,7 +684,7 @@ func processBookForReextractOpts(
 			}
 			newDur += segDur
 			presentRows = append(presentRows, presentSeg{dur: segDur, itunes: pathutil.UnderFrozenITunesTree(f.FilePath)})
-			if durationDiffMeaningful(fSec, segDur) && (!zeroRows || !fKnown) {
+			if opts.worthWriting(fSec, segDur) && (!zeroRows || !fKnown) {
 				nf := f
 				// segDur > 0 here (the guard above continues otherwise), so the
 				// measured-duration setter cannot reject it.
@@ -728,7 +740,7 @@ func processBookForReextractOpts(
 	if zeroRows && len(changedBFs) == 0 {
 		return res // the total alone is never written in zero-rows mode
 	}
-	if !durationDiffMeaningful(oldDur, newDur) && len(changedBFs) == 0 {
+	if !opts.worthWriting(oldDur, newDur) && len(changedBFs) == 0 {
 		return res // already correct
 	}
 	res.wouldChange = true
