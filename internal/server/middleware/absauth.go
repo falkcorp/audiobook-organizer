@@ -73,10 +73,8 @@ type ABSIdentityStore interface {
 //     GET (Mode B).
 //  3. Else 401.
 //
-// WHY THIS IS NOT cfaccess.CloudflareAccessAuth: that middleware is FAIL-OPEN on /api/v1 — an
-// unverifiable assertion falls through to RequireAuth, which then enforces a session
-// or API key. On the ABS surface there is no such second gate, so falling through
-// would be an authentication bypass. Here every failure mode is terminal:
+// There is no second gate behind this one on the ABS surface, so falling through
+// would be an authentication bypass. Every failure mode is terminal:
 //
 //   - assertion present but unverifiable  → 401 (never a pass-through, never a
 //     fall-back to the bearer path, so the CF path cannot be probed for free)
@@ -274,8 +272,7 @@ func (r *ABSIdentityResolver) ResolveCFAssertion(c *gin.Context) (*ABSIdentity, 
 			return nil, nil
 		}
 		// Everything else FAILS CLOSED — forged signature, wrong issuer, wrong aud,
-		// expired. This is the single most important difference from
-		// cfaccess.CloudflareAccessAuth: no c.Next(), no fall-through to the bearer path. A
+		// expired: no c.Next(), no fall-through to the bearer path. A
 		// bad credential must not be rescued by presenting a second one.
 		return nil, absErr(http.StatusUnauthorized, "assertion-invalid",
 			"invalid Cloudflare Access assertion", ABSModeCF)
@@ -717,8 +714,8 @@ func ABSAuthMode(c *gin.Context) string {
 
 // absAssertionFromRequest reads the signed Cloudflare Access assertion.
 //
-// Header only, deliberately: the CF_Authorization cookie fallback that
-// cfaccess.CloudflareAccessAuth keeps for browser flows is irrelevant to native ABS clients
+// Header only, deliberately: the CF_Authorization cookie, which
+// core's Access extension reads for browser flows, is irrelevant to native ABS clients
 // (iOS sandboxes the browser cookie jar away from an app's URLSession), and
 // Cloudflare's own guidance for API clients is to validate this header. Fewer inputs,
 // smaller surface.

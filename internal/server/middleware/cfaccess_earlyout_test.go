@@ -32,8 +32,7 @@ func TestRequireAuth_NoCredentials_Still401(t *testing.T) {
 	}
 }
 
-// Conversely, an upstream stage that binds a user (as cfaccess.CloudflareAccessAuth does after a
-// verified JWT + allowlist) lets RequireAuth admit the request without a session token.
+// Conversely, an upstream stage that binds a user lets RequireAuth admit the request without a session token.
 // This documents/locks the intended early-out behavior.
 func TestRequireAuth_UpstreamBoundUser_Admitted(t *testing.T) {
 	gin.SetMode(gin.TestMode)

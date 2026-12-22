@@ -164,7 +164,7 @@ func (b *CFServiceTokenBouncer) inspect(r *http.Request, requireNav bool) CFNavI
 	}
 	mode := cfSecFetchLogValue(r.Header.Get("Sec-Fetch-Mode"))
 	dest := cfSecFetchLogValue(r.Header.Get("Sec-Fetch-Dest"))
-	// Same test as CloudflareAccessAuth: a key authenticates the request, an
+	// As for every Access check: a key authenticates the request, an
 	// assertion riding along with it is not considered.
 	if r.Method != http.MethodGet || strings.Contains(r.UserAgent(), "AppleCoreMedia") || b.keyPresented(r) {
 		return CFNavInspection{}

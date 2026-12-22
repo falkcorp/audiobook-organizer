@@ -10,35 +10,25 @@ import (
 	"strings"
 )
 
-// ClientAddrTrust is the "local peer + verified Access assertion" rule of
-// internal/server/client_trust.go's trustedClientIP, in net/http form for the
-// identity flip (F4-08 A8; 05-http-api §8.4 SEC2-19: "at the flip its
-// Access-assertion branch moves into ABO's internal/cfaccess and the rest is
-// deleted"). Core's stage 0 already believes CF-Connecting-IP from a
-// configured connector (core.http.trusted_proxies); this is the one case
+// ClientAddrTrust is the "local peer + verified Access assertion" rule
+// (05-http-api §8.4 SEC2-19). Core's stage 0 already believes CF-Connecting-IP
+// from a configured connector (core.http.trusted_proxies); this is the one case
 // stage 0 does not cover: a request whose peer is this host (a cloudflared on
-// the same machine) and that carries an Access assertion which verifies.
-//
-// Without core identity the gin copy is authoritative and nothing calls this:
-// the gin binder has already verified the assertion (CFAccessVerified). Under
-// core identity the gin stage still runs on the routes it is mounted on, but
-// only verifies and marks (CloudflareAccessVerifyOnly), and the gin copy still
-// reads its marker there; this rule is what the ABS throttle uses
-// (identityThrottleKey), which is not behind that stage, so it verifies the
-// assertion itself and holds a verifier. Moving trustedClientIP onto this rule
-// and deleting the gin stage is ACCESS-ONE-VERIFIER.
+// the same machine) and that carries an Access assertion which verifies. The
+// Audiobookshelf throttle uses it (internal/server visitorThrottleKey), over the
+// same verifier core's Access extension admits with.
 type ClientAddrTrust struct {
 	// Verifier checks the Access JWT (signature, issuer, expiry, AUD). A
-	// service-token assertion (ErrNonIdentityAssertion) counts as verified, as
-	// it does for the gin binder's marker: it proves the request passed Access
+	// service-token assertion (ErrNonIdentityAssertion) counts as verified:
+	// it proves the request passed Access
 	// even though it names no person.
 	Verifier CFAssertionVerifier
 	// IsLocalPeer reports whether a raw RemoteAddr is this host (loopback or
 	// one of its own interface addresses).
 	IsLocalPeer func(remoteAddr string) bool
 	// KeyPresented reports whether the request presents an API key. Such a
-	// request is the key's, and the gin binder never marks it verified, so its
-	// CF-Connecting-IP is not believed either. Nil means no request does.
+	// request is the key's, so its
+	// CF-Connecting-IP is not believed. Nil means no request does.
 	KeyPresented func(r *http.Request) bool
 	// IsLANAddr reports whether an address is one device's own on the local
 	// network (a ULA, link-local or loopback address, or a global address in an
@@ -55,13 +45,13 @@ type ClientAddrTrust struct {
 //   - r's peer is this host;
 //   - r presents no API key;
 //   - r carries an Access JWT (the Cf-Access-Jwt-Assertion header, else the
-//     CF_Authorization cookie, as the gin binder reads them) that verifies, or
+//     CF_Authorization cookie) that verifies, or
 //     is a service token;
 //   - CF-Connecting-IP is one bare IP address (no zone, no port, no list). An
 //     IPv4-mapped IPv6 address is returned as IPv4, as net.IP's String gave it.
 //
 // Otherwise it returns the zero Addr and false, and the caller keys the request
-// as trustedClientIP does without the branch. A key outage
+// on the peer. A key outage
 // (ErrKeysUnavailable) believes nothing. Neither the token nor any header value
 // is logged.
 func (t ClientAddrTrust) AccessClientAddr(r *http.Request) (netip.Addr, bool) {
@@ -89,8 +79,7 @@ func (t ClientAddrTrust) AccessClientAddr(r *http.Request) (netip.Addr, bool) {
 	return connectingIP(r.Header.Get("CF-Connecting-IP"))
 }
 
-// connectingIP parses a CF-Connecting-IP value the way trustedClientIP's
-// net.ParseIP did: one address, surrounding space trimmed, no zone.
+// connectingIP parses a CF-Connecting-IP value strictly: one address, surrounding space trimmed, no zone.
 func connectingIP(v string) (netip.Addr, bool) {
 	a, err := netip.ParseAddr(strings.TrimSpace(v))
 	if err != nil || a.Zone() != "" {
@@ -100,9 +89,7 @@ func connectingIP(v string) (netip.Addr, bool) {
 }
 
 // ClientBucket is the failure-throttle bucket a request is charged to under
-// core identity (F4-08 B10b1): the address of the visitor, grouped as HEAD's
-// loginThrottleKey groups it, so the bucket is the one HEAD's gin copy named
-// for the same request. It is "" only when no address can be established, and
+// core identity (F4-08 B10b1): the address of the visitor. It is "" only when no address can be established, and
 // the caller then keys on the peer it already has.
 //
 // The address is, in order:

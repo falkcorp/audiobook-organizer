@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
+	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/stretchr/testify/require"
 )
 
@@ -98,4 +100,32 @@ func TestIdentityBoot_ABSAppSignInLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, absMeStatus(r, again), "the token outlived the account's disable")
 	require.Equal(t, http.StatusForbidden, absRefresh(r, again).Code, "the refresh outlived the account's disable")
 	require.Equal(t, http.StatusForbidden, absSignIn(r, "alfred.pennyworth", newPass).Code, "a disabled account signs in")
+}
+
+// TestIdentityBoot_ABSThrottleKeysTunnelVisitors: behind a configured tunnel
+// connector the Audiobookshelf failure throttle charges the visitor the
+// connector names, so one visitor's dead refreshes lock out nobody else, and a
+// peer that is not a connector cannot pick its bucket with a header.
+func TestIdentityBoot_ABSThrottleKeysTunnelVisitors(t *testing.T) {
+	fx := newIdentityFixture(t)
+	fx.env = append(fx.env, `ABO_CORE_HTTP_TRUSTED_PROXIES=["192.0.2.45"]`)
+	r := bootIdentityStore(t, fx)
+	deadRefresh := func(peer, visitor string) int {
+		req := httptest.NewRequest(http.MethodPost, "/auth/refresh", nil)
+		req.RemoteAddr = peer + ":4000"
+		req.Header.Set("CF-Connecting-IP", visitor)
+		rec := httptest.NewRecorder()
+		r.app.Handler().ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, c := range []struct{ name, peer, second string }{
+		{"a connector's visitors", "192.0.2.45", "401"},
+		{"a peer that is not a connector", "192.0.2.99", "429"},
+	} {
+		for i := range coreauth.DefaultMaxFailuresPerSource {
+			require.Equal(t, http.StatusUnauthorized, deadRefresh(c.peer, "198.51.100.7"), "%s: failure %d", c.name, i+1)
+		}
+		require.Equal(t, http.StatusTooManyRequests, deadRefresh(c.peer, "198.51.100.7"), "%s: past the budget", c.name)
+		require.Equal(t, c.second, strconv.Itoa(deadRefresh(c.peer, "198.51.100.8")), "%s: another claimed visitor", c.name)
+	}
 }

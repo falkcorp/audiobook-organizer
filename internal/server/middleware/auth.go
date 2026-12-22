@@ -47,8 +47,8 @@ const (
 	// contextUserKey is LOAD-BEARING for auth: RequireAuth treats a request that
 	// already has this key set as authenticated (it skips its own session check —
 	// see the early-out below). Only a trusted upstream stage that has FULLY verified
-	// an identity (RequireAuth itself, handleAPIKeyAuth, or cfaccess.CloudflareAccessAuth after
-	// JWT verification + allowlist) may set it. Never set it from unvalidated input.
+	// an identity (RequireAuth itself, handleAPIKeyAuth, the bridge from core's principal)
+	// may set it. Never set it from unvalidated input.
 	contextUserKey    = "auth_user"
 	contextSessionKey = "auth_session"
 	contextAPIKeyKey  = "auth_api_key"
@@ -174,7 +174,7 @@ func RequireAuth(store authSessionStore) gin.HandlerFunc {
 			return
 		}
 
-		// An earlier stage (e.g. cfaccess.CloudflareAccessAuth) may have already resolved and
+		// An earlier stage  may have already resolved and
 		// bound the user for this request; if so, don't require a session token.
 		if u, ok := c.Get(contextUserKey); ok && u != nil {
 			if abortWorkerOnlyOutsideWorkerAPI(c) {
@@ -388,8 +388,7 @@ func handleAPIKeyAuth(c *gin.Context, store authKeyStore, rawToken string) {
 	c.Set(contextUserKey, user)
 	c.Set(contextAPIKeyKey, key)
 
-	// The key replaces anything an earlier stage bound (cfaccess.CloudflareAccessAuth
-	// skips a request that presents a key, but this does not rely on it).
+	// The key replaces anything an earlier stage bound.
 	ctx := auth.WithUser(c.Request.Context(), user)
 	ctx = auth.WithPermissions(ctx, effectivePerms)
 	ctx = auth.WithMethod(ctx, auth.MethodAPIKey)

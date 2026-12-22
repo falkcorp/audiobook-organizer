@@ -193,7 +193,7 @@ type Server struct {
 	// (WithIdentity); every adopted auth site reads it, or the request's bound
 	// copy, and takes HEAD's path when it is nil.
 	identity *legacyauth.Identity
-	// accessVerifier is WithAccessVerifier's value (identityThrottleKey).
+	// accessVerifier is WithAccessVerifier's value.
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
 	accessAllowList func() (string, error)
@@ -1026,7 +1026,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// (X-Forwarded-For, CF-Connecting-IP) are still not trusted globally,
 	// because the service cannot prove on its own that any given request came
 	// through the tunnel rather than from a direct caller who set them. A route
-	// that needs the real client address opts in through trustedClientIP, which
+	// that needs the real client address opts in through visitorThrottleKey, which
 	// believes CF-Connecting-IP only when it can be attributed to Cloudflare:
 	// the peer is an address configured as a tunnel connector
 	// (TUNNEL_CONNECTOR_ADDRS), or the request carries a verified Access

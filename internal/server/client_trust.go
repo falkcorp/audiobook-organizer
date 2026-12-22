@@ -6,6 +6,7 @@ package server
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -13,13 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
-	"github.com/falkcorp/mediacore/httpapi"
-	"github.com/gin-gonic/gin"
 )
 
 // connectorPeers is the set of addresses the Cloudflare tunnel connectors
@@ -287,55 +283,21 @@ func reportConnectorRejects(rejected []connectorReject) {
 	}
 }
 
-// clientTrust is what trustedClientIP needs to decide whose word to take.
-type clientTrust struct {
-	// isLocalPeer reports whether an address is this host (loopback or one of its
-	// own interface addresses). Injectable for tests.
-	isLocalPeer func(addr string) bool
-	// connectors are the configured tunnel connector addresses.
-	connectors connectorPeers
-}
-
 // hasCloudflareMarkers reports whether the request carries anything
 // Cloudflare's edge adds to the requests it proxies: any Cf-* header (which
 // covers CF-Connecting-IP, Cf-Ray and Cf-Access-*) or the CF_Authorization
 // cookie. Tunnel traffic always carries them, whichever host the connector
-// runs on, and the connector does not strip them. directLANPeer uses
-// it to tell a direct LAN caller from tunnel traffic; it never decides whose
+// runs on, and the connector does not strip them. It only picks
+// which peers warnUnlistedConnector warns about; it never decides whose
 // address a request is keyed on, since anyone can send the headers.
-func hasCloudflareMarkers(c *gin.Context) bool {
-	for k := range c.Request.Header {
+func hasCloudflareMarkers(r *http.Request) bool {
+	for k := range r.Header {
 		if strings.HasPrefix(strings.ToLower(k), "cf-") {
 			return true
 		}
 	}
-	_, err := c.Request.Cookie("CF_Authorization")
+	_, err := r.Cookie("CF_Authorization")
 	return err == nil
-}
-
-// clientPrefixKey is the rate-limit identity for a client address: the address
-// itself for IPv4 (and IPv4-mapped IPv6), its /64 for a public IPv6 address, so
-// a caller who owns a /64 cannot mint 2^64 buckets. A LAN IPv6 address
-// (isLANAddr: ULA fc00::/7, link-local, loopback, or a global address inside
-// an on-link prefix of this host) is keyed on its FULL address instead: every
-// machine on an IPv6 LAN shares one /64, so a /64 key would let one LAN device
-// spend every other device's budget. A ULA, link-local or loopback address can only be a
-// direct peer (it is not routable from the internet, and Cloudflare's edge
-// never sets CF-Connecting-IP to one); an on-link global address can also be
-// a tunnel visitor's, but only a device on this network has one, so keying
-// it on its full address gives nobody else anything. ok is false when ip does not parse;
-// callers then treat the client as unattributed and never fall back to text
-// taken from the request.
-func clientPrefixKey(ip string) (key string, ok bool) {
-	a, err := netip.ParseAddr(strings.TrimSpace(ip))
-	if err != nil {
-		return "", false
-	}
-	a = a.WithZone("").Unmap()
-	if a.Is6() && !isLANAddr(a) {
-		return netip.PrefixFrom(a, 64).Masked().String(), true
-	}
-	return a.String(), true
 }
 
 // lanIPv6Prefix returns the /64 of a LAN IPv6 address (isLANAddr: ULA
@@ -354,26 +316,6 @@ func lanIPv6Prefix(ip string) (string, bool) {
 	}
 	return netip.PrefixFrom(a, 64).Masked().String(), true
 }
-
-// peerKeyAddr is the request's TCP peer address in KEY form (parseKeyAddr):
-// zone dropped, IPv4-mapped forms unmapped. It is what a peer is keyed,
-// logged and classified (LAN, loopback) on, used instead of c.ClientIP():
-// gin's ClientIP returns "" for a zoned link-local RemoteAddr
-// ("[fe80::1%en0]:4000"), which made a link-local client unattributed. The
-// router trusts no proxy headers, so for every other address this is what
-// ClientIP returns. It must never decide trust: fe80::5%en0 and
-// fe80::5%en1 have the same key form but are different hosts. Trust
-// decisions pass c.Request.RemoteAddr to connectorPeers.contains and
-// isLocalPeer, which compare in trust form (parseTrustAddr).
-func peerKeyAddr(c *gin.Context) (netip.Addr, bool) {
-	return parseKeyAddr(c.Request.RemoteAddr)
-}
-
-// parseKeyAddr is servermiddleware.ParseHostAddr: the address with its zone
-// dropped and IPv4-mapped forms unmapped. It is for rate-limit keys and
-// logs only, where two link-local hosts sharing a bucket costs nothing; trust
-// decisions use parseTrustAddr.
-func parseKeyAddr(s string) (netip.Addr, bool) { return servermiddleware.ParseHostAddr(s) }
 
 // remoteAddrIsLocal reports whether addr ("host:port" or a bare address) is
 // this host: a loopback address, or an address assigned to one of its
@@ -547,52 +489,6 @@ func isOnLinkGlobalIPv6(a netip.Addr) bool {
 	return a.Is6() && a.IsGlobalUnicast() && !a.IsPrivate()
 }
 
-// requestClientIP is the client address to record or log for a request: the
-// visitor's address when trustedClientIP can establish it (a tunnel visitor's
-// CF-Connecting-IP from a configured connector), otherwise the peer's own
-// address, zone dropped. Never c.ClientIP(), which is a connector's address
-// for every tunnel request and "" for a zoned link-local peer.
-func requestClientIP(c *gin.Context) string {
-	ip, _ := trustedClientIP(c, clientTrust{isLocalPeer: remoteAddrIsLocal, connectors: tunnelConnectorPeers()})
-	return ip
-}
-
-// loginThrottleKey is the bucket the password-login failure throttles (the web
-// POST /api/v1/auth/login and the ABS POST /login and /auth/refresh) charge a
-// request to. Behind the tunnel c.ClientIP() is the connector's address, so a
-// throttle keyed on it is one bucket per connector shared by every visitor: a
-// single caller failing 15 times locks everyone out through that connector.
-// This keys on trustedClientIP instead, the visitor's CF-Connecting-IP
-// when the peer is a configured tunnel connector (or this host behind a
-// verified Access assertion), and otherwise the peer's own address, whatever
-// headers the caller sends, so a header a caller made up never picks its
-// bucket. Where the visitor cannot be established (a connector request with
-// no usable CF-Connecting-IP) that is the connector's address, the old shared
-// bucket. The address goes through clientPrefixKey, so a public IPv6 visitor
-// is one bucket per /64, as the bootstrap and invite limiters key it: now that
-// the visitor's own address is believed, an unkeyed one would let a caller who
-// owns a /64 rotate for a fresh failure budget per attempt. "" only when no
-// address parses, and the callers then fall back to c.ClientIP().
-//
-// The answer is kept on the request: one login asks several times, and the
-// answer involves a kernel lookup.
-func loginThrottleKey(c *gin.Context) string {
-	if v, ok := c.Get(loginThrottleKeyCtx); ok {
-		if k, ok := v.(string); ok {
-			return k
-		}
-	}
-	key := ""
-	if ip := requestClientIP(c); ip != "" {
-		key, _ = clientPrefixKey(ip)
-	}
-	c.Set(loginThrottleKeyCtx, key)
-	return key
-}
-
-// loginThrottleKeyCtx is the gin context key loginThrottleKey keeps its answer under.
-const loginThrottleKeyCtx = "login_throttle_key"
-
 // isLANAddr reports whether a is a LAN address: private (RFC 1918 / ULA),
 // link-local or loopback, or a global-unicast IPv6 address inside one of
 // onLinkIPv6Prefixes, i.e. the /64 (or narrower) prefix of a global address
@@ -616,92 +512,6 @@ func isLANAddr(a netip.Addr) bool {
 		}
 	}
 	return false
-}
-
-// trustedClientIP returns the address a per-client limiter should key the
-// request on, and whether that address identifies the client.
-//
-// Production reaches the service through Cloudflare tunnel connectors
-// (cloudflared) that run on other hosts on the LAN and connect from their own
-// private addresses, so the peer the service sees is a connector, shared by
-// every visitor. CF-Connecting-IP is set by Cloudflare's edge, which overwrites
-// it on every request it proxies, but the service cannot see the edge: anyone
-// who can reach the service port can send the header with a value of its
-// choosing, so neither "the peer is local" nor "the peer is private" proves
-// Cloudflare set it. The header is therefore believed only when one of these
-// holds:
-//
-//   - the peer is an address the operator configured as a tunnel connector
-//     (TUNNEL_CONNECTOR_ADDRS), the explicit statement that this peer is
-//     cloudflared; or
-//   - the request carries a Cf-Access-Jwt-Assertion that CloudflareAccessAuth
-//     verified AND the peer is this host (a connector on the same host): the
-//     request provably passed Access at the edge.
-//
-// The header is parsed with net.ParseIP and re-rendered with String() so that
-// equivalent spellings share one key; an unparseable value counts as absent.
-//
-// Every other request is keyed on the peer's own address (peerKeyAddr; the
-// router trusts no proxy headers), so a spoofed header is ignored.
-//
-// ok is false only when the peer is a configured connector or this host and
-// no trusted header names the visitor: the peer's address is then shared by
-// every visitor that came through it.
-//
-// Any other peer is keyed on its own address (callers group IPv6 by /64,
-// clientPrefixKey), whatever headers it sends, so adding a Cf-* header never
-// takes a caller out of per-client limiting:
-//
-//   - a public peer is never a LAN connector, so it is always limited per
-//     address;
-//   - a private peer that is not a listed connector but carries Cloudflare
-//     markers (hasCloudflareMarkers) is most likely a connector nobody listed;
-//     it gets one bucket for its own address, shared by everyone it relays,
-//     and a warning is logged once per such address (warnUnlistedConnector).
-//     TUNNEL_CONNECTOR_ADDRS lists every connector in production, so this
-//     only happens when the setting is unset or incomplete, and then each
-//     source address is still limited;
-//   - a private peer with no markers is a direct caller, keyed on its own
-//     address too. With TUNNEL_CONNECTOR_ADDRS unset, a connector request
-//     stripped of every Cloudflare header on the way would look exactly like
-//     one; the edge adds them and cloudflared passes them through, so that
-//     needs something in between rewriting requests.
-//
-// ip is still returned when ok is false, for logging. Callers must never
-// derive an identity from the header then.
-func trustedClientIP(c *gin.Context, t clientTrust) (ip string, ok bool) {
-	// Core's stage 0 resolved the client address once for the request
-	// (05-http-api §8.1 R1 "Client address", SEC2-19): CF-Connecting-IP from
-	// a configured connector (core.http.trusted_proxies, which books fills
-	// from TUNNEL_CONNECTOR_ADDRS). This function starts from that value;
-	// what follows is HEAD's derivation, for a request stage 0 did not
-	// attribute (no trusted header, or one served without the kernel's
-	// stages), with its "local peer + verified Access assertion" branch.
-	if a, attributed := httpapi.ClientAddrFrom(c.Request.Context()); attributed {
-		return a.String(), true
-	}
-	a, parsed := peerKeyAddr(c)
-	if !parsed {
-		return "", false
-	}
-	peer := a.String()
-	// Trust is decided on the raw RemoteAddr, zone included (parseTrustAddr);
-	// peer, zone dropped, is only the key.
-	isConnector := t.connectors.contains(c.Request.RemoteAddr)
-	// isLocalPeer asks the kernel; a connector's answer would change nothing
-	// (both branches below treat a connector the same whether or not it is
-	// local), so it is asked only for other peers.
-	local := !isConnector && t.isLocalPeer(c.Request.RemoteAddr)
-	if isConnector || (cfaccess.CFAccessVerified(c) && local) {
-		if parsed := net.ParseIP(strings.TrimSpace(c.GetHeader("CF-Connecting-IP"))); parsed != nil {
-			return parsed.String(), true
-		}
-	}
-	ip = peer
-	if !isConnector && !local && hasCloudflareMarkers(c) {
-		warnUnlistedConnector(c.Request.RemoteAddr)
-	}
-	return ip, !isConnector && !local
 }
 
 // unlistedConnectorWarnCap bounds how many distinct addresses (IPv6: /64s)

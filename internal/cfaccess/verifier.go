@@ -2,7 +2,7 @@
 // guid: 3a7e0c92-8b41-4d56-9f08-1c6b2a5d7e39
 
 // Package cfaccess is ABO's Cloudflare Access adapter (04 §2.4, G11: deployment-
-// specific): the Access JWT verifier, the gin binder and the service-token
+// specific): the Access JWT verifier and the service-token
 // recovery HEAD's gin chain still uses, the owner-guard route middleware and,
 // from F4-03, the auth.Extension core's stage 12 runs once F4-08 registers it.
 // Core ships no Cloudflare code.
@@ -78,7 +78,7 @@ func CFAssertionCommonName(err error) string {
 var ErrKeysUnavailable = errors.New("cfaccess: signing keys unavailable")
 
 // CFAssertionVerifier is the slice of *CFAccessVerifier the ABS identity
-// resolver, the gin binder and the service-token bouncer need. Declared as an
+// resolver, the client-address rule and the service-token bouncer need. Declared as an
 // interface so tests can inject a verifier without standing up Cloudflare's
 // JWKS endpoint. It moved here from internal/server/middleware/absauth.go
 // (04 §2.4), so the import runs absauth -> cfaccess and never back.
