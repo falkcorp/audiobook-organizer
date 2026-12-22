@@ -173,19 +173,28 @@ export function RegroupCard(props: {
   const folder = payload?.folder ?? item.folder_ref;
   const members = memberCount(payload);
 
-  const run = async (fn: () => Promise<unknown>, msg: string) => {
+  const run = async (fn: () => Promise<string>) => {
     setBusy(true);
     try {
-      await fn();
-      onDone(msg);
+      onDone(await fn());
     } catch (e) {
       onError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
-  const approve = () => run(() => approveReviewItem(item.id, action, item.updated_at), `${labelForAction(action)}: done`);
-  const reject = () => run(() => rejectReviewItem(item.id, item.updated_at), 'Rejected');
+  const approve = () =>
+    run(async () => {
+      // The note is the server's account of an approve that succeeded with
+      // something to read: nothing ran, or a file was left out.
+      const r = await approveReviewItem(item.id, action, item.updated_at);
+      return `${labelForAction(action)}: ${r?.note || 'done'}`;
+    });
+  const reject = () =>
+    run(async () => {
+      await rejectReviewItem(item.id, item.updated_at);
+      return 'Rejected';
+    });
 
   return (
     <Card variant="outlined" data-testid={`regroup-card-${item.id}`}>

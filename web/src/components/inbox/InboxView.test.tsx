@@ -194,10 +194,11 @@ describe('every card says why it needs the owner', () => {
 
     const held = screen.getByTestId('regroup-card-held');
     expect(needs(held)).toMatch(/interrupted part-way/);
-    vi.mocked(api.approveReviewItem).mockResolvedValue({ item: item('held') });
+    vi.mocked(api.approveReviewItem).mockResolvedValue({ item: item('held'), note: 'one file was left out' });
     await userEvent.click(within(held).getByRole('button', { name: /^Approve/ }));
     await userEvent.click(within(await screen.findByRole('dialog')).getAllByRole('button').at(-1)!);
     await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalledWith('held', 'combine', 'u1'));
+    expect(await screen.findByText(/one file was left out/)).toBeInTheDocument();
   });
 
   it('folder groups: with and without a suggestion', async () => {
