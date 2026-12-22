@@ -83,19 +83,28 @@ func (c jsonCodec[T]) Encode(v T) ([]byte, error) {
 	return out, nil
 }
 
+// envelope is how Encode starts the body of a value that has members. A value
+// that starts so needs no parse of its own for the version, which on a large
+// value costs as much as decoding it.
+func (c jsonCodec[T]) envelope() []byte { return fmt.Appendf(nil, `{"v":%d,`, c.version) }
+
 func (c jsonCodec[T]) Decode(b []byte) (T, error) {
 	var zero T
 	if len(b) == 0 || b[0] != tagJSON {
 		return zero, fmt.Errorf("codec: JSON v%d: %s", c.version, describeTag(b))
 	}
-	var env struct {
-		V *uint8 `json:"v"`
-	}
-	if err := json.Unmarshal(b[1:], &env); err != nil {
-		return zero, fmt.Errorf("codec: JSON v%d decode: %w", c.version, err)
-	}
-	if env.V == nil || *env.V != c.version {
-		return zero, fmt.Errorf("codec: JSON value version %s, want %d: %w", versionString(env.V), c.version, ErrUnknownVersion)
+	if !bytes.HasPrefix(b[1:], c.envelope()) {
+		// Not this version as Encode writes it: read the envelope properly, for
+		// a value written another way and for the error.
+		var env struct {
+			V *uint8 `json:"v"`
+		}
+		if err := json.Unmarshal(b[1:], &env); err != nil {
+			return zero, fmt.Errorf("codec: JSON v%d decode: %w", c.version, err)
+		}
+		if env.V == nil || *env.V != c.version {
+			return zero, fmt.Errorf("codec: JSON value version %s, want %d: %w", versionString(env.V), c.version, ErrUnknownVersion)
+		}
 	}
 	var v T
 	if err := json.Unmarshal(b[1:], &v); err != nil {
