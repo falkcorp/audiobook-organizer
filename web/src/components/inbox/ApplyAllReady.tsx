@@ -132,8 +132,8 @@ export function ApplyAllReady(props: {
         <DialogContent>
           <DialogContentText component="div">
             For each of these the length agrees, and so does the ASIN or both the title and author.
-            Only empty fields are filled in; anything a book already has stays as it is. You can
-            undo each book from its own page.
+            The title, series and ASIN take the match&apos;s values. The author stays, and other
+            fields are filled only where they are empty. You can undo each book from its own page.
             <ul>
               {found?.rows.slice(0, 5).map((r) => (
                 <li key={r.book.id}>{r.candidate?.title || r.book.title}</li>

@@ -130,7 +130,8 @@ export interface MatchExplanation {
   caution: boolean;
   /**
    * True when the checks agree it is the same book: a complete runtime, and
-   * either the ASIN or both title and author. "Apply all ready" sends only these.
+   * either the ASIN or both title and author, with no author that disagrees.
+   * "Apply all ready" sends only these.
    */
   ready: boolean;
 }
@@ -163,6 +164,7 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
   let sameId = false;
   let titleOk = false;
   let authorOk = false;
+  let authorDiffers = false;
   let runtimeOk = false;
 
   if (c.search_query_source) {
@@ -189,9 +191,13 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
     else if (titleOk) why.push(`Title matches apart from extra words ("${b.title}" vs "${c.title}").`);
     else why.push(`Title differs: the book says "${b.title}", the match says "${c.title}".`);
   }
-  if (b.author && c.author) {
+  if (b.author_unread) {
+    caution = true;
+    why.push("The book's current author could not be read, so it could not be compared.");
+  } else if (b.author && c.author) {
     authorOk = loose(b.author) === loose(c.author);
-    why.push(loose(b.author) === loose(c.author) ? 'Author matches.' : `Author differs: "${b.author}" vs "${c.author}".`);
+    authorDiffers = !authorOk;
+    why.push(authorOk ? 'Author matches.' : `Author differs: "${b.author}" vs "${c.author}".`);
   }
   if (b.narrator && c.narrator) {
     why.push(loose(b.narrator) === loose(c.narrator) ? 'Narrator matches.' : `Narrator differs: "${b.narrator}" vs "${c.narrator}".`);
@@ -242,12 +248,18 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
     why.push(`Score ${Math.round(c.score * 100)}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
   }
 
-  const rows = compareRows(r);
+  // Year and publisher are not on the row, so an empty "current" there means
+  // "not known here", not "empty on the book". An apply never replaces a real
+  // author: it adds the match's author as another credit.
+  const rows = compareRows(r).filter(
+    (x) => x.label !== 'Year' && x.label !== 'Publisher' && !(x.label === 'Author' && (b.author_unread || authorDiffers))
+  );
   const filled = rows.filter((x) => x.changed && !x.current).map((x) => x.label.toLowerCase());
   const replaced = rows.filter((x) => x.changed && x.current && x.label !== 'Length').map((x) => x.label.toLowerCase());
   const changes: string[] = [];
   if (filled.length) changes.push(`fills ${filled.join(', ')}`);
   if (replaced.length) changes.push(`replaces ${replaced.join(', ')}`);
+  if (authorDiffers) changes.push(`adds ${c.author} as an author`);
   const what = changes.length ? `Applying ${changes.join(' and ')}.` : 'Applying changes none of the fields shown here.';
   const agrees = runtimeOk && (sameId || (titleOk && authorOk));
   const action = caution
@@ -256,6 +268,6 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
       ? `${what} ${sameId ? 'The ASIN' : 'Title and author'} and the runtime agree, so this is the same book; Undo is available after.`
       : `${what} Not every check could confirm it (see above), so compare the fields before applying.`;
   const ready =
-    agrees && !caution && b.runtime_status !== 'partial' && !c.transcription_runtime_check;
+    agrees && !caution && !authorDiffers && b.runtime_status !== 'partial' && !c.transcription_runtime_check;
   return { why, action, caution, ready };
 }

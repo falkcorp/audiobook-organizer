@@ -26,6 +26,7 @@ import (
 
 func TestStaleCachedBookIDs_MatchesTheSummaryStaleCount(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people

@@ -94,6 +94,7 @@ func paramsMap(t *testing.T, v any) map[string]any {
 func newDispatchHandler(t *testing.T, ops handlers.OpEnqueuer) *handlers.MetadataCacheHandler {
 	t.Helper()
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -561,6 +562,7 @@ func reviewCtx(query string) (*gin.Context, *httptest.ResponseRecorder) {
 // whose book is gone and one with no stored candidate, leaving two reviewable.
 func TestGetCacheReviewResults_CountsOnlyReviewableRows(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -632,6 +634,7 @@ func TestGetCacheReviewResults_CountsOnlyReviewableRows(t *testing.T) {
 // The fixture puts one row in each cause and one reviewable row beside them.
 func TestGetCacheReviewResults_UnreviewableSplitByCause(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -713,6 +716,7 @@ func TestGetCacheReviewResults_UnreviewableSplitByCause(t *testing.T) {
 // and every one was presented as though freshly fetched.
 func TestGetCacheReviewResults_FlagsStaleRows(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -819,6 +823,7 @@ func decodeCachedBody(t *testing.T, w *httptest.ResponseRecorder) cachedBody {
 func cachedFixture(t *testing.T, statuses []*string) (*handlersmocks.MockMetadataCacheBookStore, *handlersmocks.MockMetadataCacheFetchService) {
 	t.Helper()
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -946,6 +951,7 @@ func TestListCachedCandidates_StatusMatchedFilters(t *testing.T) {
 // drop rows that do still exist.
 func TestListCachedCandidates_OrphanedRowDroppedViaFallback(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -975,6 +981,7 @@ func TestListCachedCandidates_OrphanedRowDroppedViaFallback(t *testing.T) {
 // have no cached metadata" if it is not handled.
 func TestListCachedCandidates_BatchFailureFallsBackToPointReads(t *testing.T) {
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -1007,6 +1014,7 @@ func TestListCachedCandidates_BatchFailureFallsBackToPointReads(t *testing.T) {
 func pagedReviewHandler(t *testing.T, n int) *handlers.MetadataCacheHandler {
 	t.Helper()
 	store := handlersmocks.NewMockMetadataCacheBookStore(t)
+	store.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	store.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	store.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe() // authority lists: no known people
@@ -1316,6 +1324,7 @@ func (s *listingFieldsStore) GetBookListingFields(ids []string) (map[string]data
 // seconds of every request on production.
 func TestListCachedCandidates_UsesListingFieldsNotFullBookReads(t *testing.T) {
 	mockStore := handlersmocks.NewMockMetadataCacheBookStore(t)
+	mockStore.EXPECT().GetBookAuthors(mock.Anything).Return(nil, nil).Maybe()
 	// No owner rejections unless a test says otherwise (applygate.ReasonOwnerRejected).
 	mockStore.EXPECT().ScanPrefix(mock.Anything).Return(nil, nil).Maybe()
 	mockStore.EXPECT().GetRaw(mock.Anything).Return(nil, nil).Maybe()

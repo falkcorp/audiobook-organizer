@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"slices"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/mediacore/tasks"
+	"golang.org/x/sync/errgroup"
 )
 
 // BookFilesGetter is the narrow interface needed by BuildCandidateBookInfo
@@ -91,6 +93,9 @@ type CandidateBookInfo struct {
 	// SeriesID is carried (not serialized) so a caller can resolve Series
 	// when the book row holds only the id.
 	SeriesID *int `json:"-"`
+	// AuthorUnread: the book's author could not be read, so an empty Author
+	// does not mean the book has none (ResolveAuthorNames).
+	AuthorUnread bool `json:"author_unread,omitempty"`
 	// FileCount is how many book_file rows the book has. Zero (omitted) on
 	// rows built without reading files (BuildCandidateBookInfoNoFiles), where
 	// the count is unknown rather than zero.
@@ -507,6 +512,39 @@ func ResolveSeriesNames(store SeriesBatchGetter, results []CandidateResult) {
 			b.Series = s.Name
 		}
 	}
+}
+
+// ResolveAuthorNames sets Book.Author on every result to the book's live
+// primary author (database.LiveBookAuthorNames). The Author object embedded in a
+// book row is a snapshot: empty on most books and stale on some, so a review
+// card built from it said an apply "fills" an author the book already had.
+// books[i] is results[i]'s row. A read that fails sets AuthorUnread instead of
+// leaving a blank that reads as "no author"; so does a nil store.
+//
+// Whole buckets are served here (all=true), so the point reads run on a bounded
+// pool. Each worker writes only its own row.
+func ResolveAuthorNames(store database.BookAuthorReader, books []*database.Book, results []CandidateResult) {
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for i := range results {
+		g.Go(func() error {
+			b := &results[i].Book
+			b.Author, b.AuthorUnread = "", true
+			if store == nil {
+				return nil
+			}
+			names, err := database.LiveBookAuthorNames(store, books[i])
+			if err != nil {
+				return nil
+			}
+			b.AuthorUnread = false
+			if len(names) > 0 {
+				b.Author = names[0]
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
 }
 
 func derefString(p *string) string {
