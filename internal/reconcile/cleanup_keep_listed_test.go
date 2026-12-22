@@ -110,12 +110,17 @@ func (s *lateWriteStore) ListUserPositionsForBook(userID, bookID string) ([]data
 func TestCleanupDuplicateVersionGroups_StateAfterProbeRefusesDelete(t *testing.T) {
 	f := vptest.New(t)
 	f.Book(t, vptest.Spec{ID: "a-orig", Group: "g", Primary: "true", Outside: true})
-	f.Book(t, vptest.Spec{ID: "b-keep", Group: "g", Primary: "false"})
+	keep := f.Book(t, vptest.Spec{ID: "b-keep", Group: "g", Primary: "false"})
 	dup := f.Book(t, vptest.Spec{ID: "c-dup", Group: "g", Primary: "false", NoFile: true})
 	dupFile := filepath.Join(f.Root, "Author", "dup.m4b")
 	require.NoError(t, os.MkdirAll(filepath.Dir(dupFile), 0o755))
-	require.NoError(t, os.WriteFile(dupFile, []byte("audio"), 0o644))
-	_, err := f.S.ModifyBook(dup, func(b *database.Book) error {
+	// The kept copy's own bytes: a duplicate with other audio never gets this far.
+	kept, err := f.S.GetBookByID(keep)
+	require.NoError(t, err)
+	audio, err := os.ReadFile(kept.FilePath)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(dupFile, audio, 0o644))
+	_, err = f.S.ModifyBook(dup, func(b *database.Book) error {
 		b.FilePath = dupFile
 		return nil
 	})

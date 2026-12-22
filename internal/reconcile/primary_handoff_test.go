@@ -5,6 +5,7 @@ package reconcile
 
 import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -49,8 +50,10 @@ func TestFindBrokenSegmentBooks_HandsPrimaryOn(t *testing.T) {
 	lib := f.Book(t, vptest.Spec{ID: "lib", Group: "g", Primary: "false"})
 	b, err := f.S.GetBookByID(broken)
 	require.NoError(t, err)
-	// A directory book outside the library whose segment file is gone.
+	// A directory book outside the library whose files are all gone: one with
+	// audio left is not marked.
 	dir := filepath.Dir(b.FilePath)
+	require.NoError(t, os.Remove(b.FilePath))
 	_, err = f.S.ModifyBook(broken, func(row *database.Book) error {
 		row.FilePath = dir
 		return nil
