@@ -33,6 +33,7 @@ func pinEngine(t *testing.T) (*Engine, *vptest.Fixture, *database.EmbeddingStore
 	require.NotNil(t, es)
 	engine, err := NewEngine(es, f.S, nil, nil, merge.NewService(f.S), unified.DefaultScoreConfig())
 	require.NoError(t, err)
+	withoutFiles(engine)
 	return engine, f, es
 }
 

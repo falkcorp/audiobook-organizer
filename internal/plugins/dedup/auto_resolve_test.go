@@ -12,6 +12,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,15 +26,24 @@ import (
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-func autoResolveMockStore() *database.MockStore {
+// autoResolveMockStore holds two copies of one book, each with a file on disk: an
+// automatic merge checks for it.
+func autoResolveMockStore(t *testing.T) *database.MockStore {
+	t.Helper()
+	dir := t.TempDir()
+	for _, id := range []string{"AA", "BB"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, id+".m4b"), []byte(id), 0o644))
+	}
 	dur := 3600
 	books := map[string]*database.Book{
 		"AA": {ID: "AA", Title: "Same Book", Duration: &dur},
 		"BB": {ID: "BB", Title: "Same Book", Duration: &dur},
 	}
 	return &database.MockStore{
-		GetBookByIDFunc:  func(id string) (*database.Book, error) { return books[id], nil },
-		GetBookFilesFunc: func(string) ([]database.BookFile, error) { return nil, nil },
+		GetBookByIDFunc: func(id string) (*database.Book, error) { return books[id], nil },
+		GetBookFilesFunc: func(id string) ([]database.BookFile, error) {
+			return []database.BookFile{{ID: "f" + id, BookID: id, FilePath: filepath.Join(dir, id+".m4b"), FileSize: 2, Duration: &dur}}, nil
+		},
 	}
 }
 
@@ -73,7 +84,7 @@ func TestAutoResolveOp_Metadata(t *testing.T) {
 
 func TestAutoResolveOp_DryRunProducesReport(t *testing.T) {
 	es := newTestEmbeddingStorePurge(t)
-	ms := autoResolveMockStore()
+	ms := autoResolveMockStore(t)
 	seedCertainCandidate(t, es, "AA", "BB")
 
 	p := buildPluginWithEngine(t, es, ms)
@@ -126,7 +137,7 @@ func (r *resultReporter) SetResult(v any) error {
 func TestAutoResolveOp_DryRunFailsWhenThePlanCannotBeStored(t *testing.T) {
 	es := newTestEmbeddingStorePurge(t)
 	seedCertainCandidate(t, es, "AA", "BB")
-	p := buildPluginWithEngine(t, es, autoResolveMockStore())
+	p := buildPluginWithEngine(t, es, autoResolveMockStore(t))
 	params, err := json.Marshal(autoResolveParams{Apply: false})
 	require.NoError(t, err)
 
@@ -148,7 +159,7 @@ func TestAutoResolveOp_ApplyStoresNoPlan(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.Dedup.AutoResolveEnabled = true })
 	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.Dedup.AutoResolveEnabled = prev }) })
 
-	p := buildPluginWithEngine(t, es, autoResolveMockStore())
+	p := buildPluginWithEngine(t, es, autoResolveMockStore(t))
 	params, err := json.Marshal(autoResolveParams{Apply: true})
 	require.NoError(t, err)
 	rep := &resultReporter{}
@@ -158,7 +169,7 @@ func TestAutoResolveOp_ApplyStoresNoPlan(t *testing.T) {
 
 func TestAutoResolveOp_ApplyRefusedWithoutKillSwitch(t *testing.T) {
 	es := newTestEmbeddingStorePurge(t)
-	ms := autoResolveMockStore()
+	ms := autoResolveMockStore(t)
 	seedCertainCandidate(t, es, "AA", "BB")
 
 	prev := config.Get().Dedup.AutoResolveEnabled

@@ -19,3 +19,5 @@ December 22, 2026
 **Why it mattered** A real book could be sent to the trash as an "empty" or "duplicate" entry. One older cleanup deleted the duplicate's file for good because the two books had been grouped together, without comparing them.
 
 **The fix** Anything long enough to be a whole book is never treated as a loose chapter. A book whose audio is not on the list is held for a person to look at. The one cleanup that deletes files now does so only when the copy being kept is exactly the same, byte for byte. Three older cleanups that used to run for real by default now only show what they would do, unless told otherwise.
+
+**What we added next** Looking back, automatic merging had put 44 books in the trash even though the copy it kept was missing or incomplete. Another job is restoring them. Automatic merging now also checks that every file of both copies is really on disk and the right size. If not, a person decides. It was already off on this server, and it is now off by default everywhere.

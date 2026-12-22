@@ -232,7 +232,7 @@ type DedupConfig struct {
 	AuthorHighThreshold float64 `json:"author_high_threshold" mapstructure:"author_high_threshold"`
 	// AuthorLowThreshold is the cosine-similarity floor for "low confidence" author pairs (default 0.80).
 	AuthorLowThreshold float64 `json:"author_low_threshold" mapstructure:"author_low_threshold"`
-	// AutoMergeEnabled controls whether high-confidence pairs are merged automatically (default true).
+	// AutoMergeEnabled controls whether high-confidence pairs are merged automatically (default false).
 	AutoMergeEnabled bool `json:"auto_merge_enabled" mapstructure:"auto_merge_enabled"`
 	// EmbeddingsEnabled controls whether the embedding layer (Layer 2) is active (default true).
 	// Set false on air-gapped / no-internet boxes to skip all embedding API calls.

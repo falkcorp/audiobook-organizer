@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -114,6 +115,10 @@ type Engine struct {
 
 	// listCap overrides ambiguousListCap when positive. Unexported: tests only.
 	listCap int
+
+	// notOnDisk is audioguard.NotOnDisk. Tests about other parts of a merge,
+	// whose books have no files, replace it.
+	notOnDisk func(*database.Book, []database.BookFile) string
 
 	// Background-context fields used by event-driven flows (e.g. dedup-on-import
 	// subscriber, chromem hydrate). Initialised lazily in PostInit so the
@@ -242,6 +247,7 @@ func NewEngine(
 		LLMAuthorLow:        0.75,
 		LLMAuthorHigh:       0.85,
 		LLMMaxPairsPerRun:   200,
+		notOnDisk:           audioguard.NotOnDisk,
 	}, nil
 }
 

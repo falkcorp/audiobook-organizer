@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -39,6 +40,31 @@ func guardBook(t *testing.T, store database.Store, id, dir string, hashes []stri
 		t.Fatal(err)
 	}
 	return got
+}
+
+// withoutFiles lets an engine merge test books that have no files on disk, for
+// tests about something else than the disk check.
+func withoutFiles(de *Engine) {
+	de.notOnDisk = func(*database.Book, []database.BookFile) string { return "" }
+}
+
+// putOnDisk writes every file b's rows name, at its recorded size (sparse).
+func putOnDisk(t *testing.T, store database.Store, ids ...string) {
+	t.Helper()
+	for _, id := range ids {
+		rows, err := store.GetBookFiles(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if err := os.WriteFile(r.FilePath, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(r.FilePath, r.FileSize); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }
 
 // moveAudioOffRecord points the book's own path at a file on disk that no file
@@ -209,5 +235,69 @@ func TestAudioAgainstMerge_RuntimeMultipleNeedsAPerson(t *testing.T) {
 	}
 	if why := engine.audioAgainstMerge(a, &database.Book{ID: "b", Duration: new(36100)}); why != "" {
 		t.Errorf("two 10 h copies were refused: %s", why)
+	}
+}
+
+// Records that agree are not two copies: 2026-07-18 to 08-26 the hash merge
+// retired whole books into rows whose own files were gone, or held other audio
+// at the same path.
+func TestHandleFileHashMatch_AudioNotOnDiskIsQueued(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		break_ func(path string) error // applied to one of B's files
+		merged bool
+	}{
+		{"control: both on disk", func(string) error { return nil }, true},
+		{"a file is gone", os.Remove, false},
+		{"a file has another size", func(p string) error { return os.Truncate(p, 5) }, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			engine, store, es := setupRealStoreEngine(t)
+			engine.AutoMergeEnabled = true
+			engine.notOnDisk = audioguard.NotOnDisk
+			dir := t.TempDir()
+			a := guardBook(t, store, "A", dir, []string{"h1", "h2"}, 3600, 3600)
+			b := guardBook(t, store, "B", dir, []string{"h1", "h2"}, 3600, 3600)
+			putOnDisk(t, store, "A", "B")
+			if err := c.break_(filepath.Join(dir, "B-1.m4b")); err != nil {
+				t.Fatal(err)
+			}
+			merged, err := engine.handleFileHashMatch(context.Background(), a, b, "", fileHashMatch{hash: "h1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if merged != c.merged {
+				t.Fatalf("merged = %v, want %v", merged, c.merged)
+			}
+			if !c.merged {
+				requireBothLive(t, store, "A", "B")
+				if n := pendingCount(t, es); n != 1 {
+					t.Errorf("%d pending candidates, want 1", n)
+				}
+			}
+		})
+	}
+}
+
+// Every unattended merge asks the disk, not only the hash one, and a new engine
+// asks it without being told to.
+func TestAudioAgainstMerge_ChecksTheDiskByDefault(t *testing.T) {
+	_, store, es := setupRealStoreEngine(t)
+	engine, err := NewEngine(es, store, nil, nil, nil, unified.DefaultScoreConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	a := guardBook(t, store, "A", dir, []string{"h1"}, 3600)
+	b := guardBook(t, store, "B", dir, []string{"h2"}, 3600)
+	putOnDisk(t, store, "A", "B")
+	if why := engine.audioAgainstMerge(a, b); why != "" {
+		t.Fatalf("control refused: %s", why)
+	}
+	if err := os.Remove(filepath.Join(dir, "A-0.m4b")); err != nil {
+		t.Fatal(err)
+	}
+	if why := engine.audioAgainstMerge(a, b); why == "" {
+		t.Error("a book whose file is gone may merge unattended")
 	}
 }

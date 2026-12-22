@@ -34,6 +34,7 @@ func vpEngine(t *testing.T) (*Engine, *vptest.Fixture, *merge.Service, *database
 	ms := merge.NewService(f.S)
 	engine, err := NewEngine(es, f.S, nil, nil, ms, unified.DefaultScoreConfig())
 	require.NoError(t, err)
+	withoutFiles(engine)
 	return engine, f, ms, es
 }
 

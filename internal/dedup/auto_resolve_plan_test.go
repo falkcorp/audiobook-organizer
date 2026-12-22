@@ -36,6 +36,7 @@ func planEngine(t *testing.T) (*Engine, *database.PebbleStore, *database.Embeddi
 	require.NotNil(t, es)
 	engine, err := NewEngine(es, s, nil, nil, merge.NewService(s), unified.DefaultScoreConfig())
 	require.NoError(t, err)
+	withoutFiles(engine)
 	return engine, s, es
 }
 
