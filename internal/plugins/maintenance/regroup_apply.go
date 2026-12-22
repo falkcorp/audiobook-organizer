@@ -267,6 +267,9 @@ func ApplyMultidisc(store multidiscApplier, combiner bookCombiner) func(context.
 				"item", item.ID, "folder", p.Folder, "present", len(present))
 			return nil
 		}
+		if _, err := recheckRuntimes(store, p, present); err != nil {
+			return fmt.Errorf("regroup multidisc apply: %w", err)
+		}
 		primaryID := pickPrimary(present)
 		res, err := w.combine(combiner, present, primaryID)
 		if err != nil {
@@ -807,6 +810,14 @@ func ApplyDuplicateOf(store multidiscApplier, combiner bookCombiner, cands candi
 			return fmt.Errorf("regroup duplicate-of apply: folder %q names canonical book %s, but that book is "+
 				"gone or merged away — the candidate row is stale. Re-run the dedup scan, then re-approve",
 				p.Folder, target)
+		}
+
+		long, err := recheckRuntimes(store, p, present)
+		if err != nil {
+			return fmt.Errorf("regroup duplicate-of apply: %w", err)
+		}
+		if err := sameRecordingAs(store, long, tb); err != nil {
+			return fmt.Errorf("regroup duplicate-of apply: %w", err)
 		}
 
 		res, err := w.combine(combiner, append(present, target), target)
