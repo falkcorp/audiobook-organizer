@@ -106,6 +106,9 @@ const (
 	componentMetrics   health.ComponentID = "core.metrics"
 	componentUpdater   health.ComponentID = "core.updater"
 	componentBackup    health.ComponentID = "core.backup"
+	// componentBackupAge is apart from core.backup because a component shows one
+	// Reason: a standing journal or restore token there would hide this one.
+	componentBackupAge health.ComponentID = "core.backup.age"
 )
 
 // The Reasons the probes below report (fixed tokens, [a-z0-9_]{1,40}).

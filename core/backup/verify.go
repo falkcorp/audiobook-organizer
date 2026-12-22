@@ -269,11 +269,24 @@ func (s *Svc) scratch(declared uint64) (dir string, cleanup func(), err error) {
 	if err := s.requireSpace(spaceClaim{dir: root, bytes: declared}); err != nil {
 		return "", nil, err
 	}
+	// Made and recorded under one lock, so sweepInterrupted never sees a
+	// directory in use that is not recorded.
+	s.scratchMu.Lock()
+	defer s.scratchMu.Unlock()
 	dir, err = os.MkdirTemp(root, "v-")
 	if err != nil {
 		return "", nil, err
 	}
-	return dir, func() { _ = os.RemoveAll(dir) }, nil
+	if s.scratches == nil {
+		s.scratches = map[string]bool{}
+	}
+	s.scratches[dir] = true
+	return dir, func() {
+		_ = os.RemoveAll(dir)
+		s.scratchMu.Lock()
+		delete(s.scratches, dir)
+		s.scratchMu.Unlock()
+	}, nil
 }
 
 // sweepScratch removes the v-* directories of root that nothing has touched for

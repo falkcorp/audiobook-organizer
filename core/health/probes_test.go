@@ -293,7 +293,7 @@ func TestStatusFeed_PublishesOnlyOnChange(t *testing.T) {
 // would reach /readyz in clear (SEC-7).
 func TestPostureTokensGolden(t *testing.T) {
 	tokens := []string{
-		"auth_disabled_remote", "auto_update_paused", "backup_encryption_pending", "backup_failed",
+		"auth_disabled_remote", "auto_update_paused", "backup_encryption_pending", "backup_failed", "backup_overdue",
 		"config_alias_conflict", "config_binding_conflict", "config_boot_record_quarantined",
 		"config_extension_suspended", "config_fail_closed_override", "config_legacy_name_shadowed",
 		"config_narrowing_owed", "config_overrides_quarantined", "config_retired_name_ignored",

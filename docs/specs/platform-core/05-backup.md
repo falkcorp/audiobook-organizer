@@ -866,6 +866,10 @@ exclusive with stage-restore, prune and rewrap):
    directory, and refresh the catalogue entry.
 7. If `core.backup.verify_after_create`, run `VerifyOpen`; write `<archive>.verify.json`.
 
+A run a restart interrupts runs again under the same run ID (`ResumeContinue`). It records its archive's ID
+before the rename in step 6, so a published archive is finished, not written a second time. Every create
+first removes what a killed run left: staging, its own `create-`/`rewrap-` `.partial` files and verification copies.
+
 Progress uses the existing phase model (checkpoint / archive / checksum / verify) with counters from
 real work (`backup.go:51-82`) mapped onto `tasks` progress.
 
@@ -1154,6 +1158,8 @@ series.
 Health ([05-health](05-health.md)) turns `last_verified` older than 2 × the verify schedule into
 `degraded`, and reports `restore_rejected`, `restore_failed`, `revocation_journal_unwritable`,
 `revocation_journal_broken`, `revocation_journal_reset`, and `info` `revocation_journal_colocated` (SEC6-10).
+The component `core.backup.age` reports `backup_overdue` (`degraded`) when backups are scheduled and the newest
+successful one is older than the schedule allows: its next due time, at least 24 h, plus 3 h.
 
 ## 5B.9 Tests
 

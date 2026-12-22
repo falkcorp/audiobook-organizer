@@ -305,6 +305,7 @@ type bootState struct {
 	fresh     bool // an empty store: a fresh install is planned (§5S.4 step 5)
 	marker    bool
 	installID string
+	installed time.Time   // when the install marker was written; zero when this boot writes it
 	epoch     epochRecord // the generation this boot runs at
 	epochNew  bool        // written at step 9 (or in the fresh-install batch)
 	stamps    Levels      // committed stamps, every owner found in the store
@@ -553,7 +554,7 @@ func (db *DB) readBoot(ctx context.Context, refs []claimRef) error {
 		if mk, err = codec.JSON[installRecord](1).Decode(raw); err != nil {
 			return fmt.Errorf("storage: install marker unreadable: %w", err)
 		}
-		st.marker, st.installID = true, mk.InstallID
+		st.marker, st.installID, st.installed = true, mk.InstallID, mk.Created
 	}
 	if !st.marker && !st.fresh {
 		if err := db.foreignKeys(); err != nil {

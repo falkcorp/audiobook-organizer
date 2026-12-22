@@ -373,6 +373,25 @@ func (s *Svc) find(ctx context.Context, id ArchiveID) (found, error) {
 	return found{}, ErrNotFound
 }
 
+// LastSuccess is when the newest successful backup of this install was made,
+// and false when there is none. While archives are verified after they are made,
+// one counts once it passed; otherwise one counts unless a verification of it
+// failed. A foreign or legacy archive is no backup this install made.
+func (s *Svc) LastSuccess(ctx context.Context) (time.Time, bool, error) {
+	all, err := s.scan(ctx)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	verified := s.o.settings().VerifyAfterCreate
+	for _, f := range all { // newest first
+		if f.Provenance != Own || f.Verified == nil && verified || f.Verified != nil && !f.Verified.OK {
+			continue
+		}
+		return f.CreatedAt, true, nil
+	}
+	return time.Time{}, false, nil
+}
+
 // Download opens the archive as stored. The file is the archive's own bytes:
 // it is credential-equivalent (B1), which is why the route that serves it is
 // gated like a restore.

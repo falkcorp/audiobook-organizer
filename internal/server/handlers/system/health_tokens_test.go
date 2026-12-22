@@ -136,6 +136,7 @@ var tokenCells = []tokenCell{
 	f4Cell("F4 (core.backup: revocation_journal_colocated)", "core.backup", "revocation_journal_colocated"),
 	f4Cell("F4 (core.backup: revocation_journal_queued, Q6a's info token)", "core.backup", "revocation_journal_queued"),
 	f4Cell("F4 (core.auth: auth_disabled_remote)", "core.auth", "auth_disabled_remote"),
+	f4Cell("core.backup.age: backup_overdue", "core.backup.age", "backup_overdue"),
 }
 
 // f4Cell is one F4-08 row: the kernel's two identity components (core/kernel
@@ -152,7 +153,7 @@ func f4Cell(name string, component health.ComponentID, reason string) tokenCell 
 			m.EXPECT().CountAuthors().Return(1, nil).Maybe()
 			config.AppConfig.AutoUpdate.Enabled = true
 			reg := health.NewRegistry()
-			for _, id := range []health.ComponentID{"core.backup", "core.auth"} {
+			for _, id := range []health.ComponentID{"core.backup", "core.backup.age", "core.auth"} {
 				rep, err := reg.Register(health.Check{ID: id})
 				require.NoError(t, err)
 				if id == component {

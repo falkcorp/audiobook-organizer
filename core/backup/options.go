@@ -395,6 +395,11 @@ type Svc struct {
 	// claim-and-rename fallback.
 	noLinks sync.Once
 
+	// scratches are the verification directories this process is using, by path
+	// (scratch): any other is a killed run's (sweepInterrupted).
+	scratchMu sync.Mutex
+	scratches map[string]bool
+
 	cache  sync.Map // classification cache: name -> cachedKind
 	warned sync.Map // file names already reported as duplicate IDs, so a polled listing logs each once
 }
