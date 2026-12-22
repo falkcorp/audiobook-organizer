@@ -398,7 +398,7 @@ func (s *Server) RegisterAIAuthorMergeApplyOp(reg *opsregistry.Registry) error {
 func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIAuthorMergeApplyDefID)
 	c := t7Common(s.aiMergeApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites(ops.ResAuthors, ops.ResOperations)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

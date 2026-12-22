@@ -128,10 +128,15 @@ func (s *Server) afterDedupMerge(_ []string) {
 // book the merge holds: the given books and their version groups, held from
 // before the merge until it returns, the marks included. A book's lock covers
 // its rows of both, so all three are per item.
+//
+// The merge also follows the losers' sync ids onto the survivor
+// (RecordSyncMerge: it mints the survivor's sync id and points each loser's
+// sync_item: row at it), which is sync_identity. Those rows are keyed by sync
+// id, not by a book, and a redirect chain runs through books absorbed earlier
+// that the merge does not hold, so no book's lock covers them: kind-wide, as
+// the dedup plugin's merge kinds declare it (mergeWrites).
 func t7BookMergeEffects() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResOperations, ops.ResEmbeddings,
-		ops.ResMetadataCache, ops.ResIndexes).
-		PerItem(t7Res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
+	return t7HeldBookWrites(ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations, ops.ResEmbeddings)
 }
 
 // lockBooksForMerge is the merge lock of every dedup merge kind (the candidate

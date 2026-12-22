@@ -37,7 +37,7 @@ func TestRecordTranscodedVersion_InPlaceFallbackOfPrimaryRecrownsIt(t *testing.T
 
 	out := transcodeOutput(t, f.Root, "orig-out")
 	rewritten, inPlace, err := recordTranscodedVersion(context.Background(),
-		failingCreateStore{f.S}, b, out, 128, f.Root, noLog)
+		failingCreateStore{f.S}, b, "", out, 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.True(t, inPlace, "the create failure must take the in-place fallback")
 	require.Equal(t, orig, rewritten.ID)
@@ -58,7 +58,7 @@ func TestRecordTranscodedVersion_InPlaceFallbackOfNonPrimaryHandsGroupOn(t *test
 	require.NoError(t, err)
 
 	rewritten, inPlace, err := recordTranscodedVersion(context.Background(),
-		failingCreateStore{f.S}, b, transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
+		failingCreateStore{f.S}, b, "", transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.True(t, inPlace, "the create failure must take the in-place fallback")
 	require.Equal(t, orig, rewritten.ID)

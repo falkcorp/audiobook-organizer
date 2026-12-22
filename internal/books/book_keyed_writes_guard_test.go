@@ -77,6 +77,10 @@ type bookKeyedWritePath struct {
 	// row is the method's row in the shared table, which must cover what the
 	// write measurably wrote of the book-keyed resources.
 	row []ops.Resource
+	// shared are key families of resources no book's lock covers that the
+	// write must measurably commit, by prefix. Each writer must declare each
+	// one (kind-wide: the guard checks the declaration, not its form).
+	shared map[string]ops.Resource
 	// writers are the kinds that reach the path, by exact kind or, ending in
 	// "*", by prefix. Each must be registered (a prefix must match one).
 	writers []string
@@ -112,6 +116,8 @@ var bookKeyedWriteGaps = map[string]map[ops.Resource]string{
 // search-identity change stamps it stale), and a duplicate pair to merge.
 type bookKeyedFixture struct {
 	cached, keep, loser string
+	// version is a book version a setup created, for a write that updates it.
+	version string
 }
 
 func bookKeyedWritePaths() []bookKeyedWritePath {
@@ -126,6 +132,29 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 		"books.library.organize-when-scanned",
 		"books.entities.resolve-production-author",
 		"books.library.organize",
+		// Each writes its book (ModifyBook, or ModifyBookFile, whose row is
+		// the book write too) only while holding it.
+		"books.dedup.publisher-merge",      // publishermerge: ModifyBook under booklock.HoldStable
+		"books.dedup.series-dedup",         // dedup.DedupSeries: ModifyBook under holdBooks
+		"books.library.ai-parse",           // scanner.saveAIFieldsLocked: ModifyBook under booklock.Hold
+		"books.library.bulk-write-back",    // runBulkWriteBack: the RunBulkWriteBack row (ModifyBook, UpdateBookFile)
+		"books.library.write-back-pending", // FinishApplyFileWorkTimed under lockApplyBook
+		"books.library.transcode",          // transcodeLockedGroupWrite, EnsureSinglePrimary under lockApplyBook
+		"books.metadata.batch-save",        // WriteBackBook, OrganizeAfterWriteBack under lockApplyBook
+		"books.reconcile.apply",            // applyMatch: ModifyBook, ModifyBookFile under booklock.Hold
+		// entities.ReclassifyAuthorAsNarrator: ModifyBook with LockBook
+		// (holdBookFresh) on each book it moves.
+		"books.entities.author-reclassify",
+		"books.ai.author-scan-apply",
+	}
+	// credits are the kinds that rewrite a book's credits with its row
+	// (ModifyBookCredits; authormerge.MoveCredits falls back to ModifyBook)
+	// while holding the book.
+	credits := []string{
+		"books.ai.author-merge-apply", // reassignBooksFromAuthor: MoveCredits under holdBookFresh
+		"books.ai.author-scan-apply",  // mergeAuthorsInto: MoveCredits under holdBookFresh / booklock.TryHold
+		"books.entities.author-merge", // the same mergeAuthorsInto
+		"books.dedup.narrator-merge",  // narratormerge.rewriteBook: ModifyBookCredits under HoldStable
 	}
 	// fetchers are the kinds that run the metadata fetch for a book they
 	// hold: its candidate row (PutMetadataCache) and the shared answers.
@@ -181,13 +210,37 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 			}, scanner...),
 		},
 		{
+			name: "ModifyBookCredits, a credit change with the book row",
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				_, _, err := st.ModifyBookCredits(f.cached, func(b *database.Book, _ *database.BookCreditsEdit) error {
+					b.Title = "Recredited"
+					return nil
+				})
+				require.NoError(t, err)
+			},
+			row:     table["ModifyBookCredits"],
+			writers: credits,
+		},
+		{
+			name: "DeleteBook",
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.DeleteBook(f.cached))
+			},
+			row: table["DeleteBook"],
+			// audiobooks.RunPurge: the carry, then DeleteBook, per book under
+			// booklock.Hold of the unit's books (purgeLockSet).
+			writers: []string{"books.library.purge-soft-deleted"},
+		},
+		{
 			name: "CreateBook",
 			write: func(t *testing.T, st *database.PebbleStore, _ *bookKeyedFixture) {
 				_, err := st.CreateBook(&database.Book{ID: ulid.Make().String(), Title: "New", Format: "m4b", FilePath: "/guard/new.m4b"})
 				require.NoError(t, err)
 			},
-			row:     table["CreateBook"],
-			writers: scanner,
+			row: table["CreateBook"],
+			// The transcode records its output as a new book, under a hold
+			// that names the new id before it exists (recordTranscodedVersion).
+			writers: append(slices.Clone(scanner), "books.library.transcode"),
 		},
 		{
 			name: "merge.Service.MergeBooksWithOptions",
@@ -198,7 +251,11 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 				_, err := merge.NewService(st).MergeBooksWithOptions([]string{f.keep, f.loser}, f.keep, merge.MergeOptions{})
 				require.NoError(t, err)
 			},
-			row:     table["MergeBooks"],
+			row: table["MergeBooks"],
+			// RecordSyncMerge mints the survivor's sync id and points the
+			// loser's at it: sync_item: rows keyed by sync id, which no
+			// book's lock covers (a redirect chain spans absorbed books).
+			shared:  map[string]ops.Resource{"sync_item:": ops.ResSyncIdentity},
 			writers: merges,
 		},
 	}
@@ -252,6 +309,13 @@ func bookKeyedResourceOf(key string) (ops.Resource, bool) {
 // write committed.
 func measure(t *testing.T, path bookKeyedWritePath) []ops.Resource {
 	t.Helper()
+	out, _ := measureKeys(t, path)
+	return out
+}
+
+// measureKeys is measure, also returning every key the write committed.
+func measureKeys(t *testing.T, path bookKeyedWritePath) ([]ops.Resource, []string) {
+	t.Helper()
 	st, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
@@ -276,14 +340,15 @@ func measure(t *testing.T, path bookKeyedWritePath) []ops.Resource {
 	require.NoError(t, st.DB().SetIndexStager(rec))
 	path.write(t, st, f)
 	require.NoError(t, st.DB().SetIndexStager(nil))
+	keys := rec.take()
 	var out []ops.Resource
-	for _, k := range rec.take() {
+	for _, k := range keys {
 		if r, ok := bookKeyedResourceOf(k); ok && !slices.Contains(out, r) {
 			out = append(out, r)
 		}
 	}
 	slices.Sort(out)
-	return out
+	return out, keys
 }
 
 func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
@@ -307,8 +372,20 @@ func TestBookKeyedWritesGuard_EveryWriterDeclaresWhatItWrites(t *testing.T) {
 	usedGaps := map[string]map[ops.Resource]bool{}
 	for _, path := range bookKeyedWritePaths() {
 		t.Run(path.name, func(t *testing.T) {
-			wrote := measure(t, path)
+			wrote, keys := measureKeys(t, path)
 			t.Logf("wrote %v", wrote)
+			for prefix, r := range path.shared {
+				require.True(t, slices.ContainsFunc(keys, func(k string) bool { return strings.HasPrefix(k, prefix) }),
+					"the path wrote no %s key: the fixture or the table is wrong", prefix)
+				for _, w := range path.writers {
+					for _, k := range matching(t, w) {
+						if !declares(k, r) {
+							t.Errorf("%s writes %s (%s keys, %s) and does not declare it. No book's lock covers those rows: "+
+								"declare it kind-wide (Effects.Writes)", k, r, prefix, path.name)
+						}
+					}
+				}
+			}
 			require.NotEmpty(t, wrote, "the path wrote no book-keyed row: the fixture or the recorder is broken")
 			if path.row != nil {
 				for _, r := range wrote {
@@ -366,17 +443,17 @@ func TestBookKeyedWritesGuard_KeyFamilies(t *testing.T) {
 	require.False(t, ok, "a book row is not a book-keyed cache or index row")
 }
 
-// notTraced is the reason of a books writer nobody has traced yet: it may
-// write its books through ModifyBook/UpdateBook/DeleteBook, which stage the
-// book's stale stamp (metadata_cache) and ident: rows (indexes), without
-// declaring them. Tracing one means finding its book writes and whether each
-// is under the book's hold; then it declares them (PerItem when held) and
-// leaves this list.
-const notTraced = "not yet traced: writes books/books; may stage the stale stamp and ident: rows its Effects omit"
+// tracedNeither starts the reason of a books writer that was traced and writes
+// no book-keyed row: its book writes are all store paths of
+// bookWritesWithoutBookKeyedRows, measured there to commit no metadata_cache
+// and no ident: key.
+const tracedNeither = "traced 2026-12-22, writes neither: "
 
 // bookWritersWithoutBookKeyedRows are the kinds that write books/books but do
 // not declare both metadata_cache and indexes, with why. Seeded 2026-12-22
-// from the registered kinds; the list may only shrink.
+// from the registered kinds; the list may only shrink. An entry whose reason
+// starts with tracedNeither must be a writer of a measured path in
+// bookWritesWithoutBookKeyedRows.
 var bookWritersWithoutBookKeyedRows = map[string]string{
 	// Listed in bookKeyedWriteGaps: declaring them needs a whole-run exception.
 	"books.library.scan-process": "see bookKeyedWriteGaps",
@@ -388,26 +465,120 @@ var bookWritersWithoutBookKeyedRows = map[string]string{
 	"books.maintenance.book-hash-index-repair":     "whole-keyspace index pass: writes index keys, not book rows (its WholeKind reason)",
 	"books.maintenance.retention-and-hygiene":      "deletes dead book-prefix keys and old operations, no live book row (its WholeKind reason); not traced further",
 	"books.maintenance.purge-empty-narrators":      "deletes only narrators no book links (its WholeKind reason); not traced further",
-	"books.ai.author-merge-apply":                  notTraced,
-	"books.ai.author-scan-apply":                   notTraced,
-	"books.dedup.build-isbn-index":                 notTraced,
-	"books.dedup.narrator-merge":                   notTraced,
-	"books.dedup.publisher-merge":                  notTraced,
-	"books.dedup.series-dedup":                     notTraced,
-	"books.entities.author-merge":                  notTraced,
-	"books.entities.author-reclassify":             notTraced,
-	"books.library.ai-parse":                       notTraced,
-	"books.library.bulk-write-back":                notTraced,
-	"books.library.purge-soft-deleted":             notTraced,
-	"books.library.transcode":                      notTraced,
-	"books.library.write-back-pending":             notTraced,
-	"books.maintenance.booksig-sidecar-migrate":    notTraced,
-	"books.maintenance.chapters-backfill":          notTraced,
-	"books.maintenance.prune-book-snapshots":       notTraced,
-	"books.maintenance.trash-cleanup":              notTraced,
-	"books.metadata.batch-apply-refusals-reset":    notTraced,
-	"books.metadata.batch-save":                    notTraced,
-	"books.reconcile.apply":                        notTraced,
+	"books.dedup.build-isbn-index":                 tracedNeither + "WriteISBNIndexForBook (book:isbn10:/isbn13:/asin: rows) and SetISBNIndexBuilt (settings)",
+	"books.maintenance.chapters-backfill":          tracedNeither + "SaveChaptersForBook only (its one write)",
+	"books.maintenance.booksig-sidecar-migrate":    tracedNeither + "MigrateBookSigToSidecar only: the stripped book: row and its book_sig: sidecar, not through the book write",
+	"books.maintenance.prune-book-snapshots":       tracedNeither + "PruneBookSnapshots only (book_ver: rows; maintenance/jobs jobTraces)",
+	"books.maintenance.trash-cleanup":              tracedNeither + "UpdateBookVersion (version rows) and the merge-stop streak raw key; no carry, no DeleteBook",
+	"books.metadata.batch-apply-refusals-reset":    tracedNeither + "DeleteRawBatch of apply_refusal: rows only",
+}
+
+// bookWritesWithoutBookKeyedRows are the store write paths of the kinds listed
+// tracedNeither: each must commit at least one key (so a write the recorder
+// cannot see does not pass as writing nothing) and no book-keyed one.
+func bookWritesWithoutBookKeyedRows() []bookKeyedWritePath {
+	return []bookKeyedWritePath{
+		{
+			name: "WriteISBNIndexForBook",
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.WriteISBNIndexForBook(f.keep, "0123456789", "9780123456789", "B000000001"))
+			},
+			writers: []string{"books.dedup.build-isbn-index"},
+		},
+		{
+			name: "SaveChaptersForBook",
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.SaveChaptersForBook(f.keep, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "One", Source: "embedded"}}))
+			},
+			writers: []string{"books.maintenance.chapters-backfill"},
+		},
+		{
+			name: "MigrateBookSigToSidecar, a row with an inline signature",
+			setup: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				raw, err := st.GetRaw("book:" + f.keep)
+				require.NoError(t, err)
+				var row map[string]any
+				require.NoError(t, json.Unmarshal(raw, &row))
+				row["book_sig_v1"], row["book_sig_segments"] = "c2ln", 3
+				out, err := json.Marshal(row)
+				require.NoError(t, err)
+				require.NoError(t, st.SetRaw("book:"+f.keep, out))
+			},
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				got, err := st.MigrateBookSigToSidecar(f.keep, false)
+				require.NoError(t, err)
+				require.Equal(t, database.BookSigMigrateMigrated, got, "the fixture row was not a candidate")
+			},
+			writers: []string{"books.maintenance.booksig-sidecar-migrate"},
+		},
+		{
+			name: "PruneBookSnapshots",
+			setup: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				for i := range 3 {
+					_, err := st.ModifyBook(f.keep, func(b *database.Book) error { b.Title = "Twin " + string(rune('a'+i)); return nil })
+					require.NoError(t, err)
+				}
+			},
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				n, err := st.PruneBookSnapshots(f.keep, 0)
+				require.NoError(t, err)
+				require.Positive(t, n, "the fixture left no snapshot to prune")
+			},
+			writers: []string{"books.maintenance.prune-book-snapshots"},
+		},
+		{
+			name: "UpdateBookVersion and the trash-cleanup streak key",
+			setup: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				v, err := st.CreateBookVersion(&database.BookVersion{BookID: f.keep, Status: database.BookVersionStatusTrash, Format: "m4b"})
+				require.NoError(t, err)
+				f.version = v.ID
+			},
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				v, err := st.GetBookVersion(f.version)
+				require.NoError(t, err)
+				v.Status = database.BookVersionStatusPurging
+				require.NoError(t, st.UpdateBookVersion(v))
+				require.NoError(t, st.SetRaw("versions:trash_cleanup:merge_stop_streak", []byte("1")))
+			},
+			writers: []string{"books.maintenance.trash-cleanup"},
+		},
+		{
+			name: "DeleteRawBatch of apply_refusal: rows",
+			setup: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.SetRaw("apply_refusal:"+f.keep, []byte(`{}`)))
+			},
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.DeleteRawBatch([]string{"apply_refusal:" + f.keep}))
+			},
+			writers: []string{"books.metadata.batch-apply-refusals-reset"},
+		},
+	}
+}
+
+func TestBookKeyedWritesGuard_TracedWritersWriteNoBookKeyedRow(t *testing.T) {
+	kinds := registeredBooksKinds(t)
+	covered := map[string]bool{}
+	for _, path := range bookWritesWithoutBookKeyedRows() {
+		t.Run(path.name, func(t *testing.T) {
+			wrote, keys := measureKeys(t, path)
+			require.NotEmpty(t, keys, "the path committed no key the recorder saw: it proves nothing")
+			require.Empty(t, wrote, "the path wrote book-keyed rows (keys %v): its writers must declare them, PerItem under the book's hold", keys)
+			for _, w := range path.writers {
+				if _, ok := kinds[tasks.Kind(w)]; !ok {
+					t.Errorf("writer %q is not registered: fix the table", w)
+				}
+				if !strings.HasPrefix(bookWritersWithoutBookKeyedRows[w], tracedNeither) {
+					t.Errorf("%s writes only this path's rows: list it in bookWritersWithoutBookKeyedRows with a %q reason", w, tracedNeither)
+				}
+				covered[w] = true
+			}
+		})
+	}
+	for k, why := range bookWritersWithoutBookKeyedRows {
+		if strings.HasPrefix(why, tracedNeither) && !covered[k] {
+			t.Errorf("bookWritersWithoutBookKeyedRows says %s was traced to write neither, but no measured path names it", k)
+		}
+	}
 }
 
 // Every kind that writes books/books declares the rows its book writes stage

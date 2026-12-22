@@ -110,11 +110,19 @@ type itemBookLocker func(ctx context.Context, bookID string) (book *database.Boo
 // book's metadata: the book and the version-group members the apply may write
 // (applyBookLockSet), re-read under the lock.
 func (s *Server) lockApplyBook(ctx context.Context, id string) (*database.Book, func(), error) {
+	return s.lockApplyBookWith(ctx, id)
+}
+
+// lockApplyBookWith is lockApplyBook that also holds also: books the unit
+// will create, held from before they exist (the transcode's output book).
+func (s *Server) lockApplyBookWith(ctx context.Context, id string, also ...string) (*database.Book, func(), error) {
 	st := s.storeForWiring()
 	if st == nil {
 		return nil, nil, fmt.Errorf("lock book %s: no store", id)
 	}
-	return holdBookSet(ctx, st.GetBookByID, s.applyBookLockSet)(id)
+	return holdBookSet(ctx, st.GetBookByID, func(id string) []string {
+		return append(s.applyBookLockSet(id), also...)
+	})(id)
 }
 
 // pendingCore writes each pending book under its book lock (lock), taken before
@@ -257,7 +265,7 @@ func (s *Server) pendingWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tas
 	kind := t7KindFor(pendingWriteBackID)
 	c := t7Common(s.pendingWriteBackDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			if _, err := t7DecodeNative[struct{}](kind, raw); err != nil {

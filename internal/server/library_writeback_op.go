@@ -223,7 +223,7 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	// PerItem(books): runBulkWriteBack locks each book (and the version copies
 	// its rename may write) before reading or writing it.
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles).PerItem(t7Res(ops.ResBooks)...)
+	c.Effects = t7HeldBookWrites(ops.ResBookFiles, ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

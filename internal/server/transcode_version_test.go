@@ -36,7 +36,7 @@ func TestRecordTranscodedVersion_OutputOfPrimaryIsCrowned(t *testing.T) {
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, inPlace, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, inPlace, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.False(t, inPlace)
@@ -57,7 +57,7 @@ func TestRecordTranscodedVersion_OutputOfNonPrimaryKeepsIncumbent(t *testing.T) 
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	f.RequireSinglePrimary(t, "g", inc)
@@ -73,7 +73,7 @@ func TestRecordTranscodedVersion_IneligibleOutputIsNotCrowned(t *testing.T) {
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, t.TempDir(), "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	f.RequireSinglePrimary(t, "g", lib)
@@ -92,7 +92,7 @@ func TestRecordTranscodedVersion_OutputKeepsTheOriginalsDateAdded(t *testing.T) 
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, inPlace, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, inPlace, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 	require.False(t, inPlace)
@@ -122,7 +122,7 @@ func TestRecordTranscodedVersion_OutputCarriesTheOriginalsOrderedAuthorCredits(t
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 
@@ -168,7 +168,7 @@ func TestRecordTranscodedVersion_UnreadableCreditsWarnAndCreditNobody(t *testing
 			warns = append(warns, msg)
 		}
 	}
-	nb, _, err := recordTranscodedVersion(context.Background(), creditsReadFails{f.S}, b,
+	nb, _, err := recordTranscodedVersion(context.Background(), creditsReadFails{f.S}, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, logf)
 	require.NoError(t, err)
 
@@ -198,7 +198,7 @@ func TestRecordTranscodedVersion_OriginalWithNoCreditsGivesTheOutputNone(t *test
 	b, err := f.S.GetBookByID(orig)
 	require.NoError(t, err)
 
-	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b, "",
 		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
 	require.NoError(t, err)
 

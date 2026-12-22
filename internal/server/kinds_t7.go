@@ -960,6 +960,17 @@ func t7Res(rs ...ops.Resource) []entity.Ref {
 // t7Writes is the Effects of a kind that writes rs (rule R7).
 func t7Writes(rs ...ops.Resource) tasks.Effects { return tasks.Writes(t7Res(rs...)...) }
 
+// t7HeldBookWrites is the Effects of a kind that writes rs and writes each book
+// only while holding it (internal/booklock): the book row and every row keyed
+// by that book, which the book write stages in its own batch (its stale stamp,
+// metadata_cache, and its ident: rows, indexes; ModifyBook's row in
+// internal/maintenance/resources), all per item. The rest of rs stays
+// kind-wide.
+func t7HeldBookWrites(rs ...ops.Resource) tasks.Effects {
+	held := []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
+	return t7Writes(append(slices.Clone(held), rs...)...).PerItem(t7Res(held...)...)
+}
+
 // t7KindList is every native kind this file group builds, as a package-level
 // function: tasklint's unregistered-kind rule counts package-level list
 // functions only, and not a method. Rule R9: sched is the owner's schedule

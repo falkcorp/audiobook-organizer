@@ -66,13 +66,13 @@ func (w *fakeTranscodeWriter) Transcode(_ context.Context, opts transcode.Transc
 	return out, os.WriteFile(out, []byte("m4b output"), 0o644)
 }
 
-func (w *fakeTranscodeWriter) RecordVersion(ctx context.Context, original *database.Book, outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, bool, error) {
+func (w *fakeTranscodeWriter) RecordVersion(ctx context.Context, original *database.Book, newID, outputPath string, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, bool, error) {
 	var store transcodeVersionStore = w.store
 	if w.dieOnce {
 		w.dieOnce = false
 		store = dieAfterCreateBook{store}
 	}
-	return recordTranscodedVersion(ctx, store, original, outputPath, bitrate, rootDir, logf)
+	return recordTranscodedVersion(ctx, store, original, newID, outputPath, bitrate, rootDir, logf)
 }
 
 func (w *fakeTranscodeWriter) FinishInterrupted(ctx context.Context, original *database.Book, bitrate int, rootDir string, logf func(level, msg string)) (*database.Book, error) {
@@ -194,4 +194,44 @@ func TestLibraryTranscode_ResumePolicies(t *testing.T) {
 	s := &Server{}
 	require.Equal(t, opsregistry.ResumeRequeue, s.libraryTranscodeDef().ResumePolicy)
 	require.Equal(t, tasks.ResumeFromZero, tasks.CommonOf(s.libraryTranscodeNative(t7Deps{}, nil)).Resume)
+}
+
+// The transcode records its output as a new book, whose CreateBook stages
+// that book's ident: rows and whose group hand-off may rewrite it. The run
+// holds the new id from before the book exists, in the same hold as the
+// original, so no other run can list and lock the new book mid-run: the kind
+// declares the books it writes, and their keyed rows, per item.
+func TestLibraryTranscode_HoldsTheOutputBookBeforeCreatingIt(t *testing.T) {
+	f := vptest.New(t)
+	origCfg := config.Snapshot()
+	config.SetForTest(func(c *config.Config) { libroot.SetDirForTest(f.Root) })
+	t.Cleanup(func() { config.ReplaceForTest(origCfg) })
+
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true", NoFile: true})
+	mp3 := filepath.Join(f.Root, "Author", "orig", "orig.mp3")
+	require.NoError(t, os.MkdirAll(filepath.Dir(mp3), 0o755))
+	require.NoError(t, os.WriteFile(mp3, []byte("mp3"), 0o644))
+	require.NoError(t, f.S.CreateBookFile(&database.BookFile{ID: "bf-orig", BookID: orig, FilePath: mp3}))
+	_, err := f.S.ModifyBook(orig, func(b *database.Book) error { b.FilePath = mp3; return nil })
+	require.NoError(t, err)
+
+	var held []string
+	lock := func(ctx context.Context, id string, also ...string) (*database.Book, func(), error) {
+		held = append([]string{id}, also...)
+		return holdBookSet(ctx, f.S.GetBookByID, func(string) []string { return also })(id)
+	}
+	w := &fakeTranscodeWriter{store: f.S}
+	require.NoError(t, libraryTranscodeCore(context.Background(), libraryTranscodeParams{BookID: orig},
+		libraryTranscodeEnv{t7Env: dedupTestEnv(true, "op-t", nil), Store: f.S, Writer: w, LockBook: lock}))
+
+	members, err := f.S.GetBooksByVersionGroup("g")
+	require.NoError(t, err)
+	var created string
+	for _, m := range members {
+		if m.ID != orig {
+			created = m.ID
+		}
+	}
+	require.NotEmpty(t, created, "the run recorded no output book")
+	require.Equal(t, []string{orig, created}, held, "the output book's id was not in the run's hold")
 }

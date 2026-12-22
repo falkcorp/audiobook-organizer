@@ -85,7 +85,7 @@ func (s *Server) narratorMergeNative() tasks.Definition {
 		Title: "Merge duplicate narrators",
 		Help: "Credits the kept narrator on every book that credits one of the merged narrators, " +
 			"then deletes the merged narrators. Undo from Activity puts every book and narrator back.",
-		Effects: t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations).PerItem(t7Res(ops.ResBooks)...),
+		Effects: t7HeldBookWrites(ops.ResAuthors, ops.ResOperations),
 		Perms: tasks.Permissions{
 			Start:          t7StartRequirement([]auth.Permission{auth.PermLibraryEditMetadata}),
 			Manage:         taskmanage.Requirement(),

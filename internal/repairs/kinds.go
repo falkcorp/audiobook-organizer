@@ -225,8 +225,9 @@ func (k *repairKind) common() tasks.Common {
 // tracker check refuses any other), and a book's lock covers its rows of both
 // (internal/booklock), so all three are PerItem.
 //
-// Kind-wide: series, and whatever the fixer says it writes that no book's lock
-// covers (SharedWriter).
+// Kind-wide: series, what the Writer itself can write that no book's lock
+// covers (writerSharedWrites), and whatever the fixer says it writes beyond the
+// Writer (SharedWriter).
 func fixerEffects(f Fixer) tasks.Effects {
 	perItem := []entity.Ref{
 		tasks.Res("books", string(ops.ResBooks)),
@@ -234,10 +235,39 @@ func fixerEffects(f Fixer) tasks.Effects {
 		tasks.Res("books", string(ops.ResIndexes)),
 	}
 	writes := append(slices.Clone(perItem), tasks.Res("books", string(ops.ResSeries)))
+	for _, r := range writerSharedWrites {
+		writes = append(writes, tasks.Res("books", string(r)))
+	}
 	for _, r := range sharedWrites(f) {
 		writes = append(writes, tasks.Res("books", string(r)))
 	}
 	return tasks.Writes(writes...).PerItem(perItem...)
+}
+
+// writerSharedWrites is what the run's Writer (newBooksWriter wires every
+// capability into every fixer's Writer) can write beyond the books it holds
+// and their keyed rows, by its store methods' rows (internal/maintenance/
+// resources and internal/books/writer):
+//
+//   - book_files: RepointBookFile, SetTrackNumber, ClearBookFileITunesPath
+//     (ModifyBookFile), MoveBookFiles (MoveBookFilesToBook) and RetireVersion
+//     write book_file rows and their path index, which two books' rows share;
+//   - authors: ModifyCredits (ModifyBookAuthors), ModifyBookAndCredits and
+//     SetPrimaryAuthor (ModifyBookCredits) write the credit junction and its
+//     author-side index;
+//   - user_state: SetUserState (SetUserBookState), and LockFields' delete of
+//     the pre-migration preference blob (DeleteUserPreference);
+//   - field_states: LockFields (UpsertMetadataFieldState);
+//   - operations: the undo journal every apply writes (Journal, Step,
+//     JournalStep(s), RecordChange: CreateOperationChange(s);
+//     SupersedeChanges: MarkOperationChangesReverted) and RetireVersion's
+//     merge:combine-retire link (the merge journal).
+//
+// AddBookTag (book_tag: rows) and RetireVersion's version rows are books,
+// covered per item. These are declared for every fixer, whether its Apply
+// reaches the capability or not, because every fixer's Writer has them.
+var writerSharedWrites = []ops.Resource{
+	ops.ResBookFiles, ops.ResAuthors, ops.ResUserState, ops.ResFieldStates, ops.ResOperations,
 }
 
 // RouteGate is the permission HEAD's Repairs run-read routes demand before the
