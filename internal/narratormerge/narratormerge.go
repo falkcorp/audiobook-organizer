@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -42,9 +41,9 @@ type Group struct {
 	BookCount int        `json:"book_count"`
 	// Exact is true when every member folds to the same key (same letters,
 	// only case, accents, spacing or punctuation differ). Other groups were
-	// paired by the looser author matcher (initials, a dropped middle name, a
-	// surname alone) and need a person to look before merging; the page's
-	// "Merge all" covers exact groups only.
+	// paired by the looser rules in match.go (word order, a middle initial, one
+	// typing slip) and need a person to look before merging; the page's "Merge
+	// all" covers exact groups only.
 	Exact bool `json:"exact"`
 }
 
@@ -91,12 +90,10 @@ func BookCounts(st ReadStore, narrators []database.Narrator) (map[int]int, error
 	return counts, nil
 }
 
-// FindDuplicates groups the store's narrators. Two narrators join a group when
-// their names fold to the same key (util.FoldKey: case, accents, spacing and
-// punctuation folded, so "R.C. Bray" and "R. C. Bray" are one key) or when the
-// author matcher (dedup.FindDuplicateAuthors: initials, "Last, First",
-// near-identical spellings) pairs them. Groups are ordered by book count,
-// largest first.
+// FindDuplicates groups the store's narrators by the rules in match.go: the
+// same letters (case, accents, spacing and punctuation folded, "Last, First"
+// read in order), or names that agree in every part but a middle initial or one
+// typing slip. Groups are ordered by book count, largest first.
 func FindDuplicates(st ReadStore) ([]Group, int, error) {
 	narrators, err := st.ListNarrators()
 	if err != nil {
@@ -111,56 +108,21 @@ func FindDuplicates(st ReadStore) ([]Group, int, error) {
 
 // Group0 is FindDuplicates over given rows and counts (the pure part).
 func Group0(narrators []database.Narrator, counts map[int]int) []Group {
-	byID := make(map[int]database.Narrator, len(narrators))
-	parent := make(map[int]int, len(narrators))
-	find := func(x int) int {
-		for parent[x] != x {
-			parent[x] = parent[parent[x]]
-			x = parent[x]
-		}
-		return x
-	}
-	union := func(a, b int) {
-		ra, rb := find(a), find(b)
-		if ra != rb {
-			parent[max(ra, rb)] = min(ra, rb)
-		}
-	}
-	byFold := map[string]int{}
-	authors := make([]database.Author, 0, len(narrators))
-	real := narrators[:0:0]
+	people := make([]database.Narrator, 0, len(narrators))
+	names := make([]string, 0, len(narrators))
 	for _, n := range narrators {
 		if !IsPlaceholder(n.Name) {
-			real = append(real, n)
+			people = append(people, n)
+			names = append(names, n.Name)
 		}
 	}
-	narrators = real
-	for _, n := range narrators {
-		byID[n.ID] = n
-		parent[n.ID] = n.ID
-		authors = append(authors, database.Author{ID: n.ID, Name: n.Name})
-	}
-	for _, n := range narrators {
-		fold := util.FoldKey(n.Name)
-		if fold == "" {
-			continue
+	var members [][]Narrator
+	for _, idx := range clusterSimilar(names) {
+		ms := make([]Narrator, 0, len(idx))
+		for _, i := range idx {
+			ms = append(ms, Narrator{ID: people[i].ID, Name: people[i].Name, BookCount: counts[people[i].ID]})
 		}
-		if first, ok := byFold[fold]; ok {
-			union(first, n.ID)
-		} else {
-			byFold[fold] = n.ID
-		}
-	}
-	for _, g := range dedup.FindDuplicateAuthors(authors, 0.9, func(id int) int { return counts[id] }) {
-		for _, v := range g.Variants {
-			union(g.Canonical.ID, v.ID)
-		}
-	}
-
-	members := map[int][]Narrator{}
-	for _, n := range narrators {
-		r := find(n.ID)
-		members[r] = append(members[r], Narrator{ID: n.ID, Name: n.Name, BookCount: counts[n.ID]})
+		members = append(members, ms)
 	}
 	var groups []Group
 	for _, ms := range members {
