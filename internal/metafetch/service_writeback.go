@@ -383,6 +383,15 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 	})
 
 	totalTracks := len(bookFiles)
+	stored := make([]metadata.TagPlacement, len(bookFiles))
+	highest := 0
+	for i, f := range bookFiles {
+		stored[i] = metadata.TagPlacement{Track: f.TrackNumber, Disc: f.DiscNumber}
+		highest = max(highest, f.TrackNumber)
+	}
+	if missing, _ := missingParts(stored); missing {
+		totalTracks = max(totalTracks, highest)
+	}
 
 	// The per-file DISPLAY title, not a path. This is the one thing the old
 	// segment_title_format config key still fed, so the key is gone but the
@@ -420,6 +429,9 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 
 	return nil
 }
+
+// trackNumberLog reports books whose numbers show missing parts.
+var trackNumberLog = logger.New("metafetch.track-numbers")
 
 // segmentTitleLog is generateSegmentTitles' logger.
 var segmentTitleLog = logger.New("metafetch.segment-titles")
@@ -941,12 +953,38 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		}
 	}
 
-	// A file's track number is its place among ALL the book's files, so it is
-	// fixed before the segment filter narrows the list.
+	// A file's track number depends on ALL the book's files, so it is decided
+	// before the segment filter narrows the list. That takes every file's own
+	// number, so the tags are read here, once, and kept for the writes below.
+	type fileTags struct {
+		track fileTrack
+		cur   metadata.Metadata
+		err   error
+	}
 	totalTracks := len(activeFiles)
-	trackOf := make(map[string]int, totalTracks)
-	for i := range activeFiles {
-		trackOf[activeFiles[i].ID] = i + 1
+	tagsOf := make(map[string]*fileTags, totalTracks)
+	if totalTracks > 1 {
+		read := make([]fileTags, totalTracks)
+		paths := make([]string, totalTracks)
+		placed := make([]metadata.TagPlacement, totalTracks)
+		mfs.runFileWrites(ctx, totalTracks, func(i int) {
+			paths[i] = activeFiles[i].FilePath
+			if read[i].cur, read[i].err = metadata.ExtractMetadata(paths[i], nil); read[i].err == nil {
+				placed[i] = metadata.PlacementFromMetadata(read[i].cur)
+			}
+		})
+		if err := ctx.Err(); err != nil {
+			return 0, err // not every file was read
+		}
+		tracks, incomplete := numberTracks(paths, placed)
+		if incomplete {
+			trackNumberLog.Warn("book %s (%s) is missing parts: its %d files keep their own track numbers",
+				book.ID, logger.SanitizeLogValue(book.Title), totalTracks)
+		}
+		for i := range activeFiles {
+			read[i].track = tracks[i]
+			tagsOf[activeFiles[i].ID] = &read[i]
+		}
 	}
 
 	// Apply optional segment/file filter
@@ -994,20 +1032,19 @@ func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segm
 		pt.AddFiles(len(activeFiles))
 		mfs.runFileWrites(ctx, len(activeFiles), func(i int) {
 			bf := activeFiles[i]
-			trackNum := trackOf[bf.ID]
-			generated := generatedChapterTitle(trackNum, totalTracks, bookTitle)
-			trackStr := fmt.Sprintf("%d/%d", trackNum, totalTracks)
-
-			// One tag read per file, shared by the chapter-title decision and the
-			// unchanged-tag filter (see the identical loop in writeBackMetadata).
-			cur, curErr := metadata.ExtractMetadata(bf.FilePath, nil)
+			own := tagsOf[bf.ID]
+			cur, curErr := own.cur, own.err
+			generated := "" // a file with no number keeps its title
+			if own.track.num > 0 {
+				generated = generatedChapterTitle(own.track.num, own.track.total, bookTitle)
+			}
 
 			segTitle := generated
 			if curErr == nil {
 				segTitle = chapterTitleFor(cur.Title, generated, bookTitle)
 			}
 
-			tagMap := mfs.BuildFullTagMap(book, bookTitle, segTitle, artistStr, narratorStr, year, trackStr)
+			tagMap := mfs.BuildFullTagMap(book, bookTitle, segTitle, artistStr, narratorStr, year, own.track.tag)
 			if segTitle == "" {
 				// Preserve the file's real per-chapter title.
 				delete(tagMap, "title")
