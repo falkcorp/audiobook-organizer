@@ -689,3 +689,34 @@ func TestNumberFromOriginals_FirstNameUnknown(t *testing.T) {
 		t.Fatalf("tracks %d and %d, want 4 and 3", m[1].sortTrack, m[2].sortTrack)
 	}
 }
+
+func TestClassify_OriginalOrderAcrossParts(t *testing.T) {
+	cases := []struct {
+		name, dir string
+		originals []string // in the order they should play
+	}{
+		{"two parts restart the chapters", "Author/Andrea Cort", []string{
+			"Part 101-Chapter 1.mp3", "Part 102-Chapter 2.mp3", "Part 103-Chapter 3.mp3", "Part 201-Chapter 1.mp3", "Part 202-Chapter 2.mp3",
+		}},
+		{"folder that looks like a chapter", "Author/Black Ocean, Missions 1-12", []string{"076 Black Ocean.mp3", "116 Black Ocean.mp3"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var m []memberInfo
+			for i := len(tc.originals) - 1; i >= 0; i-- { // the marks run backwards
+				name := fmt.Sprintf("Title_copy%d.mp3", len(tc.originals)-i)
+				p := shatterRoot + "/" + tc.dir + "/" + name
+				_, mi := folderKeyOf(p)
+				mi.book = ShatterBook{BookID: name, FilePath: p, OriginalName: tc.originals[i], DurationSec: 600 + i*60}
+				m = append(m, mi)
+			}
+			numberFromOriginals(m)
+			sortMembers(m)
+			for i, want := range tc.originals {
+				if got := m[i].book.OriginalName; got != want {
+					t.Errorf("track %d is %q, want %q", i+1, got, want)
+				}
+			}
+		})
+	}
+}
