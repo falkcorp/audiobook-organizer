@@ -167,3 +167,21 @@ the credit list is the author source, so the index now holds credit rows only.
   next clean reconcile (`pebble_store_author_books_trust.go`).
 
 Details and the prod run plan: `docs/agent-tasks/platform-core/seams.d/F5-18j.md`.
+
+## Update 2026-12-22: uncovered books no longer hold the trust
+
+On prod about 1,950 listable books carried an `AuthorID` their credits did not
+hold, so no boot ever trusted the index, and one such write revoked it for the
+rest of a process. Repairing the books does not end that: several hundred have no
+evidence of who wrote them and wait for a person.
+
+- The reconcile keeps those links (author, book) in memory and trusts the index.
+  The reader takes them as candidates beside its keys, and the point-verify drops
+  one that no longer holds. A later write that can uncover a book records its link
+  before it commits, instead of revoking.
+- Still revoked: an unreadable credit row, a credit write that replaces one, a
+  memdb warmup that ends unpublished, and more than 200,000 kept links.
+- `uncovered_books` stays in the log line at WARN: the books are still a data fault
+  for `maintenance.credits-backfill` and the author fixers, no longer a reason to scan.
+- Rejected: persisting the links as keys. That is the retired legacy family again,
+  and makes every book write an `authors` write (F5-18j).

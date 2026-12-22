@@ -10,6 +10,10 @@ lists fall back to the slow scan for the life of the process. The credits backfi
 writes only the cases it can prove, and files the rest to review. This folder fixes
 what it leaves.
 
+Since 2026-12-22 uncovered books no longer keep the index untrusted: the reconcile
+keeps their links in memory (`docs/decisions/2026-10-30-author-books-index.md`). The
+wrong authors on those books are still worth fixing for their own sake.
+
 Tasks: TASK-01 and TASK-02 can run in parallel (different files; both touch only
 author credits, and TASK-02 skips what TASK-01 owns). TASK-03 is Claude only (prod).
 

@@ -63,21 +63,18 @@ var authorBooksIndexLog = logger.New("database.author-books-index")
 // its Book.AuthorID as well as its credit row, and so do memdb and every merge
 // and relink getter: retiring Book.AuthorID itself is the credit-list plan's PR
 // 4 to 6 (docs/plans/2026-10-04-author-narrator-credit-lists-audit.md). The
-// index cannot discover a book linked ONLY through Book.AuthorID, so it agrees
-// with the scan only while every listable book's AuthorID is also in its credit
-// row. The reader therefore uses the index only after THIS PROCESS's
-// ReconcileAuthorBooksIndex has finished clean: every credit row decoded and
-// every listable book's AuthorID is credited (authorBooksVerifiedThisBoot).
-// A persistent sentinel cannot carry that: writers outside the store still set
-// an AuthorID without a credit, so a check made by an earlier boot says nothing
-// about the writes since. Cost: each boot scans until its reconcile finishes.
-// The writes after the reconcile keep the trust in step with the rows, in memory only:
-// a book-row write that gives a listable book an uncredited AuthorID (or makes
-// such a book listable), and a credit write that drops an author, revoke it for
-// the rest of the process, and a reconcile that a revoking write overlapped
-// does not grant it (pebble_store_author_books_trust.go). A memdb warmup that
-// ends unpublished also revokes it for good. See
-// docs/decisions/2026-10-30-author-books-index.md and seams.d/F5-18j.md.
+// index has no key for a book linked ONLY through Book.AuthorID, so the reader
+// also takes the uncovered links kept in memory: every listable book whose
+// AuthorID its credit row does not hold (pebble_store_author_books_trust.go).
+// THIS PROCESS's ReconcileAuthorBooksIndex finds them, so the reader uses the
+// index only after it has finished clean (authorBooksVerifiedThisBoot): every
+// credit row decoded and every uncovered link kept. A persistent sentinel cannot
+// carry that: writers outside the store still set an AuthorID without a credit,
+// so a check made by an earlier boot says nothing about the writes since. Cost:
+// each boot scans until its reconcile finishes. Later writes keep their own
+// uncovered links. A memdb warmup that ends unpublished revokes the trust for
+// good. See docs/decisions/2026-10-30-author-books-index.md and
+// seams.d/F5-18j.md.
 //
 // NOT USED by booksByAuthorIDForMutation / GetBooksByAuthorIDForRelinkCore:
 // merges and deletes run exactly when memdb is incomplete and must see every
@@ -206,9 +203,9 @@ func (p *PebbleStore) AuthorBooksIndexTrusted() (bool, error) {
 // as of a single instant. trusted is false until this boot's reconcile has
 // verified the index (the caller then scans).
 //
-// Candidates come from the credit-row keys only. The AuthorID check in the
-// point-verify is the scan's own rule and costs nothing; it never discovers a
-// book, it only keeps one a stale credit key named that the scan would list too.
+// Candidates come from the credit-row keys and from the uncovered links kept in
+// memory (pebble_store_author_books_trust.go), read after the snapshot. The
+// AuthorID check in the point-verify is the scan's own rule.
 //
 // An undecodable book row is skipped, as the scan skips it. An undecodable
 // credit row of a candidate that is not linked through AuthorID is an error
@@ -217,9 +214,9 @@ func (p *PebbleStore) AuthorBooksIndexTrusted() (bool, error) {
 func (p *PebbleStore) booksByAuthorIDFromIndex(authorID int) (books []Book, trusted bool, err error) {
 	// The flag before the snapshot: it is set only after every key the
 	// reconcile wrote was committed, so a snapshot taken after a true load sees
-	// them. And again after it: a write that uncovers a book revokes before it
-	// commits (pebble_store_author_books_trust.go, ORDERING), so a snapshot
-	// holding that commit is followed by a false load and the caller scans.
+	// them. And again after it: a write whose links cannot be known revokes
+	// before it commits (pebble_store_author_books_trust.go, REVOKING), so a
+	// snapshot holding that commit is followed by a false load and the caller scans.
 	// The answer is the index's as of the snapshot, and the snapshot is one in
 	// which the index was trusted.
 	if !p.authorBooksVerifiedThisBoot.Load() {
@@ -248,6 +245,12 @@ func (p *PebbleStore) booksByAuthorIDFromIndex(authorID int) (books []Book, trus
 	_ = iter.Close()
 	if iterErr != nil {
 		return nil, true, fmt.Errorf("books by author index scan truncated, refusing to answer from a partial list: %w", iterErr)
+	}
+
+	if extra := p.authorBooksUncovered.books(authorID); len(extra) > 0 {
+		ids = append(ids, extra...)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
 	}
 
 	for _, id := range ids {
@@ -435,19 +438,20 @@ type AuthorBooksIndexReport struct {
 	UnreadableBooks   int      `json:"unreadable_books"`
 	SampleUnreadable  []string `json:"sample_unreadable,omitempty"`
 	// UncoveredBooks is how many listable books (live, primary or unversioned)
-	// carry a Book.AuthorID their credit row does not name. The index cannot
-	// find them under that author while the scan and memdb can, so while any
-	// exist the index is not trusted. maintenance.credits-backfill writes the
-	// missing credits; maintenance.credit-census lists them by class.
+	// carry a Book.AuthorID their credit row does not name. No key names them, so
+	// the reader finds them through the links kept in memory. They are still a
+	// data fault: maintenance.credits-backfill writes the missing credits;
+	// maintenance.credit-census lists them by class.
 	UncoveredBooks  int      `json:"uncovered_books"`
 	SampleUncovered []string `json:"sample_uncovered,omitempty"`
 	// WasTrusted is whether this process trusted the index when the run began;
 	// Trusted whether it does when the run ends.
 	WasTrusted bool `json:"was_trusted"`
 	Trusted    bool `json:"trusted"`
-	// RevokedDuringRun is set when the scans found nothing wrong but trust was
-	// still withheld: a write revoked it while they ran, or the memdb warmup
-	// has ended unpublished (pebble_store_author_books_trust.go).
+	// RevokedDuringRun is set when every credit row decoded but trust was still
+	// withheld: a write revoked it while the scans ran, more links had no key
+	// than the process keeps, or the memdb warmup has ended unpublished
+	// (pebble_store_author_books_trust.go).
 	RevokedDuringRun bool `json:"revoked_during_run,omitempty"`
 }
 
@@ -457,8 +461,8 @@ type AuthorBooksIndexReport struct {
 var authorBooksBeforeTrustHook func()
 
 // ReconcileAuthorBooksIndex makes sure every link the credit rows hold has its
-// key, checks that every listable book's Book.AuthorID is credited, and opens
-// the reader's gate for this process only when both hold (see TRUST). It only
+// key, keeps the link of every listable book whose Book.AuthorID is not credited,
+// and then opens the reader's gate for this process (see TRUST). It only
 // ever WRITES MISSING KEYS, never a book or credit row and never an index
 // delete, so it is safe to run at any time, concurrently with live writers, and
 // repeatedly: a key it writes from a row that changed under it is an extra key,
@@ -477,7 +481,7 @@ func (p *PebbleStore) ReconcileAuthorBooksIndex(ctx context.Context) (AuthorBook
 	var rep AuthorBooksIndexReport
 	// Sampled before either scan opens its iterator: a revoking write whose
 	// commit the scans miss bumps the generation after this read
-	// (pebble_store_author_books_trust.go, ORDERING).
+	// (pebble_store_author_books_trust.go, REVOKING).
 	gen := p.authorBooksTrustGen.Load()
 	rep.WasTrusted = p.authorBooksVerifiedThisBoot.Load()
 	authorBooksIndexLog.Info("author-books-index: starting: was_trusted=%t", rep.WasTrusted)
@@ -552,8 +556,8 @@ func (p *PebbleStore) ReconcileAuthorBooksIndex(ctx context.Context) (AuthorBook
 	}
 
 	// The coverage pass: a listable book whose AuthorID its credit row does not
-	// name is one the index cannot find under that author. An undecodable
-	// credit row is already counted by the credit pass.
+	// name has no key under that author, so its link is kept in memory. An
+	// undecodable credit row is already counted by the credit pass.
 	if err := p.runAuthorBooksPass(ctx, func(emit func(authorBooksRow) error) error {
 		return forEachBookRow(p.db, func(id string, value []byte) error {
 			if n := bookRows.Add(1); n%authorBooksProgressEv == 0 {
@@ -573,6 +577,7 @@ func (p *PebbleStore) ReconcileAuthorBooksIndex(ctx context.Context) (AuthorBook
 		}
 		if (class == coverageNoCreditRow || class == coverageNotInCredits) && row.listable() {
 			uncovered.Add(1)
+			p.noteAuthorBooksUncovered(r.id, *row.AuthorID)
 			note(&uncoveredSamples, "book:"+r.id)
 		}
 		return nil
@@ -587,17 +592,17 @@ func (p *PebbleStore) ReconcileAuthorBooksIndex(ctx context.Context) (AuthorBook
 	rep.UncoveredBooks, rep.SampleUncovered = int(uncovered.Load()), uncoveredSamples
 
 	// Every key is durable (each chunk committed with Sync), so the gate may
-	// open now if nothing disproved the index: no unreadable credit, no
-	// uncovered book, no revoking write while the scans ran, and a memdb warmup
-	// that has not ended unpublished. The flag is stored first and the
-	// generation and warmup state read after it, so a revocation racing the
-	// Store either is seen here or clears the flag after it (ORDERING).
+	// open now if nothing disproved the index: no unreadable credit, no lost
+	// uncovered link, no revoking write while the scans ran, and a memdb warmup
+	// that has not ended unpublished. The flag is stored first and the rest read
+	// after it, so a revocation racing the Store either is seen here or clears
+	// the flag after it (REVOKING).
 	if authorBooksBeforeTrustHook != nil {
 		authorBooksBeforeTrustHook()
 	}
-	rep.Trusted = rep.UnreadableCredits == 0 && rep.UncoveredBooks == 0
+	rep.Trusted = rep.UnreadableCredits == 0
 	p.authorBooksVerifiedThisBoot.Store(rep.Trusted)
-	if rep.Trusted && (p.authorBooksTrustGen.Load() != gen || p.memWarmupUnpublished.Load()) {
+	if rep.Trusted && (p.authorBooksTrustGen.Load() != gen || p.authorBooksUncovered.incomplete() || p.memWarmupUnpublished.Load()) {
 		p.authorBooksVerifiedThisBoot.Store(false)
 		rep.Trusted = false
 		rep.RevokedDuringRun = true
@@ -612,13 +617,13 @@ func (p *PebbleStore) ReconcileAuthorBooksIndex(ctx context.Context) (AuthorBook
 	case rep.UnreadableCredits > 0:
 		authorBooksIndexLog.Error("%s", summary)
 		return rep, fmt.Errorf("author-books index not trusted: %d book_authors row(s) do not decode (sample %v)", rep.UnreadableCredits, rep.SampleUnreadable)
-	case rep.UncoveredBooks > 0:
-		authorBooksIndexLog.Warn("%s", summary)
-		return rep, fmt.Errorf("author-books index not trusted: %d listable book(s) carry an AuthorID their credit row does not name (sample %v); maintenance.credits-backfill writes the missing credits", rep.UncoveredBooks, rep.SampleUncovered)
 	case rep.RevokedDuringRun:
 		// Every key is written; only the trust is withheld. Not a failure of
 		// the run, so no error: the listings scan, as they would after any
 		// later revocation.
+		authorBooksIndexLog.Warn("%s", summary)
+		return rep, nil
+	case rep.UncoveredBooks > 0:
 		authorBooksIndexLog.Warn("%s", summary)
 		return rep, nil
 	default:

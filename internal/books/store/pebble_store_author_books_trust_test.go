@@ -44,7 +44,7 @@ func abTrusted(t *testing.T, p *PebbleStore) bool {
 // when trusted, else the scan) to equal both the full scan
 // (getBooksByAuthorIDFull) and what memdb lists, which links Book.AuthorID as
 // well as the credit row. Callers run it before asserting on the trust flag,
-// so a missed revoke fails here on the listing itself.
+// so a missed link fails here on the listing itself.
 func abRequireListingMatchesScan(t *testing.T, p *PebbleStore, authorID int, want ...string) {
 	t.Helper()
 	mem, err := p.GetBooksByAuthorIDCore(authorID)
@@ -55,7 +55,9 @@ func abRequireListingMatchesScan(t *testing.T, p *PebbleStore, authorID int, wan
 	got, err := p.GetBooksByAuthorIDCore(authorID)
 	require.NoError(t, err)
 	require.ElementsMatch(t, abIDs(mem), abIDs(got), "the UseMemDB=false listing drops a book memdb lists")
+	was := p.authorBooksVerifiedThisBoot.Swap(false) // the scan itself, not the index again
 	scan, err := p.getBooksByAuthorIDFull(authorID)
+	p.authorBooksVerifiedThisBoot.Store(was)
 	require.NoError(t, err)
 	scanIDs := make([]string, 0, len(scan))
 	for _, b := range scan {
@@ -64,10 +66,10 @@ func abRequireListingMatchesScan(t *testing.T, p *PebbleStore, authorID int, wan
 	require.ElementsMatch(t, scanIDs, abIDs(got), "the UseMemDB=false listing differs from the scan")
 }
 
-// TestAuthorBooksTrust_BookWriteThatUncoversRevokes: after a clean reconcile,
-// every book-row write that leaves a listable book with an AuthorID its credit
-// row lacks revokes the trust, and the Pebble listing then lists the book.
-func TestAuthorBooksTrust_BookWriteThatUncoversRevokes(t *testing.T) {
+// TestAuthorBooksTrust_BookWriteThatUncoversIsStillListed: after a clean
+// reconcile, a book-row write that leaves a listable book with an AuthorID its
+// credit row lacks keeps the trust, and the index still lists the book.
+func TestAuthorBooksTrust_BookWriteThatUncoversIsStillListed(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
 		name  string
@@ -121,7 +123,7 @@ func TestAuthorBooksTrust_BookWriteThatUncoversRevokes(t *testing.T) {
 			p, _, selina, yearOne := abTrustedStore(t)
 			id := tc.write(t, p, selina, yearOne)
 			abRequireListingMatchesScan(t, p, selina, id)
-			require.False(t, abTrusted(t, p))
+			require.True(t, abTrusted(t, p))
 		})
 	}
 }
@@ -156,9 +158,10 @@ func TestAuthorBooksTrust_BookWriteThatKeepsCoverageKeepsTrust(t *testing.T) {
 	require.True(t, abTrusted(t, p), "the AuthorID moves onto an author the same batch credits")
 }
 
-// TestAuthorBooksTrust_CreditRowDroppingAnAuthorRevokes: every credit writer
-// that removes an author id revokes; one that only adds keeps the trust.
-func TestAuthorBooksTrust_CreditRowDroppingAnAuthorRevokes(t *testing.T) {
+// TestAuthorBooksTrust_CreditRowDroppingAnAuthorIsStillListed: a credit writer
+// that removes the author Book.AuthorID names leaves the book listed under it,
+// from the index, as the scan and memdb list it.
+func TestAuthorBooksTrust_CreditRowDroppingAnAuthorIsStillListed(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		drop func(t *testing.T, p *PebbleStore, yearOne *Book, bruce, selina int)
@@ -185,15 +188,15 @@ func TestAuthorBooksTrust_CreditRowDroppingAnAuthorRevokes(t *testing.T) {
 
 			tc.drop(t, p, yearOne, bruce, selina)
 			abRequireListingMatchesScan(t, p, bruce, yearOne.ID)
-			require.False(t, abTrusted(t, p))
+			require.True(t, abTrusted(t, p))
 		})
 	}
 }
 
-// TestAuthorBooksTrust_WriteDuringReconcileWithholdsTrust: a revoking write
-// that lands while the reconcile runs, after its scans read the rows, leaves
-// the trust unset even though the scans found nothing wrong.
-func TestAuthorBooksTrust_WriteDuringReconcileWithholdsTrust(t *testing.T) {
+// TestAuthorBooksTrust_UncoveringWriteDuringReconcileIsListed: a write that
+// uncovers a book while the reconcile runs, after its scans read the rows, is
+// listed all the same: the write records the link itself.
+func TestAuthorBooksTrust_UncoveringWriteDuringReconcileIsListed(t *testing.T) {
 	p, _, selina, yearOne := abTrustedStore(t)
 
 	var hookRan bool
@@ -208,21 +211,46 @@ func TestAuthorBooksTrust_WriteDuringReconcileWithholdsTrust(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, hookRan)
 	require.Zero(t, rep.UncoveredBooks, "the scans ran before the write")
-	require.False(t, rep.Trusted)
-	require.True(t, rep.RevokedDuringRun)
-	abRequireListingMatchesScan(t, p, selina, yearOne.ID)
-	require.False(t, abTrusted(t, p))
-
-	// A write during the run that uncovers nothing does not withhold it.
-	authorBooksBeforeTrustHook = func() {
-		_, err := p.ModifyBook(yearOne.ID, func(b *Book) error { b.Title = "Batman: Year One (Absolute)"; return nil })
-		require.NoError(t, err)
-	}
-	require.NoError(t, p.SetBookAuthors(yearOne.ID, abCredits(yearOne.ID, selina)))
-	rep, err = p.ReconcileAuthorBooksIndex(context.Background())
-	require.NoError(t, err)
 	require.True(t, rep.Trusted)
 	require.False(t, rep.RevokedDuringRun)
+	abRequireListingMatchesScan(t, p, selina, yearOne.ID)
+	require.True(t, abTrusted(t, p))
+}
+
+// TestAuthorBooksTrust_ReplacedUndecodableCreditRowRevokes: a credit write over
+// a row that does not decode cannot say which authors it dropped, so it revokes,
+// also under a reconcile whose scans read the row before it broke.
+func TestAuthorBooksTrust_ReplacedUndecodableCreditRowRevokes(t *testing.T) {
+	p, _, selina, yearOne := abTrustedStore(t)
+	breakAndReplace := func() {
+		require.NoError(t, p.db.Set(bookAuthorsKey(yearOne.ID), []byte("{not json"), pebble.Sync))
+		require.NoError(t, p.SetBookAuthors(yearOne.ID, abCredits(yearOne.ID, selina)))
+	}
+	breakAndReplace()
+	require.False(t, abTrusted(t, p))
+
+	authorBooksBeforeTrustHook = breakAndReplace
+	defer func() { authorBooksBeforeTrustHook = nil }()
+	rep, err := p.ReconcileAuthorBooksIndex(context.Background())
+	require.NoError(t, err)
+	require.False(t, rep.Trusted)
+	require.True(t, rep.RevokedDuringRun)
+}
+
+// TestAuthorBooksTrust_TooManyUncoveredLinksRevokes: the links kept in memory
+// are capped; past the cap the listings scan instead.
+func TestAuthorBooksTrust_TooManyUncoveredLinksRevokes(t *testing.T) {
+	p, bruce, _, _ := abTrustedStore(t)
+	p.authorBooksUncovered.max = 2
+	for _, id := range []string{"a", "b", "a"} {
+		p.noteAuthorBooksUncovered(id, bruce)
+	}
+	require.True(t, abTrusted(t, p), "a repeated link counts once")
+	p.noteAuthorBooksUncovered("c", bruce)
+	require.False(t, abTrusted(t, p))
+	rep, err := p.ReconcileAuthorBooksIndex(context.Background())
+	require.NoError(t, err)
+	require.False(t, rep.Trusted, "links were lost, so this process never trusts the index again")
 }
 
 // TestAuthorBooksTrust_UnpublishedWarmupWithdrawsTrustForGood: once the memdb
