@@ -42,11 +42,11 @@ func TestJunkCredits_OwnerPickExamples(t *testing.T) {
 	}
 }
 
-func TestIsJunkCredit_RealPeopleStay(t *testing.T) {
+func TestJunkReason_RealPeopleStay(t *testing.T) {
 	// An author who narrates their own book is not junk.
-	require.False(t, IsJunkCredit("Neil Gaiman", JunkContext{MatchAuthors: []string{"Neil Gaiman"}, Narrators: []string{"Neil Gaiman"}}))
+	require.Empty(t, junkReason("Neil Gaiman", JunkContext{MatchAuthors: []string{"Neil Gaiman"}, Narrators: []string{"Neil Gaiman"}}))
 	// A real co-author the match does not name is not junk.
-	require.False(t, IsJunkCredit("Jonathan P. Brazee", JunkContext{MatchAuthors: []string{"J.N. Chaney"}, Names: []string{"Some Title"}}))
+	require.Empty(t, junkReason("Jonathan P. Brazee", JunkContext{MatchAuthors: []string{"J.N. Chaney"}, Names: []string{"Some Title"}}))
 	// A single-word co-author is only junk beside a URL piece.
 	require.Equal(t, []bool{false, false}, JunkCredits([]string{"Moebius", "Jodorowsky"}, JunkContext{MatchAuthors: []string{"Jodorowsky"}}))
 	// Dotted initials are not a host name.
