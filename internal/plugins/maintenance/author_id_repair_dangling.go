@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
@@ -29,6 +31,7 @@ const (
 	authorIDRepairReasonMerged   = "follow_merge"
 	authorIDRepairReasonEvidence = "evidence"
 	authorIDRepairReasonOnly     = "only_live_candidate"
+	authorIDRepairReasonPath     = "folder_name"
 	authorIDRepairReasonUnknown  = "unknown_author_fallback"
 	authorIDRepairReasonCredits  = "credits_only"
 )
@@ -42,6 +45,12 @@ const (
 	authorIDRepairHeldUndecided = "held_undecided"
 	// authorIDRepairHeldLocked: the user locked the author.
 	authorIDRepairHeldLocked = "held_user_locked"
+	// authorIDRepairHeldNotAPerson: only the credit list needs repair, and the
+	// main author it would be left with is nobody's name.
+	authorIDRepairHeldNotAPerson = "held_main_author_not_a_person"
+	// authorIDRepairHeldOwnerManual: a book the owner fixes by hand
+	// (applygate.BookManualOnly).
+	authorIDRepairHeldOwnerManual = "held_owner_manual"
 )
 
 // authorIDIndex is the author snapshot phase (a) decides from. Read-only once
@@ -130,6 +139,11 @@ func planAuthorIDs(store authorIDRepairStore, idx *authorIDIndex, b *database.Bo
 			return nil, nil
 		}
 		p.primary, p.reason = current.ID, authorIDRepairReasonCredits
+		if authorname.IsPlaceholder(current.Name) || !authorevidence.NamesPerson(current.Name) {
+			// Dropping the dead credits would leave, or write, that name as the
+			// book's author. Its own fix (the junk-author fixer) comes first.
+			p.held, p.reason, p.why = authorIDRepairHeldNotAPerson, "", fmt.Sprintf("the main author %q is not a person", current.Name)
+		}
 	case current != nil:
 		p.primary, p.reason = current.ID, authorIDRepairReasonMerged
 		p.why = fmt.Sprintf("author %d was merged into %q (id %d)", *b.AuthorID, current.Name, current.ID)
@@ -154,7 +168,9 @@ func planAuthorIDs(store authorIDRepairStore, idx *authorIDIndex, b *database.Bo
 // one the evidence names among the book's live credits and its stored author
 // name, or the only one of them. With neither a credit nor a stored name, the
 // author the applied metadata or the tags name wins when the library has that
-// author. The placeholder is the answer only when nothing names anybody.
+// author, and when neither names anybody the one the book's folder is named for.
+// The placeholder is the answer only when nothing names anybody and every file's
+// tags have been read.
 func (p *authorIDPlan) decideDangling(store authorIDRepairStore, idx *authorIDIndex, b *database.Book) error {
 	ev, err := store.GetAuthorEvidence(b)
 	if err != nil {
@@ -211,12 +227,58 @@ func (p *authorIDPlan) decideDangling(store authorIDRepairStore, idx *authorIDIn
 		p.primary, p.reason = v.Winner, authorIDRepairReasonEvidence
 	case credited == 1 && authorevidence.NamesPerson(cands[0].Name):
 		p.primary, p.reason = cands[0].ID, authorIDRepairReasonOnly
+	case len(cands) == 0 && len(ev.Applied.Authors) == 0 && len(ev.Tags) == 0:
+		if a, ok := idx.folderAuthor(b); ok {
+			p.primary, p.reason = a.ID, authorIDRepairReasonPath
+			p.why = fmt.Sprintf("%s and no artist tag; the book's folder is named %q", ev.Applied.Missing, a.Name)
+			return nil
+		}
+		switch {
+		case ev.TagsUnread:
+			p.held, p.why = authorIDRepairHeldUndecided, ev.Applied.Missing+"; the tags of its files have not been read"
+		case len(ev.TaggedNarrators) > 0:
+			p.held, p.why = authorIDRepairHeldUndecided, fmt.Sprintf("%s; the file tags name only %s, the book's narrator", ev.Applied.Missing, strings.Join(ev.TaggedNarrators, ", "))
+		default:
+			p.primary, p.reason = placeholder, authorIDRepairReasonUnknown
+		}
 	case len(cands) == 0 && len(ev.Applied.Authors) == 0:
-		p.primary, p.reason = placeholder, authorIDRepairReasonUnknown
+		var named []string
+		for _, names := range ev.Tags {
+			named = append(named, names...)
+		}
+		p.held, p.why = authorIDRepairHeldUndecided, fmt.Sprintf("%s; the file tags name %s, who has no author record", ev.Applied.Missing, strings.Join(named, ", "))
 	default:
 		p.held = authorIDRepairHeldUndecided
 	}
 	return nil
+}
+
+// folderAuthor is the one author the folders above b's own are named for: a
+// person with exactly one live record, who does not narrate. Two different
+// people are no answer.
+func (idx *authorIDIndex) folderAuthor(b *database.Book) (database.Author, bool) {
+	narrates := map[string]bool{}
+	for _, n := range authorcredit.LooseParts(derefString(b.Narrator)) {
+		narrates[util.FoldKey(n)] = true
+	}
+	var found database.Author
+	for _, c := range authorPathLinkCandidates(b.FilePath) {
+		k := util.FoldKey(c.Name)
+		ids := idx.byName[k]
+		if c.IsLeaf || len(ids) != 1 || narrates[k] {
+			continue
+		}
+		a := idx.live[ids[0]]
+		if authorcredit.HasSeparator(a.Name) || authorPathLinkNonPersonRow(a.Name) ||
+			!authorevidence.NamesPerson(a.Name) || authorevidence.OnlyNarrates(idx.lists, a.Name) {
+			continue
+		}
+		if found.ID != 0 && found.ID != a.ID {
+			return database.Author{}, false
+		}
+		found = a
+	}
+	return found, found.ID != 0
 }
 
 // creditsWith is the credit list to write once the primary is known, and whether
@@ -436,6 +498,15 @@ func authorIDRepairBook(env authorIDRepairEnv, idx *authorIDIndex, unknown *unkn
 	}
 	if p == nil {
 		return authorIDScalarChange{}, "resolves_on_reread"
+	}
+	if p.held == "" {
+		held, why, err := applygate.BookManualOnly(env.ManualOnly, full)
+		if err != nil {
+			return fail("failed_read", "owner-manual check: %v", err)
+		}
+		if held {
+			p.held, p.reason, p.why = authorIDRepairHeldOwnerManual, "", why
+		}
 	}
 	ch.Reason, ch.Why = p.reason, p.why
 	if p.held != "" {

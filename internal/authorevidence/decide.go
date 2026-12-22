@@ -41,6 +41,12 @@ type Evidence struct {
 	// Tags holds the names of each distinct artist or album-artist value the
 	// book's files carry, in the value's order, the book's narrators left out.
 	Tags [][]string
+	// TaggedNarrators are the names left out of Tags because the book credits
+	// them as narrator.
+	TaggedNarrators []string
+	// TagsUnread: a file of the book has no stored tags at all, so what its tags
+	// say is unknown.
+	TagsUnread bool
 }
 
 // Verdict is Decide's answer. Winner is 0 when nobody wins outright; Why always
@@ -59,6 +65,12 @@ type Verdict struct {
 var artistTagKeys = map[string]bool{
 	"artist": true, "album_artist": true, "albumartist": true, "album artist": true,
 	"tpe1": true, "tpe2": true, "©art": true, "aart": true,
+}
+
+// artistKey is a raw tag key as artistTagKeys spells it. The © of an MP4 atom is
+// the byte 0xA9, which is not UTF-8: stored as JSON it became U+FFFD.
+func artistKey(k string) string {
+	return strings.Replace(strings.ToLower(k), "\ufffd", "©", 1)
 }
 
 type bookFilesReader interface {
@@ -88,15 +100,20 @@ func Read(store any, book *database.Book) (Evidence, error) {
 	}
 	seen := map[string]bool{}
 	for i := range files {
+		ev.TagsUnread = ev.TagsUnread || len(files[i].RawTags) == 0
 		for k, v := range files[i].RawTags {
-			if !artistTagKeys[strings.ToLower(k)] || seen[v] {
+			if !artistTagKeys[artistKey(k)] || seen[v] {
 				continue
 			}
 			seen[v] = true
 			var names []string
 			for _, n := range authorcredit.LooseParts(v) {
-				if fk := util.FoldKey(n); fk != "" && !narrators[fk] {
+				switch fk := util.FoldKey(n); {
+				case fk == "":
+				case !narrators[fk]:
 					names = append(names, n)
+				case !slices.Contains(ev.TaggedNarrators, n):
+					ev.TaggedNarrators = append(ev.TaggedNarrators, n)
 				}
 			}
 			if len(names) > 0 {
@@ -105,6 +122,7 @@ func Read(store any, book *database.Book) (Evidence, error) {
 		}
 	}
 	slices.SortFunc(ev.Tags, slices.Compare) // map order: one answer per state
+	slices.Sort(ev.TaggedNarrators)
 	return ev, nil
 }
 

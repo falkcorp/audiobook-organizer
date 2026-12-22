@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/authorevidence"
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
@@ -33,8 +34,9 @@ import (
 //       that swept the join rows but not the scalar) goes to the author the
 //       evidence names (internal/authorevidence: applied metadata, then file
 //       tags), or to the only live author the book credits; with several and no
-//       evidence the book is held, and with nobody at all it goes to the Unknown
-//       Author placeholder. Dangling credits are dropped and the picked author is
+//       evidence the book is held. With nobody at all it goes to the author its
+//       folder is named for, else to the Unknown Author placeholder, and is held
+//       while its files' tags are unread. A Doctor Who / Big Finish book is held. Dangling credits are dropped and the picked author is
 //       credited, in the same commit. A NIL scalar is counted and left alone:
 //       sweeping authorless books into Unknown Author would be a library-wide
 //       author assignment, which is unknown-author-audit's backlog, not this.
@@ -148,8 +150,8 @@ type authorIDRepairResult struct {
 // its Help.
 const authorIDRepairHelp = "Phase (a): a book whose main author or credit names a merged author follows the " +
 	"merge. One that names a deleted author goes to the author its applied metadata, then its file tags, name, " +
-	"or to the only author it still credits; several with no evidence are held, and a book nothing names an " +
-	"author for goes to the 'Unknown Author' row (never cleared). User-locked authors are held. Phase (b): author rows sharing a normalized name are merged onto the id " +
+	"or to the only author it still credits; several with no evidence are held. A book with neither goes to the author its folder is named for, " +
+	"and one nothing names an author for goes to the 'Unknown Author' row (never cleared). User-locked authors, Doctor Who and Big Finish books, and books whose tags were never read are held. Phase (b): author rows sharing a normalized name are merged onto the id " +
 	"the name index resolves; each duplicate is deleted only after a re-read finds zero credits " +
 	"in both memdb and Pebble. Defaults to dry_run=true; pass dry_run=false to write. The op " +
 	"result lists every planned or applied change."
@@ -192,6 +194,8 @@ type authorIDRepairEnv struct {
 	t6g1Env
 	Store  authorIDRepairStore
 	Writer authorIDRepairWriter
+	// ManualOnly are the owner-manual check's readers.
+	ManualOnly applygate.ManualOnlyReaders
 	// Items runs the dangling-scalar phase's book pool.
 	Items t6g1ItemsFunc
 	// AcquireStandDown parks the library scan for the apply's write phase.
@@ -243,7 +247,7 @@ func (p *Plugin) authorIDRepairNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	return tasks.Task(authorIDRepairKind, tasks.TaskSpec[authorIDRepairNativeParams, authorIDRepairResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, np authorIDRepairNativeParams) (authorIDRepairResult, error) {
-			if err := t6g1RefuseUnwired(rc, authorIDRepairKind, deps.cacheWires(true)...); err != nil {
+			if err := t6g1RefuseUnwired(rc, authorIDRepairKind, append(deps.cacheWires(true), deps.manualOnlyWires(true)...)...); err != nil {
 				var zero authorIDRepairResult
 				return zero, err
 			}
@@ -255,6 +259,7 @@ func (p *Plugin) authorIDRepairNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 			env := authorIDRepairEnv{
 				t6g1Env:                t6g1NativeEnv(rc),
 				Writer:                 writer,
+				ManualOnly:             deps.ManualOnly,
 				Items:                  t6g1NativeItems(rc, authorIDRepairParallelism()),
 				AcquireStandDown:       t6g1NativeStandDown(rc, deps.StandDownKey),
 				InvalidateAuthorsCache: deps.InvalidateAuthorsCache,

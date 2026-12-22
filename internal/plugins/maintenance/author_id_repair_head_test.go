@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/authormerge"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
@@ -70,6 +71,7 @@ func (p *Plugin) authorIDRepair(ctx context.Context, params authorIDRepairParams
 		t6g1Env:                t6g1HeadEnv(reporter, !dryRun),
 		Store:                  t6g1HeadStore{store},
 		Writer:                 t6g1HeadWriter{store},
+		ManualOnly:             applygate.ManualOnlyReaders{Files: store, Series: store, Authors: store, Tags: p.deps.BookTagReader()},
 		Items:                  t6g1HeadItems(reporter),
 		AcquireStandDown:       p.t6g1HeadStandDown(reporter),
 		InvalidateAuthorsCache: p.deps.InvalidateAuthorsCache,
