@@ -26,6 +26,9 @@
 //     the check the owner asked for ("since we already calculate the sha, that
 //     should be on both copies and see if that's identical as well").
 //
+// With "groups" the op takes an approved list instead of looking for groups
+// itself, and the list may name multi-file books: see merge_same_path_groups.go.
+//
 // Report-only by default (a full per-group TSV is written on EVERY run); pass
 // {"apply": true} to merge. A merge is destructive-ish (soft-delete), so the
 // default must never write.
@@ -86,6 +89,10 @@ type mergeSamePathParams struct {
 	Max int `json:"max"`
 	// ReportPath overrides where the full per-group TSV lands.
 	ReportPath string `json:"reportPath,omitempty"`
+	// Groups, when set, is the approved list to merge: only these books are
+	// looked at, each group keeps the book it names, and multi-file books are
+	// allowed (merge_same_path_groups.go). Max then defaults to the whole list.
+	Groups []mergeSamePathGroup `json:"groups,omitempty"`
 }
 
 // mergeGroupDecision is one same-path group's outcome. Every group with 2+ records
@@ -96,11 +103,15 @@ type mergeGroupDecision struct {
 	// Bucket is one of: "mergeable" | "hash-mismatch" | "unverified-hash" |
 	// "different-files" (a loser owns a file the primary does not hold) |
 	// "read-error" | "capped" | "merged" | "refused-itunes" | "merge-failed" |
-	// "changed" (a record changed or went between the plan and its merge).
+	// "changed" (a record changed or went between the plan and its merge) |
+	// "held" (an approved group whose books do not pass the checks).
 	Bucket    string   `json:"bucket"`
 	PrimaryID string   `json:"primary_id,omitempty"`
 	LoserIDs  []string `json:"loser_ids,omitempty"`
 	Reason    string   `json:"reason"`
+	// KeptLacks are the details a retired book has and the kept one does not
+	// (approved groups only). The merge does not copy them.
+	KeptLacks []string `json:"kept_lacks,omitempty"`
 }
 
 type mergeSamePathPlan struct {
@@ -116,16 +127,19 @@ type mergeSamePathPlan struct {
 	Merged          int  `json:"merged"`          // groups actually merged (apply)
 	RecordsMerged   int  `json:"records_merged"`  // loser records soft-deleted (apply)
 	MergeFailed     int  `json:"merge_failed"`
-	RefusedITunes   int  `json:"refused_itunes"`      // merge refused: a book has a file under the active iTunes library
-	Changed         int  `json:"changed,omitempty"`   // a group whose records changed or went before its merge; left for the next run
-	CappedAt        int  `json:"capped_at,omitempty"` // the cap value, when it bit
-	Capped          int  `json:"capped,omitempty"`    // mergeable groups deferred by the cap
+	Held            int  `json:"held,omitempty"`       // approved groups that did not pass the checks
+	KeptLacks       int  `json:"kept_lacks,omitempty"` // approved groups that pass, where a retired book has details the kept one lacks
+	RefusedITunes   int  `json:"refused_itunes"`       // merge refused: a book has a file under the active iTunes library
+	Changed         int  `json:"changed,omitempty"`    // a group whose records changed or went before its merge; left for the next run
+	CappedAt        int  `json:"capped_at,omitempty"`  // the cap value, when it bit
+	Capped          int  `json:"capped,omitempty"`     // mergeable groups deferred by the cap
 
 	ReportPath string `json:"report_path,omitempty"`
 
 	// Samples is a small per-bucket sample for the JSON log line.
 	Samples []mergeGroupDecision `json:"samples,omitempty"`
 
+	approved      bool // the plan is an approved list (params.Groups)
 	all           []mergeGroupDecision
 	bucketSampled map[string]int
 }
@@ -147,6 +161,11 @@ func (p mergeSamePathPlan) summary() string {
 	mode := "DRY RUN"
 	if p.Apply {
 		mode = "APPLIED"
+	}
+	if p.approved {
+		return fmt.Sprintf("%s approved-groups=%d mergeable=%d capped=%d merged=%d records-merged=%d kept-lacks-details=%d | refused: held=%d read-error=%d itunes=%d merge-failed=%d changed=%d",
+			mode, p.SharedPaths, p.Mergeable, p.Capped, p.Merged, p.RecordsMerged, p.KeptLacks,
+			p.Held, p.ReadError, p.RefusedITunes, p.MergeFailed, p.Changed)
 	}
 	return fmt.Sprintf(
 		"%s books=%d shared-paths=%d records-in-shared=%d mergeable=%d capped=%d merged=%d records-merged=%d | refused: hash-mismatch=%d unverified-hash=%d different-files=%d read-error=%d itunes=%d merge-failed=%d changed=%d",
@@ -417,6 +436,9 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 	maxMerges := params.Max
 	if maxMerges <= 0 {
 		maxMerges = mergeSamePathDefaultMax
+		if len(params.Groups) > 0 {
+			maxMerges = len(params.Groups) // the list is its own cap
+		}
 	}
 	// An apply counts the groups it takes against maxMerges over every attempt
 	// of the run, so a resume after a restart takes only what is left
@@ -431,7 +453,15 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 				"spent", budget.Prior(), "max", maxMerges, "left", capGroups)
 		}
 	}
-	log.Info("merge-same-path-dupes start", "apply", env.Live, "path_prefix", params.PathPrefix, "max", maxMerges)
+	log.Info("merge-same-path-dupes start", "apply", env.Live, "path_prefix", params.PathPrefix, "max", maxMerges, "approved_groups", len(params.Groups))
+
+	if len(params.Groups) > 0 {
+		plan, mergeable, err := planApprovedGroups(ctx, store, params, env)
+		if err != nil {
+			return mergeSamePathPlan{}, err
+		}
+		return applyMergeGroups(ctx, store, mergeFn, env, plan, mergeable, maxMerges, capGroups, budget)
+	}
 
 	// Group live, single-audio-file book records by their exact FilePath.
 	byPath := map[string][]database.BookCore{}
@@ -596,6 +626,35 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 			"different_files", plan.DifferentFiles, "read_error", plan.ReadError, "mergeable", plan.Mergeable)
 	}
 
+	planned := make([]plannedMerge, len(mergeable))
+	for i, r := range mergeable {
+		planned[i] = plannedMerge{
+			path: r.g.path, primaryID: r.primaryID, loserIDs: r.loserIDs, reason: r.reason,
+			recheck: func(ids []string) string {
+				return recheckSamePathGroup(store, r.g.path, ids, r.primaryID)
+			},
+		}
+	}
+	return applyMergeGroups(ctx, store, mergeFn, env, plan, planned, maxMerges, capGroups, budget)
+}
+
+// plannedMerge is one group that passed the checks, and the check to repeat
+// once its books are held.
+type plannedMerge struct {
+	path      string // the shared file; an approved group's first one
+	primaryID string
+	loserIDs  []string
+	reason    string
+	keptLacks []string
+	// recheck says why the merge no longer stands, or "". ids is the primary
+	// and then the losers, all held.
+	recheck func(ids []string) string
+}
+
+// applyMergeGroups caps the planned merges, and merges them when env.Live.
+func applyMergeGroups(ctx context.Context, store mergeSamePathStore, mergeFn bookMergeFunc, env mergeSamePathDupesEnv,
+	plan mergeSamePathPlan, mergeable []plannedMerge, maxMerges, capGroups int, budget *runcap.Budget) (mergeSamePathPlan, error) {
+	log := env.Logger
 	if len(mergeable) > capGroups {
 		plan.CappedAt = maxMerges
 		plan.Capped = len(mergeable) - capGroups
@@ -608,16 +667,16 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 				maxMerges, budget.Prior())
 		}
 		for _, r := range mergeable[capGroups:] {
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "capped",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: reason})
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "capped",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: reason})
 		}
 		mergeable = mergeable[:capGroups]
 	}
 
 	if !env.Live {
 		for _, r := range mergeable {
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "mergeable",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: r.reason})
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "mergeable",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: r.reason})
 		}
 		log.Info("merge-same-path-dupes: DRY RUN — no records merged", "would_merge_groups", len(mergeable))
 		return plan, nil
@@ -647,40 +706,40 @@ func planMergeSamePathDupesVia(ctx context.Context, store mergeSamePathStore, me
 				return plan, err
 			}
 			plan.MergeFailed++
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "merge-failed",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: "lock the group's books: " + lockErr.Error()})
-			log.Warn("merge-same-path-dupes: could not lock the group's books", "path", r.g.path, "err", lockErr)
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "merge-failed",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: "lock the group's books: " + lockErr.Error()})
+			log.Warn("merge-same-path-dupes: could not lock the group's books", "path", r.path, "err", lockErr)
 			continue
 		}
-		if why := recheckSamePathGroup(store, r.g.path, allIDs, r.primaryID); why != "" {
+		if why := r.recheck(allIDs); why != "" {
 			release()
 			plan.Changed++
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "changed",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: why + "; left for the next run"})
-			log.Info("merge-same-path-dupes: group changed since it was planned; skipped", "path", r.g.path, "why", why)
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "changed",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: why + "; left for the next run"})
+			log.Info("merge-same-path-dupes: group changed since it was planned; skipped", "path", r.path, "why", why)
 			continue
 		}
 		merged, mErr := mergeFn(allIDs, r.primaryID)
 		release()
 		if errors.Is(mErr, merge.ErrITunesProtected) {
 			plan.RefusedITunes++
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "refused-itunes",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: mErr.Error()})
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "refused-itunes",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: mErr.Error()})
 			log.Warn("merge-same-path-dupes: refused, a book has a file under the active iTunes library",
-				"path", r.g.path, "primary", r.primaryID, "err", mErr)
+				"path", r.path, "primary", r.primaryID, "err", mErr)
 			continue
 		}
 		if mErr != nil {
 			plan.MergeFailed++
-			plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "merge-failed",
-				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, Reason: mErr.Error()})
-			log.Warn("merge-same-path-dupes: merge failed", "path", r.g.path, "primary", r.primaryID, "err", mErr)
+			plan.record(mergeGroupDecision{Path: r.path, Bucket: "merge-failed",
+				PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks, Reason: mErr.Error()})
+			log.Warn("merge-same-path-dupes: merge failed", "path", r.path, "primary", r.primaryID, "err", mErr)
 			continue
 		}
 		plan.Merged++
 		plan.RecordsMerged += merged
-		plan.record(mergeGroupDecision{Path: r.g.path, Bucket: "merged",
-			PrimaryID: r.primaryID, LoserIDs: r.loserIDs,
+		plan.record(mergeGroupDecision{Path: r.path, Bucket: "merged",
+			PrimaryID: r.primaryID, LoserIDs: r.loserIDs, KeptLacks: r.keptLacks,
 			Reason: fmt.Sprintf("merged %d loser(s) into primary", merged)})
 	}
 	return plan, nil
@@ -756,10 +815,10 @@ func preflightReportPath(path string) error {
 func writeMergeReportMode(path string, decisions []mergeGroupDecision, appendTo bool) error {
 	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
 	var b strings.Builder
-	b.WriteString("bucket\tpath\tprimary_id\tloser_ids\treason\n")
+	b.WriteString("bucket\tpath\tprimary_id\tloser_ids\treason\tkept_lacks\n")
 	for _, d := range decisions {
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\n",
-			d.Bucket, clean(d.Path), d.PrimaryID, strings.Join(d.LoserIDs, ","), clean(d.Reason))
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n",
+			d.Bucket, clean(d.Path), d.PrimaryID, strings.Join(d.LoserIDs, ","), clean(d.Reason), strings.Join(d.KeptLacks, ","))
 	}
 	return writeReportFileResumable(path, []byte(b.String()), appendTo)
 }
