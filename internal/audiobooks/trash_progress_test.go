@@ -233,6 +233,27 @@ func TestTrashProgress_FlagsAndSummarizes(t *testing.T) {
 	require.Empty(t, info["clean"].Summary)
 }
 
+// A cleanup asks before it trashes anything, so live books are answered too, and
+// an id with no book is unknown rather than "nobody listened".
+func TestCheckProgress_LiveTrashedAndMissing(t *testing.T) {
+	svc, store, _ := setupPurgeBoundary(t)
+	softDeleted(t, store, "trashed", "")
+	softDeleted(t, store, "live", "")
+	softDeleted(t, store, "clean", "")
+	purgeSeedProgress(t, store, "live")
+	_, err := svc.RestoreAudiobook(context.Background(), "live")
+	require.NoError(t, err)
+
+	got, err := svc.CheckProgress(context.Background(), []string{"live", "gone", "clean", "trashed"})
+	require.NoError(t, err)
+	require.Equal(t, []ProgressCheck{
+		{ID: "live", HasProgress: true},
+		{ID: "gone", Unknown: true},
+		{ID: "clean"},
+		{ID: "trashed"},
+	}, got)
+}
+
 func TestDescribeUserState(t *testing.T) {
 	require.Equal(t, "finished", describeUserState(&database.UserBookState{Status: database.UserBookStatusFinished, ProgressPct: 100}, nil, 0))
 	require.Equal(t, "at 1:02:03", describeUserState(nil, []database.UserPosition{{PositionSeconds: 3723}}, 0))

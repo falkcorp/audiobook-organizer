@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"golang.org/x/sync/errgroup"
 )
 
 // Trash books that hold users' listening state (owner decision 2026-10-05).
@@ -332,6 +334,85 @@ func (svc *AudiobookService) TrashProgress(ctx context.Context, bookIDs []string
 		out[id] = info
 	}
 	return out, nil
+}
+
+// ProgressCheck is whether anyone has listening state on one book, in the trash
+// or not. It never says who.
+type ProgressCheck struct {
+	ID string `json:"id"`
+	// HasProgress: some user has a position, a book state (finished included)
+	// or a bookmark under the book's own sync id.
+	HasProgress bool `json:"has_progress"`
+	// Unknown: the state could not be read, or no book has this id.
+	// HasProgress is then false but means "not known", not "none".
+	Unknown bool `json:"progress_unknown"`
+}
+
+// CheckProgress answers, for each id in order, whether any user has listening
+// state on that book. It is stricter than TrashProgress, which asks what a purge
+// would lose: a bookmark counts here even when another live book has a copy of
+// it. A read that fails marks that book Unknown.
+func (svc *AudiobookService) CheckProgress(ctx context.Context, bookIDs []string) ([]ProgressCheck, error) {
+	if svc.store == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	probe, err := merge.NewUserStateProbe(svc.store)
+	if err != nil {
+		return nil, err
+	}
+	users, err := svc.store.ListUsers()
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	out := make([]ProgressCheck, len(bookIDs))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(runtime.NumCPU())
+	for i, id := range bookIDs {
+		g.Go(func() error {
+			if err := gctx.Err(); err != nil {
+				return err
+			}
+			has, err := svc.anyUserState(probe, users, id)
+			if err != nil {
+				trashLog.Warn("progress check: cannot read listening state on %s: %s", logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
+			}
+			out[i] = ProgressCheck{ID: id, HasProgress: has, Unknown: err != nil}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// anyUserState reports whether any user has a position, a book state or a
+// bookmark on bookID. An unknown id is an error.
+func (svc *AudiobookService) anyUserState(probe *merge.UserStateProbe, users []database.User, bookID string) (bool, error) {
+	book, err := svc.store.GetBookByID(bookID)
+	if err != nil {
+		return false, fmt.Errorf("read audiobook: %w", err)
+	}
+	if book == nil {
+		return false, ErrAudiobookNotFound
+	}
+	if has, err := probe.Has(bookID); err != nil || has {
+		return has, err
+	}
+	marks := svc.bookmarkCounter(bookID)
+	for _, u := range users {
+		if u.ID == "" {
+			continue
+		}
+		n, err := marks(u.ID)
+		if err != nil {
+			return false, fmt.Errorf("read bookmarks: %w", err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // fillCarryOutlook sets info's ListedCopyID / ListedCopyUnknown and
