@@ -1059,71 +1059,61 @@ func (p *PebbleStore) GetAllAuthorBookCounts() (map[int]int, error) {
 	if mem := p.memOrFallback("GetAllAuthorBookCounts"); mem != nil {
 		return mem.GetAllAuthorBookCounts()
 	}
-	// Full Pebble book scan combined with junction table scan.
-	counts := make(map[int]int)
-
-	// Pass 1: scan book_authors junction table (multi-author associations).
-	// Track which books have junction entries so we don't double-count.
-	bookHasJunction := make(map[string]bool)
+	// Two range scans, and no read per credit: a point read of the book for
+	// each of ~337k junction rows kept dedup.author-scan silent past its
+	// watchdog while the memdb was still loading (#5626).
+	//
+	// Pass 1: book_authors. Books in it are counted by it, not by AuthorID.
+	junction := make(map[string][]int)
 	if err := forEachKeyInRange(p.db, []byte("book_authors:"), []byte("book_authors:~"), func(key, value []byte) error {
 		var authors []BookAuthor
 		if json.Unmarshal(value, &authors) != nil {
 			return nil
 		}
-		bookID := strings.TrimPrefix(string(key), "book_authors:")
-		// Look up the book to check primary/deletion flags. A missing book
-		// ((nil, nil): a junction row outliving its book) is skipped; any other
-		// read error fails the count. Until 2026-09-12 the error was discarded
-		// and the junction scan's own read error was never checked, so an
-		// unreadable book silently dropped out of every author's count.
-		book, err := p.GetBookByID(bookID)
-		if err != nil {
-			return fmt.Errorf("GetAllAuthorBookCounts: reading book %s: %w", bookID, err)
+		ids := make([]int, len(authors))
+		for i, a := range authors {
+			ids[i] = a.AuthorID
 		}
-		if book == nil {
-			return nil
-		}
-		if book.IsPrimaryVersion != nil && !*book.IsPrimaryVersion {
-			return nil
-		}
-		if bookIsSoftDeleted(book) {
-			return nil
-		}
-		bookHasJunction[bookID] = true
-		for _, a := range authors {
-			counts[a.AuthorID]++
-		}
+		junction[strings.TrimPrefix(string(key), "book_authors:")] = ids
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 
-	// Pass 2: scan books for the legacy AuthorID field (for books without junction entries).
-
+	// Pass 2: the books. A junction row whose book is gone is never reached.
+	counts := make(map[int]int)
 	if err := forEachBookRow(p.db, func(rowID string, rowValue []byte) error {
-		var b Book
+		ids, linked := junction[rowID]
+		var b authorCountBook
 		if err := json.Unmarshal(rowValue, &b); err != nil {
+			if linked {
+				// Skipping it would silently drop it from its authors' counts.
+				return fmt.Errorf("GetAllAuthorBookCounts: reading book %s: %w", rowID, err)
+			}
 			return nil
 		}
-		if bookHasJunction[b.ID] {
-			return nil // already counted via junction
-		}
-		if b.AuthorID == nil {
+		if (b.IsPrimaryVersion != nil && !*b.IsPrimaryVersion) || markedForDeletionFlag(b.MarkedForDeletion) {
 			return nil
 		}
-		if b.IsPrimaryVersion != nil && !*b.IsPrimaryVersion {
-			return nil
+		if linked {
+			for _, id := range ids {
+				counts[id]++
+			}
+		} else if b.AuthorID != nil {
+			counts[*b.AuthorID]++
 		}
-		if bookIsSoftDeleted(&b) {
-			return nil
-		}
-		counts[*b.AuthorID]++
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-
 	return counts, nil
+}
+
+// authorCountBook is the part of a book row GetAllAuthorBookCounts reads.
+type authorCountBook struct {
+	AuthorID          *int  `json:"author_id"`
+	IsPrimaryVersion  *bool `json:"is_primary_version"`
+	MarkedForDeletion *bool `json:"marked_for_deletion"`
 }
 
 // GetAllAuthorFileCounts returns the number of audio files per author.

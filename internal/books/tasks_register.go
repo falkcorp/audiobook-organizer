@@ -25,9 +25,12 @@ import (
 const memdbComponent health.ComponentID = "books.memdb"
 
 // memdbWarmupBound is how long a run waits for the memdb before it runs on
-// Pebble reads anyway. It is HEAD's registry.WarmupWaitTimeout (300 s), which
-// the registry removed with the engine would otherwise have been the only copy.
-const memdbWarmupBound = 300 * time.Second
+// Pebble reads anyway. It only guards against a warmup that never ends (one
+// that fails releases the runs at once), so it must be longer than a slow real
+// one: HEAD's 300 s (registry.WarmupWaitTimeout) released scans onto Pebble
+// 9 minutes before a 14-minute warmup ended on 2026-12-21, where they stalled
+// and competed with the warmup for reads (#5626).
+const memdbWarmupBound = 45 * time.Minute
 
 // warmupStatuser is the part of the store the memdb check reads.
 type warmupStatuser interface {

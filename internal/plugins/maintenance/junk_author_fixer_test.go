@@ -567,3 +567,63 @@ func TestJunkAuthorFixer_CreateUsesARowMadeSincePlan(t *testing.T) {
 		require.NotEqual(t, undo.ChangeTypeTitleRelinkAuthorCreate, c.ChangeType, "no create journaled for an existing row")
 	}
 }
+
+// Issue #5630 (prod 2026-12-21): 109 ready rows were refused on every apply as
+// changed since the plan while each new plan proposed the same thing. The
+// plan weighs an unconfirmed weak row as a person (and refuses the name as a
+// work); Replan took every weak row for junk and never weighed it, so its
+// fingerprint could not match.
+func TestJunkAuthorFixer_UnconfirmedWeakSiblingAppliesAsPlanned(t *testing.T) {
+	f := newJunkFixture(t)
+	f.author("Brent Weeks")
+	f.book(junkBookSpec{title: "The Black Prism", path: "/lib/bw/bp", author: "Brent Weeks"})
+	// "Wraithlord" is weak junk (another author's title) that its own book
+	// neither confirms nor refutes.
+	f.book(junkBookSpec{title: "Wraithlord", path: "/lib/ctp/wl", author: "C. T. Phipps"})
+	f.book(junkBookSpec{title: "The Blinding Knife", path: "/lib/x/copy", author: "Wraithlord", vg: "vg-1"})
+	id := f.book(junkBookSpec{title: "The Blinding Knife", path: "/lib/y/copy", author: "GraphicAudio", vg: "vg-1"})
+	f.setProvider(id, "The Blinding Knife", "Brent Weeks")
+	plan := f.plan()
+	noRowsFor(t, f, plan, "Wraithlord")
+	r := f.row(plan, "GraphicAudio", id)
+	require.NotNil(t, r)
+	require.Empty(t, r.Skipped, r.SkipReason)
+	require.Equal(t, "Brent Weeks", r.Proposed["author"], r.Reason)
+	require.JSONEq(t, `{"people":[`+strconv.Itoa(f.authors["Wraithlord"])+`]}`, string(r.State), "the sibling's author was weighed as a person")
+
+	res := f.apply(plan, []string{r.RowID})
+	require.Zero(t, res.ChangedSincePlan, "by outcome: %v", res.ByOutcome)
+	require.Equal(t, []int{f.authors["Brent Weeks"]}, f.credits(id))
+}
+
+// A refusal's code reads library-wide counts, which the run's own earlier
+// writes move. A row whose decision is the same is still applied.
+func TestJunkAuthorFixer_RefusalOfAnUnusedAnswerDoesNotMoveTheRow(t *testing.T) {
+	d := junkAuthorBookDecision{Author: database.Author{ID: 1, Name: "GraphicAudio"}, Book: database.BookCore{ID: "b1"},
+		Decision: junkAuthorDecRelink, Source: junkAuthorSrcProvider, Target: database.Author{ID: 2, Name: "Brent Weeks"}}
+	before := junkAuthorRow(&d).Fingerprint
+	d.RefusedKeys = []string{`"Simon Vance" [version_group] ` + junkRefuseNarratorCount}
+	require.Equal(t, before, junkAuthorRow(&d).Fingerprint)
+	d.Target = database.Author{ID: 3, Name: "Robin Hobb"}
+	require.NotEqual(t, before, junkAuthorRow(&d).Fingerprint)
+
+	held := junkAuthorBookDecision{Author: d.Author, Book: d.Book, Skip: junkAuthorSkipAmbiguous}
+	before = junkAuthorRow(&held).Fingerprint
+	held.RefusedKeys = d.RefusedKeys
+	require.NotEqual(t, before, junkAuthorRow(&held).Fingerprint, "a held row is explained by its refusals")
+}
+
+// A co-author that is only weak junk does not count as the author a book
+// keeps: the plan holds the unlink, as apply always did, instead of offering
+// a row apply can only refuse.
+func TestJunkAuthorFixer_WeakCoAuthorDoesNotKeepTheBook(t *testing.T) {
+	f := newJunkFixture(t)
+	f.book(junkBookSpec{title: "Wraith Lord", path: "/lib/ctp/wl", author: "C. T. Phipps"})
+	id := f.book(junkBookSpec{title: "Some Story", path: "/lib/z/1", author: "GraphicAudio", coAuthor: "Wraith Lord"})
+	r := f.row(f.plan(), "GraphicAudio", id)
+	require.NotNil(t, r)
+	require.Equal(t, junkAuthorSkipHeldSoleCredit, r.Skipped, r.Reason)
+	fresh, err := f.fixer.Replan(context.Background(), nil, *r, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, r.Fingerprint, fresh.Fingerprint)
+}
