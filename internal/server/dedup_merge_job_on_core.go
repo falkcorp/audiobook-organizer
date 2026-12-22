@@ -132,9 +132,10 @@ func (s *Server) afterDedupMerge(_ []string) {
 // The merge also follows the losers' sync ids onto the survivor
 // (RecordSyncMerge: it mints the survivor's sync id and points each loser's
 // sync_item: row at it), which is sync_identity. Those rows are keyed by sync
-// id, not by a book, and a redirect chain runs through books absorbed earlier
-// that the merge does not hold, so no book's lock covers them: kind-wide, as
-// the dedup plugin's merge kinds declare it (mergeWrites).
+// id, not by a book, and RecordSyncMerge can also rewrite the item the
+// survivor's own sync id redirected to, which may be another book's, so no
+// held book's lock covers them: kind-wide, as the dedup plugin's merge kinds
+// declare it (mergeWrites).
 func t7BookMergeEffects() tasks.Effects {
 	return t7HeldBookWrites(ops.ResBookFiles, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations, ops.ResEmbeddings)
 }

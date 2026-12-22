@@ -261,7 +261,8 @@ func fixerEffects(f Fixer) tasks.Effects {
 //   - operations: the undo journal every apply writes (Journal, Step,
 //     JournalStep(s), RecordChange: CreateOperationChange(s);
 //     SupersedeChanges: MarkOperationChangesReverted) and RetireVersion's
-//     merge:combine-retire link (the merge journal).
+//     merge:combine-retire link, an undo link of the combine journal
+//     (SetRaw/merge_journal).
 //
 // AddBookTag (book_tag: rows) and RetireVersion's version rows are books,
 // covered per item. These are declared for every fixer, whether its Apply

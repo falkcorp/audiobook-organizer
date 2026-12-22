@@ -254,7 +254,8 @@ func bookKeyedWritePaths() []bookKeyedWritePath {
 			row: table["MergeBooks"],
 			// RecordSyncMerge mints the survivor's sync id and points the
 			// loser's at it: sync_item: rows keyed by sync id, which no
-			// book's lock covers (a redirect chain spans absorbed books).
+			// book's lock covers (it can also rewrite the item the
+			// survivor's sync id redirected to, another book's).
 			shared:  map[string]ops.Resource{"sync_item:": ops.ResSyncIdentity},
 			writers: merges,
 		},
@@ -489,6 +490,17 @@ func bookWritesWithoutBookKeyedRows() []bookKeyedWritePath {
 			name: "SaveChaptersForBook",
 			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
 				require.NoError(t, st.SaveChaptersForBook(f.keep, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "One", Source: "embedded"}}))
+			},
+			writers: []string{"books.maintenance.chapters-backfill"},
+		},
+		{
+			// chapters-backfill clears a book's chapters with an empty set.
+			name: "SaveChaptersForBook with no chapters (the delete)",
+			setup: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.SaveChaptersForBook(f.keep, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "One", Source: "embedded"}}))
+			},
+			write: func(t *testing.T, st *database.PebbleStore, f *bookKeyedFixture) {
+				require.NoError(t, st.SaveChaptersForBook(f.keep, nil))
 			},
 			writers: []string{"books.maintenance.chapters-backfill"},
 		},
