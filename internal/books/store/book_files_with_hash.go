@@ -95,7 +95,7 @@ func (m *MemStore) bookFileRefsWithHash(hash string) ([][2]string, error) {
 			return nil, fmt.Errorf("memdb book_files by %s: %w", idx, err)
 		}
 		for obj := iter.Next(); obj != nil; obj = iter.Next() {
-			if bf, ok := obj.(*BookFile); ok {
+			if bf, ok := obj.(*BookFileCore); ok {
 				refs = append(refs, [2]string{bf.BookID, bf.ID})
 			}
 		}

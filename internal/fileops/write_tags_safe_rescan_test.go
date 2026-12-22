@@ -48,7 +48,7 @@ func TestWriteTagsSafe_ThenScannerRescan_KeepsAudioDerivedData(t *testing.T) {
 		AcoustIDFingerprint: []byte{9, 8, 7, 6},
 		IntroTranscription:  &intro,
 		TranscribeStatus:    &status,
-		RawTags:             map[string]string{"TITLE": "old"},
+		RawTags:             database.NewFileTags(map[string]string{"TITLE": "old"}),
 	}); err != nil {
 		t.Fatalf("CreateBookFile: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestWriteTagsSafe_ThenScannerRescan_KeepsAudioDerivedData(t *testing.T) {
 		TrackNumber:      1,
 		FileHash:         newHash,
 		OriginalFileHash: newHash,
-		RawTags:          map[string]string{"TITLE": "new"},
+		RawTags:          database.NewFileTags(map[string]string{"TITLE": "new"}),
 	}
 	if err := s.BatchUpsertScannedBookFiles([]database.ScannedBookFile{{File: row, Present: true}}); err != nil {
 		t.Fatalf("BatchUpsertScannedBookFiles: %v", err)
@@ -117,8 +117,8 @@ func TestWriteTagsSafe_ThenScannerRescan_KeepsAudioDerivedData(t *testing.T) {
 	if durtest.Sec(after.Duration) != 3600 || after.Codec != "aac" {
 		t.Errorf("media info lost after write-back + rescan: duration=%d codec=%q", durtest.Sec(after.Duration), after.Codec)
 	}
-	if after.RawTags["TITLE"] != "new" {
-		t.Errorf("RawTags = %v, want the rescan's new tags", after.RawTags)
+	if after.RawTags != database.NewFileTags(map[string]string{"TITLE": "new"}) {
+		t.Errorf("RawTags = %v, want the rescan's new tags", after.RawTags.Map())
 	}
 	if after.NeedsRescan != nil && *after.NeedsRescan {
 		t.Error("hash matched after the write-back, so the row must not be marked NeedsRescan")

@@ -832,7 +832,7 @@ type pebbleAPI interface {
 	VerifyBookAtPathIndex(ctx context.Context) (database.BookAtPathIndexReport, error)
 	VerifyIdentIndex(ctx context.Context) (database.IdentIndexReport, error)
 	VerifyOpChangeByBookIndex(ctx context.Context, progress database.OpChangeIndexProgress) (database.OpChangeByBookIndexReport, error)
-	VisitBookFiles(fn func(*database.BookFile)) error
+	VisitBookFiles(fn func(*database.BookFileCore)) error
 	WaitForWarmup()
 	WaitForWarmupCtx(ctx context.Context) error
 	WarmupStatus() (ready bool, done bool, ms int64)

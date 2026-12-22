@@ -25,6 +25,10 @@ func fillBookFileNonZero(t *testing.T, bf *BookFile) {
 
 func fillValueNonZero(t *testing.T, v reflect.Value, path string) {
 	t.Helper()
+	if v.Type() == reflect.TypeFor[FileTags]() {
+		v.Set(reflect.ValueOf(NewFileTags(map[string]string{path + ".key": path + ".val"})))
+		return
+	}
 	switch v.Kind() {
 	case reflect.String:
 		v.SetString("v-" + path)

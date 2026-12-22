@@ -109,9 +109,9 @@ func setAlbums(t *testing.T, f *fragFixture, ids []string, key string, albums []
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 		f.updateRow(t, id, rows[0].ID, func(r *database.BookFile) {
-			r.RawTags = nil
+			r.RawTags = ""
 			if albums[i] != "" {
-				r.RawTags = map[string]string{key: albums[i], "ALBUMARTIST": "Placeholder Author"}
+				r.RawTags = database.NewFileTags(map[string]string{key: albums[i], "ALBUMARTIST": "Placeholder Author"})
 			}
 		})
 	}
@@ -216,12 +216,12 @@ func TestFragmentFixer_ITunesAuthorFolderSetHeldForTitle(t *testing.T) {
 // album-artist or sort keys.
 func TestFragAlbumTag(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, "", fragAlbumTag(nil))
-	require.Equal(t, "", fragAlbumTag(map[string]string{"ALBUMARTIST": "X", "album_artist": "X", "TPE2": "X", "TSOA": "X", "albumsort": "X"}))
-	require.Equal(t, "Work", fragAlbumTag(map[string]string{"TALB": " Work "}))
-	require.Equal(t, "Work", fragAlbumTag(map[string]string{"\xa9alb": "Work"}))
-	require.Equal(t, "Work", fragAlbumTag(map[string]string{"©alb": "Work"}))
-	require.Equal(t, "Work", fragAlbumTag(map[string]string{"album": "Work", "TAL": ""}))
+	require.Equal(t, "", fragAlbumTag(""))
+	require.Equal(t, "", fragAlbumTag(database.NewFileTags(map[string]string{"ALBUMARTIST": "X", "album_artist": "X", "TPE2": "X", "TSOA": "X", "albumsort": "X"})))
+	require.Equal(t, "Work", fragAlbumTag(database.NewFileTags(map[string]string{"TALB": " Work "})))
+	require.Equal(t, "Work", fragAlbumTag(database.NewFileTags(map[string]string{"\xa9alb": "Work"})))
+	require.Equal(t, "Work", fragAlbumTag(database.NewFileTags(map[string]string{"©alb": "Work"})))
+	require.Equal(t, "Work", fragAlbumTag(database.NewFileTags(map[string]string{"album": "Work", "TAL": ""})))
 }
 
 // TestFragmentFixer_ITunesDoctorWhoStaysManual: lifting the iTunes rule

@@ -170,51 +170,33 @@ func (a *signalAcc) mark(idx int, have, fileMissing bool) {
 	}
 }
 
-// add tallies one row. exact says the heavy fingerprint fields are populated
-// (a Pebble-sourced row); on a memdb row they are always blank, so counting
-// them would report every file as unfingerprinted.
-func (a *signalAcc) add(f *BookFile, exact bool) {
-	a.total++
-	fm := f.Missing
-	if fm {
-		a.missingRows++
-	}
-	if f.SkipScan {
-		a.skipScan++
-	}
-	a.mark(sigFileHash, f.FileHash != "", fm)
-	a.mark(sigOrigHash, f.OriginalFileHash != "", fm)
-	a.mark(sigFPDuration, f.AcoustIDFingerprintDurationSec > 0, fm)
+// addExact tallies one Pebble-sourced row, whose heavy fingerprint fields are
+// populated.
+func (a *signalAcc) addExact(f *BookFile) {
 	_, durKnown := f.DurationSec()
-	a.mark(sigDuration, durKnown, fm)
-	a.mark(sigRawTags, len(f.RawTags) > 0, fm)
-	if f.FingerprintFailedAt != nil {
-		a.failed++
-		if exact {
-			reason := "unrecorded"
-			if f.FingerprintFailureReason != nil && *f.FingerprintFailureReason != "" {
-				reason = *f.FingerprintFailureReason
-			}
-			if a.reasons == nil {
-				a.reasons = make(map[string]int64)
-			}
-			a.reasons[reason]++
-		}
-	}
+	fm := f.Missing
 	hasRaw := len(f.AcoustIDFingerprint) > 0
-	hasPrint := hasRaw
-	if !exact {
-		hasPrint = f.AcoustIDFingerprintDurationSec > 0
+	light := lightSignals{
+		fileHash:     f.FileHash != "",
+		origHash:     f.OriginalFileHash != "",
+		fpDuration:   f.AcoustIDFingerprintDurationSec > 0,
+		duration:     durKnown,
+		rawTags:      f.RawTags != "",
+		failed:       f.FingerprintFailedAt != nil,
+		currentPrint: f.HasCurrentPrint(),
+		missing:      fm,
+		skipScan:     f.SkipScan,
 	}
-	if hasPrint && !fm {
-		if f.HasCurrentPrint() {
-			a.eraCurrent++
-		} else {
-			a.eraLegacy++
+	a.addLight(light, hasRaw)
+	if light.failed {
+		reason := "unrecorded"
+		if f.FingerprintFailureReason != nil && *f.FingerprintFailureReason != "" {
+			reason = *f.FingerprintFailureReason
 		}
-	}
-	if !exact {
-		return
+		if a.reasons == nil {
+			a.reasons = make(map[string]int64)
+		}
+		a.reasons[reason]++
 	}
 	a.mark(sigRawFP, hasRaw, fm)
 	a.mark(sigSegOnly, !hasRaw && f.AcoustIDSeg0 != "", fm)
@@ -222,6 +204,58 @@ func (a *signalAcc) add(f *BookFile, exact bool) {
 		f.AcoustIDSeg4, f.AcoustIDSeg5, f.AcoustIDSeg6}
 	for i, s := range segs {
 		a.mark(sigSeg0+i, s != "", fm)
+	}
+}
+
+// addCore tallies one memdb row. Those rows never hold the heavy fingerprint
+// fields, so only the signals both row types carry are counted.
+func (a *signalAcc) addCore(c *BookFileCore) {
+	_, durKnown := c.DurationSec()
+	light := lightSignals{
+		fileHash:     c.FileHash != "",
+		origHash:     c.OriginalFileHash != "",
+		fpDuration:   c.AcoustIDFingerprintDurationSec > 0,
+		duration:     durKnown,
+		rawTags:      c.RawTags != "",
+		failed:       c.FingerprintFailedAt != nil,
+		currentPrint: c.HasCurrentPrint(),
+		missing:      c.Missing,
+		skipScan:     c.SkipScan,
+	}
+	a.addLight(light, light.fpDuration)
+}
+
+// lightSignals is what a row says about every signal that needs none of the
+// heavy fingerprint fields.
+type lightSignals struct {
+	fileHash, origHash, fpDuration, duration, rawTags bool
+	failed, currentPrint, missing, skipScan           bool
+}
+
+// addLight tallies l. hasPrint says the row carries a head print, which a
+// memdb row can only answer by proxy.
+func (a *signalAcc) addLight(l lightSignals, hasPrint bool) {
+	a.total++
+	if l.missing {
+		a.missingRows++
+	}
+	if l.skipScan {
+		a.skipScan++
+	}
+	a.mark(sigFileHash, l.fileHash, l.missing)
+	a.mark(sigOrigHash, l.origHash, l.missing)
+	a.mark(sigFPDuration, l.fpDuration, l.missing)
+	a.mark(sigDuration, l.duration, l.missing)
+	a.mark(sigRawTags, l.rawTags, l.missing)
+	if l.failed {
+		a.failed++
+	}
+	if hasPrint && !l.missing {
+		if l.currentPrint {
+			a.eraCurrent++
+		} else {
+			a.eraLegacy++
+		}
 	}
 }
 
@@ -293,11 +327,12 @@ func (a *signalAcc) result(source string, exact bool) *BookFileSignalCoverage {
 	return out
 }
 
-// CountBookFileSignals tallies n rows, fetched by index through at, across a
-// bounded pool of workers. Each worker owns a contiguous shard and a private
-// accumulator, merged once at the end, so there is no shared mutable state in
-// the loop. workers < 1 means runtime.NumCPU().
-func CountBookFileSignals(ctx context.Context, n int, at func(i int) *BookFile, exact bool, workers int, source string) (*BookFileSignalCoverage, error) {
+// countSignals tallies n rows across a bounded pool of workers: tally adds row
+// i to the calling worker's accumulator. Each worker owns a contiguous shard and
+// a private accumulator, merged once at the end, so there is no shared mutable
+// state in the loop. The rows are memdb rows, so the heavy fingerprint signals are
+// reported as unavailable. workers < 1 means runtime.NumCPU().
+func countSignals(ctx context.Context, n int, tally func(acc *signalAcc, i int), workers int, source string) (*BookFileSignalCoverage, error) {
 	if workers < 1 {
 		workers = runtime.NumCPU()
 	}
@@ -315,9 +350,7 @@ func CountBookFileSignals(ctx context.Context, n int, at func(i int) *BookFile, 
 				if i%4096 == 0 && ctx.Err() != nil {
 					return ctx.Err()
 				}
-				if f := at(i); f != nil {
-					acc.add(f, exact)
-				}
+				tally(acc, i)
 			}
 			return nil
 		})
@@ -329,27 +362,16 @@ func CountBookFileSignals(ctx context.Context, n int, at func(i int) *BookFile, 
 	for i := range accs {
 		total.merge(&accs[i])
 	}
-	return total.result(source, exact), nil
+	return total.result(source, false), nil
 }
 
 // CountBookFileSignalsFromCores is the fallback for stores that are not a
 // PebbleStore (tests, mocks): it counts the memdb-safe signals from the Core
 // projection. Fingerprint fields are proxy-only, exactly as on the memdb path.
 func CountBookFileSignalsFromCores(ctx context.Context, cores []BookFileCore, workers int) (*BookFileSignalCoverage, error) {
-	return CountBookFileSignals(ctx, len(cores), func(i int) *BookFile {
-		c := &cores[i]
-		return &BookFile{
-			FileHash:                       c.FileHash,
-			OriginalFileHash:               c.OriginalFileHash,
-			AcoustIDFingerprintDurationSec: c.AcoustIDFingerprintDurationSec,
-			Duration:                       cloneBookFileScalar(c.Duration),
-			RawTags:                        c.RawTags,
-			Missing:                        c.Missing,
-			SkipScan:                       c.SkipScan,
-			FingerprintFailedAt:            c.FingerprintFailedAt,
-			AcoustIDFPVersion:              c.AcoustIDFPVersion,
-		}
-	}, false, workers, "core")
+	return countSignals(ctx, len(cores), func(acc *signalAcc, i int) {
+		acc.addCore(&cores[i])
+	}, workers, "core")
 }
 
 // bookFilePointers returns the memdb row pointers of every non-retired row. A
@@ -360,16 +382,16 @@ func CountBookFileSignalsFromCores(ctx context.Context, cores []BookFileCore, wo
 // so a pointer taken under a read txn stays a consistent snapshot of that row.
 // Collecting pointers (8 bytes each) rather than Core copies is what keeps a
 // 742k-row count from allocating hundreds of MB per request.
-func (m *MemStore) bookFilePointers() ([]*BookFile, error) {
+func (m *MemStore) bookFilePointers() ([]*BookFileCore, error) {
 	txn := m.db.Txn(false)
 	defer txn.Abort()
 	iter, err := txn.Get(memTableBookFiles, memIdxID)
 	if err != nil {
 		return nil, fmt.Errorf("memdb book_files scan: %w", err)
 	}
-	var out []*BookFile
+	var out []*BookFileCore
 	for obj := iter.Next(); obj != nil; obj = iter.Next() {
-		if bf, ok := obj.(*BookFile); ok && !bf.Retired {
+		if bf, ok := obj.(*BookFileCore); ok && !bf.Retired {
 			out = append(out, bf)
 		}
 	}
@@ -400,7 +422,7 @@ func (p *PebbleStore) GetBookFileSignalCoverage(ctx context.Context, deep bool, 
 		if err != nil {
 			return nil, err
 		}
-		return CountBookFileSignals(ctx, len(ptrs), func(i int) *BookFile { return ptrs[i] }, false, workers, "memdb")
+		return countSignals(ctx, len(ptrs), func(acc *signalAcc, i int) { acc.addCore(ptrs[i]) }, workers, "memdb")
 	}
 	if !p.TryAcquireDeepCoverageScan() {
 		return nil, ErrDeepCoverageBusy
@@ -487,7 +509,7 @@ func (p *PebbleStore) deepBookFileSignalCoverage(ctx context.Context, workers in
 						// Not counted: see bookFilePointers.
 						continue
 					}
-					acc.add(row.asBookFile(), true)
+					acc.addExact(row.asBookFile())
 				}
 			}
 			return nil
@@ -569,7 +591,7 @@ func (r *bookFileSignalRow) asBookFile() *BookFile {
 		SkipScan:                       r.SkipScan,
 	}
 	if r.RawTags {
-		f.RawTags = map[string]string{"": ""}
+		f.RawTags = NewFileTags(map[string]string{"": ""})
 	}
 	if r.RawFP {
 		f.AcoustIDFingerprint = []byte{1}

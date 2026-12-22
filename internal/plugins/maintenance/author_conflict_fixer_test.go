@@ -61,7 +61,7 @@ func (l *conflictLib) book(id string, authorID, snapshot int, tag string, joins 
 	}
 	f := &database.BookFile{BookID: id, FilePath: "/lib/" + id + ".m4b", Format: "m4b"}
 	if tag != "" {
-		f.RawTags = map[string]string{"artist": tag}
+		f.RawTags = database.NewFileTags(map[string]string{"artist": tag})
 	}
 	require.NoError(l.t, l.store.CreateBookFile(f))
 }

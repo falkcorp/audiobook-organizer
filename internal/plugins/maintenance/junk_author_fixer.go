@@ -542,7 +542,7 @@ func providerCorroborates(r junkAuthorCorroborationReader, name string, books []
 		for i := range bookFiles {
 			files++
 			seen := map[string]bool{}
-			for k, v := range bookFiles[i].RawTags {
+			for k, v := range bookFiles[i].RawTags.All() {
 				if !junkAuthorArtistTagKeys[strings.ToLower(k)] {
 					continue
 				}
@@ -1598,14 +1598,9 @@ func decideBook(r junkAuthorEvidenceReader, idx *junkAuthorIndex, a database.Aut
 		}
 	}
 	for i := range files {
-		keys := make([]string, 0, len(files[i].RawTags))
-		for k := range files[i].RawTags {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+		for k, v := range files[i].RawTags.All() { // in name order
 			if titleRelinkFileTagKeys[strings.ToLower(k)] {
-				add(junkAuthorSrcTags, files[i].RawTags[k])
+				add(junkAuthorSrcTags, v)
 			}
 		}
 	}
@@ -1963,7 +1958,7 @@ func junkAuthorNarratorKeys(full *database.Book, credits []database.BookAuthor, 
 		put(idx.narratorsByID[bn.NarratorID])
 	}
 	for i := range files {
-		for k, v := range files[i].RawTags {
+		for k, v := range files[i].RawTags.All() {
 			if !junkAuthorNarratorTagKeys[strings.ToLower(k)] {
 				continue
 			}

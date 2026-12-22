@@ -645,7 +645,7 @@ func takeReadSnapshot(t *testing.T, ps *PebbleStore, useMem bool, holderID strin
 	for _, c := range core {
 		snap.CoreIDs = append(snap.CoreIDs, c.ID)
 	}
-	require.NoError(t, ps.VisitBookFiles(func(f *BookFile) { snap.VisitIDs = append(snap.VisitIDs, f.ID) }))
+	require.NoError(t, ps.VisitBookFiles(func(f *BookFileCore) { snap.VisitIDs = append(snap.VisitIDs, f.ID) }))
 	byBook, err := ps.GetBookFilesForIDsCore([]string{holderID})
 	require.NoError(t, err)
 	for _, c := range byBook[holderID] {

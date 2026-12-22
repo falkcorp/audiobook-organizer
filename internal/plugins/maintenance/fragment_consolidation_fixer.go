@@ -648,21 +648,14 @@ var fragAlbumTagKeys = map[string]bool{"album": true, "talb": true, "tal": true,
 // fragAlbumTag is the album a file's stored raw tags carry ("" none). Keys
 // are read in sorted order so a row holding two album keys always gives the
 // same answer.
-func fragAlbumTag(tags map[string]string) string {
-	if len(tags) == 0 {
-		return ""
-	}
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
+func fragAlbumTag(tags database.FileTags) string {
+	for k, v := range tags.All() { // in name order
 		// The raw key too: ToLower turns the invalid-UTF-8 "\xa9alb" into
 		// U+FFFD + "alb".
-		if fragAlbumTagKeys[k] || fragAlbumTagKeys[strings.ToLower(k)] {
-			keys = append(keys, k)
+		if !fragAlbumTagKeys[k] && !fragAlbumTagKeys[strings.ToLower(k)] {
+			continue
 		}
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if v := strings.TrimSpace(tags[k]); v != "" {
+		if v = strings.TrimSpace(v); v != "" {
 			return v
 		}
 	}

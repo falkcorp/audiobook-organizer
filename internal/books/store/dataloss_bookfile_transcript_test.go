@@ -83,9 +83,9 @@ func TestUpdateBookFile_PreservesTranscriptOnNilIncoming(t *testing.T) {
 	bookID, seed := seedTranscribedFile(t, ps)
 
 	// A slim row exactly as GetAllBookFiles would hand it back.
-	slim := stripBookFileForMemdb(seed)
+	slim := slimBookFile(seed)
 	if slim.IntroTranscription != nil {
-		t.Fatal("stripBookFileForMemdb must nil IntroTranscription — the strip is the premise of this test")
+		t.Fatal("slimBookFile must drop IntroTranscription — the strip is the premise of this test")
 	}
 	slim.TrackNumber = 42 // the unrelated edit the maintenance job makes
 
@@ -104,7 +104,7 @@ func TestUpsertBookFile_PreservesTranscriptOnNilIncoming(t *testing.T) {
 
 	bookID, seed := seedTranscribedFile(t, ps)
 
-	slim := stripBookFileForMemdb(seed)
+	slim := slimBookFile(seed)
 	slim.TrackNumber = 42
 
 	if err := ps.UpsertBookFile(slim); err != nil {
@@ -123,7 +123,7 @@ func TestBatchUpsertBookFiles_PreservesTranscriptOnNilIncoming(t *testing.T) {
 
 	bookID, seed := seedTranscribedFile(t, ps)
 
-	slim := stripBookFileForMemdb(seed)
+	slim := slimBookFile(seed)
 	slim.TrackNumber = 42
 
 	if err := ps.BatchUpsertBookFiles([]*BookFile{slim}); err != nil {

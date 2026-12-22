@@ -51,9 +51,9 @@ type BookFileCore struct {
 	DiscCount          int    `json:"disc_count,omitempty"`
 	Title              string `json:"title,omitempty"`
 
-	RawTags map[string]string `json:"raw_tags,omitempty"`
-	Format  string            `json:"format,omitempty"`
-	Codec   string            `json:"codec,omitempty"`
+	RawTags FileTags `json:"raw_tags,omitempty" tstype:"{ [key: string]: string }"`
+	Format  string   `json:"format,omitempty"`
+	Codec   string   `json:"codec,omitempty"`
 	// Duration: see BookFile.Duration (nil = not measured, stored value > 0).
 	Duration             *int   `json:"duration,omitzero"`
 	FileSize             int64  `json:"file_size,omitempty"`
@@ -207,6 +207,14 @@ func (f *BookFile) Core() BookFileCore {
 		LastScanSize:                   f.LastScanSize,
 		NeedsRescan:                    f.NeedsRescan,
 	}
+}
+
+// copyRow returns a copy of a stored memdb row that a caller may keep and
+// change: like Core, it does not share the Duration pointer.
+func (c *BookFileCore) copyRow() BookFileCore {
+	out := *c
+	out.Duration = cloneBookFileScalar(c.Duration)
+	return out
 }
 
 // AsBookFile is the inverse of Core: a BookFile carrying every Core field,

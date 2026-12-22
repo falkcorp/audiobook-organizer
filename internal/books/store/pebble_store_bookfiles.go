@@ -1223,7 +1223,7 @@ func (s *PebbleStore) GetAllBookFilesCoreComplete() ([]BookFileCore, error) {
 // runtime index (audiobooks/runtime_index.go), which needs a handful of fields
 // from every row: GetAllBookFilesCore would copy ~742k 624-byte structs
 // (~460 MB transient on prod) to read them.
-func (s *PebbleStore) VisitBookFiles(fn func(*BookFile)) error {
+func (s *PebbleStore) VisitBookFiles(fn func(*BookFileCore)) error {
 	if mem := s.memOrFallback("VisitBookFiles"); mem != nil {
 		return mem.VisitBookFiles(fn)
 	}
@@ -1232,7 +1232,8 @@ func (s *PebbleStore) VisitBookFiles(fn func(*BookFile)) error {
 		return err
 	}
 	for i := range full {
-		fn(&full[i])
+		row := full[i].Core()
+		fn(&row)
 	}
 	return nil
 }
@@ -1468,11 +1469,13 @@ func (s *PebbleStore) GetBookFileByAcoustID(fp string) (*BookFile, error) {
 // whose AcoustID fingerprint similarity to fp is >= minSimilarity.
 // O(n) over fingerprinted files — only called when exact match misses.
 //
-// Memdb fastpath: when memdb is warm, walk in-RAM book_files (seg0..6 are
-// preserved post-MAYDEPLOY-J). Falls back to Pebble prefix scan below.
+// While memdb serves reads this answers (nil, nil), "no match", without looking:
+// memdb rows hold no Seg0..6, so walking them could never match, and a Pebble
+// scan of every row per call is what the callers must not pay. That has been
+// the answer since the segments left memdb; only the pointless walk is gone.
 func (s *PebbleStore) GetBookFileByAcoustIDFuzzy(fp string, minSimilarity float64) (*BookFile, error) {
-	if m := s.memOrFallback("GetBookFileByAcoustIDFuzzy"); m != nil {
-		return m.GetBookFileByAcoustIDFuzzy(fp, minSimilarity)
+	if s.memOrFallback("GetBookFileByAcoustIDFuzzy") != nil {
+		return nil, nil
 	}
 
 	prefix := []byte("book_file:")

@@ -893,8 +893,8 @@ func trackNumPtr(n int) *int {
 // trackNumFromTags reads the track number out of the LOSSLESS embedded-tag capture,
 // handling the "3/24" form. It returns nil when the file carries no track tag — which
 // is a real and common state, and is different from "track 0".
-func trackNumFromTags(tags map[string]string) *int {
-	raw, ok := tags["track"]
+func trackNumFromTags(tags database.FileTags) *int {
+	raw, ok := tags.Get("track")
 	if !ok {
 		return nil
 	}
@@ -962,7 +962,7 @@ func (h *Handler) metaTags(v *itemView, f *fileView) metaTagsDTO {
 		"title":   &tags.TagTitle,
 		"track":   &tags.TagTrack,
 	} {
-		if val, ok := f.File.RawTags[key]; ok && strings.TrimSpace(val) != "" {
+		if val, ok := f.File.RawTags.Get(key); ok && strings.TrimSpace(val) != "" {
 			*dst = val
 		}
 	}

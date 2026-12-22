@@ -70,7 +70,7 @@ import (
 // are 0 there.
 //
 // MISSING FILES ARE STILL EXCLUDED, matching the display counter's
-// memIdxMissing=false scan. Changing that is a different question from the one
+// scan, which skips Missing rows. Changing that is a different question from the one
 // this file answers and is deliberately left alone.
 
 // AuthorFileRefStore is a narrow capability interface, deliberately kept OUT of
@@ -126,12 +126,15 @@ func (m *MemStore) GetAllAuthorFileRefCounts() (map[int]int, error) {
 	}
 
 	out := make(map[int]int)
-	fIter, err := txn.Get(memTableBookFiles, memIdxMissing, false)
+	fIter, err := txn.Get(memTableBookFiles, memIdxID)
 	if err != nil {
 		return nil, fmt.Errorf("memdb book_files scan: %w", err)
 	}
 	for obj := fIter.Next(); obj != nil; obj = fIter.Next() {
-		bf := obj.(*BookFile)
+		bf := obj.(*BookFileCore)
+		if bf.Missing {
+			continue
+		}
 		for _, authorID := range bookAuthors[bf.BookID] {
 			out[authorID]++
 		}

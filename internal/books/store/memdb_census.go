@@ -45,7 +45,7 @@ func (m *MemStore) retiredAndSignalCensus() (RetiredCensus, SignalCensus, error)
 			return retired, signals, fmt.Errorf("memdb census files of %s: %w", b.ID, err)
 		}
 		for f := files.Next(); f != nil; f = files.Next() {
-			if f.(*BookFile).Retired {
+			if f.(*BookFileCore).Retired {
 				// A retired version a trashed holder carries: counted once,
 				// as a RetiredVersionFiles row below.
 				continue
@@ -59,7 +59,7 @@ func (m *MemStore) retiredAndSignalCensus() (RetiredCensus, SignalCensus, error)
 		return retired, signals, fmt.Errorf("memdb census book files: %w", err)
 	}
 	for obj := files.Next(); obj != nil; obj = files.Next() {
-		f := obj.(*BookFile)
+		f := obj.(*BookFileCore)
 		if f.Retired {
 			retired.RetiredVersionFiles++
 		}

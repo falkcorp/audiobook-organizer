@@ -183,7 +183,7 @@ func judgeTagPositions(bookID string, full []database.BookFile, readings map[str
 			continue
 		}
 		p := &placements[i]
-		p.Track, p.TrackTotal, p.Disc, p.DiscTotal = metadata.TrackDiscFromTags(full[i].RawTags)
+		p.Track, p.TrackTotal, p.Disc, p.DiscTotal = metadata.TrackDiscFromTags(full[i].RawTags.Map())
 	}
 	return metadata.JudgeTagPositions(keys, placements)
 }
@@ -310,7 +310,7 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 	var books []tagBackfillBook
 	bookIdx := make(map[string]int)
 	for _, f := range items {
-		if len(f.RawTags) > 0 && !params.Force {
+		if f.RawTags != "" && !params.Force {
 			continue
 		}
 		if f.FilePath == "" {
@@ -661,7 +661,7 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 			}
 			found++
 			updated := full[j] // copy of the full hydrated row
-			updated.RawTags = meta.AllTags
+			updated.RawTags = database.NewFileTags(meta.AllTags)
 			if take {
 				metadata.ApplyTagPlacement(&updated, placements[updated.ID])
 			}
@@ -701,7 +701,7 @@ func tagBackfillCore(ctx context.Context, dryRun bool, params tagBackfillParams,
 			if len(examples) >= 5 {
 				break
 			}
-			examples = append(examples, fmt.Sprintf("%s(%d tags,disc %d trk %d)", u.ID, len(u.RawTags), u.DiscNumber, u.TrackNumber))
+			examples = append(examples, fmt.Sprintf("%s(%d tags,disc %d trk %d)", u.ID, u.RawTags.Len(), u.DiscNumber, u.TrackNumber))
 		}
 		mu.Unlock()
 

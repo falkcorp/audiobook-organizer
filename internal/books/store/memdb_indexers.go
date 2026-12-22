@@ -183,36 +183,6 @@ func (i *nonEmptyStringFieldIndex) FromArgs(args ...any) ([]byte, error) {
 	}
 }
 
-// plainBoolFieldIndex indexes a struct field of type bool (not pointer).
-type plainBoolFieldIndex struct{ Field string }
-
-func (i *plainBoolFieldIndex) FromObject(obj any) (bool, []byte, error) {
-	v := reflect.ValueOf(obj)
-	if v.Kind() == reflect.Pointer {
-		v = v.Elem()
-	}
-	fv := v.FieldByName(i.Field)
-	if !fv.IsValid() {
-		return false, nil, fmt.Errorf("plainBoolFieldIndex: field %q missing", i.Field)
-	}
-	if fv.Kind() != reflect.Bool {
-		return false, nil, fmt.Errorf("plainBoolFieldIndex: field %q is not a bool", i.Field)
-	}
-	return true, encodeBool(fv.Bool()), nil
-}
-
-func (i *plainBoolFieldIndex) FromArgs(args ...any) ([]byte, error) {
-	if len(args) != 1 {
-		return nil, fmt.Errorf("plainBoolFieldIndex: must provide exactly one arg")
-	}
-	switch v := args[0].(type) {
-	case bool:
-		return encodeBool(v), nil
-	default:
-		return nil, fmt.Errorf("plainBoolFieldIndex: unsupported arg type %T", args[0])
-	}
-}
-
 // Encoding helpers — bytes are used as radix-tree keys.
 
 func encodeInt64(n int64) []byte {
@@ -353,8 +323,6 @@ var (
 	_ memdb.Indexer       = (*nullableStringFieldIndex)(nil)
 	_ memdb.SingleIndexer = (*effectiveBoolFieldIndex)(nil)
 	_ memdb.Indexer       = (*effectiveBoolFieldIndex)(nil)
-	_ memdb.SingleIndexer = (*plainBoolFieldIndex)(nil)
-	_ memdb.Indexer       = (*plainBoolFieldIndex)(nil)
 	_ memdb.SingleIndexer = (*nonEmptyStringFieldIndex)(nil)
 	_ memdb.Indexer       = (*nonEmptyStringFieldIndex)(nil)
 	_ memdb.SingleIndexer = titleSortIndex{}

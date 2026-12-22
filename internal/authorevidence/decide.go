@@ -100,8 +100,8 @@ func Read(store any, book *database.Book) (Evidence, error) {
 	}
 	seen := map[string]bool{}
 	for i := range files {
-		ev.TagsUnread = ev.TagsUnread || len(files[i].RawTags) == 0
-		for k, v := range files[i].RawTags {
+		ev.TagsUnread = ev.TagsUnread || files[i].RawTags == ""
+		for k, v := range files[i].RawTags.All() {
 			if !artistTagKeys[artistKey(k)] || seen[v] {
 				continue
 			}

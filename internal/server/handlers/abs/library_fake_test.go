@@ -1146,10 +1146,10 @@ func seedOracleLibrary(t *testing.T) *oracleSeed {
 		// closest the schema can hold. See todo.d/20260812-bookfile-duration-integer-seconds.
 		Duration: database.Secs(9975), FileSize: singleFileSize,
 		BitrateKbps: 96, SampleRateHz: 22050, Channels: 1,
-		RawTags: map[string]string{
+		RawTags: database.NewFileTags(map[string]string{
 			"album": "The Odyssey", "artist": "Homer", "date": "800BC",
 			"encoder": "Lavf62.3.100", "genre": "Audiobook", "title": "The Odyssey",
-		},
+		}),
 		CreatedAt: created, UpdatedAt: created,
 	}}, sixChapters(t))
 
@@ -1194,7 +1194,7 @@ func seedOracleLibrary(t *testing.T) *oracleSeed {
 			// RawTags, so track 6's missing "track" tag yields null there on its own.
 			TrackNumber: i + 1, TrackCount: 24, Title: ot.Tags["title"],
 			BitrateKbps: ot.BitrateBps / 1000, SampleRateHz: 22050, Channels: ot.Channels,
-			RawTags:   ot.Tags,
+			RawTags:   database.NewFileTags(ot.Tags),
 			CreatedAt: created, UpdatedAt: created,
 		})
 	}

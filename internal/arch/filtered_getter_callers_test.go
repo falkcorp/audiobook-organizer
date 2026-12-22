@@ -51,12 +51,11 @@ var reviewedFilteredGetterCallers = map[string]string{
 	"internal/scanner/replaced_file_probe.go|storedBookFileAt|GetBookFileByPath":                                        liveByIntent + "nil only skips the replaced-file probe (the safe direction); the upsert it mirrors matches live rows only (retired rows are never an upsert match).",
 
 	// --- Inside internal/books/store: the getter's own plumbing and live-row writers.
-	"internal/books/store/pebble_store_bookfiles.go|PebbleStore.GetBookFileByAcoustIDFuzzy|GetBookFileByAcoustIDFuzzy": "The store's own delegation to the memdb implementation of the same live-only reader.",
-	"internal/books/store/pebble_store_scancache.go|PebbleStore.UpdateBookFileScanCache|GetBookFileByPath":             liveByIntent + "Stamps mtime/size on the live row at the path; a retired row is not scanned, and no row is created from nil.",
-	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPIDIncludingRetired|GetBookFileByPID":           "MockStore holds no retired rows, so its live reader is its including-retired reader.",
-	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPathIncludingRetired|GetBookFileByPath":         "MockStore holds no retired rows, so its live reader is its including-retired reader.",
-	"pkg/ops/opstest/fakes.go|FakeBooks.GetBookFileByPath|GetBookFileByPath":                                           "Test fake delegating to its own in-memory store.",
-	"pkg/ops/opstest/store.go|worldStore.GetBookFileByPath|GetBookFileByPath":                                          "Test fake delegating to its own in-memory store.",
+	"internal/books/store/pebble_store_scancache.go|PebbleStore.UpdateBookFileScanCache|GetBookFileByPath":     liveByIntent + "Stamps mtime/size on the live row at the path; a retired row is not scanned, and no row is created from nil.",
+	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPIDIncludingRetired|GetBookFileByPID":   "MockStore holds no retired rows, so its live reader is its including-retired reader.",
+	"internal/books/store/retired_mock_store.go|MockStore.GetBookFileByPathIncludingRetired|GetBookFileByPath": "MockStore holds no retired rows, so its live reader is its including-retired reader.",
+	"pkg/ops/opstest/fakes.go|FakeBooks.GetBookFileByPath|GetBookFileByPath":                                   "Test fake delegating to its own in-memory store.",
+	"pkg/ops/opstest/store.go|worldStore.GetBookFileByPath|GetBookFileByPath":                                  "Test fake delegating to its own in-memory store.",
 
 	// --- Deliberately live after the retired check.
 	"internal/scanner/scan_existing.go|scanExisting.lookupSegments|GetBookBySegmentFileHash": "The live segment vote. A nil answer only means no LIVE book matches; it is not read as free: lookupScanExisting then calls lookupRetiredContent (RetiredHoldersOfHash on every segment hash) before the book may be imported as new, and skips the import on a retired match or on a check that cannot be answered.",

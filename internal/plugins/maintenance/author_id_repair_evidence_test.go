@@ -144,7 +144,7 @@ func TestAuthorIDRepair_UnknownAuthorOnlyWhenNothingNamesOne(t *testing.T) {
 			return nil
 		})
 		require.NoError(t, err)
-		require.NoError(t, l.store.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, Format: "mp3", RawTags: tags}))
+		require.NoError(t, l.store.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, Format: "mp3", RawTags: database.NewFileTags(tags)}))
 	}
 	add("folder", "/lib/Ian Sainsbury/The World Walker/001.mp3", "", noArtist)
 	add("folder-unread", "/lib/Ian Sainsbury/The Unmaking Engine/001.mp3", "", nil)

@@ -9,12 +9,12 @@ import (
 	"time"
 )
 
-// TestStripBookFileForMemdb_NilsLargeFields verifies that stripBookFileForMemdb
+// TestStripBookFileForMemdb_KeepsLightFields verifies that stripBookFileForMemdb
 // strips heavy fingerprint diagnostic fields AND all AcoustIDSeg0..6 fields (fable5 T019),
 // while preserving identity fields, AcoustIDFingerprintDurationSec, and FingerprintFailedAt.
 // FingerprintFailedAt is intentionally preserved (it is 24B per row and is read by the
 // LSH index builder to skip permanently-failed files from rescan enqueue).
-func TestStripBookFileForMemdb_NilsLargeFields(t *testing.T) {
+func TestStripBookFileForMemdb_KeepsLightFields(t *testing.T) {
 	now := time.Now()
 	reason := "corrupt_audio"
 	detail := "ffmpeg returned 1"
@@ -44,45 +44,8 @@ func TestStripBookFileForMemdb_NilsLargeFields(t *testing.T) {
 		t.Fatal("stripped is nil")
 	}
 
-	// --- Heavy fields must be nil ---
-	if stripped.AcoustIDFingerprint != nil {
-		t.Errorf("AcoustIDFingerprint not stripped: got len=%d, want nil", len(stripped.AcoustIDFingerprint))
-	}
-	if stripped.FingerprintFailureReason != nil {
-		t.Errorf("FingerprintFailureReason not stripped")
-	}
-	if stripped.FingerprintFailureDetail != nil {
-		t.Errorf("FingerprintFailureDetail not stripped")
-	}
-	if stripped.FingerprintDiagnosticJSON != nil {
-		t.Errorf("FingerprintDiagnosticJSON not stripped")
-	}
-
-	// --- AcoustIDSeg0..6 must ALL be zeroed (fable5 T019) ---
-	// All memdb readers of these fields were retired by T013 (O(N) fuzzy scan)
-	// and the GetAcoustIDSeg0 / fingerprint_status badge path was migrated to
-	// use AcoustIDFingerprintDurationSec as the presence proxy.
-	if stripped.AcoustIDSeg0 != "" {
-		t.Errorf("AcoustIDSeg0 not stripped: got %q, want empty", stripped.AcoustIDSeg0)
-	}
-	if stripped.AcoustIDSeg1 != "" {
-		t.Errorf("AcoustIDSeg1 not stripped: got %q, want empty", stripped.AcoustIDSeg1)
-	}
-	if stripped.AcoustIDSeg2 != "" {
-		t.Errorf("AcoustIDSeg2 not stripped: got %q, want empty", stripped.AcoustIDSeg2)
-	}
-	if stripped.AcoustIDSeg3 != "" {
-		t.Errorf("AcoustIDSeg3 not stripped: got %q, want empty", stripped.AcoustIDSeg3)
-	}
-	if stripped.AcoustIDSeg4 != "" {
-		t.Errorf("AcoustIDSeg4 not stripped: got %q, want empty", stripped.AcoustIDSeg4)
-	}
-	if stripped.AcoustIDSeg5 != "" {
-		t.Errorf("AcoustIDSeg5 not stripped: got %q, want empty", stripped.AcoustIDSeg5)
-	}
-	if stripped.AcoustIDSeg6 != "" {
-		t.Errorf("AcoustIDSeg6 not stripped: got %q, want empty", stripped.AcoustIDSeg6)
-	}
+	// The heavy fields need no check here: they are not fields of BookFileCore,
+	// the row type (TestBookFileCoreIsBookFileMinusHeavyFields pins the set).
 
 	// --- Identity and presence-proxy fields must be preserved ---
 	if stripped.ID != "bf-1" {
@@ -161,6 +124,13 @@ func TestStripBookForMemdb_PreservesTranscription(t *testing.T) {
 	}
 }
 
+// slimBookFile is what a job holds after reading src's row from the memdb and
+// widening it back to a BookFile to write it: no stripped field.
+func slimBookFile(src *BookFile) *BookFile {
+	bf := stripBookFileForMemdb(src).AsBookFile()
+	return &bf
+}
+
 func TestStripBookFileForMemdb_NilInput(t *testing.T) {
 	if got := stripBookFileForMemdb(nil); got != nil {
 		t.Errorf("nil input: got %v, want nil", got)
@@ -175,19 +145,6 @@ func TestStripBookFileForMemdb_AlreadyEmpty(t *testing.T) {
 	}
 	if stripped.ID != "bf-2" {
 		t.Errorf("ID corrupted: %q", stripped.ID)
-	}
-	if stripped.AcoustIDFingerprint != nil {
-		t.Errorf("empty input produced non-nil AcoustIDFingerprint")
-	}
-	// All Seg0..6 must remain empty when already empty.
-	for i, seg := range []string{
-		stripped.AcoustIDSeg0, stripped.AcoustIDSeg1, stripped.AcoustIDSeg2,
-		stripped.AcoustIDSeg3, stripped.AcoustIDSeg4, stripped.AcoustIDSeg5,
-		stripped.AcoustIDSeg6,
-	} {
-		if seg != "" {
-			t.Errorf("AcoustIDSeg%d non-empty on zero input: %q", i, seg)
-		}
 	}
 }
 
@@ -273,11 +230,6 @@ func TestStripBookFileForMemdb_SegStripAndFallback(t *testing.T) {
 	stripped := stripBookFileForMemdb(src)
 	if stripped == nil {
 		t.Fatal("stripped is nil")
-	}
-
-	// Seg0 must be stripped.
-	if stripped.AcoustIDSeg0 != "" {
-		t.Errorf("AcoustIDSeg0 not stripped: %q", stripped.AcoustIDSeg0)
 	}
 
 	// Duration proxy must survive.

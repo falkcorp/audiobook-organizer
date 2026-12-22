@@ -127,7 +127,7 @@ func (f *junkFixture) book(spec junkBookSpec) string {
 		}
 		require.NoError(f.t, f.s.SetBookNarrators(created.ID, ns))
 	}
-	require.NoError(f.t, f.s.CreateBookFile(&database.BookFile{BookID: created.ID, FilePath: spec.path + "/01.m4b", RawTags: spec.tags}))
+	require.NoError(f.t, f.s.CreateBookFile(&database.BookFile{BookID: created.ID, FilePath: spec.path + "/01.m4b", RawTags: database.NewFileTags(spec.tags)}))
 	return created.ID
 }
 

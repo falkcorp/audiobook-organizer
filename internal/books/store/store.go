@@ -1196,9 +1196,9 @@ type BookFile struct {
 	// binary artwork. Populated on scan/import so full provenance is always
 	// recoverable — no future bug can lose tag data we never recorded. Additive
 	// JSON field; nil on rows imported before lossless capture (backfill later).
-	RawTags map[string]string `json:"raw_tags,omitempty"`
-	Format  string            `json:"format,omitempty"`
-	Codec   string            `json:"codec,omitempty"`
+	RawTags FileTags `json:"raw_tags,omitempty"`
+	Format  string   `json:"format,omitempty"`
+	Codec   string   `json:"codec,omitempty"`
 	// Duration is the measured length in seconds. nil means NOT MEASURED; a
 	// stored value is always > 0 (a probe that finds 0 s is a failed probe, not a
 	// zero-second file). Read it through DurationSec/DurationState and write it

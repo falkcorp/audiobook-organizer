@@ -342,7 +342,7 @@ export interface BookFileCore {
   disc_number?: number /* int */;
   disc_count?: number /* int */;
   title?: string;
-  raw_tags?: { [key: string]: string};
+  raw_tags?: { [key: string]: string };
   format?: string;
   codec?: string;
   /**

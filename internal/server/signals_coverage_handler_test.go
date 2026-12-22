@@ -22,7 +22,7 @@ func TestHandleGetSignalCoverage_CountsCoreRows(t *testing.T) {
 
 	failed := time.Now()
 	cores := []database.BookFileCore{
-		{ID: "f1", FileHash: "h1", Duration: database.Secs(60), AcoustIDFingerprintDurationSec: 60, RawTags: map[string]string{"title": "x"}},
+		{ID: "f1", FileHash: "h1", Duration: database.Secs(60), AcoustIDFingerprintDurationSec: 60, RawTags: database.NewFileTags(map[string]string{"title": "x"})},
 		{ID: "f2", FileHash: "h2", Missing: true},
 		{ID: "f3", FingerprintFailedAt: &failed},
 		{ID: "f4", Missing: true, SkipScan: true},
