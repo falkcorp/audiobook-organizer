@@ -34,10 +34,9 @@ import (
 // ?refresh=1. POST /api/v1/narrators/merge starts a books.dedup.narrator-merge
 // run, which shows in Activity and can be undone from there.
 
-const (
-	narratorMergeKind     tasks.Kind = "books.dedup.narrator-merge"
-	narratorDupesCacheKey            = "narrator-duplicates"
-)
+const narratorMergeKind tasks.Kind = "books.dedup.narrator-merge"
+
+const narratorDupesCacheKey = "narrator-duplicates"
 
 // narratorMergeParams are the run's params.
 type narratorMergeParams struct {

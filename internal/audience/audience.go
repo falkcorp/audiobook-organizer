@@ -150,13 +150,6 @@ type PrefWriter interface {
 	SetUserPreferenceForUser(userID, key, value string) error
 }
 
-// ShowsExplicit reports whether userID's own switch is explicitly on. A
-// missing or unparsable row reads as false. Whether they SEE explicit books is
-// SeesExplicit, which also needs the owner's allow.
-func ShowsExplicit(r PrefReader, userID string) (bool, error) {
-	return readBool(r, userID, PrefShowExplicit)
-}
-
 // PrefExplicitAllowed is the per-user key holding "true" once the owner let
 // that user see explicit books. Owner's rule, 2026-12-21: explicit books are
 // hidden from everyone but the owner unless the owner allows the user; a user
@@ -186,7 +179,9 @@ func SeesExplicit(r PrefReader, userID string) (bool, error) {
 }
 
 // ShowsExplicitOrUnset is userID's own explicit-content switch, reading an
-// unset preference as on (it only matters once the owner allowed them).
+// unset preference as on (it only matters once the owner allowed them) and an
+// unparsable one as off. Whether they SEE explicit books is SeesExplicit, which
+// also needs the owner's allow.
 func ShowsExplicitOrUnset(r PrefReader, userID string) (bool, error) {
 	if r == nil || userID == "" {
 		return false, nil

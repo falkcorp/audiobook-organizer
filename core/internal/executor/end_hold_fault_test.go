@@ -110,7 +110,7 @@ func (r *faultRig) claim(kind string, req tasks.StartRequest) (tasks.RunID, task
 	if err != nil {
 		r.t.Fatalf("claim: %v", err)
 	}
-	a := &attempt{e: r.e, d: r.e.defs[tasks.Kind(kind)], id: id, done: make(chan struct{})}
+	a := &attempt{e: r.e, d: r.e.defs[tasks.Kind(kind)], id: id, done: make(chan struct{}), wmu: newRunLock()}
 	r.e.mu.Lock()
 	r.e.running[id] = a
 	r.e.mu.Unlock()

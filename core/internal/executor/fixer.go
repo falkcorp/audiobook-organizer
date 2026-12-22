@@ -265,7 +265,17 @@ func (a *attempt) fixerApply(rc *tasks.RC, p any) (result json.RawMessage, runEr
 				out := fixerResult{RestorePoint: point, Applied: len(applied), Skipped: int(res.Skipped) + undone, Failed: int(res.Failed)}
 				out.RestoreOffer = end(out.Applied, out.Skipped, out.Failed, runErr != nil || result == nil)
 				if point != "" {
-					result, _ = json.Marshal(out)
+					raw, err := json.Marshal(out)
+					if err != nil {
+						// Only the offer can fail to encode: keep the counts
+						// and the point, which a restore by hand needs.
+						a.log.Warn("restore offer not stored with the run's result", "restore_point", point, "err", err)
+						out.RestoreOffer = nil
+						raw, err = json.Marshal(out)
+					}
+					if err == nil {
+						result = raw
+					}
 				}
 			}()
 		}

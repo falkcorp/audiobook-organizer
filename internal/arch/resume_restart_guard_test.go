@@ -60,6 +60,14 @@ func reachesCheckpoint(root ast.Node, idx pkgFuncs) bool {
 				return false
 			}
 			switch x := c.(type) {
+			case *ast.CallExpr:
+				// A read of a stored checkpoint (records.Checkpoint(ctx, id,
+				// name)) saves nothing: look only at what it is called on and
+				// with. The writer takes one argument, the state.
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Checkpoint" && len(x.Args) != 1 {
+					found = walk(sel.X) || slices.ContainsFunc(x.Args, func(a ast.Expr) bool { return walk(a) })
+					return false
+				}
 			case *ast.SelectorExpr:
 				// A call (reporter.Checkpoint(s)) or a method value handed to a
 				// helper (submit(..., reporter.Checkpoint)); both persist state.

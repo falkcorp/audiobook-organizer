@@ -615,19 +615,19 @@ func TestCreateBookFilesForBookNilStore(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestProcessFileEmptyPath(t *testing.T) {
-	_, _, _, err := ProcessFile("")
+	_, _, _, err := ProcessFile(t.Context(), "")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "empty file path")
 }
 
 func TestProcessFileNonexistent(t *testing.T) {
-	_, _, _, err := ProcessFile("/no/such/file.m4b")
+	_, _, _, err := ProcessFile(t.Context(), "/no/such/file.m4b")
 	assert.Error(t, err)
 }
 
 func TestProcessFileDirectory(t *testing.T) {
 	tmp := t.TempDir()
-	meta, mi, hash, err := ProcessFile(tmp)
+	meta, mi, hash, err := ProcessFile(t.Context(), tmp)
 	require.NoError(t, err)
 	assert.NotNil(t, meta)
 	assert.Nil(t, mi, "directories should have no mediainfo")

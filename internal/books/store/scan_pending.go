@@ -47,11 +47,22 @@ type ScanPending struct {
 	NotBefore time.Time `json:"not_before,omitempty"`
 }
 
+// ScanPendingStore is the queue of folders waiting for a deep scan.
 type ScanPendingStore interface {
-	UpsertScanPending(context.Context, ScanPending) error
+	ScanPendingReader
+	ScanPendingWriter
+}
+
+// ScanPendingReader reads the pending-folder queue.
+type ScanPendingReader interface {
 	GetScanPending(context.Context, string) (*ScanPending, error)
 	ListScanPending(context.Context, string, string, int) ([]ScanPending, error)
 	CountScanPending(context.Context) (int, int, error)
+}
+
+// ScanPendingWriter adds, claims and settles pending folders.
+type ScanPendingWriter interface {
+	UpsertScanPending(context.Context, ScanPending) error
 	ClaimScanPending(context.Context, []string, string) ([]ScanPending, error)
 	ReleaseScanPending(context.Context, string, error) error
 	DeferScanPending(context.Context, string, time.Time, []ScanPendingFile) error

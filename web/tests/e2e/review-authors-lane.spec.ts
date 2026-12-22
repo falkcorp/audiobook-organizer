@@ -623,10 +623,10 @@ test.describe('Series Dedup', () => {
     await expect(page.getByTestId('series-panel')).toHaveCount(0);
   });
 
-  test('the sub-view control lists Authors, Series then AI scans, and the Series choice is written to the URL', async ({ page }) => {
+  test('the sub-view control lists Authors, Series, Narrators then AI scans, and the Series choice is written to the URL', async ({ page }) => {
     await openSeries(page, { url: seriesPath('') });
     await expect(page.getByTestId('authors-panel')).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Authors & series sub-view' }).getByRole('button')).toHaveText(['Authors', 'Series', 'AI scans']);
+    await expect(page.getByRole('group', { name: 'Authors & series sub-view' }).getByRole('button')).toHaveText(['Authors', 'Series', 'Narrators', 'AI scans']);
     await page.getByTestId('authors-subview-series').click();
     await expect(page.getByTestId('series-panel')).toBeVisible();
     // Deep links: the sub-view is mirrored to the address bar and survives a reload.
@@ -1001,11 +1001,11 @@ async function openAI(
 }
 
 test.describe('Dedup AI Review', () => {
-  test('?view=ai opens AI scans, selected; the control reads Authors, Series, AI scans; there is no Books tab', async ({ page }) => {
+  test('?view=ai opens AI scans, selected; the control reads Authors, Series, Narrators, AI scans; there is no Books tab', async ({ page }) => {
     await openAI(page);
     await expect(page.getByRole('tab', { name: 'Authors & series' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('authors-subview-ai')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('group', { name: 'Authors & series sub-view' }).getByRole('button')).toHaveText(['Authors', 'Series', 'AI scans']);
+    await expect(page.getByRole('group', { name: 'Authors & series sub-view' }).getByRole('button')).toHaveText(['Authors', 'Series', 'Narrators', 'AI scans']);
     await expect(page.getByText('Books', { exact: true })).toHaveCount(0);
     expect(new URL(page.url()).search).toBe('?lane=authors&view=ai');
   });

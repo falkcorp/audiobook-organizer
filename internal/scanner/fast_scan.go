@@ -18,7 +18,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"golang.org/x/sync/errgroup"
@@ -55,13 +54,13 @@ func fastReason(cache map[string]database.ScanCacheEntry, path string, size, mti
 
 // Walk each top-level subtree with one worker. No store mutations until the
 // entire root succeeds. A missing mount must never look like mass removal.
-func walkFastRoot(ctx context.Context, root string, cache map[string]database.ScanCacheEntry, full bool, skip func(string) bool, log logger.Logger) (map[string]database.ScanPendingFile, error) {
+func walkFastRoot(ctx context.Context, root string, supported []string, cache map[string]database.ScanCacheEntry, full bool, skip func(string) bool, log logger.Logger) (map[string]database.ScanPendingFile, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
 	}
 	exts := map[string]bool{}
-	for _, ext := range config.Snapshot().SupportedExtensions {
+	for _, ext := range supported {
 		exts[strings.ToLower(ext)] = true
 	}
 	app := appdirs.Current()
@@ -188,7 +187,7 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue
 		}
-		files, err := walkFastRoot(ctx, root, cache, full, deferrals.skipFolder, log)
+		files, err := walkFastRoot(ctx, root, ss.config().SupportedExtensions, cache, full, deferrals.skipFolder, log)
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}

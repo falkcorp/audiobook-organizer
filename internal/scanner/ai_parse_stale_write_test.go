@@ -46,7 +46,7 @@ func TestSaveAIFields_KeepsFieldsWrittenAfterTheRead(t *testing.T) {
 	SetStore(hs)
 	t.Cleanup(func() { database.SetGlobalStore(orig); SetStore(nil) })
 
-	_, err = saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: row.FilePath, Narrator: "Some Narrator"})
+	_, err = saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: row.FilePath, Narrator: "Some Narrator"}, nil)
 	require.NoError(t, err)
 
 	got, err := inner.GetBookByID(row.ID)
@@ -76,7 +76,7 @@ func TestSaveAIFields_DoesNotOverwriteGapFilledAfterTheRead(t *testing.T) {
 	SetStore(hs)
 	t.Cleanup(func() { database.SetGlobalStore(orig); SetStore(nil) })
 
-	_, err = saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: row.FilePath, Narrator: "AI Narrator"})
+	_, err = saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: row.FilePath, Narrator: "AI Narrator"}, nil)
 	require.NoError(t, err)
 
 	got, err := inner.GetBookByID(row.ID)

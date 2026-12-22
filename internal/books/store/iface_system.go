@@ -49,11 +49,22 @@ type SystemActivityStore interface {
 
 // MaintenanceStore covers database maintenance and scan-cache.
 type MaintenanceStore interface {
+	CompactionStore
+	ScanCacheStore
+}
+
+// CompactionStore compacts the database and reports how far it got.
+type CompactionStore interface {
 	Optimize(ctx context.Context) error
 	// CompactionStats lets a caller report real progress while Optimize runs.
 	// Optimize is one blocking call with no callback, so without this a
 	// long compaction is indistinguishable from a wedged one.
 	CompactionStats() CompactionStats
+}
+
+// ScanCacheStore covers the scanner's per-file stat cache and its dirty
+// folders.
+type ScanCacheStore interface {
 	GetScanCacheMap() (map[string]ScanCacheEntry, error)
 	// GetScanCacheMapContext is GetScanCacheMap that stops with ctx's error
 	// once ctx is done. The scan's startup uses it so a stand-down cancel is

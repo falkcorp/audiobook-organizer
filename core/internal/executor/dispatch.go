@@ -489,7 +489,7 @@ func (e *executor) ready(d *def) bool {
 // newAttempt is the attempt a claim of c would start, with its dispatch write
 // set ws.
 func (e *executor) newAttempt(c candidate, ws []entity.Ref) *attempt {
-	return &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, done: make(chan struct{})}
+	return &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, done: make(chan struct{}), wmu: newRunLock()}
 }
 
 // claim reserves the run in process (so the gates see its key and write

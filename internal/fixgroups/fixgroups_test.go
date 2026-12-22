@@ -3,7 +3,10 @@
 
 package fixgroups
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestGroups_ShapeIsSound(t *testing.T) {
 	seen := map[string]GroupID{}
@@ -41,10 +44,11 @@ func TestGroups_ShapeIsSound(t *testing.T) {
 }
 
 func TestDefaults_CheckRunsMoreThanFix(t *testing.T) {
-	g, ok := Get(Duplicates)
-	if !ok {
+	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == Duplicates })
+	if i < 0 {
 		t.Fatal("no duplicates group")
 	}
+	g := groups[i]
 	fix, chk := g.Defaults(true), g.Defaults(false)
 	for _, k := range fix {
 		m, _ := g.Member(k)

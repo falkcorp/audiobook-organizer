@@ -143,7 +143,7 @@ var layerOf = map[string]int{
 	"internal/serverdecode":            0, // computed: imports no module package
 	"internal/syncapi/conformance":     0, // computed: imports no module package
 	"internal/syncapi/progress":        0, // computed: imports no module package
-	"internal/taskkit":                 0, // computed: imports no module package (core's tasks only; every books task constructor's SetSchedule helper)
+	"internal/taskkit":                 0, // override: imports only internal/logger (layer 0); every books task constructor's SetSchedule helper and the restore-point helper
 	"internal/taskkit/enqtest":         0, // computed: imports no module package (core's tasks and taskstest only; the kit cell that runs every Enqueues parent's body)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
@@ -174,6 +174,7 @@ var layerOf = map[string]int{
 	// Layer 3: domain
 	"internal/books/searchindex":                 3, // computed: max of imports=2 (search, books/store), floored at 3
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
+	"internal/booklock":                          3, // computed: max of imports=2 (books/store), floored at 3; per-book locks for jobs that run beside the scan
 	"internal/audience":                          3, // computed: max of imports=2 (books/store), floored at 3; who may see which books
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 rename table (configkeys) and logger, and core only; internal/books wires it
@@ -538,6 +539,10 @@ var layerOverride = map[string]int{
 	// through the sanitising Logger instead of calling log/slog directly, and
 	// that would drag fingerprint, which imports it, up with it.
 	"internal/audioutil": 0,
+	// taskkit imports only internal/logger, a layer-0 leaf (go list -f
+	// '{{.Imports}}'), for its restore-point warnings: the ImportFloor would
+	// put it at 3 for logging through the sanitising helpers.
+	"internal/taskkit": 0,
 	// The kind-rename generator imports kindrename, which imports no module
 	// package (go list -f '{{.Imports}}' on both): the ImportFloor would put
 	// each at 3 for importing one leaf of its own.

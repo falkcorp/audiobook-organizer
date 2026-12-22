@@ -26,7 +26,7 @@ func aiSaveStore(t *testing.T) database.Store {
 // saveAI drops the stamp-path return so the assertions below stay about the
 // row that got written, which is what these tests are for.
 func saveAI(id string, b *Book) error {
-	_, err := saveAIFieldsToPrimary(context.Background(), id, b)
+	_, err := saveAIFieldsToPrimary(context.Background(), id, b, nil)
 	return err
 }
 
@@ -329,7 +329,7 @@ func TestSaveAIFieldsFollowsTheRowIDAcrossAnInPlaceRename(t *testing.T) {
 		FilePath: scannedPath, // the dead path
 		Title:    "A Title",
 		Narrator: "A Narrator",
-	})
+	}, nil)
 	require.NoError(t, err)
 
 	got, err := store.GetBookByID(row.ID)
@@ -353,7 +353,7 @@ func TestSaveAIFieldsReportsTheStampPathForAnUnchangedRow(t *testing.T) {
 	row, err := store.CreateBook(&database.Book{FilePath: "/lib/x.m4b", Title: "Already Set"})
 	require.NoError(t, err)
 
-	stamped, err := saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: "/lib/x.m4b"})
+	stamped, err := saveAIFieldsToPrimary(context.Background(), row.ID, &Book{FilePath: "/lib/x.m4b"}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "/lib/x.m4b", stamped,
 		"an attempted-but-unchanged book must still report a path to stamp")

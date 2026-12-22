@@ -336,7 +336,7 @@ func TestRunAIBatchPhase_NonexistentRowsAreDiscardedNotParsed(t *testing.T) {
 		books[0].FilePath: "no-such-book-1", books[1].FilePath: "no-such-book-2", books[2].FilePath: "no-such-book-3",
 	}
 	save := func(ctx context.Context, b *Book) (string, error) {
-		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b)
+		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b, nil)
 	}
 
 	s := runAIBatchPhase(context.Background(), confByFileParser{}, books, cands, logger.New("test"), save)
@@ -398,7 +398,7 @@ func TestRunAIBatchPhase_RecordsConfidenceAndTagsHistorySource(t *testing.T) {
 		cands[i] = i
 	}
 	save := func(ctx context.Context, b *Book) (string, error) {
-		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b)
+		return saveAIFieldsToPrimary(ctx, ids[b.FilePath], b, nil)
 	}
 
 	s := runAIBatchPhase(context.Background(), parser, books, cands, logger.New("test"), save)

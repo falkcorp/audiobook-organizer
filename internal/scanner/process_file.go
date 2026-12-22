@@ -41,16 +41,6 @@ const (
 // dupLookupErrCount-style counters in scanner.go.
 var chapterStoreAssertErrCount atomic.Int64
 
-// ProcessFile opens filePath exactly once and returns:
-//   - meta: extracted audio metadata (never nil on success)
-//   - mi:   technical media info (nil for directories or when tags cannot be read)
-//   - hash: SHA-256 hex string of the file content (empty for directories)
-//
-// The hash algorithm matches ComputeFileHash: full SHA-256 for files ≤100 MB,
-// and first-10MB + last-10MB + file-size for larger files.
-//
-// Existing callers of metadata.ExtractMetadata, mediainfo.Extract, and
-// ComputeFileHash are unaffected — those functions continue to work as before.
 // processFileTimeout is the per-file wall-clock cap for ProcessFile.
 //
 // ProcessFile's chain (os.Stat -> os.Open -> tag.ReadFrom -> SHA-256 read) is
@@ -83,7 +73,7 @@ var chapterStoreAssertErrCount atomic.Int64
 var processFileTimeout = 120 * time.Second
 
 // processFileWork is the read ProcessFileWithTimeout bounds.
-var processFileWork = processFileContext
+var processFileWork = ProcessFile
 
 // ProcessFileWithTimeout runs ProcessFile under processFileTimeout and honours
 // ctx, so a scan can be cancelled between files and cannot be stalled forever by
@@ -156,11 +146,19 @@ func processFileBounded(
 	}
 }
 
-func ProcessFile(filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
-	return processFileContext(context.Background(), filePath)
-}
-
-func processFileContext(ctx context.Context, filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+// ProcessFile opens filePath exactly once and returns:
+//   - meta: extracted audio metadata (never nil on success)
+//   - mi:   technical media info (nil for directories or when tags cannot be read)
+//   - hash: SHA-256 hex string of the file content (empty for directories)
+//
+// The hash algorithm matches ComputeFileHash: full SHA-256 for files ≤100 MB,
+// and first-10MB + last-10MB + file-size for larger files.
+//
+// Existing callers of metadata.ExtractMetadata, mediainfo.Extract, and
+// ComputeFileHash are unaffected — those functions continue to work as before.
+//
+// Scan paths call it through ProcessFileWithTimeout.
+func ProcessFile(ctx context.Context, filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
 	if filePath == "" {
 		return nil, nil, "", fmt.Errorf("ProcessFile: empty file path")
 	}

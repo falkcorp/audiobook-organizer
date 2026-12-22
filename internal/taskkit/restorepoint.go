@@ -6,11 +6,12 @@ package taskkit
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // PointCheckpoint is separate from progress, which workers may replace.
@@ -29,13 +30,13 @@ type PointHandle struct {
 func BeginPoint(ctx context.Context, service backup.RestorePoints, id, reason string) PointHandle {
 	h := PointHandle{ctx: ctx, service: service}
 	if service == nil {
-		slog.WarnContext(ctx, "Restore point service unavailable", "run", id, "reason", reason)
+		logger.WarnCtx(ctx, "Restore point service unavailable", "run", id, "reason", reason)
 		return h
 	}
 	if id != "" {
 		points, err := service.List(ctx)
 		if err != nil {
-			slog.WarnContext(ctx, "Could not look up restore point", "run", id, "error", err)
+			logger.WarnCtx(ctx, "Could not look up restore point", "run", id, "error", err)
 		}
 		for _, p := range points {
 			if p.RunID == id && p.Reason == reason {
@@ -46,7 +47,7 @@ func BeginPoint(ctx context.Context, service backup.RestorePoints, id, reason st
 	}
 	p, err := service.Take(ctx, id, reason)
 	if err != nil {
-		slog.WarnContext(ctx, "Continuing without restore point", "run", id, "error", err)
+		logger.WarnCtx(ctx, "Continuing without restore point", "run", id, "error", err)
 		return h
 	}
 	h.Name, h.taken = p.Name, p.TakenAt
@@ -59,7 +60,7 @@ func RunPoint(rc *tasks.RC, service backup.RestorePoints, inherited *string) Poi
 	h := PointHandle{ctx: rc.Context(), service: service}
 	ok, err := rc.RestoreAs(PointCheckpoint, &h.Name)
 	if err != nil {
-		slog.WarnContext(h.ctx, "Could not read restore point checkpoint", "error", err)
+		logger.WarnCtx(h.ctx, "Could not read restore point checkpoint", "error", err)
 	}
 	if ok && err == nil {
 		return h
@@ -74,7 +75,7 @@ func RunPoint(rc *tasks.RC, service backup.RestorePoints, inherited *string) Poi
 			err = rc.FlushCheckpoints()
 		}
 		if err != nil {
-			slog.WarnContext(h.ctx, "Could not checkpoint restore point", "run", rc.RunID(), "error", err)
+			logger.WarnCtx(h.ctx, "Could not checkpoint restore point", "run", rc.RunID(), "error", err)
 		}
 	}
 	return h
@@ -175,7 +176,7 @@ func (h PointHandle) end(failed bool) bool {
 		err = h.service.Release(ctx, h.Name)
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "Could not finalize restore point", "point", h.Name, "error", err)
+		logger.WarnCtx(ctx, "Could not finalize restore point", "point", h.Name, "error", err)
 	}
 	return err == nil
 }

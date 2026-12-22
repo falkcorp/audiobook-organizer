@@ -74,6 +74,11 @@ type seriesRefGetter interface {
 	GetSeriesByID(int) (*database.Series, error)
 }
 
+// bookGetter is the inline getter interface fileops.HoldRewriteOwner asserts.
+type bookGetter interface {
+	GetBookByID(string) (*database.Book, error)
+}
+
 // capabilities is every optional capability the code the wrapper's store reaches
 // resolves. TestEveryCapabilityTheConsumersResolveIsClassified fails on a
 // resolution site that is in none of the rows.
@@ -107,6 +112,11 @@ var capabilities = []capability{
 	// itself.
 	{name: "database series-ref getter", class: forwardedRead, has: has[seriesRefGetter],
 		sinks: []string{"DropDanglingSeriesRef"}, methods: []string{"GetSeriesByID"}},
+
+	// HoldRewriteOwner re-reads the owner book under its lock: a metafetch.Store
+	// read, promoted.
+	{name: "fileops owner book getter", class: forwardedRead, has: has[bookGetter],
+		sinks: []string{"assert store.(interface{GetBookByID(string) (*database.Book, error)})"}, methods: []string{"GetBookByID"}},
 
 	{name: "authorcredit.AuthoritySource", class: implementedByNoStore, has: has[authorcredit.AuthoritySource],
 		sinks: []string{"AsCapability[AuthoritySource]"}},

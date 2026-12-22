@@ -96,7 +96,7 @@ func TestFastScanWalkLargeTree(t *testing.T) {
 		}
 	}
 	start := time.Now()
-	files, err := walkFastRoot(t.Context(), root, nil, false, func(string) bool { return false }, logger.New("test"))
+	files, err := walkFastRoot(t.Context(), root, config.Snapshot().SupportedExtensions, nil, false, func(string) bool { return false }, logger.New("test"))
 	elapsed := time.Since(start)
 	require.NoError(t, err)
 	require.Len(t, files, 20000)
