@@ -941,6 +941,12 @@ jobs:
       - name: Check Go formatting
         run: make fmt-check
 
+      # A PR that drops a module's last import without `go mod tidy` passes
+      # every build, then stops releases: the release build tidies, goreleaser sees
+      # go.mod changed and refuses the dirty tree (PR 5654, 2026-12-22).
+      - name: go.mod and go.sum are tidy
+        run: make tidy-check
+
       # Vets and runs the pprof-tagged tests, which no other job compiles. Was
       # run only by Woodpecker's checks-build until 2026-11-07, when that
       # workflow was removed as a duplicate of the jobs here; core's own
