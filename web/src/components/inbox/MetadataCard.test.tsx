@@ -35,11 +35,11 @@ describe('MetadataCard replace author', () => {
     expect(screen.getByTestId('match-why')).toHaveTextContent('replaces the author Peter Purves with Orson Scott Card');
   });
 
-  it('starts ticked for a likely narrator, and can be unticked', () => {
+  it('points out a likely narrator without ticking the box', () => {
     const apply = show([{ id: 7, name: 'Stefan Rudnicki', narrator: true }]);
-    expect(apply()).toEqual([7]);
-    fireEvent.click(screen.getByRole('checkbox', { name: /usually a narrator/ }));
     expect(apply()).toEqual([]);
+    fireEvent.click(screen.getByRole('checkbox', { name: /usually a narrator/ }));
+    expect(apply()).toEqual([7]);
   });
 
   it('offers no choice for an author the apply drops by itself', () => {

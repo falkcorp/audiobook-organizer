@@ -347,7 +347,10 @@ func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Au
 	if junk != nil {
 		junkIDs, junkNames = mfs.junkCreditIDs(book, &junk.JunkContext)
 		for _, id := range junk.drop {
-			junkIDs[id] = true
+			// Someone the match credits is never replaced by the match.
+			if n := junkNames[id]; n != "" && !authorcredit.AgreesWithMatch(n, junk.MatchAuthors) {
+				junkIDs[id] = true
+			}
 		}
 	}
 	added, kept := false, 0

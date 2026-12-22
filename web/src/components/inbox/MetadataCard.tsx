@@ -46,10 +46,10 @@ export function MetadataCard(props: MetadataCardProps) {
   const c = row.candidate;
   const needs = props.needs ?? matchNeedsYou(row);
   const id = row.book.id;
-  // Ticked to start with only for a likely narrator; the reviewer can change either.
+  // Never ticked to start with: a likely narrator can also be a real co-author.
   const [replace, setReplace] = useState<Record<number, boolean>>({});
   const others = replaceableAuthors(row);
-  const dropAuthors = others.filter((a) => replace[a.id] ?? !!a.narrator).map((a) => a.id);
+  const dropAuthors = others.filter((a) => replace[a.id]).map((a) => a.id);
   return (
     <Card variant="outlined" data-testid={`metadata-card-${id}`}>
       <CardContent sx={{ pb: 1 }}>
