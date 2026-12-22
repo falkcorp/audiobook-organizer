@@ -1122,15 +1122,11 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 		}
 	}
 
-	// Update book file_path for multi-segment books (directory path)
+	// Update the book's file_path to follow its files. A virtual entry's was
+	// written in the loop above.
 	if len(renameResult.Succeeded) > 0 && !strings.HasPrefix(renameResult.Succeeded[0].SegmentID, "virtual-") {
-		newBookPath := filepath.Dir(renameResult.Succeeded[0].TargetPath)
-		if newBookPath != book.FilePath {
-			if err := mfs.persistRenamedBookPath(ctx, id, book, book.FilePath, newBookPath); err != nil {
-				dbSyncErrs = append(dbSyncErrs, err)
-			} else {
-				renameSyncLog.Info("renamed book files for %s to %s", id, newBookPath)
-			}
+		if err := mfs.persistBookPathAfterRename(ctx, id, book, renameResult.Succeeded, bookFiles); err != nil {
+			dbSyncErrs = append(dbSyncErrs, err)
 		}
 	}
 
