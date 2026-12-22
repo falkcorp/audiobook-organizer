@@ -9,7 +9,7 @@
 #     -f Dockerfile.build-cgo --output type=local,dest=dist/ .
 
 # SHA pinned 2026-06-23 (node:26-alpine manifest-list).
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS frontend-builder
 WORKDIR /build/web
 # The one web-dependency entry point (see Dockerfile for the four steps of 07 §7.3.2);
 # it expects /build/scripts/ci/, /build/core/web and /build/web.
@@ -24,7 +24,7 @@ RUN npm run build
 
 # SHA pinned 2026-12-16 (golang:1.27.5-alpine manifest-list). Keep in step with
 # the Makefile's GOTOOLCHAIN pin and the main Dockerfile.
-FROM golang:1.27.5-alpine@sha256:e721a25341dede69b3663852da9a94e5e0fba7441ec4408b562b50aff5a41523 AS go-builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-builder
 
 ARG TARGETPLATFORM
 ARG TARGETOS
