@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -407,7 +408,17 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 		"repoint-version-primary",
 		"revert-metadata-fetch",
 		"scan-composer-tags":
-		fx = fx.PerItem(tasks.Res("books", string(ops.ResBooks)))
+		// The book's lock covers its book row and the rows keyed by it that a
+		// book write stages in the same batch (its metadata_cache stamp and
+		// its ident: rows, internal/booklock), so those are per item too when
+		// the job writes them.
+		per := []tasks.Resource{tasks.Res("books", string(ops.ResBooks))}
+		for _, r := range []ops.Resource{ops.ResMetadataCache, ops.ResIndexes} {
+			if slices.Contains(ws, r) {
+				per = append(per, tasks.Res("books", string(r)))
+			}
+		}
+		fx = fx.PerItem(per...)
 	}
 	if reason, ok := wholeKindReasons[jobID]; ok {
 		fx = fx.WholeKind(reason)

@@ -265,12 +265,15 @@ func (p *Plugin) asinBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	c.Help = asinBackfillHelp
 	// Writes: HEAD declares {books}; the body also writes, through the writer:
 	// ModifyBook (the whole book row of internal/maintenance/resources: books,
-	// authors, metadata_cache, indexes), the shared answer cache pcache: rows
-	// through CachedIdentitySearch (metadata_cache) and the asinbackfill:miss:
+	// authors, metadata_cache, indexes), the shared answer cache pcache:q: rows
+	// through CachedIdentitySearch (provider_answers, held for the run: no
+	// book's lock covers a question two books share) with the book's own
+	// pointer row pcache:book:<id> (metadata_cache), and the asinbackfill:miss:
 	// and asinbackfill:isbnmiss: no-match markers (asin_misses). The metadata
 	// history rows RecordMetadataChange writes have no Table() row; they ride
 	// with the book (the HEAD declaration covered them under books).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResProviderAnswers, ops.ResASINMisses, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResIndexes)...).
+		WholeKindOf(reasonASINPointerDuringLookup, res(ops.ResMetadataCache)...)
 	c.Subjects = backfillSubjects
 	// HEAD ResumeRestart with a page cursor: the registry merges the checkpoint
 	// into the params, so HEAD reads it on restart (R5: Continue).
@@ -307,6 +310,18 @@ func (p *Plugin) asinBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.Sc
 	})
 }
 
+// reasonASINPointerDuringLookup is why the ASIN backfills hold metadata_cache
+// for the whole run: CachedIdentitySearch writes the book's pointer row
+// (pcache:book:<id>) during the Audible lookup, and the backfills lock a book
+// only for its write, after the lookup (holdBackfillBook), so that row is not
+// written under the book's lock. Dispatch is unaffected: the backfills' write
+// set is their Subjects (metafetch_backfill).
+const reasonASINPointerDuringLookup = "the book's answer-cache pointer row is written during the Audible lookup, before the book is locked for its write"
+
+// reasonPCacheSweepBatch is why pcache-sweep holds the books' pointer rows
+// (metadata_cache) for its whole run instead of locking each book.
+const reasonPCacheSweepBatch = "batched delete of dead rows across many books' pointer rows, each re-judged as it goes; no per-book unit"
+
 // pcacheSweepNative is the native metafetch.pcache-sweep kind. Preview is
 // HEAD's dry run (the walk and the accounting, no delete); Live deletes the dead
 // rows through the run's writer.
@@ -314,12 +329,14 @@ func (p *Plugin) pcacheSweepNative(d KindDeps, sched func(tasks.Kind) *tasks.Sch
 	c := kindCommon(pcacheSweepKind, sched)
 	c.Title = "Sweep the shared metadata answer cache"
 	c.Help = pcacheSweepHelp
-	// Writes found: DeleteRawBatch deletes pcache: rows (the question, product
-	// and pointer families), which internal/plugins/maintenance's store-diff
-	// vocabulary files under metadata_cache. HEAD declares none. The shared
-	// Table() row for a bare DeleteRawBatch is authority_lists, which is the wrong
-	// family for pcache.
-	c.Effects = tasks.Writes(res(ops.ResMetadataCache)...)
+	// Writes found: DeleteRawBatch deletes pcache: rows: the shared question
+	// and product rows (provider_answers) and the per-book pointer rows
+	// (metadata_cache). HEAD declares none. The shared Table() row for a bare
+	// DeleteRawBatch is authority_lists, which is the wrong family for pcache.
+	// Both are held for the whole run: one batch deletes the dead rows of many
+	// books at once, each re-judged right before it goes, with no per-book unit.
+	c.Effects = tasks.Writes(res(ops.ResMetadataCache, ops.ResProviderAnswers)...).
+		WholeKindOf(reasonPCacheSweepBatch, res(ops.ResMetadataCache)...)
 	// FromZero after a restart (HEAD was Drop): each row is re-judged right before it
 	// is deleted, so the sweep is idempotent and a re-run deletes only what is still dead.
 	c.Resume = tasks.ResumeFromZero
@@ -356,7 +373,7 @@ func (p *Plugin) descriptionBackfillNative(d KindDeps, sched func(tasks.Kind) *t
 	c.Help = descBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book no longer holds a teaser and is skipped without a request.
@@ -401,7 +418,7 @@ func (p *Plugin) genreBackfillNative(d KindDeps, sched func(tasks.Kind) *tasks.S
 	c.Help = genreBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's genres and is not written again.
@@ -446,7 +463,7 @@ func (p *Plugin) explicitBackfillNative(d KindDeps, sched func(tasks.Kind) *task
 	c.Help = explicitBackfillHelp
 	// Writes: ModifyBook (the whole book row: books, authors, metadata_cache,
 	// indexes) and the metadata-history row that rides with the book.
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks)...)
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes, ops.ResMetafetchBackfill)...).PerItem(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...)
 	c.Subjects = backfillSubjects
 	// Continue from the page cursor. A run from zero is also safe: a rewritten
 	// book already holds Audible's flag and is not written again.

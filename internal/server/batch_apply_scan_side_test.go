@@ -72,6 +72,8 @@ func TestBatchApplyCore_EachBookWaitsForItsLocksOnly(t *testing.T) {
 func TestBatchApplyNative_DeclaresBooksPerItem(t *testing.T) {
 	defs := t7ServerDefs(t, t7TestDeps(t))
 	eff := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(batchApplyCachedOpID))).Effects
-	require.Equal(t, t7Res(ops.ResBooks), eff.PerItemSet())
+	// The book and its cache rows (metadata_cache), written under the book's
+	// lock in the same item.
+	require.Equal(t, t7Res(ops.ResBooks, ops.ResMetadataCache), eff.PerItemSet())
 	require.True(t, slices.Equal(t7ApplyPathWrites().WriteSet(), eff.WriteSet()))
 }

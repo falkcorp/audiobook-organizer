@@ -15,6 +15,19 @@
 //  2. the per-book scan lock (internal/scanlock), so the scanner, which locks
 //     every book it reads and merges, and single-book applies wait too.
 //
+// A book's lock covers more than its book row: every row keyed by that one
+// book, which a book write stages in the same batch. Those are its
+// metadata_cache rows (candidate row metadata_cache:<id>, per-source fetch rows
+// metadata_fetch_cache:<id>:<source>, answer-cache pointer row pcache:book:<id>)
+// and its indexes rows (ident:state/by/dirty/reason for <id>). A kind that
+// writes those only while holding the book declares them PerItem too
+// (PerItem(books, metadata_cache, indexes), or just the ones it writes); no run
+// names metadata_cache or indexes ID refs, so books/books#<id> is the one ref
+// for all of them. Rows not keyed by a book are not covered: the shared
+// provider answers (pcache:q:, pcache:asin:, resource provider_answers) are
+// keyed by the question, and two books asking it share the row.
+// internal/books/book_keyed_rows_guard_test.go holds the kinds to this.
+//
 // Order is always core refs first, then scan locks, and both are sorted
 // all-or-wait sets taken in one call. Read the book AFTER Hold returns and
 // write it before release: the lock covers the whole read-modify-write, so two

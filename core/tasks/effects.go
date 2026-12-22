@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -66,6 +67,9 @@ type Effects struct {
 	// wholeKind is why a definition writes its declared refs for the whole
 	// run, not per item (WholeKind). Empty when it gave none.
 	wholeKind string
+	// wholeKindOf is the reason given for one declared kind-wide ref
+	// (WholeKindOf), by ref.
+	wholeKindOf map[entity.Ref]string
 }
 
 // ReadOnly declares a definition that writes nothing; reads are declarative
@@ -133,6 +137,36 @@ func (e Effects) WholeKind(reason string) Effects {
 // WholeKindReason is the reason given to WholeKind, "" when none.
 func (e Effects) WholeKindReason() string { return e.wholeKind }
 
+// WholeKindOf is WholeKind for some of the declared writes only: the
+// definition makes its other writes per item (PerItem) or gives them their
+// own reason. An app that makes per-item locking the default for more than one
+// resource asks, resource by resource, for PerItem or a reason; a kind that
+// locks its books per item but writes a shared resource for the whole run
+// names that resource here. Each ref must be a kind-wide ref in the write set
+// and not one of the PerItem refs, and reason must not be empty; anything
+// else is a construction problem. Like WholeKind it changes no scheduling.
+func (e Effects) WholeKindOf(reason string, refs ...entity.Ref) Effects {
+	out := e.clone()
+	if out.wholeKindOf == nil {
+		out.wholeKindOf = map[entity.Ref]string{}
+	}
+	for _, r := range refs {
+		out.wholeKindOf[r] = reason
+	}
+	return out
+}
+
+// WholeKindReasonOf is why the definition writes r for its whole run: the
+// reason given to WholeKindOf for r, else the one given to WholeKind (which
+// covers every declared write), "" when neither. It says nothing about
+// whether r is written.
+func (e Effects) WholeKindReasonOf(r entity.Ref) string {
+	if reason, ok := e.wholeKindOf[r]; ok {
+		return reason
+	}
+	return e.wholeKind
+}
+
 // PerItemSet returns a copy of the refs declared with PerItem.
 func (e Effects) PerItemSet() []entity.Ref { return slices.Clone(e.perItem) }
 
@@ -156,6 +190,7 @@ func (e Effects) clone() Effects {
 	e.writes = slices.Clone(e.writes)
 	e.deletes = slices.Clone(e.deletes)
 	e.perItem = slices.Clone(e.perItem)
+	e.wholeKindOf = maps.Clone(e.wholeKindOf)
 	return e
 }
 
@@ -187,6 +222,18 @@ func (e Effects) problems() []string {
 			out = append(out, fmt.Sprintf("Effects: PerItem %s is not in the write set", FormatRef(r)))
 		}
 	}
+	for _, r := range slices.SortedFunc(maps.Keys(e.wholeKindOf), compareRefs) {
+		switch {
+		case e.wholeKindOf[r] == "":
+			out = append(out, fmt.Sprintf("Effects: WholeKindOf %s needs a reason", FormatRef(r)))
+		case r.ID != "":
+			out = append(out, fmt.Sprintf("Effects: WholeKindOf %s must be a whole kind (no ID)", FormatRef(r)))
+		case !slices.Contains(e.writes, r):
+			out = append(out, fmt.Sprintf("Effects: WholeKindOf %s is not in the write set", FormatRef(r)))
+		case slices.Contains(e.perItem, r):
+			out = append(out, fmt.Sprintf("Effects: %s is both PerItem and WholeKindOf: pick one", FormatRef(r)))
+		}
+	}
 	for _, set := range [][]entity.Ref{e.reads, e.writes} {
 		for _, r := range set {
 			if r.Module == "" || r.Kind == "" {
@@ -195,6 +242,38 @@ func (e Effects) problems() []string {
 		}
 	}
 	return out
+}
+
+// compareRefs orders refs by FormatRef, the ref-lock order.
+func compareRefs(a, b entity.Ref) int { return strings.Compare(FormatRef(a), FormatRef(b)) }
+
+// WriteSetsConflict is the dispatcher's write-set rule between two runs: aw
+// and bw are their dispatch write sets (the declared writes, or the refs
+// their Subjects returned), ap and bp their kinds' PerItem refs. Two refs that
+// do not Overlap never conflict. Of two that do, the pair does not conflict
+// when one is a PerItem ref of its run and the other is an ID ref (held by its
+// run as a subject lock, which the PerItem run's item locks wait on) or a
+// PerItem ref too (both lock per item). Every other overlapping pair is a
+// conflict, and the later run is deferred with reason "writeset".
+//
+// It is exported so an app can check, against its real registered Effects,
+// that two kinds which touch different entities are not serialized by a
+// kind-wide ref; the executor calls this same function.
+func WriteSetsConflict(aw, ap, bw, bp []entity.Ref) bool {
+	for _, x := range aw {
+		xp := x.ID == "" && slices.Contains(ap, x)
+		for _, y := range bw {
+			if !Overlaps(x, y) {
+				continue
+			}
+			yp := y.ID == "" && slices.Contains(bp, y)
+			if xp && (y.ID != "" || yp) || yp && x.ID != "" {
+				continue
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // SubjectsFunc narrows a run's write set to concrete IDs at enqueue time
