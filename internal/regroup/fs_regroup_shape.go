@@ -60,6 +60,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -350,10 +351,8 @@ func numberFromOriginals(members []memberInfo) {
 	named := map[string][]*memberInfo{}
 	for i := range members {
 		m := &members[i]
-		if m.structure != "chapter" {
-			stem := filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
-			named[stem] = append(named[stem], m)
-		}
+		stem := filepath.Join(m.parentDir, strings.ToLower(organizerCopyRe.ReplaceAllString(m.fileBase, "")))
+		named[stem] = append(named[stem], m)
 	}
 	for _, same := range named {
 		var known ShatterBook // the first whose original name is recorded
@@ -367,17 +366,55 @@ func numberFromOriginals(members []memberInfo) {
 		if !differ {
 			continue
 		}
-		for _, m := range same {
-			n, ok := fileTrackNum(baseNoExt(m.book.OriginalName))
-			if !ok {
-				continue
-			}
-			m.sortTrack = n
-			if m.structure != "disc" {
+		for m, n := range originalTracks(same) {
+			switch m.structure {
+			case "chapter": // the folder is the chapter, these are its parts
+				m.sortPart = n
+			case "disc":
+				m.sortTrack = n
+			default:
+				m.sortTrack = n
 				m.num, m.hasNum = n, true
 			}
 		}
 	}
+}
+
+// originalTracks numbers files by their original names. When two of them would get
+// one number ("Part 102-Chapter 2" and "Part 202-Chapter 2"), every number in the
+// name counts, in the order written.
+func originalTracks(files []*memberInfo) map[*memberInfo]int {
+	out := make(map[*memberInfo]int, len(files))
+	all := make(map[*memberInfo][]int, len(files))
+	var ordered []*memberInfo
+	used := map[int]*memberInfo{}
+	clash := false
+	for _, m := range files {
+		name := baseNoExt(m.book.OriginalName)
+		n, ok := fileTrackNum(name)
+		if !ok {
+			continue
+		}
+		out[m] = n
+		for _, d := range numberRe.FindAllString(organizerCopyRe.ReplaceAllString(name, ""), -1) {
+			v, _ := strconv.Atoi(d)
+			all[m] = append(all[m], v)
+		}
+		ordered = append(ordered, m)
+		if first, taken := used[n]; taken {
+			clash = clash || !sameNumbers(first.book, m.book)
+		} else {
+			used[n] = m
+		}
+	}
+	if !clash {
+		return out
+	}
+	slices.SortStableFunc(ordered, func(a, b *memberInfo) int { return slices.Compare(all[a], all[b]) })
+	for i, m := range ordered {
+		out[m] = i + 1
+	}
+	return out
 }
 
 // fileTrackNum is trackNum without the organizer's copy mark, whose number is not a
@@ -737,6 +774,7 @@ type memberInfo struct {
 	// flattens into continuous track numbers (owner decision: discs don't exist).
 	sortDisc  int
 	sortTrack int
+	sortPart  int // order inside one chapter folder, from the original names
 }
 
 // folderKeyOf computes the BOOK FOLDER key and per-member layout for one file path.
@@ -1315,6 +1353,9 @@ func sortMembers(members []memberInfo) {
 		}
 		if a.sortTrack != b.sortTrack {
 			return a.sortTrack < b.sortTrack
+		}
+		if a.sortPart != b.sortPart {
+			return a.sortPart < b.sortPart
 		}
 		if a.fileBase != b.fileBase {
 			return a.fileBase < b.fileBase
