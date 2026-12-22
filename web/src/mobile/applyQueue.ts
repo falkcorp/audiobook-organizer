@@ -4,7 +4,7 @@
 // Pure helpers for the phone Apply screen: the review query it asks for, the
 // current-vs-candidate comparison rows, and plain words for an apply refusal.
 
-import type { BookOutcomeRow, CandidateResult, ReviewPageParams } from '../services/api';
+import type { BookOutcomeRow, CandidateResult, OtherAuthor, ReviewPageParams } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
 import { APPLY_DEFAULTS, type ApplyFilters } from './filters';
 
@@ -122,6 +122,17 @@ export function refusalText(o: Pick<BookOutcomeRow, 'reason' | 'detail'>): strin
   return REASONS[code] ?? (o.detail || code || 'unknown reason').replace(/_/g, ' ');
 }
 
+/** Current authors the reviewer can choose to replace: an apply keeps them otherwise. */
+export function replaceableAuthors(r: CandidateResult): OtherAuthor[] {
+  return r.candidate?.author ? (r.book.other_authors ?? []).filter((a) => !a.drops) : [];
+}
+
+const DROPPED: Record<NonNullable<OtherAuthor['drops']>, string> = {
+  narrator: 'the narrator',
+  title: "the book's title, series or folder name",
+  not_a_name: 'not an author name',
+};
+
 /** A metadata match explained in words: why this match, and why it is safe to apply. */
 export interface MatchExplanation {
   why: string[];
@@ -154,8 +165,10 @@ const SEARCH_SOURCE: Record<string, string> = {
  * was found, which identity fields agree (ASIN, title, author, narrator,
  * runtime), what the score was built from, and what applying would change.
  * Owner, 2026-12-20: show the logic applied, not just the numbers.
+ *
+ * `dropAuthors` are the current authors the reviewer chose to replace.
  */
-export function explainMatch(r: CandidateResult): MatchExplanation {
+export function explainMatch(r: CandidateResult, dropAuthors: number[] = []): MatchExplanation {
   const b = r.book;
   const c = r.candidate;
   if (!c) return { why: [], action: '', caution: false, ready: false };
@@ -249,8 +262,9 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
   }
 
   // Year and publisher are not on the row, so an empty "current" there means
-  // "not known here", not "empty on the book". An apply never replaces a real
-  // author: it adds the match's author as another credit.
+  // "not known here", not "empty on the book". An apply keeps a real author and
+  // adds the match's beside them, unless the reviewer replaces them; it drops a
+  // credit that is only the narrator or a title by itself.
   const rows = compareRows(r).filter(
     (x) => x.label !== 'Year' && x.label !== 'Publisher' && !(x.label === 'Author' && (b.author_unread || authorDiffers))
   );
@@ -259,7 +273,11 @@ export function explainMatch(r: CandidateResult): MatchExplanation {
   const changes: string[] = [];
   if (filled.length) changes.push(`fills ${filled.join(', ')}`);
   if (replaced.length) changes.push(`replaces ${replaced.join(', ')}`);
-  if (authorDiffers) changes.push(`adds ${c.author} as an author`);
+  const dropped = (b.other_authors ?? []).filter((a) => a.drops || dropAuthors.includes(a.id));
+  if (c.author && dropped.length) {
+    const names = dropped.map((a) => (a.drops ? `${a.name} (${DROPPED[a.drops]})` : a.name)).join(', ');
+    changes.push(`replaces the author ${names} with ${c.author}`);
+  } else if (authorDiffers) changes.push(`adds ${c.author} as an author`);
   const what = changes.length ? `Applying ${changes.join(' and ')}.` : 'Applying changes none of the fields shown here.';
   const agrees = runtimeOk && (sameId || (titleOk && authorOk));
   const action = caution

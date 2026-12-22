@@ -14,8 +14,10 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/books/runrecords"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
@@ -96,6 +98,9 @@ type CandidateBookInfo struct {
 	// AuthorUnread: the book's author could not be read, so an empty Author
 	// does not mean the book has none (ResolveAuthorNames).
 	AuthorUnread bool `json:"author_unread,omitempty"`
+	// OtherAuthors are the book's current authors the match does not name, and
+	// what applying the match does with each (metafetch.OtherAuthors).
+	OtherAuthors []metafetch.OtherAuthor `json:"other_authors,omitempty"`
 	// FileCount is how many book_file rows the book has. Zero (omitted) on
 	// rows built without reading files (BuildCandidateBookInfoNoFiles), where
 	// the count is unknown rather than zero.
@@ -514,28 +519,38 @@ func ResolveSeriesNames(store SeriesBatchGetter, results []CandidateResult) {
 	}
 }
 
-// ResolveAuthorNames sets Book.Author on every result to the book's live
-// primary author (database.LiveBookAuthorNames). The Author object embedded in a
+// ResolveAuthorNames sets Book.OtherAuthors, and Book.Author on every result to
+// the book's live primary author (database.LiveBookAuthorNames). The Author object embedded in a
 // book row is a snapshot: empty on most books and stale on some, so a review
 // card built from it said an apply "fills" an author the book already had.
 // books[i] is results[i]'s row. A read that fails sets AuthorUnread instead of
 // leaving a blank that reads as "no author"; so does a nil store.
 //
 // Whole buckets are served here (all=true), so the point reads run on a bounded
-// pool. Each worker writes only its own row.
+// pool. Each worker writes only its own row. Call it after ResolveSeriesNames:
+// an author credit that is only the series' name is judged by it.
 func ResolveAuthorNames(store database.BookAuthorReader, books []*database.Book, results []CandidateResult) {
+	people, _ := authorcredit.CurrentAuthority(store)
 	var g errgroup.Group
 	g.SetLimit(runtime.NumCPU())
 	for i := range results {
 		g.Go(func() error {
 			b := &results[i].Book
-			b.Author, b.AuthorUnread = "", true
+			b.Author, b.AuthorUnread, b.OtherAuthors = "", true, nil
 			if store == nil {
 				return nil
 			}
 			names, err := database.LiveBookAuthorNames(store, books[i])
 			if err != nil {
 				return nil
+			}
+			c := results[i].Candidate
+			if c != nil && books[i] != nil && len(names) > 0 && !(len(names) == 1 && strings.EqualFold(names[0], c.Author)) {
+				others, err := metafetch.OtherAuthors(store, books[i], *c, b.Series, people)
+				if err != nil {
+					return nil
+				}
+				b.OtherAuthors = others
 			}
 			b.AuthorUnread = false
 			if len(names) > 0 {

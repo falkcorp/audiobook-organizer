@@ -1593,8 +1593,8 @@ func reviewPageResponse(l *reviewResultList, q *ReviewQuery, series metabatch.Se
 		results = append(results, u.result(u.row.book, cutoff))
 		books = append(books, u.row.book)
 	}
-	metabatch.ResolveAuthorNames(authors, books, results)
 	metabatch.ResolveSeriesNames(series, results)
+	metabatch.ResolveAuthorNames(authors, books, results)
 	return gin.H{
 		"results":     results,
 		"total_count": len(l.refs),

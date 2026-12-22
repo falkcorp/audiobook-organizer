@@ -4,8 +4,21 @@
 // One book beside the metadata match found for it, with the reasons the match
 // was picked. The phone Apply screen and the review queue show the same card.
 
-import { Box, Button, Card, CardActions, CardContent, Chip, Stack, Typography } from '@mui/material';
+import { useState } from 'react';
+import {
+  Box,
+  Button,
+  Card,
+  CardActions,
+  CardContent,
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  Stack,
+  Typography,
+} from '@mui/material';
 import type { CandidateResult } from '../../services/api';
+import { replaceableAuthors } from '../../mobile/applyQueue';
 import { BookRowMenu } from '../common/BookRowMenu';
 import { MatchWhy } from '../review/evidence/MatchWhy';
 import { CompareTable, CoverPair } from './MatchCompare';
@@ -16,7 +29,8 @@ import { useInboxNav } from './useInboxNav';
 export interface MetadataCardProps {
   row: CandidateResult;
   busy: boolean;
-  onApply: () => void;
+  /** `dropAuthors`: current authors the reviewer chose to replace with the match's. */
+  onApply: (dropAuthors: number[]) => void;
   onSkip: () => void;
   onNoMatch: () => void;
   /** Replaces the default reason, for a book that is here because an apply failed. */
@@ -32,6 +46,10 @@ export function MetadataCard(props: MetadataCardProps) {
   const c = row.candidate;
   const needs = props.needs ?? matchNeedsYou(row);
   const id = row.book.id;
+  // Ticked to start with only for a likely narrator; the reviewer can change either.
+  const [replace, setReplace] = useState<Record<number, boolean>>({});
+  const others = replaceableAuthors(row);
+  const dropAuthors = others.filter((a) => replace[a.id] ?? !!a.narrator).map((a) => a.id);
   return (
     <Card variant="outlined" data-testid={`metadata-card-${id}`}>
       <CardContent sx={{ pb: 1 }}>
@@ -64,7 +82,21 @@ export function MetadataCard(props: MetadataCardProps) {
           )}
         </Stack>
         {c ? <CompareTable row={row} /> : <Typography variant="body1">{row.book.title}</Typography>}
-        <MatchWhy row={row} />
+        {others.map((a) => (
+          <FormControlLabel
+            key={a.id}
+            sx={{ display: 'flex', mt: 0.5 }}
+            control={
+              <Checkbox
+                checked={dropAuthors.includes(a.id)}
+                disabled={busy}
+                onChange={(e) => setReplace((s) => ({ ...s, [a.id]: e.target.checked }))}
+              />
+            }
+            label={`Replace author ${a.name}${a.narrator ? ' (usually a narrator)' : ''} with ${c?.author}`}
+          />
+        ))}
+        <MatchWhy row={row} dropAuthors={dropAuthors} />
         <Typography
           variant="caption"
           color="text.secondary"
@@ -78,7 +110,7 @@ export function MetadataCard(props: MetadataCardProps) {
           variant="contained"
           size="large"
           disabled={busy || !c || !row.candidate_hash}
-          onClick={onApply}
+          onClick={() => onApply(dropAuthors)}
           sx={{ flex: 1 }}
         >
           {applyLabel}

@@ -73,15 +73,15 @@ func (mfs *Service) ApplyMetadataToBook(book *database.Book, meta metadata.BookM
 // The returned credits are the author join applyAuthorCredit read and wrote
 // under the store's lock, nil when no author was applied.
 //
-// ownerPick lets the author step replace junk credits (applyAuthorCredit).
-func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.BookMetadata, ownerPick bool) (*AuthorCredits, error) {
+// A non-nil pick lets the author step replace credits (applyAuthorCredit).
+func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.BookMetadata, pick *ownerPick) (*AuthorCredits, error) {
 	var credits *AuthorCredits
 	originalTitle := book.Title
 	// junk is what an owner pick judges existing credits against, taken
 	// before the body changes the title or series.
-	var junk *authorcredit.JunkContext
-	if ownerPick {
-		junk = mfs.junkContext(book, meta)
+	var junk *authorReplace
+	if pick != nil {
+		junk = &authorReplace{JunkContext: junkContext(book, meta, mfs.seriesName(book.SeriesID)), drop: pick.dropAuthors}
 	}
 	if meta.Title != "" && meta.Title != "Untitled" && IsBetterValue(book.Title, meta.Title) {
 		// Don't replace a real title with something shorter/worse
@@ -132,7 +132,8 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 	if extractedAuthor != "" && !IsGarbageValue(extractedAuthor) {
 		// Guard: if extracted artist matches the book's narrator (not the author),
 		// the tag has narrator in the artist field — keep the DB author.
-		if book.AuthorID != nil && book.Narrator != nil {
+		// An owner replacing the author chose the match's over it.
+		if book.AuthorID != nil && book.Narrator != nil && (junk == nil || len(junk.drop) == 0) {
 			if existingAuthor, aErr := mfs.db.GetAuthorByID(*book.AuthorID); aErr == nil && existingAuthor != nil {
 				if strings.EqualFold(extractedAuthor, *book.Narrator) && !strings.EqualFold(extractedAuthor, existingAuthor.Name) {
 					slog.Info("applyMetadataToBook extracted artist matches narrator but not author for book — skipping author update", "extracted_author", logger.SanitizeLogValue(extractedAuthor), "narrator", logger.SanitizeLogValue(*book.Narrator), "name", existingAuthor.Name, "id", book.ID)
@@ -318,12 +319,15 @@ func (mfs *Service) applyMetadataUnguarded(book *database.Book, meta metadata.Bo
 // owner-picked applies kept "Roy Dotrice", "https:", "TheEdgeofWorlds" and
 // the like in front of the right author, and the folder stayed under them.
 //
+// The owner can also name credits to replace (junk.drop, chosen on the review
+// card): they are dropped the same way, whoever they are.
+//
 // A read or write failure is returned, never discarded: the merge cannot tell
 // what it would drop without the current join, so it fails closed.
 //
 // It returns the join it read and the join it left, both under the lock, for
 // history: undo removes what this call added and puts back what it dropped.
-func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Author, junk *authorcredit.JunkContext) (*AuthorCredits, error) {
+func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Author, junk *authorReplace) (*AuthorCredits, error) {
 	// The read-merge-write runs inside ModifyBookAuthors, under the store's
 	// book_authors stripe: two concurrent applies to one book each adding a
 	// different author both land. A caller-side Get -> merge -> Set lost one
@@ -341,7 +345,10 @@ func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Au
 	var junkIDs map[int]bool
 	var junkNames map[int]string
 	if junk != nil {
-		junkIDs, junkNames = mfs.junkCreditIDs(book, junk)
+		junkIDs, junkNames = mfs.junkCreditIDs(book, &junk.JunkContext)
+		for _, id := range junk.drop {
+			junkIDs[id] = true
+		}
 	}
 	added, kept := false, 0
 	var before []database.BookAuthor
@@ -366,7 +373,7 @@ func (mfs *Service) applyAuthorCredit(book *database.Book, authors []database.Au
 		for _, id := range removed {
 			names = append(names, junkNames[id])
 		}
-		applyAuthorLog.Info("owner-picked apply on book %s replaced junk author credit(s) %s with the match's author(s)",
+		applyAuthorLog.Info("owner-picked apply on book %s replaced author credit(s) %s with the match's author(s)",
 			logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(strings.Join(names, " | ")))
 		id := authors[0].ID
 		book.AuthorID = &id
@@ -406,11 +413,18 @@ func narratorNamed(name string, narrators []string) bool {
 	return false
 }
 
+// authorReplace is what an owner-picked apply may drop from the author credits:
+// what the context calls junk, and the credits the owner chose to replace.
+type authorReplace struct {
+	authorcredit.JunkContext
+	drop []int
+}
+
 // junkContext is what an owner-picked apply judges the book's existing author
-// credits against (authorcredit.JunkContext), read before the apply body
-// changes the book.
-func (mfs *Service) junkContext(book *database.Book, meta metadata.BookMetadata) *authorcredit.JunkContext {
-	ctx := &authorcredit.JunkContext{}
+// credits against, read before the apply body changes the book. series is the
+// book's current series name.
+func junkContext(book *database.Book, meta metadata.BookMetadata, series string) authorcredit.JunkContext {
+	var ctx authorcredit.JunkContext
 	if len(meta.Authors) > 0 {
 		ctx.MatchAuthors = append(ctx.MatchAuthors, meta.Authors...)
 	} else if meta.Author != "" {
@@ -422,7 +436,7 @@ func (mfs *Service) junkContext(book *database.Book, meta metadata.BookMetadata)
 	if meta.Narrator != "" {
 		ctx.Narrators = append(ctx.Narrators, meta.Narrator)
 	}
-	ctx.Names = append(ctx.Names, book.Title, meta.Title, meta.Series, mfs.seriesName(book.SeriesID))
+	ctx.Names = append(ctx.Names, book.Title, meta.Title, meta.Series, series)
 	// The book's own folder (or file) name, never an ancestor: the folder
 	// above is usually named after the real author.
 	if fp := strings.TrimSpace(book.FilePath); fp != "" {
@@ -438,41 +452,23 @@ func (mfs *Service) junkContext(book *database.Book, meta metadata.BookMetadata)
 
 // junkCreditIDs reads the book's author credits and judges them
 // (authorcredit.JunkCredits). It returns the junk ids and every judged
-// credit's name. A read failure judges nothing junk, so the apply stays
-// add-only.
+// credit's name, never nil maps. A read failure judges nothing junk, so the
+// apply stays add-only.
 func (mfs *Service) junkCreditIDs(book *database.Book, ctx *authorcredit.JunkContext) (map[int]bool, map[int]string) {
-	cur, err := mfs.db.GetBookAuthors(book.ID)
+	out, names := map[int]bool{}, map[int]string{}
+	credits, err := readAuthorCredits(mfs.db, book)
 	if err != nil {
 		applyAuthorLog.Warn("owner-picked apply on book %s: could not read author credits to judge junk (%v); adding only",
 			logger.SanitizeLogValue(book.ID), err)
-		return nil, nil
+		return out, names
 	}
-	var ids []int
-	for _, ba := range cur {
-		if ba.Role == "" || ba.Role == "author" {
-			ids = append(ids, ba.AuthorID)
-		}
+	judged := make([]string, len(credits))
+	for i, c := range credits {
+		judged[i], names[c.ID] = c.Name, c.Name
 	}
-	if len(cur) == 0 && book.AuthorID != nil && *book.AuthorID > 0 {
-		ids = append(ids, *book.AuthorID)
-	}
-	names := make(map[int]string, len(ids))
-	var judged []string
-	var judgedIDs []int
-	for _, id := range ids {
-		a, err := mfs.db.GetAuthorByID(id)
-		if err != nil || a == nil {
-			continue
-		}
-		names[id] = a.Name
-		judged = append(judged, a.Name)
-		judgedIDs = append(judgedIDs, id)
-	}
-	verdicts := authorcredit.JunkCredits(judged, *ctx)
-	out := map[int]bool{}
-	for i, isJunk := range verdicts {
+	for i, isJunk := range authorcredit.JunkCredits(judged, *ctx) {
 		if isJunk {
-			out[judgedIDs[i]] = true
+			out[credits[i].ID] = true
 		}
 	}
 	return out, names
@@ -1126,7 +1122,7 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 	// book_authors lock, so undo removes exactly what this apply added. It
 	// replaces a join read taken here, outside that lock, which could miss
 	// another apply's credit and so let undo delete it.
-	meta, skippedLocked, credits, claimedLocks, err := mfs.guardedApplyWith(book, meta, historySource, !opts.automatic(), opts.ownerPicked())
+	meta, skippedLocked, credits, claimedLocks, err := mfs.guardedApplyWith(book, meta, historySource, !opts.automatic(), opts.ownerPick())
 	if err != nil {
 		return nil, err
 	}

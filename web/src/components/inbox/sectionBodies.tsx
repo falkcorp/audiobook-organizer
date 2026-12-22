@@ -104,7 +104,7 @@ function MetadataBody({ gone, onActed }: BodyProps) {
             key={r.book.id}
             row={r}
             busy={m.busy}
-            onApply={() => void m.apply(r)}
+            onApply={(drop) => void m.apply(r, drop)}
             onSkip={() => m.skip(r.book.id)}
             onNoMatch={() => void m.noMatch(r.book.id)}
             onChanged={refresh}
@@ -132,7 +132,7 @@ function StuckCard({ row, m }: { row: CandidateResult; m: MatchApply }) {
         text: `You approved this match, but applying it failed${when}${why}. It is not tried again on its own. "Try again" runs the same apply once more.`,
       }}
       applyLabel="Try again"
-      onApply={() => void m.apply(row)}
+      onApply={(drop) => void m.apply(row, drop)}
       onSkip={() => m.skip(id)}
       onNoMatch={() => void m.noMatch(id)}
     />

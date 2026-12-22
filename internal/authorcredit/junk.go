@@ -92,6 +92,16 @@ func SplitNarrators(s string) []string {
 	return out
 }
 
+// Why JunkReason calls a credit junk.
+const (
+	// JunkNotAName: a URL piece, a bracketed label, a publisher line or no letters.
+	JunkNotAName = "not_a_name"
+	// JunkNarrator: the name of the book's or the match's narrator.
+	JunkNarrator = "narrator"
+	// JunkTitle: the book's title, series or folder name.
+	JunkTitle = "title"
+)
+
 // IsJunkCredit reports whether an existing author credit is junk an
 // owner-picked match may drop:
 //
@@ -100,33 +110,37 @@ func SplitNarrators(s string) []string {
 //     author who narrates their own book stays);
 //   - a narrator's name, or a title, series or folder name (LettersKey
 //     equality: "TheEdgeofWorlds" is "The Edge of Worlds").
-func IsJunkCredit(name string, ctx JunkContext) bool {
+func IsJunkCredit(name string, ctx JunkContext) bool { return junkReason(name, ctx) != "" }
+
+// junkReason is IsJunkCredit with the rule that decided it, "" for a credit
+// that is not junk.
+func junkReason(name string, ctx JunkContext) string {
 	if strings.TrimSpace(name) == "" {
-		return false
+		return ""
 	}
 	if isHardJunk(name) {
-		return true
+		return JunkNotAName
 	}
 	if agreesWithMatch(name, ctx.MatchAuthors) {
-		return false
+		return ""
 	}
 	key := LettersKey(name)
 	if key == "" {
-		return true
+		return JunkNotAName
 	}
 	for _, n := range ctx.Narrators {
 		for _, one := range SplitNarrators(n) {
 			if LettersKey(one) == key {
-				return true
+				return JunkNarrator
 			}
 		}
 	}
 	for _, n := range ctx.Names {
 		if LettersKey(n) == key {
-			return true
+			return JunkTitle
 		}
 	}
-	return false
+	return ""
 }
 
 // JunkCredits judges a book's credit names together and returns one verdict
@@ -136,17 +150,27 @@ func IsJunkCredit(name string, ctx JunkContext) bool {
 // that does not agree with the match is the uploader's handle and junk too.
 func JunkCredits(names []string, ctx JunkContext) []bool {
 	out := make([]bool, len(names))
+	for i, why := range JunkReasons(names, ctx) {
+		out[i] = why != ""
+	}
+	return out
+}
+
+// JunkReasons is JunkCredits with each verdict's reason, "" for a credit that
+// is kept.
+func JunkReasons(names []string, ctx JunkContext) []string {
+	out := make([]string, len(names))
 	fromURL := false
 	for i, n := range names {
-		out[i] = IsJunkCredit(n, ctx)
+		out[i] = junkReason(n, ctx)
 		if IsURLCredit(n) {
 			fromURL = true
 		}
 	}
 	if fromURL {
 		for i, n := range names {
-			if !out[i] && IsSingleWord(n) && !agreesWithMatch(n, ctx.MatchAuthors) {
-				out[i] = true
+			if out[i] == "" && IsSingleWord(n) && !agreesWithMatch(n, ctx.MatchAuthors) {
+				out[i] = JunkNotAName
 			}
 		}
 	}
@@ -162,7 +186,8 @@ func isAuthorRole(role string) bool { return role == "" || role == "author" }
 // first credits, in the match's order, so authors[0] is the primary; every
 // author-role credit whose id is in junk is dropped; every other existing
 // credit stays, after them, in its old order. A book whose primary lives only
-// in its AuthorID is judged with that primary as its one credit.
+// in its AuthorID is judged with that primary as its one credit, and a junk
+// primary the join does not list is dropped like a listed one.
 //
 // When no existing credit is junk it is exactly AddCredits: the rule only
 // replaces junk, real people are still added to, never displaced. removed
@@ -173,6 +198,14 @@ func ReplaceJunkCredits(cur []database.BookAuthor, bookID string, primary *int, 
 		base = append(base, database.BookAuthor{BookID: bookID, AuthorID: *primary, Role: "author", Position: 0})
 	}
 	anyJunk := false
+	primaryListed := primary == nil || *primary <= 0
+	for _, ba := range base {
+		primaryListed = primaryListed || ba.AuthorID == *primary
+	}
+	if !primaryListed && junk[*primary] {
+		anyJunk = true
+		removed = append(removed, *primary)
+	}
 	for _, ba := range base {
 		if isAuthorRole(ba.Role) && junk[ba.AuthorID] {
 			anyJunk = true

@@ -35,7 +35,8 @@ export interface MatchApply {
   note?: string;
   clearNote: () => void;
   busy: boolean;
-  apply: (r: CandidateResult) => Promise<void>;
+  /** `dropAuthors`: current authors to replace with the match's. */
+  apply: (r: CandidateResult, dropAuthors?: number[]) => Promise<void>;
   skip: (id: string) => void;
   noMatch: (id: string) => Promise<void>;
   undo: (id: string) => Promise<void>;
@@ -91,7 +92,7 @@ export function useMatchApply(onSettled?: () => void): MatchApply {
     }
   };
 
-  const apply = async (r: CandidateResult) => {
+  const apply = async (r: CandidateResult, dropAuthors: number[] = []) => {
     if (!r.candidate || !r.candidate_hash) return;
     const id = r.book.id;
     setBusy(true);
@@ -99,6 +100,7 @@ export function useMatchApply(onSettled?: () => void): MatchApply {
     const since = new Date(Date.now() - 5000).toISOString();
     try {
       const pin = pinOfCandidate(r.candidate, r.candidate_hash, 'row');
+      if (dropAuthors.length) pin.drop_author_ids = dropAuthors;
       const d = await batchApplyFromCache([id], undefined, { [id]: pin });
       const title = r.candidate.title || r.book.title;
       setApplying((a) => (a.includes(id) ? a : [...a, id]));
