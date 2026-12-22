@@ -52,6 +52,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	operationshandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
+	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
 	systemhandlers "github.com/falkcorp/audiobook-organizer/internal/server/handlers/system"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
@@ -170,6 +171,10 @@ func (s *Server) SetRestorePolicy(read func() taskkit.Thresholds, restart func(s
 	s.restoreRestart = restart
 }
 
+// SetQueueDupes installs the live reader of the setting that puts duplicate
+// pairs in the unified review queue.
+func (s *Server) SetQueueDupes(on func() bool) { s.queueDupes = on }
+
 // Server represents the HTTP server.
 type Server struct {
 	restorePoints     backup.RestorePoints
@@ -212,6 +217,11 @@ type Server struct {
 	// ownerRoutes records every route registered through ownerCredRoute
 	// ("METHOD /full/path"), for legacy_manifest_test.go's Guards.Owner check.
 	ownerRoutes map[string]bool
+	// repairsLaneH is the Repairs lane's handler, kept for the review summary.
+	repairsLaneH *repairshandler.Handler
+	// queueDupes reads modules.books.review_queue.dupes_enabled
+	// (SetQueueDupes); nil is off.
+	queueDupes func() bool
 	// metadataCacheH is the metadata-cache handler, kept so the startup
 	// warmer can build its review snapshot (warmMetadataReviewSnapshot).
 	metadataCacheH *handlers.MetadataCacheHandler

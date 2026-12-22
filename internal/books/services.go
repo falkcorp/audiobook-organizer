@@ -52,6 +52,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	}
 	srv.SetRestorePolicy(si.Repairs.RestoreThresholds, deps.RequestRestart)
 	srv.SetPendingBatchSize((ScheduleDeps{Config: deps.Config}).intAt("modules.books.scan.pending_batch_size"))
+	srv.SetQueueDupes((ScheduleDeps{Config: deps.Config, Log: deps.Log}).flag("modules.books.review_queue.dupes_enabled"))
 	hooks := srv.ScheduleHooks()
 	in := taskListInputs{
 		Schedules: NewSchedules(ScheduleDeps{

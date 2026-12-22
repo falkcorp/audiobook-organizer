@@ -17,6 +17,7 @@ import (
 // library.edit-metadata guard, matching dedup's merge/dismiss mutations.
 func (s *Server) wireReviewRoutes(protected *gin.RouterGroup, reviewH *reviewhandler.Handler) {
 	protected.GET("/review/count", s.perm(auth.PermLibraryView), reviewH.GetReviewCount)
+	protected.GET("/review/summary", s.perm(auth.PermLibraryView), reviewhandler.NewSummary(s.reviewSummarySources()...).GetSummary)
 	protected.GET("/review/items", s.perm(auth.PermLibraryView), reviewH.ListReviewItems)
 	protected.POST("/review/items/:id/approve", s.perm(auth.PermLibraryEditMetadata), reviewH.ApproveReviewItem)
 	protected.POST("/review/items/:id/reject", s.perm(auth.PermLibraryEditMetadata), reviewH.RejectReviewItem)

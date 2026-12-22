@@ -111,6 +111,7 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.purge", purgeDefaults()),
 		booksSection("modules.books.quota", quotaDefaults()),
 		booksSection("modules.books.review", reviewDefaults()),
+		booksSection("modules.books.review_queue", reviewQueueSettings{}),
 		booksSection("modules.books.restore_points", taskkit.Thresholds{Min: 10, Ratio: .2}),
 		booksSection("modules.books.scan", scanDefaults()),
 		booksSection("modules.books.scheduler", schedulerDefaults()),
@@ -121,6 +122,13 @@ func booksSettings() []module.SettingsSection {
 		booksSection("modules.books.versions", versionsDefaults()),
 		booksSection("modules.books.whisper", whisperDefaults()),
 	}
+}
+
+// reviewQueueSettings is modules.books.review_queue: the unified review queue.
+type reviewQueueSettings struct {
+	// DupesEnabled puts certain duplicate pairs in the queue, with one-tap
+	// merge. Off until a spot check of the pairs says the scoring is right.
+	DupesEnabled bool `json:"dupes_enabled"`
 }
 
 type booksDedupKindConfidence struct {

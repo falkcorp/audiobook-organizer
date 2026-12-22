@@ -868,6 +868,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodPost, "/api/v1/review/items/:id/approve", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/review/items/:id/reject", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/review/replay-approved", pAtom("library.edit_metadata"), fRated},
+		{http.MethodGet, "/api/v1/review/summary", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/search/:search_id", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/series", pAtom("library.view"), fRated},
 		{http.MethodDelete, "/api/v1/series/:id", pAtom("library.delete"), fRated},

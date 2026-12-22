@@ -108,12 +108,11 @@ func (pc *planCache) put(id tasks.RunID, p *repairs.PlanResult) {
 // coreRef is lastRun's pointer under the flip: the run named by the setting,
 // read from core. A run the caller may not view, or one that is gone, leaves
 // it unset.
-func (h *Handler) coreRef(c *gin.Context, fixerID, key string) *OpRef {
+func (h *Handler) coreRef(ctx context.Context, fixerID, key string) *OpRef {
 	st, err := h.ops.GetSetting(key)
 	if err != nil || st == nil || !corerun.PlainID(st.Value) {
 		return nil
 	}
-	ctx := c.Request.Context()
 	v, err := h.core.Get(ctx, tasks.RunID(st.Value))
 	if err != nil || v.Kind != coreKind(fixerID) {
 		return nil
