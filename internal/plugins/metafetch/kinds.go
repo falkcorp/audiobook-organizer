@@ -147,6 +147,7 @@ type kindStore interface {
 	pcacheSweepReads
 	asinBackfillReads
 	pluginStore
+	versionGroupReads
 }
 
 // kindWriter is every write the three cores make, each named for the HEAD store

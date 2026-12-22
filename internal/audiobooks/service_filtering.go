@@ -755,6 +755,10 @@ func bookSummaryToBook(summary database.BookSummary) database.Book {
 		IsPrimaryVersion:     summary.IsPrimaryVersion,
 		VersionGroupID:       summary.VersionGroupID,
 		MetadataReviewStatus: summary.MetadataReviewStatus,
+		Explicit:             summary.Explicit,
+		ExplicitSetBy:        summary.ExplicitSetBy,
+		HiddenFromOthers:     summary.HiddenFromOthers,
+		SharedWith:           summary.SharedWith,
 	}
 }
 

@@ -87,3 +87,14 @@ func TestSubtractCountsDropsEmptiedValues(t *testing.T) {
 	got := subtractCounts(map[string]int{"fantasy": 3, "erotica": 2, "horror": 1}, map[string]int{"fantasy": 1, "erotica": 2})
 	require.Equal(t, map[string]int{"fantasy": 2, "horror": 1}, got)
 }
+
+// The list endpoint's summary path rebuilds books from summaries; the audience
+// fields must survive it.
+func TestBookSummaryToBook_KeepsAudienceFields(t *testing.T) {
+	yes := true
+	b := bookSummaryToBook(database.BookSummary{ID: "b", Explicit: &yes, ExplicitSetBy: "owner", HiddenFromOthers: true, SharedWith: []string{"u1"}})
+	require.True(t, *b.Explicit)
+	require.Equal(t, "owner", b.ExplicitSetBy)
+	require.True(t, b.HiddenFromOthers)
+	require.Equal(t, []string{"u1"}, b.SharedWith)
+}

@@ -46,7 +46,9 @@ const (
 	explicitBackfillHelp = "Sets every book's explicit flag to Audible's adult-content flag, looked up by the book's own " +
 		"ASIN, so books Audible marks explicit are hidden from users who have not opted in. Skips books with no ASIN, " +
 		"books whose flag the owner set by hand, trashed, merged and manual-only books, books Audible answers with a " +
-		"different product, and books Audible gives no flag for. Records history per book. Preview mode lists what " +
+		"different product, and books Audible gives no flag for. A book Audible marks explicit passes the mark to the " +
+		"other copies of the same book in its version group (same ASIN, or no ASIN and the same title and author). " +
+		"Records history per book. Preview mode lists what " +
 		"would change. Params: book_ids, limit, workers (default 4)."
 
 	explicitBackfillDefaultWorkers = 4
@@ -75,8 +77,15 @@ type explicitBackfillReads interface {
 	asinBackfillHelperReads
 	GetAllBooksFullFrom(afterID string, limit int) ([]database.Book, error)
 	GetBookByID(id string) (*database.Book, error)
+	versionGroupReads
 	GetSeriesByID(id int) (*database.Series, error)
 	CountAllBooks() (int, error)
+}
+
+// versionGroupReads lets explicit-backfill give a flag to the other copies of
+// the same work (spreadToGroup).
+type versionGroupReads interface {
+	GetBooksByVersionGroup(groupID string) ([]database.Book, error)
 }
 
 // explicitBackfillWriter is every write the core makes: the book row and its
@@ -111,6 +120,9 @@ type explicitBackfillChange struct {
 	ASIN   string `json:"asin"`
 	Old    *bool  `json:"old,omitempty"`
 	New    bool   `json:"new"`
+	// SpreadFrom names the book whose Audible flag this row took: a version
+	// group member with no lookup of its own (see database.ExplicitSpreadTargets).
+	SpreadFrom string `json:"spread_from,omitempty"`
 }
 
 // explicitBackfillResult is the op's persisted result.
@@ -131,7 +143,10 @@ type explicitBackfillResult struct {
 	NoFlag         int64 `json:"no_flag"`
 	Rewritten      int64 `json:"rewritten"`
 	// Filled counts writes to a book with no flag yet (included in Rewritten).
-	Filled           int64                    `json:"filled"`
+	Filled int64 `json:"filled"`
+	// Spread counts version-group members marked explicit from another
+	// member's Audible flag (included in Rewritten).
+	Spread           int64                    `json:"spread"`
 	ChangedMeanwhile int64                    `json:"changed_meanwhile"`
 	Errored          int64                    `json:"errored"`
 	HistoryFailed    int                      `json:"history_failed"`
@@ -152,7 +167,7 @@ type explicitBackfillRun struct {
 	consecutive atomic.Int64
 
 	scanned, noASIN, retired, ownerSet, manualOnly, overLimit,
-	lookups, notOnAudible, alreadyCurrent, noFlag, rewritten, filled, meanwhile, errored atomic.Int64
+	lookups, notOnAudible, alreadyCurrent, noFlag, rewritten, filled, spread, meanwhile, errored atomic.Int64
 
 	changes chan explicitBackfillChange
 	dropped atomic.Int64
@@ -214,8 +229,8 @@ func (r *explicitBackfillRun) summary() string {
 	if r.dry {
 		verb = "would rewrite"
 	}
-	return fmt.Sprintf("scanned %d, lookups %d, %s %d (filled %d), already current %d, no audible flag %d, not on audible %d, errored %d",
-		r.scanned.Load(), r.lookups.Load(), verb, r.rewritten.Load(), r.filled.Load(), r.alreadyCurrent.Load(), r.noFlag.Load(),
+	return fmt.Sprintf("scanned %d, lookups %d, %s %d (filled %d, from a group copy %d), already current %d, no audible flag %d, not on audible %d, errored %d",
+		r.scanned.Load(), r.lookups.Load(), verb, r.rewritten.Load(), r.filled.Load(), r.spread.Load(), r.alreadyCurrent.Load(), r.noFlag.Load(),
 		r.notOnAudible.Load(), r.errored.Load())
 }
 
@@ -236,6 +251,7 @@ func (r *explicitBackfillRun) result() explicitBackfillResult {
 		SkippedLimit: r.overLimit.Load(), Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(),
 		AlreadyCurrent: r.alreadyCurrent.Load(), NoFlag: r.noFlag.Load(), Rewritten: r.rewritten.Load(),
 		Filled:           r.filled.Load(),
+		Spread:           r.spread.Load(),
 		ChangedMeanwhile: r.meanwhile.Load(), Errored: r.errored.Load(), HistoryFailed: historyFailed,
 		Changes: changes, ChangesDropped: int(r.dropped.Load()),
 	}
@@ -367,11 +383,19 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 	want := *id.Explicit
 	if b.Explicit != nil && *b.Explicit == want {
 		r.alreadyCurrent.Add(1)
+		if want {
+			// A re-run repairs groups whose other copies were made after
+			// this row was flagged.
+			r.spreadToGroup(ctx, b)
+		}
 		return nil
 	}
 	change := explicitBackfillChange{BookID: b.ID, Title: b.Title, ASIN: asin, Old: b.Explicit, New: want}
 	if r.dry {
 		r.counted(change)
+		if want {
+			r.spreadToGroup(ctx, markedExplicit(b))
+		}
 		return nil
 	}
 	release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, b.ID)
@@ -386,7 +410,7 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		r.meanwhile.Add(1)
 		return nil
 	}
-	defer release()
+	var written database.Book
 	_, err = r.writer.Modify(b.ID, func(fresh *database.Book) error {
 		if fresh.IsRetired() || fresh.ASIN == nil || !strings.EqualFold(strings.TrimSpace(*fresh.ASIN), asin) ||
 			fresh.ExplicitSetBy == database.ExplicitSetByOwner {
@@ -397,19 +421,99 @@ func (r *explicitBackfillRun) processBook(ctx context.Context, b database.Book) 
 		}
 		v := want
 		fresh.Explicit = &v
+		written = *fresh
 		return nil
 	})
+	// The book's own lock goes before any member's is taken, so two workers
+	// on two copies of one work can never wait on each other.
+	release()
 	switch {
 	case errors.Is(err, errExplicitAlreadyCurrent):
 		r.alreadyCurrent.Add(1)
+		if want {
+			r.spreadToGroup(ctx, markedExplicit(b))
+		}
 	case errors.Is(err, errExplicitChangedMeanwhile):
 		r.meanwhile.Add(1)
 	case err != nil:
 		r.bookError(b.ID, "write explicit flag", err)
 	default:
 		r.counted(change)
+		if want {
+			r.spreadToGroup(ctx, written)
+		}
 	}
 	return nil
+}
+
+// markedExplicit is b as it reads once Audible's true flag is on it.
+func markedExplicit(b database.Book) database.Book {
+	v := true
+	b.Explicit = &v
+	return b
+}
+
+// spreadToGroup gives src's Audible explicit mark to the other copies of the
+// same work in its version group (database.ExplicitSpreadTargets says which).
+// A reader sees the group's primary row, and organizing a book makes a new
+// primary that may have no ASIN of its own, so without this the work stays
+// visible through the copy Audible was never asked about.
+func (r *explicitBackfillRun) spreadToGroup(ctx context.Context, src database.Book) {
+	if src.VersionGroupID == nil || *src.VersionGroupID == "" || ctx.Err() != nil {
+		return
+	}
+	members, err := r.store.GetBooksByVersionGroup(*src.VersionGroupID)
+	if err != nil {
+		r.bookError(src.ID, "read version group", err)
+		return
+	}
+	byID := make(map[string]*database.Book, len(members))
+	for i := range members {
+		byID[members[i].ID] = &members[i]
+	}
+	asin := ""
+	if src.ASIN != nil {
+		asin = strings.TrimSpace(*src.ASIN)
+	}
+	for _, id := range database.ExplicitSpreadTargets(&src, members) {
+		m := byID[id]
+		change := explicitBackfillChange{BookID: id, Title: m.Title, ASIN: asin, Old: m.Explicit, New: true, SpreadFrom: src.ID}
+		if r.dry {
+			r.spread.Add(1)
+			r.counted(change)
+			continue
+		}
+		release, gone, err := holdBackfillBook(ctx, r.store.GetBookByID, id)
+		switch {
+		case err != nil:
+			if ctx.Err() != nil {
+				return
+			}
+			r.bookError(id, "lock group member", err)
+			continue
+		case gone:
+			r.meanwhile.Add(1)
+			continue
+		}
+		_, err = r.writer.Modify(id, func(fresh *database.Book) error {
+			if !database.ExplicitSpreadApplies(&src, fresh) {
+				return errExplicitChangedMeanwhile
+			}
+			v := true
+			fresh.Explicit = &v
+			return nil
+		})
+		release()
+		switch {
+		case errors.Is(err, errExplicitChangedMeanwhile):
+			r.meanwhile.Add(1)
+		case err != nil:
+			r.bookError(id, "spread explicit flag", err)
+		default:
+			r.spread.Add(1)
+			r.counted(change)
+		}
+	}
 }
 
 // counted tallies one write (or, in preview, would-be write).
