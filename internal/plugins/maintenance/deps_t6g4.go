@@ -129,6 +129,10 @@ func (s *booksT6G4Store) GetBookFileByPath(path string) (*database.BookFile, err
 	return s.src.GetBookFileByPath(path)
 }
 
+func (s *booksT6G4Store) GetOperationChanges(operationID string) ([]*database.OperationChange, error) {
+	return s.src.GetOperationChanges(operationID)
+}
+
 func (s *booksT6G4Store) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return s.src.GetBookFiles(bookID)
 }
