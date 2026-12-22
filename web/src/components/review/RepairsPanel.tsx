@@ -503,6 +503,8 @@ export const SKIP_KIND_LABEL: Record<string, string> = {
   skipped_copy_unproven: 'Copy not proven (no import path or hash)',
   skipped_no_hash: 'Copy not proven (a file hash is missing)',
   held_ambiguous_parent: 'Hash matches more than one multi-file book',
+  held_whole_book: 'Long enough to be a whole book, not a chapter',
+  held_author_folder: "The parent is an author's folder, not a book",
   held_file_absent: 'A file is not on disk (kept, may be the only copy)',
   held_degenerate_hash: 'Hash proves nothing (empty file, or sizes differ)',
   held_short_or_boilerplate: 'Short or boilerplate file (shared by different works)',

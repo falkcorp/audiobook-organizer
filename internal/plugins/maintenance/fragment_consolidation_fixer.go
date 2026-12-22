@@ -144,6 +144,12 @@
 // hash: a renamed copy grouped apart from its original) are both held, each
 // naming the other: assembling both would make two books of one audio.
 //
+// WHOLE BOOKS (fragNotAFragment, 2026-12-21). A fragment at or over the
+// chapter limit (repair_chapter_max_min, default 120), or one of unknown
+// length whose size could reach it, is held on every row that folds into a
+// parent, however well its audio matches. So is any fragment of a parent named
+// for its author: that is an author's folder, not a book.
+//
 // INTERRUPTED RUNS (holdInterruptedFolders). Every no-parent row of a folder
 // that an interrupted apply is still consolidating (a plan record continues
 // it, or a book outside the row holds a file a run moved out of that folder)
@@ -3459,6 +3465,10 @@ func (f *fragmentFixer) buildRows(lib *fragLibrary, ix *fragIndex, cands []*frag
 		if c.HashCopy && len(ms) == 1 && len(parents) == 1 {
 			gateSkip, gateWhy = f.hashCopyGate(lib, c, ms[0])
 		}
+		var bookSkip, bookWhy string
+		if len(ms) > 0 && len(parents) == 1 {
+			bookSkip, bookWhy = fragNotAFragment(lib, c, ms[0])
+		}
 		switch {
 		case c.HashCopy && len(ms) == 0:
 			// Admitted on a hash that matches no parent now (a re-plan after
@@ -3473,6 +3483,10 @@ func (f *fragmentFixer) buildRows(lib *fragLibrary, ix *fragIndex, cands []*frag
 		case c.StatErr != "":
 			rows = append(rows, f.holdRow(lib, c, fragClassHeld, fragClassHeld, fragSkipUnreadable,
 				fmt.Sprintf("file %s is unreadable (%s)", c.File.Path, c.StatErr), ms))
+		case len(parents) == 1 && bookSkip != "":
+			// Hash-copy children included: the same audio is no evidence
+			// that it is a chapter (fragment_whole_book_guard.go).
+			rows = append(rows, f.holdRow(lib, c, "not-a-fragment", fragClassHeld, bookSkip, bookWhy, ms))
 		case !c.HashCopy && len(parents) == 1 && fragTitleMismatch(lib, c, ms[0].Row.BookID) != "":
 			// The match may be right and the parent wrong (a book assembled
 			// around another work's file): held for a person, whatever the
