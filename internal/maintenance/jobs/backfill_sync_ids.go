@@ -6,10 +6,10 @@ package jobs
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"sync/atomic"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -66,7 +66,7 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 		return fmt.Errorf("backfill-sync-ids: list book ids: %w", err)
 	}
 	reporter.SetTotal(len(ids))
-	slog.Info("backfill-sync-ids: starting", "books", len(ids), "dry_run", dryRun,
+	logger.InfoCtx(ctx, "backfill-sync-ids: starting", "books", len(ids), "dry_run", dryRun,
 		"concurrency", BackfillConcurrency())
 
 	var booksMinted, booksAlready, filesMinted, filesAlready, unhidden, failures atomic.Int64
@@ -79,24 +79,24 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 		_, hadSyncID, err := syncStore.GetSyncIDForBook(bookID)
 		if err != nil {
 			failures.Add(1)
-			slog.Warn("backfill-sync-ids: read syncID failed", "book", bookID, "err", err)
+			logger.WarnCtx(ctx, "backfill-sync-ids: read syncID failed", "book", bookID, "err", err)
 			return nil
 		}
 
 		if !dryRun && !hadSyncID {
 			if _, err := syncStore.MintOrGetSyncID(bookID); err != nil {
 				failures.Add(1)
-				slog.Warn("backfill-sync-ids: mint syncID failed", "book", bookID, "err", err)
+				logger.WarnCtx(ctx, "backfill-sync-ids: mint syncID failed", "book", bookID, "err", err)
 				// Keep going into the file loop anyway: MintOrGetSyncFileID does
 				// not depend on the book having a sync_item.
 			}
 		}
 		if hadSyncID {
 			booksAlready.Add(1)
-			cleared, err := clearListedBookRedirect(store, syncStore, bookID, dryRun)
+			cleared, err := clearListedBookRedirect(ctx, store, syncStore, bookID, dryRun)
 			if err != nil {
 				failures.Add(1)
-				slog.Warn("backfill-sync-ids: clear stale redirect failed", "book", bookID, "err", err)
+				logger.WarnCtx(ctx, "backfill-sync-ids: clear stale redirect failed", "book", bookID, "err", err)
 			} else if cleared {
 				unhidden.Add(1)
 			}
@@ -107,19 +107,19 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 		files, ferr := store.GetBookFiles(bookID)
 		if ferr != nil {
 			failures.Add(1)
-			slog.Warn("backfill-sync-ids: list book files failed", "book", bookID, "err", ferr)
+			logger.WarnCtx(ctx, "backfill-sync-ids: list book files failed", "book", bookID, "err", ferr)
 			return nil
 		}
 		for _, f := range files {
 			if f.ID == "" {
 				failures.Add(1)
-				slog.Warn("backfill-sync-ids: book file has no ID", "book", bookID, "path", f.FilePath)
+				logger.WarnCtx(ctx, "backfill-sync-ids: book file has no ID", "book", bookID, "path", f.FilePath)
 				continue
 			}
 			_, hadFileID, err := fileStore.GetSyncFileID(bookID, f.ID)
 			if err != nil {
 				failures.Add(1)
-				slog.Warn("backfill-sync-ids: read syncFileID failed", "book", bookID, "file", f.ID, "err", err)
+				logger.WarnCtx(ctx, "backfill-sync-ids: read syncFileID failed", "book", bookID, "file", f.ID, "err", err)
 				continue
 			}
 			if hadFileID {
@@ -129,7 +129,7 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 			if !dryRun {
 				if _, err := fileStore.MintOrGetSyncFileID(bookID, f.ID); err != nil {
 					failures.Add(1)
-					slog.Warn("backfill-sync-ids: mint syncFileID failed", "book", bookID, "file", f.ID, "err", err)
+					logger.WarnCtx(ctx, "backfill-sync-ids: mint syncFileID failed", "book", bookID, "file", f.ID, "err", err)
 					continue
 				}
 			}
@@ -149,7 +149,7 @@ func (j *backfillSyncIDsJob) Run(ctx context.Context, store maintenance.JobStore
 	summary := fmt.Sprintf(
 		"backfill-sync-ids complete (dry_run=%t): books %d minted / %d already had one, files %d minted / %d already had one, %d listed books unhidden (stale merge redirect), %d failures",
 		dryRun, booksMinted.Load(), booksAlready.Load(), filesMinted.Load(), filesAlready.Load(), unhidden.Load(), failures.Load())
-	slog.Info(summary)
+	logger.InfoCtx(ctx, summary)
 	reporter.Log("info", summary, nil)
 
 	return runErr
@@ -167,7 +167,7 @@ type syncRedirectClearer interface {
 // cleared redirects, or was carried onto the organized copy of such a book. ABS
 // then counts the book but drops it from every list, and its id opens the wrong
 // book.
-func clearListedBookRedirect(store maintenance.JobStore, ids database.SyncIdentityStore, bookID string, dryRun bool) (bool, error) {
+func clearListedBookRedirect(ctx context.Context, store maintenance.JobStore, ids database.SyncIdentityStore, bookID string, dryRun bool) (bool, error) {
 	redirects := func() (bool, error) {
 		syncID, has, err := ids.GetSyncIDForBook(bookID)
 		if err != nil || !has {
@@ -203,7 +203,7 @@ func clearListedBookRedirect(store maintenance.JobStore, ids database.SyncIdenti
 	}
 	target, cleared, err := clearer.ClearSyncRedirect(bookID)
 	if cleared {
-		slog.Info("backfill-sync-ids: removed a stale merge redirect; the book is listed again", "book", bookID, "redirected_to", target)
+		logger.InfoCtx(ctx, "backfill-sync-ids: removed a stale merge redirect; the book is listed again", "book", bookID, "redirected_to", target)
 	}
 	return cleared, err
 }

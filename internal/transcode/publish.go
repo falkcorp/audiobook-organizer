@@ -4,9 +4,9 @@
 package transcode
 
 import (
+	"context"
 	"errors"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +15,7 @@ import (
 	ulid "github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // scratchMark is in the name of every scratch file of a transcode.
@@ -37,7 +38,7 @@ func scratchPath(dir, bookID string) string {
 func removeLeftoverScratch(dir, bookID string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		slog.Warn("transcode could not look for leftover scratch files", "dir", dir, "err", err)
+		logger.WarnCtx(context.Background(), "transcode could not look for leftover scratch files", "dir", dir, "err", err)
 		return
 	}
 	for _, e := range entries {
@@ -45,7 +46,7 @@ func removeLeftoverScratch(dir, bookID string) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(dir, e.Name())); err == nil {
-			slog.Info("transcode removed a killed run's scratch file", "file", e.Name(), "dir", dir)
+			logger.InfoCtx(context.Background(), "transcode removed a killed run's scratch file", "file", e.Name(), "dir", dir)
 		}
 	}
 }
@@ -66,7 +67,7 @@ func publishOutput(tmp, planned string) (string, error) {
 		if useLink {
 			err = linkFile(tmp, name)
 			if err != nil && !errors.Is(err, fs.ErrExist) {
-				slog.Debug("transcode hardlink refused, copying the output instead", "name", name, "err", err)
+				logger.DebugCtx(context.Background(), "transcode hardlink refused, copying the output instead", "name", name, "err", err)
 				useLink = false
 				continue // same name, by copy
 			}
@@ -76,7 +77,7 @@ func publishOutput(tmp, planned string) (string, error) {
 		switch {
 		case err == nil:
 			if rerr := os.Remove(tmp); rerr != nil {
-				slog.Warn("transcode could not remove its scratch file", "file", tmp, "err", rerr)
+				logger.WarnCtx(context.Background(), "transcode could not remove its scratch file", "file", tmp, "err", rerr)
 			}
 			return name, nil
 		case !errors.Is(err, fs.ErrExist):
