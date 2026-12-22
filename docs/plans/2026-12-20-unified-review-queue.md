@@ -266,5 +266,9 @@ D1 to D5 went with the recommended option. What differs from the text above, and
   `LANES`; `?chip=` alone still opens Metadata, and `?book=` / `?band=` still open Duplicates.
 - **Author and series groups come from the last scan, held in memory.** A restart or a merge
   clears it, and the section then offers "Scan now".
-- **Duplicates is behind `modules.books.review_queue.dupes_enabled`** (off) and shows only pairs
-  in the CERTAIN band.
+- **Duplicates is behind `modules.books.review_queue.dupes_enabled`** (default off; turned on for
+  the live server on 2026-12-22) and shows only pairs in the CERTAIN band. The check before that:
+  of 11 CERTAIN pairs, 5 had a suggested copy and all 5 were right, and 6 were held for the
+  reviewer. In the HIGH band 12 of 13 sampled pairs were different books, so it stays out.
+- **The phone's Dupes tab is gone.** Its list, with every band and filter, is the section's full
+  view at `/books/m/review/dupes`; the old address redirects there.

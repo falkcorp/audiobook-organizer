@@ -16,7 +16,7 @@ export function isMobilePath(pathname: string): boolean {
 export const MOBILE_TAB_PATHS = [
   MOBILE_BASE,
   `${MOBILE_BASE}/apply`,
-  `${MOBILE_BASE}/review`, `${MOBILE_BASE}/dupes`,
+  `${MOBILE_BASE}/review`,
   `${MOBILE_BASE}/ops`,
 ];
 

@@ -29,7 +29,6 @@ import ArrowBackIosNewIcon from '@mui/icons-material/ArrowBackIosNew';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
 import HomeIcon from '@mui/icons-material/Home';
 import RateReviewIcon from '@mui/icons-material/RateReview';
-import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import { FeedbackButton } from '../components/feedback/FeedbackButton';
 import { InboxView } from '../components/inbox/InboxView';
@@ -46,7 +45,6 @@ const TABS = [
   { path: `${MOBILE_BASE}`, label: 'Home', icon: <HomeIcon /> },
   { path: `${MOBILE_BASE}/apply`, label: 'Apply', icon: <AutoFixHighIcon /> },
   { path: `${MOBILE_BASE}/review`, label: 'Review', icon: <RateReviewIcon /> },
-  { path: `${MOBILE_BASE}/dupes`, label: 'Dupes', icon: <ContentCopyIcon /> },
   { path: `${MOBILE_BASE}/ops`, label: 'Tasks', icon: <TimelineIcon /> },
 ] as const;
 
@@ -57,9 +55,11 @@ export default function MobileApp() {
   const root = isTabRoot(location.pathname);
   const title = root
     ? (TABS.find((t) => t.path === tab)?.label ?? 'Admin')
-    : location.pathname.startsWith(`${MOBILE_BASE}/review/`)
-      ? 'Folder groups'
-      : 'Book';
+    : location.pathname.startsWith(`${MOBILE_BASE}/review/dupes`)
+      ? 'Duplicates'
+      : location.pathname.startsWith(`${MOBILE_BASE}/review/`)
+        ? 'Folder groups'
+        : 'Book';
   const waiting = useReviewStore(reviewBadgeCount);
 
   const back = () => {
@@ -115,7 +115,9 @@ export default function MobileApp() {
           <Route path="apply" element={<MobileApply />} />
           <Route path="review" element={<InboxView />} />
           <Route path="review/regroup" element={<MobileReviewQueue />} />
-          <Route path="dupes" element={<MobileDedup />} />
+          <Route path="review/dupes" element={<MobileDedup />} />
+          {/* The tab this screen had before Duplicates joined the review queue. */}
+          <Route path="dupes" element={<Navigate to={`${MOBILE_BASE}/review/dupes`} replace />} />
           <Route path="ops" element={<MobileOps />} />
           <Route path="book/:id" element={<MobileBookDetail />} />
           <Route path="*" element={<Navigate to={MOBILE_BASE} replace />} />

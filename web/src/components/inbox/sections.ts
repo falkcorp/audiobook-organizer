@@ -44,7 +44,7 @@ export const SECTIONS: Record<SectionId, SectionInfo> = {
     label: 'Duplicates',
     waiting: 'Each pair looks like the same book twice. Linking them is your call.',
     lane: 'lane=dupes&band=CERTAIN',
-    phone: `${MOBILE_BASE}/dupes`,
+    phone: `${MOBILE_BASE}/review/dupes`,
   },
   regroup: {
     label: 'Folder groups',
