@@ -22,13 +22,12 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
-// Under core identity books' gin Access stage (cfMW, on /api/v1, /api/v3,
-// /metrics and /api/events) verifies the assertion and marks the request, and
-// never resolves, links or creates a books user: core's Access extension
-// authenticated the request at stage 12, and M3 retired every family HEAD's
-// resolver (legacyoauth.ResolveUser) reads and writes. These cells run a real
-// Server built WithIdentity with the Access verifier overridden; the principal
-// is bound as stage 12 binds it (identityServe).
+// Cloudflare Access is judged once: core's Access extension admits a person at
+// stage 12, over the one verifier the server is also given (WithAccessVerifier).
+// Books' gin chain admits nobody on an assertion and never asks its store to
+// resolve, link or create a user: M3 retired those families. These cells run a
+// real Server built WithIdentity; the principal is bound as stage 12 binds it
+// (identityServe).
 
 const (
 	binderAlfredJWT = "jwt-alfred-from-the-batcave"
@@ -104,17 +103,15 @@ type accessBinderFixture struct {
 	srv    *Server
 	store  *accessBinderStore
 	alfred *database.User
-	// marked is whether the last /api/v1 or /api/v3 request left the verified
-	// marker set, read after the whole chain ran.
-	marked bool
-	// throttleKey is loginThrottleKey for the same request, read at the same
-	// point: the per-visitor bucket the login throttle and ceiling charge.
-	throttleKey string
 }
 
-// newAccessBinderFixture is an identity server with the Access verifier
-// overridden to admit alfred's assertion, and alfred on books' allow-list, so
-// HEAD's binder, were it mounted, would reach the store.
+// throttleKey is the bucket the Audiobookshelf failure throttle charges r to.
+func (fx *accessBinderFixture) throttleKey(r *http.Request) string {
+	return fx.srv.visitorThrottleKey()(r)
+}
+
+// newAccessBinderFixture is an identity server whose Access verifier accepts
+// alfred's assertion, with alfred on books' snapshot allow-list.
 func newAccessBinderFixture(t *testing.T) *accessBinderFixture {
 	t.Helper()
 	return newAccessBinderFixtureWith(t, false)
@@ -128,9 +125,9 @@ func newAccessBinderFixtureWith(t *testing.T, admit bool) *accessBinderFixture {
 }
 
 // accessBinderOpts shapes an access binder fixture: whether the store admits
-// (accessBinderStore.admit), books' snapshot allow-list (OAuthAllowedEmails,
-// the list HEAD's binder and the login-ceiling exemption read), and the
-// assertions books' verifier accepts besides alfred's.
+// (accessBinderStore.admit), books' snapshot allow-list (OAuthAllowedEmails), and
+// the assertions the verifier accepts besides alfred's (nil claims: a service
+// token).
 type accessBinderOpts struct {
 	admit   bool
 	allowed string
@@ -147,8 +144,6 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 	for k, c := range o.extra {
 		v[k] = c
 	}
-	cfAccessVerifierOverride = v
-	t.Cleanup(func() { cfAccessVerifierOverride = nil })
 	orig := config.AppConfig
 	t.Cleanup(func() { config.AppConfig = orig })
 	libroot.SetForTest(t, t.TempDir())
@@ -164,17 +159,8 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 		store:  &accessBinderStore{Store: pebble, admit: o.admit},
 		alfred: &database.User{ID: "u-alfred", Username: "alfred", Email: binderEmail, Status: "active"},
 	}
-	// Read the marker after the rest of the chain: the hook runs first in the
-	// /api/v1 and /api/v3 groups, so c.Next() here runs cfMW, the auth stage
-	// and the handler before the read.
-	apiGroupHookForTest = func(c *gin.Context) {
-		c.Next()
-		fx.marked = cfaccess.CFAccessVerified(c)
-		fx.throttleKey = loginThrottleKey(c)
-	}
-	t.Cleanup(func() { apiGroupHookForTest = nil })
 	id := adoptIdentity(t, []string{"library.view"}, nil, nil, fx.alfred)
-	fx.srv = newTestServerWith(t, fx.store, WithIdentity(id))
+	fx.srv = newTestServerWith(t, fx.store, WithIdentity(id), WithAccessVerifier(v))
 	return fx
 }
 
@@ -188,38 +174,31 @@ func binderRequest(path, assertion string) *http.Request {
 }
 
 // A valid Access assertion for an allow-listed person authenticates through
-// core's principal alone: the request is alfred's, the verified marker is set
-// (client_trust.go reads it), and books' store is never asked to resolve, link
-// or create anyone. HEAD's binder mounted under identity reads oauthid: and
-// attempts the refused u: write on this request, and fails the store check.
+// core's principal alone: the request is alfred's, and books' store is never
+// asked to resolve, link or create anyone.
 func TestIdentityAccessBinder_AValidAssertionBindsNoBooksUser(t *testing.T) {
 	fx := newAccessBinderFixture(t)
 	p, c := adoptPrincipal(legacyauth.MethodExtCFAccess, fx.alfred)
 	rec := identityServe(fx.srv.router, binderRequest("/api/v1/auth/me", binderAlfredJWT), p, c)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"u-alfred"`, "the request is the principal's user")
-	require.True(t, fx.marked, "the assertion is still verified and the request marked")
 	require.Empty(t, fx.store.seen(), "books' store resolved, linked or created no one (no retired-claim write)")
 }
 
 // Without a principal the request is refused whatever assertion it carries, on
-// an /api/v1 route and on an ABS route, as before: the Access stage never
-// admits anyone, and it consults no store either way.
+// an /api/v1 route and on an ABS route, and no store is consulted either way.
 func TestIdentityAccessBinder_NoPrincipalIsStillRefused(t *testing.T) {
 	fx := newAccessBinderFixture(t)
 	for _, tc := range []struct {
 		name      string
 		assertion string
-		marked    bool
 	}{
 		{name: "no assertion"},
 		{name: "an assertion that does not verify", assertion: binderForgedJWT},
-		{name: "a valid assertion core admitted no one for", assertion: binderAlfredJWT, marked: true},
+		{name: "a valid assertion core admitted no one for", assertion: binderAlfredJWT},
 	} {
-		fx.marked = false
 		rec := identityServe(fx.srv.router, binderRequest("/api/v1/auth/me", tc.assertion), nil, nil)
 		require.Equal(t, http.StatusUnauthorized, rec.Code, "/api/v1, %s: %s", tc.name, rec.Body.String())
-		require.Equal(t, tc.marked, fx.marked, "/api/v1, %s: marker", tc.name)
 	}
 	require.Empty(t, fx.store.seen(), "books' store resolved, linked or created no one")
 	requireABSRefusesAccessOnly(t)
@@ -227,8 +206,7 @@ func TestIdentityAccessBinder_NoPrincipalIsStillRefused(t *testing.T) {
 
 // requireABSRefusesAccessOnly pins the ABS surface's answer to an Access-only
 // request under core identity: 401 whatever assertion it carries. The surface
-// is not behind books' gin Access stage (it has its own fail-closed resolver,
-// wireABSRoutes), so this is the "as before" leg for it. Its server has a plain
+// has its own fail-closed resolver (wireABSRoutes). Its server has a plain
 // Pebble store, which the surface requires.
 func requireABSRefusesAccessOnly(t *testing.T) {
 	t.Helper()
@@ -244,15 +222,9 @@ func requireABSRefusesAccessOnly(t *testing.T) {
 // The refusal of an Access-only request (a valid, allow-listed assertion and no
 // core principal) is an explicit check, not the storage claim: over a store
 // that would resolve alfred to an active books admin and admit every write,
-// each route family books' Access stage covers (/api/v1, /api/v3; /metrics is
-// the kernel's since F8-04a, and GET /api/events is deleted by the F6-03 events
-// flip and answers its 301 before any auth step, so neither has a row) and the
-// ABS surface still answer 401, and books' store is never
-// asked to resolve, link or create anyone. The checks holding it are the
-// identity branch of accessMiddleware (no books resolve under core identity)
-// and the bridge's principal requirement (requireAuth). HEAD's binder mounted
-// under identity resolves alfred here and fails the store check; an auth stage
-// that admits a request without a principal fails the status check.
+// /api/v1, /api/v3 and the ABS surface still answer 401, and books' store is
+// never asked to resolve, link or create anyone. The check holding it is the
+// bridge's principal requirement (requireAuth).
 func TestIdentityAccessBinder_AccessOnlyIsRefusedByCheckNotByStorage(t *testing.T) {
 	fx := newAccessBinderFixtureWith(t, true)
 	for _, path := range []string{"/api/v1/auth/me", "/api/v3/ops/defs"} {
@@ -261,4 +233,76 @@ func TestIdentityAccessBinder_AccessOnlyIsRefusedByCheckNotByStorage(t *testing.
 	}
 	require.Empty(t, fx.store.seen(), "books' store resolved, linked or created no one, though it would have admitted it")
 	requireABSRefusesAccessOnly(t)
+}
+
+const (
+	accessVisitor = "192.0.2.77"
+	accessPeer    = "127.0.0.1"
+	// accessServiceTokenJWT is a valid Access service-token assertion: it
+	// verifies and names no person.
+	accessServiceTokenJWT = "jwt-service-token-for-the-batsignal-relay"
+	accessRobinJWT        = "jwt-robin-from-the-belfry"
+	accessRobinEmail      = "robin@example.test"
+)
+
+// visitorRequest is a request from this host (a cloudflared on the same
+// machine), naming accessVisitor in CF-Connecting-IP under assertion.
+func visitorRequest(assertion string) *http.Request {
+	req := binderRequest("/api/v1/auth/me", assertion)
+	req.Header.Set("CF-Connecting-IP", accessVisitor)
+	return req
+}
+
+// The verifier that admits at stage 12 is the one that decides whose word
+// CF-Connecting-IP is: an assertion it accepts keys a request from this host on
+// the visitor, one it rejects keys it on the peer, the stricter bucket.
+func TestIdentityAccess_OnlyAVerifiedAssertionNamesTheVisitor(t *testing.T) {
+	fx := newAccessBinderFixtureOpts(t, accessBinderOpts{allowed: binderEmail, extra: fakeAccessVerifier{accessServiceTokenJWT: nil}})
+	for _, tc := range []struct{ name, assertion, want string }{
+		{"a person's assertion", binderAlfredJWT, accessVisitor},
+		{"a service token proves the request passed Access", accessServiceTokenJWT, accessVisitor},
+		{"an assertion that does not verify", binderForgedJWT, accessPeer},
+		{"no assertion", "", accessPeer},
+	} {
+		require.Equal(t, tc.want, fx.throttleKey(visitorRequest(tc.assertion)), tc.name)
+	}
+	rec := identityServe(fx.srv.router, visitorRequest(accessServiceTokenJWT), nil, nil)
+	require.Equal(t, http.StatusUnauthorized, rec.Code, "a service token admits no one: %s", rec.Body.String())
+	require.Empty(t, fx.store.seen())
+}
+
+// An API key with a valid assertion riding along is the key's request: the
+// assertion names no visitor, for core's own keys (mck_) as for the imported
+// ones (abk_), in the bearer and in the session cookie. The control in the test
+// above, the same request without a key, is keyed on the visitor.
+func TestIdentityAccess_AnAPIKeyNeverBorrowsTheAssertion(t *testing.T) {
+	fx := newAccessBinderFixture(t)
+	for _, key := range []string{"abk_gcpd-rooftop-relay-key", "mck_gcpd-rooftop-relay-key"} {
+		bearer := visitorRequest(binderAlfredJWT)
+		bearer.Header.Set("Authorization", "Bearer "+key)
+		require.Equal(t, accessPeer, fx.throttleKey(bearer), "%.4s bearer", key)
+
+		cookie := visitorRequest(binderAlfredJWT)
+		cookie.AddCookie(&http.Cookie{Name: "__Host-session_id", Value: key})
+		require.Equal(t, accessPeer, fx.throttleKey(cookie), "%.4s cookie", key)
+	}
+	session := visitorRequest(binderAlfredJWT)
+	session.Header.Set("Authorization", "Bearer mcs_an-ordinary-session")
+	require.Equal(t, accessVisitor, fx.throttleKey(session), "control: a session is not a key")
+}
+
+// An address only on books' snapshot allow-list (OAuthAllowedEmails), for which
+// core bound no principal, gets no admission, over a store that would admit
+// anyone.
+func TestIdentityAccess_BooksListOnlyAdmitsNoOne(t *testing.T) {
+	fx := newAccessBinderFixtureOpts(t, accessBinderOpts{
+		admit:   true,
+		allowed: accessRobinEmail,
+		extra: fakeAccessVerifier{
+			accessRobinJWT: {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|robin", Email: accessRobinEmail, EmailVerified: true},
+		},
+	})
+	rec := identityServe(fx.srv.router, visitorRequest(accessRobinJWT), nil, nil)
+	require.Equal(t, http.StatusUnauthorized, rec.Code, "books' list alone admits no one: %s", rec.Body.String())
+	require.Empty(t, fx.store.seen(), "books' store resolved, linked or created no one")
 }

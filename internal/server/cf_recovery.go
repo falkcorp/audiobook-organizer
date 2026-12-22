@@ -63,7 +63,7 @@ func isCFRecoverySPAPath(p string) bool {
 }
 
 // newCFRecoveryMiddleware is the web-UI service-token browser recovery on v, the
-// verifier CloudflareAccessAuth uses. See middleware/cfbounce.go for the failure
+// verifier core's Access extension uses. See middleware/cfbounce.go for the failure
 // it recovers and the rules for what it may touch.
 func newCFRecoveryMiddleware(v cfaccess.CFAssertionVerifier) func(http.Handler) http.Handler {
 	return cfaccess.CFServiceTokenRecovery(cfaccess.NewCFServiceTokenBouncer(v, servermiddleware.KeyPresented), isCFRecoverySPAPath)

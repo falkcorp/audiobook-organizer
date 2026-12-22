@@ -1,4 +1,4 @@
-// file: internal/server/identity_throttle_key_test.go
+// file: internal/server/visitor_throttle_key_test.go
 // guid: 8d4f2a60-3c17-4e95-b0a8-6f1e9c24d713
 
 package server
@@ -22,7 +22,7 @@ import (
 
 // F4-08 B10c, item 7: the ABS failure throttle's bucket under core identity is
 // the visitor cfaccess.ClientAddrTrust.ClientBucket names, wired through
-// abs.Options.IdentityThrottleKey. These tests drive the real wiring
+// abs.Options.ThrottleKey. These tests drive the real wiring
 // (wireABSRoutes over NewServer), so a wiring that leaves the key unset, which
 // falls back to the raw peer, fails here.
 
@@ -74,27 +74,21 @@ func spendRefreshBudget(t *testing.T, s *Server, visitor string) {
 
 // With the Access verifier the bucket is the visitor the assertion vouches for:
 // one visitor spending its budget does not lock out another behind the same
-// local connector. An unset IdentityThrottleKey falls back to the raw peer, one
+// local connector. An unset ThrottleKey falls back to the raw peer, one
 // bucket for both, and fails the second assertion.
-func TestIdentityThrottleKey_AVerifiedAssertionNamesTheVisitorBucket(t *testing.T) {
+func TestVisitorThrottleKey_AVerifiedAssertionNamesTheVisitorBucket(t *testing.T) {
 	s := identityABSServer(t, WithAccessVerifier(fakeAccessVerifier{accessToken: {Email: "owner@example.test"}}))
 	spendRefreshBudget(t, s, "192.0.2.10")
 	require.Equal(t, http.StatusTooManyRequests, deadRefresh(s, "192.0.2.10"), "the visitor past its budget")
 	require.Equal(t, http.StatusUnauthorized, deadRefresh(s, "192.0.2.11"),
-		"another visitor behind the same connector keeps its own budget (a wiring that leaves IdentityThrottleKey unset keys both on the peer)")
+		"another visitor behind the same connector keeps its own budget (a wiring that leaves ThrottleKey unset keys both on the peer)")
 }
 
 // No verifier, no belief: the header is a caller's claim and never picks the
 // bucket, so both visitors share the peer's, and the throttle is never skipped.
-func TestIdentityThrottleKey_WithoutAVerifierTheHeaderPicksNothing(t *testing.T) {
+func TestVisitorThrottleKey_WithoutAVerifierTheHeaderPicksNothing(t *testing.T) {
 	s := identityABSServer(t)
 	spendRefreshBudget(t, s, "192.0.2.10")
 	require.Equal(t, http.StatusTooManyRequests, deadRefresh(s, "192.0.2.11"),
 		"a visitor named only by an unverified header shares the peer's spent budget")
-}
-
-// A server built without an identity has no identity key: HEAD's gin copy decides.
-func TestIdentityThrottleKey_NoneWithoutAnIdentity(t *testing.T) {
-	require.Nil(t, (&Server{}).identityThrottleKey())
-	require.NotNil(t, (&Server{identity: adoptIdentity(t, []string{"library.view"}, nil, nil)}).identityThrottleKey())
 }

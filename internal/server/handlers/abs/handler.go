@@ -374,24 +374,12 @@ type Options struct {
 	// wired. Nil, empty or unusable means "use the request's Host".
 	PublicOrigin func() string
 	// ThrottleKey returns the bucket the POST /login and POST /auth/refresh failure
-	// throttle charges a request to. wireABSRoutes passes loginThrottleKey, which
-	// keys a tunnel visitor on its own address (CF-Connecting-IP, believed only from
-	// a configured tunnel connector) instead of the connector's, so one visitor
-	// cannot spend the budget every other visitor through that connector shares.
-	// Nil, or an empty answer, keys on c.ClientIP() as before. It decides only the
+	// throttle charges a request to. wireABSRoutes passes visitorThrottleKey, which
+	// keys a tunnel visitor on its own address instead of the connector's, so one
+	// visitor cannot spend the budget every other visitor through that connector
+	// shares. Nil, or an empty answer, keys on c.ClientIP(). It decides only the
 	// throttle bucket: audit events and sessions still record c.ClientIP().
-	ThrottleKey func(*gin.Context) string
-	// IdentityThrottleKey is ThrottleKey's replacement on a server that runs
-	// under core identity (F4-08 B10b1): the bucket for the failure throttle
-	// (POST /login, POST /auth/refresh) and for hop 1's per-credential rate
-	// limiter. The gin binder that ThrottleKey's loginThrottleKey reads (its
-	// CFAccessVerified marker) does not run there, so the wiring builds this
-	// from cfaccess.ClientAddrTrust.ClientBucket and core's stage 0 address
-	// (httpapi.ClientAddrFrom). It is read only on a request bound to a
-	// legacyauth.Identity; an unbound request keeps ThrottleKey, so the gin copy
-	// stays authoritative until it is deleted (B10h). Nil, or an empty answer,
-	// falls back to ThrottleKey and then to c.ClientIP(), never to no bucket.
-	IdentityThrottleKey func(*http.Request) string
+	ThrottleKey func(*http.Request) string
 	// Throttle is the failed-login throttle. The server passes the one it also
 	// gives the web login, so both share their per-account and per-source
 	// counters. Nil builds a private one.
@@ -412,10 +400,7 @@ type Handler struct {
 	userData UserDataProvider
 	throttle *coreauth.Throttle
 	// throttleKeyFn is Options.ThrottleKey; read through throttleKey.
-	throttleKeyFn func(*gin.Context) string
-	// identityThrottleKeyFn is Options.IdentityThrottleKey; read through
-	// clientBucket.
-	identityThrottleKeyFn func(*http.Request) string
+	throttleKeyFn func(*http.Request) string
 
 	library     LibraryStore
 	identity    IdentityStore
@@ -625,7 +610,6 @@ func New(o Options) (*Handler, error) {
 		userData:                o.UserData,
 		throttle:                throttle,
 		throttleKeyFn:           o.ThrottleKey,
-		identityThrottleKeyFn:   o.IdentityThrottleKey,
 		library:                 o.Library,
 		identity:                o.Identity,
 		chapters:                o.Chapters,

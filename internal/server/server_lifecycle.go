@@ -2023,7 +2023,7 @@ func (s *Server) MarkHNSWSnapshotDiverged(reason string) {
 // http3ServerQUICConfig is the QUIC configuration of the HTTP/3 server: 0-RTT
 // off. With it on, a refused peer could obtain a session ticket and then send
 // early data with a spoofed source address that the peer gate and
-// trustedClientIP would believe.
+// visitorThrottleKey would believe.
 func http3ServerQUICConfig() *quic.Config {
 	return &quic.Config{Allow0RTT: false}
 }
@@ -2742,14 +2742,7 @@ func (s *Server) setupRoutes() error {
 	// perimeter stages, must keep it that way.
 	s.router.Use(legacyMatchCheck())
 
-	// Cloudflare Access passthrough (a no-op unless configured). Built FIRST, ahead of every route registration below, because
-	// gin binds a route's middleware chain at registration time: a top-level
-	// route can only inherit cfMW if cfMW already exists when that route is
-	// registered, and a later router.Use() cannot retrofit it. /metrics depends
-	// on that. buildAccessWiring is a pure constructor (it
-	// reads config and builds handlers/verifiers; it registers no routes), so
-	// hoisting it is safe, and it is still called exactly once.
-	cfMW, cfRecoveryMW := s.buildAccessWiring()
+	cfRecoveryMW := s.accessRecovery()
 
 	// /metrics is the kernel's (core/kernel/metrics_mount.go, F8-04a): it
 	// serves the App's Provider with core:metrics.read, so there is no gin
@@ -2800,30 +2793,18 @@ func (s *Server) setupRoutes() error {
 		slog.Warn("rate limiting is disabled (enable_rate_limit=false) despite api_rate_limit_per_minute being set — the API is vulnerable to abuse. Set enable_rate_limit=true in config.yaml for production deployments")
 	}
 
-	// cfMW was built earlier, before the /metrics route that
-	// needs cfMW — see the comment at that call site.
-
 	// Audiobookshelf-compatible surface. A separate TOP-LEVEL group, not a child of
-	// /api/v1, with its own FAIL-CLOSED identity middleware — it must not inherit the
-	// fail-open Cloudflare-Access behaviour applied to /api/v1 below, where an
-	// unverifiable assertion falls through to RequireAuth. Feature-flagged off by
+	// /api/v1, with its own FAIL-CLOSED identity middleware. Feature-flagged off by
 	// default; registers nothing unless ABS_API_ENABLED is set. See wire_abs_routes.go.
 	if err := s.wireABSRoutes(); err != nil {
 		return err
 	}
 
-	// API routes (auth + request-size limits; the rate limit is core's). The Cloudflare Access
-	// middleware runs early and FAIL-OPEN: without core identity, when a valid
-	// Cf-Access-Jwt-Assertion is present it binds the resolved user so the
-	// downstream RequireAuth skips its session check; under core identity it only
-	// verifies and marks the request (accessMiddleware) and binds no one; otherwise
-	// it passes through. Harmless on public routes.
+	// API routes (auth + request-size limits; the rate limit is core's). Cloudflare
+	// Access is not judged here: core's extension authenticated the request, and the
+	// auth stage reads only the principal it bound.
 	api := s.router.Group("/api/v1")
-	if cfMW != nil {
-		api.Use(bodyLimitMiddleware, cfMW)
-	} else {
-		api.Use(bodyLimitMiddleware)
-	}
+	api.Use(bodyLimitMiddleware)
 	{
 		protected := api.Group("")
 		protected.Use(authMiddleware, s.audienceMiddleware())
@@ -3050,11 +3031,7 @@ func (s *Server) setupRoutes() error {
 	// Operations v3 API (/api/v3/ops/*): the same middleware chain as /api/v1,
 	// its own version prefix.
 	apiV3 := s.router.Group("/api/v3")
-	if cfMW != nil {
-		apiV3.Use(bodyLimitMiddleware, cfMW)
-	} else {
-		apiV3.Use(bodyLimitMiddleware)
-	}
+	apiV3.Use(bodyLimitMiddleware)
 	protectedV3 := apiV3.Group("")
 	protectedV3.Use(authMiddleware)
 	// Under the tasks flip core's /api/core/v1/tasks routes replace every v3

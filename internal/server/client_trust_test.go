@@ -16,73 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-
-	"github.com/gin-gonic/gin"
 )
-
-// TestTrustedClientIP pins the rule itself.
-func TestTrustedClientIP(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	local := func(addr string) bool {
-		return strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "[::1]") || strings.HasPrefix(addr, "::1")
-	}
-	connectors, _ := parseConnectorPeers("198.51.100.20, 2001:db8::20")
-	tests := []struct {
-		name     string
-		remote   string
-		header   string
-		verified bool
-		want     string
-		wantOK   bool
-	}{
-		{"connector, valid header", "198.51.100.20:5000", "203.0.113.9", false, "203.0.113.9", true},
-		{"connector, header with spaces", "198.51.100.20:5000", " 203.0.113.9 ", false, "203.0.113.9", true},
-		{"connector, ipv6 header normalised", "198.51.100.20:5000", "2001:DB8:0:0:0:0:0:1", false, "2001:db8::1", true},
-		{"ipv6 connector, valid header", "[2001:db8::20]:5000", "203.0.113.9", false, "203.0.113.9", true},
-		{"connector, no header", "198.51.100.20:5000", "", false, "198.51.100.20", false},
-		{"connector, garbage header", "198.51.100.20:5000", "evil", false, "198.51.100.20", false},
-		{"local peer, verified Access, valid header", "127.0.0.1:5000", "203.0.113.9", true, "203.0.113.9", true},
-		{"local peer, verified Access, no header", "127.0.0.1:5000", "", true, "127.0.0.1", false},
-		{"local peer, header but no Access", "127.0.0.1:5000", "203.0.113.9", false, "127.0.0.1", false},
-		{"local peer, garbage header, no Access", "127.0.0.1:5000", "evil", false, "127.0.0.1", false},
-		{"local ipv6 peer, header but no Access", "[::1]:5000", "198.51.100.4", false, "::1", false},
-		{"public peer, forged header: keyed on the peer", "198.51.100.7:5000", "203.0.113.9", false, "198.51.100.7", true},
-		{"public peer, verified Access, forged header: keyed on the peer", "198.51.100.7:5000", "203.0.113.9", true, "198.51.100.7", true},
-		{"unlisted private connector with a header: keyed on the peer", "10.0.0.11:5000", "203.0.113.9", false, "10.0.0.11", true},
-		{"direct peer, no header", "198.51.100.7:5000", "", false, "198.51.100.7", true},
-		{"direct private peer, no header", "10.0.0.50:5000", "", false, "10.0.0.50", true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := gin.New()
-			if err := r.SetTrustedProxies(nil); err != nil {
-				t.Fatal(err)
-			}
-			r.Use(func(c *gin.Context) {
-				if tt.verified {
-					cfaccess.MarkCFAccessVerified(c)
-				}
-			})
-			var gotIP string
-			var gotOK bool
-			r.GET("/x", func(c *gin.Context) {
-				gotIP, gotOK = trustedClientIP(c, clientTrust{isLocalPeer: local, connectors: connectors})
-				c.Status(http.StatusOK)
-			})
-			req := httptest.NewRequest(http.MethodGet, "/x", nil)
-			req.RemoteAddr = tt.remote
-			if tt.header != "" {
-				req.Header.Set("CF-Connecting-IP", tt.header)
-			}
-			r.ServeHTTP(httptest.NewRecorder(), req)
-			if gotIP != tt.want || gotOK != tt.wantOK {
-				t.Fatalf("trustedClientIP = (%q, %v), want (%q, %v)", gotIP, gotOK, tt.want, tt.wantOK)
-			}
-		})
-	}
-}
 
 func TestParseConnectorPeers(t *testing.T) {
 	peers, bad := parseConnectorPeers(" 192.0.2.5 ,, ::ffff:192.0.2.6, not-an-ip,2001:db8::5")
@@ -152,33 +86,10 @@ func TestHasCloudflareMarkers(t *testing.T) {
 			if tt.cookie {
 				req.AddCookie(&http.Cookie{Name: "CF_Authorization", Value: "x"})
 			}
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = req
-			if got := hasCloudflareMarkers(c); got != tt.want {
+			if got := hasCloudflareMarkers(req); got != tt.want {
 				t.Fatalf("hasCloudflareMarkers = %v, want %v", got, tt.want)
 			}
 		})
-	}
-}
-
-// NIT6: a LAN IPv6 peer is keyed on its full address, as bootstrap keys a
-// direct LAN peer: every device on an IPv6 LAN shares one /64, so a /64 key
-// would let one device spend every other device's budget. A public IPv6
-// address still groups by /64.
-func TestClientPrefixKey_LANIPv6KeepsItsFullAddress(t *testing.T) {
-	for in, want := range map[string]string{
-		"10.0.0.5":                "10.0.0.5",
-		"::ffff:10.0.0.5":         "10.0.0.5",
-		"fd12:3456:789a:1::5":     "fd12:3456:789a:1::5",
-		"fe80::1%en0":             "fe80::1",
-		"::1":                     "::1",
-		"2001:db8:5:6::1":         "2001:db8:5:6::/64",
-		"2001:db8:5:6:aaaa::9999": "2001:db8:5:6::/64",
-	} {
-		got, ok := clientPrefixKey(in)
-		if !ok || got != want {
-			t.Errorf("clientPrefixKey(%q) = %q, %v; want %q", in, got, ok, want)
-		}
 	}
 }
 
@@ -193,21 +104,19 @@ func (o *onceSet) len() int {
 // headers is warned about once per address, so a missing
 // TUNNEL_CONNECTOR_ADDRS entry is visible; public peers and listed
 // connectors are not remembered.
-func TestTrustedClientIP_WarnsOncePerUnlistedPrivateConnector(t *testing.T) {
+func TestVisitorThrottleKey_WarnsOncePerUnlistedPrivateConnector(t *testing.T) {
 	saved := unlistedConnectors
 	unlistedConnectors = newOnceSet(unlistedConnectorWarnCap)
 	t.Cleanup(func() { unlistedConnectors = saved })
-	listed, _ := parseConnectorPeers(piConnectors[0])
-	trust := clientTrust{isLocalPeer: func(string) bool { return false }, connectors: listed}
+	setTunnelConnectors(t, piConnectors[0])
+	key := (&Server{}).visitorThrottleKey()
 	call := func(peer string, hdr map[string]string) {
 		req := httptest.NewRequest(http.MethodGet, "/x", nil)
 		req.RemoteAddr = peer + ":4000"
 		for k, v := range hdr {
 			req.Header.Set(k, v)
 		}
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = req
-		trustedClientIP(c, trust)
+		key(req)
 	}
 	for range 3 {
 		call(piConnectors[1], cfHeaders("203.0.113.7")) // unlisted Pi
@@ -390,43 +299,6 @@ func TestRemoteAddrIsLocal_MismatchedZoneIsNotLocal(t *testing.T) {
 	}
 }
 
-// S1: the local-peer check asks the kernel once per request, and not at all
-// for a configured connector: a connector request makes no interface lookup,
-// a link-local peer looks up only its own interface, and any other peer
-// makes one whole-host lookup.
-func TestTrustedClientIP_InterfaceLookups(t *testing.T) {
-	fh := withFakeHost(t)
-	connectors, rejected := parseConnectorPeers("10.0.0.9, fe80::9%en0")
-	if len(rejected) != 0 {
-		t.Fatal(rejected)
-	}
-	trust := clientTrust{isLocalPeer: remoteAddrIsLocal, connectors: connectors}
-	call := func(remote string) {
-		req := httptest.NewRequest(http.MethodGet, "/invite/x", nil)
-		req.RemoteAddr = remote
-		req.Header.Set("CF-Connecting-IP", "203.0.113.5")
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = req
-		trustedClientIP(c, trust)
-	}
-	for _, tt := range []struct {
-		remote     string
-		zone, host int32
-	}{
-		{"10.0.0.9:4000", 0, 0},      // connector
-		{"[fe80::9%en0]:4000", 0, 0}, // link-local connector
-		{"10.0.0.50:4000", 0, 1},
-		{"[fe80::7%en0]:4000", 1, 0},
-	} {
-		fh.zoneLookups.Store(0)
-		fh.hostLookups.Store(0)
-		call(tt.remote)
-		if z, h := fh.zoneLookups.Load(), fh.hostLookups.Load(); z != tt.zone || h != tt.host {
-			t.Errorf("%s: %d zone and %d host lookups, want %d and %d", tt.remote, z, h, tt.zone, tt.host)
-		}
-	}
-}
-
 // S2: the peer address the server sees always carries the interface NAME,
 // so a numeric or wrong-case zone in TUNNEL_CONNECTOR_ADDRS is normalised to
 // the name at parse time (it used to be accepted and never match), and a
@@ -526,19 +398,6 @@ func TestUnlistedConnectorMessage_NamesThePrefix(t *testing.T) {
 	}
 	if msg := unlistedConnectorMessage(netip.MustParseAddr("10.0.0.12"), ""); strings.Contains(msg, "addresses in") {
 		t.Fatalf("an address-keyed message mentions a prefix: %s", msg)
-	}
-}
-
-// N-d: the accept handler records the client address through
-// requestClientIP, which, unlike c.ClientIP(), is not "" for a zoned
-// link-local peer.
-func TestRequestClientIP_ZonedPeer(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/x", nil)
-	req.RemoteAddr = "[fe80::1%en0]:4000"
-	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c.Request = req
-	if got := requestClientIP(c); got != "fe80::1" {
-		t.Fatalf("requestClientIP = %q, want fe80::1", got)
 	}
 }
 
@@ -662,23 +521,8 @@ func TestConnectorCache_RetriesAnUnknownZone(t *testing.T) {
 		t.Fatal("a parse with nothing refused for an unknown zone was retried")
 	}
 
-	keyOf := func(trusted connectorPeers) string {
-		req := httptest.NewRequest(http.MethodGet, "/x", nil)
-		req.RemoteAddr = "[fe80::5%en5]:4000"
-		for k, v := range cfHeaders("203.0.113.44") {
-			req.Header.Set(k, v)
-		}
-		c, _ := gin.CreateTestContext(httptest.NewRecorder())
-		c.Request = req
-		ip, _ := trustedClientIP(c, clientTrust{isLocalPeer: func(string) bool { return false }, connectors: trusted})
-		return ip
-	}
-	withFreshUnlistedWarnings(t)
-	if k := keyOf(nil); k != "fe80::5" {
-		t.Fatalf("before the entry is trusted: address %q, want the peer's own", k)
-	}
-	if k := keyOf(peers); k != "203.0.113.44" {
-		t.Fatalf("after: address %q, want the visitor's", k)
+	if !peers.contains("[fe80::5%en5]:4000") {
+		t.Fatal("the entry is not trusted once its interface exists")
 	}
 }
 

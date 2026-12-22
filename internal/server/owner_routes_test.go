@@ -4,8 +4,8 @@
 // Router-level coverage for the owner gate on the iTunes library (2026-10-07):
 // every route that removes, overwrites or repoints iTunes tracks, or turns off
 // the library's safety checks, answers only a verified Cloudflare Access
-// sign-in as owner_email. The real router is driven with a fake Access
-// verifier (cfAccessVerifierOverride). Synthetic users and emails only.
+// sign-in as owner_email. The real router is driven with the sign-in bound as
+// the verifying stage would bind it. Synthetic users and emails only.
 
 package server
 
@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
 const (
@@ -61,15 +63,18 @@ func setupOwnerRouteServer(t *testing.T) *ownerRouteFixture {
 }
 
 // setupOwnerRouteServerAuth is setupOwnerRouteServer with local auth on or
-// off. The Access middleware runs either way.
+// off. An Access sign-in is bound either way.
 func setupOwnerRouteServerAuth(t *testing.T, authOn bool) *ownerRouteFixture {
 	t.Helper()
-	cfAccessVerifierOverride = fakeAccessVerifier{
+	people := fakeAccessVerifier{
 		"jwt-owner":     {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-owner", Email: ownerRouteEmail, EmailVerified: true},
 		"jwt-other":     {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-other", Email: otherAdminEmail, EmailVerified: true},
 		"jwt-lookalike": {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-lookalike", Email: ownerLookalikeEmail, EmailVerified: true},
 	}
-	t.Cleanup(func() { cfAccessVerifierOverride = nil })
+	// Bind the person an assertion names, as the stage that verified it would.
+	var bind gin.HandlerFunc
+	apiGroupHookForTest = func(c *gin.Context) { bind(c) }
+	t.Cleanup(func() { apiGroupHookForTest = nil })
 	f := setupCredGuardServerWith(t, func(c *config.Config) {
 		c.OwnerEmail = ownerRouteEmail
 		c.OAuthAllowedEmails = ownerRouteEmail + "," + otherAdminEmail
@@ -80,6 +85,21 @@ func setupOwnerRouteServerAuth(t *testing.T, authOn bool) *ownerRouteFixture {
 	// between it and the password-session admin.
 	_, err := f.store.CreateUser("synthetic-owner", ownerRouteEmail, "bcrypt", "x", []string{auth.SeedRoleAdmin}, "active")
 	require.NoError(t, err)
+	admin, err := f.store.GetUserByID(f.adminID)
+	require.NoError(t, err)
+	bind = func(c *gin.Context) {
+		claims, err := people.Verify(c.Request.Context(), c.GetHeader(cfaccess.CFAccessHeader))
+		if err != nil {
+			return
+		}
+		// Every person here is an admin, so only the owner proof differs.
+		user := *admin
+		servermiddleware.BindCurrentUser(c, &user)
+		ctx := auth.WithUser(c.Request.Context(), &user)
+		ctx = auth.WithPermissions(ctx, servermiddleware.EffectivePermissionsFor(f.store, &user))
+		ctx = auth.WithMethod(ctx, auth.MethodCFAccess)
+		c.Request = c.Request.WithContext(auth.WithAccessEmail(ctx, claims.Email))
+	}
 	return &ownerRouteFixture{f}
 }
 

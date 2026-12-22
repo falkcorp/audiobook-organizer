@@ -447,9 +447,7 @@ func ValidateABSConfig(snap config.Config) error {
 // wireABSRoutes builds and registers the Audiobookshelf-compatible router group.
 //
 // It is a NEW TOP-LEVEL GROUP, not a child of /api/v1 (spec §3.6), with its own
-// fail-closed identity middleware. Nothing about the existing auth paths changes: the
-// `abk_` API-key scheme, browser `sess:` sessions, OAuth, and the fail-open
-// Cloudflare-Access middleware on /api/v1 all keep working untouched.
+// fail-closed identity middleware.
 //
 // FAIL-CLOSED AT BOOT: if the ABS API is enabled but its configuration is invalid —
 // most importantly a missing or too-short ABS_JWT_SECRET — it returns an error, and
@@ -474,10 +472,7 @@ func (s *Server) wireABSRoutes() error {
 		logger.New("abs").Warn("abs: %s", w)
 	}
 
-	// Cloudflare-Access verifier for resolver step 1. It is built independently of
-	// buildOAuthWiring's verifier so the ABS group is not coupled to the /api/v1
-	// passthrough, and with context.Background() because the remote keyset refreshes
-	// lazily in the background as Cloudflare rotates signing keys.
+	// Cloudflare-Access verifier for resolver step 1.
 	var verifier cfaccess.CFAssertionVerifier
 	oauthCfg := legacyoauth.New(legacyoauth.Config{
 		AllowedEmails:    legacyoauth.ParseAllowedEmails(snap.OAuthAllowedEmails),
@@ -492,7 +487,7 @@ func (s *Server) wireABSRoutes() error {
 			// loadABSConfig has already refused that.
 			slog.Warn("abs: Cloudflare Access mode is enabled but CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD are unset — " +
 				"assertions cannot be verified, so only the JWT resolver will authenticate")
-		} else if v, verr := s.absCFVerifier(snap.CFAccessTeamDomain, snap.CFAccessAUD); verr == nil {
+		} else if v, verr := s.absCFVerifier(); verr == nil {
 			verifier = v
 			if len(oauthCfg.AllowedEmails) == 0 {
 				// Fail-closed consequence worth shouting about: with an empty allowlist
@@ -633,10 +628,7 @@ func (s *Server) wireABSRoutes() error {
 		// the CRUD routes always register on the supported backend.
 		Bookmarks: bookmarkStore,
 		// The failure throttle's bucket is the tunnel visitor, not the connector.
-		ThrottleKey: loginThrottleKey,
-		// Under core identity the bucket is the visitor ClientBucket names; nil
-		// (HEAD's gin copy decides) on a server built without an identity.
-		IdentityThrottleKey: s.identityThrottleKey(),
+		ThrottleKey: s.visitorThrottleKey(),
 		// The surface's own budget, for the failures core never sees (an empty
 		// credential, a dead refresh token); core throttles passwords itself.
 		Throttle:    coreauth.NewThrottle(coreauth.ThrottleLimits{}, nil, nil),
@@ -644,8 +636,7 @@ func (s *Server) wireABSRoutes() error {
 		CoverRoot:   libroot.Dir(),
 		LibraryName: "Books",
 		// SSO's browser hop prefers a configured public URL over the request Host
-		// (openid.go oidcOrigin), in the same order buildOAuthWiring uses for
-		// provider redirects. Read per request: s.externalURL is set in Start,
+		// (openid.go oidcOrigin). Read per request: s.externalURL is set in Start,
 		// after routes are wired.
 		PublicOrigin: func() string {
 			if base := strings.TrimSpace(config.Snapshot().OAuthRedirectBaseURL); base != "" {
@@ -968,33 +959,20 @@ func resolveWarmupWaiter(s any) (warmupWaiter, bool) {
 	return database.AsCapability[warmupWaiter](s)
 }
 
-// errAccessVerifierUnbound is absCFVerifier's answer under core identity when
-// books bound no Access verifier (its own build failed): the ABS surface then
-// has no verifier, exactly as when its own build failed at HEAD.
-var errAccessVerifierUnbound = errors.New("abs: the Cloudflare Access verifier books wired under core identity is not bound")
+// errAccessVerifierUnbound is absCFVerifier's answer when books bound no Access
+// verifier (its build failed): the ABS surface then has none.
+var errAccessVerifierUnbound = errors.New("abs: books bound no Cloudflare Access verifier")
 
 // absCFVerifier is the Cloudflare Access verifier of the ABS surface's resolver
-// step 1, for a team domain and AUD both set.
+// step 1: the handle books built for core's Access extension and
+// WithAccessVerifier hands this server, so an assertion is judged by one
+// verifier everywhere. It is bound before NewServer runs.
 //
-// Off identity it is HEAD's own: a network JWKS verifier built here, independent
-// of the /api/v1 passthrough's. Under core identity (WithIdentity) it is the
-// handle books built for the Access extension and WithAccessVerifier hands this
-// server: the same NewCFAccessVerifier over the same team domain and AUD, bound
-// before NewServer runs (identityFor), so a request is verified against the same
-// Cloudflare key set with the same issuer and audience checks, only through one
-// verifier instead of two. The handle is late (cfaccess.LateVerifier): a test
-// that boots the whole module rebinds it to a fake of its own, and nothing else
-// can, so production changes nothing but which of two identical verifiers answers.
-//
-// A handle that is absent or unbound is a build failure, as at HEAD (the caller
-// takes its verifier-init-failed branch: JWT only, or a refusal to start when cf
-// is the only mode). It is never handed on: an unbound handle would count as an
-// enabled verifier and answer 401 to every assertion where HEAD fell through to
-// the bearer.
-func (s *Server) absCFVerifier(teamDomain, aud string) (cfaccess.CFAssertionVerifier, error) {
-	if s.identity == nil {
-		return cfaccess.NewCFAccessVerifier(context.Background(), teamDomain, aud)
-	}
+// A handle that is absent or unbound is an error (the caller serves the bearer
+// only, or refuses to start when cf is the only mode). It is never handed on: an
+// unbound handle would count as an enabled verifier and answer 401 to every
+// assertion instead of falling through to the bearer.
+func (s *Server) absCFVerifier() (cfaccess.CFAssertionVerifier, error) {
 	if b, ok := s.accessVerifier.(interface{ Bound() bool }); !ok || !b.Bound() {
 		return nil, errAccessVerifierUnbound
 	}

@@ -191,7 +191,7 @@ func TestCFAccess_BadTokenWarningIsRateLimited(t *testing.T) {
 	}
 }
 
-// warnGate is the one limiter behind the extension's and the gin binder's
+// warnGate is the one limiter behind the extension's
 // failure lines: one per window, with the held-back count on the next.
 func TestWarnGate_OnePerWindowWithHeldCount(t *testing.T) {
 	var g warnGate

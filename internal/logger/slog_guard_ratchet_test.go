@@ -232,7 +232,6 @@ var slogRatchet = map[string]int{
 	"internal/server/server_search.go":                           13,
 	"internal/server/version_lifecycle.go":                       1,
 	"internal/server/wire_abs_routes.go":                         22,
-	"internal/server/wire_oauth.go":                              7,
 	"internal/sweep/sweeper.go":                                  3,
 	"internal/sweep/temp_cleanup.go":                             1,
 	"internal/tagger/safe_write.go":                              2,

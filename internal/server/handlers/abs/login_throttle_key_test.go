@@ -10,7 +10,6 @@ import (
 
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	coreauth "github.com/falkcorp/mediacore/auth"
-	"github.com/gin-gonic/gin"
 )
 
 // visitorHeader stands in, in these tests, for what the server's ThrottleKey
@@ -19,7 +18,7 @@ const visitorHeader = "X-Test-Visitor"
 
 func withVisitorThrottleKey() harnessOpt {
 	return func(o *abshandler.Options) {
-		o.ThrottleKey = func(c *gin.Context) string { return c.GetHeader(visitorHeader) }
+		o.ThrottleKey = func(r *http.Request) string { return r.Header.Get(visitorHeader) }
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 )
 
 // TestClientBucket (F4-08 B10b1): the failure-throttle bucket of a request under
-// core identity is the visitor's address as HEAD's loginThrottleKey keyed it.
+// core identity is the visitor's address.
 func TestClientBucket(t *testing.T) {
 	stage0 := netip.MustParseAddr("203.0.113.50")
 	type tc struct {
