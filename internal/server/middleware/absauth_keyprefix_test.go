@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // TestABSKeyPrefix_ReadersSplitKeysFromAccessTokens pins the one rule the ABS
@@ -32,7 +32,7 @@ func TestABSKeyPrefix_ReadersSplitKeysFromAccessTokens(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
 		if identity {
-			req = req.WithContext(legacyauth.WithIdentity(req.Context(), &legacyauth.Identity{}))
+			req = req.WithContext(authbridge.WithIdentity(req.Context(), &authbridge.Identity{}))
 		}
 		c.Request = req
 		return c

@@ -16,7 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // TestUpdateConfig_OwnerRefusalWordsItWithTheCorePrincipalUnderCoreIdentity: on
@@ -47,7 +47,7 @@ func TestUpdateConfig_OwnerRefusalWordsItWithTheCorePrincipalUnderCoreIdentity(t
 			bind := func(ctx *gin.Context) {
 				chk := bridgeChecker{rbac.CoreAdmin}
 				p := &coreauth.Principal{Method: c.method, Assurance: c.assurance, Perms: chk}
-				rctx := legacyauth.WithIdentity(ctx.Request.Context(), bridgeIdentity(t))
+				rctx := authbridge.WithIdentity(ctx.Request.Context(), bridgeIdentity(t))
 				ctx.Request = ctx.Request.WithContext(coreauth.WithPrincipal(rctx, p))
 				ctx.Next()
 			}

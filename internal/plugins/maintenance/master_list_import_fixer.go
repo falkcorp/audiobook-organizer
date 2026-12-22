@@ -168,12 +168,12 @@ func parseMLParams(raw json.RawMessage, users UserReadStateStore) (mlParams, err
 	if p.TargetUserID == arsLocalUserID {
 		return p, fmt.Errorf("%s: target_user_id %q is the iTunes sync user; its finishes are pushed into the iTunes library, which this import must not reach", masterListImportFixerID, arsLocalUserID)
 	}
-	u, err := users.GetUserByID(p.TargetUserID)
+	u, err := activeUser(users, p.TargetUserID)
 	if err != nil {
 		return p, fmt.Errorf("%s: read user %s: %w", masterListImportFixerID, p.TargetUserID, err)
 	}
 	if u == nil {
-		return p, fmt.Errorf("%s: target_user_id %s is not a user", masterListImportFixerID, p.TargetUserID)
+		return p, fmt.Errorf("%s: target_user_id %s is not an active user", masterListImportFixerID, p.TargetUserID)
 	}
 	return p, nil
 }
@@ -559,7 +559,7 @@ func (f *masterListImportFixer) recheckTargetVia(st FixerStores, user, book stri
 	return nil
 }
 
-// recheckUser: the target user still exists, and is still not the iTunes sync
+// recheckUser: the target user is still active, and is still not the iTunes sync
 // user (the plan checked both; Replan keeps the plan's user from the row).
 func (f *masterListImportFixer) recheckUserVia(st FixerStores, user string) error {
 	us := st.UserReadStateStore()
@@ -569,12 +569,12 @@ func (f *masterListImportFixer) recheckUserVia(st FixerStores, user string) erro
 	if user == arsLocalUserID {
 		return fmt.Errorf("%s: target user %q is the iTunes sync user", masterListImportFixerID, user)
 	}
-	u, err := us.GetUserByID(user)
+	u, err := activeUser(us, user)
 	if err != nil {
 		return fmt.Errorf("%s: re-read user %s: %w", masterListImportFixerID, user, err)
 	}
 	if u == nil {
-		return fmt.Errorf("target user %s no longer exists: %w", user, repairs.ErrChangedSincePlan)
+		return fmt.Errorf("target user %s is no longer an active user: %w", user, repairs.ErrChangedSincePlan)
 	}
 	return nil
 }

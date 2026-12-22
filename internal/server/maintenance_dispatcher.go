@@ -16,7 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	maintjobs "github.com/falkcorp/audiobook-organizer/internal/maintenance/jobs"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/gin-gonic/gin"
 )
 
@@ -72,14 +72,14 @@ func (s *Server) runMaintenanceJob(c *gin.Context) {
 	if pa, ok := job.(maintenance.PermissionAware); ok && pa.Permission() != "" {
 		required = auth.Permission(pa.Permission())
 	}
-	held, bridged := legacyauth.HeldOrAuthOff(c.Request.Context(), string(required))
+	held, bridged := authbridge.HeldOrAuthOff(c.Request.Context(), string(required))
 	if bridged || config.AppConfig.EnableAuth {
 		if !bridged {
 			held = auth.Can(c.Request.Context(), required)
 		}
 		if !held {
 			if _, hasUser := auth.UserFromContext(c.Request.Context()); !hasUser {
-				legacyauth.RespondNoUser(c, "authentication required")
+				authbridge.RespondNoUser(c, "authentication required")
 			} else {
 				httputil.RespondWithForbidden(c, "permission denied: "+string(required))
 			}

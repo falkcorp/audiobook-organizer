@@ -13,7 +13,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreaudit "github.com/falkcorp/mediacore/audit"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -263,7 +263,7 @@ func (h *Handler) rotateForCF(hash string, user *database.User, now time.Time) (
 func (h *Handler) refreshUser(c *gin.Context, ip string, session *database.ABSSession, mode string) (*database.User, bool) {
 	// Under core identity (F4-08 B10b1fu) the user, the epoch and the status
 	// are core's, not books' store's.
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		return h.refreshUserThroughCore(c, id, ip, session, mode)
 	}
 	sessionID := session.ID

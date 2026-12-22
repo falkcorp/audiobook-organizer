@@ -13,8 +13,6 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 )
 
 // The "local peer + verified Access assertion" client-address rule, moved from
@@ -30,11 +28,11 @@ const (
 // outageJWT as a key outage and anything else as invalid, and counts calls.
 type tokenVerifier struct{ calls int }
 
-func (v *tokenVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (v *tokenVerifier) Verify(_ context.Context, raw string) (*IdentityClaims, error) {
 	v.calls++
 	switch raw {
 	case goodJWT:
-		return &legacyoauth.IdentityClaims{Email: "dick@wayne.example.test", EmailVerified: true}, nil
+		return &IdentityClaims{Email: "dick@wayne.example.test", EmailVerified: true}, nil
 	case serviceJWT:
 		return nil, &NonIdentityAssertionError{CommonName: "oracle-relay"}
 	case outageJWT:

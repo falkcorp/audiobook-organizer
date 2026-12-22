@@ -17,7 +17,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
 )
 
@@ -35,8 +34,8 @@ const (
 // forged.
 func bounceTestVerifier() *fakeCFVerifier {
 	return &fakeCFVerifier{
-		byToken: map[string]*legacyoauth.IdentityClaims{
-			bouncePerson: {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|p", Email: "owner@example.com", EmailVerified: true},
+		byToken: map[string]*cfaccess.IdentityClaims{
+			bouncePerson: {Provider: cfaccess.Provider, Subject: "cf|p", Email: "owner@example.com", EmailVerified: true},
 		},
 		nonIdentity: map[string]bool{bounceSvcHeader: true, bounceSvcCookie: true},
 	}

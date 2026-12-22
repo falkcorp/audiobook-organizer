@@ -12,7 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -371,7 +371,7 @@ func SeesEverything(c *gin.Context) bool {
 	if audience.HasResolver(ctx) {
 		return audience.FromContext(ctx) == audience.Everything
 	}
-	held, bridged := legacyauth.HeldOrAuthOff(ctx, string(auth.PermUsersManage))
+	held, bridged := authbridge.HeldOrAuthOff(ctx, string(auth.PermUsersManage))
 	if !bridged {
 		held = auth.Can(ctx, auth.PermUsersManage)
 	}

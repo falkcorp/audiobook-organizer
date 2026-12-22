@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/legacyauth.go
+// file: internal/server/authbridge/authbridge.go
 // guid: 3f8a1c6d-5e24-4b97-9a0e-7c2d6b4f1e83
 
-// Package legacyauth is the bridge between core's identity stages and the
+// Package authbridge is the bridge between core's identity stages and the
 // books gin mount (05-http-api §8.3; F4-08 brief item 2). Inside gin, HEAD's
 // auth chain keeps its positions and each element becomes an adapter over
 // the decision core's stages 12-13 already took:
@@ -13,11 +13,10 @@
 //   - Can, CanReadSide and Check replace HEAD's in-handler auth.Can.
 //   - RequirePerm, RequireAdmin, RequireCredentialChange and RequireOwner are
 //     the gin adapters of s.perm, RequireAdmin, credGuard and RequireOwner.
-//   - ABSRequireAuth is the ABS surface's adapter: it resolves through books'
+//   - ABSRequireAuthThen is the ABS surface's adapter: it resolves through books'
 //     method-bound auth.Compat handle, then CheckCredentialFor.
 //
-// Nothing calls this package yet: the flip's bridge adoption (F4-08 B7)
-// wires it. The atom -> requirement table is books' (05-rbac §6.1) and is
+// The server is wired with it by server.WithIdentity (adopt.go). The atom -> requirement table is books' (05-rbac §6.1) and is
 // injected (Resolver), so this package never imports internal/books.
 //
 // Every check refuses by default: no principal, no checker, an atom the table
@@ -25,7 +24,7 @@
 // (COR6-1), or a method the bridge does not map. The auth-disabled principal
 // gets HEAD's auth-off outcome where 05-rbac §4.11 keeps it and core's where
 // it tightens it (see each function).
-package legacyauth
+package authbridge
 
 import (
 	"context"
@@ -44,15 +43,15 @@ import (
 var (
 	// ErrUnauthenticated: no principal is bound, or the one bound cannot be
 	// mapped to HEAD's user. The gin adapters answer it 401.
-	ErrUnauthenticated = errors.New("legacyauth: no principal")
+	ErrUnauthenticated = errors.New("authbridge: no principal")
 	// ErrNoChecker: a principal is bound but no checker is; stage 12 binds
 	// both, so this is a wiring fault, and it is refused.
-	ErrNoChecker = errors.New("legacyauth: no permission checker bound")
+	ErrNoChecker = errors.New("authbridge: no permission checker bound")
 	// ErrUnknownAtom: the atom table has no checkable entry for the atom.
-	ErrUnknownAtom = errors.New("legacyauth: unknown permission atom")
+	ErrUnknownAtom = errors.New("authbridge: unknown permission atom")
 	// ErrUnmappedMethod: the principal's method has no HEAD equivalent the
 	// bridge maps (an identity extension or a compat surface); see legacyMethod.
-	ErrUnmappedMethod = errors.New("legacyauth: principal method has no legacy mapping")
+	ErrUnmappedMethod = errors.New("authbridge: principal method has no legacy mapping")
 	// ErrAuthDisabledDenied: an in-handler atom check of the auth-disabled
 	// principal, which HEAD's auth.Can always refused (05-rbac §4.11). It
 	// matches rbac.ErrDenied.
@@ -94,7 +93,7 @@ type Bridge struct {
 // the interactive admin (RequireOwner).
 func New(atoms Resolver, users UserLookup, ownerRequired OwnerRequired) (*Bridge, error) {
 	if atoms == nil || users == nil {
-		return nil, errors.New("legacyauth: New needs an atom table and a user lookup")
+		return nil, errors.New("authbridge: New needs an atom table and a user lookup")
 	}
 	return &Bridge{atoms: atoms, users: users, ownerRequired: ownerRequired}, nil
 }

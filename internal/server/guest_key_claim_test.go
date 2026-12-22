@@ -33,7 +33,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/cfservicetoken"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger/logtest"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // Phase S1 of F4-08 B10s: the guest's one-time phone-app key under core
@@ -142,7 +142,7 @@ func newClaimFixtureWith(t *testing.T, lookup func(u *database.User) (*database.
 	id := adoptIdentity(t, nil, nil, nil, guest, other)
 	id.Admin = f.admins
 	if lookup != nil {
-		b, err := legacyauth.New(adoptTable(nil), func(_ context.Context, uid coreauth.UserID) (*database.User, error) {
+		b, err := authbridge.New(adoptTable(nil), func(_ context.Context, uid coreauth.UserID) (*database.User, error) {
 			for _, u := range []*database.User{guest, other} {
 				if u.ID == string(uid) {
 					return lookup(u)

@@ -16,8 +16,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
 // F4-08 B7: StrictPermissionHolds and trashProgressViewer ask the bridge under
@@ -36,7 +36,7 @@ func bridgeCtx(t *testing.T, bound bool, headPerms []auth.Permission, scopes []r
 	if len(headPerms) > 0 {
 		c.Request = c.Request.WithContext(auth.WithPermissions(c.Request.Context(), headPerms))
 	}
-	var id *legacyauth.Identity
+	var id *authbridge.Identity
 	if bound {
 		id = bridgeIdentity(t, string(auth.PermUsersManage))
 	}

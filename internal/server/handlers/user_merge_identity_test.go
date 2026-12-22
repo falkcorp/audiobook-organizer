@@ -17,7 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/gin-gonic/gin"
 
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
@@ -110,7 +110,7 @@ func (r *mergeRig) idEngine(t *testing.T, principal bool) *coreauth.Principal {
 	e := gin.New()
 	e.Use(func(c *gin.Context) {
 		c.Set("auth_user", r.actor)
-		ctx := rbac.WithChecker(legacyauth.WithIdentity(c.Request.Context(), bridgeIdentity(t)), chk)
+		ctx := rbac.WithChecker(authbridge.WithIdentity(c.Request.Context(), bridgeIdentity(t)), chk)
 		if principal {
 			ctx = coreauth.WithPrincipal(ctx, pr)
 		}

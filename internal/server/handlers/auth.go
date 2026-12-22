@@ -12,7 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/gin-gonic/gin"
@@ -92,7 +92,7 @@ func permissionStrings(perms []auth.Permission) []string {
 // are HEAD's over that answer.
 func (h *AuthHandler) GetStatus(c *gin.Context) {
 	var hasUsers bool
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		has, err := identityHasUsers(c.Request.Context(), id)
 		if err != nil {
 			httputil.RespondWithInternalError(c, "failed to read auth status")
@@ -130,7 +130,7 @@ var errNoIdentityUsers = errors.New("this server was given no read of core's acc
 // it is a stored row, which HEAD's CountUsers counted too, and counting it
 // keeps the answer on the side that requires sign-in. Any other read error is
 // returned.
-func identityHasUsers(ctx context.Context, id *legacyauth.Identity) (bool, error) {
+func identityHasUsers(ctx context.Context, id *authbridge.Identity) (bool, error) {
 	if id.Users == nil {
 		return false, errNoIdentityUsers
 	}
@@ -153,7 +153,7 @@ func identityHasUsers(ctx context.Context, id *legacyauth.Identity) (bool, error
 func (h *AuthHandler) Me(c *gin.Context) {
 	user, ok := servermiddleware.CurrentUser(c)
 	if !ok {
-		legacyauth.RespondNoUser(c, "not authenticated")
+		authbridge.RespondNoUser(c, "not authenticated")
 		return
 	}
 	// The request's effective permissions, the set auth.Can reads: the role union

@@ -13,7 +13,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -100,7 +100,7 @@ func (h *UserHandler) mergeActor(c *gin.Context) (id string, ok bool) {
 	// HEAD's, and this is a further refusal, never a replacement (the pin on
 	// the statement above is B6's to discharge). It follows the capability check
 	// only because the pin test's anchor text runs through it.
-	if legacyauth.AdminRefused(c.Request.Context()) {
+	if authbridge.AdminRefused(c.Request.Context()) {
 		httputil.RespondWithForbidden(c, "merging accounts needs the admin role")
 		return "", false
 	}
@@ -243,7 +243,7 @@ func (h *UserHandler) ApplyUserMerge(c *gin.Context) {
 	// Under core identity the run acts as this admin: the grant carries the
 	// request's own stage-12 principal, which the operation re-validates through
 	// core before it uses it. A request with none cannot start a merge.
-	if _, bridged := legacyauth.IdentityFrom(c.Request.Context()); bridged {
+	if _, bridged := authbridge.IdentityFrom(c.Request.Context()); bridged {
 		p, ok := coreauth.PrincipalFrom(c.Request.Context())
 		if !ok {
 			httputil.RespondWithForbidden(c, "merging accounts needs a signed-in admin")
@@ -322,7 +322,7 @@ func (h *UserHandler) journalAction(c *gin.Context, action usermerge.Action, all
 	// the last admin, an address another account holds now, a dominance the admin
 	// lacks) are answered here, on the request, before anything is enqueued.
 	if action == usermerge.ActionUndo {
-		if _, bridged := legacyauth.IdentityFrom(c.Request.Context()); bridged {
+		if _, bridged := authbridge.IdentityFrom(c.Request.Context()); bridged {
 			p, ok := coreauth.PrincipalFrom(c.Request.Context())
 			if !ok {
 				httputil.RespondWithForbidden(c, "undoing a merge needs a signed-in admin")

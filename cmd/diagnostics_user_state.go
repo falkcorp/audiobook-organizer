@@ -23,7 +23,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/mediacore/app"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/storage"
@@ -137,7 +137,7 @@ type userStateStore interface {
 // openUserStateStore is openOfflineStore's read-only branch, plus core's
 // account list: app.OpenOffline read-only, books' legacy range, the books
 // store, and the user directory over the offline open's account read
-// (legacyauth.UserDirectory, the mapping the serve path installs). A store the
+// (authbridge.UserDirectory, the mapping the serve path installs). A store the
 // identity cutover has not run on is below books' upgrade floor, which the
 // open refuses before any read.
 func openUserStateStore(ctx context.Context) (userStateStore, func() error, error) {
@@ -157,7 +157,7 @@ func openUserStateStore(ctx context.Context) (userStateStore, func() error, erro
 	if err != nil {
 		return nil, nil, errors.Join(err, o.Close())
 	}
-	store.SetUserDirectory(legacyauth.UserDirectory(o))
+	store.SetUserDirectory(authbridge.UserDirectory(o))
 	return store, func() error { return errors.Join(store.Close(), o.Close()) }, nil
 }
 
@@ -186,7 +186,7 @@ func userStateClass(err error) string {
 		return "no_state_dir"
 	case errors.Is(err, database.ErrUndecodableUserRows), errors.Is(err, coreauth.ErrUndecodableRecord):
 		return "undecodable"
-	case errors.Is(err, database.ErrNoUserDirectory), errors.Is(err, legacyauth.ErrNoUserDirectory):
+	case errors.Is(err, database.ErrNoUserDirectory), errors.Is(err, authbridge.ErrNoUserDirectory):
 		return "no_directory"
 	case errors.Is(err, coreauth.ErrStoreUnavailable):
 		return "store_unavailable"

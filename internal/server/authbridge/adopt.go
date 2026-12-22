@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/adopt.go
+// file: internal/server/authbridge/adopt.go
 // guid: b4c71e93-2d58-4a60-9e1f-6a3b8d0c5e27
 
-package legacyauth
+package authbridge
 
 import (
 	"context"
@@ -92,19 +92,19 @@ type KeyScoper interface {
 func (id *Identity) Validate() error {
 	switch {
 	case id == nil:
-		return errors.New("legacyauth: no identity")
+		return errors.New("authbridge: no identity")
 	case id.Bridge == nil:
-		return errors.New("legacyauth: identity has no bridge")
+		return errors.New("authbridge: identity has no bridge")
 	case id.Compat == nil:
-		return errors.New("legacyauth: identity has no compat handle")
+		return errors.New("authbridge: identity has no compat handle")
 	case id.Client == nil:
-		return errors.New("legacyauth: identity has no client resolver")
+		return errors.New("authbridge: identity has no client resolver")
 	case id.Refresh == nil:
-		return errors.New("legacyauth: identity has no principal refresh")
+		return errors.New("authbridge: identity has no principal refresh")
 	case id.Access == nil:
-		return errors.New("legacyauth: identity has no Cloudflare Access resolver")
+		return errors.New("authbridge: identity has no Cloudflare Access resolver")
 	case id.Admin == nil:
-		return errors.New("legacyauth: identity has no account administration handle (core's auth.Admin)")
+		return errors.New("authbridge: identity has no account administration handle (core's auth.Admin)")
 	}
 	return nil
 }

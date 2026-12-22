@@ -17,10 +17,10 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -474,12 +474,6 @@ func (s *Server) wireABSRoutes() error {
 
 	// Cloudflare-Access verifier for resolver step 1.
 	var verifier cfaccess.CFAssertionVerifier
-	oauthCfg := legacyoauth.New(legacyoauth.Config{
-		AllowedEmails:    legacyoauth.ParseAllowedEmails(snap.OAuthAllowedEmails),
-		DefaultRole:      snap.OAuthDefaultRole,
-		ExtraAllowed:     inviteGrantAllowed(s.storeForWiring()),
-		OnEmailDisplaced: s.recordEmailDisplaced,
-	})
 	if cfg.Modes.CF {
 		if snap.CFAccessTeamDomain == "" || snap.CFAccessAUD == "" {
 			// Not fatal when the JWT resolver can still serve requests; it IS fatal
@@ -489,12 +483,7 @@ func (s *Server) wireABSRoutes() error {
 				"assertions cannot be verified, so only the JWT resolver will authenticate")
 		} else if v, verr := s.absCFVerifier(); verr == nil {
 			verifier = v
-			if len(oauthCfg.AllowedEmails) == 0 {
-				// Fail-closed consequence worth shouting about: with an empty allowlist
-				// every verified identity is a 403 and nothing is ever provisioned.
-				slog.Warn("abs: OAUTH_ALLOWED_EMAILS is empty — every Cloudflare-Access identity will be rejected with 403 " +
-					"and no user will be provisioned")
-			}
+			s.warnEmptyAccessAllowList()
 		} else {
 			if !cfg.Modes.JWT {
 				return fmt.Errorf("abs: refusing to start: Cloudflare Access verifier init failed and cf is the only enabled auth mode: %w", verr)
@@ -589,7 +578,11 @@ func (s *Server) wireABSRoutes() error {
 		return fmt.Errorf("abs: refusing to start: the media-progress provider could not be built: %w", err)
 	}
 
-	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier, oauthCfg, identityStore)
+	var access authbridge.AccessResolver
+	if s.identity != nil {
+		access = s.identity.Access
+	}
+	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier, access, identityStore)
 	handler, err := abshandler.New(abshandler.Options{
 		Config:   cfg,
 		Store:    absStore,
@@ -986,4 +979,20 @@ func absAudiencePrefs(ops any) audience.PrefReader {
 		return r
 	}
 	return nil
+}
+
+// warnEmptyAccessAllowList says at boot that every Access person will be refused:
+// an empty allow-list is a 403 for each of them, and creates nobody. An accepted
+// invite still admits its own address.
+func (s *Server) warnEmptyAccessAllowList() {
+	if s.accessAllowList == nil {
+		return
+	}
+	list, err := s.accessAllowList()
+	switch {
+	case err != nil:
+		logger.New("abs").Warn("abs: the Cloudflare Access allow-list could not be read: %v", err)
+	case len(cfaccess.ParseAllowedEmails(list)) == 0:
+		logger.New("abs").Warn("abs: the Cloudflare Access allow-list is empty: only invited people can sign in through Access")
+	}
 }

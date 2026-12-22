@@ -14,9 +14,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
 // POST /api/v1/auth/api-keys under core identity with the route's credential
@@ -47,7 +47,7 @@ func TestAPIKeysIdentity_AKeyCannotCreateAKeyForAnotherUser(t *testing.T) {
 	forDick := map[string]any{"name": "batarang", "scopes": []string{"library.view"}, "user_id": "u-dick"}
 
 	t.Run("a key for another user is refused by the handler", func(t *testing.T) {
-		for name, cm := range map[string]coreauth.Method{"core key": coreauth.MethodAPIKey, "ABS-surface key": legacyauth.MethodBooksABS} {
+		for name, cm := range map[string]coreauth.Method{"core key": coreauth.MethodAPIKey, "ABS-surface key": authbridge.MethodBooksABS} {
 			admin.created = nil
 			code, body := create(auth.MethodAPIKey, cm, forDick)
 			require.Equal(t, http.StatusForbidden, code, "%s: %s", name, body)

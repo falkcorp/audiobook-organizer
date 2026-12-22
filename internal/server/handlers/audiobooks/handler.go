@@ -74,8 +74,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/querygrammar"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
 	"github.com/falkcorp/audiobook-organizer/internal/searchcache"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/mediacore/library"
@@ -1027,7 +1027,7 @@ func trashProgressViewer(c *gin.Context) (viewerID string, seeAll bool) {
 	// read-side successor (core:users.view, 05-rbac §6.1): the successor may be
 	// held by a principal that never held users.manage, which would show other
 	// users' names and progress to someone HEAD hid them from.
-	if held, bridged := legacyauth.Held(c.Request.Context(), string(auth.PermUsersManage)); bridged {
+	if held, bridged := authbridge.Held(c.Request.Context(), string(auth.PermUsersManage)); bridged {
 		return viewerID, held
 	}
 	return viewerID, auth.Can(c.Request.Context(), auth.PermUsersManage)

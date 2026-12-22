@@ -11,7 +11,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -61,7 +61,7 @@ func (s *Server) audienceMiddleware() gin.HandlerFunc {
 // permissions, with HEAD's first-run bypass (no user exists yet).
 func (s *Server) holdsUsersManage(c *gin.Context, counter servermiddleware.UserCounter) bool {
 	if s.identity != nil {
-		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(auth.PermUsersManage))
+		held, _ := authbridge.HeldOrAuthOff(c.Request.Context(), string(auth.PermUsersManage))
 		return held
 	}
 	if !config.AppConfig.EnableAuth {

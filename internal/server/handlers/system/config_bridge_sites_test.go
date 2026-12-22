@@ -17,7 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // F4-08 B7: configCan (the Actor.Can of PUT /config) answers through the bridge
@@ -30,7 +30,7 @@ import (
 // bridgedActor serves PUT /config with the principal holding scopes bound and,
 // when id is non-nil, the Identity; pre shapes the request first (HEAD's user,
 // permission set).
-func bridgedActor(t *testing.T, id *legacyauth.Identity, firstRun bool, method coreauth.Method, scopes []rbac.Permission, pre ...gin.HandlerFunc) config.Actor {
+func bridgedActor(t *testing.T, id *authbridge.Identity, firstRun bool, method coreauth.Method, scopes []rbac.Permission, pre ...gin.HandlerFunc) config.Actor {
 	t.Helper()
 	f := &stubFacade{}
 	h, _ := newTestHandler(t)

@@ -17,7 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // The B7 adoption tests run a real Server twice: built the way books builds it
@@ -90,9 +90,9 @@ type adoptAdmin struct{ coreauth.Admin }
 
 // adoptIdentity builds an Identity over a bridge whose user lookup resolves
 // users, and compat.
-func adoptIdentity(t testing.TB, atoms []string, owner legacyauth.OwnerRequired, compat coreauth.Compat, users ...*database.User) *legacyauth.Identity {
+func adoptIdentity(t testing.TB, atoms []string, owner authbridge.OwnerRequired, compat coreauth.Compat, users ...*database.User) *authbridge.Identity {
 	t.Helper()
-	b, err := legacyauth.New(adoptTable(atoms), func(_ context.Context, id coreauth.UserID) (*database.User, error) {
+	b, err := authbridge.New(adoptTable(atoms), func(_ context.Context, id coreauth.UserID) (*database.User, error) {
 		for _, u := range users {
 			if u.ID == string(id) {
 				return u, nil
@@ -104,7 +104,7 @@ func adoptIdentity(t testing.TB, atoms []string, owner legacyauth.OwnerRequired,
 	if compat == nil {
 		compat = &adoptCompat{}
 	}
-	return &legacyauth.Identity{
+	return &authbridge.Identity{
 		Bridge: b,
 		Compat: compat,
 		Admin:  adoptAdmin{},
@@ -113,7 +113,7 @@ func adoptIdentity(t testing.TB, atoms []string, owner legacyauth.OwnerRequired,
 		Refresh: func(_ context.Context, p *coreauth.Principal) (*coreauth.Principal, error) { return p, nil },
 		// Access stands for core's account resolver under the Access policy: no
 		// person is admitted (the ABS Access sign-in is not what these tests drive).
-		Access: func(context.Context, legacyauth.AccessClaims) (*coreauth.User, error) {
+		Access: func(context.Context, authbridge.AccessClaims) (*coreauth.User, error) {
 			return nil, errors.New("adoptIdentity: no Access sign-in in this fixture")
 		},
 	}

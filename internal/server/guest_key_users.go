@@ -13,7 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	coreauth "github.com/falkcorp/mediacore/auth"
 )
 
@@ -52,7 +52,7 @@ type guestAdminReader interface {
 }
 
 // guestAccounts is the reader of other accounts under core identity: core's
-// actor-checked Admin handle (legacyauth.Identity.Admin, module.Deps.AuthAdmin),
+// actor-checked Admin handle (authbridge.Identity.Admin, module.Deps.AuthAdmin),
 // whose AdminUser and AdminUsers re-check the principal of the ctx they are
 // given. nil refuses those reads (fail closed) and never falls back to books'
 // user store, which holds no accounts under core identity. It returns an
@@ -175,7 +175,7 @@ var (
 //     store.
 type coreGuestUsers struct {
 	admin  guestAdminReader
-	bridge *legacyauth.Bridge
+	bridge *authbridge.Bridge
 }
 
 func (u coreGuestUsers) GetUserByID(ctx context.Context, id string) (*database.User, error) {

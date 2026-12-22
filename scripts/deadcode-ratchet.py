@@ -134,6 +134,7 @@ EXCLUDED_DIR_PREFIXES = ("pkg/",)
 # would also drop a production package such as a future internal/latest/.
 # Update this list when a new test-helper package is added.
 TEST_HELPER_DIRS = {
+    "accesstest",
     "aggtest",
     "storetest",
     "vptest",

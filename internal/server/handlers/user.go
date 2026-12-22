@@ -17,7 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -133,7 +133,7 @@ func generateToken() string {
 // never falls back to books' store.
 func (h *UserHandler) ListUsers(c *gin.Context) {
 	var users []database.User
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		got, err := listUsersUnderIdentity(c.Request.Context(), id)
 		if err != nil {
 			httputil.InternalError(c, "failed to list users", err)
@@ -163,11 +163,11 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 }
 
 // listUsersUnderIdentity is every account core holds, in core's order, as
-// HEAD's user record (legacyauth.LegacyUserFromCore, the mapping the store's
+// HEAD's user record (authbridge.LegacyUserFromCore, the mapping the store's
 // account list uses too, so the page and the store agree on every word). Any
 // read error fails the list: a list that silently left an account out would
 // read as that account being gone.
-func listUsersUnderIdentity(ctx context.Context, id *legacyauth.Identity) ([]database.User, error) {
+func listUsersUnderIdentity(ctx context.Context, id *authbridge.Identity) ([]database.User, error) {
 	if id.Users == nil {
 		return nil, errNoIdentityUsers
 	}
@@ -177,7 +177,7 @@ func listUsersUnderIdentity(ctx context.Context, id *legacyauth.Identity) ([]dat
 			return nil, err
 		}
 		if u != nil {
-			out = append(out, legacyauth.LegacyUserFromCore(u))
+			out = append(out, authbridge.LegacyUserFromCore(u))
 		}
 	}
 	return out, nil
@@ -191,7 +191,7 @@ func listUsersUnderIdentity(ctx context.Context, id *legacyauth.Identity) ([]dat
 // the request: the response still carries the token and invite_url, so the
 // admin can hand the link over by hand, plus email_sent=false and email_error.
 func (h *UserHandler) CreateInvite(c *gin.Context) {
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.createInviteUnderIdentity(c, id)
 		return
 	}
@@ -319,7 +319,7 @@ func newPendingInviteView(inv *database.Invite, withToken bool) *pendingInviteVi
 func (h *UserHandler) inviteTokenVisible(c *gin.Context, inv *database.Invite) bool {
 	// "Auth off" is HEAD's wiring flag, or, under core identity (F4-08 B7), the
 	// auth-disabled principal: the flag is books' own and is not read there.
-	if b, bridged := legacyauth.BridgeFrom(c.Request.Context()); bridged {
+	if b, bridged := authbridge.BridgeFrom(c.Request.Context()); bridged {
 		if b.AuthOff(c.Request.Context()) {
 			return true
 		}
@@ -334,7 +334,7 @@ func (h *UserHandler) inviteTokenVisible(c *gin.Context, inv *database.Invite) b
 	}
 	actor, ok := servermiddleware.CurrentUser(c)
 	return ok && actor != nil && actor.Status == "active" && slices.Contains(actor.Roles, adminRole) && servermiddleware.APIKeyMayActAsAdmin(c) &&
-		!legacyauth.AdminRefused(c.Request.Context())
+		!authbridge.AdminRefused(c.Request.Context())
 }
 
 // findInvite resolves an admin route's invite ID to the invite, or nil.
@@ -357,7 +357,7 @@ func (h *UserHandler) findInvite(id string) (*database.Invite, error) {
 // ListInvites handles GET /api/v1/users/invites — returns active invites,
 // each with its ID and, only where inviteTokenVisible allows, its token.
 func (h *UserHandler) ListInvites(c *gin.Context) {
-	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if id, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.listInvitesUnderIdentity(c, id)
 		return
 	}
@@ -386,7 +386,7 @@ func (h *UserHandler) ListInvites(c *gin.Context) {
 // DeleteInvite handles DELETE /api/v1/users/invites/:id — revokes an invite
 // by its ID (database.InviteID), never its token.
 func (h *UserHandler) DeleteInvite(c *gin.Context) {
-	if idn, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if idn, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.deleteInviteUnderIdentity(c, idn)
 		return
 	}
@@ -436,7 +436,7 @@ func (h *UserHandler) SetUserEmail(c *gin.Context) {
 	// role test above stays as HEAD's, and this is a further refusal. It follows
 	// the store-capability check only because the pin test's anchor text runs
 	// through that check; nothing is read or written between the two.
-	if legacyauth.AdminRefused(c.Request.Context()) {
+	if authbridge.AdminRefused(c.Request.Context()) {
 		httputil.RespondWithForbidden(c, "setting another user's email needs the admin role")
 		return
 	}
@@ -455,7 +455,7 @@ func (h *UserHandler) SetUserEmail(c *gin.Context) {
 	id := c.Param("id")
 	// Under core identity the account record is core's: the write below goes to
 	// core's SetUserEmail (invite_identity.go), after every gate above.
-	if idn, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+	if idn, ok := authbridge.IdentityFrom(c.Request.Context()); ok {
 		h.setUserEmailUnderIdentity(c, idn, id, email)
 		return
 	}

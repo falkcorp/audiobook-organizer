@@ -445,7 +445,7 @@ func TestMasterListImport_ParamsAreChecked(t *testing.T) {
 	assert.ErrorContains(t, plan(fmt.Sprintf(`{"target_user_id":%q}`, l.user)), "list_id is required")
 	assert.ErrorContains(t, plan(fmt.Sprintf(`{"list_id":%q}`, listID)), "target_user_id is required")
 	assert.ErrorContains(t, plan(fmt.Sprintf(`{"list_id":%q,"target_user_id":"_local"}`, listID)), "iTunes sync user")
-	assert.ErrorContains(t, plan(fmt.Sprintf(`{"list_id":%q,"target_user_id":"nobody"}`, listID)), "is not a user")
+	assert.ErrorContains(t, plan(fmt.Sprintf(`{"list_id":%q,"target_user_id":"nobody"}`, listID)), "is not an active user")
 	assert.ErrorContains(t, plan(fmt.Sprintf(`{"list_id":"missing","target_user_id":%q}`, l.user)), "does not exist")
 	require.NoError(t, plan(fmt.Sprintf(`{"list_id":%q,"target_user_id":%q}`, listID, l.user)))
 }

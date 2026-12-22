@@ -17,7 +17,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/mediacore/ui"
 )
 
@@ -62,12 +61,12 @@ func TestIsCFRecoverySPAPath(t *testing.T) {
 
 type recoveryTestVerifier struct{}
 
-func (recoveryTestVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (recoveryTestVerifier) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	switch raw {
 	case "svc":
 		return nil, &cfaccess.NonIdentityAssertionError{CommonName: "abcdef0123456789.access"}
 	case "person":
-		return &legacyoauth.IdentityClaims{Provider: legacyoauth.ProviderCFAccess, Subject: "p", Email: "o@example.com", EmailVerified: true}, nil
+		return &cfaccess.IdentityClaims{Provider: cfaccess.Provider, Subject: "p", Email: "o@example.com", EmailVerified: true}, nil
 	}
 	return nil, errors.New("invalid")
 }

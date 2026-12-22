@@ -555,9 +555,10 @@ type masterListStoreProvider interface {
 }
 
 // UserReadStateStore is what the Audible read-status fixer reads and writes:
-// the target user's row and their listening state on a book.
+// the account list (core's accounts, through the store's directory) and a user's
+// listening state on a book.
 type UserReadStateStore interface {
-	GetUserByID(id string) (*database.User, error)
+	ListUsers() ([]database.User, error)
 	repairs.UserStateStore
 }
 

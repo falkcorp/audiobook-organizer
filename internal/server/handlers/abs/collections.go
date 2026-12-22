@@ -16,7 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -575,7 +575,7 @@ func (h *Handler) canManageCollections(c *gin.Context) bool {
 	//
 	// Under core identity (F4-08 B7) the atom's table entry is judged through
 	// the principal stage 12 bound instead.
-	held, bridged := legacyauth.Held(c.Request.Context(), string(auth.PermCollectionsManage))
+	held, bridged := authbridge.Held(c.Request.Context(), string(auth.PermCollectionsManage))
 	if !bridged {
 		held = auth.Can(c.Request.Context(), auth.PermCollectionsManage)
 	}

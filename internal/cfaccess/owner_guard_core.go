@@ -24,7 +24,7 @@ import (
 // verified JWT's e-mail passes auth.IsOwnerEmail against owner_email, the one
 // comparison HEAD's proof uses.
 //
-// This is deliberately not core's own Guards.Owner fallback (the legacyauth
+// This is deliberately not core's own Guards.Owner fallback (the authbridge
 // bridge's RequireOwner, 05-authn 4.8): with core.auth.owner.required false it
 // lets an interactive principal holding core:admin through, which would
 // admit a password-session admin where HEAD refuses everyone but the Access

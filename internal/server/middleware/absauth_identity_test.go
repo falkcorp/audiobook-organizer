@@ -24,9 +24,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // The ABS surface under core identity (F4-08 B10b1). Every test here makes core
@@ -66,7 +65,7 @@ func (f *coreFake) methodOrDefault() coreauth.Method {
 	if f.method != "" {
 		return f.method
 	}
-	return legacyauth.MethodBooksABS
+	return authbridge.MethodBooksABS
 }
 
 func (f *coreFake) scopes() []rbac.Permission {
@@ -146,7 +145,7 @@ func (f *coreFake) AuthenticateKey(_ context.Context, raw string, _ coreauth.Cli
 		return nil, coreauth.ErrRevoked
 	}
 	return &coreauth.Principal{
-		Method:       legacyauth.MethodBooksABS,
+		Method:       authbridge.MethodBooksABS,
 		CredentialID: k.id,
 		User:         &coreauth.User{ID: coreauth.UserID(k.user), Username: "bruce", Status: coreauth.StatusActive},
 		Perms:        coreChecker{perms: []rbac.Permission{"books:view", "core:tasks.view"}, confined: k.confined},
@@ -182,23 +181,23 @@ type idHarness struct {
 	books *apiKeyStore
 	core  *coreFake
 	// access is core's account resolver as the Access sign-in reaches it
-	// (legacyauth.Identity.Access); identity is the Identity the router binds.
+	// (authbridge.Identity.Access); identity is the Identity the router binds.
 	access   *accessFake
-	identity *legacyauth.Identity
+	identity *authbridge.Identity
 	// coreUsers is core's user table as the bridge's lookup reads it (books'
 	// store holds none of these).
 	coreUsers map[string]*database.User
 }
 
-// accessFake is legacyauth.Identity.Access: it answers what the test programs
+// accessFake is authbridge.Identity.Access: it answers what the test programs
 // and records every call, so a test can say what core was asked.
 type accessFake struct {
 	mu    sync.Mutex
-	fn    func(legacyauth.AccessClaims) (*coreauth.User, error)
-	calls []legacyauth.AccessClaims
+	fn    func(authbridge.AccessClaims) (*coreauth.User, error)
+	calls []authbridge.AccessClaims
 }
 
-func (a *accessFake) resolve(_ context.Context, c legacyauth.AccessClaims) (*coreauth.User, error) {
+func (a *accessFake) resolve(_ context.Context, c authbridge.AccessClaims) (*coreauth.User, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls = append(a.calls, c)
@@ -209,12 +208,12 @@ func (a *accessFake) resolve(_ context.Context, c legacyauth.AccessClaims) (*cor
 }
 
 func (a *accessFake) answers(u *coreauth.User, err error) {
-	a.fn = func(legacyauth.AccessClaims) (*coreauth.User, error) { return u, err }
+	a.fn = func(authbridge.AccessClaims) (*coreauth.User, error) { return u, err }
 }
 
 const idUser = "u-bruce"
 
-func newIdentityHarness(t *testing.T, allowed []string) *idHarness {
+func newIdentityHarness(t *testing.T) *idHarness {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	cfg, err := absauth.Load(absauth.Settings{Enabled: true, JWTSecret: absTestSecret, AuthModes: "cf,jwt"})
@@ -222,8 +221,9 @@ func newIdentityHarness(t *testing.T, allowed []string) *idHarness {
 		t.Fatalf("absauth.Load: %v", err)
 	}
 	books := newAPIKeyStore(newFakeABSStore())
-	verifier := &fakeCFVerifier{byToken: map[string]*legacyoauth.IdentityClaims{}}
-	resolver := NewABSIdentityResolver(cfg, verifier, legacyoauth.New(legacyoauth.Config{AllowedEmails: allowed, DefaultRole: "viewer"}), books)
+	verifier := &fakeCFVerifier{byToken: map[string]*cfaccess.IdentityClaims{}}
+	access := &accessFake{}
+	resolver := NewABSIdentityResolver(cfg, verifier, access.resolve, books)
 	core := newCoreFake()
 
 	coreUsers := map[string]*database.User{}
@@ -233,15 +233,14 @@ func newIdentityHarness(t *testing.T, allowed []string) *idHarness {
 		}
 		return books.GetUserByID(string(id))
 	}
-	access := &accessFake{}
-	bridge, err := legacyauth.New(absAtoms{
+	bridge, err := authbridge.New(absAtoms{
 		"library.view":                     rbac.AllOf("books:view", "core:tasks.view"),
 		string(auth.PermFingerprintWorker): rbac.Need("books:fpworker"),
 	}, lookup, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := &legacyauth.Identity{
+	id := &authbridge.Identity{
 		Bridge: bridge, Compat: core,
 		Client:  func(r *http.Request) coreauth.ClientInfo { return coreauth.ClientInfo{UserAgent: r.UserAgent()} },
 		Refresh: func(_ context.Context, p *coreauth.Principal) (*coreauth.Principal, error) { return p, nil },
@@ -284,7 +283,7 @@ func (h *idHarness) get(headers map[string]string) *httptest.ResponseRecorder {
 // TestABSIdentity_BearerAnswersFromCore: the epoch and the standing are core's.
 func TestABSIdentity_BearerAnswersFromCore(t *testing.T) {
 	t.Run("core's epoch moved, books' did not", func(t *testing.T) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		bearer := h.signedIn(t, 0, 5, "active") // books: session epoch 0 == user epoch 0
 		w := h.get(map[string]string{"Authorization": bearer})
 		if w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), `"user"`) {
@@ -292,7 +291,7 @@ func TestABSIdentity_BearerAnswersFromCore(t *testing.T) {
 		}
 	})
 	t.Run("core disabled the user, books' record is active", func(t *testing.T) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		bearer := h.signedIn(t, 0, 0, "disabled")
 		w := h.get(map[string]string{"Authorization": bearer})
 		if w.Code != http.StatusForbidden {
@@ -300,7 +299,7 @@ func TestABSIdentity_BearerAnswersFromCore(t *testing.T) {
 		}
 	})
 	t.Run("core agrees: admitted with the session's epoch, never a fresh read", func(t *testing.T) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		// Books' user epoch is 0 but the session was stamped 5, as core's is.
 		bearer := h.signedIn(t, 5, 5, "active")
 		w := h.get(map[string]string{"Authorization": bearer})
@@ -323,7 +322,7 @@ func TestABSIdentity_BearerAnswersFromCore(t *testing.T) {
 // though books' store holds it; a key core holds is admitted without books'
 // store knowing it, as an api_key.
 func TestABSIdentity_KeyAnswersFromCore(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	h.store.addUser(&database.User{ID: idUser, Username: "bruce", Status: "active"})
 	h.books.addKey("abk_only_in_books", &database.APIKey{ID: "k-books", UserID: idUser, Status: "active"})
 	h.core.keys["abk_only_in_core"] = coreKey{id: "k-core", user: idUser}
@@ -350,7 +349,7 @@ func TestABSIdentity_KeyAnswersFromCore(t *testing.T) {
 // TestABSIdentity_ConfinedKeyIsRefusedByCheckCredentialFor: a worker-confined
 // key core authenticates is refused on the ABS surface by the compat recheck.
 func TestABSIdentity_ConfinedKeyIsRefusedByCheckCredentialFor(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	h.store.addUser(&database.User{ID: idUser, Username: "bruce", Status: "active"})
 	h.core.keys["abk_fp_worker"] = coreKey{id: "k-fp", user: idUser, confined: true}
 	w := h.get(map[string]string{"Authorization": "Bearer abk_fp_worker"})
@@ -362,7 +361,7 @@ func TestABSIdentity_ConfinedKeyIsRefusedByCheckCredentialFor(t *testing.T) {
 // TestABSIdentity_ABSKeysNeedTheJWTMode: with the jwt mode off a presented key
 // is refused, not downgraded, exactly as HEAD refuses it.
 func TestABSIdentity_ABSKeysNeedTheJWTMode(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	h.cfg.Modes.JWT = false
 	h.core.keys["abk_only_in_core"] = coreKey{id: "k-core", user: idUser}
 	if w := h.get(map[string]string{"Authorization": "Bearer abk_only_in_core"}); w.Code != http.StatusUnauthorized {
@@ -375,7 +374,7 @@ func TestABSIdentity_ABSKeysNeedTheJWTMode(t *testing.T) {
 
 // TestABSIdentity_NoCredentialAndBadTokens keep HEAD's statuses and never ask core.
 func TestABSIdentity_NoCredentialAndBadTokens(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	bearer := h.signedIn(t, 0, 0, "active")
 	for name, tc := range map[string]struct {
 		headers map[string]string
@@ -405,7 +404,7 @@ func TestABSIdentity_NoCredentialAndBadTokens(t *testing.T) {
 // TestABSIdentity_ServiceTokenStillFallsThroughToTheBearer: a valid assertion
 // that names no person (a service token) is not a credential, so the bearer decides.
 func TestABSIdentity_ServiceTokenStillFallsThroughToTheBearer(t *testing.T) {
-	h := newIdentityHarness(t, []string{"owner@example.com"})
+	h := newIdentityHarness(t)
 	bearer := h.signedIn(t, 0, 0, "active")
 	h.verifier.nonIdentity = map[string]bool{"svc": true}
 	w := h.get(map[string]string{cfaccess.CFAccessHeader: "svc", "Authorization": bearer})
@@ -415,25 +414,21 @@ func TestABSIdentity_ServiceTokenStillFallsThroughToTheBearer(t *testing.T) {
 }
 
 // cfClaims is a verified Access assertion for a person.
-func cfClaims(sub, email string, verified bool) *legacyoauth.IdentityClaims {
-	return &legacyoauth.IdentityClaims{Provider: legacyoauth.ProviderCFAccess, Subject: sub, Email: email, EmailVerified: verified}
+func cfClaims(sub, email string, verified bool) *cfaccess.IdentityClaims {
+	return &cfaccess.IdentityClaims{Provider: cfaccess.Provider, Subject: sub, Email: email, EmailVerified: verified}
 }
 
-// reasonOf runs ResolveCFAssertion for the assertion under id (the harness's
-// Identity unless one is given) and returns the answer's status and audit
+// reasonOf runs ResolveCFAssertion for the assertion and returns the answer's status and audit
 // reason: the reason is what a 500 from a recovered panic would not carry.
-func (h *idHarness) reasonOf(t *testing.T, assertion string, id *legacyauth.Identity) (int, string, *ABSIdentity) {
+func (h *idHarness) reasonOf(t *testing.T, assertion string) (int, string, *ABSIdentity) {
 	t.Helper()
-	if id == nil {
-		id = h.identity
-	}
 	var (
 		status int
 		reason string
 		got    *ABSIdentity
 	)
 	r := gin.New()
-	r.Use(id.Bind())
+	r.Use(h.identity.Bind())
 	r.GET("/x", func(c *gin.Context) {
 		var e *ABSAuthError
 		got, e = h.resolver.ResolveCFAssertion(c)
@@ -455,7 +450,7 @@ func (h *idHarness) reasonOf(t *testing.T, assertion string, id *legacyauth.Iden
 // response, the epoch core is asked at and the session user are core's, and
 // books' store gains no user, identity or link.
 func TestABSIdentity_CFPersonResolvesThroughCoreNotBooksStore(t *testing.T) {
-	h := newIdentityHarness(t, []string{"alfred@example.com", "bruce@example.com"})
+	h := newIdentityHarness(t)
 	h.store.addUser(&database.User{ID: idUser, Username: "bruce", Email: "bruce@example.com", Status: "active"})
 	const coreID, coreEpoch = "u-core-bruce", int64(7)
 	h.coreUsers[coreID] = &database.User{ID: coreID, Username: "bruce-core", Email: "bruce@example.com", Status: "active"}
@@ -475,7 +470,7 @@ func TestABSIdentity_CFPersonResolvesThroughCoreNotBooksStore(t *testing.T) {
 	}
 	// What core was asked: the subject and e-mail of the assertion, exactly,
 	// with the verifier's word on the address.
-	if len(h.access.calls) != 1 || h.access.calls[0] != (legacyauth.AccessClaims{Subject: "cf|bruce", Email: "bruce@example.com", EmailVerified: true}) {
+	if len(h.access.calls) != 1 || h.access.calls[0] != (authbridge.AccessClaims{Subject: "cf|bruce", Email: "bruce@example.com", EmailVerified: true}) {
 		t.Errorf("core's resolver was asked %+v", h.access.calls)
 	}
 	// The principal is core's at the epoch of the record core resolved: a
@@ -489,7 +484,7 @@ func TestABSIdentity_CFPersonResolvesThroughCoreNotBooksStore(t *testing.T) {
 }
 
 // TestABSIdentity_CFAnswersMapToHEADs: each of core's answers keeps the status
-// HEAD gave the same situation (ResolveUser's ErrEmailNotAllowed, its not-verified
+// HEAD gave the same situation (an address off the allow-list, its not-verified
 // and conflict refusals, absCheckUserActive), and anything core did not name is
 // a 500, never a 401 or 403: the assertion is not known to be bad.
 func TestABSIdentity_CFAnswersMapToHEADs(t *testing.T) {
@@ -515,7 +510,7 @@ func TestABSIdentity_CFAnswersMapToHEADs(t *testing.T) {
 		"a user core records inactive": {&coreauth.User{ID: "u-x", Status: coreauth.StatusDisabled}, nil, 403, "user-inactive", "account is not active"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newIdentityHarness(t, []string{"alfred@example.com"})
+			h := newIdentityHarness(t)
 			h.access.answers(tc.user, tc.err)
 			h.verifier.byToken["a"] = cfClaims("cf|alfred", "alfred@example.com", true)
 			usersBefore := len(h.store.users)
@@ -523,7 +518,7 @@ func TestABSIdentity_CFAnswersMapToHEADs(t *testing.T) {
 			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.body) {
 				t.Errorf("status %d (%s), want %d %q", w.Code, w.Body.String(), tc.status, tc.body)
 			}
-			if st, reason, got := h.reasonOf(t, "a", nil); st != tc.status || reason != tc.reason || got != nil {
+			if st, reason, got := h.reasonOf(t, "a"); st != tc.status || reason != tc.reason || got != nil {
 				t.Errorf("answer %d %q (identity %v), want %d %q and none", st, reason, got, tc.status, tc.reason)
 			}
 			// Terminal: a valid bearer riding along does not rescue a refused
@@ -546,8 +541,8 @@ func TestABSIdentity_CFAnswersMapToHEADs(t *testing.T) {
 // on the address reaches core as it is. A claim hard-coded to verified would
 // admit what HEAD refused.
 func TestABSIdentity_CFUnverifiedAddressIsHandedOnAsUnverified(t *testing.T) {
-	h := newIdentityHarness(t, []string{"alfred@example.com"})
-	h.access.fn = func(c legacyauth.AccessClaims) (*coreauth.User, error) {
+	h := newIdentityHarness(t)
+	h.access.fn = func(c authbridge.AccessClaims) (*coreauth.User, error) {
 		if !c.EmailVerified {
 			return nil, coreoidc.ErrEmailNotVerified
 		}
@@ -562,56 +557,25 @@ func TestABSIdentity_CFUnverifiedAddressIsHandedOnAsUnverified(t *testing.T) {
 	}
 }
 
-// TestABSIdentity_CFWithoutAResolverIsTerminal: an Identity with no Access
+// TestABSIdentity_CFWithoutAResolverIsTerminal: a verifier with no Access
 // resolver answers a verified person 500 access-resolver-missing, on the audit
-// reason (a recovered panic is a 500 too, and carries none). It never reaches
-// books' store, so no person is provisioned there.
+// reason (a recovered panic is a 500 too, and carries none), beside a valid
+// bearer too, and provisions nobody.
 func TestABSIdentity_CFWithoutAResolverIsTerminal(t *testing.T) {
-	h := newIdentityHarness(t, []string{"alfred@example.com"})
+	h := newIdentityHarness(t)
 	h.verifier.byToken["a"] = cfClaims("cf|alfred", "alfred@example.com", true)
-	bare := *h.identity
-	bare.Access = nil
+	h.resolver.access = nil
+	bearer := h.signedIn(t, 0, 0, "active")
 	usersBefore := len(h.store.users)
-	st, reason, got := h.reasonOf(t, "a", &bare)
+	st, reason, got := h.reasonOf(t, "a")
 	if st != http.StatusInternalServerError || reason != "access-resolver-missing" || got != nil {
 		t.Errorf("answer %d %q (identity %v), want 500 access-resolver-missing and none", st, reason, got)
 	}
+	if w := h.get(map[string]string{cfaccess.CFAccessHeader: "a", "Authorization": bearer}); w.Code != http.StatusInternalServerError {
+		t.Errorf("beside a valid bearer: status %d, want 500", w.Code)
+	}
 	if len(h.store.users) != usersBefore || len(h.store.identities) != 0 {
 		t.Error("books' store was written without an Access resolver")
-	}
-}
-
-// TestABSIdentity_CFOffIdentityIsHEADsPath: with no Identity bound, a verified
-// person is resolved by HEAD's ResolveUser over books' store (provisioned there)
-// and core's resolver is never asked.
-func TestABSIdentity_CFOffIdentityIsHEADsPath(t *testing.T) {
-	h := newIdentityHarness(t, []string{"alfred@example.com"})
-	h.verifier.byToken["a"] = cfClaims("cf|alfred", "alfred@example.com", true)
-	h.verifier.byToken["stranger"] = cfClaims("cf|joker", "joker@example.com", true)
-	r := gin.New() // no id.Bind()
-	r.GET("/api/me", ABSRequireAuth(h.resolver), func(c *gin.Context) {
-		u, _ := CurrentUser(c)
-		c.JSON(http.StatusOK, gin.H{"email": u.Email})
-	})
-	get := func(token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-		req.Header.Set(cfaccess.CFAccessHeader, token)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		return w
-	}
-	usersBefore := len(h.store.users)
-	if w := get("a"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "alfred@example.com") {
-		t.Fatalf("an allowed person off identity: status %d (%s), want 200", w.Code, w.Body.String())
-	}
-	if len(h.store.users) != usersBefore+1 {
-		t.Errorf("books' store has %d users, want %d: HEAD provisions the person there", len(h.store.users), usersBefore+1)
-	}
-	if w := get("stranger"); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "identity is not authorized for this server") {
-		t.Errorf("a stranger off identity: status %d (%s), want HEAD's 403", w.Code, w.Body.String())
-	}
-	if len(h.access.calls) != 0 {
-		t.Errorf("core's resolver was asked %d times off identity", len(h.access.calls))
 	}
 }
 
@@ -619,7 +583,7 @@ func TestABSIdentity_CFOffIdentityIsHEADsPath(t *testing.T) {
 // write to the session record, so it must not happen for a request core refuses.
 func TestABSIdentity_SessionExtendsOnlyAfterCoreAdmits(t *testing.T) {
 	setup := func(t *testing.T, coreStatus string) (*idHarness, string, *time.Time) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		t0 := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 		now := t0
 		h.resolver.UseClock(func() time.Time { return now })
@@ -653,7 +617,7 @@ func TestABSIdentity_SessionExtendsOnlyAfterCoreAdmits(t *testing.T) {
 // TestABSIdentity_WithoutAnIdentityHeadDecides: the same wiring minus the
 // identity binding runs HEAD's resolver over books' store.
 func TestABSIdentity_WithoutAnIdentityHeadDecides(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	bearer := h.signedIn(t, 0, 5, "disabled") // core would refuse; books is fine
 	r := gin.New()                            // no id.Bind()
 	r.GET("/api/me", ABSRequireAuth(h.resolver), func(c *gin.Context) { c.String(http.StatusOK, "reached") })
@@ -670,7 +634,7 @@ func TestABSIdentity_WithoutAnIdentityHeadDecides(t *testing.T) {
 // the remote fingerprint worker's (a role, not a confined key) is refused 403
 // outside the worker API, as HEAD's post-Bind confinement refuses them.
 func TestABSIdentity_WorkerOnlyUserStaysOnTheWorkerAPI(t *testing.T) {
-	h := newIdentityHarness(t, nil)
+	h := newIdentityHarness(t)
 	bearer := h.signedIn(t, 0, 0, "active")
 	h.core.perms = []rbac.Permission{"books:fpworker"}
 	w := h.get(map[string]string{"Authorization": bearer})
@@ -685,7 +649,7 @@ func TestABSIdentity_WorkerOnlyUserStaysOnTheWorkerAPI(t *testing.T) {
 // handler is never reached with a half-bound identity.
 func TestABSIdentity_AnAdmittedPrincipalTheBridgeCannotMapIsRefused(t *testing.T) {
 	t.Run("an unmapped method", func(t *testing.T) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		bearer := h.signedIn(t, 0, 0, "active")
 		h.core.method = "books.riddler"
 		w := h.get(map[string]string{"Authorization": bearer})
@@ -694,7 +658,7 @@ func TestABSIdentity_AnAdmittedPrincipalTheBridgeCannotMapIsRefused(t *testing.T
 		}
 	})
 	t.Run("a user the bridge's lookup cannot find", func(t *testing.T) {
-		h := newIdentityHarness(t, nil)
+		h := newIdentityHarness(t)
 		bearer := h.signedIn(t, 0, 0, "active")
 		delete(h.store.users, idUser)
 		w := h.get(map[string]string{"Authorization": bearer})
@@ -723,7 +687,7 @@ func TestABSIdentity_SessionRecordRefusalsEndBeforeCoreIsAsked(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			h := newIdentityHarness(t, nil)
+			h := newIdentityHarness(t)
 			bearer := h.signedIn(t, 0, 0, "active")
 			// Core agrees to everything, so only the surface's own check can refuse.
 			if w := h.get(map[string]string{"Authorization": bearer}); w.Code != http.StatusOK {

@@ -12,8 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge/accesstest"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
@@ -41,8 +42,8 @@ func TestAuthorize_APIKeyIsEchoedNotExchanged(t *testing.T) {
 	exp := time.Now().Add(time.Hour)
 	store.keys[database.HashAPIKeyToken(raw)] = &database.APIKey{ID: "k1", UserID: "u1", Status: "active", ExpiresAt: &exp}
 
-	verifier := &fakeVerifier{byToken: map[string]*legacyoauth.IdentityClaims{}}
-	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier, legacyoauth.New(legacyoauth.Config{DefaultRole: "viewer"}), store)
+	verifier := &fakeVerifier{byToken: map[string]*cfaccess.IdentityClaims{}}
+	resolver := servermiddleware.NewABSIdentityResolver(cfg, verifier, accesstest.AllowList(store), store)
 	h, err := abshandler.New(abshandler.Options{Config: cfg, Store: store, Resolver: resolver,
 		UserData: &fakeUserData{progress: []any{}, bookmarks: []any{}}})
 	if err != nil {

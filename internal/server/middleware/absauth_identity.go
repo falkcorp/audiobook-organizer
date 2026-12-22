@@ -15,9 +15,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // The ABS surface under core identity (F4-08 B10b1). Under LegacyAuthGin
@@ -25,7 +25,7 @@ import (
 // user, the epoch and the key from books' store. Once the identity cutover has
 // run, the account record is core's: an epoch bump, a disable, a revoked key
 // lands in core's store only, and a read of books' rows would miss it and
-// admit what HEAD refused. So a server wired with legacyauth.WithIdentity
+// admit what HEAD refused. So a server wired with authbridge.WithIdentity
 // keeps what is the surface's own (the ABS access token, its abs_sess record)
 // and sends everything about the account to core's compat handle:
 //
@@ -42,14 +42,14 @@ import (
 //     refuses a confined credential (an fp-worker key) outside its scopes;
 //   - a verified Cloudflare Access assertion naming a person is resolved by
 //     core's account resolver under the Access admission policy
-//     (Identity.Access; resolveCFThroughCore), never through books' store, and
+//     (Identity.Access; resolveAccessPerson), never through books' store, and
 //     the user it returns is then admitted like any surface-resolved user
 //     (Compat.PrincipalFor with the epoch of the record core resolved).
 //
 // Nothing here runs without an Identity bound by Identity.Bind.
 
 // absCorePerm is the manifest Perm of every ABS row (legacy_manifest.go pABS).
-var absCorePerm = rbac.Delegated(string(legacyauth.MethodBooksABS))
+var absCorePerm = rbac.Delegated(string(authbridge.MethodBooksABS))
 
 // absCoreSeen is what coreCredential learned about the request that the later
 // stages need: which HEAD mode decided it and the session record behind a
@@ -62,12 +62,12 @@ type absCoreSeen struct {
 }
 
 // requireThroughCore is ABSRequireAuth's body under core identity.
-func (r *ABSIdentityResolver) requireThroughCore(c *gin.Context, id *legacyauth.Identity) {
+func (r *ABSIdentityResolver) requireThroughCore(c *gin.Context, id *authbridge.Identity) {
 	seen := &absCoreSeen{}
-	legacyauth.ABSRequireAuthThen(id.Compat,
-		func(c *gin.Context) (legacyauth.ABSCredential, error) { return r.coreCredential(c, id, seen) },
+	authbridge.ABSRequireAuthThen(id.Compat,
+		func(c *gin.Context) (authbridge.ABSCredential, error) { return r.coreCredential(c, id, seen) },
 		absCorePerm,
-		func(c *gin.Context, p *coreauth.Principal, _ legacyauth.ABSCredential) bool {
+		func(c *gin.Context, p *coreauth.Principal, _ authbridge.ABSCredential) bool {
 			return r.bindCore(c, id, p, seen)
 		},
 		func(c *gin.Context, status int, err error) { recordCoreRefusal(c, status, err, seen) },
@@ -79,10 +79,10 @@ func (r *ABSIdentityResolver) requireThroughCore(c *gin.Context, id *legacyauth.
 // the access token and its session record) and names the credential for core.
 // The order is HEAD's (a key wins; then the assertion; then the bearer), and
 // each refusal keeps HEAD's status.
-func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *legacyauth.Identity, seen *absCoreSeen) (legacyauth.ABSCredential, error) {
-	refuse := func(status int, reason, msg, mode string) (legacyauth.ABSCredential, error) {
+func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *authbridge.Identity, seen *absCoreSeen) (authbridge.ABSCredential, error) {
+	refuse := func(status int, reason, msg, mode string) (authbridge.ABSCredential, error) {
 		seen.reason, seen.mode = reason, mode
-		return legacyauth.ABSCredential{}, &legacyauth.ABSRefusal{Status: status, Message: msg}
+		return authbridge.ABSCredential{}, &authbridge.ABSRefusal{Status: status, Message: msg}
 	}
 	if !r.Enabled() {
 		return refuse(http.StatusUnauthorized, "abs-auth-unavailable", "authentication required", "")
@@ -97,7 +97,7 @@ func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *legacyauth.Iden
 			return refuse(http.StatusUnauthorized, "apikey-not-accepted", "API keys are not accepted here", ABSModeAPIKey)
 		}
 		seen.mode = ABSModeAPIKey
-		return legacyauth.ABSCredential{Key: key, Client: client}, nil
+		return authbridge.ABSCredential{Key: key, Client: client}, nil
 	}
 
 	if cf, e := r.ResolveCFAssertion(c); e != nil {
@@ -109,7 +109,7 @@ func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *legacyauth.Iden
 		// record the resolver just returned (the session-less Mode A has no
 		// older stamp to compare).
 		seen.mode, seen.email = ABSModeCF, cf.Email
-		return legacyauth.ABSCredential{
+		return authbridge.ABSCredential{
 			User:   &coreauth.User{ID: coreauth.UserID(cf.User.ID)},
 			Epoch:  cf.User.CredentialEpoch,
 			Client: client,
@@ -143,7 +143,7 @@ func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *legacyauth.Iden
 		return refuse(http.StatusUnauthorized, "session-max-lifetime", "session not found", ABSModeJWT)
 	}
 	seen.mode, seen.session = ABSModeJWT, session
-	return legacyauth.ABSCredential{
+	return authbridge.ABSCredential{
 		User:   &coreauth.User{ID: coreauth.UserID(session.UserID)},
 		Epoch:  session.CredentialEpoch,
 		Client: client,
@@ -156,13 +156,13 @@ func (r *ABSIdentityResolver) coreCredential(c *gin.Context, id *legacyauth.Iden
 // runs what HEAD ran after Bind: the worker-only confinement, the sliding
 // extension (only now that core admitted the session, never for a refused
 // one) and the service-token pairing note. false means it refused.
-func (r *ABSIdentityResolver) bindCore(c *gin.Context, id *legacyauth.Identity, p *coreauth.Principal, seen *absCoreSeen) bool {
+func (r *ABSIdentityResolver) bindCore(c *gin.Context, id *authbridge.Identity, p *coreauth.Principal, seen *absCoreSeen) bool {
 	ctx, err := id.Bridge.FromCorePrincipal(c.Request.Context())
 	var user *database.User
 	if err == nil {
 		var ok bool
 		if user, ok = auth.UserFromContext(ctx); !ok || user == nil {
-			err = legacyauth.ErrUnauthenticated
+			err = authbridge.ErrUnauthenticated
 		}
 	}
 	if err != nil {
@@ -235,9 +235,9 @@ func coreRefusalReason(err error) string {
 // Reasons of the Access sign-in's refusals under core identity that HEAD's
 // vocabulary does not have.
 const (
-	// absReasonAccessUnwired: the server runs under core identity but its
-	// Identity carries no Access resolver. Identity.Validate refuses that at
-	// boot; this is the terminal answer should one get past it.
+	// absReasonAccessUnwired: a verifier is wired but no Access resolver.
+	// Identity.Validate refuses that at boot; this is the terminal answer should
+	// one get past it.
 	absReasonAccessUnwired = "access-resolver-missing"
 	// absReasonResetRequired: core refused the person's sign-in because the
 	// account is restricted or needs a reset (auth.ErrResetRequired). HEAD's
@@ -245,9 +245,8 @@ const (
 	absReasonResetRequired = "reset-required"
 )
 
-// resolveCFThroughCore is ResolveCFAssertion's tail under core identity: the
-// verified person goes to core's account resolver under the Access admission
-// policy (Identity.Access) instead of books' ResolveUser, so nothing is read or
+// resolveAccessPerson is ResolveCFAssertion's tail: the verified person goes to core's account resolver under the Access admission
+// policy (Identity.Access) and nothing is read or
 // written in books' user store. Core admits by the allow-list, an invite or an
 // approval, finds the account by the linked subject, links one that holds the
 // verified address, or creates one, and refuses an account that may not sign in.
@@ -265,17 +264,17 @@ const (
 //     a 403: the assertion is not known to be bad, and a 401 would log a client
 //     out over a transient fault.
 //
-// The returned user is the books-shaped copy of core's (legacyauth.BooksUserFromCore),
+// The returned user is the books-shaped copy of core's (authbridge.BooksUserFromCore),
 // which carries core's CredentialEpoch: the session, the authorization code and
 // the later PrincipalFor all compare it.
-func (r *ABSIdentityResolver) resolveCFThroughCore(c *gin.Context, id *legacyauth.Identity, claims *legacyoauth.IdentityClaims) (*ABSIdentity, *ABSAuthError) {
+func (r *ABSIdentityResolver) resolveAccessPerson(c *gin.Context, claims *cfaccess.IdentityClaims) (*ABSIdentity, *ABSAuthError) {
 	fail := func(status int, reason, msg string) (*ABSIdentity, *ABSAuthError) {
 		return nil, &ABSAuthError{Status: status, Reason: reason, Message: msg, Mode: ABSModeCF, Email: claims.Email}
 	}
-	if id == nil || id.Access == nil {
+	if r.access == nil {
 		return fail(http.StatusInternalServerError, absReasonAccessUnwired, "could not resolve identity")
 	}
-	u, err := id.Access(c.Request.Context(), legacyauth.AccessClaims{
+	u, err := r.access(c.Request.Context(), authbridge.AccessClaims{
 		Subject: claims.Subject, Email: claims.Email, EmailVerified: claims.EmailVerified,
 	})
 	switch {
@@ -294,7 +293,7 @@ func (r *ABSIdentityResolver) resolveCFThroughCore(c *gin.Context, id *legacyaut
 	default:
 		return fail(http.StatusInternalServerError, "identity-resolve-error", "could not resolve identity")
 	}
-	user := legacyauth.BooksUserFromCore(u)
+	user := authbridge.BooksUserFromCore(u)
 	if e := absCheckUserActive(user, ABSModeCF); e != nil {
 		e.Email = claims.Email
 		return nil, e

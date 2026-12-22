@@ -16,7 +16,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // F4-08 B7: the role-name admin tests (mergeActor, SetUserEmail,
@@ -30,7 +30,7 @@ import (
 
 // bridgedEngine re-serves the three routes with HEAD's admin as the user and a
 // core principal of method m holding scopes (and the Identity when id is non-nil).
-func (r *mergeRig) bridgedEngine(id *legacyauth.Identity, m coreauth.Method, scopes ...rbac.Permission) {
+func (r *mergeRig) bridgedEngine(id *authbridge.Identity, m coreauth.Method, scopes ...rbac.Permission) {
 	e := gin.New()
 	e.Use(func(c *gin.Context) {
 		c.Set("auth_user", r.actor)
@@ -60,7 +60,7 @@ func adminWorlds() []adminWorld {
 	}
 }
 
-func (w adminWorld) identity(t *testing.T) *legacyauth.Identity {
+func (w adminWorld) identity(t *testing.T) *authbridge.Identity {
 	if !w.id {
 		return nil
 	}
@@ -150,7 +150,7 @@ func TestBridgeSites_InviteTokenVisible(t *testing.T) {
 		t.Fatalf("the emailed invite is not listed: %s", rec.Body.String())
 		return ""
 	}
-	rig := func(t *testing.T, id *legacyauth.Identity, m coreauth.Method, scopes ...rbac.Permission) *mergeRig {
+	rig := func(t *testing.T, id *authbridge.Identity, m coreauth.Method, scopes ...rbac.Permission) *mergeRig {
 		t.Helper()
 		r := newMergeRig(t)
 		if _, err := r.store.CreateInvite(&database.Invite{

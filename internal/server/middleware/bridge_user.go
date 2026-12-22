@@ -10,7 +10,7 @@ import (
 )
 
 // BindCurrentUser sets the user CurrentUser reads. It is the setter the
-// legacyauth bridge's Authenticate adapter takes (F4-08 B7): under core
+// authbridge bridge's Authenticate adapter takes (F4-08 B7): under core
 // identity the user is the one core's stage 12 resolved, mapped to HEAD's
 // record, and only a stage that has fully verified an identity may call it
 // (the key is load-bearing: see contextUserKey).

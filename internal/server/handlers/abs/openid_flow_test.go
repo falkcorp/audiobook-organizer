@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	abshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/abs"
 )
 
@@ -62,16 +61,16 @@ func newOIDCHarness(t *testing.T, opts ...harnessOpt) *harness {
 	if err := h.router.SetTrustedProxies(nil); err != nil {
 		t.Fatal(err)
 	}
-	h.verifier.byToken[oidcPersonAssertion] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|owner",
+	h.verifier.byToken[oidcPersonAssertion] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|owner",
 		Email: "owner@example.com", EmailVerified: true,
 	}
-	h.verifier.byToken[oidcStrangerAssert] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|stranger",
+	h.verifier.byToken[oidcStrangerAssert] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|stranger",
 		Email: "stranger@example.com", EmailVerified: true,
 	}
-	h.verifier.byToken[oidcSecondPerson] = &legacyoauth.IdentityClaims{
-		Provider: legacyoauth.ProviderCFAccess, Subject: "cf|second",
+	h.verifier.byToken[oidcSecondPerson] = &cfaccess.IdentityClaims{
+		Provider: cfaccess.Provider, Subject: "cf|second",
 		Email: "second@example.com", EmailVerified: true,
 	}
 	h.verifier.serviceTokens[oidcServiceAssertion] = "family"

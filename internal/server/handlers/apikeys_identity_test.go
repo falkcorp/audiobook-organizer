@@ -17,9 +17,9 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	handlersmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/mocks"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 )
 
 // The key routes under core identity at handler level (F4-08 B10z); the
@@ -61,7 +61,7 @@ func (fakeKeyScoper) Scopes(atoms []string, _ []rbac.Permission) ([]rbac.Permiss
 func (fakeKeyScoper) Atoms([]rbac.Permission) []string { return []string{} }
 
 func TestAPIKeysIdentity_AServerWithoutTheKeyRuleRefuses503(t *testing.T) {
-	for name, id := range map[string]*legacyauth.Identity{
+	for name, id := range map[string]*authbridge.Identity{
 		"no key rule": withKeys(bridgeIdentity(t, string(auth.PermLibraryView)), &fakeKeyAdmin{}, nil),
 		"no admin":    withKeys(bridgeIdentity(t, string(auth.PermLibraryView)), nil, fakeKeyScoper{}),
 	} {
@@ -101,7 +101,7 @@ func TestAPIKeysIdentity_AMethodWithNothingToClampToIsRefused(t *testing.T) {
 		h.Create(c)
 		return rec.Code, rec.Body.String()
 	}
-	code, body := create(auth.MethodABS, legacyauth.MethodBooksABS)
+	code, body := create(auth.MethodABS, authbridge.MethodBooksABS)
 	require.Equal(t, http.StatusForbidden, code, body)
 	require.Contains(t, body, "no expiry to limit a new key to")
 	require.Empty(t, admin.created, "core was asked to mint for a method HEAD refused")
@@ -113,7 +113,7 @@ func TestAPIKeysIdentity_AMethodWithNothingToClampToIsRefused(t *testing.T) {
 }
 
 // withKeys returns id with Admin and Keys set.
-func withKeys(id *legacyauth.Identity, admin coreauth.Admin, keys legacyauth.KeyScoper) *legacyauth.Identity {
+func withKeys(id *authbridge.Identity, admin coreauth.Admin, keys authbridge.KeyScoper) *authbridge.Identity {
 	id.Keys = keys
 	if admin != nil {
 		id.Admin = admin
@@ -123,7 +123,7 @@ func withKeys(id *legacyauth.Identity, admin coreauth.Admin, keys legacyauth.Key
 
 // bindCoreUser is bindCore with a user on the principal, as stage 12 binds a
 // signed-in caller.
-func bindCoreUser(c *gin.Context, id *legacyauth.Identity, m coreauth.Method, scopes ...rbac.Permission) {
+func bindCoreUser(c *gin.Context, id *authbridge.Identity, m coreauth.Method, scopes ...rbac.Permission) {
 	bindCore(c, id, m, scopes...)
 	p, _ := coreauth.PrincipalFrom(c.Request.Context())
 	p.User = &coreauth.User{ID: "u-bruce", Username: "bruce", Status: coreauth.StatusActive}

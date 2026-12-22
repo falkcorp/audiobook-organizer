@@ -16,7 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -128,7 +128,7 @@ var refusalCases = []refusalCase{
 	}},
 	{"incomplete identity", func(t *testing.T) {
 		refusalConfig(t, nil)
-		srv, err := NewServer(refusalStore(t), WithIdentity(&legacyauth.Identity{}))
+		srv, err := NewServer(refusalStore(t), WithIdentity(&authbridge.Identity{}))
 		require.Nil(t, srv)
 		require.ErrorContains(t, err, "identity wiring is incomplete")
 		require.ErrorContains(t, err, "no bridge", "the error must name the missing member")

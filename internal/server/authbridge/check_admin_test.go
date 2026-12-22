@@ -1,7 +1,7 @@
-// file: internal/server/legacyauth/check_admin_test.go
+// file: internal/server/authbridge/check_admin_test.go
 // guid: 7d2c4e91-5a08-4b3f-9e16-c0a8f3d52b74
 
-package legacyauth
+package authbridge
 
 import (
 	"net/http"

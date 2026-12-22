@@ -16,7 +16,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/oidc"
 	coreconfig "github.com/falkcorp/mediacore/config"
@@ -205,7 +205,7 @@ func (w *identityWiring) bindAccess(ctx context.Context, teamDomain, aud string,
 }
 
 // atomResolver is the atom table as the two shapes that consume it: stage 13's
-// httpapi.AtomResolver (resolve) and the bridge's legacyauth.Resolver. The route
+// httpapi.AtomResolver (resolve) and the bridge's authbridge.Resolver. The route
 // requirement is the table's Route (AllOf every scope, XFILE-5), which no atom
 // leaves zero (TestAtomTable_NoZeroRoute): an atom no HEAD route enforces
 // (playlists.create) still resolves to its scopes, as HEAD's in-handler
@@ -230,12 +230,12 @@ func (t atomResolver) resolve(atom string, readSide bool) (rbac.Requirement, boo
 	return rbac.Requirement{}, false
 }
 
-// Requirement implements legacyauth.Resolver.
+// Requirement implements authbridge.Resolver.
 func (t atomResolver) Requirement(atom string, readSide bool) (rbac.Requirement, bool) {
 	return t.resolve(atom, readSide)
 }
 
-// Atoms implements legacyauth.Resolver.
+// Atoms implements authbridge.Resolver.
 func (t atomResolver) Atoms() []string {
 	out := make([]string, len(t.rows))
 	for i, a := range t.rows {
@@ -261,7 +261,7 @@ var errIdentityDepsWithoutFlip = errors.New("books: core booted the identity fli
 // from the request context (the bridge's UserLookup). It carries what a handler
 // shows and checks (identity, status, roles); the hash, the epoch and the
 // version are core's and never leave it.
-func legacyUser(ids coreauth.Identities) legacyauth.UserLookup {
+func legacyUser(ids coreauth.Identities) authbridge.UserLookup {
 	return func(ctx context.Context, id coreauth.UserID) (*database.User, error) {
 		u, err := ids.User(ctx, id)
 		if err != nil {
@@ -284,15 +284,15 @@ func legacyUser(ids coreauth.Identities) legacyauth.UserLookup {
 // surface's Cloudflare Access resolver (identityWiring.accessResolver). The API
 // restore's refusal until an owner exists is core's since the backup flip
 // (F8-04a): core's backup routes read the kernel's owner reader themselves.
-func newLegacyIdentity(d module.Deps, ownerRequired func() bool, access legacyauth.AccessResolver, keys legacyauth.KeyScoper) (*legacyauth.Identity, error) {
+func newLegacyIdentity(d module.Deps, ownerRequired func() bool, access authbridge.AccessResolver, keys authbridge.KeyScoper) (*authbridge.Identity, error) {
 	if d.Auth == nil || d.AuthAdmin == nil || d.AuthCompat == nil || d.AuthRefresh == nil || d.AuthLifecycle == nil {
 		return nil, errIdentityDeps
 	}
-	b, err := legacyauth.New(newAtomResolver(), legacyUser(d.Auth), ownerRequired)
+	b, err := authbridge.New(newAtomResolver(), legacyUser(d.Auth), ownerRequired)
 	if err != nil {
 		return nil, fmt.Errorf("books: the legacy-auth bridge: %w", err)
 	}
-	id := &legacyauth.Identity{Bridge: b, Compat: d.AuthCompat, Client: httpapi.ClientInfoFrom, Refresh: d.AuthRefresh, Access: access,
+	id := &authbridge.Identity{Bridge: b, Compat: d.AuthCompat, Client: httpapi.ClientInfoFrom, Refresh: d.AuthRefresh, Access: access,
 		Admin: d.AuthAdmin, Users: d.Auth, Keys: keys}
 	if err := id.Validate(); err != nil {
 		return nil, fmt.Errorf("books: %w", err)
@@ -334,7 +334,7 @@ func refuseOwnerRequiredOff(acc module.ConfigReads) error {
 //
 // With the predicate on it also binds what the Access sign-in needs from the
 // settings the boot just loaded.
-func (m *booksModule) identityFor(d module.Deps) (*legacyauth.Identity, error) {
+func (m *booksModule) identityFor(d module.Deps) (*authbridge.Identity, error) {
 	if !identityOn() {
 		if d.Auth != nil || d.AuthAdmin != nil || d.AuthRefresh != nil || d.AuthLifecycle != nil {
 			return nil, errIdentityDepsWithoutFlip

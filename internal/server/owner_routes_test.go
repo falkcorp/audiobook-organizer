@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -40,9 +39,9 @@ const (
 // fakeAccessVerifier accepts the assertions it maps to claims. An assertion
 // mapped to nil is a service token: valid, but it names no person
 // (cfaccess.ErrNonIdentityAssertion, as the real verifier reports one).
-type fakeAccessVerifier map[string]*legacyoauth.IdentityClaims
+type fakeAccessVerifier map[string]*cfaccess.IdentityClaims
 
-func (f fakeAccessVerifier) Verify(_ context.Context, raw string) (*legacyoauth.IdentityClaims, error) {
+func (f fakeAccessVerifier) Verify(_ context.Context, raw string) (*cfaccess.IdentityClaims, error) {
 	if c, ok := f[raw]; ok {
 		if c == nil {
 			return nil, cfaccess.ErrNonIdentityAssertion
@@ -67,9 +66,9 @@ func setupOwnerRouteServer(t *testing.T) *ownerRouteFixture {
 func setupOwnerRouteServerAuth(t *testing.T, authOn bool) *ownerRouteFixture {
 	t.Helper()
 	people := fakeAccessVerifier{
-		"jwt-owner":     {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-owner", Email: ownerRouteEmail, EmailVerified: true},
-		"jwt-other":     {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-other", Email: otherAdminEmail, EmailVerified: true},
-		"jwt-lookalike": {Provider: legacyoauth.ProviderCFAccess, Subject: "sub-lookalike", Email: ownerLookalikeEmail, EmailVerified: true},
+		"jwt-owner":     {Provider: cfaccess.Provider, Subject: "sub-owner", Email: ownerRouteEmail, EmailVerified: true},
+		"jwt-other":     {Provider: cfaccess.Provider, Subject: "sub-other", Email: otherAdminEmail, EmailVerified: true},
+		"jwt-lookalike": {Provider: cfaccess.Provider, Subject: "sub-lookalike", Email: ownerLookalikeEmail, EmailVerified: true},
 	}
 	// Bind the person an assertion names, as the stage that verified it would.
 	var bind gin.HandlerFunc

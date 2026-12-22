@@ -44,7 +44,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/health"
@@ -575,7 +575,7 @@ func (m *booksModule) Register(r *module.Registrar) error {
 		// The account list of every holder of this store, from core's directory
 		// (store/user_directory.go). newLegacyIdentity has already refused a
 		// boot without deps.Auth.
-		store.SetUserDirectory(legacyauth.UserDirectory(deps.Auth))
+		store.SetUserDirectory(authbridge.UserDirectory(deps.Auth))
 		srvOpts = append(srvOpts, server.WithIdentity(identity), server.WithAccessVerifier(m.idw.verifier),
 			// The guest policy's keep rule reads the same key the admission policy
 			// does, with the same semantics (identityPolicyFrom).

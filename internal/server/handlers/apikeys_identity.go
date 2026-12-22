@@ -15,7 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -44,7 +44,7 @@ const errKeysNotWired = "api keys are not available on this server: the identity
 // corePrincipal is the principal stage 12 bound, answering 401 when there is
 // none with a user (the auth-off principal never reaches here: CurrentUser
 // refused it first, as HEAD did).
-func corePrincipal(c *gin.Context, id *legacyauth.Identity) (*coreauth.Principal, bool) {
+func corePrincipal(c *gin.Context, id *authbridge.Identity) (*coreauth.Principal, bool) {
 	p, ok := coreauth.PrincipalFrom(c.Request.Context())
 	if !ok || p == nil || p.User == nil {
 		httputil.RespondWithUnauthorized(c, "authentication required")
@@ -81,7 +81,7 @@ func respondCoreKeyError(c *gin.Context, err error, what string) {
 // createUnderIdentity is Create's tail under core identity, after the checks
 // both modes share (the caller, the body, the expiry asked for, the admin
 // check for another user's key, every atom known and held by the caller).
-func (h *APIKeyHandler) createUnderIdentity(c *gin.Context, id *legacyauth.Identity, req CreateAPIKeyRequest, target string, asked time.Time) {
+func (h *APIKeyHandler) createUnderIdentity(c *gin.Context, id *authbridge.Identity, req CreateAPIKeyRequest, target string, asked time.Time) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
 		return
@@ -157,7 +157,7 @@ func (h *APIKeyHandler) createUnderIdentity(c *gin.Context, id *legacyauth.Ident
 
 // listUnderIdentity is List under core identity: the caller's keys, or with
 // ?all=true and users.manage every key core lets the caller read.
-func (h *APIKeyHandler) listUnderIdentity(c *gin.Context, id *legacyauth.Identity, callerID string) {
+func (h *APIKeyHandler) listUnderIdentity(c *gin.Context, id *authbridge.Identity, callerID string) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
 		return
@@ -198,7 +198,7 @@ func (h *APIKeyHandler) listUnderIdentity(c *gin.Context, id *legacyauth.Identit
 }
 
 // coreKey reads one key for the caller, answering HEAD's 404, 403 and 500.
-func coreKey(c *gin.Context, id *legacyauth.Identity, p *coreauth.Principal, keyID string) (*coreauth.APIKey, bool) {
+func coreKey(c *gin.Context, id *authbridge.Identity, p *coreauth.Principal, keyID string) (*coreauth.APIKey, bool) {
 	k, err := id.Admin.AdminAPIKey(c.Request.Context(), p, keyID)
 	switch {
 	case errors.Is(err, coreauth.ErrNotFound):
@@ -215,7 +215,7 @@ func coreKey(c *gin.Context, id *legacyauth.Identity, p *coreauth.Principal, key
 }
 
 // getUnderIdentity is Get under core identity.
-func (h *APIKeyHandler) getUnderIdentity(c *gin.Context, id *legacyauth.Identity) {
+func (h *APIKeyHandler) getUnderIdentity(c *gin.Context, id *authbridge.Identity) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
 		return
@@ -234,7 +234,7 @@ func (h *APIKeyHandler) getUnderIdentity(c *gin.Context, id *legacyauth.Identity
 }
 
 // updateStatusUnderIdentity is UpdateStatus under core identity.
-func (h *APIKeyHandler) updateStatusUnderIdentity(c *gin.Context, id *legacyauth.Identity, callerID string) {
+func (h *APIKeyHandler) updateStatusUnderIdentity(c *gin.Context, id *authbridge.Identity, callerID string) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
 		return
@@ -286,7 +286,7 @@ func (h *APIKeyHandler) updateStatusUnderIdentity(c *gin.Context, id *legacyauth
 }
 
 // revokeUnderIdentity is Revoke under core identity.
-func (h *APIKeyHandler) revokeUnderIdentity(c *gin.Context, id *legacyauth.Identity, callerID string) {
+func (h *APIKeyHandler) revokeUnderIdentity(c *gin.Context, id *authbridge.Identity, callerID string) {
 	p, ok := corePrincipal(c, id)
 	if !ok {
 		return
@@ -308,7 +308,7 @@ func (h *APIKeyHandler) revokeUnderIdentity(c *gin.Context, id *legacyauth.Ident
 // HEAD atoms the key's core scopes reach (Keys.Atoms); core keeps no
 // deactivation time, and a key core holds for confirmation after a restore
 // shows its own status.
-func coreAPIKeyResponse(k *coreauth.APIKey, username string, keys legacyauth.KeyScoper) APIKeyResponse {
+func coreAPIKeyResponse(k *coreauth.APIKey, username string, keys authbridge.KeyScoper) APIKeyResponse {
 	status := string(k.Status)
 	if k.Status == coreauth.KeyDisabled {
 		status = "inactive"

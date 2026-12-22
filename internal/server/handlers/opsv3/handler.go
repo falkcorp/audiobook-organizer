@@ -37,8 +37,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 )
 
@@ -171,7 +171,7 @@ func StrictAuthz() Authz {
 		Holds: func(c *gin.Context, p auth.Permission) bool {
 			// Under core identity (F4-08 B7) the atom's table entry is judged
 			// through the principal stage 12 bound.
-			if held, bridged := legacyauth.Held(c.Request.Context(), string(p)); bridged {
+			if held, bridged := authbridge.Held(c.Request.Context(), string(p)); bridged {
 				return held
 			}
 			return auth.Can(c.Request.Context(), p)

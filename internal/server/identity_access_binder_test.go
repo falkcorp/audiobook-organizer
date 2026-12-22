@@ -18,8 +18,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/legacyoauth"
-	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/authbridge"
 )
 
 // Cloudflare Access is judged once: core's Access extension admits a person at
@@ -40,8 +39,8 @@ const (
 // refuses Set).
 var errRetiredClaimWrite = errors.New("binder test: a write to a retired claim is refused")
 
-// accessBinderStore answers the reads and writes legacyoauth.ResolveUser makes
-// (legacyoauth.UserStore) and records each call. By default it answers as a
+// accessBinderStore answers the reads and writes that resolve or create a
+// person in books' own store, and records each call. By default it answers as a
 // migrated store does: a retired claim reads empty and refuses a write. With
 // admit set it answers as a store with no retired claim would: alfred's
 // verified e-mail names an active books admin and every write succeeds, so
@@ -139,7 +138,7 @@ func newAccessBinderFixtureOpts(t *testing.T, o accessBinderOpts) *accessBinderF
 	gin.SetMode(gin.TestMode)
 	setTunnelConnectors(t, "")
 	v := fakeAccessVerifier{
-		binderAlfredJWT: {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|alfred", Email: binderEmail, EmailVerified: true},
+		binderAlfredJWT: {Provider: cfaccess.Provider, Subject: "cf|alfred", Email: binderEmail, EmailVerified: true},
 	}
 	for k, c := range o.extra {
 		v[k] = c
@@ -178,7 +177,7 @@ func binderRequest(path, assertion string) *http.Request {
 // asked to resolve, link or create anyone.
 func TestIdentityAccessBinder_AValidAssertionBindsNoBooksUser(t *testing.T) {
 	fx := newAccessBinderFixture(t)
-	p, c := adoptPrincipal(legacyauth.MethodExtCFAccess, fx.alfred)
+	p, c := adoptPrincipal(authbridge.MethodExtCFAccess, fx.alfred)
 	rec := identityServe(fx.srv.router, binderRequest("/api/v1/auth/me", binderAlfredJWT), p, c)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), `"u-alfred"`, "the request is the principal's user")
@@ -211,7 +210,7 @@ func TestIdentityAccessBinder_NoPrincipalIsStillRefused(t *testing.T) {
 func requireABSRefusesAccessOnly(t *testing.T) {
 	t.Helper()
 	s := identityABSServer(t, WithAccessVerifier(fakeAccessVerifier{
-		binderAlfredJWT: {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|alfred", Email: binderEmail, EmailVerified: true},
+		binderAlfredJWT: {Provider: cfaccess.Provider, Subject: "cf|alfred", Email: binderEmail, EmailVerified: true},
 	}))
 	for _, assertion := range []string{"", binderForgedJWT, binderAlfredJWT} {
 		rec := identityServe(s.router, binderRequest("/api/me", assertion), nil, nil)
@@ -299,7 +298,7 @@ func TestIdentityAccess_BooksListOnlyAdmitsNoOne(t *testing.T) {
 		admit:   true,
 		allowed: accessRobinEmail,
 		extra: fakeAccessVerifier{
-			accessRobinJWT: {Provider: legacyoauth.ProviderCFAccess, Subject: "cf|robin", Email: accessRobinEmail, EmailVerified: true},
+			accessRobinJWT: {Provider: cfaccess.Provider, Subject: "cf|robin", Email: accessRobinEmail, EmailVerified: true},
 		},
 	})
 	rec := identityServe(fx.srv.router, visitorRequest(accessRobinJWT), nil, nil)
