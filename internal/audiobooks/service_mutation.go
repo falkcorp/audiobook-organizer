@@ -812,15 +812,20 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	// BOTH the ID and a fresh object. This mirrors the response-enrichment block
 	// below, but must run before UpdateBook so the stored blob is correct too.
 	//
-	// Only when the link or the name actually moved: an edit that leaves the
-	// author or series alone must not rewrite their stored objects (a
-	// title-only save used to stamp the series object with the book's
-	// author_id).
-	if !authorUnchanged && payload.AuthorID != nil && resolvedAuthorName != "" &&
+	// Only when this request names an author or a series, and the link or the
+	// name actually moved. An edit that leaves them alone must not rewrite
+	// their stored objects: a link and a stored name can already disagree (an
+	// author_id on a junk author row, say), and a path-only save that settled
+	// it for the link made the book show the junk name (issue #5708). A
+	// title-only save also used to stamp the series object with the book's
+	// author_id.
+	authorSent := authorName != "" || (sent("author_id") && req.Updates.AuthorID != nil)
+	seriesSent := seriesName != "" || (sent("series_id") && req.Updates.SeriesID != nil)
+	if authorSent && !authorUnchanged && payload.AuthorID != nil && resolvedAuthorName != "" &&
 		(!sameIntPtr(payload.AuthorID, before.AuthorID) || before.Author == nil || before.Author.Name != resolvedAuthorName) {
 		payload.Book.Author = &database.Author{ID: *payload.AuthorID, Name: resolvedAuthorName}
 	}
-	if !seriesUnchanged && payload.SeriesID != nil && resolvedSeriesName != "" &&
+	if seriesSent && !seriesUnchanged && payload.SeriesID != nil && resolvedSeriesName != "" &&
 		(!sameIntPtr(payload.SeriesID, before.SeriesID) || before.Series == nil || before.Series.Name != resolvedSeriesName) {
 		if before.Series != nil && before.Series.ID == *payload.SeriesID {
 			// Same row, new spelling: keep the row's own fields (its author).
@@ -1047,11 +1052,12 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 
 	// Enrich response with resolved names (not for an unchanged name: the
 	// stored objects stand, and the shown name may be a join "A & B" that is
-	// no author's name).
-	if !authorUnchanged && resolvedAuthorName != "" && updatedBook.AuthorID != nil {
+	// no author's name). An edit that sent no author or series only fills in a
+	// missing object: the response must show the name the book still has.
+	if (authorSent || updatedBook.Author == nil) && !authorUnchanged && resolvedAuthorName != "" && updatedBook.AuthorID != nil {
 		updatedBook.Author = &database.Author{ID: *updatedBook.AuthorID, Name: resolvedAuthorName}
 	}
-	if !seriesUnchanged && resolvedSeriesName != "" && updatedBook.SeriesID != nil {
+	if (seriesSent || updatedBook.Series == nil) && !seriesUnchanged && resolvedSeriesName != "" && updatedBook.SeriesID != nil {
 		updatedBook.Series = &database.Series{ID: *updatedBook.SeriesID, Name: resolvedSeriesName, AuthorID: payload.AuthorID}
 	}
 
