@@ -6,9 +6,12 @@ package audiobooks
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
 )
@@ -205,4 +208,76 @@ func TestUpdateAudiobook_SyncsDenormalizedSeriesOnIDChange(t *testing.T) {
 		"persisted Series.ID is stale — still points at the old series")
 	require.Equal(t, "New Series", reread.Series.Name,
 		"persisted Series.Name is stale — read paths would display the old series name")
+}
+
+// TestUpdateAudiobook_UnrelatedEditKeepsShownAuthorAndSeries guards issue
+// #5708: a book whose author_id or series_id points at a row with another name
+// than the one it shows keeps the shown name when the edit sends neither field.
+// A path-only save used to replace it with the linked row's name.
+func TestUpdateAudiobook_UnrelatedEditKeepsShownAuthorAndSeries(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	roots.AddImportRootForTest(t, root, "Library")
+	newPath := filepath.Join(root, "book.m4b")
+	require.NoError(t, os.WriteFile(newPath, []byte("audio"), 0o600))
+
+	edits := map[string]*UpdateAudiobookRequest{
+		"path only": {
+			Updates:    &AudiobookUpdate{Book: &database.Book{FilePath: newPath}},
+			RawPayload: map[string]json.RawMessage{"file_path": json.RawMessage(strconv.Quote(newPath))},
+		},
+		"title only": {
+			Updates:    &AudiobookUpdate{Book: &database.Book{Title: "Renamed Book"}},
+			RawPayload: map[string]json.RawMessage{"title": json.RawMessage(`"Renamed Book"`)},
+		},
+	}
+	for name, req := range edits {
+		for _, embedded := range []bool{true, false} {
+			t.Run(name+"/embedded="+strconv.FormatBool(embedded), func(t *testing.T) {
+				ps, err := database.NewPebbleStore(t.TempDir())
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = ps.Close() })
+				junk, err := ps.CreateAuthor("Junk Author Row")
+				require.NoError(t, err)
+				series, err := ps.CreateSeries("Junk Series Row", nil)
+				require.NoError(t, err)
+
+				seed := &database.Book{Title: "Test Book", FilePath: root, AuthorID: &junk.ID, SeriesID: &series.ID}
+				if embedded {
+					seed.Author = &database.Author{ID: junk.ID, Name: "Right Author"}
+					seed.Series = &database.Series{ID: series.ID, Name: "Right Series"}
+				}
+				book, err := ps.CreateBook(seed)
+				require.NoError(t, err)
+				before, err := ps.GetBookByID(book.ID)
+				require.NoError(t, err)
+				if embedded {
+					require.Equal(t, "Right Author", before.Author.Name)
+					require.Equal(t, "Right Series", before.Series.Name)
+				}
+
+				got, err := NewAudiobookService(ps).UpdateAudiobook(context.Background(), book.ID, req)
+				require.NoError(t, err)
+
+				after, err := ps.GetBookByID(book.ID)
+				require.NoError(t, err)
+				if name == "path only" {
+					require.Equal(t, newPath, after.FilePath)
+				} else {
+					require.Equal(t, "Renamed Book", after.Title)
+				}
+				require.Equal(t, before.Author, after.Author, "the edit rewrote the stored author")
+				require.Equal(t, before.Series, after.Series, "the edit rewrote the stored series")
+
+				wantAuthor, wantSeries := "Junk Author Row", "Junk Series Row"
+				if embedded {
+					wantAuthor, wantSeries = "Right Author", "Right Series"
+				}
+				require.NotNil(t, got.Author)
+				require.NotNil(t, got.Series)
+				require.Equal(t, wantAuthor, got.Author.Name)
+				require.Equal(t, wantSeries, got.Series.Name)
+			})
+		}
+	}
 }
