@@ -77,6 +77,9 @@ func (p *phaseLog) Phase(name string) func() {
 	return func() { p.got = append(p.got, "-"+name) }
 }
 
+func (p *phaseLog) Tick()       {}
+func (p *phaseLog) Note(string) {}
+
 func TestCreateReportsItsPhasesInOrder(t *testing.T) {
 	e := newEnv(t)
 	pl := &phaseLog{}

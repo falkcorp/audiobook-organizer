@@ -139,6 +139,9 @@ func (si *StorageInspector) count(ctx context.Context, ro *storage.ReadOnlyDB, i
 					return err
 				}
 				n++
+				if n%1024 == 0 {
+					tick(gctx)
+				}
 				b += uint64(len(kv.Key) + len(kv.Value))
 			}
 			mu.Lock()
