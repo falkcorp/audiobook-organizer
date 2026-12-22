@@ -1626,52 +1626,12 @@ func (p *PebbleStore) ResolveTombstoneChains() (int, error) {
 
 // GetAuthorsByBookIDs returns a map from bookID → []Author for all given book IDs.
 func (p *PebbleStore) GetAuthorsByBookIDs(ctx context.Context, bookIDs []string) (map[string][]Author, error) {
-	if len(bookIDs) == 0 {
-		return map[string][]Author{}, nil
-	}
-	result := make(map[string][]Author, len(bookIDs))
-	for _, bookID := range bookIDs {
-		bookAuthors, err := p.GetBookAuthors(bookID)
-		if err != nil {
-			return nil, fmt.Errorf("GetAuthorsByBookIDs %s: %w", bookID, err)
-		}
-		var authors []Author
-		for _, ba := range bookAuthors {
-			author, err := p.GetAuthorByID(ba.AuthorID)
-			if err != nil {
-				return nil, fmt.Errorf("GetAuthorsByBookIDs author lookup %d: %w", ba.AuthorID, err)
-			}
-			if author != nil {
-				authors = append(authors, *author)
-			}
-		}
-		result[bookID] = authors
-	}
-	return result, nil
+	return contributorsByBookIDs(ctx, bookIDs, p.GetBookAuthors,
+		func(ba BookAuthor) int { return ba.AuthorID }, p.GetAuthorByID)
 }
 
 // GetNarratorsByBookIDs returns a map from bookID → []Narrator for all given book IDs.
 func (p *PebbleStore) GetNarratorsByBookIDs(ctx context.Context, bookIDs []string) (map[string][]Narrator, error) {
-	if len(bookIDs) == 0 {
-		return map[string][]Narrator{}, nil
-	}
-	result := make(map[string][]Narrator, len(bookIDs))
-	for _, bookID := range bookIDs {
-		bookNarrators, err := p.GetBookNarrators(bookID)
-		if err != nil {
-			return nil, fmt.Errorf("GetNarratorsByBookIDs %s: %w", bookID, err)
-		}
-		var narrators []Narrator
-		for _, bn := range bookNarrators {
-			narrator, err := p.GetNarratorByID(bn.NarratorID)
-			if err != nil {
-				return nil, fmt.Errorf("GetNarratorsByBookIDs narrator lookup %d: %w", bn.NarratorID, err)
-			}
-			if narrator != nil {
-				narrators = append(narrators, *narrator)
-			}
-		}
-		result[bookID] = narrators
-	}
-	return result, nil
+	return contributorsByBookIDs(ctx, bookIDs, p.GetBookNarrators,
+		func(bn BookNarrator) int { return bn.NarratorID }, p.GetNarratorByID)
 }
