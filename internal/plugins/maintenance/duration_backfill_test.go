@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
@@ -413,7 +412,7 @@ func TestProcessBookForReextractMode_StoredDuration_NonITunes(t *testing.T) {
 		},
 	}
 	book := database.Book{ID: "b1", Duration: new(100)}
-	res := processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	res := processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 
 	if !res.eligible {
 		t.Fatalf("expected eligible=true (stored duration used), got eligible=false missingOnDisk=%d readErrs=%d", res.missingOnDisk, res.readErrs)
@@ -444,7 +443,7 @@ func TestProcessBookForReextractMode_StoredDuration_ITunes(t *testing.T) {
 	}
 	bookPID := pid
 	book := database.Book{ID: "b1", Duration: new(100), ITunesPersistentID: &bookPID}
-	res := processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	res := processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 
 	if res.eligible {
 		t.Error("iTunes segment must go through ffprobe; file missing → not eligible")
@@ -471,7 +470,7 @@ func TestProcessBookForReextractMode_StoredDuration_BookITunesLinked(t *testing.
 	}
 	bookPID := pid
 	book := database.Book{ID: "b1", Duration: new(100), ITunesPersistentID: &bookPID}
-	res := processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	res := processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 
 	if res.eligible {
 		t.Error("book-level iTunes link must prevent stored-duration shortcut; file missing → not eligible")

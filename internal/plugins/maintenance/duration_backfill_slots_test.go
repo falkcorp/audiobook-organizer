@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"testing"
-	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -24,7 +23,7 @@ func TestDurationBackfill_NormalModeSkipsVersionSlotRows(t *testing.T) {
 	}
 	store := bookWithSegs(t, segs, &segWrites, &bookWrites)
 	book := database.Book{ID: "b1", Title: "Batman: Hush", FilePath: "/srv/library/Gotham/Batman Hush", Duration: new(3000)}
-	res := processBookForReextractMode(context.Background(), store, book, time.Time{}, false, &readWarnLimiter{})
+	res := processBookForReextractOpts(context.Background(), store, book, durationBookOpts{}, &readWarnLimiter{})
 	if want := 3600; res.newDur != want {
 		t.Errorf("newDur = %d, want the live row's %d (the alt slot row is not counted)", res.newDur, want)
 	}
