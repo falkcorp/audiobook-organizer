@@ -91,6 +91,9 @@ func (st *fanoutSource) answered(ctx context.Context) bool {
 // runtime within positionOverrideTolerance), which no title filter may drop.
 func (p fanoutParams) accept(v queryVariant, rs []metadata.BookMetadata) []metadata.BookMetadata {
 	kept := v.accept(rs, p.people)
+	if v.runtimeExact {
+		kept = p.strong.keepRuntimeExact(kept)
+	}
 	p.strong.noteNameEvidence(rs)
 	kept = p.strong.dropConflicts(kept)
 	if p.strong.asin == "" {

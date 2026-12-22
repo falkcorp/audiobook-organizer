@@ -271,6 +271,10 @@ type resolveOpts struct {
 	// the exact author==title rule, no author folder. A row fetched then
 	// asked these questions for the same book.
 	prePR bool
+	// preClean resolves as the search did before 2026-12-22: no file-name
+	// cleaning (cleanSearchTitle) and no question without a zero-padded
+	// trailing number (parsedTitle.NumberFree).
+	preClean bool
 	// faultAsUnknown answers an authority or author-row read fault as "not
 	// known" instead of "known": a fault must not change which questions a
 	// row is judged against, so the checks accept either reading.
@@ -348,6 +352,14 @@ func (mfs *Service) resolveSearchInputsWith(book *database.Book, query, author, 
 		legacy.asin = strings.TrimSpace(*book.ASIN)
 	}
 
+	// File-name shapes the parser does not read are rewritten first; literal
+	// keeps the title as stored.
+	clean := !opts.prePR && !opts.preClean
+	stored := rawQuery
+	if clean {
+		rawQuery = cleanSearchTitle(rawQuery, searchAuthor)
+	}
+
 	// Read the book's own name, series slot and any packed-in people out of
 	// the title ("Magma Heart - Unknown Author", "read by Cathfach (Erryn's
 	// World)", "Jack Reacher 17: A Wanted Man (Jeff Harding)").
@@ -412,6 +424,14 @@ func (mfs *Service) resolveSearchInputsWith(book *database.Book, query, author, 
 			authorDropped = true
 		case authorSuspect:
 			parsed.SuspectAuthor = true
+		}
+	}
+	if clean {
+		parsed.NumberFree = numberFreeTitle(parsed)
+		// The numbers the cleaning removed are not the book's own
+		// (newStrongCriteria reads them from Cleaned, else the literal).
+		if rawQuery != stored && parsed.Cleaned == "" {
+			parsed.Cleaned = rawQuery
 		}
 	}
 	// A title that names no position takes the book's stored series sequence
@@ -798,6 +818,11 @@ func (in searchInputs) fingerprintWith(bookTitle string, suspect bool) string {
 	if suspect {
 		parts = append(parts, "suspect-author")
 	}
+	// Appended only when asked, like the others: a "nothing found" that did
+	// not hear the question without the number is re-asked.
+	if in.parsed.NumberFree != "" {
+		parts = append(parts, "number-free")
+	}
 	// The identifier stage's questions, appended only when asked, so a book
 	// with no identifier keeps its fingerprint (matchSearchFingerprint reads
 	// a row fetched before they existed as fingerprintPrior).
@@ -883,6 +908,14 @@ func (mfs *Service) matchSearchFingerprint(stored string, book *database.Book, q
 	}
 	for _, in := range ins {
 		if stored == in.fingerprintWith(book.Title, !in.parsed.SuspectAuthor) {
+			return fingerprintPrior
+		}
+	}
+	// The questions as they read before the 2026-12-22 file-name cleaning, with
+	// or without the identifier ones.
+	unclean := mfs.resolveSearchInputsWith(book, query, author, narrator, &resolveOpts{preClean: true})
+	for _, in := range []searchInputs{unclean, unclean.withoutIdentifiers()} {
+		if stored == in.fingerprint(book.Title) {
 			return fingerprintPrior
 		}
 	}

@@ -135,6 +135,11 @@ type parsedTitle struct {
 	// book (buildQueryVariants), right after the title+author question so
 	// the variant cap never drops it.
 	SuspectAuthor bool
+	// NumberFree is Title without the zero-padded number that ends it
+	// ("Prism, Mirror, Lens" from "Prism, Mirror, Lens 01"), set by
+	// resolveSearchInputs (numberFreeTitle). It is asked with the author, and
+	// an answer is kept only when it runs as long as the book does.
+	NumberFree string
 }
 
 var (
@@ -568,6 +573,10 @@ type queryVariant struct {
 	// be junk and so cannot vouch for or veto an answer. Its filter is the
 	// exact title, every answer naming one author.
 	noPeople bool
+	// runtimeExact: keep only answers that run as long as the book does
+	// (strongCriteria.keepRuntimeExact): the question dropped a number that
+	// may be the book's position.
+	runtimeExact bool
 }
 
 // Variant kinds, for logs and the cache key.
@@ -580,6 +589,7 @@ const (
 	variantSeriesAuthor  = "series+author"
 	variantLadder        = "ladder" // extraTitleVariants: segment, subtitle head, part stem
 	variantLiteral       = "literal"
+	variantNumberFree    = "number-free"
 )
 
 // key identifies the provider question, for skipping a duplicate ask and for
@@ -731,6 +741,11 @@ func buildQueryVariants(p parsedTitle, literal, rawTitle, author, narrator strin
 	}
 	if narrator != "" && !samePerson(narrator, author) {
 		add(mk(variantTitleNarrator, base, narrator, baseFilter))
+	}
+	if p.NumberFree != "" && author != "" {
+		v := mk(variantNumberFree, p.NumberFree, author, &titleVariant{Query: p.NumberFree, Anchor: anchorWords(p.NumberFree, ""), Exact: true})
+		v.runtimeExact = true
+		add(v)
 	}
 	// The literal title is always asked too when parsing changed it: a parse
 	// is a guess, and the literal question is the one the old ladder asked.
