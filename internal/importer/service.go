@@ -313,7 +313,8 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 
 	// Check if file extension is supported
 	ext := strings.ToLower(filepath.Ext(req.FilePath))
-	supported := slices.Contains(config.AppConfig.SupportedExtensions, ext)
+	exts := config.AppConfig.SupportedExtensions
+	supported := slices.Contains(exts, ext)
 
 	if !supported {
 		return nil, fmt.Errorf("unsupported file type: %s", ext)
@@ -323,7 +324,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	var meta metadata.Metadata
 	if metadata.IsGenericPartFilename(req.FilePath) {
 		dirPath := filepath.Dir(req.FilePath)
-		firstFile := metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+		firstFile := metadata.FindFirstAudioFile(dirPath, exts)
 		if firstFile == "" {
 			firstFile = req.FilePath
 		}
@@ -340,7 +341,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		}
 	}
 
-	meta.Title = metadata.ImportedTitle(meta.Title, req.FilePath, 0, config.AppConfig.SupportedExtensions)
+	meta.Title = metadata.ImportedTitle(meta.Title, req.FilePath, 0, exts)
 
 	// Create the book record (author, series and the other descriptive fields).
 	book, importAuthors, err := is.newBookFromMetadata(meta, req.FilePath)
