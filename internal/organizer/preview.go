@@ -36,10 +36,11 @@ type PreviewResponse struct {
 	IsProtected   bool          `json:"is_protected"`
 	HasBookFiles  bool          `json:"has_book_files"`
 	BookFileCount int           `json:"book_file_count"`
-	// BookID is the row the preview describes and the apply will organize.
-	// It differs from the requested id when that book is a protected
-	// original with a library copy: then it is the copy, and
-	// LibraryCopyOf names the original that was asked for.
+	// BookID is the row the preview describes. It differs from the requested
+	// id when that book is a protected original whose library copy is already
+	// in place: then it is the copy, LibraryCopyOf names the original that was
+	// asked for, and nothing is proposed. A copy that is not in place is a
+	// LibraryCopyExistsError, never a rename of the copy.
 	BookID        string `json:"book_id"`
 	LibraryCopyOf string `json:"library_copy_of,omitempty"`
 }
@@ -59,8 +60,8 @@ type PreviewService struct {
 
 	// ResolveLibraryCopy maps a protected original to its existing library
 	// copy -- the SAME resolver the organize apply uses (see
-	// LibraryCopyResolver), so the preview shows the row and target the
-	// apply acts on. Nil means every book previews as itself.
+	// LibraryCopyResolver), so the preview answers what the apply will.
+	// Nil means every book previews as itself.
 	ResolveLibraryCopy LibraryCopyResolver
 }
 
@@ -90,24 +91,20 @@ func (ops *PreviewService) PreviewOrganize(bookID string) (*PreviewResponse, err
 	if err != nil || requested == nil {
 		return nil, fmt.Errorf("audiobook not found: %s", bookID)
 	}
-	// Preview the row the apply will organize. For a protected original
-	// with a library copy that is the copy: every read below -- file rows,
-	// narrators, the target path -- must use its id, not the requested one,
-	// or the preview shows the copy's path over the original's files.
+	// A protected original with a library copy resolves to the copy. The
+	// apply never moves that copy (CheckLibraryCopyInPlace), so neither
+	// does the preview propose it.
 	book, rerr := ResolveOrganizeSubject(ops.ResolveLibraryCopy, requested)
 	if rerr != nil {
 		// The apply would refuse the same way; promising a copy here would be
 		// a preview the apply does not keep.
 		return nil, rerr
 	}
-	libraryCopyOf := ""
-	if book.ID != requested.ID {
-		libraryCopyOf = requested.ID
-	}
-	bookID = book.ID
-
 	org := NewOrganizer(&config.AppConfig)
 	org.SetStore(ops.db) // AuthorID/SeriesID must resolve — see OrganizerStore
+	if book.ID != requested.ID {
+		return ops.previewLibraryCopy(org, requested, book)
+	}
 	currentPath := book.FilePath
 
 	// Always fetch book_files — this is the authoritative source for what files
@@ -154,15 +151,6 @@ func (ops *PreviewService) PreviewOrganize(bookID string) (*PreviewResponse, err
 	}
 
 	var steps []PreviewStep
-
-	if libraryCopyOf != "" {
-		steps = append(steps, PreviewStep{
-			Action:      "info",
-			Description: fmt.Sprintf("This book is in a protected path, and another version of it is already in the library (book %s). Organize acts on that library version; the protected original is not modified.", book.ID),
-			From:        requested.FilePath,
-			To:          book.FilePath,
-		})
-	}
 
 	// Author gate (mirrors PerformOrganize and ReOrganizeInPlace): never
 	// propose a rename/copy whose target bakes the "Unknown Author"
@@ -272,7 +260,39 @@ func (ops *PreviewService) PreviewOrganize(bookID string) (*PreviewResponse, err
 		HasBookFiles:  len(activeBookFiles) > 0,
 		BookFileCount: len(activeBookFiles),
 		BookID:        book.ID,
-		LibraryCopyOf: libraryCopyOf,
+	}, nil
+}
+
+// previewLibraryCopy is the preview of a protected original that already has a
+// library copy: one info step when the copy is in place, else the refusal the
+// apply gives.
+func (ops *PreviewService) previewLibraryCopy(org *Organizer, original, libraryCopy *database.Book) (*PreviewResponse, error) {
+	files, err := ops.db.GetBookFiles(libraryCopy.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read the files of library copy %s: %w", libraryCopy.ID, err)
+	}
+	if err := CheckLibraryCopyInPlace(org, original, libraryCopy, files); err != nil {
+		return nil, err
+	}
+	present := 0
+	for _, f := range files {
+		if f.FilePath != "" && !f.Missing {
+			present++
+		}
+	}
+	return &PreviewResponse{
+		Steps: []PreviewStep{{
+			Action:      "info",
+			Description: fmt.Sprintf("This book is in a protected path, and its library copy (book %s) is already organized. Organize changes nothing.", libraryCopy.ID),
+			From:        original.FilePath,
+			To:          libraryCopy.FilePath,
+		}},
+		CurrentPath:   libraryCopy.FilePath,
+		TargetPath:    libraryCopy.FilePath,
+		HasBookFiles:  present > 0,
+		BookFileCount: present,
+		BookID:        libraryCopy.ID,
+		LibraryCopyOf: original.ID,
 	}, nil
 }
 

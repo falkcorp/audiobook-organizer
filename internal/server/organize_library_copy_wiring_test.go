@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
@@ -117,7 +118,7 @@ func (f *orgWiringFixture) call(t *testing.T, method, id string, preview bool) (
 
 // The book's own library copy, whose FileHash has since diverged (tags were
 // written and a scan re-hashed it) but whose OriginalFileHash is still the
-// original's: preview and apply both act on the copy, apply is a no-op.
+// original's: preview and apply both name the copy, and apply is a no-op.
 func TestOrganizeWiring_ProtectedOriginalUsesItsOwnLibraryCopy(t *testing.T) {
 	f := newOrgWiringFixture(t)
 	content := bytes.Repeat([]byte{7}, 300)
@@ -145,7 +146,7 @@ func TestOrganizeWiring_ProtectedOriginalUsesItsOwnLibraryCopy(t *testing.T) {
 	if preview["target_path"] != applied["new_path"] || applied["new_path"] != copyPath {
 		t.Errorf("preview target %v, apply landed %v; want both %s", preview["target_path"], applied["new_path"], copyPath)
 	}
-	if applied["message"] != "already organized" {
+	if applied["message"] != "already organized: the library copy is book copy" {
 		t.Errorf("apply message %v; want the already-organized no-op", applied["message"])
 	}
 	if books, _ := f.store.GetBooksByVersionGroup(group); len(books) != 2 {
@@ -195,6 +196,78 @@ func TestOrganizeWiring_DifferentEditionIsNotTheLibraryCopy(t *testing.T) {
 	}
 	if ed := mustBook(t, f.store, "mp3"); ed.FilePath != editionPath {
 		t.Errorf("the mp3 edition's row moved to %s", ed.FilePath)
+	}
+}
+
+// Organizing a protected book never moves the files of its library copy. The
+// copy is another book row: when its files are not at the organize target, the
+// request is refused naming it, and the preview refuses the same way.
+//
+// The copy inherits the original's hash when it is made, so the hash match says
+// what the copy was made from, not what it plays now. On prod (2026-12-22) 14
+// live copies held other books' audio while still matching their original, and
+// organizing the restored original renamed the wrong copy.
+func TestOrganizeWiring_NeverRenamesTheLibraryCopyOfTheRequestedBook(t *testing.T) {
+	right, wrong := bytes.Repeat([]byte{7}, 300), bytes.Repeat([]byte{9}, 411)
+	for _, tc := range []struct {
+		name        string
+		copyContent []byte
+	}{
+		{"copy_plays_this_book", right},
+		{"copy_plays_another_book", wrong},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOrgWiringFixture(t)
+			group := "vg-halloween"
+			origPath := filepath.Join(f.itunes, "Music", "The Long Halloween.mp3")
+			copyPath := filepath.Join(f.root, "Unknown Author", "Prologue", "Prologue.mp3")
+			f.book(t, "orig", origPath, right, database.Book{FileHash: new("h-orig"), VersionGroupID: &group, LibraryState: new("imported")})
+			f.book(t, "copy", copyPath, tc.copyContent, database.Book{
+				FileHash: new("h-rescanned"), OriginalFileHash: new("h-orig"),
+				VersionGroupID: &group, LibraryState: new("organized"),
+			})
+			before := libraryFiles(t, f.root)
+
+			for _, preview := range []bool{true, false} {
+				method := http.MethodPost
+				if preview {
+					method = http.MethodGet
+				}
+				code, body := f.call(t, method, "orig", preview)
+				if code != http.StatusConflict || body["category"] != "library_copy_exists" || body["copy_book_id"] != "copy" {
+					t.Errorf("preview=%v: HTTP %d %v; want a library_copy_exists 409 naming the copy", preview, code, body)
+				}
+			}
+			if after := libraryFiles(t, f.root); !slices.Equal(after, before) {
+				t.Errorf("library files %v -> %v; organizing orig must not move the copy's file", before, after)
+			}
+			if cp := mustBook(t, f.store, "copy"); cp.FilePath != copyPath || cp.LastOrganizedAt != nil {
+				t.Errorf("the copy's row changed: path %s, organized at %v", cp.FilePath, cp.LastOrganizedAt)
+			}
+			if rows, err := f.store.GetBookFiles("copy"); err != nil || len(rows) != 1 || rows[0].FilePath != copyPath {
+				t.Errorf("the copy's file rows changed: %+v (%v)", rows, err)
+			}
+
+			// The way out for a wrong copy: with it in the trash, the original
+			// is organized itself.
+			if _, err := f.store.ModifyBook("copy", func(b *database.Book) error {
+				b.MarkedForDeletion = new(true)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			code, applied := f.call(t, http.MethodPost, "orig", false)
+			if code != http.StatusOK || applied["original_book_id"] != "orig" || applied["book_id"] == "copy" {
+				t.Fatalf("organize with the copy in the trash: HTTP %d %v; want a new copy of orig", code, applied)
+			}
+			landed, _ := applied["new_path"].(string)
+			if got, err := os.ReadFile(landed); err != nil || !bytes.Equal(got, right) {
+				t.Errorf("landed file %s does not hold orig's audio (%v)", landed, err)
+			}
+			if _, err := os.Stat(copyPath); err != nil {
+				t.Errorf("the trashed copy's file was moved: %v", err)
+			}
+		})
 	}
 }
 
@@ -282,8 +355,60 @@ func TestOrganizeWiring_LiveCopyBesideAMergedOneIsStillUsed(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("apply HTTP %d: %v", code, applied)
 	}
-	if applied["book_id"] != "live" || applied["message"] != "already organized" {
+	if applied["book_id"] != "live" || applied["message"] != "already organized: the library copy is book live" {
 		t.Errorf("apply acted on %v (%v); want the live copy, already organized", applied["book_id"], applied["message"])
+	}
+}
+
+// Which layouts of a library copy count as in place, so that organizing the
+// original answers "already organized" instead of a refusal.
+func TestOrganizeWiring_LibraryCopyInPlaceLayouts(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		path  string   // the copy's own path, under the target folder's parent
+		files []string // its present files, likewise
+		want  int
+	}{
+		{"folder_at_target", "The Long Halloween", []string{"The Long Halloween/1.mp3", "The Long Halloween/2.mp3"}, http.StatusOK},
+		{"folder_elsewhere", "Prologue", []string{"Prologue/1.mp3", "Prologue/2.mp3"}, http.StatusConflict},
+		{"first_file_all_in_target", "The Long Halloween/1.mp3", []string{"The Long Halloween/1.mp3", "The Long Halloween/2.mp3"}, http.StatusOK},
+		{"first_file_one_track_elsewhere", "The Long Halloween/1.mp3", []string{"The Long Halloween/1.mp3", "Prologue/2.mp3"}, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOrgWiringFixture(t)
+			group := "vg-halloween"
+			f.book(t, "orig", filepath.Join(f.itunes, "Music", "x.mp3"), []byte("orig"), database.Book{FileHash: new("h-orig"), VersionGroupID: &group})
+			base := filepath.Join(f.root, "Alfred Pennyworth")
+			for _, name := range tc.files {
+				full := filepath.Join(base, name)
+				if err := os.MkdirAll(filepath.Dir(full), 0o775); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(name), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := f.store.CreateBook(&database.Book{
+				ID: "copy", FilePath: filepath.Join(base, tc.path), Title: "The Long Halloween", AuthorID: &f.author,
+				OriginalFileHash: new("h-orig"), VersionGroupID: &group,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for i, name := range tc.files {
+				if err := f.store.CreateBookFile(&database.BookFile{ID: "copy-" + string(rune('a'+i)), BookID: "copy", FilePath: filepath.Join(base, name), TrackNumber: i + 1}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := libraryFiles(t, f.root)
+			previewCode, preview := f.call(t, http.MethodGet, "orig", true)
+			applyCode, applied := f.call(t, http.MethodPost, "orig", false)
+			if previewCode != tc.want || applyCode != tc.want {
+				t.Errorf("preview HTTP %d %v, apply HTTP %d %v; want %d from both", previewCode, preview, applyCode, applied, tc.want)
+			}
+			if after := libraryFiles(t, f.root); !slices.Equal(after, before) {
+				t.Errorf("library files %v -> %v; nothing may move", before, after)
+			}
+		})
 	}
 }
 

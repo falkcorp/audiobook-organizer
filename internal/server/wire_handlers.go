@@ -823,8 +823,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 
 // newOrganizeHandler builds the single-book organize handler. Preview and
 // apply resolve a protected original to its library copy through ONE function
-// (organizeLibraryCopyResolver), so the preview shows the row and target the
-// apply acts on. A method rather than inline wiring so a test can drive the
+// (organizeLibraryCopyResolver), so the preview answers what
+// the apply will. A method rather than inline wiring so a test can drive the
 // handler exactly as production builds it.
 func (s *Server) newOrganizeHandler() *handlers.OrganizeHandler {
 	resolveLibraryCopy := s.organizeLibraryCopyResolver()

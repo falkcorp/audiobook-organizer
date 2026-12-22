@@ -83,6 +83,18 @@ describe('organize 409 library_copy_retired', () => {
     expect(err.message).not.toContain('undefined');
   });
 
+  it.each([
+    ['organizeBook', () => organizeBook('b1')],
+    ['previewOrganize', () => previewOrganize('b1')],
+  ])('%s names the live library copy in the way and both ways on', async (_name, run) => {
+    stubStatus(409, { ...retiredBody, category: 'library_copy_exists' });
+    const err = await caught(run);
+    expect(err.message).toMatch(/already has a library copy \(book b2, /i);
+    expect(err.message).toContain('/library/Batman/Year One.m4b');
+    expect(err.message).toMatch(/nothing was moved/i);
+    expect(err.message).toMatch(/organize that copy instead, or move it to the trash first/i);
+  });
+
   it('leaves other 409 categories and plain errors on the server message', async () => {
     stubStatus(409, { error: 'organize declined: path collision', category: 'path_collision' });
     const other = await caught(() => organizeBook('b1'));
