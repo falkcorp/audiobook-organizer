@@ -75,8 +75,10 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 	// for six fields and only for non-empty values, so any other field -- or
 	// a clear -- left no history, and a queued metadata apply overwrote it.
 
-	// Write updated metadata back to the audio file
-	if updatedBook.FilePath != "" {
+	// Write updated metadata back to the audio file. The joined authors and
+	// narrators below go along with any edit, so an edit of the path alone is
+	// left out here: it changes nothing a tag holds.
+	if updatedBook.FilePath != "" && !isPathOnlyEdit(payload) {
 		tagMap := make(map[string]any)
 		if v, ok := payload["title"].(string); ok && v != "" {
 			tagMap["title"] = v
@@ -163,6 +165,12 @@ func (h *Handler) UpdateAudiobook(c *gin.Context) {
 		return
 	}
 	httputil.RespondWithOK(c, bookWithWarnings{book: h.enrichBook(updatedBook), warnings: warnings})
+}
+
+// isPathOnlyEdit reports whether file_path is all the request sent.
+func isPathOnlyEdit(payload map[string]any) bool {
+	_, ok := payload["file_path"]
+	return ok && len(payload) == 1
 }
 
 // writeMetadataBack is the file write-back of an edit; a variable so a test
