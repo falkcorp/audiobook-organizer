@@ -78,6 +78,9 @@ func newEditedBookFixture(t *testing.T, names ...string) *editedBookFixture {
 	store, err := database.NewPebbleStore(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
+	// Until the in-memory index is loaded the store refuses to say who owns a
+	// file, and a folder write is refused with it (tested below).
+	store.WaitForWarmup()
 	f := &editedBookFixture{store: store, svc: NewService(store), dir: dir,
 		w: &tagWrites{byFile: map[string]map[string]any{}, fail: map[string]error{}}}
 	f.svc.fileTagWrite = f.w.write
@@ -143,6 +146,30 @@ func TestWriteBack_RecordlessFolderBookSkipsOtherBooksFiles(t *testing.T) {
 	require.Equal(t, []string{"a.mp3", "b.mp3"}, f.w.files())
 }
 
+// ownersUnknownStore is a store that cannot say yet which books own a path, as
+// in the first moments after a restart.
+type ownersUnknownStore struct{ Store }
+
+func (ownersUnknownStore) BookFilesAtPath(string) ([]database.BookFile, error) {
+	return nil, database.ErrBookFilesAtPathUnavailable
+}
+
+// Not knowing who owns the folder's files is not "nobody does": the write is
+// refused, no file is touched, and the book stays pending for a later run.
+func TestWriteBack_RecordlessFolderBookIsRefusedWhileOwnersAreUnknown(t *testing.T) {
+	f := newEditedBookFixture(t, "a.mp3", "c.mp3")
+	b := f.book(t, "No Records")
+	f.book(t, "Book C", "c.mp3")
+	f.svc.db = ownersUnknownStore{f.svc.db}
+
+	_, err := f.svc.WriteBackMetadataForBook(b.ID, Interactive)
+	require.ErrorIs(t, err, database.ErrBookFilesAtPathUnavailable)
+	require.Empty(t, f.w.files())
+	row, err := f.store.GetBookByID(b.ID)
+	require.NoError(t, err)
+	require.Nil(t, row.LastWrittenAt)
+}
+
 // A file only a retired version records is that version's file, not a free one.
 func TestWriteBack_RecordlessFolderBookSkipsRetiredVersionsFiles(t *testing.T) {
 	f := newEditedBookFixture(t, "a.mp3", "old.mp3")
@@ -155,7 +182,6 @@ func TestWriteBack_RecordlessFolderBookSkipsRetiredVersionsFiles(t *testing.T) {
 	_, err = f.store.CreateBookVersion(&database.BookVersion{ID: "v1", BookID: holder.ID,
 		Status: database.BookVersionStatusRetired, RetiredFromBookID: shell.ID, RetiredAt: &now})
 	require.NoError(t, err)
-	f.store.WaitForWarmup()
 	require.NoError(t, f.store.RetireBookFiles([]database.BookFileMove{{FileIDs: []string{rows[0].ID}, SourceBookID: shell.ID}}, holder.ID, "v1"))
 	live, err := f.store.GetBookFileByPath(filepath.Join(f.dir, "old.mp3"))
 	require.NoError(t, err)
