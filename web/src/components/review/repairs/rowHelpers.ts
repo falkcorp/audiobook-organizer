@@ -196,6 +196,12 @@ const CLASS_LABELS: Record<string, string> = {
   swap_keeper: 'Fragment kept over the full copy: keep the full copy',
   repoint_chain: 'Merge target is gone: point at the live book',
   no_verdict: 'No verdict (left alone)',
+  // maintenance.stale-merge-marks: what the leftover merged mark points at.
+  target_gone: 'Merged into a book that is gone or in the trash',
+  own_version: 'Merged into an older copy in its own version group',
+  target_elsewhere: 'Merged into an unlisted book in another version group',
+  both_listed: 'Another copy is listed too',
+  mark_loop: 'Merged marks that loop',
   // reconcile.missing-files: a match row's class is the scan's match type.
   no_candidate: 'No candidate file',
   hash: 'Matched by file hash',

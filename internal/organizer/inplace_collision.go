@@ -143,6 +143,9 @@ type InPlaceResolution struct {
 	// VersionGroupID (and OccupantMadePrimary when it also became primary).
 	OccupantGroupSet    bool
 	OccupantMadePrimary bool
+	// OccupantClearedMark is the merged-into mark removed from an occupant that
+	// was made primary over the very book it said it was merged into.
+	OccupantClearedMark string
 }
 
 func (r *InPlaceResolution) adopted() bool {
@@ -380,6 +383,7 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 	// occupant is put back: CommitLanding records change rows only for an
 	// adopt that finished, so an unrolled occupant change would have none.
 	priorOccGroup, priorOccPrimary := occupant.VersionGroupID, occupant.IsPrimaryVersion
+	var priorOccMark *string
 	occupantWritten := false
 	if occGroup == "" || !hasPrimary {
 		makePrimary := !hasPrimary
@@ -393,12 +397,22 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 			if makePrimary {
 				t := true
 				b.IsPrimaryVersion = &t
+				// The occupant now stands for the group and book becomes its
+				// version, so a mark saying the occupant was merged INTO book
+				// is false. Left in place it made every job that skips retired
+				// books skip the copy the library lists. A mark naming any
+				// other book is not this adopt's to judge.
+				if derefString(b.MergedIntoBookID) == book.ID {
+					priorOccMark = b.MergedIntoBookID
+					b.MergedIntoBookID = nil
+				}
 			}
 			return nil
 		}); err != nil {
 			return nil, fmt.Errorf("adopt %s into version group of %s: update occupant: %w", book.ID, occupant.ID, err)
 		}
 		occupantWritten = true
+		res.OccupantClearedMark = derefString(priorOccMark)
 	}
 
 	notPrimary := false
@@ -414,6 +428,9 @@ func (orgSvc *Service) adoptIntoOccupantGroup(book *database.Book, src, target s
 			if rbErr := orgSvc.modifyBook(occupant.ID, func(b *database.Book) error {
 				b.VersionGroupID = priorOccGroup
 				b.IsPrimaryVersion = priorOccPrimary
+				if priorOccMark != nil {
+					b.MergedIntoBookID = priorOccMark
+				}
 				return nil
 			}); rbErr != nil {
 				return nil, fmt.Errorf("adopt %s into version group %s: %w; restoring occupant %s also failed: %v", book.ID, group, err, occupant.ID, rbErr)
@@ -518,6 +535,9 @@ func (orgSvc *Service) recordAdoptChanges(book *database.Book, r *InPlaceResolut
 	}
 	if r.OccupantMadePrimary {
 		add(r.OccupantBookID, "metadata_update", "is_primary_version", "", "true")
+	}
+	if r.OccupantClearedMark != "" {
+		add(r.OccupantBookID, "metadata_update", "merged_into_book_id", r.OccupantClearedMark, "")
 	}
 }
 

@@ -171,7 +171,9 @@ const (
 	// database.ChangeTypeBookFileRepoint, next to the BookFileLocation its
 	// values hold, so the v3 SDK can name them without importing this package.
 	// ChangeTypeBookMergedInto: a retired book's merged_into_book_id went
-	// OldValue ("" for unset) -> NewValue, the book it was consolidated into.
+	// OldValue ("" for unset) -> NewValue, the book it was consolidated into,
+	// or NewValue "" when a repair cleared a link that was no longer true
+	// (maintenance.stale-merge-marks).
 	// Restorable: put back while the column still names NewValue.
 	ChangeTypeBookMergedInto = "book_merged_into"
 	// ChangeTypeUserStateFollow: every user's listening state and positions
@@ -774,7 +776,9 @@ func NotRestorableLabel(c *database.OperationChange) string {
 		ChangeTypeBookPrimaryHandoff:
 		return ""
 	case ChangeTypeBookMergedInto:
-		if c.NewValue == "" {
+		// Either side may be unset (a retire sets the link, a stale-mark repair
+		// clears it), but a row naming no book on either says nothing.
+		if c.NewValue == "" && c.OldValue == "" {
 			return c.ChangeType + ":(no target)"
 		}
 		return ""

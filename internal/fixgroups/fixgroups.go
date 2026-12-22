@@ -221,6 +221,7 @@ var groups = []Group{
 			on(mt("repoint-version-primary")),
 			on(rp("maintenance.relink-pre-fix-imports")),
 			on(rp("maintenance.added-at-from-source")),
+			on(rp("maintenance.stale-merge-marks")),
 			check(mt("version-group-primary-report")),
 			off(rp("retired-versions"), "Retires trashed books into the copy that survived. Check first, then tick it to apply."),
 		},
