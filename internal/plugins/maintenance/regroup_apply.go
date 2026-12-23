@@ -537,6 +537,9 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 			m.VersionGroupID = &vg
 			afterLink = append(afterLink, m)
 		}
+		if err := checkLinkedGroup(store, target, books, afterLink); err != nil {
+			return err
+		}
 		held, err := versionprimary.GuardPlanned(ctx, store, target, afterLink, versionprimary.Env{RootDir: rootDir, MayWrite: mayWrite})
 		if err != nil {
 			return fmt.Errorf("regroup version-group apply: primary hand-off of version group %s: %w", target, err)
@@ -671,18 +674,16 @@ func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string,
 			}
 		}
 	}
-	views := make([]regroup.ShatterBook, 0, len(all))
+	same, err := areCopies(store, all)
+	if err != nil {
+		return nil, "", err
+	}
+	if !same {
+		return nil, "", refuse(fmt.Sprintf("their %d books are not all copies of one book", len(all)))
+	}
 	rows := make([]database.Book, 0, len(all))
 	for _, b := range all {
-		files, err := store.GetBookFiles(b.ID)
-		if err != nil {
-			return nil, "", fmt.Errorf("regroup version-group apply: files of %s: %w", b.ID, err)
-		}
-		views = append(views, shatterBookOf(b, files))
 		rows = append(rows, *b)
-	}
-	if !regroup.SameBook(views) {
-		return nil, "", refuse(fmt.Sprintf("their %d books are not all copies of one book", len(all)))
 	}
 	winner, err := versionprimary.ChooseSinglePrimary(ctx, store, rows, versionprimary.Env{RootDir: libroot.Dir()})
 	if err != nil {
@@ -697,6 +698,57 @@ func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string,
 		}
 	}
 	return all, gids[0], nil // the winner has no group yet
+}
+
+// areCopies reports whether books are all copies of one book, as they are now.
+func areCopies(store versionGroupWriter, books []*database.Book) (bool, error) {
+	views := make([]regroup.ShatterBook, 0, len(books))
+	for _, b := range books {
+		files, err := store.GetBookFiles(b.ID)
+		if err != nil {
+			return false, fmt.Errorf("regroup version-group apply: files of %s: %w", b.ID, err)
+		}
+		views = append(views, shatterBookOf(b, files))
+	}
+	return regroup.SameBook(views), nil
+}
+
+// checkLinkedGroup refuses a link that would leave the group wrong. members is the
+// group's whole membership after the link, books the card's.
+//
+//   - When the card's books are copies of one book, the group they join must hold only
+//     copies of it too: a main version already there would otherwise hide a different
+//     book, or be hidden by one. A card that links different editions is not checked.
+//   - A listed book that still carries a merge mark is never demoted by the primary rule,
+//     so the group would keep two listed copies.
+func checkLinkedGroup(store versionGroupWriter, target string, books []*database.Book, members []database.Book) error {
+	alive := versionprimary.StoreAlive(store)
+	live := make([]*database.Book, 0, len(members))
+	for i := range members {
+		m := &members[i]
+		if m.IsSoftDeleted() {
+			continue
+		}
+		live = append(live, m)
+		if (m.IsPrimaryVersion == nil || *m.IsPrimaryVersion) && !versionprimary.Electable(m, alive) {
+			return fmt.Errorf("regroup version-group apply: book %s is listed but marked as merged into another book, so version group %s would list two copies; clear the mark first", m.ID, target)
+		}
+	}
+	if len(live) == len(books) {
+		return nil
+	}
+	copies, err := areCopies(store, books)
+	if err != nil || !copies {
+		return err
+	}
+	same, err := areCopies(store, live)
+	if err != nil {
+		return err
+	}
+	if !same {
+		return fmt.Errorf("regroup version-group apply: version group %s also holds a book that is not a copy of the ones on this card — refusing to link; resolve manually", target)
+	}
+	return nil
 }
 
 // checkJoinedMembership re-lists the groups about to be joined under their locks: a live

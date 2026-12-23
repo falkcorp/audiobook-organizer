@@ -153,3 +153,43 @@ func TestApplyVersionGroup_JoinAndITunes(t *testing.T) {
 		requireGroup(t, f, "g1", win, lose)
 	})
 }
+
+// One copy has no group yet, so no groups are joined, but the group it would enter also
+// holds another book.
+func TestApplyVersionGroup_ReusedGroupMustHoldOnlyCopies(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sec    int
+		refuse bool
+	}{"another book": {tenHours * 2, true}, "a third copy": {tenHours, false}} {
+		t.Run(name, func(t *testing.T) {
+			f := vptest.New(t)
+			withLibraryRoot(t, f.Root)
+			a := copyOf(t, f, vptest.Spec{ID: "a", Group: "g", Primary: "true"}, "Mickey7", tenHours)
+			copyOf(t, f, vptest.Spec{ID: "c", Group: "g", Primary: "false"}, "Mickey7", tc.sec)
+			b := copyOf(t, f, vptest.Spec{ID: "b", Primary: "true"}, "Mickey7", tenHours)
+			err := ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, b}))
+			if !tc.refuse {
+				require.NoError(t, err)
+				f.RequireSinglePrimary(t, "g", a)
+				return
+			}
+			require.ErrorContains(t, err, "not a copy")
+			var nothing *database.NothingWrittenError
+			require.True(t, errors.As(err, &nothing))
+			require.Equal(t, "true", f.Flag(t, b))
+		})
+	}
+}
+
+// The primary rule never demotes a book with a merge mark, so linking it would report
+// success and leave both copies listed.
+func TestApplyVersionGroup_RefusesAListedBookWithAMergeMark(t *testing.T) {
+	f := vptest.New(t)
+	withLibraryRoot(t, f.Root)
+	a := copyOf(t, f, vptest.Spec{ID: "a", Group: "g", Primary: "true"}, "Homesteading", tenHours)
+	b := copyOf(t, f, vptest.Spec{ID: "b", Group: "g", Primary: "true"}, "Homesteading", tenHours)
+	_, err := f.S.ModifyBook(b, func(row *database.Book) error { row.MergedIntoBookID = &a; return nil })
+	require.NoError(t, err)
+	err = ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, b}))
+	require.ErrorContains(t, err, "would list two copies")
+}
