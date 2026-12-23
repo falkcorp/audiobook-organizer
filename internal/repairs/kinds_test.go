@@ -1230,6 +1230,11 @@ func TestRepairsKinds_DefinitionShape(t *testing.T) {
 	require.Equal(t, "Trim titles", c.Title)
 	require.Equal(t, "test fixer", c.Help)
 	require.Equal(t, ApplyConcurrencyKey, c.ConcurrencyKey)
+	// A plan writes nothing (TestFixerPlans_WriteNothing measures each
+	// fixer's), so its Preview runs claim only reads, on the plan key.
+	require.True(t, c.Effects.IsPreviewReads())
+	require.Equal(t, PlanConcurrencyKey, c.PreviewKey)
+	require.Equal(t, PlanConcurrencyKey, tasks.PreviewKeyOf(d.Kind(), c))
 	require.True(t, c.Approval.PlanRequired)
 	require.Equal(t, tasks.ResumeContinue, c.Resume)
 	require.Equal(t, 6*time.Hour, c.Timeout)

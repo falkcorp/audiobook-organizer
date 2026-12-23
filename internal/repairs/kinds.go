@@ -51,11 +51,19 @@ import (
 // fixer "duplicate-copies" is "books.repairs.duplicate-copies".
 const KindPrefix = "books.repairs."
 
-// ApplyConcurrencyKey is the ConcurrencyKey of every converted kind, plan runs
-// included: one run of any repairs kind at a time, HEAD's rule that two
-// repairs.apply operations never run at once (a plan, which HEAD kept on a key
-// of its own, queues behind it: a Fixer definition has one key).
+// ApplyConcurrencyKey is the ConcurrencyKey of every converted kind's apply
+// (Live) runs: one apply of any repairs kind at a time, HEAD's rule that two
+// repairs.apply operations never run at once.
 const ApplyConcurrencyKey tasks.Key = "books.repairs.apply"
+
+// PlanConcurrencyKey is the key every converted kind's plan (Preview) runs
+// hold instead (tasks.Effects.PreviewReads): a plan writes nothing (the
+// Fixer contract, measured per fixer by TestFixerPlans_WriteNothing in
+// internal/plugins/maintenance), so it claims no write set and no longer
+// queues behind an apply, nor holds one up; an apply re-evaluates every row
+// it applies and refuses one that changed since its plan. Plans still run one
+// at a time among themselves, as HEAD kept them on a key of their own.
+const PlanConcurrencyKey tasks.Key = "books.repairs.plan"
 
 // PlannedRows reads the rows of the plan an apply run was started against.
 // The executor's Load callback is handed the run and a row id only, not the
@@ -196,11 +204,12 @@ func (k *repairKind) common() tasks.Common {
 	c := tasks.Common{
 		Title:          f.Title(),
 		Help:           f.Description(),
-		Effects:        fixerEffects(f),
+		Effects:        fixerEffects(f).PreviewReads(),
 		Resume:         tasks.ResumeContinue,
 		Timeout:        6 * time.Hour,
 		Priority:       tasks.PriorityNormal,
 		ConcurrencyKey: ApplyConcurrencyKey,
+		PreviewKey:     PlanConcurrencyKey,
 		Approval:       &tasks.Approval{PlanRequired: true},
 	}
 	// A kind whose fixer atoms or whose route gate do not resolve is left with
