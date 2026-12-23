@@ -227,11 +227,7 @@ func membersAreBookLength(members []memberInfo) bool {
 // sameRecordingSec is how far apart two copies of one recording can run.
 const sameRecordingSec = 2
 
-// likelyCopies finds two book-length members that look like the same book twice:
-// one title stem (or, for bare track names, one folder) and nearly the same
-// length. Different numbers usually mean sequels, which share a stem, so those must
-// match to within sameRecordingSec: "01.mp3" and "02.mp3" that both run
-// 15:45:36 are one novel twice, not two.
+// likelyCopies finds two book-length members that look like the same book twice.
 func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
 	for i, x := range members {
 		for _, y := range members[i+1:] {
@@ -243,12 +239,13 @@ func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
 	return a, b, false
 }
 
-// allCopies reports whether every member is a copy of every other, so the whole
-// card is one book. A folder with two copies and a sequel is not.
+// allCopies reports whether every member is a copy of every other and carries the
+// same title, so the whole card is one book. A folder with two copies and a sequel
+// is not.
 func allCopies(members []memberInfo) bool {
 	for i, x := range members {
 		for _, y := range members[i+1:] {
-			if !copyPair(x, y) {
+			if !copyPair(x, y) || !sameWork(x, y) {
 				return false
 			}
 		}
@@ -256,17 +253,32 @@ func allCopies(members []memberInfo) bool {
 	return len(members) > 1
 }
 
+// sameWork reports whether two members share a title: the stem of the file name (or,
+// for bare track names, the folder), or the book's own title.
+func sameWork(x, y memberInfo) bool {
+	if x.normPrefix == y.normPrefix && (x.normPrefix != "" || x.parentDir == y.parentDir) {
+		return true
+	}
+	t := normTitle(x.book.Title)
+	return t != "" && t == normTitle(y.book.Title)
+}
+
+// copyPair reports whether two book-length members look like one recording twice.
+// Two whole books in one folder do not run to the same second by chance, whatever
+// their names say: "01.mp3" and "02.mp3" that both run 15:45:36 are one novel, and
+// so are "…, read by Michael Beck" and "…, read by narrator". With one title the
+// lengths may be 1% apart, unless the numbers differ, as sequels share a title too.
 func copyPair(x, y memberInfo) bool {
-	if x.book.DurationSec < bookLengthSec || y.book.DurationSec < bookLengthSec ||
-		x.normPrefix != y.normPrefix || (x.normPrefix == "" && x.parentDir != y.parentDir) {
+	if x.book.DurationSec < bookLengthSec || y.book.DurationSec < bookLengthSec {
 		return false
 	}
 	lo, hi := min(x.book.DurationSec, y.book.DurationSec), max(x.book.DurationSec, y.book.DurationSec)
-	slack := hi / 100
-	if x.hasNum && y.hasNum && x.num != y.num {
-		slack = sameRecordingSec
+	if hi-lo <= sameRecordingSec {
+		return true
 	}
-	return hi-lo <= slack
+	sequels := x.hasNum && y.hasNum && x.num != y.num
+	return !sequels && x.normPrefix == y.normPrefix &&
+		(x.normPrefix != "" || x.parentDir == y.parentDir) && hi-lo <= hi/100
 }
 
 // copyMarkRe matches the mark a file name gets when a second copy lands beside the
@@ -625,7 +637,7 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 				action = ActionVersionGroup
 			}
 			return action, fmt.Sprintf(
-				"%q and %q have the same title and nearly the same length (%s and %s), so they look like "+
+				"%q and %q run nearly the same length (%s and %s), so they look like "+
 					"copies of one book, not parts of it or separate books",
 				folderAndFile(a.FilePath), folderAndFile(b.FilePath), humanRuntime(a.DurationSec), humanRuntime(b.DurationSec))
 		}
