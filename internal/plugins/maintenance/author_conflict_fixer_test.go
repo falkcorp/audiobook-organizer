@@ -122,8 +122,8 @@ func TestAuthorConflictFixer_EachClassAndTier(t *testing.T) {
 	// AuthorID credited, but second: the applied list names it first.
 	l.book("second", bob, 0, "Ann Leckie", ann, bob)
 	applyMetadataForTest(t, l.store, "second", "B00BOOK002", listedAuthor("Bob Stone", ""), listedAuthor("Ann Leckie", "B000ANN001"))
-	// Same, decided by the tag alone, for the author already first.
-	l.book("first", bob, 0, "Ann Leckie", ann, bob)
+	// Same, decided by the tag alone, for the author who is AuthorID already.
+	l.book("first", bob, 0, "Bob Stone", ann, bob)
 	// Not a conflict.
 	l.book("clean", ann, ann, "Bob Stone", ann)
 
@@ -157,7 +157,7 @@ func TestAuthorConflictFixer_EachClassAndTier(t *testing.T) {
 	l.requireState("snap", ann, ann)
 	l.requireState("snapjoin", ann, ann, cat)
 	l.requireState("second", bob, bob, ann)
-	l.requireState("first", ann, ann, bob)
+	l.requireState("first", bob, bob, ann)
 
 	for _, id := range ids {
 		b, err := l.store.GetBookByID(id)
@@ -195,6 +195,8 @@ func TestAuthorConflictFixer_Holds(t *testing.T) {
 	l.twin("DAN RAY", "dan placeholder")
 
 	l.book("none", bob, 0, "", ann, bob)
+	l.book("tagged", bob, 0, "Ann Leckie", ann, bob)
+	l.book("both", bob, 0, "Ann Leckie, Bob Stone", ann, bob)
 	l.book("namesake", namesake, 0, "Dan Ray", ann, namesake)
 	l.book("combined", bob, pair, "Ann Leckie")
 	l.book("placeholder", unknown, 0, "", ann, unknown)
@@ -209,7 +211,8 @@ func TestAuthorConflictFixer_Holds(t *testing.T) {
 
 	_, rows := l.plan()
 	for id, want := range map[string][2]string{
-		"none": {authorConflictSkipUndecided, "no applied metadata"}, "namesake": {authorConflictSkipUndecided, "2 authors"},
+		"none": {authorConflictSkipUndecided, "no applied metadata"}, "tagged": {authorConflictSkipCoAuthors, "Bob Stone"},
+		"both": {authorConflictSkipCoAuthors, "Bob Stone"}, "namesake": {authorConflictSkipUndecided, "2 authors"},
 		"combined": {authorConflictSkipCombined, ""}, "placeholder": {authorConflictSkipUndecided, ""},
 		"locked": {junkSkipUserLocked, ""}, "undone": {authorConflictSkipUndecided, "undone"},
 	} {
@@ -260,7 +263,7 @@ func TestAuthorConflictFixer_DuplicateName(t *testing.T) {
 func TestAuthorConflictFixer_AChangeSinceThePlanRefuses(t *testing.T) {
 	l := newConflictLib(t)
 	ann, bob := l.author("Ann Leckie"), l.author("Bob Stone")
-	l.book("b", bob, 0, "Ann Leckie", ann, bob)
+	l.book("b", bob, 0, "Bob Stone", ann, bob)
 	plan, _ := l.plan()
 	require.NoError(t, l.store.SetBookAuthors("b", []database.BookAuthor{{BookID: "b", AuthorID: bob, Role: "author"}}))
 	require.Zero(t, l.apply(plan, "b").Applied)
@@ -294,4 +297,20 @@ func TestAuthorConflictFixer_AStandInNeverWins(t *testing.T) {
 	l.requireState("listed", bob, bob)
 	l.requireState("various", bob, bob)
 	l.requireState("sorted", jim, jim)
+}
+
+// The co-author rule is for two writers: a main author the credits call an
+// editor, or the winner's own name with a role behind it, still gives way to the
+// author the file tags name.
+func TestAuthorConflictFixer_ATagStillReplacesAnEditor(t *testing.T) {
+	l := newConflictLib(t)
+	ann, ed := l.author("Ann Leckie"), l.twin("Bob Stone - editor", "editor placeholder")
+	l.book("story", ed, 0, "Ann Leckie", ann, ed)
+	marked := l.twin("Ann Leckie - author", "marked placeholder")
+	l.book("marked", marked, 0, "Ann Leckie", ann, marked)
+	plan, rows := l.plan()
+	require.True(t, rows["story"].Applicable(), rows["story"].SkipReason)
+	require.True(t, rows["marked"].Applicable(), rows["marked"].SkipReason)
+	require.Equal(t, 1, l.apply(plan, "story").Applied)
+	l.requireState("story", ann, ann, ed)
 }
