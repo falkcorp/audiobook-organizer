@@ -341,14 +341,16 @@ func TestReportOps_ExplicitReportPathInsideTheReportDirIsUsed(t *testing.T) {
 
 // The two ops that write the caller's report path themselves, rather than through
 // the shared resolver's callers, are confined the same way: series-phantom-repair
-// refuses before reading the library, and nothing lands where the path pointed.
+// refuses a live repair before reading the library, and nothing lands where the
+// path pointed. A dry run of either writes no file, so it never resolves the path.
 func TestSeriesPhantomRepair_RefusesAReportPathOutsideTheReportDir(t *testing.T) {
 	root := t.TempDir()
 	cases, outside := outsideReportPaths(t, root)
 	for name, explicit := range cases {
 		t.Run(name, func(t *testing.T) {
 			p := &Plugin{deps: rootDirDeps{fakeDeps: fakeDeps{store: noTouchStore{}}, root: root}}
-			res, err := p.seriesPhantomRepair(context.Background(), seriesPhantomRepairParams{ReportPath: explicit}, &fakeReporter{})
+			params := seriesPhantomRepairParams{Mode: seriesPhantomModeNull, DryRun: new(false), ReportPath: explicit}
+			res, err := p.seriesPhantomRepair(context.Background(), params, &fakeReporter{})
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "report", "the refusal must be about the report path, not an unrelated failure")
 			require.Nil(t, res)

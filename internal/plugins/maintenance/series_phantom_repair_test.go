@@ -6,7 +6,6 @@ package maintenance
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -149,14 +148,16 @@ func TestSeriesPhantomRepair_ReportGroupsPhantomsByHolderCountAndWritesNothing(t
 		"live holders sample first, trashed last")
 	require.Equal(t, phantomB, res.TopGroups[1].SeriesID)
 
-	// The TSV carries one row per holder, with the trashed one flagged.
-	require.Equal(t, reportPath, res.ReportPath)
-	raw, rerr := os.ReadFile(reportPath)
-	require.NoError(t, rerr)
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	// The result carries one row per holder, with the trashed one flagged; a dry
+	// run writes no file, report_path or not.
+	require.Empty(t, res.ReportPath)
+	require.Equal(t, reportPath, res.ReportPathIgnored)
+	require.NoDirExists(t, filepath.Join(root, ".reports"))
+	raw := renderSeriesPhantomReport(res.ReportRows)
+	lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
 	require.Len(t, lines, 5, "header + 4 holder rows:\n%s", raw)
 	require.Equal(t, "series_id\tref_count\tlive\ttrashed\tunseen\tbook_id\ttitle\tbook_trashed\tauthor_id", lines[0])
-	require.Contains(t, string(raw), "\t"+fx.trashed777+"\tPhantom A Book 3 (trashed)\ttrue\t42\n")
+	require.Contains(t, raw, "\t"+fx.trashed777+"\tPhantom A Book 3 (trashed)\ttrue\t42\n")
 
 	// Nothing was written: not a book, not a series, not a ledger row.
 	requireFixtureUntouched(t, s, fx)

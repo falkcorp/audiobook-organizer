@@ -142,7 +142,8 @@ func (p *Plugin) runSeriesDenumber(ctx context.Context, raw json.RawMessage, rep
 			return standDownForApply(ctx, p.deps, reporter)
 		}
 	}
-	return seriesDenumberCore(ctx, params, env)
+	_, err = seriesDenumberCore(ctx, params, env)
+	return err
 }
 
 // standDownForApply stands the scanner down for an apply and returns the gate the
