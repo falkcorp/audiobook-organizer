@@ -2502,14 +2502,13 @@ func (orgSvc *Service) organizeDirectoryBookRows(org *Organizer, book *database.
 // `landed`, and a stat cannot improve on it.
 //
 // A directory landing is all-or-nothing, so a present row that was planned is
-// always in `landed`. A row that is NOT there was never planned: it is flagged
-// Missing (planTargetPaths drops those), or it was added by a scan between the
-// two GetBookFiles reads. Neither is a failed copy, and the message must not
-// say it was.
+// always in `landed`, and createOrganizedVersion refuses rows that changed
+// after planning (rowsChangedSincePlan) before it gets here. A row that is NOT
+// there is not a failed copy, and the message must not say it was.
 func resolveOrganizedFilePath(srcPath string, landed map[string]string, log logger.Logger) string {
 	dstPath, ok := landed[srcPath]
 	if !ok || dstPath == "" {
-		log.Warn("organize: %q was not part of this landing (flagged missing, or added by a scan mid-organize); its row keeps the source path", srcPath)
+		log.Warn("organize: %q was not part of this landing; its row keeps the source path", srcPath)
 		return srcPath
 	}
 	return dstPath
@@ -2815,6 +2814,17 @@ func (orgSvc *Service) createOrganizedVersion(book *database.Book, landing *Land
 			return nil, fmt.Errorf("organize: clone source rows changed for %s", book.ID)
 		}
 		bookFiles = selected
+	}
+	// This is a second read of the rows. A directory landing is all or nothing,
+	// so rows that changed since the organize was planned fail the version
+	// rather than leave it short a file or pointing outside the library; the
+	// next run plans the rows as they are then. A clone selects its own rows.
+	if isDir && landing.cloneSources == nil {
+		if changed := landing.rowsChangedSincePlan(bookFiles); len(changed) > 0 {
+			log.Error("organize: %d file row(s) of %s (%s) changed while it was being organized; removing the %d file(s) this organize wrote: %s", len(changed), book.Title, book.ID, len(landing.Created), strings.Join(changed, ", "))
+			orgSvc.rollbackOrganizedVersion("", landing, log)
+			return nil, fmt.Errorf("organize: %d file row(s) of %s changed while it was being organized (%s); organize it again", len(changed), book.ID, strings.Join(changed, ", "))
+		}
 	}
 	if !isDir && len(bookFiles) > 1 {
 		// A single-file landing for a multi-row book would stamp every row

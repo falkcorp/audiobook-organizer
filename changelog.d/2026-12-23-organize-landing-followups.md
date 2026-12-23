@@ -15,3 +15,7 @@ The exclusive move removed the source and only then checked the destination, so 
 #### Organize no longer fails when a concurrent rollback removes its target folder
 
 A rollback removes a target folder it finds empty, which could be the one another worker had just created. The worker now creates it again and places the file once more, in organize, rename and in-place moves.
+
+#### A scan during an organize can no longer put a source path on the organized version
+
+The file rows are read once to copy and again to write the organized version. A row added, restored from missing, or repointed in between was copied with its source path. The organize now fails for that book, removes the copy it made, and succeeds on the next run.

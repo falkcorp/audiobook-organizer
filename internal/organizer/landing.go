@@ -19,6 +19,13 @@ type Landing struct {
 	// library clone. Ordinary organizes still require a full landing.
 	cloneSources map[string]string
 
+	// planned is book_file id -> FilePath for the rows that were present when
+	// a directory organize was planned. createOrganizedVersion reads the rows
+	// again and refuses a present row that is neither in here at the same path
+	// nor a landed file. nil (a Landing not built by organizeBookDirectory)
+	// skips the check.
+	planned map[string]string
+
 	// CopyID, when set, is the id the organized copy's row is created under
 	// (createOrganizedVersion). A caller that holds the book's lock also holds
 	// this id from before the copy exists (organizeBooksHeld), so no other

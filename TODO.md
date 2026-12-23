@@ -8012,7 +8012,7 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     for the wrong reason. Worth a comment on the field, and worth preferring the
     mockery mock (which fails on an unexpected call) in new lock tests.
 
-- [ ] **Organize landing follow-ups accepted as non-blocking in the #3051 review** —
+- [x] **Organize landing follow-ups accepted as non-blocking in the #3051 review** —
   none is a data-loss path; each is a hardening the reviewers agreed can land separately:
   - **Stranded-temp identity is size only.** `internal/organizer/pipeline.go`
     `strandedTempMismatch` adopts a parked `.tmp-rename` temp when its size matches the
@@ -8047,6 +8047,10 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     version row outside RootDir, and the Warn for unlanded rows conflates expected
     Missing rows with unexpected ones. Read once, pass the same slice to both uses,
     and split the log by `Missing`.
+    Done 2026-12-23: the log was already split by `Missing`, and the two reads are in
+    `OrganizeOneBook`/`createOrganizedVersion` (`RunApplyPipelineRenameOnly` reads once).
+    The second read is kept; a present row that changed since planning now fails the
+    version and removes the copy, so the next run plans the current rows.
 
 ### A `rapid` property test can poison every later run in the same working tree
 
