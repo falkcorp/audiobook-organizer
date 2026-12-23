@@ -65,9 +65,11 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		// keeper (merge.FollowAbsorbedJournaled, merge.FollowFileMove) and
 		// each step is journaled (RecordOperationChange): the
 		// dedup_books_follow.go writes. DeleteRaw/user_state and
-		// SetRaw/user_state are the follow's pending user-state repair.
+		// SetRaw/user_state are the follow's pending user-state repair;
+		// ClearSyncRedirect takes back the follow's redirect of a dup that is
+		// kept (ddKeepIdentity).
 		Methods: []string{
-			"AddBookUserTag", "ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteRaw/user_state",
+			"AddBookUserTag", "ClearSyncRedirect", "ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteRaw/user_state",
 			"MintOrGetSyncID", "ModifyBook", "MoveBookFilesToBook", "ReassignExternalIDs",
 			"RecordOperationChange", "RecordSyncMerge", "RepointSyncFileToBook", "SetRaw/user_state",
 			"SetUserBookState", "SetUserPosition", "SetUserPositionAt",
