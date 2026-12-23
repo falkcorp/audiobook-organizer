@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -54,7 +55,8 @@ import (
 // WHAT IS WRITTEN. The winner becomes position 0, AuthorID and the snapshot, in
 // one commit with one undo row. Every other credited author keeps its place
 // after the winner; only the losing record of a same-name pair and a stand-in
-// (isStandInFor) leave the list. A losing AuthorID that was never credited is credited only
+// (isStandInFor) leave the list. Between two credited co-authors a file tag alone
+// decides nothing: the row is held and AuthorID stays (coAuthors). A losing AuthorID that was never credited is credited only
 // when the applied metadata lists it too. No author record is merged: the row is
 // flagged author_records_to_merge. The author field is never locked, so a row
 // whose winner the file tags do not name says "tag disagrees": the next scan may
@@ -68,6 +70,10 @@ const authorConflictFixerID = "maintenance.resolve-author-conflicts"
 const (
 	// authorConflictSkipUndecided: a tie, or no evidence.
 	authorConflictSkipUndecided = "skipped_no_author_evidence"
+	// authorConflictSkipCoAuthors: two credited writers, and only a file tag says
+	// who comes first. Taggers list co-authors in any order, so AuthorID stands
+	// (owner decision 2026-12-23).
+	authorConflictSkipCoAuthors = "skipped_co_author_order"
 	// authorConflictSkipCombined: a candidate is a record of several people,
 	// which repair-combined-author-credits splits first.
 	authorConflictSkipCombined = "skipped_combined"
@@ -108,7 +114,7 @@ func (f *authorConflictFixer) Description() string {
 		"picked by evidence: the author the applied Audible metadata lists (by Audible author id, then by name), " +
 		"then the author the file tags name. It becomes the first credit and the main author; co-authors stay. " +
 		"The same person credited under two records of one name is reduced to one of them (the records themselves " +
-		"are not merged). Ties, books with no evidence, combined names, user-locked authors and Doctor Who / Big " +
+		"are not merged). Co-authors only the file tags would reorder, ties, books with no evidence, combined names, user-locked authors and Doctor Who / Big " +
 		"Finish / Torchwood are listed, not changed. Every row is a review row. Undo with the apply operation's revert."
 }
 
@@ -367,6 +373,10 @@ func (f *authorConflictFixer) evaluate(store OpsStore, idx *authorConflictIndex,
 	if err != nil {
 		return repairs.Row{}, false, err
 	}
+	if v.Tier == authorevidence.TierTag && c.primary != winner.ID && c.coAuthors(join, winner, idx.authority) {
+		return finish(authorConflictSkipCoAuthors, fmt.Sprintf("%q and %q are both credited; %s, and a file tag does not decide which co-author comes first",
+			c.name(c.primary), winner.Name, v.Why))
+	}
 	d := &authorConflictDecision{primary: b.AuthorID, snapshot: b.Author, credits: credits,
 		winner: database.Author{ID: winner.ID, Name: winner.Name}}
 	keepLoser := c.primary != winner.ID && !isStandInFor(c.name(c.primary), winner.Name) &&
@@ -528,6 +538,27 @@ func (c *conflictFields) agreed(join []database.BookAuthor) int {
 		}
 	}
 	return c.primary
+}
+
+// coAuthors reports whether AuthorID's author and winner are two writers the
+// book credits. An editor, a known reader, a stand-in and winner's own name with
+// a role behind it ("Ann Leckie - author") are not a second writer.
+func (c *conflictFields) coAuthors(join []database.BookAuthor, winner database.Author, lookup authority.Lookup) bool {
+	name := c.name(c.primary)
+	credited := func(id int) bool {
+		return slices.ContainsFunc(join, func(ba database.BookAuthor) bool {
+			return ba.AuthorID == id && database.IsAuthorCreditRole(ba.Role)
+		})
+	}
+	if !credited(c.primary) || !credited(winner.ID) {
+		return false
+	}
+	if _, role := metadata.ClassifyContributor(name); role != metadata.RoleAuthor {
+		return false
+	}
+	bare, _, _ := strings.Cut(name, " - ")
+	return util.FoldKey(bare) != util.FoldKey(winner.Name) &&
+		authorevidence.NamesPerson(name) && !authorevidence.OnlyNarrates(lookup, name)
 }
 
 func (c *conflictFields) evidenceCandidates() []authorevidence.Candidate {
