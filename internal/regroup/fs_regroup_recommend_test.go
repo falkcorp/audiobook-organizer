@@ -268,7 +268,7 @@ func TestRecommend_Multidisc_MajorityBookLength_Separate_NearMiss(t *testing.T) 
 	base := shatterRoot + "/Jonathan Moeller/Sevenfold Sword"
 	books := []ShatterBook{
 		sbD("sw1", base+"/Disc 1/track.mp3", tenHours),
-		sbD("sw2", base+"/Disc 2/track.mp3", tenHours),
+		sbD("sw2", base+"/Disc 2/track.mp3", tenHours+600),
 	}
 	groups, _ := ClassifyShatteredFolders(books)
 	g := findGroup(t, groups, "Sevenfold Sword")
@@ -758,4 +758,37 @@ func TestRecommend_CopiesBesideAnotherBookAreNotLinked(t *testing.T) {
 
 	groups, _ = ClassifyShatteredFolders(books[:2])
 	assertRec(t, findGroup(t, groups, "Series"), ActionVersionGroup)
+}
+
+func TestRecommend_CopiesUnderOtherNames(t *testing.T) {
+	base := shatterRoot + "/Author/The Guardians"
+	pair := func(titleA, titleB string, secB int) []ShatterBook {
+		a := sbD("g1", base+"/The Guardians, read by Michael Beck.m4b", 42655)
+		b := sbD("g2", base+"/The Guardians, read by narrator.m4b", secB)
+		a.Title, b.Title = titleA, titleB
+		return []ShatterBook{a, b}
+	}
+	cases := []struct {
+		name  string
+		books []ShatterBook
+		want  string
+	}{
+		{"one title, one length", pair("The Guardians", "The Guardians", 42656), ActionVersionGroup},
+		{"one length only", pair("The Guardians", "Something Else", 42655), ActionInsufficientEvidence},
+		{"one title, other length", pair("The Guardians", "The Guardians", 42900), ActionSeparate},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var m []memberInfo
+			for _, b := range tc.books {
+				_, mi := folderKeyOf(b.FilePath)
+				mi.book = b
+				m = append(m, mi)
+			}
+			got, reason := recommendAction(gatherEvidence(m, 2, 0, "flat"), m, 1)
+			if got != tc.want {
+				t.Fatalf("action=%q, want %q (%s)", got, tc.want, reason)
+			}
+		})
+	}
 }
