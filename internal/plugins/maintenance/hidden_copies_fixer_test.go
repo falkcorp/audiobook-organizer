@@ -236,6 +236,8 @@ func TestHiddenCopies_ListedUnderAnotherTitle(t *testing.T) {
 	}{
 		"same tracks and a prologue":      {title: "Prologue 01", secs: []int{100, 3001, 2500, 4100, 3700}, held: hcSkipOtherTitle},
 		"one file, title inside a longer": {title: "Ch01  The Glass Harbor", secs: []int{13400}, held: hcSkipOtherTitle},
+		"title run together in a longer":  {title: "Ch01TheGlassHarbor", secs: []int{13400}, held: hcSkipOtherTitle},
+		"title only starts a longer word": {title: "The Glass Harbormaster", secs: []int{13400}},
 		"same length, other tracks":       {title: "Prologue 01", secs: []int{3100, 2400, 4000, 3800}},
 		"same tracks among many books":    {title: "Ann Example", secs: []int{3000, 2500, 4100, 3700, 90000}},
 	} {

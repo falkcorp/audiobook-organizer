@@ -308,3 +308,21 @@ func TestStaleMergeMarks_RepeatedAudioCountsOnce(t *testing.T) {
 		})
 	}
 }
+
+// "Monster" is not a copy of "We Hunt Monsters 8": the letters of one title are
+// in the other, the word is not. The lengths are close by chance.
+func TestStaleMergeMarks_WordInsideAnotherIsNotTheSameTitle(t *testing.T) {
+	l := newSMLibrary(t)
+	other := l.add(smBook{group: "h", state: "organized", primary: true, secs: 48180})
+	id := l.add(smBook{group: "g", state: "organized", primary: true, secs: 48510, mark: "01NOSUCHBOOK"})
+	for bookID, title := range map[string]string{other: "Monster", id: "We Hunt Monsters 8"} {
+		_, err := l.st.ModifyBook(bookID, func(cur *database.Book) error {
+			cur.Title = title
+			return nil
+		})
+		require.NoError(t, err)
+	}
+	_, rows := l.plan(l.fixer())
+	assert.Empty(t, rows[id].Skipped, rows[id].SkipReason)
+	assert.Equal(t, map[string]string{staleMergeMarkField: ""}, rows[id].Proposed)
+}
