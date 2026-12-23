@@ -287,11 +287,12 @@ starts it through `POST /api/core/v1/updater/apply` `{version}` (5U.10), behind 
 at HEAD. The maintenance-window step 1 and the separate ticker are deleted. The steps are **HEAD's
 pipeline as R0 hotfixes it** (R10-8, OPS10-6): HEAD's raw-asset download and rename swap
 (`internal/updater/updater.go:214-280`), with the hotfix's semver rule, `.prev` slot and exit 75. There is no
-archive, no checksum file, no pre-update backup, no container step and no store check of the new binary, because
+archive, no `checksums.txt`, no pre-update backup, no container step and no store check of the new binary, because
 neither HEAD nor the hotfix has one; the first four are deferred-build members (5U.3), as is the exec-mode restart.
-The moved pipeline makes **exactly two additions** to HEAD's (lead decision, 09): the `core.updater.max_download`
-cap on the download (step 2) and the `--version-json` self-test of the new binary (step 3); everything else is as
-HEAD, with the hotfix's rules. Steps, each a `rc.Phase`:
+The moved pipeline made **exactly two additions** to HEAD's (lead decision, 09): the `core.updater.max_download`
+cap on the download (step 2) and the `--version-json` self-test of the new binary (step 3). The release channel
+manifests (5U.13 item 8, 2026-12-23) add a third: the asset's SHA-256, checked in step 2 when the source vouches for
+one (`Asset.SHA256`). Everything else is as HEAD, with the hotfix's rules. Steps, each a `rc.Phase`:
 
 1. Preconditions: current build is versioned; target newer than current, except
    that on a local build (`LocalBuild`) apply runs only for the version the operator names explicitly;
@@ -473,7 +474,7 @@ swap phase.
 |---|---|---|---|---|
 | `core.updater.mode` | `off`/`check` | `off` (or the app's `DefaultMode`) | yes | `ProtectAdmin` |
 | `core.updater.channel` | `bleeding-edge`/`nightly`/`stable` (`prerelease` and `develop` load as `bleeding-edge`, logged once at boot) | `stable` | yes | `ProtectAdmin` |
-| `core.updater.channel_manifest_url` | absolute https URL, or empty | empty (core); the app's `CoreDefaults.UpdaterChannelManifestURL` | restart | `ProtectAdmin` |
+| `core.updater.channel_manifest_url` | absolute https URL, or empty | empty (core); the app's `CoreDefaults.UpdaterChannelManifestURL` | restart | `ProtectOperator` (config file, env or flag only; never stored, never written through Settings) |
 | `core.updater.max_download` | bytes | 512 MiB | yes | — |
 | `core.updater.schedules.check` | `tasks.ScheduleConfig` | `{enabled: true, every: 1h}` (current 60 min) | yes | — |
 
@@ -555,7 +556,7 @@ The `/api/v1/update/*` paths are deleted in R2; the SPA switches to these routes
 | `auto_update.*` config | `core.updater.*` and `core.updater.schedules.check`, renamed once by the R2 config cutover (5U.8) |
 | release pipeline (reusable workflow, UNKNOWN details) | unchanged in R2; ABO's asset namer is goreleaser's raw name, which the pipeline publishes (owner ruling O-5; open item 3 closed) |
 | `core.updater.channel` `stable`/`prerelease` (#5306 adds three tracks) | `bleeding-edge`/`nightly`/`stable`; a stored `prerelease` or `develop` loads and is read as `bleeding-edge` (logged once at boot) |
-| the GitHub releases API as the only release source | ABO sets `core.updater.channel_manifest_url` to the raw URL of its `release-channels` branch in its compiled core defaults, so serve's updater reads `<channel>.json` (5U.13 item 8); an operator who sets the key empty goes back to the GitHub source. `updater fetch-release` reads no config and keeps the app's GitHub source |
+| the GitHub releases API as the only release source | ABO sets `core.updater.channel_manifest_url` to the raw URL of its `release-channels` branch in its compiled core defaults, so serve's updater reads `<channel>.json` (5U.13 item 8); an operator who sets the key to `""` in the config file or with a flag goes back to the GitHub source (an empty environment variable counts as unset, 05-config §1.3.5, so it does not). `updater fetch-release` reads no config and keeps the app's GitHub source |
 
 **R2 done-check.** The move is checked against the hotfix it moves: R0's updater tests, re-pointed
 at `core/updater`, pass with unchanged expectations (exit 75, `.prev` kept, the semver and local-build
@@ -637,6 +638,13 @@ Check) and the durable clock of the `core.updater.check` kind, which `tasks.Stor
    `Asset.SHA256` on every asset and refuses to open one without it, and the download refuses a body whose digest
    differs before the self-test runs it. A 404 is `ErrReleaseNotFound`, which a check reads as "no release yet", so a
    base URL that names nothing shows as no update, not as a failed check.
+
+   The key is `ProtectOperator`: it names where the binary an apply installs comes from, and the digest is only as
+   trustworthy as the manifest that carries it, so a Settings write (an admin session, a stolen admin credential) must
+   not be able to point the updater at another feed. It is read from the config file, the environment or a flag, and
+   never from the stored layer. An operator's `""` in the config file or a flag beats an app's default; an empty
+   environment variable counts as unset (05-config §1.3.5) and does not. `core.updater.channel` stays `ProtectAdmin`:
+   it only picks one of the three manifests under that URL.
 
    A channel moves between a check and an apply (bleeding-edge moves on every merge), so the source is also a
    `TagSource`: `Release(tag)` answers from the releases this process already read from a manifest, then from the

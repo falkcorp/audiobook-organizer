@@ -489,7 +489,7 @@ func TestCoreSections_ReloadAndProtection(t *testing.T) {
 		"core.metrics.listen_public":         {config.ReloadRestart, config.ProtectOperator},
 		"core.shutdown.budget":               {config.ReloadRestart, config.ProtectNone},
 		"core.updater.mode":                  {config.ReloadLive, config.ProtectAdmin},
-		"core.updater.channel_manifest_url":  {config.ReloadRestart, config.ProtectAdmin},
+		"core.updater.channel_manifest_url":  {config.ReloadRestart, config.ProtectOperator},
 		"core.lifecycle.restart_exit_code":   {config.ReloadLive, config.ProtectAdmin},
 		"core.integrations.egress.lan_allow": {config.ReloadLive, config.ProtectAdmin},
 		"core.audit.retention.max_age":       {config.ReloadLive, config.ProtectAdmin},

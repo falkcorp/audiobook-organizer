@@ -3,9 +3,10 @@
 
 // Package updater is the R0 updater moved into core (05-updater, F8-02): a
 // release source, HEAD's raw-asset download and rename swap with the hotfix's
-// semver rule, .prev slot and exit-75 restart, plus exactly two additions to
-// HEAD's pipeline, the core.updater.max_download cap and the --version-json
-// self-test. It names no app: the app passes its ID, binary name and release
+// semver rule, .prev slot and exit-75 restart, plus HEAD's pipeline's two
+// R2 additions, the core.updater.max_download cap and the --version-json
+// self-test, and the asset's SHA-256 when the source publishes one (the
+// release channel manifests, updater/manifest). It names no app: the app passes its ID, binary name and release
 // source (Options).
 package updater
 

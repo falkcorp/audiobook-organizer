@@ -1066,9 +1066,12 @@ type updaterSettings struct {
 	Channel string `json:"channel" protect:"admin" schema:"enum=bleeding-edge|nightly|stable|prerelease|develop"`
 	// ChannelManifestURL is the base URL of the release channel manifests
 	// (<url>/<channel>.json): an absolute https URL, or empty for the app's
-	// own release source. It chooses which binary an apply installs, so it is
-	// admin-protected; the source is built at boot.
-	ChannelManifestURL string           `json:"channel_manifest_url" protect:"admin" reload:"restart"`
+	// own release source. It names where the binary an apply installs, and the
+	// digest it is checked against, come from, so it is operator-only (config
+	// file, env or flag): a Settings write, even an admin's, must not be able
+	// to point the updater at another feed, and no stored value is read for
+	// it. The source is built at boot.
+	ChannelManifestURL string           `json:"channel_manifest_url" protect:"operator" reload:"restart"`
 	MaxDownload        int64            `json:"max_download"`
 	Schedules          updaterSchedules `json:"schedules"`
 }
