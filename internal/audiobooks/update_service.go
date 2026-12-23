@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -43,6 +44,36 @@ func (aus *AudiobookUpdateService) ExtractOverrides(payload map[string]any) (map
 	}
 
 	return overridesMap, true
+}
+
+// maxPrintYear bounds print_year to four digits: it goes into folder names.
+const maxPrintYear = 9999
+
+// parsePrintYear reads a sent print_year. null and 0 clear the year (nil).
+// Anything but a whole number in range is refused: the year is part of the
+// default folder pattern, so a wrong one would name a wrong folder.
+func parsePrintYear(v any) (*int, error) {
+	var year int
+	switch n := v.(type) {
+	case nil:
+		return nil, nil
+	case int:
+		year = n
+	case float64:
+		if n != math.Trunc(n) || n < 0 || n > maxPrintYear {
+			return nil, fmt.Errorf("%w: print_year must be a whole number from 1 to %d, or null to clear it", ErrInvalidAudiobookUpdate, maxPrintYear)
+		}
+		year = int(n)
+	default:
+		return nil, fmt.Errorf("%w: print_year must be a number, or null to clear it", ErrInvalidAudiobookUpdate)
+	}
+	if year < 0 || year > maxPrintYear {
+		return nil, fmt.Errorf("%w: print_year must be a whole number from 1 to %d, or null to clear it", ErrInvalidAudiobookUpdate, maxPrintYear)
+	}
+	if year == 0 {
+		return nil, nil
+	}
+	return &year, nil
 }
 
 // UpdateAudiobook is the main business logic method
@@ -116,6 +147,13 @@ func (aus *AudiobookUpdateService) UpdateAudiobookWithWarnings(ctx context.Conte
 	}
 	if year, ok := util.ExtractIntField(payload, "audiobook_release_year"); ok {
 		updates.AudiobookReleaseYear = &year
+	}
+	if v, sent := payload["print_year"]; sent {
+		year, err := parsePrintYear(v)
+		if err != nil {
+			return nil, nil, err
+		}
+		updates.PrintYear = year
 	}
 	if isbn10, ok := util.ExtractStringField(payload, "isbn10"); ok {
 		updates.ISBN10 = &isbn10

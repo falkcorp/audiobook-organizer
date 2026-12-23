@@ -337,7 +337,7 @@ test.describe('MetadataEditDialog Provenance E2E', () => {
   // so the dialog's single Year box wrote BOTH audiobook_release_year (its
   // declared meaning per FIELD_TO_API) AND print_year — two different facts,
   // decades apart for a classic. That write is now removed; print_year is
-  // preserve-only, so seeding the box is safe and the corruption path is gone.
+  // not sent at all, so seeding the box is safe and the corruption path is gone.
   test('year and ISBN-13 populate in the edit dialog', async ({ page }) => {
     await setupMockRoutes(page);
     await openEditDialog(page);

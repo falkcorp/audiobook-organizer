@@ -235,6 +235,13 @@ func (svc *AudiobookService) updateAudiobook(ctx context.Context, id string, req
 	if req.Updates.AudiobookReleaseYear != nil && sent("audiobook_release_year") {
 		currentBook.AudiobookReleaseYear = req.Updates.AudiobookReleaseYear
 	}
+	// print_year: nil is a sent clear (parsePrintYear). It has no lock: a
+	// metadata apply only ever fills an empty print year. Read off the raw
+	// payload, not sent(): that is also true for an override, whose value is
+	// not parsed here and would read as a clear.
+	if _, ok := req.RawPayload["print_year"]; ok {
+		currentBook.PrintYear = req.Updates.PrintYear
+	}
 	if sentString("isbn10", req.Updates.ISBN10) && !skipBlank(database.FieldKeyISBN10, req.Updates.ISBN10, currentBook.ISBN10) {
 		currentBook.ISBN10 = req.Updates.ISBN10
 	}
