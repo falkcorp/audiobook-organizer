@@ -3,6 +3,20 @@
 
 # Workstream — Bug + Tech-Debt Cluster (INIT-9)
 
+## Status (checked against HEAD 4e93ac595 on 2026-12-23)
+
+The briefs below are historical. All seven are done.
+
+| Task | Status | Evidence |
+|------|--------|----------|
+| TASK-01 flat-key shim | Done | #1899. The shim symbols are gone, and the one-release warn log was removed later (36159d75d). |
+| TASK-02 staticcheck | Done | #1924. `staticcheck ./...` printed no findings on the date above. |
+| TASK-03 sdkguard | Done | #1880. `make sdkguard` passes (it now checks `tools/cmd/sdkguard/internal-deps.txt`). |
+| TASK-04 mock glob | Done | #1886 (CI) and #1956 (`make mocks-check`). |
+| TASK-05 cache warmers | Done | #1873. All four use `bgWG.Go`; `internal/server/cache_warmers_bgwg_test.go` covers them. |
+| TASK-06 history-rewrite plan | Done (plan only) | #1907, #1921. No rewrite was run by this task; #1650 is closed as not planned (stale). |
+| TASK-07 write-back survival | Done | #1887 (test), #1893 (fix). The leftover known-bug skip is now a failure, so a regression turns the test red. |
+
 Seven small, well-specified debt items: retire the CFG-2 flat-key shim, drain the
 staticcheck backlog, break the two sdkguard dependency chains, fix the mock-freshness
 CI glob, enroll the cache warmers in bgWG, plan (NOT execute) the repo-size history
