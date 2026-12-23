@@ -30,6 +30,7 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 	odd := add("001-132 EV02 The Long Night", "/mnt/data/books/itunes/n/a.m4b") // an iTunes file does not hold it
 	moved := add("Renamed Since", "/lib/m/a.m4b")
 	locked := add("03 - Tarn", "/lib/t/a.m4b")
+	number := add("Peter Clines", "/lib/n/14.m4b")
 	add("04 - Not Listed", "/lib/x/a.m4b")
 	require.NoError(t, st.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: locked, Field: "title", OverrideLocked: true}))
 	require.Equal(t, junkSkipPossibleFragment, planRows(t, st)[held].Skipped, "the evidence rules hold it")
@@ -38,7 +39,8 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 		{BookID: held, From: "02 - Brosk", To: "Brosk"},
 		{BookID: odd, From: "001-132 EV02 The Long Night", To: "The Long Night"},
 		{BookID: moved, From: "05 - Renamed", To: "Renamed"}, {BookID: locked, From: "03 - Tarn", To: "Tarn"},
-		{BookID: "nope", From: "06 - Gone", To: "Gone"}}})
+		{BookID: "nope", From: "06 - Gone", To: "Gone"},
+		{BookID: number, From: "Peter Clines", To: "14", NumberTitle: true}}})
 	require.NoError(t, err)
 	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
 	res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st}, &fakeReporter{})
@@ -48,20 +50,21 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 		skipped[r.RowID] = r.Skipped
 	}
 	require.Equal(t, map[string]string{held: "", odd: "", moved: junkSkipTitleMoved, locked: junkSkipUserLocked,
-		"nope": junkSkipGone}, skipped)
+		"nope": junkSkipGone, number: ""}, skipped)
 
 	const opID = "op-given"
 	plan := roundTripPlan(t, res)
-	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{held, odd, moved, locked}, false,
+	out, err := repairs.RunApply(context.Background(), f, &plan, "plan-1", []string{held, odd, moved, locked, number}, false,
 		repairs.ApplyDeps{Guard: st, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
 			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
 	require.NoError(t, err)
-	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
+	require.Equal(t, 3, out.Applied, "outcomes %v", out.ByOutcome)
 	title := func(id string) string {
 		b, err := st.GetBookByID(id)
 		require.NoError(t, err)
 		return b.Title
 	}
+	require.Equal(t, "14", title(number))
 	require.Equal(t, []string{"Brosk", "The Long Night", "Renamed Since", "03 - Tarn"},
 		[]string{title(held), title(odd), title(moved), title(locked)})
 
@@ -86,10 +89,15 @@ func TestParseJunkTitleParams(t *testing.T) {
 		"no position":  `{"titles":[{"book_id":"a","from":"1 - B","to":"B","series":"S"}]}`,
 		"no series":    `{"titles":[{"book_id":"a","from":"1 - B","to":"B","position":3}]}`,
 		"no change":    `{"titles":[{"book_id":"a","from":"B","to":"B"}]}`,
+		"bare number":  `{"titles":[{"book_id":"a","from":"B","to":"14"}]}`,
+		"not a number": `{"titles":[{"book_id":"a","from":"B","to":"Track 14","number_title":true}]}`,
 	} {
 		_, err := parseJunkTitleParams(json.RawMessage(raw))
 		require.Error(t, err, name)
 	}
+	got, err := parseJunkTitleParams(json.RawMessage(`{"titles":[{"book_id":"a","from":"Peter Clines","to":"14","number_title":true}]}`))
+	require.NoError(t, err)
+	require.Equal(t, "14", got[0].To)
 }
 
 // A given title may move its number into the series position. The Doctor Who
@@ -122,10 +130,10 @@ func TestJunkTitleFixer_GivenSeriesAndOwnerList(t *testing.T) {
 	add("Taken", master.ID, 1002)
 	clash := add("1002 Orpheus", master.ID, 10)
 	given := []givenTitle{
-		{own, "1001 Runtime", "Runtime", "The War Master", 1001},
-		{fresh1, "101 The Calendar Man", "The Calendar Man", "Doctor Who: New Range", 101},
-		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102},
-		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002}}
+		{own, "1001 Runtime", "Runtime", "The War Master", 1001, false},
+		{fresh1, "101 The Calendar Man", "The Calendar Man", "Doctor Who: New Range", 101, false},
+		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102, false},
+		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002, false}}
 
 	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
 	all, err := st.GetAllSeries()
@@ -195,5 +203,5 @@ func TestGivenListSum(t *testing.T) {
 	a, b := givenTitle{BookID: "a", From: "1", To: "B"}, givenTitle{BookID: "b", From: "2", To: "C", Series: "S", Position: 2}
 	require.Equal(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{b, a}), "the order does not matter")
 	b.Position = 3
-	require.NotEqual(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{a, {"b", "2", "C", "S", 2}}))
+	require.NotEqual(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{a, {"b", "2", "C", "S", 2, false}}))
 }

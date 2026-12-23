@@ -29,12 +29,15 @@ type junkTitleParams struct {
 // givenTitle is one retitle a person chose. From is the stored title they saw:
 // a book that holds another one by now is skipped. Series and Position, given
 // together, move a number out of the title into the series position.
+// NumberTitle says that To is a bare number on purpose (Peter Clines's "14"),
+// which is a chapter title otherwise.
 type givenTitle struct {
-	BookID   string `json:"book_id"`
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Series   string `json:"series,omitempty"`
-	Position int    `json:"position,omitempty"`
+	BookID      string `json:"book_id"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Series      string `json:"series,omitempty"`
+	Position    int    `json:"position,omitempty"`
+	NumberTitle bool   `json:"number_title,omitempty"`
 }
 
 // ownerApprovedTitleLists are the checksums (givenListSum) of the lists the
@@ -98,7 +101,9 @@ func parseJunkTitleParams(raw json.RawMessage) ([]givenTitle, error) {
 			return nil, fmt.Errorf("%s: book %s already has the title %q", junkTitlesFixerID, g.BookID, g.To)
 		case (g.Series == "") != (g.Position == 0) || g.Position < 0:
 			return nil, fmt.Errorf("%s: book %s needs both a series and a position above 0, or neither", junkTitlesFixerID, g.BookID)
-		case metadata.ClassifyJunkTitle(g.To) != metadata.JunkNone:
+		case g.NumberTitle && strings.Trim(g.To, "0123456789") != "":
+			return nil, fmt.Errorf("%s: %q, given for book %s as a number title, is not a number", junkTitlesFixerID, g.To, g.BookID)
+		case !g.NumberTitle && metadata.ClassifyJunkTitle(g.To) != metadata.JunkNone:
 			return nil, fmt.Errorf("%s: %q, given for book %s, is not a title", junkTitlesFixerID, g.To, g.BookID)
 		}
 		seen[g.BookID] = true
