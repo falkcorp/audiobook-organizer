@@ -286,6 +286,8 @@ func TestJunkTitleFixer_PlanDecisions(t *testing.T) {
 		// path + provider outvote a transcription that disagrees
 		"provider-outvotes":        "Brannoch",
 		"provider-outvotes-folder": "Tamarind Quay",
+		// a file under books/itunes does not hold a book back
+		"itunes": "Title Here",
 	}
 	for name, want := range applicable {
 		r, ok := rows[name]
@@ -361,7 +363,6 @@ func TestJunkTitleFixer_PlanDecisions(t *testing.T) {
 		"manual":                     junkSkipNeedsManual,
 		"person":                     junkSkipNeedsManual,
 		"bf-title":                   repairs.SkipOwnerManual,
-		"itunes":                     repairs.SkipITunes,
 		"dw-series":                  repairs.SkipOwnerManual,
 	}
 	for name, want := range skipped {
