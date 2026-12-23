@@ -516,6 +516,10 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 // enqueue, so they are held for the whole run.
 const reasonScannerImport = "runs the folder scanner: its files, authors and series are found as the walk goes"
 
+// importScanConcurrencyKey is the ConcurrencyKey books.library.import shares
+// with books.library.scan-process (libraryImportNative).
+var importScanConcurrencyKey = tasks.Key(t7KindPrefix + "library.scan-process")
+
 // libraryImportEffects is books.library.import's Effects: the rows written per
 // book (scanBookRows) per item, the scan's other writes for the whole run. The
 // scanner writes a book only while it holds it (a book it creates included,
@@ -535,6 +539,14 @@ func (s *Server) libraryImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 	kind := t7KindFor(libraryImportOpID)
 	c := t7Common(s.libraryImportDef(), sched)
 	c.Effects = libraryImportEffects()
+	// The import shares scan-process's ConcurrencyKey: the two are the same
+	// folder scanner, and with their books per item nothing else in their
+	// write sets keeps them apart. Run together over one folder, the import's
+	// workers would wait out the batch's holds on the same books and record
+	// them as busy file failures; queued, the import runs once the batch is
+	// done (batches are small), as it did when it held books for the run.
+	// Two imports still never run at once.
+	c.ConcurrencyKey = importScanConcurrencyKey
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {

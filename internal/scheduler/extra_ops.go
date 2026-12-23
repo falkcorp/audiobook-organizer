@@ -182,13 +182,6 @@ var metadataUpgradeWrites = []ops.Resource{
 	ops.ResProviderAnswers,
 }
 
-// reasonUpgradeSearchBeforeLock is why the sweep holds metadata_cache for its
-// whole run: the provider search runs before the book is locked for its apply
-// (tryUpgradeBook takes booklock only around the apply, so a scan batch never
-// waits on a provider), and the search writes the book's pointer row
-// pcache:book:<id> there, outside the book's lock.
-const reasonUpgradeSearchBeforeLock = "the search writes the book's answer-cache pointer row before the book is locked for its apply"
-
 // metadataUpgradeNative is the native books.scheduler.metadata-upgrade kind. HEAD
 // declares no Writes, no Preview and a library write capability, so a Preview run
 // is refused. Its write set is what the sweep writes today (HEAD has no fence and
@@ -215,13 +208,14 @@ const reasonUpgradeSearchBeforeLock = "the search writes the book's answer-cache
 func (r *ExtraOpsRegistrar) metadataUpgradeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(metadataUpgradeOpID)
 	c := t7Common(r.metadataUpgradeDef(), sched)
-	// PerItem(books, indexes): each apply runs under its book's lock (the book
-	// and its version group; metabatch.MetadataUpgradeService.tryUpgradeBook),
-	// and the book's ident: rows ride in that write's batch, so the sweep waits
-	// only for the book it is about to write. metadata_cache is not per item
-	// (reasonUpgradeSearchBeforeLock); provider_answers is shared by design.
-	c.Effects = t7Writes(metadataUpgradeWrites...).PerItem(t7Res(ops.ResBooks, ops.ResIndexes)...).
-		WholeKindOf(reasonUpgradeSearchBeforeLock, t7Res(ops.ResMetadataCache)...)
+	// PerItem(books, indexes, metadata_cache): each apply runs under its
+	// book's lock (the book and its version group;
+	// metabatch.MetadataUpgradeService.tryUpgradeBook), the book's ident:
+	// rows ride in that write's batch, and the search that writes the book's
+	// answer-cache pointer row runs under the book's own lock, so the sweep
+	// waits only for the book it is about to write, and a scan batch only for
+	// the books both touch. provider_answers is shared by design.
+	c.Effects = t7Writes(metadataUpgradeWrites...).PerItem(t7Res(ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, metabatch.UpgradeResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (metabatch.UpgradeResult, error) {

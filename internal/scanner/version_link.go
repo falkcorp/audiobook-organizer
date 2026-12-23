@@ -298,6 +298,39 @@ func lockVersionLinkFor(dbBook *database.Book, parentDir string) func() {
 	return mu.Unlock
 }
 
+// versionLinkCandidates are the live siblings that read as another copy of
+// dbBook (applySmartVersionLink's candidates).
+func versionLinkCandidates(dbBook *database.Book, siblings []database.Book) []*database.Book {
+	cands := make([]*database.Book, 0, len(siblings))
+	for i := range siblings {
+		sib := &siblings[i]
+		if !versionLinkLive(sib) || !versionLinkIsSameWork(dbBook, sib) {
+			continue
+		}
+		cands = append(cands, sib)
+	}
+	return cands
+}
+
+// versionLinkWrites are the ids of the siblings applySmartVersionLink may
+// write for dbBook: the candidates in no group yet, each of which it links
+// (linkVersionGroup writes its group and primary flag, and with them its
+// ident: rows). A candidate already in a group is never written: the new row
+// joins that group on its own row. The scan worker must hold every one of
+// them before the call (requireHeld), as it holds the new row.
+func versionLinkWrites(dbBook *database.Book, siblings []database.Book) []string {
+	if !versionLinkEligible(dbBook) {
+		return nil
+	}
+	var ids []string
+	for _, sib := range versionLinkCandidates(dbBook, siblings) {
+		if sib.VersionGroupID == nil || *sib.VersionGroupID == "" {
+			ids = append(ids, sib.ID)
+		}
+	}
+	return ids
+}
+
 // applySmartVersionLink decides whether the row about to be created belongs
 // in a version group with any of its same-title, same-folder siblings, and
 // if so links them and elects exactly one primary.
@@ -333,15 +366,7 @@ func applySmartVersionLink(dbBook *database.Book, siblings []database.Book, pare
 		// exists to prevent.
 		return
 	}
-	// Candidates: live siblings that read as another copy of this same book.
-	cands := make([]*database.Book, 0, len(siblings))
-	for i := range siblings {
-		sib := &siblings[i]
-		if !versionLinkLive(sib) || !versionLinkIsSameWork(dbBook, sib) {
-			continue
-		}
-		cands = append(cands, sib)
-	}
+	cands := versionLinkCandidates(dbBook, siblings)
 	if len(cands) == 0 {
 		defaultLog.Debug("No version link for %q in %s: %d same-title sibling(s), none reads as another copy of the same book",
 			dbBook.Title, parentDir, len(siblings))
