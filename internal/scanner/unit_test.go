@@ -1488,6 +1488,7 @@ func TestCreateBookFilesWithSegmentFiles(t *testing.T) {
 		Title:    "Multi-segment",
 		FilePath: tmp,
 	}, nil)
+	expectNoFileOwners(store)
 	store.EXPECT().GetBookFiles("book-2").Return(nil, nil)
 	store.EXPECT().GetBookFileByPath(mock.Anything).Return(nil, nil).Maybe() // no stored row owns the path, so no replaced-file probe
 	store.EXPECT().BatchUpsertScannedBookFiles(mock.Anything).Return(nil)
