@@ -265,7 +265,8 @@ D1 to D5 went with the recommended option. What differs from the text above, and
 - **`all` is a view, not a lane.** It has no actions or verbs of its own, so it is not in
   `LANES`; `?chip=` alone still opens Metadata, and `?book=` / `?band=` still open Duplicates.
 - **Author and series groups come from the last scan, held in memory.** A restart or a merge
-  clears it, and the section then offers "Scan now".
+  clears it. The server refills the author groups at boot and within five minutes of a write;
+  series groups come only from a scan somebody starts, because there are thousands of them.
 - **Duplicates is behind `modules.books.review_queue.dupes_enabled`** (default off; turned on for
   the live server on 2026-12-22) and shows only pairs in the CERTAIN band. The check before that:
   of 11 CERTAIN pairs, 5 had a suggested copy and all 5 were right, and 6 were held for the

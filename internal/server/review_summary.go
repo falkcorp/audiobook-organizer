@@ -99,8 +99,8 @@ func (s *Server) countQueueDupes(context.Context) reviewhandler.SectionCount {
 }
 
 // countQueueAuthors counts the duplicate author and series groups of the last
-// scans. The scans keep their result in memory, so after a restart there is
-// nothing to count until they run again.
+// scans. The scans keep their result in memory, so after a restart or an author write
+// there is nothing to count until keepAuthorGroups has run the author scan again.
 func (s *Server) countQueueAuthors(context.Context) reviewhandler.SectionCount {
 	if s.dedupCache == nil {
 		return reviewhandler.Disabled("not_configured", "Duplicate scanning is not set up.")
@@ -125,7 +125,7 @@ func (s *Server) countQueueAuthors(context.Context) reviewhandler.SectionCount {
 		}
 	}
 	if !scanned {
-		return reviewhandler.Unavailable("needs_scan", "There is no current scan of author and series names. A restart or a merge clears the last one.")
+		return reviewhandler.Unavailable("needs_scan", "The author groups are being worked out again after a restart or a merge. They are back within a few minutes.")
 	}
 	return reviewhandler.Counted(n)
 }
