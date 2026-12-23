@@ -278,31 +278,15 @@ func (o *Organizer) OrganizeBook(book *database.Book) (string, string, error) {
 	}
 
 	// Perform the organization based on strategy
-	strategy := o.config.OrganizationStrategy
-
-	if strategy == "auto" {
-		// Try reflink -> hardlink -> copy
-		if err := o.reflinkFile(book.FilePath, targetPath); err == nil {
-			return targetPath, "reflink", nil
-		}
-		if err := o.hardlinkFile(book.FilePath, targetPath); err == nil {
-			return targetPath, "hardlink", nil
-		}
-		strategy = "copy"
+	var method string
+	err = placeRecreatingDir(book.FilePath, targetPath, func() (perr error) {
+		method, perr = o.organizeFile(book.FilePath, targetPath)
+		return perr
+	})
+	if method == "" { // nothing was attempted (unknown strategy)
+		return "", "", err
 	}
-
-	switch strategy {
-	case "copy":
-		return targetPath, "copy", o.copyFile(book.FilePath, targetPath)
-	case "hardlink":
-		return targetPath, "hardlink", o.hardlinkFile(book.FilePath, targetPath)
-	case "reflink":
-		return targetPath, "reflink", o.reflinkFile(book.FilePath, targetPath)
-	case "symlink":
-		return targetPath, "symlink", o.symlinkFile(book.FilePath, targetPath)
-	default:
-		return "", "", fmt.Errorf("unknown organization strategy: %s", strategy)
-	}
+	return targetPath, method, err
 }
 
 // nextAvailableTargetPath returns the first unoccupied sibling filename using
@@ -1014,7 +998,10 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 			continue
 		}
 
-		if _, err := o.organizeFile(srcPath, dstPath); err != nil {
+		if err := placeRecreatingDir(srcPath, dstPath, func() error {
+			_, perr := o.organizeFile(srcPath, dstPath)
+			return perr
+		}); err != nil {
 			// "Is the source missing" is answered by looking at the source, not
 			// by pattern-matching the error: the old test (os.IsNotExist on the
 			// error, or "no such file" anywhere in its text) also matched a
