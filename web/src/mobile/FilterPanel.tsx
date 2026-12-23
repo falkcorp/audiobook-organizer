@@ -96,9 +96,11 @@ export function SearchBox(props: {
   label: string;
   value: string;
   placeholder?: string;
+  /** Commit only on Enter (a box that navigates away), not after a pause. */
+  commitOnEnterOnly?: boolean;
   onChange: (v: string) => void;
 }) {
-  const { label, value, placeholder, onChange } = props;
+  const { label, value, placeholder, commitOnEnterOnly, onChange } = props;
   const [text, setText] = useState(value);
   // A reset from outside (the panel's Reset) replaces what was typed.
   const [prev, setPrev] = useState(value);
@@ -107,7 +109,7 @@ export function SearchBox(props: {
     setText(value);
   }
   useEffect(() => {
-    if (text === value) return;
+    if (text === value || commitOnEnterOnly) return;
     const t = window.setTimeout(() => onChange(text), 500);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

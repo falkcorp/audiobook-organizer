@@ -39,6 +39,7 @@ import { MobileDedup } from './screens/MobileDedup';
 import { MobileOps } from './screens/MobileOps';
 import { MobileBookDetail } from './screens/MobileBookDetail';
 import { MobileApply } from './screens/MobileApply';
+import { MobileFind } from './screens/MobileFind';
 import { activeTab, isTabRoot, MOBILE_BASE } from './paths';
 
 const TABS = [
@@ -59,7 +60,9 @@ export default function MobileApp() {
       ? 'Duplicates'
       : location.pathname.startsWith(`${MOBILE_BASE}/review/`)
         ? 'Folder groups'
-        : 'Book';
+        : location.pathname.startsWith(`${MOBILE_BASE}/books`)
+          ? 'Find books'
+          : 'Book';
   const waiting = useReviewStore(reviewBadgeCount);
 
   const back = () => {
@@ -119,6 +122,7 @@ export default function MobileApp() {
           {/* The tab this screen had before Duplicates joined the review queue. */}
           <Route path="dupes" element={<Navigate to={`${MOBILE_BASE}/review/dupes`} replace />} />
           <Route path="ops" element={<MobileOps />} />
+          <Route path="books" element={<MobileFind />} />
           <Route path="book/:id" element={<MobileBookDetail />} />
           <Route path="*" element={<Navigate to={MOBILE_BASE} replace />} />
         </Routes>

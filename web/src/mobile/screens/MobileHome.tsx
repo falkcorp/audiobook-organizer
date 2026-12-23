@@ -1,18 +1,19 @@
 // file: web/src/mobile/screens/MobileHome.tsx
 // guid: f343cb27-a75a-4e31-b48d-3fb5c7e3079f
 //
-// At-a-glance counts: books with a whole-book metadata match to apply (first:
+// A library search box (it opens Find books), then at-a-glance counts: books with a whole-book metadata match to apply (first:
 // it is the screen used most), what is waiting for review (duplicates included),
 // and what the server is running. Each card links to its tab. The reads are
 // independent, so one failing does not blank the others.
 
 import { useNavigate } from 'react-router';
-import { Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
+import { Box, Button, Card, CardActionArea, CardContent, Stack, Typography } from '@mui/material';
 import { BackupOverdueBanner } from '../../components/BackupOverdueBanner';
 import { getOperationTimeline, getReviewCount, getReviewPage } from '../../services/api';
 import { reviewBadgeCount, useReviewStore } from '../../stores/useReviewStore';
 import { applyQueueParams } from '../applyQueue';
 import { useLoad } from '../useLoad';
+import { SearchBox } from '../FilterPanel';
 import { MOBILE_BASE } from '../paths';
 
 function StatCard(props: { label: string; value: string; sub?: string; to: string }) {
@@ -41,6 +42,7 @@ function StatCard(props: { label: string; value: string; sub?: string; to: strin
 const show = (n: number | undefined, err?: string) => (err ? '!' : n === undefined ? '…' : String(n));
 
 export function MobileHome() {
+  const navigate = useNavigate();
   const apply = useLoad((signal) => getReviewPage(applyQueueParams([], [], 1), signal));
   const review = useLoad(() => getReviewCount());
   // The Review tab's queue, once it is counted; the held folder groups until then.
@@ -53,6 +55,18 @@ export function MobileHome() {
   return (
     <Stack spacing={1.5}>
       <BackupOverdueBanner settingsLink={false} />
+      <SearchBox
+        label="Find a book"
+        placeholder="title, author, series"
+        value=""
+        commitOnEnterOnly
+        onChange={(q) => q.trim() && navigate(`${MOBILE_BASE}/books?q=${encodeURIComponent(q.trim())}`)}
+      />
+      <Box sx={{ mt: -0.5 }}>
+        <Button size="small" onClick={() => navigate(`${MOBILE_BASE}/books`)}>
+          Browse the library and books that still need work
+        </Button>
+      </Box>
       <StatCard
         label="Metadata to apply"
         value={show(apply.data?.total_count, apply.error)}
