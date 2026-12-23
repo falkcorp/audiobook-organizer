@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -320,12 +321,13 @@ func takeBackLink(src, dst string, cause error) error {
 	case errors.Is(dstErr, fs.ErrNotExist):
 		return cause
 	case srcErr != nil || dstErr != nil || !os.SameFile(srcInfo, dstInfo):
-		slog.Error("exclusive move: unverified destination left in place; it is not proven to be the source file",
-			"src", src, "dst", dst, "error", cause)
+		logger.ErrorCtx(context.Background(), "exclusive move: unverified destination left in place; it is not proven to be the source file",
+			"src", src, "dst", dst, "error", logger.SanitizeLogErr(cause))
 		return fmt.Errorf("%w; %s was left in place because it is not proven to be the same file as %s", cause, dst, src)
 	}
 	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		slog.Error("exclusive move: unverified destination could not be removed", "src", src, "dst", dst, "error", err)
+		logger.ErrorCtx(context.Background(), "exclusive move: unverified destination could not be removed",
+			"src", src, "dst", dst, "error", logger.SanitizeLogErr(err))
 		return fmt.Errorf("%w; removing %s also failed (%v), so it and %s name the same file", cause, dst, err, src)
 	}
 	return cause
