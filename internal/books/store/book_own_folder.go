@@ -171,7 +171,7 @@ func SplitOwnFolderFiles(book *Book, files []BookFile) OwnFolderSplit {
 			s.outside++
 		}
 	}
-	isCopy := markBookFileCopies(files, inside, slot, s.HasOwnBasis())
+	isCopy := markBookFileCopies(files, inside, slot, s.HasOwnBasis(), statedRuntimeSec(book))
 	for i := range files {
 		switch {
 		case slot[i]:
@@ -198,8 +198,9 @@ func OwnFolderFiles(book *Book, files []BookFile) []BookFile {
 // rather than every pair: the ABS item view runs this for every book it
 // renders, and some books hold ~1,500 rows. crossDir false restricts matches
 // to rows in the same directory. Rows with slot[i] set are left out entirely:
-// they are neither compared nor marked.
-func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []bool {
+// they are neither compared nor marked. wholeSec is the book's stated runtime
+// (statedRuntimeSec), 0 when it has none; see wholeBookTwins.
+func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wholeSec int) []bool {
 	isCopy := make([]bool, len(files))
 	if len(files) < 2 {
 		return isCopy
@@ -245,6 +246,8 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		sec, known := f.DurationSec()
 		return dirSec{filepath.Dir(f.FilePath), sec}, known && sec >= renamedCopyMinSec && f.FilePath != ""
 	}
+	// whole are the kept rows that each last as long as the whole book.
+	var whole []int
 	restarting := restartingNameDirs(files, slot)
 	copyOfKept := func(f BookFile, kept []int) bool {
 		for _, j := range kept {
@@ -254,7 +257,7 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 			if !crossDir && filepath.Dir(f.FilePath) != filepath.Dir(files[j].FilePath) {
 				continue
 			}
-			if IsBookFileCopy(f, files[j]) {
+			if IsBookFileCopy(f, files[j]) || wholeBookTwins(f, files[j], wholeSec) {
 				return true
 			}
 		}
@@ -278,9 +281,16 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []
 		for d := -1; !matched && hasSK && d <= 1; d++ {
 			matched = copyOfKept(f, byDirSec[dirSec{sk.dir, sk.sec + d}])
 		}
+		isWhole := lastsWholeBook(f, wholeSec)
+		if !matched && isWhole {
+			matched = copyOfKept(f, whole)
+		}
 		if matched {
 			isCopy[i] = true
 			continue
+		}
+		if isWhole {
+			whole = append(whole, i)
 		}
 		if hasSK {
 			byDirSec[sk] = append(byDirSec[sk], i)
@@ -491,6 +501,9 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 //
 // A fourth case ignores the track numbers and lets the sizes differ by a tag
 // edit, on stronger name evidence instead: see renamedWholeFile.
+//
+// A fifth case needs the book, so markBookFileCopies decides it: see
+// wholeBookTwins.
 func IsBookFileCopy(a, b BookFile) bool {
 	if a.FileHash != "" && a.FileHash == b.FileHash && !knownSizesConflict(a, b) {
 		return true
@@ -580,6 +593,43 @@ func renamedWholeFile(a, b BookFile) bool {
 	}
 	return aSec >= minSec && bSec >= minSec && renamedTitle(a.FilePath, b.FilePath) &&
 		!differentTimeRanges(a.FilePath, b.FilePath)
+}
+
+// wholeBookTolerancePerc is how far one file may be from the book's stated
+// runtime and still be read as the whole book. Measured 2026-12-23 over the 2,588
+// pairs of equal-length files in books with a stated runtime: 305 are within 0.5%
+// of it, 2,238 are at most 80% of it (pieces), and 45 lie elsewhere.
+const wholeBookTolerancePerc = 2
+
+// statedRuntimeSec is the runtime the catalog states for the book, 0 when none is
+// stored.
+func statedRuntimeSec(book *Book) int {
+	if book == nil || book.AudibleRuntimeMin == nil || *book.AudibleRuntimeMin <= 0 {
+		return 0
+	}
+	return *book.AudibleRuntimeMin * 60
+}
+
+// lastsWholeBook reports whether f alone lasts as long as the whole book.
+func lastsWholeBook(f BookFile, wholeSec int) bool {
+	sec, known := f.DurationSec()
+	if !known || wholeSec <= 0 || sec < wholeFileCopyMinSec {
+		return false
+	}
+	return max(sec-wholeSec, wholeSec-sec)*100 <= wholeSec*wholeBookTolerancePerc
+}
+
+// wholeBookTwins reports whether a and b are one whole-book file kept twice,
+// shown by the book's stated runtime: each alone lasts as long as the whole book,
+// so neither can be another part of it, and their lengths agree within 1 s.
+//
+// Names, sizes and track numbers are not asked. Organize numbers the rows of a
+// combined book ("Title - 01.m4b", "Title - 02.m4b"), and an equal-length split
+// is numbered the same way with equal sizes, so none of those tells a copy from a
+// part. The runtime does: two halves add up to it, two copies each reach it.
+func wholeBookTwins(a, b BookFile, wholeSec int) bool {
+	return lastsWholeBook(a, wholeSec) && lastsWholeBook(b, wholeSec) &&
+		!knownDurationsConflict(a, b) && !differentTimeRanges(a.FilePath, b.FilePath)
 }
 
 // partWordRe finds what a name uses to say it is one part of several.
