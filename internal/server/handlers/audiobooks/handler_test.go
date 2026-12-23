@@ -226,7 +226,7 @@ func TestListAudiobooks_QuickQueryEmpty(t *testing.T) {
 
 func TestCountAudiobooks(t *testing.T) {
 	h, d := newHandler(t)
-	d.svc.EXPECT().CountAudiobooks(mock.Anything).Return(42, nil)
+	d.svc.EXPECT().CountPrimaryAudiobooks(mock.Anything).Return(42, nil)
 	c, w := newCtx("GET", "/audiobooks/count", nil, nil)
 	h.CountAudiobooks(c)
 	if w.Code != http.StatusOK {

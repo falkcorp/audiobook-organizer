@@ -1639,7 +1639,7 @@ func (h *Handler) CountAudiobooks(c *gin.Context) {
 		httputil.RespondWithOK(c, gin.H{"count": count})
 		return
 	}
-	count, err := h.audiobookService.CountAudiobooks(ctx)
+	count, err := h.audiobookService.CountPrimaryAudiobooks(ctx)
 	if err != nil {
 		httputil.InternalError(c, "failed to count audiobooks", err)
 		return
