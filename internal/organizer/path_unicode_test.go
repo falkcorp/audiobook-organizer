@@ -15,9 +15,11 @@
 package organizer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode/utf8"
 
@@ -78,6 +80,7 @@ func TestSanitizePathComponent_AsianAndUnicode(t *testing.T) {
 			// where it surfaces as a syscall error rather than a string diff.
 			path := filepath.Join(dir, got+".m4b")
 			if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+				skipIfNFDNameLimit(t, err, got+".m4b")
 				t.Fatalf("could not create %q on a real filesystem: %v", got, err)
 			}
 			if _, err := os.Stat(path); err != nil {
@@ -129,12 +132,39 @@ func TestBuildRelPath_AsianTitlesStayOneComponent(t *testing.T) {
 			// Materialize the whole relative path, directories and all.
 			full := filepath.Join(dir, got+".m4b")
 			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				skipIfNFDNameLimit(t, err, got+".m4b")
 				t.Fatalf("MkdirAll(%q): %v", filepath.Dir(full), err)
 			}
 			if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+				skipIfNFDNameLimit(t, err, got+".m4b")
 				t.Fatalf("could not create %q on a real filesystem: %v", got, err)
 			}
 		})
+	}
+}
+
+// skipIfNFDNameLimit skips the current case when err is a filesystem refusing
+// a name only because it stores names decomposed.
+//
+// A ZFS dataset with normalization=formD (U1's CI pool, for one) measures the
+// 255-byte component limit on the NFD form. A Hangul syllable is 3 bytes
+// composed and 6-9 bytes as jamo, so a component SanitizePathComponent capped
+// at 255 NFC bytes can be 400+ bytes there, and create fails with ENOTSUP or
+// ENAMETOOLONG. That is the filesystem's limit, not a sanitizer bug: the
+// library datasets use normalization=none, where the same name is legal.
+//
+// It skips only when some component of rel really is over 255 bytes in NFD,
+// so any other create failure still fails the test.
+func skipIfNFDNameLimit(t *testing.T, err error, rel string) {
+	t.Helper()
+	if !errors.Is(err, syscall.ENOTSUP) && !errors.Is(err, syscall.ENAMETOOLONG) && !errors.Is(err, syscall.EILSEQ) {
+		return
+	}
+	for comp := range strings.SplitSeq(rel, "/") {
+		if len(comp) <= 255 && len(norm.NFD.String(comp)) > 255 {
+			t.Skipf("filesystem under %s stores names as NFD: component is %d bytes NFC but %d bytes NFD, over the 255-byte limit (%v)",
+				os.TempDir(), len(comp), len(norm.NFD.String(comp)), err)
+		}
 	}
 }
 
