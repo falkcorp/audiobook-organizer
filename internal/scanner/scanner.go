@@ -3424,6 +3424,12 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 		for i, bf := range bfs {
 			rows[i] = database.ScannedBookFile{File: bf, Present: present[i]}
 		}
+		if !shared {
+			if oerr := takeOrphanRows(getStore(), dbBook.ID, segmentFiles, scanLog); oerr != nil {
+				scanLog.Warn("no file rows created for book %s, the next scan retries: %v", logger.SanitizeLogValue(dbBook.ID), oerr)
+				return normalizedPath
+			}
+		}
 		if serr := getStore().BatchUpsertScannedBookFiles(rows); serr != nil {
 			scanLog.Warn("failed to batch upsert book files for book %s: %v", dbBook.ID, serr)
 		}

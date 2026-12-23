@@ -75,6 +75,9 @@ type scanBookWriter interface {
 	// BatchUpsertScannedBookFiles, not BatchUpsertBookFiles: the scanner stats
 	// every file it writes, so it is the one caller allowed to clear Missing.
 	BatchUpsertScannedBookFiles(rows []database.ScannedBookFile) error
+	// MoveBookFilesToBookBulk hands rows of deleted books to the book a scan
+	// gives their files to (takeOrphanRows).
+	MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error
 }
 
 type scanEntityStore interface {

@@ -630,11 +630,26 @@ func appendScannedFilesToOwner(ctx context.Context, ownerID string, files []stri
 	for i, bf := range bfs {
 		rows[i] = database.ScannedBookFile{File: bf, Present: present[i]}
 	}
+	if err := takeOrphanRows(store, ownerID, files, scanLog); err != nil {
+		return 0, fmt.Errorf("append %d file(s) to %s: %w", len(rows), ownerID, err)
+	}
 	if err := store.BatchUpsertScannedBookFiles(rows); err != nil {
 		return 0, fmt.Errorf("append %d file(s) to %s: %w", len(rows), ownerID, err)
 	}
-	scanRunCountersFrom(ctx).stagedAppended.Add(int64(len(rows)))
-	return len(rows), nil
+	// The upsert sets BookID to the book each row really is on: a row another
+	// book gained at that path meanwhile stays there and is not an append.
+	n := 0
+	for _, bf := range bfs {
+		if bf.BookID == ownerID {
+			n++
+		}
+	}
+	if n < len(bfs) {
+		scanLog.Warn("scan: %d of %d new file(s) for book %s already have a record on another book and stay there",
+			len(bfs)-n, len(bfs), logger.SanitizeLogValue(ownerID))
+	}
+	scanRunCountersFrom(ctx).stagedAppended.Add(int64(n))
+	return n, nil
 }
 
 // OwnershipSkips accumulates the scanned books one scan run did not import
