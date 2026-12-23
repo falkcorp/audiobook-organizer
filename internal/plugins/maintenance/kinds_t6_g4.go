@@ -16,6 +16,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
@@ -349,6 +350,10 @@ type t6g4RegroupWrites interface {
 	MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error
 	MarkOperationChangesReverted(operationID string, changeIDs []string) error
 	ReassignExternalID(source, externalID, newBookID string) error
+	// FollowRetiredShell carries a retired shell's listening state and sync
+	// identity onto the book it is retired into, journaled under opID
+	// (fs_regroup_follow.go).
+	FollowRetiredShell(opID, shellID, survivorID string, slice merge.SliceMapping) error
 }
 
 // t6g4DurationReads is what duration-backfill reads beyond the shared groups: the

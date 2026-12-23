@@ -25,6 +25,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -406,6 +407,11 @@ func (w recT6G4Writer) ModifyBookFileReportingRecompute(a0 string, a1 string, a2
 	w.rec.add("ModifyBookFileReportingRecompute")
 	var r0 *database.BookFile
 	return r0, nil
+}
+
+func (w recT6G4Writer) FollowRetiredShell(a0, a1, a2 string, a3 merge.SliceMapping) error {
+	w.rec.add("FollowRetiredShell")
+	return nil
 }
 
 func (w recT6G4Writer) MoveBookFilesToBookBulk(a0 []database.BookFileMove, a1 string) error {
@@ -930,7 +936,7 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 	{kind: filePathCollisionReportKind, head: func(p *Plugin) sdk.OperationDef { return p.filePathCollisionReportDef() },
 		resume: tasks.ResumeFromZero, readOnly: true},
 	{kind: fsRegroupKind, head: func(p *Plugin) sdk.OperationDef { return p.fsRegroupXMLDef() },
-		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"CreateBookFile", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
+		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"CreateBookFile", "FollowRetiredShell", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: identIndexKind, head: func(p *Plugin) sdk.OperationDef { return p.identIndexRebuildDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"RebuildIdentIndex"}, outside: []ops.Resource{ops.ResBooks}, helpReworded: true},
 	{kind: integrityCheckKind, head: func(p *Plugin) sdk.OperationDef { return p.integrityCheckDef() },

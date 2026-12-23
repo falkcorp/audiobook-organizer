@@ -594,14 +594,15 @@ func init() {
 
 	// fs-regroup-xml: three chapter-fragment books and an iTunes id on the last
 	// one. The apply merges them onto one survivor (book_files rows created and
-	// moved, books modified), repoints the id (external_ids) and journals every
-	// change (operations).
+	// moved, books modified), carries each retired shell's listening state and
+	// sync identity onto the survivor (user_state, sync_identity), repoints the
+	// id (external_ids) and journals every change (operations).
 	t6g4LiveCases = append(t6g4LiveCases, t6g4LiveCase{
 		kind: fsRegroupKind, headParams: `{"dry_run":false}`, params: `{}`,
 		widths: func() []int { return []int{tasks.CPU().Workers()} },
 		// ModifyBook (the survivor's title and path, the shells' soft delete) also
 		// writes metadata_cache and indexes
-		want: t6RowsOf("CreateBookFile", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID"),
+		want: t6RowsOf("CreateBookFile", "FollowRetiredShell", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID"),
 		seed: func(t *testing.T) *t6g4LiveEnv {
 			s := regroupStore(t)
 			base := fsFragBase(t)

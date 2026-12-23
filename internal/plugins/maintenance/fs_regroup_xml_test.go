@@ -1669,7 +1669,7 @@ func TestT6G4FSRegroupKind_ALostStandDownAbortsAndSaysWhy(t *testing.T) {
 func fsApplyPlan(ctx context.Context, store fsRepairStore, scan ScanController, queue OpQueueReader,
 	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,
 ) (fsRepairResult, error) {
-	return t6g4ApplyFSRepairPlan(ctx, store, scan, queue, t6g4RunEachHEAD(reporter), plan, params, reporter)
+	return t6g4ApplyFSRepairPlan(ctx, store, fsStoreFollower{src: store}, scan, queue, t6g4RunEachHEAD(reporter), plan, params, reporter)
 }
 
 // The resume hazard: limit is the canary, and an applied group leaves the plan.

@@ -187,6 +187,12 @@ func Table() map[string][]ops.Resource {
 		"CarryStateBetweenLiveBooks": Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
 		"CarryStateThenHardDelete":   Union(bookW, []ops.Resource{ops.ResUserState, ops.ResSyncIdentity}),
 		"HardDeleteWithoutUserState": {},
+		// fs-regroup-xml's retire: carries a retired shell's listening state
+		// and sync identity onto the book it is retired into
+		// (merge.FollowAbsorbedJournaled: position, progress and bookmark rows,
+		// the pending-repair record, the sync-item redirect) and journals the
+		// user_state_follow row its revert reads. It never writes a book row.
+		"FollowRetiredShell": {ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations},
 		// --- narrators, authors, credits --------------------------------------
 		"CreateNarrator":   {ops.ResBooks},
 		"DeleteNarrator":   {ops.ResBooks},
