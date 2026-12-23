@@ -1391,6 +1391,10 @@ func (s *Server) startCacheWarmers() {
 		}
 		s.warmAuthorsCache()
 	})
+	s.bgWG.Go("author-groups-warmer", func() {
+		defer warmerRecover("author-groups")
+		s.keepAuthorGroups(authorGroupsRefillEvery)
+	})
 	s.bgWG.Go("series-warmer", func() {
 		defer warmerRecover("series")
 		if s.bgCtx.Err() != nil {
