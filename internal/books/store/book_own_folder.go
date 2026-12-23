@@ -650,10 +650,10 @@ const partsBesideWholeMin = 5
 // playing them all plays the book twice. The single file is the one that counts,
 // because its order cannot be wrong.
 //
-// Fewer than partsBesideWholeMin parts need the stated runtime to agree that the
-// single file is the whole book. A stated runtime that says the sum of everything
-// is the book always wins: then the long file is its first half. Missing rows
-// leave the book alone, since what is gone cannot be compared.
+// A stated runtime decides: the single file must match it, or the long file may be
+// the first half, or one book of an omnibus. Without one, partsBesideWholeMin parts
+// are needed. Missing rows leave the book alone, since what is gone cannot be
+// compared.
 //
 // Measured 2026-12-23 over the visible books with four or more files: 44 single
 // files are within 0.75% of the rest, nearly all within 0.1%, and the next one is
@@ -679,7 +679,7 @@ func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	if len(parts) < 3 || longestSec < wholeFileCopyMinSec || max(rest-longestSec, longestSec-rest)*100 > longestSec {
 		return
 	}
-	if lastsAbout(total, wholeSec) || len(parts)-1 < partsBesideWholeMin && !lastsAbout(longestSec, wholeSec) {
+	if wholeSec > 0 && !lastsAbout(longestSec, wholeSec) || wholeSec <= 0 && len(parts)-1 < partsBesideWholeMin {
 		return
 	}
 	for _, i := range parts {
@@ -688,17 +688,16 @@ func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
 }
 
 // markDeadRows marks the missing rows of a book whose present rows alone last as
-// long as its stated runtime: nothing of the book is gone, so a missing row is
-// left over from an earlier layout, and a player would only get a track it cannot
-// play. Without a stated runtime, or when the present rows are not the whole
-// book, the missing rows keep counting: they may be chapters the disk lacks.
+// long as its stated runtime: such a row is left over from an earlier layout, and
+// a player would only get a track it cannot play. Without a stated runtime, or
+// when the present rows are not the whole book, the missing rows keep counting:
+// they may be chapters the disk lacks.
 //
 // The tolerance is wide enough to hide a chapter (2% of 30 hours is 36 minutes),
-// so the missing rows also keep counting when any one of them could be what the
-// present rows are short of: its length brings the total closer to the runtime,
-// or its length is unknown and the shortfall is more than the runtime's rounding
-// to minutes. Each row is asked alone, since a leftover copy beside a chapter
-// that is really gone would push the sum of both past the runtime.
+// so each missing row is asked whether it could be what the present rows are short
+// of, and keeps counting if so: when it is no longer than the shortfall, or when
+// its length is unknown and something is short. runtimeRoundingSec allows for the
+// runtime being stated in minutes.
 func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	present := 0
 	for i := range files {
@@ -719,17 +718,15 @@ func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 		if slot[i] || isCopy[i] || !files[i].Missing {
 			continue
 		}
-		sec, known := files[i].DurationSec()
-		if known && sec < 2*short || !known && short > 60 {
-			return
-		}
-	}
-	for i := range files {
-		if files[i].Missing && !slot[i] {
+		if sec, known := files[i].DurationSec(); known && sec > short+runtimeRoundingSec || !known && short <= runtimeRoundingSec {
 			isCopy[i] = true
 		}
 	}
 }
+
+// runtimeRoundingSec is how far a runtime stated in minutes may be from the length
+// of the very same recording.
+const runtimeRoundingSec = 60
 
 // partWordRe finds what a name uses to say it is one part of several.
 var partWordRe = regexp.MustCompile(`(?i)\d|\b(?:part|disc|disk|cd|side|half|volume|vol|section|track|chapter)\b`)

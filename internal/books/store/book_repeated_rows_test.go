@@ -5,6 +5,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -50,18 +51,19 @@ func TestOwnFolderFiles_WholeFileBesideItsParts(t *testing.T) {
 		rows       []lengthRow
 		want       []string
 	}{
-		"whole last, no runtime":            {0, []lengthRow{r(3000), r(3100), r(2900), r(3200), r(2800), r(15010)}, []string{"5"}},
-		"whole first, no runtime":           {0, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800)}, []string{"0"}},
-		"two parts, the runtime agrees":     {283, []lengthRow{r(17000), r(8000), r(9000)}, []string{"0"}},
-		"The Churn: a part equals the rest": {0, []lengthRow{r(40), r(4148), r(4060), r(35)}, all(4)},
-		"Firestarter: two halves":           {0, []lengthRow{r(26441), r(338), r(26634)}, all(3)},
-		"Firestarter, runtime known":        {893, []lengthRow{r(26441), r(338), r(26634)}, all(3)},
-		"cut into equal pieces":             {547, []lengthRow{r(4322), r(4322), r(4322), r(4321), r(4321), r(4321), r(4321), r(2570)}, all(8)},
-		"the runtime says all of it":        {500, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800)}, all(6)},
-		"the rest is 2% short":              {0, []lengthRow{r(15300), r(3000), r(3100), r(2900), r(3200), r(2800)}, all(6)},
-		"a part is gone":                    {0, []lengthRow{r(15010), r(3000), gone(3100), r(2900), r(3200), r(2800)}, all(6)},
-		"a length is unknown":               {0, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800), r(0)}, all(7)},
-		"under an hour":                     {0, []lengthRow{r(1500), r(300), r(310), r(290), r(320), r(280)}, all(6)},
+		"whole last, no runtime":                 {0, []lengthRow{r(3000), r(3100), r(2900), r(3200), r(2800), r(15010)}, []string{"5"}},
+		"whole first, no runtime":                {0, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800)}, []string{"0"}},
+		"two parts, the runtime agrees":          {283, []lengthRow{r(17000), r(8000), r(9000)}, []string{"0"}},
+		"The Churn: a part equals the rest":      {0, []lengthRow{r(40), r(4148), r(4060), r(35)}, all(4)},
+		"Firestarter: two halves":                {0, []lengthRow{r(26441), r(338), r(26634)}, all(3)},
+		"Firestarter, runtime known":             {893, []lengthRow{r(26441), r(338), r(26634)}, all(3)},
+		"cut into equal pieces":                  {547, []lengthRow{r(4322), r(4322), r(4322), r(4321), r(4321), r(4321), r(4321), r(2570)}, all(8)},
+		"an omnibus: its first book as one file": {900, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800)}, all(6)},
+		"the runtime says all of it":             {500, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800)}, all(6)},
+		"the rest is 2% short":                   {0, []lengthRow{r(15300), r(3000), r(3100), r(2900), r(3200), r(2800)}, all(6)},
+		"a part is gone":                         {0, []lengthRow{r(15010), r(3000), gone(3100), r(2900), r(3200), r(2800)}, all(6)},
+		"a length is unknown":                    {0, []lengthRow{r(15010), r(3000), r(3100), r(2900), r(3200), r(2800), r(0)}, all(7)},
+		"under an hour":                          {0, []lengthRow{r(1500), r(300), r(310), r(290), r(320), r(280)}, all(6)},
 	} {
 		t.Run(name, func(t *testing.T) { assert.Equal(t, c.want, countedRows(c.runtimeMin, c.rows...)) })
 	}
@@ -69,23 +71,37 @@ func TestOwnFolderFiles_WholeFileBesideItsParts(t *testing.T) {
 
 func TestOwnFolderFiles_MissingRowOfACompleteBook(t *testing.T) {
 	here, gone := func(sec int) lengthRow { return lengthRow{sec: sec} }, func(sec int) lengthRow { return lengthRow{sec: sec, missing: true} }
+	chapters := func(n int, more ...lengthRow) (rows []lengthRow) {
+		for range n {
+			rows = append(rows, here(720))
+		}
+		return append(rows, more...)
+	}
 	for name, c := range map[string]struct {
 		runtimeMin int
 		rows       []lengthRow
-		want       []string
+		dropped    []int
 	}{
-		"one good file, one gone":       {531, []lengthRow{gone(31900), here(31869)}, []string{"1"}},
-		"all chapters here, two gone":   {500, []lengthRow{here(10000), gone(4000), here(10000), here(10000), gone(0)}, []string{"0", "2", "3"}},
-		"a chapter is really gone":      {500, []lengthRow{here(10000), gone(10000), here(10000)}, []string{"0", "1", "2"}},
-		"a gone chapter fills the gap":  {1800, []lengthRow{here(53190), gone(1620), here(53190)}, []string{"0", "1", "2"}},
-		"it does beside a leftover":     {1800, []lengthRow{here(53190), gone(1620), here(53190), gone(53190)}, []string{"0", "1", "2", "3"}},
-		"two gone chapters fill it":     {1800, []lengthRow{here(53190), gone(800), here(53190), gone(820)}, []string{"0", "1", "2", "3"}},
-		"short, a gone length unknown":  {1800, []lengthRow{here(53190), gone(0), here(53190)}, []string{"0", "1", "2"}},
-		"short, only a leftover gone":   {1800, []lengthRow{here(53190), gone(53190), here(53190)}, []string{"0", "2"}},
-		"no stated runtime":             {0, []lengthRow{gone(31900), here(31869)}, []string{"0", "1"}},
-		"every file is gone":            {500, []lengthRow{gone(15000), gone(14900)}, []string{"0", "1"}},
-		"a present length is not known": {531, []lengthRow{here(31869), here(0), gone(900)}, []string{"0", "1", "2"}},
+		"one good file, one gone":            {531, []lengthRow{gone(31900), here(31869)}, []int{0}},
+		"stale chapters beside a full set":   {600, chapters(50, gone(1800), gone(1750), gone(0)), []int{50, 51, 52}},
+		"a stale whole file beside the set":  {600, chapters(50, gone(36000)), []int{50}},
+		"one chapter of 50 gone":             {600, chapters(49, gone(720)), nil},
+		"the same, its length unknown":       {600, chapters(49, gone(0)), nil},
+		"the same, a stale whole file too":   {600, chapters(49, gone(720), gone(36000)), []int{50}},
+		"two short chapters gone":            {600, chapters(49, gone(350), gone(370)), nil},
+		"the present files are not the book": {600, chapters(40, gone(36000)), nil},
+		"no stated runtime":                  {0, []lengthRow{gone(31900), here(31869)}, nil},
+		"every file is gone":                 {500, []lengthRow{gone(15000), gone(14900)}, nil},
+		"a present length is not known":      {531, []lengthRow{here(31869), here(0), gone(900)}, nil},
 	} {
-		t.Run(name, func(t *testing.T) { assert.Equal(t, c.want, countedRows(c.runtimeMin, c.rows...)) })
+		t.Run(name, func(t *testing.T) {
+			want := []string{}
+			for i := range c.rows {
+				if !slices.Contains(c.dropped, i) {
+					want = append(want, fmt.Sprint(i))
+				}
+			}
+			assert.Equal(t, want, countedRows(c.runtimeMin, c.rows...))
+		})
 	}
 }
