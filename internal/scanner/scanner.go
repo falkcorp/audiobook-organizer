@@ -1684,6 +1684,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		failures = &FileFailures{}
 	}
 
+	// Read once, so every book of the run is judged by the same list.
+	exts := config.AppConfig.SupportedExtensions
+
 	total := len(books)
 	// total is a count of grouped BOOKS (len(books)), not files; a multi-file
 	// audiobook is one unit here. The label said "files" until 2026-09-09.
@@ -1920,7 +1923,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 
 		// Counted and logged like unreadableNew below: no book, no error and no
 		// scan-cache entry, so the next scan looks again.
-		if gap := newBookMissingAudio(&books[idx]); gap != nil {
+		if gap := newBookMissingAudio(&books[idx], exts); gap != nil {
 			deferrals.noteMissingAudio(gap)
 			return
 		}
@@ -1970,7 +1973,6 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				// FindFirstAudioFile (sort.Strings) picks from the same folder.
 				firstFile, fileCount = slices.Min(held), len(held)
 			} else {
-				exts := config.AppConfig.SupportedExtensions
 				firstFile = metadata.FindFirstAudioFile(dirPath, exts)
 				fileCount = countAudioFilesInDir(dirPath, exts)
 			}
@@ -2053,7 +2055,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				// fresh.
 				writeBackScanCacheForRun(dirPath, nil, scanLog, failures)
 				if len(claimed) == 0 {
-					claimed = listAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+					claimed = listAudioFilesInDir(dirPath, exts)
 				}
 				writeBackSegmentScanCache(dirPath, claimed, scanLog)
 			}
@@ -2072,11 +2074,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// album-grouped multi-file path, which already routes via the folder.
 		if metadata.IsGenericPartFilename(filePath) || len(books[idx].SegmentFiles) > 1 {
 			dirPath := filepath.Dir(filePath)
-			firstFile := metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+			firstFile := metadata.FindFirstAudioFile(dirPath, exts)
 			if firstFile == "" {
 				firstFile = filePath
 			}
-			fileCount := countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+			fileCount := countAudioFilesInDir(dirPath, exts)
 			var bm *metadata.AssembledMetadata
 			var bmErr error
 			if books[idx].sharesDirectory {
