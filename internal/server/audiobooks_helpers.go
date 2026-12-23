@@ -104,9 +104,11 @@ func (s *Server) buildAudiobookListResponse(ctx context.Context, limit, offset i
 	}
 	done() // both scans have returned; the deferred call above is the backstop for early returns
 
-	// Safety net for the degraded (memdb-down) read path, where the Pebble
-	// fallback does not honor ExcludeQuarantined. In the normal memdb path the
-	// scan already excluded these, so this drops nothing.
+	// Every service path applies ExcludeQuarantined before it paginates and
+	// counts (the store pushdown, or the service's post-filter where the store
+	// cannot). This net is only for a book quarantined after its membership was
+	// decided: a cached search ID list or list-cache page read just before the
+	// write. It runs after pagination, so when it fires the page is short.
 	if !showQuarantined {
 		filtered := books[:0]
 		for _, b := range books {
