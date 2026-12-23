@@ -6,6 +6,7 @@ package scanner
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
+	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
 // heldCreateStore is the scanner's store, recording for every CreateBook
@@ -166,4 +168,78 @@ func TestScanNewRowLock_ABookReleasedByItsCoreRefHolderIsScannedLater(t *testing
 	got, err := f.store.GetBookByID(x.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got.FileHash, "the scanner never merged the book once its core ref was released")
+}
+
+// scanHoldCtx is a context carrying a scan hold of ids, as a scan worker's
+// does (released at cleanup).
+func scanHoldCtx(t *testing.T, ids ...string) context.Context {
+	t.Helper()
+	h, ok := scanlock.Books.TryLockSet(ids)
+	require.True(t, ok, "%v are not free", ids)
+	t.Cleanup(h.Release)
+	return scanlock.WithHold(t.Context(), h)
+}
+
+// The scan's primary hand-off writes only members the worker holds: a group
+// whose members it would write are not in the hold is left untouched (for
+// version-group-primary-repair), and with them held it is settled.
+func TestScanNewRowLock_TheHandOffWritesOnlyHeldMembers(t *testing.T) {
+	f := vptest.New(t)
+	useScannerStore(t, f.S)
+	f.Book(t, vptest.Spec{ID: "a", Group: "g", Primary: "true"})
+	f.Book(t, vptest.Spec{ID: "b", Group: "g", Primary: "true"})
+
+	before := scanHandOffUnheld.Load()
+	handOffLinkedGroup(scanHoldCtx(t, "unrelated"), "g", f.Root)
+	require.Equal(t, int64(1), scanHandOffUnheld.Load()-before, "the hand-off was not refused")
+	require.Equal(t, "true", f.Flag(t, "a"), "an unheld member was written")
+	require.Equal(t, "true", f.Flag(t, "b"), "an unheld member was written")
+
+	handOffLinkedGroup(scanHoldCtx(t, "a", "b"), "g", f.Root)
+	require.Len(t, f.LivePrimaries(t, "g"), 1, "held members were not settled")
+}
+
+// The same-title version link writes the sibling it joins to a new row (its
+// group, its primary flag, its ident: rows). A sibling the worker does not
+// hold restarts the book with it locked (errScanLockWiden) before anything is
+// written; with it held, the new row is created and linked to it.
+func TestScanNewRowLock_AVersionSiblingIsHeldBeforeItIsLinked(t *testing.T) {
+	store, cleanup := setupPebbleStore(t)
+	t.Cleanup(cleanup)
+	store.WaitForWarmup()
+	useScannerStore(t, store)
+	dir := t.TempDir()
+	m4b, mp3 := filepath.Join(dir, "Foundation.m4b"), filepath.Join(dir, "Foundation.mp3")
+	for _, p := range []string{m4b, mp3} {
+		require.NoError(t, os.WriteFile(p, []byte("audio "+p), 0o644))
+	}
+	sib, err := store.CreateBook(&database.Book{FilePath: m4b, Title: "Foundation", Format: "m4b"})
+	require.NoError(t, err)
+
+	book := &Book{FilePath: mp3, Title: "Foundation", Format: "mp3"}
+	newID := book.mintNewRowID()
+
+	first, ok := scanlock.Books.TryLockSet([]string{newID})
+	require.True(t, ok)
+	_, err = saveBookToDatabase(scanlock.WithHold(t.Context(), first), book)
+	first.Release()
+	w, ok := asWiden(err)
+	require.True(t, ok, "an unheld sibling was not refused: %v", err)
+	require.Equal(t, []string{sib.ID}, w.ids)
+	got, err := store.GetBookByID(sib.ID)
+	require.NoError(t, err)
+	require.Nil(t, got.VersionGroupID, "the unheld sibling was linked before the restart")
+	created, err := store.GetBookByID(newID)
+	require.NoError(t, err)
+	require.Nil(t, created, "the new row was created before the restart")
+
+	_, err = saveBookToDatabase(scanHoldCtx(t, newID, sib.ID), book)
+	require.NoError(t, err)
+	got, err = store.GetBookByID(sib.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.VersionGroupID, "the held sibling was not linked; the fixture no longer exercises the link")
+	created, err = store.GetBookByID(newID)
+	require.NoError(t, err)
+	require.NotNil(t, created)
+	require.Equal(t, *got.VersionGroupID, *created.VersionGroupID)
 }

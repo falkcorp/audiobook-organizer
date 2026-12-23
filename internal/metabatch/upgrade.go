@@ -449,7 +449,21 @@ func (s *MetadataUpgradeService) tryUpgradeBook(ctx context.Context, bookID, cur
 	// (and returned non-empty) won't hit the API again. Sources
 	// that returned empty last time WILL be retried because the
 	// cache only stores non-empty results.
+	//
+	// The search writes rows keyed by this book (its answer-cache pointer
+	// row, pcache:book:<id>, in metadata_cache), so it runs under the book's
+	// lock (internal/booklock), as metadata.candidate-fetch's fetch does:
+	// that is what lets books.scheduler.metadata-upgrade declare
+	// metadata_cache per item, so a scan batch and this sweep wait only for
+	// the books both touch. The book alone, released before the apply's own
+	// hold below is taken (holds are never nested). Held across the provider
+	// calls on purpose; one book per sweep at a time.
+	releaseSearch, err := booklock.Hold(ctx, bookID)
+	if err != nil {
+		return out, fmt.Errorf("lock book for its search: %w", err)
+	}
 	resp, err := s.Fetcher.SearchMetadataForBook(bookID, book.Title)
+	releaseSearch()
 	if err != nil {
 		return out, fmt.Errorf("search failed: %w", err)
 	}
@@ -575,9 +589,9 @@ func (s *MetadataUpgradeService) tryUpgradeBook(ctx context.Context, bookID, cur
 	}
 	// The apply runs under the book's lock (internal/booklock): the book and
 	// its version group, since an apply to a protected book writes its
-	// library copy. Taken after the search (a network call the lock need
-	// not cover) and released when the apply returns, so
-	// books.scheduler.metadata-upgrade can declare PerItem(books). A book
+	// library copy. Taken after the search's own hold is released and
+	// released when the apply returns, so books.scheduler.metadata-upgrade
+	// can declare PerItem(books). A book
 	// gone by now (merged or deleted during the search) is a skip.
 	release, err := booklock.Hold(ctx, s.upgradeLockSet(bookID)...)
 	if err != nil {

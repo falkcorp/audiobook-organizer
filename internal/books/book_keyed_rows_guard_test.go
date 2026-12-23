@@ -39,11 +39,11 @@ import (
 // is converted to PerItem; raising one needs the owner's OK.
 var maxWholeKindBookKeyedWriters = map[ops.Resource]int{
 	// acoustid.reset-all, maintenance.purge-empty-authors, operations.revert
-	// (WholeKind); metafetch.asin-backfill, metafetch.asin-backfill-books,
-	// scheduler.metadata-upgrade (the pointer row is written during the
-	// search, before the book is locked); metafetch.pcache-sweep (a batched
-	// delete across many books' pointer rows).
-	ops.ResMetadataCache: 7,
+	// (WholeKind); metafetch.asin-backfill, metafetch.asin-backfill-books;
+	// metafetch.pcache-sweep (a batched delete across many books' pointer
+	// rows). scheduler.metadata-upgrade left 2026-12-22: its search runs under
+	// the book's lock.
+	ops.ResMetadataCache: 6,
 	// acoustid.reset-all, maintenance.ident-index-rebuild,
 	// maintenance.purge-empty-authors, operations.revert (WholeKind).
 	ops.ResIndexes: 4,
@@ -132,11 +132,20 @@ func TestBookKeyedRowsGuard_CandidateFetchBesideMaintenance(t *testing.T) {
 	}
 }
 
+// importStillTakesTurns are the whole-run refs on which the import still
+// excludes a per-book writer (and is excluded by it): the import's files,
+// authors and series are held for its whole run.
+var importStillTakesTurns = map[tasks.Kind][]entity.Ref{
+	"books.maintenance.movement-atom-cleanup": {tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResFiles))},
+	"books.scheduler.metadata-upgrade": {tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResAuthors)),
+		tasks.Res("books", string(ops.ResSeries))},
+}
+
 // TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters: a scan batch
 // (books.library.scan-process) and a folder import (books.library.import)
 // declare their books and the rows keyed by them per item, so neither defers a
-// per-book writer (metadata.candidate-fetch, maintenance.movement-atom-cleanup)
-// nor is deferred by one; they still wait for a whole-run writer of the keyed
+// per-book writer (metadata.candidate-fetch, maintenance.movement-atom-cleanup,
+// scheduler.metadata-upgrade) on those rows, nor is deferred by one; they still wait for a whole-run writer of the keyed
 // rows (ident-index-rebuild, pcache-sweep), which writes across books with no
 // book's lock. Checked with the dispatcher's own rule on each scan kind's
 // whole dispatch write set: for scan-process the refs its Subjects return for a
@@ -173,19 +182,22 @@ func TestBookKeyedRowsGuard_ScanBesidePerBookCacheWriters(t *testing.T) {
 		for _, row := range rows {
 			require.Contains(t, sw, row, "%s's dispatch write set does not name %v: a whole-run writer of it would run beside it", scan, row)
 		}
-		for _, o := range []tasks.Kind{"books.metadata.candidate-fetch", "books.maintenance.movement-atom-cleanup"} {
+		for _, o := range []tasks.Kind{"books.metadata.candidate-fetch", "books.maintenance.movement-atom-cleanup", "books.scheduler.metadata-upgrade"} {
 			oe := effects(o)
 			ow := oe.WriteSet()
-			if scan == "books.library.import" && o == "books.maintenance.movement-atom-cleanup" {
-				// The import still holds book_files and files for its whole
-				// run (its files are found as the walk goes), and the cleanup
-				// writes both: they take turns on those, not on the books or
-				// their keyed rows. Checked on the rest of the cleanup's set.
-				ow = slices.DeleteFunc(slices.Clone(ow), func(r entity.Ref) bool {
-					return r == tasks.Res("books", string(ops.ResBookFiles)) || r == tasks.Res("books", string(ops.ResFiles))
-				})
-				require.True(t, tasks.WriteSetsConflict(sw, sp, oe.WriteSet(), oe.PerItemSet()),
-					"the import no longer waits for movement-atom-cleanup: drop this exception")
+			if exp, ok := importStillTakesTurns[o]; ok && scan == "books.library.import" {
+				// The import holds its files, authors and series for the
+				// whole run (found as the walk goes): a kind writing those
+				// still takes turns with it on them, never on the books or
+				// their keyed rows. Pinned, then checked on the rest.
+				var shared []entity.Ref
+				for _, r := range ow {
+					if !slices.Contains(sp, r) && slices.Contains(sw, r) {
+						shared = append(shared, r)
+					}
+				}
+				require.ElementsMatch(t, exp, shared, "the import's whole-run conflict with %s changed: update importStillTakesTurns", o)
+				ow = slices.DeleteFunc(slices.Clone(ow), func(r entity.Ref) bool { return slices.Contains(shared, r) })
 			}
 			if tasks.WriteSetsConflict(sw, sp, ow, oe.PerItemSet()) || tasks.WriteSetsConflict(ow, oe.PerItemSet(), sw, sp) {
 				t.Errorf("%s and %s defer each other (%v / %v vs %v / %v)", scan, o, sw, sp, ow, oe.PerItemSet())

@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/authorcredit"
 	"github.com/falkcorp/audiobook-organizer/internal/batch"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aicall"
 	"github.com/falkcorp/audiobook-organizer/internal/books/searchindex"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -1720,6 +1721,11 @@ func (server *Server) scannedBookRow(b *scanner.Book) (*database.Book, error) {
 // closure so it can be tested: as a closure it was unreachable from any test,
 // which is how it ran its own incorrect copy of the organize database logic for
 // as long as it did.
+// autoOrganizeBackfillLockWait bounds, in total, the auto-organize hook's
+// wait for books another run holds before it backfills their file row. A var
+// so tests can shorten it.
+var autoOrganizeBackfillLockWait = 90 * time.Second
+
 func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scanner.Book, l logger.Logger) {
 	if len(books) == 0 {
 		return
@@ -1760,7 +1766,29 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// Counted, not just skipped. "Auto-organize complete: 0 organized" told
 	// an operator nothing about WHY zero — on 2026-08-11 it hid 588
 	// multi-file routing failures and 3,194 occupied-target collisions.
-	var lookupErrors, notInDB, backfilledFiles int
+	var lookupErrors, notInDB, backfilledFiles, backfillBusy int
+	// holdBackfill takes one book's lock for the book_file backfill below:
+	// a try first, then a wait under one deadline shared by the whole loop
+	// (autoOrganizeBackfillLockWait), so busy books cost that bound once.
+	var waitCtx context.Context
+	var waitCancel context.CancelFunc
+	defer func() {
+		if waitCtx != nil {
+			waitCancel()
+		}
+	}()
+	holdBackfill := func(id string) (func(), bool) {
+		if rel, ok, err := booklock.TryHold(ctx, id); err == nil && ok {
+			return rel, true
+		} else if err != nil {
+			return nil, false
+		}
+		if waitCtx == nil {
+			waitCtx, waitCancel = context.WithTimeout(ctx, autoOrganizeBackfillLockWait)
+		}
+		rel, err := booklock.Hold(waitCtx, id)
+		return rel, err == nil
+	}
 	for i := range books {
 		if l.IsCanceled() {
 			break
@@ -1792,12 +1820,28 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 		// The row is accurate data: the book has exactly this one file. The
 		// durable fix is for the SCAN to give every book its book_files rather
 		// than the organize hook backfilling them here; filed in todo.d.
-		if ensured, eerr := server.ensureSingleFileBookFile(dbBook); eerr != nil {
-			l.Warn("Auto-organize: could not ensure book_file for %s: %v (it will be skipped by the organize filter)", dbBook.Title, eerr)
-		} else if ensured {
-			backfilledFiles++
+		//
+		// The row is written under the book's lock (internal/booklock), as
+		// the organize that follows writes the book: the scan declares the
+		// book's rows per item. A book another run holds past the shared
+		// bound is still handed to the organize, which skips it (no file row)
+		// or locks it itself.
+		release, held := holdBackfill(dbBook.ID)
+		if held {
+			ensured, eerr := server.ensureSingleFileBookFile(dbBook)
+			release()
+			if eerr != nil {
+				l.Warn("Auto-organize: could not ensure book_file for %s: %v (it will be skipped by the organize filter)", dbBook.Title, eerr)
+			} else if ensured {
+				backfilledFiles++
+			}
+		} else {
+			backfillBusy++
 		}
 		ids = append(ids, dbBook.ID)
+	}
+	if backfillBusy > 0 {
+		l.Info("Auto-organize: %d book(s) were held by another job, so their file row was not checked; the next scan of them does", backfillBusy)
 	}
 
 	if len(ids) == 0 {

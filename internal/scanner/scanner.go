@@ -4519,6 +4519,17 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						defaultLog.Warn("Version link skipped for %s: same-title lookup in %s failed: %v",
 							book.FilePath, parentDir, lookupErr)
 					} else if len(siblings) > 0 {
+						// The link writes the siblings it joins to the new
+						// row (their group, their primary flag, their ident:
+						// rows), so the worker must hold them as it holds the
+						// new row. A sibling the hold does not cover restarts
+						// the book with it locked, before any write
+						// (errScanLockWiden; no-op outside the worker).
+						if err := requireHeld(ctx, versionLinkWrites(dbBook, siblings)...); err != nil {
+							unlockVersionLink()
+							unlockPath()
+							return nil, err
+						}
 						applySmartVersionLink(dbBook, siblings, parentDir)
 					}
 				}
@@ -5263,7 +5274,17 @@ func handOffLinkedGroup(ctx context.Context, gid, rootDir string) {
 	if gid == "" {
 		return
 	}
-	res, err := versionprimary.EnsureSinglePrimary(ctx, getStore(), gid, versionprimary.Env{RootDir: rootDir})
+	res, err := versionprimary.EnsureSinglePrimary(ctx, getStore(), gid, versionprimary.Env{RootDir: rootDir, MayWrite: mayWriteHeld(ctx)})
+	if errors.Is(err, versionprimary.ErrWriteRefused) {
+		// A member the hand-off would write is not held by this worker (a
+		// group over the lock cap, or one that grew after the lock set was
+		// read): nothing was written, and the group is left for
+		// version-group-primary-repair, which holds what it writes.
+		scanHandOffUnheld.Add(1)
+		defaultLog.Warn("version group %s: primary hand-off after a scan link not written: %v; version-group-primary-repair settles it",
+			logger.SanitizeLogValue(gid), err)
+		return
+	}
 	if err != nil {
 		defaultLog.Warn("version group %s: primary hand-off after a scan link failed: %v",
 			logger.SanitizeLogValue(gid), err)
@@ -5272,6 +5293,27 @@ func handOffLinkedGroup(ctx context.Context, gid, rootDir string) {
 	if len(res.Writes) > 0 {
 		defaultLog.Info("version group %s: primary hand-off after a scan link (%s, primary %s, %d flag write(s))",
 			logger.SanitizeLogValue(gid), res.Outcome, logger.SanitizeLogValue(res.PrimaryID), len(res.Writes))
+	}
+}
+
+// scanHandOffUnheld counts scan hand-offs refused because a member they would
+// write was not held (mayWriteHeld). Process-wide; tests read deltas.
+var scanHandOffUnheld atomic.Int64
+
+// mayWriteHeld is a versionprimary MayWrite that refuses any member the scan
+// hold on ctx does not cover: the scan declares a book's rows per item, so it
+// writes a member's flag (and its ident: rows) only while holding it. With no
+// hold on ctx (callers outside the scan worker) it allows every member.
+func mayWriteHeld(ctx context.Context) func(*database.Book) error {
+	h := scanlock.HoldFrom(ctx)
+	if h == nil {
+		return nil
+	}
+	return func(m *database.Book) error {
+		if h.Has(m.ID) {
+			return nil
+		}
+		return fmt.Errorf("%w: member %s is not held by this scan", versionprimary.ErrWriteRefused, m.ID)
 	}
 }
 
