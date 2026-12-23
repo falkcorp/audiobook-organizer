@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -38,15 +39,44 @@ func refuseNewFrozenITunesBook(ctx context.Context, book *Book, found *scanExist
 		!pathutil.UnderFrozenITunesTree(book.FilePath) {
 		return nil, nil
 	}
-	importPaths, err := roots.Installed().List(ctx)
+	covered, err := enabledImportPathCovers(ctx, book.FilePath)
 	if err != nil {
-		return nil, fmt.Errorf("skipping import of %s: whether an import path covers it is undeterminable: %w", book.FilePath, err)
+		return nil, fmt.Errorf("skipping import of %s: %w", book.FilePath, err)
 	}
-	for _, ip := range importPaths {
-		if ip.Enabled && pathutil.IsWithin(book.FilePath, ip.Path) {
-			return nil, nil
-		}
+	if covered {
+		return nil, nil
 	}
 	return &ownershipSkip{Path: book.FilePath,
 		Reason: "it is in the iTunes-managed tree, no book lists it, and no enabled import path covers it"}, errFrozenITunesNew
+}
+
+func enabledImportPathCovers(ctx context.Context, path string) (bool, error) {
+	importPaths, err := roots.Installed().List(ctx)
+	if err != nil {
+		return false, fmt.Errorf("whether an import path covers it is undeterminable: %w", err)
+	}
+	for _, ip := range importPaths {
+		if ip.Enabled && pathutil.IsWithin(path, ip.Path) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// frozenITunesFolderBook reports whether a book without rows sits at a FOLDER in
+// the hands-off iTunes tree that no enabled import path covers. Such a folder is
+// usually an author's, shared by many books, so expanding it would give this one
+// book every file there that has no row, and rewrite the positions of the rows
+// other books hold. It is the same refusal as for a new book
+// (refuseNewFrozenITunesBook) and for an append (errAppendFrozenITunes); a book
+// that names its own file is still read.
+func frozenITunesFolderBook(ctx context.Context, path string) (bool, error) {
+	if !pathutil.UnderFrozenITunesTree(path) {
+		return false, nil
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return false, nil
+	}
+	covered, err := enabledImportPathCovers(ctx, path)
+	return err == nil && !covered, err
 }
