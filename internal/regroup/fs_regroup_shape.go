@@ -261,8 +261,9 @@ func allCopies(members []memberInfo) bool {
 // same title, the test behind "version-group" for copies. linked holds books already
 // linked to one of them as versions. Those need only be copies: a hidden copy often has a
 // longer or a broken title ("… (Unabridged)", "read by narrator"), and two recordings that
-// are linked and run to the same second are one, whatever their titles say. A book shorter
-// than bookLengthSec, or of unknown length, is never the same as another.
+// are linked and run to the same second are one. Only two different numbers in the titles
+// ("Pack 2" and "Pack 3") say otherwise. A book shorter than bookLengthSec, or of unknown
+// length, is never the same as another.
 func SameBook(card, linked []ShatterBook) bool {
 	own := membersOf(card)
 	if !allCopies(own) {
@@ -271,6 +272,10 @@ func SameBook(card, linked []ShatterBook) bool {
 	for _, l := range membersOf(linked) {
 		for _, m := range own {
 			if !copyPair(l, m) {
+				return false
+			}
+			nl, nm := numbersIn(l.book.Title), numbersIn(m.book.Title)
+			if len(nl) > 0 && len(nm) > 0 && !maps.Equal(nl, nm) {
 				return false
 			}
 		}
