@@ -101,7 +101,7 @@ func replaceCoverArtWithClient(client *http.Client, coverURL string, destDir str
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("cover download returned status %d", resp.StatusCode)
+		return "", coverStatusError(resp)
 	}
 
 	contentType := resp.Header.Get("Content-Type")

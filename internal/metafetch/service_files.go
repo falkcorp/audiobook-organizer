@@ -585,7 +585,7 @@ func (mfs *Service) FinishApplyFileWork(ctx context.Context, id, pendingCoverURL
 // pt, which the caller may have started earlier (the batch apply records its
 // gate wait and DB apply into the same timer). When it returns it logs the one
 // per-book "apply phase durations" line. A nil pt records and logs nothing.
-func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCoverURL string, fileIO, writeTags bool, intent FetchIntent, checkpoint func() error, pt *ApplyPhaseTimings) error {
+func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCoverURL string, fileIO, writeTags bool, intent FetchIntent, checkpoint func() error, pt *ApplyPhaseTimings) (err error) {
 	defer logApplyPhaseTimings(id, pt)
 	lockStart := time.Now()
 	releaseBook := mfs.lockBook(id)
@@ -595,8 +595,11 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 		return err
 	}
 	coverStart := time.Now()
-	mfs.DownloadPendingCover(id, pendingCoverURL)
+	coverErr := mfs.DownloadPendingCover(id, pendingCoverURL)
 	pt.Since(PhaseCover, coverStart)
+	// A failed cover never stops the steps below; it is reported with their
+	// outcome (CoverDownloadError).
+	defer func() { err = withCoverError(err, coverErr) }()
 	// Only a job that writes audio files (step 2 or 3) may make a library copy;
 	// a cover-only apply must not create one just to pick a lock. After the
 	// download, so a copy made here inherits the new cover_url.
@@ -617,6 +620,46 @@ func (mfs *Service) FinishApplyFileWorkTimed(ctx context.Context, id, pendingCov
 	// part-way leaves renamed files with stale tags; the post-move path-write
 	// retry below stays bounded by its attempt count (0.7s).
 	return mfs.finishFileWork(valuesOnly(ctx), id, targetID, fileIO, writeTags, intent, checkpoint, pt)
+}
+
+// CoverDownloadError is file work whose cover download failed. FileWork is what
+// the remaining steps returned (nil when they all landed), so a caller can
+// report a missing cover apart from files that were not written
+// (SplitCoverError).
+type CoverDownloadError struct {
+	Cover    error
+	FileWork error
+}
+
+func (e *CoverDownloadError) Error() string {
+	if e.FileWork == nil {
+		return e.Cover.Error()
+	}
+	return e.FileWork.Error() + "; " + e.Cover.Error()
+}
+
+// Unwrap lets errors.Is and errors.As see both failures.
+func (e *CoverDownloadError) Unwrap() []error {
+	if e.FileWork == nil {
+		return []error{e.Cover}
+	}
+	return []error{e.FileWork, e.Cover}
+}
+
+// SplitCoverError separates a file-work error into its cover failure and the
+// rest. Either may be nil.
+func SplitCoverError(err error) (cover, fileWork error) {
+	if ce, ok := errors.AsType[*CoverDownloadError](err); ok {
+		return ce.Cover, ce.FileWork
+	}
+	return nil, err
+}
+
+func withCoverError(fileWork, cover error) error {
+	if cover == nil {
+		return fileWork
+	}
+	return &CoverDownloadError{Cover: cover, FileWork: fileWork}
 }
 
 // valuesOnly returns ctx stripped of its deadline and cancellation, or
@@ -673,11 +716,12 @@ func standDown(checkpoint func() error, id, step string) error {
 // ctx carries values only (valuesOnly). The per-book Fetch button passes a
 // plain ctx and keeps create_backups siblings; the bulk callers (the iTunes
 // import's enrichment, the restart replay) wrap it with tagger.WithoutBackup.
-func (mfs *Service) FinishAutoFetchFileWork(ctx context.Context, id, pendingCoverURL string, writeTags bool, intent FetchIntent) error {
+func (mfs *Service) FinishAutoFetchFileWork(ctx context.Context, id, pendingCoverURL string, writeTags bool, intent FetchIntent) (err error) {
 	ctx = valuesOnly(ctx)
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
-	mfs.downloadAutoFetchCover(id, pendingCoverURL)
+	coverErr := mfs.downloadAutoFetchCover(id, pendingCoverURL)
+	defer func() { err = withCoverError(err, coverErr) }()
 	// existingCopyOnly never creates a copy, so no checkpoint; the error is a
 	// failed read of the book.
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, existingCopyOnly, intent, nil)

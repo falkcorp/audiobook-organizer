@@ -1387,10 +1387,13 @@ func (mfs *Service) ApplyMetadataCandidateWithOptions(id string, candidate Metad
 // the local copy. Intended to run in the background off the request path — see
 // the comment in ApplyMetadataCandidate for why.
 //
+// A failure is logged and returned, so a job can report it; the previous cover
+// stays in place. errors.Is(err, metadata.ErrCoverNotFound) marks a dead link.
+//
 // Safe to call with an empty URL (no-op) and safe to call concurrently for
 // different books; the cover is written to a per-book path.
-func (mfs *Service) DownloadPendingCover(bookID, coverURL string) {
-	mfs.saveCover(bookID, coverURL, true)
+func (mfs *Service) DownloadPendingCover(bookID, coverURL string) error {
+	return mfs.saveCover(bookID, coverURL, true)
 }
 
 // downloadAutoFetchCover is DownloadPendingCover for auto-fetch: a book that
@@ -1401,15 +1404,15 @@ func (mfs *Service) DownloadPendingCover(bookID, coverURL string) {
 // replace path too. Nobody picked a new cover on this path, so a provider's
 // first result must not overwrite one the user chose. An explicit apply
 // (DownloadPendingCover) still replaces.
-func (mfs *Service) downloadAutoFetchCover(bookID, coverURL string) {
-	mfs.saveCover(bookID, coverURL, false)
+func (mfs *Service) downloadAutoFetchCover(bookID, coverURL string) error {
+	return mfs.saveCover(bookID, coverURL, false)
 }
 
 // saveCover is the body of DownloadPendingCover (replace) and
 // downloadAutoFetchCover (!replace, which keeps an existing cover file).
-func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
+func (mfs *Service) saveCover(bookID, coverURL string, replace bool) error {
 	if bookID == "" || coverURL == "" || libroot.Dir() == "" {
-		return
+		return nil
 	}
 
 	coverPath := ""
@@ -1433,7 +1436,7 @@ func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
 		coverPath, err = download(coverURL, libroot.Dir(), bookID)
 		if err != nil {
 			slog.Warn("background cover art download failed", "id", logger.SanitizeLogValue(bookID), "error", logger.SanitizeLogValue(err.Error()))
-			return
+			return fmt.Errorf("download cover for book %s: %w", bookID, err)
 		}
 		slog.Info("cover art saved to", "path", logger.SanitizeLogValue(coverPath), "id", logger.SanitizeLogValue(bookID))
 	}
@@ -1450,13 +1453,14 @@ func (mfs *Service) saveCover(bookID, coverURL string, replace bool) {
 	})
 	if err != nil {
 		slog.Warn("background cover art: failed to update cover_url", "id", logger.SanitizeLogValue(bookID), "error", logger.SanitizeLogValue(err.Error()))
-		return
+		return fmt.Errorf("update cover_url for book %s: %w", bookID, err)
 	}
 	if updated == nil {
 		slog.Warn("background cover art: book vanished before cover_url update", "id", logger.SanitizeLogValue(bookID))
-		return
+		return nil
 	}
 	mfs.coverForMergeSurvivor(updated, coverURL)
+	return nil
 }
 
 // appendOwnerReviewedNote records one owner-reviewed override on the book's

@@ -26,6 +26,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
@@ -598,6 +599,8 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 	// historyFailed counts owner-reviewed books written without their
 	// change history (the only record of the override).
 	var historyFailed atomic.Int64
+	// Applied books whose new cover could not be downloaded.
+	var coverNotFound, coverFailed atomic.Int64
 	var written atomic.Int64
 
 	var causeMu sync.Mutex
@@ -851,6 +854,16 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 				batchApplyBookLabel(id, out), logger.SanitizeLogValue(errText(out.HistoryErr))),
 				slog.String("book_id", logger.SanitizeLogValue(id)))
 		}
+		if out.CoverErr != nil {
+			if errors.Is(out.CoverErr, metadata.ErrCoverNotFound) {
+				coverNotFound.Add(1)
+			} else {
+				coverFailed.Add(1)
+			}
+			env.Log(slog.LevelWarn, fmt.Sprintf("cover not downloaded: %s — applied to database, previous cover kept: %s",
+				batchApplyBookLabel(id, out), logger.SanitizeLogValue(errText(out.CoverErr))),
+				slog.String("book_id", logger.SanitizeLogValue(id)))
+		}
 		if out.WriteBackFailed {
 			// Counted separately and logged, but NOT subtracted from
 			// applied: the database change is real and durable. Reporting
@@ -1016,6 +1029,8 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		{"apply failed", applyFailed.Load()},
 		{"file write failed", writeFailed.Load()},
 		{"change history not recorded", historyFailed.Load()},
+		{"cover link dead", coverNotFound.Load()},
+		{"cover download failed", coverFailed.Load()},
 		{"file write gate unavailable", int64(stillDeferred)},
 		{"kept locked fields on", skippedLocked.Load()},
 		{"sibling-part index unreadable", int64(run.Unreadable())},

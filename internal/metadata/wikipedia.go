@@ -122,39 +122,61 @@ func (c *WikipediaClient) search(ctx context.Context, query string) ([]BookMetad
 			Title: item.Title,
 		}
 
-		// Best-effort Wikidata enrichment
-		c.enrichFromWikidata(ctx, &meta, item.Title)
+		// Wikidata enrichment. A failed call fails the whole search: title-only
+		// hits returned with a nil error would be cached as complete answers, and
+		// a block would read as "Wikipedia knows nothing more".
+		if err := c.enrichFromWikidata(ctx, &meta, item.Title); err != nil {
+			return nil, fmt.Errorf("enrich Wikipedia result: %w", err)
+		}
 
 		results = append(results, meta)
 	}
 	return results, nil
 }
 
-// enrichFromWikidata attempts to find a Wikidata entity for the given title
-// and extract author (P50), publication date (P577), and ISBN-13 (P212).
-func (c *WikipediaClient) enrichFromWikidata(ctx context.Context, meta *BookMetadata, title string) {
+// getWikidata GETs u and decodes the JSON answer into out. found is false, with
+// a nil error, only when Wikidata says it has no such item (IsNotFound). Every
+// other failure -- a non-200, a transport error or the gate refusing the call,
+// an undecodable body -- is an error.
+func (c *WikipediaClient) getWikidata(ctx context.Context, u string, out any) (found bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return false, fmt.Errorf("create request: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		se := StatusError(SourceIDWikipedia, resp)
+		if IsNotFound(se) {
+			return false, nil
+		}
+		return false, se
+	}
+	if err := json.UnmarshalRead(resp.Body, out); err != nil {
+		return false, fmt.Errorf("decode response: %w", err)
+	}
+	return true, nil
+}
+
+// enrichFromWikidata finds a Wikidata entity for the given title and extracts
+// author (P50), publication date (P577), and ISBN-13 (P212). No entity, or a
+// missing claim, is nothing to add and returns nil; a failed call returns its
+// error.
+func (c *WikipediaClient) enrichFromWikidata(ctx context.Context, meta *BookMetadata, title string) error {
 	// Search for entity
 	searchURL := fmt.Sprintf("%s?action=wbsearchentities&search=%s&language=en&format=json&limit=1",
 		c.wikidataURL, url.QueryEscape(title))
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, searchURL, nil)
-	if err != nil {
-		return
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return
-	}
-
 	var wdSearch wikidataSearchResponse
-	if err := json.UnmarshalRead(resp.Body, &wdSearch); err != nil || len(wdSearch.Search) == 0 {
-		return
+	found, err := c.getWikidata(ctx, searchURL, &wdSearch)
+	if err != nil {
+		return fmt.Errorf("wikidata entity search: %w", err)
+	}
+	if !found || len(wdSearch.Search) == 0 {
+		return nil
 	}
 
 	entityID := wdSearch.Search[0].ID
@@ -163,29 +185,18 @@ func (c *WikipediaClient) enrichFromWikidata(ctx context.Context, meta *BookMeta
 	entityURL := fmt.Sprintf("%s?action=wbgetentities&ids=%s&props=claims&format=json",
 		c.wikidataURL, entityID)
 
-	req2, err := http.NewRequestWithContext(ctx, http.MethodGet, entityURL, nil)
-	if err != nil {
-		return
-	}
-
-	resp2, err := c.httpClient.Do(req2)
-	if err != nil {
-		return
-	}
-	defer resp2.Body.Close()
-
-	if resp2.StatusCode != http.StatusOK {
-		return
-	}
-
 	var entityResp wikidataEntityResponse
-	if err := json.UnmarshalRead(resp2.Body, &entityResp); err != nil {
-		return
+	found, err = c.getWikidata(ctx, entityURL, &entityResp)
+	if err != nil {
+		return fmt.Errorf("wikidata claims for %s: %w", entityID, err)
+	}
+	if !found {
+		return nil
 	}
 
 	entity, ok := entityResp.Entities[entityID]
 	if !ok {
-		return
+		return nil
 	}
 
 	// P50 = author
@@ -196,7 +207,11 @@ func (c *WikipediaClient) enrichFromWikidata(ctx context.Context, meta *BookMeta
 			}
 			if json.Unmarshal(claims[0].MainSnak.DataValue.Value, &val) == nil && val.ID != "" {
 				// Resolve author entity label
-				if label := c.resolveEntityLabel(ctx, val.ID); label != "" {
+				label, err := c.resolveEntityLabel(ctx, val.ID)
+				if err != nil {
+					return err
+				}
+				if label != "" {
 					meta.Author = label
 				}
 			}
@@ -223,27 +238,14 @@ func (c *WikipediaClient) enrichFromWikidata(ctx context.Context, meta *BookMeta
 			}
 		}
 	}
+	return nil
 }
 
-// resolveEntityLabel fetches the English label for a Wikidata entity ID.
-func (c *WikipediaClient) resolveEntityLabel(ctx context.Context, entityID string) string {
+// resolveEntityLabel fetches the English label for a Wikidata entity ID. An
+// entity with no English label is "" with a nil error.
+func (c *WikipediaClient) resolveEntityLabel(ctx context.Context, entityID string) (string, error) {
 	labelURL := fmt.Sprintf("%s?action=wbgetentities&ids=%s&props=labels&languages=en&format=json",
 		c.wikidataURL, entityID)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, labelURL, nil)
-	if err != nil {
-		return ""
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return ""
-	}
 
 	var result struct {
 		Entities map[string]struct {
@@ -252,14 +254,18 @@ func (c *WikipediaClient) resolveEntityLabel(ctx context.Context, entityID strin
 			} `json:"labels"`
 		} `json:"entities"`
 	}
-	if err := json.UnmarshalRead(resp.Body, &result); err != nil {
-		return ""
+	found, err := c.getWikidata(ctx, labelURL, &result)
+	if err != nil {
+		return "", fmt.Errorf("wikidata label for %s: %w", entityID, err)
+	}
+	if !found {
+		return "", nil
 	}
 
 	if entity, ok := result.Entities[entityID]; ok {
 		if label, ok := entity.Labels["en"]; ok {
-			return label.Value
+			return label.Value, nil
 		}
 	}
-	return ""
+	return "", nil
 }
