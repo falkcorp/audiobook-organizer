@@ -692,6 +692,13 @@ func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
 // left over from an earlier layout, and a player would only get a track it cannot
 // play. Without a stated runtime, or when the present rows are not the whole
 // book, the missing rows keep counting: they may be chapters the disk lacks.
+//
+// The tolerance is wide enough to hide a chapter (2% of 30 hours is 36 minutes),
+// so the missing rows also keep counting when any one of them could be what the
+// present rows are short of: its length brings the total closer to the runtime,
+// or its length is unknown and the shortfall is more than the runtime's rounding
+// to minutes. Each row is asked alone, since a leftover copy beside a chapter
+// that is really gone would push the sum of both past the runtime.
 func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	present := 0
 	for i := range files {
@@ -706,6 +713,16 @@ func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	}
 	if !lastsAbout(present, wholeSec) {
 		return
+	}
+	short := wholeSec - present
+	for i := range files {
+		if slot[i] || isCopy[i] || !files[i].Missing {
+			continue
+		}
+		sec, known := files[i].DurationSec()
+		if known && sec < 2*short || !known && short > 60 {
+			return
+		}
 	}
 	for i := range files {
 		if files[i].Missing && !slot[i] {
