@@ -56,6 +56,7 @@ var structuralRefusals = map[string]struct{}{
 	ReasonAuthorNotInPath:         {},
 	ReasonTitleDisagrees:          {},
 	ReasonNarratorMismatch:        {},
+	ReasonLanguageMismatch:        {},
 	ReasonASINConflict:            {},
 	ReasonInsufficientEvidence:    {},
 	ReasonTitleUnconfirmed:        {},

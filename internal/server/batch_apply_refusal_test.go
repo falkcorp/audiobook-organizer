@@ -347,3 +347,14 @@ func TestResetApplyRefusals(t *testing.T) {
 		t.Fatalf("reset touched another key family: %d keys left", len(kv.m))
 	}
 }
+
+// The gate refuses a match in another language than the book's
+// (language_mismatch), so correcting the book's language must re-open it.
+func TestApplyRefusalFingerprint_ReadsTheBookLanguage(t *testing.T) {
+	in := func(lang string) applyRefusalInputs {
+		return applyRefusalInputs{Book: &database.Book{Title: "Ender's Game", Language: new(lang)}}
+	}
+	if in("English").fingerprint() == in("Danish").fingerprint() {
+		t.Fatal("changing the book's language left the fingerprint unchanged")
+	}
+}

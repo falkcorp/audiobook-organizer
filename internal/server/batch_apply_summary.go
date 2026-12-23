@@ -73,6 +73,7 @@ var gateRefusalLabels = map[string]string{
 	applygate.ReasonTitleDisagrees:                 "title does not match",
 	applygate.ReasonTitleUnconfirmed:               "title unconfirmed",
 	applygate.ReasonNarratorMismatch:               "narrator does not match",
+	applygate.ReasonLanguageMismatch:               "match is in another language",
 	applygate.ReasonAuthorRoleCredit:               "author credit is a role",
 	applygate.ReasonAuthorNotInPath:                "author not in the folder path",
 	applygate.ReasonInsufficientEvidence:           "not enough evidence",

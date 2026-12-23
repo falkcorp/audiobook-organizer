@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"golang.org/x/text/unicode/norm"
@@ -46,6 +47,7 @@ const (
 	ReasonAuthorNotInPath         = "author_not_in_path"
 	ReasonTitleDisagrees          = "title_disagrees"
 	ReasonNarratorMismatch        = "narrator_mismatch"
+	ReasonLanguageMismatch        = "language_mismatch"
 	ReasonASINConflict            = "asin_conflict"
 	ReasonInsufficientEvidence    = "insufficient_evidence"
 	// ReasonTitleUnconfirmed: the title only partly matches (the title check
@@ -134,6 +136,7 @@ func CheckEvidenceInBatch(book *database.Book, authors Authors, rt database.Book
 		checkCastInAuthor(&nameSource{author: authors.credit(), narrator: bookNarrator(book)}, c.Author, c.Narrator),
 		checkSeriesNumberLost(book, c, v.Overwrites),
 		checkPartialBook(book, c, runtime.Outcome, claims),
+		checkLanguage(book, c),
 	)
 	audio := CheckResult{Name: "transcription", Outcome: OutcomeUnknown}
 	if audioConfirmed {
@@ -341,6 +344,10 @@ func checkAuthorPath(book *database.Book, authors Authors, c *metafetch.Metadata
 	}
 	for _, n := range names {
 		if have[n] {
+			if authorRepeatsTitle(book, c) {
+				r.Outcome, r.Detail = OutcomeNeutral, "the candidate's author "+strconv.Quote(c.Author)+" is the title again, so finding it says nothing new"
+				return r
+			}
 			r.Outcome, r.Detail = OutcomeAgree, strconv.Quote(n)+" appears in the path or current author"
 			return r
 		}
@@ -354,6 +361,36 @@ func checkAuthorPath(book *database.Book, authors Authors, c *metafetch.Metadata
 		return r
 	}
 	r.Outcome = OutcomeNeutral
+	return r
+}
+
+// authorRepeatsTitle reports whether the candidate's author is only its title,
+// or the book's, written again. The title's own folder then "names the author",
+// and one fact would count as two agreements: 39 chapter files of "Zero
+// History" passed that way against an unrelated product credited to "Zero
+// History" (2026-12-23 dry run). A self-titled book still passes on its title
+// plus any other signal, such as the runtime.
+func authorRepeatsTitle(book *database.Book, c *metafetch.MetadataCandidate) bool {
+	author := strings.Join(formTokens(c.Author), " ")
+	return author != "" && (author == strings.Join(formTokens(c.Title), " ") || author == strings.Join(formTokens(book.Title), " "))
+}
+
+// checkLanguage blocks a candidate in another language than the book's: the
+// title, author and even the length of a translation can all agree. It says
+// nothing when either side names no language langnorm knows.
+func checkLanguage(book *database.Book, c *metafetch.MetadataCandidate) CheckResult {
+	r := CheckResult{Name: "language", Outcome: OutcomeUnknown}
+	cur := derefStr(book.Language)
+	if !langnorm.IsKnown(cur) || !langnorm.IsKnown(c.Language) {
+		return r
+	}
+	// Neutral, not agree: most of the library shares one language, so a match
+	// is no sign that it is the same book.
+	r.Outcome = OutcomeNeutral
+	if langnorm.Code(cur) != langnorm.Code(c.Language) {
+		r.Outcome, r.Reason = OutcomeBlock, ReasonLanguageMismatch
+		r.Detail = "book is in " + langnorm.Name(cur) + ", candidate in " + langnorm.Name(c.Language)
+	}
 	return r
 }
 
