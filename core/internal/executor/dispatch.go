@@ -126,6 +126,7 @@ func (e *executor) dispatcher() {
 type candidate struct {
 	rec tasks.RunRecord
 	d   *def
+	key tasks.Key // the ConcurrencyKey the run would hold (def.keyFor its mode)
 }
 
 // dispatchOnce is one pass over the queue in dispatch order (priority, then
@@ -143,7 +144,11 @@ func (e *executor) dispatchOnce(ctx context.Context) {
 			continue
 		}
 		depth[[2]string{rec.Kind.Module(), prioName(rec.Priority)}]++
-		cands = append(cands, candidate{rec: rec, d: e.defs[rec.Kind]})
+		c := candidate{rec: rec, d: e.defs[rec.Kind]}
+		if c.d != nil {
+			c.key = c.d.keyFor(rec.Mode)
+		}
+		cands = append(cands, c)
 		if len(cands) >= passLimit {
 			break
 		}
@@ -174,7 +179,7 @@ func (e *executor) dispatchOnce(ctx context.Context) {
 			deferAs(c.rec, deferHeld, blocker{})
 			continue
 		}
-		ws, err := e.writeSet(c.d, c.rec.Params)
+		ws, err := e.dispatchWrites(c.d, c.rec)
 		if err != nil {
 			e.subjectsFallback(c.rec, err)
 			ws = c.d.writes
@@ -218,14 +223,14 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	if _, inProc := e.running[c.rec.ID]; inProc {
 		return "", blocker{}, true // a zombie of this run's last attempt, or a claim in flight
 	}
-	if h := e.holds[c.d.key]; h != nil && h.liveLocked(e.now()) {
+	if h := e.holds[c.key]; h != nil && h.liveLocked(e.now()) {
 		return deferStandDown, blocker{}, true
 	}
 	for id, a := range e.passHeld {
 		if _, still := e.running[id]; still {
 			continue // checked below with the live counts
 		}
-		if a.d.key == c.d.key {
+		if a.key == c.key {
 			return deferKey, blocker{id: a.id, kind: a.rec.Kind}, true
 		}
 		if writeConflict(a.writes, a.d.perItem, ws, c.d.perItem) {
@@ -234,7 +239,7 @@ func (e *executor) gate(c candidate, ws []entity.Ref) (string, blocker, bool) {
 	}
 	live, nonSystem, perModule := 0, 0, 0
 	for _, a := range e.running {
-		if a.d.key == c.d.key {
+		if a.key == c.key {
 			return deferKey, blocker{id: a.id, kind: a.rec.Kind}, true // zombies keep their key until their goroutine exits
 		}
 		if writeConflict(a.writes, a.d.perItem, ws, c.d.perItem) {
@@ -290,6 +295,17 @@ func overlapsSet(a, b []entity.Ref) bool {
 // PerItem refs.
 func writeConflict(aw, ap, bw, bp []entity.Ref) bool {
 	return tasks.WriteSetsConflict(aw, ap, bw, bp)
+}
+
+// dispatchWrites is the write set a queued run claims at dispatch: none for a
+// reads-only run (def.readsOnly: a Preview run of a PreviewReads definition,
+// whose Subjects are not called), else writeSet. An error is the Subjects
+// func's; the caller falls back to the declared writes.
+func (e *executor) dispatchWrites(d *def, rec tasks.RunRecord) ([]entity.Ref, error) {
+	if d.readsOnly(rec.Mode) {
+		return nil, nil
+	}
+	return e.writeSet(d, rec.Params)
 }
 
 // idRefs is the ID refs of a dispatch write set: the subjects its run holds as
@@ -469,7 +485,7 @@ func (e *executor) ready(d *def) bool {
 // newAttempt is the attempt a claim of c would start, with its dispatch write
 // set ws.
 func (e *executor) newAttempt(c candidate, ws []entity.Ref) *attempt {
-	return &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, done: make(chan struct{}), wmu: newRunLock()}
+	return &attempt{e: e, d: c.d, id: c.rec.ID, writes: ws, key: c.key, done: make(chan struct{}), wmu: newRunLock()}
 }
 
 // claim reserves the run in process (so the gates see its key and write
@@ -589,7 +605,7 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	// callback read in one critical section: they read them under e.mu
 	// (or after taking the attempt from e.running under it).
 	e.mu.Lock()
-	if h := e.holds[a.d.key]; e.shutting || h != nil && h.liveLocked(start) {
+	if h := e.holds[a.key]; e.shutting || h != nil && h.liveLocked(start) {
 		e.mu.Unlock()
 		cancel(nil)
 		stop()
@@ -835,10 +851,10 @@ func (e *executor) awaitSelfBlock(a *attempt, child tasks.RunRecord) string {
 	if cd == nil {
 		return ""
 	}
-	if cd.key == a.d.key {
-		return fmt.Sprintf("it shares the ConcurrencyKey %q", cd.key)
+	if ck := cd.keyFor(child.Mode); ck == a.key {
+		return fmt.Sprintf("it shares the ConcurrencyKey %q", ck)
 	}
-	ws, err := e.writeSet(cd, child.Params)
+	ws, err := e.dispatchWrites(cd, child)
 	if err != nil {
 		ws = cd.writes // the dispatcher's own fallback
 	}

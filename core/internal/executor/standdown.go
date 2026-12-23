@@ -72,7 +72,7 @@ func (e *executor) standDown(a *attempt, key tasks.Key) (tasks.Hold, error) {
 	a.holds = append(a.holds, h)
 	var victims []*attempt
 	for _, r := range e.running {
-		if r != a && !r.zombie && r.live && r.d.key == key && r.d.c.Yields && r.stopping == "" {
+		if r != a && !r.zombie && r.live && r.key == key && r.d.c.Yields && r.stopping == "" {
 			r.stopping = reasonQuiesce
 			victims = append(victims, r)
 			h.quiesced = append(h.quiesced, r.id)

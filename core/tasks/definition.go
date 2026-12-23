@@ -37,6 +37,7 @@ type Common struct {
 
 	Cancel          CancelContract // zero = shape default (5T.3.6)
 	ConcurrencyKey  Key            // zero = Key(Kind)
+	PreviewKey      Key            // Effects.PreviewReads only: a Preview run's key in place of ConcurrencyKey; zero = Key(Kind)+".preview" (see PreviewKeyOf)
 	NotWhile        []Kind         // v2 DependsOn: must not be running
 	Enqueues        []Kind         // the kinds a run of this one may rc.Enqueue as children when the system started it (see below)
 	Priority        Priority       // zero = PriorityNormal
@@ -546,6 +547,18 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 	if c.ConcurrencyKey != "" && !c.ConcurrencyKey.valid() {
 		d.problem("ConcurrencyKey %q is not <module>.<name>", c.ConcurrencyKey)
 	}
+	switch {
+	case c.PreviewKey != "" && !c.Effects.IsPreviewReads():
+		d.problem("PreviewKey %q is set but Effects does not declare PreviewReads", c.PreviewKey)
+	case c.PreviewKey != "" && !c.PreviewKey.valid():
+		d.problem("PreviewKey %q is not <module>.<name>", c.PreviewKey)
+	case c.Effects.IsPreviewReads() && c.PreviewKey == "" && c.ConcurrencyKey != "":
+		// A named ConcurrencyKey may guard more than library writes (a shared
+		// in-memory state, a provider's rate), so what a dry run gives up of
+		// it is the kind's to say: PreviewKey equal to ConcurrencyKey keeps
+		// the exclusion, any other key leaves it.
+		d.problem("Effects.PreviewReads with ConcurrencyKey %q needs a PreviewKey (the same key keeps the exclusion)", c.ConcurrencyKey)
+	}
 	for _, k := range c.NotWhile {
 		if _, err := ParseKind(string(k)); err != nil {
 			d.problem("NotWhile: %v", err)
@@ -662,6 +675,23 @@ func Problems(d Definition) []error {
 		return []error{errors.New("tasks: nil Definition")}
 	}
 	return slices.Clone(d.spec().problems)
+}
+
+// PreviewKeyOf is the key a Preview run of a PreviewReads definition holds in
+// place of its ConcurrencyKey: c.PreviewKey, else Key(kind)+".preview". Two
+// Preview runs of the kind still exclude each other on it; they no longer
+// exclude, or wait for, a Live run on the ConcurrencyKey, and a stand-down of
+// the ConcurrencyKey neither defers nor quiesces them. "" when c does not
+// declare PreviewReads (the run holds its ConcurrencyKey in every mode).
+func PreviewKeyOf(kind Kind, c Common) Key {
+	switch {
+	case !c.Effects.IsPreviewReads():
+		return ""
+	case c.PreviewKey != "":
+		return c.PreviewKey
+	default:
+		return Key(string(kind) + ".preview")
+	}
 }
 
 // CommonOf returns a copy of the Common a definition was built with, as

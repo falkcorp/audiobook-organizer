@@ -54,7 +54,10 @@ type attempt struct {
 	n      int
 	fence  uint64
 	writes []entity.Ref
-	log    *slog.Logger
+	// key is the ConcurrencyKey the run holds (def.keyFor its mode): the
+	// gates, stand-downs and the quiesce check read it, never d.key.
+	key tasks.Key
+	log *slog.Logger
 
 	zeroFrom int // checkpoints and chunks of earlier attempts are void
 	resumed  bool
@@ -513,6 +516,14 @@ func (a *attempt) Enqueue(kind tasks.Kind, params any, opts ...tasks.StartOption
 			req.Mode = tasks.ModeRequestPreview
 		}
 	}
+	// A reads-only preview claims no writes, so it may not start a Live run
+	// to make them (Effects.PreviewReads). Its children run in Preview, which
+	// is also what an option that states no mode gives them. A Live child of a
+	// ReadOnly kind is refused too: a ReadOnly run may itself enqueue Live
+	// writers (a fix group does).
+	if a.d.readsOnly(a.rec.Mode) && req.Mode == tasks.ModeRequestLive {
+		return tasks.RunRef{}, fmt.Errorf("%w: %s enqueued a Live %s", tasks.ErrPreviewWrites, a.d.kind, kind)
+	}
 	info, _ := runOf(a.ctx) // the run's own context: what its starter was checked for
 	var ref tasks.RunRef
 	err = a.e.startLocked(a.ctx, kind, req, starter{parent: a.d, parentRun: a.id, parentOrigin: a.rec.Origin, parentInfo: info}, modeRequired, func(p prepared) error {
@@ -535,7 +546,15 @@ func (a *attempt) Await(ref tasks.RunRef) (tasks.Outcome, error) {
 	return a.e.await(a, ref.ID)
 }
 
-func (a *attempt) StandDown(key tasks.Key) (tasks.Hold, error) { return a.e.standDown(a, key) }
+// StandDown takes a stand-down of key for this run (rc.StandDown). A
+// reads-only preview (Effects.PreviewReads) is refused: a stand-down is an
+// exclusive claim on a key, and such a run claims none.
+func (a *attempt) StandDown(key tasks.Key) (tasks.Hold, error) {
+	if a.d.readsOnly(a.rec.Mode) {
+		return nil, fmt.Errorf("%w: %s asked for a stand-down of %s", tasks.ErrPreviewWrites, a.d.kind, key)
+	}
+	return a.e.standDown(a, key)
+}
 
 // LockRefs takes refs in the executor's table; the attempt releases any
 // lock still held when it ends (a zombie's only when its goroutine exits).
@@ -859,7 +878,7 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 	}
 	state, reason := a.outcome(err)
 	yield := errors.Is(err, tasks.ErrContinueInPlace) && a.ctx.Err() == nil
-	if state == tasks.StateInterruptedQuiesced && !a.e.keyHeld(a.d.key) {
+	if state == tasks.StateInterruptedQuiesced && !a.e.keyHeld(a.key) {
 		state, reason = tasks.StateQueued, "" // the hold was released while this attempt wound down
 	}
 	a.pmu.Lock()
