@@ -275,8 +275,10 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		// operations). ModifyBook (the survivor's title and path, the retired
 		// shells' soft delete) also stamps the metadata cache stale on an identity
 		// change and stages the ident: rows (metadata_cache, indexes: the shared
-		// ModifyBook row, kinds_resources.go).
-		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
+		// ModifyBook row, kinds_resources.go). FollowRetiredShell carries each
+		// retired shell's listening state and sync identity onto its target
+		// (user_state, sync_identity).
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes, ops.ResUserState, ops.ResSyncIdentity)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD: ResumeRestart. Continue: the body restores the groups an
 		// interrupted apply spent against limit (run_cap.go).
@@ -339,7 +341,7 @@ func (p *Plugin) runFSRegroupXMLCore(ctx context.Context, params fsRegroupParams
 	if env.Store.HasOperationQueue() {
 		queue = env.Store
 	}
-	res, err := t6g4ApplyFSRepairPlan(ctx, t6g4FSRegroupView{env.Store, env.Writer}, env.Scan, queue, env.Each, plan, params, reporter)
+	res, err := t6g4ApplyFSRepairPlan(ctx, t6g4FSRegroupView{env.Store, env.Writer}, env.Writer, env.Scan, queue, env.Each, plan, params, reporter)
 	msg := res.String()
 	env.Progress(3, 3, msg)
 	return fsRegroupResult{
@@ -1023,7 +1025,10 @@ func refuseWhileLibraryScanActive(queue OpQueueReader, opName string) error {
 }
 
 type fsApplier struct {
-	store    fsRepairStore
+	store fsRepairStore
+	// follow carries each retired shell's listening state and sync identity
+	// onto its target (fs_regroup_follow.go). nil keeps every shell.
+	follow   fsShellFollower
 	opID     string
 	reporter sdk.Reporter
 	logMu    sync.Mutex // reporters are not required to be goroutine-safe
@@ -1060,8 +1065,9 @@ func (a *fsApplier) journalRow(bookID, changeType, field, oldV, newV string) (*d
 // t6g4ApplyFSRepairPlan applies the fragments and duplicates groups, with the
 // group loop run by each (HEAD's registry.RunItems, or the native
 // tasks.RunItems), so the apply exists once for both shells. It never runs a
-// layout move: asking for that category returns fsLayoutApplyRefusal.
-func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanController, queue OpQueueReader,
+// layout move: asking for that category returns fsLayoutApplyRefusal. follow
+// carries each retired shell's listening state; nil keeps every shell.
+func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, follow fsShellFollower, scan ScanController, queue OpQueueReader,
 	each func(ctx context.Context, n int, o t6g4EachOpts, fn func(ctx context.Context, i int) error) error,
 	plan *fsRepairPlan, params fsRegroupParams, reporter sdk.Reporter,
 ) (fsRepairResult, error) {
@@ -1107,7 +1113,7 @@ func t6g4ApplyFSRepairPlan(ctx context.Context, store fsRepairStore, scan ScanCo
 	}
 	defer release()
 
-	a := &fsApplier{store: store, opID: opID, reporter: reporter}
+	a := &fsApplier{store: store, follow: follow, opID: opID, reporter: reporter}
 	var lost atomic.Bool
 	var capErr atomic.Pointer[error] // the first run-cap checkpoint that could not be saved
 	var done atomic.Int64
@@ -1418,6 +1424,16 @@ func (a *fsApplier) applyFragments(ctx context.Context, g fsRepairGroup) {
 
 	a.updateSurvivor(g)
 
+	// The survivor's rows as they are now, moved and renumbered: where each
+	// shell's chapter starts in the survivor's timeline (fsShellSlice). A
+	// read error leaves every slice unmappable, so no position is carried,
+	// and never a wrong one.
+	survivorRows, srErr := a.store.GetBookFiles(g.SurvivorID)
+	if srErr != nil {
+		a.log(slog.LevelWarn, "fragments %q: read survivor %s rows for the chapter offsets: %v; no positions carried", folder, g.SurvivorID, srErr)
+		survivorRows = nil
+	}
+
 	// 4. Retire each shell that provably owns nothing now.
 	for _, m := range g.Members {
 		if m.ID == g.SurvivorID {
@@ -1435,7 +1451,7 @@ func (a *fsApplier) applyFragments(ctx context.Context, g fsRepairGroup) {
 			a.log(slog.LevelWarn, "fragments %q: shell %s kept (rows=%d err=%v)", folder, m.ID, len(rows), err)
 			continue
 		}
-		a.retire("fragments", folder, m.ID, g.SurvivorID, "merged into "+g.SurvivorID)
+		a.retire("fragments", folder, m.ID, g.SurvivorID, "merged into "+g.SurvivorID, fsShellSlice(survivorRows, m.FilePath))
 	}
 	// Retiring shells does not touch the survivor's rows, so when the track
 	// pass already recomputed the survivor after the moves, a second recompute
@@ -1603,12 +1619,20 @@ func (a *fsApplier) updateSurvivor(g fsRepairGroup) {
 	}
 }
 
-// retire demotes and soft-deletes one shell, then moves each of its external
-// ids to target, journaling every step so a revert can undo it. The shell's
-// ids are read first and the shell is kept when that read fails: a PID mapping
-// is never left silently on a retired book. The caller holds
-// merge.LockMergeRMW.
-func (a *fsApplier) retire(kind, folder, shellID, targetID, note string) {
+// retire carries the shell's listening state and sync identity onto target,
+// demotes and soft-deletes the shell, then moves each of its external ids to
+// target, journaling every step so a revert can undo it. The shell's ids are
+// read first and the shell is kept when that read fails: a PID mapping is
+// never left silently on a retired book. The shell is kept, too, when its
+// state cannot be carried: a retired shell's progress, bookmarks and ABS item
+// id would otherwise stay on a book the purge removes. slice is where the
+// shell's file starts in target's timeline (fsShellSlice). The caller holds
+// merge.LockMergeRMW and both books' locks.
+//
+// The follow comes before the demote, as retire_into's does: a soft-delete
+// that then fails leaves the shell live with its state on target, and the
+// follow's journal row is what a revert puts it back from.
+func (a *fsApplier) retire(kind, folder, shellID, targetID, note string, slice merge.SliceMapping) {
 	exts, err := a.store.GetExternalIDsForBook(shellID)
 	if err != nil {
 		a.kept.Add(1)
@@ -1619,6 +1643,17 @@ func (a *fsApplier) retire(kind, folder, shellID, targetID, note string) {
 	if err != nil || b == nil {
 		a.kept.Add(1)
 		a.log(slog.LevelWarn, "%s %q: shell %s kept, unreadable (err=%v)", kind, folder, shellID, err)
+		return
+	}
+	if a.follow == nil {
+		a.kept.Add(1)
+		a.log(slog.LevelWarn, "%s %q: shell %s kept, this run cannot carry its listening state", kind, folder, shellID)
+		return
+	}
+	if err := a.follow.FollowRetiredShell(a.opID, shellID, targetID, slice); err != nil {
+		a.kept.Add(1)
+		a.errs.Add(1)
+		a.log(slog.LevelWarn, "%s %q: shell %s kept, its listening state could not follow to %s: %v", kind, folder, shellID, targetID, err)
 		return
 	}
 	// merge.MergeBooks demotes its losers; a retired shell left primary would
@@ -1822,7 +1857,7 @@ func (a *fsApplier) applyDuplicates(g fsRepairGroup) {
 			a.log(slog.LevelWarn, "duplicates %q: shell %s has a file %s does not own, or a protected path — kept", folder, m.ID, owner.ID)
 			continue
 		}
-		a.retire("duplicates", folder, m.ID, owner.ID, "duplicate of "+owner.ID)
+		a.retire("duplicates", folder, m.ID, owner.ID, "duplicate of "+owner.ID, fsShellSlice(ownerRows, shell.FilePath))
 	}
 	a.groups.Add(1)
 }

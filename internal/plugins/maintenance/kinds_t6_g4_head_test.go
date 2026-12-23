@@ -12,6 +12,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -209,6 +210,10 @@ func (h headT6G4Writer) MarkOperationChangesReverted(operationID string, changeI
 
 func (h headT6G4Writer) CreateBookFile(file *database.BookFile) error {
 	return h.store.CreateBookFile(file)
+}
+
+func (h headT6G4Writer) FollowRetiredShell(opID, shellID, survivorID string, slice merge.SliceMapping) error {
+	return followRetiredShell(h.store, opID, shellID, survivorID, slice)
 }
 
 func (h headT6G4Writer) MoveBookFilesToBookBulk(moves []database.BookFileMove, targetBookID string) error {

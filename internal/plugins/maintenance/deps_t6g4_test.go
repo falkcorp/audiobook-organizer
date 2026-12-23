@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
 
@@ -58,11 +59,14 @@ func g4WriterCalls(bookID string) map[string]func(w t6g4Writer) {
 		"ModifyBookFileDeferAggregates":    func(w t6g4Writer) { _, _ = w.ModifyBookFileDeferAggregates(bookID, "f", noop) },
 		"ModifyBookFileReportingRecompute": func(w t6g4Writer) { _, _ = w.ModifyBookFileReportingRecompute(bookID, "f", noop) },
 		"MoveBookFilesToBookBulk":          func(w t6g4Writer) { _ = w.MoveBookFilesToBookBulk(nil, bookID) },
-		"OpenWhisperJournal":               func(w t6g4Writer) { _, _ = w.OpenWhisperJournal() },
-		"ReassignExternalID":               func(w t6g4Writer) { _ = w.ReassignExternalID("src", "x", bookID) },
-		"RebuildIdentIndex":                func(w t6g4Writer) { _, _ = w.RebuildIdentIndex(ctx) },
-		"RecomputeBookAggregates":          func(w t6g4Writer) { _ = w.RecomputeBookAggregates(bookID) },
-		"RepointSyncFile":                  func(w t6g4Writer) { _ = w.RepointSyncFile(bookID, "a", "b") },
+		"FollowRetiredShell": func(w t6g4Writer) {
+			_ = w.FollowRetiredShell("op", "shell", bookID, merge.SliceMapping{})
+		},
+		"OpenWhisperJournal":      func(w t6g4Writer) { _, _ = w.OpenWhisperJournal() },
+		"ReassignExternalID":      func(w t6g4Writer) { _ = w.ReassignExternalID("src", "x", bookID) },
+		"RebuildIdentIndex":       func(w t6g4Writer) { _, _ = w.RebuildIdentIndex(ctx) },
+		"RecomputeBookAggregates": func(w t6g4Writer) { _ = w.RecomputeBookAggregates(bookID) },
+		"RepointSyncFile":         func(w t6g4Writer) { _ = w.RepointSyncFile(bookID, "a", "b") },
 		"RecordIntroTimeout": func(w t6g4Writer) {
 			_, _ = w.RecordIntroTimeout(bookID, "f", database.IntroTimeoutStrike{})
 		},

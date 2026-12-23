@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -321,6 +322,14 @@ func (w *booksT6G4Writer) SetBookFileHash(id, hash string) error {
 func (w *booksT6G4Writer) MoveBookFilesToBookBulk(moves []database.BookFileMove, target string) error {
 	return w.gate.do(runless(), "MoveBookFilesToBookBulk", bookRef(target), func(context.Context) error {
 		return w.src.MoveBookFilesToBookBulk(moves, target)
+	})
+}
+
+// FollowRetiredShell carries the shell's state onto survivorID through the
+// run's own store, gated on the survivor (the book whose state it writes).
+func (w *booksT6G4Writer) FollowRetiredShell(opID, shellID, survivorID string, slice merge.SliceMapping) error {
+	return w.gate.do(runless(), "FollowRetiredShell", bookRef(survivorID), func(context.Context) error {
+		return followRetiredShell(w.src, opID, shellID, survivorID, slice)
 	})
 }
 

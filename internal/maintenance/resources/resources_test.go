@@ -56,6 +56,7 @@ var rowsPinned = map[string]string{
 	"DeleteRawBatch":                      "authority_lists",
 	"DeleteReviewItemIfPending":           "review_items",
 	"EnsureOpChangeByBookIndexWith":       "operations",
+	"FollowRetiredShell":                  "user_state sync_identity operations",
 	"HardDeleteWithoutUserState":          "",
 	"InvalidateAuthorsCache":              "",
 	"JournalStep":                         "operations",

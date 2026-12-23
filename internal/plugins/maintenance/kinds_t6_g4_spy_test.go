@@ -8,6 +8,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/aitypes"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
 
@@ -96,6 +97,11 @@ func (w spyT6G4Writer) ModifyBookFileDeferAggregates(a0 string, a1 string, a2 fu
 func (w spyT6G4Writer) ModifyBookFileReportingRecompute(a0 string, a1 string, a2 func(*database.BookFile) error) (*database.BookFile, error) {
 	w.rec.add("ModifyBookFileReportingRecompute")
 	return w.inner.ModifyBookFileReportingRecompute(a0, a1, a2)
+}
+
+func (w spyT6G4Writer) FollowRetiredShell(a0, a1, a2 string, a3 merge.SliceMapping) error {
+	w.rec.add("FollowRetiredShell")
+	return w.inner.FollowRetiredShell(a0, a1, a2, a3)
 }
 
 func (w spyT6G4Writer) MoveBookFilesToBookBulk(a0 []database.BookFileMove, a1 string) error {

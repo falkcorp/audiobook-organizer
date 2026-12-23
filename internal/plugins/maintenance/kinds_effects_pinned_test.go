@@ -84,7 +84,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.file-provenance-export":             {writes: "file_provenance files", reads: "", deletes: ""},
 	"books.maintenance.filepath-collision-report":          {writes: "", reads: "", deletes: ""},
 	"books.maintenance.folder-cover-backfill":              {writes: "books files indexes metadata_cache operations", reads: "", deletes: ""},
-	"books.maintenance.fs-regroup-xml":                     {writes: "book_files books external_ids indexes metadata_cache operations", reads: "", deletes: ""},
+	"books.maintenance.fs-regroup-xml":                     {writes: "book_files books external_ids indexes metadata_cache operations sync_identity user_state", reads: "", deletes: ""},
 	"books.maintenance.ident-index-rebuild":                {writes: "books indexes", reads: "", deletes: ""},
 	"books.maintenance.intro-migrate-single-file":          {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""}, // F5-18h: a parent; HEAD's declaration, it HOLDS nothing (Subjects), see batchParentHolds
 	"books.maintenance.intro-migrate-single-file.batch":    {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
