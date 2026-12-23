@@ -105,6 +105,24 @@ func AllowsBookTagsOnly(f Fixer) bool {
 	return ok && x.BookTagsOnly()
 }
 
+// OwnerListed is implemented by a fixer that can run an exact list of books the
+// owner approved. OwnerListed(row) reports that row came from such a list; for
+// it the Doctor Who / Big Finish / Torchwood hold is lifted, because that rule
+// says the owner applies those books himself, by explicit book id, and the list
+// is that. The fixer must recognise the list by its whole content (the
+// junk-title fixer compares a checksum compiled into the code), never by a flag
+// a caller can set: op params are not trusted on their own (owner.go). A row of
+// more than one book, or a book a re-plan added, never gets the exception, and
+// every other guard still runs.
+type OwnerListed interface {
+	OwnerListed(row Row) bool
+}
+
+func ownerListed(f Fixer, row Row) bool {
+	x, ok := f.(OwnerListed)
+	return ok && len(row.BookIDs) == 1 && x.OwnerListed(row)
+}
+
 func guardBookPaths(res *PathResolver, bookID string, paths []string, seriesName string, allowITunes bool) (kind, reason string) {
 	if res == nil {
 		res = NewPathResolver()
@@ -826,7 +844,13 @@ func GuardRowBooksFor(f Fixer, r GuardReader, tags GuardTagReader, series Series
 			}
 		}
 	}
-	return guardBooksWith(r, tags, series, res, ids, AllowsITunesDatabaseOnly(f), dbOnly)
+	kind, reason, err = guardBooksWith(r, tags, series, res, ids, AllowsITunesDatabaseOnly(f), dbOnly)
+	// The owner-manual checks run after the iTunes and unreadable-path ones, so
+	// this answer for the row's one book says those two passed.
+	if err == nil && kind == SkipOwnerManual && extra == nil && ownerListed(f, row) {
+		return "", "", nil
+	}
+	return kind, reason, err
 }
 
 func guardBooks(r GuardReader, tags GuardTagReader, series SeriesNamer, res *PathResolver, bookIDs []string, allowITunes bool) (kind, reason string, err error) {
