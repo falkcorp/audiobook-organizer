@@ -32,9 +32,12 @@ func TestIsBookFileCopy_RenamedWholeFile(t *testing.T) {
 		"under an hour, equal size": {file{"Infidel's Comet - Unknown Author.m4b", 51295714, 3269},
 			file{"Infidel's Comet - Unknown Author - read by narrator.m4b", 51295714, 3269}, true},
 
+		"cover rewritten": {file{"Grilled Armageddon.m4b", 787113633, 49518},
+			file{"Grilled Armageddon - Dakota Krout - read by MacLeod Andrews.m4b", 785965411, 49518}, true},
+
 		"under an hour, sizes differ": {file{"Short.m4b", 51295714, 3269}, file{"Short_copy1.m4b", 51295000, 3269}, false},
 		"a minute-long pair":          {file{"Intro.mp3", 5000, 60}, file{"Intro - Author.mp3", 5000, 60}, false},
-		"sizes too far apart":         {file{"Title.m4b", 400_000_000, 20000}, file{"Title - Author.m4b", 401_000_000, 20000}, false},
+		"sizes too far apart":         {file{"Title.m4b", 400_000_000, 20000}, file{"Title - Author.m4b", 404_000_000, 20000}, false},
 		"lengths apart":               {file{"Title.m4b", 400_000_000, 20000}, file{"Title - Author.m4b", 400_000_000, 20002}, false},
 		"part two in words":           {file{"Title.m4b", 400_000_000, 20000}, file{"Title - Part Two.m4b", 400_000_000, 20000}, false},
 		"numbered parts":              {file{"Title - 1.m4b", 400_000_000, 20000}, file{"Title - 2.m4b", 400_000_000, 20000}, false},
@@ -62,6 +65,15 @@ func TestIsBookFileCopy_RenamedWholeFile(t *testing.T) {
 			assert.False(t, renamedWholeFile(a, b), "another folder")
 		})
 	}
+}
+
+// Eclipse, 2026-12-22: both rows carry one hash, but a tag edit changed one size.
+func TestIsBookFileCopy_SharedHashOverTwoSizes(t *testing.T) {
+	a := BookFile{FilePath: "/lib/A/B/Eclipse_copy1.m4b", FileSize: 496850896, Duration: Secs(30719), TrackNumber: 1, FileHash: "62fa400f1db2"}
+	b := BookFile{FilePath: "/lib/A/B/Eclipse.m4b", FileSize: 496852508, Duration: Secs(30719), TrackNumber: 2, FileHash: "62fa400f1db2"}
+	assert.True(t, IsBookFileCopy(a, b))
+	b.FilePath = "/lib/A/B/Another Title.m4b"
+	assert.False(t, IsBookFileCopy(a, b), "a shared hash alone does not outweigh two sizes")
 }
 
 // Only the matching pair counts once; the rest of the book is untouched.
