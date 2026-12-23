@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -551,4 +553,22 @@ func applyCachedCandidateForBookTimed(
 	mode string,
 ) applyOutcome {
 	return applyCachedCandidateForBookPhased(ctx, svc, books, id, writeBack, checkpoint, pt, claims, pin, mode, nil)
+}
+
+// A cover that could not be downloaded is reported as a cover failure, not as
+// a failed write-back; a file failure beside it is still one.
+func TestApplyCachedCandidate_CoverFailureIsNotAWriteBackFailure(t *testing.T) {
+	dead := fmt.Errorf("download cover: %w", metadata.ErrCoverNotFound)
+	for _, writeBack := range []bool{false, true} {
+		for _, fileErr := range []error{nil, errors.New("rename files: cross-device link")} {
+			svc := &fakeApplySvc{candidates: oneCandidate(t), finishErr: &metafetch.CoverDownloadError{Cover: dead, FileWork: fileErr}}
+			out := applyCachedCandidateForBook(svc, fakeBooks{}, "b1", writeBack, nil)
+			if !out.Applied || !errors.Is(out.CoverErr, metadata.ErrCoverNotFound) {
+				t.Fatalf("writeBack=%v: outcome %+v, want applied with the cover error", writeBack, out)
+			}
+			if out.WriteBackFailed != (fileErr != nil) || out.WriteBackErr != fileErr {
+				t.Errorf("writeBack=%v fileErr=%v: WriteBackFailed=%v WriteBackErr=%v", writeBack, fileErr, out.WriteBackFailed, out.WriteBackErr)
+			}
+		}
+	}
 }

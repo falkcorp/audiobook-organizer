@@ -546,7 +546,9 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 					// ctx reaches the pool job for its values only: a bulk
 					// caller (the iTunes import's enrichment) wraps it with
 					// tagger.WithoutBackup; the per-book Fetch button does not.
-					if err := mfs.FinishAutoFetchFileWork(ctx, id, pendingCover, writeBack, intent); err != nil {
+					err := mfs.FinishAutoFetchFileWork(ctx, id, pendingCover, writeBack, intent)
+					// The download logs its own failure; this line is about the rest.
+					if _, err := SplitCoverError(err); err != nil {
 						slog.Warn("auto-fetch: file-side apply failed; the metadata is in the database", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
 					}
 				})
