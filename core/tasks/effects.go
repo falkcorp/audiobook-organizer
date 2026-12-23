@@ -185,9 +185,10 @@ func (e Effects) WholeKindReasonOf(r entity.Ref) string {
 //     in every Preview run (the intent is recorded in the run's own ledger);
 //   - rc.StandDown is refused (ErrPreviewWrites): a stand-down is an exclusive
 //     claim on a key, which a run that claims nothing may not take;
-//   - rc.Enqueue of a Live child of a writing kind is refused
-//     (ErrPreviewWrites): a dry run may not start writes by proxy. A Preview
-//     child, or a child of a ReadOnly kind, is let through.
+//   - rc.Enqueue of a Live child is refused (ErrPreviewWrites), of any kind,
+//     a ReadOnly one included (a ReadOnly run may itself enqueue Live
+//     writers): a dry run may not start writes by proxy. A Preview child is
+//     let through, and a child whose start states no mode runs in Preview.
 //
 // What a Preview run still writes is core's own ledger of the run, keyed by
 // its run ID: the run record and its events, progress, logs, checkpoints, the

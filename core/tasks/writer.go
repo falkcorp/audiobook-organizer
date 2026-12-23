@@ -134,7 +134,7 @@ var (
 	// Effects.Writes, or the Write names none (fail-closed).
 	ErrOutsideEffects = errors.New("tasks: write outside the definition's declared effects; refused")
 	// ErrPreviewWrites: a Preview run of a PreviewReads kind asked for a write
-	// claim it does not hold: a stand-down (rc.StandDown) or a Live child of a
-	// writing kind (rc.Enqueue). See Effects.PreviewReads.
+	// claim it does not hold: a stand-down (rc.StandDown) or a Live child
+	// (rc.Enqueue). See Effects.PreviewReads.
 	ErrPreviewWrites = errors.New("tasks: a reads-only preview run claims no writes; refused")
 )

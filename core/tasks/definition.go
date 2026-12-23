@@ -552,11 +552,12 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		d.problem("PreviewKey %q is set but Effects does not declare PreviewReads", c.PreviewKey)
 	case c.PreviewKey != "" && !c.PreviewKey.valid():
 		d.problem("PreviewKey %q is not <module>.<name>", c.PreviewKey)
-	case c.Effects.IsPreviewReads() && c.PreviewKey == "" && c.ConcurrencyKey != "":
-		// A named ConcurrencyKey may guard more than library writes (a shared
-		// in-memory state, a provider's rate), so what a dry run gives up of
-		// it is the kind's to say: PreviewKey equal to ConcurrencyKey keeps
-		// the exclusion, any other key leaves it.
+	case c.Effects.IsPreviewReads() && c.PreviewKey == "" && c.ConcurrencyKey != "" && c.ConcurrencyKey != Key(d.kind):
+		// A ConcurrencyKey other than the kind's own may be shared with other
+		// kinds and guard more than library writes (a shared in-memory state,
+		// a provider's rate), so what a dry run gives up of it is the kind's to
+		// say: PreviewKey equal to ConcurrencyKey keeps the exclusion, any
+		// other key leaves it.
 		d.problem("Effects.PreviewReads with ConcurrencyKey %q needs a PreviewKey (the same key keeps the exclusion)", c.ConcurrencyKey)
 	}
 	for _, k := range c.NotWhile {

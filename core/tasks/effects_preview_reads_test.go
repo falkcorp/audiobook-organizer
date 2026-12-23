@@ -34,6 +34,10 @@ func TestEffects_PreviewReadsProblems(t *testing.T) {
 			c.PreviewKey = "vault"
 		}, "is not <module>.<name>"},
 		{"ok, default key", func(c *tasks.Common) { c.Effects = tasks.Writes(cases).PreviewReads() }, ""},
+		{"ok, ConcurrencyKey is the kind's own", func(c *tasks.Common) {
+			c.Effects = tasks.Writes(cases).PreviewReads()
+			c.ConcurrencyKey = "gotham.sweep"
+		}, ""},
 		{"ok, named keys", func(c *tasks.Common) {
 			c.Effects = tasks.Writes(cases).PreviewReads()
 			c.ConcurrencyKey = "gotham.vault"
