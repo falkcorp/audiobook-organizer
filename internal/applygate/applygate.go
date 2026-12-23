@@ -192,6 +192,9 @@ type Verdict struct {
 	// (EvaluateTranscribed) and the verdict is not identity_stale or
 	// owner_manual_only; the same value is stamped on the candidate.
 	IdentityEvidence *metafetch.CandidateIdentityEvidence `json:"identity_evidence,omitempty"`
+	// NearMiss is set on a verdict the near-miss rule let through
+	// (LiftNearMiss): the refusals it set aside, and why.
+	NearMiss *NearMiss `json:"near_miss,omitempty"`
 }
 
 // TranscriptionConfirms reports whether the candidate's title/author match

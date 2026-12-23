@@ -1,0 +1,162 @@
+// file: internal/applygate/near_miss.go
+// guid: 4aba007d-ce74-4a10-8f20-d99f6c8790fb
+
+package applygate
+
+import (
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/seqnum"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
+)
+
+// The near-miss rule. A match the gate refuses can still be plainly right: the
+// speech-to-text spelled the author "Radcliffe", the stored title reads "Honor
+// 5: Honor Reclaimed", a track number was read as the series number. When the
+// author, the title's own words and the length (within NearMissRuntimeRatio)
+// all fit, those objections are about our text, not about the match.
+//
+// The rule was measured on the 2026-12-23 dry run: of 60 random rows a looser
+// version (2%) let through, 59 were right and 1 doubtful, and the only two
+// wrong ones a directed search found are refused twice over here (1%, and the
+// volume number heard in the audio).
+//
+// It decides about ONE book and its match. It cannot see that another book
+// holds the same record, and an apply merges those, so a caller must also hold
+// every pair that could merge before it acts on the lift.
+
+// NearMissRuntimeRatio is the largest length difference, over the book's own
+// length, the rule accepts.
+const NearMissRuntimeRatio = 0.01
+
+// nearMissLifts are the refusals the rule may set aside. Everything else
+// (another length, language, narrator or ASIN, part of a book, a review-only
+// source, a low score, too little evidence, an owner's no) still refuses.
+var nearMissLifts = map[string]bool{
+	ReasonIdentityStale:              true, // only when the caller explains it
+	ReasonTranscriptionMismatch:      true,
+	ReasonTitleDisagrees:             true,
+	ReasonAuthorNotInPath:            true, // only when the audio names the author
+	ReasonSequenceMismatch:           true,
+	ReasonSequenceMissingOnCandidate: true,
+	ReasonBookSequenceConflict:       true,
+	ReasonCandidateSequenceConflict:  true,
+}
+
+// NearMiss records that the rule let a refused match through, and what it set
+// aside.
+type NearMiss struct {
+	Lifted []string `json:"lifted"`
+	Detail string   `json:"detail"`
+}
+
+// editionMarkRe is a part, volume or special-edition mark in a title.
+var editionMarkRe = regexp.MustCompile(`(?i)\b(?:(?:part|pt|volume|vol)\b\.?\s*(?:\d+|one|two|three|four|five|six|[ivx]+)\b|booktrack\b|dramati[sz]ed\b|abridged\b)`)
+
+// LiftNearMiss returns v as an allowed verdict, with v.NearMiss set, when every
+// reason it was refused for is one the near-miss rule sets aside and the match
+// meets the rule. staleExplained: the caller proved the cached row was fetched
+// for the question the book is searched by today, so identity_stale says only
+// that the question was not the stored title.
+func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *metafetch.MetadataCandidate, staleExplained bool) (Verdict, bool) {
+	if v.Allowed || book == nil || c == nil {
+		return v, false
+	}
+	refusals := v.AllRefusals(c)
+	if len(refusals) == 0 {
+		return v, false
+	}
+	for _, r := range refusals {
+		if !nearMissLifts[r] || (r == ReasonIdentityStale && !staleExplained) {
+			return v, false
+		}
+	}
+
+	sec, known := rt.KnownSeconds()
+	if !known || sec <= 0 || c.DurationSec <= 0 {
+		return v, false
+	}
+	off := float64(max(sec-c.DurationSec, c.DurationSec-sec)) / float64(sec)
+	if off > NearMissRuntimeRatio {
+		return v, false
+	}
+
+	heard, heardAuthor := derefStr(book.TranscribedTitle), strings.TrimSpace(derefStr(book.TranscribedAuthor))
+	if checkNamed(v.Evidence, "author_evidence").Outcome != OutcomeAgree &&
+		(heardAuthor == "" || authorRepeatsTitle(book, c) || !util.AuthorAgrees(c.Author, heardAuthor)) {
+		return v, false
+	}
+
+	ours := nearMissOwnText(book, heard)
+	mainTitle, _, _ := strings.Cut(c.Title, ":")
+	words := tokens(mainTitle, true)
+	if len(words) == 0 || loses(words, tokens(ours, false)) || titleSeriesNames(book, c)[strings.Join(formTokens(mainTitle), " ")] {
+		return v, false
+	}
+	// A part, a box set or a special edition the book does not say it is.
+	ourMarks := set(editionMarks(ours))
+	for _, m := range editionMarks(c.Title + " " + c.Subtitle) {
+		if !ourMarks[m] {
+			return v, false
+		}
+	}
+	if metafetch.IsCollectedEdition(c.Title, c.Subtitle, c.SeriesPosition) != metafetch.IsCollectedEdition(book.Title, "", "") {
+		return v, false
+	}
+	// The audio itself names a volume the match is not.
+	if n, ok := seqnum.Parse(heard); ok && !numbered(CandidateNumbers(c), n.Text) {
+		return v, false
+	}
+
+	// The audio credits this author with a title that shares no word with the
+	// match ("Summer's Cove" for "Winter's Harbor"): another of their books,
+	// not a mis-heard one.
+	if heardWords := tokens(heard, true); len(heardWords) > 0 && heardAuthor != "" && util.AuthorAgrees(c.Author, heardAuthor) &&
+		!sharesWord(heardWords, tokens(strings.Join([]string{c.Title, c.Subtitle, c.Series}, " "), true)) {
+		return v, false
+	}
+
+	v.NearMiss = &NearMiss{Lifted: refusals,
+		Detail: "author, title words and length (" + strconv.FormatFloat(off*100, 'f', 1, 64) + "% off) all fit; set aside: " + strings.Join(refusals, ", ")}
+	v.Allowed, v.Reason, v.Detail = true, "", ""
+	return v, true
+}
+
+// nearMissOwnText is everything that says what the book is: its stored title,
+// its file and folder names and the title heard in its audio.
+func nearMissOwnText(book *database.Book, heard string) string {
+	p := book.FilePath
+	return strings.Join([]string{book.Title, derefStr(book.Subtitle), filepath.Base(p), filepath.Base(filepath.Dir(p)), heard}, " | ")
+}
+
+func editionMarks(s string) []string {
+	found := editionMarkRe.FindAllString(normText(s), -1)
+	for i, m := range found {
+		m = strings.NewReplacer(".", " ", "volume", "vol", "part", "pt", "dramatised", "dramatized").Replace(m)
+		found[i] = strings.Join(strings.Fields(m), " ")
+	}
+	return found
+}
+
+func numbered(src []SourceNumber, want string) bool {
+	for _, s := range src {
+		if s.Number == want {
+			return true
+		}
+	}
+	return false
+}
+
+func sharesWord(a, b map[string]bool) bool {
+	for w := range a {
+		if b[w] {
+			return true
+		}
+	}
+	return false
+}

@@ -172,6 +172,26 @@ func (f fakeBooks) ScanPrefix(string) ([]database.KVPair, error) { return nil, n
 // GetSetting: no setting stored, so every runtime switch reads its default.
 func (f fakeBooks) GetSetting(string) (*database.Setting, error) { return nil, nil }
 
+func (f fakeBooks) GetBookIDsByISBNASIN(_, _, asin string) ([]string, error) {
+	var ids []string
+	for id, b := range f {
+		if b != nil && b.ASIN != nil && *b.ASIN == asin {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+func (f fakeBooks) GetBooksByMetadataSourceHash(hash string) ([]database.Book, error) {
+	var out []database.Book
+	for _, b := range f {
+		if b != nil && b.MetadataSourceHash != nil && *b.MetadataSourceHash == hash {
+			out = append(out, *b)
+		}
+	}
+	return out, nil
+}
+
 func (f fakeBooks) GetBookByID(id string) (*database.Book, error) {
 	if b, ok := f[id]; ok {
 		return b, nil

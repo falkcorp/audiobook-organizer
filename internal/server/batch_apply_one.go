@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,6 +111,58 @@ type bookReader interface {
 	// (batchPrimaryQuery): the apply paths must resolve the same primary
 	// query the fetch did, flag off included.
 	metabatch.SettingReader
+	sameRecordReader
+}
+
+// sameRecordReader finds the books that already hold a candidate's record.
+type sameRecordReader interface {
+	GetBookIDsByISBNASIN(isbn10, isbn13, asin string) ([]string, error)
+	GetBooksByMetadataSourceHash(hash string) ([]database.Book, error)
+}
+
+// couldMerge reports whether applying c to book could leave two entries with
+// one record, which the apply then merges (metafetch MATCH-4): another live
+// book outside its version group carries the ASIN, was applied from the same
+// record, or would take the same match in this batch. What it cannot read, or a
+// call with no batch index, counts as yes.
+func couldMerge(books bookReader, book *database.Book, c *metafetch.MetadataCandidate, claims *applygate.ClaimIndex) bool {
+	asin := strings.TrimSpace(c.ASIN)
+	hash := metafetch.CandidateSourceHash(*c)
+	if claims == nil || asin == "" || hash == "" {
+		return true
+	}
+	others := claims.OtherClaimants(book.ID, c)
+	for _, a := range slices.Compact([]string{asin, strings.ToUpper(asin)}) {
+		ids, err := books.GetBookIDsByISBNASIN("", "", a)
+		if err != nil {
+			return true
+		}
+		others = append(others, ids...)
+	}
+	applied, err := books.GetBooksByMetadataSourceHash(hash)
+	if err != nil {
+		return true
+	}
+	for i := range applied {
+		others = append(others, applied[i].ID)
+	}
+	group := ""
+	if book.VersionGroupID != nil {
+		group = *book.VersionGroupID
+	}
+	for _, id := range others {
+		if id == book.ID {
+			continue
+		}
+		o, err := books.GetBookByID(id)
+		if err != nil {
+			return true
+		}
+		if o != nil && !o.IsRetired() && (group == "" || o.VersionGroupID == nil || *o.VersionGroupID != group) {
+			return true
+		}
+	}
+	return false
 }
 
 // bulkManualOnlyGuard builds the certainty gate's owner-manual-only input
@@ -644,6 +697,13 @@ func planCachedApplyForRun(svc cachedApplyReader, books bookReader, id string, c
 	// folder "Circle Reforged") stayed identity_stale through a forced
 	// refetch, because the apply rechecks the row against the junk title.
 	transcriptLift := ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != ""
+	// The near-miss rule is for an apply nobody reviewed: a pin has its own
+	// lifts below, and a review button must not record a rule as the reviewer.
+	if pin == nil && !v.Allowed {
+		if lifted, ok := applygate.LiftNearMiss(v, book, rt, &cand, transcriptLift || standInExplains); ok && !couldMerge(books, book, &cand, claims) {
+			v = lifted
+		}
+	}
 	if !v.Allowed && v.Reason == applygate.ReasonIdentityStale && pin != nil && pin.IsOwnerReview() && !unseen &&
 		(transcriptLift || standInExplains) {
 		if lifted := evaluate(nil); lifted.Allowed || lifted.OwnerReviewOverridable() {
