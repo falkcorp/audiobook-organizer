@@ -2,7 +2,7 @@
 // guid: 88d574ab-cb92-40f3-84aa-e54e05cccdf7
 //
 // A held folder group as a card: what the classifier recommends and why, and
-// every file with its track number, length and size, so "combine these tracks"
+// its files with their track number, length and size (a long list folds), so "combine these tracks"
 // can be judged here: are these the parts of one book?
 //
 // Approve sends the chosen action and the row's updated_at, so the server
@@ -42,6 +42,10 @@ import { groupNeedsYou } from './needs';
 import { NeedsYou } from './NeedsYou';
 import { useInboxNav } from './useInboxNav';
 
+/** A longer list than this folds to its first files, so the decision stays within reach. */
+const FOLD_OVER = 10;
+const FOLD_TO = 6;
+
 const EMPTY = new Map<string, Book>();
 
 const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? p;
@@ -54,7 +58,7 @@ function trackLabel(e: MemberEntry): string | undefined {
 }
 
 /**
- * Every file in the group, in the order the hold lists them (the play order a
+ * The files in the group, in the order the hold lists them (the play order a
  * combine writes), each with what we know of it. A member whose book is gone
  * still shows its file name.
  */
@@ -76,6 +80,9 @@ function MemberList({ entries }: { entries: MemberEntry[] }) {
   const known = entries.map((e) => (e.bookId ? books?.get(e.bookId)?.duration : undefined));
   const knownCount = known.filter((d) => d != null && d > 0).length;
   const total = known.reduce<number>((s, d) => s + (d ?? 0), 0);
+  const [open, setOpen] = useState(false);
+  const foldable = entries.length > FOLD_OVER;
+  const listed = foldable && !open ? entries.slice(0, FOLD_TO) : entries;
 
   return (
     <Box sx={{ mt: 1 }}>
@@ -93,7 +100,7 @@ function MemberList({ entries }: { entries: MemberEntry[] }) {
         )}
       </Stack>
       <Stack spacing={0.5} component="ol" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {entries.map((e, i) => {
+        {listed.map((e, i) => {
           const b = e.bookId ? books?.get(e.bookId) : undefined;
           const name = e.filePath ? baseName(e.filePath) : (b?.title ?? e.bookId ?? '(unknown)');
           const label = trackLabel(e);
@@ -148,6 +155,11 @@ function MemberList({ entries }: { entries: MemberEntry[] }) {
           );
         })}
       </Stack>
+      {foldable && (
+        <Button size="small" sx={{ mt: 0.5 }} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show fewer files' : `Show all ${entries.length.toLocaleString()} files`}
+        </Button>
+      )}
     </Box>
   );
 }

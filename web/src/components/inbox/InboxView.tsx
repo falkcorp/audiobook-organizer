@@ -25,6 +25,9 @@ import { useInboxNav } from './useInboxNav';
 /** Wait for a burst of decisions to end before recounting. */
 const RECOUNT_DELAY_MS = 800;
 
+/** Keeps a section's heading clear of the sticky top bar when it is jumped to. */
+const SECTION_SX = { scrollMarginTop: 'calc(72px + env(safe-area-inset-top))' };
+
 function jumpTo(id: SectionId) {
   document.getElementById(`inbox-${id}`)?.scrollIntoView?.({ block: 'start' });
 }
@@ -78,7 +81,7 @@ function Section(props: BodyProps & { section: ReviewSummarySection; id: Section
   const counted = section.state === 'ok';
   if (acted || (counted && section.actionable > 0)) {
     return (
-      <Stack spacing={1.5} component="section" id={`inbox-${id}`} data-testid={`inbox-section-${id}`}>
+      <Stack spacing={1.5} component="section" id={`inbox-${id}`} sx={SECTION_SX} data-testid={`inbox-section-${id}`}>
         <SectionHeader id={id} count={counted ? section.actionable : undefined} />
         <Body {...body} />
       </Stack>
@@ -86,7 +89,7 @@ function Section(props: BodyProps & { section: ReviewSummarySection; id: Section
   }
   if (counted || section.reason?.code === 'not_configured') return null;
   return (
-    <Stack spacing={1} component="section" id={`inbox-${id}`} data-testid={`inbox-section-${id}`}>
+    <Stack spacing={1} component="section" id={`inbox-${id}`} sx={SECTION_SX} data-testid={`inbox-section-${id}`}>
       <SectionHeader id={id} />
       <Alert
         severity={section.reason?.code === 'error' ? 'warning' : 'info'}

@@ -6,7 +6,7 @@
 // in place.
 
 import { useMemo, useState, type ComponentType } from 'react';
-import { Alert, Stack } from '@mui/material';
+import { Stack } from '@mui/material';
 import {
   getAuthorDuplicates,
   getBookOutcomes,
@@ -31,6 +31,7 @@ import { PairCard } from './PairCard';
 import { RegroupCard } from './RegroupCard';
 import { RepairCard } from './RepairCard';
 import { ShowMore } from './ShowMore';
+import { NoteBar } from './NoteBar';
 import { SuggestionChips } from './SuggestionChips';
 import type { SectionId } from './sections';
 import { useMatchApply, type MatchApply } from './useMatchApply';
@@ -63,12 +64,7 @@ function useSkips<K>() {
 }
 
 function ApplyNote({ m }: { m: MatchApply }) {
-  if (!m.note) return null;
-  return (
-    <Alert severity="error" onClose={m.clearNote}>
-      {m.note}
-    </Alert>
-  );
+  return <NoteBar note={m.note ? { ok: false, text: m.note } : undefined} onClose={m.clearNote} />;
 }
 
 function MetadataBody({ gone, onActed }: BodyProps) {

@@ -229,6 +229,20 @@ describe('every card says why it needs the owner', () => {
     await waitFor(() => expect(vi.mocked(api.getReviewItems).mock.lastCall?.[0]).toMatchObject({ action: '' }));
   });
 
+  it('folder groups: folds a long file list, with the count and total still shown', async () => {
+    const files = Array.from({ length: 40 }, (_, i) => `/lib/a/part ${i + 1}.mp3`);
+    vi.mocked(api.getReviewSummary).mockResolvedValue(summary({ id: 'regroup', actionable: 1 }));
+    vi.mocked(api.getReviewItems).mockResolvedValue(
+      items(item('a', { payload: JSON.stringify({ recommendedAction: 'combine', files }) }))
+    );
+    show();
+    const card = within(await screen.findByTestId('regroup-card-a'));
+    expect(card.getByText('40 files')).toBeInTheDocument();
+    expect(card.queryByText('part 7.mp3')).not.toBeInTheDocument();
+    await userEvent.click(card.getByRole('button', { name: 'Show all 40 files' }));
+    expect(card.getByText('part 40.mp3')).toBeInTheDocument();
+  });
+
   it('jumps to a section, and offers that only when there are several', async () => {
     vi.mocked(api.getReviewSummary).mockResolvedValue(
       summary({ id: 'metadata', actionable: 4240 }, { id: 'regroup', actionable: 2 }, { id: 'authors', actionable: 0 })

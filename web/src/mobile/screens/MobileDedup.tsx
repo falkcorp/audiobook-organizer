@@ -7,10 +7,11 @@
 // the visit.
 
 import { useState } from 'react';
-import { Alert, Box, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import { Box, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import { getDedupCandidates } from '../../services/api';
 import { PairCard } from '../../components/inbox/PairCard';
 import { DEDUP_BANDS, DEDUP_LAYERS } from '../../components/review/lanes/useDupesLane';
+import { NoteBar, type Note } from '../../components/inbox/NoteBar';
 import { LoadFrame } from '../components';
 import { ChipChoice, FilterPanel, SearchBox } from '../FilterPanel';
 import { activeCount, DUPES_DEFAULTS, DUPES_LAYER_LABELS, usePersistedFilters } from '../filters';
@@ -42,7 +43,7 @@ export function MobileDedup() {
       ),
     [filters.q, filters.band, filters.layer, filters.bothUnmatched, skipped.length]
   );
-  const [note, setNote] = useState<{ ok: boolean; text: string }>();
+  const [note, setNote] = useState<Note>();
   const rows = (data?.candidates ?? []).filter((c) => !skipped.includes(c.id));
 
   return (
@@ -72,11 +73,7 @@ export function MobileDedup() {
           label={<Typography variant="body2">Both unmatched (neither book has metadata)</Typography>}
         />
       </FilterPanel>
-      {note && (
-        <Alert severity={note.ok ? 'success' : 'error'} onClose={() => setNote(undefined)}>
-          {note.text}
-        </Alert>
-      )}
+      <NoteBar note={note} onClose={() => setNote(undefined)} />
       {data && (
         <Typography variant="body2" color="text.secondary">
           {data.total.toLocaleString()} pending{active ? ' matching' : ''}{data.total > rows.length ? `, showing ${rows.length}` : ''}
