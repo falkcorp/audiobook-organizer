@@ -1554,7 +1554,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 					// shows an animated bar + the count rather than a bar pinned
 					// at 100% from total==current. See the discovery-phase note.
 					scanLog.UpdateProgress(n, 0,
-						fmt.Sprintf("Reading tags: %d files (%s)", n, filepath.Base(scanDir)))
+						fmt.Sprintf("Reading tags: %s%d files (%s)", scanModeLead(ctx), n, filepath.Base(scanDir)))
 				}
 			})
 

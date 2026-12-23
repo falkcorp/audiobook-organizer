@@ -9053,8 +9053,10 @@ The fix is in how the operation is LABELLED, not how it is keyed.
 
 - [ ] Give the running operation a display name that names the mode
       (incremental vs full), sourced from the task that started it
-- [ ] Check the progress/log lines too — "Reading tags: N files" never says
-      which sweep it belongs to
+- [x] Check the progress/log lines too — "Reading tags: N files" never says
+      which sweep it belongs to — ✅ DONE 2026-12-23: the line reads
+      `Reading tags: full sweep, N files (dir)`, or `incremental scan`,
+      `folder scan`, `full folder rescan`. The mode comes from the scan request.
 
 - [ ] **Audible metadata upgrade job** — add a dry-run-first maintenance
       operation that revisits accepted metadata originating anywhere other than
