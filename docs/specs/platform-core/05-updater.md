@@ -81,13 +81,22 @@ const (
 
 type Channel string
 
+// The three release tracks (#5306). "prerelease" and HEAD's "develop" are the
+// old names of bleeding-edge: ParseChannel maps them, and they still load.
 const (
-	ChannelStable     Channel = "stable"
-	ChannelPrerelease Channel = "prerelease" // replaces "develop" (commits cannot be applied)
+	ChannelBleedingEdge Channel = "bleeding-edge"
+	ChannelNightly      Channel = "nightly"
+	ChannelStable       Channel = "stable"
+	ChannelPrerelease   Channel = "prerelease" // legacy name of ChannelBleedingEdge
 )
 
-// Source is a release feed. Adapters: updater/github (parameterised), and
-// updater/manifest (a static HTTPS JSON feed for self-hosted releases).
+// ParseChannel reads a core.updater.channel value: the three channels, and the
+// legacy "prerelease" and "develop" as ChannelBleedingEdge with legacy true.
+func ParseChannel(s string) (c Channel, legacy, ok bool)
+
+// Source is a release feed. Adapters: updater/github (parameterised; empty
+// core.updater.channel_manifest_url), and updater/manifest (the release
+// channel manifests, 5U.13 item 8).
 type Source interface {
 	Latest(ctx context.Context, ch Channel) (Release, error)
 	Open(ctx context.Context, a Asset) (rc io.ReadCloser, size int64, err error)
@@ -106,6 +115,12 @@ type Asset struct {
 	Name string
 	URL  string
 	Size int64
+	// SHA256 is the lower-case hex SHA-256 the source vouches for. When it is
+	// set the download refuses a body whose digest differs (checksum_failed),
+	// before the self-test runs the file. The manifest source sets it on every
+	// asset and refuses to open one without it; the github source leaves it
+	// empty (HEAD's trust level).
+	SHA256 string
 }
 
 // RawBinary returns HEAD's asset namer: the raw executable
@@ -212,6 +227,19 @@ func TokenSecret(name string) Option
 ABO passes `github.New("falkcorp", "audiobook-organizer")`; a TV app passes its own slug. Nothing in
 core names a repository.
 
+```go
+package manifest // github.com/falkcorp/mediacore/updater/manifest
+
+// New returns a Source over the channel manifests under baseURL: Latest(ch)
+// reads <baseURL>/<ch>.json. It also implements TagSource (5U.13 item 8) and
+// Binder. A malformed baseURL is reported by the first call.
+func New(baseURL string, opts ...Option) updater.Source
+```
+
+The kernel builds it from `core.updater.channel_manifest_url` in place of the app's `Options.Source`
+when the key is set, and keeps the app's source when it is empty. No URL is compiled into core: an app
+names its own as its default (`app.Options.CoreDefaults.UpdaterChannelManifestURL`).
+
 ### Deferred-build members
 
 Design sketches (non-normative, A-15): no extraction release builds them, and the SDK freezes none of
@@ -293,8 +321,11 @@ HEAD, with the hotfix's rules. Steps, each a `rc.Phase`:
    the executable's directory, so the rename is atomic (HEAD's `updater.go:254-265`). The body is capped
    by `core.updater.max_download` (the one addition to HEAD's download, which has no cap: an oversize or
    failed transfer deletes `<exe>.new` and aborts, `download_failed`); file and directory are fsynced.
-   The trust level is HEAD's: HTTPS from the configured release source; checksums and signed manifests
-   are deferred-build (5U.3).
+   The trust level is HEAD's, HTTPS from the configured release source, plus the asset's SHA-256 when the
+   source vouches for one (`Asset.SHA256`): the manifest source always does, and a body whose digest
+   differs is deleted and the apply stops with `checksum_failed` before the self-test runs it. The github
+   source carries no digest. Signed manifests and the archive download with `checksums.txt` stay
+   deferred-build (5U.3).
 3. Self-test. Run `<exe>.new --version-json` (10 s timeout, empty environment except `PATH`); it prints one JSON
    object with exactly the fields `{app, version, commit, ui_build_id, binary_id}`, the list R0 pins (FE6-4; 09),
    and the self-test requires `app == AppID` and `version == target` (`TestSelfTest_VersionJSONFieldList` pins the
@@ -331,8 +362,10 @@ row `make rollback-restore`: the checkpoint's `from_vector`, or the archive's le
 as `<exe>.prev` only when they are equal (05-backup, as above); a release whose levels differ is refused and the
 existing `.prev` stays. The trust level is apply's, no more: HTTPS from the configured release source, plus the
 checksum check apply performs when the source publishes one. It is not a signed release: signed manifests are
-deferred-build (5U.3), and so is apply's checksum check (the archive download and `checksums.txt`, 5U.3), so in
-R2 neither apply nor the fetch checks a checksum, and the fetch gains the check in the PR that builds it for apply. The command exists from R2 (its PR is the updater flip, F8, and R2 ships as one release), so the
+deferred-build (5U.3), and so is the archive download with `checksums.txt` (5U.3). The fetch and apply share the
+download, so a source that vouches for a digest (`Asset.SHA256`, the manifest source) has it checked by both; the
+command itself builds the app's `Options.Source` and reads no config, so for ABO it keeps the GitHub source, which
+carries no digest (5U.13 item 8). The command exists from R2 (its PR is the updater flip, F8, and R2 ships as one release), so the
 current binary of the rollback always has it.
 
 **After the restart.** No marker is written and no boot is counted: the new binary boots like any
@@ -411,6 +444,8 @@ repo): publish the per-platform raw binaries the app's `AssetName` names (ABO: g
 | Source unreachable / non-200 / decode error | open: `Status.LastError` token, component Degraded `check_failed`, next tick retries | a failed check must not affect the app |
 | Release has no matching asset | open for check (reported `no_asset`); closed for apply | — |
 | Download fails, or the body exceeds `core.updater.max_download` | closed: abort, delete `<exe>.new`, metric `apply_total{outcome="download_failed"}`, WARN | never run a truncated binary; HEAD also deletes `.new` on a failed write (`updater.go:260-264`) |
+| The asset's SHA-256 differs from the one the source vouched for (`Asset.SHA256`; the manifest source sets it on every asset) | closed: delete `<exe>.new` (or `<dest>.part`), abort before the self-test runs it, metric `apply_total{outcome="checksum_failed"}`, `ErrChecksumMismatch` | a file whose digest is not the published one is never executed |
+| A channel manifest is malformed (unknown `schema`, `channel` not the one asked for, a tag that is not a release tag, `version` not the tag's, an asset with no 64-hex `sha256` or no https URL) | open for check (`check_failed`, Degraded); closed for apply | the manifest is the only record of the digest; a manifest that cannot be trusted whole offers nothing |
 | Self-test fails | closed: delete `<exe>.new`, abort | catches wrong arch, corrupt build, wrong app |
 | Rename fails | closed: restore `<exe>` from `<exe>.prev` if the first rename happened; abort | atomic swap or nothing |
 | Fetch of a named release fails (the tag has no asset: `no_asset`; the download fails or exceeds the cap; the self-test reports another app or version) | closed: the partial file is deleted, `<exe>` and `<exe>.prev` are untouched, the command exits non-zero and `make rollback-restore` refuses before it restores anything | the rollback across R2 must never run with a binary that was not the named release (05-backup) |
@@ -437,7 +472,8 @@ swap phase.
 | Key | Type | Default | Hot reload | Protection |
 |---|---|---|---|---|
 | `core.updater.mode` | `off`/`check` | `off` (or the app's `DefaultMode`) | yes | `ProtectAdmin` |
-| `core.updater.channel` | `stable`/`prerelease` | `stable` | yes | `ProtectAdmin` |
+| `core.updater.channel` | `bleeding-edge`/`nightly`/`stable` (`prerelease` and `develop` load as `bleeding-edge`, logged once at boot) | `stable` | yes | `ProtectAdmin` |
+| `core.updater.channel_manifest_url` | absolute https URL, or empty | empty (core); the app's `CoreDefaults.UpdaterChannelManifestURL` | restart | `ProtectAdmin` |
 | `core.updater.max_download` | bytes | 512 MiB | yes | — |
 | `core.updater.schedules.check` | `tasks.ScheduleConfig` | `{enabled: true, every: 1h}` (current 60 min) | yes | — |
 
@@ -450,7 +486,9 @@ by the release that builds them (R10-8).
 
 ABO's keys are renamed once, by the R2 config cutover through 05-config's rename table, and no alias remains:
 `auto_update.enabled=true` becomes `mode=check` with `Status.AutoApplyPaused` (5U.5), the R0 hotfix's behaviour;
-`auto_update.channel` becomes `channel` (`develop` → `prerelease`, reported); `auto_update.check_minutes` becomes
+`auto_update.channel` becomes `channel` (`develop` → `prerelease`, reported; since the release tracks, #5306, the
+updater reads `prerelease` as `bleeding-edge`, and the write-through to HEAD's blob gives `bleeding-edge` and `nightly`
+back as `develop`); `auto_update.check_minutes` becomes
 `core.updater.schedules.check.every`; `auto_update.window_start/end` are dropped and reported, because only the
 deferred unattended apply uses a window.
 
@@ -463,7 +501,7 @@ replaces it (06; 05-metrics owns the naming rule). HEAD's updater emits no serie
 |---|---|---|
 | `mediacore_updater_checks_total` | counter | `outcome` (`ok`, `failed`, `no_asset`) |
 | `mediacore_updater_update_available` | gauge (0/1) | — |
-| `mediacore_updater_apply_total` | counter | `outcome` (`applied`, `download_failed`, `selftest_failed`, `swap_failed`, `refused`, `binary_not_writable`) |
+| `mediacore_updater_apply_total` | counter | `outcome` (`applied`, `download_failed`, `checksum_failed`, `selftest_failed`, `swap_failed`, `refused`, `binary_not_writable`) |
 | `mediacore_updater_rollbacks_total` | counter | `outcome` (`done`, `refused`) |
 | `mediacore_updater_download_bytes_total` | counter | — |
 
@@ -485,6 +523,8 @@ The `/api/v1/update/*` paths are deleted in R2; the SPA switches to these routes
 | `TestCheck_SemverNeverDowngrades`, `TestCheck_DevBuildNeverAvailable`, `TestCheck_DescribeSuffixedCurrentNotCompared` (current `v0.223.0-5-gabc1234` or `-dirty`, latest `v0.223.0` or older → no update offered, `LocalBuild` set, apply of a named version allowed, of an unnamed one refused) | comparison, OPS4-17 |
 | `TestCheck_ScheduledRunNeverApplies` (mode `check`, a newer release: the scheduled run notifies and records `Status`; no download, no swap; `auto_update.enabled=true` → `AutoApplyPaused` and Degraded `auto_update_paused`) | check-only unattended mode (A-6) |
 | `TestGithubSource_ParameterisedSlugAndBaseURL` (httptest) | release source parameterised, no hard-coded repo |
+| `core/updater/manifest` tests (httptest, no network): a good manifest gives the tag, asset names, sizes and digests; a body whose digest differs is refused and nothing is left on disk; an unknown `schema` is refused; a 404 is `ErrReleaseNotFound`; `prerelease` and `develop` read `bleeding-edge.json`; a check sees A, the channel moves to B, and the apply of A still installs A with its digest checked | the channel manifests (5U.13 item 8) |
+| `TestDownload_ChecksumMismatchDeletesFile`, `TestParseChannel_LegacyNames` | `Asset.SHA256` checked before the self-test; the legacy channel names |
 | `TestABOUpdaterSourceMatchesHEAD` and `TestReleasedAssetMatchesGoreleaser` (ABO's wired `AssetName` gives goreleaser's `audiobook-organizer_<Title(os)>_<x86_64|arm64>` for every GOOS/GOARCH of the build matrix; owner ruling O-5; `RawBinary`'s default namer is not used for ABO) | asset contract |
 | `TestApply_RawAssetNoBackup` (fake source serving only HEAD's raw asset: apply streams it into `<exe>.new`, opens no archive and reads no `checksums.txt`; `Deps` has no backup runner, and the fake source records that nothing else was fetched; the same run in a container fixture applies as on a host) | HEAD's pipeline (R10-8, OPS10-6) |
 | `TestApply_OversizeAborts`, `TestApply_FailedDownloadDeletesNew` | the size cap; HEAD's delete of `.new` on a failed write |
@@ -514,6 +554,8 @@ The `/api/v1/update/*` paths are deleted in R2; the SPA switches to these routes
 | `/api/v1/update/*` handlers (`update_handlers.go`) | core routes; the old paths are deleted in R2 |
 | `auto_update.*` config | `core.updater.*` and `core.updater.schedules.check`, renamed once by the R2 config cutover (5U.8) |
 | release pipeline (reusable workflow, UNKNOWN details) | unchanged in R2; ABO's asset namer is goreleaser's raw name, which the pipeline publishes (owner ruling O-5; open item 3 closed) |
+| `core.updater.channel` `stable`/`prerelease` (#5306 adds three tracks) | `bleeding-edge`/`nightly`/`stable`; a stored `prerelease` or `develop` loads and is read as `bleeding-edge` (logged once at boot) |
+| the GitHub releases API as the only release source | ABO sets `core.updater.channel_manifest_url` to the raw URL of its `release-channels` branch in its compiled core defaults, so serve's updater reads `<channel>.json` (5U.13 item 8); an operator who sets the key empty goes back to the GitHub source. `updater fetch-release` reads no config and keeps the app's GitHub source |
 
 **R2 done-check.** The move is checked against the hotfix it moves: R0's updater tests, re-pointed
 at `core/updater`, pass with unchanged expectations (exit 75, `.prev` kept, the semver and local-build
@@ -584,6 +626,30 @@ Check) and the durable clock of the `core.updater.check` kind, which `tasks.Stor
    coined: the registry's integrations switch, holds and default 32 MiB / 30 s limits do not apply to the server's own update.
    Not done from the old recommendation: a `core.updater` setting for a LAN release mirror. The guard refuses a private address,
    so a LAN mirror needs that setting (a `Trust`-style allow list on this client) when one is wanted.
+
+8. **The release channel manifests (closed 2026-12-23, #5306 follow-up).** `release-channels.yml` keeps one JSON
+   manifest per channel on a branch (`bleeding-edge.json`, `nightly.json`, `stable.json`, plus `history.jsonl`), each
+   with `schema` (1), `channel`, `version`, `tag`, `commit`, `prerelease`, `published_at`, `promoted_at`, `release_url`
+   and `assets[]` (`name`, `size`, `sha256`, `url`). `core/updater/manifest` reads `<base>/<channel>.json` from
+   `core.updater.channel_manifest_url` (empty keeps the app's source, so core names no URL) and refuses the whole
+   manifest unless the schema is 1, the channel is the one asked for, the tag is a release tag equal to `v` + `version`,
+   and every asset has a 64-hex `sha256` and an https URL. The digest check is mandatory: the source sets
+   `Asset.SHA256` on every asset and refuses to open one without it, and the download refuses a body whose digest
+   differs before the self-test runs it. A 404 is `ErrReleaseNotFound`, which a check reads as "no release yet", so a
+   base URL that names nothing shows as no update, not as a failed check.
+
+   A channel moves between a check and an apply (bleeding-edge moves on every merge), so the source is also a
+   `TagSource`: `Release(tag)` answers from the releases this process already read from a manifest, then from the
+   heads of the three channels, and otherwise `ErrReleaseNotFound`. It never falls back to the GitHub API for a tag,
+   which carries no digest. So in manifest mode a named apply can install only a release this process saw at a
+   channel head; an older tag goes through `make rollback-restore RELEASE=<tag>`, whose `updater fetch-release` keeps
+   the app's GitHub source and HEAD's trust level (it reads no config).
+
+   With the GitHub source, `nightly` has no marker of its own and reads as `bleeding-edge` (the newest published
+   release, prerelease or not); `stable` stays the repository's latest release.
+
+   The trust is still the publisher's: the manifest and the asset come from the same repository, so the digest
+   catches a corrupted or replaced asset, not a compromised branch. Signed manifests stay deferred-build (5U.3).
 
 ## Out-of-scope defects found
 
