@@ -249,7 +249,7 @@ export function RegroupCard(props: {
           Decision
         </Typography>
         <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
-          {REVIEW_ACTIONS.filter((a) => a.approvable && !a.unimplemented).map((a) => (
+          {REVIEW_ACTIONS.filter((a) => a.approvable).map((a) => (
             <Chip
               key={a.value}
               label={a.label}

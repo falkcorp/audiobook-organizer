@@ -144,10 +144,8 @@ describe('review recommendations', () => {
     ]);
   });
 
-  it('duplicate-of is offered and flagged unimplemented rather than hidden', () => {
-    // The backend answers 501. Hiding the option would misrepresent the vocabulary;
-    // faking success would mark a hold decided while doing nothing.
-    expect(actionSpec('duplicate-of')?.unimplemented).toBe(true);
+  it('duplicate-of merges books, so it is offered and asks before it runs', () => {
+    expect(actionSpec('duplicate-of')?.destructive).toBe(true);
     expect(actionSpec('duplicate-of')?.approvable).toBe(true);
   });
 

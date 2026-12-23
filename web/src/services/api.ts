@@ -8585,7 +8585,7 @@ export interface ReviewItemsFilter {
 }
 
 /** One item a bulk approve REFUSED to act on. Bulk approve uses each item's own
- *  recommendation, so a hold whose recommendation is undecidable (or unimplemented)
+ *  recommendation, so a hold whose recommendation is undecidable
  *  is skipped and the batch continues. */
 export interface ReviewBulkSkip {
   id: string;
