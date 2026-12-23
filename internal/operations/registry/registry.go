@@ -171,6 +171,12 @@ type Registry struct {
 	cancelFn    context.CancelFunc
 	goroutineWG sync.WaitGroup // tracks dispatcher + watchdog + workers + dep-notify goroutines
 
+	// liveReporters are the run reporters whose flush loop may still write to
+	// the store. executeRun adds each one and removes it once joined; Shutdown
+	// joins the rest. Guarded by reportersMu.
+	reportersMu   sync.Mutex
+	liveReporters map[*dbReporter]struct{}
+
 	// notifyStopped is set (under mu) in Shutdown just before goroutineWG.Wait()
 	// so no new dep-notify goroutine can Add to the WaitGroup after the Wait has
 	// begun. releaseRunHandle removes an op from r.running BEFORE the worker
@@ -2170,6 +2176,9 @@ func (r *Registry) Shutdown(ctx context.Context) error {
 	case <-time.After(2 * time.Second):
 		r.logger.Warn("registry: goroutines did not exit within 2s; proceeding")
 	}
+	// A run's reporter can still be writing: its handle leaves r.running before
+	// its flush loop is joined, and the 2s above may not cover the last write.
+	r.joinReporters(ctx)
 	r.countShutdownStamps(stamped)
 	// Last, flush and stop the Activity Log mirror. It runs after the op
 	// goroutines are gone so their final lines are drained, and it must finish

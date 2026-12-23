@@ -12,7 +12,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -310,14 +312,15 @@ func newDBReporter(
 }
 
 // awaitFlush blocks until the background flush loop has exited, so a caller can
-// guarantee no further writes will reach the store.
+// guarantee no further writes will reach the store. It reports whether the loop
+// exited.
 //
 // Bounded, because the terminal flush writes to Pebble and a compaction can
 // block it: an unbounded join would let one stuck flush hang shutdown outright,
 // which is a worse failure than the one being fixed. On expiry it returns and
 // says so — the flushLogs recover() is the backstop for the write that may then
 // land late.
-func (r *dbReporter) awaitFlush(timeout time.Duration) {
+func (r *dbReporter) awaitFlush(timeout time.Duration) bool {
 	done := make(chan struct{})
 	go func() {
 		r.flushWG.Wait()
@@ -325,10 +328,57 @@ func (r *dbReporter) awaitFlush(timeout time.Duration) {
 	}()
 	select {
 	case <-done:
+		return true
 	case <-time.After(timeout):
 		slog.Default().Warn("dbReporter: flush loop did not exit within the join timeout; "+
 			"a late write may still reach the store",
 			"op_id", r.opID, "timeout", timeout)
+		return false
+	}
+}
+
+const (
+	// reporterJoinTimeout bounds Shutdown's wait for run reporters.
+	reporterJoinTimeout = 10 * time.Second
+	// reporterJoinFloor is the least Shutdown waits for one: an expired ctx
+	// must not skip a join that usually takes milliseconds.
+	reporterJoinFloor = 200 * time.Millisecond
+)
+
+// trackReporter records a run reporter whose flush loop may still write to the
+// store.
+func (r *Registry) trackReporter(rep *dbReporter) {
+	r.reportersMu.Lock()
+	defer r.reportersMu.Unlock()
+	if r.liveReporters == nil {
+		r.liveReporters = make(map[*dbReporter]struct{})
+	}
+	r.liveReporters[rep] = struct{}{}
+}
+
+// untrackReporter forgets a reporter whose flush loop has been joined.
+func (r *Registry) untrackReporter(rep *dbReporter) {
+	r.reportersMu.Lock()
+	defer r.reportersMu.Unlock()
+	delete(r.liveReporters, rep)
+}
+
+// joinReporters waits for the flush loop of every tracked reporter, so that no
+// progress or log write is left in flight when the caller closes the store. It
+// waits at most reporterJoinTimeout, or until ctx's deadline when that is
+// sooner.
+func (r *Registry) joinReporters(ctx context.Context) {
+	deadline := time.Now().Add(reporterJoinTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	r.reportersMu.Lock()
+	pending := slices.Collect(maps.Keys(r.liveReporters))
+	r.reportersMu.Unlock()
+	for _, rep := range pending {
+		if rep.awaitFlush(max(time.Until(deadline), reporterJoinFloor)) {
+			r.untrackReporter(rep)
+		}
 	}
 }
 
@@ -396,8 +446,8 @@ func (r *dbReporter) flushLogs() {
 	// the closing — which the race detector reported as a genuine DATA RACE in
 	// TestRunMaintenanceJob_ForceDefaultsFalse. A recover cannot fix a race.
 	// The actual fix is joining this loop before the store closes (flushWG /
-	// awaitFlush, called from executeRun); this remains only for the paths that
-	// join with a timeout and could still lose the footrace.
+	// awaitFlush, called from executeRun and Registry.Shutdown); this remains
+	// only for the joins that time out and could still lose the footrace.
 	defer func() {
 		if rec := recover(); rec != nil {
 			slog.Default().Warn("dbReporter: flush recovered from panic", "op_id", r.opID, "panic", rec)
