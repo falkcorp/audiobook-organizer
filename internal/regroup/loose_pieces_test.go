@@ -52,11 +52,11 @@ func TestLoosePieces_OneCardPerSet(t *testing.T) {
 		{"whole copy there", append(looseSet(zahn, "Cobra %03d of 100", 1, 100), wholeBook(zahn, "Cobra - Cobra 01", 24100)),
 			ActionInsufficientEvidence, "seems to have the whole book already", 100, false},
 		{"another author's book", append(looseSet(zahn, "Cobra %03d of 100", 1, 100), wholeBook("Someone Else", "Cobra", 24100)),
-			ActionCombine, "", 100, true},
+			ActionInsufficientEvidence, "/lib/Someone Else/Cobra", 100, false},
 		{"the next volume", append(looseSet(zahn, "Cobra %03d of 100", 1, 100), wholeBook(zahn, "Cobra 02", 24100)),
 			ActionCombine, "", 100, true},
 		{"much longer book of that name", append(looseSet(zahn, "Cobra %03d of 100", 1, 100), wholeBook(zahn, "Cobra", 90000)),
-			ActionCombine, "", 100, true},
+			ActionInsufficientEvidence, "whole book already", 100, false},
 		{"dash form", looseSet(zahn, "%03d-132 EV02 The Protectors War", 1, 20), ActionInsufficientEvidence, "20 of its 132 parts", 20, false},
 		{"too few", looseSet(zahn, "Cobra %03d of 020", 1, 4), "", "", 0, false},
 		{"no numbered set", looseSet(zahn, "Cobra Book %d", 1, 9), "", "", 0, false},
@@ -130,5 +130,47 @@ func TestLoosePieces_CDTags(t *testing.T) {
 	}
 	if g := groups[0]; !strings.Contains(g.RecommendationReason, "/lib/Isaac Asimov/Second Foundation") {
 		t.Errorf("the whole copy is not named: %q", g.RecommendationReason)
+	}
+}
+
+func TestLoosePieces_NamesTheLikeliestWholeCopy(t *testing.T) {
+	doubled := wholeBook("Unknown Author", "Annie on My Mind", 78120)
+	right := wholeBook("Nancy Garden", "Annie On My Mind", 26080)
+	hidden := right
+	hidden.BookID, hidden.IsPrimary, hidden.FilePath = "a-hidden", false, "/lib/Nancy Garden/old/01.mp3"
+	books := append(looseSet("Unknown Author", "Annie on My Mind %d of 6", 2, 6), doubled, hidden, right)
+	for i := range 5 {
+		books[i].DurationSec = 4330
+	}
+	groups, _ := ClassifyShatteredFolders(books)
+	if len(groups) != 1 || !strings.Contains(groups[0].RecommendationReason, "/lib/Nancy Garden/Annie On My Mind ") {
+		t.Fatalf("%d cards: %+v", len(groups), groups)
+	}
+}
+
+func TestLoosePieces_CutOffTitle(t *testing.T) {
+	books := append(looseSet("S. M. Stirling", "%03d-139 EV03 A Meeting at Corvall", 2, 99),
+		looseSet("S. M. Stirling", "%03d-139 EV03 A Meeting at Corval", 100, 139)...)
+	books = append(books, wholeBook("S. M. Stirling", "EV03 A Meeting at Corvallis", 33360))
+	groups, _ := ClassifyShatteredFolders(books)
+	if len(groups) != 1 || len(groups[0].Members) != 138 || !strings.Contains(groups[0].RecommendationReason, "whole book already") {
+		t.Fatalf("%d cards, want one that names the whole copy", len(groups))
+	}
+}
+
+func TestLoosePieces_TitleIsTheAuthor(t *testing.T) {
+	var books []ShatterBook
+	for i, folder := range []string{"Horizon Storms", "Kevin J Anderson", "Horizon Storms", "Kevin J Anderson", "Horizon Storms", "Horizon Storms"} {
+		b := loose(folder, fmt.Sprintf("%03d-299 Kevin J Anderson", i+2), i)
+		b.Author = folder
+		b.OriginalName = b.Title + " - Horizon Storms.mp3"
+		books = append(books, b)
+	}
+	whole := wholeBook("Unknown Author", "Horizon Storms", 67093)
+	whole.Author = "Kevin J. Anderson"
+	groups, _ := ClassifyShatteredFolders(append(books, whole))
+	if len(groups) != 1 || len(groups[0].Members) != 6 || groups[0].SurvivorTitle != "Horizon Storms" ||
+		!strings.Contains(groups[0].RecommendationReason, "/lib/Unknown Author/Horizon Storms") {
+		t.Fatalf("%d cards: %+v", len(groups), groups)
 	}
 }
