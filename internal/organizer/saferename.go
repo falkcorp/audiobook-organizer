@@ -229,10 +229,16 @@ func renameDirExclusive(src, dst string, srcInfo os.FileInfo) error {
 	return verifyRenamed(src, dst, srcInfo)
 }
 
+// linkedDstLstat reads back the name linkMoveExclusive has just linked. It is
+// a variable so a test can make that read fail; production never reassigns it.
+var linkedDstLstat = os.Lstat
+
 // linkMoveExclusive is the shared body of finalizeExclusive and moveExclusive:
-// link src to dst (atomic, EEXIST if dst exists), unlink src, verify dst.
-// srcIsScratch decides whether a failed unlink of src is a leak (warn) or a
-// duplicate library file (error).
+// link src to dst (atomic, EEXIST if dst exists), verify dst, unlink src.
+// The order matters: while src still exists a failed verification can be undone
+// by removing dst, so an error leaves no file published that the caller does
+// not know about. srcIsScratch decides whether a failed unlink of src is a
+// leak (warn) or a duplicate library file (error).
 func linkMoveExclusive(src, dst string, srcIsScratch bool) error {
 	srcInfo, err := os.Lstat(src)
 	if err != nil {
@@ -264,6 +270,10 @@ func linkMoveExclusive(src, dst string, srcIsScratch bool) error {
 	}
 
 	// dst is published; src is a second name for the same inode.
+	if err := verifyLinked(dst, srcInfo); err != nil {
+		return takeBackLink(src, dst, err)
+	}
+
 	if err := os.Remove(src); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		if !srcIsScratch {
 			// The move failed, and the caller will treat it as not having
@@ -278,8 +288,12 @@ func linkMoveExclusive(src, dst string, srcIsScratch bool) error {
 		slog.Warn("finalizeExclusive: published destination but could not remove temp name",
 			"tmp", src, "dst", dst, "error", err)
 	}
+	return nil
+}
 
-	info, err := os.Lstat(dst)
+// verifyLinked reads dst back and checks it is the file srcInfo describes.
+func verifyLinked(dst string, srcInfo os.FileInfo) error {
+	info, err := linkedDstLstat(dst)
 	if err != nil {
 		return fmt.Errorf("link reported success but destination is unreadable %s: %w", dst, err)
 	}
@@ -290,7 +304,31 @@ func linkMoveExclusive(src, dst string, srcIsScratch bool) error {
 		return fmt.Errorf("link reported success but destination %s is %d bytes, expected %d",
 			dst, info.Size(), srcInfo.Size())
 	}
+	if !os.SameFile(info, srcInfo) {
+		return fmt.Errorf("link reported success but destination %s is not the file that was linked", dst)
+	}
 	return nil
+}
+
+// takeBackLink removes a dst that failed verification and returns cause. It
+// removes dst only when src and dst both read back as one file, so the bytes
+// stay at src; anything else is left where it is and named in the error.
+func takeBackLink(src, dst string, cause error) error {
+	srcInfo, srcErr := os.Lstat(src)
+	dstInfo, dstErr := os.Lstat(dst)
+	switch {
+	case errors.Is(dstErr, fs.ErrNotExist):
+		return cause
+	case srcErr != nil || dstErr != nil || !os.SameFile(srcInfo, dstInfo):
+		slog.Error("exclusive move: unverified destination left in place; it is not proven to be the source file",
+			"src", src, "dst", dst, "error", cause)
+		return fmt.Errorf("%w; %s was left in place because it is not proven to be the same file as %s", cause, dst, src)
+	}
+	if err := os.Remove(dst); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Error("exclusive move: unverified destination could not be removed", "src", src, "dst", dst, "error", err)
+		return fmt.Errorf("%w; removing %s also failed (%v), so it and %s name the same file", cause, dst, err, src)
+	}
+	return cause
 }
 
 // linkUnsupported reports whether a link(2) failure means "this filesystem
