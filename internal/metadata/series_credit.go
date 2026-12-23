@@ -39,6 +39,7 @@ var (
 	seriesCreditDashRe = regexp.MustCompile(`\s+[-–—]\s+`)
 	seriesCreditTailRe = regexp.MustCompile(`^(.*?)\s*\(([^()]+)\)$`)
 	seriesCreditNoneRe = regexp.MustCompile(`(?i)^(?:the\s+)?(?:narrator|author|unknown(?:\s+narrator)?)$`)
+	seriesByAuthorRe   = regexp.MustCompile(`(?i)^(.+?)\s+by\s+(.+)$`)
 	numberedSeriesRe   = regexp.MustCompile(`(?i)^(.*?\pL.*?)[\s,]+(?:(?:books?|vol(?:ume)?s?\.?|#)\s*)?\d{1,3}(?:\s*(?:&|-|and)\s*\d{1,3})?$`)
 )
 
@@ -83,18 +84,31 @@ func (c SeriesCredit) Certain() bool {
 	return !c.spaced && (c.Narrator == "" || personname.LooksLikePersonName(c.Narrator))
 }
 
-// NumberedSeries returns the series name Before starts with when that name
-// carries a book number ("Rune Seeker 6 - J. M. Clarke" is "Rune Seeker"),
-// else "". It is a guess to check against the library's series: a track
-// number has the same shape ("Robots & Empire 11").
-func (c SeriesCredit) NumberedSeries() string {
-	lead := seriesCreditDashRe.Split(c.Before, 2)[0]
-	lead, _, _ = strings.Cut(lead, ":")
-	m := numberedSeriesRe.FindStringSubmatch(strings.TrimSpace(lead))
-	if m == nil {
-		return ""
+// SeriesHints returns the series names the text ahead of the credit may hold:
+// a name with a book number ("Rune Seeker 6 - J. M. Clarke" is "Rune Seeker",
+// "The Ogre Apprentice - The Bowl of Souls 1-12" is "The Bowl of Souls") or
+// with its author ("Alison Brownstone By Judith Berens"). They are guesses to
+// check against the library's series: a track number has the same shape
+// ("Robots & Empire 11").
+func (c SeriesCredit) SeriesHints() []string {
+	var out []string
+	for _, part := range seriesCreditDashRe.Split(c.Before, -1) {
+		part, _, _ = strings.Cut(part, ":")
+		if !strings.Contains(strings.TrimSpace(part), " ") {
+			part = strings.ReplaceAll(part, "_", " ")
+		}
+		part = strings.TrimSpace(part)
+		if m := seriesByAuthorRe.FindStringSubmatch(part); m != nil && personname.LooksLikePersonName(m[2]) {
+			part = strings.TrimSpace(m[1])
+			out = append(out, part)
+		}
+		// "The Halcyon System Book 01 001": a track number behind the book's.
+		for m := numberedSeriesRe.FindStringSubmatch(part); m != nil; m = numberedSeriesRe.FindStringSubmatch(part) {
+			part = strings.TrimSpace(m[1])
+			out = append(out, part)
+		}
 	}
-	return strings.TrimSpace(m[1])
+	return out
 }
 
 // IsCreditSeriesName reports whether name is certainly a narrator credit and

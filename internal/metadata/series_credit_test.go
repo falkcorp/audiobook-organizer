@@ -55,15 +55,21 @@ func TestParseSeriesCredit_NotACredit(t *testing.T) {
 	}
 }
 
-func TestSeriesCredit_NumberedSeries(t *testing.T) {
-	for before, want := range map[string]string{
-		"Rune Seeker 6 - J.M. Clarke - J. M. Clarke":               "Rune Seeker",
-		"Essence of Ruin 2: A Progression Fantasy - Alec Lownes":   "Essence of Ruin",
-		"The Chronicles of Prydain, Books 1 & 2 - Lloyd Alexander": "The Chronicles of Prydain",
-		"Department of Dungeon Studies 3 - J Pal":                  "Department of Dungeon Studies",
-		"A Shade Closer - Ellake":                                  "",
-		"":                                                         "",
+func TestSeriesCredit_SeriesHints(t *testing.T) {
+	for before, want := range map[string][]string{
+		"Rune Seeker 6 - J.M. Clarke - J. M. Clarke":               {"Rune Seeker"},
+		"Essence of Ruin 2: A Progression Fantasy - Alec Lownes":   {"Essence of Ruin"},
+		"The Chronicles of Prydain, Books 1 & 2 - Lloyd Alexander": {"The Chronicles of Prydain"},
+		"Department of Dungeon Studies 3 - J Pal":                  {"Department of Dungeon Studies"},
+		// The number can be behind the title, or behind another number.
+		"The Ogre Apprentice - The Bowl of Souls 1-12":     {"The Bowl of Souls"},
+		"Glynn Stewart - Vigilante 04 - Bound by Honor":    {"Vigilante"},
+		"The_Halcyon_System_Book_01_001 - Jane Doe":        {"The Halcyon System Book 01", "The Halcyon System"},
+		"Fatal Forty - Alison Brownstone By Judith Berens": {"Alison Brownstone"},
+		"A Shade Closer - Ellake":                          nil,
+		"Stand By Me - Ellake":                             nil,
+		"":                                                 nil,
 	} {
-		assert.Equal(t, want, SeriesCredit{Before: before}.NumberedSeries(), before)
+		assert.Equal(t, want, SeriesCredit{Before: before}.SeriesHints(), before)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
@@ -154,4 +155,76 @@ func TestAuthorNamedSeriesFixer_NarratorCreditApply(t *testing.T) {
 	s, err := l.st.GetSeriesByID(sid)
 	require.NoError(t, err)
 	require.NotNil(t, s, "the emptied series row stays for the undo")
+}
+
+// Every live version is a row, not only the main one: a junk series left on a
+// second version comes back as soon as that version is made the main one.
+func TestAuthorNamedSeriesFixer_NarratorCreditOtherVersions(t *testing.T) {
+	l := newCreditLibrary(t)
+	sid := l.series(t, "read by narrator")
+	main, other := l.book(t, "Main", "", sid, nil), l.book(t, "Other", "", sid, nil)
+	no := false
+	_, err := l.st.ModifyBook(other, func(b *database.Book) error { b.IsPrimaryVersion = &no; return nil })
+	require.NoError(t, err)
+
+	deps := &ansEnqueueDeps{fakeDeps: fakeDeps{store: l.st}}
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: deps})
+	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Len(t, res.Rows, 2)
+
+	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-versions")
+	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", []string{main, other}, false,
+		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-versions"}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
+	got, err := l.st.GetBookByID(other)
+	require.NoError(t, err)
+	assert.Nil(t, got.SeriesID)
+	// Only the main version is worth a metadata search.
+	require.Len(t, deps.params, 1)
+	assert.Equal(t, []string{main}, deps.params[0].(metabatch.FetchOpParams).BookIDs)
+}
+
+// A name that points at a real series anywhere ahead of its credit is held,
+// also when each of the books sharing it has its own copy of the series row.
+func TestAuthorNamedSeriesFixer_NarratorCreditHints(t *testing.T) {
+	l := newCreditLibrary(t)
+	for _, s := range []string{"The Bowl of Souls", "Alison Brownstone"} {
+		l.series(t, s)
+	}
+	other, err := l.st.CreateAuthor("Joan Rowe")
+	require.NoError(t, err)
+	potter := "Harry Potter (Narrated by Stephen Fry)"
+	second, err := l.st.CreateSeries(potter, &other.ID)
+	require.NoError(t, err)
+	first := l.series(t, potter)
+	require.NotEqual(t, first, second.ID)
+	ids := []string{
+		l.book(t, "read by narrator", "", l.series(t, "The Ogre Apprentice - The Bowl of Souls 1-12 - read by narrator"), nil),
+		l.book(t, "Fatal Forty", "", l.series(t, "Fatal Forty - Alison Brownstone By Judith Berens - read by narrator"), nil),
+		l.book(t, "The Philosopher's Stone", "", first, nil),
+		l.book(t, "The Chamber of Secrets", "", second.ID, nil),
+	}
+	rows := l.plan(t, newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}}))
+	for _, id := range ids {
+		assert.Equal(t, ansSkipNamesSeries, rows[id].Skipped, rows[id].Current["series"])
+	}
+}
+
+// Two versions of one book under slightly different titles share no series.
+func TestAuthorNamedSeriesFixer_NarratorCreditVersionsAreOneBook(t *testing.T) {
+	l := newCreditLibrary(t)
+	sid := l.series(t, "Tower Fall (read by Jane Doe)")
+	group := "group-1"
+	ids := []string{l.book(t, "The Tower Falls", "", sid, nil), l.book(t, "Tower Falling", "", sid, nil),
+		l.book(t, "read by narrator", "", sid, nil)}
+	for _, id := range ids[:2] {
+		_, err := l.st.ModifyBook(id, func(b *database.Book) error { b.VersionGroupID = &group; return nil })
+		require.NoError(t, err)
+	}
+	rows := l.plan(t, newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}}))
+	for _, id := range ids {
+		assert.Empty(t, rows[id].Skipped, rows[id].SkipReason)
+	}
 }
