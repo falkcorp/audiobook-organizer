@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"runtime"
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioguard"
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -99,7 +99,7 @@ const smMinRuntimePermille = 950
 //
 // WHAT IT CLEARS. A listed book whose files are all on disk at their recorded
 // size (within smSizeSlack), when the marks lead to a book that is gone, or to an
-// unlisted book of its own version group, and that book is not longer than it. A file either book holds twice
+// unlisted book of its own version group, and that book is not longer than it. Audio either book holds twice
 // counts once.
 //
 // WHAT IT HOLDS. A book with another listed copy (a real duplicate pair: which
@@ -194,9 +194,9 @@ func (f *staleMergeMarksFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 	}
 	rows := make([]repairs.Row, len(ids))
 	var done atomic.Int64
-	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(ids)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(ids)), func(ctx context.Context, i int) error {
 		defer done.Add(1)
-		row, err := classifyStaleMark(store, others, ids[i])
+		row, err := classifyStaleMark(ctx, store, others, ids[i])
 		if err != nil {
 			row = smHeld(repairs.Row{RowID: ids[i], BookIDs: []string{ids[i]}, Title: titles[i], Class: smClassError},
 				smSkipError, err.Error())
@@ -226,7 +226,7 @@ func (f *staleMergeMarksFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 	if err != nil {
 		return repairs.Row{}, err
 	}
-	return classifyStaleMark(store, others, planned.RowID)
+	return classifyStaleMark(ctx, store, others, planned.RowID)
 }
 
 // listing is every listed book with audio. Plan passes the books it just read;
@@ -295,7 +295,7 @@ func smHeld(r repairs.Row, kind, why string) repairs.Row {
 // classifyStaleMark reads one marked book, the books its marks lead to and
 // their version groups, and decides the row. others are the books Audiobookshelf
 // lists.
-func classifyStaleMark(store staleMergeReader, others []hcListedBook, id string) (repairs.Row, error) {
+func classifyStaleMark(ctx context.Context, store staleMergeReader, others []hcListedBook, id string) (repairs.Row, error) {
 	r := repairs.Row{RowID: id, BookIDs: []string{id}, Risk: repairs.RiskLow}
 	b, err := store.GetBookByID(id)
 	if err != nil {
@@ -415,20 +415,20 @@ func classifyStaleMark(store staleMergeReader, others []hcListedBook, id string)
 		return smHeld(r, smSkipBothListed, why+"; which one to keep is a person's choice"), nil
 	}
 	if target != nil {
-		kept, repeats, err := smDistinctFiles(present)
+		kept, repeats, err := smDistinctFiles(ctx, present)
 		if err != nil {
 			return smHeld(r, smSkipNotOnDisk, "a file could not be read: "+err.Error()), nil
 		}
 		if repeats > 0 {
 			own = database.ComputeBookRuntime(nil, kept)
-			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of this book repeat another of its files", repeats))
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of this book repeat the audio of another of its files", repeats))
 		}
-		// A target file that cannot be read stays counted, which can only
-		// hold the row.
-		kept, repeats, err = smDistinctFiles(targetFiles)
+		// When a target file cannot be read all of them stay counted, which
+		// can only hold the row.
+		kept, repeats, err = smDistinctFiles(ctx, targetFiles)
 		if err == nil && repeats > 0 {
 			theirs = database.ComputeBookRuntime(nil, kept)
-			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of the target repeat another of its files", repeats))
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of the target repeat the audio of another of its files", repeats))
 		}
 		mine, okMine := own.KnownSeconds()
 		full, okFull := theirs.KnownSeconds()
@@ -470,26 +470,32 @@ func smPresent(files []database.BookFile) []database.BookFile {
 	return out
 }
 
-// smDistinctFiles drops every file that is byte for byte another file of the
+// smDistinctFiles drops every file whose audio is that of another file of the
 // list, and says how many it dropped. A book that holds its tracks twice
-// ("track_copy.mp3") is otherwise measured at twice its length. The files
-// themselves are compared, never the stored hashes, which can be stale; only
-// files that share a size are read.
-func smDistinctFiles(files []database.BookFile) (kept []database.BookFile, repeats int, err error) {
+// ("track_copy.mp3") is otherwise measured at twice its length. The encoded
+// audio is compared, not the whole file: one of the two often had tags written
+// since. Stored hashes are not used, they can be stale. Only files that share a
+// size or a recorded length with another are read.
+func smDistinctFiles(ctx context.Context, files []database.BookFile) (kept []database.BookFile, repeats int, err error) {
 	sizes := make([]int64, len(files))
-	count := map[int64]int{}
+	lengths := make([]int, len(files)) // 0 is not measured
+	bySize, byLength := map[int64]int{}, map[int]int{}
 	for i := range files {
 		info, err := os.Stat(files[i].FilePath)
 		if err != nil {
 			return nil, 0, err
 		}
 		sizes[i] = info.Size()
-		count[sizes[i]]++
+		bySize[sizes[i]]++
+		if d := files[i].Duration; d != nil {
+			lengths[i] = *d
+			byLength[*d]++
+		}
 	}
 	seen := map[string]bool{}
 	for i := range files {
-		if count[sizes[i]] > 1 {
-			sum, err := smContentHash(files[i].FilePath)
+		if bySize[sizes[i]] > 1 || byLength[lengths[i]] > 1 {
+			sum, err := audioutil.AudioHash(ctx, files[i].FilePath)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -502,19 +508,6 @@ func smDistinctFiles(files []database.BookFile) (kept []database.BookFile, repea
 		kept = append(kept, files[i])
 	}
 	return kept, repeats, nil
-}
-
-func smContentHash(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // smChainEnd is the last book the marks lead to, nil when it does not exist.

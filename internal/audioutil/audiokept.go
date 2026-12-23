@@ -57,6 +57,24 @@ func CheckSameAudio(ctx context.Context, input, output string) error {
 	return nil
 }
 
+// md5OfNothing is the hash of a stream no packet could be read from.
+const md5OfNothing = "d41d8cd98f00b204e9800998ecf8427e"
+
+// AudioHash returns a hash of the encoded audio of path that does not depend on
+// its tags or cover. The file is read whole; nothing is decoded. A file with no
+// readable audio is an error, so that two of them never compare as equal.
+func AudioHash(ctx context.Context, path string) (string, error) {
+	out, err := audioHash(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	sum := strings.ToLower(strings.TrimSpace(string(out)))
+	if sum == "" || strings.Contains(sum, md5OfNothing) {
+		return "", fmt.Errorf("hash the audio of %s: no audio found", path)
+	}
+	return sum, nil
+}
+
 // audioHash returns one hash line per audio stream of path.
 func audioHash(ctx context.Context, path string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error",

@@ -6,8 +6,10 @@ package maintenance
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
 // smLibrary builds marked books one at a time over a real store and real files.
@@ -254,37 +257,49 @@ func TestStaleMergeMarks_ChangedSincePlan(t *testing.T) {
 	}
 }
 
-// addFiles puts one more file per content on a book, each an hour long.
-func (l *smLibrary) addFiles(id string, contents ...string) {
+// addTones puts one more one-second file per tone on a book.
+// A tone is a frequency in Hz; "+" after it writes a title tag, which changes
+// the file but not its audio.
+func (l *smLibrary) addTones(id string, tones ...string) {
 	l.t.Helper()
-	for _, c := range contents {
+	tooltest.RequireAll(l.t, "ffmpeg")
+	for _, tone := range tones {
 		l.n++
 		path := filepath.Join(l.dir, "part"+strconv.Itoa(l.n)+".mp3")
-		require.NoError(l.t, os.WriteFile(path, []byte(c), 0o600))
-		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, FileSize: int64(len(c)), Duration: new(3600)}))
+		hz, tagged := strings.CutSuffix(tone, "+")
+		args := []string{"-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1:frequency=" + hz}
+		if tagged {
+			args = append(args, "-metadata", "title=A title written later")
+		}
+		out, err := exec.Command("ffmpeg", append(args, path)...).CombinedOutput()
+		require.NoError(l.t, err, string(out))
+		info, err := os.Stat(path)
+		require.NoError(l.t, err)
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, FileSize: info.Size(), Duration: new(1)}))
 	}
 }
 
-// A file held twice is counted once on both sides: a merge target that repeats
+// Audio held twice is counted once on both sides: a merge target that repeats
 // its tracks is not longer than the clean copy, and a fragment that repeats its
 // own is not as long as the full book.
-func TestStaleMergeMarks_RepeatedFilesCountOnce(t *testing.T) {
-	const twice = "2 file(s) of the target repeat another of its files"
+func TestStaleMergeMarks_RepeatedAudioCountsOnce(t *testing.T) {
+	const twice = "2 file(s) of the target repeat the audio of another of its files"
 	for name, tc := range map[string]struct {
 		target, own []string
 		held        string
 		evidence    string
 	}{
-		"target repeats its tracks":      {target: []string{"aaa1", "bbb2", "aaa1", "bbb2"}, own: []string{"aaa1", "bbb2"}, evidence: twice},
-		"same size is not the same file": {target: []string{"aaa1", "bbb2", "ccc3", "ddd4"}, own: []string{"aaa1", "bbb2"}, held: smSkipShorter},
-		"a fragment repeats its tracks":  {target: []string{"aaa1", "bbb2", "ccc3", "ddd4"}, own: []string{"aaa1", "bbb2", "aaa1", "bbb2"}, held: smSkipShorter},
+		"target repeats its tracks":             {target: []string{"300", "400", "300", "400"}, own: []string{"300", "400"}, evidence: twice},
+		"target repeats them with other tags":   {target: []string{"300", "400", "300+", "400+"}, own: []string{"300", "400"}, evidence: twice},
+		"other audio of the same length counts": {target: []string{"300", "400", "500", "600"}, own: []string{"300", "400"}, held: smSkipShorter},
+		"a fragment repeats its tracks":         {target: []string{"300", "400", "500", "600"}, own: []string{"300", "400", "300+", "400+"}, held: smSkipShorter},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newSMLibrary(t)
 			target := l.add(smBook{state: "deleted", trashed: true})
-			l.addFiles(target, tc.target...)
+			l.addTones(target, tc.target...)
 			id := l.add(smBook{state: "organized", primary: true, mark: target})
-			l.addFiles(id, tc.own...)
+			l.addTones(id, tc.own...)
 			_, rows := l.plan(l.fixer())
 			assert.Equal(t, tc.held, rows[id].Skipped, rows[id].SkipReason)
 			if tc.evidence != "" {

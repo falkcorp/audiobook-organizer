@@ -48,6 +48,35 @@ func TestCheckSameAudio(t *testing.T) {
 	}
 }
 
+func TestAudioHash(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	src := tone(t, dir, "src.mp3", "3")
+	hash := func(path string) string {
+		t.Helper()
+		sum, err := AudioHash(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	tagged := convert(t, src, filepath.Join(dir, "tagged.mp3"), "-c", "copy", "-metadata", "title=Other")
+	if hash(src) != hash(tagged) {
+		t.Error("a tag write must not change the audio hash")
+	}
+	short := convert(t, src, filepath.Join(dir, "short.mp3"), "-c", "copy", "-t", "2")
+	if hash(src) == hash(short) {
+		t.Error("shorter audio must hash differently")
+	}
+	junk := filepath.Join(dir, "junk.mp3")
+	if err := os.WriteFile(junk, []byte("not audio"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if sum, err := AudioHash(ctx, junk); err == nil {
+		t.Errorf("a file with no audio must be an error, got %q", sum)
+	}
+}
+
 func TestCheckNoAudioLost(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
