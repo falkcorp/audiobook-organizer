@@ -52,31 +52,31 @@ func StripFilledFields(book *database.Book, meta metadata.BookMetadata) (metadat
 	var stripped []string
 	strip := func(key string) { stripped = append(stripped, key) }
 
-	if meta.Publisher != "" && filledString(book.Publisher) {
+	if meta.Publisher != "" && FilledString(book.Publisher) {
 		meta.Publisher = ""
 		strip("publisher")
 	}
-	if meta.Language != "" && filledString(book.Language) {
+	if meta.Language != "" && FilledString(book.Language) {
 		meta.Language = ""
 		strip("language")
 	}
-	if meta.PublishYear != 0 && meta.PublishYearIsAudiobookRelease && filledInt(book.AudiobookReleaseYear) {
+	if meta.PublishYear != 0 && meta.PublishYearIsAudiobookRelease && FilledInt(book.AudiobookReleaseYear) {
 		meta.PublishYear = 0
 		strip("audiobook_release_year")
 	}
-	if meta.CoverURL != "" && filledString(book.CoverURL) {
+	if meta.CoverURL != "" && FilledString(book.CoverURL) {
 		meta.CoverURL = ""
 		strip("cover_url")
 	}
-	if meta.Narrator != "" && filledString(book.Narrator) {
+	if meta.Narrator != "" && FilledString(book.Narrator) {
 		meta.Narrator = ""
 		strip("narrator")
 	}
-	if meta.Description != "" && filledString(book.Description) {
+	if meta.Description != "" && FilledString(book.Description) {
 		meta.Description = ""
 		strip("description")
 	}
-	if meta.Genre != "" && filledString(book.Genre) {
+	if meta.Genre != "" && FilledString(book.Genre) {
 		meta.Genre = ""
 		strip("genre")
 	}
@@ -88,35 +88,35 @@ func StripFilledFields(book *database.Book, meta metadata.BookMetadata) (metadat
 		meta.Explicit = nil
 		strip("explicit")
 	}
-	if meta.Subtitle != "" && filledString(book.Subtitle) {
+	if meta.Subtitle != "" && FilledString(book.Subtitle) {
 		meta.Subtitle = ""
 		strip("subtitle")
 	}
-	if meta.PageCount > 0 && filledInt(book.PageCount) {
+	if meta.PageCount > 0 && FilledInt(book.PageCount) {
 		meta.PageCount = 0
 		strip("page_count")
 	}
 	// The secondary position belongs to the secondary series: keep or drop
 	// them together, so a position is never pinned onto a different series.
-	if meta.SeriesSecondary != "" && filledString(book.SeriesSecondary) {
+	if meta.SeriesSecondary != "" && FilledString(book.SeriesSecondary) {
 		meta.SeriesSecondary = ""
 		meta.SeriesSecondaryPosition = ""
 		strip("series_secondary")
 	}
-	if meta.DurationSec > 0 && filledInt(book.AudibleRuntimeMin) {
+	if meta.DurationSec > 0 && FilledInt(book.AudibleRuntimeMin) {
 		meta.DurationSec = 0
 		strip("audible_runtime_min")
 	}
 	return meta, stripped
 }
 
-// filledString reports whether a book column holds a real value. A garbage
+// FilledString reports whether a book column holds a real value. A garbage
 // placeholder ("Unknown", "N/A", ...) counts as empty, so a fill may replace it.
-func filledString(p *string) bool {
+func FilledString(p *string) bool {
 	return p != nil && strings.TrimSpace(*p) != "" && !IsGarbageValue(*p)
 }
 
-// filledInt reports whether a book number column holds a positive value.
-func filledInt(p *int) bool {
+// FilledInt reports whether a book number column holds a positive value.
+func FilledInt(p *int) bool {
 	return p != nil && *p > 0
 }

@@ -350,7 +350,7 @@ func (mfs *Service) fillMergeSurvivor(survivorID, batchID string, donors []*data
 		}
 		locks.Apply(row, func(b *database.Book) {
 			for _, d := range donors {
-				versionprimary.ApplyCarryOverWhere(b, d, filledString)
+				versionprimary.ApplyCarryOverWhere(b, d, FilledString)
 				carryRecordFields(b, d, locks)
 			}
 			if authorID != nil {
@@ -401,7 +401,7 @@ func carryRecordFields(dst, donor *database.Book, locks database.FieldLocks) {
 	carryNumber(&dst.AudibleRuntimeMin, donor.AudibleRuntimeMin)
 	carryFlag(&dst.Abridged, donor.Abridged)
 	carryFlag(&dst.Explicit, donor.Explicit)
-	if !filledString(dst.SeriesSecondary) && filledString(donor.SeriesSecondary) {
+	if !FilledString(dst.SeriesSecondary) && FilledString(donor.SeriesSecondary) {
 		dst.SeriesSecondary = copyStr(donor.SeriesSecondary)
 		dst.SeriesSecondaryPosition = copyStr(donor.SeriesSecondaryPosition)
 	}
@@ -411,14 +411,14 @@ func carryRecordFields(dst, donor *database.Book, locks database.FieldLocks) {
 	if dst.SeriesID == nil {
 		dst.SeriesID, dst.Series = copyIntPtr(donor.SeriesID), nil
 	}
-	if eqIntPtr(dst.SeriesID, donor.SeriesID) && dst.SeriesSequence == nil && !filledString(dst.SeriesPositionRaw) {
+	if eqIntPtr(dst.SeriesID, donor.SeriesID) && dst.SeriesSequence == nil && !FilledString(dst.SeriesPositionRaw) {
 		dst.SeriesSequence = copyIntPtr(donor.SeriesSequence)
 		dst.SeriesPositionRaw = copyStr(donor.SeriesPositionRaw)
 	}
 }
 
 func carryNumber(dst **int, donor *int) {
-	if !filledInt(*dst) && filledInt(donor) {
+	if !FilledInt(*dst) && FilledInt(donor) {
 		*dst = copyIntPtr(donor)
 	}
 }
@@ -574,7 +574,7 @@ func (mfs *Service) coverForMergeSurvivor(merged *database.Book, coverURL string
 		return
 	}
 	survivor, err := mfs.db.GetBookByID(id)
-	if err != nil || survivor == nil || survivor.IsRetired() || filledString(survivor.CoverURL) {
+	if err != nil || survivor == nil || survivor.IsRetired() || FilledString(survivor.CoverURL) {
 		return
 	}
 	mfs.saveCover(id, coverURL, false)

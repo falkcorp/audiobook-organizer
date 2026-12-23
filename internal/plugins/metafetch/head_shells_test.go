@@ -108,7 +108,7 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	}
 
 	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{
-		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient,
+		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient, Covers: &fakeCovers{},
 	})
 	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
 		logger.New("asin-backfill").Warn("persisting the result failed: %s", logger.SanitizeLogValue(err.Error()))

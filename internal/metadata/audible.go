@@ -283,13 +283,7 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	// Year from issue_date or release_date — this is the AUDIOBOOK release year,
 	// not the work's original print year. Flag it so apply routes it to
 	// Book.AudiobookReleaseYear (never PrintYear).
-	dateStr := p.IssueDate
-	if dateStr == "" {
-		dateStr = p.ReleaseDate
-	}
-	if len(dateStr) >= 4 {
-		fmt.Sscanf(dateStr[:4], "%d", &meta.PublishYear)
-	}
+	meta.PublishYear = releaseYear(p)
 	meta.PublishYearIsAudiobookRelease = true
 
 	// Cover image — prefer largest available
@@ -366,6 +360,23 @@ func (c *AudibleClient) productToMetadata(p *audibleProduct) BookMetadata {
 	return meta
 }
 
+// releaseYear is the audiobook's release year, from issue_date or else
+// release_date; 0 when neither carries one.
+func releaseYear(p *audibleProduct) int {
+	date := p.IssueDate
+	if date == "" {
+		date = p.ReleaseDate
+	}
+	if len(date) < 4 {
+		return 0
+	}
+	year, err := strconv.Atoi(date[:4])
+	if err != nil {
+		return 0
+	}
+	return year
+}
+
 // audibleGenres is the first node of every category ladder, in order and
 // without repeats: Audible's top-level genres for the product.
 func audibleGenres(p *audibleProduct) []string {
@@ -392,7 +403,7 @@ func audibleGenres(p *audibleProduct) []string {
 // every metadata fetch start carrying an audiobook ISBN into the apply path.
 // product_extended_attrs is here for publisher_summary (see audibleResponseGroups),
 // category_ladders for the genres the genre backfill writes, media for the
-// product images the cover backfill fills from.
+// product images audible-fill takes covers from.
 const audibleIdentityResponseGroups = "product_desc,product_extended_attrs,contributors,media,product_attrs,series,product_details,category_ladders"
 
 // AudibleIdentityQuery is one catalog search. Title/Author map to Audible's
@@ -441,6 +452,12 @@ type AudibleIdentity struct {
 	// CoverURL is the largest product image (media group); empty when Audible
 	// lists none.
 	CoverURL string
+	// The rest of what a fill writes (metafetch.audible-fill), each empty when
+	// Audible does not say. ReleaseYear is the audiobook's, not the work's.
+	Narrators   []string
+	Publisher   string
+	Language    string
+	ReleaseYear int
 }
 
 // SearchIdentities runs one catalog search and returns identity views of the
@@ -574,6 +591,14 @@ func productToIdentity(p *audibleProduct) AudibleIdentity {
 	}
 	id.Genres = audibleGenres(p)
 	id.CoverURL = largestCover(p)
+	for _, n := range p.Narrators {
+		if name := strings.TrimSpace(n.Name); name != "" {
+			id.Narrators = append(id.Narrators, name)
+		}
+	}
+	id.Publisher = strings.TrimSpace(p.PublisherName)
+	id.Language = strings.TrimSpace(p.Language)
+	id.ReleaseYear = releaseYear(p)
 	return id
 }
 

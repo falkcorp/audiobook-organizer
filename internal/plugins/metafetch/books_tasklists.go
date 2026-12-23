@@ -59,7 +59,7 @@ type BooksTaskInputs struct {
 	Scoring func() config.MetadataScoringConfig
 	// NewAudible builds the Audible client per book (asin-backfill).
 	NewAudible func() AudibleSearcher
-	// RootDir is the library root cover-backfill stores covers under.
+	// RootDir is the library root audible-fill stores covers under.
 	RootDir func() string
 	// Schedules is books' schedule hook.
 	Schedules func(tasks.Kind) *tasks.Schedule
