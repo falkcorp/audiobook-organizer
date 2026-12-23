@@ -299,6 +299,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 		if len(files) >= 1 {
 			v.ITunesPath = files[0].ITunesPath
 			v.OriginalName = files[0].OriginalFilename
+			v.TagTitle = files[0].Title
 		}
 		// 🔴 SKIP THE FROZEN iTunes TREE. books/itunes/** is the externally-managed
 		// Original library, marked Frozen and read-only — we are never permitted to

@@ -761,28 +761,32 @@ func TestRecommend_CopiesBesideAnotherBookAreNotLinked(t *testing.T) {
 }
 
 func TestRecommend_CopiesUnderOtherNames(t *testing.T) {
-	base := shatterRoot + "/Author/The Guardians"
-	pair := func(titleA, titleB string, secB int) []ShatterBook {
-		a := sbD("g1", base+"/The Guardians, read by Michael Beck.m4b", 42655)
-		b := sbD("g2", base+"/The Guardians, read by narrator.m4b", secB)
-		a.Title, b.Title = titleA, titleB
-		return []ShatterBook{a, b}
+	base := shatterRoot + "/Author/The Guardians/"
+	type side struct {
+		file, title, tag string
+		sec              int
 	}
+	beck := side{"The Guardians, read by Michael Beck.m4b", "The Guardians", "The Guardians", 42655}
 	cases := []struct {
-		name  string
-		books []ShatterBook
-		want  string
+		name string
+		a, b side
+		want string
 	}{
-		{"one title, one length", pair("The Guardians", "The Guardians", 42656), ActionVersionGroup},
-		{"one length only", pair("The Guardians", "Something Else", 42655), ActionInsufficientEvidence},
-		{"one title, other length", pair("The Guardians", "The Guardians", 42900), ActionSeparate},
+		{"one title, one length", beck, side{"The Guardians, read by narrator.m4b", "The Guardians", "", 42656}, ActionVersionGroup},
+		{"one length only", beck, side{"Other.m4b", "Something Else", "", 42655}, ActionInsufficientEvidence},
+		{"one title, nearly one length", beck, side{"Guardians Grisham.m4b", "The Guardians", "Guardians", 42900}, ActionVersionGroup},
+		{"nearly one length, no tag to check", beck, side{"Guardians Grisham.m4b", "The Guardians", "", 42900}, ActionSeparate},
+		{"one title, other length", beck, side{"Guardians Grisham.m4b", "The Guardians", "Guardians", 45000}, ActionSeparate},
+		{"two volumes under one generic title",
+			side{"An Isekai LitRPG.m4b", "An Isekai LitRPG", "Death: Genesis 11", 65345},
+			side{"An Isekai LitRPG_copy1.m4b", "An Isekai LitRPG", "Death: Genesis 12", 65849}, ActionSeparate},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var m []memberInfo
-			for _, b := range tc.books {
-				_, mi := folderKeyOf(b.FilePath)
-				mi.book = b
+			for _, f := range []side{tc.a, tc.b} {
+				_, mi := folderKeyOf(base + f.file)
+				mi.book = ShatterBook{BookID: f.file, FilePath: base + f.file, Title: f.title, TagTitle: f.tag, DurationSec: f.sec}
 				m = append(m, mi)
 			}
 			got, reason := recommendAction(gatherEvidence(m, 2, 0, "flat"), m, 1)

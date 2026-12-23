@@ -149,10 +149,13 @@ type ShatterBook struct {
 	// Several chapters renamed to one title become "X.mp3", "X_copy1.mp3", …, and only
 	// this still says which chapter each one was.
 	OriginalName string
-	FileCount    int    // BookFiles owned; > 1 means already a real multi-file book
-	IsPrimary    bool   // non-primary version members are ignored
-	Title        string // scanner-derived title (album tag); may be empty
-	Author       string // display author when known; never used for the FOLDER key
+	// TagTitle is the title in the file's own tags, when known. Two volumes filed under
+	// one generic book title often still carry their numbers here.
+	TagTitle  string
+	FileCount int    // BookFiles owned; > 1 means already a real multi-file book
+	IsPrimary bool   // non-primary version members are ignored
+	Title     string // scanner-derived title (album tag); may be empty
+	Author    string // display author when known; never used for the FOLDER key
 
 	// DurationSec is the book's total runtime in SECONDS, 0 when unknown.
 	//
@@ -255,10 +258,13 @@ func allCopies(members []memberInfo) bool {
 
 // sameWork reports whether two members share a title: the stem of the file name (or,
 // for bare track names, the folder), or the book's own title.
-func sameWork(x, y memberInfo) bool {
-	if x.normPrefix == y.normPrefix && (x.normPrefix != "" || x.parentDir == y.parentDir) {
-		return true
-	}
+func sameWork(x, y memberInfo) bool { return sameStem(x, y) || sameTitle(x, y) }
+
+func sameStem(x, y memberInfo) bool {
+	return x.normPrefix == y.normPrefix && (x.normPrefix != "" || x.parentDir == y.parentDir)
+}
+
+func sameTitle(x, y memberInfo) bool {
 	t := normTitle(x.book.Title)
 	return t != "" && t == normTitle(y.book.Title)
 }
@@ -266,8 +272,12 @@ func sameWork(x, y memberInfo) bool {
 // copyPair reports whether two book-length members look like one recording twice.
 // Two whole books in one folder do not run to the same second by chance, whatever
 // their names say: "01.mp3" and "02.mp3" that both run 15:45:36 are one novel, and
-// so are "…, read by Michael Beck" and "…, read by narrator". With one title the
-// lengths may be 1% apart, unless the numbers differ, as sequels share a title too.
+// so are "…, read by Michael Beck" and "…, read by narrator".
+//
+// Lengths up to 1% apart also count when the title is the same and nothing says these
+// are two volumes of a series, which share a title too: not the numbers in the file
+// names, and not those in the title tags ("Death: Genesis 11" and "… 12" were both
+// filed as "An Isekai LitRPG"). A match on the book title alone needs both tags.
 func copyPair(x, y memberInfo) bool {
 	if x.book.DurationSec < bookLengthSec || y.book.DurationSec < bookLengthSec {
 		return false
@@ -276,9 +286,14 @@ func copyPair(x, y memberInfo) bool {
 	if hi-lo <= sameRecordingSec {
 		return true
 	}
-	sequels := x.hasNum && y.hasNum && x.num != y.num
-	return !sequels && x.normPrefix == y.normPrefix &&
-		(x.normPrefix != "" || x.parentDir == y.parentDir) && hi-lo <= hi/100
+	if hi-lo > hi/100 || (x.hasNum && y.hasNum && x.num != y.num) {
+		return false
+	}
+	nx, ny := numbersIn(x.book.TagTitle), numbersIn(y.book.TagTitle)
+	if len(nx) > 0 && len(ny) > 0 && !maps.Equal(nx, ny) {
+		return false
+	}
+	return sameStem(x, y) || (sameTitle(x, y) && x.book.TagTitle != "" && y.book.TagTitle != "")
 }
 
 // copyMarkRe matches the mark a file name gets when a second copy lands beside the
@@ -303,16 +318,18 @@ func sameNumbers(b, other ShatterBook) bool {
 	if b.OriginalName == "" || other.OriginalName == "" {
 		return true
 	}
-	set := func(b ShatterBook) map[int]bool {
-		out := map[int]bool{}
-		for _, d := range numberRe.FindAllString(copyMarkRe.ReplaceAllString(baseNoExt(b.OriginalName), ""), -1) {
-			if n, err := strconv.Atoi(d); err == nil {
-				out[n] = true
-			}
+	return maps.Equal(numbersIn(baseNoExt(b.OriginalName)), numbersIn(baseNoExt(other.OriginalName)))
+}
+
+// numbersIn is the set of numbers in a name, without a copy mark's.
+func numbersIn(name string) map[int]bool {
+	out := map[int]bool{}
+	for _, d := range numberRe.FindAllString(copyMarkRe.ReplaceAllString(name, ""), -1) {
+		if n, err := strconv.Atoi(d); err == nil {
+			out[n] = true
 		}
-		return out
 	}
-	return maps.Equal(set(b), set(other))
+	return out
 }
 
 // maxAlike is how many files of one name can share a length before the length stops
