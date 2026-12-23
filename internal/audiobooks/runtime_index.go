@@ -15,7 +15,7 @@ import (
 )
 
 // runtimeIndex caches every book's canonical runtime (database.ComputeBookRuntime
-// over its book_file rows) so the duration: library filter can use the real
+// over the book_file rows that count, database.OwnFolderFiles) so the duration: library filter can use the real
 // runtime without a per-row GetBookFiles.
 //
 // WHY not Book.Duration alone: it is the sum of the file durations that are
@@ -70,26 +70,72 @@ type allBookFilesCoreGetter interface {
 	GetAllBookFilesCore() ([]database.BookFileCore, error)
 }
 
+// allBooksCoreGetter supplies the book facts the count-once rule needs.
+type allBooksCoreGetter interface {
+	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
+}
+
 func newRuntimeIndex() *runtimeIndex {
 	return &runtimeIndex{now: time.Now, ttl: runtimeIndexTTL}
 }
 
-// runtimeRow is the part of a book_file row ComputeBookRuntime reads. Strings
-// share the stored row's backing memory, so a row costs ~100 bytes, not the
-// 792 of a BookFile (~742k rows on prod).
+// runtimeRow is the part of a book_file row OwnFolderFiles and
+// ComputeBookRuntime read. Strings share the stored row's backing memory, so a
+// row costs ~150 bytes, not the 792 of a BookFile (~742k rows on prod).
 type runtimeRow struct {
-	bookID, fileHash, origHash, origName string
-	size                                 int64
-	dur                                  int
-	acoustid                             float64
-	missing                              bool
+	bookID, versionID, path, fileHash, origHash, origName string
+	size                                                  int64
+	dur, track                                            int
+	acoustid                                              float64
+	missing                                               bool
+}
+
+// runtimeBook is the part of a book OwnFolderFiles reads.
+type runtimeBook struct {
+	path       string
+	audibleMin *int
+}
+
+// runtimeInput is everything one index build reads.
+type runtimeInput struct {
+	rows  []runtimeRow
+	books map[string]runtimeBook
 }
 
 func rowFromCore(c *database.BookFileCore) runtimeRow {
 	dur, _ := c.DurationSec() // unknown projects as 0, as before
 	return runtimeRow{
-		bookID: c.BookID, fileHash: c.FileHash, origHash: c.OriginalFileHash, origName: c.OriginalFilename,
+		bookID: c.BookID, versionID: c.VersionID, path: c.FilePath, track: c.TrackNumber, fileHash: c.FileHash, origHash: c.OriginalFileHash, origName: c.OriginalFilename,
 		size: c.FileSize, dur: dur, acoustid: c.AcoustIDFingerprintDurationSec, missing: c.Missing,
+	}
+}
+
+// runtimeInputSource returns a loader for the store's rows and books, or nil
+// when the store can supply no rows. Decorators are unwrapped via AsCapability.
+func runtimeInputSource(store any) func() (runtimeInput, error) {
+	loadRows := runtimeRowSource(store)
+	if loadRows == nil {
+		return nil
+	}
+	return func() (runtimeInput, error) {
+		rows, err := loadRows()
+		if err != nil {
+			return runtimeInput{}, err
+		}
+		in := runtimeInput{rows: rows}
+		g, ok := database.AsCapability[allBooksCoreGetter](store)
+		if !ok {
+			return in, nil
+		}
+		books, err := g.GetAllBooksCore(0, 0)
+		if err != nil {
+			return runtimeInput{}, err
+		}
+		in.books = make(map[string]runtimeBook, len(books))
+		for i := range books {
+			in.books[books[i].ID] = runtimeBook{path: books[i].FilePath, audibleMin: books[i].AudibleRuntimeMin}
+		}
+		return in, nil
 	}
 }
 
@@ -120,12 +166,14 @@ func runtimeRowSource(store any) func() ([]runtimeRow, error) {
 }
 
 // buildRuntimeEntries groups rows by book and computes each book's runtime
-// with database.ComputeBookRuntime. The per-book compute is sharded across
+// with database.ComputeBookRuntime over the rows that count
+// (database.OwnFolderFiles), the same rows the stored Book.Duration sums. The per-book compute is sharded across
 // NumCPU workers over disjoint book-ID chunks, so no two workers write the
 // same key; each worker fills its own map and they are merged afterwards.
 // Each worker converts one book's rows into a reused []BookFile buffer just
 // before computing it, so a full BookFile never exists for every row at once.
-func buildRuntimeEntries(rows []runtimeRow) map[string]runtimeEntry {
+func buildRuntimeEntries(in runtimeInput) map[string]runtimeEntry {
+	rows := in.rows
 	byBook := make(map[string][]int32, len(rows)/4+1)
 	for i := range rows {
 		byBook[rows[i].bookID] = append(byBook[rows[i].bookID], int32(i))
@@ -153,12 +201,14 @@ func buildRuntimeEntries(rows []runtimeRow) map[string]runtimeEntry {
 					r := &rows[i]
 					// A runtimeRow projects an unknown duration as 0, which Secs maps back to nil.
 					buf = append(buf, database.BookFile{
-						BookID: r.bookID, Duration: database.Secs(r.dur), FileSize: r.size, Missing: r.missing,
+						BookID: r.bookID, VersionID: r.versionID, FilePath: r.path, TrackNumber: r.track, Duration: database.Secs(r.dur), FileSize: r.size, Missing: r.missing,
 						FileHash: r.fileHash, OriginalFileHash: r.origHash, OriginalFilename: r.origName,
 						AcoustIDFingerprintDurationSec: r.acoustid,
 					})
 				}
-				rt := database.ComputeBookRuntime(nil, buf)
+				b := in.books[id]
+				counted := database.OwnFolderFiles(&database.Book{ID: id, FilePath: b.path, AudibleRuntimeMin: b.audibleMin}, buf)
+				rt := database.ComputeBookRuntime(nil, counted)
 				m[id] = runtimeEntry{
 					seconds:      int32(min(rt.Seconds, 1<<31-1)),
 					filesCounted: int32(rt.FilesCounted),
@@ -180,7 +230,7 @@ func buildRuntimeEntries(rows []runtimeRow) map[string]runtimeEntry {
 // built, a background rebuild when it is older than the TTL. Returns false
 // when the store cannot supply file rows (the caller then uses Book.Duration).
 func (ri *runtimeIndex) ensure(store any) bool {
-	load := runtimeRowSource(store)
+	load := runtimeInputSource(store)
 	if load == nil {
 		return false
 	}
@@ -214,9 +264,9 @@ func (ri *runtimeIndex) ensure(store any) bool {
 	return true
 }
 
-func (ri *runtimeIndex) rebuild(load func() ([]runtimeRow, error)) bool {
+func (ri *runtimeIndex) rebuild(load func() (runtimeInput, error)) bool {
 	start := ri.now()
-	rows, err := load()
+	in, err := load()
 	if err != nil {
 		runtimeIndexLog.Warn("runtime index build failed; duration filters fall back to stored Book.Duration: %v", err)
 		ri.mu.RLock()
@@ -224,17 +274,17 @@ func (ri *runtimeIndex) rebuild(load func() ([]runtimeRow, error)) bool {
 		ri.mu.RUnlock()
 		return built
 	}
-	entries := buildRuntimeEntries(rows)
+	entries := buildRuntimeEntries(in)
 	ri.mu.Lock()
 	ri.byBook = entries
 	ri.builtAt = ri.now()
 	ri.mu.Unlock()
-	runtimeIndexLog.Debug("runtime index built: books=%d files=%d elapsed=%s", len(entries), len(rows), ri.now().Sub(start))
+	runtimeIndexLog.Debug("runtime index built: books=%d files=%d elapsed=%s", len(entries), len(in.rows), ri.now().Sub(start))
 	return true
 }
 
 // runtimeOf returns a book's canonical runtime and whether it is known,
-// mirroring database.ComputeBookRuntime(book, files).KnownSeconds():
+// mirroring database.ComputeBookRuntime(book, counted files).KnownSeconds():
 //   - every counted file has a known duration → their sum;
 //   - no known file and at most one row → the stored Book.Duration (a
 //     single-file book's probed duration);
