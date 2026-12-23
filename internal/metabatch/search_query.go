@@ -186,6 +186,9 @@ func ResolveCandidateSearchQueryMemo(files SearchQueryReader, book *database.Boo
 		}
 	}
 	t, refused := j.folderTitle(book.FilePath)
+	if v := j.withVolume(t); v != "" {
+		t = v
+	}
 	if t != "" {
 		return CandidateSearchQuery{Title: t, Source: SearchQuerySourceFolderTitle, Usable: true}
 	}
@@ -442,7 +445,9 @@ func personShapedName(t string) (string, bool) {
 //
 // The candidate pass runs this for every book, so a book it cannot change
 // costs nothing, and the checks run cheapest first: the string test that the
-// folder of the book's own path already names the title (almost every book);
+// folder of the book's own path already names the title (almost every book;
+// one titled like its author goes on, as the folder above may name it:
+// climbEmptyFolder);
 // the setting; the string test that the title could be a person at all
 // (person-shaped, "Last, First", or the row's own author snapshot); and only
 // then the reads -- the book's files, the authority lists, the book's authors.
@@ -450,14 +455,14 @@ func (j *titleJudge) folderStandInForPersonTitle(t, bookPath string) (string, bo
 	if j.files == nil || j.book == nil {
 		return "", false
 	}
-	if wf, ok := metadata.WorkFolderTitle(bookPath); ok && authorjunk.FoldKey(wf) == authorjunk.FoldKey(t) {
+	snapshotAuthor := j.book.Author != nil && authorjunk.SamePersonName(j.book.Author.Name, t)
+	if wf, ok := metadata.WorkFolderTitle(bookPath); ok && authorjunk.FoldKey(wf) == authorjunk.FoldKey(t) && !snapshotAuthor {
 		return "", false
 	}
 	if !config.Snapshot().MetadataFetch.FolderParsePersonTitle {
 		return "", false
 	}
 	_, shaped := personShapedName(t)
-	snapshotAuthor := j.book.Author != nil && authorjunk.SamePersonName(j.book.Author.Name, t)
 	if !shaped && !snapshotAuthor && !lastFirstRe.MatchString(strings.TrimSpace(t)) {
 		return "", false
 	}
@@ -657,9 +662,10 @@ func (j *titleJudge) usableTitle(p *string) string {
 // files such books under "Unknown Title" folders, so the answer is run back
 // through titleJudge.unsearchable. A folder name carrying rip details
 // ("2002 - Neil Gaiman - American Gods [64k 20;57;42 577MB]") is cleaned
-// (metadata.StripRipJunk), unless this row is one file of several rows in
-// that folder: then no folder is offered, and refused is true when the row
-// is a part by duration (ripShapePart).
+// (metadata.StripRipJunk). A folder that only repeats a position or the
+// author gives way to the one above it (climbEmptyFolder). No folder is
+// offered when this row is one file of several rows in a rip-detail folder;
+// refused is then true when the row is a part by duration (ripShapePart).
 func (j *titleJudge) folderTitle(bookPath string) (title string, refused bool) {
 	var paths []string
 	if present := j.presentFiles(); len(present) > 0 {
@@ -670,6 +676,10 @@ func (j *titleJudge) folderTitle(bookPath string) (title string, refused bool) {
 		t, ok := metadata.WorkFolderTitle(p)
 		if ok && authorname.IsPlaceholderTitle(t) {
 			t, ok = j.climbPoisonedFolder(p)
+		} else if ok {
+			if up, climbed := j.climbEmptyFolder(p, t); climbed {
+				t = up
+			}
 		}
 		if !ok {
 			continue

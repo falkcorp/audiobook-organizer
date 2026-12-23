@@ -214,7 +214,8 @@ var trackPrefixRe = regexp.MustCompile(`^\d+\s*[-.)]*\s*`)
 //     the transcribed author, when transcriptFirst;
 //  2. the book's own title (its person-title folder variant when that
 //     applies, as ResolveCandidateSearchQueryMemo);
-//  3. the work folder's name;
+//  3. the work folder's name, first with the volume a title like "Book 3"
+//     gives;
 //  4. the first file's stem.
 //
 // Refusals stay ahead of every rung: a part row (partRowRefused) or an
@@ -269,6 +270,9 @@ func ResolveBatchSearchLadder(files SearchQueryReader, book *database.Book, memo
 	}
 	ft, refused := j.folderTitle(book.FilePath)
 	if ft != "" {
+		if v := j.withVolume(ft); v != "" {
+			add(SearchRung{Title: v, Source: SearchQuerySourceFolderTitle})
+		}
 		add(SearchRung{Title: ft, Source: SearchQuerySourceFolderTitle})
 	}
 	if st := j.stemTitle(); st != "" {
