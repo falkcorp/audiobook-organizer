@@ -94,7 +94,7 @@ type ImportService struct {
 	// opRegistry is the UOS operation registry. When set and
 	// config.AppConfig.Dedup.OnImportViaScheduler is true, post-import dedup
 	// checks are routed through the scheduler (dedup.check-book op) instead
-	// of the eager goroutine. Nil when the registry is not yet available.
+	// of inside the import call. Nil when the registry is not yet available.
 	opRegistry sdk.Registry
 }
 
@@ -105,7 +105,7 @@ func (is *ImportService) SetDedupEngine(e *dedup.Engine) {
 // SetRegistry wires the UOS operation registry. When set and
 // DedupOnImportViaScheduler is enabled in config, post-import dedup
 // checks are enqueued as dedup.check-book operations instead of
-// running via an eager background goroutine.
+// running inside the import call.
 func (is *ImportService) SetRegistry(r sdk.Registry) {
 	is.opRegistry = r
 }
@@ -291,7 +291,9 @@ func (e *TorrentAlreadyLinkedError) Error() string {
 // Is makes errors.Is(err, ErrTorrentAlreadyLinked) hold for every holder.
 func (e *TorrentAlreadyLinkedError) Is(target error) bool { return target == ErrTorrentAlreadyLinked }
 
-func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse, error) {
+// ImportFile imports one audio file as a book. ctx bounds the post-import
+// dedup check (checkDuplicatesAfterImport), which runs before it returns.
+func (is *ImportService) ImportFile(ctx context.Context, req *ImportFileRequest) (*ImportFileResponse, error) {
 	if req.TorrentHash != "" && !validTorrentHash(req.TorrentHash) {
 		return nil, fmt.Errorf("invalid torrent hash: want 40 or 64 lowercase hex characters")
 	}
@@ -601,7 +603,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 	}
 
 	// Post-import dedup check (see checkDuplicatesAfterImport).
-	is.checkDuplicatesAfterImport(created.ID)
+	is.checkDuplicatesAfterImport(ctx, created.ID)
 	return &ImportFileResponse{
 		ID:              created.ID,
 		Title:           created.Title,
@@ -745,27 +747,30 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 	}
 }
 
-// checkDuplicatesAfterImport starts the post-import dedup check for a created
+// checkDuplicatesAfterImport runs the post-import dedup check for a created
 // book, by whichever of two paths the config flag selects:
 //
 //	flag ON  (DedupOnImportViaScheduler=true):
 //	  Enqueue dedup.check-book via the UOS scheduler. The op is Batchable
 //	  (M3) so burst enqueues are coalesced, and Requires book_sig_v1 (M4)
-//	  so the check is deferred until fingerprinting has completed.
+//	  so the check is deferred until fingerprinting has completed. The
+//	  enqueue does not take ctx: the book is already stored.
 //
 //	flag OFF (default):
-//	  Eager goroutine — existing behavior, unchanged for instant rollback.
-func (is *ImportService) checkDuplicatesAfterImport(bookID string) {
+//	  CheckBook runs here, on ctx, and has ended when this returns.
+//
+// A failure is logged and not returned: the book is imported either way.
+func (is *ImportService) checkDuplicatesAfterImport(ctx context.Context, bookID string) {
 	if config.AppConfig.Dedup.OnImportViaScheduler && is.opRegistry != nil {
 		if err := dedup.EnqueueCheckBook(context.Background(), is.opRegistry, bookID); err != nil {
-			slog.Warn("dedup-on-import: enqueue failed", "id", bookID, "err", err)
+			logger.New("importer").Warn("dedup-on-import: could not enqueue the check of book %s: %s",
+				bookID, logger.SanitizeLogValue(err.Error()))
 		}
 	} else if is.dedupEngine != nil {
-		go func(id string) {
-			if _, err := is.dedupEngine.CheckBook(context.Background(), id); err != nil {
-				slog.Warn("dedup-on-import CheckBook", "id", id, "err", err)
-			}
-		}(bookID)
+		if _, err := is.dedupEngine.CheckBook(ctx, bookID); err != nil {
+			logger.New("importer").Warn("dedup-on-import: CheckBook of book %s: %s",
+				bookID, logger.SanitizeLogValue(err.Error()))
+		}
 	}
 }
 

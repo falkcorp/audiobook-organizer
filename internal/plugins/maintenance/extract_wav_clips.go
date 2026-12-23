@@ -11,8 +11,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +30,13 @@ import (
 const extractWAVClipsKind tasks.Kind = "books.maintenance.extract-wav-clips"
 
 const extractWAVPageSize = 500 // larger pages — pure I/O, no GPU wait
+
+// extractWAVWorkers is how many books one run cuts and hashes at once. It is
+// small on purpose: ffmpeg is CPU-heavy and the server is shared.
+const extractWAVWorkers = 4
+
+// hashWAVClipFn is a test seam over the clip hash.
+var hashWAVClipFn = hashFileSHA256
 
 type extractWAVParams struct {
 	SkipExisting *bool `json:"skip_existing,omitempty"` // default true
@@ -155,20 +162,36 @@ func (p *Plugin) runExtractWAVClipsCore(ctx context.Context, params extractWAVPa
 	var extracted, skipped, failed int
 	var hashFailed, hashMismatched, clipLinkFailed, outOfScope int
 
+	// mu guards the tallies above. It is held only to read or add to them,
+	// never across ffmpeg, a hash or a store call.
+	var mu sync.Mutex
+	// writeMu keeps the hash write-back (book lock, re-read, write) to one
+	// worker at a time; extraction and hashing run beside it.
+	var writeMu sync.Mutex
+
 	err := env.Each(ctx, len(pages), t6g4EachOpts{
 		Concurrency:   1,
-		Reason:        "pages run one at a time; each page already fans out introTranscribeFFWorkers ffmpeg workers, so the page loop adds none",
+		Reason:        "pages run one at a time; each page already fans out extractWAVWorkers ffmpeg workers, so the page loop adds none",
 		ProgressTotal: len(pages),
 		Label: func(i, t int) string {
+			mu.Lock()
+			defer mu.Unlock()
 			return fmt.Sprintf("Page %d/%d — %d extracted, %d skipped", i+1, t, extracted, skipped)
 		},
 	}, func(ctx context.Context, pageIdx int) error {
 		ids := pages[pageIdx]
-		sem := make(chan struct{}, introTranscribeFFWorkers)
-		var mu sync.Mutex
+		// One slot per book, in page order: each worker writes only its own,
+		// and they are tallied and logged in that order after the join.
+		outcomes := make([]wavClipOutcome, len(ids))
+		sem := make(chan struct{}, extractWAVWorkers)
 		var wg sync.WaitGroup
+		pageOutOfScope := 0
 
-		for _, bookID := range ids {
+	books:
+		for i, bookID := range ids {
+			if ctx.Err() != nil {
+				break
+			}
 			b, gerr := store.GetBookByID(bookID)
 			if gerr != nil || b == nil {
 				continue
@@ -182,107 +205,61 @@ func (p *Plugin) runExtractWAVClipsCore(ctx context.Context, params extractWAVPa
 			// book's first audio file is now must be one of them, or the hash
 			// write-back below would land on a row nothing holds.
 			if owners != nil && ref.BookFileID != "" && !inScope(owners, bookID, ref.BookFileID) {
-				outOfScope++
+				pageOutOfScope++
 				continue
 			}
 			dest := cachedClipPath(cacheDir, cacheKey)
 
 			if skipExisting {
 				if _, statErr := os.Stat(dest); statErr == nil {
-					mu.Lock()
-					skipped++
-					mu.Unlock()
+					outcomes[i] = wavClipOutcome{state: wavClipSkipped}
 					continue
 				}
 			}
 
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				break books
+			}
 			wg.Go(func() {
-				sem <- struct{}{}
 				defer func() { <-sem }()
-
-				ffCmd := exec.CommandContext(ctx, "ffmpeg",
-					"-y", "-i", src,
-					"-t", "90",
-					"-vn", "-ar", "16000", "-ac", "1", "-f", "wav",
-					dest,
-				)
-				out, ferr := ffCmd.CombinedOutput()
-
-				mu.Lock()
-				defer mu.Unlock()
-
-				if ferr != nil {
-					log.Warn("extract-wav-clips: ffmpeg failed",
-						"book_id", bookID, "file", src,
-						"err", ferr, "output", strings.TrimSpace(string(out)))
-					failed++
-					return
-				}
-
-				extracted++
-
-				// Hash the extracted WAV clip (small: 90s × 16kHz × 2B ≈ 2.9MB).
-				wavHash, werr := hashFileSHA256(dest)
-				if werr != nil {
-					// Logged, not just blanked: an empty wav_sha256 in the
-					// journal with no cause is unreadable six months on.
-					log.Warn("extract-wav-clips: clip hash failed",
-						"book_id", bookID, "clip", dest, "err", werr)
-					wavHash = ""
-				}
-
-				// Content-addressed identity for the source file. See
-				// persistCanonicalFileHash for why this must be the canonical
-				// digest and why the write-back is when-missing only.
-				// The write-back holds the book (heldFileHashSetter) and
-				// re-reads the row under the hold; ffmpeg and the hash above
-				// ran without it.
-				srcHash, herr := persistCanonicalFileHash(heldFileHashSetter{
-					ctx: ctx, bookID: bookID, path: ref.Path, files: store, w: env.Writer,
-				}, cacheDir, ref, dest)
-				if herr != nil {
-					if errors.Is(herr, errClipLinkFailed) {
-						// Degraded cache, not a lost hash: the identity
-						// write-back already ran. Counted separately so a
-						// filesystem that refuses hardlinks does not read as
-						// data loss.
-						log.Warn("extract-wav-clips: clip hardlink failed; cache not warmed, identity hash unaffected",
-							"book_id", bookID, "file", src, "err", herr)
-						clipLinkFailed++
-					} else {
-						log.Warn("extract-wav-clips: source hash/persist failed",
-							"book_id", bookID, "file", src, "err", herr)
-						hashFailed++
-					}
-				}
-
-				// Free census for TODO-FILEHASH-REPAIR. This op recomputes the
-				// canonical digest for every book it touches anyway, so a row
-				// whose stored hash disagrees is positively identified as
-				// corrupted at zero extra I/O. Do NOT write — repair must be a
-				// deliberate op — but do COUNT: the repair task cannot be sized
-				// without a number, and throwing the observation away here means
-				// paying for the same full-library read a second time.
-				if srcHash != "" && ref.StoredHash != "" && ref.StoredHash != srcHash {
-					log.Warn("extract-wav-clips: stored file_hash disagrees with the canonical digest",
-						"book_id", bookID, "book_file_id", ref.BookFileID,
-						"stored", ref.StoredHash, "canonical", srcHash, "file", src)
-					hashMismatched++
-				}
-
-				log.Info("extract-wav-clips: extracted",
-					"book_id", bookID,
-					"src_sha256", srcHash,
-					"wav_sha256", wavHash,
-					"file", src)
+				outcomes[i] = extractWAVClip(ctx, env, &writeMu, cacheDir, bookID, ref, dest)
 			})
 		}
 		wg.Wait()
 
-		env.Progress(extracted+skipped, total,
-			fmt.Sprintf("WAV clips: %d extracted, %d skipped (cached), %d failed, %d hash failed, %d hash mismatched, %d link failed",
-				extracted, skipped, failed, hashFailed, hashMismatched, clipLinkFailed))
-		return nil
+		for _, o := range outcomes {
+			o.log(log)
+		}
+
+		mu.Lock()
+		outOfScope += pageOutOfScope
+		for _, o := range outcomes {
+			switch o.state {
+			case wavClipSkipped:
+				skipped++
+			case wavClipFFmpegFailed:
+				failed++
+			case wavClipExtracted:
+				extracted++
+				if errors.Is(o.persistErr, errClipLinkFailed) {
+					clipLinkFailed++
+				} else if o.persistErr != nil {
+					hashFailed++
+				}
+				if o.hashMismatched() {
+					hashMismatched++
+				}
+			}
+		}
+		done := extracted + skipped
+		msg := fmt.Sprintf("WAV clips: %d extracted, %d skipped (cached), %d failed, %d hash failed, %d hash mismatched, %d link failed",
+			extracted, skipped, failed, hashFailed, hashMismatched, clipLinkFailed)
+		mu.Unlock()
+
+		env.Progress(done, total, msg)
+		return ctx.Err()
 	})
 	res := extractWAVResult{
 		Extracted: extracted, Skipped: skipped, Failed: failed, HashFailed: hashFailed,
@@ -302,6 +279,130 @@ func (p *Plugin) runExtractWAVClipsCore(ctx context.Context, params extractWAVPa
 	return res, nil
 }
 
+// wavClipState is what became of one book's clip. The zero value is a book
+// that was not attempted, or that a cancel interrupted: it is not tallied.
+type wavClipState int
+
+const (
+	wavClipNone wavClipState = iota
+	wavClipSkipped
+	wavClipExtracted
+	wavClipFFmpegFailed
+)
+
+// wavClipOutcome is one book's result. A worker fills it and the page tallies
+// and logs it after the join, so both come out in the page's book order.
+type wavClipOutcome struct {
+	state  wavClipState
+	bookID string
+	ref    audioFileRef
+	clip   string
+
+	ffmpegErr    error
+	ffmpegOutput string
+	clipHashErr  error
+	persistErr   error
+	srcHash      string
+	wavHash      string
+}
+
+// hashMismatched reports a row whose stored hash disagrees with the digest.
+func (o wavClipOutcome) hashMismatched() bool {
+	return o.srcHash != "" && o.ref.StoredHash != "" && o.ref.StoredHash != o.srcHash
+}
+
+// extractWAVClip cuts one book's clip, hashes it and its source, and writes the
+// source hash back. A cancelled ffmpeg leaves no file at dest (extractClip
+// publishes by rename and removes its temp file on any failure).
+func extractWAVClip(ctx context.Context, env extractWAVClipsEnv, writeMu *sync.Mutex, cacheDir, bookID string, ref audioFileRef, dest string) wavClipOutcome {
+	o := wavClipOutcome{bookID: bookID, ref: ref, clip: dest}
+	if ctx.Err() != nil {
+		return o
+	}
+	out, ferr := extractClip(ctx, ref.Path, dest, 90)
+	if ferr != nil {
+		if ctx.Err() == nil {
+			o.state, o.ffmpegErr, o.ffmpegOutput = wavClipFFmpegFailed, ferr, strings.TrimSpace(string(out))
+		}
+		return o
+	}
+	o.state = wavClipExtracted
+
+	// Hash the extracted WAV clip (small: 90s × 16kHz × 2B ≈ 2.9MB).
+	o.wavHash, o.clipHashErr = hashWAVClipFn(dest)
+	if o.clipHashErr != nil {
+		o.wavHash = ""
+	}
+
+	// Content-addressed identity for the source file. See
+	// persistCanonicalFileHash for why this must be the canonical digest and
+	// why the write-back is when-missing only. The write-back holds the book
+	// (heldFileHashSetter) and re-reads the row under the hold; ffmpeg and the
+	// hash above ran without it.
+	o.srcHash, o.persistErr = persistCanonicalFileHash(heldFileHashSetter{
+		ctx: ctx, mu: writeMu, bookID: bookID, path: ref.Path, files: env.Store, w: env.Writer,
+	}, cacheDir, ref, dest)
+	if o.persistErr != nil && !errors.Is(o.persistErr, errClipLinkFailed) && ctx.Err() != nil {
+		// The cancel landed between the cut and the write-back. A later
+		// skip_existing run takes a cached clip as the whole book done, so the
+		// clip is removed for that run to redo, and nothing is tallied.
+		if rerr := os.Remove(dest); rerr != nil {
+			// The clip stays: report the lost write instead of hiding it.
+			o.persistErr = errors.Join(o.persistErr, rerr)
+			return o
+		}
+		return wavClipOutcome{bookID: bookID, ref: ref, clip: dest}
+	}
+	return o
+}
+
+// log writes the outcome's lines.
+func (o wavClipOutcome) log(log *slog.Logger) {
+	switch o.state {
+	case wavClipFFmpegFailed:
+		log.Warn("extract-wav-clips: ffmpeg failed",
+			"book_id", o.bookID, "file", o.ref.Path,
+			"err", o.ffmpegErr, "output", o.ffmpegOutput)
+	case wavClipExtracted:
+		if o.clipHashErr != nil {
+			// Logged, not just blanked: an empty wav_sha256 in the
+			// journal with no cause is unreadable six months on.
+			log.Warn("extract-wav-clips: clip hash failed",
+				"book_id", o.bookID, "clip", o.clip, "err", o.clipHashErr)
+		}
+		if o.persistErr != nil {
+			if errors.Is(o.persistErr, errClipLinkFailed) {
+				// Degraded cache, not a lost hash: the identity
+				// write-back already ran. Counted separately so a
+				// filesystem that refuses hardlinks does not read as
+				// data loss.
+				log.Warn("extract-wav-clips: clip hardlink failed; cache not warmed, identity hash unaffected",
+					"book_id", o.bookID, "file", o.ref.Path, "err", o.persistErr)
+			} else {
+				log.Warn("extract-wav-clips: source hash/persist failed",
+					"book_id", o.bookID, "file", o.ref.Path, "err", o.persistErr)
+			}
+		}
+		// Free census for TODO-FILEHASH-REPAIR. This op recomputes the
+		// canonical digest for every book it touches anyway, so a row
+		// whose stored hash disagrees is positively identified as
+		// corrupted at zero extra I/O. Do NOT write — repair must be a
+		// deliberate op — but do COUNT: the repair task cannot be sized
+		// without a number, and throwing the observation away here means
+		// paying for the same full-library read a second time.
+		if o.hashMismatched() {
+			log.Warn("extract-wav-clips: stored file_hash disagrees with the canonical digest",
+				"book_id", o.bookID, "book_file_id", o.ref.BookFileID,
+				"stored", o.ref.StoredHash, "canonical", o.srcHash, "file", o.ref.Path)
+		}
+		log.Info("extract-wav-clips: extracted",
+			"book_id", o.bookID,
+			"src_sha256", o.srcHash,
+			"wav_sha256", o.wavHash,
+			"file", o.ref.Path)
+	}
+}
+
 // fileHashSetter is the narrow store surface persistCanonicalFileHash needs.
 // Kept separate from the plugin's full store interface so the invariant below
 // can be tested without a database.
@@ -317,6 +418,7 @@ type fileHashSetter interface {
 // moved is left alone without an error.
 type heldFileHashSetter struct {
 	ctx    context.Context
+	mu     *sync.Mutex // one write-back at a time in a run; nil takes none
 	bookID string
 	path   string
 	files  bookFileLister
@@ -326,6 +428,10 @@ type heldFileHashSetter struct {
 // SetBookFileHash holds the book, re-reads row id and writes hash to it if it
 // still has none.
 func (h heldFileHashSetter) SetBookFileHash(id, hash string) error {
+	if h.mu != nil {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+	}
 	release, err := booklock.Hold(h.ctx, h.bookID)
 	if err != nil {
 		return fmt.Errorf("lock book %s: %w", h.bookID, err)

@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -81,7 +83,7 @@ func TestImportFile_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	reg := &recordingRegistry{}
 	is.SetRegistry(reg)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -98,7 +100,7 @@ func TestImportFile_DedupViaScheduler_EnqueuesOpAndStartsNoGoroutine(t *testing.
 	}
 }
 
-func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
+func TestImportFile_DedupFlagOff_ChecksAndEnqueuesNothing(t *testing.T) {
 	withSupportedExt(t)
 	withOnImportViaScheduler(t, false)
 	dir, path := stageFixture(t)
@@ -110,7 +112,7 @@ func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
 	reg := &recordingRegistry{}
 	is.SetRegistry(reg)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -120,10 +122,103 @@ func TestImportFile_DedupFlagOff_RunsGoroutineAndEnqueuesNothing(t *testing.T) {
 		if id != resp.ID {
 			t.Fatalf("CheckBook ran for %s, want %s", id, resp.ID)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("CheckBook never ran: the flag-off goroutine path is broken")
+	default:
+		t.Fatal("ImportFile returned before CheckBook ran")
 	}
 	if calls := reg.snapshot(); len(calls) != 0 {
 		t.Fatalf("enqueue calls = %+v, want none with the flag off", calls)
 	}
+}
+
+// blockingCheckEngine returns a dedup engine whose CheckBook signals entered,
+// waits for release and then fails.
+func blockingCheckEngine(t *testing.T, entered chan<- struct{}, release <-chan struct{}) *dedup.Engine {
+	t.Helper()
+	engine, err := dedup.NewEngine(nil, &database.MockStore{
+		GetBookByIDFunc: func(string) (*database.Book, error) {
+			entered <- struct{}{}
+			<-release
+			return nil, errors.New("probe: stop here")
+		},
+	}, nil, nil, nil, unified.DefaultScoreConfig())
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+	return engine
+}
+
+// requireNoCheckBookGoroutine fails when any goroutine is still in CheckBook.
+func requireNoCheckBookGoroutine(t *testing.T) {
+	t.Helper()
+	buf := make([]byte, 1<<20)
+	if stacks := string(buf[:runtime.Stack(buf, true)]); strings.Contains(stacks, "dedup.(*Engine).CheckBook") {
+		t.Fatalf("a goroutine is still in CheckBook:\n%s", stacks)
+	}
+}
+
+// The dedup check is part of the import call: ImportFile does not return while
+// CheckBook runs, leaves no goroutine behind, and a failed check does not fail
+// the import.
+func TestImportFile_DedupCheckEndsBeforeImportReturns(t *testing.T) {
+	withSupportedExt(t)
+	withOnImportViaScheduler(t, false)
+	dir, path := stageFixture(t)
+
+	var rows []*database.BookFile
+	is := NewImportService(importStore(t, dir, &rows))
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	is.SetDedupEngine(blockingCheckEngine(t, entered, release))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
+		done <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("CheckBook never ran")
+	}
+	select {
+	case err := <-done:
+		close(release)
+		t.Fatalf("ImportFile returned (%v) while CheckBook was still running", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("a failed dedup check must not fail the import: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ImportFile did not return after CheckBook ended")
+	}
+	requireNoCheckBookGoroutine(t)
+}
+
+// The check runs on the caller's context: a cancelled one stops it before it
+// reads the store, and the stored book is still reported.
+func TestImportFile_DedupCheckHonorsCallerContext(t *testing.T) {
+	withSupportedExt(t)
+	withOnImportViaScheduler(t, false)
+	dir, path := stageFixture(t)
+
+	var rows []*database.BookFile
+	is := NewImportService(importStore(t, dir, &rows))
+	engine, checked := checkBookProbe(t)
+	is.SetDedupEngine(engine)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := is.ImportFile(ctx, &ImportFileRequest{FilePath: path}); err != nil {
+		t.Fatalf("import failed: %v", err)
+	}
+	select {
+	case id := <-checked:
+		t.Fatalf("CheckBook read %s on a cancelled context", id)
+	default:
+	}
+	requireNoCheckBookGoroutine(t)
 }

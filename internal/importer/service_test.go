@@ -21,7 +21,7 @@ func TestImportService_ImportFile_MissingFile(t *testing.T) {
 		FilePath: "/nonexistent/file.m4b",
 	}
 
-	_, err := is.ImportFile(req)
+	_, err := is.ImportFile(context.Background(), req)
 
 	if err == nil {
 		t.Error("expected error for missing file")
@@ -36,7 +36,7 @@ func TestImportService_ImportFile_UnsupportedExtension(t *testing.T) {
 		FilePath: "test.txt",
 	}
 
-	_, err := is.ImportFile(req)
+	_, err := is.ImportFile(context.Background(), req)
 
 	if err == nil {
 		t.Error("expected error for unsupported file type")

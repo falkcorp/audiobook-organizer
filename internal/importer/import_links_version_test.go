@@ -5,6 +5,7 @@ package importer
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -89,7 +90,7 @@ func TestImportFile_StoredRowLinksVersionAndCarriesHash(t *testing.T) {
 	store := pebbleImportStore(t, dir)
 	logs := captureSlog(t)
 
-	resp, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -128,7 +129,7 @@ func TestImportFile_StoredRowLinksTorrentVersion(t *testing.T) {
 	store := pebbleImportStore(t, dir)
 	logs := captureSlog(t)
 
-	resp, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -190,7 +191,7 @@ func TestImportFile_LinkRefusedByCompareAndSetThenRetryIsRefused(t *testing.T) {
 	store := &repointStore{PebbleStore: pebbleImportStore(t, dir)}
 	is := NewImportService(store)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -205,7 +206,7 @@ func TestImportFile_LinkRefusedByCompareAndSetThenRetryIsRefused(t *testing.T) {
 		t.Errorf("torrent index: %+v", holder)
 	}
 
-	_, err2 := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	_, err2 := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	var linkedErr *TorrentAlreadyLinkedError
 	if !errors.As(err2, &linkedErr) || linkedErr.BookID != resp.ID {
 		t.Errorf("retry: want ErrTorrentAlreadyLinked naming %s, got %v", resp.ID, err2)
@@ -225,7 +226,7 @@ func TestImportFile_VersionFormatIsNotRecorded(t *testing.T) {
 	withSupportedExt(t)
 	dir, path := stageFixture(t)
 	store := pebbleImportStore(t, dir)
-	resp, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}

@@ -4,6 +4,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -40,7 +41,7 @@ func TestImportFile_TorrentHashReachesVersionAndBookFile(t *testing.T) {
 	var created int
 	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -86,7 +87,7 @@ func TestImportFile_NoTorrentHashIsUnchanged(t *testing.T) {
 	var created int
 	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestImportFile_RejectsMalformedTorrentHash(t *testing.T) {
 			var created int
 			is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 
-			if _, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: h}); err == nil {
+			if _, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: h}); err == nil {
 				t.Fatalf("hash %q must be rejected", h)
 			}
 			if created != 0 || len(rows) != 0 || len(vers) != 0 {
@@ -140,7 +141,7 @@ func TestImportFile_AcceptsSha256Length(t *testing.T) {
 	var created int
 	is := NewImportService(torrentStore(t, dir, &rows, &vers, &created))
 	h := strings.Repeat("ab", 32)
-	if _, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: h}); err != nil {
+	if _, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: h}); err != nil {
 		t.Fatalf("64-hex hash must be accepted: %v", err)
 	}
 	if rows[0].DelugeHash != h {
@@ -164,7 +165,7 @@ func TestImportFile_PurgedFingerprintDoesNotFailImport(t *testing.T) {
 	}
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a fingerprint refusal must not fail the import: %v", err)
 	}
@@ -204,7 +205,7 @@ func TestImportFile_TorrentHashFileRowFailureIsNotLinked(t *testing.T) {
 	st.CreateBookFileFunc = func(*database.BookFile) error { return errors.New("synthetic write failure") }
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a book_file failure must not fail the import: %v", err)
 	}
@@ -234,7 +235,7 @@ func TestImportFile_TorrentHashVersionFailureDropsFileHash(t *testing.T) {
 	}
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a version failure must not fail the import: %v", err)
 	}
@@ -295,7 +296,7 @@ func TestImportFile_TorrentHashAlreadyLinkedIsRefused(t *testing.T) {
 	var created int
 	is := NewImportService(alreadyLinkedStore(t, dir, &rows, &vers, &created, true))
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if !errors.Is(err, ErrTorrentAlreadyLinked) {
 		t.Fatalf("err = %v, want ErrTorrentAlreadyLinked (resp %+v)", err, resp)
 	}
@@ -323,7 +324,7 @@ func TestImportFile_TorrentHashStaleHolderStillLinks(t *testing.T) {
 	var created int
 	is := NewImportService(alreadyLinkedStore(t, dir, &rows, &vers, &created, false))
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -350,7 +351,7 @@ func TestImportFile_TorrentHashIndexErrorImportsUnlinked(t *testing.T) {
 	}
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("an index read failure must not fail the import: %v", err)
 	}
@@ -379,7 +380,7 @@ func TestImportFile_TorrentHashLinkWriteFailureIsNotLinked(t *testing.T) {
 	st.UpdateBookFileFunc = func(string, *database.BookFile) error { return errors.New("synthetic link failure") }
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a link-write failure must not fail the import: %v", err)
 	}
@@ -416,7 +417,7 @@ func TestImportFile_DurabilityUnknownRowStillLinks(t *testing.T) {
 	}
 	is := NewImportService(st)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}

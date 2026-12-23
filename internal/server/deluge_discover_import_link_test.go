@@ -8,6 +8,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net"
@@ -337,7 +338,7 @@ func TestTorrentHashValidatorsAgree(t *testing.T) {
 // later path error.
 func importerHashErr(t *testing.T, env *linkImportEnv, hash string) error {
 	t.Helper()
-	_, err := env.srv.importService.ImportFile(&importer.ImportFileRequest{FilePath: filepath.Join(env.dlDir, "missing.m4b"), TorrentHash: hash})
+	_, err := env.srv.importService.ImportFile(context.Background(), &importer.ImportFileRequest{FilePath: filepath.Join(env.dlDir, "missing.m4b"), TorrentHash: hash})
 	if err != nil && strings.Contains(err.Error(), "invalid torrent hash") {
 		return err
 	}

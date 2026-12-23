@@ -248,7 +248,8 @@ type DedupConfig struct {
 	// after reviewing a dry-run report — it is never defaulted true.
 	AutoResolveEnabled bool `json:"auto_resolve_enabled" mapstructure:"auto_resolve_enabled"`
 	// OnImportViaScheduler routes the post-import dedup check through the UOS
-	// dependency scheduler instead of an eager goroutine (default false — opt-in).
+	// dependency scheduler instead of running it inside the import or rename
+	// call (default false — opt-in).
 	OnImportViaScheduler bool `json:"on_import_via_scheduler" mapstructure:"on_import_via_scheduler"`
 	// ReviewModel is the OpenAI model used for LLM-layer dedup review (default "gpt-5-mini").
 	ReviewModel string `json:"review_model" mapstructure:"review_model"`

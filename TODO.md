@@ -7013,14 +7013,21 @@ fine; the row simply predated it by 67 days and nothing ever buried it.
     swallowing a real `pebble: closed` panic from `ResetScanFailCount`, whose error
     is also discarded while its `IncrScanFailCount` neighbour logs. The repo already
     decided against this shape — use the `warnSampled` logging recover at `:748`.
-  - [ ] `internal/plugins/maintenance/extract_wav_clips.go:127` — 8-slot ffmpeg pool
+  - [x] `internal/plugins/maintenance/extract_wav_clips.go:127` — 8-slot ffmpeg pool
     collapses to serial because the `mu` `defer` is held across `hashFileSHA256` +
     `persistCanonicalFileHash` (a full source-file hash). Also: `mu` is declared
     inside the per-page callback (`:93`) while the counters it guards are at
     function scope (`:87-88`), so raising `Concurrency` above 1 leaves them
     unguarded — hoist it in the same edit.
-  - [ ] Remaining unjoined-goroutine sites: `metafetch/service.go:746`,
-    `importer/service.go:378`, `dedup/lifecycle.go:189-203` (nil-bgCtx fallback),
+    **DONE 2026-12-23** (branch agent/wav-clip-parallel): 4 workers
+    (`extractWAVWorkers`) cut and hash side by side; only the hash write-back is
+    one at a time; `mu` is at function scope; per-book tallies and log lines are
+    in page order; clips are cut through `extractClip` (temp file + rename), so a
+    failed or cancelled cut leaves nothing in the cache.
+  - [ ] Remaining unjoined-goroutine sites: ~~`metafetch/service.go:746`,
+    `importer/service.go:378`~~ resolved 2026-12-23 (branch
+    agent/wav-clip-parallel: both dedup checks run inline on the caller's
+    context; `ImportFile` takes a ctx), `dedup/lifecycle.go:189-203` (nil-bgCtx fallback),
     `plugin/events.go:88-101` (unbounded EventBus), `tools/embed_queue.go`,
     `watcher/watcher.go:218-232`, `updater/scheduler.go:52`,
     `openlibrary/store.go` (pipeline leak), `transcode/transcode.go:321`
