@@ -24,7 +24,7 @@ type ActivityLogWriter interface {
 // (sanitizeLogLine) and write one slog record whose "subsystem" is an
 // attribute of the logger, so the App's pipeline can level and label it per
 // subsystem (core.log.levels) instead of finding the name baked into the
-// text. Progress, change tracking and cancellation are no-ops.
+// text. Progress and cancellation are no-ops.
 type StandardLogger struct {
 	subsystem      string
 	minStdout      Level
@@ -140,8 +140,6 @@ func (l *StandardLogger) Warn(msg string, args ...any)  { l.log(LevelWarn, msg, 
 func (l *StandardLogger) Error(msg string, args ...any) { l.log(LevelError, msg, args...) }
 
 func (l *StandardLogger) UpdateProgress(current, total int, message string) {}
-func (l *StandardLogger) RecordChange(change Change)                        {}
-func (l *StandardLogger) ChangeCounters() map[string]int                    { return nil }
 func (l *StandardLogger) IsCanceled() bool                                  { return false }
 
 func (l *StandardLogger) With(subsystem string) Logger {

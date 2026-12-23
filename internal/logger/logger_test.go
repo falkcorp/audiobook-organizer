@@ -31,12 +31,8 @@ func TestStandardLogger_With(t *testing.T) {
 func TestStandardLogger_NoOps(t *testing.T) {
 	log := New("test")
 	log.UpdateProgress(1, 10, "msg")
-	log.RecordChange(Change{ChangeType: "test"})
 	if log.IsCanceled() {
 		t.Error("StandardLogger.IsCanceled() should return false")
-	}
-	if log.ChangeCounters() != nil {
-		t.Error("StandardLogger.ChangeCounters() should return nil")
 	}
 }
 

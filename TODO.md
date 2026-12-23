@@ -17105,13 +17105,17 @@ book and is most likely to go looking for another by the same author.
       checked here" comment still describes the intended behaviour once the
       logger channel is live.
 
-- [ ] **Audit the other two silently-stubbed `StandardLogger` methods.**
+- [x] **Audit the other two silently-stubbed `StandardLogger` methods.**
       `RecordChange` and `ChangeCounters` (`internal/logger/standard.go:62-63`)
       are also empty/nil, so any operation running through
       `LoggerFromReporter` that records changes is discarding them the same way
       progress was being discarded. Determine whether the scanner/organizer
       change-tracking counters are consumed anywhere (activity feed, op summary)
-      and, if so, whether they have been empty since 2026-05-11.
+      and, if so, whether they have been empty since 2026-05-11. ✅ 2026-12-23:
+      removed. No production code ever called `RecordChange`, so the counters
+      never held a value, before 2026-05-11 or after. The one consumer that
+      showed them, the scan-process batch summary ("0 new books, 0 updated"),
+      now reports saved and new books counted by the scanner itself.
 
 ### Import-path scan no longer surfaces per-file scan errors
 
