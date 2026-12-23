@@ -357,7 +357,7 @@ func TestRenameFiles_ResumesANonceSuffixedStrandedTemp(t *testing.T) {
 	require.True(t, strings.HasPrefix(parked, dst+TmpRenameSuffix+"-"), "temp name shape: %s", parked)
 	require.NoError(t, os.WriteFile(parked, []byte("stranded"), 0o644))
 
-	result, err := RenameFiles([]FileRenameEntry{{SegmentID: "s1", SourcePath: src, TargetPath: dst, ExpectedSize: int64(len("stranded"))}}, nil)
+	result, err := RenameFiles([]FileRenameEntry{{SegmentID: "s1", SourcePath: src, TargetPath: dst, SourceHash: hashOfBytes(t, "stranded")}}, nil)
 	require.NoError(t, err)
 	require.Empty(t, result.Skipped)
 	require.Len(t, result.Succeeded, 1)
@@ -368,17 +368,20 @@ func TestRenameFiles_ResumesANonceSuffixedStrandedTemp(t *testing.T) {
 }
 
 // A stranded temp is bytes of unproven identity at a name every same-titled
-// book plans. It is resumed only when its size matches the row; a mismatch
-// or a row with no size refuses, leaves the temp where it is (it may be
-// another book's file), and publishes nothing under this row.
+// book plans. It is resumed only when it hashes to the row's file_hash; a
+// different digest or a row with no hash refuses, leaves the temp where it is
+// (it may be another book's file), and publishes nothing under this row. The
+// recorded size matching proves nothing: "other8by" is as long as "stranded".
 func TestRenameFiles_StrandedTemp_RefusedWhenUnverifiable(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		expected int64
+		recorded string // bytes the row's file_hash was taken over
 		reason   string
 	}{
-		{"size mismatch", 3, "is 8 bytes but the row records 3"},
-		{"row has no size", 0, "no recorded file size"},
+		{"same size, different bytes", 8, "other8by", "does not hash to the recorded file hash"},
+		{"different size and bytes", 3, "abc", "8 bytes; the row records 3"},
+		{"row has no hash", 8, "", "no recorded file hash"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -388,7 +391,11 @@ func TestRenameFiles_StrandedTemp_RefusedWhenUnverifiable(t *testing.T) {
 			parked := renameTempPath(dst)
 			require.NoError(t, os.WriteFile(parked, []byte("stranded"), 0o644))
 
-			result, err := RenameFiles([]FileRenameEntry{{SegmentID: "s1", SourcePath: src, TargetPath: dst, ExpectedSize: tc.expected}}, nil)
+			entry := FileRenameEntry{SegmentID: "s1", SourcePath: src, TargetPath: dst, ExpectedSize: tc.expected}
+			if tc.recorded != "" {
+				entry.SourceHash = hashOfBytes(t, tc.recorded)
+			}
+			result, err := RenameFiles([]FileRenameEntry{entry}, nil)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.reason)
 			require.Contains(t, err.Error(), parked, "the error must name the temp an operator has to look at")

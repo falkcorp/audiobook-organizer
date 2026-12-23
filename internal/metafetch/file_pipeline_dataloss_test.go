@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
 
 // Mirrors internal/organizer/dataloss_fix_test.go for this package's twin
@@ -64,10 +66,14 @@ func TestMetafetchRenameFilesResumesStrandedTemp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Resuming a stranded temp requires it to match the row's recorded size;
-	// without a size the pipeline refuses (see organizer.strandedTempMismatch).
+	// Resuming a stranded temp requires it to hash to the row's file_hash;
+	// without a hash the pipeline refuses (see organizer.strandedTempMismatch).
+	hash, herr := filehash.BookFileHash(tempPath)
+	if herr != nil {
+		t.Fatal(herr)
+	}
 	result, err := RenameFiles([]FileRenameEntry{
-		{SegmentID: "s1", SourcePath: src, TargetPath: dst, ExpectedSize: int64(len("stranded"))},
+		{SegmentID: "s1", SourcePath: src, TargetPath: dst, SourceHash: hash},
 	}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
