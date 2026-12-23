@@ -12,6 +12,60 @@ Read **§1.7–1.9** of that spec before any task — the client contract is emp
 source, so their behavior is auditable and re-auditable. Other clients do not constrain
 the design.
 
+## Status at HEAD (verified 2026-12-23, `b6c833481`)
+
+Every task was re-checked against the code, its tests and the merged PRs, not against
+the briefs. **11 of 12 tasks are done; TASK-10 is partly done** (it shipped, then was
+deleted as dead code because nothing called it). No task in this package is open for
+implementation without an owner decision.
+
+The briefs are **historical**. They name paths that have since moved:
+`internal/database/` is now `internal/books/store/`, `internal/reconcile/itunes_heal.go`
+was removed with the iTunes importer, and `dedup.MergeBooks` was deleted. Do not run their "START HERE" blocks.
+TASK-11 and TASK-12 never had brief files.
+
+| Task | Status | Evidence at HEAD |
+|---|---|---|
+| TASK-01 `sync_item` keyspace | **Done** (#2070) | `internal/books/store/pebble_store_syncid.go:153` `MintOrGetSyncID`, `:420` `RecordSyncMerge`, `:307` `ListSyncAliases`; tests in `pebble_store_syncid_test.go` |
+| TASK-02 `sync_file` keyspace | **Done** (#2068) | `internal/books/store/pebble_store_syncfile.go:149` `MintOrGetSyncFileIDs`, `:321` `RepointSyncFile`; served as `ino` by `internal/server/handlers/abs/mapper.go:264` |
+| TASK-03 merge-follow hook | **Done** (#2074) | `internal/merge/sync_follow.go:89` `FollowMerge`, `:188` `moveLoserState` (redirect, progress and bookmark copy); `-race` exactly-once test in `internal/merge/sync_follow_concurrent_test.go` |
+| TASK-04 sync-ID backfill | **Done** (`d427cdbcc`) | `internal/maintenance/jobs/backfill_sync_ids.go`: `ListBookIDs`, `taskkit.RunItems` with `Concurrency: BackfillConcurrency()` (NumCPU, `abs_backfill_reporter.go:25`); in the fix group at `internal/fixgroups/fixgroups.go:307`. `CanResume()` is false; the brief's "resumable" is met by an idempotent re-run (its acceptance criteria ask for a byte-identical no-op re-run). |
+| TASK-05 ID-survival suite | **Done** (`e7d551b31`) | `internal/merge/sync_identity_survival_test.go` (rename, tagged move, retag, file replace, redirect-cycle, composed lifecycle). The merge scenarios are in `sync_follow_test.go`, and the untagged move is in `internal/scanner/sync_identity_move_test.go:48`. The file's comments name both. |
+| TASK-06 chapter persistence | **Done** (#2069) | `internal/books/store/pebble_store_chapters.go:110,132,246`; `TestDeleteBook_CascadesChapters` (`pebble_store_chapters_test.go:148`) |
+| TASK-07 chapters at scan time | **Done** (`77d6d4546`, `c0f98f186`) | `internal/scanner/process_file.go:277` `PersistChaptersForBook`, called from `scanner.go`; §5b and non-Pebble tests in `internal/scanner/chapter_persistence_test.go`. Stale stored sets are rejected at read time by `storedChaptersFit` (`internal/server/handlers/abs/mapper.go:404`), so a combine that adds files to a book does not serve outdated chapters; pinned by `TestLoadChapters_StoredSetMustFitTheFiles` (`internal/server/handlers/abs/item_fidelity_internal_test.go:36`). |
+| TASK-08 progress-merge policy | **Done** (#2066) | `internal/syncapi/progress/policy.go`; used by `abs/play.go` (`MergeIncoming`, `AddListenedDelta`, `SetListenedCumulative`), `abs/progress.go` (`MergeExplicit`, `NextServerTimestampMs`), `abs/session_local_all.go` (`MergeOfflineReplay`). `MergeCombine` was deleted as unreachable in `9d3de60ac`: merges use the follow's furthest-position rule instead. |
+| TASK-09 bookmarks | **Done** (`5edc7551a`) | `internal/syncapi/progress/bookmarks.go`, `internal/books/store/pebble_store_bookmarks.go`; the four ABS routes are in `internal/server/handlers/abs/bookmarks.go`. Merged items read the alias set (`bookmarks.go:223`) and merges copy bookmarks (`internal/merge/bookmark_copy.go:107`). One gap remains (see below). |
+| TASK-10 DRM detection | **Partly done**: shipped, then deleted | #2067 added `internal/audioutil/drm.go`. `073b647bf` deleted it as an unreachable helper. Today `.aax`/`.aaxc` only get a MIME type (`abs/mapper.go:1012`). Wiring it in needs owner decisions; see below. |
+| TASK-11 ABS auth core (no brief) | **Done** (`569da5687`) | `internal/server/absauth/config.go:38` 30-day access TTL; argon2id rehash at `abs/login.go:173`; fail-closed tests `TestABSAuth_InvalidAssertionIsHard401_NotFailOpen` and `..._DoesNotFallThroughToValidBearer` (`internal/server/middleware/absauth_test.go:249,274`) |
+| TASK-12 identity gaps (no brief) | **Done** (#2074, TODO checked 2026-10-03) | `CombineBooks` follows the moved files and users (`internal/merge/service.go:2303`, `:2365`). The scanner's untagged move calls `followSyncIdentityOnVersionLink` (`internal/scanner/scanner.go:4841`). The hard-delete `dedup.MergeBooks` was deleted in `0e2887593`, and its only caller, the iTunes heal (`internal/reconcile/itunes_heal.go`), went with the iTunes importer in `e0c39d62b`. |
+
+### Open, and why each one waits
+
+- **TASK-10 wiring needs owner decisions.** The open TODO item, "ABS-SYNC: consolidate
+  the two DRM detection paths", asks which detector is authoritative: the extension
+  check, or `internal/diagnosis/probe.go`'s mediainfo `HasActiveDRM`. It also needs a
+  stored place for an "unplayable, here's why" reason, which is a store-shape change.
+  That TODO item still names `internal/audioutil/drm.go`, which no longer exists.
+  Restoring `DetectDRM` without a caller would only recreate the dead code.
+- **Bookmarks on a slice merge land at the wrong time.** This is TODO item "Merge
+  bookmark copy should honour SliceMapping offset". When a fragment or leftover fixer
+  retires a book that is a slice of the survivor (`merge.SliceMapping`), progress is
+  shifted by the offset but bookmarks are not. Fixing only the copy is not enough:
+  1. The ABS read path (`itemBookmarks` / `bookmarkDTOs` in
+     `internal/server/handlers/abs/bookmarks.go`) also serves every alias's rows at their
+     raw time. An offset copy would show up next to a raw-time ghost, and deleting one
+     leaves the other.
+  2. `CopyAliasBookmarks` copies from every alias of the survivor, and so does the
+     repair in `internal/merge/repair_user_state.go:434`. A later ordinary merge or
+     repair would copy the raw rows back.
+  3. Moving the rows instead of copying them would break the undo guarantee
+     documented at the top of `internal/merge/bookmark_copy.go`.
+
+  A correct fix needs the slice offset stored with each redirect (`SyncItem` in
+  `pebble_store_syncid.go:48` has no such field). That is a store-shape change, so it
+  needs a prod-copy rehearsal. The pending-repair record's `Slice` does not help: it is
+  deleted once the follow succeeds.
+
 ## Already shipped (do not redo)
 
 | Merged | What |
@@ -52,8 +106,8 @@ Waves 1–3 are **independent of the auth question**. Wave 4 (auth) is **no long
 **every endpoint requires the Cloudflare service token** and the only bypass is the
 cover/image endpoints (§1.9.5).
 
-**Wave 1 is complete and merged** (#2070, #2068, #2069 above; TASK-08 progress policy and
-TASK-10 DRM are in PRs #2066/#2067 awaiting a flaky-timeout re-run of the coverage gate).
+**All four waves have merged** (see "Status at HEAD" above). TASK-08 and TASK-10 merged
+as #2066 and #2067 on 2026-07-30.
 
 ## Task index
 
@@ -74,7 +128,8 @@ TASK-10 DRM are in PRs #2066/#2067 awaiting a flaky-timeout re-run of the covera
 
 ## Non-negotiables for every task
 
-- **File version headers** on every created/modified file; bump `version` + `last-edited`.
+- **File headers** carry `file:` and `guid:` only (CLAUDE.md, owner rule 2026-12-12); no
+  `version` or `last-edited` lines.
 - **TDD**: failing test first, run it, confirm it fails for the right reason, then implement.
 - **Conventional commits**; worktree + PR per task; **never commit to main**; rebase/FF only.
 - **PebbleDB is the only production DB** — implement store methods fully on `PebbleStore`.
