@@ -284,7 +284,6 @@ export function ActionSelector({
         {REVIEW_ACTIONS.filter((a) => a.approvable).map((a) => (
           <MenuItem key={a.value} value={a.value}>
             {a.label}
-            {a.unimplemented && ' (not implemented)'}
           </MenuItem>
         ))}
       </TextField>

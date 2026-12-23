@@ -68,10 +68,6 @@ export interface ReviewActionSpec {
   description: string;
   /** Whether a human may approve with it. */
   approvable: boolean;
-  /** True when the backend accepts the choice but has no implementation and answers
-   *  501. Offered anyway — hiding it would misrepresent the vocabulary, and faking
-   *  success would mark a hold decided while doing nothing. */
-  unimplemented?: boolean;
   /** True when the action rewrites library rows (and, for combine, hard-deletes the
    *  absorbed ones). Drives the destructive-action styling. */
   destructive?: boolean;
@@ -107,10 +103,11 @@ export const REVIEW_ACTIONS: ReviewActionSpec[] = [
     value: 'duplicate-of',
     label: 'Duplicate of an existing book',
     description:
-      'Not implemented yet — the duplicate-detection track owns it. Choosing this returns ' +
-      'an error rather than silently marking the hold decided.',
+      'These files are leftovers of a book the library already has elsewhere — merge them into ' +
+      'it. Works only when the Duplicates list names exactly one such book; otherwise nothing ' +
+      'changes and the card says why.',
     approvable: true,
-    unimplemented: true,
+    destructive: true,
   },
   {
     value: ACTION_INSUFFICIENT_EVIDENCE,
