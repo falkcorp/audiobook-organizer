@@ -4,6 +4,7 @@
 package applygate
 
 import (
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -72,6 +73,28 @@ func TestLiftNearMiss(t *testing.T) {
 			b.FilePath = "/lib/GraphicAudio [Radclyffe]/Honor 1 of 5_ Honor Reclaimed/Honor 5_ Honor Reclaimed 1 3.m4b"
 			c.Title = "Honor Reclaimed (1 of 3) [Dramatized Adaptation]"
 		}},
+		{name: "a folder named only for the author, the title one higher", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.TranscribedTitle = "Radclyffe", nil
+			b.FilePath = "/lib/Radclyffe/Honor Reclaimed/Radclyffe/Radclyffe.m4b"
+		}},
+		{name: "the whole series name heard, the title misheard", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.TranscribedTitle, b.TranscribedAuthor = new("On a Wreck Claimed, The Honor Guard Series Book Five"), new("Radclyffe")
+			c.Series = "Honor Guard"
+		}},
+		{name: "titled by the author, no folder with the title", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.TranscribedTitle = "Radclyffe", nil
+			b.FilePath = "/lib/x/Honor Bound/Radclyffe/Radclyffe.m4b"
+		}},
+		{name: "a book and its author both named like the match", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.TranscribedTitle = "Zero History", nil
+			b.FilePath = "/lib/x/Zero History/Zero History/01.mp3"
+			c.Title, c.Author, c.Series, c.SeriesPosition = "Zero History", "Zero History", "", ""
+		}},
+		{name: "the series name heard, only a number left of the title", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.FilePath = "Honor Guard 5", "/lib/Radclyffe/Honor Guard 5/Honor Guard 5.m4b"
+			b.TranscribedTitle, b.TranscribedAuthor = new("Tantor Audio Presents Honor Guard V"), new("Radclyffe")
+			c.Title, c.Series = "Honor Guard 5", "Honor Guard"
+		}},
 		{name: "a part the book is not", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Subtitle = "Part 3" }},
 		{name: "a special edition", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor Reclaimed: Booktrack Edition" }},
 		{name: "the audio names another volume", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
@@ -109,6 +132,21 @@ func TestLiftNearMiss(t *testing.T) {
 				t.Fatalf("lifted=%v allowed=%v near_miss=%+v, want %v; refusals %v", ok, got.Allowed, got.NearMiss, tc.lifts, v.AllRefusals(&c))
 			}
 		})
+	}
+}
+
+// The folder above the book's own is read only when its own is just the author.
+func TestNearMissOwnText_FolderAbove(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/lib/Radclyffe/Honor Reclaimed/Radclyffe/Radclyffe.m4b":         true,
+		"/lib/Radclyffe/Honor Reclaimed/Radclyffe":                       true,
+		"/lib/Radclyffe/Honor Reclaimed/Honor Guarded/Honor Guarded.m4b": false,
+	} {
+		b, c := nearMissBook(), nearMissMatch()
+		b.Title, b.FilePath = "x", path
+		if got := strings.Contains(nearMissOwnText(&b, &c, ""), "Honor Reclaimed"); got != want {
+			t.Errorf("%s: folder above read = %v, want %v", path, got, want)
+		}
 	}
 }
 

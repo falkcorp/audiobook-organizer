@@ -327,3 +327,28 @@ func TestCacheSearchResponse_NilRankRefetchKeepsChainFirst(t *testing.T) {
 	})
 	require.Equal(t, []string{"Audible:" + mergeQuery, "Google Books:" + mergeQuery}, candSources(t, got.Candidates))
 }
+
+// A later stand-in question can find the same record again with a lower score:
+// it was asked with less text. The better reading stays, unless it was found by
+// a transcript that disagrees with the book and this one was not.
+func TestKeepBetterReadings(t *testing.T) {
+	cand := func(title string, score float64, disagrees bool) json.RawMessage {
+		raw, err := json.Marshal(MetadataCandidate{Source: "Audible", Title: title, ASIN: "B0" + title, Score: score, TranscriptDisagrees: disagrees})
+		require.NoError(t, err)
+		return raw
+	}
+	scoreAfter := func(fresh, cached json.RawMessage) float64 {
+		held := []json.RawMessage{cached}
+		rows := mergeCandidateRows(keepBetterReadings([]json.RawMessage{fresh}, held), held, nil)
+		require.Len(t, rows, 1)
+		var got MetadataCandidate
+		require.NoError(t, json.Unmarshal(rows[0], &got))
+		return got.Score
+	}
+	assert.Equal(t, 3.37, scoreAfter(cand("X", 0.85, false), cand("X", 3.37, false)), "the better reading is lost")
+	assert.Equal(t, 3.37, scoreAfter(cand("X", 3.37, false), cand("X", 0.85, false)))
+	assert.Equal(t, 0.85, scoreAfter(cand("X", 0.85, false), cand("X", 3.37, true)), "a disagreeing transcript's mark must not outlive a clean reading")
+
+	other := []json.RawMessage{cand("Y", 3, false)}
+	assert.Len(t, mergeCandidateRows(keepBetterReadings([]json.RawMessage{cand("X", 0.85, false)}, other), other, nil), 2, "different records are both kept")
+}

@@ -772,6 +772,9 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 			// see them evict provider rows).
 			carried = withoutCatalogRows(carried)
 		}
+		if resp.ladderRung && sameQuestions {
+			raw = keepBetterReadings(raw, carried)
+		}
 		entry.Candidates = mergeCandidateRows(raw, carried, resp.mergeRank)
 		carriedPrev = true
 		if len(carried) > 0 && !sameQuestions {
@@ -1024,6 +1027,37 @@ func (mfs *Service) lockRow(bookID string) func() {
 	return m.Unlock
 }
 
+// keepBetterReadings returns fresh less the records cached holds with a better
+// score, so a later stand-in question that finds the same record
+// with a lower score does not replace the better one. A cached reading marked
+// TranscriptDisagrees never beats a fresh one that is not.
+func keepBetterReadings(fresh, cached []json.RawMessage) []json.RawMessage {
+	held := map[string]MetadataCandidate{}
+	for _, r := range cached {
+		var c MetadataCandidate
+		if json.Unmarshal(r, &c) == nil {
+			held[candidateRowKey(c)] = c
+		}
+	}
+	kept := make([]json.RawMessage, 0, len(fresh))
+	for _, r := range fresh {
+		var f MetadataCandidate
+		if json.Unmarshal(r, &f) == nil {
+			c, ok := held[candidateRowKey(f)]
+			if ok && c.Score > f.Score && (f.TranscriptDisagrees || !c.TranscriptDisagrees) {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept
+}
+
+// candidateRowKey identifies one record of one source on a row.
+func candidateRowKey(c MetadataCandidate) string {
+	return strings.ToLower(c.Source + "|" + c.Title + "|" + strings.TrimSpace(c.ASIN))
+}
+
 // mergeCandidateRows is the union of fresh and cached candidate rows,
 // deduplicated (the same source, title and ASIN keep the fresh row), ranked
 // by rank (lower first; SearchOptions.MergeRank; nil = reviewOnlyLastRank),
@@ -1046,7 +1080,7 @@ func mergeCandidateRows(fresh, cached []json.RawMessage, rank func(MetadataCandi
 		for _, r := range list {
 			var c MetadataCandidate
 			if err := json.Unmarshal(r, &c); err == nil {
-				key := strings.ToLower(c.Source + "|" + c.Title + "|" + strings.TrimSpace(c.ASIN))
+				key := candidateRowKey(c)
 				if seen[key] {
 					continue
 				}
@@ -1103,9 +1137,7 @@ func joinCatalogRows(existing, catalogRaw []json.RawMessage, rank func(MetadataC
 	}
 	out := make([]row, 0, len(existing)) // append grows it for the catalog rows; no summed size to overflow
 	seen := map[string]bool{}
-	key := func(c MetadataCandidate) string {
-		return strings.ToLower(c.Source + "|" + c.Title + "|" + strings.TrimSpace(c.ASIN))
-	}
+	key := candidateRowKey
 	for _, r := range existing {
 		var c MetadataCandidate
 		if err := json.Unmarshal(r, &c); err != nil {

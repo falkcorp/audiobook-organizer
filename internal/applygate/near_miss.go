@@ -4,12 +4,14 @@
 package applygate
 
 import (
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/seqnum"
@@ -37,7 +39,8 @@ const NearMissRuntimeRatio = 0.01
 
 // nearMissLifts are the refusals the rule may set aside. Everything else
 // (another length, language, narrator or ASIN, part of a book, a review-only
-// source, a low score, too little evidence, an owner's no) still refuses.
+// source, a low score, an owner's no, and too little evidence unless the title
+// field is the author's name: titledByAuthor) still refuses.
 var nearMissLifts = map[string]bool{
 	ReasonIdentityStale:              true, // only when the caller explains it
 	ReasonTranscriptionMismatch:      true,
@@ -92,7 +95,13 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	if len(refusals) == 0 {
 		return v, false
 	}
+	// The title field holds the author's name, so the gate counts neither: the
+	// author is then our own title, and the title has to come from a folder.
+	byAuthor := titledByAuthor(book, c)
 	for _, r := range refusals {
+		if r == ReasonInsufficientEvidence && byAuthor {
+			continue
+		}
 		if !nearMissLifts[r] || (r == ReasonIdentityStale && !staleExplained) {
 			return v, false
 		}
@@ -108,12 +117,12 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	}
 
 	heard, heardAuthor := derefStr(book.TranscribedTitle), strings.TrimSpace(derefStr(book.TranscribedAuthor))
-	if checkNamed(v.Evidence, "author_evidence").Outcome != OutcomeAgree &&
+	if !byAuthor && checkNamed(v.Evidence, "author_evidence").Outcome != OutcomeAgree &&
 		(heardAuthor == "" || authorRepeatsTitle(book, c) || !util.AuthorAgrees(c.Author, heardAuthor)) {
 		return v, false
 	}
 
-	ours := nearMissOwnText(book, heard)
+	ours := nearMissOwnText(book, c, heard)
 	mainTitle := nearMissTitle(book, c)
 	words := tokens(mainTitle, true)
 	if len(words) == 0 || loses(words, tokens(ours, false)) || titleSeriesNames(book, c)[strings.Join(formTokens(mainTitle), " ")] {
@@ -154,11 +163,28 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	return v, true
 }
 
+// titledByAuthor reports whether the book's title is the match's author and not
+// its title too ("Mara Quill" for The Paper Garden by Mara Quill).
+func titledByAuthor(book *database.Book, c *metafetch.MetadataCandidate) bool {
+	return personname.NamesCredit(book.Title, c.Author) && !personname.NamesCredit(c.Title, c.Author) && !personname.NamesCredit(c.Title, book.Title)
+}
+
 // nearMissOwnText is everything that says what the book is: its stored title,
 // its file and folder names and the title heard in its audio.
-func nearMissOwnText(book *database.Book, heard string) string {
-	p := book.FilePath
-	return strings.Join([]string{book.Title, derefStr(book.Subtitle), filepath.Base(p), filepath.Base(filepath.Dir(p)), heard}, " | ")
+//
+// A folder that is only the author's name ("Honor Reclaimed/Radclyffe/") says
+// nothing, so the one above it is read as well.
+func nearMissOwnText(book *database.Book, c *metafetch.MetadataCandidate, heard string) string {
+	dir := book.FilePath
+	text := []string{book.Title, derefStr(book.Subtitle), heard, filepath.Base(dir)}
+	if metadata.IsFileExt(filepath.Ext(dir)) {
+		dir = filepath.Dir(dir)
+	}
+	text = append(text, filepath.Base(dir), filepath.Base(filepath.Dir(book.FilePath)))
+	if personname.NamesCredit(filepath.Base(dir), c.Author) {
+		text = append(text, filepath.Base(filepath.Dir(dir)))
+	}
+	return strings.Join(text, " | ")
 }
 
 // heardNarratorOf reports whether a narrator heard in the audio is one the
@@ -193,8 +219,10 @@ func numbered(src []SourceNumber, want string) bool {
 
 // heardNamesMatch reports whether the words heard fit the match: one of them is
 // a word of its title or subtitle that the series name lacks, or they are all
-// words of the match (the audio said only the series). When the title is made
-// of the series name alone, any word in common will do.
+// words of the match (the audio said only the series), or the series name was
+// heard whole, two words or more, with the title itself misheard ("Moonwreck The
+// Slaver Wars Book One"). When the title is made of the series name and numbers
+// alone, any word in common will do: the volume check has compared the numbers.
 func heardNamesMatch(heard map[string]bool, c *metafetch.MetadataCandidate) bool {
 	series := tokens(c.Series, true)
 	all := tokens(strings.Join([]string{c.Title, c.Subtitle, c.Series}, " "), true)
@@ -202,10 +230,11 @@ func heardNamesMatch(heard map[string]bool, c *metafetch.MetadataCandidate) bool
 	for w := range series {
 		delete(own, w)
 	}
+	maps.DeleteFunc(own, func(w string, _ bool) bool { return strings.Trim(w, "0123456789") == "" })
 	if len(own) == 0 {
 		return sharesWord(heard, all)
 	}
-	return sharesWord(heard, own) || !loses(heard, all)
+	return sharesWord(heard, own) || !loses(heard, all) || (len(series) >= 2 && !loses(series, heard))
 }
 
 func sharesWord(a, b map[string]bool) bool {
