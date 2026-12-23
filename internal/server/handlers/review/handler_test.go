@@ -191,6 +191,35 @@ func TestListReviewItems_SearchParam(t *testing.T) {
 	}
 }
 
+// The action filter and the by_action counts read the same suggestion, and an item
+// without one is under insufficient-evidence in both.
+func TestReviewItems_BySuggestedAction(t *testing.T) {
+	s := newTestStore(t)
+	seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)
+	seedAction(t, s, "regroup.ambiguous", "v1", regroup.ActionVersionGroup)
+	seedAction(t, s, "regroup.ambiguous", "v2", regroup.ActionVersionGroup)
+	seed(t, s, "regroup.ambiguous", "old")
+	h := reviewhandler.New(s, func() bool { return true }, nil)
+
+	w := doReq(t, h.GetReviewCount, http.MethodGet, "/review/count?by=action", nil, nil)
+	byAction := decodeBody(t, w)["data"].(map[string]any)["by_action"].(map[string]any)
+	for action, want := range map[string]float64{
+		regroup.ActionCombine: 1, regroup.ActionVersionGroup: 2, regroup.ActionInsufficientEvidence: 1,
+	} {
+		if byAction[action] != want {
+			t.Errorf("by_action[%s] = %v, want %v", action, byAction[action], want)
+		}
+		w := doReq(t, h.ListReviewItems, http.MethodGet, "/review/items?limit=1&action="+action, nil, nil)
+		if got := decodeBody(t, w)["total"]; got != want {
+			t.Errorf("total for action=%s is %v, want %v (counted before the page is cut)", action, got, want)
+		}
+	}
+	w = doReq(t, h.GetReviewCount, http.MethodGet, "/review/count", nil, nil)
+	if _, ok := decodeBody(t, w)["data"].(map[string]any)["by_action"]; ok {
+		t.Error("the polled count must not decode every payload")
+	}
+}
+
 func TestApproveReviewItem_NoHandler_MarksApproved(t *testing.T) {
 	s := newTestStore(t)
 	it := seedAction(t, s, "regroup.multidisc", "m1", regroup.ActionCombine)

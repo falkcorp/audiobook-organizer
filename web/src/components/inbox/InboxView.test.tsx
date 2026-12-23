@@ -105,6 +105,7 @@ beforeEach(() => {
   useReviewStore.setState({ summary: undefined, summaryError: undefined, count: 0 });
   vi.mocked(api.getReviewPage).mockResolvedValue(page([]));
   vi.mocked(api.getReviewItems).mockResolvedValue(items());
+  vi.mocked(api.getReviewActionCounts).mockResolvedValue({});
   vi.mocked(api.getDedupCandidates).mockResolvedValue({ candidates: [], total: 0 });
 });
 
@@ -209,6 +210,37 @@ describe('every card says why it needs the owner', () => {
     show();
     expect(needs(await screen.findByTestId('regroup-card-a'))).toMatch(/does not change which files make up a book/);
     expect(needs(screen.getByTestId('regroup-card-b'))).toMatch(/could not tell what these files are/);
+  });
+
+  it('folder groups: one suggestion at a time, with its count', async () => {
+    vi.mocked(api.getReviewSummary).mockResolvedValue(summary({ id: 'regroup', actionable: 5 }));
+    vi.mocked(api.getReviewActionCounts).mockResolvedValue({ 'version-group': 3, 'insufficient-evidence': 2 });
+    vi.mocked(api.getReviewItems).mockResolvedValue(items(item('a')));
+    show();
+    const chips = within(await screen.findByRole('group', { name: 'Suggestion' }));
+    expect(chips.getAllByRole('button')).toHaveLength(3);
+    const link = chips.getByRole('button', { name: /\(3\)$/ });
+    await userEvent.click(link);
+    await waitFor(() =>
+      expect(vi.mocked(api.getReviewItems).mock.lastCall?.[0]).toMatchObject({ action: 'version-group' })
+    );
+    expect(link).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(link);
+    await waitFor(() => expect(vi.mocked(api.getReviewItems).mock.lastCall?.[0]).toMatchObject({ action: '' }));
+  });
+
+  it('jumps to a section, and offers that only when there are several', async () => {
+    vi.mocked(api.getReviewSummary).mockResolvedValue(
+      summary({ id: 'metadata', actionable: 4240 }, { id: 'regroup', actionable: 2 }, { id: 'authors', actionable: 0 })
+    );
+    vi.mocked(api.getReviewItems).mockResolvedValue(items(item('a')));
+    show();
+    const nav = within(await screen.findByRole('navigation', { name: 'Sections' }));
+    expect(nav.getAllByRole('button')).toHaveLength(2);
+    const scroll = vi.fn();
+    document.getElementById('inbox-regroup')!.scrollIntoView = scroll;
+    await userEvent.click(nav.getByRole('button', { name: /\(2\)$/ }));
+    expect(scroll).toHaveBeenCalled();
   });
 
   it('repairs: links to the fixer whose trial is ready, and only that one', async () => {

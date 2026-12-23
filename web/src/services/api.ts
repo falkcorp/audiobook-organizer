@@ -8567,6 +8567,8 @@ export interface ReviewItemsPage {
 export interface ReviewItemsFilter {
   status?: string;
   kind?: string;
+  /** Only items the classifier suggests this action for. */
+  action?: string;
   /**
    * Case-insensitive substring narrowing, sent as `q`.
    *
@@ -8675,6 +8677,19 @@ export async function getReviewCount(): Promise<ReviewCount> {
   };
 }
 
+/** How many pending items the classifier suggests each action for. */
+export async function getReviewActionCounts(signal?: AbortSignal): Promise<Record<string, number>> {
+  const response = await apiFetch(`${API_BASE}/review/count?by=action`, {
+    signal,
+    timeoutMs: REVIEW_COUNT_TIMEOUT_MS,
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to fetch review count');
+  }
+  const body = await response.json();
+  return body.data?.by_action ?? {};
+}
+
 export async function getReviewItems(
   filter: ReviewItemsFilter = {},
   // apiFetch has always accepted a signal; this function simply never plumbed
@@ -8692,6 +8707,7 @@ export async function getReviewItems(
   const params = new URLSearchParams();
   params.set('status', filter.status ?? 'pending');
   if (filter.kind) params.set('kind', filter.kind);
+  if (filter.action) params.set('action', filter.action);
   // Trimmed here as well as server-side: a query of pure whitespace is a filter
   // for nothing, and sending it would spend a round-trip to be told so.
   if (filter.search?.trim()) params.set('q', filter.search.trim());

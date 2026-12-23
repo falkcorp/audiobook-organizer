@@ -17,12 +17,17 @@ import {
 import { LoadFrame } from '../../mobile/components';
 import { errorText } from '../../mobile/useLoad';
 import { useReviewStore } from '../../stores/useReviewStore';
+import { NoteBar, type Note } from './NoteBar';
 import { SECTION_BODIES, type BodyProps } from './sectionBodies';
 import { fullViewPath, isSectionId, SECTIONS, type SectionId } from './sections';
 import { useInboxNav } from './useInboxNav';
 
 /** Wait for a burst of decisions to end before recounting. */
 const RECOUNT_DELAY_MS = 800;
+
+function jumpTo(id: SectionId) {
+  document.getElementById(`inbox-${id}`)?.scrollIntoView?.({ block: 'start' });
+}
 
 function SectionHeader({ id, count }: { id: SectionId; count?: number }) {
   const { phone } = useInboxNav();
@@ -100,7 +105,7 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
   const loadSummary = useReviewStore((s) => s.loadSummary);
   const [acted, setActed] = useState<ReadonlySet<SectionId>>(new Set());
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const [note, setNote] = useState<{ ok: boolean; text: string }>();
+  const [note, setNote] = useState<Note>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -122,21 +127,20 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
   const loaded = !!summary;
   useEffect(() => {
     if (!loaded || !focus) return;
-    document.getElementById(`inbox-${focus}`)?.scrollIntoView?.({ block: 'start' });
+    jumpTo(focus);
   }, [loaded, focus]);
 
   const sections = summary?.sections ?? [];
   const ownerOnly = sections.length > 0 && sections.every((s) => s.reason?.code === 'owner_only');
+  const waiting = sections.flatMap((s) =>
+    isSectionId(s.id) && s.state === 'ok' && s.actionable > 0 ? [{ id: s.id, n: s.actionable }] : []
+  );
   const clear =
     loaded && !ownerOnly && acted.size === 0 && summary.total_actionable === 0;
 
   return (
     <Stack spacing={3} data-testid="inbox-view">
-      {note && (
-        <Alert severity={note.ok ? 'success' : 'error'} onClose={() => setNote(undefined)}>
-          {note.text}
-        </Alert>
-      )}
+      <NoteBar note={note} onClose={() => setNote(undefined)} />
       <LoadFrame
         loading={!loaded}
         error={loaded ? undefined : error}
@@ -153,6 +157,13 @@ export function InboxView({ focus }: { focus?: SectionId | null }) {
           <Typography color="text.secondary" sx={{ textAlign: 'center', py: 4 }}>
             Nothing needs you right now.
           </Typography>
+        )}
+        {waiting.length > 1 && (
+          <Stack component="nav" aria-label="Sections" direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap' }}>
+            {waiting.map(({ id, n }) => (
+              <Chip key={id} label={`${SECTIONS[id].label} (${n.toLocaleString()})`} onClick={() => jumpTo(id)} />
+            ))}
+          </Stack>
         )}
         {!ownerOnly &&
           sections.map((s) =>

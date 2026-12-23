@@ -364,6 +364,28 @@ func (h *Handler) hiddenBooks(c *gin.Context) (audiobooks.HiddenSet, bool) {
 	return hidden, true
 }
 
+// addActionCounts puts by_action into a GetReviewCount response when the caller asked
+// for it (?by=action): how many pending items the classifier suggests each action for,
+// by the rule ListReviewItems filters on. It decodes every pending payload, so the
+// polled badge does not ask. On false the response is written.
+func (h *Handler) addActionCounts(c *gin.Context, hidden audiobooks.HiddenSet, out gin.H) bool {
+	if c.Query("by") != "action" {
+		return true
+	}
+	items, _, err := h.store.ListReviewItems(database.ReviewFilter{
+		Status: database.ReviewStatusPending, HiddenBookIDs: hidden, Limit: bulkScanLimit})
+	if err != nil {
+		httputil.InternalError(c, "failed to count review items by action", err)
+		return false
+	}
+	byAction := map[string]int{}
+	for i := range items {
+		byAction[recommendedActionFor(items[i])]++
+	}
+	out["by_action"] = byAction
+	return true
+}
+
 // respondNarrowedCount is GetReviewCount for a caller some books are hidden
 // from: the same numbers over the items they can see.
 func (h *Handler) respondNarrowedCount(c *gin.Context, hidden audiobooks.HiddenSet) {
@@ -380,14 +402,17 @@ func (h *Handler) respondNarrowedCount(c *gin.Context, hidden audiobooks.HiddenS
 			byKind[items[i].Kind] = n + 1
 		}
 	}
-	httputil.RespondWithOK(c, gin.H{"count": byStatus[database.ReviewStatusPending], "by_kind": byKind,
-		"applying": byStatus[database.ReviewStatusApplying], "needs_attention": byStatus[database.ReviewStatusNeedsAttention]})
+	out := gin.H{"count": byStatus[database.ReviewStatusPending], "by_kind": byKind,
+		"applying": byStatus[database.ReviewStatusApplying], "needs_attention": byStatus[database.ReviewStatusNeedsAttention]}
+	if h.addActionCounts(c, hidden, out) {
+		httputil.RespondWithOK(c, out)
+	}
 }
 
 // GetReviewCount handles GET /api/v1/review/count.
 //
 // Response: { "count": N, "by_kind": { "<kind>": n, ... }, "applying": M,
-// "needs_attention": K }. count and
+// "needs_attention": K }, plus "by_action" with ?by=action (addActionCounts). count and
 // the by_kind breakdown cover PENDING items only (decision #1: the badge counts
 // intentional holds awaiting a decision, never decided items). applying counts items
 // held by an apply claim: running now, applied but not yet recorded, or interrupted
@@ -435,12 +460,19 @@ func (h *Handler) GetReviewCount(c *gin.Context) {
 		httputil.InternalError(c, "failed to count needs-attention review items", err)
 		return
 	}
-	httputil.RespondWithOK(c, gin.H{"count": count, "by_kind": byKind, "applying": applying, "needs_attention": needsAttention})
+	out := gin.H{"count": count, "by_kind": byKind, "applying": applying, "needs_attention": needsAttention}
+	if h.addActionCounts(c, hidden, out) {
+		httputil.RespondWithOK(c, out)
+	}
 }
 
 // ListReviewItems handles GET /api/v1/review/items.
 //
-// Query params: status (default "pending"), kind, q, limit (default 50), offset.
+// Query params: status (default "pending"), kind, action, q, limit (default 50), offset.
+//
+// `action` keeps the items the classifier suggests that action for
+// (recommendedActionFor, so an item with no readable suggestion is under
+// insufficient-evidence). GET /review/count?by=action has the number under each.
 //
 // `q` is a case-insensitive substring narrowing, applied by the store BEFORE the
 // total is taken. That is the whole point of it: the regroup lane caps its fetch
@@ -478,6 +510,9 @@ func (h *Handler) ListReviewItems(c *gin.Context) {
 		return
 	}
 	filter.HiddenBookIDs = hidden
+	if action := strings.TrimSpace(c.Query("action")); action != "" {
+		filter.Keep = func(it database.ReviewItem) bool { return recommendedActionFor(it) == action }
+	}
 	items, total, err := h.store.ListReviewItems(filter)
 	if err != nil {
 		httputil.InternalError(c, "failed to list review items", err)

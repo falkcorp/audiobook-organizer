@@ -11,6 +11,7 @@ import {
   getAuthorDuplicates,
   getBookOutcomes,
   getDedupCandidates,
+  getReviewActionCounts,
   getReviewItems,
   getReviewPage,
   getSeriesDuplicates,
@@ -30,6 +31,7 @@ import { PairCard } from './PairCard';
 import { RegroupCard } from './RegroupCard';
 import { RepairCard } from './RepairCard';
 import { ShowMore } from './ShowMore';
+import { SuggestionChips } from './SuggestionChips';
 import type { SectionId } from './sections';
 import { useMatchApply, type MatchApply } from './useMatchApply';
 
@@ -261,9 +263,11 @@ function DupesBody({ gone, onActed, onNote }: BodyProps) {
 function RegroupBody({ gone, onActed, onNote }: BodyProps) {
   const { shown, more } = usePaging();
   const { skipped, skip } = useSkips<string>();
+  const [action, setAction] = useState('');
+  const counts = useLoad(async (signal) => getReviewActionCounts(signal));
   const list = useLoad(
-    (signal) => getReviewItems({ limit: shown + skipped.length }, { signal }),
-    [shown, skipped.length]
+    (signal) => getReviewItems({ action, limit: shown + skipped.length }, { signal }),
+    [action, shown, skipped.length]
   );
   const items = (list.data?.items ?? [])
     .filter(
@@ -274,6 +278,7 @@ function RegroupBody({ gone, onActed, onNote }: BodyProps) {
     .slice(0, shown);
   return (
     <Stack spacing={1.5}>
+      <SuggestionChips counts={counts.data} value={action} onChange={setAction} />
       <LoadFrame
         loading={list.loading}
         error={list.error}
@@ -288,6 +293,7 @@ function RegroupBody({ gone, onActed, onNote }: BodyProps) {
             onDone={(text) => {
               onNote(true, text);
               list.reload();
+              counts.reload();
               onActed();
             }}
             onError={(text) => {
