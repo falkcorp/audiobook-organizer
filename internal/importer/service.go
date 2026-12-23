@@ -754,7 +754,7 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 //	  Enqueue dedup.check-book via the UOS scheduler. The op is Batchable
 //	  (M3) so burst enqueues are coalesced, and Requires book_sig_v1 (M4)
 //	  so the check is deferred until fingerprinting has completed. The
-//	  enqueue outlives ctx's cancellation: the book is already stored.
+//	  enqueue does not take ctx: the book is already stored.
 //
 //	flag OFF (default):
 //	  CheckBook runs here, on ctx, and has ended when this returns.
@@ -762,7 +762,7 @@ func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
 // A failure is logged and not returned: the book is imported either way.
 func (is *ImportService) checkDuplicatesAfterImport(ctx context.Context, bookID string) {
 	if config.AppConfig.Dedup.OnImportViaScheduler && is.opRegistry != nil {
-		if err := dedup.EnqueueCheckBook(context.WithoutCancel(ctx), is.opRegistry, bookID); err != nil {
+		if err := dedup.EnqueueCheckBook(context.Background(), is.opRegistry, bookID); err != nil {
 			logger.New("importer").Warn("dedup-on-import: could not enqueue the check of book %s: %s",
 				bookID, logger.SanitizeLogValue(err.Error()))
 		}

@@ -1024,8 +1024,8 @@ func (mfs *Service) recheckDuplicates(ctx context.Context, id string) {
 		return
 	}
 	if config.AppConfig.Dedup.OnImportViaScheduler && mfs.opEnqueuer != nil {
-		// The enqueue outlives ctx's cancellation: the rename is done.
-		if err := dedup.EnqueueCheckBook(context.WithoutCancel(ctx), mfs.opEnqueuer, id); err != nil {
+		// The enqueue does not take ctx: the rename is done.
+		if err := dedup.EnqueueCheckBook(context.Background(), mfs.opEnqueuer, id); err != nil {
 			logger.WarnCtx(ctx, "dedup re-check enqueue failed after metadata apply", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
 		}
 		return
