@@ -10,7 +10,7 @@ import { explainMatch } from '../../../mobile/applyQueue';
  * sentences built from the row's own evidence (explainMatch). Shown on the
  * phone Apply card and the desktop metadata rows.
  */
-export function MatchWhy({ row, dropAuthors }: { row: CandidateResult; dropAuthors?: number[] }) {
+export function MatchWhy({ row, dropAuthors }: { row: CandidateResult; dropAuthors?: readonly number[] }) {
   const { why, action, caution } = explainMatch(row, dropAuthors);
   if (why.length === 0) return null;
   return (

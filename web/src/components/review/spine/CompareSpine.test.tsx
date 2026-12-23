@@ -167,6 +167,21 @@ describe('view mode dispatch', () => {
 });
 
 describe('actions are dispatched, not performed', () => {
+  it.each(['compact', 'two-column'] as const)('offers to replace a kept author in the %s row', async (viewMode) => {
+    const user = userEvent.setup();
+    const { ctx, onAction } = makeCtx();
+    const r = row('b1');
+    r.book.other_authors = [{ id: 7, name: 'Old Name' }];
+    renderSpine({ rows: [r], viewMode, ctx: { ...ctx, expandedId: 'b1' } });
+    await user.click(screen.getByRole('checkbox', { name: /^Replace author Old Name with/ }));
+    expect(onAction).toHaveBeenCalledWith({
+      lane: 'metadata',
+      type: 'replaceAuthors',
+      id: 'b1',
+      authorIds: [7],
+    });
+  });
+
   it('emits apply/reject/skip from the compact row', async () => {
     const user = userEvent.setup();
     const { ctx, onAction } = makeCtx();

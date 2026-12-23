@@ -33,6 +33,7 @@ export const metadataLane = {
     skipAllUnmatched: 'Skip everything without a match',
     // Takes a book out of its ambiguity group so it can be decided alone.
     ungroup: 'Separate from group',
+    replaceAuthors: 'Replace author',
   },
   emptyMessage:
     'No metadata matches to review. Search providers from the Metadata menu to find some.',

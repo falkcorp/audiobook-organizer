@@ -169,7 +169,7 @@ const SEARCH_SOURCE: Record<string, string> = {
  *
  * `dropAuthors` are the current authors the reviewer chose to replace.
  */
-export function explainMatch(r: CandidateResult, dropAuthors: number[] = []): MatchExplanation {
+export function explainMatch(r: CandidateResult, dropAuthors: readonly number[] = []): MatchExplanation {
   const b = r.book;
   const c = r.candidate;
   if (!c) return { why: [], action: '', caution: false, ready: false };

@@ -105,6 +105,11 @@ export type DupesAction =
  */
 export type MetadataAction =
   | { lane: 'metadata'; type: 'apply'; id: string }
+  /**
+   * Which current authors this row's own Apply replaces with the match's. The lane
+   * holds the choice, so the button, the keyboard and a re-mounted row agree on it.
+   */
+  | { lane: 'metadata'; type: 'replaceAuthors'; id: string; authorIds: number[] }
   | { lane: 'metadata'; type: 'applySelected'; ids: string[] }
   | { lane: 'metadata'; type: 'reject'; id: string }
   | { lane: 'metadata'; type: 'unreject'; id: string }
