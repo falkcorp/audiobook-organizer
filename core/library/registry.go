@@ -143,7 +143,13 @@ func (m *manager) readSettings() (settings, error) {
 // fails (an unresolvable path, an overlap, a dangerous path) is registered
 // disabled and retried at the next Reload. A decode error in one entry is
 // returned after the others load.
+//
+// The read is under the same lock as the reconcile: two reloads can overlap
+// (Bind's OnChange runs on its own goroutine beside the next Apply), and one
+// that read before the other's change must not store its registry after it.
 func (m *manager) Reload(ctx context.Context) error {
+	m.reading.Lock()
+	defer m.reading.Unlock()
 	set, rerr := m.readSettings()
 	if err := m.apply(ctx, set); err != nil {
 		return errors.Join(rerr, err)
