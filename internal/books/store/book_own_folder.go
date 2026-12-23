@@ -67,9 +67,7 @@ type OwnFolderSplit struct {
 	// copies included, version-slot rows (Slots) excluded.
 	Own []BookFile
 	// Copies are the rows excluded from the sums: every row of a copy cluster
-	// except its keeper, inside or outside Dir, the parts of a book that is
-	// also there as one file (markPartsBesideWhole), and the missing rows of a
-	// book whose present rows are all of it (markDeadRows).
+	// except its keeper, inside or outside Dir.
 	Copies []BookFile
 	// Others are the rows outside Dir that are not copies. They count.
 	Others []BookFile
@@ -173,9 +171,7 @@ func SplitOwnFolderFiles(book *Book, files []BookFile) OwnFolderSplit {
 			s.outside++
 		}
 	}
-	isCopy := markBookFileCopies(files, inside, slot, s.HasOwnBasis(), statedRuntimeSec(book))
-	markPartsBesideWhole(files, isCopy, slot, statedRuntimeSec(book))
-	markDeadRows(files, isCopy, slot, statedRuntimeSec(book))
+	isCopy := markBookFileCopies(files, inside, slot, s.HasOwnBasis())
 	for i := range files {
 		switch {
 		case slot[i]:
@@ -202,9 +198,8 @@ func OwnFolderFiles(book *Book, files []BookFile) []BookFile {
 // rather than every pair: the ABS item view runs this for every book it
 // renders, and some books hold ~1,500 rows. crossDir false restricts matches
 // to rows in the same directory. Rows with slot[i] set are left out entirely:
-// they are neither compared nor marked. wholeSec is the book's stated runtime
-// (statedRuntimeSec), 0 when it has none; see wholeBookTwins.
-func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wholeSec int) []bool {
+// they are neither compared nor marked.
+func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool) []bool {
 	isCopy := make([]bool, len(files))
 	if len(files) < 2 {
 		return isCopy
@@ -250,8 +245,6 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wh
 		sec, known := f.DurationSec()
 		return dirSec{filepath.Dir(f.FilePath), sec}, known && sec >= renamedCopyMinSec && f.FilePath != ""
 	}
-	// whole are the kept rows that each last as long as the whole book.
-	var whole []int
 	restarting := restartingNameDirs(files, slot)
 	copyOfKept := func(f BookFile, kept []int) bool {
 		for _, j := range kept {
@@ -261,7 +254,7 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wh
 			if !crossDir && filepath.Dir(f.FilePath) != filepath.Dir(files[j].FilePath) {
 				continue
 			}
-			if IsBookFileCopy(f, files[j]) || wholeBookTwins(f, files[j], wholeSec) {
+			if IsBookFileCopy(f, files[j]) {
 				return true
 			}
 		}
@@ -285,16 +278,9 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wh
 		for d := -1; !matched && hasSK && d <= 1; d++ {
 			matched = copyOfKept(f, byDirSec[dirSec{sk.dir, sk.sec + d}])
 		}
-		isWhole := lastsWholeBook(f, wholeSec)
-		if !matched && isWhole {
-			matched = copyOfKept(f, whole)
-		}
 		if matched {
 			isCopy[i] = true
 			continue
-		}
-		if isWhole {
-			whole = append(whole, i)
 		}
 		if hasSK {
 			byDirSec[sk] = append(byDirSec[sk], i)
@@ -505,9 +491,6 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 //
 // A fourth case ignores the track numbers and lets the sizes differ by a tag
 // edit, on stronger name evidence instead: see renamedWholeFile.
-//
-// A fifth case needs the book, so markBookFileCopies decides it: see
-// wholeBookTwins.
 func IsBookFileCopy(a, b BookFile) bool {
 	if a.FileHash != "" && a.FileHash == b.FileHash && !knownSizesConflict(a, b) {
 		return true
@@ -598,141 +581,6 @@ func renamedWholeFile(a, b BookFile) bool {
 	return aSec >= minSec && bSec >= minSec && renamedTitle(a.FilePath, b.FilePath) &&
 		!differentTimeRanges(a.FilePath, b.FilePath)
 }
-
-// wholeBookTolerancePerc is how far one file may be from the book's stated
-// runtime and still be read as the whole book. Measured 2026-12-23 over the 2,588
-// pairs of equal-length files in books with a stated runtime: 305 are within 0.5%
-// of it, 2,238 are at most 80% of it (pieces), and 45 lie elsewhere.
-const wholeBookTolerancePerc = 2
-
-// statedRuntimeSec is the runtime the catalog states for the book, 0 when none is
-// stored.
-func statedRuntimeSec(book *Book) int {
-	if book == nil || book.AudibleRuntimeMin == nil || *book.AudibleRuntimeMin <= 0 {
-		return 0
-	}
-	return *book.AudibleRuntimeMin * 60
-}
-
-// lastsWholeBook reports whether f alone lasts as long as the whole book.
-func lastsWholeBook(f BookFile, wholeSec int) bool {
-	sec, known := f.DurationSec()
-	return known && sec >= wholeFileCopyMinSec && lastsAbout(sec, wholeSec)
-}
-
-// lastsAbout reports whether sec is the stated runtime wholeSec, within
-// wholeBookTolerancePerc. No stated runtime (0) is never matched.
-func lastsAbout(sec, wholeSec int) bool {
-	return wholeSec > 0 && max(sec-wholeSec, wholeSec-sec)*100 <= wholeSec*wholeBookTolerancePerc
-}
-
-// wholeBookTwins reports whether a and b are one whole-book file kept twice,
-// shown by the book's stated runtime: each alone lasts as long as the whole book,
-// so neither can be another part of it, and their lengths agree within 1 s.
-//
-// Names, sizes and track numbers are not asked. Organize numbers the rows of a
-// combined book ("Title - 01.m4b", "Title - 02.m4b"), and an equal-length split
-// is numbered the same way with equal sizes, so none of those tells a copy from a
-// part. The runtime does: two halves add up to it, two copies each reach it.
-func wholeBookTwins(a, b BookFile, wholeSec int) bool {
-	return lastsWholeBook(a, wholeSec) && lastsWholeBook(b, wholeSec) &&
-		!knownDurationsConflict(a, b) && !differentTimeRanges(a.FilePath, b.FilePath)
-}
-
-// partsBesideWholeMin is how many other files must add up to one file before
-// their lengths alone show that the file is the whole book. Two or three files
-// do so by chance: "The Churn" is Part One, 4,148 s, beside its credits and Part
-// Two, 4,135 s together.
-const partsBesideWholeMin = 5
-
-// markPartsBesideWhole marks the parts of a book that is also there as one file:
-// the longest counted row lasts as long as all the others together (1%), so
-// playing them all plays the book twice. The single file is the one that counts,
-// because its order cannot be wrong.
-//
-// A stated runtime decides: the single file must match it, or the long file may be
-// the first half, or one book of an omnibus. Without one, partsBesideWholeMin parts
-// are needed. Missing rows leave the book alone, since what is gone cannot be
-// compared.
-//
-// Measured 2026-12-23 over the visible books with four or more files: 44 single
-// files are within 0.75% of the rest, nearly all within 0.1%, and the next one is
-// 2% off.
-func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
-	longest, longestSec, total := -1, 0, 0
-	var parts []int
-	for i := range files {
-		if slot[i] || isCopy[i] {
-			continue
-		}
-		sec, known := files[i].DurationSec()
-		if files[i].Missing || !known {
-			return
-		}
-		total += sec
-		parts = append(parts, i)
-		if sec > longestSec {
-			longest, longestSec = i, sec
-		}
-	}
-	rest := total - longestSec
-	if len(parts) < 3 || longestSec < wholeFileCopyMinSec || max(rest-longestSec, longestSec-rest)*100 > longestSec {
-		return
-	}
-	if wholeSec > 0 && !lastsAbout(longestSec, wholeSec) || wholeSec <= 0 && len(parts)-1 < partsBesideWholeMin {
-		return
-	}
-	for _, i := range parts {
-		isCopy[i] = i != longest
-	}
-}
-
-// markDeadRows marks the missing rows of a book whose present rows alone last as
-// long as its stated runtime: such a row is left over from an earlier layout, and
-// a player would only get a track it cannot play. Without a stated runtime, or
-// when the present rows are not the whole book, the missing rows keep counting:
-// they may be chapters the disk lacks.
-//
-// The tolerance is wide enough to hide a chapter (2% of 30 hours is 36 minutes),
-// so each missing row is asked whether it could be what the present rows are short
-// of, and keeps counting if so. A known length must be longer than the shortfall by
-// that same tolerance to be a leftover, because the catalog may state the book that
-// much too short. A row of unknown length is a leftover only when nothing is short;
-// runtimeRoundingSec allows for the runtime being stated in minutes.
-//
-// Two cases stay open: a catalog runtime more than the tolerance below the complete
-// recording, and a lost chapter of unknown length when the runtime is stated too
-// short by about that chapter.
-func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
-	present := 0
-	for i := range files {
-		if slot[i] || isCopy[i] || files[i].Missing {
-			continue
-		}
-		sec, known := files[i].DurationSec()
-		if !known {
-			return
-		}
-		present += sec
-	}
-	if !lastsAbout(present, wholeSec) {
-		return
-	}
-	short := wholeSec - present
-	tolerance := max(runtimeRoundingSec, wholeSec*wholeBookTolerancePerc/100)
-	for i := range files {
-		if slot[i] || isCopy[i] || !files[i].Missing {
-			continue
-		}
-		if sec, known := files[i].DurationSec(); known && sec > short+tolerance || !known && short <= runtimeRoundingSec {
-			isCopy[i] = true
-		}
-	}
-}
-
-// runtimeRoundingSec is how far a runtime stated in minutes may be from the length
-// of the very same recording.
-const runtimeRoundingSec = 60
 
 // partWordRe finds what a name uses to say it is one part of several.
 var partWordRe = regexp.MustCompile(`(?i)\d|\b(?:part|disc|disk|cd|side|half|volume|vol|section|track|chapter)\b`)
