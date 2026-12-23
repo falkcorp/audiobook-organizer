@@ -217,9 +217,12 @@ const absItemsCountTTL = 60 * time.Second
 //     only when its library_state is exactly "organized", wherever its file lives,
 //     and drops every other row (imported, suspicious, organized_source, and a row
 //     with no state at all). A book added by import/file that was never organized
-//     is dropped by it however good its metadata. pebble_store_stats.go computes
-//     its organized_books differently, by a rootDir path prefix, so the two counts
-//     can disagree; the acceptance check compares them.
+//     is dropped by it however good its metadata. The library stats'
+//     organized_books (LibraryStats.OrganizedBooks) is a DIFFERENT number and is
+//     not expected to equal this surface's count: stats asks whether a primary
+//     book's path is under rootDir, whatever its state, and counts quarantined
+//     books. Nothing compares the two;
+//     store.TestOrganizedCount_StatsAndABSDefinitionsDiffer pins the difference.
 //   - ExcludeQuarantined: a quarantined file cannot be played, so listing it only
 //     produces a failed playback attempt.
 //
