@@ -516,7 +516,7 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 			}
 			d.Path, d.Size = f.FilePath, f.FileSize
 			if params.WrongFile {
-				keeper, why := wrongFileKeeper(f, files, targets, os.Stat)
+				keeper, why := params.wrongFileKeeper(f, files, targets, os.Stat)
 				if keeper == nil {
 					d.Action, d.Reason = decisionSkip, why
 					res.decisions = append(res.decisions, d)
@@ -596,7 +596,7 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 		var pending []bookFileRowDecision
 		for _, a := range ok {
 			if params.WrongFile {
-				if keeper, why := wrongFileKeeper(a.row, files, targets, crossFolderApplyStat); keeper == nil {
+				if keeper, why := params.wrongFileKeeper(a.row, files, targets, crossFolderApplyStat); keeper == nil {
 					a.d.Action, a.d.Reason = decisionSkip, "apply-time check: "+why
 					res.decisions = append(res.decisions, a.d)
 					continue

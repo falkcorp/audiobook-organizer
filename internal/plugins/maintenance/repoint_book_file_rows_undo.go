@@ -69,6 +69,11 @@ func rbfUndo(ctx context.Context, env rbfEnv, params rbfParams, dryRun bool, cor
 		if err != nil {
 			return report, err
 		}
+		if r.Status == rbfStatusPlanned && rbfJournaledBookPath(changes, journaled[id], old.FilePath) != nil {
+			if r.BookPathMove, err = rbfPlanBookPathUndo(env, &r); err != nil {
+				return report, err
+			}
+		}
 		if r.Status == rbfStatusPlanned {
 			report.Planned++
 			olds[id] = old
@@ -207,5 +212,24 @@ func rbfUndoOne(env rbfEnv, r *rbfResult, old database.BookFile, opID string) st
 	if err := env.store.RecomputeBookAggregates(r.BookID); err != nil {
 		return "row put back, but the book's totals could not be recomputed: " + err.Error()
 	}
+	if r.BookPathMove {
+		if err := rbfMoveBookPath(env.store, r.BookID, r.OldPath, r.NewPath, opID); err != nil {
+			return "row put back, but the book's file_path was not: " + err.Error()
+		}
+	}
 	return ""
+}
+
+// rbfPlanBookPathUndo reports whether the book's file_path goes back with the
+// row. A path someone has changed since is left alone, with a warning.
+func rbfPlanBookPathUndo(env rbfEnv, r *rbfResult) (bool, error) {
+	b, err := env.store.GetBookByID(r.BookID)
+	if err != nil {
+		return false, fmt.Errorf("%s: read book %s: %w", rbfOpName, r.BookID, err)
+	}
+	if b == nil || rbfFilePathKey(b.FilePath) != rbfFilePathKey(r.OldPath) {
+		r.addWarning("the book's file_path is no longer where the run moved it; it is left as it is")
+		return false, nil
+	}
+	return true, nil
 }

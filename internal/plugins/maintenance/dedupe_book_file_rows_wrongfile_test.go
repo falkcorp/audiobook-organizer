@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
 
 // wfFixture is a book with its right file and an extra row under the iTunes tree
@@ -145,9 +146,58 @@ func TestRemoveRowIDs_WrongFileRefusals(t *testing.T) {
 	}
 }
 
+// The recorded sizes prove nothing here (the bad row has none), so the caller
+// names both contents.
+func TestRemoveRowIDs_WrongFileProof(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(fx wfFixture, p *WrongFileProof)
+		want   string // reason for keeping the row; "" when it is removed
+	}{
+		{"both contents match", func(wfFixture, *WrongFileProof) {}, ""},
+		{"the row's file is other content", func(_ wfFixture, p *WrongFileProof) { p.FileHash = "other" }, "the row's file is not the content"},
+		{"the keeper is other content", func(_ wfFixture, p *WrongFileProof) { p.KeeperHash = "other" }, "the keeper's file is not the content"},
+		{"same content twice", func(_ wfFixture, p *WrongFileProof) { p.FileHash = p.KeeperHash }, "same content twice"},
+		{"no keeper hash", func(_ wfFixture, p *WrongFileProof) { p.KeeperHash = "" }, "needs file_hash"},
+		{"the keeper is the row itself", func(fx wfFixture, p *WrongFileProof) { p.KeeperRowID = fx.bad }, "not another live row"},
+		{"the keeper is not in the book", func(_ wfFixture, p *WrongFileProof) { p.KeeperRowID = "elsewhere" }, "not another live row"},
+		{"the keeper's file is gone", func(fx wfFixture, _ *WrongFileProof) { _ = os.Remove(fx.goodPath) }, "cannot be read"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fx := newWFFixture(t, 50_000, 50_000, 0, 900)
+			proof := WrongFileProof{KeeperRowID: fx.good}
+			var err error
+			if proof.FileHash, err = filehash.BookFileHash(fx.badRow); err != nil {
+				t.Fatal(err)
+			}
+			if proof.KeeperHash, err = filehash.BookFileHash(fx.goodPath); err != nil {
+				t.Fatal(err)
+			}
+			c.change(fx, &proof)
+			log, err := fx.run(t, "op", DedupeBookFileRowsParams{Apply: true, RemoveRowIDs: []string{fx.bad}, WrongFile: true,
+				WrongFileProof: map[string]WrongFileProof{fx.bad: proof}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept := cfRowIDs(t, fx.s, fx.book)[fx.bad]; kept != (c.want != "") {
+				t.Fatalf("row kept = %v\n%s", kept, log)
+			}
+			if !strings.Contains(log, c.want) {
+				t.Fatalf("want reason %q in:\n%s", c.want, log)
+			}
+			if _, err := os.Stat(fx.badRow); err != nil {
+				t.Fatalf("the file on disk was touched: %v", err)
+			}
+		})
+	}
+}
+
 func TestDedupeNamedModes_RefuseUnclearCombinations(t *testing.T) {
 	for _, p := range []DedupeBookFileRowsParams{
 		{WrongFile: true},
+		{RemoveRowIDs: []string{"a"}, WrongFileProof: map[string]WrongFileProof{"a": {}}},
+		{RemoveRowIDs: []string{"a"}, WrongFile: true, WrongFileProof: map[string]WrongFileProof{"b": {}}},
 		{WrongFile: true, ConfirmedDuplicate: true, RemoveRowIDs: []string{"a"}},
 		{RestoreFromOp: "op"},
 		{RestoreRowIDs: []string{"a"}},
