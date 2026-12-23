@@ -423,7 +423,25 @@ func effectsFor(writes writesDeriver, jobID string) (tasks.Effects, error) {
 	if reason, ok := wholeKindReasons[jobID]; ok {
 		fx = fx.WholeKind(reason)
 	}
+	if previewReadsJobs[jobID] {
+		fx = fx.PreviewReads()
+	}
 	return fx, nil
+}
+
+// previewReadsJobs is the jobs whose dry run is measured to write nothing
+// (internal/plugins/maintenance, TestMaintenancePreviews_WriteNothing), so a
+// Preview run of one claims no writes (Effects.PreviewReads). A job joins only
+// with a measured case there. None of them has a ConcurrencyKey, so none needs
+// a PreviewKey.
+var previewReadsJobs = map[string]bool{
+	"cleanup-series":            true,
+	"fix-author-narrator-swap":  true,
+	"fix-read-by-narrator":      true,
+	"fix-version-groups":        true,
+	"normalize-primary-flags":   true,
+	"recompute-book-aggregates": true,
+	"repoint-version-primary":   true,
 }
 
 // wholeKindReasons is the jobs that hold their books writes for the whole run

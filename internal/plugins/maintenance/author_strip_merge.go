@@ -541,7 +541,9 @@ func (p *Plugin) authorStripMergeNative(deps t6g1Deps, sched func(tasks.Kind) *t
 	// identity change and stages the ident: rows (`indexes`).
 	// Each author (or each book) is written with its books held (internal/booklock),
 	// so the kind runs beside the scan and waits only for the books it touches.
-	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	// PreviewReads: the dry run is measured to write nothing
+	// (maintenance_previews_write_nothing_test.go).
+	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
 	// FromZero after a restart: see the def (the plan is recomputed from current rows).
 	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow

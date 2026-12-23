@@ -1,15 +1,23 @@
 ### Changed
 
-#### Repair previews no longer wait for repairs to finish
+#### Previews no longer wait for repairs and fixes to finish
 
-A preview of a repair (the plan you review before applying it) only reads the
-library, but it used to wait in line behind every repair that was being
-applied, and an applied repair then waited behind it in turn. Previews now run
-beside repairs being applied. They still run one at a time among themselves.
-Applying a repair works as before: each change is checked again just before it
-is written, and one that no longer matches the preview is skipped.
+A preview (the check you run before a repair or fix, which shows what it would
+change) only reads the library, but it used to wait in line behind every repair
+or fix that was changing the same things, and those then waited behind it in
+turn. Previews of these jobs now run beside them:
 
-This holds for every repair on the Repairs page, and each one's preview has
-been checked to write nothing to the library. Other maintenance jobs are
-unchanged for now: their previews still wait as before until each one has been
-checked the same way.
+- every repair on the Repairs page (repair previews still run one at a time
+  among themselves);
+- eighteen fix jobs that the grouped "Check" runs preview: the author clean-ups
+  (joined names, stripped names, missing author records, authors from folder
+  names, production companies as authors, joined narrators, swapped author and
+  narrator, "read by" narrators), the two title fixes, the series clean-up, the
+  version group fixes (primary copy, groups, primary flags, repointing), tag
+  backfill, identifiers from file names, and recounting book totals.
+
+Each of these previews was run against a test library where it found work, and
+checked to write nothing. Applying a change works as before: each change is
+checked again just before it is written, and one that no longer matches the
+preview is skipped. Other jobs' previews still wait as before until each one
+has been checked the same way.
