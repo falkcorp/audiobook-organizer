@@ -41,7 +41,7 @@ func NewMetrics(sc *metrics.Scope) (*Metrics, error) {
 		}
 	}
 	counter(&out.checks, "checks", "", "Update checks, by outcome (ok, failed, no_asset).")
-	counter(&out.apply, "apply", "", "Update applies, by outcome (applied, download_failed, selftest_failed, swap_failed, refused, binary_not_writable).")
+	counter(&out.apply, "apply", "", "Update applies, by outcome (applied, download_failed, checksum_failed, selftest_failed, swap_failed, refused, binary_not_writable).")
 	counter(&out.rollbacks, "rollbacks", "", "Manual rollbacks, by outcome (done, refused).")
 	counter(&out.download, "download", "By", "Release bytes downloaded by an apply or a fetch.")
 	if err == nil {

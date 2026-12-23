@@ -72,6 +72,9 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
+# Python packaging's MANIFEST matches the directory below on a case-insensitive
+# file system (core.ignorecase on macOS); the updater's manifest source is code.
+!core/updater/manifest/
 
 # Unit test / coverage reports
 htmlcov/

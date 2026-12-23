@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/updater"
+	"github.com/falkcorp/mediacore/updater/internal/httpguard"
 )
 
 // DefaultBaseURL is the GitHub REST API root.
@@ -42,7 +43,8 @@ func BaseURL(u string) Option { return func(c *config) { c.baseURL = strings.Tri
 // AllowInsecureHTTP lets the source use http URLs: a base URL, an asset URL and
 // a redirect target. Without it only https is spoken, which is the one
 // integrity check a downloaded binary has in this build (no checksum or
-// signature). It exists for tests against a local server; no configuration
+// signature; the channel manifests carry a digest, this source does not). It
+// exists for tests against a local server; no configuration
 // reaches it.
 func AllowInsecureHTTP() Option { return func(c *config) { c.allowHTTP = true } }
 
@@ -73,7 +75,7 @@ func New(owner, repo string, opts ...Option) updater.Source {
 	for _, o := range opts {
 		o(&c)
 	}
-	s := &source{owner: owner, repo: repo, cfg: c, client: defaultClient()}
+	s := &source{owner: owner, repo: repo, cfg: c, client: httpguard.DefaultClient()}
 	switch {
 	case !slugPart().MatchString(owner) || !slugPart().MatchString(repo):
 		s.cfgErr = errors.New("github source: owner and repository must be non-empty names of letters, digits, '.', '_' and '-'")
@@ -87,9 +89,7 @@ func New(owner, repo string, opts ...Option) updater.Source {
 }
 
 // schemeOK reports whether the source may speak scheme.
-func (c config) schemeOK(scheme string) bool {
-	return scheme == "https" || (c.allowHTTP && scheme == "http")
-}
+func (c config) schemeOK(scheme string) bool { return httpguard.SchemeOK(scheme, c.allowHTTP) }
 
 func slugPart() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9._-]+$`) }
 
@@ -116,30 +116,7 @@ func (s *source) httpClient() *http.Client {
 	if s.env.HTTP != nil {
 		c = s.env.HTTP
 	}
-	guarded := *c
-	own := c.CheckRedirect
-	guarded.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !s.cfg.schemeOK(req.URL.Scheme) {
-			return fmt.Errorf("refusing a redirect to %s://%s: only https is followed", req.URL.Scheme, req.URL.Host)
-		}
-		if own != nil {
-			return own(req, via)
-		}
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
-		return nil
-	}
-	return &guarded
-}
-
-// defaultClient is the client of a source nothing bound: no overall Timeout (a
-// release binary is large, and the caller's context bounds the transfer), only
-// the wait for the response headers.
-func defaultClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.ResponseHeaderTimeout = 30 * time.Second
-	return &http.Client{Transport: t}
+	return httpguard.Guarded(c, s.cfg.allowHTTP)
 }
 
 func (s *source) apiURL(format string, args ...any) string {
@@ -212,15 +189,15 @@ func (s *source) get(ctx context.Context, target string, out any) (found bool, e
 	return true, nil
 }
 
+// release is r as the updater's Release on channel ch: the channel it was
+// asked for (Latest), or for a lookup by tag, bleeding-edge when GitHub marks
+// it a prerelease and stable otherwise.
 func (r apiRelease) release(ch updater.Channel) updater.Release {
 	out := updater.Release{
 		Version: strings.TrimPrefix(r.TagName, "v"),
 		Channel: ch,
 		Notes:   r.Body,
 		URL:     r.HTMLURL,
-	}
-	if r.Prerelease {
-		out.Channel = updater.ChannelPrerelease
 	}
 	if r.PublishedAt != "" {
 		// PublishedAt is informational: a value the API sends malformed leaves
@@ -236,13 +213,21 @@ func (r apiRelease) release(ch updater.Channel) updater.Release {
 }
 
 // Latest implements updater.Source: the stable channel is the repository's
-// latest release; the prerelease channel is its newest published release,
-// prerelease or not.
+// latest release; every other channel is its newest published release,
+// prerelease or not. GitHub has no marker for the nightly promotion, so
+// nightly reads as bleeding-edge here; the channel manifests
+// (updater/manifest) tell the two apart. A legacy name ("prerelease",
+// "develop") is bleeding-edge (updater.ParseChannel); any other text is
+// refused.
 func (s *source) Latest(ctx context.Context, ch updater.Channel) (updater.Release, error) {
 	if s.cfgErr != nil {
 		return updater.Release{}, s.cfgErr
 	}
-	if ch == updater.ChannelPrerelease {
+	ch, _, ok := updater.ParseChannel(string(ch))
+	if !ok {
+		return updater.Release{}, errors.New("github source: unknown release channel")
+	}
+	if ch != updater.ChannelStable {
 		var list []apiRelease
 		found, err := s.get(ctx, s.apiURL("/repos/%s/%s/releases?per_page=10", s.owner, s.repo), &list)
 		if err != nil {
@@ -288,7 +273,11 @@ func (s *source) Release(ctx context.Context, version string) (updater.Release, 
 	if !found {
 		return updater.Release{}, fmt.Errorf("%w: %s", updater.ErrReleaseNotFound, tag)
 	}
-	return r.release(updater.ChannelStable), nil
+	ch := updater.ChannelStable
+	if r.Prerelease {
+		ch = updater.ChannelBleedingEdge
+	}
+	return r.release(ch), nil
 }
 
 // Open implements updater.Source: it streams one asset. The caller closes it.
