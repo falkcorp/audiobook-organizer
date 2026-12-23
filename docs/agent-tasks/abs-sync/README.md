@@ -36,7 +36,7 @@ TASK-11 and TASK-12 never had brief files.
 | TASK-08 progress-merge policy | **Done** (#2066) | `internal/syncapi/progress/policy.go`; used by `abs/play.go` (`MergeIncoming`, `AddListenedDelta`, `SetListenedCumulative`), `abs/progress.go` (`MergeExplicit`, `NextServerTimestampMs`), `abs/session_local_all.go` (`MergeOfflineReplay`). `MergeCombine` was deleted as unreachable in `9d3de60ac`: merges use the follow's furthest-position rule instead. |
 | TASK-09 bookmarks | **Done** (`5edc7551a`) | `internal/syncapi/progress/bookmarks.go`, `internal/books/store/pebble_store_bookmarks.go`; the four ABS routes are in `internal/server/handlers/abs/bookmarks.go`. Merged items read the alias set (`bookmarks.go:223`) and merges copy bookmarks (`internal/merge/bookmark_copy.go:107`). One gap remains (see below). |
 | TASK-10 DRM detection | **Partly done**: shipped, then deleted | #2067 added `internal/audioutil/drm.go`. `073b647bf` deleted it as an unreachable helper. Today `.aax`/`.aaxc` only get a MIME type (`abs/mapper.go:1012`). Wiring it in needs owner decisions; see below. |
-| TASK-11 ABS auth core (no brief) | **Done** (`569da5687`) | `internal/server/absauth/config.go:38` 30-day access TTL; argon2id rehash at `abs/login.go:173`; fail-closed tests `TestABSAuth_InvalidAssertionIsHard401_NotFailOpen` and `..._DoesNotFallThroughToValidBearer` (`internal/server/middleware/absauth_test.go:249,274`) |
+| TASK-11 ABS auth core (no brief) | **Done** (`569da5687`) | `internal/server/absauth/config.go:38` 30-day access TTL; argon2id rehash at `abs/login.go:173`; fail-closed tests `TestABSAuth_InvalidAssertionIsHard401_NotFailOpen` and `..._DoesNotFallThroughToValidBearer` (`internal/server/middleware/absauth_test.go:249,274`). Every registered route is held to it by `TestEveryAuthedRoute_ForgedAssertionIsHard401` (`internal/server/handlers/abs/forged_assertion_routes_test.go`, added 2026-12-23), which also pins the nine routes that are public by design |
 | TASK-12 identity gaps (no brief) | **Done** (#2074, TODO checked 2026-10-03) | `CombineBooks` follows the moved files and users (`internal/merge/service.go:2303`, `:2365`). The scanner's untagged move calls `followSyncIdentityOnVersionLink` (`internal/scanner/scanner.go:4841`). The hard-delete `dedup.MergeBooks` was deleted in `0e2887593`, and its only caller, the iTunes heal (`internal/reconcile/itunes_heal.go`), went with the iTunes importer in `e0c39d62b`. |
 
 ### Open, and why each one waits
@@ -65,6 +65,51 @@ TASK-11 and TASK-12 never had brief files.
   `pebble_store_syncid.go:48` has no such field). That is a store-shape change, so it
   needs a prod-copy rehearsal. The pending-repair record's `Slice` does not help: it is
   deleted once the follow succeeds.
+
+### Merge paths that retire a book (audited 2026-12-23)
+
+"IDs survive merges" holds only if every path that retires a book carries its
+listening state and ABS sync id to the book it joins.
+
+- **`fs-regroup-xml`: fixed 2026-12-23.** Its retire soft-deleted fragment and
+  duplicate shells with no follow and no `merged_into`. It now runs
+  `FollowRetiredShell` (`internal/plugins/maintenance/fs_regroup_follow.go`) before the
+  demote. What is still open there:
+  1. Shells that runs **before** this fix retired keep their stranded state. The
+     repair-merged-user-state op cannot find their survivor, because it resolves only
+     through a sync redirect or `merged_into`. A one-off data repair would have to read
+     the regroup's journal (`book_soft_delete` rows, note "merged into X" or
+     "duplicate of X") and follow each shell. That is a data migration, so it needs an
+     owner decision.
+  2. The moved `book_file` rows' `sync_file` inos are not repointed (`CombineBooks`
+     calls `merge.FollowFileMove`; this op does not). The file-reassign revert
+     (`revertBookFileReassign`) does not carry them back either, so adding the forward
+     carry alone would leave a revert asymmetric. A client's cached per-file download
+     URL can go stale after a regroup.
+  3. The survivor is the richest member, not always chapter 1. Its own saved position
+     was in its single-chapter timeline and is not shifted into the combined book's.
+- **`dedup-books` (`internal/maintenance/jobs/dedup_books.go`): open.**
+  `ddMergeDuplicateBookSim` moves files, external ids and tags to the keeper, then
+  soft-deletes the dup with no follow. The fix is a whole-book carry before
+  `ddRetireMergedDup`: `merge.CarryStateBeforeHardDelete` (all or nothing, records the
+  redirect) plus `merge.FollowFileMove` for the moved rows. Its cost is lock order:
+  that carry takes `merge.LockMergeRMW`, and the job already holds the pair's
+  `booklock.HoldGroups` stripes. Its `jobTraces` entry also has to list every store
+  method the carry reaches, which `TestJobWrites_TraceMatchesCode` checks. The job is
+  unjournaled, so there is no revert to keep symmetric.
+- **`purge-unknown-author-duplicates` (`internal/maintenance/jobs/purge_ua_duplicates.go:206`):
+  open.** Each UA duplicate is soft-deleted through `ModifyBook` with no follow. Its
+  "twin" is matched per file and can be ambiguous. It needs an owner decision: follow
+  only when one twin holds every file, and otherwise refuse a duplicate that has
+  progress (the `chapter_groups_blockers.go` precedent).
+- **`retired-versions` apply: not a gap.** It works on books that are already trashed
+  and sets `merged_into_book_id`, which is what lets repair-merged-user-state move their
+  state.
+- **The primary switch** keeps each book's own sync id. A client holding the old
+  primary's item id still opens that book (`lookupItemRef` and `resolveItemAs` in
+  `internal/server/handlers/abs/item_ref.go` do not gate on primary), and its progress
+  writes land there. Nothing is lost, but the listed primary does not show that
+  progress. Whether a primary switch should redirect is a product decision.
 
 ## Already shipped (do not redo)
 
