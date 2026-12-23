@@ -49,7 +49,7 @@ const MaxFolderBookFiles = maxDirectoryBookFiles
 func CreateFolderBookFiles(folderPath string, files []string, hashes map[string]string, scanLog logger.Logger) {
 	// keepFilePath: the book's FilePath is the folder already, so there is
 	// nothing to normalize, and a refusal must never move the row.
-	createBookFilesForBookWithAudio(folderPath, files, scanLog, keepFilePath, hashes, nil, MaxFolderBookFiles, nil)
+	createBookFiles(folderPath, files, scanLog, keepFilePath, hashes, nil, MaxFolderBookFiles, nil, true)
 }
 
 // FolderHoldReason says why a folder is not ready to be imported as a book.

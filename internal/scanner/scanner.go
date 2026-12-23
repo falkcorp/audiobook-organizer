@@ -3146,6 +3146,13 @@ func createBookFilesForBookLimited(bookFilePath string, segmentFiles []string, s
 // the one file; a multi-file book's segments are not read until chapter
 // synthesis, which runs after the rows exist.
 func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string, scanLog logger.Logger, normalizeBookPath bool, knownHashes map[string]string, knownInfo map[string]*mediainfo.MediaInfo, maxFiles int, rc *scanRunCounters) string {
+	return createBookFiles(bookFilePath, segmentFiles, scanLog, normalizeBookPath, knownHashes, knownInfo, maxFiles, rc, false)
+}
+
+// createBookFiles is createBookFilesForBookWithAudio. chosen says a person named
+// segmentFiles as this book's files, so the ones without a row go to it even when
+// another book has a row on a file of the folder; a scan has no such say.
+func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.Logger, normalizeBookPath bool, knownHashes map[string]string, knownInfo map[string]*mediainfo.MediaInfo, maxFiles int, rc *scanRunCounters, chosen bool) string {
 	if getStore() == nil {
 		return ""
 	}
@@ -3287,7 +3294,7 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 	// shared: the folder holds files of another book. Those rows are re-read below
 	// but keep their positions, and this book gets no rows of its own.
 	shared := false
-	if statErr == nil && info.IsDir() {
+	if statErr == nil && info.IsDir() && !chosen {
 		owner, oerr := otherBookInFolder(getStore(), dbBook.ID, segmentFiles)
 		if owner != "" || oerr != nil {
 			scanLog.Warn("not giving book %s file rows from %s: book %s has rows on files there (check error: %v)",
