@@ -162,13 +162,12 @@ func TestLoosePieces_TitleIsTheAuthor(t *testing.T) {
 	var books []ShatterBook
 	for i, folder := range []string{"Horizon Storms", "Kevin J Anderson", "Horizon Storms", "Kevin J Anderson", "Horizon Storms", "Horizon Storms"} {
 		b := loose(folder, fmt.Sprintf("%03d-299 Kevin J Anderson", i+2), i)
-		b.Author = folder
 		b.OriginalName = b.Title + " - Horizon Storms.mp3"
 		books = append(books, b)
 	}
 	whole := wholeBook("Unknown Author", "Horizon Storms", 67093)
-	whole.Author = "Kevin J. Anderson"
-	groups, _ := ClassifyShatteredFolders(append(books, whole))
+	other := wholeBook("Kevin J. Anderson", "Hidden Empire", 70000)
+	groups, _ := ClassifyShatteredFolders(append(books, whole, other))
 	if len(groups) != 1 || len(groups[0].Members) != 6 || groups[0].SurvivorTitle != "Horizon Storms" ||
 		!strings.Contains(groups[0].RecommendationReason, "/lib/Unknown Author/Horizon Storms") {
 		t.Fatalf("%d cards: %+v", len(groups), groups)

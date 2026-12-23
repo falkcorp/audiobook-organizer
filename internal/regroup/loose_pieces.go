@@ -44,8 +44,8 @@ type piece struct {
 	byFolder bool // the set stays inside one parent folder
 }
 
-// pieceOf reads the number out of a book's names. authors holds the letters of the names
-// people write under: a title that is one of them says nothing about the book, which the
+// pieceOf reads the number out of a book's names. authors holds the letters of the
+// authors' folders: a title that is one of them says nothing about the book, which the
 // file's original name then may ("008-299 Kevin J Anderson - Horizon Storms.mp3").
 func pieceOf(b ShatterBook, authors map[string]bool) (piece, bool) {
 	if m := pieceCDRe.FindStringSubmatch(strings.TrimSpace(b.TagTitle)); m != nil {
@@ -101,10 +101,11 @@ type numberedPiece struct {
 // with the members that are left. all is every book of the library, to look for a whole
 // copy in.
 func loosePieces(kept []memberInfo, all []ShatterBook) (groups []RegroupGroup, rest []memberInfo) {
+	// The folder above a whole book's own is its author's, or now and then its series'.
 	authors := map[string]bool{}
 	for _, b := range all {
-		if b.DurationSec >= bookLengthSec && b.Author != "" {
-			authors[letters(b.Author)] = true
+		if b.DurationSec >= bookLengthSec {
+			authors[letters(filepath.Base(filepath.Dir(filepath.Dir(b.FilePath))))] = true
 		}
 	}
 	var pieces []numberedPiece
@@ -242,7 +243,7 @@ func pieceGroup(set []numberedPiece, all []ShatterBook) RegroupGroup {
 }
 
 // wholeCopy looks through the whole library for a book with the pieces' title that is at
-// least about as long as they are together. Imports file a copy under any author, and a
+// least four fifths as long as they are together, since editions differ. Imports file a copy under any author, and a
 // copy that is missed offers a wrong combine, so another author's book of that name
 // counts too. Of several it names the one closest to the length the whole set would
 // have, then the pieces' own author's, then the listed one.
@@ -265,7 +266,7 @@ func wholeCopy(p numberedPiece, name string, secs, distinct int, all []ShatterBo
 	}
 	var found []ShatterBook
 	for _, b := range all {
-		if b.NoFile || b.DurationSec < bookLengthSec || b.DurationSec < secs-secs/20 {
+		if b.NoFile || b.DurationSec < bookLengthSec || b.DurationSec < secs-secs/5 {
 			continue
 		}
 		title := b.Title
