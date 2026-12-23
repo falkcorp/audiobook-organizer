@@ -132,12 +132,12 @@ type previewFixture struct {
 	roots []string
 	// liveParams is the control run's params where a live run takes others.
 	liveParams string
-	// writesFiles marks a kind whose Preview is measured to write files, so it
-	// stays out of PreviewReads: the case holds that measure.
-	writesFiles bool
-	// bare asserts what such a kind's Preview reports with no params at all,
-	// which is measured to write nothing.
-	bare func(t *testing.T, run previewRun)
+	// morePreviews are further params a Preview of the kind reaches different
+	// code with; each is measured to write nothing.
+	morePreviews []string
+	// liveWritesFiles requires the control run to write a file under roots: the
+	// kind's Preview takes the same report param and must not.
+	liveWritesFiles bool
 	// found asserts that the Preview found work to do.
 	found func(t *testing.T, run previewRun)
 }
@@ -549,17 +549,19 @@ func maintenanceG7PreviewCases() map[tasks.Kind]func(t *testing.T) previewFixtur
 		seriesDenumberKind: func(t *testing.T) previewFixture {
 			s := newRepairPebble(t)
 			root := t.TempDir()
-			a := repairAuthor(t, s, "Bruce Wayne")
-			for _, name := range []string{"Dark Knight 3", "Dark Knight 6"} {
-				ser, err := s.CreateSeries(name, &a.ID)
-				require.NoError(t, err)
-				previewCreateBook(t, s, &database.Book{ID: name, Title: "T " + name, FilePath: "/lib/" + name + ".m4b", AuthorID: &a.ID, SeriesID: &ser.ID})
-			}
+			seedDenumberRun(t, s)
 			return previewFixture{
 				st: s, def: previewG7(t, s, seriesDenumberKind, root, nil), roots: []string{root},
-				params: `{"reportPath":"denumber.tsv"}`, writesFiles: true,
-				found: previewSays("series-denumber: report written", "rows=2"),
-				bare:  previewSays("2 series scanned, 2 carry a position"),
+				params: `{"reportPath":"denumber.tsv"}`, liveWritesFiles: true,
+				found: func(t *testing.T, run previewRun) {
+					var r seriesDenumberResult
+					require.NoError(t, json.Unmarshal(run.res, &r))
+					require.Equal(t, 3, r.Selected, "%s", run.res)
+					require.Len(t, r.ReportRows, 6, "a plan row and a book row per series: %s", run.res)
+					require.Equal(t, "denumber.tsv", r.ReportPathIgnored)
+					require.Empty(t, r.ReportPath)
+					require.NoDirExists(t, filepath.Join(root, ".reports"), "a preview prepared the report directory")
+				},
 			}
 		},
 		seriesPhantomRepairKind: func(t *testing.T) previewFixture {
@@ -568,9 +570,21 @@ func maintenanceG7PreviewCases() map[tasks.Kind]func(t *testing.T) previewFixtur
 			seedSeriesPhantomFixture(t, s)
 			return previewFixture{
 				st: s, def: previewG7(t, s, seriesPhantomRepairKind, root, nil), roots: []string{root},
-				params: `{"report_path":"phantom.tsv"}`, writesFiles: true,
-				found: previewSays("2 phantom series id(s)"),
-				bare:  previewSays("2 phantom series id(s)"),
+				params: `{"report_path":"phantom.tsv"}`,
+				morePreviews: []string{
+					`{"mode":"null","report_path":"phantom.tsv"}`,
+					`{"mode":"recreate","names":{"777":"Year One"},"report_path":"phantom.tsv"}`,
+				},
+				liveParams: `{"mode":"null","report_path":"phantom.tsv"}`, liveWritesFiles: true,
+				found: func(t *testing.T, run previewRun) {
+					var r seriesPhantomRepairResult
+					require.NoError(t, json.Unmarshal(run.res, &r))
+					require.Equal(t, 2, r.PhantomSeries, "%s", run.res)
+					require.Len(t, r.ReportRows, 4, "a row per holder: %s", run.res)
+					require.Equal(t, "phantom.tsv", r.ReportPathIgnored)
+					require.Empty(t, r.ReportPath)
+					require.NoDirExists(t, filepath.Join(root, ".reports"), "a preview prepared the report directory")
+				},
 			}
 		},
 		vgPrimaryRepairKind: func(t *testing.T) previewFixture {
@@ -641,14 +655,7 @@ func TestMaintenancePreviews_WriteNothing(t *testing.T) {
 
 			var preview previewRun
 			w := measurePlanWrites(t, f.st, f.roots, func() { preview = runMaintenancePreviewDef(t, f, tasks.ModePreview) })
-			if f.writesFiles {
-				require.NotEmpty(t, w.files, "the preview no longer writes a file: measure it again and consider PreviewReads")
-				require.Zero(t, w.commits, "the preview wrote the store: %s", w)
-				require.Empty(t, w.recorded, "the preview wrote the store: %s", w)
-				require.Empty(t, w.changed, "the preview wrote the store: %s", w)
-			} else {
-				require.False(t, w.any(), "the preview wrote: %s", w)
-			}
+			require.False(t, w.any(), "the preview wrote: %s", w)
 			require.Empty(t, preview.asked, "the preview asked the run's writer for a write")
 			require.Empty(t, preview.standDowns, "the preview asked for a stand-down")
 			require.Empty(t, preview.enqueued, "the preview asked to start a run")
@@ -661,29 +668,30 @@ func TestMaintenancePreviews_WriteNothing(t *testing.T) {
 				var run previewRun
 				var err error
 				sw := measurePlanWrites(t, f.st, f.roots, func() { run, err = tryMaintenancePreviewDef(t, f, tasks.ModePreview, params) })
-				if f.writesFiles {
-					sw.files = nil
-				}
 				require.False(t, sw.any(), "the preview with %s wrote (run error %v): %s", params, err, sw)
 				require.Empty(t, run.asked, "the preview with %s asked for a write", params)
 				require.Empty(t, run.standDowns, "the preview with %s asked for a stand-down", params)
 				require.Empty(t, run.enqueued, "the preview with %s asked to start a run", params)
 			}
 
-			if f.writesFiles {
-				var bare previewRun
+			for _, params := range f.morePreviews {
+				var run previewRun
 				var err error
-				bw := measurePlanWrites(t, f.st, f.roots, func() { bare, err = tryMaintenancePreviewDef(t, f, tasks.ModePreview, "") })
-				require.NoError(t, err, "%s", bare.text)
-				require.False(t, bw.any(), "the preview with no params wrote: %s", bw)
-				f.bare(t, bare)
-				return
+				mw := measurePlanWrites(t, f.st, f.roots, func() { run, err = tryMaintenancePreviewDef(t, f, tasks.ModePreview, params) })
+				require.NoError(t, err, "preview with %s:\n%s", params, run.text)
+				require.False(t, mw.any(), "the preview with %s wrote: %s", params, mw)
+				require.Empty(t, run.asked, "the preview with %s asked for a write", params)
+				require.Empty(t, run.standDowns, "the preview with %s asked for a stand-down", params)
+				require.Empty(t, run.enqueued, "the preview with %s asked to start a run", params)
 			}
 
 			var live previewRun
 			lw := measurePlanWrites(t, f.st, f.roots, func() { live = runMaintenancePreviewDef(t, f, tasks.ModeLive) })
 			require.Positive(t, lw.commits, "the live run committed nothing: the measure may be looking at the wrong store\n%s", live.text)
 			require.NotEmpty(t, lw.changed, "the live run changed no key\n%s", live.text)
+			if f.liveWritesFiles {
+				require.NotEmpty(t, lw.files, "the live run wrote no report file\n%s", live.text)
+			}
 		})
 	}
 }
@@ -712,8 +720,8 @@ var previewedByFixGroups = map[tasks.Kind]string{
 	previewJobKind("recompute-book-aggregates"): "",
 	previewJobKind("repoint-version-primary"):   "",
 
-	seriesDenumberKind:                  "its preview writes the candidate report file when params name reportPath",
-	seriesPhantomRepairKind:             "its preview writes the report file when params name report_path",
+	seriesDenumberKind:                  "",
+	seriesPhantomRepairKind:             "",
 	previewJobKind("tombstone-cleanup"): "it refuses a preview: it only runs live",
 }
 

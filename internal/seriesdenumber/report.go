@@ -24,27 +24,30 @@ const (
 const ReportHeader = "kind\tfrom_series_id\tfrom_name\tinto_name\tposition\tbooks\tshape\tconfidence\teligible\treason\t" +
 	"book_id\told_series_sequence\tnew_series_id\tnew_series_sequence\tstatus"
 
-// ReportRow is one report line. Fields a kind does not use stay empty.
+// ReportRow is one report line. Fields a kind does not use stay empty. The JSON
+// names are ReportHeader's column names: a dry run returns these rows in its
+// result, and an apply writes them as TSV. The numbers carry no omitempty: a 0
+// ("this plan moves no book") is part of the report.
 type ReportRow struct {
-	Kind         string
-	FromSeriesID int
-	FromName     string
-	IntoName     string
-	Position     int
-	Books        int
-	Shape        string
-	Confidence   string
-	Eligible     bool
-	Reason       string
+	Kind         string `json:"kind"`
+	FromSeriesID int    `json:"from_series_id"`
+	FromName     string `json:"from_name,omitempty"`
+	IntoName     string `json:"into_name,omitempty"`
+	Position     int    `json:"position"`
+	Books        int    `json:"books"`
+	Shape        string `json:"shape,omitempty"`
+	Confidence   string `json:"confidence,omitempty"`
+	Eligible     bool   `json:"eligible"`
+	Reason       string `json:"reason,omitempty"`
 
-	BookID string
+	BookID string `json:"book_id,omitempty"`
 	// OldSeq is the book's position before ("" when it had none).
-	OldSeq string
+	OldSeq string `json:"old_series_sequence,omitempty"`
 	// NewSeriesID is the series the book lands in; "" before the base series
 	// exists (a created_series row of the applied report names it).
-	NewSeriesID string
-	NewSeq      string
-	Status      string
+	NewSeriesID string `json:"new_series_id,omitempty"`
+	NewSeq      string `json:"new_series_sequence,omitempty"`
+	Status      string `json:"status,omitempty"`
 }
 
 // RenderReport renders rows under ReportHeader. Tabs and line breaks inside a

@@ -64,9 +64,9 @@ const (
 	seriesPhantomModeNull     = "null"
 	seriesPhantomModeRecreate = "recreate"
 
-	// seriesPhantomTopGroups caps how many groups the persisted result carries.
-	// The full list goes to the TSV (report_path) and the log; 6,893 groups of
-	// JSON in an op result row is not a report anyone reads.
+	// seriesPhantomTopGroups caps how many groups the result summarizes, for a
+	// person reading it. The full list is flat rows: in a dry run's result
+	// (report_rows), and in a live repair's TSV (report_path).
 	seriesPhantomTopGroups = 200
 	// seriesPhantomLogGroups caps the per-group log lines.
 	seriesPhantomLogGroups = 50
@@ -106,11 +106,15 @@ type seriesPhantomRepairParams struct {
 	// Limit caps how many BOOKS an apply writes (0 = all). A canary control; it
 	// never caps the report.
 	Limit int `json:"limit,omitempty"`
-	// ReportPath, when set, writes every phantom id and every holder as TSV so
-	// the decision between null and recreate can be made from the whole list. It
-	// must be a file name directly in {root_dir}/.reports (a bare name, or an
-	// absolute path whose directory is that one); a name with a directory in it,
-	// or a path anywhere else, is refused.
+	// ReportPath, when set, makes a live repair write every phantom id and every
+	// holder as TSV. It must be a file name directly in {root_dir}/.reports (a
+	// bare name, or an absolute path whose directory is that one); a name with a
+	// directory in it, or a path anywhere else, is refused.
+	//
+	// A dry run (the report mode included) writes no file: the same rows are in
+	// the run's result (seriesPhantomRepairResult.ReportRows), so the decision
+	// between null and recreate is made from that. It ignores this param and says
+	// so, rather than refusing it, so one set of params previews and then applies.
 	ReportPath string `json:"report_path,omitempty"`
 }
 
@@ -152,7 +156,12 @@ type seriesPhantomRepairResult struct {
 	// "2" by two, … "10+" by ten or more.
 	PhantomsByHolderCount map[string]int       `json:"phantoms_by_holder_count"`
 	TopGroups             []seriesPhantomGroup `json:"top_groups"`
-	ReportPath            string               `json:"report_path,omitempty"`
+	// ReportRows is a dry run's report: every phantom id and every holder.
+	ReportRows []seriesPhantomReportRow `json:"report_rows,omitempty"`
+	// ReportPath is the TSV a live repair wrote.
+	ReportPath string `json:"report_path,omitempty"`
+	// ReportPathIgnored is the report_path a dry run was given and did not write.
+	ReportPathIgnored string `json:"report_path_ignored,omitempty"`
 
 	// Apply-phase counters (also filled on a dry run, as "would").
 	Nulled          int            `json:"nulled"`
@@ -165,7 +174,7 @@ type seriesPhantomRepairResult struct {
 
 // seriesPhantomRepairHelp is the def's Description, which the native kind
 // carries as its Help.
-const seriesPhantomRepairHelp = "Lists every books.series_id value with no matching series row, grouped by how many books hold it (mode \"report\", the default). Two repairs, both dry-run by default and journaled to the undo ledger: mode \"null\" clears the dangling series_id on every holder; mode \"recreate\" creates a series row from an operator-supplied name (params.names[\"<id>\"]) and repoints the holders to it. Nothing is ever deleted."
+const seriesPhantomRepairHelp = "Lists every books.series_id value with no matching series row, grouped by how many books hold it (mode \"report\", the default). Two repairs, both dry-run by default and journaled to the undo ledger: mode \"null\" clears the dangling series_id on every holder; mode \"recreate\" creates a series row from an operator-supplied name (params.names[\"<id>\"]) and repoints the holders to it. Nothing is ever deleted. A dry run writes no file: the full list is in the run's result (report_rows). report_path writes it as TSV on a live repair."
 
 // seriesPhantomRepairKind is rule R3's kind for the def below.
 const seriesPhantomRepairKind = tasks.Kind("books.maintenance.series-phantom-repair")
@@ -242,7 +251,7 @@ func (p *Plugin) seriesPhantomRepairNative(deps t6g7Deps, sched func(tasks.Kind)
 	c.Help = seriesPhantomRepairHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		[]ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
 	// HEAD: ResumeRestart, and the body reads no checkpoint: the census and the
 	// plan are rebuilt from the store, and a book already repointed no longer
 	// holds a phantom id.
@@ -291,7 +300,13 @@ func (p *Plugin) seriesPhantomRepairNative(deps t6g7Deps, sched func(tasks.Kind)
 				env.Writer = w
 				env.StandDown = t6g7NativeStandDown(rc, deps.StandDownKey)
 			}
-			return seriesPhantomRepairCore(rc.Context(), mode, !live, params, env)
+			res, err := seriesPhantomRepairCore(rc.Context(), mode, !live, params, env)
+			if err == nil && !live {
+				if err := previewReportFits(rc.ResultLimit, seriesPhantomRepairKind, res); err != nil {
+					return nil, err
+				}
+			}
+			return res, err
 		},
 	})
 }
@@ -309,8 +324,16 @@ func seriesPhantomRepairCore(ctx context.Context, mode string, dryRun bool, para
 		return nil, fmt.Errorf("series-phantom-repair: no writer for a live run")
 	}
 
-	// The caller's report_path is confined to {root_dir}/.reports before any read,
-	// so a path that would escape it is refused with nothing done.
+	// A dry run writes no file, so it does not even resolve the path: resolving
+	// prepares the report directory, which is itself a write. A live repair
+	// confines it to {root_dir}/.reports before any read, so a path that would
+	// escape it is refused with nothing done.
+	var ignoredReportPath string
+	if dryRun && params.ReportPath != "" {
+		ignoredReportPath, params.ReportPath = params.ReportPath, ""
+		env.Log(slog.LevelWarn, fmt.Sprintf("series-phantom-repair: report_path %q ignored: a dry run writes no file; "+
+			"the full list is in the run's result (report_rows)", ignoredReportPath))
+	}
 	if params.ReportPath != "" {
 		resolved, rpErr := env.ResolveReport(params.ReportPath)
 		if rpErr != nil {
@@ -348,6 +371,7 @@ func seriesPhantomRepairCore(ctx context.Context, mode string, dryRun bool, para
 		DryRun:                dryRun,
 		PhantomsByHolderCount: map[string]int{},
 		Skipped:               map[string]int{},
+		ReportPathIgnored:     ignoredReportPath,
 	}
 	if len(groups) == 0 {
 		env.Log(slog.LevelInfo, fmt.Sprintf("series-phantom-repair: %d series referenced, %d exist, 0 phantom ids", len(refCounts), len(allSeries)))
@@ -432,9 +456,14 @@ func seriesPhantomRepairCore(ctx context.Context, mode string, dryRun bool, para
 	env.Log(slog.LevelInfo, fmt.Sprintf(
 		"series-phantom-repair: %d phantom series id(s) held by %d live + %d trashed book(s) (%d reference(s) unseen by either listing); by holder count: %s",
 		result.PhantomSeries, result.BooksLive, result.BooksTrashed, result.BooksUnseen, formatHolderHistogram(result.PhantomsByHolderCount)))
+	fullListIn := "pass report_path for the full list"
+	if dryRun {
+		fullListIn = "the full list is in the run's result (report_rows)"
+		result.ReportRows = seriesPhantomReportRows(sorted)
+	}
 	for i, g := range sorted {
 		if i >= seriesPhantomLogGroups {
-			env.Log(slog.LevelInfo, fmt.Sprintf("series-phantom-repair: … %d more phantom id(s); pass report_path for the full list", len(sorted)-i))
+			env.Log(slog.LevelInfo, fmt.Sprintf("series-phantom-repair: … %d more phantom id(s); %s", len(sorted)-i, fullListIn))
 			break
 		}
 		env.Log(slog.LevelInfo, fmt.Sprintf("series-phantom-repair: series_id=%d refs=%d live=%d trashed=%d unseen=%d titles=%q",
@@ -721,28 +750,63 @@ func formatHolderHistogram(h map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-// writeSeriesPhantomReport dumps EVERY phantom id and EVERY holder, one row
-// per holder (a phantom id with no enumerable holder still gets one row with an
-// empty book_id, so the unseen count is visible). TSV for the same reason
-// writeRepointReport is: the file exists to be sorted and grepped by a person
-// deciding which repair to run.
-func writeSeriesPhantomReport(path string, groups []*seriesPhantomGroup) error {
-	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
-	var b strings.Builder
-	b.WriteString("series_id\tref_count\tlive\ttrashed\tunseen\tbook_id\ttitle\tbook_trashed\tauthor_id\n")
+// seriesPhantomReportRow is one row of the report: one holder of a phantom id,
+// or the id alone (BookID empty) when no holder can be listed, so the unseen
+// count is visible.
+type seriesPhantomReportRow struct {
+	SeriesID    int    `json:"series_id"`
+	RefCount    int    `json:"ref_count"`
+	Live        int    `json:"live"`
+	Trashed     int    `json:"trashed"`
+	Unseen      int    `json:"unseen"`
+	BookID      string `json:"book_id,omitempty"`
+	Title       string `json:"title,omitempty"`
+	BookTrashed bool   `json:"book_trashed"`
+	AuthorID    *int   `json:"author_id,omitempty"`
+}
+
+// seriesPhantomReportRows is the report: EVERY phantom id and EVERY holder, in
+// the groups' order. A dry run's result carries it and a live repair writes it
+// as TSV.
+func seriesPhantomReportRows(groups []*seriesPhantomGroup) []seriesPhantomReportRow {
+	var rows []seriesPhantomReportRow
 	for _, g := range groups {
+		row := seriesPhantomReportRow{SeriesID: g.SeriesID, RefCount: g.RefCount, Live: g.Live, Trashed: g.Trashed, Unseen: g.Unseen}
 		if len(g.holders) == 0 {
-			fmt.Fprintf(&b, "%d\t%d\t%d\t%d\t%d\t\t\t\t\n", g.SeriesID, g.RefCount, g.Live, g.Trashed, g.Unseen)
+			rows = append(rows, row)
 			continue
 		}
 		for _, h := range g.holders {
-			author := ""
-			if h.AuthorID != nil {
-				author = strconv.Itoa(*h.AuthorID)
-			}
-			fmt.Fprintf(&b, "%d\t%d\t%d\t%d\t%d\t%s\t%s\t%t\t%s\n",
-				g.SeriesID, g.RefCount, g.Live, g.Trashed, g.Unseen, h.BookID, clean(h.Title), h.Trashed, author)
+			row.BookID, row.Title, row.BookTrashed, row.AuthorID = h.BookID, h.Title, h.Trashed, h.AuthorID
+			rows = append(rows, row)
 		}
 	}
-	return library.WriteReportFile(path, []byte(b.String()), library.FileMode)
+	return rows
+}
+
+// renderSeriesPhantomReport is the TSV of rows. TSV for the same reason
+// writeRepointReport is: the file exists to be sorted and grepped by a person
+// deciding which repair to run.
+func renderSeriesPhantomReport(rows []seriesPhantomReportRow) string {
+	clean := strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace
+	var b strings.Builder
+	b.WriteString("series_id\tref_count\tlive\ttrashed\tunseen\tbook_id\ttitle\tbook_trashed\tauthor_id\n")
+	for _, r := range rows {
+		if r.BookID == "" {
+			fmt.Fprintf(&b, "%d\t%d\t%d\t%d\t%d\t\t\t\t\n", r.SeriesID, r.RefCount, r.Live, r.Trashed, r.Unseen)
+			continue
+		}
+		author := ""
+		if r.AuthorID != nil {
+			author = strconv.Itoa(*r.AuthorID)
+		}
+		fmt.Fprintf(&b, "%d\t%d\t%d\t%d\t%d\t%s\t%s\t%t\t%s\n",
+			r.SeriesID, r.RefCount, r.Live, r.Trashed, r.Unseen, r.BookID, clean(r.Title), r.BookTrashed, author)
+	}
+	return b.String()
+}
+
+// writeSeriesPhantomReport writes the report of groups as TSV.
+func writeSeriesPhantomReport(path string, groups []*seriesPhantomGroup) error {
+	return library.WriteReportFile(path, []byte(renderSeriesPhantomReport(seriesPhantomReportRows(groups))), library.FileMode)
 }

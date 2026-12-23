@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	sdn "github.com/falkcorp/audiobook-organizer/internal/seriesdenumber"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/durtest"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
@@ -673,7 +674,7 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	m := map[tasks.Kind]t6g7KindWrite{}
 	add := func(head sdk.OperationDef, kw t6g7KindWrite) { m[tasks.Kind("books."+head.ID)] = kw }
 	add(p.reviewStatusIndexRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reviewStatusIndexRepairWriter]()}})
-	// series-phantom-repair also writes its report TSV: a file.
+	// A live series-phantom-repair also writes its report TSV: a file.
 	add(p.seriesPhantomRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesPhantomWriter]()}, outside: []ops.Resource{ops.ResFiles}})
 	add(p.versionGroupPrimaryRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[vgPrimaryRepairWriter]()}})
 	// rewrite-path-prefix also writes its per-row report TSV, in Preview too: a file.
@@ -681,8 +682,8 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	// repoint-missing-to-folder-audio also writes its per-row report TSV, in Preview
 	// too: a file.
 	add(p.repointMissingToFolderAudioDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[rfWriter]()}, outside: []ops.Resource{ops.ResFiles}})
-	// series-denumber also writes its candidate report and the .applied outcome
-	// report: files, in Preview too.
+	// A live series-denumber also writes its candidate report and the .applied
+	// outcome report: files.
 	add(p.seriesDenumberDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[seriesDenumberWriter]()}, outside: []ops.Resource{ops.ResFiles}})
 	add(p.repointUnrecordedRenamesDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[unrecordedRenameWriter]()}})
 	add(p.tagBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[tagBackfillWriter]()}})
@@ -1543,7 +1544,7 @@ func runSeriesPhantomKind(t *testing.T, p *t6g7Probe, mode tasks.Mode, params st
 
 // Mode "report" only reports: a Live run of it is refused before any writer or
 // stand-down exists, as HEAD's start check refused it; a Preview run reports the
-// census and writes its TSV, and nothing else.
+// census in its result, and writes nothing, the report file included.
 func TestT6G7Kinds_SeriesPhantomReportModeReportsAndNeverWrites(t *testing.T) {
 	p := newT6G7Probe(t)
 	seedSeriesPhantomRig(p, 7)
@@ -1557,10 +1558,10 @@ func TestT6G7Kinds_SeriesPhantomReportModeReportsAndNeverWrites(t *testing.T) {
 	require.True(t, res.DryRun)
 	require.Equal(t, 1, res.PhantomSeries)
 	require.Equal(t, 1, res.BooksLive)
-	require.Equal(t, filepath.Join(p.root, "phantoms.tsv"), res.ReportPath)
-	raw, rerr := os.ReadFile(res.ReportPath)
-	require.NoError(t, rerr)
-	require.Contains(t, string(raw), "\t01BATBOOK00000000000000S1\tThe Killing Joke\tfalse\t5\n")
+	require.Empty(t, res.ReportPath)
+	require.Equal(t, "phantoms.tsv", res.ReportPathIgnored)
+	require.Contains(t, renderSeriesPhantomReport(res.ReportRows), "\t01BATBOOK00000000000000S1\tThe Killing Joke\tfalse\t5\n")
+	require.NoFileExists(t, filepath.Join(p.root, "phantoms.tsv"), "a preview wrote its report file")
 	require.Zero(t, p.writerCalls())
 	require.Empty(t, p.rec.snapshot())
 	require.Zero(t, p.seriesInvalidated)
@@ -2434,8 +2435,9 @@ func runDenumberKind(t *testing.T, p *t6g7Probe, mode tasks.Mode, params string)
 	return runT6G7Kind(t, def, mode, &t6g7GateWriter{name: "gotham"}, params)
 }
 
-// A Preview run is HEAD's dry run: it plans on reads, writes the candidate report
-// and nothing else, and never builds a writer, parks the scan or drops a cache.
+// A Preview run is HEAD's dry run: it plans on reads, returns the candidate
+// report in its result and writes nothing, and never builds a writer, parks the
+// scan or drops a cache.
 func TestT6G7Kinds_SeriesDenumberPreviewPlansAndWritesNoRow(t *testing.T) {
 	p := newT6G7Probe(t)
 	seedDenumberRig(p)
@@ -2445,12 +2447,16 @@ func TestT6G7Kinds_SeriesDenumberPreviewPlansAndWritesNoRow(t *testing.T) {
 	require.Empty(t, p.rec.snapshot())
 	require.Empty(t, h.standDowns, "a preview parked the scan")
 	require.Zero(t, p.seriesInvalidated)
-	body, rerr := os.ReadFile(filepath.Join(p.root, "denumber.tsv"))
-	require.NoError(t, rerr)
-	require.Contains(t, string(body), "Gotham Knights 05")
-	require.Contains(t, string(body), denumberMoverBook)
-	_, aerr := os.Stat(filepath.Join(p.root, "denumber.tsv.applied"))
-	require.True(t, os.IsNotExist(aerr), "a preview wrote an outcome report")
+	var res seriesDenumberResult
+	require.NoError(t, json.Unmarshal(h.result, &res))
+	require.True(t, res.DryRun)
+	require.Equal(t, "denumber.tsv", res.ReportPathIgnored)
+	require.Empty(t, res.ReportPath)
+	body := sdn.RenderReport(res.ReportRows)
+	require.Contains(t, body, "Gotham Knights 05")
+	require.Contains(t, body, denumberMoverBook)
+	require.NoFileExists(t, filepath.Join(p.root, "denumber.tsv"), "a preview wrote its report file")
+	require.NoFileExists(t, filepath.Join(p.root, "denumber.tsv.applied"), "a preview wrote an outcome report")
 }
 
 // A Live run journals each move before its write, deletes the emptied series
@@ -2623,25 +2629,25 @@ func TestSeriesDenumberCore_StopsWritingWhenTheLeaseLapses(t *testing.T) {
 	env.StandDown = func(context.Context, string) (t6g7Hold, error) {
 		return t6g7Hold{Lost: func() bool { return true }, Release: func() { released = true }}, nil
 	}
-	err := seriesDenumberCore(context.Background(), params, env)
+	_, err := seriesDenumberCore(context.Background(), params, env)
 	require.ErrorContains(t, err, "scan stand-down lease lapsed")
 	require.Empty(t, p.rec.snapshot(), "rows were written after the lease lapsed")
 	require.True(t, released, "the hold was not released")
 
 	p, env = newEnv()
-	err = seriesDenumberCore(context.Background(), params, env)
+	_, err = seriesDenumberCore(context.Background(), params, env)
 	require.ErrorContains(t, err, "no scan stand-down is available")
 	require.Empty(t, p.rec.snapshot())
 
 	p, env = newEnv()
 	env.Writer = nil
-	err = seriesDenumberCore(context.Background(), params, env)
+	_, err = seriesDenumberCore(context.Background(), params, env)
 	require.ErrorContains(t, err, "no writer for a live run")
 	require.Empty(t, p.rec.snapshot())
 
 	p, env = newEnv()
 	env.OpID = ""
-	err = seriesDenumberCore(context.Background(), params, env)
+	_, err = seriesDenumberCore(context.Background(), params, env)
 	require.ErrorContains(t, err, "no operation id")
 	require.Empty(t, p.rec.snapshot())
 }
@@ -2664,7 +2670,7 @@ func TestSeriesDenumberCore_LeaseLapsingBeforeTheDeleteKeepsTheSeries(t *testing
 		// Held for the plan check and the book check; lapsed at the delete.
 		return t6g7Hold{Lost: func() bool { checks++; return checks >= 3 }, Release: func() {}}, nil
 	}
-	err := seriesDenumberCore(context.Background(), SeriesDenumberParams{ReportPath: "denumber.tsv"}, env)
+	_, err := seriesDenumberCore(context.Background(), SeriesDenumberParams{ReportPath: "denumber.tsv"}, env)
 	require.ErrorContains(t, err, "lapsed before deleting series")
 	require.Equal(t, denumberLiveWrites[:3], p.rec.snapshot(), "the book moved under the lease; the series was neither journaled nor deleted")
 }

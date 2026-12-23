@@ -49,6 +49,8 @@ var previewReadsProofs = map[string]string{
 	"books.maintenance.recompute-book-aggregates":    maintenancePreviewProof,
 	"books.maintenance.repoint-version-primary":      maintenancePreviewProof,
 	"books.maintenance.resolve-production-authors":   maintenancePreviewProof,
+	"books.maintenance.series-denumber":              maintenancePreviewProof,
+	"books.maintenance.series-phantom-repair":        maintenancePreviewProof,
 	"books.maintenance.split-joined-narrators":       maintenancePreviewProof,
 	"books.maintenance.tag-backfill":                 maintenancePreviewProof,
 	"books.maintenance.title-backfill":               maintenancePreviewProof,

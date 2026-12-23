@@ -52,14 +52,18 @@ type SeriesDenumberParams struct {
 	// numbered "Court of Owls" are both selected. Combine it with minBooks and
 	// limit to canary one series.
 	BaseName string `json:"baseName,omitempty"`
-	// ReportPath writes every candidate (all tiers, eligible or not) and every book
-	// decision as TSV before a single row is touched, and the outcomes of an apply
-	// to ReportPath + ".applied". REQUIRED to apply: the undo journal is the way
-	// back, and the report is what a person audits an apply against, so an apply
-	// that leaves no report is refused. A dry run may omit it. It must be a file name
+	// ReportPath is the audit report of an apply: every candidate (all tiers,
+	// eligible or not) and every book decision as TSV before a single row is
+	// touched, and the outcomes to ReportPath + ".applied". REQUIRED to apply: the
+	// undo journal is the way back, and the report is what a person audits an apply
+	// against, so an apply that leaves no report is refused. It must be a file name
 	// directly in {root_dir}/.reports (a bare name, or an absolute path whose
-	// directory is that one); a name with a directory in it, or a path anywhere else, is
-	// refused before any work.
+	// directory is that one); a name with a directory in it, or a path anywhere
+	// else, is refused before any work.
+	//
+	// A dry run writes no file: its report is the run's result
+	// (seriesDenumberResult.ReportRows). It ignores this param and says so, rather
+	// than refusing it, so one set of params previews and then applies.
 	ReportPath string `json:"reportPath,omitempty"`
 }
 
@@ -89,8 +93,13 @@ func seriesPlanRows(plans []SeriesMergePlan) []sdn.ReportRow {
 	return rows
 }
 
-// writeSeriesDenumberReportMode dumps every candidate as TSV, eligible or not, then
-// the book rows.
+// seriesDenumberReportRows is the report: every candidate, eligible or not, then
+// the book rows. A dry run's result carries it and an apply writes it as TSV.
+func seriesDenumberReportRows(plans []SeriesMergePlan, bookRows []sdn.ReportRow) []sdn.ReportRow {
+	return append(seriesPlanRows(plans), bookRows...)
+}
+
+// writeSeriesDenumberReportMode dumps the report as TSV.
 //
 // TSV rather than JSON because the point of this file is to be read by a person
 // deciding whether to proceed, and sorted/grepped by shape or tier while they do
@@ -100,9 +109,7 @@ func seriesPlanRows(plans []SeriesMergePlan) []sdn.ReportRow {
 // appendTo appends instead of overwriting, for an apply resumed after an
 // interrupted attempt (run_cap.go).
 func writeSeriesDenumberReportMode(path string, plans []SeriesMergePlan, bookRows []sdn.ReportRow, appendTo bool) error {
-	rows := seriesPlanRows(plans)
-	rows = append(rows, bookRows...)
-	return writeReportRowsMode(path, rows, appendTo)
+	return writeReportRowsMode(path, seriesDenumberReportRows(plans, bookRows), appendTo)
 }
 
 // writeReportRowsMode writes rows as the series-denumber TSV, or appends them
@@ -135,7 +142,8 @@ const seriesDenumberHelp = "A series name should name the series, but many carry
 	"given a position over one it already has, and an emptied series is deleted only after its " +
 	"references are counted again and its row is read again right before the delete. The apply stands " +
 	"the scanner down while it writes. Every change is journaled, so an apply can be undone from the " +
-	"operation's change log. Dry-run by default; pass {\"apply\": true, " +
+	"operation's change log. Dry-run by default: a dry run writes no file, and its report is in the " +
+	"run's result (report_rows). Pass {\"apply\": true, " +
 	"\"reportPath\": \"...\"} to merge (the report is required to apply), and {\"limit\": N, " +
 	"\"minBooks\": N, \"baseName\": \"...\"} to canary. reportPath is a file name directly in the " +
 	"library's .reports directory (root_dir/.reports); the outcomes of an apply are written beside it " +
@@ -260,6 +268,25 @@ func seriesDenumberMembership(reads seriesDenumberReads, seriesIDs []int) (datab
 	return database.SeriesBooksMap(m), nil
 }
 
+// seriesDenumberResult is a run's result. A dry run writes no file, so its
+// report is here; an apply's report is its two files, and the result names the
+// first.
+type seriesDenumberResult struct {
+	DryRun        bool `json:"dry_run"`
+	SeriesScanned int  `json:"series_scanned"`
+	Candidates    int  `json:"candidates"`
+	Eligible      int  `json:"eligible"`
+	Selected      int  `json:"selected"`
+	// ReportRows is a dry run's report: the rows, in the order, of the TSV an
+	// apply of the same library and params writes before it touches anything.
+	ReportRows []sdn.ReportRow `json:"report_rows,omitempty"`
+	// ReportPath is the report an apply wrote. Its outcomes are at
+	// ReportPath + ".applied".
+	ReportPath string `json:"report_path,omitempty"`
+	// ReportPathIgnored is the reportPath a dry run was given and did not write.
+	ReportPathIgnored string `json:"report_path_ignored,omitempty"`
+}
+
 // seriesDenumberNative is the native kind. Preview is the dry run HEAD's default
 // was; Live applies, which needs a reportPath exactly as HEAD's {"apply": true}
 // did. The apply flag is not a param: the mode comes from the start request.
@@ -273,10 +300,11 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	c.Title = "Merge series that carry a book number in their name"
 	c.Help = seriesDenumberHelp
 	// The writes of a merge, the journal row of each, and the candidate and
-	// outcome reports (files, in Preview too).
+	// outcome reports (files). All of them are an apply's: a Preview writes no
+	// file and no row, so it claims reads only.
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["CreateSeries"],
 		t6WriterResources["ModifyBook"], t6WriterResources["CreateOperationChange"],
-		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		t6WriterResources["DeleteSeriesIfUnreferenced"], []ops.Resource{ops.ResFiles})...)...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
 	// HEAD: ResumeRestart. Continue: the body restores the plans an interrupted
 	// attempt spent against limit and appends to its reports (run_cap.go).
 	c.Resume = tasks.ResumeContinue
@@ -284,17 +312,17 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 	c.ConcurrencyKey = tasks.Key("books.maintenance.series-denumber")
 	c.Timeout = 2 * time.Hour
 	c.ProgressTimeout = 30 * time.Minute
-	return tasks.Task(seriesDenumberKind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(seriesDenumberKind, tasks.TaskSpec[json.RawMessage, *seriesDenumberResult]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (*seriesDenumberResult, error) {
 			params, err := t6g7DecodeStrictNative[SeriesDenumberParams](seriesDenumberKind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			live := rc.Mode() == tasks.ModeLive
 			params.Apply = live
 			if err := params.validate(); err != nil {
-				return struct{}{}, fmt.Errorf("invalid params: %w", err)
+				return nil, fmt.Errorf("invalid params: %w", err)
 			}
 			for _, d := range []struct {
 				name string
@@ -302,12 +330,12 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 			}{{"Store", deps.Store != nil}, {"ResolveReportPath", deps.ResolveReportPath != nil},
 				{"InvalidateSeriesCache", deps.InvalidateSeriesCache != nil}} {
 				if err := t6g7NeedDep(seriesDenumberKind, d.name, d.set); err != nil {
-					return struct{}{}, err
+					return nil, err
 				}
 			}
 			resume, err := nativeRunCap(rc)
 			if err != nil {
-				return struct{}{}, fmt.Errorf("series-denumber: %w", err)
+				return nil, fmt.Errorf("series-denumber: %w", err)
 			}
 			env := seriesDenumberEnv{
 				t6g7Env: t6g7NativeEnv(rc),
@@ -321,27 +349,33 @@ func (p *Plugin) seriesDenumberNative(deps t6g7Deps, sched func(tasks.Kind) *tas
 			if live {
 				w, err := t6g7NewWriter(seriesDenumberKind, deps, rc)
 				if err != nil {
-					return struct{}{}, err
+					return nil, err
 				}
 				env.Writer = w
 				env.StandDown = t6g7NativeStandDown(rc, deps.StandDownKey)
 			}
-			return struct{}{}, seriesDenumberCore(rc.Context(), params, env)
+			res, err := seriesDenumberCore(rc.Context(), params, env)
+			if err == nil && !live {
+				if err := previewReportFits(rc.ResultLimit, seriesDenumberKind, res); err != nil {
+					return nil, err
+				}
+			}
+			return res, err
 		},
 	})
 }
 
 // seriesDenumberCore is the body of the op; env.Live is whether it applies.
-func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env seriesDenumberEnv) error {
+func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env seriesDenumberEnv) (*seriesDenumberResult, error) {
 	params.Apply = env.Live
 	if err := params.validate(); err != nil {
-		return fmt.Errorf("invalid params: %w", err)
+		return nil, fmt.Errorf("invalid params: %w", err)
 	}
 	if env.Reads == nil {
-		return fmt.Errorf("database not initialized")
+		return nil, fmt.Errorf("database not initialized")
 	}
 	if params.Apply && env.Writer == nil {
-		return errors.New("series-denumber: no writer for a live run")
+		return nil, errors.New("series-denumber: no writer for a live run")
 	}
 	log := env.Logger
 
@@ -354,24 +388,34 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	if params.Apply {
 		opID = env.OpID
 		if opID == "" {
-			return errors.New("series-denumber: refusing to apply: this run has no operation id, so its changes could not be journaled for undo")
+			return nil, errors.New("series-denumber: refusing to apply: this run has no operation id, so its changes could not be journaled for undo")
 		}
 		if err := env.Reads.SeriesApplyReady(); err != nil {
-			return fmt.Errorf("series-denumber: refusing to apply: %w", err)
+			return nil, fmt.Errorf("series-denumber: refusing to apply: %w", err)
 		}
 	}
-	// The caller's reportPath is confined to {root_dir}/.reports before any read
-	// and before the scanner is stood down, so a path that would escape it is
-	// refused with nothing done. The outcome report is written beside it as
-	// ReportPath + ".applied", so that name is held to the same rule now rather
-	// than failing after the apply.
+	result := &seriesDenumberResult{DryRun: !params.Apply}
+	// A dry run writes no file, so it does not even resolve the path: resolving
+	// prepares the report directory (creates it, removes world write), which is
+	// itself a write. An apply resolves it, and so refuses a bad one, before any
+	// read and before the scanner is stood down.
+	//
+	// The caller's reportPath is confined to {root_dir}/.reports. The outcome
+	// report is written beside it as ReportPath + ".applied", so that name is held
+	// to the same rule now rather than failing after the apply.
+	if !params.Apply && params.ReportPath != "" {
+		result.ReportPathIgnored = params.ReportPath
+		env.Log(slog.LevelWarn, fmt.Sprintf("series-denumber: reportPath %q ignored: a dry run writes no file; "+
+			"its report is in the run's result (report_rows)", params.ReportPath))
+		params.ReportPath = ""
+	}
 	if params.ReportPath != "" {
 		resolved, rpErr := env.ResolveReport(params.ReportPath)
 		if rpErr != nil {
-			return fmt.Errorf("series-denumber: %w", rpErr)
+			return nil, fmt.Errorf("series-denumber: %w", rpErr)
 		}
 		if _, rpErr = env.ResolveReport(resolved + ".applied"); rpErr != nil {
-			return fmt.Errorf("series-denumber: %w", rpErr)
+			return nil, fmt.Errorf("series-denumber: %w", rpErr)
 		}
 		params.ReportPath = resolved
 	}
@@ -384,11 +428,11 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	hold := t6g7Hold{Lost: func() bool { return false }, Release: func() {}}
 	if params.Apply {
 		if env.StandDown == nil {
-			return errors.New("series-denumber: refusing to apply: no scan stand-down is available, so a running scan could rewrite the books underneath the writes")
+			return nil, errors.New("series-denumber: refusing to apply: no scan stand-down is available, so a running scan could rewrite the books underneath the writes")
 		}
 		var sdErr error
 		if hold, sdErr = env.StandDown(ctx, "series-denumber apply"); sdErr != nil {
-			return sdErr
+			return nil, sdErr
 		}
 		defer hold.Release()
 	}
@@ -412,7 +456,7 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	planStart := time.Now()
 	run, err := planSeriesDenumber(env.Reads, planParams)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if budget.Exhausted() {
 		run.selected = nil
@@ -424,30 +468,35 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 	// write. The duration is logged so that margin can be read off a real run.
 	log.Info("series-denumber: plan complete", "series", run.scanned, "candidates", len(run.candidates),
 		"eligible", len(run.plans), "selected", len(run.selected), "planning_ms", time.Since(planStart).Milliseconds())
+	result.SeriesScanned, result.Candidates = run.scanned, len(run.candidates)
+	result.Eligible, result.Selected = len(run.plans), len(run.selected)
 	if len(run.candidates) == 0 {
 		summary := fmt.Sprintf("series-denumber: %d series scanned, 0 carry a book number — nothing to do", run.scanned)
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(1, 1, summary)
 		env.summary("no series names contain book numbers")
-		return nil
+		return result, nil
 	}
 
 	// The report covers EVERY candidate, including the tiers that will never be
-	// applied, and every book decision. Written before anything is touched.
+	// applied, and every book decision. A dry run returns it; an apply writes it
+	// before anything is touched.
 	if params.ReportPath != "" {
 		if err := writeSeriesDenumberReportMode(params.ReportPath, run.candidates, run.bookRows(), budget.Resumed()); err != nil {
 			// Fail closed: an apply nobody can audit is what the report prevents.
-			return fmt.Errorf("write report %s: %w", params.ReportPath, err)
+			return nil, fmt.Errorf("write report %s: %w", params.ReportPath, err)
 		}
+		result.ReportPath = params.ReportPath
 		log.Info("series-denumber: report written", "path", params.ReportPath, "rows", len(run.candidates))
 	}
 
 	if !params.Apply {
+		result.ReportRows = seriesDenumberReportRows(run.candidates, run.bookRows())
 		summary := "series-denumber (dry run): " + run.describe(params)
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(len(run.candidates), len(run.candidates), summary)
 		env.summary(fmt.Sprintf("%d series selected for removing book numbers in preview", len(run.selected)))
-		return nil
+		return result, nil
 	}
 
 	if len(run.selected) == 0 {
@@ -455,9 +504,9 @@ func seriesDenumberCore(ctx context.Context, params SeriesDenumberParams, env se
 		env.Log(slog.LevelInfo, summary)
 		env.Progress(1, 1, summary)
 		env.summary("no series changes to apply")
-		return nil
+		return result, nil
 	}
-	return applySeriesDenumber(ctx, env, run, params, opID, hold, budget)
+	return result, applySeriesDenumber(ctx, env, run, params, opID, hold, budget)
 }
 
 // denumberGroup is every eligible plan that folds into one base series: the
