@@ -293,7 +293,7 @@ func BenchmarkRuntimeIndexBuild_742kFiles(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if m := buildRuntimeEntries(rows); len(m) != books {
+		if m := buildRuntimeEntries(runtimeInput{rows: rows}); len(m) != books {
 			b.Fatalf("got %d books", len(m))
 		}
 	}
@@ -306,7 +306,7 @@ func BenchmarkRuntimeIndexBuild_100k(b *testing.B) {
 	rows := toRows(files)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if m := buildRuntimeEntries(rows); len(m) == 0 {
+		if m := buildRuntimeEntries(runtimeInput{rows: rows}); len(m) == 0 {
 			b.Fatal("empty")
 		}
 	}

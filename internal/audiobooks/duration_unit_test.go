@@ -89,3 +89,43 @@ func TestAggregateFileMetadata_MixedUnitsInOneBook(t *testing.T) {
 		t.Fatalf("aggregated duration = %d, want 1200 — each row must be judged on its own implied bitrate", got)
 	}
 }
+
+// A book that holds its recording twice is listed at its real length, as on the
+// book page. The stored Audible runtime shows that each file is the whole book;
+// a book in two equal halves must keep both.
+func TestAggregateFileMetadata_CountsADoubledBookOnce(t *testing.T) {
+	const hour, size = 3600, 28_800_000
+	pair := func(id string, sec int) []database.BookFileCore {
+		return []database.BookFileCore{
+			{ID: id + "1", BookID: id, FilePath: "/lib/" + id + "/Book - 01.m4b", Duration: database.Secs(sec), FileSize: int64(sec/hour) * size, TrackNumber: 1},
+			{ID: id + "2", BookID: id, FilePath: "/lib/" + id + "/Book - 02.m4b", Duration: database.Secs(sec), FileSize: int64(sec/hour)*size + 10, TrackNumber: 2},
+		}
+	}
+	books := []database.Book{
+		{ID: "twice", FilePath: "/lib/twice", AudibleRuntimeMin: new(600)},
+		{ID: "halves", FilePath: "/lib/halves", AudibleRuntimeMin: new(600)},
+	}
+	files := map[string][]database.BookFileCore{"twice": pair("twice", 10*hour), "halves": pair("halves", 5*hour)}
+
+	(&AudiobookService{}).aggregateFileMetadataWithFiles(books, files)
+
+	for _, b := range books {
+		if b.Duration == nil || *b.Duration != 10*hour {
+			t.Errorf("%s: listed duration = %v, want %d", b.ID, b.Duration, 10*hour)
+		}
+	}
+	if got := *books[0].FileSize; got != 10*size {
+		t.Errorf("twice: listed size = %d, want one copy (%d)", got, 10*size)
+	}
+
+	in := runtimeInput{books: map[string]runtimeBook{}}
+	for _, b := range books {
+		in.books[b.ID] = runtimeBook{path: b.FilePath, audibleMin: b.AudibleRuntimeMin}
+		in.rows = append(in.rows, toRows(files[b.ID])...)
+	}
+	for id, e := range buildRuntimeEntries(in) {
+		if e.seconds != 10*hour {
+			t.Errorf("%s: duration filter uses %d s, want %d", id, e.seconds, 10*hour)
+		}
+	}
+}

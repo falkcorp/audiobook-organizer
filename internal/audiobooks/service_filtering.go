@@ -1238,6 +1238,11 @@ func (svc *AudiobookService) FetchBookFilesForBooks(books []database.Book) map[s
 // aggregateFileMetadataWithFiles applies duration/file-size aggregation
 // using a pre-fetched files map. Skips the GetBookFilesForIDsCore call,
 // allowing callers that already have the map to reuse it.
+//
+// Only the rows database.OwnFolderFiles counts are summed, as in the stored
+// Book.Duration and the Audiobookshelf track list. Summing every present row
+// listed a book kept twice at double its length. Missing rows take part in
+// choosing the copy to count but are not summed: the list shows what is on disk.
 func (svc *AudiobookService) aggregateFileMetadataWithFiles(books []database.Book, filesByBookID map[string][]database.BookFileCore) {
 	if len(books) == 0 {
 		return
@@ -1267,7 +1272,15 @@ func (svc *AudiobookService) aggregateFileMetadataWithFiles(books []database.Boo
 		if !ok {
 			continue
 		}
-		for _, f := range files {
+		idx, ok := bookIDMap[bookID]
+		if !ok {
+			continue
+		}
+		rows := make([]database.BookFile, len(files))
+		for i := range files {
+			rows[i] = files[i].AsBookFile()
+		}
+		for _, f := range database.OwnFolderFiles(&books[idx], rows) {
 			if f.Missing {
 				continue
 			}
@@ -1291,9 +1304,7 @@ func (svc *AudiobookService) aggregateFileMetadataWithFiles(books []database.Boo
 			}
 			agg.totalSize += f.FileSize
 		}
-		if idx, ok := bookIDMap[bookID]; ok {
-			books[idx].Duration = &agg.totalDuration
-			books[idx].FileSize = &agg.totalSize
-		}
+		books[idx].Duration = &agg.totalDuration
+		books[idx].FileSize = &agg.totalSize
 	}
 }

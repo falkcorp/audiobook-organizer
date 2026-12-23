@@ -152,6 +152,7 @@ func TestUnifiedGrammar_OwnerQueryThroughGetAudiobooks(t *testing.T) {
 	}
 	mockStore.EXPECT().GetAllBookSummaries(0, 0).Return(summaries, nil).Maybe()
 	mockStore.EXPECT().GetAllBookFilesCore().Return(nil, nil).Maybe()
+	mockStore.EXPECT().GetAllBooksCore(0, 0).Return(nil, nil).Maybe()
 	got, err := svc.GetAudiobooks(context.Background(), 0, 0, "", nil, nil, ListFilters{
 		FieldFilters: []FieldFilter{
 			{Field: "metadata", Value: "applied", Negated: true},
