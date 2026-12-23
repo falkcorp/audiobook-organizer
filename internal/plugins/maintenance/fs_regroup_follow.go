@@ -31,8 +31,8 @@ type fsShellFollower interface {
 var errFSNoUserStateStore = errors.New("store cannot carry listening state or sync identity")
 
 // followRetiredShell is FollowRetiredShell's one body, for every writer of
-// group 4 (the gated books writer and the test shells), over the run's own
-// store src.
+// group 4 (in production the gated books writer, booksT6G4Writer), over the
+// run's own store src.
 //
 // The shell is always a SLICE of the survivor, never a second copy of the
 // whole book: a fragment shell is one chapter of it and a duplicate shell is
@@ -104,14 +104,6 @@ func followRetiredShell(src any, opID, shellID, survivorID string, slice merge.S
 		return err
 	}
 	return record(progress)
-}
-
-// fsStoreFollower is fsShellFollower over a plain store: the HEAD shell and
-// the tests, which hand the apply the store itself rather than a gated writer.
-type fsStoreFollower struct{ src any }
-
-func (f fsStoreFollower) FollowRetiredShell(opID, shellID, survivorID string, slice merge.SliceMapping) error {
-	return followRetiredShell(f.src, opID, shellID, survivorID, slice)
 }
 
 // fsShellSlice is where shell's file starts in the timeline of the book it
