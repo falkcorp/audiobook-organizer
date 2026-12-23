@@ -285,6 +285,9 @@ type junkAuthorParams struct {
 	// IncludeWeak (default true) plans rows for names that are junk only by
 	// library evidence (confirmed by their books).
 	IncludeWeak *bool `json:"include_weak,omitempty"`
+	// Books, when given, is the whole plan: these books get exactly these
+	// authors (junk_author_given.go).
+	Books []givenAuthor `json:"books,omitempty"`
 }
 
 func decodeJunkAuthorParams(raw json.RawMessage) (junkAuthorParams, error) {
@@ -293,6 +296,12 @@ func decodeJunkAuthorParams(raw json.RawMessage) (junkAuthorParams, error) {
 		if err := json.Unmarshal(raw, &jp); err != nil {
 			return jp, fmt.Errorf("%s: invalid params: %w", junkAuthorFixerID, err)
 		}
+	}
+	if len(jp.Books) > 0 && (len(jp.AuthorIDs) > 0 || jp.IncludeWeak != nil) {
+		return jp, fmt.Errorf("%s: books cannot be combined with author_ids or include_weak", junkAuthorFixerID)
+	}
+	if err := checkGivenAuthors(jp.Books); err != nil {
+		return jp, err
 	}
 	return jp, nil
 }
@@ -1310,6 +1319,9 @@ type junkAuthorBookDecision struct {
 	// Replan weighs the same evidence.
 	People []int
 
+	// SoleAuthor: every other author-role credit goes too (givenAuthor.SoleAuthor).
+	SoleAuthor bool
+
 	AuthorLocked, SeriesLocked bool
 	// Series is the existing series row to link, when proposed.
 	Series *database.Series
@@ -2075,6 +2087,10 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep rep
 	f.idx, f.idxAt = idx, time.Now()
 	f.idxMu.Unlock()
 
+	if len(jp.Books) > 0 {
+		return f.planGiven(ctx, store, idx, jp.Books)
+	}
+
 	includeWeak := jp.IncludeWeak == nil || *jp.IncludeWeak
 	scope := map[int]bool{}
 	for _, id := range jp.AuthorIDs {
@@ -2240,10 +2256,26 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep rep
 // index. The author's verdict comes from the name again or, when the name alone
 // says nothing, from the stored row: its library evidence was weighed over
 // every book of the row at plan time and is not re-derived per row.
-func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
+func (f *junkAuthorFixer) Replan(ctx context.Context, raw json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")
+	}
+	jp, err := decodeJunkAuthorParams(raw)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	if len(jp.Books) > 0 {
+		for _, g := range jp.Books {
+			if g.BookID == planned.RowID {
+				idx, ierr := f.cachedIndex(store)
+				if ierr != nil {
+					return repairs.Row{}, ierr
+				}
+				return evaluateGivenAuthor(store, idx, g)
+			}
+		}
+		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's list", junkAuthorFixerID, planned.RowID)
 	}
 	authorID, bookID, err := parseJunkAuthorRowID(planned.RowID)
 	if err != nil {
@@ -2321,9 +2353,10 @@ func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned
 
 // Writes implements repairs.Fixer: ModifyCredits and RecordChange (authors, operations), SetPrimaryAuthor
 // (the book row), and the author rows it mints and deletes through its store
-// (MintAuthor, DeleteAuthor: authors).
+// (MintAuthor, DeleteAuthor: authors). LockFields for a given author (field_states, and the
+// pre-migration preference blob it deletes: user_state).
 func (f *junkAuthorFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResAuthors, ops.ResOperations}
+	return []ops.Resource{ops.ResAuthors, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes one fresh row through w: an author row created first when the
@@ -2405,6 +2438,9 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 			return nil, repairs.UndoEntry{}, fmt.Errorf("%w: book %s vanished", repairs.ErrChangedSincePlan, bookID)
 		}
 		next := moveCredit(cur, bookID, junkID, target)
+		if d.SoleAuthor && target != nil {
+			next = dropOtherAuthors(next, target.ID)
+		}
 		primaryChanged = book.AuthorID != nil && *book.AuthorID == junkID
 		var afterID *int
 		primaryAfter = nil
@@ -2450,6 +2486,12 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 	if d.Series != nil {
 		if serr := f.linkSeries(w, store, bookID, *d.Series); serr != nil {
 			return fmt.Errorf("%w: book %s relinked but the series link failed: %w", repairs.ErrPartiallyApplied, bookID, serr)
+		}
+	}
+	// A person's choice stays: a rescan must not put the file tag's name back.
+	if d.Source == junkAuthorSrcGiven {
+		if lerr := w.LockFields(bookID, database.FieldKeyAuthorName); lerr != nil {
+			return fmt.Errorf("%w: book %s relinked but not locked: %w", repairs.ErrPartiallyApplied, bookID, lerr)
 		}
 	}
 	return nil
@@ -2553,6 +2595,19 @@ func moveCredit(cur []database.BookAuthor, bookID string, junkID int, target *da
 	}
 	for i := range out {
 		out[i].Position = i
+	}
+	return out
+}
+
+// dropOtherAuthors removes every author-role credit but keepID's. A reader's
+// credit stays.
+func dropOtherAuthors(credits []database.BookAuthor, keepID int) []database.BookAuthor {
+	out := make([]database.BookAuthor, 0, len(credits))
+	for _, ba := range credits {
+		if ba.AuthorID == keepID || !isPrimaryAuthorRole(ba.Role) {
+			ba.Position = len(out)
+			out = append(out, ba)
+		}
 	}
 	return out
 }
@@ -2718,6 +2773,9 @@ func junkAuthorRow(d *junkAuthorBookDecision) repairs.Row {
 	// that matters changes the decision, the source or the hold above.
 	if d.Skip != "" {
 		parts = append(parts, "r", strings.Join(d.RefusedKeys, ";"))
+	}
+	if d.SoleAuthor {
+		parts = append(parts, "sole")
 	}
 	if d.Series != nil {
 		parts = append(parts, "ser", strconv.Itoa(d.Series.ID))
