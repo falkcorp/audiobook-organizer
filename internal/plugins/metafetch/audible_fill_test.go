@@ -407,3 +407,68 @@ func TestASINBackfill_NewASINGetsItsDetails(t *testing.T) {
 		require.Equal(t, "/api/v1/covers/local/C001.jpg", *b.CoverURL)
 	}
 }
+
+// A length up to 25% off still names the right book, but usually another
+// recording of it: what belongs to the recording is then left blank.
+func TestAudibleFill_RecordingFieldsNeedACloseLength(t *testing.T) {
+	recording := []string{"narrator", "publisher", "audiobook_release_year", "isbn13", "abridged", "audible_runtime_min"}
+	for name, c := range map[string]struct {
+		sec  int
+		same bool
+	}{
+		"4% longer":        {37440, true},
+		"6% longer":        {38160, false},
+		"24% shorter":      {27400, false},
+		"unknown length":   {0, false},
+		"audio held twice": {72000, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fa, fc, ids := coverFixture(t)
+			fa.byASIN["C001"] = fullProduct("C001", "Glass Harbor")
+			_, err := s.ModifyBook(ids["fill"], func(b *database.Book) error {
+				b.Duration = nil
+				if c.sec > 0 {
+					b.Duration = &c.sec
+				}
+				return nil
+			})
+			require.NoError(t, err)
+			res := runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: []string{ids["fill"]}})
+			require.EqualValues(t, 1, res.Filled)
+			for _, k := range []string{"cover_url", "language", "description", "genre", "subtitle"} {
+				require.EqualValues(t, 1, res.FilledFields[k], k)
+			}
+			for _, k := range recording {
+				if c.same {
+					require.EqualValues(t, 1, res.FilledFields[k], k)
+					require.Zero(t, res.HeldFields[k], k)
+				} else {
+					require.Zero(t, res.FilledFields[k], k)
+					require.EqualValues(t, 1, res.HeldFields[k], k)
+				}
+			}
+			require.Equal(t, c.same, blankOf(t, s, ids["fill"]).Narrator != nil)
+		})
+	}
+}
+
+// Audible often uses the subtitle for the series and number, or repeats the
+// title in it. That is not a subtitle worth storing.
+func TestUsefulSubtitle(t *testing.T) {
+	id := func(title, sub string) *metadata.AudibleIdentity {
+		return &metadata.AudibleIdentity{Title: title, Subtitle: sub, Series: []metadata.AudibleSeriesRef{{Title: "Unbound Deathlord", Sequence: "3"}, {Title: "The New Frontiers Series", Sequence: "7"}}}
+	}
+	for _, c := range []struct{ book, title, sub, want string }{
+		{"Corruption", "Corruption", "Unbound Deathlord, Book 3", ""},
+		{"Terra", "Terra", "The New Frontiers Series, Book 7", ""},
+		{"Terra", "Terra", "New Frontiers, Book Seven", ""},
+		{"Corruption", "Corruption", "Book 3", ""},
+		{"Terra: The Last Stand", "Terra", "The Last Stand", ""},
+		{"Terra", "Terra", "Terra", ""},
+		{"Terra", "Terra", "A Novel", "A Novel"},
+		{"Terra", "Terra", "A LitRPG Adventure (Unbound Deathlord, Book 3)", "A LitRPG Adventure (Unbound Deathlord, Book 3)"},
+		{"Terra", "Terra", "Unknown", ""},
+	} {
+		require.Equal(t, c.want, usefulSubtitle(&database.Book{Title: c.book}, id(c.title, c.sub)), c.sub)
+	}
+}
