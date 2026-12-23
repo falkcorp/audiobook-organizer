@@ -35,6 +35,44 @@ func TestResolveSearchInputs_FileNameShapesAskTheBookName(t *testing.T) {
 	}
 }
 
+// Shapes from the 2026-12-23 look at whole books without a cover, with made-up
+// titles. The author hint is cleaned where the same file name was stored in it.
+func TestResolveSearchInputs_MoreFileNameShapes(t *testing.T) {
+	for _, tc := range []struct{ name, raw, author, want, wantAuthor, series, position string }{
+		{"chapter range", "Harbor Rising 01-21", "Ada Penn", "Harbor Rising", "Ada Penn", "", ""},
+		{"slot, then a chapter range", "Rho Harbor 1 - The Second Boat 01-24", "Ada Penn", "The Second Boat", "Ada Penn", "Rho Harbor", "1"},
+		{"bracketed slot and part", "The Lantern Files [04] Quiet Games [01]", "GraphicAudio [Ada Penn]", "Quiet Games", "Ada Penn", "The Lantern Files", "4"},
+		{"bracketed slot and a year", "House of Harbor [01] The Legend ~ 1282 AD", "Ada Penn", "The Legend", "Ada Penn", "House of Harbor", "1"},
+		{"author, bracketed series, title", "Ada Penn [Harbor Girl Base - 04] Harbor Girl Islands 4", "Ada Penn", "Harbor Girl Islands 4", "Ada Penn", "Harbor Girl Base", "4"},
+		{"author, bracketed series repeated", "Ada Penn [Harbor World - 04] Harbor World 4", "Ada Penn", "Harbor World 4", "Ada Penn", "", "4"},
+		{"first book named like its series", "Ada Penn-Harbor and Bones-#1-Harbor And Bones", "Ada Penn", "Harbor and Bones", "Ada Penn", "Harbor and Bones", "1"},
+		{"unspaced dashes", "Ada Penn-Doom Harbor-#2-Iron Weapon", "Ada Penn-Doom Harbor-#2-Iron Weapon", "Iron Weapon", "Ada Penn", "Doom Harbor", "2"},
+		{"author with a series range", "Ada Penn-Lost Harbor-#4-The Lost Boat", "Ada Penn-Lost Harbor[1-14]", "The Lost Boat", "Ada Penn", "Lost Harbor", "4"},
+		{"half-spaced dashes and rip notes", "Ada Penn- Doom Harbor 02- Iron Weapon- Sam Hall MP3 64Kbps Chapterized Chapter 01", "Ada Penn-Doom Harbor-#2-Iron Weapon", "Iron Weapon", "Ada Penn", "Doom Harbor", "2"},
+		{"padded slot without a dash", "The First Lantern 01 The Blade Itself", "Ada Penn", "The Blade Itself", "Ada Penn", "The First Lantern", "1"},
+		{"padded slot, title, track", "Harbor 05 The Oak And The Boat 01", "GraphicAudio [Ada Penn]", "The Oak And The Boat", "Ada Penn", "Harbor", "5"},
+		{"by the author", "Lanternworld 35 - Winterboat by Ada Penn (Full Audiobook)", "Ada Penn", "Winterboat", "Ada Penn", "Lanternworld", "35"},
+		{"author behind the title", "A Dark and Quiet Tide Ada Penn", "Ada Penn", "A Dark and Quiet Tide", "Ada Penn", "", ""},
+		{"file extension", "The Harbor Apprentice.mp3", "Ada Penn", "The Harbor Apprentice", "Ada Penn", "", ""},
+		{"ASIN and converter note", "Lanterns: A Shelter in Harbor, Book 9 B0TEST0901-converted", "Ada Penn", "Lanterns", "Ada Penn", "A Shelter in Harbor", "9"},
+		{"slot with a zero decimal", "The Lantern Series - Book 5.0 - Cut Off", "Ada Penn", "Cut Off", "Ada Penn", "The Lantern Series", "5"},
+		{"format in parentheses", "Lanternlord, Vol. 4 (Light Novel): The Harbor Heroes", "Ada Penn", "The Harbor Heroes", "Ada Penn", "Lanternlord", "4"},
+		{"semicolon before the series", "Way of the Boat; The Grand Harbor, Book 2", "Ada Penn", "Way of the Boat", "Ada Penn", "The Grand Harbor", "2"},
+		{"novel of a series", "In Quiet Hands An Ellen Harbor Novel", "Ada Penn", "In Quiet Hands", "Ada Penn", "", ""},
+		{"label in front", "FREE: The Quiet Boat", "Ada Penn", "The Quiet Boat", "Ada Penn", "", ""},
+		{"underscored name by an unknown", "The_Last_Harbor_Reborn,_Book_2_by_Pen60", "The_Last_Harbor_Reborn,_Book_2_by_Pen60", "The Last Harbor Reborn", "", "The Last Harbor Reborn", "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := fanoutHarness(t, &database.Book{ID: "b1", Title: tc.raw})
+			in := svc.resolveSearchInputs(&database.Book{ID: "b1", Title: tc.raw}, tc.raw, tc.author, "")
+			assert.Equal(t, tc.want, in.title)
+			assert.Equal(t, tc.wantAuthor, in.author, "author")
+			assert.Equal(t, tc.series, in.parsed.Series, "series")
+			assert.Equal(t, tc.position, normPosition(in.parsed.Position), "position")
+		})
+	}
+}
+
 // Titles the cleaning must leave alone.
 func TestCleanSearchTitle_LeavesTitlesAlone(t *testing.T) {
 	for _, s := range []string{
@@ -45,8 +83,11 @@ func TestCleanSearchTitle_LeavesTitlesAlone(t *testing.T) {
 		"Golden Harbor (Harbor, Book 3)", "Harbor (Harbor Chronicles #2)", "Rivers (A Novel)",
 		"000m_00s__058m_32s_51h", "77_copy1", "Some Book_copy179", "28_4", "snake_case",
 		"Neal Example - Quiet Crash - 2 of 3", "Quiet Crash - 01", "",
+		"Harbor Omnibus 44-97", "Harbor Box Set 01-03", "Harbor Books 01-06", "Branding Lanterns: 1-6", "The Boats 14-18",
+		"Lanterns 01 of 42", "Harbor Part 01 The Boats", "Agent 007 Returns", "Quiet Hands: A Novel", "A Harbor Novel", "Stand by Me",
+		"Death by Ada", "Ada Penn", "The Life of Ada Penn", "Spider-Man", "Catch-22 [Special Edition]", "Free: The Boats of Harbor Town",
 	} {
-		assert.Equal(t, s, cleanSearchTitle(s, "Ada Penn"), s)
+		assert.Equal(t, s, cleanSearchTitle(s, "Ada Penn", true), s)
 	}
 }
 
@@ -116,6 +157,27 @@ func TestFingerprint_BeforeTitleCleaningIsPrior(t *testing.T) {
 			assert.Equal(t, tc.want, svc.matchSearchFingerprint(old, book, tc.title, "Ada Penn", ""))
 			now := svc.resolveSearchInputs(book, tc.title, "Ada Penn", "").fingerprint(tc.title)
 			assert.Equal(t, fingerprintCurrent, svc.matchSearchFingerprint(now, book, tc.title, "Ada Penn", ""))
+		})
+	}
+}
+
+// The same for a row fetched between the 2026-12-22 and 2026-12-23 cleanings.
+func TestFingerprint_BeforeFileNameReadingIsPrior(t *testing.T) {
+	for _, tc := range []struct {
+		title, author string
+		want          fingerprintMatch
+	}{
+		{"Harbor Rising 01-21", "Ada Penn", fingerprintPrior},
+		{"The Lantern Files [04] Quiet Games [01]", "Ada Penn", fingerprintPrior},
+		{"Ada Penn-Doom Harbor-#2-Iron Weapon", "Ada Penn-Doom Harbor-#2-Iron Weapon", fingerprintPrior},
+		{"Just Lanterns (The Harbor Series #3)", "Ada Penn", fingerprintCurrent},
+		{"A Plain Title", "Ada Penn", fingerprintCurrent},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			book := &database.Book{ID: "b1", Title: tc.title}
+			svc := fanoutHarness(t, book)
+			old := svc.resolveSearchInputsWith(book, tc.title, tc.author, "", &resolveOpts{preFileName: true}).fingerprint(tc.title)
+			assert.Equal(t, tc.want, svc.matchSearchFingerprint(old, book, tc.title, tc.author, ""))
 		})
 	}
 }
