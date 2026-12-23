@@ -28,6 +28,29 @@ const (
 // cover (a provider's "no image" placeholder).
 var ErrCoverTooSmall = errors.New("image is too small to be a cover")
 
+// ErrCoverNotFound is a cover download's answer when the host has no image at
+// the URL (404 or 410): the link is dead, the host is not failing. IsNotFound
+// does not serve here, because image hosts send their 404s as HTML or empty.
+var ErrCoverNotFound = errors.New("the cover host has no image at this URL")
+
+// coverStatusError is the error for a non-200 cover response: a
+// *ProviderStatusError naming the answering host only (never the URL, whose
+// path or query may carry a token), wrapped in ErrCoverNotFound for 404/410.
+// The body is dropped; an image host's error page says nothing the status does
+// not.
+func coverStatusError(resp *http.Response) error {
+	host := "unknown"
+	if resp.Request != nil && resp.Request.URL != nil {
+		host = resp.Request.URL.Host
+	}
+	se := StatusError("cover host "+host, resp)
+	se.Body = ""
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return fmt.Errorf("%w: %w", ErrCoverNotFound, se)
+	}
+	return fmt.Errorf("cover download: %w", se)
+}
+
 // FetchCoverImage downloads coverURL and returns it in stored form, without
 // writing anything: StoreCoverImage keeps it under its content hash, so a
 // caller that only fills missing covers can never overwrite the id-named cover
@@ -51,7 +74,7 @@ func fetchCoverImageWithClient(ctx context.Context, client *http.Client, coverUR
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return CoverImage{}, fmt.Errorf("cover download returned status %d", resp.StatusCode)
+		return CoverImage{}, coverStatusError(resp)
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/") {
 		return CoverImage{}, fmt.Errorf("unexpected content type: %s", ct)

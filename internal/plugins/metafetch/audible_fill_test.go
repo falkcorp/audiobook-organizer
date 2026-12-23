@@ -6,6 +6,7 @@ package metafetch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -471,4 +472,23 @@ func TestUsefulSubtitle(t *testing.T) {
 	} {
 		require.Equal(t, c.want, usefulSubtitle(&database.Book{Title: c.book}, id(c.title, c.sub)), c.sub)
 	}
+}
+
+// Dead cover links are counted, do not read as an image host that is down,
+// and the book's other fields are still filled.
+func TestAudibleFill_DeadCoverLinksDoNotStopTheRun(t *testing.T) {
+	s, fa, fc, ids := coverFixture(t)
+	fc.err = fmt.Errorf("%w: status 404", metadata.ErrCoverNotFound)
+	many := make([]string, audibleFillMaxConsecutiveErrors+5)
+	for i := range many {
+		many[i] = ids["fill"]
+	}
+	res := runAudibleFill(t, s, fa, fc, true, audibleFillParams{Fields: coverOnly, BookIDs: many})
+	require.EqualValues(t, len(many), res.CoverNotFound)
+	require.Zero(t, res.Errored)
+
+	fa.byASIN["C001"] = fullProduct("C001", "Glass Harbor")
+	res = runAudibleFill(t, s, fa, fc, true, audibleFillParams{BookIDs: []string{ids["fill"]}})
+	require.EqualValues(t, 1, res.CoverNotFound)
+	require.EqualValues(t, 1, res.Filled)
 }

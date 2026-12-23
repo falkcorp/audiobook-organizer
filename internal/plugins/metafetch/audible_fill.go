@@ -180,8 +180,11 @@ type audibleFillResult struct {
 	SkippedManualOnly int64 `json:"skipped_manual_only"`
 	SkippedLimit      int64 `json:"skipped_limit"`
 	// Looked up on Audible.
-	Lookups       int64 `json:"lookups"`
-	NotOnAudible  int64 `json:"not_on_audible"`
+	Lookups      int64 `json:"lookups"`
+	NotOnAudible int64 `json:"not_on_audible"`
+	// CoverNotFound counts books whose Audible cover link answered 404 or 410.
+	// Their other fields are still filled.
+	CoverNotFound int64 `json:"cover_not_found"`
 	NothingToAdd  int64 `json:"nothing_to_add"`
 	OwnerRejected int64 `json:"owner_rejected"`
 	NotConfirmed  int64 `json:"not_confirmed"`
@@ -224,7 +227,7 @@ type audibleFillRun struct {
 	lookupFails, saveFails atomic.Int64
 
 	scanned, complete, noASIN, retired, locked, manualOnly, overLimit,
-	lookups, notOnAudible, nothing, noSeries, rejected, filled, meanwhile, errored atomic.Int64
+	lookups, notOnAudible, coverNotFound, nothing, noSeries, rejected, filled, meanwhile, errored atomic.Int64
 
 	mu          sync.Mutex
 	changes     []audibleFillChange
@@ -299,8 +302,8 @@ func (r *audibleFillRun) summary() string {
 	r.mu.Lock()
 	notConfirmed := r.notConfirmedLocked()
 	r.mu.Unlock()
-	return fmt.Sprintf("scanned %d, lookups %d, %s %d, product does not match the book %d, nothing to add %d, not on audible %d, errored %d",
-		r.scanned.Load(), r.lookups.Load(), verb, r.filled.Load(), notConfirmed, r.nothing.Load(), r.notOnAudible.Load(), r.errored.Load())
+	return fmt.Sprintf("scanned %d, lookups %d, %s %d, product does not match the book %d, nothing to add %d, not on audible %d, cover not found %d, errored %d",
+		r.scanned.Load(), r.lookups.Load(), verb, r.filled.Load(), notConfirmed, r.nothing.Load(), r.notOnAudible.Load(), r.coverNotFound.Load(), r.errored.Load())
 }
 
 func (r *audibleFillRun) notConfirmedLocked() int64 {
@@ -322,7 +325,7 @@ func (r *audibleFillRun) result() audibleFillResult {
 		DryRun: r.dry, Scanned: r.scanned.Load(),
 		SkippedComplete: r.complete.Load(), SkippedNoASIN: r.noASIN.Load(), SkippedRetired: r.retired.Load(),
 		SkippedLocked: r.locked.Load(), SkippedManualOnly: r.manualOnly.Load(), SkippedLimit: r.overLimit.Load(),
-		Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(), NothingToAdd: r.nothing.Load(),
+		Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(), CoverNotFound: r.coverNotFound.Load(), NothingToAdd: r.nothing.Load(),
 		OwnerRejected: r.rejected.Load(), NotConfirmed: r.notConfirmedLocked(), NotConfirmedReasons: maps.Clone(r.reasons),
 		Filled: r.filled.Load(), FilledFields: maps.Clone(r.filledBy), BlankFields: maps.Clone(r.blankBy), HeldFields: maps.Clone(r.heldBy), NoSeries: r.noSeries.Load(),
 		ChangedMeanwhile: r.meanwhile.Load(), Errored: r.errored.Load(), HistoryFailed: historyFailed,
@@ -655,6 +658,12 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 		case err == nil:
 			r.saveFails.Store(0)
 		case errors.Is(err, metadata.ErrCoverTooSmall):
+		case errors.Is(err, metadata.ErrCoverNotFound):
+			// A dead link: the host answered, so it is not an outage.
+			r.saveFails.Store(0)
+			r.coverNotFound.Add(1)
+			r.log.Warn("cover not found; the book's other fields are still filled: book_id=%s err=%s",
+				logger.SanitizeLogValue(b.ID), logger.SanitizeLogValue(err.Error()))
 		default:
 			if outage = r.hostError(ctx, b.ID, "cover download", err, &r.saveFails); ctx.Err() != nil {
 				return outage

@@ -228,6 +228,10 @@ type applyOutcome struct {
 	// Applied stays true for the same reason as WriteBackFailed; the op counts
 	// and logs it, because that history is the only record of the override.
 	HistoryFailed bool
+	// CoverErr is set when the metadata was applied but the new cover could not
+	// be downloaded; the book keeps its previous one. Not a write-back failure.
+	// errors.Is(CoverErr, metadata.ErrCoverNotFound) marks a dead link.
+	CoverErr error
 	// HistoryErr and WriteBackErr hold the error behind HistoryFailed and
 	// WriteBackFailed respectively. Both can be set on one book (the history
 	// write failed, then the file work failed too), so each flag keeps its own
@@ -1160,6 +1164,11 @@ func applyCachedCandidateForBookPhased(
 	// Err is always errors.Join(HistoryErr, WriteBackErr): a later failure
 	// must never replace an earlier one, and errors.Is still finds either.
 	failWriteBack := func(err error) {
+		cover, err := metafetch.SplitCoverError(err)
+		out.CoverErr = cover
+		if err == nil {
+			return
+		}
 		out.WriteBackFailed, out.WriteBackErr = true, err
 		out.Err = errors.Join(out.HistoryErr, out.WriteBackErr)
 	}

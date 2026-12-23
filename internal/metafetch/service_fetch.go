@@ -554,7 +554,8 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 				// No pool wired (organize's per-call service, tests): no audio
 				// file is touched outside the pool, so only the cover is fetched,
 				// and only when the book has none.
-				mfs.downloadAutoFetchCover(id, pendingCover)
+				// saveCover logs a failure; the fetch itself succeeded.
+				_ = mfs.downloadAutoFetchCover(id, pendingCover)
 				if fresh, ferr := mfs.db.GetBookByID(id); ferr == nil && fresh != nil {
 					updatedBook = fresh
 				}
