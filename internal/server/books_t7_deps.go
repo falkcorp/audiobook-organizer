@@ -385,6 +385,14 @@ func (r booksT7Reads) GetSeriesByID(id int) (*database.Series, error) {
 	return r.store().GetSeriesByID(id)
 }
 
+func (r booksT7Reads) GetBookIDsByISBNASIN(isbn10, isbn13, asin string) ([]string, error) {
+	return r.store().GetBookIDsByISBNASIN(isbn10, isbn13, asin)
+}
+
+func (r booksT7Reads) GetBooksByMetadataSourceHash(hash string) ([]database.Book, error) {
+	return r.store().GetBooksByMetadataSourceHash(hash)
+}
+
 func (r booksT7Reads) ReviewDecisions(runID string) (map[string]database.ReviewDecision, error) {
 	return r.s.Ops().ReviewDecisions(runID)
 }

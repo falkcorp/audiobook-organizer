@@ -99,6 +99,21 @@ func (x *ClaimIndex) get(k string) []claim {
 	return x.byKey[k]
 }
 
+// OtherClaimants is the other books of the batch that would take the same
+// candidate as bookID.
+func (x *ClaimIndex) OtherClaimants(bookID string, c *metafetch.MetadataCandidate) []string {
+	if c == nil {
+		return nil
+	}
+	var out []string
+	for _, cl := range x.get(ClaimKey(c)) {
+		if cl.bookID != bookID {
+			out = append(out, cl.bookID)
+		}
+	}
+	return out
+}
+
 // AddUnreadable records a book the index could not read. filePath and asin
 // are whatever is still known about it ("" when nothing is). A book with
 // neither is only counted: it blocks nothing.
