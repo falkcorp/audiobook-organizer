@@ -109,3 +109,34 @@ func TestOrganize_DirectoryBookSurvivesItsTargetDirBeingRemoved(t *testing.T) {
 		require.Equal(t, filepath.Base(src), string(got))
 	}
 }
+
+// The in-place move makes the target directory too, for one file and for many.
+func TestReOrganizeInPlace_SurvivesItsTargetDirBeingRemoved(t *testing.T) {
+	t.Run("single file", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		src := filepath.Join(root, "incoming", "one.mp3")
+		b := addInPlaceBook(t, store, "solo", "Solo", src, []byte("audio"), nil, 0)
+		removed := removeDirOnce(t)
+
+		landing, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, 1, *removed)
+		got, err := os.ReadFile(landing.Path)
+		require.NoError(t, err)
+		require.Equal(t, "audio", string(got))
+	})
+	t.Run("multiple files", func(t *testing.T) {
+		svc, store, root := setupInPlace(t)
+		b, first, second := multiFileBook(t, store, root, "Many")
+		removed := removeDirOnce(t)
+
+		landing, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{})
+		require.NoError(t, err)
+		require.Equal(t, 1, *removed)
+		require.Len(t, landing.FileMoves, 2)
+		for _, p := range []string{first, second} {
+			_, serr := os.Lstat(p)
+			require.ErrorIs(t, serr, fs.ErrNotExist)
+		}
+	})
+}

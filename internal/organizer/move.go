@@ -50,7 +50,9 @@ func MoveBookFile(store bookMover, bookID, oldPath, newPath string, extraUpdates
 	}
 
 	// Step 4: Move the file
-	if err := os.Rename(oldPath, newPath); err != nil {
+	if err := placeRecreatingDir(oldPath, newPath, func() error {
+		return os.Rename(oldPath, newPath)
+	}); err != nil {
 		return fmt.Errorf("failed to move file %s → %s: %w", oldPath, newPath, err)
 	}
 
