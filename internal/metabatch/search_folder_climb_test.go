@@ -5,6 +5,7 @@ package metabatch
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -29,16 +30,16 @@ func climbLadder(t *testing.T, title, author, dir string, hours float64, known .
 // says nothing; the folder above it names the book. Made-up names.
 func TestSearchLadder_ClimbsAFolderThatNamesNothing(t *testing.T) {
 	withFolderParse(t, true)
-	const src, person = SearchQuerySourceFolderTitle, SearchQuerySourceFolderPersonTitle
+	const src, vol, person = SearchQuerySourceFolderTitle, SearchQuerySourceFolderVolume, SearchQuerySourceFolderPersonTitle
 	for _, c := range []struct {
 		name, title, dir string
 		known            []string
 		want             []string
 	}{
 		{"a labelled number keeps its number, then goes without", "Book 3", "/srv/shelf/Mara Quill/The Paper Garden/Book 3", nil,
-			[]string{src + "=The Paper Garden Book 3", src + "=The Paper Garden"}},
+			[]string{vol + "=The Paper Garden Book 3", src + "=The Paper Garden"}},
 		{"volume", "Vol. 02", "/srv/shelf/Mara Quill/The Paper Garden/Vol. 02", nil,
-			[]string{src + "=The Paper Garden Book 2", src + "=The Paper Garden"}},
+			[]string{vol + "=The Paper Garden Book 2", src + "=The Paper Garden"}},
 		{"a folder with its own number gets no second one", "Book 3", "/srv/shelf/Mara Quill/Paper Garden 3/Book 3", nil,
 			[]string{src + "=Paper Garden 3"}},
 		{"a position out of a count is no volume", "01 of 22", "/srv/shelf/Mara Quill/The Paper Garden/01 of 22", nil,
@@ -53,6 +54,21 @@ func TestSearchLadder_ClimbsAFolderThatNamesNothing(t *testing.T) {
 				t.Fatalf("ladder = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// A rung whose source already has an answer on the row is not asked again, so
+// two rungs of one ladder never share a source: with one, the plain folder
+// name was never asked once the numbered question had found nothing.
+func TestSearchLadder_EachRungHasItsOwnSource(t *testing.T) {
+	withFolderParse(t, true)
+	seen := map[string]bool{}
+	for _, r := range climbLadder(t, "Book 3", "Mara Quill", "/srv/shelf/Mara Quill/The Paper Garden/Book 3", 9) {
+		source, _, _ := strings.Cut(r, "=")
+		if seen[source] {
+			t.Errorf("source %s is on two rungs", source)
+		}
+		seen[source] = true
 	}
 }
 

@@ -271,7 +271,7 @@ func ResolveBatchSearchLadder(files SearchQueryReader, book *database.Book, memo
 	ft, refused := j.folderTitle(book.FilePath)
 	if ft != "" {
 		if v := j.withVolume(ft); v != "" {
-			add(SearchRung{Title: v, Source: SearchQuerySourceFolderTitle})
+			add(SearchRung{Title: v, Source: SearchQuerySourceFolderVolume})
 		}
 		add(SearchRung{Title: ft, Source: SearchQuerySourceFolderTitle})
 	}
