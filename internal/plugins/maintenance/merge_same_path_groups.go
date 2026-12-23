@@ -21,7 +21,11 @@
 //     names, in a row not marked missing. A matching hash under another path is
 //     not enough: that would retire the only entry for a second copy;
 //   - a retired book whose own path is a file on disk that is not among its
-//     records holds the group, unless the kept book names that file.
+//     records holds the group, unless the kept book names that file;
+//   - no other book loses its main-version mark. The merge joins the version
+//     groups of all its books and leaves only the kept one main, and
+//     Audiobookshelf lists only main versions, so an unlisted book that is main
+//     in one of those groups would disappear there.
 //
 // The stored hashes are not compared, unlike the single-file search: one path is
 // one file, and rows that disagree about it are stale records of the same audio.
@@ -42,8 +46,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -189,6 +195,14 @@ func checkApprovedGroup(store mergeSamePathStore, g mergeSamePathGroup) approved
 		return approvedVerdict{bucket: "read-error", reason: err.Error()}
 	}
 
+	hidden, err := versionsLosingMain(store, books)
+	if err != nil {
+		return approvedVerdict{bucket: "read-error", reason: err.Error()}
+	}
+	if len(hidden) > 0 {
+		return held("the merge would take the main-version mark from %s, which is not in the list", strings.Join(hidden, ", "))
+	}
+
 	keep := books[0]
 	keepRows := map[string]bool{} // path -> some row for it is not marked missing
 	for _, f := range rows[keep.ID] {
@@ -299,6 +313,33 @@ func recordMetadataChange(store OpsStore, rec *database.MetadataChangeRecord) er
 		return errors.New("the store cannot record metadata history")
 	}
 	return h.RecordMetadataChange(rec)
+}
+
+// versionsLosingMain are the live books outside the group that are main versions
+// in a version group one of its books belongs to.
+func versionsLosingMain(store mergeSamePathStore, books []*database.Book) ([]string, error) {
+	listed, groups := map[string]bool{}, map[string]bool{}
+	for _, b := range books {
+		listed[b.ID] = true
+		if b.VersionGroupID != nil && *b.VersionGroupID != "" {
+			groups[*b.VersionGroupID] = true
+		}
+	}
+	var out []string
+	for _, gid := range slices.Sorted(maps.Keys(groups)) {
+		members, err := store.GetBooksByVersionGroup(gid)
+		if err != nil {
+			return nil, fmt.Errorf("could not read version group %s: %w", gid, err)
+		}
+		for i := range members {
+			m := &members[i]
+			// An unset mark counts as main, as it does everywhere the list is read.
+			if !listed[m.ID] && !m.IsSoftDeleted() && (m.IsPrimaryVersion == nil || *m.IsPrimaryVersion) {
+				out = append(out, m.ID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // regularFile reports whether path is a file on disk. Only "not there" is a no;
