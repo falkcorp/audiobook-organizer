@@ -19,7 +19,7 @@ import (
 // the original book after CreateOrganizedVersion would be ambiguous: did
 // the write-back wipe it, or did CreateBook/Pebble simply never persist a
 // denormalized Author in the first place? Asserting the baseline here makes
-// the later Outcome-A/B read unambiguous — a post-write-back nil can only
+// the later survival check unambiguous — a post-write-back nil can only
 // be the write-back's doing.
 func newWritebackTestBook(t *testing.T, store *database.PebbleStore) *database.Book {
 	t.Helper()
@@ -62,9 +62,7 @@ func newWritebackTestBook(t *testing.T, store *database.PebbleStore) *database.B
 // version-group demotion invariant holds against a real PebbleStore:
 // after CreateOrganizedVersion runs, the original book must end up with
 // VersionGroupID set, IsPrimaryVersion=false, and LibraryState=
-// "organized_source". This must hold regardless of the Author/Series
-// outcome verified below (TODO.md: CreateOrganizedVersion original-book
-// slim-writeback, STOREFID W5d-1).
+// "organized_source", whatever happens to Author/Series (STOREFID W5d-1).
 func TestCreateOrganizedVersion_OriginalDemotedToNonPrimary(t *testing.T) {
 	store, err := database.NewPebbleStore(t.TempDir())
 	if err != nil {
@@ -167,19 +165,9 @@ func TestCreateOrganizedVersion_RecordsOrganizeProvenance(t *testing.T) {
 	}
 }
 
-// TestCreateOrganizedVersion_AuthorSeriesSurviveOriginalWriteback probes
-// whether the original book's denormalized Author/Series survive the
-// slim write-back in CreateOrganizedVersion (internal/organizer/service.go,
-// comment: "Deliberately NOT fixed here ... Tracked as a follow-up").
-// Locked two-outcome protocol (TASK-07, STOREFID W5d-1):
-//
-//   - Outcome A (PASS): Author/Series survive -> the TODO concern is
-//     disproven at the store layer; assertions below stay live.
-//   - Outcome B (wipe confirmed): the guarded block below detects the wipe
-//     and skips with a message identifying the known bug, rather than
-//     failing silently or asserting a broken invariant as green. This is
-//     the ONLY permitted skip in this file — any other GetBookByID error or
-//     nil result is a hard test failure (fixture bug), not a skip.
+// TestCreateOrganizedVersion_AuthorSeriesSurviveOriginalWriteback is the
+// regression test for the slim write-back wiping the original book's
+// denormalized Author/Series (STOREFID W5d-1, fixed in #1893).
 func TestCreateOrganizedVersion_AuthorSeriesSurviveOriginalWriteback(t *testing.T) {
 	store, err := database.NewPebbleStore(t.TempDir())
 	if err != nil {
@@ -210,11 +198,8 @@ func TestCreateOrganizedVersion_AuthorSeriesSurviveOriginalWriteback(t *testing.
 		t.Fatalf("GetBookByID returned nil for original book %q", seeded.ID)
 	}
 
-	// Guarded wipe-detection block: this is the ONLY permitted skip path in
-	// this file. It runs before any hard assertion so a confirmed wipe
-	// documents the bug executably instead of failing the suite.
 	if got.Author == nil || got.Series == nil {
-		t.Skipf("W5d-1 KNOWN BUG CONFIRMED: Author/Series wiped by slim write-back (STOR-1 guard lacks Author/Series) — unskip when the fail-open hydrate fix (TODO.md:75-83) lands")
+		t.Fatalf("slim write-back wiped the original book's Author/Series: Author=%v Series=%v", got.Author, got.Series)
 	}
 
 	if got.Author.Name != seeded.Author.Name {
