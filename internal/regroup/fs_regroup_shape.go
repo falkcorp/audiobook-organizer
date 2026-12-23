@@ -154,7 +154,7 @@ type ShatterBook struct {
 	// one generic book title often still carry their numbers here.
 	TagTitle  string
 	FileCount int    // BookFiles owned; > 1 means already a real multi-file book
-	NoFile    bool   // no file record, or only ones marked missing: nothing to play or compare
+	NoFile    bool   // no file record, or only ones whose file is gone: nothing to play or compare
 	IsPrimary bool   // non-primary version members are ignored
 	Title     string // scanner-derived title (album tag); may be empty
 	Author    string // display author when known; never used for the FOLDER key
@@ -311,22 +311,41 @@ func sameWork(x, y memberInfo) bool { return sameStem(x, y) || sameTitle(x, y) |
 
 // sameTag reports whether two members are one recording filed under two titles: the
 // same length to within sameRecordingSec and the same title in the files' own tags.
-// Both book titles must still share a word and must not hold different numbers, since
-// a tag can name the series and not the volume.
+// A tag can name the series and not the volume, so the book titles must hold the same
+// numbers and share a word. A title with no word of its own ("Unknown Author", "read by
+// narrator") says nothing either way, and the tag decides.
 func sameTag(x, y memberInfo) bool {
 	t := normTitle(x.book.TagTitle)
 	if t == "" || t != normTitle(y.book.TagTitle) || !sameLength(x, y) {
 		return false
 	}
-	nx, ny := numbersIn(x.book.Title), numbersIn(y.book.Title)
-	if len(nx) > 0 && len(ny) > 0 && !maps.Equal(nx, ny) {
-		return false
+	wx, wy := titleWords(x.book.Title), titleWords(y.book.Title)
+	nx, ny := titleNumbers(x.book.Title), titleNumbers(y.book.Title)
+	if len(wx) == 0 || len(wy) == 0 {
+		return len(nx) == 0 || len(ny) == 0 || maps.Equal(nx, ny)
 	}
-	words := map[string]bool{}
-	for _, w := range titleWords(x.book.Title) {
-		words[w] = true
+	return maps.Equal(nx, ny) &&
+		slices.ContainsFunc(wy, func(w string) bool { return slices.Contains(wx, w) })
+}
+
+var numberWords = map[string]int{
+	"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+	"nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+}
+
+// titleNumbers is numbersIn plus the numbers written as words ("Year Two").
+func titleNumbers(title string) map[int]bool {
+	out := numbersIn(title)
+	for _, w := range letterRuns(title) {
+		if n, ok := numberWords[w]; ok {
+			out[n] = true
+		}
 	}
-	return slices.ContainsFunc(titleWords(y.book.Title), func(w string) bool { return words[w] })
+	return out
+}
+
+func letterRuns(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) })
 }
 
 // sameLength reports whether two members run to the same second, give or take
@@ -340,10 +359,10 @@ func sameLength(x, y memberInfo) bool {
 // the ones any audiobook can carry.
 func titleWords(title string) []string {
 	return slices.DeleteFunc(
-		strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) }),
+		letterRuns(title),
 		func(w string) bool {
 			switch w {
-			case "book", "audiobook", "volume", "part", "series", "unabridged", "abridged", "read", "narrator", "with", "from", "that", "this":
+			case "book", "audiobook", "volume", "part", "series", "unabridged", "abridged", "read", "narrator", "author", "unknown", "with", "from", "that", "this":
 				return true
 			}
 			return len(w) < 4
