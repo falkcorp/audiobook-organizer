@@ -1,0 +1,49 @@
+# file: Dockerfile.release
+# guid: b1447df8-c0bb-4258-bd48-080790cca1a0
+
+# The stable image: the promoted release's own Linux binary in the runtime image
+# of Dockerfile's final stage. Nothing is compiled here. release-channels.yml
+# downloads the binaries named in stable.json, checks each against the sha256
+# the manifest records (.github/workflows/scripts/stable_image.py) and builds
+# this file against a context that holds only them:
+#
+#   <context>/amd64/audiobook-organizer
+#   <context>/arm64/audiobook-organizer
+#
+# Every instruction except ARG and COPY must stay identical to Dockerfile's
+# final stage, base digest included: test_stable_image.py fails when they differ,
+# so change both together.
+#
+# Local check (a Linux binary for your Docker's architecture):
+#   mkdir -p /tmp/ctx/arm64 && GOOS=linux GOARCH=arm64 CGO_ENABLED=0 \
+#     go build -o /tmp/ctx/arm64/audiobook-organizer . && \
+#   docker build -f Dockerfile.release -t abo:release /tmp/ctx && \
+#   docker run --rm abo:release --help
+
+# The same pin as Dockerfile's final stage; move both together.
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+
+ARG TARGETARCH
+
+RUN apk add --no-cache ca-certificates tzdata ffmpeg \
+    && addgroup -g 1000 audiobook \
+    && adduser -D -u 1000 -G audiobook audiobook
+
+WORKDIR /app
+
+# Release assets download without the execute bit.
+COPY --chown=audiobook:audiobook --chmod=0755 ${TARGETARCH}/audiobook-organizer /app/
+
+# Default data directory
+RUN mkdir -p /data && chown audiobook:audiobook /data
+VOLUME /data
+
+USER audiobook
+
+EXPOSE 8484
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget --no-verbose --tries=1 --spider http://localhost:8484/health || exit 1
+
+ENTRYPOINT ["/app/audiobook-organizer"]
+CMD ["serve", "--host", "0.0.0.0", "--db", "/data/audiobooks.pebble"]
