@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 
@@ -36,7 +38,10 @@ const (
 // to recognize the same recording under another title.
 type hcListedBook struct {
 	id, title, key string
-	secs           int
+	// cuts holds the offsets in key where a word of the title starts, and
+	// key's length.
+	cuts []int
+	secs int
 	// tracks holds the different lengths of its files, ascending.
 	tracks []int
 	// size is the file's size when the book is one file, else 0.
@@ -91,7 +96,8 @@ func hcListed(ctx context.Context, store OpsStore, cores []database.BookCore) ([
 }
 
 func newHCListedBook(id, title string, secs []int, size int64) hcListedBook {
-	b := hcListedBook{id: id, title: title, key: dcTitleKey(title)}
+	b := hcListedBook{id: id, title: title}
+	b.key, b.cuts = hcTitleWords(title)
 	for _, s := range secs {
 		b.secs += s
 	}
@@ -146,7 +152,7 @@ func hcSameRecording(a, b *hcListedBook) string {
 		return "its tracks have the same lengths"
 	case a.size > 0 && a.size == b.size && a.secs == b.secs:
 		return "its file has the same length and size"
-	case diff <= a.secs*hcTitlePermille && hcTitleWithin(a.key, b.key):
+	case diff <= a.secs*hcTitlePermille && hcTitleWithin(a, b):
 		return "it has the same length and a matching title"
 	}
 	return ""
@@ -213,9 +219,47 @@ func hcSameTracks(a, b []int) bool {
 	return hits >= hcMinTracks && hits*10 >= len(a)*9
 }
 
-func hcTitleWithin(a, b string) bool {
-	if len(a) > len(b) {
+// hcTitleWords is title's dcTitleKey and the offsets in it where a word starts,
+// its length included. A word ends at a space or punctuation other than an
+// apostrophe, between a letter and a digit, and before a capital inside a word
+// ("Ch01TheGlassHarbor").
+func hcTitleWords(title string) (string, []int) {
+	key := dcTitleKey(title)
+	if cut := dcLeadTrackRe.ReplaceAllString(title, ""); fbNorm(cut) != "" {
+		title = cut
+	}
+	var cuts []int
+	at, prev := 0, ' '
+	for _, r := range title {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			letter := unicode.IsLetter(prev)
+			if (!letter && !unicode.IsDigit(prev)) || letter != unicode.IsLetter(r) ||
+				(unicode.IsLower(prev) && unicode.IsUpper(r)) {
+				cuts = append(cuts, at)
+			}
+			at += utf8.RuneLen(unicode.ToLower(r))
+			prev = r
+		case r != '\'' && r != '’' && !unicode.IsMark(r):
+			prev = ' '
+		}
+	}
+	return key, append(cuts, at)
+}
+
+// hcTitleWithin reports whether the shorter title is in the longer one as whole
+// words: "Monster" is not in "We Hunt Monsters 8".
+func hcTitleWithin(a, b *hcListedBook) bool {
+	if len(a.key) > len(b.key) {
 		a, b = b, a
 	}
-	return len(a) >= hcMinTitleKey && strings.Contains(b, a)
+	if len(a.key) < hcMinTitleKey {
+		return false
+	}
+	for _, from := range b.cuts {
+		if to := from + len(a.key); strings.HasPrefix(b.key[from:], a.key) && slices.Contains(b.cuts, to) {
+			return true
+		}
+	}
+	return false
 }
