@@ -19,10 +19,14 @@ func TestFetchAndCacheCover_NonOKStatusIsReported(t *testing.T) {
 			w.WriteHeader(status)
 		}))
 		dir := t.TempDir()
-		path, errMsg := fetchAndCacheCoverWithClient(srv.Client(), srv.URL+"/a.jpg", dir)
+		path, errMsg, refusal := fetchAndCacheCoverWithClient(srv.Client(), srv.URL+"/a.jpg", dir)
 		srv.Close()
 		if path != "" || !strings.Contains(errMsg, "source returned") || !strings.HasSuffix(errMsg, "status "+strconv.Itoa(status)) {
 			t.Errorf("status %d: path=%q errMsg=%q", status, path, errMsg)
+		}
+		want := SourceRefusal{Host: strings.TrimPrefix(srv.URL, "http://"), Status: status}
+		if refusal == nil || *refusal != want {
+			t.Errorf("status %d: refusal=%+v, want %+v", status, refusal, want)
 		}
 	}
 }

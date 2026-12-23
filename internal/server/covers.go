@@ -7,6 +7,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/covers"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/gin-gonic/gin"
 )
@@ -40,7 +42,10 @@ func (s *Server) handleCoverProxy(c *gin.Context) {
 		return
 	}
 	cacheDir := cacheDirSP.String()
-	cachePath, errMsg := covers.FetchAndCacheCover(coverURL, cacheDir)
+	cachePath, errMsg, refusal := covers.FetchAndCacheCover(coverURL, cacheDir)
+	if refusal != nil {
+		logCoverSourceRefusal(c.Request.Context(), *refusal)
+	}
 
 	if errMsg != "" {
 		statusCode := http.StatusInternalServerError
@@ -57,6 +62,18 @@ func (s *Server) handleCoverProxy(c *gin.Context) {
 	}
 
 	c.File(cachePath)
+}
+
+// logCoverSourceRefusal records a cover host that did not return the image. A
+// 404 or 410 is a dead link and logs at info; any other status is a failing or
+// refusing host and logs at warn.
+func logCoverSourceRefusal(ctx context.Context, r covers.SourceRefusal) {
+	log := logger.WarnCtx
+	if r.Status == http.StatusNotFound || r.Status == http.StatusGone {
+		log = logger.InfoCtx
+	}
+	log(ctx, "cover proxy: the source did not return the image",
+		"host", logger.SanitizeLogValue(r.Host), "status", r.Status)
 }
 
 // handleLocalCover serves locally extracted cover art files.
