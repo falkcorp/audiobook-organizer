@@ -271,6 +271,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		}()
 	}
 	forceUpdate := req.ForceUpdate != nil && *req.ForceUpdate
+	ctx = withScanMode(ctx, scanModeName(req, forceUpdate))
 	if forceUpdate {
 		log.Debug("ScanService: Force update enabled - will update all book file paths in database")
 	}
@@ -600,6 +601,40 @@ type scanRootOrigin struct {
 }
 
 type scanRootOriginKey struct{}
+
+// scanModeName says what kind of run a scan request is, for progress lines. A
+// request without a folder path is a sweep of the import folders (or a batch of
+// the folders a sweep queued); one with a path is a scan of that folder, which
+// a manual import also uses, so it is not called a sweep.
+func scanModeName(req *ScanRequest, forceUpdate bool) string {
+	switch oneFolder := req.FolderPath != nil && *req.FolderPath != ""; {
+	case oneFolder && forceUpdate:
+		return "full folder rescan"
+	case oneFolder:
+		return "folder scan"
+	case forceUpdate:
+		return "full sweep"
+	default:
+		return "incremental scan"
+	}
+}
+
+type scanModeKey struct{}
+
+// withScanMode carries the run's mode to the walk, which is shared with callers
+// that have none (ScanDirectory) and so takes it from the context.
+func withScanMode(ctx context.Context, mode string) context.Context {
+	return context.WithValue(ctx, scanModeKey{}, mode)
+}
+
+// scanModeLead is the run's mode as the lead-in of a progress line's detail,
+// "" when the caller set none.
+func scanModeLead(ctx context.Context) string {
+	if mode, _ := ctx.Value(scanModeKey{}).(string); mode != "" {
+		return mode + ", "
+	}
+	return ""
+}
 
 func rootOrigin(paths []string, explicit *string, pending bool) scanRootOrigin {
 	origin := scanRootOrigin{skipped: new(atomic.Int64), explicit: explicit != nil && *explicit != "", pending: pending}
