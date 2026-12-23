@@ -90,6 +90,21 @@ func TestLiftNearMiss(t *testing.T) {
 			b.FilePath = "/lib/x/Zero History/Zero History/01.mp3"
 			c.Title, c.Author, c.Series, c.SeriesPosition = "Zero History", "Zero History", "", ""
 		}},
+		{name: "a one-word title heard as two", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.FilePath = "Earthside", "/lib/Radclyffe/Earthside/Earthside.m4b"
+			b.TranscribedTitle, b.TranscribedAuthor = new("Earth Side, Quantum Earth Book Five"), new("Radclyffe")
+			c.Title, c.Series = "Earthside", "Star"
+		}},
+		{name: "a possessive heard without its apostrophe", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.FilePath = "Dreamer's Throne 5", "/lib/Radclyffe/Dreamer's Throne 5/Dreamer's Throne 5.m4b"
+			b.TranscribedTitle, b.TranscribedAuthor = new("The Dreamersthrone Five"), new("Radclyffe")
+			c.Title, c.Series = "Dreamer's Throne 5", "Star"
+		}},
+		{name: "a short title inside other words", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.Title, b.FilePath = "Reach", "/lib/Radclyffe/Reach/Reach.m4b"
+			b.TranscribedTitle, b.TranscribedAuthor = new("Preacher"), new("Radclyffe")
+			c.Title, c.Series = "Reach", "Star"
+		}},
 		{name: "the series name heard, only a number left of the title", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
 			b.Title, b.FilePath = "Honor Guard 5", "/lib/Radclyffe/Honor Guard 5/Honor Guard 5.m4b"
 			b.TranscribedTitle, b.TranscribedAuthor = new("Tantor Audio Presents Honor Guard V"), new("Radclyffe")

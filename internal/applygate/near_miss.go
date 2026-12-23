@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -153,7 +155,7 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	// counts because that intro's author was heard as "Aurora Ray", not Rey.
 	heardWell := (heardAuthor != "" && util.AuthorAgrees(c.Author, heardAuthor)) || heardNarratorOf(book, c)
 	if heardWords := tokens(heard, true); len(heardWords) > 0 && heardWell &&
-		!heardNamesMatch(heardWords, c) {
+		!heardNamesMatch(heardWords, c) && !heardJoined(heard, mainTitle) {
 		return v, false
 	}
 
@@ -215,6 +217,27 @@ func numbered(src []SourceNumber, want string) bool {
 		}
 	}
 	return false
+}
+
+// heardJoinedMin is the shortest title, in letters, heardJoined looks for: a
+// shorter one turns up inside other words ("Reach" in "Preacher").
+const heardJoinedMin = 8
+
+// heardJoined reports whether the title was heard with its words split or
+// joined another way ("Earth Side" for Earthside, "Dreamers Throne" for
+// Dreamer's Throne). Only letters are compared; the volume check has compared
+// the numbers.
+func heardJoined(heard, title string) bool {
+	letters := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) {
+				return unicode.ToLower(r)
+			}
+			return -1
+		}, s)
+	}
+	t := letters(title)
+	return utf8.RuneCountInString(t) >= heardJoinedMin && strings.Contains(letters(heard), t)
 }
 
 // heardNamesMatch reports whether the words heard fit the match: one of them is
