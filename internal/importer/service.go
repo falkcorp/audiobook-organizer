@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
@@ -318,6 +319,13 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 
 	if !supported {
 		return nil, fmt.Errorf("unsupported file type: %s", ext)
+	}
+
+	// A file whose download never finished has its full size, its tags and its
+	// full length, so nothing below would notice. Any other error is left to the
+	// reads that follow.
+	if err := fileops.CheckNoGap(req.FilePath); errors.Is(err, fileops.ErrAudioGap) {
+		return nil, err
 	}
 
 	// Extract metadata — use folder-aware assembly for generic part filenames.

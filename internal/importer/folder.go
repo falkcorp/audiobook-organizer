@@ -101,8 +101,7 @@ func (e *FolderAlreadyImportedError) Is(target error) bool { return target == Er
 
 // FolderHeldError is the concrete error behind ErrFolderHeld.
 type FolderHeldError struct {
-	// Reason is scanner.FolderHoldPartialDownload or
-	// scanner.FolderHoldRecentlyWritten.
+	// Reason is one of the scanner.FolderHold* reasons.
 	Reason scanner.FolderHoldReason
 	// Paths names a few of the held paths; Count is how many there were.
 	Paths []string
@@ -111,8 +110,11 @@ type FolderHeldError struct {
 
 func (e *FolderHeldError) Error() string {
 	why := "belongs to a torrent that is still below 100%"
-	if e.Reason == scanner.FolderHoldRecentlyWritten {
+	switch e.Reason {
+	case scanner.FolderHoldRecentlyWritten:
 		why = "was written within the last few minutes and the download client could not be asked whether it is still downloading"
+	case scanner.FolderHoldMissingAudio:
+		why = "has a blank stretch where part of the audio never arrived"
 	}
 	return fmt.Sprintf("%s: %d path(s) %s (%s); nothing was imported, retry once the download has finished",
 		ErrFolderHeld, e.Count, why, strings.Join(e.Paths, "; "))
@@ -255,7 +257,8 @@ type ImportFolderResponse struct {
 //  4. Downloads. The folder goes through the scan's own partial-download gate
 //     (scanner.HoldFolderBook): a folder, or a file in it, that belongs to a
 //     torrent still below 100% (or, when the download client cannot be asked,
-//     a file written in the last few minutes) is refused whole
+//     a file written in the last few minutes), or that has a file with part of
+//     its audio missing whatever the client says, is refused whole
 //     (*FolderHeldError). A scan skips the held files and imports the rest; one
 //     book is every file or none, so this refuses instead.
 //  5. Readability. Every file is read once (scanner.ReadFolderFiles: tags,

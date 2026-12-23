@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -267,5 +269,50 @@ func TestImportFolderRequest_ShouldOrganizeIsTriState(t *testing.T) {
 		if got := (&ImportFolderRequest{Organize: tc.org}).ShouldOrganize(tc.auto); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A file with part of its audio missing holds the folder even when no torrent
+// is known to be unfinished: the client may have dropped it or be wrong.
+func TestImportFolder_AFileWithMissingAudioHoldsTheFolder(t *testing.T) {
+	e := newFolderEnv(t)
+	dir, files := e.folder("Knightfall", chapterNames(4)...)
+	missingAudio(t, files[2])
+
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
+	var held *FolderHeldError
+	if !errors.As(err, &held) || held.Reason != scanner.FolderHoldMissingAudio || held.Count != 1 {
+		t.Fatalf("err = %v, held = %+v", err, held)
+	}
+	e.assertNothingCreated()
+}
+
+func TestImportFile_RefusesAFileWithMissingAudio(t *testing.T) {
+	withSupportedExt(t)
+	dir, path := stageFixture(t)
+	missingAudio(t, path)
+	var rows []*database.BookFile
+	_, err := NewImportService(importStore(t, dir, &rows)).ImportFile(&ImportFileRequest{FilePath: path})
+	if !errors.Is(err, fileops.ErrAudioGap) {
+		t.Fatalf("err = %v, want ErrAudioGap", err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("a refused import wrote %d file row(s)", len(rows))
+	}
+}
+
+// missingAudio gives path a blank stretch at its end, as a download that never
+// finished leaves it.
+func missingAudio(t *testing.T, path string) {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, fi.Size()+4<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := fileops.CheckNoGap(path); !errors.Is(err, fileops.ErrAudioGap) {
+		t.Skipf("the test folder's file system does not report holes: %v", err)
 	}
 }

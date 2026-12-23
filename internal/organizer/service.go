@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
@@ -1014,6 +1015,10 @@ type audioRecheck struct {
 //     duration, or, failing that, when Book.Duration is positive; otherwise it
 //     is held as having no duration at all.
 //
+// Before any of that, a file with part of its audio missing holds the book
+// (checkNoGaps): its header still gives a full duration, so the rows would
+// pass it.
+//
 // A store error reading the rows is not held against the book (the duration
 // alone decides): the organize filter already has its own handling for an
 // unreadable book_file list, and this gate must not turn a transient read error
@@ -1023,6 +1028,9 @@ func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
 	if err != nil {
 		log.Debug("Organize: audio gate could not read book_files of %s: %v", book.ID, err)
 		return durationOnlyReason(book)
+	}
+	if err := checkNoGaps(book, files); err != nil {
+		return err.Error()
 	}
 	measured := 0
 	for i := range files {
@@ -1081,6 +1089,27 @@ func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
 		return ""
 	}
 	return durationOnlyReason(book)
+}
+
+// checkNoGaps returns an error wrapping fileops.ErrAudioGap when a present file
+// of book has part of its audio missing, which is what a download that never
+// finished leaves. A file that cannot be checked is for the copy to report.
+func checkNoGaps(book *database.Book, files []database.BookFile) error {
+	paths := make([]string, 0, len(files)+1)
+	for i := range files {
+		if !files[i].Missing && files[i].FilePath != "" {
+			paths = append(paths, files[i].FilePath)
+		}
+	}
+	if len(paths) == 0 {
+		paths = append(paths, book.FilePath)
+	}
+	for _, p := range paths {
+		if err := fileops.CheckNoGap(p); errors.Is(err, fileops.ErrAudioGap) {
+			return err
+		}
+	}
+	return nil
 }
 
 // durationOnlyReason holds a book whose Book.Duration is nil or 0.
@@ -2227,6 +2256,11 @@ func (orgSvc *Service) OrganizeOneBook(org *Organizer, book *database.Book, log 
 	bookFiles, err := orgSvc.db.GetBookFiles(book.ID)
 	if err != nil {
 		return nil, fmt.Errorf("cannot load segments for %s (%s): %w", book.Title, book.ID, err)
+	}
+	// Here, not only in the audio gate, because the metadata apply and an organize
+	// of one named book make library copies without passing it.
+	if err := checkNoGaps(book, bookFiles); err != nil {
+		return nil, fmt.Errorf("not copying %s (%s) into the library: %w", book.Title, book.ID, err)
 	}
 	isDir := len(bookFiles) > 1
 	if !isDir {

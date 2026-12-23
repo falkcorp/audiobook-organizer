@@ -54,6 +54,7 @@ func TestTimeRangeBooks_Import(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "Star Wars", c.dir)
 			require.NoError(t, os.MkdirAll(dir, 0o755))
 			paths := writeCorpusDir(t, dir, c.files, nil)
+			ignoreMissingAudio(t)
 			perPath := map[string]int{}
 			for _, f := range c.files {
 				perPath[filepath.Join(dir, f.name)] = f.sec
