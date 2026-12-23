@@ -79,6 +79,10 @@ type MemberStore interface {
 // written ("" when it may): it is an iTunes copy (OwnershipWhy, row path
 // references counted), or that cannot be told.
 func MemberWhy(store MemberStore, res *repairs.PathResolver, gid string, b *database.Book) (string, error) {
+	return memberWhy(store, res, gid, b, true)
+}
+
+func memberWhy(store MemberStore, res *repairs.PathResolver, gid string, b *database.Book, countPathRef bool) (string, error) {
 	rows, err := store.GetBookFiles(b.ID)
 	if err != nil {
 		return "", fmt.Errorf("files of %s: %w", b.ID, err)
@@ -97,7 +101,7 @@ func MemberWhy(store MemberStore, res *repairs.PathResolver, gid string, b *data
 	if b.ITunesPersistentID != nil {
 		pid = *b.ITunesPersistentID
 	}
-	why, doubt := OwnershipWhy(res, b.ID, pid, paths, rs, exts, true)
+	why, doubt := OwnershipWhy(res, b.ID, pid, paths, rs, exts, countPathRef)
 	if doubt {
 		return fmt.Sprintf("could not tell whether version-group member %s is an iTunes copy", b.ID), nil
 	}
@@ -120,9 +124,21 @@ var ErrITunesMember = fmt.Errorf("an iTunes book's primary flag is never written
 // shares one path resolver, so it is for one hand-off at a time, never
 // concurrent use.
 func MayWrite(store MemberStore, gid string) func(*database.Book) error {
+	return mayWrite(store, gid, true)
+}
+
+// MayWriteIgnoringPathRef is MayWrite for a link a person approved on a review card: a
+// file row's stored iTunes path does not make its book an iTunes book there. The path
+// records where an organized library copy was imported from. An iTunes id, an iTunes
+// external id and a file under books/itunes/** or an iTunes Media folder still refuse.
+func MayWriteIgnoringPathRef(store MemberStore, gid string) func(*database.Book) error {
+	return mayWrite(store, gid, false)
+}
+
+func mayWrite(store MemberStore, gid string, countPathRef bool) func(*database.Book) error {
 	res := repairs.NewPathResolver()
 	return func(m *database.Book) error {
-		why, err := MemberWhy(store, res, gid, m)
+		why, err := memberWhy(store, res, gid, m, countPathRef)
 		if err != nil {
 			return err
 		}

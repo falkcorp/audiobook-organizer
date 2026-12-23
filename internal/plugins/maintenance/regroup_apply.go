@@ -67,8 +67,9 @@
 //   - The primary is decided over ALL current group members, including any
 //     outside the hold, and every other live member is demoted — one primary
 //     per group, always (see ApplyVersionGroup).
-//   - Members spanning TWO different existing version groups are REFUSED (error →
-//     item goes to "failed" with a reason) instead of silently merging groups.
+//   - Members spanning TWO OR MORE existing version groups are joined only as WHOLE
+//     groups, and only when every live book in all of them is a copy of one book
+//     (planGroupJoin). Anything else is REFUSED with a reason and writes nothing.
 
 package maintenance
 
@@ -78,8 +79,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
-	"strings"
 
 	ulid "github.com/oklog/ulid/v2"
 
@@ -88,6 +90,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/regroup"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -429,24 +432,19 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 				"item", item.ID, "folder", p.Folder, "present", len(books))
 			return nil
 		}
-		// REFUSE cross-group merges: members already split across two different
-		// non-empty version groups is ambiguous — silently picking one group would
-		// move members out of the other, potentially stranding it or leaving it
-		// primary-less. Error out so the review item lands in "failed" with a
-		// reason and a human resolves it. Single-existing-group reuse stays as-is.
-		if len(groups) > 1 {
-			parts := make([]string, 0, len(groups))
-			for gid, memberIDs := range groups {
-				parts = append(parts, fmt.Sprintf("%s(members %v)", gid, memberIDs))
-			}
-			sort.Strings(parts)
-			return fmt.Errorf(
-				"regroup version-group apply: item %s members span %d existing version groups %s — refusing to merge groups; resolve manually",
-				item.ID, len(groups), strings.Join(parts, ", "))
-		}
 		target := ""
-		for gid := range groups {
-			target = gid // at most one entry
+		if len(groups) > 1 {
+			// books grows by the other live versions of every group: a group is
+			// joined whole, so none is left behind without a primary.
+			books, target, err = planGroupJoin(ctx, store, item.ID, books, groups)
+			if err != nil {
+				return err
+			}
+		}
+		if len(groups) == 1 {
+			for gid := range groups {
+				target = gid
+			}
 		}
 		if target == "" {
 			target = ulid.Make().String()
@@ -483,6 +481,11 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 			}
 		}
 		defer releaseGroups()
+		if len(groups) > 1 {
+			if err := checkJoinedMembership(store, groups, planned); err != nil {
+				return fmt.Errorf("regroup version-group apply: item %s: %w", item.ID, err)
+			}
+		}
 		reusedHasPrimary := false
 		var current []database.Book
 		if len(groups) > 0 {
@@ -505,7 +508,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		// held group's fallback crown), so a refusal fails the item with
 		// nothing linked and no flag written.
 		rootDir := libroot.Dir()
-		mayWrite := itunesguard.MayWrite(store, target)
+		mayWrite := itunesguard.MayWriteIgnoringPathRef(store, target)
 		afterLink := make([]database.Book, 0, len(current)+len(books))
 		inHold := make(map[string]bool, len(books))
 		for _, b := range books {
@@ -520,8 +523,12 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 			m := *b
 			joiner := m.VersionGroupID == nil || *m.VersionGroupID != target
 			if joiner && reusedHasPrimary {
-				if err := mayWrite(b); err != nil {
-					return fmt.Errorf("regroup version-group apply: join %s to version group %s: %w", b.ID, target, err)
+				// A joiner that is already explicit false keeps its flag, so
+				// there is no flag write to ask about.
+				if b.IsPrimaryVersion == nil || *b.IsPrimaryVersion {
+					if err := mayWrite(b); err != nil {
+						return fmt.Errorf("regroup version-group apply: join %s to version group %s: %w", b.ID, target, err)
+					}
 				}
 				f := false
 				m.IsPrimaryVersion = &f
@@ -626,6 +633,88 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 			logger.SanitizeLogValue(target), logger.SanitizeLogValue(res.PrimaryID), res.Outcome)
 		return nil
 	}
+}
+
+// planGroupJoin decides whether the version groups a hold's members sit in may become
+// one, and which of them survives. It writes nothing.
+//
+// Groups are joined whole: every live version in them, on the card or not, must be a
+// copy of one book (regroup.SameBook, the classifier's own test, over the books as they
+// are now). A group that also holds something else was linked wrongly before, and joining
+// it would spread the mistake. The surviving group is the one holding the copy the shared
+// rule elects over all of them, so the copy that stays listed is organized with its files
+// on disk; when the rule elects nobody the join is refused, because every group's listed
+// copy but one is about to be hidden.
+//
+// Trashed versions stay in their old group: restored later, one is listed again rather
+// than hidden, which is the visible side to err on.
+func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string, books []*database.Book, groups map[string][]string) ([]*database.Book, string, error) {
+	gids := slices.Sorted(maps.Keys(groups))
+	refuse := func(why string) error {
+		return fmt.Errorf("regroup version-group apply: item %s members span %d existing version groups %v — refusing to join them: %s; resolve manually",
+			itemID, len(gids), gids, why)
+	}
+	all := slices.Clone(books)
+	seen := make(map[string]bool, len(books))
+	for _, b := range books {
+		seen[b.ID] = true
+	}
+	for _, gid := range gids {
+		members, err := store.GetBooksByVersionGroup(gid)
+		if err != nil {
+			return nil, "", fmt.Errorf("regroup version-group apply: list group %s members: %w", gid, err)
+		}
+		for i := range members {
+			if m := &members[i]; !m.IsSoftDeleted() && !seen[m.ID] {
+				seen[m.ID] = true
+				all = append(all, m)
+			}
+		}
+	}
+	views := make([]regroup.ShatterBook, 0, len(all))
+	rows := make([]database.Book, 0, len(all))
+	for _, b := range all {
+		files, err := store.GetBookFiles(b.ID)
+		if err != nil {
+			return nil, "", fmt.Errorf("regroup version-group apply: files of %s: %w", b.ID, err)
+		}
+		views = append(views, shatterBookOf(b, files))
+		rows = append(rows, *b)
+	}
+	if !regroup.SameBook(views) {
+		return nil, "", refuse(fmt.Sprintf("their %d books are not all copies of one book", len(all)))
+	}
+	winner, err := versionprimary.ChooseSinglePrimary(ctx, store, rows, versionprimary.Env{RootDir: libroot.Dir()})
+	if err != nil {
+		return nil, "", fmt.Errorf("regroup version-group apply: choose the primary of groups %v: %w", gids, err)
+	}
+	if winner == "" {
+		return nil, "", refuse("no copy is clearly the best one with all of its files in the library")
+	}
+	for _, b := range all {
+		if b.ID == winner && b.VersionGroupID != nil && *b.VersionGroupID != "" {
+			return all, *b.VersionGroupID, nil
+		}
+	}
+	return all, gids[0], nil // the winner has no group yet
+}
+
+// checkJoinedMembership re-lists the groups about to be joined under their locks: a live
+// version that is not in planned arrived after planGroupJoin judged them, so nobody
+// checked that it is the same book.
+func checkJoinedMembership(store versionGroupWriter, groups map[string][]string, planned map[string]string) error {
+	for gid := range groups {
+		members, err := store.GetBooksByVersionGroup(gid)
+		if err != nil {
+			return fmt.Errorf("list group %s members: %w", gid, err)
+		}
+		for i := range members {
+			if _, ok := planned[members[i].ID]; !ok && !members[i].IsSoftDeleted() {
+				return fmt.Errorf("book %s joined version group %s since it was read: %w", members[i].ID, gid, versionprimary.ErrMembershipChanged)
+			}
+		}
+	}
+	return nil
 }
 
 // heldGroupFallback picks the member a version-group apply crowns when
