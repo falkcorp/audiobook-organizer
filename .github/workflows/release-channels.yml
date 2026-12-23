@@ -13,9 +13,11 @@
 #                  nightly that has held STABLE_PROMOTE_DAYS (default 3) with
 #                  nothing in it reverted since. Clears the prerelease flag and
 #                  marks the release Latest, then collects its changelog on
-#                  main. RELEASE_FREEZE stops it.
+#                  main and publishes its Docker image. RELEASE_FREEZE stops it.
 #
-# Nothing here builds anything.
+# Nothing here compiles anything. The stable image wraps the promoted release's
+# own Linux binaries, checked against the sha256 stable.json records, in
+# Dockerfile.release's runtime image.
 name: Release Channels
 
 on:
@@ -292,6 +294,196 @@ jobs:
             sleep $((2 ** attempt))
             git pull --rebase "$remote" main
           done
+
+  # The stable Docker image (what release-prod.yml's docker build published),
+  # made from the promoted release's own binaries, never a rebuild. Split like
+  # the changelog: this job downloads, verifies and builds with a read-only
+  # token and no registry credentials, and hands over only an OCI archive;
+  # stable-image-push holds packages: write, runs no repository code, and only
+  # copies that archive to the registry. It runs after the changelog jobs but
+  # does not depend on them succeeding. If it fails, promoting again does
+  # nothing (stable has not moved), so re-run the failed jobs of this run;
+  # once the stable-image artifact has expired, re-run "Build stable image",
+  # which runs the push again after it.
+  stable-image-build:
+    name: Build stable image
+    needs: [promote, collect-changelog, push-changelog]
+    if: >-
+      !cancelled() && needs.promote.result == 'success' &&
+      needs.promote.outputs.changed == 'true' && needs.promote.outputs.channel == 'stable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.build.outputs.ready }}
+    env:
+      TAG: ${{ needs.promote.outputs.tag }}
+      COMMIT: ${{ needs.promote.outputs.commit }}
+      REPO: ${{ github.repository }}
+    steps:
+      # The recipe (Dockerfile.release, stable_image.py) comes from main, so a
+      # release promoted from before the recipe existed still gets an image; the
+      # binaries come from the promoted release.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # TAG and COMMIT come from the promote job's outputs; trust them only once
+      # the tag is shown to name that commit and the commit is on main.
+      - name: Check the promoted tag names a commit on main
+        run: |
+          set -euo pipefail
+          [[ "${TAG:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag is not vX.Y.Z"; exit 1; }
+          [[ "${COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit is not a full commit id"; exit 1; }
+          git fetch --quiet origin "+refs/tags/${TAG}:refs/tags/${TAG}" \
+            "+refs/heads/release-channels:refs/remotes/origin/release-channels"
+          test "$(git rev-parse --verify "refs/tags/${TAG}^{commit}")" = "$COMMIT" \
+            || { echo "::error::${TAG} does not name ${COMMIT}"; exit 1; }
+          git merge-base --is-ancestor "$COMMIT" origin/main \
+            || { echo "::error::${COMMIT} is not on main"; exit 1; }
+
+      - name: Pick the Linux binaries stable.json records
+        run: |
+          set -euo pipefail
+          python3 .github/workflows/scripts/stable_image.py select --channels-repo . \
+            --tag "$TAG" --commit "$COMMIT" --repo "$REPO" --out "${RUNNER_TEMP}/selection.txt"
+
+      - name: Download them and check each sha256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dl="${RUNNER_TEMP}/downloads"
+          mkdir -p "$dl"
+          # Names were matched exactly against the manifest by select.
+          while read -r _ name _; do
+            gh release download "$TAG" --repo "$REPO" --pattern "$name" --dir "$dl" </dev/null
+          done < "${RUNNER_TEMP}/selection.txt"
+          python3 .github/workflows/scripts/stable_image.py stage \
+            --selection "${RUNNER_TEMP}/selection.txt" --downloads "$dl" --context "${RUNNER_TEMP}/image-context"
+
+      - name: Set up QEMU for the arm64 image
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          # Runs privileged, so pinned by digest (latest on 2026-12-23).
+          image: docker.io/tonistiigi/binfmt:latest@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+          cache-image: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Each platform's image starts and reports the promoted version before
+      # anything is handed over.
+      - name: Build each platform and start it
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            docker buildx build --quiet --platform "linux/${arch}" --load -t "abo-stable:${arch}" \
+              -f Dockerfile.release "${RUNNER_TEMP}/image-context"
+            docker run --rm --platform "linux/${arch}" "abo-stable:${arch}" --help >/dev/null
+            v="$(docker run --rm --platform "linux/${arch}" "abo-stable:${arch}" --version-json | jq -r .version)"
+            if [ "$v" != "${TAG#v}" ] && [ "$v" != "$TAG" ]; then
+              echo "::error::linux/${arch} image reports version ${v}, expected ${TAG}"
+              exit 1
+            fi
+            echo "linux/${arch}: starts, version ${v}"
+          done
+
+      - name: Build the multi-platform image as an OCI archive
+        id: build
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/stable-image"
+          mkdir -p "$out"
+          src="https://github.com/${REPO}"
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --provenance=false --sbom=false \
+            --label "org.opencontainers.image.source=${src}" \
+            --label "org.opencontainers.image.revision=${COMMIT}" \
+            --label "org.opencontainers.image.version=${TAG}" \
+            --annotation "index:org.opencontainers.image.source=${src}" \
+            --annotation "index:org.opencontainers.image.revision=${COMMIT}" \
+            --annotation "index:org.opencontainers.image.version=${TAG}" \
+            --output "type=oci,dest=${out}/image.tar" \
+            -f Dockerfile.release "${RUNNER_TEMP}/image-context"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Hand over the image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stable-image
+          path: ${{ runner.temp }}/stable-image/
+          # Long enough to fix registry access and re-run only the push.
+          retention-days: 7
+          if-no-files-found: error
+
+  stable-image-push:
+    name: Push stable image
+    needs: [promote, stable-image-build]
+    # !cancelled() is needed: without a status function GitHub adds success(),
+    # which also covers the changelog jobs above the build, so a promotion with
+    # no pending fragments (push-changelog skipped) would never push.
+    if: >-
+      !cancelled() && needs.promote.result == 'success' &&
+      needs.stable-image-build.result == 'success' &&
+      needs.stable-image-build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Two promotions' pushes never interleave on :stable.
+    concurrency:
+      group: stable-image
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.promote.outputs.tag }}
+      REPO: ${{ github.repository }}
+      ACTOR: ${{ github.actor }}
+    steps:
+      - name: Fetch the image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: stable-image
+          path: ${{ runner.temp }}/stable-image
+
+      # skopeo is on the runner image; nothing from the repository runs here.
+      - name: Push the version tag, and stable while this is still the stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "${TAG:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag is not vX.Y.Z"; exit 1; }
+          in="${RUNNER_TEMP}/stable-image"
+          test "$(cd "$in" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ')" = "./image.tar "
+          test -f "$in/image.tar" && test ! -L "$in/image.tar"
+          image="ghcr.io/${REPO,,}"
+          auth="${RUNNER_TEMP}/registry-auth.json"
+          trap 'rm -f "$auth"' EXIT
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" --username "$ACTOR" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests --authfile "$auth" \
+            "oci-archive:${in}/image.tar" "docker://${image}:${TAG}"
+          raw="$(skopeo inspect --raw --authfile "$auth" "docker://${image}:${TAG}" | sha256sum)"
+          digest="sha256:${raw%% *}"
+          echo "### ${image}:${TAG}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
+          # A newer promotion may have moved stable since this one; its own run
+          # moves :stable then, and this run must not move it back.
+          now="$(gh api "repos/${REPO}/contents/stable.json?ref=release-channels" --jq .content \
+            | base64 -d | jq -r .tag)"
+          if [ "$now" = "$TAG" ]; then
+            skopeo copy --all --preserve-digests --authfile "$auth" \
+              "docker://${image}@${digest}" "docker://${image}:stable"
+            echo "${image}:stable is now ${TAG}" >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::${image}:${TAG} and :stable pushed (${digest})."
+          else
+            echo "::notice::stable is now ${now}, not ${TAG}: pushed ${image}:${TAG} only."
+          fi
 
   # What release-prod.yml's core-checkpoint job did for a rebuilt stable cut,
   # done for the promoted release (12 §12.4.1). Non-blocking, as there.
