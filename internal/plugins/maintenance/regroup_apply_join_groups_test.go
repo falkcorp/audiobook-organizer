@@ -193,3 +193,28 @@ func TestApplyVersionGroup_RefusesAListedBookWithAMergeMark(t *testing.T) {
 	err = ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, b}))
 	require.ErrorContains(t, err, "would list two copies")
 }
+
+// A linked, hidden copy that runs to the same second is the same book under a longer or
+// broken title. On the card itself, titles still have to agree.
+func TestApplyVersionGroup_LinkedCopyMayHaveAnotherTitle(t *testing.T) {
+	seed := func(t *testing.T) (*vptest.Fixture, string, string, string) {
+		f := vptest.New(t)
+		withLibraryRoot(t, f.Root)
+		a := copyOf(t, f, vptest.Spec{ID: "a", Group: "g1", Primary: "true"}, "Eden's Gate", tenHours)
+		h := copyOf(t, f, vptest.Spec{ID: "h", Group: "g2", Primary: "false"}, "read by narrator", tenHours+1)
+		b := copyOf(t, f, vptest.Spec{ID: "b", Group: "g2", Primary: "true", State: "imported", Outside: true}, "Eden's Gate", tenHours)
+		return f, a, b, h
+	}
+	t.Run("linked", func(t *testing.T) {
+		f, a, b, h := seed(t)
+		require.NoError(t, ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, b})))
+		b1, err := f.S.GetBookByID(a)
+		require.NoError(t, err)
+		requireGroup(t, f, *b1.VersionGroupID, a, b, h)
+		f.RequireSinglePrimary(t, *b1.VersionGroupID, "")
+	})
+	t.Run("on the card", func(t *testing.T) {
+		f, a, _, h := seed(t)
+		require.ErrorContains(t, ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, h})), "refusing to join")
+	})
+}

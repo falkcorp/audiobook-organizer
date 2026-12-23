@@ -256,17 +256,35 @@ func allCopies(members []memberInfo) bool {
 	return len(members) > 1
 }
 
-// SameBook reports whether every one of books is a copy of every other and carries the
-// same title: the test behind "version-group" for copies, for the apply path, which
-// asks it again over the versions the books are already linked to. A book shorter than
-// bookLengthSec, or of unknown length, is never the same as another.
-func SameBook(books []ShatterBook) bool {
+// SameBook reports whether books are all copies of one book, for the apply path. card
+// holds the books of one review card: each must be a copy of every other and carry the
+// same title, the test behind "version-group" for copies. linked holds books already
+// linked to one of them as versions. Those need only be copies: a hidden copy often has a
+// longer or a broken title ("… (Unabridged)", "read by narrator"), and two recordings that
+// are linked and run to the same second are one, whatever their titles say. A book shorter
+// than bookLengthSec, or of unknown length, is never the same as another.
+func SameBook(card, linked []ShatterBook) bool {
+	own := membersOf(card)
+	if !allCopies(own) {
+		return false
+	}
+	for _, l := range membersOf(linked) {
+		for _, m := range own {
+			if !copyPair(l, m) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func membersOf(books []ShatterBook) []memberInfo {
 	members := make([]memberInfo, len(books))
 	for i, b := range books {
 		_, members[i] = folderKeyOf(b.FilePath)
 		members[i].book = b
 	}
-	return allCopies(members)
+	return members
 }
 
 // sameWork reports whether two members share a title: the stem of the file name (or,
