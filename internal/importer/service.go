@@ -770,9 +770,10 @@ func (is *ImportService) checkDuplicatesAfterImport(bookID string) {
 }
 
 // seriesNamesAuthor reports whether series names the artist credit or one of
-// the authors it resolved to (personname.NamesCredit).
+// the authors it resolved to (personname.NamesCredit), or is a narrator credit
+// ("read by narrator", metadata.IsCreditSeriesName).
 func seriesNamesAuthor(series, artist string, authors []database.Author) bool {
-	if personname.NamesCredit(series, artist) {
+	if metadata.IsCreditSeriesName(series) || personname.NamesCredit(series, artist) {
 		return true
 	}
 	for _, a := range authors {
