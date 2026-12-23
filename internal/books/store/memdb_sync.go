@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/hashicorp/go-memdb"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // Write-through helpers from PebbleStore → MemStore.
@@ -180,8 +182,8 @@ func rowToDelete(txn memTxn, m *MemStore, op, table, index string, key any) any 
 	obj, err := txn.First(table, index, key)
 	if err != nil {
 		m.recordLostRows(table, 1)
-		slog.Error("memdb sync: could not look up a row to delete, leaving memdb as it is and flagging the table as known-incomplete",
-			"op", op, "table", table, "key", key, "error", err)
+		logger.ErrorCtx(context.Background(), "memdb sync: could not look up a row to delete, leaving memdb as it is and flagging the table as known-incomplete",
+			"op", op, "table", table, "key", key, "error", logger.SanitizeLogErr(err))
 		return nil
 	}
 	return obj
@@ -669,8 +671,8 @@ func (p *PebbleStore) loadBookFilesForBookID(bookID string) (out []BookFile, und
 		var bf BookFile
 		if err := unmarshalBookFile(value, &bf); err != nil {
 			undecodable++
-			slog.Error("memdb sync: a book_file row will not decode; memdb does not have its current value",
-				"book_id", bookID, "key", string(key), "error", err)
+			logger.ErrorCtx(context.Background(), "memdb sync: a book_file row will not decode; memdb does not have its current value",
+				"book_id", bookID, "key", string(key), "error", logger.SanitizeLogErr(err))
 			return nil
 		}
 		out = append(out, bf)

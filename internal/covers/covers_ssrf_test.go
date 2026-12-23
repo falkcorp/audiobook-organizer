@@ -28,7 +28,7 @@ func TestFetchAndCacheCover_RefusesLoopbackAddress(t *testing.T) {
 	defer srv.Close()
 
 	cacheDir := t.TempDir()
-	cachePath, errMsg := FetchAndCacheCover(srv.URL+"/cover.jpg", cacheDir)
+	cachePath, errMsg, _ := FetchAndCacheCover(srv.URL+"/cover.jpg", cacheDir)
 	if errMsg == "" {
 		t.Fatalf("FetchAndCacheCover(%q) succeeded and cached %q; a loopback address must be refused", srv.URL, cachePath)
 	}
@@ -59,7 +59,7 @@ func TestFetchAndCacheCover_RefusesRedirectToLoopback(t *testing.T) {
 	defer origin.Close()
 
 	cacheDir := t.TempDir()
-	cachePath, errMsg := FetchAndCacheCover(origin.URL+"/cover.jpg", cacheDir)
+	cachePath, errMsg, _ := FetchAndCacheCover(origin.URL+"/cover.jpg", cacheDir)
 	if errMsg == "" {
 		t.Fatalf("FetchAndCacheCover followed a 302 to %q and cached %q; the hop must be refused", target.URL, cachePath)
 	}
@@ -70,7 +70,7 @@ func TestFetchAndCacheCover_RefusesRedirectToLoopback(t *testing.T) {
 
 func TestFetchAndCacheCover_RejectsNonHTTPScheme(t *testing.T) {
 	for _, raw := range []string{"file:///etc/passwd", "gopher://192.0.2.10:70/_x", "ftp://192.0.2.10/cover.jpg"} {
-		cachePath, errMsg := FetchAndCacheCover(raw, t.TempDir())
+		cachePath, errMsg, _ := FetchAndCacheCover(raw, t.TempDir())
 		if errMsg == "" {
 			t.Errorf("FetchAndCacheCover(%q) succeeded and cached %q; only http/https are allowed", raw, cachePath)
 		}
@@ -93,7 +93,7 @@ func TestFetchAndCacheCover_AllowedSourceStillFetchesAndCaches(t *testing.T) {
 	cacheDir := t.TempDir()
 	coverURL := srv.URL + "/b/id/1234-L.jpg"
 
-	cachePath, errMsg := fetchAndCacheCoverWithClient(srv.Client(), coverURL, cacheDir)
+	cachePath, errMsg, _ := fetchAndCacheCoverWithClient(srv.Client(), coverURL, cacheDir)
 	if errMsg != "" {
 		t.Fatalf("permitted fetch failed: %s", errMsg)
 	}
@@ -106,7 +106,7 @@ func TestFetchAndCacheCover_AllowedSourceStillFetchesAndCaches(t *testing.T) {
 	}
 
 	// Second call must be served from the cache, not refetched.
-	again, errMsg := fetchAndCacheCoverWithClient(srv.Client(), coverURL, cacheDir)
+	again, errMsg, _ := fetchAndCacheCoverWithClient(srv.Client(), coverURL, cacheDir)
 	if errMsg != "" || again != cachePath {
 		t.Fatalf("second call = (%q, %q), want the cached path and no error", again, errMsg)
 	}

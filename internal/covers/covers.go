@@ -7,19 +7,16 @@
 package covers
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	safehttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -73,6 +70,14 @@ func GetCachePath(coverURL, cacheDir string) string {
 	return filepath.Join(cacheDir, hash+ext)
 }
 
+// SourceRefusal describes a cover source that answered with a status other
+// than 200. Host is the host that answered, after any redirects; it carries no
+// path or query, which may hold a token.
+type SourceRefusal struct {
+	Host   string
+	Status int
+}
+
 // FetchAndCacheCover fetches a cover from a URL and caches it.
 // Returns the cache path on success or an error string.
 //
@@ -89,7 +94,7 @@ func GetCachePath(coverURL, cacheDir string) string {
 // pool that nothing ever closes — this path runs once per proxied image.
 var coverFetchClient = safehttp.NewClient(coverFetchTimeout)
 
-func FetchAndCacheCover(coverURL, cacheDir string) (string, string) {
+func FetchAndCacheCover(coverURL, cacheDir string) (string, string, *SourceRefusal) {
 	return fetchAndCacheCoverWithClient(coverFetchClient, coverURL, cacheDir)
 }
 
@@ -97,23 +102,23 @@ func FetchAndCacheCover(coverURL, cacheDir string) (string, string) {
 // substitute a plain client pointing at a loopback httptest server — the same
 // seam metadata.replaceCoverArtWithClient uses, and the only way to assert
 // that a permitted fetch still succeeds once the guard refuses loopback.
-func fetchAndCacheCoverWithClient(client *http.Client, coverURL, cacheDir string) (string, string) {
+func fetchAndCacheCoverWithClient(client *http.Client, coverURL, cacheDir string) (string, string, *SourceRefusal) {
 	// Checked before the directory is created so a rejected URL leaves nothing
 	// behind on disk.
 	if err := safehttp.ValidateURL(coverURL); err != nil {
-		return "", "cover URL not allowed"
+		return "", "cover URL not allowed", nil
 	}
 
 	// Create cache directory
 	if err := os.MkdirAll(cacheDir, 0775); err != nil {
-		return "", "failed to create cache directory"
+		return "", "failed to create cache directory", nil
 	}
 
 	cachePath := GetCachePath(coverURL, cacheDir)
 
 	// Check if already cached
 	if _, err := os.Stat(cachePath); err == nil {
-		return cachePath, ""
+		return cachePath, "", nil
 	}
 
 	// Fetch from source. The guard is in the client's transport and redirect
@@ -125,37 +130,33 @@ func fetchAndCacheCoverWithClient(client *http.Client, coverURL, cacheDir string
 		// The caller only ever sees this string, so collapsing the two would
 		// make a blocked SSRF attempt indistinguishable from a dead upstream.
 		if errors.Is(err, safehttp.ErrBlockedAddress) || errors.Is(err, safehttp.ErrBlockedScheme) || errors.Is(err, safehttp.ErrTooManyRedirects) {
-			return "", "cover URL not allowed"
+			return "", "cover URL not allowed", nil
 		}
-		return "", "failed to fetch cover"
+		return "", "failed to fetch cover", nil
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		level := slog.LevelWarn
-		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-			level = slog.LevelInfo // a dead link, not a failing host
-		}
-		// Host only: the path or query may carry a token.
-		slog.Log(context.Background(), level, "cover proxy: the source did not return the image",
-			"host", logger.SanitizeLogValue(resp.Request.URL.Host), "status", resp.StatusCode)
-		return "", fmt.Sprintf("cover source returned error: status %d", resp.StatusCode)
+		// This package is a layer-0 leaf and does not log; the caller does,
+		// from the refusal.
+		return "", fmt.Sprintf("cover source returned error: status %d", resp.StatusCode),
+			&SourceRefusal{Host: resp.Request.URL.Host, Status: resp.StatusCode}
 	}
 
 	// Write to cache
 	f, err := os.Create(cachePath)
 	if err != nil {
-		return "", "failed to cache cover"
+		return "", "failed to cache cover", nil
 	}
 
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		f.Close()
 		os.Remove(cachePath)
-		return "", "failed to write cover"
+		return "", "failed to write cover", nil
 	}
 	f.Close()
 
-	return cachePath, ""
+	return cachePath, "", nil
 }
 
 // FindCoverFile searches for a cover file in standard directories.
