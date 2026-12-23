@@ -225,8 +225,8 @@ func TestPreviewReads_StandDownOfTheLiveKey(t *testing.T) {
 // let through. A Live run of the same kind may stand down.
 func TestPreviewReads_RunTimeRefusals(t *testing.T) {
 	type saw struct {
-		write, fnCalled, standDown, liveChild, previewChild error
-		called                                              bool
+		write, standDown, liveChild, previewChild error
+		called                                    bool
 	}
 	got := make(chan saw, 2)
 	body := func(rc *tasks.RC, _ noParams) (string, error) {

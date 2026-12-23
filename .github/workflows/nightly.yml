@@ -13,7 +13,9 @@ name: Nightly Full CI
 
 on:
   schedule:
-    - cron: '0 4 * * *' # 4 AM UTC daily
+    # Must be green and promoted before the 09:00 UTC deploy, which installs the
+    # release this run tested. GitHub starts it 5.5 to 7.5 hours late (Dec 2026).
+    - cron: '17 22 * * *' # 22:17 UTC daily
   workflow_dispatch:
 
 concurrency:
