@@ -576,7 +576,10 @@ func lockScanBookSet(ctx, waitCtx context.Context, ids []string, round int, path
 	for {
 		core, ok, err := booklock.TryCore(ctx, ids...)
 		if err != nil {
-			scanLockLog.Warn("scan lock: core ref locks of %s could not be tried: %v", path, err)
+			// A cancelled scan is not a failure worth a line per book.
+			if ctx.Err() == nil {
+				scanLockLog.Warn("scan lock: core ref locks of %s could not be tried: %v", path, err)
+			}
 			return nil, stop()
 		}
 		if !ok {

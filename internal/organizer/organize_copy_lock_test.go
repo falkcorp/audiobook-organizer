@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
@@ -120,4 +121,83 @@ func TestOrganizeCopyLock_AnUnreadableGroupIsAFailureNotABusySkip(t *testing.T) 
 	require.Zero(t, stats.Skipped)
 	require.Zero(t, stats.Organized)
 	require.Equal(t, before, fx.bookCount(t))
+}
+
+// libraryState reads a book's library_state ("" when unset).
+func libraryState(t *testing.T, s *database.PebbleStore, id string) string {
+	t.Helper()
+	b, err := s.GetBookByID(id)
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	if b.LibraryState == nil {
+		return ""
+	}
+	return *b.LibraryState
+}
+
+func alreadyCorrectBooks(t *testing.T, fx *folderScopeFixture, labels ...string) []database.Book {
+	t.Helper()
+	var out []database.Book
+	for _, l := range labels {
+		b, err := fx.store.GetBookByID(fx.books[l])
+		require.NoError(t, err)
+		out = append(out, *b)
+	}
+	return out
+}
+
+// The already-correct stamp under LockBooksAgainstScan (library.organize and
+// the post-scan hook) waits for a book another run holds at most
+// organizeBookLockWait, then leaves it unstamped for the next organize; the
+// free books are stamped meanwhile.
+func TestOrganizeCopyLock_TheStampSkipsABookHeldPastTheBound(t *testing.T) {
+	old := organizeBookLockWait
+	organizeBookLockWait = 100 * time.Millisecond
+	t.Cleanup(func() { organizeBookLockWait = old })
+	fx := newFolderScopeFixture(t, "a", "b")
+	run := taskstest.NewFakeRun(t.Context(), "books.library.scan-process").RC().Context()
+	release, err := booklock.Hold(run, fx.books["a"])
+	require.NoError(t, err)
+	defer release()
+
+	done := make(chan int, 1)
+	go func() {
+		done <- fx.svc.stampAlreadyCorrect(run, alreadyCorrectBooks(t, fx, "a", "b"), "", logger.New("test"), true)
+	}()
+	select {
+	case got := <-done:
+		require.Equal(t, 1, got)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stamp is still waiting for a held book past its bound")
+	}
+	require.Equal(t, "organized", libraryState(t, fx.store, fx.books["b"]))
+	require.NotEqual(t, "organized", libraryState(t, fx.store, fx.books["a"]), "a held book was stamped without its lock")
+}
+
+// A book released within the bound is stamped on the second pass.
+func TestOrganizeCopyLock_TheStampTakesABookReleasedWithinTheBound(t *testing.T) {
+	fx := newFolderScopeFixture(t, "a")
+	run := taskstest.NewFakeRun(t.Context(), "books.library.scan-process").RC().Context()
+	release, err := booklock.Hold(run, fx.books["a"])
+	require.NoError(t, err)
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		release()
+	}()
+	got := fx.svc.stampAlreadyCorrect(run, alreadyCorrectBooks(t, fx, "a"), "", logger.New("test"), true)
+	require.Equal(t, 1, got)
+	require.Equal(t, "organized", libraryState(t, fx.store, fx.books["a"]))
+}
+
+// Pass 2's lock tries first: a free book is taken even when the shared
+// deadline has already passed, instead of racing the expired deadline.
+func TestOrganizeCopyLock_AFreeBookIsTakenAfterTheDeadline(t *testing.T) {
+	run := taskstest.NewFakeRun(t.Context(), "books.library.organize").RC().Context()
+	expired, cancel := context.WithTimeout(run, -time.Second)
+	defer cancel()
+	for range 200 {
+		rel, err := holdNowOrWait(run, expired, []string{"free-book"})
+		require.NoError(t, err, "a free book was skipped because the shared deadline had passed")
+		rel()
+	}
 }

@@ -163,10 +163,12 @@ func TestOrganizeBooks_BookHeldPastTheBoundIsSkippedBusyNotFailed(t *testing.T) 
 	mustContent(t, src, filled(150, 3))
 }
 
-// The post-scan auto-organize runs INSIDE the scan and must never take the
-// scan lock (R3, T9): organizeBooksHeld without lockBooks organizes a book whose
-// key is held, without waiting.
-func TestOrganizeBooks_AutoOrganizeTakesNoScanLock(t *testing.T) {
+// organizeBooksHeld without lockBooks takes no lock: it organizes a book whose
+// key is held, without waiting. Its callers hold what they write themselves
+// (the single-book paths); the post-scan auto-organize no longer runs this
+// way, it sets LockBooksAgainstScan (it runs after the scan has released its
+// books).
+func TestOrganizeBooks_WithoutLockBooksTakesNoScanLock(t *testing.T) {
 	svc, store, root := setupInPlace(t)
 	src := filepath.Join(root, "incoming", "auto.m4b")
 	b := addInPlaceBook(t, store, "auto", "Auto", src, filled(150, 4), nil, 0)
