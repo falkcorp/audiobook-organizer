@@ -127,7 +127,15 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	ours := nearMissOwnText(book, c, heard)
 	mainTitle := nearMissTitle(book, c)
 	words := tokens(mainTitle, true)
-	if len(words) == 0 || loses(words, tokens(ours, false)) || titleSeriesNames(book, c)[strings.Join(formTokens(mainTitle), " ")] {
+	volume, volumeInSubtitle := agreedVolume(book, c)
+	// "Game of Stars (Kiranmala #2)": our series field says the 2.
+	delete(words, volume)
+	if len(words) == 0 || loses(words, tokens(ours, false)) {
+		return v, false
+	}
+	// A title that is only the series name does not say which volume it is,
+	// unless the subtitle does ("Atopia, Book 1") and it is ours.
+	if titleSeriesNames(book, c)[strings.Join(formTokens(mainTitle), " ")] && !volumeInSubtitle {
 		return v, false
 	}
 	// A part, a box set or a special edition the book does not say it is.
@@ -208,6 +216,29 @@ func editionMarks(s string) []string {
 		found[i] = strings.Join(strings.Fields(m), " ")
 	}
 	return found
+}
+
+// agreedVolume is the one volume number every number of the book and of the
+// match gives, "" when either side has none or two differ. inSubtitle: the
+// match's subtitle is one of the places that name it.
+func agreedVolume(book *database.Book, c *metafetch.MetadataCandidate) (volume string, inSubtitle bool) {
+	ours, theirs := BookNumbers(book), CandidateNumbers(c)
+	if len(ours) == 0 || len(theirs) == 0 {
+		return "", false
+	}
+	volume = theirs[0].Number
+	for _, n := range ours {
+		if n.Number != volume {
+			return "", false
+		}
+	}
+	for _, n := range theirs {
+		if n.Number != volume {
+			return "", false
+		}
+		inSubtitle = inSubtitle || n.Source == "subtitle"
+	}
+	return volume, inSubtitle
 }
 
 func numbered(src []SourceNumber, want string) bool {

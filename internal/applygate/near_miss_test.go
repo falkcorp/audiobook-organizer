@@ -30,6 +30,21 @@ func misheardAuthor(b *database.Book, c *metafetch.MetadataCandidate) {
 	c.Author, c.Narrator = "Aurora Rey", "Lisa Cordileone"
 }
 
+// seriesNamedBook is book 1 of a series named after it, titled by its author.
+func seriesNamedBook(b *database.Book, c *metafetch.MetadataCandidate) {
+	b.Title, b.TranscribedTitle, b.TranscribedAuthor, b.SeriesSequence = "Radclyffe", nil, nil, new(1)
+	b.FilePath = "/lib/Radclyffe/The Honor Chronicles/Radclyffe/Radclyffe.m4b"
+	c.Title, c.Subtitle, c.Series, c.SeriesPosition = "The Honor Chronicles", "Honor, Book 1", "The Honor Chronicles", "1"
+}
+
+// numberInTitle is a match with its series and volume in its title, for a book
+// that has the volume in its series field alone.
+func numberInTitle(b *database.Book, c *metafetch.MetadataCandidate) {
+	b.Title, b.TranscribedTitle, b.TranscribedAuthor, b.SeriesSequence = "Radclyffe", nil, nil, new(2)
+	b.FilePath = "/lib/Radclyffe/Honor Reclaimed - Honor/Radclyffe/Radclyffe.m4b"
+	c.Title, c.Series, c.SeriesPosition = "Honor Reclaimed (Honor #2)", "Honor Series", "2"
+}
+
 func TestLiftNearMiss(t *testing.T) {
 	stale := metafetch.ErrStaleMetadataCache
 	cases := []struct {
@@ -109,6 +124,28 @@ func TestLiftNearMiss(t *testing.T) {
 			b.Title, b.FilePath = "Honor Guard 5", "/lib/Radclyffe/Honor Guard 5/Honor Guard 5.m4b"
 			b.TranscribedTitle, b.TranscribedAuthor = new("Tantor Audio Presents Honor Guard V"), new("Radclyffe")
 			c.Title, c.Series = "Honor Guard 5", "Honor Guard"
+		}},
+		{name: "the first book named like its series, the volume agreed", lifts: true, edit: seriesNamedBook},
+		{name: "a book named like its series, another volume", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			seriesNamedBook(b, c)
+			b.SeriesSequence = new(2)
+		}},
+		{name: "a book named like its series, no volume of ours", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			seriesNamedBook(b, c)
+			b.SeriesSequence = nil
+		}},
+		{name: "a book named like its series, no volume in the subtitle", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			seriesNamedBook(b, c)
+			c.Subtitle = "A Novel"
+		}},
+		{name: "a volume number only our series field has", lifts: true, edit: numberInTitle},
+		{name: "a volume number our series field contradicts", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			numberInTitle(b, c)
+			b.SeriesSequence = new(3)
+		}},
+		{name: "a number in the title that is not the volume", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			numberInTitle(b, c)
+			c.Title = "Honor Reclaimed 1944 (Honor #2)"
 		}},
 		{name: "a part the book is not", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Subtitle = "Part 3" }},
 		{name: "a special edition", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor Reclaimed: Booktrack Edition" }},
