@@ -9,7 +9,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"runtime"
 	"slices"
 	"sort"
@@ -97,7 +99,8 @@ const smMinRuntimePermille = 950
 //
 // WHAT IT CLEARS. A listed book whose files are all on disk at their recorded
 // size (within smSizeSlack), when the marks lead to a book that is gone, or to an
-// unlisted book of its own version group, and that book is not longer than it.
+// unlisted book of its own version group, and that book is not longer than it. A file either book holds twice
+// counts once.
 //
 // WHAT IT HOLDS. A book with another listed copy (a real duplicate pair: which
 // one to keep is the owner's choice), also when only the recording says so and
@@ -362,15 +365,17 @@ func classifyStaleMark(store staleMergeReader, others []hcListedBook, id string)
 	// What the target holds is shown for every row it can be read for: a
 	// person choosing between two listed copies needs it most.
 	var theirs database.BookRuntime
+	var targetFiles []database.BookFile
 	if target != nil {
 		tf, err := store.GetBookFiles(target.ID)
 		if err != nil {
 			return r, fmt.Errorf("read files of %s: %w", target.ID, err)
 		}
+		targetFiles = smPresent(tf)
 		theirs = mcOnDiskRuntime(target, tf)
 		r.Current["target_title"] = target.Title
 		r.Current["target_state"] = mcDeref(target.LibraryState)
-		r.Current["target_files_present"] = strconv.Itoa(len(smPresent(tf)))
+		r.Current["target_files_present"] = strconv.Itoa(len(targetFiles))
 		r.Current["target_runtime_seconds"] = strconv.Itoa(theirs.Seconds)
 	}
 
@@ -410,6 +415,21 @@ func classifyStaleMark(store staleMergeReader, others []hcListedBook, id string)
 		return smHeld(r, smSkipBothListed, why+"; which one to keep is a person's choice"), nil
 	}
 	if target != nil {
+		kept, repeats, err := smDistinctFiles(present)
+		if err != nil {
+			return smHeld(r, smSkipNotOnDisk, "a file could not be read: "+err.Error()), nil
+		}
+		if repeats > 0 {
+			own = database.ComputeBookRuntime(nil, kept)
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of this book repeat another of its files", repeats))
+		}
+		// A target file that cannot be read stays counted, which can only
+		// hold the row.
+		kept, repeats, err = smDistinctFiles(targetFiles)
+		if err == nil && repeats > 0 {
+			theirs = database.ComputeBookRuntime(nil, kept)
+			r.Evidence = append(r.Evidence, fmt.Sprintf("%d file(s) of the target repeat another of its files", repeats))
+		}
 		mine, okMine := own.KnownSeconds()
 		full, okFull := theirs.KnownSeconds()
 		switch {
@@ -448,6 +468,53 @@ func smPresent(files []database.BookFile) []database.BookFile {
 		}
 	}
 	return out
+}
+
+// smDistinctFiles drops every file that is byte for byte another file of the
+// list, and says how many it dropped. A book that holds its tracks twice
+// ("track_copy.mp3") is otherwise measured at twice its length. The files
+// themselves are compared, never the stored hashes, which can be stale; only
+// files that share a size are read.
+func smDistinctFiles(files []database.BookFile) (kept []database.BookFile, repeats int, err error) {
+	sizes := make([]int64, len(files))
+	count := map[int64]int{}
+	for i := range files {
+		info, err := os.Stat(files[i].FilePath)
+		if err != nil {
+			return nil, 0, err
+		}
+		sizes[i] = info.Size()
+		count[sizes[i]]++
+	}
+	seen := map[string]bool{}
+	for i := range files {
+		if count[sizes[i]] > 1 {
+			sum, err := smContentHash(files[i].FilePath)
+			if err != nil {
+				return nil, 0, err
+			}
+			if seen[sum] {
+				repeats++
+				continue
+			}
+			seen[sum] = true
+		}
+		kept = append(kept, files[i])
+	}
+	return kept, repeats, nil
+}
+
+func smContentHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // smChainEnd is the last book the marks lead to, nil when it does not exist.
