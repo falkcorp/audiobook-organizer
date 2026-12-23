@@ -201,6 +201,22 @@ func TestSplitAsOneBook_SourceMovesToRemainingFilesFolder(t *testing.T) {
 	}
 }
 
+// No file of the source was inside its path before the split, so the split
+// leaves the path alone. The remaining files' common folder here is the
+// author's, which other books share.
+func TestSplitAsOneBook_SourcePathThatHeldNoFileIsKept(t *testing.T) {
+	store := openSplitStore(t)
+	src, ids := seedSplitBook(t, store, "/lib/Author/The Book",
+		"/old/Copy/01.mp3", "/old/Copy/02.mp3",
+		"/shared/Author/Disc 1/01.mp3", "/shared/Author/Disc 2/01.mp3")
+
+	w := runSplit(t, store, src.ID, ids[0], ids[1])
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	assertSourceUntouched(t, store, src, 2)
+}
+
 // End to end on the real Pebble store: split two of three files into one new
 // book, then read both books back. Each row is under exactly one book, and
 // both books' duration and size are the sums of the rows they now hold.
