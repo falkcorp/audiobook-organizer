@@ -406,7 +406,7 @@ func ReadBookFileFacts(store BookFilesGetter, book *database.Book) BookFileFacts
 	if bfErr == nil {
 		f.FileCount = len(bfs)
 	}
-	f.Runtime = database.ComputeBookRuntime(book, bfs)
+	f.Runtime = database.PlayedRuntime(book, bfs)
 	f.Err = bfErr
 	return f
 }

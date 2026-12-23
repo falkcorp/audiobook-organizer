@@ -1218,5 +1218,5 @@ func gateFilesAndRuntime(books bookReader, book *database.Book) ([]database.Book
 		rt, _ := database.LoadBookRuntime(nil, book)
 		return nil, rt
 	}
-	return files, database.ComputeBookRuntime(book, files)
+	return files, database.PlayedRuntime(book, files)
 }
