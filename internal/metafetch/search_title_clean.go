@@ -49,10 +49,16 @@ var (
 //   - "Jim Butcher - Grave Peril - 01": the book's own author in front of a
 //     name and a track, which the parser would read as "<series> - <title>"
 //     and search for "01".
-func cleanSearchTitle(raw, author string) string {
+//
+// readFileName reads the further shapes first; fileNames false leaves them out
+// (resolveOpts.preFileName).
+func cleanSearchTitle(raw, author string, fileNames bool) string {
 	t := strings.TrimSpace(raw)
 	if t == "" || metadata.IsUnsearchableTitle(t) {
 		return raw
+	}
+	if fileNames {
+		t = readFileName(t, author)
 	}
 	if !strings.ContainsAny(t, " \t") && strings.Count(t, "_") >= 2 {
 		t = strings.Join(strings.Fields(strings.ReplaceAll(t, "_", " ")), " ")

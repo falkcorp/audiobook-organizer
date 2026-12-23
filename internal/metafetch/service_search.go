@@ -275,6 +275,9 @@ type resolveOpts struct {
 	// cleaning (cleanSearchTitle) and no question without a zero-padded
 	// trailing number (parsedTitle.NumberFree).
 	preClean bool
+	// preFileName resolves as the search did before 2026-12-23: without the
+	// shapes readFileName and fileNameAuthor read.
+	preFileName bool
 	// faultAsUnknown answers an authority or author-row read fault as "not
 	// known" instead of "known": a fault must not change which questions a
 	// row is judged against, so the checks accept either reading.
@@ -355,9 +358,13 @@ func (mfs *Service) resolveSearchInputsWith(book *database.Book, query, author, 
 	// File-name shapes the parser does not read are rewritten first; literal
 	// keeps the title as stored.
 	clean := !opts.prePR && !opts.preClean
+	fileNames := clean && !opts.preFileName
 	stored := rawQuery
+	if fileNames {
+		searchAuthor, bookAuthor = fileNameAuthor(searchAuthor, rawQuery), fileNameAuthor(bookAuthor, rawQuery)
+	}
 	if clean {
-		rawQuery = cleanSearchTitle(rawQuery, searchAuthor)
+		rawQuery = cleanSearchTitle(rawQuery, searchAuthor, fileNames)
 	}
 
 	// Read the book's own name, series slot and any packed-in people out of
@@ -911,12 +918,14 @@ func (mfs *Service) matchSearchFingerprint(stored string, book *database.Book, q
 			return fingerprintPrior
 		}
 	}
-	// The questions as they read before the 2026-12-22 file-name cleaning, with
-	// or without the identifier ones.
-	unclean := mfs.resolveSearchInputsWith(book, query, author, narrator, &resolveOpts{preClean: true})
-	for _, in := range []searchInputs{unclean, unclean.withoutIdentifiers()} {
-		if stored == in.fingerprint(book.Title) {
-			return fingerprintPrior
+	// The questions as they read before the 2026-12-23 and before the
+	// 2026-12-22 file-name cleaning, with or without the identifier ones.
+	for _, before := range []*resolveOpts{{preFileName: true}, {preClean: true}} {
+		unclean := mfs.resolveSearchInputsWith(book, query, author, narrator, before)
+		for _, in := range []searchInputs{unclean, unclean.withoutIdentifiers()} {
+			if stored == in.fingerprint(book.Title) {
+				return fingerprintPrior
+			}
 		}
 	}
 	// The questions as they read before 2026-10-06, in both fingerprint
@@ -1108,6 +1117,10 @@ func (mfs *Service) searchMetadataForBook(
 	asinToLookup := metadata.ASINQuery(searchTitle)
 	if asinToLookup == "" {
 		asinToLookup = extractASIN(searchTitle)
+	}
+	if asinToLookup == "" {
+		// readFileName takes an ASIN out of the words asked.
+		asinToLookup = extractASIN(in.literal)
 	}
 	ownASIN, _ := metadata.CanonicalASIN(in.asin)
 	if asinToLookup == "" {
