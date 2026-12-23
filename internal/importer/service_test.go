@@ -93,6 +93,9 @@ func TestImportService_SetRegistry_NilSafe(t *testing.T) {
 // A series named after the book's author, or one person of its credit, is the
 // "Author - Title" split read as "Series - Title" and is never created.
 func TestSeriesNamesAuthor(t *testing.T) {
+	assert.True(t, seriesNamesAuthor("read by narrator", "Brandon Sanderson", nil))
+	assert.True(t, seriesNamesAuthor("Elantris - Brandon Sanderson - read by Jack Garrett", "", nil))
+	assert.False(t, seriesNamesAuthor("Read by Moonlight", "", nil))
 	assert.True(t, seriesNamesAuthor("Brandon Sanderson", "Brandon Sanderson", nil))
 	assert.True(t, seriesNamesAuthor("Terry Pratchett", "", []database.Author{{Name: "Neil Gaiman"}, {Name: "Terry Pratchett"}}))
 	assert.False(t, seriesNamesAuthor("Mistborn", "Brandon Sanderson", []database.Author{{Name: "Brandon Sanderson"}}))

@@ -103,6 +103,12 @@ func TestResolveSeriesID_RefusesTheAuthorsName(t *testing.T) {
 	if err != nil || id != nil {
 		t.Fatalf("resolveSeriesID(one co-author's name) = (%v, %v), want no series", id, err)
 	}
+	for _, credit := range []string{"read by narrator", "Elantris - Brandon Sanderson - read by Jack Garrett"} {
+		id, _, err = resolveSeriesID(credit, "Brandon Sanderson", nil)
+		if err != nil || id != nil {
+			t.Fatalf("resolveSeriesID(%q) = (%v, %v), want no series", credit, id, err)
+		}
+	}
 	all, err := store.GetAllSeries()
 	if err != nil {
 		t.Fatal(err)

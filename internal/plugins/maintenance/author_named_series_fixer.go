@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -107,13 +108,15 @@ var (
 )
 
 func (f *authorNamedSeriesFixer) ID() string    { return authorNamedSeriesFixerID }
-func (f *authorNamedSeriesFixer) Title() string { return "Remove series named after the author" }
+func (f *authorNamedSeriesFixer) Title() string { return "Remove series named after people" }
 func (f *authorNamedSeriesFixer) Description() string {
 	return "Books linked to a series whose name is just their author's name (a \"Brandon Sanderson\" series " +
 		"holding Sanderson's books), judged by the same rule the folder parse uses: every book in the series is " +
 		"by that author, who also has distinct books outside it. One row per book. Real series that share a name " +
 		"with an author, series whose author row is the junk side, numbered series (a pen-name house series looks " +
-		"like this), co-authored books, locked series and books with applied metadata are listed held. Apply " +
+		"like this), co-authored books, locked series and books with applied metadata are listed held. Also lists " +
+		"books whose series is a narrator credit (\"read by narrator\", \"Title - Author - read by narrator\"); one " +
+		"that points at a series the library has is held. Apply " +
 		"removes the series link and position (undoable; the emptied series row is kept for the undo), then " +
 		"starts a metadata candidate fetch for the changed books; nothing is applied."
 }
@@ -123,7 +126,7 @@ func (f *authorNamedSeriesFixer) Meta() repairs.Meta {
 	return repairs.Meta{
 		Group:   repairs.GroupSeries,
 		Rank:    1,
-		Summary: "Drops a series that is just the author's name.",
+		Summary: "Drops a series that is just the author's name or a \"read by\" credit.",
 	}
 }
 
@@ -132,6 +135,10 @@ func (f *authorNamedSeriesFixer) Meta() repairs.Meta {
 type ansState struct {
 	SeriesID  int   `json:"series_id"`
 	AuthorIDs []int `json:"author_ids"`
+	// Credit marks a row of a narrator-credit series (series_credit_rows.go);
+	// Named is the plan's reason to think its name means a real series.
+	Credit bool   `json:"credit,omitempty"`
+	Named  string `json:"named,omitempty"`
 }
 
 // ansDecision is what Apply writes for one row: the link it expects to clear.
@@ -152,7 +159,8 @@ type ansSeries struct {
 }
 
 // Plan judges every series row whose name letters-equals an author row's and
-// lists the books credited to that author.
+// lists the books credited to that author, then every book of a series named
+// after a narrator credit.
 func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
@@ -163,16 +171,39 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 	if err != nil {
 		return nil, err
 	}
-	cands := snap.AuthorNamedSeries()
-	perSeries := make([][]repairs.Row, len(cands))
+	all, err := store.GetAllSeries()
+	if err != nil {
+		return nil, fmt.Errorf("list series: %w", err)
+	}
+	credits := creditSeriesOf(all)
+	// A credit can be an author row's name too ("read by Dirk Maggs"); its
+	// books are the credit half's rows only.
+	cands := slices.DeleteFunc(snap.AuthorNamedSeries(), func(c foldernames.AuthorNamedSeries) bool {
+		_, ok := metadata.ParseSeriesCredit(c.Series.Name)
+		return ok
+	})
+	total := len(cands) + len(credits)
+	perSeries := make([][]repairs.Row, total)
 	var done, emptied atomic.Int64
 	// Each worker writes only perSeries[i] for its own i; a book is in one
 	// series, so no two workers produce a row for the same book.
-	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(total), func(_ context.Context, i int) error {
 		defer done.Add(1)
-		rows, empties, err := f.planSeriesVia(st, cands[i])
+		var (
+			s       database.Series
+			rows    []repairs.Row
+			empties bool
+			err     error
+		)
+		if i < len(cands) {
+			s = cands[i].Series
+			rows, empties, err = f.planSeriesVia(st, cands[i])
+		} else {
+			c := credits[i-len(cands)]
+			s = c.series
+			rows, empties, err = f.planCreditSeriesVia(st, c)
+		}
 		if err != nil {
-			s := cands[i].Series
 			r := repairs.Row{RowID: "series-" + strconv.Itoa(s.ID), Title: s.Name, Skipped: "error",
 				SkipReason: err.Error(), Reason: err.Error(), Risk: repairs.RiskReview}
 			r.Fingerprint = ansFingerprint(r, "error")
@@ -187,7 +218,9 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 		Concurrency: titleRepairWorkers(),
 		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
-		Label: func(_, total int) string { return fmt.Sprintf("Author-named series %d/%d", done.Load(), total) },
+		Label: func(_, total int) string {
+			return fmt.Sprintf("Author- and narrator-named series %d/%d", done.Load(), total)
+		},
 	})
 	if runErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -197,9 +230,9 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 		rows = append(rows, rs...)
 	}
 	if rep != nil {
-		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d series rows share an author's name; applying every applicable row "+
+		_ = rep.Log(slog.LevelInfo, fmt.Sprintf("%s: %d series rows share an author's name and %d hold a narrator credit; applying every applicable row "+
 			"would leave at most %d of them with no books. They are kept (held): an undo links books back only to a series row that exists.",
-			authorNamedSeriesFixerID, len(cands), emptied.Load()))
+			authorNamedSeriesFixerID, len(cands), len(credits), emptied.Load()))
 	}
 	return rows, nil
 }
@@ -351,6 +384,20 @@ func (f *authorNamedSeriesFixer) Replan(ctx context.Context, _ json.RawMessage, 
 	}
 	if b.SeriesID == nil || *b.SeriesID != st.SeriesID {
 		return held(ansSkipNotLinked, fmt.Sprintf("the book is no longer in series %d", st.SeriesID)), nil
+	}
+	if st.Credit {
+		s, err := store.GetSeriesByID(st.SeriesID)
+		if err != nil {
+			return repairs.Row{}, fmt.Errorf("read series %d: %w", st.SeriesID, err)
+		}
+		if s == nil {
+			return held(ansSkipNotLinked, fmt.Sprintf("series %d no longer exists", st.SeriesID)), nil
+		}
+		c, ok := metadata.ParseSeriesCredit(s.Name)
+		if !ok {
+			return held(ansSkipRealSeries, "the series was renamed; it no longer holds a narrator credit"), nil
+		}
+		return f.evaluateCreditVia(f.p.fixerStores(ctx), b.Core(), creditSeries{series: *s, credit: c, named: st.Named})
 	}
 	ids := make(map[int]bool, len(st.AuthorIDs))
 	for _, id := range st.AuthorIDs {

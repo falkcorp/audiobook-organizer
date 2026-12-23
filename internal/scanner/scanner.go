@@ -5097,6 +5097,12 @@ func resolveSeriesID(seriesName, authorName string, authorID *int) (*int, int, e
 		return nil, 0, nil
 	}
 
+	if metadata.IsCreditSeriesName(trimmed) {
+		logger.InfoCtx(context.Background(),
+			"scanner: refused a series that is a narrator credit", "series", trimmed)
+		return nil, 0, nil
+	}
+
 	position := 0
 	c := metadata.StripSeriesContamination(trimmed, "")
 	switch {

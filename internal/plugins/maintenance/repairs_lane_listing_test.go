@@ -38,7 +38,7 @@ var laneOrder = []struct {
 	{"maintenance.repair-junk-authors", repairs.GroupAuthors, "Fix junk authors"},
 	{"maintenance.resolve-author-conflicts", repairs.GroupAuthors, "Pick the right main author"},
 
-	{"maintenance.author-named-series", repairs.GroupSeries, "Remove series named after the author"},
+	{"maintenance.author-named-series", repairs.GroupSeries, "Remove series named after people"},
 	{"dedup.series-prune", repairs.GroupSeries, "Merge duplicate series, remove empty ones"},
 
 	{"maintenance.refetch-lost-candidates", repairs.GroupMetadata, "Refetch lost metadata matches"},
