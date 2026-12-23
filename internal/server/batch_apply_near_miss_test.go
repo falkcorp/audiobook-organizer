@@ -17,6 +17,7 @@ func TestPlanCachedApply_NearMiss(t *testing.T) {
 	cand := metafetch.MetadataCandidate{Title: "Honor Reclaimed", Author: "Radclyffe", Series: "Honor", SeriesPosition: "5",
 		DurationSec: 32940, Score: 1.5, ASIN: "B00TEST001", Source: "Audible"}
 	hash := metafetch.CandidateSourceHash(cand)
+	oldHash := "older-record"
 	deleted := true
 	script := bulkPin(cand)
 	script.Origin = "script"
@@ -27,6 +28,7 @@ func TestPlanCachedApply_NearMiss(t *testing.T) {
 		noIdx bool           // no batch index
 		pin   *metafetch.CandidatePin
 		group *string
+		old   *string // the record the book itself was applied from before
 		want  bool
 	}{
 		{name: "nothing else holds the record", want: true},
@@ -35,12 +37,16 @@ func TestPlanCachedApply_NearMiss(t *testing.T) {
 		{name: "another book would take the same match", other: &database.Book{}, claim: true},
 		{name: "the other book is in the trash", other: &database.Book{ASIN: new("B00TEST001"), MarkedForDeletion: &deleted}, want: true},
 		{name: "the other book is a version of this one", other: &database.Book{ASIN: new("B00TEST001"), VersionGroupID: new("g1")}, group: new("g1"), want: true},
+		// The apply keeps the book's old hash when it keeps its title, and
+		// merges on that.
+		{name: "another book holds this book's older record", other: &database.Book{MetadataSourceHash: &oldHash}, old: &oldHash},
+		{name: "only this book holds its older record", old: &oldHash, want: true},
 		{name: "no batch index to check", noIdx: true},
 		{name: "a script's pin", pin: script},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			book := &database.Book{ID: "b1", Title: "Honor 5: Honor Reclaimed", Duration: new(33000), VersionGroupID: tc.group,
+			book := &database.Book{ID: "b1", Title: "Honor 5: Honor Reclaimed", Duration: new(33000), VersionGroupID: tc.group, MetadataSourceHash: tc.old,
 				FilePath:         "/lib/Radclyffe/Honor 5_ Honor Reclaimed/Honor 5_ Honor Reclaimed.m4b",
 				TranscribedTitle: new("Honor Reclaimed"), TranscribedAuthor: new("Radcliffe")}
 			books := fakeBooks{"b1": book}
@@ -65,6 +71,9 @@ func TestPlanCachedApply_NearMiss(t *testing.T) {
 			}
 			if tc.want && !plan.applyOptions().FillOnly {
 				t.Fatal("a near-miss apply must only fill, like any unattended apply")
+			}
+			if tc.want && !plan.applyOptions().SkipHashElection {
+				t.Fatal("a near-miss apply must not merge entries")
 			}
 		})
 	}

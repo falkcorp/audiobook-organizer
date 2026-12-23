@@ -126,7 +126,9 @@ type sameRecordReader interface {
 // couldMerge reports whether applying c to book could leave two entries with
 // one record, which the apply then merges (metafetch MATCH-4): another live
 // book outside its version group carries the ASIN, was applied from the same
-// record, or would take the same match in this batch. What it cannot read, or a
+// record or from the one book was applied from before (an apply that keeps the
+// book's title keeps that older hash, and merges on it), or would take the
+// same match in this batch. What it cannot read, or a
 // call with no batch index, counts as yes.
 func couldMerge(books bookReader, book *database.Book, c *metafetch.MetadataCandidate, claims *applygate.ClaimIndex) bool {
 	asin := strings.TrimSpace(c.ASIN)
@@ -142,12 +144,18 @@ func couldMerge(books bookReader, book *database.Book, c *metafetch.MetadataCand
 		}
 		others = append(others, ids...)
 	}
-	applied, err := books.GetBooksByMetadataSourceHash(hash)
-	if err != nil {
-		return true
+	hashes := []string{hash}
+	if book.MetadataSourceHash != nil && *book.MetadataSourceHash != "" && *book.MetadataSourceHash != hash {
+		hashes = append(hashes, *book.MetadataSourceHash)
 	}
-	for i := range applied {
-		others = append(others, applied[i].ID)
+	for _, h := range hashes {
+		applied, err := books.GetBooksByMetadataSourceHash(h)
+		if err != nil {
+			return true
+		}
+		for i := range applied {
+			others = append(others, applied[i].ID)
+		}
 	}
 	group := ""
 	if book.VersionGroupID != nil {
@@ -484,6 +492,11 @@ func (p cachedApplyPlan) applyOptions() metafetch.ApplyOptions {
 	if p.BulkReplace {
 		opts.OwnerReplace = true
 		opts.UnseenCandidate = p.UnseenBulk
+	}
+	if p.Gate != nil && p.Gate.NearMiss != nil {
+		// couldMerge held every pair it could see; a book that took the record
+		// since then must not be merged either.
+		opts.SkipHashElection = true
 	}
 	if overridden {
 		// OwnerReviewed, not a non-empty summary, is what makes the apply

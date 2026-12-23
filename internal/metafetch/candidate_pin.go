@@ -322,7 +322,9 @@ type ApplyOptions struct {
 	// target's version group carries the record (so the election has nothing
 	// to decide) and must not demote or merge any book it was not asked to
 	// write: the version twin fixer (maintenance.version-twin-metadata),
-	// whose group's twin already carries the record.
+	// whose group's twin already carries the record. A near-miss apply sets it
+	// too (server cachedApplyPlan.applyOptions): nobody reviewed the match, so
+	// it may fill its own book but never merge another.
 	SkipHashElection bool
 	// BookRowOnly limits the apply's writes to the book row, its author
 	// credits and their change history: no metadata:source / metadata:language
