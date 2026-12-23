@@ -6853,7 +6853,7 @@ is filesystem presence.
   `organized → organized`. `internal/undo/engine.go:274-275` and
   `internal/audiobooks/revert.go:143` replay `OldValue`, so this undo can never
   restore the pre-rename state.
-- [ ] **A false agreement claim.** `internal/server/handlers/abs/browse.go:176-178`
+- [x] **A false agreement claim.** `internal/server/handlers/abs/browse.go:176-178`
   asserts the ABS `library_state` filter and `pebble_store_stats.go`'s
   `organized_books` "are expected to agree and the acceptance check compares
   them." They cannot: stats uses a **path prefix**
@@ -6863,6 +6863,10 @@ is filesystem presence.
   outside the tree *and* `organized_source`, so the failing shape (inside
   rootDir, primary, unquarantined, `imported`) is absent from the fixture and
   could never have been caught.
+
+  ✅ Fixed 2026-12-23: comment corrected, no comparison added (the two are
+  different definitions and are not meant to agree);
+  `TestOrganizedCount_StatsAndABSDefinitionsDiffer` pins the difference.
 
 `library_state` has **no enum and no type** — it is a bare `*string`
 (`internal/database/store.go:239,391`) and `internal/batch/service.go:341-342`
