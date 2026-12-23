@@ -619,6 +619,39 @@ describe('dispatch', () => {
     vi.useRealTimers();
   });
 
+  it('sends the ticked authors with the row\'s own apply, and only for the match they were ticked on', async () => {
+    const list = (hash: string) =>
+      serveList(reviewPayload([makeResult('a', { candidate_hash: hash }), makeResult('b', { candidate_hash: 'h-b' })]));
+    list('h-a');
+    vi.mocked(api.batchApplyFromCache).mockResolvedValue({
+      op_id: 'op1',
+    } as unknown as Awaited<ReturnType<typeof api.batchApplyFromCache>>);
+    vi.mocked(api.pollOperationV2).mockReturnValue(
+      new Promise(() => {}) as ReturnType<typeof api.pollOperationV2>
+    );
+    const { result } = renderHook(() => useMetadataLane(toast));
+    await waitFor(() => expect(result.current.results).toHaveLength(2));
+
+    act(() => {
+      result.current.dispatch({ lane: 'metadata', type: 'replaceAuthors', id: 'a', authorIds: [7] });
+      result.current.dispatch({ lane: 'metadata', type: 'replaceAuthors', id: 'b', authorIds: [8] });
+    });
+    expect(result.current.spineCtx.dropAuthors?.('a')).toEqual([7]);
+
+    list('h-a2');
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.spineCtx.dropAuthors?.('a')).toBeUndefined());
+
+    act(() => {
+      result.current.dispatch({ lane: 'metadata', type: 'apply', id: 'a' });
+      result.current.dispatch({ lane: 'metadata', type: 'apply', id: 'b' });
+    });
+    await waitFor(() => expect(api.batchApplyFromCache).toHaveBeenCalledTimes(2));
+    const pins = vi.mocked(api.batchApplyFromCache).mock.calls.map((c) => Object.values(c[2] ?? {})[0]);
+    expect(pins[0]).not.toHaveProperty('drop_author_ids');
+    expect(pins[1]).toMatchObject({ content_hash: 'h-b', drop_author_ids: [8] });
+  });
+
   describe('flush with some requests failing', () => {
     afterEach(() => {
       vi.useRealTimers();

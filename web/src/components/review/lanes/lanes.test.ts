@@ -59,6 +59,7 @@ describe('action vocabulary is total', () => {
         'skip',
         'unskip',
         'rejectGroup',
+      'replaceAuthors',
         'skipAllUnmatched',
         'ungroup',
       ],

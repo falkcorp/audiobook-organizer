@@ -11,14 +11,13 @@ import {
   Card,
   CardActions,
   CardContent,
-  Checkbox,
   Chip,
-  FormControlLabel,
   Stack,
   Typography,
 } from '@mui/material';
 import type { CandidateResult } from '../../services/api';
 import { replaceableAuthors } from '../../mobile/applyQueue';
+import { ReplaceAuthors } from './ReplaceAuthors';
 import { BookRowMenu } from '../common/BookRowMenu';
 import { MatchWhy } from '../review/evidence/MatchWhy';
 import { CompareTable, CoverPair } from './MatchCompare';
@@ -46,10 +45,8 @@ export function MetadataCard(props: MetadataCardProps) {
   const c = row.candidate;
   const needs = props.needs ?? matchNeedsYou(row);
   const id = row.book.id;
-  // Never ticked to start with: a likely narrator can also be a real co-author.
-  const [replace, setReplace] = useState<Record<number, boolean>>({});
-  const others = replaceableAuthors(row);
-  const dropAuthors = others.filter((a) => replace[a.id]).map((a) => a.id);
+  const [chosen, setChosen] = useState<number[]>([]);
+  const dropAuthors = replaceableAuthors(row).map((a) => a.id).filter((a) => chosen.includes(a));
   return (
     <Card variant="outlined" data-testid={`metadata-card-${id}`}>
       <CardContent sx={{ pb: 1 }}>
@@ -83,20 +80,7 @@ export function MetadataCard(props: MetadataCardProps) {
           )}
         </Stack>
         {c ? <CompareTable row={row} /> : <Typography variant="body1">{row.book.title}</Typography>}
-        {others.map((a) => (
-          <FormControlLabel
-            key={a.id}
-            sx={{ display: 'flex', mt: 0.5 }}
-            control={
-              <Checkbox
-                checked={dropAuthors.includes(a.id)}
-                disabled={busy}
-                onChange={(e) => setReplace((s) => ({ ...s, [a.id]: e.target.checked }))}
-              />
-            }
-            label={`Replace author ${a.name}${a.narrator ? ' (usually a narrator)' : ''} with ${c?.author}`}
-          />
-        ))}
+        <ReplaceAuthors row={row} chosen={dropAuthors} disabled={busy} onChange={setChosen} />
         <MatchWhy row={row} dropAuthors={dropAuthors} />
         <Typography
           variant="caption"

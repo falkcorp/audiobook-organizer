@@ -1954,6 +1954,21 @@ export function useMetadataLane(
   // replace the row's candidate, and the pin must be what the owner saw.
   const applyPinsRef = useRef<Map<string, CandidatePin>>(new Map());
 
+  // Authors ticked for replacement, by book, with the candidate they were ticked
+  // against: a choice made for one match must not carry over to another author.
+  const [replaceChoices, setReplaceChoices] = useState<
+    ReadonlyMap<string, { hash: string; ids: number[] }>
+  >(() => new Map());
+  const dropAuthorsFor = useCallback(
+    (id: string): readonly number[] | undefined => {
+      const c = replaceChoices.get(id);
+      if (!c || c.ids.length === 0) return undefined;
+      const r = pageRows.find((x) => x.book.id === id);
+      return r?.candidate_hash === c.hash ? c.ids : undefined;
+    },
+    [replaceChoices, pageRows]
+  );
+
   // The pin for the candidate one row is showing right now. A row with no
   // candidate, or no server-issued candidate_hash, gets no pin from the
   // single-row Apply, and the server hard-gates it.
@@ -1961,9 +1976,12 @@ export function useMetadataLane(
     (id: string): CandidatePin | undefined => {
       const r = pageRows.find((x) => x.book.id === id);
       if (!r?.candidate || !r.candidate_hash) return undefined;
-      return pinOfCandidate(r.candidate, r.candidate_hash);
+      const pin = pinOfCandidate(r.candidate, r.candidate_hash);
+      const drop = dropAuthorsFor(id);
+      if (drop) pin.drop_author_ids = [...drop];
+      return pin;
     },
-    [pageRows]
+    [pageRows, dropAuthorsFor]
   );
 
   // Every in-flight apply arms an hour-long bound (see runApplyOp). They are
@@ -2716,6 +2734,14 @@ export function useMetadataLane(
         case 'apply':
           applyOne(action.id);
           return;
+        case 'replaceAuthors': {
+          const hash = pageRows.find((x) => x.book.id === action.id)?.candidate_hash;
+          if (!hash) return;
+          setReplaceChoices((prev) =>
+            new Map(prev).set(action.id, { hash, ids: action.authorIds })
+          );
+          return;
+        }
         case 'applySelected': {
           if (refuseUnsettled() || refuseStaleSelectAll(action.ids)) return;
           // The server's bulk apply fail-safe applies to the WHOLE apply, not
@@ -2812,6 +2838,7 @@ export function useMetadataLane(
     },
     [
       applyOne,
+      pageRows,
       applyMany,
       reject,
       unreject,
@@ -3211,6 +3238,7 @@ export function useMetadataLane(
       // A book not on this page (or without a candidate) has no detail to
       // wait for; 'loaded' lets the panel judge the candidate it was given.
       detailState: (id) => detailState.get(id) ?? 'loaded',
+      dropAuthors: dropAuthorsFor,
       bulkApplyMode,
     }),
     [
@@ -3221,6 +3249,7 @@ export function useMetadataLane(
       expandedId,
       toggleExpand,
       detailState,
+      dropAuthorsFor,
       bulkApplyMode,
     ]
   );

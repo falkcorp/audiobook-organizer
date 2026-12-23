@@ -68,6 +68,7 @@ import type {
 } from '../../../services/api';
 import type { MetadataAction } from '../reviewActions';
 import { EvidencePanel } from '../evidence/EvidencePanel';
+import { ReplaceAuthors } from '../../inbox/ReplaceAuthors';
 import { MatchWhy } from '../evidence/MatchWhy';
 import { metadataEvidence, type CandidateDetailState } from '../evidence/adapters';
 import { usePathAliases } from '../../common/PathLinks';
@@ -178,6 +179,8 @@ export interface SpineContext {
    * an owner whose rows are always full answers 'loaded'.
    */
   detailState: (id: string) => CandidateDetailState;
+  /** The current authors ticked for replacement on this row (`replaceAuthors`). */
+  dropAuthors?: (id: string) => readonly number[] | undefined;
   /**
    * The lane's bulk-apply toggle, so a group's Apply All can say when it will
    * replace existing values. Absent reads as 'fill'.
@@ -235,6 +238,8 @@ export interface SpineRowProps {
   expanded: boolean;
   /** Resolved by the spine from `ctx.detailState`, like `rowState`. */
   detail: CandidateDetailState;
+  /** Resolved by the spine from `ctx.dropAuthors`. */
+  dropAuthors?: readonly number[];
   handlers: SpineHandlers;
   pathAliases: PathAlias[];
   /** Threaded, not re-derived per row -- see the vars prop on PathLinksProps. */
@@ -503,12 +508,39 @@ function MetadataRowMenu({
   );
 }
 
+/** The "Replace author" boxes, for a row that can still be applied. */
+function RowReplaceAuthors({
+  r,
+  rowState,
+  dropAuthors = [],
+  handlers,
+}: Pick<SpineRowProps, 'r' | 'rowState' | 'dropAuthors' | 'handlers'>) {
+  if (!isRowActionable(rowState)) return null;
+  return (
+    <>
+      <ReplaceAuthors
+        row={r}
+        chosen={dropAuthors}
+        onChange={(authorIds) =>
+          handlers.onAction({ lane: 'metadata', type: 'replaceAuthors', id: r.book.id, authorIds })
+        }
+      />
+      {dropAuthors.length > 0 && (
+        <Typography variant="caption" color="text.secondary">
+          Used by this book&apos;s own Apply. A bulk apply keeps the current authors.
+        </Typography>
+      )}
+    </>
+  );
+}
+
 const CompactRow = memo(function CompactRow({
   r,
   selected,
   rowState,
   expanded,
   detail,
+  dropAuthors,
   handlers,
   pathAliases,
   pathVars,
@@ -850,7 +882,8 @@ const CompactRow = memo(function CompactRow({
               </Box>
             )}
           </Stack>
-          {r.candidate && <MatchWhy row={r} />}
+          <RowReplaceAuthors r={r} rowState={rowState} dropAuthors={dropAuthors} handlers={handlers} />
+          {r.candidate && <MatchWhy row={r} dropAuthors={dropAuthors} />}
           {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
           {isRowActionable(rowState) && (
             <Box sx={{ mt: 2 }} data-testid="expanded-search-actions">
@@ -881,6 +914,7 @@ const TwoColumnCard = memo(function TwoColumnCard({
   selected,
   rowState,
   detail,
+  dropAuthors,
   handlers,
   pathAliases,
   pathVars,
@@ -1138,7 +1172,8 @@ const TwoColumnCard = memo(function TwoColumnCard({
           )}
         </Box>
       </Stack>
-      {r.candidate && <MatchWhy row={r} />}
+      <RowReplaceAuthors r={r} rowState={rowState} dropAuthors={dropAuthors} handlers={handlers} />
+      {r.candidate && <MatchWhy row={r} dropAuthors={dropAuthors} />}
       {r.candidate && <EvidenceSection candidate={r.candidate} detail={detail} />}
       {cands && (
         <OtherCandidates
@@ -1305,6 +1340,7 @@ export function CompareSpine({
           rowState: ctx.rowState(r.book.id),
           expanded: ctx.expandedId === r.book.id,
           detail: ctx.detailState(r.book.id),
+          dropAuthors: ctx.dropAuthors?.(r.book.id),
           handlers,
           pathAliases,
           pathVars,
