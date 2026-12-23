@@ -9,8 +9,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 )
 
-// fillFolderCover gives a newly created book the cover image from its own
-// folder when it has no cover and no embedded art (internal/foldercover holds
+// fillFolderCover gives a newly created book without a cover the picture inside
+// its audio, or else the image in its own folder (internal/foldercover holds
 // the whole rule). It runs after CreateBook has returned and every stripe is
 // released: the folder read, the tag read and the cover write are IO, and the
 // write itself is a ModifyBook that re-checks cover_url, so a cover set by
@@ -26,11 +26,11 @@ func fillFolderCover(book *database.Book) {
 	if book.CoverURL != nil && *book.CoverURL != "" {
 		return
 	}
-	plan := foldercover.Apply(store, book, libroot.Dir())
+	plan := foldercover.Apply(store, book, libroot.Dir(), nil)
 	switch plan.Outcome {
 	case foldercover.OutcomeApplied:
-		defaultLog.Info("folder cover set for %s from %s", book.ID, plan.Candidate.Path)
+		defaultLog.Info("%s cover set for %s from %s", plan.Source, book.ID, plan.From)
 	case foldercover.OutcomeError, foldercover.OutcomeLocksUnavailable:
-		defaultLog.Warn("folder cover skipped for %s (%s): %v", book.ID, plan.Outcome, plan.Err)
+		defaultLog.Warn("cover skipped for %s (%s): %v", book.ID, plan.Outcome, plan.Err)
 	}
 }

@@ -4,10 +4,11 @@
 // Package maintenance — ops maintenance.folder-cover-backfill and
 // maintenance.cover-text-read.
 //
-// folder-cover-backfill gives every book with no cover and no embedded art the
-// cover image from its own folder (internal/foldercover holds the rule). The
-// scanner does the same for new books; this op covers the library imported
-// before that. Preview by default.
+// folder-cover-backfill gives every book with no cover the cover of another
+// entry of the same book (cover_twins.go says which those are), else the picture
+// inside its audio, else the image in its own folder (internal/foldercover holds
+// the rule). The scanner uses the last two for new books;
+// this op covers the library imported before that. Preview by default.
 //
 // cover-text-read has a vision model read the text on every cover image a book
 // has (its stored local cover, its first audio file's embedded picture, its
@@ -206,11 +207,11 @@ func (p *Plugin) folderCoverBackfillDef() sdk.OperationDef {
 		Preview:     sdk.PreviewSpec{Params: coverOpParams{}},
 		Liveness:    sdk.LivenessRunItems,
 		Plugin:      "maintenance",
-		DisplayName: "Use folder cover images",
-		Description: "For books with no cover and no embedded cover art, uses the best cover image in the book's own folder " +
+		DisplayName: "Fill missing covers from the library",
+		Description: "For books with no cover, uses the cover of another entry of the same book, else the picture inside the audio file, else the best cover image in the book's own folder " +
 			"(.jpg/.jpeg/.png/.bmp/.webp/.gif, any case; named cover/folder/front/album/artwork first, then the largest; " +
-			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover " +
-			"or touches a locked cover, and in a folder shared by several books only an image named after the book's own file is used. " +
+			"images under 200 px or named back/spine/disc/etc. are skipped; BMP is stored as JPEG). Never replaces a cover or touches a locked one, and in a folder shared by several books " +
+			"only an image named after the book's own file is used. " +
 			"Default dry-run previews; set dry_run=false to apply (refused while a library scan runs).",
 		// ResumeRequeue: it never replaces a cover, so books covered before the restart are
 		// skipped on a re-run.
@@ -228,7 +229,7 @@ func (p *Plugin) folderCoverBackfillDef() sdk.OperationDef {
 // folderCoverOutcomeOrder fixes the summary's order.
 var folderCoverOutcomeOrder = []foldercover.Outcome{
 	foldercover.OutcomeApplied, foldercover.OutcomeWouldApply, foldercover.OutcomeHasCover,
-	foldercover.OutcomeHasEmbedded, foldercover.OutcomeLocked, foldercover.OutcomeLocksUnavailable,
+	foldercover.OutcomeLocked, foldercover.OutcomeLocksUnavailable,
 	foldercover.OutcomeNoFolder, foldercover.OutcomeNoCandidate, foldercover.OutcomeRaced, foldercover.OutcomeError,
 }
 
@@ -269,6 +270,8 @@ func t6g3NativeStandDown(kind tasks.Kind, rc *tasks.RC, key tasks.Key) func() (f
 }
 
 // runFolderCoverBackfill is the v2 shell of maintenance.folder-cover-backfill.
+//
+// HEAD's registry keeps no result of its own, so the fills are only in the log.
 func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
 	params, dryRun, err := parseCoverOpParams(folderCoverBackfillOpID, raw)
 	if err != nil {
@@ -277,10 +280,30 @@ func (p *Plugin) runFolderCoverBackfill(ctx context.Context, raw json.RawMessage
 	if p.deps.OpsStore() == nil {
 		return errT6g3NoStore
 	}
-	return folderCoverBackfillCore(ctx, params, folderCoverBackfillEnv{
+	_, err = folderCoverBackfillCore(ctx, params, folderCoverBackfillEnv{
 		t6g3Base: p.t6g3HeadBase(ctx, reporter, !dryRun),
 		ItemsFor: func(workers int) t6g3ItemsFunc { return t6g3HeadItems(ctx, reporter, workers) },
 	})
+	return err
+}
+
+// coverFill is one book the op filled (or, in a preview, would fill).
+type coverFill struct {
+	BookID string             `json:"book_id"`
+	Source foldercover.Source `json:"source"`
+	From   string             `json:"from"`
+	// Image is the picture's SHA-256 (embedded and version covers): one picture
+	// on many different books is a logo, not a cover.
+	Image string `json:"image,omitempty"`
+}
+
+// folderCoverResult is the op's persisted result.
+type folderCoverResult struct {
+	DryRun   bool                        `json:"dry_run"`
+	Books    int                         `json:"books"`
+	Outcomes map[foldercover.Outcome]int `json:"outcomes"`
+	Sources  map[foldercover.Source]int  `json:"sources"`
+	Fills    []coverFill                 `json:"fills"`
 }
 
 // folderCoverBackfillOpID is HEAD's def ID, which the core's messages carry.
@@ -293,33 +316,34 @@ const folderCoverBackfillOpID = "maintenance.folder-cover-backfill"
 // ModifyBook row of kinds_resources.go) and the cover image it stores under
 // {library}/.covers (foldercover.Apply -> metadata.StoreCoverImage: bytes on disk,
 // written inside the one ModifyBook-bearing core and never through a writer method,
-// so `files` has no method row; stack parity review N1).
+// so `files` has no method row; stack parity review N1), and CreateOperationChange
+// (operations), which lets the op revert take a cover back.
 // HEAD's `workers` param (clamped 1-32) is carried: the core sizes the pool
 // (the param, else twice the cores) and the shell hands that size to
 // tasks.RunItems as tasks.Fixed.
 func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+	eff := tasks.Writes(append(slices.Clone(t6g3ModifyBookWrites), t6g3Res(ops.ResFiles), t6g3Res(ops.ResOperations))...).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
 	c := t6g3Common(p.folderCoverBackfillDef(), t6g3FolderCoverBackfillKind, eff, sched)
 	// HEAD refuses an apply while a library scan runs ("refused while a library
 	// scan runs" in the def's description; t6g3RefuseWhileScan). Natively that is a
 	// dispatch-time hold, so the run waits for the scan instead of failing.
 	c.NotWhile = nativeScanNotWhile()
-	return tasks.Task(t6g3FolderCoverBackfillKind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(t6g3FolderCoverBackfillKind, tasks.TaskSpec[json.RawMessage, folderCoverResult]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (folderCoverResult, error) {
 			var params coverOpParams
 			if err := t6g3DecodeParams(t6g3FolderCoverBackfillKind, raw, &params, t6g3ModeKeys...); err != nil {
-				return struct{}{}, err
+				return folderCoverResult{}, err
 			}
 			params.BookIDs = append(params.BookIDs, params.BookIDsSnake...)
 			base, err := t6g3NativeBase(t6g3FolderCoverBackfillKind, rc, deps, true)
 			if err != nil {
-				return struct{}{}, err
+				return folderCoverResult{}, err
 			}
 			if err := t6g3NeedStore(t6g3FolderCoverBackfillKind, base); err != nil {
-				return struct{}{}, err
+				return folderCoverResult{}, err
 			}
-			return struct{}{}, folderCoverBackfillCore(rc.Context(), params, folderCoverBackfillEnv{
+			return folderCoverBackfillCore(rc.Context(), params, folderCoverBackfillEnv{
 				t6g3Base:  base,
 				StandDown: t6g3NativeStandDown(t6g3FolderCoverBackfillKind, rc, deps.StandDownKey),
 				ItemsFor: func(workers int) t6g3ItemsFunc {
@@ -331,35 +355,40 @@ func (p *Plugin) folderCoverBackfillKind(deps t6g3Deps, sched func(tasks.Kind) *
 }
 
 // folderCoverBackfillCore is the shared body of both shells.
-func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env folderCoverBackfillEnv) error {
+func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env folderCoverBackfillEnv) (folderCoverResult, error) {
 	const opID = folderCoverBackfillOpID
 	dryRun := !env.Live
+	res := folderCoverResult{DryRun: dryRun, Outcomes: map[foldercover.Outcome]int{}, Sources: map[foldercover.Source]int{}}
 	rootDir := env.Store.RootDir()
 	if rootDir == "" {
-		return errors.New("root_dir is not configured; covers are stored under it")
+		return res, errors.New("root_dir is not configured; covers are stored under it")
 	}
 	if dryRun {
 		env.Log(slog.LevelInfo, "DRY RUN — no cover is stored and no book is written")
 	} else {
 		if err := t6g3RefuseWhileScan(env.Store, opID); err != nil {
-			return err
+			return res, err
 		}
 		if env.StandDown != nil {
 			release, err := env.StandDown()
 			if err != nil {
-				return err
+				return res, err
 			}
 			defer release()
 		}
 	}
 	books, err := coverOpBooks(env.Store, params)
 	if err != nil {
-		return err
+		return res, err
 	}
+	twins, err := loadCoverTwins(env.Store)
+	if err != nil {
+		return res, err
+	}
+	res.Books = len(books)
 	var fcStore foldercover.Store = t6g3CoverFolderStore{r: env.Store, w: env.Writer}
 	var (
 		mu       sync.Mutex
-		counts   = map[foldercover.Outcome]int{}
 		examples []string
 		failures []string
 	)
@@ -394,18 +423,35 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 		}
 		var plan foldercover.Plan
 		if dryRun {
-			plan = foldercover.Evaluate(fcStore, &b, rootDir)
+			plan = foldercover.Evaluate(fcStore, &b, rootDir, twins.of(&b))
 		} else {
-			plan = foldercover.Apply(fcStore, &b, rootDir)
+			plan = foldercover.Apply(fcStore, &b, rootDir, twins.of(&b))
+		}
+		var journalErr error
+		if plan.Outcome == foldercover.OutcomeApplied {
+			// After the write: a row for a cover never set would be a lie.
+			journalErr = database.RecordOperationChange(env.Writer, &database.OperationChange{OperationID: env.OpID, BookID: b.ID,
+				ChangeType: "metadata_update", FieldName: "cover_url", NewValue: plan.CoverURL})
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		counts[plan.Outcome]++
-		if (plan.Outcome == foldercover.OutcomeApplied || plan.Outcome == foldercover.OutcomeWouldApply) && len(examples) < 10 {
-			examples = append(examples, fmt.Sprintf("%s ← %s (%dx%d %s)", b.ID, plan.Candidate.Path, plan.Candidate.Width, plan.Candidate.Height, plan.Candidate.Format))
+		res.Outcomes[plan.Outcome]++
+		if plan.Outcome == foldercover.OutcomeApplied || plan.Outcome == foldercover.OutcomeWouldApply {
+			res.Sources[plan.Source]++
+			fill := coverFill{BookID: b.ID, Source: plan.Source, From: plan.From}
+			if plan.Image != nil {
+				fill.Image = plan.Image.SHA256()
+			}
+			res.Fills = append(res.Fills, fill)
+			if len(examples) < 10 {
+				examples = append(examples, fmt.Sprintf("%s ← %s %s", b.ID, plan.Source, plan.From))
+			}
 		}
 		if plan.Err != nil && len(failures) < 10 {
 			failures = append(failures, fmt.Sprintf("%s: %s: %v", b.ID, plan.Outcome, plan.Err))
+		}
+		if journalErr != nil {
+			return fmt.Errorf("book %s: cover set but not journaled: %w", b.ID, journalErr)
 		}
 		return nil
 	})
@@ -414,16 +460,20 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 	defer mu.Unlock()
 	parts := make([]string, 0, len(folderCoverOutcomeOrder))
 	for _, o := range folderCoverOutcomeOrder {
-		parts = append(parts, fmt.Sprintf("%s=%d", o, counts[o]))
+		parts = append(parts, fmt.Sprintf("%s=%d", o, res.Outcomes[o]))
 	}
 	if gone > 0 {
 		parts = append(parts, fmt.Sprintf("gone=%d", gone))
 	}
+	for _, src := range []foldercover.Source{foldercover.SourceEmbedded, foldercover.SourceFolder, foldercover.SourceVersion} {
+		parts = append(parts, fmt.Sprintf("from_%s=%d", src, res.Sources[src]))
+	}
+	slices.SortFunc(res.Fills, func(a, b coverFill) int { return strings.Compare(a.BookID, b.BookID) })
 	mode := "APPLIED"
 	if dryRun {
 		mode = "DRY RUN"
 	}
-	env.Log(slog.LevelInfo, fmt.Sprintf("%s — folder covers over %d books: %s", mode, len(books), strings.Join(parts, " ")))
+	env.Log(slog.LevelInfo, fmt.Sprintf("%s — covers over %d books: %s", mode, len(books), strings.Join(parts, " ")))
 	for _, e := range examples {
 		env.Log(slog.LevelInfo, "  example: "+e)
 	}
@@ -431,11 +481,11 @@ func folderCoverBackfillCore(ctx context.Context, params coverOpParams, env fold
 		env.Log(slog.LevelWarn, "  failed: "+f)
 	}
 	if runErr == nil && dryRun {
-		env.summary(fmt.Sprintf("%d folder covers would be applied", counts[foldercover.OutcomeWouldApply]))
+		env.summary(fmt.Sprintf("%d covers would be applied", res.Outcomes[foldercover.OutcomeWouldApply]))
 	} else if runErr == nil {
-		env.summary(coverOpsRunSummary(counts[foldercover.OutcomeApplied], counts[foldercover.OutcomeError]))
+		env.summary(coverOpsRunSummary(res.Outcomes[foldercover.OutcomeApplied], res.Outcomes[foldercover.OutcomeError]))
 	}
-	return runErr
+	return res, runErr
 }
 
 // ---------------------------------------------------------------------------
