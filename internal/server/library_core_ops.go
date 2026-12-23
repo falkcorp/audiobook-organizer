@@ -273,14 +273,9 @@ type libraryScanNativeParams struct {
 	IncludeRootDir *bool   `json:"include_root_dir,omitempty"`
 }
 
-// libraryScanEffects is what a scan writes: the library rows it creates and
+// libraryScanResources are what a scan writes: the library rows it creates and
 // updates, the files its organize hook moves, its activity entries and the
 // dedup candidates it files.
-func libraryScanEffects() tasks.Effects {
-	return t7Writes(libraryScanResources()...)
-}
-
-// libraryScanResources are the resources of libraryScanEffects.
 func libraryScanResources() []ops.Resource {
 	return []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResLibraryScan}
 }

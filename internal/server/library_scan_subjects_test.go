@@ -25,10 +25,9 @@ func TestLibraryScanSubjects_DoNotOverlapBookWriters(t *testing.T) {
 
 	// The executor refuses a subject outside Effects.Writes, and the run-time
 	// fence checks writes against Effects.Writes, so the full table list stays.
-	declared := libraryScanEffects().WriteSet()
-	if !tasks.Covers(declared, subjects[0]) {
-		t.Fatalf("Effects.Writes %v does not cover the scan subject", declared)
-	}
+	// The scan kinds' cover of their subjects: TestLibraryScanKinds_UseScanSubjects.
+	// The books they find are written by the processing kind.
+	declared := scanProcessEffects().WriteSet()
 	for _, r := range []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings} {
 		if !tasks.Covers(declared, tasks.Res("books", string(r))) {
 			t.Errorf("Effects.Writes lost %s: the write fence would refuse the scan's own writes", r)
