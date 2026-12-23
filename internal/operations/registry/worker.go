@@ -139,6 +139,12 @@ type runHandle struct {
 	// "abandoned but still writing". A full handle always has a non-nil parked;
 	// dispatcher STUB handles do not (no goroutine to wait on).
 	parked chan struct{}
+	// zombied is closed when executeRun gives up on the run goroutine (it
+	// outlived the abandon grace, so zombie is set). A stand-down waiting on
+	// parked wakes on it and fails with ErrScanCouldNotPark instead of waiting
+	// out its lease for a goroutine that ignored its cancel. parked stays open
+	// until the goroutine really returns. Full handles only, like parked.
+	zombied chan struct{}
 	// fence is this attempt's write permit (opswriter/fence.go). Every stop
 	// path revokes it BEFORE canceling the context: cancelIfActive /
 	// cancelWithCause (user cancel, watchdog kill, stand-down quiesce,
@@ -396,6 +402,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 		cancel:         cancel,
 		cancelCause:    cancelCause,
 		parked:         make(chan struct{}),
+		zombied:        make(chan struct{}),
 		fence:          fence,
 		params:         qr.params,
 	}
@@ -690,6 +697,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 				r.markStopping(qr, h, r.stopReasonFor(runCtx, h), true)
 				h.zombieSince.Store(r.livenessClock().UnixNano())
 				h.zombie.Store(true)
+				close(h.zombied)
 				// R-3: same rationale as the genuine-abandonment path — the
 				// wedged goroutine's flushLoop is gone, so no-op its Log calls.
 				if dbr, ok := reporter.(*dbReporter); ok {
@@ -757,6 +765,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 			r.releaseSlotKeepKeyLocked(qr.opID)
 			r.mu.Unlock()
 			r.pingDispatch()
+			close(h.zombied)
 			r.runnerHooksFor(qr.opID).abandonedForTest() // pkg/ops/opstest only; nil in production
 			// R-3: the runaway goroutine keeps calling reporter.Log even though
 			// its flushLoop has exited (runCtx canceled) — the buffered lines are
