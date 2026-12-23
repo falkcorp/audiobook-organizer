@@ -256,6 +256,19 @@ func allCopies(members []memberInfo) bool {
 	return len(members) > 1
 }
 
+// SameBook reports whether every one of books is a copy of every other and carries the
+// same title: the test behind "version-group" for copies, for the apply path, which
+// asks it again over the versions the books are already linked to. A book shorter than
+// bookLengthSec, or of unknown length, is never the same as another.
+func SameBook(books []ShatterBook) bool {
+	members := make([]memberInfo, len(books))
+	for i, b := range books {
+		_, members[i] = folderKeyOf(b.FilePath)
+		members[i].book = b
+	}
+	return allCopies(members)
+}
+
 // sameWork reports whether two members share a title: the stem of the file name (or,
 // for bare track names, the folder), or the book's own title.
 func sameWork(x, y memberInfo) bool { return sameStem(x, y) || sameTitle(x, y) }

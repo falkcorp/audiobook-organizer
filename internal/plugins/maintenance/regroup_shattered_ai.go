@@ -132,6 +132,44 @@ func regroupFileSec(f *database.BookFile) int {
 	return database.NormalizeDurationSec(f.FileSize, sec)
 }
 
+// shatterBookOf is the classifier's view of one book and its file rows.
+func shatterBookOf(b *database.Book, files []database.BookFile) regroup.ShatterBook {
+	// Runtime is what tells a SERIES apart from a CHAPTER SET — six two-hour
+	// files are six books, six three-minute files are six chapters. Summed from
+	// the BookFile rows and normalised per row, because ~1.9% of historical rows
+	// stored milliseconds and a 1000x-inflated member would look book-length to
+	// the guard that depends on this.
+	durationSec := 0
+	for i := range files {
+		durationSec += regroupFileSec(&files[i])
+	}
+
+	v := regroup.ShatterBook{
+		BookID:      b.ID,
+		Title:       b.Title,
+		FileCount:   len(files),
+		IsPrimary:   b.IsPrimaryVersion == nil || *b.IsPrimaryVersion,
+		DurationSec: durationSec,
+	}
+	// Prefer the real BookFile path (more reliable than the virtual Book.FilePath);
+	// fall back to Book.FilePath for zero-file virtual shells.
+	if len(files) >= 1 && files[0].FilePath != "" {
+		v.FilePath = files[0].FilePath
+	} else {
+		v.FilePath = b.FilePath
+	}
+	// Fold in the ORIGINAL iTunes album-folder path as an ADDITIONAL grouping
+	// signal when present (Bug 2). These shattered books are largely an
+	// iTunes-import artifact, so the original album folder is often a stronger
+	// identity signal than the reorganized FilePath. Empty for non-iTunes books.
+	if len(files) >= 1 {
+		v.ITunesPath = files[0].ITunesPath
+		v.OriginalName = files[0].OriginalFilename
+		v.TagTitle = files[0].Title
+	}
+	return v
+}
+
 // regroupShatteredAIStore is the reads the scan and the preview make.
 type regroupShatteredAIStore interface {
 	ListBookIDs() ([]string, error)
@@ -268,39 +306,7 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 		if ferr != nil {
 			return nil // non-fatal: skip on read error
 		}
-		// Runtime is what tells a SERIES apart from a CHAPTER SET — six two-hour
-		// files are six books, six three-minute files are six chapters. Summed from
-		// the BookFile rows and normalised per row, because ~1.9% of historical rows
-		// stored milliseconds and a 1000x-inflated member would look book-length to
-		// the guard that depends on this.
-		durationSec := 0
-		for i := range files {
-			durationSec += regroupFileSec(&files[i])
-		}
-
-		v := regroup.ShatterBook{
-			BookID:      b.ID,
-			Title:       b.Title,
-			FileCount:   len(files),
-			IsPrimary:   b.IsPrimaryVersion == nil || *b.IsPrimaryVersion,
-			DurationSec: durationSec,
-		}
-		// Prefer the real BookFile path (more reliable than the virtual Book.FilePath);
-		// fall back to Book.FilePath for zero-file virtual shells.
-		if len(files) >= 1 && files[0].FilePath != "" {
-			v.FilePath = files[0].FilePath
-		} else {
-			v.FilePath = b.FilePath
-		}
-		// Fold in the ORIGINAL iTunes album-folder path as an ADDITIONAL grouping
-		// signal when present (Bug 2). These shattered books are largely an
-		// iTunes-import artifact, so the original album folder is often a stronger
-		// identity signal than the reorganized FilePath. Empty for non-iTunes books.
-		if len(files) >= 1 {
-			v.ITunesPath = files[0].ITunesPath
-			v.OriginalName = files[0].OriginalFilename
-			v.TagTitle = files[0].Title
-		}
+		v := shatterBookOf(b, files)
 		// 🔴 SKIP THE FROZEN iTunes TREE. books/itunes/** is the externally-managed
 		// Original library, marked Frozen and read-only — we are never permitted to
 		// reorganise it. Proposing regroups there is worse than useless:
