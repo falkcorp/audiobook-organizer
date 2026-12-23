@@ -342,7 +342,9 @@ func TestIsPrimaryVersion_SerializationAgreesOnCacheHit_NoPushdown(t *testing.T)
 	// didPushdown), so the second request cannot be served from cache and
 	// must go back to the store. If this ever drops to Once again, the
 	// unfiltered page is being cached under a filtered key once more.
-	mockStore.EXPECT().GetAllBookSummaries(100, 0).Return(summaries, nil).Times(2)
+	// (0, 0), not the requested page: the post-filter paginates, so the
+	// fallback must hand it every row.
+	mockStore.EXPECT().GetAllBookSummaries(0, 0).Return(summaries, nil).Times(2)
 
 	svc := NewAudiobookService(mockStore)
 	primary := true
@@ -452,10 +454,9 @@ func TestIsPrimaryVersion_CountAgreesWithListing(t *testing.T) {
 			{ID: "explicit-false", Title: "b", IsPrimaryVersion: new(false)},
 			{ID: "nil-flag", Title: "c", IsPrimaryVersion: nil},
 		}
-		// Listing pages with (100, 0); the count fetches everything with (0, 0).
-		// One call each per value of want.
-		mockStore.EXPECT().GetAllBookSummaries(100, 0).Return(summaries, nil).Times(2)
-		mockStore.EXPECT().GetAllBookSummaries(0, 0).Return(summaries, nil).Times(2)
+		// The listing (post-filtered, so it pages in Go) and the count each
+		// fetch everything: two calls per value of want.
+		mockStore.EXPECT().GetAllBookSummaries(0, 0).Return(summaries, nil).Times(4)
 
 		for _, want := range []bool{true, false} {
 			filters := ListFilters{IsPrimaryVersion: &want}
