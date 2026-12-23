@@ -97,11 +97,7 @@ type searchQueryResolverReader interface {
 type bookReader interface {
 	GetBookByID(id string) (*database.Book, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
-	// GetSeriesByID feeds the owner-manual-only guard the book's series name
-	// (bulkManualOnlyGuard).
-	GetSeriesByID(id int) (*database.Series, error)
-	// GetBookTagsDetailed feeds it the book's franchise tags.
-	GetBookTagsDetailed(bookID string) ([]database.BookTag, error)
+	manualOnlyReader
 	database.BookAuthorReader
 	searchQueryResolverReader
 	// RejectedCandidateReader feeds the gate's owner-rejected leg
@@ -112,6 +108,13 @@ type bookReader interface {
 	// query the fetch did, flag off included.
 	metabatch.SettingReader
 	sameRecordReader
+}
+
+// manualOnlyReader feeds the owner-manual-only guard (bulkManualOnlyGuard) the
+// book's series name and its franchise tags.
+type manualOnlyReader interface {
+	GetSeriesByID(id int) (*database.Series, error)
+	GetBookTagsDetailed(bookID string) ([]database.BookTag, error)
 }
 
 // sameRecordReader finds the books that already hold a candidate's record.
