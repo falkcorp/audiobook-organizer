@@ -236,10 +236,11 @@ type manager struct {
 	log  *slog.Logger
 	seam seams
 
-	reg    atomic.Pointer[registry]
-	mapper atomic.Pointer[pathMapper]
-	slots  atomic.Pointer[slotPool]
-	reload sync.Mutex // serializes Reload
+	reg     atomic.Pointer[registry]
+	mapper  atomic.Pointer[pathMapper]
+	slots   atomic.Pointer[slotPool]
+	reload  sync.Mutex // serializes apply and Close
+	reading sync.Mutex // Reload: settings read to registry stored; taken before reload
 	// hashSlots bounds concurrent Hash calls to the CPU count: each reads a whole
 	// file and runs a SHA-256, and a caller fanning out over a library must not
 	// open one reader per book.

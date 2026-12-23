@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -285,5 +286,84 @@ func TestConfigEntryRootsSkipsABadEntry(t *testing.T) {
 	r, err := c.m.Root("import-2")
 	if err != nil || r.Disabled() == nil {
 		t.Errorf("an unresolvable root = %v, disabled %v; want registered and disabled", err, r)
+	}
+}
+
+// slowSource answers keyRoots with the current list, but its first answer waits
+// for release after it was read, like a reload the scheduler parks.
+type slowSource struct {
+	mu      sync.Mutex
+	roots   json.RawMessage
+	calls   int
+	read    chan struct{}
+	release chan struct{}
+}
+
+func (s *slowSource) set(b json.RawMessage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.roots = b
+}
+
+func (s *slowSource) Lookup(p config.Path) (config.KeyState, bool) {
+	if p != keyRoots {
+		return config.KeyState{}, false
+	}
+	s.mu.Lock()
+	b := s.roots
+	s.calls++
+	first := s.calls == 1
+	s.mu.Unlock()
+	if first {
+		close(s.read)
+		<-s.release
+	}
+	return config.KeyState{Effective: b}, true
+}
+
+// TestReload_SlowReloadNeverUndoesANewerOne: OnChange reloads on its own
+// goroutine, so it can read the roots, be parked while the next Apply commits
+// and reloads, and finish last. The registry must end up with the newer roots.
+func TestReload_SlowReloadNeverUndoesANewerOne(t *testing.T) {
+	src := &slowSource{roots: json.RawMessage(`[]`), read: make(chan struct{}), release: make(chan struct{})}
+	m, err := newManager(Options{Keyspace: newStore(t).ks, InstallID: testInstall}, seams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	m.opt.Config = src
+
+	slow := make(chan error, 1)
+	go func() { slow <- m.Reload(context.Background()) }()
+	<-src.read
+
+	entry, err := json.Marshal([]map[string]any{{"id": "import-0", "path": t.TempDir(), "role": RoleImport.String(), "owner": "books", "watch": "off"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.set(entry)
+	newer := make(chan error, 1)
+	go func() { newer <- m.Reload(context.Background()) }()
+	// The newer reload either finishes now or waits for the slow one.
+	var newerDone bool
+	select {
+	case err := <-newer:
+		newerDone = true
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(src.release)
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+	if !newerDone {
+		if err := <-newer; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(m.Roots(RootFilter{})); got != 1 {
+		t.Fatalf("%d roots after both reloads, want the 1 the newer reload read", got)
 	}
 }
