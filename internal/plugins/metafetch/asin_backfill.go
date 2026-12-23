@@ -86,7 +86,8 @@ const (
 		"remembered for retry_after_days (default 30). Also fills the audiobook ISBN-13 from Audible: alongside a matched " +
 		"ASIN, and for books that already have an ASIN but no ISBN by looking that ASIN up directly. An ISBN is written " +
 		"only when the book has none and ISBN-13 is unlocked. A book written to also gets the product's full description " +
-		"unless the description is locked. Defaults to a dry run; dry_run=false applies. Params: dry_run, " +
+		"unless the description is locked, and a book given an ASIN gets its other blank details (cover, narrator, " +
+		"publisher, year and so on, as audible-fill fills them). Defaults to a dry run; dry_run=false applies. Params: dry_run, " +
 		"book_ids, retry_after_days, limit, workers (default 4)."
 
 	// asinBackfillDefaultWorkers is the book pool. Audible's bucket is the real
@@ -276,6 +277,9 @@ type asinBackfillEnv struct {
 	Store     asinBackfillReads
 	Writer    asinBackfillWriter
 	NewClient func() audibleIdentitySearcher
+	// Covers is the stored cover files: a book given an ASIN gets its other
+	// details too (fillDetails).
+	Covers coverStore
 }
 
 // asinPCacheView is the database.PCacheStore the shared answer cache is handed:
@@ -502,6 +506,10 @@ type asinBackfillResult struct {
 	// up to asinProposalSampleCap; ProposalsDropped counts the rest.
 	Proposals        []asinProposal `json:"proposals,omitempty"`
 	ProposalsDropped int            `json:"proposals_dropped,omitempty"`
+
+	// Details is audible-fill's result over the books given an ASIN: the
+	// blank fields filled from the product (or, in a dry run, that would be).
+	Details *audibleFillResult `json:"details,omitempty"`
 }
 
 // RunSummary is what the run says under itself when it finishes: how many
@@ -515,6 +523,9 @@ func (r asinBackfillResult) RunSummary() string {
 	head := fmt.Sprintf("checked %d books: %s %d ASINs", r.Scanned, verb, r.MatchedWritten)
 	if r.ISBNLookups > 0 || r.ISBNWritten > 0 {
 		head += fmt.Sprintf(" and %d ISBNs", r.ISBNWritten)
+	}
+	if r.Details != nil && r.Details.Filled > 0 {
+		head += fmt.Sprintf(", details for %d", r.Details.Filled)
 	}
 	var rest []string
 	for _, c := range []struct {
@@ -590,6 +601,8 @@ type asinBackfillRun struct {
 	retry      time.Duration // 0 = ignore markers
 	limit      int64
 	now        func() time.Time
+	// fill gives a book its other details once it has an ASIN (fillDetails).
+	fill *audibleFillRun
 }
 
 // asinBackfillCore is the body of runASINBackfill, shared by both shells. It
@@ -618,6 +631,9 @@ func asinBackfillCore(ctx context.Context, params asinBackfillParams, env asinBa
 		run.raw = env.Writer
 		run.writer = repairs.NewWriter(env.Writer, env.Writer, asinHistorySource, asinHistoryChangeType, asinHistoryBatch)
 	}
+	run.fill = newAudibleFillRun(audibleFillEnv{
+		kindEnv: env.kindEnv, Store: env.Store, Writer: env.Writer, NewClient: env.NewClient, Covers: env.Covers,
+	}, fillFields)
 	cursor := params.AfterBookID
 	if len(params.BookIDs) == 0 && env.Restore != nil {
 		// A native resume: HEAD's registry overlays the checkpoint onto the
@@ -646,6 +662,11 @@ func asinBackfillCore(ctx context.Context, params asinBackfillParams, env asinBa
 		historyFailed = run.writer.HistoryFailed()
 	}
 	res := run.tally.result(dry, historyFailed)
+	if run.fill.scanned.Load() > 0 {
+		details := run.fill.result()
+		res.Details = &details
+		run.log.Info("details of the books given an asin (dry_run=%t): %s", dry, run.fill.summary())
+	}
 	run.log.Info("finished (dry_run=%t): %s; rejects=%v evidence=%v asin_suspect=%d %v asin_unverified=%d %v manual_only=%d merged=%d load_failed=%d proposals_kept=%d proposals_dropped_by_cap=%d err=%v",
 		dry, run.tally.summary(dry), res.RejectReasons, res.Evidence, res.ASINSuspect, res.SuspectReasons,
 		res.ASINUnverified, res.UnverifiedReasons, res.SkippedManualOnly, res.SkippedMerged, res.LoadFailed,
@@ -911,8 +932,12 @@ func (r *asinBackfillRun) processBook(ctx context.Context, b database.Book) erro
 	t.addDecision(d)
 	switch d.Outcome {
 	case asinOutcomeMatched:
-		if err := r.apply(ctx, &b, locks, title, d); err != nil {
+		written, err := r.apply(ctx, &b, locks, title, d)
+		if err != nil {
 			return err
+		}
+		if written {
+			return r.fillDetails(ctx, b, d.ASIN)
 		}
 	case asinOutcomeAmbiguous:
 		t.ambiguous.Add(1)
@@ -953,7 +978,7 @@ type bookFactsReads interface {
 }
 
 // loadBookFacts is asinBackfillRun.bookFacts over any store with its readers,
-// so cover-backfill judges a stored ASIN by the same facts. authors must not
+// so audible-fill judges a stored ASIN by the same facts. authors must not
 // be empty.
 func loadBookFacts(store bookFactsReads, b *database.Book, title string, authors []string) (asinBookFacts, error) {
 	narrator := ""
@@ -1092,8 +1117,9 @@ func (r *asinBackfillRun) refuseOwnerRejected(bookID, markerKey, asin string) {
 // apply writes the matched ASIN (or, in a dry run, logs it). A record the
 // owner rejected for the book is never written: checked inside the write's
 // Modify (under the book's write stripe, where RecordRejection writes too),
-// and on the dry run's read so its preview matches.
-func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks database.FieldLocks, title string, d asinDecision) error {
+// and on the dry run's read so its preview matches. written reports that the
+// book now has the ASIN (or, in a dry run, would).
+func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks database.FieldLocks, title string, d asinDecision) (written bool, err error) {
 	bookID := b.ID
 	t := r.tally
 	evidence := strings.Join(d.Evidence, "+")
@@ -1101,11 +1127,11 @@ func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks dat
 		rejected, rerr := r.ownerRejected(bookID, d.Title, d.ASIN, d.ISBN)
 		if rerr != nil {
 			r.bookError(bookID, "read owner rejections", rerr)
-			return nil
+			return false, nil
 		}
 		if rejected {
 			r.refuseOwnerRejected(bookID, asinMissKey(bookID), d.ASIN)
-			return nil
+			return false, nil
 		}
 		t.matchedWritten.Add(1)
 		// The same conditions the live write applies, on the row and locks
@@ -1119,7 +1145,7 @@ func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks dat
 		t.propose(pr)
 		r.log.Info("would write asin=%s isbn13=%s book_id=%s title=%s audible_title=%s evidence=%s",
 			d.ASIN, writtenOrNone(wouldISBN, d.ISBN), logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(title), logger.SanitizeLogValue(d.Title), evidence)
-		return nil
+		return true, nil
 	}
 	asin := d.ASIN
 	isbn := d.ISBN
@@ -1129,13 +1155,13 @@ func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks dat
 	switch {
 	case err != nil:
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
 		r.bookError(bookID, "lock book", err)
-		return nil
+		return false, nil
 	case gone:
 		r.skipGoneMeanwhile(bookID)
-		return nil
+		return false, nil
 	}
 	defer release()
 	_, err = r.writer.Modify(bookID, func(fresh *database.Book) error {
@@ -1201,7 +1227,27 @@ func (r *asinBackfillRun) apply(ctx context.Context, b *database.Book, locks dat
 		r.log.Info("wrote asin=%s isbn13=%s book_id=%s title=%s audible_title=%s evidence=%s",
 			asin, writtenOrNone(isbnWritten, isbn), logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(title), logger.SanitizeLogValue(d.Title), evidence)
 	}
-	return nil
+	return err == nil, nil
+}
+
+// fillDetails gives a book that just got its ASIN the rest of what Audible
+// knows about it (audible-fill's own body, checks included), so a new ID does
+// not wait for a second job. It runs after the ASIN's write has released the
+// book's lock, since it asks Audible again: the search's answer can come from
+// a shared cache that keeps only identity. A dry run reads the book as if it
+// had the ASIN.
+func (r *asinBackfillRun) fillDetails(ctx context.Context, b database.Book, asin string) error {
+	if !r.dry {
+		fresh, err := r.store.GetBookByID(b.ID)
+		if err != nil || fresh == nil {
+			r.log.Warn("reading the book back failed; its details are left to audible-fill: book_id=%s err=%v", logger.SanitizeLogValue(b.ID), err)
+			return nil
+		}
+		b = *fresh
+	} else {
+		b.ASIN = &asin
+	}
+	return r.fill.fillBook(ctx, b)
 }
 
 func asinMissKey(bookID string) string { return asinMissKeyPrefix + bookID }

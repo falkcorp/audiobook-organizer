@@ -83,6 +83,7 @@ func (fx *asinFixture) deps(t *testing.T, w kindWriter) (KindDeps, *guardStore) 
 	t.Helper()
 	g := &guardStore{kindStore: fx.store, t: t}
 	return KindDeps{
+		Covers:     &fakeCovers{},
 		Store:      g,
 		NewWriter:  func(tasks.Writer) kindWriter { return w },
 		NewAudible: func() audibleIdentitySearcher { return fx.audible },
@@ -238,7 +239,8 @@ func TestMetafetchNative_ParamsRefuseModeKeys(t *testing.T) {
 			sf := newSweepFixture(t)
 			w := &recWriter{store: fx.store}
 			deps := KindDeps{
-				Store: &guardStore{kindStore: fx.store, t: t}, NewWriter: func(tasks.Writer) kindWriter { return w },
+				Covers: &fakeCovers{},
+				Store:  &guardStore{kindStore: fx.store, t: t}, NewWriter: func(tasks.Writer) kindWriter { return w },
 				NewAudible: func() audibleIdentitySearcher { return fx.audible },
 				Candidates: cf.candidates, Scoring: cf.scoring,
 			}
@@ -268,7 +270,8 @@ func TestMetafetchNative_UnsetDepsAreRefused(t *testing.T) {
 		return err
 	}
 	good := KindDeps{
-		Store: &guardStore{kindStore: cf.store, t: t}, Candidates: cf.candidates, Scoring: cf.scoring,
+		Covers: &fakeCovers{},
+		Store:  &guardStore{kindStore: cf.store, t: t}, Candidates: cf.candidates, Scoring: cf.scoring,
 		NewAudible: func() audibleIdentitySearcher { return fx.audible },
 		NewWriter:  func(tasks.Writer) kindWriter { return &recWriter{store: fx.store} },
 	}
@@ -418,7 +421,7 @@ func TestMetafetchNative_ASINBackfillCoreReturnsResultWithError(t *testing.T) {
 	p.newAudible = func() audibleIdentitySearcher { return fx.audible }
 	// HEAD's shell, with the walk failing: the error comes back and the result is stored.
 	res, err := asinBackfillCore(context.Background(), asinBackfillParams{}, asinBackfillEnv{
-		kindEnv: headEnv(rep, true), Store: bad, Writer: headASINBackfillWriter{store: fx.store}, NewClient: p.newAudible,
+		kindEnv: headEnv(rep, true), Store: bad, Writer: headASINBackfillWriter{store: fx.store}, NewClient: p.newAudible, Covers: &fakeCovers{},
 	})
 	require.ErrorContains(t, err, "load books after")
 	require.True(t, !res.DryRun, "live")

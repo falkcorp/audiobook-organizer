@@ -101,7 +101,7 @@ func metafetchRows() []kindRow {
 
 // nativeOnlyKinds are kinds added after the tasks flip: they never had a HEAD
 // definition, so the HEAD-parity rows do not cover them (their own tests do).
-var nativeOnlyKinds = map[tasks.Kind]bool{asinBackfillBooksKind: true, descBackfillKind: true, genreBackfillKind: true, explicitBackfillKind: true, coverBackfillKind: true}
+var nativeOnlyKinds = map[tasks.Kind]bool{asinBackfillBooksKind: true, descBackfillKind: true, genreBackfillKind: true, explicitBackfillKind: true, audibleFillKind: true}
 
 // kindHeadPriority maps HEAD's three priorities onto the native ones.
 func kindHeadPriority(p sdk.Priority) tasks.Priority {
@@ -559,7 +559,7 @@ func TestMetafetchKinds_WritesThroughShell(t *testing.T) {
 		var seen tasks.Writer
 		sent := &sentinelWriter{}
 		defs := (&Plugin{}).Kinds(KindDeps{Store: g, NewWriter: func(tw tasks.Writer) kindWriter { seen = tw; return w },
-			NewAudible: func() audibleIdentitySearcher { return fx.audible }}, nil)
+			NewAudible: func() audibleIdentitySearcher { return fx.audible }, Covers: &fakeCovers{}}, nil)
 		_, _, err := runKind(t, byKind(t, defs, asinBackfillKind), tasks.ModeLive, sent, "")
 		require.NoError(t, err)
 		require.Same(t, tasks.Writer(sent), seen, "NewWriter got the run's own rc.Writer()")
@@ -572,7 +572,7 @@ func TestMetafetchKinds_WritesThroughShell(t *testing.T) {
 		defs := (&Plugin{}).Kinds(KindDeps{Store: g, NewWriter: func(tasks.Writer) kindWriter {
 			t.Error("a Preview run built a writer")
 			return nil
-		}, NewAudible: func() audibleIdentitySearcher { return fx.audible }}, nil)
+		}, NewAudible: func() audibleIdentitySearcher { return fx.audible }, Covers: &fakeCovers{}}, nil)
 		_, out, err := runKind(t, byKind(t, defs, asinBackfillKind), tasks.ModePreview, &sentinelWriter{}, "")
 		require.NoError(t, err)
 		var res asinBackfillResult

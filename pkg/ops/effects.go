@@ -133,7 +133,7 @@ const (
 	ResScanPending Resource = "scan_pending"
 	// ResMetafetchBackfill is the per-book metafetch backfills' claim on
 	// themselves, not a table: the one ref books.metafetch.asin-backfill,
-	// description-, genre-, explicit- and cover-backfill put in their
+	// description-, genre-, explicit-backfill and audible-fill put in their
 	// dispatch write set (Common.Subjects), so they serialize with each other
 	// (one library walk against Audible at a time) and never hold other
 	// book-writing jobs in the queue for the hours a walk runs

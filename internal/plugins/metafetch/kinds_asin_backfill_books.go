@@ -113,7 +113,10 @@ func (p *Plugin) asinBackfillBooksNative(d KindDeps, _ func(tasks.Kind) *tasks.S
 			if err := errNeed(asinBackfillBooksKind, "NewAudible", d.NewAudible != nil); err != nil {
 				return asinBackfillResult{}, err
 			}
-			env := asinBackfillEnv{kindEnv: nativeEnv(rc), Store: d.Store, NewClient: d.NewAudible}
+			if err := errNeed(asinBackfillBooksKind, "Covers", d.Covers != nil); err != nil {
+				return asinBackfillResult{}, err
+			}
+			env := asinBackfillEnv{kindEnv: nativeEnv(rc), Store: d.Store, NewClient: d.NewAudible, Covers: d.Covers}
 			if !env.Live {
 				return asinBackfillResult{}, fmt.Errorf("%s: preview not supported; it is started live after an apply", asinBackfillBooksKind)
 			}
