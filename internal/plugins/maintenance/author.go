@@ -784,9 +784,11 @@ func (p *Plugin) resolveProductionAuthorsNative(deps t6g1Deps, sched func(tasks.
 	// rows, kinds_resources.go). operations is declared for the file-work path,
 	// not the apply: the organizer's undo journal writes through the gated store
 	// (CreateOperationChange, DeleteOperationState).
+	// PreviewReads: the dry run is measured to write nothing
+	// (maintenance_previews_write_nothing_test.go).
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResAuthors)), tasks.Res("books", string(ops.ResSeries)),
 		tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResFieldStates)),
-		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes))
+		tasks.Res("books", string(ops.ResIndexes))).PerItem(t6g3Res(ops.ResBooks), t6g3Res(ops.ResMetadataCache), t6g3Res(ops.ResIndexes)).PreviewReads()
 	// FromZero after a restart: see the def's doc comment (resolved books leave the
 	// work list; repeat provider lookups only for unresolved ones).
 	c.Resume = tasks.ResumeFromZero

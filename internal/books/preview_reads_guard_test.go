@@ -33,7 +33,33 @@ var previewReadsProofs = map[string]string{
 	// a fixer the table does not list, so every books.repairs.* kind is
 	// covered.
 	"books.repairs.*": "TestFixerPlans_WriteNothing (internal/plugins/maintenance)",
+
+	// The maintenance kinds the fix groups dry-run, each measured by its own
+	// case there.
+	"books.maintenance.author-conjunction-repair":    maintenancePreviewProof,
+	"books.maintenance.author-id-repair":             maintenancePreviewProof,
+	"books.maintenance.author-path-link":             maintenancePreviewProof,
+	"books.maintenance.author-strip-merge":           maintenancePreviewProof,
+	"books.maintenance.cleanup-series":               maintenancePreviewProof,
+	"books.maintenance.fix-author-narrator-swap":     maintenancePreviewProof,
+	"books.maintenance.fix-read-by-narrator":         maintenancePreviewProof,
+	"books.maintenance.fix-version-groups":           maintenancePreviewProof,
+	"books.maintenance.name-identifiers-backfill":    maintenancePreviewProof,
+	"books.maintenance.normalize-primary-flags":      maintenancePreviewProof,
+	"books.maintenance.recompute-book-aggregates":    maintenancePreviewProof,
+	"books.maintenance.repoint-version-primary":      maintenancePreviewProof,
+	"books.maintenance.resolve-production-authors":   maintenancePreviewProof,
+	"books.maintenance.split-joined-narrators":       maintenancePreviewProof,
+	"books.maintenance.tag-backfill":                 maintenancePreviewProof,
+	"books.maintenance.title-backfill":               maintenancePreviewProof,
+	"books.maintenance.title-repair":                 maintenancePreviewProof,
+	"books.maintenance.version-group-primary-repair": maintenancePreviewProof,
 }
+
+// maintenancePreviewProof runs each kind's native definition in Preview, over
+// a real store, on a fixture where it finds work, and measures no write; the
+// same kind Live on that fixture is seen to write.
+const maintenancePreviewProof = "TestMaintenancePreviews_WriteNothing (internal/plugins/maintenance)"
 
 func previewReadsProofOf(k tasks.Kind) (string, bool) {
 	for pat := range previewReadsProofs {
