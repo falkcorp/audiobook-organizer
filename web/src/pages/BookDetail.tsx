@@ -1013,21 +1013,10 @@ export const BookDetail = () => {
         : undefined,
       audiobook_release_year:
         updated.audiobook_release_year || updated.year || book.audiobook_release_year || undefined,
-      // PRESERVE-ONLY. This used to be `updated.year || book.print_year`, which
-      // meant the dialog's single Year box wrote BOTH audiobook_release_year
-      // (its declared meaning, per FIELD_TO_API) AND print_year.
-      //
-      // Those are different facts: print_year is when the BOOK was first
-      // published, audiobook_release_year is when the RECORDING came out. For a
-      // classic they are decades apart. Typing a year here silently replaced
-      // the original publication year with the audiobook's — the same
-      // wrong-year corruption written up in the 2026-07-13 summary, still live
-      // on this path.
-      //
-      // The dialog has no print-year field (MetadataEditDialog renders one
-      // 'Year'), so there is nothing here that should change print_year.
-      // Removing the write removes a corruption path, not a feature.
-      print_year: book.print_year || undefined,
+      // print_year is deliberately not sent. It is when the BOOK was first
+      // published; audiobook_release_year is when the RECORDING came out. The
+      // dialog has one Year box, for the recording, and the server applies a
+      // sent print_year, so sending the loaded one could undo a newer edit.
       isbn: updated.isbn13 || updated.isbn10 || book.isbn || '',
       author_name: updated.author ?? '',
       series_name: updated.series ?? '',
