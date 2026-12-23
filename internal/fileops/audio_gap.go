@@ -95,7 +95,7 @@ func gapSpans(f *audioFile) ([]span, error) {
 			}
 		}
 		return out, nil
-	case audioMPEG, audioFLAC:
+	case audioFLAC:
 		if s, err := audioSpan(f, kind); err == nil {
 			return []span{s}, nil
 		}
@@ -103,6 +103,13 @@ func gapSpans(f *audioFile) ([]span, error) {
 	off, err := skipID3v2(f, 0)
 	if err != nil {
 		return nil, err
+	}
+	if kind == audioMPEG {
+		// From the end of the tag, not from the first frame: a blank stretch
+		// before it is a missing start.
+		if s, err := trimTrailingTags(f, off); err == nil {
+			return []span{s}, nil
+		}
 	}
 	return []span{{off, f.size - off}}, nil
 }

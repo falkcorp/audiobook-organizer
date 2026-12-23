@@ -102,6 +102,8 @@ func TestCheckNoGap(t *testing.T) {
 		{"mp3 missing its middle", []piece{{data: mp3Frames(mib)}, {hole: 3 * mib}, {data: mp3Frames(mib)}}, true},
 		{"mp3 missing its end", []piece{{data: mp3Frames(mib)}, {hole: 3 * mib}}, true},
 		{"mp3 missing its start", []piece{{hole: 3 * mib}, {data: mp3Frames(mib)}}, true},
+		{"mp3 missing a small piece at its start", []piece{{hole: mib / 2}, {data: mp3Frames(mib)}}, true},
+		{"mp3 missing a small piece behind its tag", []piece{{data: id3v2(mib)}, {data: noise(mib)}, {hole: mib / 2}, {data: mp3Frames(mib)}}, true},
 		{"mp3 missing one small piece", []piece{{data: mp3Frames(mib)}, {hole: mib / 2}, {data: mp3Frames(mib)}}, true},
 		{"mp3 with small gaps only", []piece{{data: mp3Frames(mib)}, {hole: mib / 16}, {data: mp3Frames(mib)}, {hole: mib / 16}, {data: mp3Frames(mib)}}, false},
 		{"mp3 with padding in its tag", []piece{{data: id3v2(4 * mib)}, {hole: 4 * mib}, {data: mp3Frames(mib)}}, false},
