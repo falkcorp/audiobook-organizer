@@ -28,6 +28,11 @@ const (
 	// book's files (metadata.ChapterTitleFromDirectory), used when neither
 	// the title nor any transcription names the book.
 	SearchQuerySourceFolderTitle = "folder_title"
+	// SearchQuerySourceFolderVolume is the folder's name with the volume the
+	// book's own title gives ("The Paper Garden Book 3"). It is asked before
+	// the plain name and has its own value because a rung is skipped once its
+	// source has an answer on the row (metafetch.RungAnswered).
+	SearchQuerySourceFolderVolume = "folder_volume"
 	// SearchQuerySourceFolderPersonTitle is the same folder name used by the
 	// folder-parse variant: the book's stored title is a person's name or its
 	// own author (folderStandInForPersonTitle), so the folder is asked instead.
@@ -187,7 +192,7 @@ func ResolveCandidateSearchQueryMemo(files SearchQueryReader, book *database.Boo
 	}
 	t, refused := j.folderTitle(book.FilePath)
 	if v := j.withVolume(t); v != "" {
-		t = v
+		return CandidateSearchQuery{Title: v, Source: SearchQuerySourceFolderVolume, Usable: true}
 	}
 	if t != "" {
 		return CandidateSearchQuery{Title: t, Source: SearchQuerySourceFolderTitle, Usable: true}

@@ -63,6 +63,13 @@ func TestLiftNearMiss(t *testing.T) {
 		{name: "the audio names another book by the author", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
 			b.TranscribedTitle, b.TranscribedAuthor = new("Summers Cove"), new("Radclyffe")
 		}},
+		{name: "the audio names another book that shares a series word", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.TranscribedTitle, b.TranscribedAuthor = new("Honor Bound"), new("Radclyffe")
+		}},
+		{name: "the audio names only the series", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.TranscribedTitle, b.TranscribedAuthor = new("The Honor Series"), new("Radclyffe")
+			c.Series = "Honor Series"
+		}},
 		{name: "another book, the author misheard, the narrator heard right", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
 			misheardAuthor(b, c)
 			b.TranscribedNarrator = new("Lisa Cordileone and Jo Smith")

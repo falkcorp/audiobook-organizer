@@ -116,11 +116,12 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 
 	// The audio names this author or narrator, so it was heard well, with a
 	// title that shares no word with the match ("Summers Cove" for "Winter's
-	// Harbor"): another of their books, not a mis-heard one. The narrator
+	// Harbor"), or only a word of the series name ("Blind Faith" for "Blind
+	// Curves" of the Blind Eye series): another of their books, not a mis-heard one. The narrator
 	// counts because that intro's author was heard as "Aurora Ray", not Rey.
 	heardWell := (heardAuthor != "" && util.AuthorAgrees(c.Author, heardAuthor)) || heardNarratorOf(book, c)
 	if heardWords := tokens(heard, true); len(heardWords) > 0 && heardWell &&
-		!sharesWord(heardWords, tokens(strings.Join([]string{c.Title, c.Subtitle, c.Series}, " "), true)) {
+		!heardNamesMatch(heardWords, c) {
 		return v, false
 	}
 
@@ -165,6 +166,23 @@ func numbered(src []SourceNumber, want string) bool {
 		}
 	}
 	return false
+}
+
+// heardNamesMatch reports whether the words heard fit the match: one of them is
+// a word of its title or subtitle that the series name lacks, or they are all
+// words of the match (the audio said only the series). When the title is made
+// of the series name alone, any word in common will do.
+func heardNamesMatch(heard map[string]bool, c *metafetch.MetadataCandidate) bool {
+	series := tokens(c.Series, true)
+	all := tokens(strings.Join([]string{c.Title, c.Subtitle, c.Series}, " "), true)
+	own := tokens(c.Title+" "+c.Subtitle, true)
+	for w := range series {
+		delete(own, w)
+	}
+	if len(own) == 0 {
+		return sharesWord(heard, all)
+	}
+	return sharesWord(heard, own) || !loses(heard, all)
 }
 
 func sharesWord(a, b map[string]bool) bool {

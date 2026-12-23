@@ -158,6 +158,7 @@ const SEARCH_SOURCE: Record<string, string> = {
   transcribed_title: 'the title spoken in the audio intro',
   title: "the book's title",
   folder_title: "the book's folder name",
+  folder_volume: "the book's folder name and number",
   file_stem: "the file's name",
 };
 
