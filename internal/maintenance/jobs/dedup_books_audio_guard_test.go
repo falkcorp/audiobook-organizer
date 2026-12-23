@@ -4,7 +4,6 @@
 package jobs
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,7 +31,7 @@ func TestDDMergeDuplicateBook_WholeBookTheKeeperLacksIsRefused(t *testing.T) {
 	for _, dry := range []bool{true, false} {
 		s := ddRealStore(t)
 		keeper, dup := ddGuardPair(t, s, "/lib/A", 32400, "hash-d")
-		if err := ddMergeDuplicateBookSim(s, newDDSim(), keeper, dup, dry); !errors.Is(err, errDDRefused) {
+		if err := ddMergeDuplicateBookSim(s, newDDSim(), ddTestOpID, keeper, dup, dry); !errors.Is(err, errDDRefused) {
 			t.Fatalf("dry=%v: err = %v, want a refusal", dry, err)
 		}
 		if ddMustGet(t, s, dup.ID).IsSoftDeleted() {
@@ -49,7 +48,7 @@ func TestDDMergeDuplicateBook_CopyAndPieceStillMerge(t *testing.T) {
 	}{"copy": {36000, "hash-k"}, "piece": {600, "hash-d"}} {
 		s := ddRealStore(t)
 		keeper, dup := ddGuardPair(t, s, "/lib/A", c.sec, c.hash)
-		if err := ddMergeDuplicateBookSim(s, newDDSim(), keeper, dup, false); err != nil {
+		if err := ddMergeDuplicateBookSim(s, newDDSim(), ddTestOpID, keeper, dup, false); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -70,7 +69,7 @@ func TestDDMergeDuplicateBook_UnrecordedAudioIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		dup = ddMustGet(t, s, dup.ID)
-		err := ddMergeDuplicateBookSim(s, newDDSim(), keeper, dup, dry)
+		err := ddMergeDuplicateBookSim(s, newDDSim(), ddTestOpID, keeper, dup, dry)
 		var ua *audioguard.UnrecordedAudioError
 		if !errors.Is(err, errDDRefused) || !errors.As(err, &ua) {
 			t.Fatalf("dry=%v: err = %v, want an unrecorded-audio refusal", dry, err)
@@ -87,7 +86,7 @@ func TestDDMergeDuplicateBook_SamePathWithoutARecordStillMerges(t *testing.T) {
 	}
 	keeper := ddMustBook(t, s, &database.Book{Title: "Same", FilePath: p})
 	dup := ddMustBook(t, s, &database.Book{Title: "Same", FilePath: p})
-	if err := ddMergeDuplicateBookSim(s, newDDSim(), ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID), false); err != nil {
+	if err := ddMergeDuplicateBookSim(s, newDDSim(), ddTestOpID, ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID), false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -104,7 +103,7 @@ func TestDedupBooksJob_JunkRowWithUnrecordedAudioIsKept(t *testing.T) {
 	if !ddIsJunkReadByNarrator(ddMustGet(t, s, junk.ID)) {
 		t.Fatal("fixture is not a junk row")
 	}
-	if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+	if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 		t.Fatal(err)
 	}
 	if ddMustGet(t, s, junk.ID).IsSoftDeleted() {

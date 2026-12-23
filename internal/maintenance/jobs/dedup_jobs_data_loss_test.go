@@ -83,7 +83,7 @@ func TestDDMergeDuplicateBook_MovesFilesAndClearsDupPath(t *testing.T) {
 	dup := ddMustBook(t, s, &database.Book{Title: "Book", FilePath: shared})
 	f := ddMustFile(t, s, &database.BookFile{BookID: dup.ID, FilePath: shared, ITunesPersistentID: "PID-1"})
 
-	if err := ddMergeDuplicateBookSim(s, nil, keeper, dup, false); err != nil {
+	if err := ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, false); err != nil {
 		t.Fatalf("ddMergeDuplicateBookSim: %v", err)
 	}
 
@@ -126,7 +126,7 @@ func TestDDMergeDuplicateBook_MoveFailureLeavesDupLive(t *testing.T) {
 		},
 		MoveBookFilesToBookFunc: func([]string, string, string) error { return boom },
 	}
-	err := ddMergeDuplicateBookSim(store, nil, &database.Book{ID: "keep"}, &database.Book{ID: "dup"}, false)
+	err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, &database.Book{ID: "keep"}, &database.Book{ID: "dup"}, false)
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want the move failure", err)
 	}
@@ -145,7 +145,7 @@ func TestDDMergeDuplicateBook_RefusesITunesLibrary(t *testing.T) {
 	ddMustFile(t, s, &database.BookFile{BookID: dup.ID, FilePath: p})
 
 	for _, dry := range []bool{true, false} {
-		err := ddMergeDuplicateBookSim(s, nil, keeper, dup, dry)
+		err := ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, dry)
 		if !errors.Is(err, merge.ErrITunesProtected) {
 			t.Fatalf("dryRun=%v: err = %v, want ErrITunesProtected", dry, err)
 		}
@@ -190,7 +190,7 @@ func TestDDMergeDuplicateBook_PrimaryDupHandsOffToKeeper(t *testing.T) {
 	}
 	keeper, dup = ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID)
 
-	if err := ddMergeDuplicateBookSim(s, nil, keeper, dup, false); err != nil {
+	if err := ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, false); err != nil {
 		t.Fatalf("ddMergeDuplicateBookSim: %v", err)
 	}
 	members, err := s.GetBooksByVersionGroup(vg)

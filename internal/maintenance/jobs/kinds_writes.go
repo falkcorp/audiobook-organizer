@@ -57,10 +57,22 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		Methods: []string{"ModifyBookFile", "UpdateBookFile"},
 		Files:   true,
 	},
-	"cleanup-empty-folders":    {Files: true},
-	"cleanup-organize-mess":    {Files: true},
-	"cleanup-series":           {Methods: []string{"DeleteSeriesIfUnreferenced", "ModifyBook"}},
-	"dedup-books":              {Methods: []string{"AddBookUserTag", "ModifyBook", "MoveBookFilesToBook", "ReassignExternalIDs"}},
+	"cleanup-empty-folders": {Files: true},
+	"cleanup-organize-mess": {Files: true},
+	"cleanup-series":        {Methods: []string{"DeleteSeriesIfUnreferenced", "ModifyBook"}},
+	"dedup-books": {
+		// A merged dup's listening state and sync identity follow to the
+		// keeper (merge.FollowAbsorbedJournaled, merge.FollowFileMove) and
+		// each step is journaled (RecordOperationChange): the
+		// dedup_books_follow.go writes. DeleteRaw/user_state and
+		// SetRaw/user_state are the follow's pending user-state repair.
+		Methods: []string{
+			"AddBookUserTag", "ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteRaw/user_state",
+			"MintOrGetSyncID", "ModifyBook", "MoveBookFilesToBook", "ReassignExternalIDs",
+			"RecordOperationChange", "RecordSyncMerge", "RepointSyncFileToBook", "SetRaw/user_state",
+			"SetUserBookState", "SetUserPosition", "SetUserPositionAt",
+		},
+	},
 	"enrich-book-files":        {Methods: []string{"UpdateBookFile"}},
 	"fix-author-narrator-swap": {Methods: []string{"ModifyBook"}},
 	"fix-file-modes":           {Files: true},

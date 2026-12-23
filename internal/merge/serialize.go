@@ -26,12 +26,16 @@ import (
 //     a merge revert putting progress back cannot slip in between). It holds
 //     the lock through LockMergeRMWBookRowsOnly, which does not count the
 //     hold (see MergeLockAcquisitions for why that is safe).
+//   - the dedup-books maintenance job's merge of a duplicate into its keeper
+//     (internal/maintenance/jobs.ddMergeDuplicateBookSim, apply only): the
+//     keeper fill, the listening-state follow, the file and external-id
+//     moves and the dup's retire, in one counted hold. It was the one
+//     merge-family writer outside this lock until 2026-12-23. The job holds
+//     both books (booklock.HoldGroups) before it takes this lock, never
+//     under it, as every caller that holds books does.
 //
-// NOT covered: internal/maintenance/jobs/dedup_books.go's ddMergeDuplicateBookSim
-// / ddSoftDeleteBook do the same shape of unguarded read-modify-write (a
-// legacy, separately-maintained dedup job) but do not take this lock. Tracked
-// separately — out of scope for this fix, which only wires in
-// dedup.MergeSplitBookClusterWithOptions (DA-01).
+// Phase 1 of that job (ddSoftDeleteBook of a junk row with no keeper) still
+// does not take it: it moves nothing onto another book.
 //
 // Why one shared lock, not one per path: each does an unguarded
 // GetBookByID -> mutate -> UpdateBook / DeleteBook / SoftDeleteBook / external-ID

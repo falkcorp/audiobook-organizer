@@ -64,7 +64,7 @@ func TestDedupBooks_JunkSharingLivePathIsRetiredWithPathCleared(t *testing.T) {
 	own := filepath.Join(dir, "Other", "junk.m4b")
 	junkOwn := ddMustBook(t, s, &database.Book{Title: "read by narrator", FilePath: own})
 
-	if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+	if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	got := ddMustGet(t, s, junk.ID)
@@ -183,7 +183,7 @@ func TestDDMergeDuplicateBook_MoveFailureKeepsOnePrimary(t *testing.T) {
 	s := ddRealStore(t)
 	const vg = "vg-move-fail"
 	keeper, dup, _ := ddPrimaryPair(t, s, vg)
-	if err := ddMergeDuplicateBookSim(ddMoveFails{s}, nil, keeper, dup, false); err == nil {
+	if err := ddMergeDuplicateBookSim(ddMoveFails{s}, nil, ddTestOpID, keeper, dup, false); err == nil {
 		t.Fatal("merge succeeded although the move failed")
 	}
 	if got := ddLiveExplicitPrimaries(t, s, vg); len(got) != 1 || got[0] != "Dup" {
@@ -209,7 +209,7 @@ func TestDDMergeDuplicateBook_PostMoveFailureRerunConverges(t *testing.T) {
 	fail := true
 	store := ddReassignFails{PebbleStore: s, fail: &fail}
 
-	if err := ddMergeDuplicateBookSim(store, nil, keeper, dup, false); err == nil {
+	if err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, keeper, dup, false); err == nil {
 		t.Fatal("merge succeeded although the external-ID reassign failed")
 	}
 	if g := ddMustGet(t, s, dup.ID); g.IsSoftDeleted() {
@@ -221,7 +221,7 @@ func TestDDMergeDuplicateBook_PostMoveFailureRerunConverges(t *testing.T) {
 
 	fail = false
 	keeper, dup = ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID)
-	if err := ddMergeDuplicateBookSim(store, nil, keeper, dup, false); err != nil {
+	if err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, keeper, dup, false); err != nil {
 		t.Fatalf("rerun: %v", err)
 	}
 	if g := ddMustGet(t, s, dup.ID); !g.IsSoftDeleted() || g.FilePath != "" {
@@ -271,7 +271,7 @@ func TestDedupBooks_JunkOwningFileUnderLiveDirIsRefused(t *testing.T) {
 			junk := ddMustBook(t, s, &database.Book{Title: "Read by Narrator", FilePath: filepath.Join(t.TempDir(), "elsewhere.m4b")})
 			ddMustFile(t, s, &database.BookFile{BookID: junk.ID, FilePath: f})
 
-			if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+			if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 				t.Fatalf("Run: %v (a refusal must not fail the run)", err)
 			}
 			if g := ddMustGet(t, s, junk.ID); g.IsSoftDeleted() {
@@ -296,7 +296,7 @@ func TestDedupBooks_JunkPathUnderLiveDirIsRetiredWithPathCleared(t *testing.T) {
 	ddMustFile(t, s, &database.BookFile{BookID: live.ID, FilePath: f})
 	junk := ddMustBook(t, s, &database.Book{Title: "read by narrator", FilePath: f})
 
-	if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+	if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if g := ddMustGet(t, s, junk.ID); !g.IsSoftDeleted() || g.FilePath != "" {
@@ -415,7 +415,7 @@ func TestDedupBooks_DryRunHandoffMatchesApply(t *testing.T) {
 				}
 				sim := newDDSim()
 				for _, p := range tc.pairs {
-					if err := ddMergeDuplicateBookSim(s, sim, byTitle[p.keeper], byTitle[p.dup], dry); err != nil {
+					if err := ddMergeDuplicateBookSim(s, sim, ddTestOpID, byTitle[p.keeper], byTitle[p.dup], dry); err != nil {
 						t.Fatalf("dry=%v merge %s<-%s: %v", dry, p.keeper, p.dup, err)
 					}
 				}
