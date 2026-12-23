@@ -425,8 +425,8 @@ func (p *PebbleStore) ListReviewItems(f ReviewFilter) ([]ReviewItem, int, error)
 		// support, which is worse than not logging: a blind instrument reads the
 		// same whether the thing it watches is fine or broken. Corruption is a
 		// property of the whole queue and belongs in an op that scans every
-		// payload once, unbiased by a search term -- filed in todo.d rather than
-		// approximated here.
+		// payload once, unbiased by a search term: that is
+		// books.maintenance.review-hold-payload-check.
 		for _, it := range all {
 			if reviewSearchMatches(it, needle) {
 				filtered = append(filtered, it)

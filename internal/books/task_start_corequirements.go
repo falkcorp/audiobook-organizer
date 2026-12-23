@@ -303,6 +303,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.resolve-production-authors", None: reasonSettingsRoute},
 	{Kind: "books.maintenance.retention-and-hygiene", Need: floorScan},
 	{Kind: "books.maintenance.revert-metadata-fetch", Need: floorScan},
+	{Kind: "books.maintenance.review-hold-payload-check", None: reasonNoHEADStart},
 	{Kind: "books.maintenance.review-status-index-repair", Need: floorScan},
 	{Kind: "books.maintenance.rewrite-path-prefix", Need: floorScan},
 	{Kind: "books.maintenance.scan-chapter-groups", Need: floorScan},

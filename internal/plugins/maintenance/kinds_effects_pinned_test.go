@@ -120,6 +120,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.reparse-file-intros":                {writes: "book_files", reads: "", deletes: ""},
 	"books.maintenance.repoint-book-file-rows":             {writes: "book_files books indexes metadata_cache operations", reads: "", deletes: ""},
 	"books.maintenance.resolve-production-authors":         {writes: "authors book_files books field_states indexes metadata_cache operations series", reads: "", deletes: ""},
+	"books.maintenance.review-hold-payload-check":          {writes: "", reads: "", deletes: ""},
 	"books.maintenance.review-status-index-repair":         {writes: "review_items", reads: "", deletes: ""},
 	"books.maintenance.split-joined-narrators":             {writes: "authors books indexes metadata_cache operations", reads: "", deletes: ""},
 	"books.maintenance.temp-file-cleanup":                  {writes: "activity files", reads: "", deletes: ""},

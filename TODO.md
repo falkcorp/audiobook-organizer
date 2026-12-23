@@ -8119,7 +8119,7 @@ Surfaced 2026-09-01 while verifying the Go 1.27 toolchain bump.
   `github-common`, then set it to `'1.27.1'` in both release workflows here. Found by the
   #3039 adversarial review, 2026-09-01.
 
-- [ ] **Add an op that reports undecodable review-hold payloads.** `ListReviewItems`'
+- [x] **Add an op that reports undecodable review-hold payloads.** `ListReviewItems`'
       search path discovers them — an undecodable payload falls back to a raw-text
       match — but it deliberately does NOT count them, because that count would be
       a blind instrument: `reviewSearchMatches` returns on the first column hit, so

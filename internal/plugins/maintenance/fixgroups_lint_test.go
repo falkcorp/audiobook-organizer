@@ -37,6 +37,7 @@ func fixFamilyKinds(t *testing.T) []string {
 	defs = append(defs, p.t6g6Kinds(t6g6Deps{}, nil)...)
 	defs = append(defs, p.t6g7Kinds(t6g7Deps{}, nil)...)
 	defs = append(defs, auxStoreCompactKindList(nil, nil)...)
+	defs = append(defs, reviewHoldPayloadCheckKindList(nil, nil)...)
 	var out []string
 	for _, d := range defs {
 		out = append(out, string(d.Kind()))
