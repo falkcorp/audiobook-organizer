@@ -106,3 +106,22 @@ func TestOwnFolderFiles_MissingRowOfACompleteBook(t *testing.T) {
 		})
 	}
 }
+
+// "Relic of Sorrows" and four more visible books (2026-12-23): the book's path is
+// a folder none of its files is in, and the library copy and the iTunes copy each
+// last the stated runtime. The library copy alone counts.
+func TestOwnFolderFiles_WholeBookTwinsWithoutAnOwnFolderRow(t *testing.T) {
+	const lib, itunes = "/lib/A/Relic of Sorrows/Relic of Sorrows/Relic.m4b", "/mnt/books/itunes/iTunes Media/A/01 Relic.m4b"
+	counted := func(runtimeMin, sec int) (paths []string) {
+		book := &Book{FilePath: "/lib/A/Fallen Empire 4", AudibleRuntimeMin: &runtimeMin}
+		for _, f := range OwnFolderFiles(book, []BookFile{
+			{ID: "itunes", FilePath: itunes, FileSize: 297_253_646, TrackNumber: 1, Duration: Secs(sec - 1)},
+			{ID: "lib", FilePath: lib, FileSize: 297_253_646, TrackNumber: 1, Duration: Secs(sec)},
+		}) {
+			paths = append(paths, f.FilePath)
+		}
+		return paths
+	}
+	assert.Equal(t, []string{lib}, counted(624, 37_451))
+	assert.Len(t, counted(1248, 37_451), 2, "two halves of the stated runtime both count")
+}

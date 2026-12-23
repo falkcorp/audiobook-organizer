@@ -201,7 +201,9 @@ func OwnFolderFiles(book *Book, files []BookFile) []BookFile {
 // row. Candidates come from two buckets (hash; copy-normalized name + size)
 // rather than every pair: the ABS item view runs this for every book it
 // renders, and some books hold ~1,500 rows. crossDir false restricts matches
-// to rows in the same directory. Rows with slot[i] set are left out entirely:
+// to rows in the same directory, except wholeBookTwins: that limit protects
+// rows a merge moved in from another folder, and two files that each last as
+// long as the whole book are not two parts of it wherever they lie. Rows with slot[i] set are left out entirely:
 // they are neither compared nor marked. wholeSec is the book's stated runtime
 // (statedRuntimeSec), 0 when it has none; see wholeBookTwins.
 func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wholeSec int) []bool {
@@ -258,10 +260,13 @@ func markBookFileCopies(files []BookFile, inside, slot []bool, crossDir bool, wh
 			if perDiscNameOnly(f, files[j], restarting) {
 				continue
 			}
+			if wholeBookTwins(f, files[j], wholeSec) {
+				return true
+			}
 			if !crossDir && filepath.Dir(f.FilePath) != filepath.Dir(files[j].FilePath) {
 				continue
 			}
-			if IsBookFileCopy(f, files[j]) || wholeBookTwins(f, files[j], wholeSec) {
+			if IsBookFileCopy(f, files[j]) {
 				return true
 			}
 		}
