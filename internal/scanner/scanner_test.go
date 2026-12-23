@@ -80,12 +80,15 @@ func TestProcessBooksParallelInvokesProgress(t *testing.T) {
 	t.Cleanup(func() { saveBook = oldSaver })
 	saveBook = func(ctx context.Context, book *Book) (*ownershipSkip, error) { return nil, nil }
 
-	progressFn := func(processed int, total int, bookPath string) {
-		progressCalls = append(progressCalls, processed)
-		processedPaths = append(processedPaths, filepath.Base(bookPath))
-		if total != len(books) {
-			t.Errorf("expected total %d, got %d", len(books), total)
+	progressFn := func(p BookProgress) {
+		if p.Total != len(books) {
+			t.Errorf("expected total %d, got %d", len(books), p.Total)
 		}
+		if p.Done == "" {
+			return
+		}
+		progressCalls = append(progressCalls, p.Processed)
+		processedPaths = append(processedPaths, filepath.Base(p.Done))
 	}
 
 	if err := ProcessBooksParallel(context.Background(), books, 2, progressFn, nil); err != nil {

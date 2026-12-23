@@ -11039,10 +11039,19 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       Worked around in `resume_shutdown_roundtrip_test.go` by planting the queued row
       after `Shutdown` returns; see the FIXTURE NOTE there.
 
-- [ ] **SCAN-STALL-ITEM** Find what wedges `library.scan` at ~14912 — and fix the
-      progress reporting that currently names the wrong file.
+- [x] **SCAN-STALL-REPORTING** Scan progress names the file in progress, not the
+      one just finished. — ✅ DONE 2026-12-23: `ProcessBooksParallel` reports a
+      book when a worker takes it as well as when it finishes, and the line reads
+      `Processed: N/M books (now: X)`, X being the book that has been in a worker
+      longest. A book that never returns stays named while the others finish
+      around it. The count still counts finished books only, and there is no
+      heartbeat, so a wedged scan still goes silent for the stuck-op watchdog.
 
-      **The reported filename is a completed book, not the stuck one.** In
+- [ ] **SCAN-STALL-ITEM** Find what wedges `library.scan` at ~14912.
+
+      **Before 2026-12-23 (SCAN-STALL-REPORTING above) the reported filename was a
+      completed book, not the stuck one**, so every name below is one that scanned
+      fine. In
       `ProcessBooksParallel` the progress send is inside a *deferred* closure:
 
       ```go
@@ -11121,10 +11130,9 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       entirely.
 
       **What to do, in order:**
-      1. Report the item being *started*, not only the one completed. Sending the
-         path on acquire (or keeping an in-flight set on the handle) makes the
-         stuck item name itself. Without this, no run can identify it — this is
-         the blocker, not a nice-to-have.
+      1. ~~Report the item being *started*, not only the one completed.~~ Done
+         2026-12-23 (SCAN-STALL-REPORTING): read the file name from the last
+         `(now: X)` of a wedged run.
       2. Populate `current_phase` / `current_item` on the op row. They are `None`
          on all 9 rows, so the phase has to be guessed from prose today.
       3. Only then chase the file. The candidate set is the ~10 books in flight

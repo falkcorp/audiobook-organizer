@@ -706,16 +706,21 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	// (global books processed) therefore never exceeds total (cumulative books
 	// discovered) — no max() patch needed.
 	discoveredBooks.Add(int64(len(books)))
-	progressCallback := func(_ int, _ int, bookPath string) {
-		progress.advance(func(current, total int) string {
-			if bookPath == "" {
+	progressCallback := func(p BookProgress) {
+		message := func(current, total int) string {
+			if p.InProgress == "" {
 				return fmt.Sprintf("Processed: %d/%d books", current, total)
 			}
-			return fmt.Sprintf("Processed: %d/%d books (%s)", current, total, filepath.Base(bookPath))
-		})
+			return fmt.Sprintf("Processed: %d/%d books (now: %s)", current, total, filepath.Base(p.InProgress))
+		}
+		if p.Done == "" {
+			progress.restate(message)
+			return
+		}
+		progress.advance(message)
 		if ss.activityWriter != nil && opID != "" {
 			activity.LogBatch(ss.activityWriter, opID, "tag-scan", "scan-service",
-				activity.BatchItem{Name: filepath.Base(bookPath)})
+				activity.BatchItem{Name: filepath.Base(p.Done)})
 		}
 	}
 

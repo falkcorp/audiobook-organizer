@@ -8,15 +8,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // progressEntry is one recorded UpdateProgress call, kept structured so tests
@@ -570,4 +574,132 @@ func TestScanProgressEveryIsATightEnoughBound(t *testing.T) {
 			"that is %ds between checkpoints against a 5m ProgressTimeout",
 			scanProgressEvery, scanProgressEvery)
 	}
+}
+
+// blockSaveOf makes saveBook hang on the book whose file is named name, like a
+// read or a write that never returns, and returns the release func.
+func blockSaveOf(t *testing.T, name string) (release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	prev := saveBook
+	saveBook = func(_ context.Context, b *Book) (*ownershipSkip, error) {
+		if filepath.Base(b.FilePath) == name {
+			<-gate
+		}
+		return nil, nil
+	}
+	t.Cleanup(func() { saveBook = prev })
+	return release
+}
+
+// TestProcessBooksParallel_NamesTheBookStillInProgress pins SCAN-STALL-ITEM's
+// reporting half: the progress report names the book that has been in a worker
+// longest, not the one that just finished, so a book that never returns names
+// itself. With one worker no later book can finish, so only the report made
+// when it starts can name it.
+func TestProcessBooksParallel_NamesTheBookStillInProgress(t *testing.T) {
+	prevExt := config.Get().SupportedExtensions
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".m4b"} })
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = prevExt }) })
+
+	for _, tc := range []struct {
+		workers      int
+		doneWhenHung int // books that can finish while b-stuck hangs
+	}{{workers: 1, doneWhenHung: 1}, {workers: 2, doneWhenHung: 4}} {
+		t.Run(fmt.Sprintf("workers=%d", tc.workers), func(t *testing.T) {
+			books := withTempBooks(t, []string{"a.m4b", "b-stuck.m4b", "c.m4b", "d.m4b", "e.m4b"})
+			release := blockSaveOf(t, "b-stuck.m4b")
+			defer release()
+
+			var mu sync.Mutex
+			var reports []BookProgress
+			latest := func() (BookProgress, int) {
+				mu.Lock()
+				defer mu.Unlock()
+				if len(reports) == 0 {
+					return BookProgress{}, 0
+				}
+				return reports[len(reports)-1], len(reports)
+			}
+			done := make(chan error, 1)
+			go func() {
+				done <- ProcessBooksParallel(context.Background(), books, tc.workers, func(p BookProgress) {
+					mu.Lock()
+					defer mu.Unlock()
+					reports = append(reports, p)
+				}, nil)
+			}()
+
+			require.Eventually(t, func() bool {
+				p, _ := latest()
+				return p.Processed == tc.doneWhenHung && filepath.Base(p.InProgress) == "b-stuck.m4b"
+			}, 10*time.Second, 5*time.Millisecond, "the report never named the hung book")
+
+			release()
+			require.NoError(t, <-done)
+			p, _ := latest()
+			assert.Equal(t, len(books), p.Processed)
+			assert.Empty(t, p.InProgress)
+			mu.Lock()
+			defer mu.Unlock()
+			var finished []string
+			for _, r := range reports {
+				if r.Done != "" {
+					finished = append(finished, filepath.Base(r.Done))
+				}
+			}
+			assert.ElementsMatch(t, []string{"a.m4b", "b-stuck.m4b", "c.m4b", "d.m4b", "e.m4b"}, finished,
+				"every book is reported done exactly once")
+		})
+	}
+}
+
+// TestScanFolder_ProgressNamesTheBookInProgress: the scan's "Processed" line
+// carries the hung book's file name, with a count of finished books only.
+func TestScanFolder_ProgressNamesTheBookInProgress(t *testing.T) {
+	root := t.TempDir()
+	const bookCount = 6
+	for i := range bookCount {
+		d := filepath.Join(root, fmt.Sprintf("book-%03d", i))
+		require.NoError(t, os.MkdirAll(d, 0o755))
+		name := "track.mp3"
+		if i == 0 {
+			name = "stuck.mp3"
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(d, name), []byte("x"), 0o644))
+	}
+	prevExt, prevWorkers := config.Get().SupportedExtensions, config.Get().ConcurrentScans
+	config.SetForTest(func(c *config.Config) {
+		c.SupportedExtensions = []string{".mp3"}
+		c.ConcurrentScans = 2
+	})
+	t.Cleanup(func() {
+		config.SetForTest(func(c *config.Config) {
+			c.SupportedExtensions = prevExt
+			c.ConcurrentScans = prevWorkers
+		})
+	})
+	release := blockSaveOf(t, "stuck.mp3")
+	defer release()
+
+	spy := &progressSpy{Logger: logger.New("test")}
+	ss := &ScanService{db: &database.MockStore{}}
+	var discoveredBooks atomic.Int64
+	var processedFiles atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		done <- ss.scanFolder(context.Background(), 0, root, []string{root},
+			&discoveredBooks, &processedFiles, &ScanStats{}, "", 0, nil, nil, spy)
+	}()
+
+	want := progressEntry{current: bookCount - 1, total: bookCount, message: "Processed: 5/6 books (now: stuck.mp3)"}
+	require.Eventually(t, func() bool { return slices.Contains(spy.snapshot(), want) },
+		10*time.Second, 5*time.Millisecond, "no progress line named the hung file: %v", spy.snapshot())
+
+	release()
+	require.NoError(t, <-done)
+	last := spy.snapshot()
+	assert.Contains(t, last, progressEntry{current: bookCount, total: bookCount, message: "Processed: 6/6 books"})
 }

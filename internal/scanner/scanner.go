@@ -1643,15 +1643,40 @@ func ProcessBooks(books []Book, scanLog logger.Logger) error {
 	return ProcessBooksParallel(context.Background(), books, config.AppConfig.ConcurrentScans, nil, scanLog)
 }
 
+// BookProgress is one progress report of ProcessBooksParallel.
+type BookProgress struct {
+	Processed int // books finished so far
+	Total     int // len(books)
+	// Done is the path of the book that just finished, "" when this report
+	// only changes InProgress.
+	Done string
+	// InProgress is the path of the book that has been in a worker longest and
+	// is still there, "" when none is. A book that never returns stays named
+	// while the other workers finish around it.
+	InProgress string
+}
+
+// bookEvent is what a worker sends the progress goroutine: it took a book
+// (start), finished it (done), or let it go to a later round (neither).
+type bookEvent struct {
+	idx         int
+	path        string
+	start, done bool
+}
+
 // ProcessBooksParallel processes books with parallel workers for improved performance.
 // If scanLog is nil, a default logger is used.
+//
+// progressFn, if not nil, is called from one goroutine: once for every book
+// that finishes, and also when the book to name as InProgress changes without a
+// book finishing.
 //
 // onAIPhaseWarning, if supplied (there is normally at most one; variadic only
 // so every existing caller and test needs no change, matching
 // groupFilesIntoBooks' onFileScanned above), is invoked with each line of a
 // failed inline AI-parse phase's AIPhaseSummary -- see AIPhaseSummary.ReportTo
 // for why this exists and why it is NOT routed through UpdateProgress.
-func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progressFn func(processed int, total int, bookPath string), scanLog logger.Logger, onAIPhaseWarning ...func(string)) error {
+func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progressFn func(BookProgress), scanLog logger.Logger, onAIPhaseWarning ...func(string)) error {
 	if scanLog == nil {
 		scanLog = logger.New("scanner")
 	}
@@ -1763,17 +1788,48 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	}
 
 	// progressCh serializes progress updates so callbacks and progress output
-	// are handled in a single goroutine.
-	progressCh := make(chan string, len(books))
+	// are handled in a single goroutine. Workers send an event when they take a
+	// book and another when they let it go; the goroutine keeps the books in
+	// flight in the order they were taken, so each report can name the one that
+	// has been running longest. The buffer holds every event of every round, so
+	// a worker never blocks on a slow progressFn.
+	progressCh := make(chan bookEvent, 2*(scanLockRounds+1)*len(books))
 	var progressWG sync.WaitGroup
 	progressWG.Go(func() {
 		processed := 0
-		for path := range progressCh {
+		var inFlight []bookEvent // oldest first
+		report := func(done string) {
+			if progressFn == nil {
+				return
+			}
+			p := BookProgress{Processed: processed, Total: total, Done: done}
+			if len(inFlight) > 0 {
+				p.InProgress = inFlight[0].path
+			}
+			progressFn(p)
+		}
+		for ev := range progressCh {
+			if ev.start {
+				inFlight = append(inFlight, ev)
+				// Behind an older book the name to show does not change.
+				if len(inFlight) == 1 {
+					report("")
+				}
+				continue
+			}
+			at := slices.IndexFunc(inFlight, func(f bookEvent) bool { return f.idx == ev.idx })
+			if at >= 0 {
+				inFlight = slices.Delete(inFlight, at, at+1)
+			}
+			if !ev.done {
+				if at == 0 {
+					report("")
+				}
+				continue
+			}
 			processed++
 			processedSoFar.Store(int64(processed))
-			if progressFn != nil {
-				progressFn(processed, total, path)
-			}
+			report(ev.path)
 			if processed%100 == 0 || processed == total {
 				scanLog.Info("scan progress: %d/%d books processed", processed, total)
 			}
@@ -1843,11 +1899,10 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// the slot.
 	processBook := func(idx, round int, waitCtx context.Context) {
 		requeued := false
+		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, start: true}
 		defer func() {
 			<-semaphore // Release
-			if !requeued {
-				progressCh <- books[idx].FilePath
-			}
+			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
 		}()
 
 		// Check context cancellation at start of each worker
@@ -2432,7 +2487,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// Only a canceled scan leaves books here; count them as processed so the
 	// progress total still closes.
 	for _, idx := range deferred {
-		progressCh <- books[idx].FilePath
+		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: true}
 	}
 	close(progressCh)
 	progressWG.Wait()

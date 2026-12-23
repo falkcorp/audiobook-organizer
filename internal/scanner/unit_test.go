@@ -458,8 +458,10 @@ func TestProcessBooksParallelWithProgressCallback(t *testing.T) {
 	saveBook = func(ctx context.Context, book *Book) (*ownershipSkip, error) { return nil, nil }
 
 	var progressCalls int
-	progressFn := func(processed, total int, path string) {
-		progressCalls++
+	progressFn := func(p BookProgress) {
+		if p.Done != "" {
+			progressCalls++
+		}
 	}
 
 	err := ProcessBooksParallel(t.Context(), books, 2, progressFn, nil)
