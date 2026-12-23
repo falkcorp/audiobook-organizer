@@ -9,9 +9,12 @@
 package server
 
 import (
-	"log/slog"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var entityWarmersLog = logger.New("server.entity-warmers")
 
 // authorGroupsRefillEvery is how soon the duplicate author groups come back after an
 // author write drops them. A scan takes seconds, but a repair that writes authors
@@ -31,14 +34,14 @@ func (s *Server) warmAuthorsCache() {
 	if !s.waitForMemdbWarmup("authors") {
 		return
 	}
-	slog.Info("authors pre-warming cache")
+	entityWarmersLog.Info("authors pre-warming cache")
 	result, err := s.authorSeriesService.ListAuthorsWithCounts()
 	if err != nil {
-		slog.Info("authors warm-up failed", "err", err)
+		entityWarmersLog.Info("authors warm-up failed: %v", err)
 		return
 	}
 	s.authorsCache.Set("all", result)
-	slog.Info("authors cache warmed", "count", result.Count)
+	entityWarmersLog.Info("authors cache warmed: %d", result.Count)
 }
 
 func (s *Server) warmSeriesCache() {
@@ -48,14 +51,14 @@ func (s *Server) warmSeriesCache() {
 	if !s.waitForMemdbWarmup("series") {
 		return
 	}
-	slog.Info("series pre-warming cache")
+	entityWarmersLog.Info("series pre-warming cache")
 	result, err := s.authorSeriesService.ListSeriesWithCounts()
 	if err != nil {
-		slog.Info("series warm-up failed", "err", err)
+		entityWarmersLog.Info("series warm-up failed: %v", err)
 		return
 	}
 	s.seriesCache.Set("all", result)
-	slog.Info("series cache warmed", "count", result.Count)
+	entityWarmersLog.Info("series cache warmed: %d", result.Count)
 }
 
 // keepAuthorGroups fills the duplicate author groups at boot and again whenever a
@@ -76,7 +79,7 @@ func (s *Server) keepAuthorGroups(every time.Duration) {
 		if _, ok := s.dedupCache.Get("author-duplicates"); !ok {
 			env := dedupScanEnv{Store: headDedupScan{s: s}, Cache: s.dedupCacheSink()}
 			if _, err := authorDedupScanCore(s.bgCtx, env); err != nil && s.bgCtx.Err() == nil {
-				slog.Warn("author groups refill failed", "err", err)
+				entityWarmersLog.Warn("author groups refill failed: %v", err)
 			}
 		}
 		select {

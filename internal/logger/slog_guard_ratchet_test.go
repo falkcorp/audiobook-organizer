@@ -8,8 +8,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 240
-	slogRatchetCallCeiling = 1282
+	slogRatchetFileCeiling = 239
+	slogRatchetCallCeiling = 1276
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -177,7 +177,6 @@ var slogRatchet = map[string]int{
 	"internal/server/cache_snapshotter.go":                       2,
 	"internal/server/embedding_backfill.go":                      24,
 	"internal/server/entities_ops.go":                            1,
-	"internal/server/entity_cache_warmers.go":                    6,
 	"internal/server/external_id_backfill.go":                    2,
 	"internal/server/file_io_pool.go":                            12,
 	"internal/server/folder_autoscan_op.go":                      1,
