@@ -8038,6 +8038,8 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     published but returns an error, so dst is not in `Landing.Created` and the rollback
     cannot see it — an orphan under RootDir. Rare (EIO between `link` and `Lstat`); add
     dst to the rollback set before verifying, or unlink it on verification failure.
+    Done 2026-12-23: dst is verified before src is removed and taken back only when it is
+    proven to be src's file (unlinking it after src was gone would have destroyed the bytes).
   - **`metafetch/service.go` `RunApplyPipelineRenameOnly` reads `GetBookFiles` twice**
     and discards `bf.Missing`; a scan adding a row between the two reads could yield a
     version row outside RootDir, and the Warn for unlanded rows conflates expected
