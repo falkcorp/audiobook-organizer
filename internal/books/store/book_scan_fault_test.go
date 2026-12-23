@@ -164,7 +164,7 @@ func TestBookScans_FailOnMidScanReadError(t *testing.T) {
 		{"getAllBookFilesPebbleScan", 1, func() error { return err1(p.getAllBookFilesPebbleScan()) }, ""},
 		{"scanForBookFileByID", 1, func() error { return err1(p.scanForBookFileByID("f3")) }, ""},
 		{"GetScanCacheMap", 1, func() error { return err1(p.GetScanCacheMap()) }, ""},
-		{"loadBookFilesForBookID", 1, func() error { return err1(p.loadBookFilesForBookID("lower")) }, ""},
+		{"loadBookFilesForBookID", 1, func() error { _, _, err := p.loadBookFilesForBookID("lower"); return err }, ""},
 		{"ListBooksWithFileErrors", 1, func() error { return err1(p.ListBooksWithFileErrors()) }, ""},
 		{"GetBooksByVersionGroup", 1, func() error { return err1(p.GetBooksByVersionGroup("vg-range")) }, ""},
 		{"GetBooksByWorkID", 1, func() error { return err1(p.GetBooksByWorkID("wk-fault")) }, ""},
