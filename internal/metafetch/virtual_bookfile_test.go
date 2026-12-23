@@ -12,9 +12,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
 
-// A row-less single-file book's virtual entry must carry the book row's size:
-// the organizer refuses to resume a stranded rename temp it cannot size-check,
-// so a size-less virtual entry parked every such rename forever (#3051 review).
+// A row-less single-file book's virtual entry must carry the book row's size
+// (#3051 review). The organizer reports it when it refuses a stranded rename
+// temp; the resume itself is decided by the hash (below).
 func TestVirtualBookFiles_CarriesBookFileSize(t *testing.T) {
 	size := int64(4096)
 	got := virtualBookFiles("b1", &database.Book{FilePath: "/lib/A/T/T.m4b", FileSize: &size})
