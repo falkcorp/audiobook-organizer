@@ -9617,14 +9617,19 @@ third.
       Today that path is mock/test-only, so this is latent, not a live bug — and
       a green suite will not surface it, because the suite's stores conform.
 
-      - [ ] Apply `ExcludeQuarantined` in the service post-filter and add it to
+      - [x] Apply `ExcludeQuarantined` in the service post-filter and add it to
             the `hasPostFilters` disjunct, so the documented fail-safe is
             actually safe. This is the same shape as the `RestrictToIDs` fix
             (see `service_query.go`): a predicate pushed down correctly but
-            silently dropped on the fallback.
-      - [ ] Then delete the safety net in `audiobooks_helpers.go`, or rewrite its
+            silently dropped on the fallback. ✅ 2026-12-23. It was not only
+            latent: search hydration never read the predicate, so a search with
+            no other filter returned a short page and counted quarantined
+            books. The non-pushdown store fallback and the fallback count path
+            now apply it too.
+      - [x] Then delete the safety net in `audiobooks_helpers.go`, or rewrite its
             comment to say what is actually true. Do not simply delete it on the
-            grounds that "nothing fails" — verify the fallback first.
+            grounds that "nothing fails" — verify the fallback first. ✅
+            2026-12-23: kept, comment rewritten.
 
       Filed after mistaking this file for a deleted one earlier the same day; the
       code here is live and worth reading properly.

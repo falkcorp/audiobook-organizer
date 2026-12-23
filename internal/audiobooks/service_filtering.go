@@ -809,7 +809,10 @@ func bookSummariesToBooks(summaries []database.BookSummary) []database.Book {
 // Calls the store with the real (limit, offset) so the page is paginated
 // by the store. Mock-friendly: when the store lacks
 // GetAllBookSummariesFiltered, falls back to GetAllBookSummaries(limit,
-// offset) — preserves the pre-pushdown test contract.
+// offset) — preserves the pre-pushdown test contract. When the caller will
+// post-filter (postFiltered), the fallback returns every row instead: the
+// post-filter pass paginates, and cutting an already-cut page by the same
+// offset again returns nothing past page 1.
 //
 // Returns didPushdown=true when the store applied the IsPrimary/title filter
 // itself and already paginated the result (production memdb path). false means
@@ -818,7 +821,7 @@ func bookSummariesToBooks(summaries []database.BookSummary) []database.Book {
 // boolean is what lets the caller safely SKIP the post-filter re-pagination:
 // re-slicing an already-paginated page by the original offset is what made
 // "page 2" (any offset>0) return zero rows.
-func (svc *AudiobookService) summariesPushdown(limit, offset int, isPrimary *bool, sortBy string, sortAscending, excludeQuarantined bool) (summaries []database.BookSummary, didPushdown bool, err error) {
+func (svc *AudiobookService) summariesPushdown(limit, offset int, isPrimary *bool, sortBy string, sortAscending, excludeQuarantined, postFiltered bool) (summaries []database.BookSummary, didPushdown bool, err error) {
 	filter := database.BookSummaryFilter{
 		IsPrimaryVersion:   isPrimary,
 		SortBy:             sortBy,
@@ -828,6 +831,9 @@ func (svc *AudiobookService) summariesPushdown(limit, offset int, isPrimary *boo
 	if fs, ok := database.AsCapability[filteredSummaryStore](svc.store); ok {
 		s, e := fs.GetAllBookSummariesFiltered(limit, offset, filter)
 		return s, true, e
+	}
+	if postFiltered {
+		limit, offset = 0, 0
 	}
 	s, e := svc.store.GetAllBookSummaries(limit, offset)
 	return s, false, e
@@ -916,6 +922,9 @@ func (svc *AudiobookService) countSummariesPushdownFiltered(filter database.Book
 	// projects from Book are inspectable here.
 	n := 0
 	for _, s := range summaries {
+		if filter.ExcludeQuarantined && s.QuarantinedAt != nil {
+			continue
+		}
 		if filter.IsPrimaryVersion != nil {
 			eff := database.EffectiveIsPrimaryVersion(s.IsPrimaryVersion)
 			if eff != *filter.IsPrimaryVersion {

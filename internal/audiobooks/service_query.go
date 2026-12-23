@@ -194,7 +194,12 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 	// page-sized walk.
 	hasHeavyPostFilters := f.LibraryState != "" || f.Tag != "" || len(f.Tags) > 0 || len(f.FieldFilters) > 0 || hasPerUser || heavySorting || hasFingerprintingFilters || f.RestrictToIDs != nil ||
 		f.ExcludeHiddenFromOthers || f.ExcludeExplicit
-	hasPostFilters := hasHeavyPostFilters || f.IsPrimaryVersion != nil || sortPushdownable
+	// ExcludeQuarantined is light, not heavy: the list handler sets it on every
+	// default request and the store pushes it down. It is in this set for the
+	// paths that cannot push it down (search hydration, a store without the
+	// filtered-summary capability), which otherwise return quarantined books
+	// and count them.
+	hasPostFilters := hasHeavyPostFilters || f.IsPrimaryVersion != nil || f.ExcludeQuarantined || sortPushdownable
 
 	// When heavy post-filters are active, fetch all and filter in memory.
 	storeLimit := limit
@@ -429,7 +434,7 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 			if cached, ok := svc.listCache.Get(cacheKey); ok {
 				return cached, -1, nil
 			}
-			summaries, didPushdown, sErr := svc.summariesPushdown(storeLimit, storeOffset, f.IsPrimaryVersion, f.SortBy, sortAsc, f.ExcludeQuarantined)
+			summaries, didPushdown, sErr := svc.summariesPushdown(storeLimit, storeOffset, f.IsPrimaryVersion, f.SortBy, sortAsc, f.ExcludeQuarantined, hasPostFilters)
 			if sErr == nil && summaries != nil {
 				books = bookSummariesToBooks(summaries)
 				// Normalize BEFORE caching. The cache-hit branch above returns
@@ -448,10 +453,9 @@ func (svc *AudiobookService) queryAudiobooksBudgeted(ctx context.Context, limit 
 				// excludes, and every later request for the same key was
 				// served them from the early return above.
 				// A fallback page is a valid entry only when there was nothing
-				// for the fallback to ignore. GetAllBookSummaries(limit, offset)
-				// honours the page geometry -- this arm runs only when
-				// !hasHeavyPostFilters, so storeLimit/storeOffset are
-				// limit/offset -- but ignores all three predicates the key
+				// for the fallback to ignore. With no post-filter it is
+				// GetAllBookSummaries(limit, offset), which honours the page
+				// geometry but ignores all three predicates the key
 				// encodes. Gating on didPushdown ALONE would disable the list
 				// cache for the commonest query (the plain unfiltered library
 				// list) on every store without summary pushdown, which in
