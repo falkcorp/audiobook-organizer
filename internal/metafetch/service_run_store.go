@@ -30,7 +30,7 @@ package metafetch
 // Left out (each is a second route to the store, or file work no native kind
 // that runs this service declares):
 //   - the dedup engine and the op enqueuer: the post-apply duplicate check
-//     runs CheckBook on a background goroutine with its own context, writing
+//     runs CheckBook on the caller's context with no write gate on it, writing
 //     candidates around the run's gate. A native run's applies are not
 //     followed by that check; the next scheduled scan picks the book up;
 //   - the ASIN backfill queue: Add clears the book's stored no-match markers

@@ -8,6 +8,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -33,7 +34,7 @@ import (
 
 // FileImporter is the narrow interface for importing a single file.
 type FileImporter interface {
-	ImportFile(req *importer.ImportFileRequest) (*importer.ImportFileResponse, error)
+	ImportFile(ctx context.Context, req *importer.ImportFileRequest) (*importer.ImportFileResponse, error)
 }
 
 // FilesystemStore is the narrow database interface required by FilesystemHandler.
@@ -391,7 +392,7 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 		return
 	}
 
-	result, err := h.fileImporter.ImportFile(&req)
+	result, err := h.fileImporter.ImportFile(c.Request.Context(), &req)
 	if err != nil {
 		httputil.RespondWithBadRequest(c, err.Error())
 		return

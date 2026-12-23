@@ -5,6 +5,7 @@ package importer
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,7 +54,7 @@ func TestImportFile_MultiAuthorArtistIsSplit(t *testing.T) {
 		return &out, nil
 	}
 	is := NewImportService(store)
-	_, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	_, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	require.NoError(t, err)
 	require.NotNil(t, book)
 	require.Empty(t, created, "both authors exist: nothing is created")
@@ -89,7 +90,7 @@ func TestImportFile_UnknownPartLeavesTheBookAuthorless(t *testing.T) {
 		book = &out
 		return &out, nil
 	}
-	_, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	_, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	require.NoError(t, err)
 	require.NotNil(t, book)
 	require.Nil(t, book.AuthorID)
@@ -119,7 +120,7 @@ func importArtist(t *testing.T, artist string) (*database.Book, []string) {
 		book = &out
 		return &out, nil
 	}
-	_, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	_, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	require.NoError(t, err)
 	require.NotNil(t, book)
 	return book, created

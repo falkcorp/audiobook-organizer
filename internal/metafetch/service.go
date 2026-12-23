@@ -218,7 +218,7 @@ type Service struct {
 	// tests and for a non-Pebble store).
 	provenance     database.FileProvenanceRecorder
 	dedupEngine    *dedup.Engine
-	opEnqueuer     dedup.OpEnqueuer                // nil = post-apply dedup check runs in a goroutine
+	opEnqueuer     dedup.OpEnqueuer                // nil = post-apply dedup check runs inside the rename call
 	metadataScorer aitypes.MetadataCandidateScorer // optional; nil = fallback to F1
 	llmScorer      aitypes.MetadataCandidateScorer // optional; nil = no LLM rerank tier
 	// safeWriteDeps guards tag/cover writes against Deluge-protected paths.
@@ -1001,30 +1001,66 @@ func virtualBookFiles(id string, book *database.Book) []database.BookFile {
 // The caller's book is not used: it was read before these locks, and a job
 // that held them may have moved the files since. The book is re-read under
 // them instead.
+//
+// After a rename it re-runs the dedup check (recheckDuplicates) with none of
+// these locks held, and the check has ended when this returns.
 func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _ *database.Book, intent FetchIntent) error {
+	renamed, err := mfs.renameOnlyLocked(ctx, id, intent)
+	if renamed {
+		mfs.recheckDuplicates(ctx, id)
+	}
+	return err
+}
+
+// recheckDuplicates runs dedup for a book whose apply renamed its files:
+// queued as dedup.check-book with dedup.on_import_via_scheduler on, else
+// CheckBook here on ctx. A failure is logged and not returned: the rename is
+// already on disk and recorded.
+//
+// The caller of RunApplyPipelineRenameOnly may hold the book's scan lock, so
+// no book locker goes on ctx here.
+func (mfs *Service) recheckDuplicates(ctx context.Context, id string) {
+	if mfs.dedupEngine == nil {
+		return
+	}
+	if config.AppConfig.Dedup.OnImportViaScheduler && mfs.opEnqueuer != nil {
+		// The enqueue outlives ctx's cancellation: the rename is done.
+		if err := dedup.EnqueueCheckBook(context.WithoutCancel(ctx), mfs.opEnqueuer, id); err != nil {
+			logger.WarnCtx(ctx, "dedup re-check enqueue failed after metadata apply", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
+		}
+		return
+	}
+	if _, err := mfs.dedupEngine.CheckBook(ctx, id); err != nil {
+		logger.WarnCtx(ctx, "dedup re-check failed for book after metadata apply", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
+	}
+}
+
+// renameOnlyLocked is RunApplyPipelineRenameOnly's work under its locks.
+// renamed is true when the rename and its records completed.
+func (mfs *Service) renameOnlyLocked(ctx context.Context, id string, intent FetchIntent) (renamed bool, _ error) {
 	releaseBook := mfs.lockBook(id)
 	defer releaseBook()
 	targetID, releaseCopy, err := mfs.lockLibraryCopy(id, createLibraryCopy, intent, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer releaseCopy()
 	book, err := mfs.db.GetBookByID(id)
 	if err != nil {
-		return fmt.Errorf("rename files: load book %s: %w", id, err)
+		return false, fmt.Errorf("rename files: load book %s: %w", id, err)
 	}
 	if book == nil {
-		return fmt.Errorf("rename files: book %s not found", id)
+		return false, fmt.Errorf("rename files: book %s not found", id)
 	}
 	target, err := mfs.fileWorkTarget(book, targetID, intent)
 	if err != nil {
-		return fmt.Errorf("rename files: %w", err)
+		return false, fmt.Errorf("rename files: %w", err)
 	}
 	if target == nil {
-		return fmt.Errorf("no library copy for protected book %s", id)
+		return false, fmt.Errorf("no library copy for protected book %s", id)
 	}
 	if target.ID != id {
-		return fmt.Errorf("rename files: %w: %s", ErrRenameOtherBook, renameOtherBookReason(target.ID))
+		return false, fmt.Errorf("rename files: %w: %s", ErrRenameOtherBook, renameOtherBookReason(target.ID))
 	}
 	id, book = target.ID, target
 	release := mfs.lockPath(book.FilePath)
@@ -1032,7 +1068,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 
 	bookFiles, err := mfs.db.GetBookFiles(id)
 	if err != nil {
-		return fmt.Errorf("list book files: %w", err)
+		return false, fmt.Errorf("list book files: %w", err)
 	}
 	bookFiles = dedupeBookFilesByPath(id, bookFiles)
 
@@ -1041,7 +1077,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 		bookFiles = virtualBookFiles(id, book)
 	}
 	if len(bookFiles) == 0 {
-		return nil
+		return false, nil
 	}
 
 	// Plan the rename through the Organizer, so it resolves author/series and
@@ -1054,11 +1090,11 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 		// A broken naming pattern must NOT fall through to a rename: the target
 		// would be built from a half-substituted template and would relocate the
 		// library somewhere no scan expects.
-		return fmt.Errorf("compute target paths for book %s: %w", id, err)
+		return false, fmt.Errorf("compute target paths for book %s: %w", id, err)
 	}
 	entries = mfs.dropProtectedRenameEntries(id, entries)
 	if len(entries) == 0 {
-		return nil
+		return false, nil
 	}
 
 	// Same collision policy as runApplyPipeline: this is the same rename
@@ -1164,7 +1200,7 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 		if renameErr != nil {
 			recordRenameCollisionFailure(mfs.db, id, renameResult, renameErr)
 		}
-		return fmt.Errorf("rename files: moved on disk but not recorded in the database: %w",
+		return false, fmt.Errorf("rename files: moved on disk but not recorded in the database: %w",
 			errors.Join(append(dbSyncErrs, renameErr)...))
 	}
 
@@ -1174,24 +1210,11 @@ func (mfs *Service) RunApplyPipelineRenameOnly(ctx context.Context, id string, _
 	// re-attempting it; this user-initiated path itself is never skipped.
 	if renameErr != nil {
 		recordRenameCollisionFailure(mfs.db, id, renameResult, renameErr)
-		return fmt.Errorf("rename files: %w", renameErr)
+		return false, fmt.Errorf("rename files: %w", renameErr)
 	}
 	organizer.ClearApplyRenameFailure(mfs.db, id)
 
-	// Trigger dedup check after metadata apply
-	if mfs.dedupEngine != nil && config.AppConfig.Dedup.OnImportViaScheduler && mfs.opEnqueuer != nil {
-		if err := dedup.EnqueueCheckBook(context.Background(), mfs.opEnqueuer, id); err != nil {
-			logger.WarnCtx(context.Background(), "dedup re-check enqueue failed after metadata apply", "id", id, "error", err)
-		}
-	} else if mfs.dedupEngine != nil {
-		go func() {
-			if _, err := mfs.dedupEngine.CheckBook(context.Background(), id); err != nil {
-				slog.Warn("dedup re-check failed for book after metadata apply", "id", logger.SanitizeLogValue(id), "error", logger.SanitizeLogValue(err.Error()))
-			}
-		}()
-	}
-
-	return nil
+	return true, nil
 }
 
 // truncateActivity shortens s to maxLen runes, appending "..." if truncated.

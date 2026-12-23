@@ -4,6 +4,7 @@
 package importer
 
 import (
+	"context"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
@@ -30,7 +31,7 @@ func TestImportFile_NewBookGetsTheScannersImportedState(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	roots.AddImportRootForTest(t, dir, "staging")
 
-	resp, err := NewImportService(st).ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := NewImportService(st).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}

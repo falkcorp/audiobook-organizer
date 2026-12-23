@@ -4,6 +4,7 @@
 package importer
 
 import (
+	"context"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -53,7 +54,7 @@ func TestImportFile_PartTitleWritesItsNumberIntoTheNumberedSeriesRow(t *testing.
 	metadata.SetMetadataExtractor(fixedExtractor{m: meta})
 	t.Cleanup(func() { metadata.SetMetadataExtractor(nil) })
 
-	resp, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -85,7 +86,7 @@ func TestImportFile_DoesNotCreateANumberedSeriesRow(t *testing.T) {
 	metadata.SetMetadataExtractor(fixedExtractor{m: meta})
 	t.Cleanup(func() { metadata.SetMetadataExtractor(nil) })
 
-	resp, err := NewImportService(store).ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := NewImportService(store).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}

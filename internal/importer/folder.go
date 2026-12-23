@@ -459,7 +459,7 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 		return nil, &FolderImportIncompleteError{BookID: created.ID, Want: len(files), Written: len(rows)}
 	}
 
-	is.checkDuplicatesAfterImport(created.ID)
+	is.checkDuplicatesAfterImport(ctx, created.ID)
 
 	return &ImportFolderResponse{
 		ID:             created.ID,

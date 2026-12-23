@@ -124,7 +124,7 @@ func (s *Server) handleDelugeDiscoverImport(c *gin.Context) {
 		return
 	}
 
-	resp, err := s.importService.ImportFile(&importer.ImportFileRequest{
+	resp, err := s.importService.ImportFile(c.Request.Context(), &importer.ImportFileRequest{
 		FilePath:    req.ContentPath,
 		Organize:    new(false),
 		TorrentHash: verifiedHash,

@@ -7024,8 +7024,10 @@ fine; the row simply predated it by 67 days and nothing ever buried it.
     one at a time; `mu` is at function scope; per-book tallies and log lines are
     in page order; clips are cut through `extractClip` (temp file + rename), so a
     failed or cancelled cut leaves nothing in the cache.
-  - [ ] Remaining unjoined-goroutine sites: `metafetch/service.go:746`,
-    `importer/service.go:378`, `dedup/lifecycle.go:189-203` (nil-bgCtx fallback),
+  - [ ] Remaining unjoined-goroutine sites: ~~`metafetch/service.go:746`,
+    `importer/service.go:378`~~ resolved 2026-12-23 (branch
+    agent/wav-clip-parallel: both dedup checks run inline on the caller's
+    context; `ImportFile` takes a ctx), `dedup/lifecycle.go:189-203` (nil-bgCtx fallback),
     `plugin/events.go:88-101` (unbounded EventBus), `tools/embed_queue.go`,
     `watcher/watcher.go:218-232`, `updater/scheduler.go:52`,
     `openlibrary/store.go` (pipeline leak), `transcode/transcode.go:321`

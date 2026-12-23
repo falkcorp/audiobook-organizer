@@ -33,7 +33,7 @@ type fakeFileImporter struct {
 	calls  int
 }
 
-func (f *fakeFileImporter) ImportFile(req *importer.ImportFileRequest) (*importer.ImportFileResponse, error) {
+func (f *fakeFileImporter) ImportFile(_ context.Context, req *importer.ImportFileRequest) (*importer.ImportFileResponse, error) {
 	f.calls++
 	f.gotReq = req
 	if f.err != nil {

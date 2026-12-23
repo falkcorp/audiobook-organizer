@@ -292,7 +292,7 @@ func TestImportFile_RefusesAFileWithMissingAudio(t *testing.T) {
 	dir, path := stageFixture(t)
 	missingAudio(t, path)
 	var rows []*database.BookFile
-	_, err := NewImportService(importStore(t, dir, &rows)).ImportFile(&ImportFileRequest{FilePath: path})
+	_, err := NewImportService(importStore(t, dir, &rows)).ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if !errors.Is(err, fileops.ErrAudioGap) {
 		t.Fatalf("err = %v, want ErrAudioGap", err)
 	}

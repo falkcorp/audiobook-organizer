@@ -4,6 +4,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -71,7 +72,7 @@ func TestImportFile_ConcurrentSameTorrentLinksOnce(t *testing.T) {
 	)
 	run := func(i int) {
 		defer wg.Done()
-		resps[i], errs[i] = is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+		resps[i], errs[i] = is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	}
 	wg.Add(1)
 	go run(0)
@@ -140,7 +141,7 @@ func TestImportFile_FileWriteFailureKeepsTorrentIndexForRetry(t *testing.T) {
 	store := &failingFileStore{PebbleStore: pebbleImportStore(t, dir)}
 	is := NewImportService(store)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a book_file failure must not fail the import: %v", err)
 	}
@@ -199,7 +200,7 @@ func TestImportFile_HolderAppearsAfterGuardFallsBackToUnlinkedVersion(t *testing
 	store := &lateHolderStore{PebbleStore: pebbleImportStore(t, dir), t: t}
 	is := NewImportService(store)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path, TorrentHash: testTorrentHash})
 	if err != nil {
 		t.Fatalf("a holder that appears mid-import must not fail the import: %v", err)
 	}

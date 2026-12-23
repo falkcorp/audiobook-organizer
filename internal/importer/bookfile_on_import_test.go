@@ -5,6 +5,7 @@ package importer
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,7 +127,7 @@ func TestImportFile_CreatesABookFileRow(t *testing.T) {
 	var rows []*database.BookFile
 	is := NewImportService(importStore(t, dir, &rows))
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
@@ -174,10 +175,10 @@ func TestImportFile_BookFileSizeTracksTheRealFile(t *testing.T) {
 	var rows []*database.BookFile
 	is := NewImportService(importStore(t, dir, &rows))
 
-	if _, err := is.ImportFile(&ImportFileRequest{FilePath: path}); err != nil {
+	if _, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path}); err != nil {
 		t.Fatalf("import original: %v", err)
 	}
-	if _, err := is.ImportFile(&ImportFileRequest{FilePath: grown}); err != nil {
+	if _, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: grown}); err != nil {
 		t.Fatalf("import grown: %v", err)
 	}
 	if len(rows) != 2 {
@@ -202,7 +203,7 @@ func TestImportFile_BookFileFailureDoesNotFailTheImport(t *testing.T) {
 	}
 	is := NewImportService(store)
 
-	resp, err := is.ImportFile(&ImportFileRequest{FilePath: path})
+	resp, err := is.ImportFile(context.Background(), &ImportFileRequest{FilePath: path})
 	if err != nil {
 		t.Fatalf("a book_file failure must not fail the import: %v", err)
 	}
