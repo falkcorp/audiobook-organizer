@@ -16,7 +16,7 @@ package metafetch
 //
 // Some stored ASINs are wrong, and a wrong cover is worse than none, so the
 // product must also be the book: the ASIN Audible answers is the one asked
-// for, and the ASIN backfill's known-identity check (checkKnownIdentity: title,
+// for, and confirmCover (the ASIN backfill's known-identity check: title,
 // author, runtime, volume, edition) says so. A book that fails it is counted
 // and listed with the reason, not filled. A record the owner rejected for the
 // book is refused.
@@ -32,10 +32,13 @@ package metafetch
 // page cursor, and a re-run from zero skips the books already filled.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -371,6 +374,76 @@ func (r *coverBackfillRun) runBookIDs(ctx context.Context, ids []string) error {
 	return r.runBooks(ctx, books, 0, len(books))
 }
 
+// doubledRuntimeRatio is how close to exactly twice the product's runtime a
+// book must run for its audio to count as stored twice.
+const doubledRuntimeRatio = 0.02
+
+// confirmCover reports whether the product under the book's own ASIN is the
+// book. It is checkKnownIdentity, asked again in the cases where the
+// 2026-12-22 preview refused a record that says the same thing in another
+// form. The ASIN gate itself is unchanged: these rest on the ASIN the book
+// already has, which the gate's other caller is still looking for.
+//
+//   - A credit that holds several people ("C. B. Titus, Seersucker") also
+//     counts as each of them.
+//   - A book that runs twice the product's length, within 2%, has its audio
+//     twice (both an m4b and its mp3s). Any other length conflict stands: a
+//     wrong ASIN often brought its title and author along with it, and then
+//     the length is the only thing that still tells.
+//   - A stored title that is the product's full title, parenthesis, subtitle
+//     and all, is not a title or box-set conflict when the length agrees.
+func confirmCover(f asinBookFacts, id metadata.AudibleIdentity) (ok bool, reason, detail string) {
+	f.Authors = splitCredits(f.Authors)
+	want := float64(id.RuntimeMin) * 60
+	if want > 0 && math.Abs(float64(f.RuntimeSec)-2*want) <= doubledRuntimeRatio*2*want {
+		f.RuntimeSec /= 2
+	}
+	v, reason, detail := checkKnownIdentity(f, id)
+	if v == identityOK {
+		return true, "", ""
+	}
+	raw := normTitle(cmp.Or(f.RawTitle, f.Title))
+	sameTitle := raw != "" && (raw == normTitle(id.Title) || raw == normTitle(id.Title+" "+id.Subtitle))
+	sameLength := want > 0 && f.RuntimeSec > 0 && math.Abs(float64(f.RuntimeSec)-want) <= runtimeCorroborateRatio*want
+	if !sameTitle || !sameLength {
+		return false, reason, detail
+	}
+	switch reason {
+	case rejectBoxSet:
+		// The gate stops at the box set, so the author is still unread.
+		if asinAuthorMatches(f.Authors, id.Authors) {
+			return true, "", ""
+		}
+	case rejectTitle:
+		// Ask again with the title settled, so every later rule still runs. A volume
+		// in the raw title is the product's own text here, so it proves nothing.
+		f.Title, f.RawTitle, id.Subtitle = id.Title, "", ""
+		if v, reason, detail = checkKnownIdentity(f, id); v == identityOK {
+			return true, "", ""
+		}
+	}
+	return false, reason, detail
+}
+
+// splitCredits adds each full name (two words or more) of a comma- or
+// semicolon-joined credit to the list. One word is not taken alone: "Henry,
+// James" is James Henry.
+func splitCredits(names []string) []string {
+	out := slices.Clone(names)
+	for _, n := range names {
+		parts := strings.FieldsFunc(n, func(r rune) bool { return r == ',' || r == ';' })
+		if len(parts) < 2 {
+			continue
+		}
+		for _, p := range parts {
+			if len(strings.Fields(p)) > 1 {
+				out = append(out, strings.TrimSpace(p))
+			}
+		}
+	}
+	return out
+}
+
 func bookHasCover(b *database.Book) bool {
 	return b.CoverURL != nil && strings.TrimSpace(*b.CoverURL) != ""
 }
@@ -470,7 +543,7 @@ func (r *coverBackfillRun) processBook(ctx context.Context, b database.Book) err
 		r.bookError(b.ID, "read book facts", err)
 		return nil
 	}
-	if v, reason, detail := checkKnownIdentity(facts, *id); v != identityOK {
+	if ok, reason, detail := confirmCover(facts, *id); !ok {
 		listed.AudibleTitle = id.Title
 		r.refuse(reason, detail, listed)
 		return nil

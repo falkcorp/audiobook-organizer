@@ -209,3 +209,38 @@ func TestCoverBackfillKind_NeedsTheCoverStore(t *testing.T) {
 	_, _, err := runKind(t, byKind(t, (&Plugin{}).Kinds(d, nil), coverBackfillKind), tasks.ModePreview, nil, "")
 	require.ErrorContains(t, err, "KindDeps.Covers is not set")
 }
+
+// Refusals a 2026-12-22 preview showed to be wrong: the book's own ASIN, and a
+// record that says the same thing in another form.
+func TestConfirmCover(t *testing.T) {
+	const min600 = 36000
+	facts := func(title, raw string, sec int, authors ...string) asinBookFacts {
+		return asinBookFacts{Title: title, RawTitle: raw, Authors: authors, RuntimeSec: sec}
+	}
+	prod := func(title, sub string, authors ...string) metadata.AudibleIdentity {
+		return metadata.AudibleIdentity{ASIN: "C1", Title: title, Subtitle: sub, Authors: authors, RuntimeMin: 600}
+	}
+	for name, c := range map[string]struct {
+		f      asinBookFacts
+		p      metadata.AudibleIdentity
+		ok     bool
+		reason string
+	}{
+		"authors in one credit":              {facts("Glass Harbor", "", min600, "J. D. Roe, Seaworthy"), prod("Glass Harbor", "", "J.D. Roe", "Seaworthy"), true, ""},
+		"another author still refuses":       {facts("Glass Harbor", "", min600, "Someone Else, Third"), prod("Glass Harbor", "", "J.D. Roe"), false, rejectAuthor},
+		"same full title with a parenthesis": {facts("Tide by Tide: Sea Wars", "Tide by Tide: Sea Wars (The New Fleet)", min600, "Jane Doe"), prod("Tide by Tide: Sea Wars (The New Fleet)", "Book 9", "Jane Doe"), true, ""},
+		"title holds Audible's subtitle":     {facts("Relics: (The Duchy)", "Relics: Shadow, Book 1 (The Duchy, Book 7)", min600, "Jane Doe"), prod("Relics", "Shadow, Book 1 (The Duchy, Book 7)", "Jane Doe"), true, ""},
+		"audio stored twice":                 {facts("Glass Harbor", "", 2*min600+60, "Jane Doe"), prod("Glass Harbor", "", "Jane Doe"), true, ""},
+		"half again as long":                 {facts("Glass Harbor", "", min600*3/2, "Jane Doe"), prod("Glass Harbor", "", "Jane Doe"), false, rejectRuntimeConflict},
+		"a piece":                            {facts("Glass Harbor", "", min600/2, "Jane Doe"), prod("Glass Harbor", "", "Jane Doe"), false, rejectRuntimeConflict},
+		"the same box set, same length":      {facts("Glass Harbor: Books 1-3", "", min600, "Jane Doe"), prod("Glass Harbor: Books 1-3", "", "Jane Doe"), true, ""},
+		"the same box set, unknown length":   {facts("Glass Harbor: Books 1-3", "", 0, "Jane Doe"), prod("Glass Harbor: Books 1-3", "", "Jane Doe"), false, rejectBoxSet},
+		"a box set for one book":             {facts("Glass Harbor", "", min600, "Jane Doe"), prod("Glass Harbor: Books 1-3", "", "Jane Doe"), false, rejectBoxSet},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ok, reason, detail := confirmCover(c.f, c.p)
+			require.Equal(t, c.ok, ok, detail)
+			require.Equal(t, c.reason, reason)
+		})
+	}
+}
