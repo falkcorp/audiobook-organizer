@@ -698,6 +698,10 @@ func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
 // of, and keeps counting if so: when it is no longer than the shortfall, or when
 // its length is unknown and something is short. runtimeRoundingSec allows for the
 // runtime being stated in minutes.
+//
+// One case stays open: when the complete recording runs more than
+// runtimeRoundingSec longer than the catalog says, the shortfall looks smaller than
+// the lost chapter is, and the chapter's row is dropped.
 func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	present := 0
 	for i := range files {

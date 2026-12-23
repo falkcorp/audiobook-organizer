@@ -90,6 +90,7 @@ func TestOwnFolderFiles_MissingRowOfACompleteBook(t *testing.T) {
 		"the same, a stale whole file too":   {600, chapters(49, gone(720), gone(36000)), []int{50}},
 		"two short chapters gone":            {600, chapters(49, gone(350), gone(370)), nil},
 		"the present files are not the book": {600, chapters(40, gone(36000)), nil},
+		"known gap: longer than the catalog": {598, chapters(49, gone(720)), []int{49}},
 		"no stated runtime":                  {0, []lengthRow{gone(31900), here(31869)}, nil},
 		"every file is gone":                 {500, []lengthRow{gone(15000), gone(14900)}, nil},
 		"a present length is not known":      {531, []lengthRow{here(31869), here(0), gone(900)}, nil},
