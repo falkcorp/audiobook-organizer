@@ -54,7 +54,8 @@
 //     symlink is reported as a warning, not refused, because rows organized
 //     with OrganizeMethod "symlink" point at one);
 //   - neither new_path nor the row's old path is under an iTunes root or the
-//     frozen books/itunes tree;
+//     frozen books/itunes tree, except that a row may leave it when
+//     old_file_hash proves the file there is the wrong one;
 //   - no book_file row owns new_path. Every row counts, a Missing one too. The
 //     claim set comes from one GetAllBookFilesCore pass, because
 //     GetBookFileByPath is a single-owner CRC index that can hide a row; the
@@ -338,6 +339,7 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"then cleared for the backfills to measure again. " +
 	"When the row's recorded size is itself wrong or absent, \"new_file_hash\" (and \"old_file_hash\" when a file is " +
 	"at the row's path) prove the change by content instead; the row takes the new file's size. " +
+	"Only with that proof may a row leave the iTunes tree; its file there stays. " +
 	"\"move_book_path\":true also moves the book's own file_path when it is the row's old path. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if " +
@@ -804,6 +806,11 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 	r.DiskSize = info.Size()
 
 	for _, p := range []string{rp.NewPath, row.FilePath} {
+		// The row may leave the iTunes tree when its file there is proven to be
+		// the wrong one: only the row moves, that file is not touched.
+		if p == row.FilePath && r.OldDiskHash != "" {
+			continue
+		}
 		if rbfIsITunes(env, p) {
 			r.Gates.NotITunes = rbfGateFail
 			return "itunes-path: " + p

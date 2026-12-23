@@ -151,3 +151,39 @@ func TestRBFMoveBookPath_RefusalLeavesNoJournal(t *testing.T) {
 		require.False(t, c.ChangeType == undo.ChangeTypeBookPathUpdate && !c.Voided)
 	}
 }
+
+// A row naming a wrong file in the iTunes tree may leave the tree only when the
+// caller names both contents; nothing may be pointed into it.
+func TestRepointContentProof_RowLeavesTheITunesTree(t *testing.T) {
+	f, it := newRBFContentFixture(t)
+	it.MoveBookPath = false
+	wrong, err := os.ReadFile(f.oldPath)
+	require.NoError(t, err)
+	itunes := filepath.Join(f.root, "books", "itunes", "Author", "01.mp3")
+	writeRBFFile(t, itunes, wrong)
+	_, err = f.s.ModifyBookFile(f.book, f.row, func(r *database.BookFile) error { r.FilePath = itunes; return nil })
+	require.NoError(t, err)
+
+	bySize := it
+	bySize.NewFileHash, bySize.OldFileHash = "", ""
+	_, err = f.s.ModifyBookFile(f.book, f.row, func(r *database.BookFile) error { r.FileSize = int64(len(f.content)); return nil })
+	require.NoError(t, err)
+	rep := runRBF(t, f.s, true, nil, bySize)
+	require.Contains(t, rep.Repoints[0].Reason, "itunes-path", "a size is not enough")
+
+	into := it
+	into.NewPath = filepath.Join(filepath.Dir(itunes), "02.mp3")
+	writeRBFFile(t, into.NewPath, f.content)
+	require.Contains(t, runRBF(t, f.s, true, nil, into).Repoints[0].Reason, "itunes-path")
+
+	rep = runRBF(t, f.s, true, &opIDReporter{id: rbfUndoneRun}, it)
+	require.Equal(t, 1, rep.Repointed, rep.Repoints[0].Reason+rep.Repoints[0].Error)
+	require.Equal(t, f.newPath, f.storedRow(t).FilePath)
+	kept, err := os.ReadFile(itunes)
+	require.NoError(t, err)
+	require.Equal(t, wrong, kept)
+
+	rep = runRBFUndo(t, f.s, true, rbfUndoRun, rbfUndoneRun, f.row)
+	require.Equal(t, 1, rep.Undone, rep.Repoints[0].Reason+rep.Repoints[0].Error)
+	require.Equal(t, itunes, f.storedRow(t).FilePath)
+}
