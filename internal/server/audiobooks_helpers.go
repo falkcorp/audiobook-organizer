@@ -86,23 +86,20 @@ func (s *Server) buildAudiobookListResponse(ctx context.Context, limit, offset i
 	// a large-limit request refuse other searches for no reason. total is the
 	// service's own match count, or -1 when it could not establish one.
 	total := matchTotal
-	hasFilters := filters.IsPrimaryVersion != nil || filters.ExcludeQuarantined || filters.LibraryState != "" || filters.Tag != "" || len(filters.Tags) > 0
 	if search == "" && authorID == nil && seriesID == nil {
-		if hasFilters {
-			tc, err := s.audiobookService.CountAudiobooksFiltered(ctx, filters)
-			if audiobooks.IsSearchLimitError(err) {
-				// The shared budget ran out in the count (see the top of
-				// this function): refuse the response rather than serve the
-				// page length as the total.
-				return nil, err
-			}
-			if err == nil {
-				total = tc
-			}
-		} else {
-			if tc, err := s.audiobookService.CountAudiobooks(ctx); err == nil {
-				total = tc
-			}
+		// Always count with the SAME filters the page was read with, even when
+		// there are none. This used to choose between two counters on a
+		// hasFilters test, and the unfiltered one was the PRIMARY count, so
+		// ?show_quarantined=true reported fewer books than it listed.
+		tc, err := s.audiobookService.CountAudiobooksFiltered(ctx, filters)
+		if audiobooks.IsSearchLimitError(err) {
+			// The shared budget ran out in the count (see the top of
+			// this function): refuse the response rather than serve the
+			// page length as the total.
+			return nil, err
+		}
+		if err == nil {
+			total = tc
 		}
 	}
 	done() // both scans have returned; the deferred call above is the backstop for early returns
