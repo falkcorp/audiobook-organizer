@@ -54,7 +54,7 @@ func fastReason(cache map[string]database.ScanCacheEntry, path string, size, mti
 
 // Walk each top-level subtree with one worker. No store mutations until the
 // entire root succeeds. A missing mount must never look like mass removal.
-func walkFastRoot(ctx context.Context, root string, supported []string, cache map[string]database.ScanCacheEntry, full bool, skip func(string) bool, log logger.Logger) (map[string]database.ScanPendingFile, error) {
+func walkFastRoot(ctx context.Context, root string, supported []string, cache map[string]database.ScanCacheEntry, full bool, skip func(string) bool, skipFile func(string, fs.DirEntry) bool, log logger.Logger) (map[string]database.ScanPendingFile, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func walkFastRoot(ctx context.Context, root string, supported []string, cache ma
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || !exts[strings.ToLower(filepath.Ext(path))] || isExcludedPath(path) {
+		if !d.Type().IsRegular() || !exts[strings.ToLower(filepath.Ext(path))] || isExcludedPath(path) || skipFile(path, d) {
 			return nil
 		}
 		info, err := d.Info()
@@ -187,7 +187,17 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 			out.RootUnreadable = append(out.RootUnreadable, root)
 			continue
 		}
-		files, err := walkFastRoot(ctx, root, ss.config().SupportedExtensions, cache, full, deferrals.skipFolder, log)
+		// Files taken off their book stay out of the queue, and are not missing
+		// either. The walk calls this from one goroutine per subtree.
+		var takenOff sync.Map
+		files, err := walkFastRoot(ctx, root, ss.config().SupportedExtensions, cache, full, deferrals.skipFolder,
+			func(path string, d fs.DirEntry) bool {
+				if !takenOffItsBook(ss.db, path, d, log) {
+					return false
+				}
+				takenOff.Store(path, true)
+				return true
+			}, log)
 		if ctx.Err() != nil {
 			return out, ctx.Err()
 		}
@@ -198,6 +208,9 @@ func (ss *ScanService) PerformFastScan(ctx context.Context, req *ScanRequest, lo
 		}
 		for path := range cache {
 			if !strings.HasPrefix(path, prefix) {
+				continue
+			}
+			if _, off := takenOff.Load(path); off {
 				continue
 			}
 			if _, ok := files[path]; !ok && !isExcludedPath(path) && !deferrals.skipFolder(filepath.Dir(path)) {

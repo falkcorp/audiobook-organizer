@@ -208,6 +208,7 @@ type t6g4DedupeRowsStore interface {
 	CarryOverFingerprintWindows(from []database.FingerprintWindowRef, to database.FingerprintWindowRef) (int, error)
 	RepointSyncFile(bookID, oldFileID, newFileID string) error
 	RecomputeBookAggregates(bookID string) error
+	database.ScanSkipWriter
 }
 
 // journalAndDeleteBookFiles writes one undo-ledger row per book_file row and
@@ -644,6 +645,10 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 			continue
 		}
 		gone, derr := journalAndDeleteBookFiles(store, opID, bookID, rows)
+		if serr := skipRemovedFilesInScans(store, opID, rows, gone); serr != nil {
+			res.failed++
+			log.Warn("dedupe-book-file-rows: the next scan may add this book's removed files again", "book_id", bookID, "err", serr)
+		}
 		if derr != nil {
 			res.failed++
 			// A delete over one commit chunk can stop part-way: the rows in gone are

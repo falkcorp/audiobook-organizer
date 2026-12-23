@@ -151,8 +151,8 @@ func scannedFilesOf(book *Book) ([]string, error) {
 		if e.IsDir() {
 			continue
 		}
-		if audioExts[strings.ToLower(filepath.Ext(e.Name()))] {
-			files = append(files, filepath.Join(book.FilePath, e.Name()))
+		if path := filepath.Join(book.FilePath, e.Name()); audioExts[strings.ToLower(filepath.Ext(e.Name()))] && !takenOffItsBook(getStore(), path, e, logger.New("scanner")) {
+			files = append(files, path)
 		}
 	}
 	return files, nil

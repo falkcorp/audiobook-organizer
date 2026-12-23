@@ -20,7 +20,7 @@ import (
 	time "time"
 )
 
-// pebbleAPI is every exported method of *database.PebbleStore (824). Test fakes
+// pebbleAPI is every exported method of *database.PebbleStore (826). Test fakes
 // embed it instead of *database.PebbleStore; see tools/cmd/pebbleapi.
 type pebbleAPI interface {
 	AbandonReviewItemClaim(id string) (*database.ReviewItem, error)
@@ -36,6 +36,7 @@ type pebbleAPI interface {
 	AddOperationLog(operationID string, level string, message string, details *string) error
 	AddPlaybackEvent(event *database.PlaybackEvent) error
 	AddPlaylistItem(playlistID int, bookID int, position int) error
+	AddScanSkips(skips []database.ScanSkip) error
 	AddSeriesTagWithSource(seriesID int, tag string, source string) error
 	AddSystemActivityLog(source string, level string, message string) error
 	AddToBatchBucket(opType string, sub database.OpSubject) (err error)
@@ -434,6 +435,7 @@ type pebbleAPI interface {
 	GetScanCacheMapContext(ctx context.Context) (map[string]database.ScanCacheEntry, error)
 	GetScanFailCount(pathHash string) (int, error)
 	GetScanPending(ctx context.Context, id string) (*database.ScanPending, error)
+	GetScanSkip(path string) (*database.ScanSkip, error)
 	GetSchedV3(defID string) (*database.SchedState, error)
 	GetSeriesBookRefCount(seriesID int) (int, error)
 	GetSeriesByID(id int) (*database.Series, error)
@@ -676,6 +678,7 @@ type pebbleAPI interface {
 	RemoveBookTag(bookID string, tag string) (err error)
 	RemoveBookTagsByPrefix(bookID string, prefix string, source string) (err error)
 	RemoveBookUserTag(bookID string, tag string) error
+	RemoveScanSkips(paths []string) error
 	RemoveSeriesTag(seriesID int, tag string) error
 	RemoveSeriesTagsByPrefix(seriesID int, prefix string, source string) error
 	RenameAuthorChecked(id int, name string, check func(cur *database.Author, nameHolder int) error) error

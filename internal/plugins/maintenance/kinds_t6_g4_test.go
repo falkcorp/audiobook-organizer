@@ -329,6 +329,16 @@ func (w recT6G4Writer) AppendFileEvent(a0 database.FileEvent) error {
 	return nil
 }
 
+func (w recT6G4Writer) AddScanSkips(a0 []database.ScanSkip) error {
+	w.rec.add("AddScanSkips")
+	return nil
+}
+
+func (w recT6G4Writer) RemoveScanSkips(a0 []string) error {
+	w.rec.add("RemoveScanSkips")
+	return nil
+}
+
 func (w recT6G4Writer) RepointSyncFile(a0, a1, a2 string) error {
 	w.rec.add("RepointSyncFile")
 	return nil
