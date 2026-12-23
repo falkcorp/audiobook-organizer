@@ -476,10 +476,17 @@ func gapFillPath(dbPath string) string { return filepath.Join(filepath.Dir(dbPat
 // it is to be replaced by one measured on a copy of the production library
 // (the largest expansion its users' queries reach, with headroom) before or at
 // the F7-09 flip, which is when the engine first reads it.
+//
+// core.updater.channel_manifest_url names the release-channels branch this
+// repository's release-channels.yml keeps (releaseChannelsURL), so serve's
+// updater follows the bleeding-edge, nightly and stable manifests and checks
+// each download's SHA-256 against them (05-updater 5U.13 item 8). An operator
+// who sets the key to "" goes back to the GitHub releases source.
 var coreDefaults = app.CoreDefaults{
-	HTTPListen:            "localhost:8484",
-	HTTPClientIPHeader:    "CF-Connecting-IP",
-	IndexMaxTermSearchers: indexMaxTermSearchers,
+	HTTPListen:                "localhost:8484",
+	HTTPClientIPHeader:        "CF-Connecting-IP",
+	IndexMaxTermSearchers:     indexMaxTermSearchers,
+	UpdaterChannelManifestURL: releaseChannelsURL,
 }
 
 // indexMaxTermSearchers is ABO's provisional core.index.max_term_searchers

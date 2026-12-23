@@ -148,7 +148,12 @@ func unconvert(name string, in json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(in, &s); err != nil {
 			return nil, bad("want a string")
 		}
-		if s == "prerelease" {
+		// HEAD has stable and develop. Every canonical channel that takes
+		// prereleases is develop there: prerelease (core's name before the
+		// release tracks), bleeding-edge, and nightly, which HEAD has no
+		// slower prerelease track for (05-updater 5U.8).
+		switch s {
+		case "prerelease", "bleeding-edge", "nightly":
 			s = "develop"
 		}
 		return mustJSON(s), nil

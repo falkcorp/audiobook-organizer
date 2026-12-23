@@ -17,8 +17,11 @@ type Schemas = components['schemas'];
 /** core.updater.mode as StatusView serves it (core/updater/types.go Mode.String). */
 export type UpdaterMode = 'off' | 'check' | (string & {});
 
-/** Release channel (05-updater 5U.3). */
-export type UpdaterChannel = 'stable' | 'prerelease' | (string & {});
+/**
+ * Release channel (05-updater 5U.3). The status reports the channel the
+ * updater reads: a stored legacy `prerelease` or `develop` is `bleeding-edge`.
+ */
+export type UpdaterChannel = 'bleeding-edge' | 'nightly' | 'stable' | (string & {});
 
 /** Why the updater cannot act (05-updater 5U.3 Status.DisabledReason). */
 export type UpdaterDisabledReason = 'off' | 'dev_build' | 'binary_not_writable' | (string & {});
