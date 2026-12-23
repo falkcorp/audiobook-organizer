@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -91,6 +93,85 @@ func TestFolderCoverBackfillPreviewWritesNothing(t *testing.T) {
 		b, _ := st.GetBookByID(id)
 		if b.CoverURL == nil || filepath.Ext(*b.CoverURL) != ".png" {
 			t.Fatalf("apply did not set a local png cover on %s: %v", id, b.CoverURL)
+		}
+		// The op revert takes the cover back from this row.
+		rows, err := st.GetBookChanges(id)
+		if err != nil || len(rows) != 1 || rows[0].FieldName != "cover_url" || rows[0].OldValue != "" || rows[0].NewValue != *b.CoverURL {
+			t.Fatalf("journal of %s = %+v (%v)", id, rows, err)
+		}
+	}
+}
+
+// A cover comes from another entry only when that entry is the same book.
+func TestCoverTwins(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	author, err := st.CreateAuthor("Alice Walkerton")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.CreateAuthor("Joan Rowe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	add := func(title, group string, authorID, length int, cover bool) *database.Book {
+		n++
+		b := &database.Book{Title: title, AuthorID: &authorID, FilePath: fmt.Sprintf("/srv/lib/%d.m4b", n)}
+		if group != "" {
+			b.VersionGroupID = &group
+		}
+		if length > 0 {
+			b.Duration = &length
+		}
+		if cover {
+			b.CoverURL = new("/api/v1/covers/local/x.jpg")
+		}
+		got, err := st.CreateBook(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	cases := []struct {
+		name          string
+		title, twin   string
+		group         string
+		twinAuthor    int
+		length, twinL int
+		want          bool
+	}{
+		{"same title and length", "Tower Fall", "Tower Fall", "g", author.ID, 30000, 30100, true},
+		{"recording held twice", "Red Harvest", "Red Harvest", "g", author.ID, 60000, 30000, true},
+		{"length unknown", "Blue Moon", "Blue Moon", "g", author.ID, 0, 30000, true},
+		{"another part under one title", "Green Mile", "Green Mile", "g", author.ID, 20000, 30000, false},
+		{"a credit as title", "read by narrator", "White Fang", "g", author.ID, 30000, 30000, true},
+		{"a credit as title, other length", "read by narrator", "Black Beauty", "g", author.ID, 20000, 30000, false},
+		{"another book of one length", "Appalachian Overthrow", "Tale of the Thunderbolt", "g", author.ID, 30000, 30000, false},
+		{"no group, same work", "Grey Owl", "Grey Owl", "", author.ID, 30000, 30000, true},
+		{"no group, another length", "Pink Slip", "Pink Slip", "", author.ID, 30000, 60000, false},
+		{"no group, another author", "Gold Rush", "Gold Rush", "", other.ID, 30000, 30000, false},
+	}
+	books := make([]*database.Book, len(cases))
+	twins := make([]*database.Book, len(cases))
+	for i, c := range cases {
+		g := c.group
+		if g != "" {
+			g += strconv.Itoa(i)
+		}
+		books[i], twins[i] = add(c.title, g, author.ID, c.length, false), add(c.twin, g, c.twinAuthor, c.twinL, true)
+	}
+	ct, err := loadCoverTwins(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		got := ct.of(books[i])
+		if c.want != (len(got) > 0) || (c.want && got[0].ID != twins[i].ID) {
+			t.Errorf("%s: twins = %d, want one: %v", c.name, len(got), c.want)
 		}
 	}
 }

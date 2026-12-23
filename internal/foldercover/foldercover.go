@@ -1,23 +1,29 @@
 // file: internal/foldercover/foldercover.go
 // guid: 5b0d2e61-7c3a-4f8e-9a14-2d6c8b3e1f70
 
-// Package foldercover decides whether a book should take its cover from an
-// image in its own folder, and applies that decision.
+// Package foldercover fills a missing cover from what the library already
+// holds, and applies that decision. Sources, best first:
 //
-// A folder cover is a FILL, never a replacement. It is used only when ALL of
-// these hold, checked in this order (cheap checks first):
+//  1. SourceVersion: the cover of another entry of the same book (only the
+//     backfill op supplies those). It was matched or picked, and in a sample of
+//     40 embedded pictures (2026-12-23) one was another book of the series;
+//  2. SourceEmbedded: the picture inside the book's first present audio file.
+//     80% of the whole books without a cover have one;
+//  3. SourceFolder: an image in the book's own folder.
+//
+// It is a FILL, never a replacement. A cover is used only when ALL of these
+// hold, checked in this order (cheap checks first):
 //
 //  1. the book has no cover_url (a provider cover, an uploaded cover, a cover
-//     the user picked, or a previously extracted one all set it);
+//     the user picked, or a previously filled one all set it);
 //  2. there is no id-named cover under {root}/covers (a downloaded or uploaded
 //     cover that was stored without a cover_url);
 //  3. the book's field locks can be read and cover_url is not locked
 //     (database.FieldKeyCoverURL). An unreadable lock set is "locked": the
-//     book is skipped, never guessed at;
-//  4. a folder candidate exists (metadata.FindFolderCover), subject to the
-//     shared-folder rule below;
-//  5. the book's first present audio file has no embedded picture. Embedded
-//     art is the book's own cover and wins over a loose image.
+//     book is skipped, never guessed at.
+//
+// An embedded picture counts only when it could be a cover: it decodes and
+// meets the folder rule's size and shape limits (metadata.IsCoverSized).
 //
 // Shared folders: a folder that also holds audio NOT belonging to this book
 // (several single-file books side by side) cannot attribute "cover.jpg" to any
@@ -39,6 +45,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/covers"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -49,7 +56,6 @@ const (
 	OutcomeApplied          Outcome = "applied"
 	OutcomeWouldApply       Outcome = "would_apply"
 	OutcomeHasCover         Outcome = "has_cover"
-	OutcomeHasEmbedded      Outcome = "has_embedded"
 	OutcomeLocked           Outcome = "locked"
 	OutcomeLocksUnavailable Outcome = "locks_unavailable"
 	OutcomeNoFolder         Outcome = "no_folder"
@@ -65,11 +71,30 @@ type Store interface {
 	database.MetadataFieldStateReader
 }
 
+// Source is where a filled cover comes from.
+type Source string
+
+const (
+	SourceEmbedded Source = "embedded"
+	SourceFolder   Source = "folder"
+	SourceVersion  Source = "version"
+)
+
 // Plan is the decision for one book.
 type Plan struct {
-	BookID    string                `json:"book_id"`
-	Outcome   Outcome               `json:"outcome"`
+	BookID  string  `json:"book_id"`
+	Outcome Outcome `json:"outcome"`
+	Source  Source  `json:"source,omitempty"`
+	// From is the audio file, the folder image or the other entry's id the
+	// cover comes from.
+	From string `json:"from,omitempty"`
+	// Candidate is the folder image (SourceFolder only).
 	Candidate *metadata.FolderCover `json:"candidate,omitempty"`
+	// Image is the picture to store; nil for a remote URL and, until Apply
+	// reads it, for a folder image.
+	Image *metadata.CoverImage `json:"-"`
+	// remoteURL is another entry's provider cover, used as it is.
+	remoteURL string
 	// CoverURL is the cover_url written (Apply) -- empty otherwise.
 	CoverURL string `json:"cover_url,omitempty"`
 	Err      error  `json:"-"`
@@ -81,8 +106,13 @@ var embeddedPicture = func(path string) ([]byte, error) {
 	return data, err
 }
 
-func hasCover(book *database.Book) bool {
-	return book.CoverURL != nil && strings.TrimSpace(*book.CoverURL) != ""
+func hasCover(book *database.Book) bool { return coverURL(book.CoverURL) != "" }
+
+func coverURL(u *string) string {
+	if u == nil {
+		return ""
+	}
+	return strings.TrimSpace(*u)
 }
 
 // bookAudio returns the book's present audio paths, sorted.
@@ -255,10 +285,59 @@ func FirstAudio(store Store, book *database.Book) (string, error) {
 	return audio[0], nil
 }
 
-// Evaluate decides, without writing anything, whether book should take a
-// folder cover. It reads the folder and, when a candidate exists, the first
-// audio file's tags. rootDir is the app root ({root}/covers, {root}/.covers).
-func Evaluate(store Store, book *database.Book, rootDir string) Plan {
+// embeddedCover returns the first of audio's embedded picture when it could be
+// a cover, else nil. A file whose tags cannot be read has none.
+func embeddedCover(audio []string) *metadata.CoverImage {
+	if len(audio) == 0 {
+		return nil
+	}
+	data, err := embeddedPicture(audio[0])
+	if err != nil || len(data) == 0 || !metadata.IsCoverSized(data) {
+		return nil
+	}
+	img, err := metadata.NormalizeCoverBytes(data)
+	if err != nil {
+		return nil
+	}
+	return &img
+}
+
+// twinCover reads the cover of another entry: its stored image, or the remote
+// URL it names. ok is false when there is nothing usable (a local file that is
+// gone).
+func twinCover(twin *database.BookCore, rootDir string) (img *metadata.CoverImage, remote string, ok bool) {
+	path := metadata.CoverPathForBook(rootDir, twin.ID)
+	if url := coverURL(twin.CoverURL); path == "" && url != "" {
+		name, local := strings.CutPrefix(url, metadata.LocalCoverURLPrefix)
+		if !local {
+			return nil, url, strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://")
+		}
+		p, err := covers.FindCoverFile(filepath.Base(name), rootDir)
+		if err != nil {
+			return nil, "", false
+		}
+		path = p
+	}
+	if path == "" {
+		return nil, "", false
+	}
+	data, err := metadata.ReadCoverFile(path)
+	if err != nil {
+		return nil, "", false
+	}
+	// Stored again under its content hash: a file named after the other
+	// entry's id is replaced or removed with that entry.
+	ci, err := metadata.NormalizeCoverBytes(data)
+	if err != nil {
+		return nil, "", false
+	}
+	return &ci, "", true
+}
+
+// Evaluate decides, without writing anything, which cover book should take.
+// twins are the other entries of the same book, best first (nil: that source
+// is not used). rootDir is the app root ({root}/covers, {root}/.covers).
+func Evaluate(store Store, book *database.Book, rootDir string, twins []database.BookCore) Plan {
 	plan := Plan{BookID: book.ID}
 	if hasCover(book) || (rootDir != "" && metadata.CoverPathForBook(rootDir, book.ID) != "") {
 		plan.Outcome = OutcomeHasCover
@@ -273,35 +352,58 @@ func Evaluate(store Store, book *database.Book, rootDir string) Plan {
 		plan.Outcome = OutcomeLocked
 		return plan
 	}
-	best, audio, err := bestFolderImage(store, book)
-	switch {
-	case errors.Is(err, errNoFolder):
-		plan.Outcome = OutcomeNoFolder
-		return plan
-	case err != nil:
-		plan.Outcome, plan.Err = OutcomeError, err
-		return plan
-	case best == nil:
-		plan.Outcome = OutcomeNoCandidate
-		return plan
-	}
-	plan.Candidate = best
-	if len(audio) > 0 {
-		data, err := embeddedPicture(audio[0])
-		if err == nil && len(data) > 0 {
-			plan.Outcome = OutcomeHasEmbedded
+	for i := range twins {
+		if img, remote, ok := twinCover(&twins[i], rootDir); ok {
+			plan.Outcome, plan.Source, plan.From = OutcomeWouldApply, SourceVersion, twins[i].ID
+			plan.Image, plan.remoteURL = img, remote
 			return plan
 		}
 	}
-	plan.Outcome = OutcomeWouldApply
+	best, audio, folderErr := bestFolderImage(store, book)
+	if img := embeddedCover(audio); img != nil {
+		plan.Outcome, plan.Source, plan.From, plan.Image = OutcomeWouldApply, SourceEmbedded, audio[0], img
+		return plan
+	}
+	if best != nil {
+		plan.Outcome, plan.Source, plan.From, plan.Candidate = OutcomeWouldApply, SourceFolder, best.Path, best
+		return plan
+	}
+	switch {
+	case errors.Is(folderErr, errNoFolder):
+		plan.Outcome = OutcomeNoFolder
+	case folderErr != nil:
+		plan.Outcome, plan.Err = OutcomeError, folderErr
+	default:
+		plan.Outcome = OutcomeNoCandidate
+	}
 	return plan
 }
 
-// Apply evaluates book and, when a folder cover should be used, stores it in
+// storeCover puts the plan's picture in the covers directory and returns its
+// cover_url.
+func storeCover(plan *Plan, rootDir string) (string, error) {
+	if plan.remoteURL != "" {
+		return plan.remoteURL, nil
+	}
+	if plan.Image == nil {
+		img, err := metadata.LoadFolderCover(*plan.Candidate)
+		if err != nil {
+			return "", err
+		}
+		plan.Image = &img
+	}
+	stored, err := metadata.StoreCoverImage(rootDir, *plan.Image)
+	if err != nil {
+		return "", err
+	}
+	return metadata.LocalCoverURL(stored), nil
+}
+
+// Apply evaluates book and, when it should take a cover, stores that in
 // {rootDir}/.covers and sets cover_url. It never overwrites a cover: the
 // callback re-checks cover_url at write time.
-func Apply(store Store, book *database.Book, rootDir string) Plan {
-	plan := Evaluate(store, book, rootDir)
+func Apply(store Store, book *database.Book, rootDir string, twins []database.BookCore) Plan {
+	plan := Evaluate(store, book, rootDir, twins)
 	if plan.Outcome != OutcomeWouldApply {
 		return plan
 	}
@@ -309,17 +411,11 @@ func Apply(store Store, book *database.Book, rootDir string) Plan {
 		plan.Outcome, plan.Err = OutcomeError, errors.New("root dir is not configured")
 		return plan
 	}
-	img, err := metadata.LoadFolderCover(*plan.Candidate)
+	url, err := storeCover(&plan, rootDir)
 	if err != nil {
 		plan.Outcome, plan.Err = OutcomeError, err
 		return plan
 	}
-	stored, err := metadata.StoreCoverImage(rootDir, img)
-	if err != nil {
-		plan.Outcome, plan.Err = OutcomeError, err
-		return plan
-	}
-	url := metadata.LocalCoverURL(stored)
 	raced := false
 	written, err := store.ModifyBook(book.ID, func(cur *database.Book) error {
 		if hasCover(cur) {

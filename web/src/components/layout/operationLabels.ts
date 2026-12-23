@@ -170,7 +170,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'maintenance.fix-file-modes': 'Repair 0600 file modes',
   'maintenance.fix-read-by-narrator': 'Fix Read-by Narrator',
   'maintenance.fix-version-groups': 'Fix Version Groups',
-  'maintenance.folder-cover-backfill': 'Use folder cover images',
+  'maintenance.folder-cover-backfill': 'Fill missing covers from the library',
   'maintenance.fs-regroup-xml': 'Repair chapter-per-folder books (fragments, duplicates, layout)',
   'maintenance.ident-index-rebuild': 'Identification index rebuild',
   'maintenance.intro-migrate-single-file': 'Migrate intro transcripts to single-file books',

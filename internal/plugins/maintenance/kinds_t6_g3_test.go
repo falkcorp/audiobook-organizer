@@ -627,9 +627,9 @@ var t6g3KindCalls = map[string]t6g3KindWrites{
 	"maintenance.clear-apply-rename-failures": {calls: []string{"SetUserPreferenceForUser"}},
 	"maintenance.combine-journal-check":       {},
 	"maintenance.compact-activity-log":        {calls: []string{"CompactActivityEntries"}},
-	// The folder cover copies the image into the book's folder (files) and stamps
-	// the book (ModifyBook).
-	"maintenance.folder-cover-backfill": {calls: []string{"ModifyBook"}, outside: []ops.Resource{ops.ResFiles}},
+	// The cover is stored under the covers directory (files), the book is stamped
+	// (ModifyBook) and the change journaled for the op revert.
+	"maintenance.folder-cover-backfill": {calls: []string{"ModifyBook", "CreateOperationChange"}, outside: []ops.Resource{ops.ResFiles}},
 	"maintenance.cover-text-read":       {calls: []string{"SetRaw"}},
 	"maintenance.credit-census":         {},
 	"maintenance.credits-backfill": {calls: []string{
@@ -667,7 +667,7 @@ var t6g3Wants = []t6g3Want{
 	{"maintenance.clear-apply-rename-failures", "Clear apply rename-failure records", tasks.ResumeFromZero, "books.maintenance.clear-apply-rename-failures", 10 * time.Minute, 10 * time.Minute, false, ""},
 	{"maintenance.combine-journal-check", "Combine journal readability check", tasks.ResumeFromZero, "books.maintenance.combine-journal-check", 10 * time.Minute, 0, true, ""},
 	{"maintenance.compact-activity-log", "Compact activity log", tasks.ResumeFromZero, "books.maintenance.cleanup-activity-log", 6 * time.Hour, 20 * time.Minute, false, ""},
-	{"maintenance.folder-cover-backfill", "Use folder cover images", tasks.ResumeFromZero, "books.maintenance.folder-cover-backfill", 120 * time.Minute, 0, false, ""},
+	{"maintenance.folder-cover-backfill", "Fill missing covers from the library", tasks.ResumeFromZero, "books.maintenance.folder-cover-backfill", 120 * time.Minute, 0, false, ""},
 	{"maintenance.cover-text-read", "Read cover text (vision)", tasks.ResumeFromZero, "books.maintenance.cover-text-read", 24 * time.Hour, 0, false, ""},
 	{"maintenance.credit-census", "Author/narrator credit census", tasks.ResumeFromZero, "books.maintenance.credit-census", 2 * time.Hour, 0, true, ""},
 	{"maintenance.credits-backfill", "Author/narrator credits backfill", tasks.ResumeContinue, "books.maintenance.credit-census", 12 * time.Hour, 0, false, ""},

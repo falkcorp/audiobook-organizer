@@ -166,8 +166,7 @@ func FolderCoverCandidates(dir string, filter FolderCoverFilter) ([]FolderCover,
 		if err != nil {
 			continue // not a readable image; nothing to rank
 		}
-		short, long := min(cfg.Width, cfg.Height), max(cfg.Width, cfg.Height)
-		if short < FolderCoverMinSide || float64(long) > FolderCoverMaxAspect*float64(short) {
+		if !coverSized(cfg) {
 			continue
 		}
 		out = append(out, FolderCover{Path: full, Width: cfg.Width, Height: cfg.Height, Format: format, NameRank: rank})
@@ -193,6 +192,19 @@ func FindFolderCover(dir string, filter FolderCoverFilter) (*FolderCover, error)
 		return nil, err
 	}
 	return &c[0], nil
+}
+
+// coverSized applies the size and shape limits of the rule above.
+func coverSized(cfg image.Config) bool {
+	short, long := min(cfg.Width, cfg.Height), max(cfg.Width, cfg.Height)
+	return short >= FolderCoverMinSide && float64(long) <= FolderCoverMaxAspect*float64(short)
+}
+
+// IsCoverSized reports whether data is a readable image large enough, and of a
+// shape, to be a cover.
+func IsCoverSized(data []byte) bool {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil && coverSized(cfg)
 }
 
 func decodeImageConfigFile(path string) (cfg image.Config, format string, err error) {
