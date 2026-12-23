@@ -1065,9 +1065,12 @@ func ddRefuseLosingAudio(store ddMergeStore, keeper, dup *database.Book, dupFile
 // then the user-state stripes (the follow), then the store's row locks.
 // That is the order every other holder takes them in: fs-regroup-xml,
 // merge-chapter-groups, repair-merged-user-state and the version trash sweep
-// hold the books before the merge lock, and no holder of the merge lock ever
-// takes a book's core ref or scan lock (internal/scanlock rule R2). The lock
-// is not reentrant: nothing below calls a merge-family path that takes it.
+// hold the books before the merge lock (as do the trash purge and the dedup
+// auto-resolve), and no holder of the merge lock is known to take a book's
+// core ref or scan lock under it (internal/scanlock rule R2; checked
+// 2026-12-23 over every file that takes the merge lock and the packages it
+// calls that take book locks: organizer, metabatch, fileops). The lock is
+// not reentrant: nothing below calls a merge-family path that takes it.
 // Dry-run writes nothing and takes no merge lock.
 //
 // The primary hand-off is written only after the move and the zero-rows

@@ -6,13 +6,14 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
-	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -63,7 +64,11 @@ func ddLedger(t *testing.T, s *database.PebbleStore, opID string) map[string]int
 // rule.
 func ddWholeCopy(t *testing.T, s *database.PebbleStore) (keeper, dup *database.Book, keepRow, dupRow *database.BookFile) {
 	t.Helper()
-	const shared = "/lib/Author/Book/book.m4b"
+	return ddWholeCopyAt(t, s, "/lib/Author/Book/book.m4b")
+}
+
+func ddWholeCopyAt(t *testing.T, s *database.PebbleStore, shared string) (keeper, dup *database.Book, keepRow, dupRow *database.BookFile) {
+	t.Helper()
 	keeper = ddMustBook(t, s, &database.Book{Title: "Book", FilePath: shared})
 	dup = ddMustBook(t, s, &database.Book{Title: "Book", FilePath: shared})
 	whole := func(bookID string) *database.BookFile {
@@ -99,9 +104,15 @@ func TestDDMergeDuplicateBook_ListenedDupFollowsAndRevertRestoresIt(t *testing.T
 		Status: database.UserBookStatusFinished, ProgressPct: 100}))
 	dupSync, err := s.MintOrGetSyncID(dup.ID)
 	require.NoError(t, err)
+	ino, err := s.MintOrGetSyncFileID(dup.ID, dupRow.ID)
+	require.NoError(t, err)
 
 	require.NoError(t, ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, false))
 
+	moved, found, err := s.GetSyncFileID(keeper.ID, dupRow.ID)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, ino, moved, "the moved file keeps its ABS ino under the keeper")
 	pos, err := s.ListUserPositionsForBook(user, keeper.ID)
 	require.NoError(t, err)
 	require.Len(t, pos, 1, "the keeper holds the dup's position")
@@ -145,6 +156,12 @@ func TestDDMergeDuplicateBook_ListenedDupFollowsAndRevertRestoresIt(t *testing.T
 	require.NoError(t, err)
 	require.Empty(t, pos, "the carried position is taken back off the keeper")
 	require.Equal(t, dup.ID, ddSyncTarget(t, s, dupSync), "the revert clears the redirect")
+	// Known gap, pinned: the book_file_reassign revert moves the row back but
+	// not its sync_file id, so the file's ABS ino stays under the keeper and
+	// the restored dup's file gets a new one when it is next listed.
+	_, found, err = s.GetSyncFileID(dup.ID, dupRow.ID)
+	require.NoError(t, err)
+	require.False(t, found, "if this fails the revert now carries the ino back: update the report and the comment in dedup_books_follow.go")
 }
 
 // A dup nobody listened to still journals its follow, because the follow
@@ -232,8 +249,10 @@ func TestDDMergeDuplicateBook_CarryFailureKeepsTheDup(t *testing.T) {
 	keeper, dup, _, dupRow := ddWholeCopy(t, s)
 	user := ddReader(t, s)
 	require.NoError(t, s.SetUserPosition(user, dup.ID, "seg-1", 1234))
+	dupSync, err := s.MintOrGetSyncID(dup.ID)
+	require.NoError(t, err)
 
-	err := ddMergeDuplicateBookSim(ddFailingPositions{s}, nil, ddTestOpID, keeper, dup, false)
+	err = ddMergeDuplicateBookSim(ddFailingPositions{s}, nil, ddTestOpID, keeper, dup, false)
 	require.Error(t, err)
 	require.False(t, errors.Is(err, errDDRefused), "the follow wrote; this is a failure, not a refusal: %v", err)
 	var tally ddTally
@@ -248,6 +267,113 @@ func TestDDMergeDuplicateBook_CarryFailureKeepsTheDup(t *testing.T) {
 	left, err := merge.BookHasCarryableUserState(s, dup.ID)
 	require.NoError(t, err)
 	require.True(t, left, "the reader's state is still on the live dup (or its pending repair)")
+	require.Equal(t, dup.ID, ddSyncTarget(t, s, dupSync), "a kept dup's ABS item id opens the dup, not the keeper")
+}
+
+// ddFailingFollow is a store whose position writes and pending-repair
+// record both fail, so the follow itself returns an error: with the record
+// written, the merge package returns nil and leaves the rest to its sweep
+// (merge.followOneLoser), as it does for CombineBooks.
+type ddFailingFollow struct{ ddFailingPositions }
+
+func (f ddFailingFollow) SetRaw(key string, value []byte) error {
+	if strings.HasPrefix(key, merge.PendingUserStateRepairPrefix) {
+		return errors.New("simulated pending-record failure")
+	}
+	return f.PebbleStore.SetRaw(key, value)
+}
+
+// A follow that errors keeps the dup live and opening itself.
+func TestDDMergeDuplicateBook_FollowErrorKeepsTheDupAndItsIdentity(t *testing.T) {
+	s := ddRealStore(t)
+	keeper, dup, _, dupRow := ddWholeCopy(t, s)
+	user := ddReader(t, s)
+	require.NoError(t, s.SetUserPosition(user, dup.ID, "seg-1", 1234))
+	dupSync, err := s.MintOrGetSyncID(dup.ID)
+	require.NoError(t, err)
+
+	err = ddMergeDuplicateBookSim(ddFailingFollow{ddFailingPositions{s}}, nil, ddTestOpID, keeper, dup, false)
+	require.Error(t, err)
+	require.False(t, ddMustGet(t, s, dup.ID).IsSoftDeleted())
+	require.Equal(t, []string{dupRow.ID}, ddRowIDs(t, s, dup.ID))
+	require.Equal(t, dup.ID, ddSyncTarget(t, s, dupSync))
+	require.Zero(t, ddLedger(t, s, ddTestOpID)[undo.ChangeTypeBookSoftDelete])
+}
+
+// A listened dup that is a piece of the keeper with no known place in it
+// (both rows say track 1) is refused before anything is written: followed,
+// its position would land nowhere and be gone from both books. The same dup
+// nobody listened to is merged.
+func TestDDMergeDuplicateBook_UnmappableListenedDupIsRefused(t *testing.T) {
+	seed := func(t *testing.T, s *database.PebbleStore) (keeper, dup *database.Book) {
+		keeper = ddMustBook(t, s, &database.Book{Title: "Book", FilePath: "/lib/Author/Book/a.mp3"})
+		dup = ddMustBook(t, s, &database.Book{Title: "Book", FilePath: "/lib/Author/Book/b.mp3"})
+		ddMustFile(t, s, &database.BookFile{BookID: keeper.ID, FilePath: "/lib/Author/Book/a.mp3", TrackNumber: 1})
+		ddMustFile(t, s, &database.BookFile{BookID: dup.ID, FilePath: "/lib/Author/Book/b.mp3", TrackNumber: 1})
+		return ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID)
+	}
+	t.Run("listened", func(t *testing.T) {
+		s := ddRealStore(t)
+		keeper, dup := seed(t, s)
+		user := ddReader(t, s)
+		require.NoError(t, s.SetUserPosition(user, dup.ID, "seg-1", 100))
+		dupSync, err := s.MintOrGetSyncID(dup.ID)
+		require.NoError(t, err)
+
+		dryErr := ddMergeDuplicateBookSim(s, newDDSim(), "", keeper, dup, true)
+		require.ErrorIs(t, dryErr, errDDRefused, "the dry run counts it refused too")
+		err = ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, false)
+		require.ErrorIs(t, err, errDDRefused)
+		require.ErrorIs(t, err, errDDCannotCarry)
+		require.False(t, ddMustGet(t, s, dup.ID).IsSoftDeleted())
+		pos, err := s.ListUserPositionsForBook(user, dup.ID)
+		require.NoError(t, err)
+		require.Len(t, pos, 1, "the position stays on the dup")
+		require.Equal(t, dup.ID, ddSyncTarget(t, s, dupSync))
+		require.Empty(t, ddLedger(t, s, ddTestOpID), "nothing was written")
+	})
+	t.Run("never listened", func(t *testing.T) {
+		s := ddRealStore(t)
+		keeper, dup := seed(t, s)
+		require.NoError(t, ddMergeDuplicateBookSim(s, nil, ddTestOpID, keeper, dup, false))
+		require.True(t, ddMustGet(t, s, dup.ID).IsSoftDeleted())
+	})
+}
+
+func ddLivePrimaries(t *testing.T, s *database.PebbleStore, gid string) []string {
+	t.Helper()
+	members, err := s.GetBooksByVersionGroup(gid)
+	require.NoError(t, err)
+	var out []string
+	for _, m := range members {
+		if !m.IsSoftDeleted() && m.IsPrimaryVersion != nil && *m.IsPrimaryVersion {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+// The dup is G's primary and the keeper a non-primary member: the merge
+// hands primary to the keeper and journals the demote and the hand-off note,
+// and the revert makes the dup G's only live primary again.
+func TestDDMergeDuplicateBook_PrimaryDupHandOffRevertsCleanly(t *testing.T) {
+	s := ddRealStore(t)
+	keeper, dup, _, _ := ddWholeCopy(t, s)
+	yes, no := true, false
+	ddSetGroup(t, s, dup.ID, "G", &yes)
+	ddSetGroup(t, s, keeper.ID, "G", &no)
+
+	require.NoError(t, ddMergeDuplicateBookSim(s, nil, ddTestOpID, ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID), false))
+	require.Equal(t, []string{keeper.ID}, ddLivePrimaries(t, s, "G"))
+	ledger := ddLedger(t, s, ddTestOpID)
+	require.Equal(t, 1, ledger[undo.ChangeTypeBookPrimaryDemote])
+	require.Equal(t, 1, ledger[undo.ChangeTypeBookPrimaryHandoff])
+
+	rr, err := audiobooks.NewRevertService(s).RevertOperation(ddTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rr.Failed, "%+v", rr)
+	require.Zero(t, rr.NotRestorable, "%+v", rr)
+	require.Equal(t, []string{dup.ID}, ddLivePrimaries(t, s, "G"), "the dup is G's only live primary again")
 }
 
 // An apply with no operation to journal under is refused before it writes.
@@ -291,34 +417,29 @@ func TestDDMergeDuplicateBook_ApplyWaitsForTheMergeLock(t *testing.T) {
 	require.True(t, ddMustGet(t, s, dup.ID).IsSoftDeleted())
 }
 
-// A dedup run beside merges that take the same locks in the documented
-// order (booklock, then the merge lock): run under -race with a deadline,
-// so a lock-order inversion shows as a hang and a data race as a failure.
+// A dedup run beside real merges (merge.Service.MergeBooksWithOptions) on
+// the same keepers. Run under -race with a deadline: a lock-order inversion
+// between the job (booklock, then the merge lock) and the merge service
+// shows as a hang, a race as a failure. Whatever order they land in, every
+// dup ends retired and owning nothing, and every keeper stays live.
 func TestDedupBooks_RunBesideMergesDoesNotDeadlock(t *testing.T) {
 	s := ddRealStore(t)
-	for range 4 {
-		ddWholeCopy(t, s)
-	}
-	others := make([][2]string, 4)
-	for i := range others {
-		a := ddMustBook(t, s, &database.Book{Title: "Other", FilePath: "/lib/Other/a.m4b"})
-		b := ddMustBook(t, s, &database.Book{Title: "Other", FilePath: "/lib/Other/b.m4b"})
-		others[i] = [2]string{a.ID, b.ID}
+	type pair struct{ keeper, dup, other string }
+	var pairs []pair
+	for i := range 4 {
+		k, d, _, _ := ddWholeCopyAt(t, s, fmt.Sprintf("/lib/Author/Book %d/book.m4b", i))
+		o := ddMustBook(t, s, &database.Book{Title: fmt.Sprintf("Other %d", i), FilePath: fmt.Sprintf("/lib/Other %d/o.m4b", i)})
+		pairs = append(pairs, pair{k.ID, d.ID, o.ID})
 	}
 	done := make(chan error, 2)
 	go func() { done <- (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false) }()
 	go func() {
-		for _, pair := range others {
-			// Another merge-family writer: the books, then the merge lock.
-			release, err := booklock.HoldGroups(context.Background(), s, pair[0], pair[1])
-			if err != nil {
+		ms := merge.NewService(s)
+		for _, p := range pairs {
+			if _, err := ms.MergeBooksWithOptions([]string{p.keeper, p.other}, p.keeper, merge.MergeOptions{}); err != nil && !merge.IsRefusal(err) {
 				done <- err
 				return
 			}
-			merge.LockMergeRMW()
-			_, _ = s.ModifyBook(pair[1], func(b *database.Book) error { b.Title = "Other (merged)"; return nil })
-			merge.UnlockMergeRMW()
-			release()
 		}
 		done <- nil
 	}()
@@ -329,5 +450,10 @@ func TestDedupBooks_RunBesideMergesDoesNotDeadlock(t *testing.T) {
 		case <-time.After(2 * time.Minute):
 			t.Fatal("dedup-books and a merge deadlocked")
 		}
+	}
+	for _, p := range pairs {
+		require.False(t, ddMustGet(t, s, p.keeper).IsSoftDeleted(), "keeper %s", p.keeper)
+		require.True(t, ddMustGet(t, s, p.dup).IsSoftDeleted(), "dup %s", p.dup)
+		require.Empty(t, ddRowIDs(t, s, p.dup), "dup %s owns nothing", p.dup)
 	}
 }

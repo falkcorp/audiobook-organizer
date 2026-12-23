@@ -50,11 +50,17 @@ import (
 // where it stays: the user tags copied to the keeper, and the keeper fields
 // the fill gave a value the keeper lacked. A groupless keeper that the fill
 // put into the dup's version group stays in it (version_group_id is not a
-// field a revert restores, undo/restorable.go).
+// field a revert restores, undo/restorable.go). And the moved files' ABS
+// inos (sync_file ids) stay under the keeper: the book_file_reassign revert
+// moves the row back but not its sync_file id, so the restored dup's files
+// get new inos when they are next listed, and a client that cached the old
+// ones loses its place in them (pinned by
+// TestDDMergeDuplicateBook_ListenedDupFollowsAndRevertRestoresIt).
 
 // errDDCannotCarry is a dup kept because its listening state cannot follow
-// to the keeper: the store has no sync layer and the dup has state, or the
-// run has no operation to journal the follow under.
+// to the keeper: the store has no sync layer and the dup has state, the dup
+// is a listened piece of the keeper with no known place in it, or the run
+// has no operation to journal the follow under.
 var errDDCannotCarry = errors.New("its listening state cannot be carried to the keeper")
 
 // ddJournal records one run's change rows, under the run's operation id.
@@ -85,8 +91,11 @@ type ddFollowPlan struct {
 // is written, so a refused dup is left exactly as it was and a dry-run count
 // matches apply. A dup is refused (errDDRefused) when the run has no
 // operation to journal under (apply only), when the store cannot carry
-// listening state at all, or when it has no sync layer and somebody has
-// listened to the dup. A failed read of the dup's state is a failure.
+// listening state at all, when it has no sync layer and somebody has
+// listened to the dup, or when the dup is a slice of the keeper whose place
+// in the keeper's timeline is unknown (ddSliceOffset) and somebody has
+// listened to it: followed, such a position would land nowhere and be gone
+// from both books. A failed read of the dup's state is a failure.
 func ddPlanFollow(store ddMergeStore, opID string, keeper, dup *database.Book, keepFiles, dupFiles []database.BookFile, dryRun bool) (ddFollowPlan, error) {
 	if !dryRun && opID == "" {
 		return ddFollowPlan{}, fmt.Errorf("%w: dup %s: %w: this run has no operation to journal the follow under", errDDRefused, dup.ID, errDDCannotCarry)
@@ -104,7 +113,18 @@ func ddPlanFollow(store ddMergeStore, opID string, keeper, dup *database.Book, k
 			return ddFollowPlan{}, fmt.Errorf("%w: dup %s: %w: the store has no sync layer", errDDRefused, dup.ID, errDDCannotCarry)
 		}
 	}
-	return ddFollowPlan{um: um, slice: ddFollowSlice(keeper, dup, keepFiles, dupFiles)}, nil
+	slice := ddFollowSlice(keeper, dup, keepFiles, dupFiles)
+	if slice != nil && !slice.Mappable {
+		has, err := merge.BookHasCarryableUserState(um, dup.ID)
+		if err != nil {
+			return ddFollowPlan{}, fmt.Errorf("read listening state of dup %s: %w", dup.ID, err)
+		}
+		if has {
+			return ddFollowPlan{}, fmt.Errorf("%w: dup %s: %w: it is a piece of keeper %s whose place in the keeper is unknown (a missing or shared track number, or an unknown earlier length), and somebody has listened to it",
+				errDDRefused, dup.ID, errDDCannotCarry, keeper.ID)
+		}
+	}
+	return ddFollowPlan{um: um, slice: slice}, nil
 }
 
 // ddFollowSlice says whether dup is a whole copy of keeper (nil: the
@@ -119,13 +139,18 @@ func ddPlanFollow(store ddMergeStore, opID string, keeper, dup *database.Book, k
 // the whole book and land its position at the same second of the keeper's
 // first chapter. So a dup is a copy only when it is long enough to be a whole
 // book (the audio guard then proved the keeper holds all of it), when it has
-// no rows (a second record of the keeper's path), or when the two books hold
-// each other's audio. Anything else is a slice: no Finished is carried, and
-// its position lands at its offset in the keeper's timeline when that is
-// known (ddSliceOffset), and not at all when it is not.
+// no rows and names the keeper's path or none (a second record of the
+// keeper's audio), or when the two books hold each other's audio. Anything
+// else is a slice: no Finished is carried, and its position lands at its
+// offset in the keeper's timeline (ddSliceOffset). A rowless dup at another
+// path has no place in the keeper's timeline, so its slice is unmappable;
+// ddPlanFollow refuses an unmappable slice somebody has listened to.
 func ddFollowSlice(keeper, dup *database.Book, keepFiles, dupFiles []database.BookFile) *merge.SliceMapping {
 	if len(dupFiles) == 0 {
-		return nil
+		if dup.FilePath == "" || dup.FilePath == keeper.FilePath {
+			return nil
+		}
+		return &merge.SliceMapping{}
 	}
 	sec, size := audioguard.Total(dupFiles)
 	if audioguard.MaybeWholeBook(sec, size, dedup.RepairChapterMaxSec()) != "" {
@@ -181,18 +206,25 @@ func ddSliceOffset(keepFiles, dupFiles []database.BookFile) merge.SliceMapping {
 // books' locks (booklock), and nothing of the dup has moved yet: an error
 // keeps the dup, with its files, live.
 //
-// The row is journaled every time, even for a dup nobody listened to,
-// because the follow records the redirect whenever the store can, and this
-// row is the one the revert (merge.RestoreFollowedProgress) clears it from.
-// When there is progress the before-snapshot is journaled first, before the
-// follow drains anything, so a follow that fails half way leaves the revert
-// what it needs.
+// The row is journaled before the follow writes anything, every time, even
+// for a dup nobody listened to: the follow records the redirect whenever the
+// store can, and this row is the one the revert (merge.RestoreFollowedProgress)
+// clears it from. A follow that fails half way leaves the revert what it
+// needs. When there was progress a second row, the after-snapshot, records
+// what the revert takes back off the keeper.
 //
 // A nil error from the follow does not mean everything moved: a user whose
 // rows could not be read is skipped, and a move that failed but left its
 // pending-repair record returns nil too. So the dup is read again afterwards
 // (merge.BookHasCarryableUserState, which also counts bookmarks no live book
-// has) and kept when anything is left on it or the read fails.
+// has) and kept when anything is left on it or the read fails. A kept dup's
+// redirect is taken back (ddKeepIdentity). Its pending-repair record, if one
+// was left, stays: the merge package's sweep does not drain a live loser
+// (merge.ErrPendingLoserLive), and a rerun of this job completes it.
+//
+// A redirect write that fails while its pending-repair record was written is
+// not an error here: the dup is retired and the sweep records the redirect
+// later, as for every merge (merge.followOneLoser).
 func ddFollowDup(plan ddFollowPlan, j *ddJournal, keeperID, dupID string) error {
 	record := func(progress []merge.CombineUserProgress) error {
 		if progress == nil {
@@ -211,13 +243,11 @@ func ddFollowDup(plan ddFollowPlan, j *ddJournal, keeperID, dupID string) error 
 		}
 		return j.row(dupID, undo.ChangeTypeUserStateFollow, undo.SurvivorField(keeperID), "", string(v))
 	}
-	persistBefore := func(progress []merge.CombineUserProgress) error {
-		if len(progress) == 0 {
-			return nil
-		}
-		return record(progress)
-	}
-	progress, _, err := merge.FollowAbsorbedJournaled(plan.um, keeperID, dupID, plan.slice, persistBefore)
+	// The follow calls persist before it writes anything, every time: the row
+	// journaled there is what lets a revert clear a redirect the follow then
+	// writes, so it is journaled even when nobody listened to the dup.
+	before := ddSyncTargetOf(plan.um, dupID)
+	progress, _, err := merge.FollowAbsorbedJournaled(plan.um, keeperID, dupID, plan.slice, record)
 	if errors.Is(err, merge.ErrNoSyncFollower) {
 		// Nothing was written. A dup nobody listened to loses nothing by
 		// being retired without a follow (ddPlanFollow refused one with
@@ -232,19 +262,67 @@ func ddFollowDup(plan ddFollowPlan, j *ddJournal, keeperID, dupID string) error 
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("follow: %w", err)
+		return ddKeepIdentity(plan.um, dupID, keeperID, before, fmt.Errorf("follow: %w", err))
 	}
-	if err := record(progress); err != nil {
-		return err
+	if len(progress) > 0 {
+		// The after-snapshot: what the revert takes back off the keeper.
+		if err := record(progress); err != nil {
+			return ddKeepIdentity(plan.um, dupID, keeperID, before, err)
+		}
 	}
 	left, err := merge.BookHasCarryableUserState(plan.um, dupID)
 	if err != nil {
-		return fmt.Errorf("re-read its listening state after the follow: %w", err)
+		return ddKeepIdentity(plan.um, dupID, keeperID, before, fmt.Errorf("re-read its listening state after the follow: %w", err))
 	}
 	if left {
-		return errors.New("listening state is still on it after the follow (a user's rows could not be read or moved; a pending repair holds them)")
+		return ddKeepIdentity(plan.um, dupID, keeperID, before,
+			errors.New("listening state is still on it after the follow (a user's rows could not be read or moved; a pending repair holds them)"))
 	}
 	return nil
+}
+
+// ddSyncTargetOf is the book dupID's ABS item id opens now: dupID itself when
+// it has no sync id yet or its item does not redirect, "" when that cannot be
+// read.
+func ddSyncTargetOf(um merge.UserProgressMerger, dupID string) string {
+	ids := database.AsSyncIdentityStore(um)
+	if ids == nil {
+		return ""
+	}
+	syncID, has, err := ids.GetSyncIDForBook(dupID)
+	if err != nil {
+		return ""
+	}
+	if !has {
+		return dupID
+	}
+	item, err := ids.ResolveSyncItem(syncID)
+	if err != nil || item == nil {
+		return ""
+	}
+	return item.CurrentBookID
+}
+
+// ddKeepIdentity is the keep path after a follow that wrote: the dup stays
+// live, so its ABS item id must open the dup, not the keeper. The follow
+// records the redirect whether or not every user's state moved, so a
+// redirect to the keeper that the follow wrote (the dup opened itself
+// before) is cleared here. The users whose state did move stay on the
+// keeper; the follow rows journaled under the run's operation are what a
+// revert of it puts back. A redirect that cannot be cleared is added to the
+// error, which keeps the dup.
+func ddKeepIdentity(um merge.UserProgressMerger, dupID, keeperID, before string, cause error) error {
+	if before != dupID || ddSyncTargetOf(um, dupID) != keeperID {
+		return cause
+	}
+	clearer, ok := database.AsCapability[syncRedirectClearer](um)
+	if !ok {
+		return fmt.Errorf("%w; and its ABS item id still opens keeper %s: the store cannot clear a sync redirect", cause, keeperID)
+	}
+	if _, _, err := clearer.ClearSyncRedirect(dupID); err != nil {
+		return fmt.Errorf("%w; and its ABS item id still opens keeper %s: clear the redirect: %v", cause, keeperID, err)
+	}
+	return cause
 }
 
 // ddMoveDupFiles journals one book_file_reassign row per row of dup, then
