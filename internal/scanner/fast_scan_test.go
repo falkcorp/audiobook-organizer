@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -96,14 +97,35 @@ func TestFastScanWalkLargeTree(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprint(j)+".mp3"), nil, 0600))
 		}
 	}
-	start := time.Now()
-	files, err := walkFastRoot(t.Context(), root, config.Snapshot().SupportedExtensions, nil, false, func(string) bool { return false },
-		func(string, fs.DirEntry) bool { return false }, logger.New("test"))
-	elapsed := time.Since(start)
-	require.NoError(t, err)
-	require.Len(t, files, 20000)
-	t.Logf("20k walk %s", elapsed)
-	require.Less(t, elapsed, 2*time.Second)
+	// A wall-clock limit fails on a busy machine, so the walk is compared with one
+	// that only lists and stats the same files, timed next to it. The best of a few
+	// rounds is kept on each side.
+	plain, fast := time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for range 5 {
+		start := time.Now()
+		seen := map[string]int64{}
+		require.NoError(t, filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			info, err := d.Info()
+			if err == nil {
+				seen[path] = info.Size()
+			}
+			return err
+		}))
+		plain = min(plain, time.Since(start))
+		require.Len(t, seen, 20000)
+
+		start = time.Now()
+		files, err := walkFastRoot(t.Context(), root, config.Snapshot().SupportedExtensions, nil, false, func(string) bool { return false },
+			func(string, fs.DirEntry) bool { return false }, logger.New("test"))
+		fast = min(fast, time.Since(start))
+		require.NoError(t, err)
+		require.Len(t, files, 20000)
+	}
+	t.Logf("20k walk %s, plain walk %s", fast, plain)
+	require.Less(t, fast, 4*plain)
 }
 
 func TestFastScanEmptyDirtyFolderIsNotAnUnreadableRoot(t *testing.T) {
