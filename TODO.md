@@ -10331,14 +10331,24 @@ This is a **flaky test failure, not a product bug in the caller**: the reporter'
 background flush loop races store teardown, so it fires only when the timing
 lines up. It will keep failing PRs at random until fixed.
 
-- [ ] Widen the sentinel check to cover the WAL-write error as well as
+- [x] Widen the sentinel check to cover the WAL-write error as well as
       `pebble.ErrClosed`, without widening it to "any panic" (the doc is explicit
       that masking real bugs is not acceptable). `record.ErrClosedLogWriter`, or
       a string check as a last resort, plus a test that writes to a closed store.
-- [ ] Better: make the registry's `dbReporter` stop its flush loop before the
+      ✅ 2026-12-23: closed by the close gate instead (a3334c66d,
+      `pebble_gate.go`), which refuses writes before they reach the engine, so
+      the sentinel was NOT widened. The pebble error is unexported, and it is
+      raised while the commit mutex is held with no deferred unlock, so
+      recovering it would wedge later commits.
+      `TestOpsV2Writes_CloseUnderConcurrentWrites` covers it; with the close
+      checks disabled it reproduces the panic above.
+- [x] Better: make the registry's `dbReporter` stop its flush loop before the
       store closes, so the guard is not load-bearing in tests at all. The guard's
       own warning text ("likely a registry torn down without Shutdown") already
-      names this as the real cause.
+      names this as the real cause. ✅ 2026-12-23: `Registry.Shutdown` now joins
+      every flush loop still running (a finished run leaves the running set
+      before its last flush, which could outlast Shutdown's 2s wait). The join
+      is bounded, so a write stuck longer than that is still refused by the gate.
 
 Lane: `internal/database` / `internal/operations/registry`. Found from an
 unrelated PR (#2888, scanner/metadata only — touches no file on that stack).

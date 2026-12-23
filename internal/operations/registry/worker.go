@@ -369,12 +369,13 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 		fence.revoke()
 		cancel()
 		// Cancelling runCtx only ASKS the flush loop to stop; it then runs a
-		// terminal flush that writes to the store. Returning without joining it
-		// drops this run from Registry.running while that write is still in
-		// flight, so Shutdown sees zero running ops and closes Pebble underneath
-		// it — a "pebble: closed" panic and the data race it drags in.
-		if reporterForJoin != nil {
-			reporterForJoin.awaitFlush(10 * time.Second)
+		// terminal flush that writes to the store, so join it. On the normal
+		// path the handle is already released by now (the closing log lines
+		// need the loop alive), so Shutdown's drain does not see this run: the
+		// reporter stays tracked until a join succeeds, and Shutdown joins
+		// whatever is still tracked before the caller closes the store.
+		if reporterForJoin != nil && reporterForJoin.awaitFlush(10*time.Second) {
+			r.untrackReporter(reporterForJoin)
 		}
 	}
 	defer endAttempt()
@@ -593,6 +594,7 @@ func (r *Registry) executeRun(parentCtx context.Context, qr *queuedRun) (wasAban
 	// loop to join.
 	if dbr, ok := reporter.(*dbReporter); ok {
 		reporterForJoin = dbr
+		r.trackReporter(dbr)
 	}
 
 	// Canonical "operation started" log line, with all the tags downstream
