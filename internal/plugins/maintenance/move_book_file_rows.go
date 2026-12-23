@@ -35,6 +35,10 @@
 //     named in a warning: until they are removed
 //     (maintenance.dedupe-book-file-rows, remove_row_ids) their durations can
 //     still count toward the target's total.
+//   - Takes a row from a soft-deleted book only when the move says
+//     trashed_source, names that book, and the row is the target's own file by
+//     the same rule. put_back_track is its undo: the row returns to the
+//     soft-deleted book with its old track number (old_track in the report).
 //   - Moves the rows with MoveBookFilesToBookBulk, one call per target. That
 //     rewrites the whole row under its new owner (hashes, sizes, fingerprints
 //     and every other field kept), refreshes memdb and recomputes BOTH books'
@@ -90,6 +94,35 @@ type mbfMove struct {
 	RowID      string `json:"row_id"`
 	ToBookID   string `json:"to_book_id"`
 	FromBookID string `json:"from_book_id,omitempty"`
+	// TrashedSource lets the row come from a soft-deleted book, only for the
+	// target's own file (mbfOwnFileRefusal). FromBookID must name that book.
+	TrashedSource bool `json:"trashed_source,omitempty"`
+	// PutBackTrack undoes a TrashedSource move: the row goes from the live book
+	// FromBookID back to the soft-deleted book ToBookID, with this track number.
+	PutBackTrack *int `json:"put_back_track,omitempty"`
+}
+
+// trashRefusal says why this move may not touch a soft-deleted book, or "" when
+// it touches none or asked for it.
+func (mv mbfMove) trashRefusal(src, dst *database.Book) string {
+	srcTrashed, dstTrashed := isSoftDeleted(src), isSoftDeleted(dst)
+	switch {
+	case mv.TrashedSource && mv.PutBackTrack != nil:
+		return "trashed_source and put_back_track do not go together"
+	case (mv.TrashedSource || mv.PutBackTrack != nil) && mv.FromBookID == "":
+		return "a move from or back to the trash needs from_book_id"
+	case mv.PutBackTrack != nil && (srcTrashed || !dstTrashed):
+		return "put_back_track moves a row from a live book back to a soft-deleted one"
+	case mv.PutBackTrack != nil:
+		return ""
+	case srcTrashed && !mv.TrashedSource:
+		return "source book is soft-deleted"
+	case mv.TrashedSource && !srcTrashed:
+		return "trashed_source is set, but the source book is not soft-deleted"
+	case dstTrashed:
+		return "target book is soft-deleted"
+	}
+	return ""
 }
 
 type mbfParams struct {
@@ -173,7 +206,9 @@ func (p *Plugin) moveBookFileRowsDef() sdk.OperationDef {
 			"(optional from_book_id pins the current owner). Keeps every field of the row (hashes, size, fingerprints), " +
 			"sets the track number from the filename, and recomputes both books' duration and size. Refuses missing or " +
 			"soft-deleted books, iTunes paths or iTunes-linked rows, filenames without a track number (unless the file is " +
-			"the target's own file_path and the target has no present row), and a track the target already has. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
+			"the target's own file_path and the target has no present row), and a track the target already has. A move with " +
+			"trashed_source:true and from_book_id takes the target's own file from a soft-deleted book; put_back_track:N " +
+			"with from_book_id undoes that. Never deletes anything and never changes Book.FilePath. DRY-RUN BY DEFAULT: " +
 			"{\"dry_run\":false} to write.",
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  mbfOpID,
@@ -590,10 +625,9 @@ func mbfPlanOne(rd mbfReader, itunesRoots []string, mv mbfMove, owner string, se
 		return refuse("source book not found")
 	case dst == nil:
 		return refuse("target book not found")
-	case isSoftDeleted(src):
-		return refuse("source book is soft-deleted")
-	case isSoftDeleted(dst):
-		return refuse("target book is soft-deleted")
+	}
+	if why := mv.trashRefusal(src, dst); why != "" {
+		return refuse(why)
 	}
 	for _, p := range []string{row.FilePath, src.FilePath, dst.FilePath} {
 		if underITunes(p, itunesRoots) {
@@ -609,8 +643,14 @@ func mbfPlanOne(rd mbfReader, itunesRoots []string, mv mbfMove, owner string, se
 		return r, fmt.Errorf("%s: list rows of book %s: %w", mbfOpName, mv.ToBookID, err)
 	}
 	track, ok := trackFromFilename(row.FilePath)
-	if !ok {
+	switch {
+	case mv.PutBackTrack != nil:
+		track = *mv.PutBackTrack
+	case !ok || mv.TrashedSource:
 		if why := mbfOwnFileRefusal(row, dst, rows, len(claimed[mv.ToBookID])); why != "" {
+			if mv.TrashedSource {
+				return refuse("row of a soft-deleted book: " + why)
+			}
 			return refuse("no track number in filename " + filepath.Base(row.FilePath) + ", and " + why)
 		}
 		track = 1
