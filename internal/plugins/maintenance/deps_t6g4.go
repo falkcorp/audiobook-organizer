@@ -333,6 +333,22 @@ func (w *booksT6G4Writer) DeleteBookFilesByIDs(refs []database.BookFileRef) (out
 	return out, err
 }
 
+func (w *booksT6G4Writer) AddScanSkips(skips []database.ScanSkip) error {
+	s, err := srcCap[database.ScanSkipWriter](w.src, "scan skip list")
+	if err != nil {
+		return err
+	}
+	return w.gate.do(runless(), "AddScanSkips", kindRef(ops.ResBookFiles), func(context.Context) error { return s.AddScanSkips(skips) })
+}
+
+func (w *booksT6G4Writer) RemoveScanSkips(paths []string) error {
+	s, err := srcCap[database.ScanSkipWriter](w.src, "scan skip list")
+	if err != nil {
+		return err
+	}
+	return w.gate.do(runless(), "RemoveScanSkips", kindRef(ops.ResBookFiles), func(context.Context) error { return s.RemoveScanSkips(paths) })
+}
+
 func (w *booksT6G4Writer) ReassignExternalID(source, externalID, newBookID string) error {
 	return w.gate.do(runless(), "ReassignExternalID", bookRef(newBookID), func(context.Context) error {
 		return w.src.ReassignExternalID(source, externalID, newBookID)

@@ -246,6 +246,7 @@ type t6g4BookFileWrites interface {
 // GetOperationChanges is its restore mode's read of an earlier run's journal.
 type t6g4OpQueueReads interface {
 	GetOperationChanges(operationID string) ([]*database.OperationChange, error)
+	BookFilesAtPath(path string) ([]database.BookFile, error)
 	HasOperationQueue() bool
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
@@ -259,6 +260,7 @@ type t6g4DedupeRowsWrites interface {
 	CreateOperationChange(change *database.OperationChange) error
 	DeleteBookFilesByIDs(refs []database.BookFileRef) ([]database.BookFile, error)
 	RecomputeBookAggregates(bookID string) error
+	database.ScanSkipWriter
 }
 
 // t6g4FileIntroReads is what the per-file intro transcription reads beyond the

@@ -170,6 +170,7 @@ type restoreRowsStore interface {
 	CreateBookFile(file *database.BookFile) error
 	RecomputeBookAggregates(bookID string) error
 	MarkOperationChangesReverted(operationID string, changeIDs []string) error
+	database.ScanSkipWriter
 }
 
 // finishRestoreNamedRows runs the restore mode and reports it like the removal.
@@ -240,6 +241,9 @@ func restoreNamedBookFileRows(store restoreRowsStore, params DedupeBookFileRowsP
 			if rerr := store.RecomputeBookAggregates(row.BookID); rerr != nil {
 				log.Warn("dedupe-book-file-rows: RecomputeBookAggregates failed after a restore", "book_id", row.BookID, "err", rerr)
 				d.Reason += "; the book's totals could not be recomputed: " + rerr.Error()
+			}
+			if serr := store.RemoveScanSkips([]string{row.FilePath}); serr != nil {
+				d.Reason += "; the file could not be taken off the scan skip list: " + serr.Error()
 			}
 			if merr := store.MarkOperationChangesReverted(params.RestoreFromOp, []string{journaled[id].ID}); merr != nil {
 				d.Reason += "; the journal row could not be marked reverted: " + merr.Error()

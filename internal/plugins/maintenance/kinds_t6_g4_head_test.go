@@ -332,6 +332,22 @@ func (h headT6G4Writer) RepointSyncFile(bookID, oldFileID, newFileID string) err
 	return sf.RepointSyncFile(bookID, oldFileID, newFileID)
 }
 
+func (h headT6G4Writer) AddScanSkips(a0 []database.ScanSkip) error {
+	s, ok := database.AsCapability[database.ScanSkipWriter](h.store)
+	if !ok {
+		return nil
+	}
+	return s.AddScanSkips(a0)
+}
+
+func (h headT6G4Writer) RemoveScanSkips(a0 []string) error {
+	s, ok := database.AsCapability[database.ScanSkipWriter](h.store)
+	if !ok {
+		return nil
+	}
+	return s.RemoveScanSkips(a0)
+}
+
 func (h headT6G4Writer) CreateOperationChange(change *database.OperationChange) error {
 	// Through the classification check, as HEAD's body did (an unclassified change
 	// type is refused there); a bare store call is what TestJournalRowsAreCreatedThroughTheClassificationCheck forbids.

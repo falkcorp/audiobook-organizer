@@ -28,6 +28,8 @@ var rowsPinned = map[string]string{
 	"CleanupOrphanedTempFiles":            "activity files",
 	"CleanupStaleTempFiles":               "files",
 	"CleanupTrashedVersions":              "books files settings",
+	"AddScanSkips":                        "book_files",
+	"RemoveScanSkips":                     "book_files",
 	"ClearBookFileIntro":                  "book_files",
 	"ClearClassLists":                     "",
 	"ClearFilterIndexBackfillDone":        "activity",

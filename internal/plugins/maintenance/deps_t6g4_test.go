@@ -37,6 +37,8 @@ func g4WriterCalls(bookID string) map[string]func(w t6g4Writer) {
 	ctx := context.Background()
 	noop := func(*database.BookFile) error { return nil }
 	return map[string]func(w t6g4Writer){
+		"AddScanSkips":                func(w t6g4Writer) { _ = w.AddScanSkips(nil) },
+		"RemoveScanSkips":             func(w t6g4Writer) { _ = w.RemoveScanSkips(nil) },
 		"AppendFileEvent":             func(w t6g4Writer) { _ = w.AppendFileEvent(database.FileEvent{}) },
 		"CarryOverFingerprintWindows": func(w t6g4Writer) { _, _ = w.CarryOverFingerprintWindows(nil, database.FingerprintWindowRef("")) },
 		"ClearBookFileIntro":          func(w t6g4Writer) { _, _, _ = w.ClearBookFileIntro(bookID, "f", "op") },

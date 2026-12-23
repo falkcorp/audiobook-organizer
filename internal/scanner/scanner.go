@@ -1521,6 +1521,9 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				}
 				ext := strings.ToLower(filepath.Ext(path))
 				if slices.Contains(config.AppConfig.SupportedExtensions, ext) {
+					if takenOffItsBook(getStore(), path, entry, scanLog) {
+						continue
+					}
 					// A file of a torrent still below 100% is skipped before any
 					// tag read or scan-cache entry, so it is read afresh by the
 					// first scan after the torrent finishes.
@@ -3182,8 +3185,8 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 				continue
 			}
 			ext := strings.ToLower(filepath.Ext(entry.Name()))
-			if audioExts[ext] {
-				segmentFiles = append(segmentFiles, filepath.Join(scanDir, entry.Name()))
+			if path := filepath.Join(scanDir, entry.Name()); audioExts[ext] && !takenOffItsBook(getStore(), path, entry, scanLog) {
+				segmentFiles = append(segmentFiles, path)
 			}
 		}
 		// os.ReadDir is alphabetical ("Chapter 10" before "Chapter 2"). This

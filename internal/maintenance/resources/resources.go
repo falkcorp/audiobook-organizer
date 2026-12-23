@@ -230,6 +230,9 @@ func Table() map[string][]ops.Resource {
 		// when a hash changed, defers notifyBookFileChange (pebble_store_bookfiles.go),
 		// which recomputes the books aggregate through ModifyBook: a file-row method.
 		"UpdateBookFileHashes": fileRow,
+		// A scan skip says which files on disk have no row on purpose.
+		"AddScanSkips":    {ops.ResBookFiles},
+		"RemoveScanSkips": {ops.ResBookFiles},
 		// The intro and timeout methods leave the books aggregate to the caller.
 		"ClearBookFileIntro": {ops.ResBookFiles},
 		"ClearIntroTimeouts": {ops.ResBookFiles},

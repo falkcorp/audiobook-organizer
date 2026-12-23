@@ -28,6 +28,16 @@ func (w spyT6G4Writer) AppendFileEvent(a0 database.FileEvent) error {
 	return w.inner.AppendFileEvent(a0)
 }
 
+func (w spyT6G4Writer) AddScanSkips(a0 []database.ScanSkip) error {
+	w.rec.add("AddScanSkips")
+	return w.inner.AddScanSkips(a0)
+}
+
+func (w spyT6G4Writer) RemoveScanSkips(a0 []string) error {
+	w.rec.add("RemoveScanSkips")
+	return w.inner.RemoveScanSkips(a0)
+}
+
 func (w spyT6G4Writer) RepointSyncFile(a0, a1, a2 string) error {
 	w.rec.add("RepointSyncFile")
 	return w.inner.RepointSyncFile(a0, a1, a2)

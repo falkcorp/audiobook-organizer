@@ -165,6 +165,7 @@ var keyFamilies = []KeyFamily{
 	{"revert_settle_owed:", "operation reverts owed a settle pass (revert_settle_owed:#corrupt:<time>:<record> holds an undecodable record set aside)", "internal/audiobooks/revert_settle.go"},
 	{"scan_fail:", "scan quarantine records by path hash", "internal/books/store/pebble_store_quarantine.go"},
 	{"scan_pending:", "folders awaiting deep scan", "internal/books/store/scan_pending.go"},
+	{"scan_skip:", "audio files taken off their book on purpose, by path; scans leave them alone", "internal/books/store/scan_skip.go"},
 	{"scan_identity_proposal:", "what a rescan read for an existing book's title, author, series and position, kept for the reviewed fixer maintenance.scan-proposed-identity instead of overwriting the row", "internal/books/store/scan_identity_proposal.go"},
 	{"split_book_candidate:", "split-book dedup candidates", "internal/dedup/split_book_storage.go"},
 	{"tombstone:", "deleted-book tombstones", "internal/books/store/pebble_store.go"},
