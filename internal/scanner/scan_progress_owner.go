@@ -63,6 +63,16 @@ func (p *scanProgress) report(message string) {
 	p.log.UpdateProgress(int(p.processed.Load()), int(p.discovered.Load()), message)
 }
 
+// restate publishes a new message with the cumulative counters, counting
+// nothing: the book in progress changed, not the number done.
+func (p *scanProgress) restate(message func(current, total int) string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	current := int(p.processed.Load())
+	total := int(p.discovered.Load())
+	p.log.UpdateProgress(current, total, message(current, total))
+}
+
 // advance counts one more processed book and publishes it. The increment and
 // the write happen under one lock so concurrent workers publish in order.
 func (p *scanProgress) advance(message func(current, total int) string) {
