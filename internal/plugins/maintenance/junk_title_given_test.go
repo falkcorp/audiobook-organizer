@@ -35,8 +35,10 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 	require.Equal(t, junkSkipPossibleFragment, planRows(t, st)[held].Skipped, "the evidence rules hold it")
 
 	raw, err := json.Marshal(junkTitleParams{Titles: []givenTitle{
-		{held, "02 - Brosk", "Brosk"}, {odd, "001-132 EV02 The Long Night", "The Long Night"},
-		{moved, "05 - Renamed", "Renamed"}, {locked, "03 - Tarn", "Tarn"}, {"nope", "06 - Gone", "Gone"}}})
+		{BookID: held, From: "02 - Brosk", To: "Brosk"},
+		{BookID: odd, From: "001-132 EV02 The Long Night", To: "The Long Night"},
+		{BookID: moved, From: "05 - Renamed", To: "Renamed"}, {BookID: locked, From: "03 - Tarn", To: "Tarn"},
+		{BookID: "nope", From: "06 - Gone", To: "Gone"}}})
 	require.NoError(t, err)
 	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
 	res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st}, &fakeReporter{})
@@ -81,9 +83,117 @@ func TestParseJunkTitleParams(t *testing.T) {
 		"no old title": `{"titles":[{"book_id":"a","to":"B"}]}`,
 		"twice":        `{"titles":[{"book_id":"a","from":"1 - B","to":"B"},{"book_id":"a","from":"1 - B","to":"C"}]}`,
 		"still junk":   `{"titles":[{"book_id":"a","from":"01 - 02 - B","to":"02 - B"}]}`,
+		"no position":  `{"titles":[{"book_id":"a","from":"1 - B","to":"B","series":"S"}]}`,
+		"no series":    `{"titles":[{"book_id":"a","from":"1 - B","to":"B","position":3}]}`,
 		"no change":    `{"titles":[{"book_id":"a","from":"B","to":"B"}]}`,
 	} {
 		_, err := parseJunkTitleParams(json.RawMessage(raw))
 		require.Error(t, err, name)
 	}
+}
+
+// A given title may move its number into the series position. The Doctor Who
+// guard holds such a book unless the plan is exactly a list whose checksum is
+// approved in the code, and one more title in the list is enough to lose it.
+func TestJunkTitleFixer_GivenSeriesAndOwnerList(t *testing.T) {
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	author, err := st.CreateAuthor("Some Author")
+	require.NoError(t, err)
+	dw, err := st.CreateSeries("Doctor Who", nil)
+	require.NoError(t, err)
+	master, err := st.CreateSeries("The War Master", &author.ID)
+	require.NoError(t, err)
+	add := func(title string, series, pos int) string {
+		id := addJunkBook(t, st, title, &author.ID, "/lib/"+title+"/a.m4b")
+		_, err := st.ModifyBook(id, func(b *database.Book) error {
+			b.SeriesID = &series
+			if pos > 0 {
+				b.SeriesSequence = &pos
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		return id
+	}
+	own := add("1001 Runtime", master.ID, 10)
+	fresh1, fresh2 := add("101 The Calendar Man", dw.ID, 0), add("102 The Top of the Tree", dw.ID, 0)
+	add("Taken", master.ID, 1002)
+	clash := add("1002 Orpheus", master.ID, 10)
+	given := []givenTitle{
+		{own, "1001 Runtime", "Runtime", "The War Master", 1001},
+		{fresh1, "101 The Calendar Man", "The Calendar Man", "Doctor Who: New Range", 101},
+		{fresh2, "102 The Top of the Tree", "The Top of the Tree", "Doctor Who: New Range", 102},
+		{clash, "1002 Orpheus", "Orpheus", "The War Master", 1002}}
+
+	f := newJunkTitleFixer(&Plugin{deps: fakeDeps{store: st}, standDownWait: noWait})
+	all, err := st.GetAllSeries()
+	require.NoError(t, err)
+	names := repairs.SeriesNamesFrom(all)
+	plan := func(g []givenTitle) (*repairs.PlanResult, json.RawMessage, map[string]string) {
+		raw, err := json.Marshal(junkTitleParams{Titles: g})
+		require.NoError(t, err)
+		res, err := repairs.RunPlan(context.Background(), f, raw, repairs.PlanDeps{Guard: st, Series: names}, &fakeReporter{})
+		require.NoError(t, err)
+		skipped := map[string]string{}
+		for _, r := range res.Rows {
+			skipped[r.RowID] = r.Skipped
+		}
+		return res, raw, skipped
+	}
+	_, _, skipped := plan(given)
+	require.Equal(t, repairs.SkipOwnerManual, skipped[fresh1], "not an approved list")
+
+	sum := givenListSum(given)
+	ownerApprovedTitleLists[sum] = "test"
+	t.Cleanup(func() { delete(ownerApprovedTitleLists, sum) })
+	_, _, skipped = plan(given[:3])
+	require.Equal(t, repairs.SkipOwnerManual, skipped[fresh1], "part of an approved list is not that list")
+	res, _, skipped := plan(given)
+	require.Equal(t, map[string]string{own: "", fresh1: "", fresh2: "", clash: junkSkipNeedsManual}, skipped)
+
+	const opID = "op-given-series"
+	stored := roundTripPlan(t, res)
+	out, err := repairs.RunApply(context.Background(), f, &stored, "plan-1", []string{own, fresh1, fresh2, clash}, false,
+		repairs.ApplyDeps{Guard: st, Series: names, OpID: opID, Writer: repairs.NewWriter(st, st, f.ID(), "bulk_update", "repairs-").
+			WithJournal(st, st, opID).WithFieldStates(st)}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, 3, out.Applied, "outcomes %v", out.ByOutcome)
+
+	state := func(id string) (string, string, string) {
+		b, err := st.GetBookByID(id)
+		require.NoError(t, err)
+		return b.Title, intPtrString(b.SeriesID), intPtrString(b.SeriesSequence)
+	}
+	title, series, pos := state(own)
+	require.Equal(t, []string{"Runtime", intPtrString(&master.ID), "1001"}, []string{title, series, pos})
+	made, err := st.GetSeriesByName("Doctor Who: New Range", nil)
+	require.NoError(t, err)
+	require.NotNil(t, made)
+	for id, want := range map[string]string{fresh1: "101", fresh2: "102"} {
+		_, series, pos = state(id)
+		require.Equal(t, []string{intPtrString(&made.ID), want}, []string{series, pos}, "one shared new series")
+	}
+	locks, err := database.LockedUserFields(st, own)
+	require.NoError(t, err)
+	require.True(t, locks[database.FieldKeyTitle] && locks[database.FieldKeySeriesName] && locks[database.FieldKeySeriesPosition])
+
+	rev, err := audiobooks.NewRevertService(st).RevertOperation(opID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	title, series, pos = state(own)
+	require.Equal(t, []string{"1001 Runtime", intPtrString(&master.ID), "10"}, []string{title, series, pos})
+	title, series, pos = state(fresh1)
+	require.Equal(t, []string{"101 The Calendar Man", intPtrString(&dw.ID), ""}, []string{title, series, pos})
+	locks, err = database.LockedUserFields(st, own)
+	require.NoError(t, err)
+	require.Empty(t, locks)
+}
+
+func TestGivenListSum(t *testing.T) {
+	a, b := givenTitle{BookID: "a", From: "1", To: "B"}, givenTitle{BookID: "b", From: "2", To: "C", Series: "S", Position: 2}
+	require.Equal(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{b, a}), "the order does not matter")
+	b.Position = 3
+	require.NotEqual(t, givenListSum([]givenTitle{a, b}), givenListSum([]givenTitle{a, {"b", "2", "C", "S", 2}}))
 }

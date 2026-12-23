@@ -692,7 +692,7 @@ func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planne
 	if len(given) > 0 {
 		for _, g := range given {
 			if g.BookID == planned.RowID {
-				return f.evaluateGiven(st, g)
+				return f.evaluateGiven(st, g, givenListSum(given))
 			}
 		}
 		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's titles", junkTitlesFixerID, planned.RowID)
@@ -728,12 +728,16 @@ type junkDecision struct {
 	// one group are copies of one work, so one title for both is no clash.
 	version junkVersion
 	whole   bool
+	// series is set only for a given title that also moves the book's number
+	// into the series position.
+	series *givenSeriesMove
 }
 
 // Writes implements repairs.Fixer: JournalStep (operations) and LockFields (field_states, and the
-// pre-migration preference blob it deletes: user_state).
+// pre-migration preference blob it deletes: user_state), and CreateSeries (series) for a given title
+// that names a new one.
 func (f *junkTitleFixer) Writes() []ops.Resource {
-	return []ops.Resource{ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
+	return []ops.Resource{ops.ResSeries, ops.ResFieldStates, ops.ResUserState, ops.ResOperations}
 }
 
 // Apply writes the title, and only the title, while it is still the junk one
@@ -743,7 +747,11 @@ func (f *junkTitleFixer) Apply(ctx context.Context, w *repairs.Writer, fresh rep
 	if !ok || d == nil {
 		return fmt.Errorf("%s: row %s carries no decision", junkTitlesFixerID, fresh.RowID)
 	}
-	return writeTitleOnly(w, f.p.fixerStores(ctx).OpsStore(), d.bookID, d.oldTitle, d.newTitle)
+	store := f.p.fixerStores(ctx).OpsStore()
+	if d.series != nil {
+		return f.applyGiven(w, store, d)
+	}
+	return writeTitleOnly(w, store, d.bookID, d.oldTitle, d.newTitle)
 }
 
 // titleStateReader reads a book's field provenance, rows and pre-migration
