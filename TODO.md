@@ -16019,7 +16019,7 @@ Measured on production 2026-08-14 (~10:30 EDT), every instrument controlled:
 
 Follow-up bugs found by the controls (route to C1/C3, do NOT fix here):
 
-- [ ] **`show_quarantined=true` under-reports `count`.** The flag makes the
+- [x] **`show_quarantined=true` under-reports `count`.** The flag makes the
       reported total collapse while the list itself is served correctly.
       ⚠️ **RE-DIAGNOSED 2026-08-23 — this was previously filed as "SHRINKS the
       list", a scan-path bug. That is wrong. The scan path is fine; only the
@@ -16083,6 +16083,9 @@ Follow-up bugs found by the controls (route to C1/C3, do NOT fix here):
       ⚠️ **Open question worth its own pass: what else in this file was measured
       with a pager bounded on `count`?** Any such figure against this endpoint
       is a lower bound, not a measurement.)*
+
+      ✅ Fixed 2026-12-23 (`audiobooks_list_count_test.go`); not re-measured on
+      production.
 - [x] ~~`is_primary_version=false` answers 22,552 — exactly the known
       nil-flag population size. Establish whether explicit-false books are
       currently 0 in prod or whether the false-filter is returning nils.~~
