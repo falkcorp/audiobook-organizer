@@ -12,6 +12,21 @@ into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
 
+- [ ] **DELUGE-FUZZY-LOOKUP-DEAD** `GetBookFileByAcoustIDFuzzy` has answered "no
+      match" on every warmed store since the fingerprint segments left the
+      in-memory rows, so Deluge discovery's near-match check never fires. Move
+      `IsContentFingerprintTracked` to the fingerprint index, then delete the
+      method.
+
+- [ ] **NARR-TEXT** Check whether editing a book undoes its narrator split —
+      `books.maintenance.split-joined-narrators` leaves a sentence-style
+      narrator text ("Narrated by X. With performances by Y as Z") alone when it
+      fixes the linked narrators (24 Vampire Hunter D books and _Noble Front_,
+      2026-12-22). Untested: whether a later change to that text links combined
+      names again.
+- [ ] **NOBLE-FRONT** Check _Noble Front_: its narrator text is the cast of
+      _Vampire Hunter D, Vol. 01_, so the book may be mislabelled.
+
 - [ ] **SERVER-WITHOUT-IDENTITY-BRANCHES** `internal/server` still carries the branches a server built without core's identity takes (`s.identity == nil`, `authbridge.IdentityFrom` answering false; about 40 sites). Production always passes `server.WithIdentity`, so only tests reach them. Move the test servers that build without an identity (about 100 test files) onto one shared identity fixture, make the identity a required `NewServer` input, then delete the branches and books' own session, key and user reads behind them (`RequireAuth`, `ResolveBearer`, `ResolveAPIKey`).
 
 - [ ] **Edits that still do not reach the file tags** (left from #5592)
