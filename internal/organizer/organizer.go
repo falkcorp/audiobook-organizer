@@ -1062,7 +1062,32 @@ func (o *Organizer) organizeBookDirectory(book *database.Book, files []database.
 			book.Title, book.ID, len(unlanded), len(planned), joinUnlanded(unlanded), leftoverSuffix(leftover))
 	}
 
-	return &Landing{Path: targetDir, Files: pathMap, Created: created}, nil
+	present := make(map[string]string, len(files))
+	for _, f := range files {
+		if !f.Missing && f.FilePath != "" {
+			present[f.ID] = f.FilePath
+		}
+	}
+	return &Landing{Path: targetDir, Files: pathMap, Created: created, planned: present}, nil
+}
+
+// rowsChangedSincePlan lists the present rows of a fresh read that a directory
+// organize did not plan: added since, back from Missing, or repointed. Copying
+// one would put a path outside the library on the organized version.
+func (l *Landing) rowsChangedSincePlan(rows []database.BookFile) []string {
+	if l.planned == nil {
+		return nil
+	}
+	var changed []string
+	for _, f := range rows {
+		if f.Missing || f.FilePath == "" || l.planned[f.ID] == f.FilePath {
+			continue
+		}
+		if _, landed := l.Files[f.FilePath]; !landed {
+			changed = append(changed, f.FilePath)
+		}
+	}
+	return changed
 }
 
 // unlandedFile is one planned file that a directory organize could not land,
