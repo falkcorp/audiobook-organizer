@@ -83,6 +83,9 @@ type DedupeBookFileRowsParams struct {
 	// the one mode that removes a row under books/itunes/**: only the row goes.
 	// See dedupe_book_file_rows_wrongfile.go.
 	WrongFile bool `json:"wrong_file,omitempty"`
+	// WrongFileProof, keyed by row id, proves a WrongFile removal by content for
+	// a row whose recorded size is absent or not the right file's.
+	WrongFileProof map[string]WrongFileProof `json:"wrong_file_proof,omitempty"`
 	// RestoreFromOp puts rows this op deleted back, INSTEAD of every other mode:
 	// the id of the run that deleted them, with RestoreRowIDs naming the rows.
 	RestoreFromOp string   `json:"restore_from_op,omitempty"`
@@ -272,16 +275,17 @@ type t6g4DedupeRowsView struct {
 // the same fields, except the mode keys are only refusal markers (a live run
 // applies, a preview reports).
 type dedupeBookFileRowsNativeParams struct {
-	Limit              int      `json:"limit,omitempty"`
-	ReportPath         string   `json:"reportPath,omitempty"`
-	PruneSuperseded    *bool    `json:"pruneSuperseded,omitempty"`
-	BookIDs            []string `json:"book_ids,omitempty"`
-	CrossFolder        bool     `json:"cross_folder,omitempty"`
-	RemoveRowIDs       []string `json:"remove_row_ids,omitempty"`
-	ConfirmedDuplicate bool     `json:"confirmed_duplicate,omitempty"`
-	WrongFile          bool     `json:"wrong_file,omitempty"`
-	RestoreFromOp      string   `json:"restore_from_op,omitempty"`
-	RestoreRowIDs      []string `json:"restore_row_ids,omitempty"`
+	Limit              int                       `json:"limit,omitempty"`
+	ReportPath         string                    `json:"reportPath,omitempty"`
+	PruneSuperseded    *bool                     `json:"pruneSuperseded,omitempty"`
+	BookIDs            []string                  `json:"book_ids,omitempty"`
+	CrossFolder        bool                      `json:"cross_folder,omitempty"`
+	RemoveRowIDs       []string                  `json:"remove_row_ids,omitempty"`
+	ConfirmedDuplicate bool                      `json:"confirmed_duplicate,omitempty"`
+	WrongFile          bool                      `json:"wrong_file,omitempty"`
+	WrongFileProof     map[string]WrongFileProof `json:"wrong_file_proof,omitempty"`
+	RestoreFromOp      string                    `json:"restore_from_op,omitempty"`
+	RestoreRowIDs      []string                  `json:"restore_row_ids,omitempty"`
 	t6g4ModeKeys
 }
 
@@ -294,7 +298,7 @@ type dedupeBookFileRowsNativeParams struct {
 func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
 	return tasks.Task(dedupeBookFileRowsKind, tasks.TaskSpec[dedupeBookFileRowsNativeParams, dedupeBookFileRowsResult]{
 		Title: "De-duplicate book_file rows",
-		Help:  "Finds books holding MORE THAN ONE book_file row for the same file_path and removes the redundant rows, then recomputes the book's aggregates. Duplicated rows inflate a book's total duration and file size by the duplication factor. Optional: book_ids scopes the run; cross_folder:true also deletes a missing row whose basename and size match exactly one present row in the same book; remove_row_ids removes named rows that have an identical-hash present twin (or confirmed_duplicate:true), or with wrong_file:true named rows whose file is other audio while another row of the book holds the right file; restore_from_op with restore_row_ids puts back rows an earlier run deleted. A preview (the default) reports what it would remove and deletes nothing; start in live mode to delete.",
+		Help:  "Finds books holding MORE THAN ONE book_file row for the same file_path and removes the redundant rows, then recomputes the book's aggregates. Duplicated rows inflate a book's total duration and file size by the duplication factor. Optional: book_ids scopes the run; cross_folder:true also deletes a missing row whose basename and size match exactly one present row in the same book; remove_row_ids removes named rows that have an identical-hash present twin (or confirmed_duplicate:true), or with wrong_file:true named rows whose file is other audio while another row of the book holds the right file (proven by the recorded size, or by wrong_file_proof:{row id:{file_hash,keeper_row_id,keeper_hash}}); restore_from_op with restore_row_ids puts back rows an earlier run deleted. A preview (the default) reports what it would remove and deletes nothing; start in live mode to delete.",
 		// Declared write-set: never runs beside another op that rewrites
 		// book_file rows, e.g. maintenance.fs-regroup-xml. HEAD declares
 		// book_files only; the body also recomputes the book's aggregates
@@ -331,7 +335,7 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 			return p.runDedupeBookFileRowsCore(rc.Context(), DedupeBookFileRowsParams{
 				Apply: base.Live, Limit: in.Limit, ReportPath: in.ReportPath, PruneSuperseded: in.PruneSuperseded,
 				BookIDs: in.BookIDs, CrossFolder: in.CrossFolder, RemoveRowIDs: in.RemoveRowIDs,
-				ConfirmedDuplicate: in.ConfirmedDuplicate, WrongFile: in.WrongFile,
+				ConfirmedDuplicate: in.ConfirmedDuplicate, WrongFile: in.WrongFile, WrongFileProof: in.WrongFileProof,
 				RestoreFromOp: in.RestoreFromOp, RestoreRowIDs: in.RestoreRowIDs,
 			}, dedupeBookFileRowsEnv{t6g4Base: base})
 		},

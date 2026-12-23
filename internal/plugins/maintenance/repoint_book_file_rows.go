@@ -29,8 +29,20 @@
 // (ModifyBookFileNewAudio) and the backfills measure the right file: run
 // duration-backfill on the books afterwards, or their lengths read short.
 //
+// CONTENT PROOF. The recorded size proves nothing when an organize run copied the
+// wrong file and recorded THAT file's size, or when the row has no size. For such
+// a row the caller names the content instead: new_file_hash, and old_file_hash
+// when a file is present at the old path. The op hashes both files and refuses
+// unless each is exactly the content named and the two differ, so a stale list or
+// a mistyped path is caught where a caller-stated size would let it through. The
+// row then takes the new file's size and is cleared as above.
+//
+// BOOK PATH. A single-file book's own file_path names the same file as its row.
+// move_book_path moves it along, only when it is the row's old path, and
+// journals it as a book_path_update. See repoint_book_file_rows_bookpath.go.
+//
 // GATES, per repoint {row_id, book_id, new_path[, allow_hash_mismatch]
-// [, replace_wrong_file]}. Each is
+// [, replace_wrong_file][, new_file_hash, old_file_hash][, move_book_path]}. Each is
 // checked at plan time and re-checked with os.Stat (and a fresh hash) at apply
 // time, and a row that fails any of them is refused, never guessed:
 //   - the row exists under book_id, and its recorded file is MISSING on disk
@@ -47,7 +59,8 @@
 //     claim set comes from one GetAllBookFilesCore pass, because
 //     GetBookFileByPath is a single-owner CRC index that can hide a row; the
 //     path lookup is consulted as well;
-//   - new_path's size equals the row's recorded FileSize. A row with no size
+//   - without a content proof (above), new_path's size equals the row's recorded
+//     FileSize. A row with no size
 //     (0) is refused unless it has a file_hash and new_path's hash equals it;
 //   - a row whose hash differs from new_path's (same size) is refused unless
 //     the item sets allow_hash_mismatch — a tag edit changes the hash — and the
@@ -64,8 +77,8 @@
 // path index and memdb and recomputes the book; the op recomputes the book once
 // more itself so a failed recompute is reported, not only logged.
 //
-// It never deletes a row or a book, never changes Book.FilePath and never
-// touches a file on disk. DRY RUN unless {"dry_run": false}.
+// It never deletes a row or a book, changes Book.FilePath only for
+// move_book_path, and never touches a file on disk. DRY RUN unless {"dry_run": false}.
 package maintenance
 
 import (
@@ -148,6 +161,15 @@ type rbfRepoint struct {
 	// ReplaceWrongFile accepts a row whose file is present, when that file's
 	// size differs from the size the row records (see WRONG FILE above).
 	ReplaceWrongFile bool `json:"replace_wrong_file,omitempty"`
+	// NewFileHash and OldFileHash are filehash.BookFileHash digests that prove
+	// the repoint by content instead of by the row's recorded size and hash
+	// (see CONTENT PROOF above). OldFileHash is needed when, and only when, a
+	// file is present at the row's path.
+	NewFileHash string `json:"new_file_hash,omitempty"`
+	OldFileHash string `json:"old_file_hash,omitempty"`
+	// MoveBookPath also moves the book's own file_path from the row's old path
+	// to NewPath.
+	MoveBookPath bool `json:"move_book_path,omitempty"`
 }
 
 type rbfParams struct {
@@ -198,6 +220,13 @@ type rbfResult struct {
 	// The repoint then also clears what was measured from the audio.
 	WrongFileReplaced bool  `json:"wrong_file_replaced,omitempty"`
 	OldDiskSize       int64 `json:"old_disk_size_bytes,omitempty"`
+	// ContentProven is true when the files were matched by the item's hashes,
+	// not by the row's size; OldDiskHash is the replaced file's.
+	ContentProven bool   `json:"content_proven,omitempty"`
+	OldDiskHash   string `json:"old_disk_hash,omitempty"`
+	// BookPathMove is true when the book's file_path moves (or moves back) with
+	// the row.
+	BookPathMove bool `json:"book_path_move,omitempty"`
 	// StubBookIDs are live books whose Book.FilePath is new_path. A book's
 	// file_path is not a book_file row, so it does not block the repoint; it
 	// is reported so the owner can deal with the stub afterwards.
@@ -264,6 +293,7 @@ type rbfWriter interface {
 	ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
 	RecomputeBookAggregates(bookID string) error
 	CreateOperationChange(change *database.OperationChange) error
+	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
 }
 
 var _ rbfStore = database.Store(nil)
@@ -306,6 +336,9 @@ const rbfHelp = "Repoints named MISSING book_file rows at a file on disk that no
 	"\"replace_wrong_file\":true on the item also accepts a row whose file is present but is another file: " +
 	"its size must differ from the size the row records. The row's length, fingerprint and transcript are " +
 	"then cleared for the backfills to measure again. " +
+	"When the row's recorded size is itself wrong or absent, \"new_file_hash\" (and \"old_file_hash\" when a file is " +
+	"at the row's path) prove the change by content instead; the row takes the new file's size. " +
+	"\"move_book_path\":true also moves the book's own file_path when it is the row's old path. " +
 	"A differing hash at an equal size needs \"allow_hash_mismatch\":true on the item. Journals the old row " +
 	"first. {\"undo_from_op\":<run id>,\"undo_row_ids\":[...]} puts named rows back as that run found them, if " +
 	"they still point where it moved them. Never deletes anything and never touches files. DRY-RUN BY DEFAULT: {\"dry_run\":false} to write."
@@ -357,6 +390,10 @@ type rbfNativeStore struct {
 type rbfPreviewWriter struct{}
 
 func (rbfPreviewWriter) ModifyBookFile(string, string, func(*database.BookFile) error) (*database.BookFile, error) {
+	return nil, errors.New(rbfOpName + ": write attempted in a preview run")
+}
+
+func (rbfPreviewWriter) ModifyBook(string, func(*database.Book) error) (*database.Book, error) {
 	return nil, errors.New(rbfOpName + ": write attempted in a preview run")
 }
 
@@ -672,14 +709,27 @@ func rbfPlanOne(env rbfEnv, rp rbfRepoint, claims map[string][]rbfClaim, books m
 			r.OldPathOtherRows = append(r.OldPathOtherRows, c.RowID)
 		}
 	}
-	// Stub books whose Book.FilePath is new_path: reported only.
+	if rp.MoveBookPath {
+		if reason := rbfBookPathGate(book, row, rp.NewPath); reason != "" {
+			return refuse(reason)
+		}
+		r.BookPathMove = true
+	}
+	// Stub books whose Book.FilePath is new_path: reported only, unless this
+	// book is to take that path.
 	if ids, lErr := env.store.LiveBookIDsAtPath(rp.NewPath); lErr != nil {
+		if rp.MoveBookPath {
+			return refuse("cannot check whether another book is at new_path: " + lErr.Error())
+		}
 		r.Warnings = append(r.Warnings, "stub-book check unavailable: "+lErr.Error())
 	} else {
 		for _, id := range ids {
 			if id != rp.BookID {
 				r.StubBookIDs = append(r.StubBookIDs, id)
 			}
+		}
+		if len(r.StubBookIDs) > 0 && rp.MoveBookPath {
+			return refuse(fmt.Sprintf("another book has file_path = new_path, so this book's path cannot move there: %v", r.StubBookIDs))
 		}
 		if len(r.StubBookIDs) > 0 {
 			r.Warnings = append(r.Warnings, fmt.Sprintf(
@@ -714,7 +764,13 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 		if !rp.ReplaceWrongFile {
 			return "the row's file is present on disk: " + row.FilePath
 		}
-		if reason := rbfNotWrongFile(row, old); reason != "" {
+		if rp.NewFileHash != "" {
+			hash, reason := rbfProveOldFile(rp, row, old)
+			if reason != "" {
+				return reason
+			}
+			r.OldDiskHash = hash
+		} else if reason := rbfNotWrongFile(row, old); reason != "" {
 			return reason
 		}
 		r.WrongFileReplaced = true
@@ -727,6 +783,9 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 		return "cannot prove the row's file is missing: " + err.Error()
 	default:
 		r.Gates.OldPathMissing = rbfGatePass
+	}
+	if rp.OldFileHash != "" && r.OldDiskHash == "" {
+		return "old_file_hash is only for a file present at the row's path, together with new_file_hash and replace_wrong_file"
 	}
 
 	info, err := rbfStat(rp.NewPath)
@@ -766,6 +825,10 @@ func rbfCheckDisk(env rbfEnv, rp rbfRepoint, row *database.BookFile, r *rbfResul
 		r.addWarning(fmt.Sprintf("%d row(s) of a book that no longer exists also record new_path; they are left unchanged", len(orphans)))
 	}
 	r.Gates.NoOtherOwner = rbfGatePass
+
+	if rp.NewFileHash != "" {
+		return rbfProveNewFile(rp, r)
+	}
 
 	sizeKnown := row.FileSize > 0
 	if sizeKnown {
@@ -885,7 +948,11 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 	planned := *r
 	rp := rbfRepoint{RowID: r.RowID, BookID: r.BookID, NewPath: r.NewPath, AllowHashMismatch: r.HashMismatchAllowed,
-		ReplaceWrongFile: r.WrongFileReplaced}
+		ReplaceWrongFile: r.WrongFileReplaced, MoveBookPath: r.BookPathMove}
+	if r.ContentProven {
+		rp.NewFileHash, rp.OldFileHash = r.DiskHash, r.OldDiskHash
+	}
+	r.OldDiskHash = ""
 	if reason := rbfCheckDisk(env, rp, row, r, claims); reason != "" {
 		return "apply-time re-check: " + reason
 	}
@@ -894,7 +961,7 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 
 	modify := env.store.ModifyBookFile
-	if r.WrongFileReplaced {
+	if r.WrongFileReplaced || r.ContentProven {
 		if env.newAudio == nil {
 			return "the store cannot clear what was measured from the wrong file; nothing written"
 		}
@@ -938,7 +1005,7 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 		f.FilePath = planned.NewPath
 		f.Missing = false
 		f.FileHash = newHash
-		if f.FileSize == 0 {
+		if f.FileSize == 0 || r.ContentProven {
 			f.FileSize = newSize
 		}
 		return nil
@@ -971,6 +1038,11 @@ func rbfApplyOne(env rbfEnv, r *rbfResult, claims map[string][]rbfClaim, opID st
 	}
 	if rErr := env.store.RecomputeBookAggregates(r.BookID); rErr != nil {
 		r.addWarning("row repointed; book aggregate recompute failed: " + rErr.Error())
+	}
+	if r.BookPathMove {
+		if mErr := rbfMoveBookPath(env.store, r.BookID, planned.OldPath, planned.NewPath, opID); mErr != nil {
+			return "row repointed, but the book's file_path was not moved: " + mErr.Error()
+		}
 	}
 	return ""
 }

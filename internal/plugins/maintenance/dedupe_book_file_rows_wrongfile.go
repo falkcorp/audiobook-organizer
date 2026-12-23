@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
@@ -45,12 +47,78 @@ func (p DedupeBookFileRowsParams) checkNamedModes() error {
 		return errors.New("dedupe-book-file-rows: wrong_file needs remove_row_ids")
 	case p.WrongFile && p.ConfirmedDuplicate:
 		return errors.New("dedupe-book-file-rows: wrong_file and confirmed_duplicate are different reasons to remove a row; pass one")
+	case len(p.WrongFileProof) > 0 && !p.WrongFile:
+		return errors.New("dedupe-book-file-rows: wrong_file_proof needs wrong_file")
 	case (p.RestoreFromOp != "") != (len(p.RestoreRowIDs) > 0):
 		return errors.New("dedupe-book-file-rows: restore_from_op and restore_row_ids go together")
 	case p.RestoreFromOp != "" && (len(p.RemoveRowIDs) > 0 || p.CrossFolder):
 		return errors.New("dedupe-book-file-rows: restore_from_op cannot be combined with a mode that removes rows")
 	}
+	for id := range p.WrongFileProof {
+		if !slices.ContainsFunc(p.RemoveRowIDs, func(r string) bool { return strings.TrimSpace(r) == id }) {
+			return fmt.Errorf("dedupe-book-file-rows: wrong_file_proof names row %s, which remove_row_ids does not", id)
+		}
+	}
 	return nil
+}
+
+// WrongFileProof names the content that proves one wrong_file removal: the hash
+// of the file at the removed row's path, and the row that holds the book's right
+// file with that file's hash (filehash.BookFileHash digests).
+type WrongFileProof struct {
+	FileHash    string `json:"file_hash"`
+	KeeperRowID string `json:"keeper_row_id"`
+	KeeperHash  string `json:"keeper_hash"`
+}
+
+// wrongFileKeeper is the content proof when the caller gave one for f, else the
+// size proof.
+func (p DedupeBookFileRowsParams) wrongFileKeeper(f database.BookFile, files []database.BookFile, targets map[string]bool,
+	stat func(string) (os.FileInfo, error)) (*database.BookFile, string) {
+	if proof, ok := p.WrongFileProof[f.ID]; ok {
+		return wrongFileKeeperByContent(f, files, targets, proof, stat)
+	}
+	return wrongFileKeeper(f, files, targets, stat)
+}
+
+// wrongFileKeeperByContent checks proof against the disk. The recorded sizes
+// play no part, so both files are hashed and must be exactly what the caller
+// named, and different from each other.
+func wrongFileKeeperByContent(f database.BookFile, files []database.BookFile, targets map[string]bool, proof WrongFileProof,
+	stat func(string) (os.FileInfo, error)) (*database.BookFile, string) {
+	switch {
+	case f.Retired:
+		return nil, "the row is a retired version, which only its own undo handles"
+	case proof.FileHash == "" || proof.KeeperRowID == "" || proof.KeeperHash == "":
+		return nil, "wrong_file_proof needs file_hash, keeper_row_id and keeper_hash"
+	case proof.FileHash == proof.KeeperHash:
+		return nil, "wrong_file_proof names the same content twice; the row's file is not wrong"
+	}
+	i := slices.IndexFunc(files, func(g database.BookFile) bool { return g.ID == proof.KeeperRowID })
+	if i < 0 || files[i].ID == f.ID || targets[files[i].ID] || files[i].Retired || files[i].FilePath == f.FilePath {
+		return nil, "the keeper row is not another live row of the book that stays: " + proof.KeeperRowID
+	}
+	keeper := files[i]
+	for _, c := range []struct{ what, path, want string }{
+		{"the row's file", f.FilePath, proof.FileHash},
+		{"the keeper's file", keeper.FilePath, proof.KeeperHash},
+	} {
+		fi, err := stat(c.path)
+		if err != nil {
+			return nil, c.what + " cannot be read, so nothing is proven: " + err.Error()
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, c.what + " is not a regular file"
+		}
+		hash, err := filehash.BookFileHash(c.path)
+		if err != nil {
+			return nil, "hash " + c.what + ": " + err.Error()
+		}
+		if hash != c.want {
+			return nil, c.what + " is not the content wrong_file_proof names"
+		}
+	}
+	return &keeper, "wrong_file: both files have the content wrong_file_proof names"
 }
 
 // wrongFileKeeper decides a wrong_file removal of row f. It returns the row that
