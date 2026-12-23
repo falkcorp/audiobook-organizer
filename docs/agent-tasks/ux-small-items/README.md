@@ -3,6 +3,22 @@
 
 # Workstream — INIT-10 Small Open UX/Feature Items
 
+## Status (checked against HEAD 4e93ac595 on 2026-12-23)
+
+The briefs below are historical. A closed issue is not proof of shipped work:
+#1447, #1254, #1255 and #1276 were closed as not planned (stale).
+
+| Task | Status | Evidence |
+|------|--------|----------|
+| TASK-01 ratings closeout | Done | #1905. The section now lives in `docs/archive/todo-2026-H1.md`, marked shipped, with the RATE-5 citation. |
+| TASK-02 hash chain view | Done | #1908; `web/src/pages/BookDetail.hash-chain.test.tsx`. |
+| TASK-03 runtime-mismatch closeout | Done | 78b1b49bc. The archived TODO records the production scan (125 mismatches). |
+| TASK-04 category ladders | Done, no residual | Report-only check: ladders are parsed into `CategoryTags` (`internal/metadata/audible.go`) and applied as book tags (`internal/metafetch/service_apply.go`); CAT-1 is checked off; a search for open "category ladder" issues is empty. |
+| TASK-05 auto-file not_dup issues | Open, not implemented | No autofile op under `internal/`. Outward-acting and human-gated; needs an owner go-ahead. |
+| TASK-06 system docs | Partly done | #1897; `docs/system/` has 12 pages and 13 Mermaid diagrams. The index does not link `r2-cutover-runbook.md`, `r3-release-note.md` or `r4-release-note.md`, which the brief requires. Content freshness was not audited. |
+| TASK-07 slog sweep | Partly done | Shards ec8e4990a and 93cb34b9c. 920 raw `slog.Info/Warn/Error/Debug` sites in 186 non-test files under `internal/`; not re-split into in-op and out-of-op sites. |
+| TASK-08 production op-ID check | Open | No recorded live run. Needs production access. |
+
 Closes the eight small open UX/feature items from the remaining-work master plan (INIT-10): three verified closeouts (ratings, Audible runtime-mismatch, category ladders), the hash-chain detail view (#1270), the human-gated C8 auto-bug-filing op (#1447), the DOCS-1 documentation set (#1276), the SLOG-W13 op-context logging sweep (#1254), and the SLOG-PROD-VERIFY prod smoke-test (#1255). From `.claude/notes/2026-07-10-remaining-work-master-plan.md` §INIT-10 and `docs/specs/2026-07-10-ux-small-items-design.md`; taskboard: `docs/plans/2026-07-10-ux-small-items.md` (the plan's task-skeleton table is authoritative — this README is a projection of it).
 
 **Gate (initiative, verbatim):** PLAN -> EXECUTE AUTONOMOUSLY where cheap (worktree/PR/CI per item); defer with a written note where not. SLOG-PROD-VERIFY (#1255) is read-only prod verification — allowed autonomously via SSH per house rules, but any prod file/data change discovered as needed -> AskUserQuestion.
