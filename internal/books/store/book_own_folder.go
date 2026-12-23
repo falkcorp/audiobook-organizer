@@ -695,13 +695,14 @@ func markPartsBesideWhole(files []BookFile, isCopy, slot []bool, wholeSec int) {
 //
 // The tolerance is wide enough to hide a chapter (2% of 30 hours is 36 minutes),
 // so each missing row is asked whether it could be what the present rows are short
-// of, and keeps counting if so: when it is no longer than the shortfall, or when
-// its length is unknown and something is short. runtimeRoundingSec allows for the
-// runtime being stated in minutes.
+// of, and keeps counting if so. A known length must be longer than the shortfall by
+// that same tolerance to be a leftover, because the catalog may state the book that
+// much too short. A row of unknown length is a leftover only when nothing is short;
+// runtimeRoundingSec allows for the runtime being stated in minutes.
 //
-// One case stays open: when the complete recording runs more than
-// runtimeRoundingSec longer than the catalog says, the shortfall looks smaller than
-// the lost chapter is, and the chapter's row is dropped.
+// Two cases stay open: a catalog runtime more than the tolerance below the complete
+// recording, and a lost chapter of unknown length when the runtime is stated too
+// short by about that chapter.
 func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 	present := 0
 	for i := range files {
@@ -718,11 +719,12 @@ func markDeadRows(files []BookFile, isCopy, slot []bool, wholeSec int) {
 		return
 	}
 	short := wholeSec - present
+	tolerance := max(runtimeRoundingSec, wholeSec*wholeBookTolerancePerc/100)
 	for i := range files {
 		if slot[i] || isCopy[i] || !files[i].Missing {
 			continue
 		}
-		if sec, known := files[i].DurationSec(); known && sec > short+runtimeRoundingSec || !known && short <= runtimeRoundingSec {
+		if sec, known := files[i].DurationSec(); known && sec > short+tolerance || !known && short <= runtimeRoundingSec {
 			isCopy[i] = true
 		}
 	}
