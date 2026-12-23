@@ -37,6 +37,9 @@ type creditSeries struct {
 	// decided at plan time from the whole series list and carried in the
 	// row's state.
 	named string
+	// sameName are the ids of every series row with this name, this one
+	// included: each author's books can have a row of their own.
+	sameName []int
 }
 
 var seriesNameFillerRe = regexp.MustCompile(`(?i)^the\s+|\s+series$`)
@@ -51,16 +54,19 @@ func seriesNameKey(name string) string {
 // creditSeriesOf picks the credit-named rows out of all series.
 func creditSeriesOf(all []database.Series) []creditSeries {
 	var out []creditSeries
-	real := map[string]string{}
+	real, sameName := map[string]string{}, map[string][]int{}
 	for _, s := range all {
 		if c, ok := metadata.ParseSeriesCredit(s.Name); ok {
 			out = append(out, creditSeries{series: s, credit: c})
+			k := seriesNameKey(s.Name)
+			sameName[k] = append(sameName[k], s.ID)
 		} else if k := seriesNameKey(s.Name); k != "" {
 			real[k] = s.Name
 		}
 	}
 	for i := range out {
-		for _, guess := range []string{out[i].credit.Bracket, out[i].credit.NumberedSeries()} {
+		out[i].sameName = sameName[seriesNameKey(out[i].series.Name)]
+		for _, guess := range append([]string{out[i].credit.Bracket}, out[i].credit.SeriesHints()...) {
 			if name, ok := real[seriesNameKey(guess)]; ok {
 				out[i].named = fmt.Sprintf("the name points at the series %q, which the library has", name)
 				break
@@ -72,19 +78,27 @@ func creditSeriesOf(all []database.Series) []creditSeries {
 
 // sharedByTitles reports whether the credit follows a plain name ("Harry
 // Potter (Narrated by Stephen Fry)") that is the title of none of two or more
-// differently titled books: then it may be a real series.
+// differently titled books: then it may be a real series. Versions of one book
+// are one book, and a title that is a credit itself is no title.
 func (c creditSeries) sharedByTitles(books []database.BookCore) bool {
 	before := personname.LettersKey(c.credit.Before)
 	if before == "" || strings.Contains(c.credit.Before, " - ") {
 		return false
 	}
-	titles := map[string]bool{}
+	titles, works := map[string]bool{}, map[string]bool{}
 	for _, b := range books {
-		if k := personname.LettersKey(b.Title); !b.IsSoftDeleted() && k != before {
-			titles[k] = true
+		k := personname.LettersKey(b.Title)
+		if b.IsSoftDeleted() || k == before || metadata.IsCreditSeriesName(b.Title) {
+			continue
+		}
+		titles[k] = true
+		if b.VersionGroupID != nil && *b.VersionGroupID != "" {
+			works[*b.VersionGroupID] = true
+		} else {
+			works[b.ID] = true
 		}
 	}
-	return len(titles) >= 2
+	return len(titles) >= 2 && len(works) >= 2
 }
 
 // provenBy reports whether book b shows the name is a credit: its title is
@@ -100,14 +114,18 @@ func (c creditSeries) provenBy(b database.BookCore) bool {
 }
 
 // planCreditSeriesVia returns a row for every live book of one credit-named
-// series.
-func (f *authorNamedSeriesFixer) planCreditSeriesVia(st FixerStores, c creditSeries) ([]repairs.Row, bool, error) {
-	books, err := st.OpsStore().GetBooksBySeriesIDCore(c.series.ID)
-	if err != nil {
-		return nil, false, fmt.Errorf("books of series %d: %w", c.series.ID, err)
-	}
-	if c.named == "" && c.sharedByTitles(books) {
-		c.named = fmt.Sprintf("books with different titles share it, so %q may be a real series", c.credit.Before)
+// series, main version or not. members holds the books of every
+// credit-named series.
+func (f *authorNamedSeriesFixer) planCreditSeriesVia(st FixerStores, c creditSeries, members database.SeriesBooksMap) ([]repairs.Row, bool) {
+	books := members[c.series.ID]
+	if c.named == "" && c.credit.Before != "" {
+		var sharing []database.BookCore
+		for _, id := range c.sameName {
+			sharing = append(sharing, members[id]...)
+		}
+		if c.sharedByTitles(sharing) {
+			c.named = fmt.Sprintf("books with different titles share it, so %q may be a real series", c.credit.Before)
+		}
 	}
 	var rows []repairs.Row
 	live, applicable := 0, 0
@@ -127,7 +145,7 @@ func (f *authorNamedSeriesFixer) planCreditSeriesVia(st FixerStores, c creditSer
 		}
 		rows = append(rows, r)
 	}
-	return rows, live > 0 && applicable == live, nil
+	return rows, live > 0 && applicable == live
 }
 
 // evaluateCreditVia builds the row of book b in credit-named series c. Unlike

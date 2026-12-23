@@ -176,6 +176,15 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 		return nil, fmt.Errorf("list series: %w", err)
 	}
 	credits := creditSeriesOf(all)
+	creditIDs := make([]int, len(credits))
+	for i, c := range credits {
+		creditIDs[i] = c.series.ID
+	}
+	// Every version, not only the main one: their series is junk too.
+	members, err := database.SeriesMembershipAllVersions(store, creditIDs)
+	if err != nil {
+		return nil, err
+	}
 	// A credit can be an author row's name too ("read by Dirk Maggs"); its
 	// books are the credit half's rows only.
 	cands := slices.DeleteFunc(snap.AuthorNamedSeries(), func(c foldernames.AuthorNamedSeries) bool {
@@ -201,7 +210,7 @@ func (f *authorNamedSeriesFixer) Plan(ctx context.Context, _ json.RawMessage, re
 		} else {
 			c := credits[i-len(cands)]
 			s = c.series
-			rows, empties, err = f.planCreditSeriesVia(st, c)
+			rows, empties = f.planCreditSeriesVia(st, c, members)
 		}
 		if err != nil {
 			r := repairs.Row{RowID: "series-" + strconv.Itoa(s.ID), Title: s.Name, Skipped: "error",
@@ -610,16 +619,34 @@ var errNoEnqueuer = errors.New("no operation enqueuer")
 // parsed from the title), so a forced fetch would re-ask the providers the
 // same question and spend their daily budgets. Unforced, it fetches the
 // books that have no current answer and serves the rest from the cache. The
-// fetch only stores candidates for review; nothing is applied.
+// fetch only stores candidates for review; nothing is applied. Versions that
+// are not the main one are left out: the budget goes to books people see.
 func (f *authorNamedSeriesFixer) AfterApply(ctx context.Context, bookIDs []string) (string, error) {
 	if f.p.deps == nil {
 		return "", errNoEnqueuer
 	}
+	store := f.p.fixerStores(ctx).OpsStore()
+	if store == nil {
+		return "", fmt.Errorf("database not initialized")
+	}
+	main := make([]string, 0, len(bookIDs))
+	for _, id := range bookIDs {
+		b, err := store.GetBookByID(id)
+		if err != nil {
+			return "", fmt.Errorf("read book %s: %w", id, err)
+		}
+		if b != nil && (b.IsPrimaryVersion == nil || *b.IsPrimaryVersion) {
+			main = append(main, id)
+		}
+	}
+	if len(main) == 0 {
+		return "", nil
+	}
 	opID, err := f.p.deps.EnqueueOp(ctx, metabatch.CandidateFetchDefID, metabatch.FetchOpParams{
-		BookIDs: bookIDs, TotalBooks: len(bookIDs),
+		BookIDs: main, TotalBooks: len(main),
 	})
 	if err != nil {
-		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchDefID, len(bookIDs), err)
+		return "", fmt.Errorf("enqueue %s for %d books: %w", metabatch.CandidateFetchDefID, len(main), err)
 	}
 	return opID, nil
 }
