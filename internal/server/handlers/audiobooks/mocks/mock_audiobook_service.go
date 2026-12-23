@@ -188,12 +188,12 @@ func (_c *MockAudiobookService_CheckProgress_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
-// CountAudiobooks provides a mock function for the type MockAudiobookService
-func (_mock *MockAudiobookService) CountAudiobooks(ctx context.Context) (int, error) {
+// CountPrimaryAudiobooks provides a mock function for the type MockAudiobookService
+func (_mock *MockAudiobookService) CountPrimaryAudiobooks(ctx context.Context) (int, error) {
 	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
-		panic("no return value specified for CountAudiobooks")
+		panic("no return value specified for CountPrimaryAudiobooks")
 	}
 
 	var r0 int
@@ -214,18 +214,18 @@ func (_mock *MockAudiobookService) CountAudiobooks(ctx context.Context) (int, er
 	return r0, r1
 }
 
-// MockAudiobookService_CountAudiobooks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountAudiobooks'
-type MockAudiobookService_CountAudiobooks_Call struct {
+// MockAudiobookService_CountPrimaryAudiobooks_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountPrimaryAudiobooks'
+type MockAudiobookService_CountPrimaryAudiobooks_Call struct {
 	*mock.Call
 }
 
-// CountAudiobooks is a helper method to define mock.On call
+// CountPrimaryAudiobooks is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockAudiobookService_Expecter) CountAudiobooks(ctx any) *MockAudiobookService_CountAudiobooks_Call {
-	return &MockAudiobookService_CountAudiobooks_Call{Call: _e.mock.On("CountAudiobooks", ctx)}
+func (_e *MockAudiobookService_Expecter) CountPrimaryAudiobooks(ctx any) *MockAudiobookService_CountPrimaryAudiobooks_Call {
+	return &MockAudiobookService_CountPrimaryAudiobooks_Call{Call: _e.mock.On("CountPrimaryAudiobooks", ctx)}
 }
 
-func (_c *MockAudiobookService_CountAudiobooks_Call) Run(run func(ctx context.Context)) *MockAudiobookService_CountAudiobooks_Call {
+func (_c *MockAudiobookService_CountPrimaryAudiobooks_Call) Run(run func(ctx context.Context)) *MockAudiobookService_CountPrimaryAudiobooks_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -238,12 +238,12 @@ func (_c *MockAudiobookService_CountAudiobooks_Call) Run(run func(ctx context.Co
 	return _c
 }
 
-func (_c *MockAudiobookService_CountAudiobooks_Call) Return(n int, err error) *MockAudiobookService_CountAudiobooks_Call {
+func (_c *MockAudiobookService_CountPrimaryAudiobooks_Call) Return(n int, err error) *MockAudiobookService_CountPrimaryAudiobooks_Call {
 	_c.Call.Return(n, err)
 	return _c
 }
 
-func (_c *MockAudiobookService_CountAudiobooks_Call) RunAndReturn(run func(ctx context.Context) (int, error)) *MockAudiobookService_CountAudiobooks_Call {
+func (_c *MockAudiobookService_CountPrimaryAudiobooks_Call) RunAndReturn(run func(ctx context.Context) (int, error)) *MockAudiobookService_CountPrimaryAudiobooks_Call {
 	_c.Call.Return(run)
 	return _c
 }

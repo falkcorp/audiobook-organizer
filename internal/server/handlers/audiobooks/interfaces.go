@@ -121,7 +121,7 @@ type AudiobooksStore interface {
 type AudiobookReader interface {
 	GetAudiobook(ctx context.Context, id string) (*database.Book, error)
 	GetAudiobookTags(ctx context.Context, id, compareID, snapshotTS string) (map[string]any, error)
-	CountAudiobooks(ctx context.Context) (int, error)
+	CountPrimaryAudiobooks(ctx context.Context) (int, error)
 }
 
 // AudiobookTrashService AudiobookTrashService is the soft-delete lifecycle: list and count what is in the trash, flag the books holding listening state, restore one, delete one, discard one's progress and purge it, and purge.

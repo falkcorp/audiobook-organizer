@@ -284,33 +284,33 @@ func TestAudiobookService_GetAudiobook_StoreError(t *testing.T) {
 	assert.Contains(t, err.Error(), "disk I/O error")
 }
 
-// --- CountAudiobooks ---
+// --- CountPrimaryAudiobooks ---
 
-func TestAudiobookService_CountAudiobooks_NilStore(t *testing.T) {
+func TestAudiobookService_CountPrimaryAudiobooks_NilStore(t *testing.T) {
 	svc := &AudiobookService{}
-	count, err := svc.CountAudiobooks(context.Background())
+	count, err := svc.CountPrimaryAudiobooks(context.Background())
 	assert.Error(t, err)
 	assert.Equal(t, 0, count)
 }
 
-func TestAudiobookService_CountAudiobooks_Success(t *testing.T) {
+func TestAudiobookService_CountPrimaryAudiobooks_Success(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
 	svc := NewAudiobookService(mockStore)
 
 	mockStore.EXPECT().CountPrimaryBooks().Return(42, nil)
 
-	count, err := svc.CountAudiobooks(context.Background())
+	count, err := svc.CountPrimaryAudiobooks(context.Background())
 	assert.NoError(t, err)
 	assert.Equal(t, 42, count)
 }
 
-func TestAudiobookService_CountAudiobooks_StoreError(t *testing.T) {
+func TestAudiobookService_CountPrimaryAudiobooks_StoreError(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
 	svc := NewAudiobookService(mockStore)
 
 	mockStore.EXPECT().CountPrimaryBooks().Return(0, fmt.Errorf("count failed"))
 
-	count, err := svc.CountAudiobooks(context.Background())
+	count, err := svc.CountPrimaryAudiobooks(context.Background())
 	assert.Error(t, err)
 	assert.Equal(t, 0, count)
 }

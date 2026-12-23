@@ -1256,8 +1256,10 @@ func (svc *AudiobookService) handOffPrimary(b *database.Book) {
 	}
 }
 
-// CountAudiobooks returns the total count of audiobooks
-func (svc *AudiobookService) CountAudiobooks(ctx context.Context) (int, error) {
+// CountPrimaryAudiobooks returns the number of PRIMARY, not soft-deleted books.
+// It is not the number of rows an unfiltered list serves: that includes
+// non-primary versions (use CountAudiobooksFiltered with the list's filters).
+func (svc *AudiobookService) CountPrimaryAudiobooks(ctx context.Context) (int, error) {
 	if svc.store == nil {
 		return 0, fmt.Errorf("database not initialized")
 	}

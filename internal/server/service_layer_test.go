@@ -614,14 +614,14 @@ func TestAudiobookService_GetSoftDeletedBooks_WithDaysFilter(t *testing.T) {
 	}
 }
 
-// TestAudiobookService_CountAudiobooks_Error tests error path
-func TestAudiobookService_CountAudiobooks_Error(t *testing.T) {
+// TestAudiobookService_CountPrimaryAudiobooks_Error tests error path
+func TestAudiobookService_CountPrimaryAudiobooks_Error(t *testing.T) {
 	mockStore := mocks.NewMockStore(t)
 	svc := NewAudiobookService(mockStore)
 
 	mockStore.EXPECT().CountPrimaryBooks().Return(0, errors.New("database error"))
 
-	count, err := svc.CountAudiobooks(context.Background())
+	count, err := svc.CountPrimaryAudiobooks(context.Background())
 	if err == nil {
 		t.Error("expected error, got nil")
 	}
@@ -633,11 +633,11 @@ func TestAudiobookService_CountAudiobooks_Error(t *testing.T) {
 	}
 }
 
-// TestAudiobookService_CountAudiobooks_NilDB tests nil database
-func TestAudiobookService_CountAudiobooks_NilDB(t *testing.T) {
+// TestAudiobookService_CountPrimaryAudiobooks_NilDB tests nil database
+func TestAudiobookService_CountPrimaryAudiobooks_NilDB(t *testing.T) {
 	svc := NewAudiobookService(nil)
 
-	count, err := svc.CountAudiobooks(context.Background())
+	count, err := svc.CountPrimaryAudiobooks(context.Background())
 	if err == nil {
 		t.Error("expected error, got nil")
 	}
