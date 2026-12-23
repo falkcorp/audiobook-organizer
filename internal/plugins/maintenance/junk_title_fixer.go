@@ -72,6 +72,9 @@ const (
 	// lists either.
 	junkSkipNotJunk = "skipped_not_junk"
 	junkSkipGone    = "skipped_gone"
+	// junkSkipTitleMoved: a title given by a person was chosen for another
+	// stored title than the book holds now.
+	junkSkipTitleMoved = "skipped_title_changed"
 	// junkSkipSwapped: the stored author is the title a provider recorded,
 	// so title and author are swapped. maintenance.repair-swapped-title-author
 	// fixes both; retitling here first would leave the author holding the
@@ -567,7 +570,16 @@ func (f *junkTitleFixer) cachedIndexVia(st FixerStores) (*junkIndex, error) {
 // Plan lists every junk-titled book as a row: applicable when a replacement
 // was found, skipped (fragment / possible_fragment / needs_manual /
 // user_locked / owner-manual) otherwise.
-func (f *junkTitleFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
+//
+// With titles in its params (junkTitleParams) it plans those books only.
+func (f *junkTitleFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
+	given, err := parseJunkTitleParams(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(given) > 0 {
+		return f.planGiven(ctx, given)
+	}
 	st := f.p.fixerStores(ctx)
 	idx, cands, err := f.buildJunkIndexVia(st)
 	if err != nil {
@@ -661,8 +673,20 @@ func indexesOf(n int) []int {
 // longer junk comes back as a skipped row whose fingerprint differs, so the
 // engine reports changed_since_plan rather than failed, and a re-run of an
 // interrupted apply passes over the rows it already wrote.
-func (f *junkTitleFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
+func (f *junkTitleFixer) Replan(ctx context.Context, raw json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
+	given, err := parseJunkTitleParams(raw)
+	if err != nil {
+		return repairs.Row{}, err
+	}
 	st := f.p.fixerStores(ctx)
+	if len(given) > 0 {
+		for _, g := range given {
+			if g.BookID == planned.RowID {
+				return f.evaluateGiven(st, g)
+			}
+		}
+		return repairs.Row{}, fmt.Errorf("%s: book %s is not in the plan's titles", junkTitlesFixerID, planned.RowID)
+	}
 	store := st.OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")
