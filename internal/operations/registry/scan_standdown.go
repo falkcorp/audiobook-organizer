@@ -6,6 +6,7 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -107,12 +108,20 @@ type scanStandDownMarker struct {
 	LeaseExpiryUTC int64  `json:"lease_expiry_unix_nano"`
 }
 
+// ErrScanCouldNotPark is what AcquireScanStandDown returns when the running
+// library.scan ignored its cancel past the abandon grace and became a zombie: it
+// may still be writing, so the caller does not get the gate, and waiting out the
+// lease would not change that. A later acquire fails the same way until the
+// goroutine returns.
+var ErrScanCouldNotPark = errors.New("the library scan could not park: it ignored its cancel and was abandoned")
+
 // AcquireScanStandDown makes the library scanner stand down for the caller.
 //
 // It (1) registers the caller as a gate holder with a lease and persists a
 // marker, (2) cooperatively quiesces any running library.scan and BLOCKS until
-// that scan's goroutine has actually parked (or ctx/lease deadline), and (3)
-// returns a release closure. While any holder is registered, the dispatcher will
+// that scan's goroutine has actually parked (or ctx/lease deadline, or the
+// registry abandons the goroutine: ErrScanCouldNotPark), and (3) returns a
+// release closure. While any holder is registered, the dispatcher will
 // not start a new library.scan (Gate 3.5) and a scan already claimed-but-not-yet
 // -running is dropped as interrupted_quiesced at pickup.
 //
@@ -170,11 +179,23 @@ func (r *Registry) AcquireScanStandDown(ctx context.Context, holderOpID, reason 
 			"holder_op_id", holderOpID, "scan_op_id", scanOpID)
 
 		// 3. Wait for the scan goroutine to truly exit (parked chan closes at the
-		//    real goroutine exit, incl. panic recovery). Bounded by ctx and lease.
+		//    real goroutine exit, incl. panic recovery). Bounded by ctx and lease,
+		//    and ended early when executeRun abandons the goroutine.
 		select {
 		case <-scanHandle.parked:
 			r.logger.Info("registry: scan parked for stand-down",
 				"holder_op_id", holderOpID, "scan_op_id", scanOpID)
+		case <-scanHandle.zombied:
+			// Both channels are closed once an abandoned goroutine returns, so
+			// look at parked again: a scan that has since exited is parked.
+			select {
+			case <-scanHandle.parked:
+				r.logger.Info("registry: abandoned scan has exited; parked for stand-down",
+					"holder_op_id", holderOpID, "scan_op_id", scanOpID)
+			default:
+				r.releaseScanStandDown(holderOpID)
+				return nil, fmt.Errorf("scan stand-down: %w (scan op %s)", ErrScanCouldNotPark, scanOpID)
+			}
 		case <-ctx.Done():
 			r.releaseScanStandDown(holderOpID)
 			return nil, fmt.Errorf("scan stand-down: canceled while waiting for scan to park: %w", ctx.Err())
@@ -487,8 +508,9 @@ func (r *Registry) liveHoldersLocked() int {
 
 // findRunningScan returns the opID and handle of a currently-RUNNING library.scan
 // (full handle with a live cancel), or ("", nil). A zombie scan is still
-// returned on purpose: a stand-down then waits on its parked channel, which
-// closes at the goroutine's true exit. Dispatcher stub handles (nil
+// returned on purpose: its goroutine may still be writing, so a stand-down must
+// not treat it as absent; its closed zombied channel makes the acquire fail with
+// ErrScanCouldNotPark until the goroutine's true exit. Dispatcher stub handles (nil
 // cancel) are skipped: a scan claimed-but-not-yet-running has no goroutine to
 // wait on and is instead dropped at pickup by the executeRun gate check.
 func (r *Registry) findRunningScan() (string, *runHandle) {

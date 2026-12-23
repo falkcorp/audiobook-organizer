@@ -7545,12 +7545,12 @@ never exercised is indistinguishable from one that does not work.
       quiescing scan aborts in ~1s and parks cleanly inside the existing grace.
       Visibility (B1): `ResetOperationV2ForResume` clears the interrupt-time
       `CompletedAt` on resume so the running resumed op reappears in Active Operations.
-- [ ] **Defense-in-depth: the abandonment path never closes `parked`.** Independent
-      of the scan fix, if ANY op's goroutine is abandoned mid-quiesce (worker.go
-      abandonment branch, 5s grace), a stand-down waiting on that handle still orphans
-      until the 5m lease instead of failing fast. The scan fix means this no longer
-      fires for scans, but the general hole remains. Fix: on abandonment, wake a
-      waiting stand-down with a "could not park" error rather than burning the lease.
+- [x] **Defense-in-depth: the abandonment path never closes `parked`.** A stand-down
+      waiting on a run the registry abandoned (worker.go abandonment branch, 5s grace)
+      waited out its 5m lease instead of failing fast. RESOLVED in the legacy registry
+      (`internal/operations/registry`): abandonment wakes the waiting stand-down, which
+      returns `ErrScanCouldNotPark`; `parked` still closes only when the goroutine
+      returns. Core's `StandDown` never waits on a lease, so it needed no change.
 
 ## Activity SQLite backend — follow-ups after the cutover
 

@@ -398,80 +398,52 @@ func TestZombie_RetryRefused(t *testing.T) {
 // A user Cancel of a zombie must reach its row: the zombie handle only means
 // "do not cancel the context twice", not "nothing left to do". Since 05-PR4 a
 // zombie's row reads "running" (v3 stopping) until its goroutine returns, for
-// a scan quiesced by a stand-down too, and a holder that gives up while the
-// zombie lives no longer re-queues it in place (resumeQuiescedOp only takes an
-// interrupted_quiesced row). Either way the user's cancel must win over the
-// quiesce outcome decided at abandonment, and the scan must not run again.
+// a scan quiesced by a stand-down too, and the holder, refused at abandonment,
+// no longer re-queues it in place (resumeQuiescedOp only takes an
+// interrupted_quiesced row). The user's cancel must win over the quiesce
+// outcome decided at abandonment, and the scan must not run again.
 func TestZombie_CancelReachesALiveRow(t *testing.T) {
-	for _, holderGivesUp := range []bool{false, true} {
-		t.Run(map[bool]string{false: "holder still waiting", true: "holder gave up"}[holderGivesUp], func(t *testing.T) {
-			h := newZombieHarness(t, 2, nil)
-			s := newStubbornRun()
-			def := makeValidDef(registry.ScanStandDownDefIDForTest)
-			def.ResumePolicy = registry.ResumeRestart
-			def.Run = s.run
-			if err := h.r.RegisterOp(def); err != nil {
-				t.Fatal(err)
-			}
-			h.start(t, s.releaseRun)
-			id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			recv(t, s.started, "scan to start")
+	h := newZombieHarness(t, 2, nil)
+	s := newStubbornRun()
+	def := makeValidDef(registry.ScanStandDownDefIDForTest)
+	def.ResumePolicy = registry.ResumeRestart
+	def.Run = s.run
+	if err := h.r.RegisterOp(def); err != nil {
+		t.Fatal(err)
+	}
+	h.start(t, s.releaseRun)
+	id, _ := quiesceIntoZombie(t, h, s)
+	// The refused holder's release found the row still "running" and left it.
+	h.r.DispatchCycleForTest(t.Context())
+	if got := h.store.statusOf(id); got != "running" {
+		t.Fatalf("status after the holder was refused = %q, want running (no re-queue while the zombie lives)", got)
+	}
 
-			actx, acancel := context.WithCancel(t.Context())
-			defer acancel()
-			acquired := make(chan func(), 1)
-			go func() {
-				rel, aerr := h.r.AcquireScanStandDown(actx, "holder-op", "test")
-				if aerr != nil {
-					rel = func() {}
-				}
-				acquired <- rel
-			}()
-			h.awaitZombie(t, id)
-			if holderGivesUp {
-				acancel()
-				(<-acquired)()
-				// The release found the row still "running" and left it.
-				h.r.DispatchCycleForTest(t.Context())
-				if got := h.store.statusOf(id); got != "running" {
-					t.Fatalf("status after the holder gave up = %q, want running (no re-queue while the zombie lives)", got)
-				}
-			}
+	if err := h.r.Cancel(id); err != nil {
+		t.Fatalf("cancel of a zombie with a live row: %v", err)
+	}
+	if got := h.store.statusOf(id); got != "canceled" {
+		t.Fatalf("status after cancel = %q, want canceled (the user's cancel was lost)", got)
+	}
 
-			if err := h.r.Cancel(id); err != nil {
-				t.Fatalf("cancel of a zombie with a live row: %v", err)
-			}
-			if got := h.store.statusOf(id); got != "canceled" {
-				t.Fatalf("status after cancel = %q, want canceled (the user's cancel was lost)", got)
-			}
-
-			// Let the zombie exit and the holder release: nothing may bring
-			// the canceled scan back.
-			s.releaseRun()
-			if !holderGivesUp {
-				(<-acquired)()
-			}
-			deadline := time.Now().Add(5 * time.Second)
-			for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
-				time.Sleep(5 * time.Millisecond)
-			}
-			if n := h.r.ZombieCount(); n != 0 {
-				t.Fatalf("ZombieCount = %d after release, want 0", n)
-			}
-			for range 20 {
-				h.r.DispatchCycleForTest(t.Context())
-				time.Sleep(2 * time.Millisecond)
-			}
-			if got := h.store.statusOf(id); got != "canceled" {
-				t.Errorf("status after the zombie exited = %q, want canceled", got)
-			}
-			if n := s.calls.Load(); n != 1 {
-				t.Errorf("Run called %d times, want 1: the canceled scan ran again", n)
-			}
-		})
+	// Let the zombie exit: nothing may bring the canceled scan back.
+	s.releaseRun()
+	deadline := time.Now().Add(5 * time.Second)
+	for h.r.ZombieCount() != 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n := h.r.ZombieCount(); n != 0 {
+		t.Fatalf("ZombieCount = %d after release, want 0", n)
+	}
+	for range 20 {
+		h.r.DispatchCycleForTest(t.Context())
+		time.Sleep(2 * time.Millisecond)
+	}
+	if got := h.store.statusOf(id); got != "canceled" {
+		t.Errorf("status after the zombie exited = %q, want canceled", got)
+	}
+	if n := s.calls.Load(); n != 1 {
+		t.Errorf("Run called %d times, want 1: the canceled scan ran again", n)
 	}
 }
 
@@ -492,25 +464,9 @@ func TestZombie_QuiescedScanRequeuedAfterExit(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.start(t, s.releaseRun)
-	id, err := h.r.EnqueueOp(t.Context(), def.ID, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recv(t, s.started, "scan to start")
-	actx, acancel := context.WithCancel(t.Context())
-	acquired := make(chan func(), 1)
-	go func() {
-		rel, aerr := h.r.AcquireScanStandDown(actx, "holder-op", "test")
-		if aerr != nil {
-			rel = func() {}
-		}
-		acquired <- rel
-	}()
-	h.awaitZombie(t, id)
-	acancel()
-	(<-acquired)()
+	id, _ := quiesceIntoZombie(t, h, s)
 	if got := h.store.statusOf(id); got != "running" {
-		t.Fatalf("status after the holder released = %q, want running", got)
+		t.Fatalf("status after the holder was refused = %q, want running", got)
 	}
 	s.releaseRun()
 	awaitStatus(t, h.store, id, "completed", 5*time.Second)
@@ -610,34 +566,98 @@ func TestZombie_WarnAfterTenMinutes(t *testing.T) {
 	}
 }
 
+// recvAcquire waits for a stand-down acquire to return. The bound is far below
+// the 5m default lease, so a wait that burns the lease fails here.
+func recvAcquire(t *testing.T, ch <-chan error, what string) error {
+	t.Helper()
+	select {
+	case err := <-ch:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		return nil
+	}
+}
+
+// TestZombie_StandDownFailsFastWhenScanAbandoned: a stand-down whose scan is
+// abandoned returns ErrScanCouldNotPark at once instead of waiting out its
+// lease (the default 5m here), holds nothing, is refused the same way while the
+// zombie lives, and gets the gate once the goroutine has returned.
+func TestZombie_StandDownFailsFastWhenScanAbandoned(t *testing.T) {
+	h := newZombieHarness(t, 2, nil)
+	s := newStubbornRun()
+	def := makeValidDef(registry.ScanStandDownDefIDForTest)
+	def.ResumePolicy = registry.ResumeRestart
+	def.Run = s.run
+	if err := h.r.RegisterOp(def); err != nil {
+		t.Fatal(err)
+	}
+	h.start(t, s.releaseRun)
+
+	// Refused while waiting on the scan when it is abandoned.
+	id, aerr := quiesceIntoZombie(t, h, s)
+	if !strings.Contains(aerr.Error(), id) {
+		t.Errorf("error %q does not name the abandoned scan %s", aerr, id)
+	}
+	if h.r.ScanStandDownValid("holder-op") {
+		t.Error("the refused holder still holds the gate")
+	}
+	if h.r.RenewScanStandDown("holder-op") {
+		t.Error("the refused holder could renew its lease")
+	}
+
+	// Refused at once when the scan is already a zombie.
+	second := make(chan error, 1)
+	go func() {
+		rel, err := h.r.AcquireScanStandDown(t.Context(), "second-holder", "test")
+		if err == nil {
+			rel()
+		}
+		second <- err
+	}()
+	if err := recvAcquire(t, second, "the second acquire"); !errors.Is(err, registry.ErrScanCouldNotPark) {
+		t.Fatalf("acquire against a zombie scan = %v, want ErrScanCouldNotPark", err)
+	}
+
+	// The goroutine returns: the quiesced scan resumes once, and the gate is
+	// free to take again.
+	s.releaseRun()
+	awaitStatus(t, h.store, id, "completed", 5*time.Second)
+	rel, err := h.r.AcquireScanStandDown(t.Context(), "third-holder", "test")
+	if err != nil {
+		t.Fatalf("acquire after the zombie exited: %v", err)
+	}
+	rel()
+	if n := s.calls.Load(); n != 2 {
+		t.Fatalf("Run called %d times, want 2 (the quiesced scan resumed once)", n)
+	}
+}
+
 // quiesceIntoZombie starts a scan, has a stand-down holder quiesce it into a
 // zombie (decided final status interrupted_quiesced), and returns its id and
-// a func that makes the holder give up and release (the acquire waits for
-// the scan to stop, which a zombie never does); safe to call twice.
-func quiesceIntoZombie(t *testing.T, h *zombieHarness, s *stubbornRun) (string, func()) {
+// the holder's acquire error. The holder is refused when the run is abandoned
+// (ErrScanCouldNotPark), well inside its lease, and holds nothing after.
+func quiesceIntoZombie(t *testing.T, h *zombieHarness, s *stubbornRun) (string, error) {
 	t.Helper()
 	id, err := h.r.EnqueueOp(t.Context(), registry.ScanStandDownDefIDForTest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	recv(t, s.started, "scan to start")
-	actx, acancel := context.WithCancel(t.Context())
-	acquired := make(chan func(), 1)
+	acquired := make(chan error, 1)
 	go func() {
-		rel, aerr := h.r.AcquireScanStandDown(actx, "holder-op", "test")
-		if aerr != nil {
-			rel = func() {}
+		rel, aerr := h.r.AcquireScanStandDown(t.Context(), "holder-op", "test")
+		if aerr == nil {
+			rel()
 		}
-		acquired <- rel
+		acquired <- aerr
 	}()
 	h.awaitZombie(t, id)
-	var once sync.Once
-	return id, func() {
-		once.Do(func() {
-			acancel()
-			(<-acquired)()
-		})
+	aerr := recvAcquire(t, acquired, "the stand-down to give up on the abandoned scan")
+	if !errors.Is(aerr, registry.ErrScanCouldNotPark) {
+		t.Fatalf("acquire against an abandoned scan = %v, want ErrScanCouldNotPark", aerr)
 	}
+	return id, aerr
 }
 
 // TestZombie_ShutdownSettlesALateUserCancel: a cancel that reached the handle
@@ -657,8 +677,7 @@ func TestZombie_ShutdownSettlesALateUserCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.r.Start(t.Context())
-	id, release := quiesceIntoZombie(t, h, s)
-	defer release()
+	id, _ := quiesceIntoZombie(t, h, s)
 	if !h.r.MarkUserCanceledForTest(id) {
 		t.Fatal("no handle for the zombie")
 	}
@@ -685,10 +704,10 @@ func TestZombie_ExitDuringShutdownLeavesQuiescedScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.r.Start(t.Context())
-	id, release := quiesceIntoZombie(t, h, s)
-	release() // the holder is done: the release found the row "running"
+	// The refused holder's release found the row "running".
+	id, _ := quiesceIntoZombie(t, h, s)
 	if got := h.store.statusOf(id); got != "running" {
-		t.Fatalf("status after the holder released = %q, want running", got)
+		t.Fatalf("status after the holder was refused = %q, want running", got)
 	}
 	done := make(chan error, 1)
 	go func() {

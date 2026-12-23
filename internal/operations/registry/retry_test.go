@@ -497,6 +497,9 @@ func TestRetryInterrupted_RefusesWhileAnAbandonedRunIsStillExecuting(t *testing.
 		WatchdogInterval: 30 * time.Second,
 		AbandonedCap:     10,
 		AbandonGrace:     100 * time.Millisecond,
+		// The refused holder's release starts this grace, which keeps Gate 3.5
+		// shut so the retried scan below stays queued until the test opens it.
+		ScanStandDownGrace: time.Minute,
 	})
 	release := make(chan struct{})
 	started := make(chan struct{})
@@ -534,15 +537,14 @@ func TestRetryInterrupted_RefusesWhileAnAbandonedRunIsStillExecuting(t *testing.
 		t.Fatal("first Run did not start")
 	}
 	// A maintenance op stands the scan down. The Run ignores ctx, so it is
-	// abandoned after AbandonGrace while the holder waits for it to park.
-	type acquireResult struct {
-		release func()
-		err     error
-	}
-	acquired := make(chan acquireResult, 1)
+	// abandoned after AbandonGrace and the holder is refused.
+	acquired := make(chan error, 1)
 	go func() {
 		rel, aerr := r.AcquireScanStandDown(ctx, "holder-op", "test")
-		acquired <- acquireResult{rel, aerr}
+		if aerr == nil {
+			rel()
+		}
+		acquired <- aerr
 	}()
 	// Since 05-PR4 the abandoned scan is v3 "stopping": its row reads
 	// "running" until its goroutine returns (interrupted_quiesced is written
@@ -565,14 +567,18 @@ func TestRetryInterrupted_RefusesWhileAnAbandonedRunIsStillExecuting(t *testing.
 		t.Errorf("Run called %d times while the first was still executing, want 1", n)
 	}
 
-	// Let the runaway Run return. The scan has now parked, so the holder's
-	// acquire completes -- and while it is still held, Gate 3.5 keeps the
-	// retried scan queued rather than running it.
-	releaseRun()
-	res := <-acquired
-	if res.err != nil {
-		t.Fatalf("stand-down acquire: %v", res.err)
+	select {
+	case aerr := <-acquired:
+		if !errors.Is(aerr, registry.ErrScanCouldNotPark) {
+			t.Fatalf("stand-down acquire = %v, want ErrScanCouldNotPark", aerr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stand-down did not give up on the abandoned scan")
 	}
+
+	// Let the runaway Run return. The grace is still pending, so the retried
+	// scan stays queued behind Gate 3.5 rather than running.
+	releaseRun()
 	deadline = time.Now().Add(5 * time.Second)
 	for r.AbandonedCount(def.Plugin) > 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -580,7 +586,14 @@ func TestRetryInterrupted_RefusesWhileAnAbandonedRunIsStillExecuting(t *testing.
 	if err := r.RetryInterrupted(ctx, id, "alice"); err != nil {
 		t.Fatalf("retry after the abandoned Run returned: %v", err)
 	}
-	res.release()
+	// Open the gate: an acquire cancels the grace, and with no grace left its
+	// release re-queues at once.
+	r.SetScanStandDownGraceFunc(func() time.Duration { return 0 })
+	rel, err := r.AcquireScanStandDown(ctx, "holder-op", "test")
+	if err != nil {
+		t.Fatalf("stand-down acquire after the abandoned Run returned: %v", err)
+	}
+	rel()
 	waitForRetryStatus(t, store, id, "completed")
 	if n := calls.Load(); n != 2 {
 		t.Errorf("Run called %d times in total, want 2", n)
