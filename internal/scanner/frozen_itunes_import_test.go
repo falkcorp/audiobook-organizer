@@ -11,6 +11,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/require"
 )
 
@@ -119,4 +121,52 @@ func TestSaveBook_NewFileOutsideITunesIsImported(t *testing.T) {
 	p := writeAudio(t, "new", f.base, "downloads", "Raze.mp3")
 	require.NoError(t, f.save(t, p))
 	require.NotNil(t, f.bookAt(t, p))
+}
+
+// A book without rows whose path is a shared iTunes folder must not take the files
+// in it, nor renumber the rows of the books that own them.
+func TestRescan_ITunesFolderBookWithoutRowsTakesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tree     []string
+		imported bool // an enabled import path covers the folder
+		want     int
+	}{
+		"iTunes folder":              {[]string{"books", "itunes", "Author"}, false, 0},
+		"iTunes folder, import path": {[]string{"books", "itunes", "Author"}, true, 1},
+		"library folder":             {[]string{"library", "Author"}, false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFrozenITunesFixture(t)
+			f.store.WaitForWarmup()
+			prev := config.Snapshot()
+			t.Cleanup(func() { config.ReplaceForTest(prev) })
+			config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+			dir := filepath.Join(append([]string{f.base}, tc.tree...)...)
+			roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: dir, Enabled: tc.imported})
+			loose := writeAudio(t, "loose", dir, "Loose.mp3")
+			owned := writeAudio(t, "owned", dir, "Owned.mp3")
+			if tc.tree[1] == "itunes" {
+				require.NoError(t, os.Remove(f.file))
+			}
+			owner, err := f.store.CreateBook(&database.Book{Title: "Owner", FilePath: owned})
+			require.NoError(t, err)
+			require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: owner.ID, FilePath: owned, TrackNumber: 7}))
+			shelf, err := f.store.CreateBook(&database.Book{Title: "Shelf", FilePath: dir})
+			require.NoError(t, err)
+
+			createBookFilesForBookWithAudio(dir, nil, logger.New("test"), keepFilePath, nil, nil, maxDirectoryBookFiles, nil)
+
+			rows, err := f.store.GetBookFiles(shelf.ID)
+			require.NoError(t, err)
+			require.Len(t, rows, tc.want)
+			if tc.want == 1 {
+				require.Equal(t, loose, rows[0].FilePath)
+				return
+			}
+			rows, err = f.store.GetBookFiles(owner.ID)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, 7, rows[0].TrackNumber)
+		})
+	}
 }

@@ -3164,6 +3164,12 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 		return ""
 	}
 
+	if frozen, ferr := frozenITunesFolderBook(context.Background(), bookFilePath); frozen || ferr != nil {
+		scanLog.Warn("not giving book %s file rows from the iTunes folder %s: other books may share it (check error: %v)",
+			logger.SanitizeLogValue(dbBook.ID), logger.SanitizeLogValue(bookFilePath), ferr)
+		return ""
+	}
+
 	// If no specific files provided, scan the directory
 	scanDir := bookFilePath
 	info, statErr := os.Stat(bookFilePath)
