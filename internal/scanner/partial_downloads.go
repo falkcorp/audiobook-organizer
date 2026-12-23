@@ -602,7 +602,8 @@ var checkNoGap = fileops.CheckNoGap
 // Only new books outside the library are judged. A book or file the app already
 // has, or one already in the library, mostly plays, and leaving it out of a scan
 // would hide it without repairing it. A lookup that fails counts as "has it".
-func newBookMissingAudio(b *Book) error {
+// exts are the audio extensions a folder book is listed by.
+func newBookMissingAudio(b *Book, exts []string) error {
 	if root := libroot.Dir(); root != "" && pathutil.IsWithin(b.FilePath, root) {
 		return nil
 	}
@@ -617,7 +618,7 @@ func newBookMissingAudio(b *Book) error {
 		if fi, err := os.Stat(b.FilePath); err != nil {
 			return nil
 		} else if fi.IsDir() {
-			files = listAudioFilesInDir(b.FilePath, config.AppConfig.SupportedExtensions)
+			files = listAudioFilesInDir(b.FilePath, exts)
 		} else {
 			files = []string{b.FilePath}
 		}
