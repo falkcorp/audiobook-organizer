@@ -306,15 +306,8 @@ func bookKeyedResourceOf(key string) (ops.Resource, bool) {
 	return out, best >= 0
 }
 
-// measure runs path on a fresh store and returns the book-keyed resources its
-// write committed.
-func measure(t *testing.T, path bookKeyedWritePath) []ops.Resource {
-	t.Helper()
-	out, _ := measureKeys(t, path)
-	return out
-}
-
-// measureKeys is measure, also returning every key the write committed.
+// measureKeys runs path on a fresh store and returns the book-keyed resources
+// its write committed, and every key it committed.
 func measureKeys(t *testing.T, path bookKeyedWritePath) ([]ops.Resource, []string) {
 	t.Helper()
 	st, err := database.NewPebbleStore(filepath.Join(t.TempDir(), "db"))
