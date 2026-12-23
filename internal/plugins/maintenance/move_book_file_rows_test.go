@@ -314,3 +314,87 @@ func TestTrackFromFilename(t *testing.T) {
 		require.Equal(t, c.want, got, c.path)
 	}
 }
+
+// A live book whose own file is recorded only on a trashed copy gets the record,
+// and put_back_track returns it. The file name ends in a number on purpose: the
+// book's only file is track 1 whatever its name says.
+func TestMoveBookFileRows_FromTrashedCopyAndBack(t *testing.T) {
+	const (
+		own     = "/lib/A/Title 2/Title 2.m4b"
+		rowID   = "01ROWOWN00000000000000000A"
+		deadID  = "01ROWDEAD0000000000000000C"
+		trashed = "01SRC0000000000000000000AA"
+		live    = "01DST0000000000000000000BB"
+	)
+	setup := func(t *testing.T, livePath string) *database.PebbleStore {
+		t.Helper()
+		s := newRepairPebble(t)
+		yes := true
+		_, err := s.CreateBook(&database.Book{ID: trashed, Title: "Title 2", FilePath: own, MarkedForDeletion: &yes})
+		require.NoError(t, err)
+		_, err = s.CreateBook(&database.Book{ID: live, Title: "Title 2", FilePath: livePath})
+		require.NoError(t, err)
+		for _, f := range []database.BookFile{
+			{ID: rowID, BookID: trashed, FilePath: own, TrackNumber: 7, Duration: database.Secs(44074), FileHash: "hashown"},
+			{ID: deadID, BookID: live, FilePath: "/lib/old/Title 2.m4b", TrackNumber: 1, Missing: true},
+		} {
+			require.NoError(t, s.CreateBookFile(&f))
+		}
+		return s
+	}
+	run := func(t *testing.T, s *database.PebbleStore, mv mbfMove) mbfResult {
+		t.Helper()
+		dry := false
+		rep, err := t6g5MbfRunHead(t, s, mbfParams{Moves: []mbfMove{mv}, DryRunSnake: &dry})
+		require.NoError(t, err)
+		return rep.Moves[0]
+	}
+	take := mbfMove{RowID: rowID, ToBookID: live, FromBookID: trashed, TrashedSource: true}
+
+	t.Run("there and back", func(t *testing.T) {
+		s := setup(t, own)
+		res := run(t, s, take)
+		require.Equal(t, mbfStatusMoved, res.Status, "%+v", res)
+		require.Equal(t, 7, res.OldTrack)
+		row, err := s.GetBookFileByID(live, rowID)
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		require.Equal(t, 1, row.TrackNumber)
+		require.Equal(t, 44074, mbfDuration(t, s, live))
+		b, err := s.GetBookByID(trashed)
+		require.NoError(t, err)
+		require.True(t, isSoftDeleted(b), "the copy stays in the trash")
+
+		res = run(t, s, mbfMove{RowID: rowID, ToBookID: trashed, FromBookID: live, PutBackTrack: &res.OldTrack})
+		require.Equal(t, mbfStatusMoved, res.Status, "%+v", res)
+		row, err = s.GetBookFileByID(trashed, rowID)
+		require.NoError(t, err)
+		require.NotNil(t, row)
+		require.Equal(t, 7, row.TrackNumber)
+		require.Equal(t, "hashown", row.FileHash)
+	})
+
+	seven := 7
+	for name, c := range map[string]struct {
+		livePath string
+		mv       mbfMove
+		reason   string
+	}{
+		"not asked for":             {own, mbfMove{RowID: rowID, ToBookID: live, FromBookID: trashed}, "source book is soft-deleted"},
+		"source not named":          {own, mbfMove{RowID: rowID, ToBookID: live, TrashedSource: true}, "needs from_book_id"},
+		"not the target's own file": {"/lib/A/Other.m4b", take, "file_path is not this file"},
+		"put back out of the trash": {own, mbfMove{RowID: rowID, ToBookID: live, FromBookID: trashed, PutBackTrack: &seven}, "from a live book back"},
+		"both at once": {own, mbfMove{RowID: rowID, ToBookID: live, FromBookID: trashed, TrashedSource: true, PutBackTrack: &seven},
+			"do not go together"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := setup(t, c.livePath)
+			res := run(t, s, c.mv)
+			require.Equal(t, mbfStatusRefused, res.Status)
+			require.Contains(t, res.Reason, c.reason)
+			row, err := s.GetBookFileByID(trashed, rowID)
+			require.NoError(t, err)
+			require.NotNil(t, row, "a refused row must not move")
+		})
+	}
+}
