@@ -39,7 +39,7 @@ import (
 //
 // So MemStore carries a per-table "I know I am missing rows" flag, set at every
 // place a row can go missing. There are SIX as of 2026-12-23, and they are not
-// all in warmup. If you add a fifth, update this count — it reads as an
+// all in warmup. If you add one, update this count — it reads as an
 // exhaustive audit, so leaving it stale makes it a lie rather than merely dated:
 //
 //  1. warmup cannot decode a Pebble value,
