@@ -13,11 +13,11 @@ import (
 
 // The registry's background writers (progress flush, log flush, error rows) can
 // still be running when the store closes. Every one of their writes must either
-// land or be refused by the close gate (errStoreClosing): none may reach the
-// closing engine, where a write can panic "pebble/record: closed LogWriter"
-// from inside the commit pipeline. Requiring the gate's own error, not merely
-// pebble.ErrClosed, is what makes this fail if a write gets through: a panic
-// recoverPebbleClosed catches carries the bare sentinel. Run with -race.
+// land or be refused as closed (errStoreClosing): a write that reaches a closed
+// engine can panic "pebble/record: closed LogWriter" from inside the commit
+// pipeline, which nothing recovers. Three layers refuse it (this package's
+// close gate, core storage's closed check and its engine lease), so this test
+// fails only if all of them stop doing so. Run with -race.
 func TestOpsV2Writes_CloseUnderConcurrentWrites(t *testing.T) {
 	for range 5 {
 		p, err := NewPebbleStore(t.TempDir())
