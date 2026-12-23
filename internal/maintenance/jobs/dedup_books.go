@@ -23,6 +23,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
+	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -69,6 +70,9 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 		return fmt.Errorf("failed to list books: %w", err)
 	}
 	reporter.SetTotal(len(allBooks))
+	// The operation the merges journal under (dedup_books_follow.go): reverting
+	// it puts every merged dup back. The kind shell always sets it.
+	opID := maintenance.OperationIDFromCtx(ctx)
 
 	deletedIDs := make(map[string]bool)
 	// skippedJunk holds phase-1 junk rows the job did NOT retire (refused, or a
@@ -180,7 +184,7 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 			if lockErr != nil {
 				return lockErr
 			}
-			mergeErr := ddMergeDuplicateBookSim(store, sim, keeper, dup, dryRun)
+			mergeErr := ddMergeDuplicateBookSim(store, sim, opID, keeper, dup, dryRun)
 			release()
 			phase2.record(mergeErr)
 			if mergeErr != nil {
@@ -253,7 +257,7 @@ func (j *dedupBooksJob) Run(ctx context.Context, store maintenance.JobStore, rep
 			if lockErr != nil {
 				return lockErr
 			}
-			mergeErr := ddMergeDuplicateBookSim(store, sim, keeper, dup, dryRun)
+			mergeErr := ddMergeDuplicateBookSim(store, sim, opID, keeper, dup, dryRun)
 			release()
 			phase3.record(mergeErr)
 			if mergeErr != nil {
@@ -902,7 +906,16 @@ const ddRetireMergedDupAttempts = 2
 // failure, not a refusal: the merge has already written, so declining here is
 // not "nothing happened", and the error names the emptied book. A dup another
 // writer retired or deleted meanwhile needs nothing more.
-func ddRetireMergedDup(store ddMergeStore, sim *ddSim, keeper, dup *database.Book) (string, error) {
+//
+// Every step is journaled under j before it is written (ddRetireRows: the
+// demote, the cleared path and the stamped soft-delete; then, once the retire
+// landed, the hand-off note naming the member left primary and whether this
+// run wrote its flag), so the revert restores the dup and settles its group.
+// The soft-delete refuses a dup whose path changed after its row was
+// journaled, so the row always names the path the write cleared. The stamp is
+// minted once, so every attempt writes the stamp the rows name.
+func ddRetireMergedDup(store ddMergeStore, sim *ddSim, j *ddJournal, keeper, dup *database.Book) (string, error) {
+	rows := &ddRetireRows{j: j, stamp: time.Now().UTC().Truncate(time.Microsecond), done: map[string]string{}}
 	var lastErr error
 	for range ddRetireMergedDupAttempts {
 		fresh, err := store.GetBookByID(dup.ID)
@@ -919,6 +932,10 @@ func ddRetireMergedDup(store ddMergeStore, sim *ddSim, keeper, dup *database.Boo
 			lastErr = err
 			break
 		}
+		if err := rows.journal(fresh); err != nil {
+			lastErr = err
+			break
+		}
 		promoted, prev := false, (*bool)(nil)
 		if successor != "" {
 			if promoted, prev, err = ddPromotePrimary(store, successor); err != nil {
@@ -929,9 +946,27 @@ func ddRetireMergedDup(store ddMergeStore, sim *ddSim, keeper, dup *database.Boo
 				break
 			}
 		}
-		err = ddSoftDeleteBook(store, dup.ID, true, ddRetireGuard(store, sim, fresh, successor))
+		guard := ddRetireGuard(store, sim, fresh, successor)
+		journaledPath := fresh.FilePath
+		err = ddSoftDeleteBookAt(store, dup.ID, true, rows.stamp, func(cur *database.Book) error {
+			if cur.FilePath != journaledPath {
+				return fmt.Errorf("%w: dup %s's path changed after its retire was journaled", errDDRefused, cur.ID)
+			}
+			return guard(cur)
+		})
 		if err == nil {
 			*dup = *fresh
+			if successor != "" && fresh.VersionGroupID != nil && *fresh.VersionGroupID != "" {
+				// A note, journaled after the write as retireHandOff journals
+				// it: the revert's evidence of which member this run left
+				// primary and whether it wrote that member's flag, so it
+				// demotes only a true this run wrote (audiobooks.settleGroups).
+				if jerr := j.row(dup.ID, undo.ChangeTypeBookPrimaryHandoff, "version_group_id",
+					undo.HandOffNoteValue(successor, promoted), *fresh.VersionGroupID); jerr != nil {
+					ddLog.Warn("dup=%s retired, but its hand-off note was not journaled; a revert re-crowns it beside %s: %s",
+						logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(successor), logger.SanitizeLogValue(jerr.Error()))
+				}
+			}
 			return successor, nil
 		}
 		lastErr = ddRetireFailed(store, successor, promoted, prev, err)
@@ -941,7 +976,7 @@ func ddRetireMergedDup(store ddMergeStore, sim *ddSim, keeper, dup *database.Boo
 	}
 	// %v, not %w: the refusal inside must not make the tally count this as
 	// refused.
-	return "", fmt.Errorf("dup %s: its files, external IDs and user tags were moved to keeper %s, but retiring it failed, so it is left live and empty: %v",
+	return "", fmt.Errorf("dup %s: its listening state, files, external IDs and user tags were moved to keeper %s (journaled, so a revert of this run puts them back), but retiring it failed, so it is left live and empty: %v",
 		dup.ID, keeper.ID, lastErr)
 }
 
@@ -994,21 +1029,46 @@ func ddRefuseLosingAudio(store ddMergeStore, keeper, dup *database.Book, dupFile
 //
 // Order, and why:
 //  1. Guards (both modes): iTunes, the dup's file list is readable, no audio
-//     is lost (ddRefuseLosingAudio), and the primary hand-off. Dry-run stops here.
+//     is lost (ddRefuseLosingAudio), the dup's listening state can follow
+//     (ddPlanFollow), and the primary hand-off. Dry-run stops here.
 //  2. Keeper field-fill under the keeper's lock (gap-fill only, respecting the
 //     user's field locks). A failure here writes nothing anywhere.
-//  3. Move the dup's book_file rows with MoveBookFilesToBook. This used to set
+//  3. Every user's listening state on the dup, and its sync identity, follow
+//     onto the keeper (ddFollowDup, journaled). First of the steps that take
+//     anything off the dup, so a dup whose state cannot follow is kept with
+//     its files, ids and tags.
+//  4. Move the dup's book_file rows with MoveBookFilesToBook, each row
+//     journaled, and carry their sync_file identities. This used to set
 //     f.BookID and call UpsertBookFile, which keeps the STORED BookID -- the
 //     rows never moved, and the dup was then soft-deleted still owning them
 //     while sharing the keeper's FilePath.
-//  4. External IDs, user tags, ITL removals.
-//  5. Re-check the dup owns zero rows (CombineBooks' guard), then soft-delete
-//     it with FilePath cleared: a purge with delete-files on os.Remove()s a
-//     purged book's FilePath, and that path is the keeper's audio.
+//  5. External IDs (journaled), user tags.
+//  6. Re-check the dup owns zero rows (CombineBooks' guard), then soft-delete
+//     it with FilePath cleared (journaled): a purge with delete-files on
+//     os.Remove()s a purged book's FilePath, and that path is the keeper's
+//     audio.
 //
 // Any failure returns before the soft-delete, so the dup is never retired
 // while it still owns anything, and a rerun picks the pair up again: the
-// move, the external-ID reassign and the tag copy are all idempotent.
+// follow, the move, the external-ID reassign and the tag copy are all
+// idempotent. Every step that takes something off the dup is journaled under
+// opID before it is written (dedup_books_follow.go), so reverting the run
+// puts the dup back, with its files, ids, path, state and ABS item id.
+//
+// LOCKS. Apply holds merge.LockMergeRMW from the re-reads below through the
+// retire, so no merge, combine, carry, purge or revert can interleave with
+// this one on the same books (it was the one merge-family writer that did
+// not, merge/serialize.go). The caller already holds both books and their
+// version groups (booklock.HoldGroups, taken with nothing held); the order
+// is booklock (core refs, then scanlock L0), then the merge lock, then the
+// version-group stripes (versionprimary.LockBookGroups, the keeper fill),
+// then the user-state stripes (the follow), then the store's row locks.
+// That is the order every other holder takes them in: fs-regroup-xml,
+// merge-chapter-groups, repair-merged-user-state and the version trash sweep
+// hold the books before the merge lock, and no holder of the merge lock ever
+// takes a book's core ref or scan lock (internal/scanlock rule R2). The lock
+// is not reentrant: nothing below calls a merge-family path that takes it.
+// Dry-run writes nothing and takes no merge lock.
 //
 // The primary hand-off is written only after the move and the zero-rows
 // check, immediately before the soft-delete. Promoting the keeper earlier
@@ -1018,8 +1078,13 @@ func ddRefuseLosingAudio(store ddMergeStore, keeper, dup *database.Book, dupFile
 // by then steps 2-4 have written and a refusal can no longer leave "nothing
 // happened".
 //
-// sim is the run's overlay (nil outside a run).
-func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, keeper *database.Book, dup *database.Book, dryRun bool) error {
+// sim is the run's overlay (nil outside a run). opID is the run's operation,
+// the one the apply journals under; apply refuses a dup without one.
+func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, opID string, keeper *database.Book, dup *database.Book, dryRun bool) error {
+	if !dryRun {
+		merge.LockMergeRMW()
+		defer merge.UnlockMergeRMW()
+	}
 	// The caller's copies were loaded before earlier merges in this run: a
 	// keeper that joined a group and was promoted in phase 2 can be phase 3's
 	// dup and still read as groupless and non-primary, so its group would be
@@ -1057,6 +1122,14 @@ func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, keeper *database.Bo
 		return fmt.Errorf("read files of dup %s: %w", dup.ID, err)
 	}
 	if err := ddRefuseLosingAudio(store, keeper, dup, files); err != nil {
+		return err
+	}
+	keepFiles, err := store.GetBookFiles(keeper.ID)
+	if err != nil {
+		return fmt.Errorf("read files of keeper %s: %w", keeper.ID, err)
+	}
+	follow, err := ddPlanFollow(store, opID, keeper, dup, keepFiles, files, dryRun)
+	if err != nil {
 		return err
 	}
 	successor, err := ddPlanPrimaryHandoff(store, sim, dup, keeper)
@@ -1131,18 +1204,19 @@ func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, keeper *database.Bo
 		sim.join(keeper, joinVG)
 	}
 
-	if len(files) > 0 {
-		ids := make([]string, len(files))
-		for i := range files {
-			ids[i] = files[i].ID
-		}
-		if err := store.MoveBookFilesToBook(ids, dup.ID, keeper.ID); err != nil {
-			return fmt.Errorf("move %d file(s) from dup %s to keeper %s: %w", len(ids), dup.ID, keeper.ID, err)
-		}
+	j := &ddJournal{store: store, opID: opID}
+	if err := ddFollowDup(follow, j, keeper.ID, dup.ID); err != nil {
+		ddLog.Warn("dup=%s kept live with its files: its listening state could not follow to keeper=%s: %s",
+			logger.SanitizeLogValue(dup.ID), logger.SanitizeLogValue(keeper.ID), logger.SanitizeLogValue(err.Error()))
+		return fmt.Errorf("dup %s kept: its listening state could not follow to keeper %s: %w", dup.ID, keeper.ID, err)
 	}
 
-	if err := store.ReassignExternalIDs(dup.ID, keeper.ID); err != nil {
-		return fmt.Errorf("reassign external IDs %s -> %s: %w", dup.ID, keeper.ID, err)
+	if err := ddMoveDupFiles(store, j, keeper.ID, dup.ID, files); err != nil {
+		return err
+	}
+
+	if err := ddMoveDupExternalIDs(store, j, keeper.ID, dup.ID); err != nil {
+		return err
 	}
 
 	tags, err := store.GetBookUserTags(dup.ID)
@@ -1165,7 +1239,7 @@ func ddMergeDuplicateBookSim(store ddMergeStore, sim *ddSim, keeper *database.Bo
 		return fmt.Errorf("dup %s still owns %d file(s) after the move; not soft-deleting it", dup.ID, len(remaining))
 	}
 
-	successor, err = ddRetireMergedDup(store, sim, keeper, dup)
+	successor, err = ddRetireMergedDup(store, sim, j, keeper, dup)
 	if err != nil {
 		return err
 	}
@@ -1261,6 +1335,14 @@ func ddMergeBookFields(dst, src *database.Book) {
 // guard, when non-nil, runs first on the stored row under the book's lock; an
 // error from it aborts with nothing written (see ddRetireGuard).
 func ddSoftDeleteBook(store bookSoftDeleter, bookID string, clearPath bool, guard func(*database.Book) error) error {
+	return ddSoftDeleteBookAt(store, bookID, clearPath, time.Now(), guard)
+}
+
+// ddSoftDeleteBookAt is ddSoftDeleteBook writing the given stamp as
+// MarkedForDeletionAt: the merge retire journals that stamp first
+// (book_soft_delete), and the revert restores the book only while it still
+// carries it (undo.CheckSoftDeleteCurrent).
+func ddSoftDeleteBookAt(store bookSoftDeleter, bookID string, clearPath bool, stamp time.Time, guard func(*database.Book) error) error {
 	_, err := store.ModifyBook(bookID, func(current *database.Book) error {
 		if guard != nil {
 			if err := guard(current); err != nil {
@@ -1268,7 +1350,7 @@ func ddSoftDeleteBook(store bookSoftDeleter, bookID string, clearPath bool, guar
 			}
 		}
 		t := true
-		now := time.Now()
+		now := stamp
 		current.MarkedForDeletion = &t
 		current.MarkedForDeletionAt = &now
 		if clearPath {

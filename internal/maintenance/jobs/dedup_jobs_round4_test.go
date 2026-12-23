@@ -4,7 +4,6 @@
 package jobs
 
 import (
-	"context"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -46,7 +45,7 @@ func TestDedupBooks_RefusedJunkNeverBecomesKeeper(t *testing.T) {
 	j := ddMustBook(t, s, &database.Book{Title: "Read by Narrator", FilePath: dir, Narrator: &narr, Duration: &dur})
 	ddMustFile(t, s, &database.BookFile{BookID: j.ID, FilePath: junkFile})
 
-	if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+	if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if g := ddMustGet(t, s, b.ID); g.IsSoftDeleted() {
@@ -156,7 +155,7 @@ func ddR4SimPrimaries(t *testing.T, s *database.PebbleStore, sim *ddSim, label m
 func TestDedupBooks_Phase2KeeperRetiredInPhase3KeepsOnePrimary(t *testing.T) {
 	s := ddRealStore(t)
 	_, label := ddR4Seed(t, s)
-	if err := (&dedupBooksJob{}).Run(context.Background(), s, ddJobReporter{}, false); err != nil {
+	if err := (&dedupBooksJob{}).Run(ddTestCtx(), s, ddJobReporter{}, false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if got := ddR4LivePrimaries(t, s, label); !reflect.DeepEqual(got, []string{"X"}) {
@@ -173,10 +172,10 @@ func TestDedupBooks_StaleKeeperCopyDryRunMatchesApply(t *testing.T) {
 		k1, m1 := *books["K"], *books["M1"]
 		x, k2 := *books["X"], *books["K"] // k2: phase 3's stale copy of K
 		sim := newDDSim()
-		if err := ddMergeDuplicateBookSim(s, sim, &k1, &m1, dry); err != nil {
+		if err := ddMergeDuplicateBookSim(s, sim, ddTestOpID, &k1, &m1, dry); err != nil {
 			t.Fatalf("dry=%v phase-2 merge: %v", dry, err)
 		}
-		if err := ddMergeDuplicateBookSim(s, sim, &x, &k2, dry); err != nil {
+		if err := ddMergeDuplicateBookSim(s, sim, ddTestOpID, &x, &k2, dry); err != nil {
 			t.Fatalf("dry=%v phase-3 merge: %v", dry, err)
 		}
 		for _, id := range sim.handoffs {

@@ -70,7 +70,7 @@ func TestDDMergeDuplicateBook_PrimaryChangedAfterPlanIsReplanned(t *testing.T) {
 		ddSetGroup(t, s, z.ID, vg, &yes)
 	}}
 
-	if err := ddMergeDuplicateBookSim(store, nil, keeper, dup, false); err != nil {
+	if err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, keeper, dup, false); err != nil {
 		t.Fatalf("err = %v, want the merge to finish on a fresh plan", err)
 	}
 	if g := ddMustGet(t, s, dup.ID); !g.IsSoftDeleted() {
@@ -113,7 +113,7 @@ func TestDDMergeDuplicateBook_SuccessorRetiredAfterPlanIsReplanned(t *testing.T)
 		}
 	}}
 
-	if err := ddMergeDuplicateBookSim(store, nil, ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID), false); err != nil {
+	if err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, ddMustGet(t, s, keeper.ID), ddMustGet(t, s, dup.ID), false); err != nil {
 		t.Fatalf("err = %v, want the merge to finish on a fresh plan", err)
 	}
 	if g := ddMustGet(t, s, dup.ID); !g.IsSoftDeleted() {
@@ -158,7 +158,7 @@ func TestDDMergeDuplicateBook_RetireStillRefusedIsAFailureNamingTheDup(t *testin
 	const vg = "vg-keeps-changing"
 	keeper, dup, file := ddPrimaryPair(t, s, vg)
 
-	err := ddMergeDuplicateBookSim(ddFlipOnRetire{PebbleStore: s, dupID: dup.ID}, nil, keeper, dup, false)
+	err := ddMergeDuplicateBookSim(ddFlipOnRetire{PebbleStore: s, dupID: dup.ID}, nil, ddTestOpID, keeper, dup, false)
 	if err == nil {
 		t.Fatal("err = nil, want a failure: the dup could not be retired")
 	}
@@ -198,7 +198,7 @@ func TestDDMergeDuplicateBook_DryRunRefusesRetiredLikeApply(t *testing.T) {
 			sim := newDDSim()
 			sim.retire(gone.ID, "")
 			k, d := *keeper, *dup
-			if err := ddMergeDuplicateBookSim(s, sim, &k, &d, true); !errors.Is(err, errDDRefused) {
+			if err := ddMergeDuplicateBookSim(s, sim, ddTestOpID, &k, &d, true); !errors.Is(err, errDDRefused) {
 				t.Fatalf("dry-run err = %v, want errDDRefused", err)
 			}
 
@@ -210,7 +210,7 @@ func TestDDMergeDuplicateBook_DryRunRefusesRetiredLikeApply(t *testing.T) {
 				t.Fatal(err)
 			}
 			k, d = *keeper, *dup
-			if err := ddMergeDuplicateBookSim(s, newDDSim(), &k, &d, false); !errors.Is(err, errDDRefused) {
+			if err := ddMergeDuplicateBookSim(s, newDDSim(), ddTestOpID, &k, &d, false); !errors.Is(err, errDDRefused) {
 				t.Fatalf("apply err = %v, want errDDRefused", err)
 			}
 		})

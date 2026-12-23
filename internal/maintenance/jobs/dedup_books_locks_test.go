@@ -59,7 +59,7 @@ func ddDup() *database.Book {
 func TestDDMergeDuplicateBook_KeeperLockedBlankStaysBlank(t *testing.T) {
 	store, writes := ddLockFixture(t, []string{database.FieldKeyNarrator}, nil)
 
-	if err := ddMergeDuplicateBookSim(store, nil, &database.Book{ID: "keep"}, ddDup(), false); err != nil {
+	if err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, &database.Book{ID: "keep"}, ddDup(), false); err != nil {
 		t.Fatalf("ddMergeDuplicateBookSim: %v", err)
 	}
 	keeper := writes["keep"]
@@ -82,7 +82,7 @@ func TestDDMergeDuplicateBook_KeeperLockedBlankStaysBlank(t *testing.T) {
 func TestDDMergeDuplicateBook_LockReadErrorLeavesBothRows(t *testing.T) {
 	store, writes := ddLockFixture(t, nil, errors.New("pebble: closed"))
 
-	err := ddMergeDuplicateBookSim(store, nil, &database.Book{ID: "keep"}, ddDup(), false)
+	err := ddMergeDuplicateBookSim(store, nil, ddTestOpID, &database.Book{ID: "keep"}, ddDup(), false)
 	if !errors.Is(err, database.ErrFieldLocksUnavailable) {
 		t.Fatalf("err = %v, want ErrFieldLocksUnavailable", err)
 	}

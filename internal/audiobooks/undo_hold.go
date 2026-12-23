@@ -60,8 +60,8 @@ import (
 // Every writer of the records above holds the merge lock across the write
 // and records BEFORE it soft-deletes: fs-regroup's retire (under
 // merge.LockMergeRMW) journals its book_soft_delete row first and keeps the
-// shell live when that row cannot be written, as the combine, retire-into and
-// folder-books writers do; the auto-merge journal entry is written before the
+// shell live when that row cannot be written, as the combine, retire-into,
+// folder-books and dedup-books (ddRetireMergedDup) writers do; the auto-merge journal entry is written before the
 // merge, with a generation counter. So a Holds called under the merge lock is
 // exact.
 //

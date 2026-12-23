@@ -57,7 +57,7 @@ func ddKeeperFillCase(t *testing.T, f *vptest.Fixture) (func() error, func() boo
 		if err != nil {
 			return err
 		}
-		return ddMergeDuplicateBookSim(f.S, nil, keeper, dup, false)
+		return ddMergeDuplicateBookSim(f.S, nil, ddTestOpID, keeper, dup, false)
 	}
 	unchanged := func() bool {
 		b, err := f.S.GetBookByID(d)

@@ -298,6 +298,7 @@ func TestJobWrites_DerivedFromCodeAndSharedTable(t *testing.T) {
 // "simplification" to the bare name (DeleteRaw is the user_state row the converted
 // groups use) fails by job name.
 var rawFamiliesPinned = map[string]string{
+	"dedup-books":           "DeleteRaw/user_state SetRaw/user_state",
 	"merge-chapter-groups":  "DeleteRaw/user_state SetRaw/merge_journal SetRaw/user_state",
 	"retention-and-hygiene": "DeleteRaw/dead_book_index",
 }
@@ -427,7 +428,7 @@ var jobWritesPinned = map[string]string{
 	"cleanup-empty-folders":           "files",
 	"cleanup-organize-mess":           "files",
 	"cleanup-series":                  "books indexes metadata_cache series",
-	"dedup-books":                     "book_files books external_ids indexes metadata_cache user_state",
+	"dedup-books":                     "book_files books external_ids indexes metadata_cache operations sync_identity user_state",
 	"enrich-book-files":               "book_files books indexes metadata_cache",
 	"fix-author-narrator-swap":        "books indexes metadata_cache",
 	"fix-file-modes":                  "files",
