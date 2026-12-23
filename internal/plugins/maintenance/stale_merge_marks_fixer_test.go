@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -250,5 +251,45 @@ func TestStaleMergeMarks_ChangedSincePlan(t *testing.T) {
 		w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-"+name)
 		require.ErrorIs(t, f.Apply(context.Background(), w, fresh), repairs.ErrChangedSincePlan, name)
 		require.NotNil(t, l.book(id).MergedIntoBookID, name)
+	}
+}
+
+// addFiles puts one more file per content on a book, each an hour long.
+func (l *smLibrary) addFiles(id string, contents ...string) {
+	l.t.Helper()
+	for _, c := range contents {
+		l.n++
+		path := filepath.Join(l.dir, "part"+strconv.Itoa(l.n)+".mp3")
+		require.NoError(l.t, os.WriteFile(path, []byte(c), 0o600))
+		require.NoError(l.t, l.st.CreateBookFile(&database.BookFile{BookID: id, FilePath: path, FileSize: int64(len(c)), Duration: new(3600)}))
+	}
+}
+
+// A file held twice is counted once on both sides: a merge target that repeats
+// its tracks is not longer than the clean copy, and a fragment that repeats its
+// own is not as long as the full book.
+func TestStaleMergeMarks_RepeatedFilesCountOnce(t *testing.T) {
+	const twice = "2 file(s) of the target repeat another of its files"
+	for name, tc := range map[string]struct {
+		target, own []string
+		held        string
+		evidence    string
+	}{
+		"target repeats its tracks":      {target: []string{"aaa1", "bbb2", "aaa1", "bbb2"}, own: []string{"aaa1", "bbb2"}, evidence: twice},
+		"same size is not the same file": {target: []string{"aaa1", "bbb2", "ccc3", "ddd4"}, own: []string{"aaa1", "bbb2"}, held: smSkipShorter},
+		"a fragment repeats its tracks":  {target: []string{"aaa1", "bbb2", "ccc3", "ddd4"}, own: []string{"aaa1", "bbb2", "aaa1", "bbb2"}, held: smSkipShorter},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newSMLibrary(t)
+			target := l.add(smBook{state: "deleted", trashed: true})
+			l.addFiles(target, tc.target...)
+			id := l.add(smBook{state: "organized", primary: true, mark: target})
+			l.addFiles(id, tc.own...)
+			_, rows := l.plan(l.fixer())
+			assert.Equal(t, tc.held, rows[id].Skipped, rows[id].SkipReason)
+			if tc.evidence != "" {
+				assert.Contains(t, rows[id].Evidence, tc.evidence)
+			}
+		})
 	}
 }
