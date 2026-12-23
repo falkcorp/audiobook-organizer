@@ -436,3 +436,29 @@ func TestAttachConfig_NativeStore(t *testing.T) {
 		t.Error("configMetrics twice succeeded")
 	}
 }
+
+// TestApply_ChannelManifestURLIsOperatorOnly: core.updater.channel_manifest_url
+// names where the binary an apply installs, and the digest it is checked
+// against, come from, so no Settings write reaches it: not an admin's, not an
+// owner-proven admin's. It is set by the config file, the environment or a
+// flag only (ProtectOperator), and nothing is committed.
+func TestApply_ChannelManifestURLIsOperatorOnly(t *testing.T) {
+	cb, cm := startedCfg(t, configIn(t))
+	const p config.Path = "core.updater.channel_manifest_url"
+	ks, ok := cb.store.Lookup(p)
+	if !ok || ks.Protection != config.ProtectOperator {
+		t.Fatalf("%s: protection %v (%v), want operator", p, ks.Protection, ok)
+	}
+	owner := interactiveAdmin()
+	owner.Owner = true
+	for name, a := range map[string]config.Actor{"settings manager": settingsManager(), "interactive admin": interactiveAdmin(), "owner": owner} {
+		for _, v := range []string{`"https://example.invalid/joker/channels"`, `""`} {
+			if err := applyOne(cb, a, p, v); err == nil {
+				t.Errorf("%s set %s to %s", name, p, v)
+			}
+		}
+	}
+	if cm.Calls() != 0 {
+		t.Errorf("%d commits, want none", cm.Calls())
+	}
+}

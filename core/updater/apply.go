@@ -173,7 +173,8 @@ func (u *Updater) removeQuietly(path string) {
 // offered) in place of the running binary and asks the Restarter for the
 // restart onto it: HEAD's raw-asset download and rename swap with the
 // hotfix's rules, the max_download cap and the --version-json self-test as
-// the two additions (05-updater 5U.4). It is called only from the
+// the two R2 additions, and the asset's SHA-256 checked when the source
+// publishes one (05-updater 5U.4). It is called only from the
 // core.updater.apply task body, which no schedule starts.
 //
 // Every refusal happens before anything is downloaded; a failure after the

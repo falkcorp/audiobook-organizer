@@ -480,8 +480,11 @@ func gapFillPath(dbPath string) string { return filepath.Join(filepath.Dir(dbPat
 // core.updater.channel_manifest_url names the release-channels branch this
 // repository's release-channels.yml keeps (releaseChannelsURL), so serve's
 // updater follows the bleeding-edge, nightly and stable manifests and checks
-// each download's SHA-256 against them (05-updater 5U.13 item 8). An operator
-// who sets the key to "" goes back to the GitHub releases source.
+// each download's SHA-256 against them (05-updater 5U.13 item 8). The key is
+// operator-only (config file, env or flag; never Settings). An operator who
+// sets it to "" in the config file or with a flag goes back to the GitHub
+// releases source; an empty ABO_CORE_UPDATER_CHANNEL_MANIFEST_URL counts as
+// unset (core config's empty-is-unset rule) and keeps this default.
 var coreDefaults = app.CoreDefaults{
 	HTTPListen:                "localhost:8484",
 	HTTPClientIPHeader:        "CF-Connecting-IP",
