@@ -11046,8 +11046,10 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       book when a worker takes it as well as when it finishes, and the line reads
       `Processed: N/M books (now: X)`, X being the book that has been in a worker
       longest. A book that never returns stays named while the others finish
-      around it. The count still counts finished books only, and there is no
-      heartbeat, so a wedged scan still goes silent for the stuck-op watchdog.
+      around it, including other folders of a pending batch: the run has one
+      progress owner and republishes the line after each folder ends. The count
+      still counts finished books only, and there is no heartbeat, so a wedged
+      scan still goes silent for the stuck-op watchdog.
 
 - [ ] **SCAN-STALL-ITEM** Find what wedges `library.scan` at ~14912.
 

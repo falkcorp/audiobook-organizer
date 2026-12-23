@@ -4,9 +4,12 @@
 package scanner
 
 import (
+	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
@@ -38,6 +41,10 @@ import (
 // cumulative counters. The counters are read from the same atomics scanFolder
 // maintains, so there is no second copy of the numbers to drift.
 //
+// One owner serves a whole run (withScanSetup puts it on the context), because
+// a pending batch runs several folder passes at once and each "Processed" line
+// must name the oldest book in progress across all of them.
+//
 // mu serializes the advance-and-publish of the per-book callback against every
 // other write. Without it two workers could take current=5 and current=6 from
 // the atomic and publish them in the opposite order, so the row would step
@@ -50,10 +57,22 @@ type scanProgress struct {
 	log        logger.Logger
 	processed  *atomic.Int32
 	discovered *atomic.Int64
+	// busy holds, for each folder pass with a book in a worker, its
+	// longest-running one.
+	busy map[*busyBook]struct{}
 }
 
+// busyBook is one folder pass's longest-running book in progress. The pass
+// owns the value and passes its address to book; mu guards the fields.
+type busyBook struct {
+	path  string
+	since time.Time
+}
+
+type scanProgressKey struct{}
+
 func newScanProgress(log logger.Logger, processed *atomic.Int32, discovered *atomic.Int64) *scanProgress {
-	return &scanProgress{log: log, processed: processed, discovered: discovered}
+	return &scanProgress{log: log, processed: processed, discovered: discovered, busy: map[*busyBook]struct{}{}}
 }
 
 // report publishes message with the scan's current cumulative counters.
@@ -63,24 +82,49 @@ func (p *scanProgress) report(message string) {
 	p.log.UpdateProgress(int(p.processed.Load()), int(p.discovered.Load()), message)
 }
 
-// restate publishes a new message with the cumulative counters, counting
-// nothing: the book in progress changed, not the number done.
-func (p *scanProgress) restate(message func(current, total int) string) {
+// book records what one folder pass reported (call identifies the pass),
+// counts the book it finished, if any, and publishes the run's "Processed"
+// line. The increment and the write happen under one lock so concurrent
+// workers publish in order.
+func (p *scanProgress) book(call *busyBook, report BookProgress) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	current := int(p.processed.Load())
-	total := int(p.discovered.Load())
-	p.log.UpdateProgress(current, total, message(current, total))
+	if report.InProgress == "" {
+		delete(p.busy, call)
+	} else {
+		*call = busyBook{path: report.InProgress, since: report.InProgressSince}
+		p.busy[call] = struct{}{}
+	}
+	if report.Done != "" {
+		p.processed.Add(1)
+	}
+	p.publishBooksLocked()
 }
 
-// advance counts one more processed book and publishes it. The increment and
-// the write happen under one lock so concurrent workers publish in order.
-func (p *scanProgress) advance(message func(current, total int) string) {
+// restateBusy publishes the "Processed" line again if a book is still in
+// progress, after a line that replaced it.
+func (p *scanProgress) restateBusy() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	current := int(p.processed.Add(1))
+	if len(p.busy) > 0 {
+		p.publishBooksLocked()
+	}
+}
+
+func (p *scanProgress) publishBooksLocked() {
+	current := int(p.processed.Load())
 	total := int(p.discovered.Load())
-	p.log.UpdateProgress(current, total, message(current, total))
+	var oldest *busyBook
+	for b := range p.busy {
+		if oldest == nil || b.since.Before(oldest.since) {
+			oldest = b
+		}
+	}
+	message := fmt.Sprintf("Processed: %d/%d books", current, total)
+	if oldest != nil {
+		message += fmt.Sprintf(" (now: %s)", filepath.Base(oldest.path))
+	}
+	p.log.UpdateProgress(current, total, message)
 }
 
 // subStep returns a logger for code that runs as one step of the scan but was

@@ -1654,6 +1654,9 @@ type BookProgress struct {
 	// is still there, "" when none is. A book that never returns stays named
 	// while the other workers finish around it.
 	InProgress string
+	// InProgressSince is when a worker took InProgress, so a caller running
+	// several of these calls at once can tell which hung book is the oldest.
+	InProgressSince time.Time
 }
 
 // bookEvent is what a worker sends the progress goroutine: it took a book
@@ -1661,6 +1664,7 @@ type BookProgress struct {
 type bookEvent struct {
 	idx         int
 	path        string
+	since       time.Time // set on start
 	start, done bool
 }
 
@@ -1804,7 +1808,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			}
 			p := BookProgress{Processed: processed, Total: total, Done: done}
 			if len(inFlight) > 0 {
-				p.InProgress = inFlight[0].path
+				p.InProgress, p.InProgressSince = inFlight[0].path, inFlight[0].since
 			}
 			progressFn(p)
 		}
@@ -1899,7 +1903,7 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// the slot.
 	processBook := func(idx, round int, waitCtx context.Context) {
 		requeued := false
-		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, start: true}
+		progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, since: time.Now(), start: true}
 		defer func() {
 			<-semaphore // Release
 			progressCh <- bookEvent{idx: idx, path: books[idx].FilePath, done: !requeued}
