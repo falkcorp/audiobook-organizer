@@ -11,3 +11,7 @@ Only the old fixed temp name was checked, so a nonce-named temp was renamed past
 #### A move that cannot be verified no longer leaves an orphan file
 
 The exclusive move removed the source and only then checked the destination, so a failed check left a published file that no rollback knew about. It now checks the destination while the source still exists, and takes the new name back if the check fails.
+
+#### Organize no longer fails when a concurrent rollback removes its target folder
+
+A rollback removes a target folder it finds empty, which could be the one another worker had just created. The worker now creates it again and places the file once more, in organize, rename and in-place moves.

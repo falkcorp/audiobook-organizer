@@ -8030,6 +8030,8 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     the fatal branch, and the book fails with "failed to write temp file". Transient and
     retry-safe; either retry the `MkdirAll`+open once on ENOENT or skip the directory
     removal when the rollback removed nothing.
+    Done 2026-12-23: every "MkdirAll, then place" site in the organizer makes the directory
+    again and places once more when the source is still there (`placeRecreatingDir`).
   - **`linkMoveExclusive` post-link verification failure** (`saferename.go`) leaves dst
     published but returns an error, so dst is not in `Landing.Created` and the rollback
     cannot see it — an orphan under RootDir. Rare (EIO between `link` and `Lstat`); add

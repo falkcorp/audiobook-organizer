@@ -225,7 +225,9 @@ func (orgSvc *Service) reOrganizeMultiFileInPlace(book *database.Book, present [
 
 	var moved []*pathMove
 	for _, m := range plan {
-		if err := multiFileMove(m.From, m.To); err != nil {
+		if err := placeRecreatingDir(m.From, m.To, func() error {
+			return multiFileMove(m.From, m.To)
+		}); err != nil {
 			if failed, rbErr := putBack(moved); rbErr != nil {
 				// NOT a DestinationConflictError, whatever err was: the book is
 				// now split across two folders, which is a failure to report

@@ -945,7 +945,9 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 		tempPath := renameTempPath(entry.TargetPath)
 		liveRenameTemps.Store(tempPath, struct{}{})
 		owned = append(owned, tempPath)
-		if err := safeRename(entry.SourcePath, tempPath); err != nil {
+		if err := placeRecreatingDir(entry.SourcePath, tempPath, func() error {
+			return safeRename(entry.SourcePath, tempPath)
+		}); err != nil {
 			// Rollback temps already moved
 			rollbackRenameTemps(temps, result)
 			journal.rollback(result)

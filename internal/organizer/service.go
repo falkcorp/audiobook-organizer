@@ -1278,7 +1278,9 @@ func (orgSvc *Service) reOrganizeInPlace(book *database.Book, log logger.Logger)
 	// safeRename this replaced checked-then-renamed, and two workers moving
 	// different books into one target both passed the check — rename(2) then
 	// silently REPLACED, destroying whichever book got there first.
-	if err := moveExclusive(oldPath, targetPath); err != nil {
+	if err := placeRecreatingDir(oldPath, targetPath, func() error {
+		return moveExclusive(oldPath, targetPath)
+	}); err != nil {
 		if errors.Is(err, fs.ErrExist) {
 			return "", nil, fmt.Errorf("cannot move %s -> %s: destination already exists — refusing to overwrite; resolve the collision first", oldPath, targetPath)
 		}
