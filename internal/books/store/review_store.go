@@ -150,8 +150,12 @@ type ReviewFilter struct {
 	// names one, or cannot be decoded, is left out before the total is taken.
 	// Nil hides nothing.
 	HiddenBookIDs map[string]struct{}
-	Limit         int
-	Offset        int
+	// Keep, when set, leaves out every item it returns false for, before the
+	// total is taken: a narrowing by something only the caller can read out of
+	// the payload.
+	Keep   func(ReviewItem) bool
+	Limit  int
+	Offset int
 }
 
 // ReviewKindStat holds a count for one (Kind, Status) grouping.
@@ -390,6 +394,10 @@ func (p *PebbleStore) ListReviewItems(f ReviewFilter) ([]ReviewItem, int, error)
 
 	if f.HiddenBookIDs != nil {
 		all = slices.DeleteFunc(all, func(it ReviewItem) bool { return ReviewItemNamesAny(it, f.HiddenBookIDs) })
+	}
+
+	if f.Keep != nil {
+		all = slices.DeleteFunc(all, func(it ReviewItem) bool { return !f.Keep(it) })
 	}
 
 	// Apply Search in the same place, for the same reason: both must narrow the

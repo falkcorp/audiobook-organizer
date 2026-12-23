@@ -115,10 +115,12 @@ export const APPLY_PROVIDERS: Array<{ id: string; label: string }> = [
 export interface ReviewFilters {
   /** A review kind, or '' for every kind. */
   kind: string;
+  /** A suggested action, or '' for every one. */
+  action: string;
   q: string;
 }
 
-export const REVIEW_DEFAULTS: ReviewFilters = { kind: '', q: '' };
+export const REVIEW_DEFAULTS: ReviewFilters = { kind: '', action: '', q: '' };
 
 // ---- Dupes (book dedup pairs) ----
 

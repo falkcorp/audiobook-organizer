@@ -7,9 +7,11 @@
 // above the list. Bulk actions stay desktop-only.
 
 import { useState } from 'react';
-import { Alert, Box, Stack, Typography } from '@mui/material';
-import { getReviewCount, getReviewItems } from '../../services/api';
+import { Box, Stack, Typography } from '@mui/material';
+import { getReviewActionCounts, getReviewCount, getReviewItems } from '../../services/api';
+import { NoteBar, type Note } from '../../components/inbox/NoteBar';
 import { RegroupCard } from '../../components/inbox/RegroupCard';
+import { SuggestionChips } from '../../components/inbox/SuggestionChips';
 import { labelForKind } from '../../lib/reviewKinds';
 import { LoadFrame } from '../components';
 import { ChipChoice, FilterPanel, SearchBox } from '../FilterPanel';
@@ -26,15 +28,16 @@ export function MobileReviewQueue() {
   const { data, error, loading, reload } = useLoad(
     (signal) =>
       getReviewItems(
-        { limit: PAGE + skipped.length, kind: filters.kind || undefined, search: filters.q },
+        { limit: PAGE + skipped.length, kind: filters.kind || undefined, action: filters.action, search: filters.q },
         { signal }
       ),
-    [filters.kind, filters.q, skipped.length]
+    [filters.kind, filters.action, filters.q, skipped.length]
   );
   // The kind chips and their counts come from the all-kinds count, not from
   // the list: a kind-filtered list's total is that kind's alone.
   const counts = useLoad(() => getReviewCount());
-  const [note, setNote] = useState<{ ok: boolean; text: string }>();
+  const actions = useLoad(async (signal) => getReviewActionCounts(signal));
+  const [note, setNote] = useState<Note>();
   const items = (data?.items ?? []).filter((it) => !skipped.includes(it.id));
   const kinds = Object.entries(counts.data?.by_kind ?? {})
     .filter(([k, n]) => n > 0 || k === filters.kind)
@@ -55,11 +58,8 @@ export function MobileReviewQueue() {
           onChange={(q) => setFilters({ q })}
         />
       </FilterPanel>
-      {note && (
-        <Alert severity={note.ok ? 'success' : 'error'} onClose={() => setNote(undefined)}>
-          {note.text}
-        </Alert>
-      )}
+      <SuggestionChips counts={actions.data} value={filters.action} onChange={(action) => setFilters({ action })} />
+      <NoteBar note={note} onClose={() => setNote(undefined)} />
       {data && (
         <Typography variant="body2" color="text.secondary">
           {data.total.toLocaleString()} pending{activeCount(filters, REVIEW_DEFAULTS) ? ' matching' : ''}
@@ -95,6 +95,7 @@ export function MobileReviewQueue() {
               setNote({ ok: true, text });
               reload();
               counts.reload();
+              actions.reload();
             }}
             onError={(text) => setNote({ ok: false, text })}
             onSkip={() => setSkipped((s) => [...s, item.id])}
