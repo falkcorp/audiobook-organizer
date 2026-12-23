@@ -44,7 +44,10 @@ type piece struct {
 	byFolder bool // the set stays inside one parent folder
 }
 
-func pieceOf(b ShatterBook) (piece, bool) {
+// pieceOf reads the number out of a book's names. authors holds the letters of the names
+// people write under: a title that is one of them says nothing about the book, which the
+// file's original name then may ("008-299 Kevin J Anderson - Horizon Storms.mp3").
+func pieceOf(b ShatterBook, authors map[string]bool) (piece, bool) {
 	if m := pieceCDRe.FindStringSubmatch(strings.TrimSpace(b.TagTitle)); m != nil {
 		disc, n := atoi(m[2]), atoi(m[4])
 		discs := atoi(m[3])
@@ -53,26 +56,38 @@ func pieceOf(b ShatterBook) (piece, bool) {
 		}
 	}
 	for _, name := range []string{b.Title, filepath.Base(filepath.Dir(b.FilePath))} {
-		name = strings.TrimSpace(name)
-		var p piece
-		if m := pieceOfRe.FindStringSubmatch(name); m != nil {
-			p = piece{name: m[1], part: atoi(m[2]), total: atoi(m[3])}
-		} else if m := pieceDashRe.FindStringSubmatch(name); m != nil {
-			p = piece{name: m[1], part: atoi(m[2]), total: atoi(m[3])}
-		} else if m := dashPieceRe.FindStringSubmatch(name); m != nil {
-			p = piece{name: m[3], part: atoi(m[1]), total: atoi(m[2])}
-		} else if m := pieceCutRe.FindStringSubmatch(name); m != nil {
-			p = piece{name: m[1], part: atoi(m[2])}
-		} else {
-			continue
-		}
-		if p.part < 1 || (p.total > 0 && p.part > p.total) {
+		p, ok := numbered(name)
+		if !ok {
 			continue
 		}
 		p.byFolder = true
+		if authors[letters(p.name)] {
+			o, ok := numbered(baseNoExt(b.OriginalName))
+			if title, cut := strings.CutPrefix(o.name, p.name+" - "); ok && cut && o.part == p.part && o.total == p.total && !authors[letters(title)] {
+				p.name, p.byFolder = title, false
+			}
+		}
 		return p, true
 	}
 	return piece{}, false
+}
+
+func letters(s string) string { return strings.Join(letterRuns(s), "") }
+
+// numbered reads "NAME 062 of 151" and its other forms.
+func numbered(name string) (piece, bool) {
+	name = strings.TrimSpace(name)
+	var p piece
+	if m := pieceOfRe.FindStringSubmatch(name); m != nil {
+		p = piece{name: m[1], part: atoi(m[2]), total: atoi(m[3])}
+	} else if m := pieceDashRe.FindStringSubmatch(name); m != nil {
+		p = piece{name: m[1], part: atoi(m[2]), total: atoi(m[3])}
+	} else if m := dashPieceRe.FindStringSubmatch(name); m != nil {
+		p = piece{name: m[3], part: atoi(m[1]), total: atoi(m[2])}
+	} else if m := pieceCutRe.FindStringSubmatch(name); m != nil {
+		p = piece{name: m[1], part: atoi(m[2])}
+	}
+	return p, p.part >= 1 && (p.total == 0 || p.part <= p.total)
 }
 
 func atoi(s string) int { n, _ := strconv.Atoi(s); return n }
@@ -86,19 +101,42 @@ type numberedPiece struct {
 // with the members that are left. all is every book of the library, to look for a whole
 // copy in.
 func loosePieces(kept []memberInfo, all []ShatterBook) (groups []RegroupGroup, rest []memberInfo) {
-	sets := map[string][]numberedPiece{}
+	authors := map[string]bool{}
+	for _, b := range all {
+		if b.DurationSec >= bookLengthSec && b.Author != "" {
+			authors[letters(b.Author)] = true
+		}
+	}
+	var pieces []numberedPiece
 	for _, m := range kept {
-		p, ok := pieceOf(m.book)
-		if !ok || m.book.NoFile || m.book.DurationSec >= bookLengthSec {
-			continue
+		p, ok := pieceOf(m.book, authors)
+		if ok && !m.book.NoFile && m.book.DurationSec < bookLengthSec {
+			pieces = append(pieces, numberedPiece{m, p})
 		}
+	}
+	// Longest name first, so that a cut-off name finds the whole one.
+	slices.SortStableFunc(pieces, func(a, b numberedPiece) int { return cmp.Compare(len(b.name), len(a.name)) })
+	byKey := map[string][][]numberedPiece{}
+	for _, p := range pieces {
 		// Two authors can each have a "Furious Gulf", so the folder above the pieces
-		// belongs to the key. A CD tag names the author itself.
-		key := fmt.Sprintf("%v\x00%v\x00%d\x00%d", workWords(p.name), numbersIn(workTitle(p.name)), p.total, p.discs)
+		// belongs to the key. The other names carry the author themselves.
+		key := fmt.Sprintf("%v\x00%d\x00%d", numbersIn(workTitle(p.name)), p.total, p.discs)
 		if p.byFolder {
-			key += "\x00" + filepath.Dir(filepath.Dir(m.book.FilePath))
+			key += "\x00" + filepath.Dir(filepath.Dir(p.book.FilePath))
 		}
-		sets[key] = append(sets[key], numberedPiece{m, p})
+		i := slices.IndexFunc(byKey[key], func(set []numberedPiece) bool {
+			full, name := workWords(set[0].name), workWords(p.name)
+			return slices.Equal(full, name) || (p.total > 0 && cutOff(name, full))
+		})
+		if i < 0 {
+			byKey[key] = append(byKey[key], nil)
+			i = len(byKey[key]) - 1
+		}
+		byKey[key][i] = append(byKey[key][i], p)
+	}
+	var sets [][]numberedPiece
+	for _, s := range byKey {
+		sets = append(sets, s...)
 	}
 	taken := map[string]bool{}
 	for _, set := range sets {
@@ -133,15 +171,15 @@ func isPieceSet(set []numberedPiece) bool {
 }
 
 func pieceGroup(set []numberedPiece, all []ShatterBook) RegroupGroup {
+	name := strings.TrimRight(set[0].name, " -_") // the longest one
 	slices.SortFunc(set, func(a, b numberedPiece) int {
 		return cmp.Or(cmp.Compare(a.part, b.part), cmp.Compare(a.book.BookID, b.book.BookID))
 	})
 	first := set[0]
 	members := make([]memberInfo, 0, len(set))
-	secs, distinct, allTimed := 0, 0, true
+	secs, distinct := 0, 0
 	for i, m := range set {
 		members = append(members, m.memberInfo)
-		allTimed = allTimed && m.book.DurationSec > 0
 		if i == 0 || m.part != set[i-1].part {
 			distinct++
 			secs += m.book.DurationSec
@@ -153,7 +191,6 @@ func pieceGroup(set []numberedPiece, all []ShatterBook) RegroupGroup {
 			parent = filepath.Dir(parent)
 		}
 	}
-	name := strings.TrimRight(first.name, " -_")
 	label := name + " (loose pieces)"
 	if first.total > 0 {
 		label = fmt.Sprintf("%s (loose pieces of %d)", name, first.total)
@@ -179,13 +216,7 @@ func pieceGroup(set []numberedPiece, all []ShatterBook) RegroupGroup {
 		have += fmt.Sprintf(", %d of them there twice", extra)
 	}
 	complete := first.total > 0 && distinct == first.total && len(set) == distinct
-	// With every part here, or nearly, the whole book is about as long as the parts.
-	// With many missing it can be any length above theirs.
-	most := 0
-	if allTimed && first.total > 0 && distinct*20 >= first.total*19 {
-		most = secs + secs/10
-	}
-	whole, found := wholeCopy(first, secs, most, all)
+	whole, found := wholeCopy(first, name, secs, distinct, all)
 	switch {
 	case found:
 		g.JoinRefused = fmt.Sprintf("the library seems to have the whole book already, in %s (%s)",
@@ -210,27 +241,62 @@ func pieceGroup(set []numberedPiece, all []ShatterBook) RegroupGroup {
 	return g
 }
 
-// wholeCopy looks for a book with the pieces' title that is at least as long as they are
-// together and, when most is set, no longer than that. Pieces that sit under one folder accept only a copy from that folder, the
-// author's.
-func wholeCopy(p numberedPiece, secs, most int, all []ShatterBook) (ShatterBook, bool) {
-	want, wantNum := workWords(p.name), numbersIn(workTitle(p.name))
+// wholeCopy looks through the whole library for a book with the pieces' title that is at
+// least about as long as they are together. Imports file a copy under any author, and a
+// copy that is missed offers a wrong combine, so another author's book of that name
+// counts too. Of several it names the one closest to the length the whole set would
+// have, then the pieces' own author's, then the listed one.
+func wholeCopy(p numberedPiece, name string, secs, distinct int, all []ShatterBook) (ShatterBook, bool) {
+	want, wantNum := workWords(name), numbersIn(workTitle(name))
+	expect := secs
+	if p.total > 0 {
+		expect = secs / distinct * p.total
+	}
 	root := ""
 	if p.byFolder {
 		root = filepath.Dir(filepath.Dir(p.book.FilePath)) + string(filepath.Separator)
 	}
-	var best ShatterBook
+	off := func(b ShatterBook) int { return max(b.DurationSec-expect, expect-b.DurationSec) }
+	first := func(yes bool) int {
+		if yes {
+			return 0
+		}
+		return 1
+	}
+	var found []ShatterBook
 	for _, b := range all {
-		if b.NoFile || b.DurationSec < bookLengthSec || b.DurationSec < secs-secs/20 || (most > 0 && b.DurationSec > most) ||
-			!strings.HasPrefix(b.FilePath, root) || !slices.Equal(workWords(b.Title), want) ||
-			!sameVolume(numbersIn(workTitle(b.Title)), wantNum) {
+		if b.NoFile || b.DurationSec < bookLengthSec || b.DurationSec < secs-secs/20 {
 			continue
 		}
-		if best.BookID == "" || cmp.Or(cmp.Compare(b.DurationSec, best.DurationSec), cmp.Compare(b.BookID, best.BookID)) < 0 {
-			best = b
+		title := b.Title
+		// "Hyperion 001-149" can also be the whole book under its first piece's name.
+		if n, ok := numbered(title); ok && n.part == 1 && n.total == p.total {
+			title = n.name
+		}
+		words := workWords(title)
+		if (slices.Equal(words, want) || cutOff(want, words)) && sameVolume(numbersIn(workTitle(title)), wantNum) {
+			found = append(found, b)
 		}
 	}
-	return best, best.BookID != ""
+	if len(found) == 0 {
+		return ShatterBook{}, false
+	}
+	return slices.MinFunc(found, func(a, b ShatterBook) int {
+		return cmp.Or(
+			cmp.Compare(first(p.total > 0 && off(a)*10 <= expect), first(p.total > 0 && off(b)*10 <= expect)),
+			cmp.Compare(first(strings.HasPrefix(a.FilePath, root)), first(strings.HasPrefix(b.FilePath, root))),
+			cmp.Compare(first(a.IsPrimary), first(b.IsPrimary)),
+			cmp.Compare(off(a), off(b)),
+			cmp.Compare(a.BookID, b.BookID))
+	}), true
+}
+
+// cutOff reports whether name is full with the end of its last word missing, as a tag
+// field that is too short leaves it: "A Meeting at Corval".
+func cutOff(name, full []string) bool {
+	n := len(name) - 1
+	return n >= 0 && len(full) == n+1 && slices.Equal(name[:n], full[:n]) &&
+		len(name[n]) >= 4 && strings.HasPrefix(full[n], name[n])
 }
 
 var (
@@ -259,11 +325,9 @@ func workTitle(title string) string {
 	return strings.NewReplacer("'", "", "’", "").Replace(t)
 }
 
-// workWords is the words of workTitle in any order, without articles.
+// workWords is the words of workTitle without articles.
 func workWords(title string) []string {
-	words := slices.DeleteFunc(letterRuns(workTitle(title)), func(w string) bool {
+	return slices.DeleteFunc(letterRuns(workTitle(title)), func(w string) bool {
 		return w == "the" || w == "a" || w == "an" || w == "unabridged"
 	})
-	slices.Sort(words)
-	return slices.Compact(words)
 }
