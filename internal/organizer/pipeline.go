@@ -868,17 +868,23 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 			case 0:
 				result.Skipped = append(result.Skipped, entry)
 			case 1:
+				// Claim before hashing: hashing is slow enough for another
+				// call to resume and publish this temp underneath us.
+				if _, taken := liveRenameTemps.LoadOrStore(stranded[0], struct{}{}); taken {
+					result.Skipped = append(result.Skipped, entry)
+					continue
+				}
+				owned = append(owned, stranded[0])
+				if _, lerr := os.Lstat(stranded[0]); errors.Is(lerr, fs.ErrNotExist) {
+					result.Skipped = append(result.Skipped, entry) // resumed by another call since it was listed
+					continue
+				}
 				if msg := strandedTempMismatch(stranded[0], entry); msg != "" {
 					slog.Error("RenameFiles refusing to resume an unverified stranded temp — operator must resolve",
 						"temp_path", stranded[0], "target_path", entry.TargetPath, "source_path", entry.SourcePath, "reason", msg)
 					result.Errors = append(result.Errors, msg)
 					return result, errors.New(msg)
 				}
-				if _, taken := liveRenameTemps.LoadOrStore(stranded[0], struct{}{}); taken {
-					result.Skipped = append(result.Skipped, entry)
-					continue
-				}
-				owned = append(owned, stranded[0])
 				slog.Warn("RenameFiles resuming stranded temp file from interrupted rename",
 					"temp_path", stranded[0], "target_path", entry.TargetPath, "size", entry.ExpectedSize)
 				temps = append(temps, renameTemp{TempPath: stranded[0], Entry: entry})
