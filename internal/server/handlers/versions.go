@@ -65,10 +65,12 @@ type VersionExternalIDStore interface {
 	ReassignExternalID(source, externalID, newBookID string) error
 }
 
-// VersionBookPathChecker reports which live books sit at a path. The split
-// endpoints use it to refuse a new book on a path another book owns.
+// VersionBookPathChecker reports which live books sit at a path, or beneath a
+// folder. The split endpoints use it to refuse a new book on a path another
+// book owns, and to keep the source off a folder other books are in.
 type VersionBookPathChecker interface {
 	LiveBookIDsAtPath(path string) ([]string, error)
+	LiveBookPathsUnderDir(dir string) (map[string]string, error)
 }
 
 // VersionBookDeleter deletes a book. The one-book split uses it to remove the
@@ -1285,7 +1287,7 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 	if title == "" {
 		title = sourceBook.Title + " (split)"
 	}
-	newPath, ok := h.splitTargetPath(c, sourceBook, selected)
+	newPath, ok := h.splitTargetPath(c, sourceBook, allFiles, selected)
 	if !ok {
 		return
 	}
@@ -1317,8 +1319,14 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		return
 	}
 	oneBook.InheritCredits(sourceCredits)
+	undoSourcePath, err := h.vacateSplitSourcePath(sourceBook, allFiles, selected, newPath)
+	if err != nil {
+		httputil.InternalError(c, "failed to move the source book off the new book's path; nothing was split", err)
+		return
+	}
 	created, err := h.store.CreateBook(oneBook)
 	if err != nil {
+		undoSourcePath()
 		httputil.InternalError(c, "failed to create book", err)
 		return
 	}
@@ -1335,7 +1343,9 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		oneErr = nil
 	}
 	if err := oneErr; err != nil {
-		if dErr := h.store.DeleteBook(created.ID); dErr != nil {
+		dErr := h.store.DeleteBook(created.ID)
+		undoSourcePath()
+		if dErr != nil {
 			versionsLog.Error("split-to-one-book: move into %s failed (%v) and deleting it failed: %v", created.ID, err, dErr)
 			httputil.RespondWithErrorFields(c, http.StatusInternalServerError,
 				fmt.Sprintf("failed to move files into the new book; no file was moved, and the empty new book %s could not be deleted (%v): %v",
@@ -1363,7 +1373,7 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		warn("external IDs of the moved files were not all moved to the new book: %v", xErr)
 	}
 
-	h.keepSplitSourceAFolder(sourceBook, created.ID, allFiles, warn)
+	h.keepSplitSourceAFolder(sourceBook, allFiles, warn)
 
 	// Re-read the new book: the move's aggregate recompute has written its
 	// Duration/FileSize since CreateBook returned.
@@ -1385,52 +1395,31 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 }
 
 // keepSplitSourceAFolder settles the split source's FilePath after its files
-// moved out. It stays a folder, as a multi-file book's FilePath is everywhere
-// else: unchanged (no write at all) while every remaining file is still
-// inside it, the usual case. Otherwise it becomes the remaining files' common
-// folder, never one file's path, and only when no other live book sits there.
-// Every failure is reported through warn.
-//
-// It is also unchanged when none of the book's files (before, its files before
-// the split) was inside it. Such a path never came from the files, so taking
-// some of them off says nothing about it, and their common folder can be an
-// author folder that other books share.
+// moved out. It is unchanged (no write at all) unless the split took the last
+// of the files inside it: see splitMovesSourcePath. Then it becomes a path
+// from splitSourceTarget. before is the source's files before the split. Every
+// failure is reported through warn.
 //
 // The write is a ModifyBook that sets FilePath alone on the stored row: the
 // move's aggregate recompute has just rewritten its Duration/FileSize, and
 // writing back the row read before the move would put the old totals back.
-func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, createdID string, before []database.BookFile, warn func(string, ...any)) {
-	if sourceBook.FilePath != "" && !slices.ContainsFunc(before, func(f database.BookFile) bool {
-		return allFilesWithin(sourceBook.FilePath, []database.BookFile{f})
-	}) {
-		return
-	}
+func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, before []database.BookFile, warn func(string, ...any)) {
 	remaining, err := h.store.GetBookFiles(sourceBook.ID)
 	if err != nil {
 		warn("could not list the source book's remaining files to check its path: %v", err)
 		return
 	}
-	if len(remaining) == 0 || allFilesWithin(sourceBook.FilePath, remaining) {
+	if !splitMovesSourcePath(sourceBook.FilePath, before, remaining) {
 		return
 	}
-	target := filepath.Dir(remaining[0].FilePath)
-	if len(remaining) > 1 {
-		target = bookPathForFiles(remaining)
-	}
-	occupants, err := h.store.LiveBookIDsAtPath(target)
+	target, occupants, err := h.splitSourceTarget(sourceBook.ID, remaining)
 	if err != nil {
-		warn("source book path left at %q: could not check whether %q is free: %v", sourceBook.FilePath, target, err)
+		warn("source book path left at %q: could not check whether its remaining files' path is free: %v", sourceBook.FilePath, err)
 		return
 	}
-	others := slices.DeleteFunc(occupants, func(id string) bool { return id == sourceBook.ID })
-	if slices.Contains(others, createdID) {
-		warn("source book path left at %q: its remaining files' folder %q is the path of the new book %s",
-			sourceBook.FilePath, target, createdID)
-		return
-	}
-	if len(others) > 0 {
-		warn("source book path left at %q: its remaining files' folder %q already belongs to book(s) %s",
-			sourceBook.FilePath, target, strings.Join(others, ", "))
+	if target == "" {
+		warn("source book path left at %q: its remaining files' path %q already belongs to book(s) %s",
+			sourceBook.FilePath, remaining[0].FilePath, strings.Join(occupants, ", "))
 		return
 	}
 	if _, err := h.modifyBook(sourceBook.ID, func(cur *database.Book) error {
@@ -1439,6 +1428,105 @@ func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, crea
 	}); err != nil {
 		warn("source book path left at %q: could not update it to %q: %v", sourceBook.FilePath, target, err)
 	}
+}
+
+// vacateSplitSourcePath moves the source off its FilePath before the split's
+// new book is created there, when newPath is that path (splitTargetPath has
+// checked that the source has somewhere else to go). It must come first: the
+// path's single lookup key goes to whichever book is there when the new one is
+// created. sourceBook.FilePath is updated to match. undo puts the path back
+// for a split that then fails; both are no-ops when newPath is another path.
+func (h *VersionsHandler) vacateSplitSourcePath(sourceBook *database.Book, allFiles, selected []database.BookFile, newPath string) (undo func(), err error) {
+	old := sourceBook.FilePath
+	if filepath.Clean(newPath) != filepath.Clean(old) {
+		return func() {}, nil
+	}
+	target, occupants, err := h.splitSourceTarget(sourceBook.ID, filesWithout(allFiles, selected))
+	if err != nil {
+		return nil, err
+	}
+	if target == "" {
+		return nil, fmt.Errorf("its remaining files' path now belongs to book(s) %s", strings.Join(occupants, ", "))
+	}
+	set := func(path string) error {
+		_, err := h.modifyBook(sourceBook.ID, func(cur *database.Book) error {
+			cur.FilePath = path
+			return nil
+		})
+		return err
+	}
+	if err := set(target); err != nil {
+		return nil, err
+	}
+	sourceBook.FilePath = target
+	return func() {
+		if err := set(old); err != nil {
+			versionsLog.Error("split-to-one-book: could not put the path of %s back to %q after a failed split: %v",
+				logger.SanitizeLogValue(sourceBook.ID), logger.SanitizeLogValue(old), err)
+		}
+	}, nil
+}
+
+// filesWithout returns the files of all that are not in taken, by ID.
+func filesWithout(all, taken []database.BookFile) []database.BookFile {
+	return slices.DeleteFunc(slices.Clone(all), func(f database.BookFile) bool {
+		return slices.ContainsFunc(taken, func(t database.BookFile) bool { return t.ID == f.ID })
+	})
+}
+
+// splitMovesSourcePath reports whether a split leaves the source needing a new
+// FilePath: it has none, or its files were inside it before the split and none
+// of the remaining ones is.
+//
+// A path that still holds a remaining file is still the book's. A path that
+// held none of its files to begin with never came from them, so taking some
+// off says nothing about it.
+func splitMovesSourcePath(path string, before, remaining []database.BookFile) bool {
+	if len(remaining) == 0 {
+		return false
+	}
+	if path == "" {
+		return true
+	}
+	inside := func(f database.BookFile) bool { return allFilesWithin(path, []database.BookFile{f}) }
+	return slices.ContainsFunc(before, inside) && !slices.ContainsFunc(remaining, inside)
+}
+
+// splitSourceTarget picks the split source's new FilePath: its remaining
+// files' common folder, as a multi-file book's FilePath is everywhere else.
+// A folder with another live book at it or beneath it is not this book's
+// alone (an author folder, say), so the first remaining file's path stands in,
+// as in splitTargetPath. target is "" when another live book, named in
+// occupants, sits there too.
+func (h *VersionsHandler) splitSourceTarget(sourceID string, remaining []database.BookFile) (target string, occupants []string, err error) {
+	folder := filepath.Dir(remaining[0].FilePath)
+	if len(remaining) > 1 {
+		folder = bookPathForFiles(remaining)
+	}
+	others := func(path string) ([]string, error) {
+		ids, err := h.store.LiveBookIDsAtPath(path)
+		return slices.DeleteFunc(ids, func(id string) bool { return id == sourceID }), err
+	}
+	atFolder, err := others(folder)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(atFolder) == 0 {
+		beneath, err := h.store.LiveBookPathsUnderDir(folder)
+		if err != nil {
+			return "", nil, err
+		}
+		delete(beneath, sourceID)
+		if len(beneath) == 0 {
+			return folder, nil, nil
+		}
+	}
+	first := remaining[0].FilePath
+	occupants, err = others(first)
+	if err != nil || len(occupants) > 0 {
+		return "", occupants, err
+	}
+	return first, nil, nil
 }
 
 // allFilesWithin reports whether every file is dir itself or inside it. An
@@ -1472,13 +1560,16 @@ func allFilesWithin(dir string, files []database.BookFile) bool {
 //     are refused rather than given their common ancestor: that ancestor is
 //     typically the source book's own folder, and the new book would take the
 //     source's lookup key (the book:path: index is last-writer-wins).
-//   - Refused when that path is the source's FilePath, or when any live book
-//     already sits there (LiveBookIDsAtPath, the multi-valued index, not the
-//     single key). A lookup error refuses too: LiveBookIDsAtPath fails closed,
-//     and treating its error as "free" would re-open exactly this hole.
+//   - Refused when that path is the source's FilePath, unless this split takes
+//     the last of the files there and the source has another path to move to
+//     (splitMovesSourcePath, splitSourceTarget).
+//   - Refused when any other live book already sits there
+//     (LiveBookIDsAtPath, the multi-valued index, not the single key). A lookup
+//     error refuses too: LiveBookIDsAtPath fails closed, and treating its error
+//     as "free" would re-open exactly this hole.
 //
 // Every refusal happens before anything is written.
-func (h *VersionsHandler) splitTargetPath(c *gin.Context, sourceBook *database.Book, selected []database.BookFile) (string, bool) {
+func (h *VersionsHandler) splitTargetPath(c *gin.Context, sourceBook *database.Book, allFiles, selected []database.BookFile) (string, bool) {
 	newPath := selected[0].FilePath
 	if len(selected) > 1 {
 		newPath = filepath.Dir(selected[0].FilePath)
@@ -1501,13 +1592,13 @@ func (h *VersionsHandler) splitTargetPath(c *gin.Context, sourceBook *database.B
 	// the scanner keeps sub-grouped books of one folder apart: a folder of
 	// several whole books, each a copy pair, split one book at a time
 	// (2026-12-20, "The Wraith" folder) was refused at its second book.
-	occupants, taken, ok := h.splitPathTaken(c, sourceBook, newPath)
+	occupants, taken, ok := h.splitPathTaken(c, sourceBook, allFiles, selected, newPath)
 	if !ok {
 		return "", false
 	}
 	if taken && len(selected) > 1 {
 		first := selected[0].FilePath
-		fileOccupants, fileTaken, ok := h.splitPathTaken(c, sourceBook, first)
+		fileOccupants, fileTaken, ok := h.splitPathTaken(c, sourceBook, allFiles, selected, first)
 		if !ok {
 			return "", false
 		}
@@ -1526,15 +1617,32 @@ func (h *VersionsHandler) splitTargetPath(c *gin.Context, sourceBook *database.B
 }
 
 // splitPathTaken reports the live books at path, counting the source when
-// path is its own. ok is false when the lookup failed; the error is answered.
-func (h *VersionsHandler) splitPathTaken(c *gin.Context, sourceBook *database.Book, path string) (occupants []string, taken, ok bool) {
-	if filepath.Clean(path) == filepath.Clean(sourceBook.FilePath) {
-		return []string{sourceBook.ID}, true, true
+// path is its own and splitting selected off allFiles does not move it away. ok is false when the lookup failed; the error is answered.
+func (h *VersionsHandler) splitPathTaken(c *gin.Context, sourceBook *database.Book, allFiles, selected []database.BookFile, path string) (occupants []string, taken, ok bool) {
+	fail := func(err error) ([]string, bool, bool) {
+		httputil.InternalError(c, "could not check whether the new book's path is free; nothing was written", err)
+		return nil, false, false
+	}
+	own := filepath.Clean(path) == filepath.Clean(sourceBook.FilePath)
+	if own {
+		remaining := filesWithout(allFiles, selected)
+		if !splitMovesSourcePath(sourceBook.FilePath, allFiles, remaining) {
+			return []string{sourceBook.ID}, true, true
+		}
+		target, _, err := h.splitSourceTarget(sourceBook.ID, remaining)
+		if err != nil {
+			return fail(err)
+		}
+		if target == "" {
+			return []string{sourceBook.ID}, true, true
+		}
 	}
 	occupants, err := h.store.LiveBookIDsAtPath(path)
 	if err != nil {
-		httputil.InternalError(c, "could not check whether the new book's path is free; nothing was written", err)
-		return nil, false, false
+		return fail(err)
+	}
+	if own {
+		occupants = slices.DeleteFunc(occupants, func(id string) bool { return id == sourceBook.ID })
 	}
 	return occupants, len(occupants) > 0, true
 }

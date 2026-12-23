@@ -74,6 +74,7 @@ func TestSplitSegmentsToBooks_AsOneBook(t *testing.T) {
 	// that file's FOLDER (never the file's own path), once that folder is
 	// checked free.
 	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2").Return(nil, nil).Once()
+	store.EXPECT().LiveBookPathsUnderDir("/lib/Omnibus/Book 2").Return(nil, nil).Once()
 	var written *database.Book
 	store.EXPECT().ModifyBook("src", mock.Anything).RunAndReturn(func(id string, fn func(*database.Book) error) (*database.Book, error) {
 		b, err := modifyOn(fresh)(id, fn)
@@ -195,6 +196,7 @@ func TestSplitSegmentsToBooks_AsOneBookSourcePathUpdateFailureIs207(t *testing.T
 	expectSplitThroughMove(store, "")
 	store.EXPECT().GetExternalIDsForBook("src").Return(nil, nil)
 	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2").Return(nil, nil).Once()
+	store.EXPECT().LiveBookPathsUnderDir("/lib/Omnibus/Book 2").Return(nil, nil).Once()
 	store.EXPECT().ModifyBook("src", mock.Anything).Return(nil, errors.New("disk full"))
 
 	c, w := splitOneBookReq()
@@ -205,13 +207,14 @@ func TestSplitSegmentsToBooks_AsOneBookSourcePathUpdateFailureIs207(t *testing.T
 	}
 }
 
-// The remaining files' folder already belongs to another book: the source's
-// path is left as is and the operator is told why.
+// The remaining files' folder and first file already belong to another book: the
+// source's path is left as is and the operator is told why.
 func TestSplitSegmentsToBooks_AsOneBookSourceTargetOccupiedIs207(t *testing.T) {
 	store := handlersmocks.NewMockVersionsStore(t)
 	expectSplitThroughMove(store, "")
 	store.EXPECT().GetExternalIDsForBook("src").Return(nil, nil)
 	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2").Return([]string{"other"}, nil).Once()
+	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2/01.mp3").Return([]string{"other"}, nil).Once()
 
 	c, w := splitOneBookReq()
 	handlers.NewVersionsHandler(store).SplitSegmentsToBooks(c)

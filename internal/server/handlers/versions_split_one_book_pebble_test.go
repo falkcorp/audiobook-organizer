@@ -217,6 +217,83 @@ func TestSplitAsOneBook_SourcePathThatHeldNoFileIsKept(t *testing.T) {
 	assertSourceUntouched(t, store, src, 2)
 }
 
+// One remaining file is still inside the source's path, so the path is still
+// the book's: it is not swapped for the folder all remaining files share.
+func TestSplitAsOneBook_SourcePathStillHoldingAFileIsKept(t *testing.T) {
+	store := openSplitStore(t)
+	src, ids := seedSplitBook(t, store, "/lib/Author/Book/Part 1",
+		"/lib/Author/Book/Part 1/copy 1.mp3", "/lib/Author/Book/Part 1/copy 2.mp3",
+		"/lib/Author/Book/Part 1/01.mp3", "/lib/Author/Part 2/02.mp3")
+
+	w := runSplit(t, store, src.ID, ids[0], ids[1])
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	assertSourceUntouched(t, store, src, 2)
+}
+
+// The source's path is the very file split off. The source gives the path up,
+// so the new book may have it, and the source moves to its remaining files:
+// to the first one, because another book lies in their folder.
+func TestSplitAsOneBook_SplitOffFileThatIsTheSourcePath(t *testing.T) {
+	store := openSplitStore(t)
+	const path = "/lib/Author/Book/Book.m4b"
+	src, ids := seedSplitBook(t, store, path,
+		path, "/shared/Author/Book 01.mp3", "/shared/Author/Book 02.mp3")
+	if _, err := store.CreateBook(&database.Book{Title: "Other", FilePath: "/shared/Author/Other.m4b"}); err != nil {
+		t.Fatalf("create other: %v", err)
+	}
+
+	w := runSplit(t, store, src.ID, ids[0])
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	moved, err := store.GetBookFileByPath(path)
+	if err != nil || moved == nil || moved.BookID == src.ID {
+		t.Fatalf("moved row = %+v, %v; want it on the new book", moved, err)
+	}
+	for p, want := range map[string]string{path: moved.BookID, "/shared/Author/Book 01.mp3": src.ID} {
+		if owner, err := store.GetBookByFilePath(p); err != nil || owner == nil || owner.ID != want {
+			t.Fatalf("GetBookByFilePath(%q) = %+v, %v; want %s", p, owner, err, want)
+		}
+		if live, err := store.LiveBookIDsAtPath(p); err != nil || len(live) != 1 || live[0] != want {
+			t.Fatalf("live books at %q = %v, %v; want only %s", p, live, err, want)
+		}
+	}
+}
+
+// That split puts the source's path back when moving the file then fails.
+func TestSplitAsOneBook_SplitOffSourcePath_MoveFailureRestoresPath(t *testing.T) {
+	store := openSplitStore(t)
+	const path = "/lib/Author/Book/Book.m4b"
+	src, ids := seedSplitBook(t, store, path, path, "/shared/Author/Book 01.mp3")
+
+	c, w := splitReq(`{"segment_ids":["` + ids[0] + `"],"as_one_book":true,"title":"Split"}`)
+	c.Params[0].Value = src.ID
+	handlers.NewVersionsHandler(failMoveStore{store}).SplitSegmentsToBooks(c)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("want 500, got %d: %s", w.Code, w.Body.String())
+	}
+	assertSourceUntouched(t, store, src, 2)
+}
+
+// The same split is refused, with nothing written, when the source would have
+// no path of its own to move to.
+func TestSplitAsOneBook_SplitOffSourcePathWithNowhereToGo_Refused(t *testing.T) {
+	store := openSplitStore(t)
+	const path = "/lib/Author/Book/Book.m4b"
+	src, ids := seedSplitBook(t, store, path, path, "/shared/Author/Book 01.mp3")
+	if _, err := store.CreateBook(&database.Book{Title: "Other", FilePath: "/shared/Author/Book 01.mp3"}); err != nil {
+		t.Fatalf("create other: %v", err)
+	}
+
+	w := runSplit(t, store, src.ID, ids[0])
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "split_path_taken") {
+		t.Fatalf("want 400 split_path_taken, got %d: %s", w.Code, w.Body.String())
+	}
+	assertSourceUntouched(t, store, src, 2)
+}
+
 // End to end on the real Pebble store: split two of three files into one new
 // book, then read both books back. Each row is under exactly one book, and
 // both books' duration and size are the sums of the rows they now hold.
