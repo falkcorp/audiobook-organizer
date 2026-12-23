@@ -5,6 +5,8 @@ package metafetch
 
 import (
 	"fmt"
+	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +27,12 @@ type fillField struct {
 	// blank reports that the book has no value.
 	blank func(b *database.Book) bool
 	// value is Audible's, rendered; "" when Audible has none worth writing.
-	value func(id *metadata.AudibleIdentity, seriesName string) string
+	value func(b *database.Book, id *metadata.AudibleIdentity, seriesName string) string
 	set   func(b *database.Book, v string)
+	// recording marks a field that belongs to one recording of the book, not
+	// to the book: it is filled only when the lengths show that the product is
+	// that recording (sameRecording).
+	recording bool
 }
 
 func blankText(get func(*database.Book) *string) func(*database.Book) bool {
@@ -60,31 +66,35 @@ var fillFields = []fillField{
 	{
 		key: database.FieldKeyCoverURL, locks: []string{database.FieldKeyCoverURL},
 		blank: func(b *database.Book) bool { return !bookHasCover(b) },
-		value: func(id *metadata.AudibleIdentity, _ string) string { return strings.TrimSpace(id.CoverURL) },
-		set:   func(b *database.Book, v string) { b.CoverURL = &v },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
+			return strings.TrimSpace(id.CoverURL)
+		},
+		set: func(b *database.Book, v string) { b.CoverURL = &v },
 	},
 	{
-		key: database.FieldKeyNarrator, locks: []string{database.FieldKeyNarrator},
+		key: database.FieldKeyNarrator, recording: true, locks: []string{database.FieldKeyNarrator},
 		blank: blankText(func(b *database.Book) *string { return b.Narrator }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return goodText(strings.Join(id.Narrators, ", ")) },
-		set:   func(b *database.Book, v string) { b.Narrator = &v },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
+			return goodText(strings.Join(id.Narrators, ", "))
+		},
+		set: func(b *database.Book, v string) { b.Narrator = &v },
 	},
 	{
-		key: database.FieldKeyPublisher, locks: []string{database.FieldKeyPublisher},
+		key: database.FieldKeyPublisher, recording: true, locks: []string{database.FieldKeyPublisher},
 		blank: blankText(func(b *database.Book) *string { return b.Publisher }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return goodText(id.Publisher) },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string { return goodText(id.Publisher) },
 		set:   func(b *database.Book, v string) { b.Publisher = &v },
 	},
 	{
 		key: database.FieldKeyLanguage, locks: []string{database.FieldKeyLanguage},
 		blank: blankText(func(b *database.Book) *string { return b.Language }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return goodText(id.Language) },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string { return goodText(id.Language) },
 		set:   func(b *database.Book, v string) { b.Language = &v },
 	},
 	{
-		key: database.FieldKeyAudiobookReleaseYear, locks: []string{database.FieldKeyAudiobookReleaseYear},
+		key: database.FieldKeyAudiobookReleaseYear, recording: true, locks: []string{database.FieldKeyAudiobookReleaseYear},
 		blank: func(b *database.Book) bool { return !metafetch.FilledInt(b.AudiobookReleaseYear) },
-		value: func(id *metadata.AudibleIdentity, _ string) string {
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
 			// Audible dates an unscheduled release far in the future.
 			if id.ReleaseYear < 1900 || id.ReleaseYear > time.Now().Year()+1 {
 				return ""
@@ -106,33 +116,35 @@ var fillFields = []fillField{
 		},
 	},
 	{
-		key: database.FieldKeyISBN13, locks: []string{database.FieldKeyISBN13},
+		key: database.FieldKeyISBN13, recording: true, locks: []string{database.FieldKeyISBN13},
 		blank: bookHasNoISBN,
-		value: func(id *metadata.AudibleIdentity, _ string) string { return normISBN13(id.ISBN) },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string { return normISBN13(id.ISBN) },
 		set:   func(b *database.Book, v string) { b.ISBN13 = &v },
 	},
 	{
 		key: database.FieldKeyDescription, locks: []string{database.FieldKeyDescription},
 		blank: blankText(func(b *database.Book) *string { return b.Description }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return goodText(id.Description) },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string { return goodText(id.Description) },
 		set:   func(b *database.Book, v string) { b.Description = &v },
 	},
 	{
 		key: database.FieldKeyGenre, locks: []string{database.FieldKeyGenre},
 		blank: blankText(func(b *database.Book) *string { return b.Genre }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return util.JoinGenres(id.Genres) },
-		set:   func(b *database.Book, v string) { b.Genre = &v },
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
+			return util.JoinGenres(id.Genres)
+		},
+		set: func(b *database.Book, v string) { b.Genre = &v },
 	},
 	{
 		key:   "subtitle",
 		blank: blankText(func(b *database.Book) *string { return b.Subtitle }),
-		value: func(id *metadata.AudibleIdentity, _ string) string { return goodText(id.Subtitle) },
+		value: func(b *database.Book, id *metadata.AudibleIdentity, _ string) string { return usefulSubtitle(b, id) },
 		set:   func(b *database.Book, v string) { b.Subtitle = &v },
 	},
 	{
-		key:   "abridged",
+		key: "abridged", recording: true,
 		blank: func(b *database.Book) bool { return b.Abridged == nil },
-		value: func(id *metadata.AudibleIdentity, _ string) string {
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
 			switch strings.ToLower(strings.TrimSpace(id.FormatType)) {
 			case "abridged":
 				return "true"
@@ -144,9 +156,9 @@ var fillFields = []fillField{
 		set: func(b *database.Book, v string) { b.Abridged = new(v == "true") },
 	},
 	{
-		key:   "audible_runtime_min",
+		key: "audible_runtime_min", recording: true,
 		blank: func(b *database.Book) bool { return !metafetch.FilledInt(b.AudibleRuntimeMin) },
-		value: func(id *metadata.AudibleIdentity, _ string) string {
+		value: func(_ *database.Book, id *metadata.AudibleIdentity, _ string) string {
 			if id.RuntimeMin <= 0 {
 				return ""
 			}
@@ -156,10 +168,55 @@ var fillFields = []fillField{
 	},
 }
 
+// sameRecordingRatio is how close the book's length must be to the product's
+// for the product to be the same recording. The product check allows 25%,
+// which still names the right book: a 2026-12-23 preview would have given an
+// old Discworld recording, 24% shorter, the new recording's narrators.
+const sameRecordingRatio = 0.05
+
+// sameRecording reports whether the lengths show the product to be the
+// recording the book holds. Audio stored twice counts once, as in
+// confirmProduct. An unknown length shows nothing.
+func sameRecording(bookSec, productMin int) bool {
+	want := float64(productMin) * 60
+	if bookSec <= 0 || want <= 0 {
+		return false
+	}
+	return math.Abs(float64(onceThrough(bookSec, want))-want) <= sameRecordingRatio*want
+}
+
+// subtitleFiller is what is left of "Series Name, Book 3" without the name.
+var subtitleFiller = regexp.MustCompile(`\b(?:the|a|an|of|in|from|series|saga|trilogy|book|volume|vol|part|number|no|\d+|` + numberWords + `)\b`)
+
+// usefulSubtitle is the product's subtitle, or "" when it says nothing the
+// book's title or series does not.
+func usefulSubtitle(b *database.Book, id *metadata.AudibleIdentity) string {
+	sub := goodText(id.Subtitle)
+	n := normTitle(sub)
+	if n == "" || containsWords(normTitle(b.Title), n) || containsWords(normTitle(id.Title), n) {
+		return ""
+	}
+	rest := " " + n + " "
+	for _, s := range id.Series {
+		if name := normSeriesName(s.Title); name != "" {
+			rest = strings.ReplaceAll(rest, " "+name+" ", " ")
+		}
+	}
+	if strings.TrimSpace(subtitleFiller.ReplaceAllString(rest, "")) == "" {
+		return ""
+	}
+	return sub
+}
+
+// containsWords reports whether part is in s as whole words; both normalized.
+func containsWords(s, part string) bool {
+	return strings.Contains(" "+s+" ", " "+part+" ")
+}
+
 // seriesNumber is the product's number in the book's own series. A product in
 // several series has a number in each, so the names must agree; a range is a
 // box set's.
-func seriesNumber(id *metadata.AudibleIdentity, seriesName string) string {
+func seriesNumber(_ *database.Book, id *metadata.AudibleIdentity, seriesName string) string {
 	want := normSeriesName(seriesName)
 	if want == "" {
 		return ""
@@ -221,7 +278,7 @@ func planFill(b *database.Book, seriesName string, locks database.FieldLocks, fi
 	for _, f := range openFields(b, locks, fields) {
 		v := cover
 		if f.key != database.FieldKeyCoverURL {
-			v = f.value(id, seriesName)
+			v = f.value(b, id, seriesName)
 		}
 		if v != "" {
 			out = append(out, plannedFill{field: f, value: v})

@@ -22,6 +22,10 @@ package metafetch
 // and listed with the reason, not filled. A record the owner rejected for the
 // book is refused.
 //
+// The right book can still be another recording of it, so narrator, publisher,
+// year, ISBN, abridged and Audible's length also need the two lengths to be
+// within 5% (sameRecording); the result counts what was held back.
+//
 // A cover image is stored under its content hash ({root}/.covers), so a cover
 // someone uploads during the download is never overwritten. The fields are set
 // in one write under the book's lock, after every check is made again on the
@@ -63,7 +67,8 @@ const (
 	audibleFillHelp = "Fills every blank detail of a book that has an ASIN from Audible's record for that ASIN: cover, narrator, " +
 		"publisher, language, release year, series number, ISBN, description, genre, subtitle, abridged and Audible's " +
 		"length. Never replaces a value. Fills only when Audible's record agrees with the book's title, author and " +
-		"length; the others are listed with the reason. Skips locked fields, trashed, merged and manual-only books, and " +
+		"length; the others are listed with the reason. Narrator, publisher, year, ISBN, abridged and length also need " +
+		"the lengths within 5%, since a bigger gap is usually another recording. Skips locked fields, trashed, merged and manual-only books, and " +
 		"records you rejected. Does not change audio files. Records history per book. Preview mode lists what would " +
 		"change and downloads nothing. Params: fields (default all, for example cover_url), book_ids, limit, workers (default 4)."
 
@@ -188,6 +193,9 @@ type audibleFillResult struct {
 	// BlankFields counts, per field, the books with an ASIN that lack it,
 	// locked ones included.
 	BlankFields map[string]int64 `json:"blank_fields,omitempty"`
+	// HeldFields counts, per field, the values not filled because the lengths
+	// do not show the product to be the same recording (sameRecording).
+	HeldFields map[string]int64 `json:"held_fields,omitempty"`
 	// NoSeries counts confirmed books in no series that Audible puts in one.
 	NoSeries         int64               `json:"no_series"`
 	ChangedMeanwhile int64               `json:"changed_meanwhile"`
@@ -224,6 +232,7 @@ type audibleFillRun struct {
 	reasons     map[string]int64
 	filledBy    map[string]int64
 	blankBy     map[string]int64
+	heldBy      map[string]int64
 	dropped     int
 }
 
@@ -243,7 +252,7 @@ func newAudibleFillRun(env audibleFillEnv, fields []fillField) *audibleFillRun {
 	run := &audibleFillRun{
 		store: env.Store, covers: env.Covers, newClient: env.NewClient, items: env.Items, checkpoint: env.Checkpoint,
 		log: logger.New("audible-fill"), dry: !env.Live, fields: fields,
-		reasons: map[string]int64{}, filledBy: map[string]int64{}, blankBy: map[string]int64{},
+		reasons: map[string]int64{}, filledBy: map[string]int64{}, blankBy: map[string]int64{}, heldBy: map[string]int64{},
 	}
 	if env.Live {
 		run.writer = repairs.NewWriter(env.Writer, env.Writer, fillHistorySource, fillHistoryChangeType, fillHistoryBatch)
@@ -315,7 +324,7 @@ func (r *audibleFillRun) result() audibleFillResult {
 		SkippedLocked: r.locked.Load(), SkippedManualOnly: r.manualOnly.Load(), SkippedLimit: r.overLimit.Load(),
 		Lookups: r.lookups.Load(), NotOnAudible: r.notOnAudible.Load(), NothingToAdd: r.nothing.Load(),
 		OwnerRejected: r.rejected.Load(), NotConfirmed: r.notConfirmedLocked(), NotConfirmedReasons: maps.Clone(r.reasons),
-		Filled: r.filled.Load(), FilledFields: maps.Clone(r.filledBy), BlankFields: maps.Clone(r.blankBy), NoSeries: r.noSeries.Load(),
+		Filled: r.filled.Load(), FilledFields: maps.Clone(r.filledBy), BlankFields: maps.Clone(r.blankBy), HeldFields: maps.Clone(r.heldBy), NoSeries: r.noSeries.Load(),
 		ChangedMeanwhile: r.meanwhile.Load(), Errored: r.errored.Load(), HistoryFailed: historyFailed,
 		Changes: r.changes, Unconfirmed: r.unconfirmed, ListsDropped: r.dropped,
 	}
@@ -336,6 +345,17 @@ func (r *audibleFillRun) counted(c audibleFillChange, plan []plannedFill) {
 		return
 	}
 	r.changes = append(r.changes, c)
+}
+
+// hold tallies the recording's fields among what the product could fill.
+func (r *audibleFillRun) hold(plan []plannedFill) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range plan {
+		if p.field.recording {
+			r.heldBy[p.field.key]++
+		}
+	}
 }
 
 // refuse tallies a book whose ASIN's product is not confirmed to be it.
@@ -408,6 +428,15 @@ func (r *audibleFillRun) runBookIDs(ctx context.Context, ids []string) error {
 // book must run for its audio to count as stored twice.
 const doubledRuntimeRatio = 0.02
 
+// onceThrough is the length of one copy of the book's audio: half of sec when
+// that is twice want, else sec.
+func onceThrough(sec int, want float64) int {
+	if want > 0 && math.Abs(float64(sec)-2*want) <= doubledRuntimeRatio*2*want {
+		return sec / 2
+	}
+	return sec
+}
+
 // confirmProduct reports whether the product under the book's own ASIN is the
 // book. It is checkKnownIdentity, asked again in the cases where the
 // 2026-12-22 preview refused a record that says the same thing in another
@@ -425,9 +454,7 @@ const doubledRuntimeRatio = 0.02
 func confirmProduct(f asinBookFacts, id metadata.AudibleIdentity) (ok bool, reason, detail string) {
 	f.Authors = splitCredits(f.Authors)
 	want := float64(id.RuntimeMin) * 60
-	if want > 0 && math.Abs(float64(f.RuntimeSec)-2*want) <= doubledRuntimeRatio*2*want {
-		f.RuntimeSec /= 2
-	}
+	f.RuntimeSec = onceThrough(f.RuntimeSec, want)
 	v, reason, detail := checkKnownIdentity(f, id)
 	if v == identityOK {
 		return true, "", ""
@@ -601,6 +628,10 @@ func (r *audibleFillRun) fillBook(ctx context.Context, b database.Book) error {
 	seriesName := ""
 	if b.SeriesID != nil {
 		seriesName = facts.SeriesName
+	}
+	if !sameRecording(facts.RuntimeSec, id.RuntimeMin) {
+		r.hold(planFill(&b, seriesName, locks, open, id, ""))
+		open = slices.DeleteFunc(open, func(f fillField) bool { return f.recording })
 	}
 	plan := planFill(&b, seriesName, locks, open, id, strings.TrimSpace(id.CoverURL))
 	if len(plan) == 0 {
