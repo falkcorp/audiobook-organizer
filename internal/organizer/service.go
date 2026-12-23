@@ -2139,6 +2139,17 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 						r, err := orgSvc.lockBatchBook(&booksToOrganize[i], copyIDs[i], func(ids []string) (func(), error) {
 							return booklock.Hold(waitCtx, ids...)
 						})
+						if err != nil && !errors.Is(err, errBatchBookBusy) && waitCtx.Err() == nil {
+							// Not a busy book: the lock set could not be built
+							// (its version group did not read) or the lock
+							// failed. A failure, not a skip for the next run.
+							log.Warn("Organize: %s not organized: its lock set could not be taken: %v", booksToOrganize[i].Title, err)
+							statsMu.Lock()
+							stats.Failed++
+							statsMu.Unlock()
+							progressCounter.Add(1)
+							continue
+						}
 						if err != nil {
 							log.Info("Organize: %s skipped: a library scan is still reading it; the next organize picks it up", booksToOrganize[i].Title)
 							statsMu.Lock()

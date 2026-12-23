@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -510,19 +511,19 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 }
 
 // reasonScannerImport: the run is a library scan of one folder
-// (scanner.PerformScan). Its books are found and created as the walk goes, not
-// known at enqueue, and it has no Subjects to narrow its books to them, so its
-// book, file, author and series writes are declared for the whole run.
-const reasonScannerImport = "runs the folder scanner, whose books are found and created as the walk goes"
+// (scanner.PerformScan). Its books are per item (scanBookRows); its files,
+// authors and series are found and written as the walk goes, not known at
+// enqueue, so they are held for the whole run.
+const reasonScannerImport = "runs the folder scanner: its files, authors and series are found as the walk goes"
 
-// libraryImportEffects is books.library.import's Effects: the scan's writes for
-// the whole run, and the rows keyed by one book per item (scanBookRows). The
-// scanner writes those only while it holds the book (a book it creates
-// included, under the id it minted and holds first), the auto-organize hook
-// organizes each book under its lock, and the closing auto-quarantine pass
-// (PostScanFn) quarantines each book under its lock.
+// libraryImportEffects is books.library.import's Effects: the rows written per
+// book (scanBookRows) per item, the scan's other writes for the whole run. The
+// scanner writes a book only while it holds it (a book it creates included,
+// under the id it minted and holds first), the auto-organize hook organizes
+// each book under its lock, and the closing auto-quarantine pass (PostScanFn)
+// quarantines each book under its lock.
 func libraryImportEffects() tasks.Effects {
-	whole := libraryScanResources()
+	whole := slices.DeleteFunc(libraryScanResources(), func(r ops.Resource) bool { return slices.Contains(scanBookRows, r) })
 	return t7Writes(append(whole, scanBookRows...)...).
 		PerItem(t7Res(scanBookRows...)...).
 		WholeKindOf(reasonScannerImport, t7Res(whole...)...)

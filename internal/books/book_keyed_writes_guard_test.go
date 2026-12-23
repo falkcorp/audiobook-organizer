@@ -91,7 +91,7 @@ type bookKeyedWritePath struct {
 // list may only shrink.
 var bookKeyedWriteGaps = map[string]map[ops.Resource]string{
 	// Emptied 2026-12-22: books.library.scan-process and books.library.import
-	// declare metadata_cache and indexes per item. The scanner holds each book
+	// declare books, metadata_cache and indexes per item. The scanner holds each book
 	// it writes (its core ref and its scan lock) and mints and holds the id of
 	// a book it creates before creating it; the auto-organize hook and the
 	// import's auto-quarantine pass write each book under its lock.
