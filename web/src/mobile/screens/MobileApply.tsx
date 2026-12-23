@@ -9,7 +9,6 @@
 // unified review queue's, in components/inbox.
 
 import {
-  Alert,
   Box,
   FormControlLabel,
   MenuItem,
@@ -24,6 +23,7 @@ import { MatchResults } from '../../components/inbox/MatchResults';
 import { MetadataCard } from '../../components/inbox/MetadataCard';
 import { useMatchApply } from '../../components/inbox/useMatchApply';
 import { applyQueueParams, isApplicable } from '../applyQueue';
+import { NoteBar } from '../../components/inbox/NoteBar';
 import { LoadFrame } from '../components';
 import { ChipChoice, FilterPanel, SearchBox } from '../FilterPanel';
 import { activeCount, APPLY_DEFAULTS, APPLY_PROVIDERS, usePersistedFilters, type ApplyFilters } from '../filters';
@@ -124,11 +124,7 @@ export function MobileApply() {
   return (
     <Stack spacing={1.5}>
       <ApplyFilterPanel f={filters} set={setFilters} reset={resetFilters} />
-      {m.note && (
-        <Alert severity="error" onClose={m.clearNote}>
-          {m.note}
-        </Alert>
-      )}
+      <NoteBar note={m.note ? { ok: false, text: m.note } : undefined} onClose={m.clearNote} />
       {left !== undefined && (
         <Typography variant="body2" color="text.secondary">
           {filtered
