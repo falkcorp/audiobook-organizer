@@ -5,6 +5,7 @@ package quarantine
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -169,4 +170,30 @@ func TestAutoQuarantine_ACounterResetWhileWaitingIsNotQuarantined(t *testing.T) 
 	require.Equal(t, 1, store.bookReads, "the pass quarantined (or tried to) a book whose counter was reset under the lock")
 	require.Equal(t, autoQuarantineCounters{}, moves.delta())
 	require.Equal(t, busy, autoQuarantineBusyCount.Load())
+}
+
+// TestAutoQuarantine_BusyBooksShareOneDeadline: books another job holds are set
+// aside on a first, try-only pass and waited for together, so five busy books
+// cost the bound once, not five times.
+func TestAutoQuarantine_BusyBooksShareOneDeadline(t *testing.T) {
+	old := autoQuarantineLockWait
+	autoQuarantineLockWait = 200 * time.Millisecond
+	t.Cleanup(func() { autoQuarantineLockWait = old })
+	run := taskstest.NewFakeRun(t.Context(), "books.library.import").RC().Context()
+	store := &autoQuarantineStore{counts: map[string]int{}}
+	for i := range 5 {
+		id, path := fmt.Sprintf("b-busy-%d", i), fmt.Sprintf("/lib/busy-%d.mp3", i)
+		release, err := booklock.Hold(run, id)
+		require.NoError(t, err)
+		defer release()
+		store.books = append(store.books, database.BookCore{ID: id, FilePath: path})
+		store.counts[database.ScanFailKey(path)] = scanFailThreshold
+	}
+	before := autoQuarantineBusyCount.Load()
+
+	start := time.Now()
+	NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+
+	require.Less(t, time.Since(start), 600*time.Millisecond, "each busy book waited its own deadline")
+	require.Equal(t, int64(5), autoQuarantineBusyCount.Load()-before)
 }

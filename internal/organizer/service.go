@@ -1499,7 +1499,9 @@ const stampAlreadyCorrectWorkers = 8
 //
 // Cancellation is honoured but a stamp is never rolled back: each write is
 // independently true, so a cancelled run leaves fewer books stamped rather than
-// an inconsistent set.
+// an inconsistent set. With lockBooks a book another run holds past
+// organizeBookLockWait is not stamped (the next organize stamps it), so the
+// stamp never waits on one book indefinitely.
 func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect []database.Book, operationID string, log logger.Logger, lockBooks bool) int {
 	if len(alreadyCorrect) == 0 {
 		return 0
@@ -1507,40 +1509,82 @@ func (orgSvc *Service) stampAlreadyCorrect(ctx context.Context, alreadyCorrect [
 	stampNow := time.Now()
 	var stamped atomic.Int64
 
-	jobs := make(chan int, stampAlreadyCorrectWorkers*2)
-	var wg sync.WaitGroup
-	for range stampAlreadyCorrectWorkers {
-		wg.Go(func() {
-			for i := range jobs {
-				b := &alreadyCorrect[i]
-				release := func() {}
-				if lockBooks {
-					// The stamp writes this book's row only.
-					r, lerr := booklock.Hold(ctx, b.ID)
-					if lerr != nil {
-						log.Debug("Organize: already-correct book %s not locked, not stamped: %s", b.ID, lerr.Error())
+	// With lockBooks the stamp runs like organizeBooksHeld's two passes: the
+	// first tries each book's lock and sets a busy one aside, the second
+	// waits for those under one shared deadline (organizeBookLockWait), so a
+	// book another run holds can delay the stamp by that bound at most, never
+	// indefinitely; one still held then is left for the next organize.
+	var busyMu sync.Mutex
+	var busy []int
+	var stillBusy atomic.Int64
+	runPass := func(indices []int, waitCtx context.Context) {
+		jobs := make(chan int, stampAlreadyCorrectWorkers*2)
+		var wg sync.WaitGroup
+		for range stampAlreadyCorrectWorkers {
+			wg.Go(func() {
+				for i := range jobs {
+					b := &alreadyCorrect[i]
+					release := func() {}
+					if lockBooks {
+						// The stamp writes this book's row only.
+						var r func()
+						var lerr error
+						if waitCtx == nil {
+							var ok bool
+							r, ok, lerr = booklock.TryHold(ctx, b.ID)
+							if lerr == nil && !ok {
+								busyMu.Lock()
+								busy = append(busy, i)
+								busyMu.Unlock()
+								continue
+							}
+						} else {
+							r, lerr = holdNowOrWait(ctx, waitCtx, []string{b.ID})
+							if lerr != nil && ctx.Err() == nil && waitCtx.Err() != nil {
+								stillBusy.Add(1)
+								continue
+							}
+						}
+						if lerr != nil {
+							log.Debug("Organize: already-correct book %s not locked, not stamped: %s", b.ID, lerr.Error())
+							continue
+						}
+						release = r
+					}
+					updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow)
+					release()
+					if updateErr != nil {
+						log.Debug("Organize: failed to stamp already-correct book %s: %s", b.ID, updateErr.Error())
 						continue
 					}
-					release = r
+					stamped.Add(1)
 				}
-				updateErr := orgSvc.stampOrganizeMetadata(b.ID, operationID, stampNow)
-				release()
-				if updateErr != nil {
-					log.Debug("Organize: failed to stamp already-correct book %s: %s", b.ID, updateErr.Error())
-					continue
-				}
-				stamped.Add(1)
-			}
-		})
-	}
-	for i := range alreadyCorrect {
-		if ctx.Err() != nil || log.IsCanceled() {
-			break
+			})
 		}
-		jobs <- i
+		for _, i := range indices {
+			if ctx.Err() != nil || log.IsCanceled() {
+				break
+			}
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
 	}
-	close(jobs)
-	wg.Wait()
+	all := make([]int, len(alreadyCorrect))
+	for i := range all {
+		all[i] = i
+	}
+	runPass(all, nil)
+	if len(busy) > 0 && ctx.Err() == nil && !log.IsCanceled() {
+		deferred := busy
+		busy = nil
+		waitCtx, cancel := context.WithTimeout(ctx, organizeBookLockWait)
+		runPass(deferred, waitCtx)
+		cancel()
+		if n := stillBusy.Load(); n > 0 {
+			log.Info("Organize: %d already-correct book(s) were held by another job past the lock wait and were not stamped; the next organize stamps them", n)
+		}
+	}
 
 	// The count reports stamps that actually landed. Returning len() regardless,
 	// as the sequential version did, reported every book as already-correct even
@@ -2137,7 +2181,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 						release = r
 					} else {
 						r, err := orgSvc.lockBatchBook(&booksToOrganize[i], copyIDs[i], func(ids []string) (func(), error) {
-							return booklock.Hold(waitCtx, ids...)
+							return holdNowOrWait(ctx, waitCtx, ids)
 						})
 						if err != nil && !errors.Is(err, errBatchBookBusy) && waitCtx.Err() == nil {
 							// Not a busy book: the lock set could not be built

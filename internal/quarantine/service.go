@@ -897,8 +897,10 @@ func relUnder(dir, p string) (string, bool) {
 // it may have rescanned it meanwhile): the quarantine rewrites the book row
 // and, as the book leaves the Library's default view, its ident: rows, which
 // a run declares per item. It runs at the end of a folder scan (the import's
-// PostScanFn), so a book another run holds longer than autoQuarantineLockWait
-// is left for the next scan's pass rather than written beside that run.
+// PostScanFn). The first pass only tries each lock and sets a busy book
+// aside; the second waits for those under one shared deadline
+// (autoQuarantineLockWait), so busy books cost that bound once, not each. A
+// book still held then is left for the next scan's pass.
 func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 	if qs.store == nil {
 		return
@@ -920,6 +922,37 @@ func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 	}
 	var readErrs, quarantineErrs, busy int
 	var firstReadErr error
+	var deferred []string
+	// tally records one attempt; it reports whether the book was busy.
+	tally := func(id string, held bool, err error) bool {
+		switch {
+		case err != nil:
+			autoQuarantineMoveErrCount.Add(1)
+			quarantineErrs++
+			autoQuarantineLog.Warn("auto-quarantine of book %s failed: %v", id, err)
+		case !held:
+			return true
+		}
+		return false
+	}
+	// The summary lines are written however the pass ends, a cancel included.
+	defer func() {
+		if busy > 0 {
+			autoQuarantineLog.Info("auto-quarantine: %d book(s) over the fail threshold were held by another job; the next scan's pass quarantines them", busy)
+		}
+		if readErrs > 0 {
+			// One summary line, not one per book: a store that cannot be
+			// read fails for every row.
+			autoQuarantineLog.Warn("auto-quarantine: %d of %d scan-fail counters could not be read; those books were not checked (first error: %v)",
+				readErrs, len(books), firstReadErr)
+		}
+		if quarantineErrs > 0 {
+			autoQuarantineLog.Warn("auto-quarantine: %d book(s) reached the fail threshold but could not be quarantined", quarantineErrs)
+		}
+		if err := ctx.Err(); err != nil {
+			autoQuarantineLog.Info("auto-quarantine: stopped early: %v", err)
+		}
+	}()
 	for _, b := range books {
 		if ctx.Err() != nil {
 			return
@@ -937,29 +970,28 @@ func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 			continue
 		}
 		if n >= scanFailThreshold {
-			held, _, err := qs.quarantineHeld(ctx, b.ID)
-			switch {
-			case err != nil:
-				autoQuarantineMoveErrCount.Add(1)
-				quarantineErrs++
-				autoQuarantineLog.Warn("auto-quarantine of book %s (fail count %d) failed: %v", b.ID, n, err)
-			case !held:
-				autoQuarantineBusyCount.Add(1)
-				busy++
+			held, _, err := qs.quarantineHeld(ctx, nil, b.ID)
+			if tally(b.ID, held, err) {
+				deferred = append(deferred, b.ID)
 			}
 		}
 	}
-	if busy > 0 {
-		autoQuarantineLog.Info("auto-quarantine: %d book(s) over the fail threshold were held by another job; the next scan's pass quarantines them", busy)
+	if len(deferred) == 0 {
+		return
 	}
-	if readErrs > 0 {
-		// One summary line, not one per book: a store that cannot be read
-		// fails for every row.
-		autoQuarantineLog.Warn("auto-quarantine: %d of %d scan-fail counters could not be read; those books were not checked (first error: %v)",
-			readErrs, len(books), firstReadErr)
-	}
-	if quarantineErrs > 0 {
-		autoQuarantineLog.Warn("auto-quarantine: %d book(s) reached the fail threshold but could not be quarantined", quarantineErrs)
+	waitCtx, cancel := context.WithTimeout(ctx, autoQuarantineLockWait)
+	defer cancel()
+	for _, id := range deferred {
+		if ctx.Err() != nil {
+			busy += len(deferred) // counted as left for the next pass
+			autoQuarantineBusyCount.Add(int64(len(deferred)))
+			return
+		}
+		held, _, err := qs.quarantineHeld(ctx, waitCtx, id)
+		if tally(id, held, err) {
+			autoQuarantineBusyCount.Add(1)
+			busy++
+		}
 	}
 }
 
@@ -971,27 +1003,34 @@ var (
 	autoQuarantineBusyCount    atomic.Int64 // the book was held by another job past autoQuarantineLockWait
 )
 
-// autoQuarantineLockWait bounds how long the pass waits for one book's lock.
-// A var so tests can shorten it.
+// autoQuarantineLockWait bounds, in total, how long the second pass waits for
+// the books the first found held. A var so tests can shorten it.
 var autoQuarantineLockWait = 30 * time.Second
 
-// quarantineHeld quarantines bookID while holding its lock (booklock.Hold),
-// waiting at most autoQuarantineLockWait for it, and decides again under the
-// lock: the job that held the book may have rescanned it (resetting its fail
-// counter) or moved it, so the book is re-read, its counter read again from
-// its current path, and it is quarantined only while still unquarantined and
-// over the threshold. held is false, with no error, when the lock was not
-// free in time; any other lock failure is returned. quarantined reports
-// whether it was written.
-func (qs *QuarantineService) quarantineHeld(ctx context.Context, bookID string) (held, quarantined bool, err error) {
-	wctx, cancel := context.WithTimeout(ctx, autoQuarantineLockWait)
-	defer cancel()
-	release, err := booklock.Hold(wctx, bookID)
+// quarantineHeld quarantines bookID while holding its lock and decides again
+// under the lock: the job that held the book may have rescanned it (resetting
+// its fail counter) or moved it, so the book is re-read, its counter read
+// again from its current path, and it is quarantined only while still
+// unquarantined and over the threshold. With a nil waitCtx it only tries the
+// lock (booklock.TryHold); otherwise it tries, then waits until waitCtx ends.
+// held is false, with no error, when the lock was not free in time; any other
+// lock failure is returned. quarantined reports whether it was written.
+func (qs *QuarantineService) quarantineHeld(ctx, waitCtx context.Context, bookID string) (held, quarantined bool, err error) {
+	release, ok, err := booklock.TryHold(ctx, bookID)
 	if err != nil {
-		if ctx.Err() == nil && errors.Is(wctx.Err(), context.DeadlineExceeded) {
+		return false, false, err
+	}
+	if !ok {
+		if waitCtx == nil {
 			return false, false, nil
 		}
-		return false, false, err
+		release, err = booklock.Hold(waitCtx, bookID)
+		if err != nil {
+			if ctx.Err() == nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+				return false, false, nil
+			}
+			return false, false, err
+		}
 	}
 	defer release()
 	book, err := qs.store.GetBookByID(bookID)

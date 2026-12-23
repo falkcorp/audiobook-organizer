@@ -4,6 +4,7 @@
 package organizer
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -75,7 +76,12 @@ func (orgSvc *Service) lockBatchBook(book *database.Book, also string, lock func
 			return release, nil
 		}
 		again, gerr := orgSvc.batchLockSet(fresh, also)
-		if gerr == nil && slices.Equal(again, want) {
+		if gerr != nil {
+			// The group no longer reads: not a busy book, a failure.
+			release()
+			return nil, gerr
+		}
+		if slices.Equal(again, want) {
 			return release, nil
 		}
 		// The next try locks the set the STORED row resolves to, not the
@@ -84,4 +90,19 @@ func (orgSvc *Service) lockBatchBook(book *database.Book, also string, lock func
 		release()
 	}
 	return nil, errBatchBookBusy
+}
+
+// holdNowOrWait takes ids with booklock.TryHold and, only when they are busy,
+// waits for them with booklock.Hold until waitCtx ends. Trying first matters
+// once a shared deadline has passed: Hold's wait could pick the expired
+// waitCtx over a free lock and skip a book nobody holds.
+func holdNowOrWait(ctx, waitCtx context.Context, ids []string) (func(), error) {
+	rel, ok, err := booklock.TryHold(ctx, ids...)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return rel, nil
+	}
+	return booklock.Hold(waitCtx, ids...)
 }
