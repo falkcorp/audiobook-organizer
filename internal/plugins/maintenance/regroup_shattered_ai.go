@@ -38,6 +38,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -133,6 +134,16 @@ func regroupFileSec(f *database.BookFile) int {
 	return database.NormalizeDurationSec(f.FileSize, sec)
 }
 
+// bookFileThere reports whether a row's file can still be played. A missing mark can
+// outlive the file's return, so a marked row is looked up on disk.
+func bookFileThere(f database.BookFile) bool {
+	if !f.Missing {
+		return true
+	}
+	_, err := os.Stat(f.FilePath)
+	return err == nil
+}
+
 // shatterBookOf is the classifier's view of one book and its file rows.
 func shatterBookOf(b *database.Book, files []database.BookFile) regroup.ShatterBook {
 	// Runtime is what tells a SERIES apart from a CHAPTER SET — six two-hour
@@ -151,7 +162,7 @@ func shatterBookOf(b *database.Book, files []database.BookFile) regroup.ShatterB
 		FileCount:   len(files),
 		IsPrimary:   b.IsPrimaryVersion == nil || *b.IsPrimaryVersion,
 		DurationSec: durationSec,
-		NoFile:      !slices.ContainsFunc(files, func(f database.BookFile) bool { return !f.Missing }),
+		NoFile:      !slices.ContainsFunc(files, bookFileThere),
 	}
 	// Prefer the real BookFile path (more reliable than the virtual Book.FilePath);
 	// fall back to Book.FilePath for zero-file virtual shells.
