@@ -860,6 +860,9 @@ type RegroupGroup struct {
 	// RecommendationEvidence is the arithmetic behind the reason, so a reviewer
 	// can check it rather than trust it.
 	RecommendationEvidence RecommendationEvidence
+	// JoinRefused, when set, says why these members must not be joined: combined, merged
+	// into another book or linked as versions. The apply path refuses all three with it.
+	JoinRefused string
 }
 
 // ShapeStats reconciles every input book so the record count ties out (no silent
@@ -1160,25 +1163,31 @@ func ClassifyShatteredFolders(books []ShatterBook) ([]RegroupGroup, ShapeStats) 
 		fpKey, mi := folderKeyOf(b.FilePath)
 		mi.book = b
 		mi.fpKey = fpKey
-		uf.add(fpKey)
-		if itKey := itunesFolderKey(b.ITunesPath); itKey != "" {
-			mi.itKey = itKey
-			uf.add(itKey)
-			uf.union(fpKey, itKey) // this book's two locations are the same book
-		}
+		mi.itKey = itunesFolderKey(b.ITunesPath)
 		kept = append(kept, mi)
 	}
 
 	// The caller scans in parallel, so books arrive in a different order each run.
 	sort.Slice(kept, func(i, j int) bool { return kept[i].book.BookID < kept[j].book.BookID })
 
+	groups, kept := loosePieces(kept, books)
+	for _, g := range groups {
+		st.ByKind[g.Kind]++
+	}
+
+	for _, mi := range kept {
+		uf.add(mi.fpKey)
+		if mi.itKey != "" {
+			uf.add(mi.itKey)
+			uf.union(mi.fpKey, mi.itKey) // this book's two locations are the same book
+		}
+	}
 	byRoot := make(map[string][]memberInfo)
 	for _, mi := range kept {
 		root := uf.find(mi.fpKey)
 		byRoot[root] = append(byRoot[root], mi)
 	}
 
-	groups := make([]RegroupGroup, 0, len(byRoot))
 	for _, members := range byRoot {
 		if len(members) < 2 {
 			st.Singletons++ // genuine single-file book — leave alone
