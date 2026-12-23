@@ -38,7 +38,7 @@ import (
 // recover from the legacy Book.AuthorID field.
 //
 // So MemStore carries a per-table "I know I am missing rows" flag, set at every
-// place a row can go missing. There are FOUR as of 2026-08-23, and they are not
+// place a row can go missing. There are SIX as of 2026-12-23, and they are not
 // all in warmup. If you add a fifth, update this count — it reads as an
 // exhaustive audit, so leaving it stale makes it a lie rather than merely dated:
 //
@@ -49,6 +49,11 @@ import (
 //     and it leaves exactly the same divergence.
 //  4. UpsertBookToMemDB cannot re-read a book's book_authors / book_narrators /
 //     book_files from Pebble, so it has nothing to reinsert after clearing.
+//  5. UpsertBookToMemDB finds a stored book_file row that will not decode, so
+//     memdb cannot be given its current value.
+//  6. a delete helper cannot look up the row it is to remove (rowToDelete), so
+//     memdb keeps a row Pebble no longer has. That one over-counts rather than
+//     under-counts; it is flagged because memdb is known to differ from Pebble.
 //
 // (3) is the one that keeps the delete guard fail-open in steady state, and it
 // is recorded against memTableUnknown, because applyMemSync is handed an opaque

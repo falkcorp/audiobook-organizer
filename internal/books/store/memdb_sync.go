@@ -170,6 +170,23 @@ func applyMemSync(m *MemStore, op string, fn func(txn memTxn, m *MemStore) error
 	txn.Commit()
 }
 
+// rowToDelete looks up the row a delete helper is about to remove. It returns
+// nil when there is nothing to delete, and also when the lookup itself FAILED:
+// that one is not "absent", so it is logged and the table is flagged
+// known-incomplete (memdb may keep a row Pebble no longer has). The caller
+// carries on rather than returning the error, which would abort the whole
+// transaction -- the other deletes in it included -- and taint every table.
+func rowToDelete(txn memTxn, m *MemStore, op, table, index string, key any) any {
+	obj, err := txn.First(table, index, key)
+	if err != nil {
+		m.recordLostRows(table, 1)
+		slog.Error("memdb sync: could not look up a row to delete, leaving memdb as it is and flagging the table as known-incomplete",
+			"op", op, "table", table, "key", key, "error", err)
+		return nil
+	}
+	return obj
+}
+
 // memTxn aliases the memdb transaction type so callers don't have to import
 // the memdb package directly.
 type memTxn interface {
@@ -215,7 +232,7 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 	// emits its own sync op, so replay order keeps last-write-wins intact.
 	bas, baErr := p.GetBookAuthors(snapshot.ID)
 	bns, bnErr := p.GetBookNarrators(snapshot.ID)
-	files, fileErr := p.loadBookFilesForBookID(snapshot.ID)
+	files, badFiles, fileErr := p.loadBookFilesForBookID(snapshot.ID)
 
 	// A read that FAILED must not be replayed as "this book has no rows".
 	//
@@ -297,11 +314,19 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 			slog.Error("memdb sync: could not reload book_files, leaving memdb rows in place and flagging the table as known-incomplete",
 				"book_id", snapshot.ID, "error", fileErr)
 		} else {
-			if fc, err := bookFilesListingChanged(txn, snapshot.ID, files); err != nil || fc {
+			if badFiles > 0 {
+				// Some stored rows would not decode, so `files` is short. Keep
+				// memdb's rows (deletes have their own sync ops) and only write
+				// over them with what did decode.
 				changed = true
-			}
-			if _, err := txn.DeleteAll(memTableBookFiles, memIdxBookID, snapshot.ID); err != nil {
-				return true, fmt.Errorf("clear book_files: %w", err)
+				m.recordLostRows(memTableBookFiles, badFiles)
+			} else {
+				if fc, err := bookFilesListingChanged(txn, snapshot.ID, files); err != nil || fc {
+					changed = true
+				}
+				if _, err := txn.DeleteAll(memTableBookFiles, memIdxBookID, snapshot.ID); err != nil {
+					return true, fmt.Errorf("clear book_files: %w", err)
+				}
 			}
 			for i := range files {
 				bf := files[i]
@@ -324,10 +349,9 @@ func (p *PebbleStore) DeleteBookFromMemDB(ctx context.Context, bookID string) {
 	// announcement cannot read the old memdb row and be stamped current.
 	defer p.notifyBooksChanged(bookID)
 	// A book delete always moves the listing generation (listing_fields.go).
-	p.memSyncListing("DeleteBook", func(txn memTxn, _ *MemStore) (bool, error) {
+	p.memSyncListing("DeleteBook", func(txn memTxn, m *MemStore) (bool, error) {
 		// Look up existing book object so we can call Delete with the same struct.
-		obj, err := txn.First(memTableBooks, memIdxID, bookID)
-		if err == nil && obj != nil {
+		if obj := rowToDelete(txn, m, "DeleteBook", memTableBooks, memIdxID, bookID); obj != nil {
 			if err := txn.Delete(memTableBooks, obj); err != nil {
 				return true, fmt.Errorf("delete book: %w", err)
 			}
@@ -371,9 +395,8 @@ func (p *PebbleStore) DeleteBookFileFromMemDB(fileID string) {
 		return
 	}
 	// A file delete always moves the listing generation (listing_fields.go).
-	p.memSyncListing("DeleteBookFile", func(txn memTxn, _ *MemStore) (bool, error) {
-		obj, err := txn.First(memTableBookFiles, memIdxID, fileID)
-		if err == nil && obj != nil {
+	p.memSyncListing("DeleteBookFile", func(txn memTxn, m *MemStore) (bool, error) {
+		if obj := rowToDelete(txn, m, "DeleteBookFile", memTableBookFiles, memIdxID, fileID); obj != nil {
 			return true, txn.Delete(memTableBookFiles, obj)
 		}
 		return true, nil
@@ -391,22 +414,23 @@ func (p *PebbleStore) DeleteBookFileFromMemDB(fileID string) {
 //
 // Semantics are otherwise identical to N successive DeleteBookFileFromMemDB calls:
 // IDs that are absent from memdb are skipped silently (Pebble stays authoritative,
-// and memdb is a derived cache that a later resync will correct anyway).
+// and memdb is a derived cache that a later resync will correct anyway). A lookup
+// that FAILS is logged and flagged (rowToDelete).
 func (p *PebbleStore) DeleteBookFilesFromMemDB(fileIDs []string) {
 	if len(fileIDs) == 0 {
 		return
 	}
 	// A file delete always moves the listing generation (listing_fields.go).
-	p.memSyncListing("DeleteBookFiles", func(txn memTxn, _ *MemStore) (bool, error) {
+	p.memSyncListing("DeleteBookFiles", func(txn memTxn, m *MemStore) (bool, error) {
 		for _, id := range fileIDs {
 			if id == "" {
 				continue
 			}
-			obj, err := txn.First(memTableBookFiles, memIdxID, id)
-			if err != nil || obj == nil {
-				// Not present (or unreadable). memSync aborts the WHOLE txn on a
-				// returned error, so a single missing row must not be one — that
-				// would drop the other N-1 deletes for no benefit.
+			obj := rowToDelete(txn, m, "DeleteBookFiles", memTableBookFiles, memIdxID, id)
+			if obj == nil {
+				// Not present, or unreadable (rowToDelete recorded that).
+				// memSync aborts the WHOLE txn on a returned error, so one such
+				// row must not be one: that would drop the other N-1 deletes.
 				continue
 			}
 			if err := txn.Delete(memTableBookFiles, obj); err != nil {
@@ -439,9 +463,8 @@ func (p *PebbleStore) UpsertAuthorToMemDB(a *Author) {
 func (p *PebbleStore) DeleteAuthorFromMemDB(id int) {
 	// An author delete always moves the listing generation: the name beside every
 	// book that named it goes with it (listing_fields.go).
-	p.memSyncListing("DeleteAuthor", func(txn memTxn, _ *MemStore) (bool, error) {
-		obj, err := txn.First(memTableAuthors, memIdxID, id)
-		if err == nil && obj != nil {
+	p.memSyncListing("DeleteAuthor", func(txn memTxn, m *MemStore) (bool, error) {
+		if obj := rowToDelete(txn, m, "DeleteAuthor", memTableAuthors, memIdxID, id); obj != nil {
 			return true, txn.Delete(memTableAuthors, obj)
 		}
 		return true, nil
@@ -461,9 +484,8 @@ func (p *PebbleStore) UpsertSeriesToMemDB(s *Series) {
 }
 
 func (p *PebbleStore) DeleteSeriesFromMemDB(id int) {
-	p.memSync("DeleteSeries", func(txn memTxn) error {
-		obj, err := txn.First(memTableSeries, memIdxID, id)
-		if err == nil && obj != nil {
+	p.memSyncWithStore("DeleteSeries", func(txn memTxn, m *MemStore) error {
+		if obj := rowToDelete(txn, m, "DeleteSeries", memTableSeries, memIdxID, id); obj != nil {
 			return txn.Delete(memTableSeries, obj)
 		}
 		return nil
@@ -483,9 +505,8 @@ func (p *PebbleStore) UpsertNarratorToMemDB(n *Narrator) {
 }
 
 func (p *PebbleStore) DeleteNarratorFromMemDB(id int) {
-	p.memSync("DeleteNarrator", func(txn memTxn) error {
-		obj, err := txn.First(memTableNarrators, memIdxID, id)
-		if err == nil && obj != nil {
+	p.memSyncWithStore("DeleteNarrator", func(txn memTxn, m *MemStore) error {
+		if obj := rowToDelete(txn, m, "DeleteNarrator", memTableNarrators, memIdxID, id); obj != nil {
 			return txn.Delete(memTableNarrators, obj)
 		}
 		return nil
@@ -582,9 +603,8 @@ func (p *PebbleStore) UpsertAuthorAliasToMemDB(aa *AuthorAlias) {
 }
 
 func (p *PebbleStore) DeleteAuthorAliasFromMemDB(id int) {
-	p.memSync("DeleteAuthorAlias", func(txn memTxn) error {
-		obj, err := txn.First(memTableAuthorAliases, memIdxID, id)
-		if err == nil && obj != nil {
+	p.memSyncWithStore("DeleteAuthorAlias", func(txn memTxn, m *MemStore) error {
+		if obj := rowToDelete(txn, m, "DeleteAuthorAlias", memTableAuthorAliases, memIdxID, id); obj != nil {
 			return txn.Delete(memTableAuthorAliases, obj)
 		}
 		return nil
@@ -614,9 +634,8 @@ func (p *PebbleStore) DeleteBlockedHashFromMemDB(hash string) {
 	if hash == "" {
 		return
 	}
-	p.memSync("DeleteBlockedHash", func(txn memTxn) error {
-		obj, err := txn.First(memTableBlockedHashes, memIdxHash, hash)
-		if err == nil && obj != nil {
+	p.memSyncWithStore("DeleteBlockedHash", func(txn memTxn, m *MemStore) error {
+		if obj := rowToDelete(txn, m, "DeleteBlockedHash", memTableBlockedHashes, memIdxHash, hash); obj != nil {
 			return txn.Delete(memTableBlockedHashes, obj)
 		}
 		return nil
@@ -637,23 +656,27 @@ func (p *PebbleStore) DeleteWorkFromMemDB(id string) {}
 
 // loadBookFilesForBookID returns every BookFile stored under
 // book_file:<bookID>:<fileID>. Used by UpsertBookToMemDB to refresh the
-// book_files rows after a book mutation.
-func (p *PebbleStore) loadBookFilesForBookID(bookID string) ([]BookFile, error) {
+// book_files rows after a book mutation. A row that will not decode is logged and
+// counted in undecodable rather than returned as an error, so the rest still load.
+func (p *PebbleStore) loadBookFilesForBookID(bookID string) (out []BookFile, undecodable int, err error) {
 	prefix := []byte(fmt.Sprintf("book_file:%s:", bookID))
 	upper := append([]byte(nil), prefix...)
 	upper[len(upper)-1] = ';'
-	var out []BookFile
 	if err := forEachKeyInRange(p.db, prefix, upper, func(key, value []byte) error {
 		if !strings.HasPrefix(string(key), string(prefix)) {
 			return nil
 		}
 		var bf BookFile
-		if err := unmarshalBookFile(value, &bf); err == nil {
-			out = append(out, bf)
+		if err := unmarshalBookFile(value, &bf); err != nil {
+			undecodable++
+			slog.Error("memdb sync: a book_file row will not decode; memdb does not have its current value",
+				"book_id", bookID, "key", string(key), "error", err)
+			return nil
 		}
+		out = append(out, bf)
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, nil
+	return out, undecodable, nil
 }

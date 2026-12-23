@@ -11180,7 +11180,7 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
 
       Found by review of #2794, 2026-08-23. Not in that PR's scope.
 
-- [ ] **MEMDB-SYNC-DROPPED-ERRORS: seven delete helpers in `memdb_sync.go` treat a
+- [x] (Done 2026-12-23: all eight delete helpers, BookFiles batch included, log a failed lookup and flag the table; an undecodable book_file row is logged, flagged and leaves memdb's rows in place.) **MEMDB-SYNC-DROPPED-ERRORS: seven delete helpers in `memdb_sync.go` treat a
       lookup error as "row absent" and commit.** Each does `if err != nil || obj == nil
       { continue }` (or `err == nil && obj != nil`) around a `txn.First`, so a real
       lookup failure is indistinguishable from a missing row and is neither logged nor
