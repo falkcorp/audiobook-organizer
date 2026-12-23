@@ -327,7 +327,7 @@ this section. Read [every-job-beside-scan/README](every-job-beside-scan/README.m
 | # | Task | File |
 | --- | --- | --- |
 | 19 | **Opus.** Docker image on a stable promotion (after 17; leave unmerged) | [finish-2026-12/TASK-05](finish-2026-12/TASK-05-stable-docker-image.md) |
-| 20 | **Opus.** Core's updater follows the channel manifests (leave unmerged) | [finish-2026-12/TASK-06](finish-2026-12/TASK-06-updater-reads-channels.md) |
+| 20 | [x] **Opus.** Core's updater follows the channel manifests (leave unmerged). Built 2026-12-23 on `agent/updater-channels`: `core/updater/manifest`, `core.updater.channel_manifest_url` (ABO defaults it to the release-channels branch), mandatory SHA-256; ready, not merged | [finish-2026-12/TASK-06](finish-2026-12/TASK-06-updater-reads-channels.md) |
 | 21 | [x] **Opus.** Retire the two Google Books daily-limit settings | [finish-2026-12/TASK-07](finish-2026-12/TASK-07-retire-google-books-rows.md) |
 
 ### Backlog: older packages (verify against HEAD before starting any of them)
