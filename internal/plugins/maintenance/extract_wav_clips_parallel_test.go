@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
@@ -247,5 +248,47 @@ exec sleep 60
 	}
 	if names := r.cacheNames(t); len(names) != 0 {
 		t.Fatalf("cache holds %v after cancel, want nothing", names)
+	}
+}
+
+// A cancel that stops the hash write-back leaves no clip: with skip_existing, a
+// cached clip would stop every later run from writing the hash.
+func TestExtractWAVClips_CancelBeforeWriteBackLeavesBookToRedo(t *testing.T) {
+	r := newWAVRun(t, 1, wavShimOK)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Hold the book, so the write-back has to wait and sees the cancel.
+	held, err := booklock.Hold(context.Background(), r.ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(held)
+	t.Cleanup(release)
+	orig := hashWAVClipFn
+	t.Cleanup(func() { hashWAVClipFn = orig })
+	hashWAVClipFn = func(path string) (string, error) {
+		cancel()
+		return orig(path)
+	}
+
+	res, err := r.run(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if res.HashFailed != 0 || res.Extracted != 0 {
+		t.Fatalf("result %+v, want the interrupted book tallied nowhere", res)
+	}
+	if names := r.cacheNames(t); len(names) != 0 {
+		t.Fatalf("cache holds %v, want nothing for the next run to skip", names)
+	}
+
+	release()
+	hashWAVClipFn = orig
+	res, err = r.run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Extracted != 1 || res.Skipped != 0 || res.HashFailed != 0 {
+		t.Fatalf("next run %+v, want the book redone", res)
 	}
 }

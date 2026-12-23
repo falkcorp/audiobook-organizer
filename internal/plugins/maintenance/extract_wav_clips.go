@@ -342,6 +342,17 @@ func extractWAVClip(ctx context.Context, env extractWAVClipsEnv, writeMu *sync.M
 	o.srcHash, o.persistErr = persistCanonicalFileHash(heldFileHashSetter{
 		ctx: ctx, mu: writeMu, bookID: bookID, path: ref.Path, files: env.Store, w: env.Writer,
 	}, cacheDir, ref, dest)
+	if o.persistErr != nil && !errors.Is(o.persistErr, errClipLinkFailed) && ctx.Err() != nil {
+		// The cancel landed between the cut and the write-back. A later
+		// skip_existing run takes a cached clip as the whole book done, so the
+		// clip is removed for that run to redo, and nothing is tallied.
+		if rerr := os.Remove(dest); rerr != nil {
+			// The clip stays: report the lost write instead of hiding it.
+			o.persistErr = errors.Join(o.persistErr, rerr)
+			return o
+		}
+		return wavClipOutcome{bookID: bookID, ref: ref, clip: dest}
+	}
 	return o
 }
 
