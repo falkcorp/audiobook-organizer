@@ -1363,7 +1363,7 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		warn("external IDs of the moved files were not all moved to the new book: %v", xErr)
 	}
 
-	h.keepSplitSourceAFolder(sourceBook, created.ID, warn)
+	h.keepSplitSourceAFolder(sourceBook, created.ID, allFiles, warn)
 
 	// Re-read the new book: the move's aggregate recompute has written its
 	// Duration/FileSize since CreateBook returned.
@@ -1391,10 +1391,20 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 // folder, never one file's path, and only when no other live book sits there.
 // Every failure is reported through warn.
 //
+// It is also unchanged when none of the book's files (before, its files before
+// the split) was inside it. Such a path never came from the files, so taking
+// some of them off says nothing about it, and their common folder can be an
+// author folder that other books share.
+//
 // The write is a ModifyBook that sets FilePath alone on the stored row: the
 // move's aggregate recompute has just rewritten its Duration/FileSize, and
 // writing back the row read before the move would put the old totals back.
-func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, createdID string, warn func(string, ...any)) {
+func (h *VersionsHandler) keepSplitSourceAFolder(sourceBook *database.Book, createdID string, before []database.BookFile, warn func(string, ...any)) {
+	if sourceBook.FilePath != "" && !slices.ContainsFunc(before, func(f database.BookFile) bool {
+		return allFilesWithin(sourceBook.FilePath, []database.BookFile{f})
+	}) {
+		return
+	}
 	remaining, err := h.store.GetBookFiles(sourceBook.ID)
 	if err != nil {
 		warn("could not list the source book's remaining files to check its path: %v", err)
