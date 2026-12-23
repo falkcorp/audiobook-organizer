@@ -25,7 +25,7 @@ import (
 // maxWholeKindBookWriters is how many registered kinds may declare WholeKind
 // while writing books/books. Lower it when a kind is converted to PerItem;
 // raising it needs the owner's OK.
-const maxWholeKindBookWriters = 10
+const maxWholeKindBookWriters = 8
 
 func TestBookLockGuard_PerBookIsTheDefault(t *testing.T) {
 	books := tasks.Res("books", "books")

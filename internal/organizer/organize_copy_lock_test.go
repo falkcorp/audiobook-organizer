@@ -5,6 +5,7 @@ package organizer
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -91,4 +92,32 @@ func TestOrganizeCopyLock_TheBatchLockSetHoldsTheVersionGroup(t *testing.T) {
 	got, err := fx.svc.batchLockSet(book, "copy-id")
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{book.ID, other.ID, "copy-id"}, got)
+}
+
+// groupErrStore fails every version group read.
+type groupErrStore struct{ *database.PebbleStore }
+
+func (s groupErrStore) GetBooksByVersionGroup(string) ([]database.Book, error) {
+	return nil, errors.New("pebble: closed")
+}
+
+// A book whose version group cannot be read has no lock set: it is counted a
+// failure, not skipped as busy for the next organize, and nothing is written.
+func TestOrganizeCopyLock_AnUnreadableGroupIsAFailureNotABusySkip(t *testing.T) {
+	fx := newFolderScopeFixture(t, "a")
+	gid := "vg-unreadable"
+	_, err := fx.store.ModifyBook(fx.books["a"], func(b *database.Book) error { b.VersionGroupID = &gid; return nil })
+	require.NoError(t, err)
+	before := fx.bookCount(t)
+	scope := fx.dirs["a"]
+	stats, err := NewService(groupErrStore{fx.store}).PerformOrganizeStats(t.Context(),
+		&Request{FolderPath: &scope, LockBooksAgainstScan: true}, logger.New("test"))
+	// Every book attempted failed, so the run reports failure (a busy skip
+	// would not).
+	require.ErrorContains(t, err, "organize failed for all 1 books")
+	require.NotNil(t, stats)
+	require.Equal(t, 1, stats.Failed)
+	require.Zero(t, stats.Skipped)
+	require.Zero(t, stats.Organized)
+	require.Equal(t, before, fx.bookCount(t))
 }

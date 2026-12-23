@@ -5,6 +5,7 @@ package quarantine
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,4 +104,69 @@ func TestAutoQuarantine_ABookAnotherJobHoldsIsLeftForTheNextPass(t *testing.T) {
 
 	require.Equal(t, int64(1), autoQuarantineBusyCount.Load()-before)
 	require.Equal(t, autoQuarantineCounters{}, moves.delta())
+}
+
+// resettingStore serves one book over the fail threshold and counts its reads;
+// firstCount closes on the pass's first counter read, so the test can reset
+// the counter after the pass has seen it over the threshold.
+type resettingStore struct {
+	Store
+	book       database.Book
+	mu         sync.Mutex
+	count      int
+	bookReads  int
+	firstCount chan struct{}
+	once       sync.Once
+}
+
+func (s *resettingStore) GetAllBooksCore(_, _ int) ([]database.BookCore, error) {
+	return []database.BookCore{{ID: s.book.ID, FilePath: s.book.FilePath}}, nil
+}
+
+func (s *resettingStore) GetScanFailCount(string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.once.Do(func() { close(s.firstCount) })
+	return s.count, nil
+}
+
+func (s *resettingStore) GetBookByID(string) (*database.Book, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bookReads++
+	b := s.book
+	return &b, nil
+}
+
+// TestAutoQuarantine_ACounterResetWhileWaitingIsNotQuarantined: the pass reads
+// a book over the threshold, then waits for its lock while another job holds
+// it; that job rescans the book and resets its counter. Under the lock the
+// pass reads the counter again and leaves the book alone. QuarantineBook would
+// read the book a second time, so one read means it was never called.
+func TestAutoQuarantine_ACounterResetWhileWaitingIsNotQuarantined(t *testing.T) {
+	run := taskstest.NewFakeRun(t.Context(), "books.library.import").RC().Context()
+	release, err := booklock.Hold(run, "b-reset")
+	require.NoError(t, err)
+
+	store := &resettingStore{
+		book:       database.Book{ID: "b-reset", FilePath: "/lib/reset.mp3"},
+		count:      scanFailThreshold,
+		firstCount: make(chan struct{}),
+	}
+	moves, busy := snapshotAutoQuarantine(), autoQuarantineBusyCount.Load()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		NewQuarantineService(store, &config.Config{}, nil).AutoQuarantineFailedScans(run)
+	}()
+	<-store.firstCount
+	store.mu.Lock()
+	store.count = 0
+	store.mu.Unlock()
+	release()
+	<-done
+
+	require.Equal(t, 1, store.bookReads, "the pass quarantined (or tried to) a book whose counter was reset under the lock")
+	require.Equal(t, autoQuarantineCounters{}, moves.delta())
+	require.Equal(t, busy, autoQuarantineBusyCount.Load())
 }

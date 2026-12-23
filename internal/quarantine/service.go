@@ -893,7 +893,8 @@ func relUnder(dir, p string) (string, bool) {
 //
 // Each book is quarantined under its lock (internal/booklock: its core ref in
 // ctx's run, then its scan lock), taken for that book alone and released
-// before the next, and re-read under it: the quarantine rewrites the book row
+// before the next, and re-read under it with its fail counter (a job that held
+// it may have rescanned it meanwhile): the quarantine rewrites the book row
 // and, as the book leaves the Library's default view, its ident: rows, which
 // a run declares per item. It runs at the end of a folder scan (the import's
 // PostScanFn), so a book another run holds longer than autoQuarantineLockWait
@@ -936,8 +937,7 @@ func (qs *QuarantineService) AutoQuarantineFailedScans(ctx context.Context) {
 			continue
 		}
 		if n >= scanFailThreshold {
-			slog.Info("auto-quarantine (fail count)", "filePath", b.FilePath, "failCount", n)
-			held, err := qs.quarantineHeld(ctx, b.ID, fmt.Sprintf("taglib failed to read file after %d consecutive scan attempts", n))
+			held, _, err := qs.quarantineHeld(ctx, b.ID)
 			switch {
 			case err != nil:
 				autoQuarantineMoveErrCount.Add(1)
@@ -976,21 +976,40 @@ var (
 var autoQuarantineLockWait = 30 * time.Second
 
 // quarantineHeld quarantines bookID while holding its lock (booklock.Hold),
-// waiting at most autoQuarantineLockWait for it. held is false, with no error,
-// when the lock was not free in time; QuarantineBook re-reads the book under
-// the lock and leaves one already quarantined alone.
-func (qs *QuarantineService) quarantineHeld(ctx context.Context, bookID, reason string) (held bool, err error) {
+// waiting at most autoQuarantineLockWait for it, and decides again under the
+// lock: the job that held the book may have rescanned it (resetting its fail
+// counter) or moved it, so the book is re-read, its counter read again from
+// its current path, and it is quarantined only while still unquarantined and
+// over the threshold. held is false, with no error, when the lock was not
+// free in time; any other lock failure is returned. quarantined reports
+// whether it was written.
+func (qs *QuarantineService) quarantineHeld(ctx context.Context, bookID string) (held, quarantined bool, err error) {
 	wctx, cancel := context.WithTimeout(ctx, autoQuarantineLockWait)
 	defer cancel()
 	release, err := booklock.Hold(wctx, bookID)
 	if err != nil {
-		if ctx.Err() != nil {
-			return false, ctx.Err()
+		if ctx.Err() == nil && errors.Is(wctx.Err(), context.DeadlineExceeded) {
+			return false, false, nil
 		}
-		return false, nil
+		return false, false, err
 	}
 	defer release()
-	return true, qs.QuarantineBook(bookID, reason)
+	book, err := qs.store.GetBookByID(bookID)
+	if err != nil {
+		return true, false, err
+	}
+	if book == nil || book.QuarantinedAt != nil {
+		return true, false, nil
+	}
+	n, err := qs.store.GetScanFailCount(database.ScanFailKey(book.FilePath))
+	if err != nil {
+		return true, false, err
+	}
+	if n < scanFailThreshold {
+		return true, false, nil
+	}
+	slog.Info("auto-quarantine (fail count)", "filePath", book.FilePath, "failCount", n)
+	return true, true, qs.QuarantineBook(bookID, fmt.Sprintf("taglib failed to read file after %d consecutive scan attempts", n))
 }
 
 // autoQuarantineLog carries the auto-quarantine failure lines through the

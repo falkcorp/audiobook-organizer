@@ -24,25 +24,31 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// reasonScan: the scan batch itself; its Subjects hold the batch's books.
-const reasonScan = "scan batch: narrows to its books with Subjects"
+// reasonScan: what a scan batch holds for its whole run, narrowed to its
+// folders and their books by Subjects.
+const reasonScan = "scan batch: its folders' files, authors and series, narrowed by Subjects"
 
-// scanBookRows are the rows keyed by one book that a scan batch writes (a new
-// book's ident: rows, a rescan's stale stamp and ident: rows, the dirty
-// marks), declared per item: the scanner writes them only while it holds the
-// book (its core ref and its scan lock, internal/scanner scan_book_lock.go),
-// a book it creates included, whose id it mints and holds first; the
-// auto-organize hook organizes each book under its lock (with the organized
-// copy's id). So a batch runs beside the per-book writers of these rows
-// (metadata.candidate-fetch, the maintenance fixers) and waits only for the
-// books both touch, and still waits for a whole-run writer of them
-// (ident-index-rebuild, pcache-sweep): processSubjects names them.
-var scanBookRows = []ops.Resource{ops.ResMetadataCache, ops.ResIndexes}
+// scanBookRows are the rows a scan writes per book, declared per item: the
+// book row and the rows keyed by it (a new book's ident: rows, a rescan's
+// stale stamp and ident: rows, the dirty marks). The scanner writes them only
+// while it holds the book (its core ref and its scan lock, internal/scanner
+// scan_book_lock.go), a book it creates included, whose id it mints and holds
+// first; the auto-organize hook organizes each book under its lock (its
+// version group and the organized copy's id with it); the import's closing
+// auto-quarantine pass quarantines each book under its lock. So a scan runs
+// beside the per-book writers of these rows (metadata.candidate-fetch, the
+// maintenance fixers) and waits only for the books both touch, and still
+// waits for a whole-run writer of them (ident-index-rebuild, pcache-sweep).
+var scanBookRows = []ops.Resource{ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes}
 
-// scanProcessEffects is books.library.scan-process's Effects: the book-keyed
+// scanKeyedRows are the scanBookRows that are not the book row: a batch's
+// Subjects name them kind-wide (processSubjects), and its books by id.
+var scanKeyedRows = []ops.Resource{ops.ResMetadataCache, ops.ResIndexes}
+
+// scanProcessEffects is books.library.scan-process's Effects: the per-book
 // rows per item, everything else for the whole run, narrowed by Subjects.
 func scanProcessEffects() tasks.Effects {
-	whole := []ops.Resource{ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending}
+	whole := []ops.Resource{ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings, ops.ResScanPending}
 	return t7Writes(append(slices.Clone(whole), scanBookRows...)...).
 		PerItem(t7Res(scanBookRows...)...).
 		WholeKindOf(reasonScan, t7Res(whole...)...)
@@ -77,10 +83,12 @@ func (s *Server) processSubjects(raw json.RawMessage) ([]entity.Ref, error) {
 	if !ok {
 		return nil, errors.New("pending scans unavailable")
 	}
-	// The book-keyed rows, kind-wide and per item (scanProcessEffects): the
-	// dispatcher uses only what Subjects returns, so without them a whole-run
-	// writer of those rows would run beside the batch.
-	refs := t7Res(scanBookRows...)
+	// The rows keyed by a book, kind-wide and per item (scanProcessEffects):
+	// the dispatcher uses only what Subjects returns, so without them a
+	// whole-run writer of those rows would run beside the batch. The books
+	// themselves are named by id below; one the batch creates or reaches
+	// outside them it holds with LockRefs (booklock) before writing it.
+	refs := t7Res(scanKeyedRows...)
 	seen := map[string]bool{}
 	for _, id := range p.IDs {
 		if id == "" {
