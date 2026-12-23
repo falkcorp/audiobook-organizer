@@ -4,12 +4,23 @@
 package kernel
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/updater"
+	"github.com/falkcorp/mediacore/updater/github"
 )
 
 // updaterFlipHost is the identity-boot host with the tasks switch on and an
@@ -205,13 +216,67 @@ func TestUpdaterSettingsOver(t *testing.T) {
 	if got := updaterSettingsOver(get(nil), updater.ModeCheck)(); got != updater.DefaultSettings(updater.ModeCheck) {
 		t.Errorf("nil section = %+v, want the defaults", got)
 	}
-	got := updaterSettingsOver(get(&updaterSettings{Mode: "check", Channel: "prerelease", MaxDownload: 1 << 20}), updater.ModeOff)()
-	if got.Mode != updater.ModeCheck || got.Channel != updater.ChannelPrerelease || got.MaxDownload != 1<<20 {
+	got := updaterSettingsOver(get(&updaterSettings{Mode: "check", Channel: "nightly", MaxDownload: 1 << 20}), updater.ModeOff)()
+	if got.Mode != updater.ModeCheck || got.Channel != updater.ChannelNightly || got.MaxDownload != 1<<20 {
 		t.Errorf("settings = %+v", got)
 	}
-	got = updaterSettingsOver(get(&updaterSettings{Mode: "auto", Channel: "nightly"}), updater.ModeCheck)()
+	// The legacy names load and read as bleeding-edge.
+	for _, legacy := range []string{"prerelease", "develop"} {
+		got = updaterSettingsOver(get(&updaterSettings{Mode: "check", Channel: legacy}), updater.ModeOff)()
+		if got.Channel != updater.ChannelBleedingEdge {
+			t.Errorf("channel %q reads as %q, want bleeding-edge", legacy, got.Channel)
+		}
+	}
+	got = updaterSettingsOver(get(&updaterSettings{Mode: "auto", Channel: "beta"}), updater.ModeCheck)()
 	if got.Mode != updater.ModeOff || got.Channel != updater.ChannelStable {
 		t.Errorf("unknown values = %+v, want off and stable", got)
+	}
+}
+
+// TestLogLegacyChannel: a legacy channel name is logged once at boot with
+// what it reads as; a current name and a nil section write nothing.
+func TestLogLegacyChannel(t *testing.T) {
+	for _, tc := range []struct {
+		channel string
+		want    bool
+	}{{"prerelease", true}, {"develop", true}, {"bleeding-edge", false}, {"nightly", false}, {"stable", false}} {
+		var buf bytes.Buffer
+		logLegacyChannel(slog.New(slog.NewTextHandler(&buf, nil)), &updaterSettings{Channel: tc.channel})
+		got := buf.String()
+		if tc.want != (got != "") {
+			t.Errorf("%s: logged %q", tc.channel, got)
+		}
+		if tc.want && (!strings.Contains(got, "configured="+tc.channel) || !strings.Contains(got, "reads_as=bleeding-edge")) {
+			t.Errorf("%s: line %q does not name the mapping", tc.channel, got)
+		}
+	}
+	logLegacyChannel(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+}
+
+// TestUpdaterSource: an empty core.updater.channel_manifest_url keeps the
+// app's source; a URL builds the manifest source over it.
+func TestUpdaterSource(t *testing.T) {
+	app := github.New("wayne", "batcave")
+	for _, s := range []*updaterSettings{nil, {}, {ChannelManifestURL: "  "}} {
+		if got, from := updaterSource(app, s); from || got != app {
+			t.Errorf("%+v: source = %T (manifests %v), want the app's", s, got, from)
+		}
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/channels/stable.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"schema":1,"channel":"stable","version":"1.2.3","tag":"v1.2.3","assets":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	got, from := updaterSource(app, &updaterSettings{ChannelManifestURL: srv.URL + "/channels"})
+	if !from {
+		t.Fatal("a manifest URL kept the app's source")
+	}
+	rel, err := got.(updater.Binder).Bind(updater.Env{HTTP: srv.Client()}).Latest(t.Context(), updater.ChannelStable)
+	if err != nil || rel.Version != "1.2.3" {
+		t.Errorf("the manifest source read %+v, %v", rel, err)
 	}
 }
 
@@ -227,5 +292,69 @@ func TestUpdaterRestarter_RefusesBeforeReady(t *testing.T) {
 	}
 	if err := (updaterRestarter{}).Restart(t.Context(), "swap"); !errors.Is(err, errUpdaterNotReady) {
 		t.Errorf("a nil lifecycle = %v, want errUpdaterNotReady", err)
+	}
+}
+
+// TestUpdaterChannelManifestURL: the key defaults to core's "" (the app's
+// source), an app's CoreDefaults names its own default, an operator's explicit
+// "" beats that default (so the app's GitHub source comes back), and a value
+// that is not an absolute https URL is refused.
+func TestUpdaterChannelManifestURL(t *testing.T) {
+	const appURL = "https://example.invalid/gotham/release-channels"
+	section := func(t *testing.T, d CoreDefaults, file string) *updaterSettings {
+		t.Helper()
+		o := config.Options{AppID: "gotham", Environ: []string{}}
+		if file != "" {
+			p := filepath.Join(t.TempDir(), "gotham.yaml")
+			if err := os.WriteFile(p, []byte(file), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			o.FilePath = p
+		}
+		st, err := config.NewStore(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close(context.Background()) })
+		handles, err := config.RegisterSections(st.Registry(), coreSectionsWith(d)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Load(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range handles {
+			if h, ok := x.(*config.Handle[updaterSettings]); ok {
+				return h.Get()
+			}
+		}
+		t.Fatal("core.updater is not among the core sections")
+		return nil
+	}
+	if got := section(t, CoreDefaults{}, "").ChannelManifestURL; got != "" {
+		t.Errorf("core's default = %q, want empty", got)
+	}
+	if got := section(t, CoreDefaults{UpdaterChannelManifestURL: appURL}, "").ChannelManifestURL; got != appURL {
+		t.Errorf("the app's default = %q, want %q", got, appURL)
+	}
+	s := section(t, CoreDefaults{UpdaterChannelManifestURL: appURL}, "core:\n  updater:\n    channel_manifest_url: \"\"\n")
+	if s.ChannelManifestURL != "" {
+		t.Errorf("an operator's empty value = %q, want it to beat the app's default", s.ChannelManifestURL)
+	}
+	app := github.New("wayne", "batcave")
+	if src, from := updaterSource(app, s); from || src != app {
+		t.Error("an operator's empty value did not bring the app's source back")
+	}
+
+	for _, bad := range []string{"http://example.invalid/x", "/x", "example.invalid/x", "https://example.invalid/x?y=1", "https://u:p@example.invalid/x", "https://example.invalid/x#f"} {
+		err := updaterSettings{ChannelManifestURL: bad}.Validate()
+		if err == nil || !strings.Contains(err.Error(), "core.updater.channel_manifest_url") {
+			t.Errorf("%q = %v, want a refusal naming the key", bad, err)
+		}
+	}
+	for _, good := range []string{"", appURL, appURL + "/"} {
+		if err := (updaterSettings{ChannelManifestURL: good}).Validate(); err != nil {
+			t.Errorf("%q = %v", good, err)
+		}
 	}
 }

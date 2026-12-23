@@ -31,8 +31,9 @@ failed download or check deletes <out>.part and leaves <out> absent, and the
 command exits non-zero.
 
 It reads no store, so it runs with the service stopped or while it serves.
-Trust is HTTPS to the configured release source and no more: no checksum or
-signature is checked in this build.`
+Trust is HTTPS to the app's release source, plus the SHA-256 of the binary
+when that source publishes one; no signature is checked in this build. The
+command reads no config, so core.updater.channel_manifest_url does not apply.`
 
 // fetchReleaseCommand is updater fetch-release (05-updater §5U.4, "Fetching a
 // named release"; 06 §6.4.5): updater.Updater.FetchRelease over the app's

@@ -512,6 +512,12 @@ type CoreDefaults struct {
 	// 1024), the most leaf term searchers one full-text search may create
 	// before it fails as too broad.
 	IndexMaxTermSearchers int
+	// UpdaterChannelManifestURL is core.updater.channel_manifest_url's default
+	// (core: "", which keeps Options.Updater.Source): the base URL of the app's
+	// release channel manifests. When the key holds a URL the kernel's updater
+	// reads <url>/<channel>.json and checks every download's SHA-256 against
+	// it (05-updater 5U.13 item 8).
+	UpdaterChannelManifestURL string
 }
 
 // R1Server is one listener R1Listen opens: what the supervisor drives.

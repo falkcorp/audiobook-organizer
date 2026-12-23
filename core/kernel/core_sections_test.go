@@ -267,6 +267,8 @@ var ownerKeys = []string{
 	"core.tasks.history_retention",
 	// 05-updater §5U.8
 	"core.updater.mode", "core.updater.channel", "core.updater.max_download",
+	// 05-updater 5U.13 item 8
+	"core.updater.channel_manifest_url",
 	// 06 §6.8: core.modules.<id>.enabled, core.lifecycle
 	"core.modules.<id>.enabled", "core.lifecycle.start_timeout", "core.lifecycle.restart_exit_code",
 	// 07 §7.15
@@ -487,6 +489,7 @@ func TestCoreSections_ReloadAndProtection(t *testing.T) {
 		"core.metrics.listen_public":         {config.ReloadRestart, config.ProtectOperator},
 		"core.shutdown.budget":               {config.ReloadRestart, config.ProtectNone},
 		"core.updater.mode":                  {config.ReloadLive, config.ProtectAdmin},
+		"core.updater.channel_manifest_url":  {config.ReloadRestart, config.ProtectAdmin},
 		"core.lifecycle.restart_exit_code":   {config.ReloadLive, config.ProtectAdmin},
 		"core.integrations.egress.lan_allow": {config.ReloadLive, config.ProtectAdmin},
 		"core.audit.retention.max_age":       {config.ReloadLive, config.ProtectAdmin},
@@ -670,6 +673,7 @@ func TestCoreSections_Defaults(t *testing.T) {
 		{"core.tasks", "core.tasks.kinds", 0},
 		{"core.updater", "core.updater.mode", "off"},
 		{"core.updater", "core.updater.channel", "stable"},
+		{"core.updater", "core.updater.channel_manifest_url", ""},
 		{"core.updater", "core.updater.max_download", int64(512 << 20)},
 		{"core.lifecycle", "core.lifecycle.restart_exit_code", int64(75)},
 		{"core.lifecycle", "core.lifecycle.start_timeout", 60 * time.Second},
