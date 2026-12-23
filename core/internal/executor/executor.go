@@ -47,10 +47,30 @@ type def struct {
 	writes   []entity.Ref
 	perItem  []entity.Ref // Effects.PerItem: kind-wide writes made only under item ref locks
 
+	// previewKey is the key a Preview run holds in place of key when the
+	// definition declares Effects.PreviewReads (tasks.PreviewKeyOf); "" when
+	// it does not, and every run holds key.
+	previewKey tasks.Key
+
 	decode func(json.RawMessage) (any, error)
 	task   *tasks.TaskSpec[any, json.RawMessage]
 	batch  *tasks.BatchSpec[any, any, json.RawMessage]
 	fixer  *tasks.FixerSpec[any, any]
+}
+
+// readsOnly reports whether a run of d in mode m claims only reads at
+// dispatch: a Preview run of a definition that declares Effects.PreviewReads.
+// Such a run has no dispatch write set (no Subjects call, no ID subject held)
+// and holds the preview key in place of the ConcurrencyKey.
+func (d *def) readsOnly(m tasks.Mode) bool { return d.previewKey != "" && m == tasks.ModePreview }
+
+// keyFor is the ConcurrencyKey a run of d in mode m holds: the preview key
+// for a reads-only run (readsOnly), else the definition's key.
+func (d *def) keyFor(m tasks.Mode) tasks.Key {
+	if d.readsOnly(m) {
+		return d.previewKey
+	}
+	return d.key
 }
 
 // erased is the hidden method core/tasks' Definition implementation
@@ -91,6 +111,10 @@ func newDef(d tasks.Definition) (*def, error) {
 	// 5T.3.4: a module may use keys in its own namespace and in core.
 	if m := x.key.Module(); m != x.module && m != coreModule {
 		return nil, fmt.Errorf("executor: %s: ConcurrencyKey %q is outside the module's namespace and core", x.kind, x.key)
+	}
+	x.previewKey = tasks.PreviewKeyOf(x.kind, c)
+	if m := x.previewKey.Module(); x.previewKey != "" && m != x.module && m != coreModule {
+		return nil, fmt.Errorf("executor: %s: PreviewKey %q is outside the module's namespace and core", x.kind, x.previewKey)
 	}
 	// PrioritySystem is core-only (the kernel's registration rule, 05-tasks
 	// 5T.3.1): the constructor bounds the range, not who may use it.

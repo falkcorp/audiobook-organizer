@@ -70,6 +70,9 @@ type Effects struct {
 	// wholeKindOf is the reason given for one declared kind-wide ref
 	// (WholeKindOf), by ref.
 	wholeKindOf map[entity.Ref]string
+	// previewReads is the PreviewReads promise: a Preview run of the kind
+	// writes nothing, so it dispatches claiming reads only.
+	previewReads bool
 }
 
 // ReadOnly declares a definition that writes nothing; reads are declarative
@@ -167,6 +170,52 @@ func (e Effects) WholeKindReasonOf(r entity.Ref) string {
 	return e.wholeKind
 }
 
+// PreviewReads declares that a Preview run (a dry run, ModePreview) of the
+// definition writes nothing, so the dispatcher claims only its reads for one:
+// no write set, no Subjects call, no ID subject held for the run, and the
+// definition's preview key (Common.PreviewKey) in place of its
+// ConcurrencyKey. A Preview run of such a kind therefore never queues behind a
+// writer of the same resources or the same ConcurrencyKey, and no writer
+// queues behind it. A Live run of the kind is unchanged: it claims the
+// declared writes (or its Subjects) and the ConcurrencyKey as before.
+//
+// The promise is held at run time where core can see the write:
+//
+//   - every Writer.Do of the run is refused with ErrPreview, fn uncalled, as
+//     in every Preview run (the intent is recorded in the run's own ledger);
+//   - rc.StandDown is refused (ErrPreviewWrites): a stand-down is an exclusive
+//     claim on a key, which a run that claims nothing may not take;
+//   - rc.Enqueue of a Live child of a writing kind is refused
+//     (ErrPreviewWrites): a dry run may not start writes by proxy. A Preview
+//     child, or a child of a ReadOnly kind, is let through.
+//
+// What a Preview run still writes is core's own ledger of the run, keyed by
+// its run ID: the run record and its events, progress, logs, checkpoints, the
+// write intents Writer.Do recorded, a Fixer plan's rows, and the result. None
+// of it is a resource any definition declares.
+//
+// What core cannot see is a write that does not go through the run's
+// Writer: a store call the body makes directly. A kind opts in only once
+// every such path of its Preview run is shown to write nothing (the app's
+// own tests: run the dry run against a recording store). A Preview item that
+// takes ExclusiveRefs or LockRefs still waits on the refs a Live run holds;
+// those are per-item waits, not dispatch claims.
+//
+// NotWhile is unchanged in both directions: a Preview run of the kind still
+// waits for the kinds its NotWhile names, and a kind whose NotWhile names this
+// one still waits for its Preview runs.
+//
+// On a ReadOnly declaration it is a construction problem (a ReadOnly run
+// claims no writes already).
+func (e Effects) PreviewReads() Effects {
+	out := e.clone()
+	out.previewReads = true
+	return out
+}
+
+// IsPreviewReads reports the PreviewReads promise.
+func (e Effects) IsPreviewReads() bool { return e.previewReads }
+
 // PerItemSet returns a copy of the refs declared with PerItem.
 func (e Effects) PerItemSet() []entity.Ref { return slices.Clone(e.perItem) }
 
@@ -213,6 +262,9 @@ func (e Effects) problems() []string {
 		out = append(out, "Effects: AlsoDeletes on a ReadOnly declaration")
 	case !e.readOnly && len(e.writes) == 0:
 		out = append(out, "Effects: Writes names no resource")
+	}
+	if e.declared && e.readOnly && e.previewReads {
+		out = append(out, "Effects: PreviewReads on a ReadOnly declaration (a ReadOnly run claims no writes already)")
 	}
 	for _, r := range e.perItem {
 		switch {
