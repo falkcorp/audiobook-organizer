@@ -80,7 +80,7 @@ func TestRecommend_Ambiguous_SameLengthTwice_LooksLikeCopies(t *testing.T) {
 	if g.Kind != KindAmbiguous {
 		t.Fatalf("kind=%q, want %q (the Kind switch must be untouched)", g.Kind, KindAmbiguous)
 	}
-	assertRec(t, g, ActionInsufficientEvidence)
+	assertRec(t, g, ActionVersionGroup)
 	if !strings.Contains(g.RecommendationReason, "copies of one book") {
 		t.Errorf("reason should say they look like copies, got %q", g.RecommendationReason)
 	}
@@ -742,4 +742,20 @@ func TestNumberFromOriginals_PartsInSharedNames(t *testing.T) {
 			t.Errorf("track %d is %q, want %q", i+1, got, want[i])
 		}
 	}
+}
+
+// One suggestion covers the whole card, so linking is only suggested when every
+// member is a copy.
+func TestRecommend_CopiesBesideAnotherBookAreNotLinked(t *testing.T) {
+	base := shatterRoot + "/Author/Series"
+	books := []ShatterBook{
+		sbD("a1", base+"/Series 1.m4b", tenHours),
+		sbD("a2", base+"/Series 1.mp3", tenHours),
+		sbD("b1", base+"/Series 2.m4b", tenHours+3000),
+	}
+	groups, _ := ClassifyShatteredFolders(books)
+	assertRec(t, findGroup(t, groups, "Series"), ActionInsufficientEvidence)
+
+	groups, _ = ClassifyShatteredFolders(books[:2])
+	assertRec(t, findGroup(t, groups, "Series"), ActionVersionGroup)
 }

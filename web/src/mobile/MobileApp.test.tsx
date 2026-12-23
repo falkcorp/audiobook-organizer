@@ -413,8 +413,8 @@ describe('MobileApp', () => {
     vi.mocked(api.approveReviewItem).mockResolvedValue({ item });
     renderAt(`${MOBILE_BASE}/review/regroup`);
     expect(await screen.findByRole('button', { name: 'Pick a decision' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Link as editions' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Approve: Link as editions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Link as versions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Approve: Link as versions' }));
     await waitFor(() => expect(api.approveReviewItem).toHaveBeenCalledWith('r3', 'version-group', 'u3'));
   });
 

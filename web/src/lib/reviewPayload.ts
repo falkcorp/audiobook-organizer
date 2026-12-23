@@ -97,10 +97,10 @@ export const REVIEW_ACTIONS: ReviewActionSpec[] = [
   },
   {
     value: 'version-group',
-    label: 'Link as editions',
+    label: 'Link as versions',
     description:
-      'Different editions of one work (abridged / unabridged). Links them as a version ' +
-      'group; no file or book row is destroyed.',
+      'Copies or editions of one book. Links them as a version group with the best one ' +
+      'as the main version; no file or book row is destroyed.',
     approvable: true,
   },
   {

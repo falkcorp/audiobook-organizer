@@ -109,7 +109,8 @@ const (
 	// statement BY the machine, not a decision a human can pick.
 	ActionInsufficientEvidence = "insufficient-evidence"
 	// ActionVersionGroup — the members are DIFFERENT EDITIONS of one work (an
-	// abridged and an unabridged recording, two narrators, a remaster). Link them
+	// abridged and an unabridged recording, two narrators, a remaster), or copies of
+	// one recording. Link them
 	// into a version group with one primary; keep every file.
 	//
 	// 🔴 WHY THIS EXISTS AS A FIFTH ACTION, AND WHY RUNTIME CANNOT DECIDE IT.
@@ -233,25 +234,39 @@ const sameRecordingSec = 2
 // 15:45:36 are one novel twice, not two.
 func likelyCopies(members []memberInfo) (a, b ShatterBook, ok bool) {
 	for i, x := range members {
-		if x.book.DurationSec < bookLengthSec {
-			continue
-		}
 		for _, y := range members[i+1:] {
-			if y.book.DurationSec < bookLengthSec || x.normPrefix != y.normPrefix ||
-				(x.normPrefix == "" && x.parentDir != y.parentDir) {
-				continue
-			}
-			lo, hi := min(x.book.DurationSec, y.book.DurationSec), max(x.book.DurationSec, y.book.DurationSec)
-			slack := hi / 100
-			if x.hasNum && y.hasNum && x.num != y.num {
-				slack = sameRecordingSec
-			}
-			if hi-lo <= slack {
+			if copyPair(x, y) {
 				return x.book, y.book, true
 			}
 		}
 	}
 	return a, b, false
+}
+
+// allCopies reports whether every member is a copy of every other, so the whole
+// card is one book. A folder with two copies and a sequel is not.
+func allCopies(members []memberInfo) bool {
+	for i, x := range members {
+		for _, y := range members[i+1:] {
+			if !copyPair(x, y) {
+				return false
+			}
+		}
+	}
+	return len(members) > 1
+}
+
+func copyPair(x, y memberInfo) bool {
+	if x.book.DurationSec < bookLengthSec || y.book.DurationSec < bookLengthSec ||
+		x.normPrefix != y.normPrefix || (x.normPrefix == "" && x.parentDir != y.parentDir) {
+		return false
+	}
+	lo, hi := min(x.book.DurationSec, y.book.DurationSec), max(x.book.DurationSec, y.book.DurationSec)
+	slack := hi / 100
+	if x.hasNum && y.hasNum && x.num != y.num {
+		slack = sameRecordingSec
+	}
+	return hi-lo <= slack
 }
 
 // copyMarkRe matches the mark a file name gets when a second copy lands beside the
@@ -599,11 +614,17 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 	// a second threshold here would be a second thing to get wrong.
 	//
 	// Two copies of one book are also both book-length. "Separate" would tell the
-	// reviewer to keep both, and "combine" would chain one book onto itself, so
+	// reviewer to keep both, and "combine" would chain one book onto itself. When
+	// every member is a copy, linking them as versions keeps one listing and every
+	// file. With other books in the folder there is no one action for the card, so
 	// say what was seen and leave the choice to the reviewer.
 	if membersAreBookLength(members) {
 		if a, b, ok := likelyCopies(members); ok {
-			return ActionInsufficientEvidence, fmt.Sprintf(
+			action := ActionInsufficientEvidence
+			if allCopies(members) {
+				action = ActionVersionGroup
+			}
+			return action, fmt.Sprintf(
 				"%q and %q have the same title and nearly the same length (%s and %s), so they look like "+
 					"copies of one book, not parts of it or separate books",
 				folderAndFile(a.FilePath), folderAndFile(b.FilePath), humanRuntime(a.DurationSec), humanRuntime(b.DurationSec))
