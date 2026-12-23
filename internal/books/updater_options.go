@@ -21,6 +21,11 @@ const (
 	// releaseBinary is the raw release asset's prefix ("<releaseBinary>_<Os>_<arch>"
 	// in a published release, ReleasedAsset) and the user agent's product.
 	releaseBinary = "audiobook-organizer"
+	// releaseChannelsURL is the raw base URL of the release-channels branch,
+	// where release-channels.yml keeps <channel>.json for bleeding-edge,
+	// nightly and stable: ABO's default of core.updater.channel_manifest_url
+	// (coreDefaults).
+	releaseChannelsURL = "https://raw.githubusercontent.com/" + releaseOwner + "/" + releaseRepo + "/release-channels"
 )
 
 // releaseSource is the release source core's updater is built with: GitHub

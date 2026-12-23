@@ -25,6 +25,7 @@ import (
 
 	coreupdater "github.com/falkcorp/mediacore/updater"
 	"github.com/falkcorp/mediacore/updater/github"
+	"github.com/falkcorp/mediacore/updater/manifest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -247,5 +248,50 @@ func TestCoreOptions_FindsThePublishedAsset(t *testing.T) {
 	}
 	if _, statErr := os.Stat(other); statErr == nil {
 		t.Error("a refused fetch left a file")
+	}
+}
+
+// TestReleaseChannelManifestHasThisBuildsAsset: a manifest as
+// release-channels.yml really writes it (testdata, a copy of nightly.json from
+// the release-channels branch) is read by core's manifest source, and the asset
+// this build asks for (ReleasedAsset) is in it with its SHA-256, which the
+// updater checks before it runs the download. ABO's default manifest URL
+// (releaseChannelsURL) names that branch.
+func TestReleaseChannelManifestHasThisBuildsAsset(t *testing.T) {
+	if coreDefaults.UpdaterChannelManifestURL != releaseChannelsURL ||
+		releaseChannelsURL != "https://raw.githubusercontent.com/falkcorp/audiobook-organizer/release-channels" {
+		t.Fatalf("manifest URL default = %q", coreDefaults.UpdaterChannelManifestURL)
+	}
+	body, err := os.ReadFile(filepath.Join("testdata", "release-channels-nightly.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/release-channels/nightly.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	src := manifest.New(srv.URL + "/release-channels").(coreupdater.Binder).Bind(coreupdater.Env{HTTP: srv.Client()})
+	rel, err := src.Latest(t.Context(), coreupdater.ChannelNightly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []struct{ goos, goarch string }{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}} {
+		want := ReleasedAsset(rel, p.goos, p.goarch)
+		found := false
+		for _, a := range rel.Assets {
+			if a.Name == want {
+				found = true
+				if len(a.SHA256) != 64 || !strings.HasPrefix(a.URL, "https://") || a.Size <= 0 {
+					t.Errorf("%s: %+v", want, a)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("the nightly manifest has no %s", want)
+		}
 	}
 }

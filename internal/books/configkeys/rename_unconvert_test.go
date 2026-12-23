@@ -344,8 +344,11 @@ func TestUnconvert_LossyCases(t *testing.T) {
 		refused(t, ConvertUpdaterMode, `"apply"`, ErrNotRepresentable)
 		refused(t, ConvertUpdaterMode, `false`, ErrConvertInput)
 	})
-	t.Run("channel: prerelease is develop, anything else passes through", func(t *testing.T) {
+	t.Run("channel: every prerelease track is develop, anything else passes through", func(t *testing.T) {
 		ok(t, ConvertUpdaterChannel, `"prerelease"`, `"develop"`)
+		ok(t, ConvertUpdaterChannel, `"bleeding-edge"`, `"develop"`)
+		// HEAD has no nightly track: develop is the one that takes prereleases.
+		ok(t, ConvertUpdaterChannel, `"nightly"`, `"develop"`)
 		ok(t, ConvertUpdaterChannel, `"stable"`, `"stable"`)
 		ok(t, ConvertUpdaterChannel, `"beta"`, `"beta"`)
 		refused(t, ConvertUpdaterChannel, `1`, ErrConvertInput)
