@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/stretchr/testify/require"
 )
@@ -104,4 +105,36 @@ func TestRenameFiles_LiveTempBesidePresentSource_IsNotStranded(t *testing.T) {
 	got, err = os.ReadFile(srcA)
 	require.NoError(t, err, "A is rolled back to its source")
 	require.Equal(t, "first", string(got))
+}
+
+// A row-less book's virtual entry carries books.file_hash, which can be stale.
+// A stale value equal to the occupant's must not call two different files
+// identical: the live bytes are hashed.
+func TestRenameFiles_VirtualEntryStaleHashIsNotTrustedForCollisions(t *testing.T) {
+	store := newLandingTestStore(t)
+	root := t.TempDir()
+	dst := filepath.Join(root, "Author", "book.m4b")
+	src := filepath.Join(t.TempDir(), "book.m4b")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o755))
+	require.NoError(t, os.WriteFile(dst, []byte("occupant"), 0o644))
+	require.NoError(t, os.WriteFile(src, []byte("my-audio"), 0o644))
+	occupant, err := store.CreateBook(&database.Book{Title: "Occupant", FilePath: dst})
+	require.NoError(t, err)
+	require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: occupant.ID, FilePath: dst, FileHash: hashOfBytes(t, "occupant")}))
+	mine, err := store.CreateBook(&database.Book{Title: "Mine", FilePath: src})
+	require.NoError(t, err)
+
+	result, err := RenameFiles([]FileRenameEntry{{
+		SegmentID: virtualSegmentPrefix + mine.ID, SourcePath: src, TargetPath: dst,
+		SourceHash: hashOfBytes(t, "occupant"), // stale
+	}}, &CollisionPolicy{RootDir: root, BookID: mine.ID, Store: store})
+
+	require.NoError(t, err, "different audio must not be declared a duplicate of the occupant")
+	require.Len(t, result.Succeeded, 1)
+	require.NotEqual(t, dst, result.Succeeded[0].TargetPath)
+	for path, want := range map[string]string{dst: "occupant", result.Succeeded[0].TargetPath: "my-audio"} {
+		got, rerr := os.ReadFile(path)
+		require.NoError(t, rerr)
+		require.Equal(t, want, string(got))
+	}
 }
