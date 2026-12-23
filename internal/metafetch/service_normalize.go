@@ -126,10 +126,15 @@ func ParseSeriesFromTitle(s string) (series, position, title string) {
 	return "", "", ""
 }
 
+var wordSeparators = strings.NewReplacer("’", "'", "‘", "'", "-", " ", "‐", " ", "‑", " ", "–", " ", "—", " ")
+
 // significantWords returns the deduplicated set of words longer than 2 chars
 // that are not stop-words, all lowercased.
 // SignificantWords extracts meaningful words from a string for title matching.
+// Hyphens and dashes part words ("Bio-Weapon" is "Bio Weapon") and a curly
+// apostrophe is a straight one, since files and providers differ in both.
 func SignificantWords(s string) map[string]bool {
+	s = wordSeparators.Replace(s)
 	words := map[string]bool{}
 	var allWords []string
 	for w := range strings.FieldsSeq(strings.ToLower(s)) {
@@ -164,7 +169,10 @@ func isCompilation(title string) bool {
 	}
 	return compilationRe.MatchString(lower)
 }
-func extractTrailingNumber(title string) string {
+
+// ExtractTrailingNumber returns the number that ends title, normalized
+// (NormalizeSeriesNumber), or "".
+func ExtractTrailingNumber(title string) string {
 	// Strip common suffixes that aren't numbers
 	clean := regexp.MustCompile(`(?i)\s*\((un)?abridged\)\s*$`).ReplaceAllString(title, "")
 	clean = regexp.MustCompile(`\s*\[.*?\]\s*$`).ReplaceAllString(clean, "")
@@ -172,18 +180,24 @@ func extractTrailingNumber(title string) string {
 
 	m := trailingNumberRe.FindStringSubmatch(clean)
 	if len(m) >= 2 {
-		return m[1]
+		return NormalizeSeriesNumber(m[1])
 	}
 	return ""
 }
-func normalizeSeriesNumber(pos string) string {
+
+// NormalizeSeriesNumber returns the first number in pos without leading zeros
+// or a ".0", or "": "Book 09", "9.0" and "9" are one position.
+func NormalizeSeriesNumber(pos string) string {
 	m := seriesNumRe.FindStringSubmatch(pos)
-	if len(m) >= 2 {
-		// Normalize "8.0" → "8"
-		if before, ok := strings.CutSuffix(m[1], ".0"); ok {
-			return before
-		}
-		return m[1]
+	if len(m) < 2 {
+		return ""
 	}
-	return ""
+	// "8.0" and "08" are 8: file names pad, providers don't.
+	n := strings.TrimSuffix(m[1], ".0")
+	if t := strings.TrimLeft(n, "0"); t != "" && t[0] != '.' {
+		return t
+	} else if t == "" {
+		return "0"
+	}
+	return n
 }

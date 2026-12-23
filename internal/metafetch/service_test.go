@@ -383,7 +383,7 @@ func TestIsCompilation(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// extractTrailingNumber
+// ExtractTrailingNumber
 // ---------------------------------------------------------------------------
 
 func TestExtractTrailingNumber(t *testing.T) {
@@ -391,6 +391,7 @@ func TestExtractTrailingNumber(t *testing.T) {
 		input string
 		want  string
 	}{
+		{"He Who Sails, Book 09", "9"},
 		{"Mistborn 3", "3"},
 		{"Title, Book 8", "8"},
 		{"Title #12", "12"},
@@ -400,13 +401,13 @@ func TestExtractTrailingNumber(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			assert.Equal(t, tt.want, extractTrailingNumber(tt.input))
+			assert.Equal(t, tt.want, ExtractTrailingNumber(tt.input))
 		})
 	}
 }
 
 // ---------------------------------------------------------------------------
-// normalizeSeriesNumber
+// NormalizeSeriesNumber
 // ---------------------------------------------------------------------------
 
 func TestNormalizeSeriesNumber(t *testing.T) {
@@ -419,12 +420,16 @@ func TestNormalizeSeriesNumber(t *testing.T) {
 		{"Book 8", "8"},
 		{"#8", "8"},
 		{"3.5", "3.5"},
+		{"09", "9"},
+		{"Book 08", "8"},
+		{"0.5", "0.5"},
+		{"00", "0"},
 		{"", ""},
 		{"no number", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			assert.Equal(t, tt.want, normalizeSeriesNumber(tt.input))
+			assert.Equal(t, tt.want, NormalizeSeriesNumber(tt.input))
 		})
 	}
 }
