@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 )
 
 // A row-less single-file book's virtual entry must carry the book row's size:
@@ -48,16 +49,17 @@ func TestVirtualBookFiles_DirectoryOrEmptyPathIsNil(t *testing.T) {
 }
 
 // End to end through RenameFiles: the stranded temp of a row-less book is
-// resumed when the book row records its size, and refused (left in place,
-// reported) when it does not.
-func TestVirtualBookFiles_StrandedTempResumesOnlyWithSize(t *testing.T) {
+// resumed when it hashes to the book row's file_hash, and refused (left in
+// place, reported) when the row records no hash or another file's.
+func TestVirtualBookFiles_StrandedTempResumesOnlyByHash(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
-		size       *int64
+		recorded   string // bytes books.file_hash was taken over; "" for none
 		wantResume bool
 	}{
-		{"with size", func() *int64 { n := int64(len("stranded")); return &n }(), true},
-		{"without size", nil, false},
+		{"matching hash", "stranded", true},
+		{"no hash", "", false},
+		{"same size, other bytes", "other8by", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := t.TempDir()
@@ -70,12 +72,25 @@ func TestVirtualBookFiles_StrandedTempResumesOnlyWithSize(t *testing.T) {
 			if err := os.WriteFile(temp, []byte("stranded"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			files := virtualBookFiles("b1", &database.Book{FilePath: src, FileSize: tc.size})
-			// ComputeTargetPaths copies BookFile.FileSize into ExpectedSize
-			// (pinned by mutant M14); mirror that here without a store.
+			size := int64(len("stranded"))
+			book := &database.Book{FilePath: src, FileSize: &size}
+			if tc.recorded != "" {
+				ref := filepath.Join(tmp, "ref")
+				if err := os.WriteFile(ref, []byte(tc.recorded), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				hash, err := filehash.BookFileHash(ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				book.FileHash = &hash
+			}
+			files := virtualBookFiles("b1", book)
+			// ComputeTargetPaths copies BookFile.FileHash into SourceHash
+			// and FileSize into ExpectedSize; mirror that here without a store.
 			result, err := RenameFiles([]FileRenameEntry{{
-				SegmentID: files[0].ID, SourcePath: files[0].FilePath,
-				TargetPath: dst, ExpectedSize: files[0].FileSize,
+				SegmentID: files[0].ID, SourcePath: files[0].FilePath, TargetPath: dst,
+				ExpectedSize: files[0].FileSize, SourceHash: files[0].FileHash,
 			}}, nil)
 			if tc.wantResume {
 				if err != nil || len(result.Succeeded) != 1 {
@@ -87,7 +102,7 @@ func TestVirtualBookFiles_StrandedTempResumesOnlyWithSize(t *testing.T) {
 				return
 			}
 			if err == nil {
-				t.Fatal("expected refusal without a recorded size")
+				t.Fatal("expected refusal of an unproven temp")
 			}
 			if _, serr := os.Stat(temp); serr != nil {
 				t.Errorf("refused temp must stay parked: %v", serr)

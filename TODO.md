@@ -8021,10 +8021,14 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     says equal size is not identity. Before adding it, confirm which hash field tracks
     on-disk bytes after write-back (tags change the file; a stale hash would refuse every
     resume).
+    Done 2026-12-23: the temp must hash to the row's `file_hash` (the digest tag writes
+    and rewrites keep current); size is no longer accepted, and a row with no hash refuses.
   - **Nonce-named orphan beside a PRESENT source** (`pipeline.go` phase-0 check looks at
     the legacy `<target>.tmp-rename` name only) is proceeded past; it surfaces later only
     through the other entry's source-missing path. Extend the refusal to "any stranded
     temp for this target while its source is present".
+    Done 2026-12-23: any abandoned temp refuses the batch; a temp a running call owns
+    does not (`liveRenameTemps`).
   - **`unlinkCreated` can remove an EMPTY target directory another worker's `MkdirAll`
     just created** (`organizer.go`), so that worker's exclusive copy fails ENOENT, takes
     the fatal branch, and the book fails with "failed to write temp file". Transient and

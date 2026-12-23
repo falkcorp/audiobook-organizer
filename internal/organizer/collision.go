@@ -298,6 +298,10 @@ const (
 	identityDifferent
 )
 
+// virtualSegmentPrefix starts the SegmentID of the stand-in entry for a book
+// with no book_file rows (metafetch.virtualBookFiles).
+const virtualSegmentPrefix = "virtual-"
+
 // classifyCheap runs every rung that costs no file reads, in cost order. It
 // NEVER hashes. A verdict of identityUnknown means the caller must run the SHA
 // rung for this pair.
@@ -502,7 +506,14 @@ func resolveTargetCollisions(entries []FileRenameEntry, policy *CollisionPolicy,
 		if c.occupant != nil {
 			occHash = c.occupant.FileHash
 		}
-		c.verdict = classifyCheap(srcInfo, dstInfo, entry.SourceHash, occHash)
+		// A row-less book's virtual entry carries books.file_hash, which tag
+		// writes do not refresh. It is good enough to refuse a stranded temp
+		// by, not to decide a collision from: hash the live file instead.
+		srcHash := entry.SourceHash
+		if strings.HasPrefix(entry.SegmentID, virtualSegmentPrefix) {
+			srcHash = ""
+		}
+		c.verdict = classifyCheap(srcInfo, dstInfo, srcHash, occHash)
 		candidates = append(candidates, c)
 	}
 

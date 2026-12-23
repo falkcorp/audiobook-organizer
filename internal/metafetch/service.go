@@ -957,11 +957,13 @@ func CandidateSourceHash(c MetadataCandidate) string {
 // directory or contains no matching files.
 // virtualBookFiles is the single-file (row-less) book's stand-in for its
 // book_file rows: one entry built from book.FilePath, or nil when FilePath is
-// empty or names a directory. It carries the book row's recorded size because
+// empty or names a directory. It carries the book row's recorded hash because
 // that is the only identity a stranded-temp resume can check against
-// (organizer.strandedTempMismatch refuses a size-less entry forever) — 12,525
-// prod books have no rows, so dropping the size here parked their renames for
-// good.
+// (organizer.strandedTempMismatch refuses a hash-less entry): 12,525 prod
+// books have no rows, so dropping it here would park their renames for good.
+// No tag write refreshes books.file_hash for a row-less book, so after one the
+// resume is refused and the temp stays for an operator. The size is carried
+// for the refusal message.
 func virtualBookFiles(id string, book *database.Book) []database.BookFile {
 	if book == nil || book.FilePath == "" {
 		return nil
@@ -978,6 +980,9 @@ func virtualBookFiles(id string, book *database.Book) []database.BookFile {
 	}
 	if book.FileSize != nil {
 		vf.FileSize = *book.FileSize
+	}
+	if book.FileHash != nil {
+		vf.FileHash = *book.FileHash
 	}
 	return []database.BookFile{vf}
 }

@@ -11,10 +11,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -44,15 +47,16 @@ type FileRenameEntry struct {
 	SourcePath string `json:"source_path"`
 	TargetPath string `json:"target_path"`
 	// ExpectedSize is the byte length the book_file row records for this
-	// file (0 when the row has none). RenameFiles uses it to decide whether a
-	// file stranded at a temp path by an interrupted run is THIS file before
-	// resuming it: a stranded temp is bytes of unproven identity sitting at a
-	// name derived from the target, and the target is shared by every book
-	// that formats to the same path. Without a size to check against, the
-	// resume is refused rather than guessed.
+	// file (0 when the row has none). It is reported when a stranded temp is
+	// refused; it does not decide the resume, because a tag write refreshes
+	// the row's hash columns and leaves file_size as it was.
 	ExpectedSize int64 `json:"expected_size,omitempty"`
 	// SourceHash is the identity digest the book_file row records for this
-	// file (empty when the row has none). It is the stored-hash rung of the
+	// file (empty when the row has none). RenameFiles resumes a file stranded
+	// at a temp path by an interrupted run only when the temp hashes to this
+	// value: a stranded temp is bytes of unproven identity at a name derived
+	// from the target, and the target is shared by every book that formats to
+	// the same path. It is also the stored-hash rung of the
 	// pre-flight collision resolver's identity ladder (collision.go): comparing
 	// two stored hashes decides "same bytes?" with two index reads and no file
 	// I/O, which is what keeps multi-GB .m4b hashing off the common path. It is
@@ -593,6 +597,27 @@ func renameTempPath(target string) string {
 // two entries sharing a target -- is now refused before phase 1.
 var publishRenameTemp = finalizeExclusive
 
+// liveRenameTemps holds the temp paths a running RenameFiles call in this
+// process has parked (or claimed for resume) and not yet returned from. Such a
+// temp has an owner that will publish it or put it back, so it is not stranded:
+// another call neither resumes it nor refuses because of it. A temp still on
+// disk once its owner has returned is stranded.
+var liveRenameTemps sync.Map
+
+// abandonedTemps drops from temps the ones a running call owns and the ones
+// gone since they were listed. The order of the two checks matters: a temp is
+// registered before it exists and unregistered only after its owner is done
+// with it, so one that is unregistered and still on disk has no owner.
+func abandonedTemps(temps []string) []string {
+	return slices.DeleteFunc(temps, func(p string) bool {
+		if _, live := liveRenameTemps.Load(p); live {
+			return true
+		}
+		_, err := os.Lstat(p)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
 // duplicateTargets lists, as "target <- src1, src2" strings, every target path
 // that more than one entry plans. Paths are compared cleaned, so "a/./b" and
 // "a/b" are one target, which is what link(2) will think too.
@@ -655,43 +680,55 @@ func strandedRenameTemps(target string) ([]string, error) {
 	return found, nil
 }
 
-// legacyRenameTemp reports whether the pre-2026-09-02 fixed-name parking file
-// `target+TmpRenameSuffix` exists for target. Nothing writes that name any
-// more, so when it exists it is a file an old binary left parked with no
-// worker in flight: real bytes of unknown identity, which the temp sweep
-// deliberately never removes (it is a library file, not scratch). The old
-// binary refused to rename into a target whose parking name was taken, which
-// is what surfaced such a file; RenameFiles keeps that refusal so it is not
-// orphaned forever beside a nonce-named run that quietly proceeded.
-func legacyRenameTemp(target string) (string, bool, error) {
+// tempsBesideSource lists every abandoned file parked for target while the file
+// that would be renamed there is still at its source: the nonce-named temps and the
+// legacy fixed name (strandedRenameTemps), plus anything else but a directory
+// sitting at the legacy name. Each is real bytes of unknown identity that the
+// temp sweep deliberately never removes (it is a library file, not scratch).
+// Renaming past one would orphan it: nothing looks for a temp again once the
+// target is published.
+func tempsBesideSource(target string) ([]string, error) {
+	found, err := strandedRenameTemps(target)
+	if err != nil {
+		return nil, err
+	}
 	legacy := target + TmpRenameSuffix
 	info, err := os.Lstat(legacy)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("stat legacy temp %s: %w", legacy, err)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, fmt.Errorf("stat legacy temp %s: %w", legacy, err)
+	case !info.IsDir() && !slices.Contains(found, legacy):
+		found = append(found, legacy)
 	}
-	return legacy, !info.IsDir(), nil
+	return abandonedTemps(found), nil
 }
 
 // strandedTempMismatch returns "" when temp can be resumed as entry's file,
-// or the reason it cannot. Size is the only identity the plan carries
-// (FileRenameEntry.ExpectedSize, from the book_file row); a row with no size
-// gives nothing to check against, and "nothing to check" is a refusal, not a
-// pass — the alternative is publishing whatever is parked there under this
-// row's name.
+// or the reason it cannot. The proof is the content digest: the temp must hash
+// (filehash.BookFileHash) to the file_hash the row records, which tag writes
+// and rewrites keep current. Equal size is not identity, so size is never
+// accepted on its own, and a row with no hash gives nothing to check against,
+// which is a refusal. The digest covers the length (whole content for small
+// files, head, tail and size for large ones), so a row whose file_size went
+// stale after a tag write does not veto a matching hash. A refused temp is
+// left where it is for an operator.
 func strandedTempMismatch(temp string, entry FileRenameEntry) string {
-	if entry.ExpectedSize <= 0 {
-		return fmt.Sprintf("stranded temp %s for %s (source %s is gone) cannot be verified: no recorded file size for this file (book_file row, or the book row for a single-file book); refusing to resume it",
+	if entry.SourceHash == "" {
+		return fmt.Sprintf("stranded temp %s for %s (source %s is gone) cannot be verified: no recorded file hash for this file (book_file row, or the book row for a single-file book); refusing to resume it",
 			temp, entry.TargetPath, entry.SourcePath)
 	}
 	info, err := os.Stat(temp)
 	if err != nil {
 		return fmt.Sprintf("stranded temp %s for %s: %v", temp, entry.TargetPath, err)
 	}
-	if info.Size() != entry.ExpectedSize {
-		return fmt.Sprintf("stranded temp %s for %s is %d bytes but the row records %d (source %s is gone); refusing to resume a file of unproven identity",
+	got, err := filehash.BookFileHash(temp)
+	if err != nil {
+		return fmt.Sprintf("stranded temp %s for %s cannot be hashed (source %s is gone): %v; refusing to resume it",
+			temp, entry.TargetPath, entry.SourcePath, err)
+	}
+	if got != entry.SourceHash {
+		return fmt.Sprintf("stranded temp %s for %s (%d bytes; the row records %d) does not hash to the recorded file hash (source %s is gone); refusing to resume a file of unproven identity",
 			temp, entry.TargetPath, info.Size(), entry.ExpectedSize, entry.SourcePath)
 	}
 	return ""
@@ -721,14 +758,14 @@ func globEscape(s string) string {
 //   - A file stranded at its temp path by a previously interrupted run (temp
 //     exists, source doesn't) is picked up and resumed through phase 2 instead
 //     of being skipped forever — but only when exactly one such temp exists
-//     AND its size matches the entry's ExpectedSize. Otherwise (two temps, a
-//     size mismatch, or a row with no recorded size) the batch fails before
+//     AND it hashes to the entry's SourceHash. Otherwise (two temps, a
+//     different digest, or a row with no recorded hash) the batch fails before
 //     anything moves: resuming would publish a file whose identity nobody
 //     verified under this row, and the choice is an operator's.
-//   - A legacy fixed-name temp (`target.tmp-rename`, from runs before
-//     2026-09-02) beside a PRESENT source fails the batch the same way: the
-//     old binary refused to park on a taken name, and proceeding beside it
-//     would orphan it forever.
+//   - Any temp parked for a target whose source is still PRESENT fails the
+//     batch the same way (tempsBesideSource): proceeding beside it would
+//     orphan it. A temp another running call owns is not stranded
+//     (liveRenameTemps) and is left to its owner.
 //   - On any phase failure, every file still parked at a temp path is rolled
 //     back to its source path; rollback failures are logged and recorded in
 //     result.Errors.
@@ -804,6 +841,13 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 	// it re-enters phase 2 below so the rename completes.
 	var valid []FileRenameEntry
 	var temps []renameTemp
+	// Every temp this call owns, released on the way out (liveRenameTemps).
+	var owned []string
+	defer func() {
+		for _, p := range owned {
+			liveRenameTemps.Delete(p)
+		}
+	}()
 	for _, entry := range entries {
 		// A file already at its target (a re-applied book, or one whose
 		// earlier run published it) needs no disk work at all. Parking it on a
@@ -819,6 +863,7 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 			if serr != nil {
 				return result, serr
 			}
+			stranded = abandonedTemps(stranded)
 			switch len(stranded) {
 			case 0:
 				result.Skipped = append(result.Skipped, entry)
@@ -829,6 +874,11 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 					result.Errors = append(result.Errors, msg)
 					return result, errors.New(msg)
 				}
+				if _, taken := liveRenameTemps.LoadOrStore(stranded[0], struct{}{}); taken {
+					result.Skipped = append(result.Skipped, entry)
+					continue
+				}
+				owned = append(owned, stranded[0])
 				slog.Warn("RenameFiles resuming stranded temp file from interrupted rename",
 					"temp_path", stranded[0], "target_path", entry.TargetPath, "size", entry.ExpectedSize)
 				temps = append(temps, renameTemp{TempPath: stranded[0], Entry: entry})
@@ -842,13 +892,17 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 			}
 			continue
 		}
-		if legacy, ok, lerr := legacyRenameTemp(entry.TargetPath); lerr != nil {
-			return result, lerr
-		} else if ok {
-			msg := fmt.Sprintf("stranded temp %s from an interrupted pre-nonce rename sits beside a present source %s; refusing to rename into %s until it is resolved",
-				legacy, entry.SourcePath, entry.TargetPath)
-			slog.Error("RenameFiles found a legacy stranded temp beside a present source — operator must resolve",
-				"temp_path", legacy, "target_path", entry.TargetPath, "source_path", entry.SourcePath)
+		// Nothing of this call is parked yet (phase 1 comes later) and running
+		// calls' temps are left out, so any temp here was abandoned. It is a
+		// plain error, not a CollisionError: it needs an operator, not a
+		// durable per-book skip.
+		if parked, perr := tempsBesideSource(entry.TargetPath); perr != nil {
+			return result, perr
+		} else if len(parked) > 0 {
+			msg := fmt.Sprintf("stranded temp %s from an interrupted rename sits beside a present source %s; refusing to rename into %s until it is resolved",
+				strings.Join(parked, ", "), entry.SourcePath, entry.TargetPath)
+			slog.Error("RenameFiles found a parked temp beside a present source",
+				"temps", parked, "target_path", entry.TargetPath, "source_path", entry.SourcePath)
 			result.Errors = append(result.Errors, msg)
 			return result, errors.New(msg)
 		}
@@ -889,6 +943,8 @@ func RenameFiles(entries []FileRenameEntry, policy *CollisionPolicy) (*RenameFil
 		}
 
 		tempPath := renameTempPath(entry.TargetPath)
+		liveRenameTemps.Store(tempPath, struct{}{})
+		owned = append(owned, tempPath)
 		if err := safeRename(entry.SourcePath, tempPath); err != nil {
 			// Rollback temps already moved
 			rollbackRenameTemps(temps, result)

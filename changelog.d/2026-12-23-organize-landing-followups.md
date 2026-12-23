@@ -1,0 +1,9 @@
+### Fixed
+
+#### A stranded rename temp is resumed only when its content hash matches
+
+A file left at a `.tmp-rename` path by an interrupted rename was resumed when its size matched the row. It must now hash to the file hash the row records. A row with no hash, or a different digest, refuses the rename and leaves the temp in place for an operator.
+
+#### An abandoned rename temp beside a present source stops the rename
+
+Only the old fixed temp name was checked, so a nonce-named temp was renamed past and orphaned. Any abandoned temp for the target now refuses the rename. A temp that a running rename still owns is left to that rename.

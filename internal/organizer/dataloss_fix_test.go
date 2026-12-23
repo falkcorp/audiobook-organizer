@@ -125,8 +125,8 @@ func assertNoRenameTemps(t *testing.T, target string) {
 }
 
 // TestRenameFilesResumesStrandedTemp: a temp parked under the LEGACY fixed name
-// by a run from before 2026-09-02 must still be resumed — when its size
-// matches what the row records for the file.
+// by a run from before 2026-09-02 must still be resumed — when it hashes to
+// what the row records for the file.
 func TestRenameFilesResumesStrandedTemp(t *testing.T) {
 	tmpDir := t.TempDir()
 	src := filepath.Join(tmpDir, "old", "book.m4b") // does NOT exist
@@ -141,7 +141,7 @@ func TestRenameFilesResumesStrandedTemp(t *testing.T) {
 	}
 
 	result, err := RenameFiles([]FileRenameEntry{
-		{SegmentID: "s1", SourcePath: src, TargetPath: dst, ExpectedSize: int64(len("stranded"))},
+		{SegmentID: "s1", SourcePath: src, TargetPath: dst, SourceHash: hashOfBytes(t, "stranded")},
 	}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
