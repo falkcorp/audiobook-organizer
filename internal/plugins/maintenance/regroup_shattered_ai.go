@@ -109,6 +109,8 @@ type regroupPayload struct {
 	// check it instead of trusting it. A value struct, not a pointer: an old hold
 	// decodes it as the zero value, which reads honestly as "no evidence recorded".
 	RecommendationEvidence regroup.RecommendationEvidence `json:"recommendationEvidence"`
+	// JoinRefused is why the members must not be joined; see RegroupGroup.
+	JoinRefused string `json:"joinRefused,omitempty"`
 }
 
 // regroupShatteredAIHelp is the def's Description, which the native kind carries
@@ -617,6 +619,9 @@ func regroupSummary(g regroup.RegroupGroup) string {
 		}
 		return fmt.Sprintf("Anthology/collection: %d files (%d stories) → 1 book — %s", n, works, g.FolderRef)
 	default:
+		if g.Structure == "pieces" {
+			return fmt.Sprintf("Loose pieces of one book (%d files) — %s", n, g.FolderRef)
+		}
 		return fmt.Sprintf("Ambiguous folder (%d files) — needs review — %s", n, g.FolderRef)
 	}
 }
@@ -660,6 +665,7 @@ func buildRegroupPayload(g regroup.RegroupGroup) (string, error) {
 		RecommendedAction:      g.RecommendedAction,
 		RecommendationReason:   g.RecommendationReason,
 		RecommendationEvidence: g.RecommendationEvidence,
+		JoinRefused:            g.JoinRefused,
 	})
 	if err != nil {
 		return "", err

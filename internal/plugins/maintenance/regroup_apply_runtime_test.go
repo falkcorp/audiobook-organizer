@@ -117,3 +117,26 @@ func TestApplyDuplicateOf_ChecksRuntimes(t *testing.T) {
 		})
 	}
 }
+
+// Pieces with gaps, or of a book that is there whole, are joined by no action: a combine
+// would play with gaps, a merge would add them to the whole book, a link would hide them.
+func TestApply_RefusesPiecesThatMustNotBeJoined(t *testing.T) {
+	store := newApplyTestStore(t)
+	a, _ := mkTimedBook(t, store, "a", "/lib/pieces", 240)
+	b, _ := mkTimedBook(t, store, "b", "/lib/pieces", 240)
+	whole, _ := mkTimedBook(t, store, "z", "/lib/whole", 9*3600)
+	item := withPayload(t, multidiscItem(t, "/lib/pieces", []string{a, b}), func(p *regroupPayload) {
+		p.JoinRefused = "the library seems to have the whole book already"
+	})
+	cands := &fakeCandidates{byEntity: map[string][]database.DedupCandidate{a: {pendingCand(a, whole)}, b: {pendingCand(b, whole)}}}
+	for name, apply := range map[string]func(context.Context, database.ReviewItem) error{
+		"combine":      ApplyMultidisc(store, merge.NewService(store)),
+		"duplicate-of": ApplyDuplicateOf(store, merge.NewService(store), cands),
+		"link":         ApplyVersionGroup(store),
+	} {
+		err := apply(context.Background(), item)
+		require.ErrorContains(t, err, "the whole book already", name)
+		require.True(t, database.IsNothingWritten(err), name)
+		requireLive(t, store, a, b, whole)
+	}
+}

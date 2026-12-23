@@ -258,6 +258,9 @@ func ApplyMultidisc(store multidiscApplier, combiner bookCombiner) func(context.
 		if err != nil {
 			return err
 		}
+		if err := p.joinRefusal(); err != nil {
+			return err
+		}
 		// Retry tolerance: only combine members that still resolve. A double-approve,
 		// or a re-approve after a partial failure, must not error on already-absorbed
 		// (soft-deleted) rows.
@@ -396,6 +399,9 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		}
 		p, err := decodeRegroupPayload(item)
 		if err != nil {
+			return err
+		}
+		if err := p.joinRefusal(); err != nil {
 			return err
 		}
 		// Resolve all members up front (atomic-validate-then-write). Prefer an
@@ -915,6 +921,9 @@ func ApplyDuplicateOf(store multidiscApplier, combiner bookCombiner, cands candi
 		if err != nil {
 			return err
 		}
+		if err := p.joinRefusal(); err != nil {
+			return err
+		}
 		present, err := presentMembers(store, p.MemberBookIDs)
 		if err != nil {
 			return err
@@ -990,4 +999,13 @@ func ApplyDuplicateOf(store multidiscApplier, combiner bookCombiner, cands candi
 		reportCombineWarnings(ctx, item, fmt.Sprintf("merge of %q into %s", p.Folder, target), res)
 		return nil
 	}
+}
+
+// joinRefusal is the classifier's verdict that no action may join these members, however
+// the reviewer reached it.
+func (p regroupPayload) joinRefusal() error {
+	if p.JoinRefused == "" {
+		return nil
+	}
+	return fmt.Errorf("%q was not changed: %s", p.Folder, p.JoinRefused)
 }
