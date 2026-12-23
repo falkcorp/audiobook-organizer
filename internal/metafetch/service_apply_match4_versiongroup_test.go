@@ -128,3 +128,56 @@ func TestMatch4_OnlyOtherGroupsAreFlagged(t *testing.T) {
 	require.Empty(t, f.mergedInto(t, "src"))
 	require.Equal(t, "org", f.mergedInto(t, "stray"))
 }
+
+func (f *match4Fixture) setASIN(t *testing.T, id, asin string) {
+	t.Helper()
+	_, err := f.store.ModifyBook(id, func(b *database.Book) error { b.ASIN = &asin; return nil })
+	require.NoError(t, err)
+}
+
+// A stored hash can outlive its ASIN: on prod (2026-12-23) "Alien: River of
+// Pain" carried the hash of another Audible record than its own ASIN's, and
+// the headphones edition matched to that record was merged into it. Books
+// whose own ASINs differ are not one record, whatever the hash says.
+func TestMatch4_DifferentASINsAreNeverMerged(t *testing.T) {
+	setup := func(t *testing.T, other, applied string) *match4Fixture {
+		f := newMatch4Fixture(t)
+		f.book(t, "other", "vg-a", "organized", f.root, 1, match4Base)
+		f.book(t, "applied", "vg-b", "organized", f.root, 1, match4Base.Add(time.Hour))
+		f.setASIN(t, "other", other)
+		f.setASIN(t, "applied", applied)
+		require.NoError(t, NewService(f.store).checkMetadataSourceHashDuplicates("applied", f.hash, ""))
+		return f
+	}
+	f := setup(t, "B06XP18SFZ", "B076CS5BB9")
+	require.Empty(t, f.mergedInto(t, "applied"))
+	require.Empty(t, f.mergedInto(t, "other"))
+
+	for _, same := range []string{"B076CS5BB9", "b076cs5bb9", "", "not an asin"} {
+		f = setup(t, same, "B076CS5BB9")
+		require.Equal(t, "other", f.mergedInto(t, "applied"), same)
+	}
+
+	// The applied book has no ASIN; the two others disagree with each other.
+	f = newMatch4Fixture(t)
+	f.book(t, "best", "vg-a", "organized", f.root, 1, match4Base)
+	f.book(t, "second", "vg-b", "organized", f.root, 1, match4Base.Add(time.Hour))
+	f.book(t, "applied", "vg-c", "organized", f.root, 1, match4Base.Add(2*time.Hour))
+	f.setASIN(t, "best", "B06XP18SFZ")
+	f.setASIN(t, "second", "B076CS5BB9")
+	require.NoError(t, NewService(f.store).checkMetadataSourceHashDuplicates("applied", f.hash, ""))
+	require.Equal(t, "best", f.mergedInto(t, "applied"))
+	require.Empty(t, f.mergedInto(t, "second"))
+
+	// A better copy of another record does not stop two copies of this one.
+	f = newMatch4Fixture(t)
+	f.book(t, "best", "vg-a", "organized", f.root, 1, match4Base)
+	f.book(t, "second", "vg-b", "organized", f.root, 1, match4Base.Add(time.Hour))
+	f.book(t, "applied", "vg-c", "organized", f.root, 1, match4Base.Add(2*time.Hour))
+	f.setASIN(t, "best", "B06XP18SFZ")
+	f.setASIN(t, "second", "B076CS5BB9")
+	f.setASIN(t, "applied", "B076CS5BB9")
+	require.NoError(t, NewService(f.store).checkMetadataSourceHashDuplicates("applied", f.hash, ""))
+	require.Equal(t, "second", f.mergedInto(t, "applied"))
+	require.Empty(t, f.mergedInto(t, "best"))
+}

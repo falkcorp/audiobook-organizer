@@ -19,6 +19,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
 
@@ -101,6 +102,10 @@ func match4Better(a, b *match4Candidate, rank bool) bool {
 //     root): eligible first, then content tier, then the old rule. When no
 //     candidate is eligible the old rule alone decides, as before.
 //
+// Books whose own ASINs differ are never merged (differentASINs): the hash
+// says which record a book was last matched from, and an ASIN edited since
+// leaves it stale.
+//
 // Every read the election depends on is completed BEFORE any book is
 // demoted, and a failure on any of them aborts the whole cluster with an
 // error and no write. Until 2026-09-11 a GetBookFiles error was scored as
@@ -135,6 +140,15 @@ func (mfs *Service) checkMetadataSourceHashDuplicates(bookID, hash, batchID stri
 		}
 		if b != nil {
 			allMap[id] = *b
+		}
+	}
+
+	applied, ok := allMap[bookID]
+	if ok {
+		for id, b := range allMap {
+			if differentASINs(&applied, &b) {
+				delete(allMap, id)
+			}
 		}
 	}
 
@@ -189,12 +203,26 @@ func (mfs *Service) checkMetadataSourceHashDuplicates(bookID, hash, batchID stri
 	}
 	var losers []database.Book
 	for i := range cands {
-		if cands[i].unit != survivor.unit {
+		if cands[i].unit != survivor.unit && !differentASINs(&survivor.book, &cands[i].book) {
 			losers = append(losers, cands[i].book)
 		}
 	}
+	if len(losers) == 0 {
+		return nil
+	}
 	sort.Slice(losers, func(i, j int) bool { return losers[i].ID < losers[j].ID })
 	return mfs.mergeSameRecord(bookID, batchID, hash, survivor.book.ID, losers)
+}
+
+// differentASINs reports whether a and b each carry an ASIN and not the same
+// one. A missing or malformed ASIN says nothing.
+func differentASINs(a, b *database.Book) bool {
+	if a.ASIN == nil || b.ASIN == nil {
+		return false
+	}
+	x, okX := metadata.CanonicalASIN(*a.ASIN)
+	y, okY := metadata.CanonicalASIN(*b.ASIN)
+	return okX && okY && x != y
 }
 
 // historyFieldApply is the field name of rows about a whole apply rather than
