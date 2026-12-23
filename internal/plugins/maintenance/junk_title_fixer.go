@@ -151,7 +151,16 @@ func newJunkTitleFixer(p *Plugin) *junkTitleFixer {
 	return &junkTitleFixer{p: p, minDurationSec: junkMinDurationSeconds}
 }
 
-var _ repairs.Fixer = (*junkTitleFixer)(nil)
+var (
+	_ repairs.Fixer              = (*junkTitleFixer)(nil)
+	_ repairs.ITunesDatabaseOnly = (*junkTitleFixer)(nil)
+)
+
+// ITunesDatabaseOnly: a book with a file under books/itunes/** is retitled
+// like any other (owner, 2026-12-19: stop treating iTunes books differently),
+// as the swapped title and author fixer already does. The apply writes the
+// title and its lock in the database: no file, no tag, no iTunes id.
+func (f *junkTitleFixer) ITunesDatabaseOnly() bool { return true }
 
 func (f *junkTitleFixer) ID() string    { return junkTitlesFixerID }
 func (f *junkTitleFixer) Title() string { return "Fix junk titles" }
@@ -172,7 +181,7 @@ func (f *junkTitleFixer) Description() string {
 		"title a provider recorded (title and author swapped) is listed for \"Fix swapped title and " +
 		"author\", which runs first and fixes both. Writes the title only, never a " +
 		"user-locked one, and locks the title it wrote so a rescan cannot restore the file tag's junk. Undo with the " +
-		"apply operation's revert, which also lifts the lock."
+		"apply operation's revert, which also lifts the lock. iTunes books get database fields only; no file is touched."
 }
 
 // Meta implements repairs.Fixer.

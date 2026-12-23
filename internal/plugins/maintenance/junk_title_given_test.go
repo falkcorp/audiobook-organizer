@@ -27,7 +27,7 @@ func TestJunkTitleFixer_GivenTitles(t *testing.T) {
 	add := func(title, path string) string { return addJunkBook(t, st, title, &author.ID, path) }
 	held := add("02 - Brosk", "/lib/shared/02 - Brosk.m4b")
 	add("Brosk", "/lib/shared/Brosk.m4b")
-	odd := add("001-132 EV02 The Long Night", "/lib/n/a.m4b")
+	odd := add("001-132 EV02 The Long Night", "/mnt/data/books/itunes/n/a.m4b") // an iTunes file does not hold it
 	moved := add("Renamed Since", "/lib/m/a.m4b")
 	locked := add("03 - Tarn", "/lib/t/a.m4b")
 	add("04 - Not Listed", "/lib/x/a.m4b")

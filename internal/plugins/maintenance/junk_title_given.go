@@ -81,8 +81,8 @@ func (f *junkTitleFixer) planGiven(ctx context.Context, given []givenTitle) ([]r
 
 // evaluateGiven decides one given title. It keeps every rule that protects the
 // book as it is now: the book must be live and still hold the title the person
-// saw, and a locked title is never rewritten. The framework's own guards
-// (iTunes, Doctor Who / Big Finish / Torchwood) run on the row as on any other.
+// saw, and a locked title is never rewritten. The framework's own guard
+// (Doctor Who / Big Finish / Torchwood) runs on the row as on any other.
 func (f *junkTitleFixer) evaluateGiven(st FixerStores, g givenTitle) (repairs.Row, error) {
 	store := st.OpsStore()
 	if store == nil {
