@@ -17,10 +17,13 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/runcap"
 	"github.com/falkcorp/audiobook-organizer/internal/regroup"
@@ -1615,6 +1618,49 @@ func TestT6G4FSRegroupKind_LiveApplyStandsTheScanDown(t *testing.T) {
 	}
 }
 
+// fsQueueHost is g4HostSpy with an operation queue that holds nothing, so a
+// live apply can verify no library scan is active.
+type fsQueueHost struct{ g4HostSpy }
+
+func (fsQueueHost) OperationQueueStore() OpQueueReader { return fsQueue{} }
+
+// TestT6G4FSRegroupKind_ProductionDepsCarryShellState runs the native kind
+// with the deps production builds (newT6G4Deps over the ops store), so the
+// follow goes through booksT6G4Writer and its gate under the kind's own
+// Effects: a retired shell's sync id resolves to the survivor and each retire
+// journals its follow row under the run's id.
+func TestT6G4FSRegroupKind_ProductionDepsCarryShellState(t *testing.T) {
+	s := regroupStore(t)
+	ids := seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
+	syncIDs := map[string]string{}
+	for _, id := range ids {
+		sid, err := s.MintOrGetSyncID(id)
+		require.NoError(t, err)
+		syncIDs[id] = sid
+	}
+	ops := New(fakeDeps{store: s}).deps.OpsStore()
+	deps := newT6G4Deps(ops, fsQueueHost{g4HostSpy{root: t.TempDir()}}, t6g4ScanKey)
+	def := t6g4KindByName(t, t6g4KindsUnchecked(deps, nil), fsRegroupKind)
+	writer := writertest.New(def, tasks.ModeLive)
+	_, rc := newT6G4RC(fsRegroupKind, tasks.ModeLive, writer)
+
+	_, err := runT6G4Kind(t, def, rc, "")
+
+	require.NoError(t, err)
+	require.NoError(t, writer.RequireClean())
+	var survivors []string
+	for _, id := range ids {
+		if !fsSoftDeleted(t, s, id) {
+			survivors = append(survivors, id)
+		}
+	}
+	require.Len(t, survivors, 1, "two shells are retired into one survivor")
+	for _, id := range ids {
+		require.Equal(t, survivors[0], fsSyncTarget(t, s, syncIDs[id]), "book %s", id)
+	}
+	require.Equal(t, 2, fsLedgerTypes(t, s, string(rc.RunID()))[undo.ChangeTypeUserStateFollow])
+}
+
 // TestT6G4FSRegroupKind_ALostStandDownAbortsAndSaysWhy: the run's hold fails its
 // first renewal, so the apply stops before it writes a group, and the error says
 // which failure it was: a lapsed lease (the scanner may already be running) or a
@@ -1661,6 +1707,16 @@ func TestT6G4FSRegroupKind_ALostStandDownAbortsAndSaysWhy(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fsStoreFollower is fsShellFollower over a plain store, for the tests that
+// hand the apply the store itself. Production hands it the gated books writer
+// (booksT6G4Writer), which TestT6G4FSRegroupKind_ProductionDepsCarryShellState
+// runs.
+type fsStoreFollower struct{ src any }
+
+func (f fsStoreFollower) FollowRetiredShell(opID, shellID, survivorID string, slice merge.SliceMapping) error {
+	return followRetiredShell(f.src, opID, shellID, survivorID, slice)
 }
 
 // fsApplyPlan applies a plan on HEAD's loop runner, the way HEAD's shell does:
