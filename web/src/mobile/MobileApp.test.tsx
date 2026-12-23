@@ -1,7 +1,7 @@
 // file: web/src/mobile/MobileApp.test.tsx
 // guid: 7a2d9e14-5c38-4f6b-8e01-3b9c4d6f2a57
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,10 @@ function renderAt(path: string) {
     </MemoryRouter>
   );
 }
+
+/** A match card's Apply (the bottom tab bar has an "Apply" button too). */
+const matchApply = () =>
+  screen.getAllByRole('button', { name: 'Apply' }).find((b) => b.closest('.MuiCard-root')) as HTMLElement;
 
 const op = (o: Partial<OperationV2>): OperationV2 =>
   ({
@@ -322,7 +326,7 @@ describe('MobileApp', () => {
     } as unknown as Awaited<ReturnType<typeof api.searchMetadataForBook>>);
     renderAt(`${MOBILE_BASE}/book/b1?search=1`);
     expect(await screen.findByText('A Book (Unabridged)')).toBeInTheDocument();
-    expect(api.searchMetadataForBook).toHaveBeenCalledWith('b1', undefined);
+    expect(vi.mocked(api.searchMetadataForBook).mock.calls[0].slice(0, 2)).toEqual(['b1', undefined]);
   });
 
   it('a plain book link does not search until asked', async () => {
@@ -490,5 +494,74 @@ describe('MobileApp', () => {
     expect(await screen.findByText('2 files · 1h 0m')).toBeInTheDocument();
     const names = screen.getAllByText(/^0[12]\.mp3$/).map((n) => n.textContent);
     expect(names).toEqual(['01.mp3', '02.mp3']);
+  });
+
+  it('finds a book from Home and opens it', async () => {
+    vi.mocked(api.getBooks).mockResolvedValue({
+      items: [{ id: 'b9', title: 'Mistborn', author_name: 'Brandon Sanderson', file_path: '/m' }] as api.Book[],
+      count: 1,
+    });
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b9', title: 'Mistborn', file_path: '/m' } as api.Book);
+    renderAt(MOBILE_BASE);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Find a book' }), 'mistborn{Enter}');
+    expect(await screen.findByText('1 book found')).toBeInTheDocument();
+    expect(vi.mocked(api.getBooks).mock.calls.at(-1)?.[2]).toMatchObject({ search: 'mistborn' });
+    await userEvent.click(screen.getByText('Mistborn'));
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(api.getBook).toHaveBeenCalledWith('b9');
+  });
+
+  it('lists the newest books with no query, and a quick search narrows them', async () => {
+    vi.mocked(api.getBooks).mockResolvedValue({ items: [], count: 0 });
+    renderAt(`${MOBILE_BASE}/books`);
+    await waitFor(() =>
+      expect(vi.mocked(api.getBooks).mock.calls[0]?.[2]).toMatchObject({ sortBy: 'created_at', sortOrder: 'desc' })
+    );
+    await userEvent.click(await screen.findByText('No metadata yet'));
+    await waitFor(() =>
+      expect(vi.mocked(api.getBooks).mock.calls.some(([, , o]) => o?.search === 'ident:missing')).toBe(true)
+    );
+  });
+
+  it('applies a searched match, reports the outcome and offers Undo', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b1', title: 'A Book', duration: 36000, file_path: '/a' } as api.Book);
+    vi.mocked(api.searchMetadataForBook).mockResolvedValue({
+      results: [{ title: 'A Book', source: 'audible', score: 1.9, duration_sec: 7200 }],
+    } as unknown as Awaited<ReturnType<typeof api.searchMetadataForBook>>);
+    vi.mocked(api.applyMetadataCandidate).mockResolvedValue({ operation_id: 'op7' } as unknown as Awaited<
+      ReturnType<typeof api.applyMetadataCandidate>
+    >);
+    vi.mocked(api.pollOperationV2).mockResolvedValue(op({ id: 'op7', status: 'completed' }));
+    vi.mocked(api.getBookOutcomes).mockResolvedValue({
+      latest: { candidate_apply: { stage: 'candidate_apply', result: 'ok', at: '2999-01-01T00:00:00Z' } },
+    } as unknown as Awaited<ReturnType<typeof api.getBookOutcomes>>);
+    vi.mocked(api.undoLastApply).mockResolvedValue({ message: 'ok', undone_fields: ['title'] });
+    renderAt(`${MOBILE_BASE}/book/b1?search=1`);
+    // The desktop's score scale, and a length warning for a 2h match on a 10h book.
+    expect(await screen.findByText(/score 190/)).toBeInTheDocument();
+    expect(screen.getByText(/Length differs/)).toBeInTheDocument();
+    await userEvent.click(matchApply());
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Apply' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }, { timeout: 4000 }));
+    await waitFor(() => expect(api.undoLastApply).toHaveBeenCalledWith('b1'));
+    expect(await screen.findByText(/undone/)).toBeInTheDocument();
+  });
+
+  it('asks before applying over the book ASIN, then sends the override', async () => {
+    vi.mocked(api.getBook).mockResolvedValue({ id: 'b1', title: 'A Book', asin: 'B0OLD', file_path: '/a' } as api.Book);
+    vi.mocked(api.searchMetadataForBook).mockResolvedValue({
+      results: [{ title: 'A Book', source: 'audible', score: 1, asin: 'B0NEW' }],
+    } as unknown as Awaited<ReturnType<typeof api.searchMetadataForBook>>);
+    vi.mocked(api.asinConflictOf).mockReturnValue({ bookAsin: 'B0OLD', candidateAsin: 'B0NEW', detail: '' });
+    vi.mocked(api.applyMetadataCandidate)
+      .mockRejectedValueOnce(new Error('409'))
+      .mockResolvedValueOnce({} as Awaited<ReturnType<typeof api.applyMetadataCandidate>>);
+    renderAt(`${MOBILE_BASE}/book/b1?search=1`);
+    await screen.findByText(/score 100/);
+    await userEvent.click(matchApply());
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Apply' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply anyway' }));
+    await waitFor(() => expect(api.applyMetadataCandidate).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.applyMetadataCandidate).mock.calls[1][4]).toBe('B0OLD');
   });
 });
