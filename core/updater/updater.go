@@ -70,6 +70,10 @@ var (
 	ErrNoTagLookup = errors.New("the release source cannot look a release up by tag")
 	// ErrDownloadFailed: the asset could not be downloaded in full.
 	ErrDownloadFailed = errors.New("download_failed")
+	// ErrChecksumMismatch: the downloaded body's SHA-256 is not the one the
+	// source vouched for (Asset.SHA256), or that digest is malformed. The file
+	// is deleted before anything runs it.
+	ErrChecksumMismatch = errors.New("checksum_failed: the download's SHA-256 is not the published one")
 	// ErrOversize: the asset is larger than core.updater.max_download.
 	ErrOversize = errors.New("the download exceeds core.updater.max_download")
 	// ErrSelfTest: the downloaded binary failed its --version-json self-test.
@@ -224,7 +228,7 @@ func New(opts Options, d Deps, with ...Option) (*Updater, error) {
 		u.source = b.Bind(env)
 	}
 	st := Status{Current: u.version}
-	st.Mode, st.Channel = u.settings().Mode, u.settings().Channel
+	st.Mode, st.Channel = u.settings().Mode, canonicalChannel(u.settings().Channel)
 	u.status.Store(&st)
 	return u, nil
 }
@@ -354,9 +358,7 @@ func (u *Updater) check(ctx context.Context, o CheckOptions) (Status, Release, e
 	if o.Channel != "" {
 		ch = o.Channel
 	}
-	if ch == "" {
-		ch = ChannelStable
-	}
+	ch = canonicalChannel(ch)
 	st := Status{
 		Mode: set.Mode, Channel: ch, Current: u.version,
 		AutoApplyPaused: set.AutoApplyPaused || o.AutoApplyPaused,

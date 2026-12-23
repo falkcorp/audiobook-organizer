@@ -60,11 +60,33 @@ func ParseMode(s string) (Mode, bool) {
 // Channel is core.updater.channel.
 type Channel string
 
-// The channels. "prerelease" replaces HEAD's "develop": a commit cannot be applied.
+// The three release tracks (#5306): bleeding-edge is every release as it is
+// published, nightly the release promoted once a night, stable the release
+// promoted by hand. ChannelPrerelease is the name core gave bleeding-edge
+// before the tracks (HEAD called it "develop"); ParseChannel maps both, so a
+// stored value keeps loading, and no source is asked for it.
 const (
-	ChannelStable     Channel = "stable"
-	ChannelPrerelease Channel = "prerelease"
+	ChannelBleedingEdge Channel = "bleeding-edge"
+	ChannelNightly      Channel = "nightly"
+	ChannelStable       Channel = "stable"
+	ChannelPrerelease   Channel = "prerelease"
 )
+
+// channelDevelop is HEAD's name of ChannelBleedingEdge.
+const channelDevelop = "develop"
+
+// ParseChannel reads a core.updater.channel value. The three channels are
+// themselves; "prerelease" and "develop" are ChannelBleedingEdge with legacy
+// true; ok is false for any other text.
+func ParseChannel(s string) (c Channel, legacy, ok bool) {
+	switch Channel(s) {
+	case ChannelBleedingEdge, ChannelNightly, ChannelStable:
+		return Channel(s), false, true
+	case ChannelPrerelease, channelDevelop:
+		return ChannelBleedingEdge, true, true
+	}
+	return "", false, false
+}
 
 // Source is a release feed.
 type Source interface {
@@ -119,6 +141,12 @@ type Asset struct {
 	Name string
 	URL  string
 	Size int64
+	// SHA256 is the lower-case hex SHA-256 of the file as the source vouches
+	// for it. When it is set the download refuses a body whose digest differs
+	// (ErrChecksumMismatch) before the self-test runs the file; when it is
+	// empty no digest is checked (the github source: HEAD's trust level, HTTPS
+	// from the configured source). The manifest source sets it on every asset.
+	SHA256 string
 }
 
 // RawBinary returns HEAD's asset namer: the raw executable
@@ -201,6 +229,17 @@ const DefaultMaxDownload int64 = 512 << 20
 // DefaultSettings are §5U.8's defaults for an app whose default mode is mode.
 func DefaultSettings(mode Mode) Settings {
 	return Settings{Mode: mode, Channel: ChannelStable, MaxDownload: DefaultMaxDownload}
+}
+
+// canonicalChannel is the channel a source is asked for: c read through
+// ParseChannel (a legacy name is bleeding-edge), stable when c is empty or not
+// a channel (the config schema refuses such a value at write time, so this is
+// a guard, not a path).
+func canonicalChannel(c Channel) Channel {
+	if got, _, ok := ParseChannel(string(c)); ok {
+		return got
+	}
+	return ChannelStable
 }
 
 func (s Settings) maxDownload() int64 {
