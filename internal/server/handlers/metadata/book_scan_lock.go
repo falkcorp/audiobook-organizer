@@ -373,7 +373,9 @@ func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand m
 			// already written, so a failure can only be logged.
 			// A single-book apply: ctx carries no backup opt-out, so the
 			// writes keep a .bak-* sibling when create_backups is on.
-			if err := mfs.FinishApplyFileWork(ctx, id, pendingCover, true, shouldWriteBack, metafetch.Interactive, nil); err != nil {
+			err := mfs.FinishApplyFileWork(ctx, id, pendingCover, true, shouldWriteBack, metafetch.Interactive, nil)
+			// The download logs its own failure; this line is about the files.
+			if _, err := metafetch.SplitCoverError(err); err != nil {
 				bookLockLog.Warn("background apply file work failed for book %s: %s", logger.SanitizeLogValue(id), logger.SanitizeLogValue(err.Error()))
 			}
 		})

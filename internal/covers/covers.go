@@ -7,16 +7,19 @@
 package covers
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	safehttp "github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -129,7 +132,14 @@ func fetchAndCacheCoverWithClient(client *http.Client, coverURL, cacheDir string
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", "cover source returned error"
+		level := slog.LevelWarn
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+			level = slog.LevelInfo // a dead link, not a failing host
+		}
+		// Host only: the path or query may carry a token.
+		slog.Log(context.Background(), level, "cover proxy: the source did not return the image",
+			"host", logger.SanitizeLogValue(resp.Request.URL.Host), "status", resp.StatusCode)
+		return "", fmt.Sprintf("cover source returned error: status %d", resp.StatusCode)
 	}
 
 	// Write to cache

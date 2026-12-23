@@ -635,7 +635,10 @@ func (s *Server) submitOpResultFileWork(ctx context.Context, bookID, pendingCove
 		// Logged, not returned: this runs in the pool after the caller has
 		// already answered. The shared sequel: cover download, file I/O, and
 		// the tags exactly once.
-		if err := finishApplyFileWork(mfs, fileCtx, bookID, pendingCover, true, true, metafetch.Unattended, nil); err != nil {
+		// A cover failure is logged by the download itself; only the rest is
+		// a failure of the file work.
+		err := finishApplyFileWork(mfs, fileCtx, bookID, pendingCover, true, true, metafetch.Unattended, nil)
+		if _, err := metafetch.SplitCoverError(err); err != nil {
 			batchApplyCandidatesLog.Warn("background apply file work failed for book %s: %s",
 				logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(err.Error()))
 		}
