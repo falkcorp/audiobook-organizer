@@ -5,11 +5,13 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"slices"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"golang.org/x/sync/errgroup"
 )
@@ -60,6 +62,9 @@ const (
 	// FolderHoldRecentlyWritten: the download client could not be asked what is
 	// still downloading, and a file was written within the quiet window.
 	FolderHoldRecentlyWritten FolderHoldReason = "recently_written"
+	// FolderHoldMissingAudio: a file has a blank stretch where its audio never
+	// arrived (fileops.CheckNoGap).
+	FolderHoldMissingAudio FolderHoldReason = "missing_audio"
 )
 
 // FolderHold is the verdict HoldFolderBook returns for a folder that must wait.
@@ -81,14 +86,16 @@ type FolderHold struct {
 //   - the folder, or any of files, lies under the content path of a torrent
 //     still below 100% (FolderHoldPartialDownload);
 //   - the download client could not be asked and a file was written within
-//     degradedQuietWindow (FolderHoldRecentlyWritten).
+//     degradedQuietWindow (FolderHoldRecentlyWritten);
+//   - a file has part of its audio missing (FolderHoldMissingAudio), which needs
+//     no download client to tell.
 //
 // A scan skips the held files and imports the rest. A folder import must not:
 // one book is made of every file or of none, and a book short of the files
 // still downloading is exactly the defect the gate exists to prevent. The
 // caller refuses the whole import. folder and files must be resolved paths.
 //
-// With no source installed, or nothing downloading, it answers nil.
+// With no source installed, or nothing downloading, only the last one can hold.
 func HoldFolderBook(ctx context.Context, folder string, files []string, log logger.Logger) *FolderHold {
 	ctx, deferrals, own := withScanDeferrals(ctx)
 	deferrals.ensureFetched(ctx, log, func() []string { return unfinishedGuardRoots(log) })
@@ -131,6 +138,17 @@ func HoldFolderBook(ctx context.Context, folder string, files []string, log logg
 		if deferrals.holdRecent(fs.FileInfoToDirEntry(info)) {
 			deferrals.noteRecent(f)
 			hold.Reason = FolderHoldRecentlyWritten
+			add(f)
+		}
+	}
+	if hold.Count > 0 {
+		return hold
+	}
+
+	for _, f := range files {
+		if err := fileops.CheckNoGap(f); errors.Is(err, fileops.ErrAudioGap) {
+			log.Info("folder import: %s", logger.SanitizeLogValue(err.Error()))
+			hold.Reason = FolderHoldMissingAudio
 			add(f)
 		}
 	}

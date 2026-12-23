@@ -16,6 +16,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 	"github.com/stretchr/testify/assert"
@@ -534,4 +536,98 @@ func TestProcessBooksParallel_ProbeThatCannotRunDoesNotRefuseTheFile(t *testing.
 	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
 	assert.Equal(t, []string{bad}, *saved, "an environment failure is not the file's fault")
 	assert.EqualValues(t, 0, deferrals.unreadable.Load())
+}
+
+// missingAudio gives path a blank stretch at its end, as a download that never
+// finished leaves it: the size of a whole file, tags that read, no sound there.
+func missingAudio(t *testing.T, path string) {
+	t.Helper()
+	fi, err := os.Stat(path)
+	require.NoError(t, err)
+	require.NoError(t, os.Truncate(path, fi.Size()+4<<20))
+	if err := fileops.CheckNoGap(path); !errors.Is(err, fileops.ErrAudioGap) {
+		t.Skipf("the test folder's file system does not report holes: %v", err)
+	}
+}
+
+// A new file with part of its audio missing gets no book, whatever the download
+// client says about it: the torrent may be gone from the client or wrongly shown
+// as finished. Once the rest arrives the next scan makes the book.
+func TestProcessBooksParallel_DefersANewFileWithMissingAudio(t *testing.T) {
+	store := withProcessBooksStore(t)
+	saved := stubSaver(t, store)
+	files := writeReadableSegments(t, t.TempDir(), "Batman Year One.mp3", "Half Downloaded.mp3")
+	good, bad := files[0], files[1]
+	whole, err := os.ReadFile(bad)
+	require.NoError(t, err)
+	missingAudio(t, bad)
+
+	rec := newLevelRecorder()
+	books := []Book{{FilePath: good, Format: ".mp3"}, {FilePath: bad, Format: ".mp3"}}
+	require.NoError(t, ProcessBooksParallel(context.Background(), books, 1, nil, rec))
+	assert.Equal(t, []string{good}, *saved, "only the whole file becomes a book")
+	assert.True(t, anyContains(rec.warnLines(), "Deferred 1 new book(s) with part of their audio missing"), "%v", rec.warnLines())
+	cache, err := store.GetScanCacheMap()
+	require.NoError(t, err)
+	assert.Contains(t, cache, good)
+	assert.NotContains(t, cache, bad, "a stamp would keep the next scan from looking again")
+
+	require.NoError(t, os.WriteFile(bad, whole, 0o644))
+	require.NoError(t, ProcessBooksParallel(context.Background(), []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
+	assert.Equal(t, []string{good, bad}, *saved)
+}
+
+// One missing chapter defers the whole book: a book short of it is the defect.
+func TestProcessBooksParallel_DefersANewBookWithOneIncompleteFile(t *testing.T) {
+	store := withProcessBooksStore(t)
+	saved := stubSaver(t, store)
+	files := writeReadableSegments(t, t.TempDir(), "01.mp3", "02.mp3", "03.mp3")
+	missingAudio(t, files[1])
+
+	ctx, deferrals, _ := withScanDeferrals(context.Background())
+	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: files[0], SegmentFiles: files, Format: ".mp3"}}, 1, nil, nil))
+	assert.Empty(t, *saved)
+	assert.Equal(t, 1, deferrals.tally().MissingAudioNew)
+}
+
+// Books the app already has, and files already in the library, are never hidden
+// for it: they mostly play, and taking them out of a scan would repair nothing.
+func TestProcessBooksParallel_MissingAudioDoesNotHideWhatIsAlreadyThere(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, store *database.PebbleStore, dir, path string)
+	}{
+		{"the file has a book", func(t *testing.T, store *database.PebbleStore, _, path string) {
+			_, err := store.CreateBook(&database.Book{FilePath: path, Title: "Half Downloaded"})
+			require.NoError(t, err)
+		}},
+		{"the file is one of a book's files", func(t *testing.T, store *database.PebbleStore, dir, path string) {
+			b, err := store.CreateBook(&database.Book{FilePath: dir, Title: "Half Downloaded"})
+			require.NoError(t, err)
+			require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: path, TrackNumber: 1}))
+		}},
+		{"the file is in the library", func(t *testing.T, _ *database.PebbleStore, dir, _ string) {
+			libroot.SetForTest(t, dir)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := withProcessBooksStore(t)
+			saved := stubSaver(t, store)
+			dir := t.TempDir()
+			path := writeReadableSegments(t, dir, "Half Downloaded.mp3")[0]
+			missingAudio(t, path)
+			tc.setup(t, store, dir, path)
+			require.NoError(t, ProcessBooksParallel(context.Background(), []Book{{FilePath: path, Format: ".mp3"}}, 1, nil, nil))
+			assert.Equal(t, []string{path}, *saved)
+		})
+	}
+}
+
+// ignoreMissingAudio turns the missing-audio check off for a test whose books
+// are empty files given a real book's size.
+func ignoreMissingAudio(t *testing.T) {
+	t.Helper()
+	old := checkNoGap
+	t.Cleanup(func() { checkNoGap = old })
+	checkNoGap = func(string) error { return nil }
 }

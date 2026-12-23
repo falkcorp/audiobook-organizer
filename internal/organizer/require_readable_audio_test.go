@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 )
 
@@ -839,5 +840,58 @@ func TestAudioGate_ConcurrentRunsMeasureAFailedRowOnce(t *testing.T) {
 		if why == "" {
 			t.Fatalf("run %d released a book whose file still fails", i)
 		}
+	}
+}
+
+// A file with part of its audio missing has a good duration (the header and the
+// size say so), so only the missing audio itself can keep it out. The automatic
+// runs hold it back, and no copy into the library is made of it on any path,
+// the metadata apply's included.
+func TestOrganize_MissingAudioIsNotCopiedIntoTheLibrary(t *testing.T) {
+	svc, store, root := setupInPlace(t)
+	b := audioGateBook(t, store, "gap", secs(3600), 3600, 0)
+	fi, err := os.Stat(b.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(b.FilePath, fi.Size()+4<<20); err != nil {
+		t.Fatal(err)
+	}
+	if err := fileops.CheckNoGap(b.FilePath); !errors.Is(err, fileops.ErrAudioGap) {
+		t.Skipf("the test folder's file system does not report holes: %v", err)
+	}
+
+	g := &audioGate{svc: svc, probesLeft: 5}
+	if why := g.heldReason(b, &noopLogger{}); !strings.Contains(why, "missing") {
+		t.Errorf("held = %q, want the missing audio named", why)
+	}
+	if _, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{}); !errors.Is(err, fileops.ErrAudioGap) {
+		t.Errorf("organize err = %v, want ErrAudioGap", err)
+	}
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			t.Errorf("%s was written into the library", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A book already in the library is still renamed: no bytes move in.
+func TestOrganize_MissingAudioDoesNotStopARenameInTheLibrary(t *testing.T) {
+	svc, store, root := setupInPlace(t)
+	b := audioGateBookInLibrary(t, store, root, "gap-in", secs(3600), 3600, 0)
+	fi, err := os.Stat(b.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(b.FilePath, fi.Size()+4<<20); err != nil {
+		t.Fatal(err)
+	}
+	landing, err := svc.OrganizeOneBook(svc.newOrganizer(), b, &noopLogger{})
+	if err != nil || !landing.InPlace {
+		t.Fatalf("landing = %+v, err = %v", landing, err)
 	}
 }

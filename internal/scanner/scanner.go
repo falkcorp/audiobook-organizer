@@ -1918,6 +1918,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		nominatedForAI := false
 		filePath := books[idx].FilePath
 
+		// Counted and logged like unreadableNew below: no book, no error and no
+		// scan-cache entry, so the next scan looks again.
+		if gap := newBookMissingAudio(&books[idx]); gap != nil {
+			deferrals.noteMissingAudio(gap)
+			return
+		}
+
 		// Suspicious-file guard: books below MinBookSizeBytes skip heavy processing.
 		//
 		// A segment-list book is judged by the size of all its segments, not

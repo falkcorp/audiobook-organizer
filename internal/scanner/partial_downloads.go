@@ -5,6 +5,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -335,11 +338,13 @@ type scanDeferrals struct {
 	partialFiles   atomic.Int64
 	partialFolders atomic.Int64
 	unreadable     atomic.Int64
+	missingAudio   atomic.Int64
 	recentFiles    atomic.Int64
 
 	mu                sync.Mutex
 	partialSamples    []string
 	unreadableSamples []string
+	missingSamples    []string
 	recentSamples     []string
 }
 
@@ -572,6 +577,65 @@ func (d *scanDeferrals) noteUnreadable(path string) {
 	d.mu.Unlock()
 }
 
+func (d *scanDeferrals) noteMissingAudio(why error) {
+	d.missingAudio.Add(1)
+	d.mu.Lock()
+	if len(d.missingSamples) < deferralSampleSize {
+		d.missingSamples = append(d.missingSamples, logger.SanitizeLogValue(why.Error()))
+	}
+	d.mu.Unlock()
+}
+
+// checkNoGap is fileops.CheckNoGap; a variable for tests whose books are empty
+// files given a real book's size.
+var checkNoGap = fileops.CheckNoGap
+
+// newBookMissingAudio reports, as an error wrapping fileops.ErrAudioGap, that a
+// book the scan is about to create has a file with part of its audio missing.
+//
+// It is the check that needs no download client. The torrent list says nothing
+// about a torrent that was removed half way, is wrongly shown as finished, was
+// uploaded with the gaps in it, or whose files were copied somewhere else, and
+// such a file reads as whole: its tags are there and so is its full length. Found on prod 2026-12-22 in 121
+// books.
+//
+// Only new books outside the library are judged. A book or file the app already
+// has, or one already in the library, mostly plays, and leaving it out of a scan
+// would hide it without repairing it. A lookup that fails counts as "has it".
+func newBookMissingAudio(b *Book) error {
+	if root := libroot.Dir(); root != "" && pathutil.IsWithin(b.FilePath, root) {
+		return nil
+	}
+	if !newFileHasNoBook(b.FilePath) {
+		return nil
+	}
+	files := b.SegmentFiles
+	if len(files) == 0 {
+		files = b.directoryFiles
+	}
+	if len(files) == 0 {
+		if fi, err := os.Stat(b.FilePath); err != nil {
+			return nil
+		} else if fi.IsDir() {
+			files = listAudioFilesInDir(b.FilePath, config.AppConfig.SupportedExtensions)
+		} else {
+			files = []string{b.FilePath}
+		}
+	}
+	for _, f := range files {
+		// Any other error is for the reads that follow to report.
+		gap := checkNoGap(f)
+		if !errors.Is(gap, fileops.ErrAudioGap) {
+			continue
+		}
+		if rows, err := getStore().BookFilesAtPath(f); err != nil || len(rows) > 0 {
+			return nil
+		}
+		return gap
+	}
+	return nil
+}
+
 // skipFolder reports whether folder belongs to an unfinished torrent and, when
 // it does, counts it as deferred. The caller `continue`s past it INSIDE its
 // folder loop and records the folder as done for resume purposes, since the
@@ -604,6 +668,9 @@ type DeferralTally struct {
 	// UnreadableNew are new files whose tags and audio could not be read, so no
 	// book was created.
 	UnreadableNew int `json:"unreadable_new"`
+	// MissingAudioNew are new books not created because part of a file's audio
+	// is missing (newBookMissingAudio).
+	MissingAudioNew int `json:"missing_audio_new,omitempty"`
 	// UsedLastKnownList: Deluge did not answer this run and the skip set is the
 	// last answer, not a fresh one.
 	UsedLastKnownList bool `json:"used_last_known_list,omitempty"`
@@ -618,6 +685,7 @@ func (d *scanDeferrals) tally() DeferralTally {
 		PartialFolders:    int(d.partialFolders.Load()),
 		RecentFiles:       int(d.recentFiles.Load()),
 		UnreadableNew:     int(d.unreadable.Load()),
+		MissingAudioNew:   int(d.missingAudio.Load()),
 		UsedLastKnownList: d.usedLastKnown,
 	}
 }
@@ -644,6 +712,13 @@ func (d *scanDeferrals) reportSummary(log logger.Logger) {
 		sample := strings.Join(d.unreadableSamples, "; ")
 		d.mu.Unlock()
 		log.Warn("Deferred %d new file(s) whose tags and audio could not be read, so no book was created for them; a later scan tries them again (sample: %s)",
+			n, sample)
+	}
+	if n := d.missingAudio.Load(); n > 0 {
+		d.mu.Lock()
+		sample := strings.Join(d.missingSamples, "; ")
+		d.mu.Unlock()
+		log.Warn("Deferred %d new book(s) with part of their audio missing, so no book was created for them; a later scan picks them up once the download is complete, and one that never completes needs a new copy (sample: %s)",
 			n, sample)
 	}
 }
