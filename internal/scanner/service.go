@@ -96,9 +96,10 @@ func (ss *ScanService) SetActivityWriter(w *activity.Writer) {
 
 // ScanRequest holds parameters for a scan operation.
 type ScanRequest struct {
-	// OnBookCounts receives the number processed and successful saves, even
-	// on an early return. The ordinary progress logger need not count writes.
-	OnBookCounts func(processed, saved int)
+	// OnBookCounts receives the number processed, the successful saves and how
+	// many of those saves created a book, even on an early return. The
+	// ordinary progress logger need not count writes.
+	OnBookCounts func(processed, saved, created int)
 	FolderPath   *string
 	Priority     *int
 	ForceUpdate  *bool
@@ -366,9 +367,11 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	var discoveredBooks atomic.Int64
 	var processedFiles atomic.Int32
 	if req.OnBookCounts != nil {
-		var saved atomic.Int64
-		ctx = context.WithValue(ctx, scanSavesKey{}, &saved)
-		defer func() { req.OnBookCounts(int(processedFiles.Load()), int(saved.Load())) }()
+		var saves scanSaves
+		ctx = context.WithValue(ctx, scanSavesKey{}, &saves)
+		defer func() {
+			req.OnBookCounts(int(processedFiles.Load()), int(saves.saved.Load()), int(saves.created.Load()))
+		}()
 	}
 	if scanCache != nil {
 		log.Info("Incremental scan: ~%d known files, checking for changes", len(scanCache))
@@ -506,12 +509,6 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 	// so batch rows land in the activity log before the scan-finished marker.
 	activity.FlushOperation(ss.activityWriter, opID)
 
-	// Report completion with change counters
-	counters := log.ChangeCounters()
-	if counters != nil && (counters["book_create"] > 0 || counters["book_update"] > 0) {
-		log.Info("scan changes: %d created, %d updated, %d skipped",
-			counters["book_create"], counters["book_update"], counters["book_skip"])
-	}
 	ss.reportCompletion(int(discoveredBooks.Load()), int(processedFiles.Load()), stats, failures.Total(), log)
 	if ss.PostScanFn != nil {
 		ss.PostScanFn(ctx)

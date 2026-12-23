@@ -37,16 +37,6 @@ func (l Level) String() string {
 	}
 }
 
-// Change represents a tracked change during an operation.
-type Change struct {
-	BookID     string
-	ChangeType string // "book_create", "book_update", "file_move", "metadata_update"
-	Field      string // optional: specific field name
-	OldValue   string // optional
-	NewValue   string // optional
-	Summary    string // human-readable
-}
-
 // LevelLogger is the leveled logging surface. Most consumers want only this.
 type LevelLogger interface {
 	Trace(msg string, args ...any)
@@ -62,14 +52,6 @@ type ProgressReporter interface {
 	UpdateProgress(current, total int, message string)
 }
 
-// ChangeRecorder accumulates and reports per-operation change counters.
-type ChangeRecorder interface {
-	// Change tracking
-	RecordChange(change Change)
-	// Get accumulated change counters (e.g., {"book_create": 150})
-	ChangeCounters() map[string]int
-}
-
 // CancellationReporter exposes whether the surrounding operation was canceled.
 type CancellationReporter interface {
 	// Operation awareness
@@ -82,15 +64,13 @@ type SubLoggerFactory interface {
 	With(subsystem string) Logger
 }
 
-// Logger is the central interface for logging, progress, and change tracking.
+// Logger is the central interface for logging, progress and cancellation.
 //
-// Split into the 5 interfaces above on 2026-08-18. This name is retained as
-// their composition so the method set is byte-identical and no consumer moves; the
-// type checker proves it.
+// It is the composition of the interfaces above, so a consumer that needs only
+// one of them can ask for that one.
 type Logger interface {
 	LevelLogger
 	ProgressReporter
-	ChangeRecorder
 	CancellationReporter
 	SubLoggerFactory
 }

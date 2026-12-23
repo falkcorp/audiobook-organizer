@@ -163,8 +163,9 @@ func (s *Server) scanProcessNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 // scanProcessResult is one scan-process batch's result (runPending's keys).
 type scanProcessResult map[string]any
 
-// RunSummary is the batch's line under itself: the books it added and
-// updated from how many files and folders, and what is left in the queue.
+// RunSummary is the batch's line under itself: the books it saved, and how
+// many of them are new, from how many files and folders, and what is left in
+// the queue.
 func (r scanProcessResult) RunSummary() string {
 	if why, ok := r["skipped"].(string); ok && why != "" {
 		return "skipped: " + why
@@ -183,7 +184,7 @@ func (r scanProcessResult) RunSummary() string {
 	if n("files") == 0 && n("folders_done") == 0 && n("folders_failed") == 0 {
 		return "nothing waiting to process"
 	}
-	parts := []string{fmt.Sprintf("%d new books, %d updated from %d files in %d folders", n("book_create"), n("book_update"), n("files"), n("folders_done"))}
+	parts := []string{fmt.Sprintf("%d books saved (%d new) from %d files in %d folders", n("books_saved"), n("books_created"), n("files"), n("folders_done"))}
 	if f := n("folders_failed"); f > 0 {
 		parts = append(parts, fmt.Sprintf("%d folders failed", f))
 	}
@@ -301,7 +302,10 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 	}, func(batch scanner.PendingBatch) error {
 		filesDone.Store(int64(state.Files))
 		filesTotal.Store(int64(state.Total))
-		req := &scanner.ScanRequest{OnBookCounts: func(_, saved int) { out["books_saved"] = count(out, "books_saved") + saved }, OnFileFailures: func(n int, sample []scanner.FileFailure) {
+		req := &scanner.ScanRequest{OnBookCounts: func(_, saved, created int) {
+			out["books_saved"] = count(out, "books_saved") + saved
+			out["books_created"] = count(out, "books_created") + created
+		}, OnFileFailures: func(n int, sample []scanner.FileFailure) {
 			out["files_failed"] = count(out, "files_failed") + n
 			out["files_failed_sample"] = sample
 		}, OnOrganizeTally: func(counts map[string]int) { out["organize_outcomes"] = counts }}
@@ -319,8 +323,6 @@ func (s *Server) runPending(rc *tasks.RC, p processParams, out map[string]any) (
 	if _, files, cerr := db.CountScanPending(ctx); cerr == nil {
 		out["files_left_after"] = files
 	}
-	counts := log.ChangeCounters()
-	out["book_create"], out["book_update"] = counts["book_create"], counts["book_update"]
 	if err != nil {
 		return err
 	}

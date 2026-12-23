@@ -4020,13 +4020,22 @@ func directoryBook(files []string) Book {
 	}
 }
 
+// scanSaves counts a scan's successful saves, and how many of them created a
+// book row.
+type scanSaves struct{ saved, created atomic.Int64 }
+
 type scanSavesKey struct{}
 
 func saveCountedBook(ctx context.Context, book *Book) (*ownershipSkip, error) {
+	// The save sets createdRowID only when it creates a row.
+	before := book.createdRowID
 	skip, err := saveBook(ctx, book)
 	if err == nil && skip == nil {
-		if n, ok := ctx.Value(scanSavesKey{}).(*atomic.Int64); ok {
-			n.Add(1)
+		if n, ok := ctx.Value(scanSavesKey{}).(*scanSaves); ok {
+			n.saved.Add(1)
+			if book.createdRowID != before {
+				n.created.Add(1)
+			}
 		}
 	}
 	return skip, err

@@ -24,8 +24,6 @@ package operations
 import (
 	"sync"
 	"testing"
-
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // recordingReporter captures what actually arrives at the ProgressReporter.
@@ -123,7 +121,4 @@ func TestLoggerFromReporter_PlainLoggingStillWorks(t *testing.T) {
 	log.Info("info")
 	log.Warn("warn")
 	log.Error("error")
-	// ProgressReporter has no change-tracking method, so RecordChange keeps
-	// StandardLogger's no-op behaviour. Asserted only to prove it does not panic.
-	log.RecordChange(logger.Change{BookID: "1", ChangeType: "book_update", Summary: "s"})
 }

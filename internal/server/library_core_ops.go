@@ -500,7 +500,7 @@ func libraryImportCore(ctx context.Context, p libraryImportParams, env libraryIm
 
 	scanReq := &scanner.ScanRequest{FolderPath: &cleanPath}
 	if env.Outcome != nil {
-		scanReq.OnBookCounts = func(processed, saved int) { env.Outcome.Attempted = processed; env.Outcome.Written = saved }
+		scanReq.OnBookCounts = func(processed, saved, _ int) { env.Outcome.Attempted = processed; env.Outcome.Written = saved }
 		scanReq.OnFileFailures = func(n int, _ []scanner.FileFailure) { env.Outcome.Failed = n }
 	}
 	log := operations.LoggerFromReporter(env.reporter())

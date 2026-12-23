@@ -1626,16 +1626,14 @@ func TestCleanupEmptyParents_NonEmpty(t *testing.T) {
 // noopLogger implements logger.Logger for tests
 type noopLogger struct{}
 
-func (l *noopLogger) Trace(string, ...any)              {}
-func (l *noopLogger) Debug(string, ...any)              {}
-func (l *noopLogger) Info(string, ...any)               {}
-func (l *noopLogger) Warn(string, ...any)               {}
-func (l *noopLogger) Error(string, ...any)              {}
-func (l *noopLogger) UpdateProgress(int, int, string)   {}
-func (l *noopLogger) RecordChange(change logger.Change) {}
-func (l *noopLogger) ChangeCounters() map[string]int    { return nil }
-func (l *noopLogger) IsCanceled() bool                  { return false }
-func (l *noopLogger) With(string) logger.Logger         { return l }
+func (l *noopLogger) Trace(string, ...any)            {}
+func (l *noopLogger) Debug(string, ...any)            {}
+func (l *noopLogger) Info(string, ...any)             {}
+func (l *noopLogger) Warn(string, ...any)             {}
+func (l *noopLogger) Error(string, ...any)            {}
+func (l *noopLogger) UpdateProgress(int, int, string) {}
+func (l *noopLogger) IsCanceled() bool                { return false }
+func (l *noopLogger) With(string) logger.Logger       { return l }
 
 // ---------------------------------------------------------------------------
 // bookNeedsReOrganize
