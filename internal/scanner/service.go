@@ -371,6 +371,8 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		ctx = context.WithValue(ctx, scanSavesKey{}, &saved)
 		defer func() { req.OnBookCounts(int(processedFiles.Load()), int(saved.Load())) }()
 	}
+	progress := newScanProgress(log, &processedFiles, &discoveredBooks)
+	ctx = context.WithValue(ctx, scanProgressKey{}, progress)
 	if scanCache != nil {
 		log.Info("Incremental scan: ~%d known files, checking for changes", len(scanCache))
 	}
@@ -422,7 +424,15 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 
 	if batch != nil {
 		defer activity.FlushOperation(ss.activityWriter, opID)
-		return batch.process(ctx, func(ctx context.Context, i int) (bool, error) {
+		// The caller publishes a line of its own as each folder ends, which
+		// would hide the book another folder is still on.
+		restating := *batch
+		restating.Finish = func(row database.ScanPending, done bool, cause error) error {
+			err := batch.Finish(row, done, cause)
+			progress.restateBusy()
+			return err
+		}
+		return restating.process(ctx, func(ctx context.Context, i int) (bool, error) {
 			folder := foldersToScan[i]
 			if deferrals.skipFolder(folder) {
 				return false, nil
@@ -706,7 +716,10 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	// owner of the op's (current, total). The sub-steps below get subStep
 	// loggers that keep their messages but publish these cumulative counters;
 	// see scan_progress_owner.go for the 0/1 <-> 61,000 flip this prevents.
-	progress := newScanProgress(log, processedFiles, discoveredBooks)
+	progress, _ := ctx.Value(scanProgressKey{}).(*scanProgress)
+	if progress == nil { // a caller of scanFolder alone
+		progress = newScanProgress(log, processedFiles, discoveredBooks)
+	}
 	folderLabel := fmt.Sprintf("Folder %d/%d", folderIdx+1, len(foldersToScan))
 	progress.report(fmt.Sprintf("Scanning folder %d/%d: %s", folderIdx+1, len(foldersToScan), folderPath))
 	log.Info("Scanning folder: %s", folderPath)
@@ -741,19 +754,10 @@ func (ss *ScanService) scanFolder(ctx context.Context, folderIdx int, folderPath
 	// (global books processed) therefore never exceeds total (cumulative books
 	// discovered) — no max() patch needed.
 	discoveredBooks.Add(int64(len(books)))
+	busy := &busyBook{}
 	progressCallback := func(p BookProgress) {
-		message := func(current, total int) string {
-			if p.InProgress == "" {
-				return fmt.Sprintf("Processed: %d/%d books", current, total)
-			}
-			return fmt.Sprintf("Processed: %d/%d books (now: %s)", current, total, filepath.Base(p.InProgress))
-		}
-		if p.Done == "" {
-			progress.restate(message)
-			return
-		}
-		progress.advance(message)
-		if ss.activityWriter != nil && opID != "" {
+		progress.book(busy, p)
+		if p.Done != "" && ss.activityWriter != nil && opID != "" {
 			activity.LogBatch(ss.activityWriter, opID, "tag-scan", "scan-service",
 				activity.BatchItem{Name: filepath.Base(p.Done)})
 		}

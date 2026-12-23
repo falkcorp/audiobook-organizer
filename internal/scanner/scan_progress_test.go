@@ -695,11 +695,78 @@ func TestScanFolder_ProgressNamesTheBookInProgress(t *testing.T) {
 	}()
 
 	want := progressEntry{current: bookCount - 1, total: bookCount, message: "Processed: 5/6 books (now: stuck.mp3)"}
-	require.Eventually(t, func() bool { return slices.Contains(spy.snapshot(), want) },
-		10*time.Second, 5*time.Millisecond, "no progress line named the hung file: %v", spy.snapshot())
+	if !assert.Eventually(t, func() bool { return slices.Contains(spy.snapshot(), want) },
+		10*time.Second, 5*time.Millisecond) {
+		t.Fatalf("no progress line named the hung file: %v", spy.snapshot())
+	}
 
 	release()
 	require.NoError(t, <-done)
 	last := spy.snapshot()
 	assert.Contains(t, last, progressEntry{current: bookCount, total: bookCount, message: "Processed: 6/6 books"})
+}
+
+// TestProcessPending_KeepsNamingTheHungBook: a pending batch scans several
+// folders at once and publishes a line of its own as each one ends
+// (runPending), so the hung folder's name must be the run's, not one folder's:
+// once every other folder is done it is still the last line.
+func TestProcessPending_KeepsNamingTheHungBook(t *testing.T) {
+	prevExt, prevWorkers := config.Get().SupportedExtensions, config.Get().ConcurrentScans
+	config.SetForTest(func(c *config.Config) {
+		c.SupportedExtensions = []string{".mp3"}
+		c.ConcurrentScans = 8 // two folders at once (pendingFolderWorkers)
+	})
+	t.Cleanup(func() {
+		config.SetForTest(func(c *config.Config) {
+			c.SupportedExtensions = prevExt
+			c.ConcurrentScans = prevWorkers
+		})
+	})
+	store, cleanup := setupPebbleStore(t)
+	defer cleanup()
+	SetStore(store)
+	t.Cleanup(func() { SetStore(nil) })
+	release := blockSaveOf(t, "stuck.mp3")
+	defer release()
+
+	root := t.TempDir()
+	old := time.Now().AddDate(-1, 0, 0).Truncate(time.Second)
+	var rows []database.ScanPending
+	for _, name := range []string{"stuck.mp3", "b.mp3", "c.mp3", "d.mp3", "e.mp3"} {
+		folder := filepath.Join(root, strings.TrimSuffix(name, ".mp3"))
+		require.NoError(t, os.MkdirAll(folder, 0o755))
+		// Readable audio: the pipeline defers a new file it cannot read
+		// instead of saving it, and the hang is in the save.
+		path := writeReadableSegments(t, folder, name)[0]
+		require.NoError(t, os.Chtimes(path, old, old))
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		rows = append(rows, database.ScanPending{Folder: folder, Root: root,
+			Files: []database.ScanPendingFile{{Path: path, Size: info.Size(), Mtime: old.Unix()}}})
+	}
+
+	spy := &progressSpy{Logger: logger.New("test")}
+	var finished atomic.Int32
+	batch := PendingBatch{Rows: rows, Finish: func(row database.ScanPending, _ bool, cause error) error {
+		spy.UpdateProgress(0, 0, "folder finished: "+filepath.Base(row.Folder))
+		finished.Add(1)
+		return cause
+	}}
+	done := make(chan error, 1)
+	go func() {
+		done <- NewScanService(store).ProcessPending(context.Background(), &ScanRequest{}, spy, batch)
+	}()
+
+	if !assert.Eventually(t, func() bool {
+		if int(finished.Load()) != len(rows)-1 {
+			return false
+		}
+		lines := spy.snapshot()
+		return strings.Contains(lines[len(lines)-1].message, "(now: stuck.mp3)")
+	}, 30*time.Second, 5*time.Millisecond) {
+		t.Fatalf("%d folders finished; the last line does not name the hung book: %v", finished.Load(), spy.snapshot())
+	}
+
+	release()
+	require.NoError(t, <-done)
 }
