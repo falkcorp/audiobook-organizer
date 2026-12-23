@@ -492,9 +492,11 @@ func keeperLess(files []BookFile, inside, frozen []bool, a, b int) bool {
 // A fourth case ignores the track numbers and lets the sizes differ by a tag
 // edit, on stronger name evidence instead: see renamedWholeFile.
 func IsBookFileCopy(a, b BookFile) bool {
-	if a.FileHash != "" && a.FileHash == b.FileHash {
-		return !knownSizesConflict(a, b)
+	if a.FileHash != "" && a.FileHash == b.FileHash && !knownSizesConflict(a, b) {
+		return true
 	}
+	// Also for a shared hash over two sizes: one row's hash or size is stale, and
+	// only the names, lengths and near-equal sizes can still pair them.
 	if renamedWholeFile(a, b) {
 		return true
 	}
@@ -556,7 +558,7 @@ const renamedCopyMinSec = 600
 // renamedWholeFile reports whether a and b are one whole-book file kept twice in
 // a directory under organize's old and new names: "Title.m4b" beside "Title -
 // Author - read by Narrator.m4b", or a `_copyN` twin. The lengths agree within
-// 1 s and the sizes within 0.1% (the tags were rewritten).
+// 1 s and the sizes within 0.5% (the tags or the cover were rewritten).
 //
 // The track numbers are not asked: a combine stamps 1..N on the rows it is given,
 // and that kept wholeFileTwins from pairing these (2026-12-22: 374 live books
@@ -572,7 +574,7 @@ func renamedWholeFile(a, b BookFile) bool {
 	minSec := renamedCopyMinSec
 	if a.FileSize != b.FileSize {
 		minSec = wholeFileCopyMinSec
-		if diff := max(a.FileSize, b.FileSize) - min(a.FileSize, b.FileSize); diff > max(a.FileSize, b.FileSize)/1000 {
+		if diff := max(a.FileSize, b.FileSize) - min(a.FileSize, b.FileSize); diff > max(a.FileSize, b.FileSize)/200 {
 			return false
 		}
 	}
