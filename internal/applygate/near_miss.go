@@ -57,7 +57,27 @@ type NearMiss struct {
 }
 
 // editionMarkRe is a part, volume or special-edition mark in a title.
-var editionMarkRe = regexp.MustCompile(`(?i)\b(?:(?:part|pt|volume|vol)\b\.?\s*(?:\d+|one|two|three|four|five|six|[ivx]+)\b|booktrack\b|dramati[sz]ed\b|abridged\b)`)
+var editionMarkRe = regexp.MustCompile(`(?i)\b(?:(?:part|pt|volume|vol)\b\.?\s*(?:\d+|one|two|three|four|five|six|[ivx]+)\b|\d+\s+of\s+\d+\b|booktrack\b|dramati[sz]ed\b|abridged\b)`)
+
+// dramatizedRe is the edition label Audible puts behind a full-cast
+// dramatization's title. It is no word of the title.
+var dramatizedRe = regexp.MustCompile(`(?i)\bdramati[sz]ed(?:\s+adaptation)?\b`)
+
+// graphicAudioRe marks a dramatization on our side: GraphicAudio makes nothing
+// else, and our names carry the studio where Audible's carry the label.
+var graphicAudioRe = regexp.MustCompile(`(?i)\bgraphic\s?audio\b`)
+
+// nearMissTitle is the part of the match's title whose words the book must
+// have: what stands before the colon, or all of it when that is only the series
+// ("Eden's Gate: The Sands").
+func nearMissTitle(book *database.Book, c *metafetch.MetadataCandidate) string {
+	title := dramatizedRe.ReplaceAllString(c.Title, " ")
+	main, _, _ := strings.Cut(title, ":")
+	if titleSeriesNames(book, c)[strings.Join(formTokens(main), " ")] {
+		return title
+	}
+	return main
+}
 
 // LiftNearMiss returns v as an allowed verdict, with v.NearMiss set, when every
 // reason it was refused for is one the near-miss rule sets aside and the match
@@ -94,13 +114,16 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 	}
 
 	ours := nearMissOwnText(book, heard)
-	mainTitle, _, _ := strings.Cut(c.Title, ":")
+	mainTitle := nearMissTitle(book, c)
 	words := tokens(mainTitle, true)
 	if len(words) == 0 || loses(words, tokens(ours, false)) || titleSeriesNames(book, c)[strings.Join(formTokens(mainTitle), " ")] {
 		return v, false
 	}
 	// A part, a box set or a special edition the book does not say it is.
 	ourMarks := set(editionMarks(ours))
+	if graphicAudioRe.MatchString(book.FilePath + " " + ours + " " + derefStr(book.IntroTranscription)) {
+		ourMarks["dramatized"] = true
+	}
 	for _, m := range editionMarks(c.Title + " " + c.Subtitle) {
 		if !ourMarks[m] {
 			return v, false

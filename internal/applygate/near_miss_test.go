@@ -55,6 +55,23 @@ func TestLiftNearMiss(t *testing.T) {
 		{name: "another author", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Author = "Jane Roe" }},
 		{name: "a title word we never saw", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor Reclaimed Again" }},
 		{name: "only the series name", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor: A Story" }},
+		{name: "the series name in front of the book's own", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			c.Title = "Honor: Reclaimed"
+		}},
+		{name: "the series name in front of another book's", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			c.Title = "Honor: Guarded"
+		}},
+		{name: "a dramatization of a GraphicAudio book", lifts: true, edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.FilePath = "/lib/GraphicAudio [Radclyffe]/Honor 5_ Honor Reclaimed/Honor 5_ Honor Reclaimed.m4b"
+			c.Title = "Honor Reclaimed (Dramatized Adaptation)"
+		}},
+		{name: "a dramatization of a book that is none", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			c.Title = "Honor Reclaimed (Dramatized Adaptation)"
+		}},
+		{name: "one part of a dramatization", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			b.FilePath = "/lib/GraphicAudio [Radclyffe]/Honor 1 of 5_ Honor Reclaimed/Honor 5_ Honor Reclaimed 1 3.m4b"
+			c.Title = "Honor Reclaimed (1 of 3) [Dramatized Adaptation]"
+		}},
 		{name: "a part the book is not", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Subtitle = "Part 3" }},
 		{name: "a special edition", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor Reclaimed: Booktrack Edition" }},
 		{name: "the audio names another volume", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
