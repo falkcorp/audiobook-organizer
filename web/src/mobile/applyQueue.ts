@@ -106,6 +106,7 @@ const REASONS: Record<string, string> = {
   title_disagrees: "the title doesn't agree",
   title_unconfirmed: "the title couldn't be confirmed",
   narrator_mismatch: "the narrator doesn't match",
+  language_mismatch: 'the match is in another language',
   asin_conflict: 'the book already has a different ASIN',
   insufficient_evidence: 'not enough evidence it is the same book',
   sequence_mismatch: 'the series number differs',

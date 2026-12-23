@@ -34,7 +34,7 @@ const applyRefusalKeyPrefix = "apply_refusal:"
 // whenever the set of hashed inputs changes: every older record then reads as
 // "changed" and the book is evaluated again. It does NOT track gate rules (see
 // applyRefusalBuild).
-const applyRefusalFingerprintVersion = 1
+const applyRefusalFingerprintVersion = 2
 
 // applyRefusalRecord is what apply_refusal:<book_id> holds.
 type applyRefusalRecord struct {
@@ -137,6 +137,7 @@ func (in applyRefusalInputs) fingerprint() string {
 		SeriesPositionRaw, Narrator               string
 		ASIN, ISBN10, ISBN13                      string
 		TranscribedTitle, TranscribedAuthor       string
+		Language                                  string
 	}
 	var b bookDoc
 	if bk := in.Book; bk != nil {
@@ -146,6 +147,7 @@ func (in applyRefusalInputs) fingerprint() string {
 			SeriesPositionRaw: str(bk.SeriesPositionRaw), Narrator: str(bk.Narrator),
 			ASIN: str(bk.ASIN), ISBN10: str(bk.ISBN10), ISBN13: str(bk.ISBN13),
 			TranscribedTitle: str(bk.TranscribedTitle), TranscribedAuthor: str(bk.TranscribedAuthor),
+			Language: str(bk.Language),
 		}
 		if bk.Author != nil {
 			b.Author = bk.Author.Name
