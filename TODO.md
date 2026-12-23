@@ -9040,7 +9040,9 @@ The fix is in how the operation is LABELLED, not how it is keyed.
 - [x] Check the progress/log lines too — "Reading tags: N files" never says
       which sweep it belongs to — ✅ DONE 2026-12-23: the line reads
       `Reading tags: full sweep, N files (dir)`, or `incremental scan`,
-      `folder scan`, `full folder rescan`. The mode comes from the scan request.
+      `folder scan`, `full folder rescan`, from the scan request. A queued batch
+      (scan-process) reads `incremental scan` or `full rescan`: its rows do not
+      say whether a sweep or a one-folder forced rescan queued them.
 
 - [ ] **Audible metadata upgrade job** — add a dry-run-first maintenance
       operation that revisits accepted metadata originating anywhere other than

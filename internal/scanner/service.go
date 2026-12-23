@@ -271,7 +271,7 @@ func (ss *ScanService) withScanSetup(ctx context.Context, opID string, req *Scan
 		}()
 	}
 	forceUpdate := req.ForceUpdate != nil && *req.ForceUpdate
-	ctx = withScanMode(ctx, scanModeName(req, forceUpdate))
+	ctx = withScanMode(ctx, scanModeName(req, forceUpdate, batch != nil))
 	if forceUpdate {
 		log.Debug("ScanService: Force update enabled - will update all book file paths in database")
 	}
@@ -613,11 +613,17 @@ type scanRootOrigin struct {
 type scanRootOriginKey struct{}
 
 // scanModeName says what kind of run a scan request is, for progress lines. A
-// request without a folder path is a sweep of the import folders (or a batch of
-// the folders a sweep queued); one with a path is a scan of that folder, which
-// a manual import also uses, so it is not called a sweep.
-func scanModeName(req *ScanRequest, forceUpdate bool) string {
+// request without a folder path is a sweep of the import folders; one with a
+// path is a scan of that folder, which a manual import also uses, so it is not
+// called a sweep. A batch of queued folders carries no path either way (a
+// forced one-folder rescan queues the same FullSweep rows a sweep does), so its
+// forced label claims neither.
+func scanModeName(req *ScanRequest, forceUpdate, batch bool) string {
 	switch oneFolder := req.FolderPath != nil && *req.FolderPath != ""; {
+	case batch && forceUpdate:
+		return "full rescan"
+	case batch:
+		return "incremental scan"
 	case oneFolder && forceUpdate:
 		return "full folder rescan"
 	case oneFolder:
