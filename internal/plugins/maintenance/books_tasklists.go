@@ -25,6 +25,7 @@ import (
 //     newT6G1Deps, newT6G2Deps, newT6G3Deps, newT6G4Deps, newT6G5Deps,
 //     newT6G7Deps.
 //   - auxStoreCompactKindList, the books half of db_optimize.
+//   - reviewHoldPayloadCheckKindList, the undecodable review-hold payload report.
 //
 // Group 6 is NOT in BooksTaskLists. Its 14 kinds hold a library-scan
 // stand-down for the length of an apply and must not register before core has
@@ -206,6 +207,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	out = append(out, p.t6g7Kinds(newT6G7Deps(g7), in.Schedules)...)
 
 	out = append(out, auxStoreCompactKindList(in.AuxStores, in.Schedules(auxStoreCompactKind))...)
+	out = append(out, reviewHoldPayloadCheckKindList(in.Ops, in.Schedules)...)
 	out = append(out, fixGroupKinds(in.Schedules)...)
 	return out, nil
 }

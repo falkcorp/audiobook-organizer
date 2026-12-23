@@ -309,6 +309,7 @@ var groups = []Group{
 			on(mt("clear-apply-rename-failures")),
 			check(mt("book-atpath-index-verify")),
 			check(mt("combine-journal-check")),
+			check(mt("review-hold-payload-check")),
 			off(mt("booksig-recovery-audit"), "Restores descriptions from snapshots; read its check first."),
 		},
 	},

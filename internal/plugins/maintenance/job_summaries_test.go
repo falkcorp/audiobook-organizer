@@ -59,6 +59,7 @@ func TestMaintenanceJobRunSummaries(t *testing.T) {
 func TestJobSummaryPhrases(t *testing.T) {
 	for _, tc := range []struct{ got, want string }{
 		{tombstoneCleanupResult{}.RunSummary(), "no chains of deleted records to resolve"},
+		{reviewHoldPayloadCheckResult{Scanned: 2}.RunSummary(), "2 review holds checked, every payload readable"},
 		{tempFileCleanupResult{Removed: 4}.RunSummary(), "4 temporary files removed"},
 		{transcodeTempCleanupResult{Removed: 3, Swept: 4, Paths: 5}.RunSummary(), "3 temporary files removed, 4 of 5 folders checked"},
 		{cleanupActivityLogResult{}.RunSummary(), "activity log up to date, nothing to clean up"},

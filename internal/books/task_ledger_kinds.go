@@ -211,6 +211,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.maintenance.resolve-production-authors",
 	"books.maintenance.retention-and-hygiene",
 	"books.maintenance.revert-metadata-fetch",
+	"books.maintenance.review-hold-payload-check",
 	"books.maintenance.review-status-index-repair",
 	"books.maintenance.rewrite-path-prefix",
 	"books.maintenance.scan-chapter-groups",
