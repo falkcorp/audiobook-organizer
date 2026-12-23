@@ -291,35 +291,6 @@ func isCompilationTitle(title string) bool {
 	return scoreCalibCompilationRe.MatchString(lower)
 }
 
-// trailingNumberRe / seriesNumRe mirror service_scoring.go's series-number
-// extraction (service_search.go applies the exact/wrong boosts from these).
-var (
-	scoreCalibTrailingNumberRe = regexp.MustCompile(`(?i)(?:,?\s*(?:book|volume|vol\.?|part|pt\.?|#)\s*)?(\d+(?:\.\d+)?)\s*(?:\(.*\))?\s*$`)
-	scoreCalibSeriesNumRe      = regexp.MustCompile(`(\d+(?:\.\d+)?)`)
-)
-
-func trailingNumber(title string) string {
-	clean := regexp.MustCompile(`(?i)\s*\((un)?abridged\)\s*$`).ReplaceAllString(title, "")
-	clean = regexp.MustCompile(`\s*\[.*?\]\s*$`).ReplaceAllString(clean, "")
-	clean = strings.TrimSpace(clean)
-	m := scoreCalibTrailingNumberRe.FindStringSubmatch(clean)
-	if len(m) >= 2 {
-		return m[1]
-	}
-	return ""
-}
-
-func normalizeSeriesNumber(pos string) string {
-	m := scoreCalibSeriesNumRe.FindStringSubmatch(pos)
-	if len(m) >= 2 {
-		if before, ok := strings.CutSuffix(m[1], ".0"); ok {
-			return before
-		}
-		return m[1]
-	}
-	return ""
-}
-
 // f1Base mirrors computeF1Base: token-overlap F1 of the candidate title against
 // the search words, using metafetch.SignificantWords for both sides.
 func f1Base(title string, searchWords map[string]bool) float64 {
@@ -526,13 +497,13 @@ func rankScore(f candFields, book *database.Book, rt database.BookRuntime, searc
 	// expected number from the book title, candidate number from SeriesPosition
 	// or the candidate title's trailing number.
 	if book != nil {
-		if expectedNum := trailingNumber(book.Title); expectedNum != "" {
+		if expectedNum := metafetch.ExtractTrailingNumber(book.Title); expectedNum != "" {
 			candNum := ""
 			if f.SeriesPosition != "" {
-				candNum = normalizeSeriesNumber(f.SeriesPosition)
+				candNum = metafetch.NormalizeSeriesNumber(f.SeriesPosition)
 			}
 			if candNum == "" {
-				candNum = trailingNumber(f.Title)
+				candNum = metafetch.ExtractTrailingNumber(f.Title)
 			}
 			if candNum == expectedNum {
 				score *= k.SeriesNumberExactBoost

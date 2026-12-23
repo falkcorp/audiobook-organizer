@@ -1551,11 +1551,11 @@ func (mfs *Service) searchMetadataForBook(
 	if strings.TrimSpace(originalTitle) == "" {
 		originalTitle = in.rawQuery
 	}
-	expectedNum := extractTrailingNumber(originalTitle)
+	expectedNum := ExtractTrailingNumber(originalTitle)
 	if expectedNum == "" && in.parsed.Position != "" {
 		// The position parseSearchTitle read out of the title ("Jack Reacher
 		// 17: A Wanted Man", "The Witcher - 4 - ...").
-		expectedNum = normalizeSeriesNumber(in.parsed.Position)
+		expectedNum = NormalizeSeriesNumber(in.parsed.Position)
 	}
 	if expectedNum != "" {
 		k := scoringKnobs()
@@ -1569,11 +1569,11 @@ func (mfs *Service) searchMetadataForBook(
 			candidateNum := ""
 			// Check SeriesPosition first (most reliable)
 			if c.SeriesPosition != "" {
-				candidateNum = normalizeSeriesNumber(c.SeriesPosition)
+				candidateNum = NormalizeSeriesNumber(c.SeriesPosition)
 			}
 			// Fall back to trailing number in candidate title
 			if candidateNum == "" {
-				candidateNum = extractTrailingNumber(c.Title)
+				candidateNum = ExtractTrailingNumber(c.Title)
 			}
 			if candidateNum == expectedNum {
 				c.Score *= k.SeriesNumberExactBoost // Strong boost for exact number match

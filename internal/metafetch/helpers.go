@@ -587,8 +587,29 @@ func keepVariant(results []metadata.BookMetadata, v titleVariant, people string)
 	return keepAnchored(results, v.Anchor, people)
 }
 
+// anchorNamed reports whether r names every anchor word in its title, subtitle
+// or series: providers list "The Saga of Tanya the Evil, Vol. 8" with the
+// book's own name as the subtitle. The series alone never names a book, as
+// every sibling carries it, so one of the words must be in the title or
+// subtitle and not in the series' name, unless those two carry them all.
+func anchorNamed(r metadata.BookMetadata, anchor map[string]bool) bool {
+	own := SignificantWords(r.Title + " " + r.Subtitle)
+	if coversWords(r.Title+" "+r.Subtitle, anchor) {
+		return true
+	}
+	series := SignificantWords(r.Series)
+	distinct := false
+	for w := range anchor {
+		if !own[w] && !series[w] {
+			return false
+		}
+		distinct = distinct || (own[w] && !series[w])
+	}
+	return distinct
+}
+
 // keepAnchored returns the results that name this book: every anchor word in
-// the title, and a person in common with people (the book's author and
+// its names (anchorNamed), and a person in common with people (the book's author and
 // narrator — the two are often swapped in audiobook tags) whenever the result
 // names one. A one-word anchor ("Assertions") is too little on its own, so
 // such a result must ALSO name a matching person; a provider that omits the
@@ -596,17 +617,10 @@ func keepVariant(results []metadata.BookMetadata, v titleVariant, people string)
 func keepAnchored(results []metadata.BookMetadata, anchor map[string]bool, people string) []metadata.BookMetadata {
 	var kept []metadata.BookMetadata
 	for _, r := range results {
-		words := SignificantWords(r.Title)
-		ok := true
-		for w := range anchor {
-			if !words[w] {
-				ok = false
-				break
-			}
-		}
-		if !ok {
+		if !anchorNamed(r, anchor) {
 			continue
 		}
+		ok := true
 		if r.Author != "" && strings.TrimSpace(people) != "" {
 			// The same person (sharesPerson: full name or surname), not a
 			// shared word: "Michael Grant" does not vouch for "Michael

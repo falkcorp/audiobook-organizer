@@ -486,18 +486,14 @@ var numberSegmentRe = regexp.MustCompile(`\s*(?:[:;,()\[\]]|\s[-–—]\s)\s*`)
 // normPosition is pos's single number with leading zeros dropped ("Book
 // 08" -> "8"), or "" for none. A range or a list ("8-10", "8, 9, 10") names
 // no single position -- an omnibus is not book 8 -- so it is "" too: it
-// neither satisfies a position nor refutes one. (normalizeSeriesNumber reads
+// neither satisfies a position nor refutes one. (NormalizeSeriesNumber reads
 // its first number; seqnum.ParsePosition reads a range as a range, which this
 // function has already turned into "" above.)
 func normPosition(pos string) string {
 	if len(titleNumberRe.FindAllString(pos, 2)) > 1 {
 		return ""
 	}
-	n := normalizeSeriesNumber(pos)
-	if t := strings.TrimLeft(n, "0"); t != "" && t[0] != '.' {
-		return t
-	}
-	return n
+	return NormalizeSeriesNumber(pos)
 }
 
 // titleNumbers returns every number in title, normalized (normPosition):
@@ -634,7 +630,7 @@ func (v queryVariant) accept(results []metadata.BookMetadata, people string) []m
 // ("Blood of Elves") carrying no other position number. An answer that is
 // only the series' name, or names another position, is a sibling.
 func keepSlotOrNamed(results []metadata.BookMetadata, series, position string) []metadata.BookMetadata {
-	want := normalizeSeriesNumber(position)
+	want := NormalizeSeriesNumber(position)
 	ours := SignificantWords(series)
 	var kept []metadata.BookMetadata
 	for _, r := range results {
@@ -645,7 +641,7 @@ func keepSlotOrNamed(results []metadata.BookMetadata, series, position string) [
 		if strings.TrimSpace(r.SeriesPosition) != "" || strings.EqualFold(strings.TrimSpace(r.Title), strings.TrimSpace(series)) {
 			continue
 		}
-		if n := extractTrailingNumber(r.Title); n != "" && n != want {
+		if n := ExtractTrailingNumber(r.Title); n != "" && n != want {
 			continue
 		}
 		words := SignificantWords(r.Title)
@@ -667,12 +663,12 @@ func keepSlotOrNamed(results []metadata.BookMetadata, series, position string) [
 // answers with the whole series, so a slot-only title ("Saving
 // Supervillains, Book 5") is refused anything less than both.
 func keepSeriesSlot(results []metadata.BookMetadata, series, position string) []metadata.BookMetadata {
-	want := normalizeSeriesNumber(position)
+	want := NormalizeSeriesNumber(position)
 	s := strings.ToLower(strings.TrimSpace(series))
 	var kept []metadata.BookMetadata
 	for _, r := range results {
 		rs := strings.ToLower(strings.TrimSpace(r.Series))
-		if rs == "" || want == "" || normalizeSeriesNumber(r.SeriesPosition) != want {
+		if rs == "" || want == "" || NormalizeSeriesNumber(r.SeriesPosition) != want {
 			continue
 		}
 		if strings.Contains(rs, s) || strings.Contains(s, rs) {
@@ -1405,6 +1401,10 @@ func personNames(s string) [][]string {
 	return out
 }
 
+// nameMarks are the marks inside a name's word that credits spell differently
+// ("J.R.R.", "O’Brien" and "O'Brien").
+var nameMarks = strings.NewReplacer(".", "", "'", "", "’", "", "‘", "")
+
 // nameWords returns part's words, lower-cased, without punctuation or dots
 // and with accents folded ("Zoë Brontë" is "zoe bronte": a provider
 // credits the accented spelling the book's tags often lack), or nil when
@@ -1413,7 +1413,7 @@ func nameWords(part string) []string {
 	var words []string
 	roleOnly := true
 	for w := range strings.FieldsSeq(foldAccents(strings.ToLower(part))) {
-		w = strings.ReplaceAll(strings.Trim(w, ".,;:'\"()"), ".", "")
+		w = nameMarks.Replace(strings.Trim(w, ".,;:'\"()"))
 		if w == "" {
 			continue
 		}
@@ -1471,12 +1471,15 @@ func givenInitial(words []string, si int) rune {
 }
 
 // samePersonName reports whether two names are one person: the same full
-// name, or the same surname with the same first initial when both give one
+// name, spaces aside ("pirate aba" is "pirateaba"), or the same surname with the same first initial when both give one
 // ("J.R.R. Tolkien" is "John Ronald Reuel Tolkien"; "Owen King" is not
 // "Stephen King"). A surname alone agrees with any given name. "Michael
 // Grant" and "Michael Connelly" share a word, not a person.
 func samePersonName(a, b []string) bool {
-	if strings.Join(a, " ") == strings.Join(b, " ") {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	if strings.Join(a, "") == strings.Join(b, "") {
 		return true
 	}
 	sa, ia := surname(a)
