@@ -113,6 +113,34 @@ func TestMergeSamePathGroups_HoldsWhatCouldLoseAudio(t *testing.T) {
 	}
 }
 
+// The merge joins its books' version groups and leaves only the kept book main,
+// so an unlisted main version would vanish from Audiobookshelf.
+func TestMergeSamePathGroups_HoldsWhenAnotherMainVersionWouldBeHidden(t *testing.T) {
+	for name, tc := range map[string]struct {
+		main    *bool
+		trashed bool
+		held    int
+	}{
+		"main":       {main: new(true), held: 1},
+		"mark unset": {held: 1},
+		"not main":   {main: new(false)},
+		"trashed":    {main: new(true), trashed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store, _, _ := approvedFixture(t)
+			store.books[1].VersionGroupID = new("g")
+			store.books = append(store.books, database.BookCore{ID: "other", VersionGroupID: new("g"),
+				IsPrimaryVersion: tc.main, MarkedForDeletion: new(tc.trashed)})
+			plan, m := runApproved(t, store, true, keepDup)
+			require.Equal(t, tc.held, plan.Held)
+			require.Len(t, m.calls, 1-tc.held)
+			if tc.held == 1 {
+				require.Contains(t, plan.all[0].Reason, "main-version mark from other")
+			}
+		})
+	}
+}
+
 // A dead record on the retired book costs nothing: there is no file behind it.
 func TestMergeSamePathGroups_ADeadExtraRecordDoesNotHold(t *testing.T) {
 	store, one, _ := approvedFixture(t)
