@@ -38,6 +38,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -150,6 +151,7 @@ func shatterBookOf(b *database.Book, files []database.BookFile) regroup.ShatterB
 		FileCount:   len(files),
 		IsPrimary:   b.IsPrimaryVersion == nil || *b.IsPrimaryVersion,
 		DurationSec: durationSec,
+		NoFile:      !slices.ContainsFunc(files, func(f database.BookFile) bool { return !f.Missing }),
 	}
 	// Prefer the real BookFile path (more reliable than the virtual Book.FilePath);
 	// fall back to Book.FilePath for zero-file virtual shells.
@@ -344,8 +346,8 @@ func regroupShatteredAICore(ctx context.Context, limit int, dryRun bool, env reg
 	// makes st.TotalBooks + scan-skipped tie back to len(ids).
 	scanSkipped := len(ids) - len(views)
 	recon := fmt.Sprintf(
-		"RECONCILE: library=%d scan-skipped=%d total=%d non-primary=%d multi-file=%d no-path=%d singletons=%d distinct-skipped=%d groups=%d bykind=%v",
-		len(ids), scanSkipped, st.TotalBooks, st.NonPrimary, st.MultiFile, st.NoPath, st.Singletons, st.DistinctSkip, st.Groups, st.ByKind)
+		"RECONCILE: library=%d scan-skipped=%d total=%d non-primary=%d multi-file=%d no-path=%d singletons=%d files-gone=%d distinct-skipped=%d groups=%d bykind=%v",
+		len(ids), scanSkipped, st.TotalBooks, st.NonPrimary, st.MultiFile, st.NoPath, st.Singletons, st.FilesGone, st.DistinctSkip, st.Groups, st.ByKind)
 	logf(slog.LevelInfo, recon)
 
 	// Write one idempotent review hold per detected group. ZERO book/file writes.

@@ -64,6 +64,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Regroup Kind strings — LOAD-BEARING. The A1 review-queue frontend maps these
@@ -153,6 +154,7 @@ type ShatterBook struct {
 	// one generic book title often still carry their numbers here.
 	TagTitle  string
 	FileCount int    // BookFiles owned; > 1 means already a real multi-file book
+	NoFile    bool   // no file record, or only ones marked missing: nothing to play or compare
 	IsPrimary bool   // non-primary version members are ignored
 	Title     string // scanner-derived title (album tag); may be empty
 	Author    string // display author when known; never used for the FOLDER key
@@ -292,9 +294,71 @@ func membersOf(books []ShatterBook) []memberInfo {
 	return members
 }
 
+// withFile counts the members that still have a file.
+func withFile(members []memberInfo) int {
+	n := 0
+	for _, m := range members {
+		if !m.book.NoFile {
+			n++
+		}
+	}
+	return n
+}
+
 // sameWork reports whether two members share a title: the stem of the file name (or,
 // for bare track names, the folder), or the book's own title.
-func sameWork(x, y memberInfo) bool { return sameStem(x, y) || sameTitle(x, y) }
+func sameWork(x, y memberInfo) bool { return sameStem(x, y) || sameTitle(x, y) || sameTag(x, y) }
+
+// sameTag reports whether two members are one recording filed under two titles: the
+// same length to within sameRecordingSec and the same title in the files' own tags.
+// Both book titles must still share a word and must not hold different numbers, since
+// a tag can name the series and not the volume.
+func sameTag(x, y memberInfo) bool {
+	t := normTitle(x.book.TagTitle)
+	if t == "" || t != normTitle(y.book.TagTitle) || !sameLength(x, y) {
+		return false
+	}
+	nx, ny := numbersIn(x.book.Title), numbersIn(y.book.Title)
+	if len(nx) > 0 && len(ny) > 0 && !maps.Equal(nx, ny) {
+		return false
+	}
+	words := map[string]bool{}
+	for _, w := range titleWords(x.book.Title) {
+		words[w] = true
+	}
+	return slices.ContainsFunc(titleWords(y.book.Title), func(w string) bool { return words[w] })
+}
+
+// sameLength reports whether two members run to the same second, give or take
+// sameRecordingSec. An unknown length is never the same as another.
+func sameLength(x, y memberInfo) bool {
+	a, b := x.book.DurationSec, y.book.DurationSec
+	return a > 0 && b > 0 && max(a, b)-min(a, b) <= sameRecordingSec
+}
+
+// titleWords is the words of a title that say something: four letters or more, and not
+// the ones any audiobook can carry.
+func titleWords(title string) []string {
+	return slices.DeleteFunc(
+		strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) }),
+		func(w string) bool {
+			switch w {
+			case "book", "audiobook", "volume", "part", "series", "unabridged", "abridged", "read", "narrator", "with", "from", "that", "this":
+				return true
+			}
+			return len(w) < 4
+		})
+}
+
+// oneRecording reports whether every member is the same whole book at the same length.
+func oneRecording(members []memberInfo) bool {
+	for _, m := range members[1:] {
+		if !sameLength(members[0], m) {
+			return false
+		}
+	}
+	return allCopies(members)
+}
 
 func sameStem(x, y memberInfo) bool {
 	return x.normPrefix == y.normPrefix && (x.normPrefix != "" || x.parentDir == y.parentDir)
@@ -666,6 +730,15 @@ func recommendAction(ev RecommendationEvidence, members []memberInfo,
 	//
 	// This is a GUARD on membership, not a second length threshold — bookLengthSec
 	// remains the only runtime cut-off in this file.
+	//
+	// Whole books that run to the same second under one title are the exception: two
+	// books do not do that by chance, so the folders are where the copies live.
+	if distinctPathFolders > 1 && oneRecording(members) {
+		return ActionVersionGroup, fmt.Sprintf(
+			"all %d members run the same length (%s) and carry the same title, so they are "+
+				"copies of one book kept in %d folders",
+			n, humanRuntime(ev.LongestKnownSec), distinctPathFolders)
+	}
 	if distinctPathFolders > 1 {
 		return ActionInsufficientEvidence, fmt.Sprintf(
 			"these %d members span %d different file-path folders and are grouped only by a "+
@@ -778,6 +851,7 @@ type ShapeStats struct {
 	MultiFile    int            // skipped: already a real multi-file book
 	NoPath       int            // skipped: no usable file path
 	Singletons   int            // book folders with a single member (genuine single file)
+	FilesGone    int            // book folders where fewer than two books still have a file (no hold)
 	DistinctSkip int            // book folders skipped as distinct-book collections (no hold)
 	Groups       int            // emitted review groups (== len(returned groups))
 	ByKind       map[string]int // emitted-group count per Kind
@@ -1089,6 +1163,13 @@ func ClassifyShatteredFolders(books []ShatterBook) ([]RegroupGroup, ShapeStats) 
 	for _, members := range byRoot {
 		if len(members) < 2 {
 			st.Singletons++ // genuine single-file book — leave alone
+			continue
+		}
+		// Nobody can judge entries whose audio is gone, and no action here brings it
+		// back. The whole group stays as it is while two books can still be compared, so
+		// a chapter set with a missing chapter is not mistaken for a complete one.
+		if withFile(members) < 2 {
+			st.FilesGone++
 			continue
 		}
 		g, emit := classifyGroup(members)
