@@ -2966,6 +2966,36 @@ func withoutRetiredClaims(bookID string, files []string, scanLog logger.Logger) 
 	return kept, nil
 }
 
+// otherBookInFolder returns the ID of another existing book, in the trash or not,
+// that has a row on one of files, or "" when none has. A book without rows whose
+// path is a folder must not be expanded over such files as if they were its own:
+// the upsert leaves their rows with the book that owns them but takes the caller's
+// track and disc numbers, which would be positions counted over the whole folder,
+// and the files nobody has a row for are as likely that book's as this one's.
+func otherBookInFolder(store scannerStore, bookID string, files []string) (string, error) {
+	gone := map[string]bool{}
+	for _, f := range files {
+		rows, err := database.BookFileRowsAtPath(store, f)
+		if err != nil {
+			return "", fmt.Errorf("book_file lookup for %s: %w", f, err)
+		}
+		for _, r := range rows {
+			if r.Retired || r.BookID == bookID || gone[r.BookID] {
+				continue
+			}
+			b, err := store.GetBookByID(r.BookID)
+			if err != nil {
+				return "", fmt.Errorf("owner lookup %s for %s: %w", r.BookID, f, err)
+			}
+			if b != nil {
+				return b.ID, nil
+			}
+			gone[r.BookID] = true // a dangling row claims nothing
+		}
+	}
+	return "", nil
+}
+
 // normalizeToDirectory / keepFilePath name createBookFilesForBookWithAudio's
 // normalizeBookPath argument at the call sites, because a bare true/false there
 // says nothing about which of the two very different behaviours is wanted.
@@ -3254,6 +3284,22 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 		return normalizedPath
 	}
 
+	// shared: the folder holds files of another book. Those rows are re-read below
+	// but keep their positions, and this book gets no rows of its own.
+	shared := false
+	if statErr == nil && info.IsDir() {
+		owner, oerr := otherBookInFolder(getStore(), dbBook.ID, segmentFiles)
+		if owner != "" || oerr != nil {
+			scanLog.Warn("not giving book %s file rows from %s: book %s has rows on files there (check error: %v)",
+				logger.SanitizeLogValue(dbBook.ID), logger.SanitizeLogValue(scanDir), logger.SanitizeLogValue(owner), oerr)
+		}
+		if oerr != nil {
+			return normalizedPath
+		}
+		shared = owner != ""
+	}
+	var storedRows []*database.BookFile // of a shared folder, parallel to bfs
+
 	bfs := make([]*database.BookFile, 0, len(segmentFiles))
 	// tagPlacements[i] is the position the tag of bfs[i] states. It is appended
 	// in the same statement group as bfs, never indexed by the loop counter, so
@@ -3265,6 +3311,13 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 	// tagPlacements.
 	present := make([]bool, 0, len(segmentFiles))
 	for i, filePath := range segmentFiles {
+		var stored *database.BookFile
+		if shared {
+			if stored = storedBookFileAt(filePath, scanLog); stored == nil {
+				continue
+			}
+			storedRows = append(storedRows, stored)
+		}
 		trackNum := i + 1
 		ext := strings.ToLower(filepath.Ext(filePath))
 		var sizeBytes int64
@@ -3299,8 +3352,7 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 		// differs, the file was replaced (our own tag writes record the new
 		// digest): probe its real duration and codec so the merge can tell a
 		// re-tag from a different recording; see probeReplacedFileAudio.
-		var stored *database.BookFile
-		if statErr == nil {
+		if stored == nil && statErr == nil {
 			stored = storedBookFileAt(filePath, scanLog)
 		}
 		probedReplaced := false
@@ -3351,7 +3403,14 @@ func createBookFilesForBookWithAudio(bookFilePath string, segmentFiles []string,
 		present = append(present, statErr == nil)
 	}
 
-	applyTagPositionsIfTrusted(bfs, tagPlacements, bookFilePath, scanLog)
+	if shared {
+		for i, bf := range bfs {
+			st := storedRows[i]
+			bf.TrackNumber, bf.TrackCount, bf.DiscNumber, bf.DiscCount = st.TrackNumber, st.TrackCount, st.DiscNumber, st.DiscCount
+		}
+	} else {
+		applyTagPositionsIfTrusted(bfs, tagPlacements, bookFilePath, scanLog)
+	}
 
 	if len(bfs) > 0 {
 		rows := make([]database.ScannedBookFile, len(bfs))

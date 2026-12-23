@@ -123,20 +123,26 @@ func TestSaveBook_NewFileOutsideITunesIsImported(t *testing.T) {
 	require.NotNil(t, f.bookAt(t, p))
 }
 
-// A book without rows whose path is a shared iTunes folder must not take the files
-// in it, nor renumber the rows of the books that own them.
-func TestRescan_ITunesFolderBookWithoutRowsTakesNothing(t *testing.T) {
+// A book without rows whose path is a folder must not take the files there when
+// another book owns one of them, nor renumber that book's rows, and never takes any
+// from a folder of the iTunes tree that is not an import path.
+func TestRescan_FolderBookWithoutRows(t *testing.T) {
+	itunes, library := []string{"books", "itunes", "Author"}, []string{"library", "Author"}
 	for name, tc := range map[string]struct {
 		tree     []string
 		imported bool // an enabled import path covers the folder
+		shared   bool // another book owns a second file in the folder
 		want     int
 	}{
-		"iTunes folder":              {[]string{"books", "itunes", "Author"}, false, 0},
-		"iTunes folder, import path": {[]string{"books", "itunes", "Author"}, true, 1},
-		"library folder":             {[]string{"library", "Author"}, false, 1},
+		"iTunes folder":                      {itunes, false, false, 0},
+		"iTunes folder, import path":         {itunes, true, false, 1},
+		"iTunes folder, import path, shared": {itunes, true, true, 0},
+		"library folder":                     {library, false, false, 1},
+		"library folder, shared":             {library, false, true, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFrozenITunesFixture(t)
+			require.NoError(t, os.Remove(f.file))
 			f.store.WaitForWarmup()
 			prev := config.Snapshot()
 			t.Cleanup(func() { config.ReplaceForTest(prev) })
@@ -144,13 +150,12 @@ func TestRescan_ITunesFolderBookWithoutRowsTakesNothing(t *testing.T) {
 			dir := filepath.Join(append([]string{f.base}, tc.tree...)...)
 			roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: dir, Enabled: tc.imported})
 			loose := writeAudio(t, "loose", dir, "Loose.mp3")
-			owned := writeAudio(t, "owned", dir, "Owned.mp3")
-			if tc.tree[1] == "itunes" {
-				require.NoError(t, os.Remove(f.file))
-			}
-			owner, err := f.store.CreateBook(&database.Book{Title: "Owner", FilePath: owned})
+			owner, err := f.store.CreateBook(&database.Book{Title: "Owner", FilePath: filepath.Join(dir, "Owned.mp3")})
 			require.NoError(t, err)
-			require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: owner.ID, FilePath: owned, TrackNumber: 7}))
+			if tc.shared {
+				owned := writeAudio(t, "owned", dir, "Owned.mp3")
+				require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: owner.ID, FilePath: owned, TrackNumber: 7}))
+			}
 			shelf, err := f.store.CreateBook(&database.Book{Title: "Shelf", FilePath: dir})
 			require.NoError(t, err)
 
@@ -161,12 +166,13 @@ func TestRescan_ITunesFolderBookWithoutRowsTakesNothing(t *testing.T) {
 			require.Len(t, rows, tc.want)
 			if tc.want == 1 {
 				require.Equal(t, loose, rows[0].FilePath)
-				return
 			}
-			rows, err = f.store.GetBookFiles(owner.ID)
-			require.NoError(t, err)
-			require.Len(t, rows, 1)
-			require.Equal(t, 7, rows[0].TrackNumber)
+			if tc.shared {
+				rows, err = f.store.GetBookFiles(owner.ID)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				require.Equal(t, 7, rows[0].TrackNumber)
+			}
 		})
 	}
 }
