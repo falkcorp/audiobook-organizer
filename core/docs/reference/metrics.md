@@ -149,7 +149,7 @@ under. The standard `go_*`, `process_*` and `promhttp_*` collector families are 
 | `mediacore_ui_csp_reports_total` | counter |  | `mediacore.ui.csp_reports` | Content-Security-Policy violation reports, by directive (07 §7.16). |
 | `mediacore_ui_diagnostics_total` | counter |  | `mediacore.ui.diagnostics` | UI diagnostics the shell reported, by kind and module (07 §7.16). |
 | `mediacore_ui_manifest_requests_total` | counter |  | `mediacore.ui.manifest_requests` | GET /api/core/v1/modules answers, by outcome (07 §7.16). |
-| `mediacore_updater_apply_total` | counter |  | `mediacore.updater.apply` | Update applies, by outcome (applied, download_failed, selftest_failed, swap_failed, refused, binary_not_writable). |
+| `mediacore_updater_apply_total` | counter |  | `mediacore.updater.apply` | Update applies, by outcome (applied, download_failed, checksum_failed, selftest_failed, swap_failed, refused, binary_not_writable). |
 | `mediacore_updater_checks_total` | counter |  | `mediacore.updater.checks` | Update checks, by outcome (ok, failed, no_asset). |
 | `mediacore_updater_download_bytes_total` | counter | `By` | `mediacore.updater.download` | Release bytes downloaded by an apply or a fetch. |
 | `mediacore_updater_rollbacks_total` | counter |  | `mediacore.updater.rollbacks` | Manual rollbacks, by outcome (done, refused). |

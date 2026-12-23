@@ -236,7 +236,8 @@ Protection says who may change it. Secrets never carry a default here.
 | `core.ui.csp.report_only` | boolean | `false` | live | none |  |
 | `core.ui.diagnostics.accept` | boolean | `true` | live | none |  |
 | `core.ui.enabled` | boolean | `true` | restart | none |  |
-| `core.updater.channel` | string (one of "stable", "prerelease") | `"stable"` | live | admin |  |
+| `core.updater.channel` | string (one of "bleeding-edge", "nightly", "stable", "prerelease", "develop") | `"stable"` | live | admin |  |
+| `core.updater.channel_manifest_url` | string | `""` | restart | admin |  |
 | `core.updater.max_download` | integer | `536870912` | live | none |  |
 | `core.updater.mode` | string (one of "off", "check") | `"off"` | live | admin |  |
 | `core.updater.schedules.check` | object | `{"enabled":true,"every":"1h"}` | live | none |  |

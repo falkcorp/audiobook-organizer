@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/events"
@@ -21,6 +22,7 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/updater"
+	"github.com/falkcorp/mediacore/updater/manifest"
 )
 
 // The kernel's updater (F8-04b: slice 8b-3's constructors, wired). An app that
@@ -269,10 +271,12 @@ func (r updaterRestarter) Restart(_ context.Context, reason string) error {
 var errUpdaterNotReady = errors.New("kernel: the app is not ready to restart; restart it to run the swapped binary")
 
 // updaterSettingsOver is updater.WithSettings over the live core.updater
-// section: mode, channel and max_download, re-read on every operation. A mode
-// or channel the section holds that the updater does not know reads as off
-// and stable: the section's schema refuses them at write time, so this is a
-// guard, not a path.
+// section: mode, channel and max_download, re-read on every operation. A
+// legacy channel name (prerelease, develop) reads as bleeding-edge
+// (updater.ParseChannel; buildUpdater logs the mapping once). A mode or
+// channel the section holds that the updater does not know reads as off and
+// stable: the section's schema refuses them at write time, so this is a guard,
+// not a path.
 func updaterSettingsOver(get func() *updaterSettings, def updater.Mode) func() updater.Settings {
 	return func() updater.Settings {
 		out := updater.DefaultSettings(def)
@@ -281,12 +285,36 @@ func updaterSettingsOver(get func() *updaterSettings, def updater.Mode) func() u
 			return out
 		}
 		out.Mode, _ = updater.ParseMode(s.Mode)
-		if c := updater.Channel(s.Channel); c == updater.ChannelStable || c == updater.ChannelPrerelease {
+		if c, _, ok := updater.ParseChannel(s.Channel); ok {
 			out.Channel = c
 		}
 		out.MaxDownload = s.MaxDownload
 		return out
 	}
+}
+
+// logLegacyChannel writes the one boot line for a core.updater.channel that
+// holds a legacy name: the updater reads it as bleeding-edge. Nothing is
+// written for a current name or a nil section.
+func logLegacyChannel(log *slog.Logger, s *updaterSettings) {
+	if s == nil || log == nil {
+		return
+	}
+	if c, legacy, ok := updater.ParseChannel(s.Channel); ok && legacy {
+		log.Info("core.updater.channel holds a legacy name; the updater reads it as the new channel",
+			"configured", s.Channel, "reads_as", string(c))
+	}
+}
+
+// updaterSource is the release source of this boot: the channel manifests
+// under core.updater.channel_manifest_url when it holds a URL, the app's own
+// source (app.Options.Updater.Source) when it is empty. The key reloads on
+// restart, so it is read once, here. fromManifests reports which.
+func updaterSource(app updater.Source, s *updaterSettings) (src updater.Source, fromManifests bool) {
+	if s == nil || strings.TrimSpace(s.ChannelManifestURL) == "" {
+		return app, false
+	}
+	return manifest.New(s.ChannelManifestURL), true
 }
 
 // buildUpdater is the updater of this boot: Config.Updater's source over the
@@ -310,6 +338,13 @@ func (k *Kernel) buildUpdater() (*updater.Updater, error) {
 	if !ok {
 		return nil, errors.New("kernel: updater: the core.updater section is not registered")
 	}
+	set := h.Get()
+	log := k.coreLog("updater")
+	logLegacyChannel(log, set)
+	src, fromManifests := updaterSource(o.Source, set)
+	if fromManifests {
+		log.Info("the updater reads the release channel manifests", "base_url", set.ChannelManifestURL)
+	}
 	var ms *updater.Metrics
 	if k.provider != nil {
 		sc, err := k.provider.Core("updater", updater.ScopeAttributes()...)
@@ -324,12 +359,12 @@ func (k *Kernel) buildUpdater() (*updater.Updater, error) {
 		HTTP:      updaterHTTPClient(),
 		Restarter: updaterRestarter{l: k.lifecycle}, Health: k.healthReg, Events: k.events.bus, Store: ks,
 		ReaderCheck: updater.NewReaderCheck(updater.ReaderCheckOptions{StateDir: k.cfg.StateDir}),
-		Log:         k.coreLog("updater"),
+		Log:         log,
 	}
 	if k.integ != nil {
 		svc.Notify = k.integ.notify
 	}
-	in := updaterInputs{AppID: o.AppID, BinaryName: o.BinaryName, Source: o.Source, AssetName: o.AssetName, DefaultMode: o.DefaultMode}
+	in := updaterInputs{AppID: o.AppID, BinaryName: o.BinaryName, Source: src, AssetName: o.AssetName, DefaultMode: o.DefaultMode}
 	return newKernelUpdater(in, svc,
 		updater.WithVersion(k.cfg.Version),
 		updater.WithSettings(updaterSettingsOver(h.Get, o.DefaultMode)),
