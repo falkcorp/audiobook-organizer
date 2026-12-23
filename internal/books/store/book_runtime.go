@@ -396,8 +396,27 @@ type BookFilesGetter interface {
 	GetBookFiles(bookID string) ([]BookFile, error)
 }
 
+// PlayedRuntime is the runtime of what the book plays: ComputeBookRuntime over
+// the rows OwnFolderFiles counts. A book kept twice (two copies of one file, or
+// one whole-book file under two names) is as long as one of them. Summed, it read
+// twice its length, and every right match for it was refused as half as long.
+// Anything that compares the book with a catalog record uses this; files are
+// the book's rows as GetBookFiles returns them.
+func PlayedRuntime(book *Book, files []BookFile) BookRuntime {
+	if len(files) < 2 {
+		return ComputeBookRuntime(book, files)
+	}
+	rt := ComputeBookRuntime(book, OwnFolderFiles(book, files))
+	if rt.Source == RuntimeSourceBook {
+		// Fewer than two rows counted, none with a length. The stored
+		// Book.Duration stands in only for a book that has one row.
+		return ComputeBookRuntime(book, files)
+	}
+	return rt
+}
+
 // LoadBookRuntime reads book's file rows from store and returns its canonical
-// runtime. When the rows cannot be read (nil store or a read error) the answer
+// runtime (PlayedRuntime). When the rows cannot be read (nil store or a read error) the answer
 // is UNKNOWN, with Book.Duration reported in BookAggregateSec only: the
 // single-file Book.Duration fallback needs the rows to establish that the book
 // has at most one file, and promoting a multi-file book's aggregate to a total
@@ -414,7 +433,7 @@ func LoadBookRuntime(store BookFilesGetter, book *Book) (BookRuntime, error) {
 	if err != nil {
 		return unreadRuntime(book), err
 	}
-	return ComputeBookRuntime(book, files), nil
+	return PlayedRuntime(book, files), nil
 }
 
 // unreadRuntime is the runtime of a book whose rows were not read: unknown,
