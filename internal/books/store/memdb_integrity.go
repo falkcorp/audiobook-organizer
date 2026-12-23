@@ -61,14 +61,17 @@ import (
 // memTableUnknown for why that is the safe direction.
 //
 // (4) is the one that DEFEATED this whole mechanism before it was found, and it
-// is worth understanding because the next such bug will look like it. The other
-// three all end in an ABORTED transaction, which is why applyMemSync can catch
-// them centrally. (4) ends in a COMMITTED one: the clear succeeds, the reinsert
+// is worth understanding because the next such bug will look like it. (3) ends
+// in an ABORTED transaction, which is why applyMemSync can catch it centrally,
+// and (1) and (2) are counted by warmup itself. (4) ends in a COMMITTED one: the clear succeeds, the reinsert
 // is skipped because the read errored, and memdb commits an empty set for that
 // book while reporting itself complete. A central abort-handler is structurally
 // blind to it. It is recorded at the site, against the specific table, and the
 // clear is now skipped entirely so the stale rows survive rather than being
 // replaced by nothing.
+//
+// (5) and (6) are on that committed path too, and are likewise recorded at the
+// site.
 //
 // The lesson generalizes: a loss detector that hooks the failure path cannot see
 // a loss that travels the SUCCESS path.
