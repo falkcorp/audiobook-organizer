@@ -4,7 +4,9 @@
 package metadata
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -111,6 +113,20 @@ func sourceOrUnknown(sources map[string]string, field string) string {
 	return "unset"
 }
 
+// blankStart is how much of a file's front must be zeros for startsBlank.
+const blankStart = 64 << 10
+
+// startsBlank reports whether f begins with zeros, as a download whose first
+// part never arrived does. A tag is never found in there, and TagLib searches it
+// byte by byte for the first sound, for minutes on a large file.
+func startsBlank(f io.ReaderAt) bool {
+	buf := make([]byte, blankStart)
+	if n, _ := f.ReadAt(buf, 0); n < len(buf) {
+		return false
+	}
+	return len(bytes.Trim(buf, "\x00")) == 0
+}
+
 // ExtractMetadata reads metadata from audio files.
 // If metaLog is nil, a default logger is used.
 func ExtractMetadata(filePath string, metaLog logger.Logger) (Metadata, error) {
@@ -154,7 +170,9 @@ func ExtractMetadata(filePath string, metaLog logger.Logger) (Metadata, error) {
 		// into a Metadata via BuildMetadataFromTaglibMap so everything
 		// downstream sees the same shape.
 		metaLog.Debug("dhowden/tag failed for %s: %v; trying taglib fallback", filePath, err)
-		if tagMap, tlErr := readTagsWithTaglib(filePath); tlErr == nil && len(tagMap) > 0 {
+		if startsBlank(f) {
+			metaLog.Debug("%s starts blank; not asking taglib", filePath)
+		} else if tagMap, tlErr := readTagsWithTaglib(filePath); tlErr == nil && len(tagMap) > 0 {
 			result := BuildMetadataFromTaglibMap(tagMap, filePath, metaLog)
 			metaLog.Debug("taglib fallback succeeded for %s (%d keys)", filePath, len(tagMap))
 			return result, nil
