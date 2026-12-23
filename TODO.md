@@ -10493,7 +10493,7 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       change what it deletes. Then give the tab a real two-step — preview,
       show the counts, and a second button that sends `{"dry_run": false}`.
 
-- [ ] **`/api/v1/audiobooks` reports the PRIMARY count as `count` whenever no
+- [x] **`/api/v1/audiobooks` reports the PRIMARY count as `count` whenever no
       filter is set — off by 14,986 on production.** Second consumer of the same
       `CountPrimaryBooks` substitution already tracked above for
       `audiobook_organizer_books_total`. Measured 2026-08-23 against
@@ -10549,6 +10549,10 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       A regression test should assert `count == len(items)` for an unpaginated
       request on both the `show_quarantined` and default paths — the two
       currently disagree and nothing catches it.
+
+      ✅ Fixed 2026-12-23: the list counts with its own filters, and
+      `CountAudiobooks` is now `CountPrimaryAudiobooks`. The gauge help text
+      was reworded 2026-09-11.
 
 - [ ] **DATABASE-RUNMIGRATIONS-TEST-COST** `internal/database`'s
       `-short` suite spends a large chunk of its wall-clock time re-running all
