@@ -11,6 +11,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/seqnum"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -113,10 +114,12 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 		return v, false
 	}
 
-	// The audio credits this author with a title that shares no word with the
-	// match ("Summer's Cove" for "Winter's Harbor"): another of their books,
-	// not a mis-heard one.
-	if heardWords := tokens(heard, true); len(heardWords) > 0 && heardAuthor != "" && util.AuthorAgrees(c.Author, heardAuthor) &&
+	// The audio names this author or narrator, so it was heard well, with a
+	// title that shares no word with the match ("Summers Cove" for "Winter's
+	// Harbor"): another of their books, not a mis-heard one. The narrator
+	// counts because that intro's author was heard as "Aurora Ray", not Rey.
+	heardWell := (heardAuthor != "" && util.AuthorAgrees(c.Author, heardAuthor)) || heardNarratorOf(book, c)
+	if heardWords := tokens(heard, true); len(heardWords) > 0 && heardWell &&
 		!sharesWord(heardWords, tokens(strings.Join([]string{c.Title, c.Subtitle, c.Series}, " "), true)) {
 		return v, false
 	}
@@ -132,6 +135,18 @@ func LiftNearMiss(v Verdict, book *database.Book, rt database.BookRuntime, c *me
 func nearMissOwnText(book *database.Book, heard string) string {
 	p := book.FilePath
 	return strings.Join([]string{book.Title, derefStr(book.Subtitle), filepath.Base(p), filepath.Base(filepath.Dir(p)), heard}, " | ")
+}
+
+// heardNarratorOf reports whether a narrator heard in the audio is one the
+// match credits.
+func heardNarratorOf(book *database.Book, c *metafetch.MetadataCandidate) bool {
+	heard := derefStr(book.TranscribedNarrator)
+	for _, p := range append(personname.SplitCompositeAuthorName(heard), heard) {
+		if personname.NamesCredit(p, c.Narrator) {
+			return true
+		}
+	}
+	return false
 }
 
 func editionMarks(s string) []string {

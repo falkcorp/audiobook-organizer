@@ -21,6 +21,14 @@ func nearMissMatch() metafetch.MetadataCandidate {
 		DurationSec: 32940, Score: 1.5, ASIN: "B00TEST001", Source: "Audible"}
 }
 
+// misheardAuthor is a match whose title shares no word with the title heard,
+// under an author heard one letter off.
+func misheardAuthor(b *database.Book, c *metafetch.MetadataCandidate) {
+	b.FilePath = "/lib/Aurora Rey/Honor 5_ Honor Reclaimed/Honor 5_ Honor Reclaimed.m4b"
+	b.TranscribedTitle, b.TranscribedAuthor = new("Summers Cove"), new("Aurora Ray")
+	c.Author, c.Narrator = "Aurora Rey", "Lisa Cordileone"
+}
+
 func TestLiftNearMiss(t *testing.T) {
 	stale := metafetch.ErrStaleMetadataCache
 	cases := []struct {
@@ -55,6 +63,11 @@ func TestLiftNearMiss(t *testing.T) {
 		{name: "the audio names another book by the author", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
 			b.TranscribedTitle, b.TranscribedAuthor = new("Summers Cove"), new("Radclyffe")
 		}},
+		{name: "another book, the author misheard, the narrator heard right", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			misheardAuthor(b, c)
+			b.TranscribedNarrator = new("Lisa Cordileone and Jo Smith")
+		}},
+		{name: "a title heard as other words, nobody heard right", lifts: true, edit: misheardAuthor},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
