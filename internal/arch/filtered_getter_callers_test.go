@@ -49,6 +49,7 @@ var reviewedFilteredGetterCallers = map[string]string{
 	"internal/plugins/maintenance/deps_t6g6.go|booksT6G6Store.GetBookFileByPath|GetBookFileByPath":                      "A forwarder of the group-6 store's read to the library store: it decides nothing. The kinds that call it through t6g6Store are the sites that read the answer.",
 	"internal/plugins/dedup/deps_books.go|booksReads.GetBookFileByPath|GetBookFileByPath":                               "A forwarder of database.BookFilePathLookup to the library store: it decides nothing. The interface pairs it with the complete BookFilesAtPath, forwarded beside it.",
 	"internal/server/server.go|Server.scannedBookRow|GetBookFileByPath":                                                 liveByIntent + "nil leaves the scanned book out of this auto-organize run (the safe direction): a first file only a retired version holds is no reason to move its book.",
+	"internal/scanner/orphan_rows.go|takeOrphanRows|GetBookFileByPath":                                                  liveByIntent + "nil only means there is no row to move; the upsert that follows matches live rows only, and a retired row is never moved.",
 	"internal/scanner/replaced_file_probe.go|storedBookFileAt|GetBookFileByPath":                                        liveByIntent + "nil only skips the replaced-file probe (the safe direction); the upsert it mirrors matches live rows only (retired rows are never an upsert match).",
 
 	// --- Inside internal/books/store: the getter's own plumbing and live-row writers.
