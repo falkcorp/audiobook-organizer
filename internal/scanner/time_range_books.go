@@ -165,6 +165,9 @@ func fillInfoFromPath(book *Book) {
 	if book.timeRangeName != "" {
 		probe.FilePath = timeRangeNamePath(book)
 	}
+	if book.discWork != "" {
+		probe.FilePath = filepath.Join(book.discWork, filepath.Base(book.FilePath))
+	}
 	extractInfoFromPath(&probe)
 	if book.Title == "" {
 		book.Title = probe.Title

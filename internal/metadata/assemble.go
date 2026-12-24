@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/titleutil"
@@ -47,7 +48,12 @@ func AssembleBookMetadataWith(dirPath, firstFilePath string, fileCount int, tota
 		TotalDuration: totalDuration,
 	}
 
-	fm, err := ExtractMetadataFromFolderWith(dirPath, ev)
+	// A disc folder ("Dune/CD 2") names no work: the folder it belongs to does.
+	workDir := dirPath
+	if work, ok := chaptershape.PieceWorkFolder(dirPath); ok && !IsGenericDirName(filepath.Base(work)) {
+		workDir = work
+	}
+	fm, err := ExtractMetadataFromFolderWith(workDir, ev)
 	if err != nil {
 		assembleLog.Warn("folder parser error for %s: %v", dirPath, err)
 		fm = &FolderMetadata{}
@@ -243,7 +249,8 @@ func isGenericTitle(title string) bool {
 			return true
 		}
 	}
-	return IsGenericPartFilename(title + ".mp3")
+	// "CD 2", "3 of 12", "Disc 1 - 04": a place in the book, not its name.
+	return IsChapterOnlyTitle(title) || IsGenericPartFilename(title+".mp3")
 }
 
 func resolveAuthors(tag *Metadata, fm *FolderMetadata) ([]string, string) {

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -92,6 +93,81 @@ func pendingReady(ctx context.Context, row database.ScanPending, now time.Time) 
 	return true, nil, nil
 }
 
+// pendingSets groups rows by the book their folders hold: the disc folders of
+// one book ("CD 1", "CD 2") are one set, because a scan of either reads them
+// all (scanUnits), and any other folder is a set of its own. Each set is a list
+// of indexes into rows.
+func pendingSets(rows []database.ScanPending) [][]int {
+	var sets [][]int
+	at := make(map[string]int)
+	for i, row := range rows {
+		if key, _, ok := discFolderKey(row.Folder); ok && groupingRuleOn(ruleDiscFolders) {
+			if n, seen := at[key]; seen {
+				sets[n] = append(sets[n], i)
+				continue
+			}
+			at[key] = len(sets)
+		}
+		sets = append(sets, []int{i})
+	}
+	return sets
+}
+
+// pendingSetReady is pendingReady for one set of rows. A set is read whole, so
+// one disc still settling parks the discs beside it too. causes, parallel to
+// set, is what each row is finished with when ok is false.
+func pendingSetReady(ctx context.Context, rows []database.ScanPending, set []int, now time.Time) (causes []error, ok bool) {
+	causes = make([]error, len(set))
+	ok = true
+	for n, i := range set {
+		ready, deferral, err := pendingReady(ctx, rows[i], now)
+		if err == nil && deferral != nil {
+			err = deferral
+		}
+		causes[n] = err
+		ok = ok && ready && err == nil
+	}
+	if !ok && len(set) > 1 {
+		for n := range causes {
+			if causes[n] == nil {
+				causes[n] = &PendingDeferral{Until: now.Add(pendingSettle)}
+			}
+		}
+	}
+	return causes, ok
+}
+
+// siblingDiscSettling reports whether another disc folder of the book row's
+// folder belongs to holds a file that is new to the app and was written within
+// the last pendingSettle: that disc may still be copying, and it has no claimed
+// row in this batch whose snapshot would say so. claimed lists the folders the
+// batch did check.
+func siblingDiscSettling(ctx context.Context, folder string, claimed map[string]bool, now time.Time) bool {
+	cache := scanCacheFor(ctx)
+	for _, dir := range discSiblings(ctx, folder) {
+		if claimed[dir] {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue // the scan reports it
+		}
+		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			if e.IsDir() || !config.SupportedExtensionSet().MatchPath(path) {
+				continue
+			}
+			if _, known := cache[path]; known {
+				continue
+			}
+			if info, err := e.Info(); err == nil && info.ModTime().After(now.Add(-pendingSettle)) && !info.ModTime().After(now.Add(pendingFutureSlack)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type pendingDirectOnly struct{}
 
 // PendingBatch contains claimed folders. Finish is serialized so the caller
@@ -107,17 +183,16 @@ func (ss *ScanService) ProcessPending(ctx context.Context, req *ScanRequest, log
 	}
 	// Avoid loading caches for folders that are still settling.
 	ready := batch.Rows[:0:0]
-	for _, row := range batch.Rows {
-		ok, deferral, err := pendingReady(ctx, row, time.Now())
-		switch {
-		case err == nil && deferral == nil && ok:
-			ready = append(ready, row)
-			continue
-		case err == nil && deferral != nil:
-			err = deferral
-		}
-		if ferr := batch.Finish(row, false, err); ferr != nil {
-			return ferr
+	for _, set := range pendingSets(batch.Rows) {
+		causes, ok := pendingSetReady(ctx, batch.Rows, set, time.Now())
+		for n, i := range set {
+			if ok {
+				ready = append(ready, batch.Rows[i])
+				continue
+			}
+			if ferr := batch.Finish(batch.Rows[i], false, causes[n]); ferr != nil {
+				return ferr
+			}
 		}
 	}
 	if len(ready) == 0 {
@@ -149,6 +224,16 @@ func (ss *ScanService) pendingScanCache(ctx context.Context, folders []string, l
 	g.SetLimit(pendingWorkers())
 	cache := make(map[string]database.ScanCacheEntry)
 	var mu sync.Mutex
+	// A disc folder is scanned with its sibling discs, so their stamps are
+	// needed too.
+	if groupingRuleOn(ruleDiscFolders) {
+		folders = slices.Clone(folders)
+		for _, folder := range slices.Clone(folders) {
+			folders = append(folders, discSiblings(ctx, folder)...)
+		}
+		slices.Sort(folders)
+		folders = slices.Compact(folders)
+	}
 	for _, folder := range folders {
 		if ctx.Err() != nil {
 			break
@@ -191,9 +276,16 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	// Claims are unique by folder. Direct children only keeps a parent's walk
 	// out of a child's claim. The scanlock still serializes existing book updates
 	// against concurrent applies and ownership matches across moved files.
-	jobs := make(chan int, len(b.Rows))
-	for i := range b.Rows {
-		jobs <- i
+	// The disc folders of one book are one job, scanned once: a scan of any of
+	// them reads and saves the whole book.
+	sets := pendingSets(b.Rows)
+	jobs := make(chan []int, len(sets))
+	claimed := make(map[string]bool, len(b.Rows))
+	for _, set := range sets {
+		jobs <- set
+		for _, i := range set {
+			claimed[b.Rows[i].Folder] = true
+		}
 	}
 	close(jobs)
 	var wg sync.WaitGroup
@@ -206,25 +298,31 @@ func (b PendingBatch) process(ctx context.Context, scan func(context.Context, in
 	// it with ~30 cores busy and every page waiting behind it. The queue is
 	// background work, so it takes a quarter of the scan width.
 	workers := pendingFolderWorkers()
-	for range min(workers, len(b.Rows)) {
+	for range min(workers, len(sets)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for i := range jobs {
-				row := b.Rows[i]
+			for set := range jobs {
 				done := false
-				ready, deferral, err := pendingReady(ctx, row, time.Now())
-				switch {
-				case err != nil:
-				case deferral != nil:
-					err = deferral
-				case ready:
-					done, err = scan(ctx, i)
+				causes, ready := pendingSetReady(ctx, b.Rows, set, time.Now())
+				if ready {
+					var err error
+					if siblingDiscSettling(ctx, b.Rows[set[0]].Folder, claimed, time.Now()) {
+						err = &PendingDeferral{Until: time.Now().Add(pendingSettle)}
+					} else {
+						done, err = scan(ctx, set[0])
+					}
+					for n := range causes {
+						causes[n] = err
+					}
 				}
 				mu.Lock()
-				if err := b.Finish(row, done, err); err != nil {
-					result = errors.Join(result, err)
-					cancel()
+				for n, i := range set {
+					if err := b.Finish(b.Rows[i], done, causes[n]); err != nil {
+						result = errors.Join(result, err)
+						cancel()
+						break
+					}
 				}
 				mu.Unlock()
 			}

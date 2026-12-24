@@ -910,6 +910,11 @@ type Book struct {
 	timeRange     bool
 	timeRangeName string
 
+	// discWork is set on a book put together from sibling disc folders
+	// (joinDiscFolders): the folder that names the work, which is never one of
+	// the disc folders.
+	discWork string
+
 	// directoryFiles is, for a directory-shaped book (FilePath is the folder,
 	// no SegmentFiles), the audio files of that folder this scan decided to
 	// claim, in the order the walk handed them over. It is the filtered list:
@@ -1470,7 +1475,65 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	var wg sync.WaitGroup
 	semaphore := make(chan struct{}, workers)
 
-	for _, dir := range dirs {
+	// listDir lists the audio files directly in one folder that this scan may
+	// claim. ok is false when the folder cannot be read (counted and logged).
+	listDir := func(scanDir string) ([]string, bool) {
+		entries, err := os.ReadDir(scanDir)
+		if err != nil {
+			walkErrCount.Add(1)
+			scanLog.Warn("scan walk: cannot read directory %s: %v (directory skipped)", scanDir, err)
+			return nil, false
+		}
+
+		// The directory's resolved form is taken once, so each file below is
+		// matched against the unfinished torrents without its own resolve.
+		var resolvedDir string
+		if unfinished != nil {
+			if r, rerr := pathutil.ResolveExistingPrefix(scanDir); rerr == nil {
+				resolvedDir = r
+			}
+		}
+
+		// Collect all supported audio files in this directory
+		var audioFiles []string
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			path := filepath.Join(scanDir, entry.Name())
+			if isExcludedPath(path) {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(path))
+			if slices.Contains(config.AppConfig.SupportedExtensions, ext) {
+				if takenOffItsBook(getStore(), path, entry, scanLog) {
+					continue
+				}
+				// A file of a torrent still below 100% is skipped before any
+				// tag read or scan-cache entry, so it is read afresh by the
+				// first scan after the torrent finishes.
+				if unfinished.coversEntry(path, resolvedDir, entry) {
+					deferrals.notePartial(path, false)
+					continue
+				}
+				// Deluge could not be asked: a file written moments ago may be
+				// a download in flight, so it waits for the next scan.
+				if deferrals.holdRecent(entry) {
+					deferrals.noteRecent(path)
+					continue
+				}
+				audioFiles = append(audioFiles, path)
+			}
+		}
+		return audioFiles, true
+	}
+
+	// Sibling disc folders are one unit of work, so one worker sees the whole
+	// book (disc_folders.go).
+	units := scanUnits(ctx, rootDir, dirs, func(dir string) bool {
+		return !unfinished.covers(dir) && !pathutil.ShouldSkipDir(filepath.Dir(dir), dir, app)
+	})
+	for _, unit := range units {
 		// Stop dispatching new per-directory work once cancelled, mirroring
 		// ProcessBooksParallel's guard. Combined with the worker-start check
 		// below, a cancelled scan drains the in-flight workers and returns
@@ -1478,7 +1541,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		if ctx.Err() != nil {
 			break
 		}
-		scanDir := dir
+		scanDir := unit[0]
 		wg.Go(func() {
 			semaphore <- struct{}{} // Acquire
 			defer func() {
@@ -1489,9 +1552,9 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				// 2026-08-16. Unlike the discovery walk above, the denominator
 				// is known here, so this is real progress rather than a
 				// growing count.
-				if n := int(dirsScanned.Add(1)); n%every == 0 || n == len(dirs) {
-					scanLog.UpdateProgress(n, len(dirs),
-						fmt.Sprintf("Scanning folders: %d/%d (%s)", n, len(dirs), filepath.Base(scanDir)))
+				if n := int(dirsScanned.Add(1)); n%every == 0 || n == len(units) {
+					scanLog.UpdateProgress(n, len(units),
+						fmt.Sprintf("Scanning folders: %d/%d (%s)", n, len(units), filepath.Base(scanDir)))
 				}
 			}()
 
@@ -1502,52 +1565,15 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				return
 			}
 
-			// Read directory entries
-			entries, err := os.ReadDir(scanDir)
-			if err != nil {
-				walkErrCount.Add(1)
-				scanLog.Warn("scan walk: cannot read directory %s: %v (directory skipped)", scanDir, err)
-				return
-			}
-
-			// The directory's resolved form is taken once, so each file below is
-			// matched against the unfinished torrents without its own resolve.
-			var resolvedDir string
-			if unfinished != nil {
-				if r, rerr := pathutil.ResolveExistingPrefix(scanDir); rerr == nil {
-					resolvedDir = r
+			// One list per folder of the unit: a set of sibling disc folders is
+			// read together, any other folder on its own.
+			lists := make([][]string, 0, len(unit))
+			for _, dir := range unit {
+				if ctx.Err() != nil {
+					return
 				}
-			}
-
-			// Collect all supported audio files in this directory
-			var audioFiles []string
-			for _, entry := range entries {
-				if entry.IsDir() {
-					continue
-				}
-				path := filepath.Join(scanDir, entry.Name())
-				if isExcludedPath(path) {
-					continue
-				}
-				ext := strings.ToLower(filepath.Ext(path))
-				if slices.Contains(config.AppConfig.SupportedExtensions, ext) {
-					if takenOffItsBook(getStore(), path, entry, scanLog) {
-						continue
-					}
-					// A file of a torrent still below 100% is skipped before any
-					// tag read or scan-cache entry, so it is read afresh by the
-					// first scan after the torrent finishes.
-					if unfinished.coversEntry(path, resolvedDir, entry) {
-						deferrals.notePartial(path, false)
-						continue
-					}
-					// Deluge could not be asked: a file written moments ago may be
-					// a download in flight, so it waits for the next scan.
-					if deferrals.holdRecent(entry) {
-						deferrals.noteRecent(path)
-						continue
-					}
-					audioFiles = append(audioFiles, path)
+				if audioFiles, ok := listDir(dir); ok {
+					lists = append(lists, audioFiles)
 				}
 			}
 
@@ -1557,7 +1583,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			// library alive: with one directory the per-directory counters
 			// above fire once, at the very end, so this callback is the only
 			// thing reporting during what may be hours of tag reading.
-			localBooks := groupFilesIntoBooks(ctx, audioFiles, func() {
+			noteFile := func() {
 				if n := int(filesScanned.Add(1)); n%every == 0 {
 					// Indeterminate total (0): the file count for this phase is
 					// not a bounded denominator (it is still climbing), so the UI
@@ -1566,7 +1592,15 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 					scanLog.UpdateProgress(n, 0,
 						fmt.Sprintf("Reading tags: %s%d files (%s)", scanModeLead(ctx), n, filepath.Base(scanDir)))
 				}
-			})
+			}
+			var localBooks []Book
+			if joined, ok := joinDiscFolders(ctx, unit, lists, noteFile); ok {
+				localBooks = []Book{joined}
+			} else {
+				for _, audioFiles := range lists {
+					localBooks = append(localBooks, groupFilesIntoBooks(ctx, audioFiles, noteFile)...)
+				}
+			}
 
 			// Merge results
 			if len(localBooks) > 0 {
@@ -2161,9 +2195,12 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			fileCount := countAudioFilesInDir(dirPath, exts)
 			var bm *metadata.AssembledMetadata
 			var bmErr error
-			if books[idx].sharesDirectory {
+			switch {
+			case books[idx].discWork != "":
+				bm, bmErr = discFoldersMetadata(&books[idx])
+			case books[idx].sharesDirectory:
 				bm = sharedDirectoryMetadata(&books[idx])
-			} else {
+			default:
 				bm, bmErr = metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
 			}
 			if bmErr == nil && books[idx].timeRange {
@@ -3487,6 +3524,7 @@ func createBookFiles(bookFilePath string, segmentFiles []string, scanLog logger.
 		}
 	} else {
 		applyTagPositionsIfTrusted(bfs, tagPlacements, bookFilePath, scanLog)
+		placeOnDiscFolders(bfs, tagPlacements, nil)
 	}
 
 	if len(bfs) > 0 {
