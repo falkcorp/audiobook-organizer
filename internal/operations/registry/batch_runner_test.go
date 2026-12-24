@@ -795,31 +795,29 @@ func TestCountersFoldedAtChunkCompletion(t *testing.T) {
 }
 
 func TestCancelBetweenItems(t *testing.T) {
-	var started atomic.Int64
-	var canceled atomic.Bool
-	job, rc, cancel := openJob(t, seq(500), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
-		if started.Add(1) == 50 {
-			canceled.Store(true)
+	synctest.Test(t, func(t *testing.T) {
+		var started atomic.Int64
+		// Assigned before runBatch starts any item, which is when it is read.
+		var cancelRun func()
+		job, rc, cancel := openJob(t, seq(500), batchOpts{size: 5, workers: 4}, func(*ops.ItemRC, int) error {
+			if started.Add(1) == 50 {
+				cancelRun()
+			}
+			time.Sleep(200 * time.Microsecond)
+			return nil
+		})
+		defer cancel()
+		cancelRun = func() { cancel() }
+		sum, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
+		if !errors.Is(err, context.Canceled) || !sum.Canceled {
+			t.Fatalf("err %v canceled %v", err, sum.Canceled)
 		}
-		time.Sleep(200 * time.Microsecond)
-		return nil
+		// Items already past the check when the cancel landed may finish; no
+		// item starts after a worker sees the cancel.
+		if started.Load() >= 500 {
+			t.Fatal("the run did not stop between items")
+		}
 	})
-	defer cancel()
-	go func() {
-		for !canceled.Load() {
-			runtime.Gosched()
-		}
-		cancel()
-	}()
-	sum, _, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, commitEvery: -1})
-	if !errors.Is(err, context.Canceled) || !sum.Canceled {
-		t.Fatalf("err %v canceled %v", err, sum.Canceled)
-	}
-	// Items already past the check when the cancel landed may finish; no
-	// item starts after a worker sees the cancel.
-	if started.Load() >= 500 {
-		t.Fatal("the run did not stop between items")
-	}
 }
 
 func TestFinishRunsAfterCancel(t *testing.T) {
