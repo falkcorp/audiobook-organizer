@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -300,12 +301,14 @@ func lockVersionLinkFor(dbBook *database.Book, parentDir string) func() {
 }
 
 // versionLinkCandidates are the live siblings that read as another copy of
-// dbBook (applySmartVersionLink's candidates).
-func versionLinkCandidates(dbBook *database.Book, siblings []database.Book) []*database.Book {
+// dbBook (applySmartVersionLink's candidates): by name and format
+// (versionLinkIsSameWork), or because the scan measured them to be one
+// (copyPaths, Book.copyPaths).
+func versionLinkCandidates(dbBook *database.Book, siblings []database.Book, copyPaths ...string) []*database.Book {
 	cands := make([]*database.Book, 0, len(siblings))
 	for i := range siblings {
 		sib := &siblings[i]
-		if !versionLinkLive(sib) || !versionLinkIsSameWork(dbBook, sib) {
+		if !versionLinkLive(sib) || !(slices.Contains(copyPaths, sib.FilePath) || versionLinkIsSameWork(dbBook, sib)) {
 			continue
 		}
 		cands = append(cands, sib)
@@ -319,12 +322,12 @@ func versionLinkCandidates(dbBook *database.Book, siblings []database.Book) []*d
 // ident: rows). A candidate already in a group is never written: the new row
 // joins that group on its own row. The scan worker must hold every one of
 // them before the call (requireHeld), as it holds the new row.
-func versionLinkWrites(dbBook *database.Book, siblings []database.Book) []string {
+func versionLinkWrites(dbBook *database.Book, siblings []database.Book, copyPaths ...string) []string {
 	if !versionLinkEligible(dbBook) {
 		return nil
 	}
 	var ids []string
-	for _, sib := range versionLinkCandidates(dbBook, siblings) {
+	for _, sib := range versionLinkCandidates(dbBook, siblings, copyPaths...) {
 		if sib.VersionGroupID == nil || *sib.VersionGroupID == "" {
 			ids = append(ids, sib.ID)
 		}
@@ -356,7 +359,7 @@ func versionLinkWrites(dbBook *database.Book, siblings []database.Book) []string
 // is invisible to another worker until CreateBook lands, so without that span
 // two new files in one folder each read a primary-less folder and each crown
 // themselves.
-func applySmartVersionLink(dbBook *database.Book, siblings []database.Book, parentDir string) {
+func applySmartVersionLink(dbBook *database.Book, siblings []database.Book, parentDir string, copyPaths ...string) {
 	if !versionLinkEligible(dbBook) {
 		// A content-hash branch above (scanner.go's single-hash duplicate and
 		// multi-file dedup paths) already put this row in a group and set its
@@ -367,7 +370,7 @@ func applySmartVersionLink(dbBook *database.Book, siblings []database.Book, pare
 		// exists to prevent.
 		return
 	}
-	cands := versionLinkCandidates(dbBook, siblings)
+	cands := versionLinkCandidates(dbBook, siblings, copyPaths...)
 	if len(cands) == 0 {
 		defaultLog.Debug("No version link for %q in %s: %d same-title sibling(s), none reads as another copy of the same book",
 			dbBook.Title, parentDir, len(siblings))

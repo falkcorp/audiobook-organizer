@@ -915,6 +915,11 @@ type Book struct {
 	// the disc folders.
 	discWork string
 
+	// copyPaths is set on a book whose folder holds the same recording again
+	// in another cut (splitWholeCopies): the other copy's files. The save links
+	// the two as versions.
+	copyPaths []string
+
 	// directoryFiles is, for a directory-shaped book (FilePath is the folder,
 	// no SegmentFiles), the audio files of that folder this scan decided to
 	// claim, in the order the walk handed them over. It is the filtered list:
@@ -3807,6 +3812,10 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	if ctx.Err() != nil {
 		return nil
 	}
+	books = splitWholeCopies(ctx, books)
+	if ctx.Err() != nil {
+		return nil
+	}
 	markSharedDirectory(books)
 	return deferGroupsToOwnership(ctx, books)
 }
@@ -4749,12 +4758,12 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 						// new row. A sibling the hold does not cover restarts
 						// the book with it locked, before any write
 						// (errScanLockWiden; no-op outside the worker).
-						if err := requireHeld(ctx, versionLinkWrites(dbBook, siblings)...); err != nil {
+						if err := requireHeld(ctx, versionLinkWrites(dbBook, siblings, book.copyPaths...)...); err != nil {
 							unlockVersionLink()
 							unlockPath()
 							return nil, err
 						}
-						applySmartVersionLink(dbBook, siblings, parentDir)
+						applySmartVersionLink(dbBook, siblings, parentDir, book.copyPaths...)
 					}
 				}
 
