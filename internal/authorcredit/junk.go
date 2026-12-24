@@ -119,6 +119,26 @@ func isReaderCredit(name string) bool {
 	return readerCreditRe.MatchString(name) && len(byRe.FindAllString(name, 2)) < 2
 }
 
+// parenRe is a parenthesized note in a title or series name ("(Unabridged)").
+var parenRe = regexp.MustCompile(`\([^()]*\)`)
+
+// isSlashPiece reports a one-word credit that is one side of a slash in a
+// title, series or folder name: "Rose" of "Rose/House (Unabridged)", which path
+// splitting takes for a folder. A longer piece can be a real co-author
+// ("Stephen King/Peter Straub") and is not judged.
+func isSlashPiece(credit, name string) bool {
+	if !IsSingleWord(credit) || !strings.Contains(name, "/") {
+		return false
+	}
+	key := LettersKey(credit)
+	for piece := range strings.SplitSeq(parenRe.ReplaceAllString(name, ""), "/") {
+		if key != "" && LettersKey(piece) == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Why JunkReason calls a credit junk.
 const (
 	// JunkNotAName: a URL piece, a bracketed label, a publisher line or no letters.
@@ -139,7 +159,8 @@ const (
 //   - otherwise, never a name that agrees with one of the match's authors (an
 //     author who narrates their own book stays);
 //   - a narrator's name, or a title, series or folder name (LettersKey
-//     equality: "TheEdgeofWorlds" is "The Edge of Worlds").
+//     equality: "TheEdgeofWorlds" is "The Edge of Worlds"), or one word a slash
+//     cut off such a name (isSlashPiece).
 func junkReason(name string, ctx JunkContext) string {
 	if strings.TrimSpace(name) == "" {
 		return ""
@@ -165,7 +186,7 @@ func junkReason(name string, ctx JunkContext) string {
 		}
 	}
 	for _, n := range ctx.Names {
-		if LettersKey(n) == key {
+		if LettersKey(n) == key || isSlashPiece(name, n) {
 			return JunkTitle
 		}
 	}
