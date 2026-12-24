@@ -77,6 +77,29 @@ var (
 	reLeadingTrackNum = regexp.MustCompile(`^\d{1,3}(?:\.|-)?\s+`)
 )
 
+// narratorCreditRe is a narrator credit that stands on its own at the end of a
+// name: at its start, or set off by a dash, a comma or a bracket. "The Book
+// Read by Everyone" is a title.
+var narratorCreditRe = regexp.MustCompile(`(?i)(?:^|\s*[-–—,_(\[]\s*)(?:read|narrated)\s+by[\s:]+([^()\[\]]+?)\s*[)\]]?\s*$`)
+
+// SplitNarratorCredit takes a trailing narrator credit off a file name or a
+// title: "Dune - Frank Herbert - read by Scott Brick" is "Dune - Frank Herbert"
+// and "Scott Brick". rest is "" when the credit is all there is. narrator is ""
+// when the credit names nobody: "read by the author", or the placeholder an
+// unfilled naming pattern leaves ("read by narrator").
+func SplitNarratorCredit(name string) (rest, narrator string, ok bool) {
+	m := narratorCreditRe.FindStringSubmatchIndex(name)
+	if m == nil {
+		return name, "", false
+	}
+	narrator = cleanNarratorValue(strings.TrimSpace(name[m[2]:m[3]]))
+	switch strings.ToLower(narrator) {
+	case "narrator", "unknown", "unknown narrator", "author", "the author":
+		narrator = ""
+	}
+	return strings.TrimSpace(name[:m[0]]), narrator, true
+}
+
 // ExtractMetadataFromFolderWith parses a directory path hierarchy to extract book metadata.
 // dirPath should be the directory containing the audio files (or the audio file path itself;
 // the function will walk up the path components).

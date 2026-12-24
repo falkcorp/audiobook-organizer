@@ -123,6 +123,11 @@ const (
 	// ruleDiscFolders: sibling disc folders ("CD 1", "CD 2") are one book
 	// (joinDiscFolders).
 	ruleDiscFolders
+	// ruleNumberedAlbums: a folder whose album tags differ only in their
+	// numbering is one book (numberedAlbumBook).
+	ruleNumberedAlbums
+	// rulePartPair: two files are enough for a part/disc set.
+	rulePartPair
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
@@ -286,7 +291,7 @@ const (
 //
 //   - every file is numbered by a part or disc marker and the numbers run
 //     contiguously from 0 or 1 (the volumes of one book, whatever their
-//     length; partOrDiscSet), or
+//     length; partOrDiscSet; two files are enough here), or
 //   - its durations prove it chapters, measured against the
 //     chapter_consolidation_threshold_min setting (default 10 min; 0 or less
 //     means the default, never "off"). On the untagged path, up to the file
@@ -381,14 +386,16 @@ func consolidateChapterGroupsMode(ctx context.Context, files []string, mode cons
 		group := groups[key]
 
 		// Non-chapter files or groups too small to be a chapter sequence.
-		if strings.HasPrefix(key, "\x00") || len(group) < 3 {
-			books = perFile(books, group)
-			continue
-		}
-
+		// Two files are a book only as "Part 1" and "Part 2" (or discs), which
+		// say so themselves; any other pair may be two short works.
 		paths := make([]string, len(group))
 		for i, c := range group {
 			paths[i] = c.path
+		}
+		pair := len(group) == 2 && mode == consolidateUntagged && groupingRuleOn(rulePartPair) && partOrDiscSet(paths)
+		if strings.HasPrefix(key, "\x00") || (len(group) < 3 && !pair) {
+			books = perFile(books, group)
+			continue
 		}
 
 		// Read duration for every file in the group (best-effort). readable

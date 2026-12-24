@@ -77,13 +77,13 @@ func TestIntegrationRealWorldMixedFormats(t *testing.T) {
 
 	// AP-5: "Author B/Book 2 - MP3" contains Chapter 01-03.mp3 with no tags
 	// but sequential names — they are now grouped into ONE multi-file book
-	// instead of 3 shattered single-file books. Expected book count = 11:
+	// instead of 3 shattered single-file books. Expected book count = 10:
 	//   Author A: 1 (m4b)
 	//   Author B: 1 (multi-file, Chapter 01-03.mp3 → SegmentFiles)
-	//   Author C: 2 (Part 1 + Part 2 m4a — no sequential pattern match)
+	//   Author C: 1 (Part 1 + Part 2 m4a — two parts of one book)
 	//   Author D: 4 (Track01-04.flac — "TrackNN" not a pattern-quorum match)
 	//   Author E: 3 (Intro.mp3 + Main.m4b + Bonus.m4a — mixed formats, no group)
-	expectedBooks := totalFiles - 2 // 13 - 2: Chapter 02 + Chapter 03 absorbed
+	expectedBooks := totalFiles - 3 // Chapter 02, Chapter 03 and Part 2 absorbed
 	if len(books) != expectedBooks {
 		t.Errorf("Expected %d total books, got %d", expectedBooks, len(books))
 	}
@@ -103,7 +103,7 @@ func TestIntegrationRealWorldMixedFormats(t *testing.T) {
 	expectedCounts := map[string]int{
 		".m4b":  2, // Book 1 + Book 5 Main
 		".mp3":  2, // Book 2 as multi-file (1) + Book 5 Intro (1)
-		".m4a":  3, // Book 3 (2) + Book 5 Bonus
+		".m4a":  2, // Book 3 as multi-file (1) + Book 5 Bonus
 		".flac": 4, // Book 4
 	}
 

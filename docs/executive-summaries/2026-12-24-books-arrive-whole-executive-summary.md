@@ -6,7 +6,9 @@
 ## Executive summary
 
 - A book stored in one folder per disc now arrives as one book, not one per disc.
-- Books are no longer titled "CD 1" after the folder they came in.
+- Books are no longer titled "CD 1", "read by ..." or after their first chapter.
+- Books in two parts, and books whose chapters are each labelled as a book of their own, arrive
+  as one book.
 
 ## One book per disc
 
@@ -20,3 +22,16 @@ scan could have made more of them.
 **The fix** — Folders that are discs of one book are read together and become one book, in the
 right order. A disc that is added later joins the book it belongs to. Discs that were already
 listed separately are left as they are, for a repair that can be undone.
+
+## Two parts, mislabelled chapters and junk titles
+
+**What it was** — A book in just two files was listed as two books. So was every chapter of a
+book whose files each carry their own chapter name where the book's name should be. Some books
+were titled "CD 2", "read by" somebody, or "Prologue".
+
+**Why it mattered** — Thousands of listings were single chapters or had names nobody could
+search for.
+
+**The fix** — The library now recognises both kinds of set as one book, and takes the title from
+the folder or the book's own label when the file only names a disc, a narrator or a chapter.
+Numbered novels in one folder are still separate books.
