@@ -40,77 +40,81 @@ func TestResume_GuardRefusesAStoredRunItWillNotReplay(t *testing.T) {
 		{"requeue", registry.ResumeRequeue, "interrupted_dropped"},
 	} {
 		t.Run(policy.name, func(t *testing.T) {
-			const guarded, other = "test.guarded-apply", "test.unguarded"
-			store := newFakeStore()
-			r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
+			synctest.Test(t, func(t *testing.T) {
+				const guarded, other = "test.guarded-apply", "test.unguarded"
+				store := newFakeStore()
+				r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
 
-			var ran atomic.Int32
-			for _, id := range []string{guarded, other} {
-				def := makeValidDef(id)
-				def.ResumePolicy = policy.policy
-				def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-					ran.Add(1)
+				var ran atomic.Int32
+				for _, id := range []string{guarded, other} {
+					def := makeValidDef(id)
+					def.ResumePolicy = policy.policy
+					def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+						ran.Add(1)
+						return nil
+					}
+					if err := r.RegisterOp(def); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var asked atomic.Int32
+				r.SetResumeParamsGuard(func(defID string, params []byte) error {
+					asked.Add(1)
+					if defID == guarded && strings.Contains(string(params), `"RENAME"`) {
+						return errors.New("params with case-variant duplicate keys; restart it")
+					}
 					return nil
+				})
+
+				bad := insertOpV2(store, guarded, "test", 1, "running", collidingParams)
+				// a checkpoint the resume would have merged into the params
+				_ = store.UpsertOpStateV2(database.OpStateV2Row{
+					OperationID: bad, StateBlob: []byte(`{"book_ids":["b2"]}`), SchemaVersion: 2, WrittenAt: time.Now(),
+				})
+				cleanGuarded := insertOpV2(store, guarded, "test", 1, "running", `{"book_ids":["b1"],"rename":false}`)
+				clean := insertOpV2(store, other, "test", 1, "running", collidingParams)
+
+				r.Start(t.Context())
+
+				t.Cleanup(func() { shutdownInBubble(r) })
+
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) && ran.Load() < 2 {
+					time.Sleep(10 * time.Millisecond)
 				}
-				if err := r.RegisterOp(def); err != nil {
-					t.Fatal(err)
+				time.Sleep(100 * time.Millisecond) // a wrongly resumed third run would have started by now
+				if got := ran.Load(); got != 2 {
+					t.Fatalf("%d runs started, want 2 (the two the guard allows, never the refused one)", got)
 				}
-			}
-			var asked atomic.Int32
-			r.SetResumeParamsGuard(func(defID string, params []byte) error {
-				asked.Add(1)
-				if defID == guarded && strings.Contains(string(params), `"RENAME"`) {
-					return errors.New("params with case-variant duplicate keys; restart it")
+				for _, id := range []string{cleanGuarded, clean} {
+					if got := store.statusOf(id); got != policy.original && got != "completed" {
+						t.Fatalf("an allowed run's row is %s, want %s", got, policy.original)
+					}
 				}
-				return nil
+
+				row, err := store.GetOperationV2(bad)
+				if err != nil || row == nil {
+					t.Fatalf("row: %v %v", row, err)
+				}
+				if row.Status != "failed" {
+					t.Fatalf("refused run status = %q, want failed", row.Status)
+				}
+				if row.ErrorMessage == nil || !strings.Contains(*row.ErrorMessage, "case-variant duplicate keys; restart it") {
+					t.Fatalf("refused run carries no reason: %v", row.ErrorMessage)
+				}
+				if row.Params != collidingParams {
+					t.Fatalf("a refused run's params were rewritten: %s", row.Params)
+				}
+				if row.ResumeCount != 0 {
+					t.Fatalf("a refused run was counted as resumed: %d", row.ResumeCount)
+				}
+				if st, _ := store.GetOpStateV2(bad); st == nil {
+					t.Fatal("a refused run's checkpoint was consumed: nothing was merged, so nothing is spent")
+				}
+				if asked.Load() < 3 {
+					t.Fatalf("the guard was asked %d times, want once per resumable run", asked.Load())
+				}
 			})
-
-			bad := insertOpV2(store, guarded, "test", 1, "running", collidingParams)
-			// a checkpoint the resume would have merged into the params
-			_ = store.UpsertOpStateV2(database.OpStateV2Row{
-				OperationID: bad, StateBlob: []byte(`{"book_ids":["b2"]}`), SchemaVersion: 2, WrittenAt: time.Now(),
-			})
-			cleanGuarded := insertOpV2(store, guarded, "test", 1, "running", `{"book_ids":["b1"],"rename":false}`)
-			clean := insertOpV2(store, other, "test", 1, "running", collidingParams)
-
-			r.Start(t.Context())
-
-			deadline := time.Now().Add(5 * time.Second)
-			for time.Now().Before(deadline) && ran.Load() < 2 {
-				time.Sleep(10 * time.Millisecond)
-			}
-			time.Sleep(100 * time.Millisecond) // a wrongly resumed third run would have started by now
-			if got := ran.Load(); got != 2 {
-				t.Fatalf("%d runs started, want 2 (the two the guard allows, never the refused one)", got)
-			}
-			for _, id := range []string{cleanGuarded, clean} {
-				if got := store.statusOf(id); got != policy.original && got != "completed" {
-					t.Fatalf("an allowed run's row is %s, want %s", got, policy.original)
-				}
-			}
-
-			row, err := store.GetOperationV2(bad)
-			if err != nil || row == nil {
-				t.Fatalf("row: %v %v", row, err)
-			}
-			if row.Status != "failed" {
-				t.Fatalf("refused run status = %q, want failed", row.Status)
-			}
-			if row.ErrorMessage == nil || !strings.Contains(*row.ErrorMessage, "case-variant duplicate keys; restart it") {
-				t.Fatalf("refused run carries no reason: %v", row.ErrorMessage)
-			}
-			if row.Params != collidingParams {
-				t.Fatalf("a refused run's params were rewritten: %s", row.Params)
-			}
-			if row.ResumeCount != 0 {
-				t.Fatalf("a refused run was counted as resumed: %d", row.ResumeCount)
-			}
-			if st, _ := store.GetOpStateV2(bad); st == nil {
-				t.Fatal("a refused run's checkpoint was consumed: nothing was merged, so nothing is spent")
-			}
-			if asked.Load() < 3 {
-				t.Fatalf("the guard was asked %d times, want once per resumable run", asked.Load())
-			}
 		})
 	}
 }
