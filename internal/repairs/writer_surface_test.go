@@ -43,6 +43,7 @@ var (
 	_ func(*Writer, string, string) error                                                                                = (*Writer).RehomeRetiredVersion
 	_ func(*Writer, RetireSpec) error                                                                                    = (*Writer).RetireVersion
 	_ func(*Writer, string, int, *database.Author) error                                                                 = (*Writer).SetPrimaryAuthor
+	_ func(*Writer, string, string, string, string) error                                                                = (*Writer).SetFileTitle
 	_ func(*Writer, string, *int, *database.Author) error                                                                = (*Writer).SetPrimaryAuthorFrom
 	_ func(*Writer, string, string, int, int) error                                                                      = (*Writer).SetTrackNumber
 	_ func(*Writer, context.Context, string, string, undo.UserStateSnapshot, undo.UserStateSnapshot) error               = (*Writer).SetUserState
@@ -69,7 +70,7 @@ func TestWriterMethodSetPinned(t *testing.T) {
 	want := []string{"AddBookTag", "Beat", "ClearBookFileITunesPath", "ClearBookITunesPath", "HistoryFailed",
 		"HistoryRows", "Journal", "JournalStep", "JournalSteps", "JournalsInBatches", "Journaled", "JournaledValue", "LockFields",
 		"LockWaiting", "Modify", "ModifyBookAndCredits", "ModifyCredits", "MoveBookFiles", "OpID", "Provenance", "Recompute", "RecordChange",
-		"RehomeRetiredVersion", "RepointBookFile", "RetireVersion", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "SetTrackNumber", "SetUserState", "SetUserStateChecked", "Step", "SupersedeChanges", "Touch", "WithCredits",
+		"RehomeRetiredVersion", "RepointBookFile", "RetireVersion", "SetFileTitle", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "SetTrackNumber", "SetUserState", "SetUserStateChecked", "Step", "SupersedeChanges", "Touch", "WithCredits",
 		"WithFieldStates", "WithJournal", "WithLiveness", "WithTags", "WithUserState", "Writes"}
 	typ := reflect.TypeFor[*Writer]()
 	got := make([]string, 0, typ.NumMethod())

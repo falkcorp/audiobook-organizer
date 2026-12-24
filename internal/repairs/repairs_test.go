@@ -1176,7 +1176,7 @@ func TestWriter_HasNoDeletePrimitive(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{"Modify", "Writes", "HistoryRows", "HistoryFailed",
 		"WithJournal", "WithLiveness", "Touch", "Journal", "Journaled", "JournaledValue", "Step",
-		"RepointBookFile", "MoveBookFiles", "SetTrackNumber", "Recompute",
+		"RepointBookFile", "MoveBookFiles", "SetTrackNumber", "SetFileTitle", "Recompute",
 		"WithCredits", "ModifyCredits", "ModifyBookAndCredits", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "RecordChange", "Beat", "LockWaiting",
 		"WithFieldStates", "LockFields", "JournalStep", "JournalSteps", "JournalsInBatches", "WithTags", "AddBookTag", "OpID",
 		"Provenance", "WithUserState", "SetUserState", "SetUserStateChecked", "ClearBookFileITunesPath", "ClearBookITunesPath", "SupersedeChanges",

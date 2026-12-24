@@ -4,6 +4,7 @@
 package repairs
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -750,6 +751,60 @@ func (w *Writer) SetTrackNumber(bookID, fileID string, from, to int) error {
 		w.writes.Add(1)
 		return nil
 	})
+}
+
+// SetFileTitle journals database.ChangeTypeBookFileModify and then sets one
+// row's title while it is still from. Only the database row is written, never
+// the tag in the file.
+func (w *Writer) SetFileTitle(bookID, fileID, from, to string) error {
+	if err := w.checkBook(bookID); err != nil {
+		return err
+	}
+	if err := w.denyWrite("SetFileTitle"); err != nil {
+		return err
+	}
+	if w.files == nil {
+		return errors.New("repairs: writer has no book_file store")
+	}
+	if from == to {
+		return nil
+	}
+	oldJSON, err := bookFileTitleJSON(from)
+	if err != nil {
+		return err
+	}
+	newJSON, err := bookFileTitleJSON(to)
+	if err != nil {
+		return err
+	}
+	entry := UndoEntry{ChangeType: database.ChangeTypeBookFileModify, Field: "file.title:" + fileID, Old: oldJSON, New: newJSON}
+	return w.JournalStep(bookID, entry, func() error {
+		written, err := w.files.ModifyBookFile(bookID, fileID, func(f *database.BookFile) error {
+			if f.Title != from {
+				return ErrChangedSincePlan
+			}
+			f.Title = to
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if written == nil {
+			return fmt.Errorf("%w: book_file %s vanished", ErrChangedSincePlan, fileID)
+		}
+		w.writes.Add(1)
+		return nil
+	})
+}
+
+// bookFileTitleJSON is a title as a ChangeTypeBookFileModify row holds it: the
+// field's JSON, "" for the empty title the row's JSON omits.
+func bookFileTitleJSON(title string) (string, error) {
+	if title == "" {
+		return "", nil
+	}
+	b, err := json.Marshal(title)
+	return string(b), err
 }
 
 // ClearBookFileITunesPath clears the itunes_path of book_file row fileID of

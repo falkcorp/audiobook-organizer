@@ -22,8 +22,12 @@ import (
 // whole library from evidence. With titles it plans exactly those books and
 // proposes exactly those titles: a person has read the list, so the rules that
 // guess whether a book is whole and what it is called do not run.
+//
+// With chapters it plans exactly those books and gives their files the names
+// listed (junk_title_chapters.go); titles and chapters do not go together.
 type junkTitleParams struct {
-	Titles []givenTitle `json:"titles,omitempty"`
+	Titles   []givenTitle        `json:"titles,omitempty"`
+	Chapters []givenChapterNames `json:"chapters,omitempty"`
 }
 
 // givenTitle is one retitle a person chose. From is the stored title they saw:
