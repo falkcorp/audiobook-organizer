@@ -1,9 +1,9 @@
 <!-- file: docs/executive-summaries/2026-12-24-safe-scans-executive-summary.md -->
 <!-- guid: 8e9fff69-cd15-4ebe-a198-7a4d0c39e1cb -->
 
-## Executive summary
 # Scans no longer move books already in place
 
+## Executive summary
 
 - A library scan no longer renames books that are already in their place.
 - A file is no longer moved when the library has no record of it for that book.
