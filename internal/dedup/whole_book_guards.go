@@ -103,12 +103,20 @@ func titleNumbersConflict(a, b string) bool {
 	return false
 }
 
+var leadingNumberRe = regexp.MustCompile(`^\s*\d+\s+-\s+`)
+
 var titleNumberRe = regexp.MustCompile(`(?i)(?:\b(?:book|bk|volume|vol|number|no|part|pt)\b\.?\s*)?#?\d+`)
 
 // titleVolumesConflict reports whether two titles name different volumes. On top of
 // titleNumbersConflict it catches a number on one side only, when nothing else differs:
 // "Pilgrim" vs "Pilgrim 4". A 1 is no conflict, the first volume often goes without it.
+// Neither is a number in front of one title only ("04 - Semper Fi" vs "Semper Fi"): an
+// import put it there, as a series position, a track or a year.
 func titleVolumesConflict(a, b string) bool {
+	restA, restB := leadingNumberRe.ReplaceAllString(a, ""), leadingNumberRe.ReplaceAllString(b, "")
+	if (restA == a) != (restB == b) {
+		a, b = restA, restB
+	}
 	na, nb := titleNumbers(a), titleNumbers(b)
 	if len(na) > 0 && len(nb) > 0 {
 		return titleNumbersConflict(a, b)
