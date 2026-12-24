@@ -95,3 +95,190 @@ func TestDecodeJunkAuthorParams_Given(t *testing.T) {
 		require.Error(t, err, name)
 	}
 }
+
+// A given list of authors is the book's whole author credit afterwards, in
+// that order: every other author goes, the reader stays, and a name without a
+// record gets one only when the row says so. Two rows may name the same new
+// author. The revert puts everything back, the created record included.
+func TestJunkAuthorFixer_GivenAuthorList(t *testing.T) {
+	f := newJunkFixture(t)
+	chaney := f.author("J.N. Chaney")
+	const both = "J.N. Chaney, Scott Moon"
+	book := func(title, author, co string) string {
+		return f.book(junkBookSpec{title: title, path: "/lib/" + title, author: author, coAuthor: co, narratorCredit: "Simon Vance"})
+	}
+	wrongMain := book("Orion Colony", "Warrior Fleet", both)
+	combined := book("Orion Uncharted", "J.N. Chaney", both)
+	noCreate := book("Orion Awakened", "Warrior Fleet", "")
+	gone := book("Orion Protected", "J.N. Chaney", "")
+	reader := f.author("Simon Vance")
+	junk, joined := f.author("Warrior Fleet"), f.author(both)
+
+	names := []string{"J.N. Chaney", "Scott Moon"}
+	raw, err := json.Marshal(junkAuthorParams{Books: []givenAuthor{
+		{BookID: wrongMain, From: "Warrior Fleet", Authors: names, CreateMissing: true},
+		{BookID: combined, From: both, Authors: names, CreateMissing: true},
+		{BookID: noCreate, From: "Warrior Fleet", Authors: names},
+		{BookID: gone, From: "Warrior Fleet", Authors: names, CreateMissing: true},
+	}})
+	require.NoError(t, err)
+	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	require.NoError(t, err)
+	skipped := map[string]string{}
+	for _, r := range res.Rows {
+		skipped[r.RowID] = r.Skipped
+	}
+	require.Equal(t, map[string]string{wrongMain: "", combined: "", noCreate: junkAuthorSkipAmbiguous, gone: junkAuthorSkipAuthorMoved}, skipped)
+	require.Equal(t, "J.N. Chaney; Scott Moon", rowByID(res, wrongMain).Proposed["author"])
+	require.Equal(t, "Scott Moon", rowByID(res, wrongMain).Proposed["creates"])
+	none, err := f.s.GetAuthorByName("Scott Moon")
+	require.NoError(t, err)
+	require.Nil(t, none, "a plan creates nothing")
+
+	plan := roundTripPlan(t, res)
+	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
+		WithCredits(f.s).WithFieldStates(f.s)
+	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{wrongMain, combined}, false,
+		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, 2, out.Applied, "outcomes %v", out.ByOutcome)
+	moon, err := f.s.GetAuthorByName("Scott Moon")
+	require.NoError(t, err)
+	require.NotNil(t, moon)
+	for _, id := range []string{wrongMain, combined} {
+		require.Equal(t, []int{chaney, moon.ID, reader}, f.credits(id))
+		require.Equal(t, chaney, *f.primary(id))
+	}
+
+	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	require.Equal(t, []int{junk, joined, reader}, f.credits(wrongMain))
+	require.Equal(t, junk, *f.primary(wrongMain))
+	require.Equal(t, []int{chaney, joined, reader}, f.credits(combined))
+	none, err = f.s.GetAuthorByName("Scott Moon")
+	require.NoError(t, err)
+	require.Nil(t, none, "the created author goes with the undo")
+}
+
+// The main-author link alone may be wrong: the wrong name is in no credit and
+// the list repeats the credits the book has.
+func TestJunkAuthorFixer_GivenAuthorListFixesMainLink(t *testing.T) {
+	f := newJunkFixture(t)
+	junk, weeks, brett := f.author("The Way of Shadows Saga"), f.author("Brent Weeks"), f.author("Peter V. Brett")
+	id := f.book(junkBookSpec{title: "Perfect Shadow", path: "/lib/ps", author: "The Way of Shadows Saga"})
+	require.NoError(t, f.s.SetBookAuthors(id, []database.BookAuthor{
+		{BookID: id, AuthorID: brett, Role: "co-author", Position: 0}, {BookID: id, AuthorID: weeks, Role: "author", Position: 1}}))
+	raw, err := json.Marshal(junkAuthorParams{Books: []givenAuthor{
+		{BookID: id, From: "The Way of Shadows Saga", Authors: []string{"Brent Weeks", "Peter V. Brett"}}}})
+	require.NoError(t, err)
+	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+	plan := roundTripPlan(t, res)
+	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
+		WithCredits(f.s).WithFieldStates(f.s)
+	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", []string{id}, false,
+		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, 1, out.Applied, "outcomes %v", out.ByOutcome)
+	require.Equal(t, []int{weeks, brett}, f.credits(id))
+	require.Equal(t, weeks, *f.primary(id))
+	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	require.Equal(t, []int{brett, weeks}, f.credits(id))
+	require.Equal(t, junk, *f.primary(id))
+}
+
+func TestDecodeJunkAuthorParams_GivenList(t *testing.T) {
+	for name, raw := range map[string]string{
+		"both forms":        `{"books":[{"book_id":"a","from":"B","to":"C","authors":["C"]}]}`,
+		"sole with list":    `{"books":[{"book_id":"a","from":"B","authors":["C"],"sole_author":true}]}`,
+		"empty name":        `{"books":[{"book_id":"a","from":"B","authors":["C"," "]}]}`,
+		"name twice":        `{"books":[{"book_id":"a","from":"B","authors":["C","C"]}]}`,
+		"keeps wrong name":  `{"books":[{"book_id":"a","from":"B","authors":["C","B"]}]}`,
+		"no from, one name": `{"books":[{"book_id":"a","to":"C"}]}`,
+		"create without it": `{"books":[{"book_id":"a","from":"B","to":"C","create_missing":true}]}`,
+	} {
+		_, err := decodeJunkAuthorParams(json.RawMessage(raw))
+		require.Error(t, err, name)
+	}
+}
+
+// givenRun plans and applies books as one list and returns the plan.
+func (f *junkFixture) givenRun(books []givenAuthor, applied int) *repairs.PlanResult {
+	f.t.Helper()
+	raw, err := json.Marshal(junkAuthorParams{Books: books})
+	require.NoError(f.t, err)
+	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
+	require.NoError(f.t, err)
+	plan := roundTripPlan(f.t, res)
+	ids := make([]string, 0, len(books))
+	for _, g := range books {
+		ids = append(ids, g.BookID)
+	}
+	w := repairs.NewWriter(f.s, f.s, f.fixer.ID(), "bulk_update", "repairs-").WithJournal(f.s, f.s, junkTestOpID).
+		WithCredits(f.s).WithFieldStates(f.s)
+	out, err := repairs.RunApply(context.Background(), f.fixer, &plan, "plan-1", ids, false,
+		repairs.ApplyDeps{Guard: f.s, Writer: w, OpID: junkTestOpID}, &fakeReporter{})
+	require.NoError(f.t, err)
+	require.Equal(f.t, applied, out.Applied, "outcomes %v", out.ByOutcome)
+	return res
+}
+
+// A book without any author takes a list with no "from"; one that has an
+// author by now is skipped. The revert empties the book's credits again.
+func TestJunkAuthorFixer_GivenAuthorForBookWithNone(t *testing.T) {
+	f := newJunkFixture(t)
+	weeks := f.author("Brent Weeks")
+	bare := f.book(junkBookSpec{title: "Perfect Shadow", path: "/lib/ps", author: "Brent Weeks"})
+	hasOne := f.book(junkBookSpec{title: "Shadow's Edge", path: "/lib/se", author: "Someone Else"})
+	require.NoError(t, f.s.SetBookAuthors(bare, nil))
+	_, err := f.s.ModifyBook(bare, func(b *database.Book) error { b.AuthorID, b.Author = nil, nil; return nil })
+	require.NoError(t, err)
+	require.Nil(t, f.primary(bare))
+
+	res := f.givenRun([]givenAuthor{{BookID: bare, Authors: []string{"Brent Weeks"}}, {BookID: hasOne, Authors: []string{"Brent Weeks"}}}, 1)
+	require.Equal(t, junkAuthorSkipAuthorMoved, rowByID(res, hasOne).Skipped)
+	require.Equal(t, []int{weeks}, f.credits(bare))
+	require.Equal(t, weeks, *f.primary(bare))
+	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	require.Empty(t, f.credits(bare))
+	require.Nil(t, f.primary(bare))
+}
+
+// A pen name that is also a series name is refused as a work, unless the
+// person confirms the author; a confirmed name must still have a record.
+func TestJunkAuthorFixer_GivenAuthorConfirmed(t *testing.T) {
+	f := newJunkFixture(t)
+	pen := f.author("Shirtaloon")
+	f.mkSeries("Shirtaloon", "Shirtaloon")
+	plain := f.book(junkBookSpec{title: "Book One", path: "/lib/1", author: "Heath Miller"})
+	confirmed := f.book(junkBookSpec{title: "Book Two", path: "/lib/2", author: "Heath Miller"})
+	unknown := f.book(junkBookSpec{title: "Book Three", path: "/lib/3", author: "Heath Miller"})
+	res := f.givenRun([]givenAuthor{{BookID: plain, From: "Heath Miller", To: "Shirtaloon"},
+		{BookID: confirmed, From: "Heath Miller", To: "Shirtaloon", Confirmed: true},
+		{BookID: unknown, From: "Heath Miller", To: "Shirtalon", Confirmed: true}}, 1)
+	require.Equal(t, junkAuthorSkipAmbiguous, rowByID(res, plain).Skipped)
+	require.Equal(t, junkAuthorSkipAmbiguous, rowByID(res, unknown).Skipped)
+	require.Equal(t, []int{pen}, f.credits(confirmed))
+}
+
+// Of two records with the same name, the one that has books is meant; two
+// with books stay ambiguous.
+func TestJunkAuthorIndex_GivenTargetTwins(t *testing.T) {
+	idx := &junkAuthorIndex{
+		authorsByID: map[int]database.Author{1: {ID: 1, Name: "Ada Stra"}, 2: {ID: 2, Name: "Ada Stra"}},
+		ownBooks:    map[int][]database.BookCore{1: {{ID: "a"}}},
+	}
+	b := &database.Book{ID: "x", Title: "Other"}
+	got, why := idx.givenTarget("Ada Stra", givenAuthor{}, b)
+	require.Empty(t, why)
+	require.Equal(t, 1, got.ID)
+	idx.ownBooks[2] = []database.BookCore{{ID: "b"}}
+	_, why = idx.givenTarget("Ada Stra", givenAuthor{}, b)
+	require.NotEmpty(t, why)
+}

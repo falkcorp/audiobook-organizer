@@ -25,6 +25,8 @@ const ChangeTypeJunkAuthorCredits = "junk_author_credits"
 // JunkAuthorCreditsMove is NewValue of a ChangeTypeJunkAuthorCredits row.
 type JunkAuthorCreditsMove struct {
 	FromAuthorID int `json:"from_author_id"`
+	// NoFrom: the book had no author at all, so FromAuthorID is 0.
+	NoFrom bool `json:"no_from,omitempty"`
 	// IntoAuthorID is the real author credited in the junk row's place; 0
 	// when the junk credit was removed with no replacement.
 	IntoAuthorID int `json:"into_author_id"`
@@ -50,7 +52,8 @@ func DecodeJunkAuthorCredits(c *database.OperationChange) (TitleRelinkCreditsSna
 	if err := json.Unmarshal([]byte(c.OldValue), &snap); err != nil {
 		return snap, move, &ReferentError{Reason: ReasonOldValueUnparsable, Detail: fmt.Sprintf("credits snapshot of change %s: %v", c.ID, err)}
 	}
-	if err := json.Unmarshal([]byte(c.NewValue), &move); err != nil || move.FromAuthorID <= 0 || move.IntoAuthorID < 0 || move.CreditsAfter == nil {
+	if err := json.Unmarshal([]byte(c.NewValue), &move); err != nil || move.FromAuthorID < 0 ||
+		(move.FromAuthorID == 0) != move.NoFrom || move.IntoAuthorID < 0 || move.CreditsAfter == nil {
 		return snap, move, &ReferentError{Reason: ReasonOldValueUnparsable, Detail: fmt.Sprintf("credit move of change %s", c.ID)}
 	}
 	return snap, move, nil

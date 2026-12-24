@@ -1321,6 +1321,11 @@ type junkAuthorBookDecision struct {
 
 	// SoleAuthor: every other author-role credit goes too (givenAuthor.SoleAuthor).
 	SoleAuthor bool
+	// Targets is the book's whole author credit afterwards (givenAuthor.Authors),
+	// Target first; ID 0 is a record Apply makes. Nil for every other row.
+	Targets []database.Author
+	// Confirmed: a person says the targets are authors (givenAuthor.Confirmed).
+	Confirmed bool
 
 	AuthorLocked, SeriesLocked bool
 	// Series is the existing series row to link, when proposed.
@@ -2399,32 +2404,50 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 	}
 
 	var target *database.Author
-	switch d.Decision {
-	case junkAuthorDecRelink:
+	var targets []database.Author // the resolved d.Targets
+	switch {
+	case len(d.Targets) > 0:
+		for _, t := range d.Targets {
+			if t.ID == 0 {
+				created, cerr := f.createTarget(w, store, d, t.Name)
+				if cerr != nil {
+					return cerr
+				}
+				t = *created
+			}
+			targets = append(targets, t)
+		}
+		target = &targets[0]
+	case d.Decision == junkAuthorDecRelink:
 		t := d.Target
 		target = &t
-	case junkAuthorDecCreate:
-		created, err := f.createTarget(w, store, d)
+	case d.Decision == junkAuthorDecCreate:
+		created, err := f.createTarget(w, store, d, d.Target.Name)
 		if err != nil {
 			return err
 		}
 		target = created
 	}
-	// Never onto the junk row itself (the store's name lookup ignores case),
-	// nor onto another name-alone junk row (the same verdict the plan used:
-	// idx.classifyName).
-	if target != nil && (target.ID == junkID || idx.classifyName(target.Name).Junk()) {
-		return fmt.Errorf("%w: book %s: target %q (id %d) is the junk row or junk itself", repairs.ErrChangedSincePlan, bookID, target.Name, target.ID)
+	check := targets
+	if len(check) == 0 && target != nil {
+		check = []database.Author{*target}
 	}
-	// The plan's work test, against the index as it is now. A target created
-	// just above has no books, so it answers as the mint it was planned as.
-	if target != nil {
-		if code, why := idx.workTarget(target.Name, target.ID, d.Book.Title, d.Book.SeriesID); code != "" {
-			return fmt.Errorf("%w: book %s: target %q (id %d) is %s", repairs.ErrChangedSincePlan, bookID, target.Name, target.ID, why)
+	for _, t := range check {
+		// Never onto the junk row itself (the store's name lookup ignores case),
+		// nor onto another name-alone junk row (the same verdict the plan used:
+		// idx.classifyName).
+		if t.ID == junkID || (!d.Confirmed && idx.classifyName(t.Name).Junk()) {
+			return fmt.Errorf("%w: book %s: target %q (id %d) is the junk row or junk itself", repairs.ErrChangedSincePlan, bookID, t.Name, t.ID)
+		}
+		// The plan's work test, against the index as it is now. A target created
+		// just above has no books, so it answers as the mint it was planned as.
+		if code, why := idx.workTarget(t.Name, t.ID, d.Book.Title, d.Book.SeriesID); code != "" && !d.Confirmed {
+			return fmt.Errorf("%w: book %s: target %q (id %d) is %s", repairs.ErrChangedSincePlan, bookID, t.Name, t.ID, why)
 		}
 	}
 
 	primaryChanged := false
+	var primaryBefore *int
 	var primaryAfter *database.Author
 	_, err = w.ModifyCredits(bookID, func(cur []database.BookAuthor) ([]database.BookAuthor, repairs.UndoEntry, error) {
 		if !sameCreditList(cur, d.Credits) {
@@ -2441,7 +2464,12 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 		if d.SoleAuthor && target != nil {
 			next = dropOtherAuthors(next, target.ID)
 		}
+		primaryBefore = book.AuthorID
 		primaryChanged = book.AuthorID != nil && *book.AuthorID == junkID
+		if len(targets) > 0 {
+			next = replaceAuthors(cur, bookID, targets)
+			primaryChanged = book.AuthorID == nil || *book.AuthorID != target.ID
+		}
 		var afterID *int
 		primaryAfter = nil
 		if primaryChanged {
@@ -2467,7 +2495,7 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 		if target != nil {
 			into = target.ID
 		}
-		move, merr := json.Marshal(undo.JunkAuthorCreditsMove{FromAuthorID: junkID, IntoAuthorID: into,
+		move, merr := json.Marshal(undo.JunkAuthorCreditsMove{FromAuthorID: junkID, NoFrom: junkID == 0, IntoAuthorID: into,
 			PrimaryAfter: afterID, PrimaryChanged: primaryChanged, CreditsAfter: &after})
 		if merr != nil {
 			return nil, repairs.UndoEntry{}, fmt.Errorf("encode credit move of %s: %w", bookID, merr)
@@ -2479,7 +2507,7 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 		return err
 	}
 	if primaryChanged {
-		if perr := w.SetPrimaryAuthor(bookID, junkID, primaryAfter); perr != nil {
+		if perr := w.SetPrimaryAuthorFrom(bookID, primaryBefore, primaryAfter); perr != nil {
 			return fmt.Errorf("%w: book %s credits moved but the primary was not: %w", repairs.ErrPartiallyApplied, bookID, perr)
 		}
 	}
@@ -2497,15 +2525,14 @@ func (f *junkAuthorFixer) Apply(ctx context.Context, w *repairs.Writer, fresh re
 	return nil
 }
 
-// createTarget resolves or creates a create decision's author. The index may
+// createTarget resolves or creates the author record name of a decision. The index may
 // be older than the store: a row of this name made since (the store's lookup
 // ignores case) is used as is, and no create is journaled for it. A row whose
 // folded key matches a live author the apply-time index knows is a possible
 // duplicate: refused, so the re-plan shows it for review. A created row is
 // journaled by id AFTER the create (mintJournaledAuthor: the revert deletes
 // exactly that id, and only while nothing credits it).
-func (f *junkAuthorFixer) createTarget(w *repairs.Writer, store OpsStore, d *junkAuthorBookDecision) (*database.Author, error) {
-	name := d.Target.Name
+func (f *junkAuthorFixer) createTarget(w *repairs.Writer, store OpsStore, d *junkAuthorBookDecision, name string) (*database.Author, error) {
 	existing, err := store.GetAuthorByName(name)
 	if err != nil {
 		return nil, fmt.Errorf("read author %q: %w", name, err)

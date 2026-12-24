@@ -221,4 +221,8 @@ func TestDecodeJunkAuthorCredits_RefusesBadRows(t *testing.T) {
 	if _, _, err := undo.DecodeJunkAuthorCredits(c); err != nil {
 		t.Errorf("unlink row refused: %v", err)
 	}
+	c.NewValue = `{"no_from":true,"into_author_id":3,"credits_after":[]}`
+	if _, _, err := undo.DecodeJunkAuthorCredits(c); err != nil {
+		t.Errorf("row of a book that had no author refused: %v", err)
+	}
 }
