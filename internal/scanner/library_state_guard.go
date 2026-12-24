@@ -3,7 +3,60 @@
 
 package scanner
 
-import database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+import (
+	"os"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+)
+
+// LibraryStateSuspicious marks a book whose audio is under MinBookSizeBytes.
+const LibraryStateSuspicious = "suspicious"
+
+// wholeBookOverFloor reports whether existing is a full-size book after all:
+// the files its records name and the files this scan holds for it, each counted
+// once, add up to at least MinBookSizeBytes. The suspicious-file guard sees only
+// what the scan was handed, which for a known book can be one chapter, and the
+// mark hides the book from Audiobookshelf (it lists only "organized" books).
+// Files that don't stat count as nothing. ok is false when the size could not be
+// worked out (no floor set, or a failed read): the caller then changes nothing.
+//
+// It stats every file, so call it only for a book the mark is about.
+func wholeBookOverFloor(store interface {
+	GetBookFiles(bookID string) ([]database.BookFile, error)
+}, existing *database.Book, book *Book) (over, ok bool) {
+	floor := config.AppConfig.MinBookSizeBytes
+	if floor <= 0 {
+		return false, false
+	}
+	rows, err := store.GetBookFiles(existing.ID)
+	if err != nil {
+		return false, false
+	}
+	scanned, err := scannedFilesOf(book)
+	if err != nil {
+		return false, false
+	}
+	paths := make(map[string]struct{}, len(rows)+len(scanned))
+	for i := range rows {
+		paths[rows[i].FilePath] = struct{}{}
+	}
+	for _, p := range scanned {
+		paths[p] = struct{}{}
+	}
+	var total int64
+	for p := range paths {
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			if total += fi.Size(); total >= floor {
+				return true, true
+			}
+		}
+	}
+	return false, true
+}
+
+// isSuspicious reports whether a library_state is the scan's size mark.
+func isSuspicious(state *string) bool { return state != nil && *state == LibraryStateSuspicious }
 
 // scannerMayChangeLibraryState reports whether a scan may write dst's
 // LibraryState at all. It is the one test every scan-derived state write
