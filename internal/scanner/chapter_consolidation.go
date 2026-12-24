@@ -128,6 +128,9 @@ const (
 	ruleNumberedAlbums
 	// rulePartPair: two files are enough for a part/disc set.
 	rulePartPair
+	// ruleWholeCopy: a whole-book file is not one more chapter of the same
+	// book (splitWholeCopies).
+	ruleWholeCopy
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
