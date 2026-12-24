@@ -56,6 +56,9 @@ var means = map[string]bool{
 // Detect PNG image if "implicit" class is used
 var pngHeader = []byte{137, 80, 78, 71, 13, 10, 26, 10}
 
+// jpegHeader starts every JPEG image.
+var jpegHeader = []byte{0xFF, 0xD8, 0xFF}
+
 type atomNames map[string]string
 
 func (f atomNames) Name(n string) []string {
@@ -192,19 +195,20 @@ func (m metadataMP4) readAtomData(r io.ReadSeeker, name string, size uint32, pro
 
 	if contentType == "implicit" {
 		if name == "covr" {
-			if bytes.HasPrefix(b, pngHeader) {
+			switch {
+			case bytes.HasPrefix(b, pngHeader):
 				contentType = "png"
+			case bytes.HasPrefix(b, jpegHeader):
+				contentType = "jpeg"
 			}
-			// TODO(dhowden): Detect JPEG formats too (harder).
 		}
 	}
 
 	var data interface{}
 	switch contentType {
 	case "implicit":
-		if _, ok := atoms[name]; ok {
-			return fmt.Errorf("unhandled implicit content type for required atom: %q", name)
-		}
+		// The type says nothing usable. Only this value is lost;
+		// upstream fails the whole file for the tags it knows.
 		return nil
 
 	case "text":
