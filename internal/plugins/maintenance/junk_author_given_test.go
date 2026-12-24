@@ -282,3 +282,39 @@ func TestJunkAuthorIndex_GivenTargetTwins(t *testing.T) {
 	_, why = idx.givenTarget("Ada Stra", givenAuthor{}, b)
 	require.NotEmpty(t, why)
 }
+
+// The wrong name may be only the main-author link, and the right one not
+// credited yet: the book ends with that credit, never with none.
+func TestJunkAuthorFixer_GivenAuthorAddsMissingCredit(t *testing.T) {
+	f := newJunkFixture(t)
+	weeks, brett := f.author("Brent Weeks"), f.author("Peter V. Brett")
+	reader := f.author("Simon Vance")
+	book := func(title string, credits ...int) string {
+		id := f.book(junkBookSpec{title: title, path: "/lib/" + title, author: "The Way of Shadows Saga"})
+		var rows []database.BookAuthor
+		for _, a := range credits {
+			role := "author"
+			if a == reader {
+				role = "narrator"
+			}
+			rows = append(rows, database.BookAuthor{BookID: id, AuthorID: a, Role: role, Position: len(rows)})
+		}
+		require.NoError(t, f.s.SetBookAuthors(id, rows))
+		return id
+	}
+	sole, bare, plain := book("Perfect Shadow", brett, reader), book("Shadow's Edge"), book("Beyond the Shadows", brett)
+	from := "The Way of Shadows Saga"
+	f.givenRun([]givenAuthor{{BookID: sole, From: from, To: "Brent Weeks", SoleAuthor: true},
+		{BookID: bare, From: from, To: "Brent Weeks"}, {BookID: plain, From: from, To: "Brent Weeks"}}, 3)
+	require.Equal(t, []int{weeks, reader}, f.credits(sole))
+	require.Equal(t, []int{weeks}, f.credits(bare))
+	require.Equal(t, []int{weeks, brett}, f.credits(plain))
+	for _, id := range []string{sole, bare, plain} {
+		require.Equal(t, weeks, *f.primary(id))
+	}
+	rev, err := audiobooks.NewRevertService(f.s).RevertOperation(junkTestOpID)
+	require.NoError(t, err)
+	require.Zero(t, rev.Failed)
+	require.Equal(t, []int{brett, reader}, f.credits(sole))
+	require.Empty(t, f.credits(bare))
+}
