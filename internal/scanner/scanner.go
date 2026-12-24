@@ -3209,7 +3209,7 @@ func applyTagPositionsIfTrusted(bfs []*database.BookFile, placements []metadata.
 const (
 	// directoryBookFastSampleFiles is the historical sample: the first three
 	// files of a directory. In a SMALL directory they must be tagged and agree,
-	// and the other files only must not name another album.
+	// and the other files must not be another book (smallFolderHoldsAnotherBook).
 	directoryBookFastSampleFiles = 3
 
 	// directoryBookFastSampleMaxDirFiles is how big a directory may be before
@@ -3979,15 +3979,18 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 			}
 		}
 		// The sample says what most of the folder is, not that nothing else is
-		// in it: a later file tagged with ANOTHER album is another book's, and
-		// goes to the rules below, as it always has in a bigger folder. Until
-		// 2026-12-24 three chapters that sorted first claimed every other book
-		// loose in a small author folder, under the author's name. An untagged
-		// file contradicts nothing and stays with the sample.
-		for i := directoryBookFastSampleFiles; allSame && i < len(files); i++ {
-			if album := quickReadAlbum(files[i]); album != "" && util.NormalizeString(album) != firstAlbum {
-				allSame = false
+		// in it. Until 2026-12-24 three chapters that sorted first claimed every
+		// other book loose in a small author folder, under the author's name.
+		if allSame && len(files) > directoryBookFastSampleFiles {
+			albums := make([]string, len(files))
+			for i, f := range files {
+				albums[i] = quickReadAlbum(f)
 			}
+			another, err := smallFolderHoldsAnotherBook(ctx, files, albums)
+			if err != nil {
+				return nil // canceled: the caller discards a partial result
+			}
+			allSame = !another
 		}
 		if allSame && firstAlbum != "" && len(files) > 1 {
 			return []Book{directoryBook(files)}
