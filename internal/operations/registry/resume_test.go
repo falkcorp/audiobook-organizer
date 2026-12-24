@@ -174,47 +174,51 @@ func TestResume_RestartReDispatchesWithIncrementedResumeCount(t *testing.T) {
 func TestResume_RestartResetFailureDoesNotAnnounceQueued(t *testing.T) {
 	for _, status := range []string{"running", "interrupted_quiesced"} {
 		t.Run(status, func(t *testing.T) {
-			store := newFakeStore()
-			store.failResetForResume(errors.New("pebble: write stall"))
-			bus := &recordingBus{}
-			r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-				WatchdogInterval: 30 * time.Second,
-				Bus:              bus,
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore()
+				store.failResetForResume(errors.New("pebble: write stall"))
+				bus := &recordingBus{}
+				r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+					WatchdogInterval: 30 * time.Second,
+					Bus:              bus,
+				})
+
+				var runCount atomic.Int32
+				def := makeValidDef("test.resume-reset-fails")
+				def.ResumePolicy = registry.ResumeRestart
+				def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+					runCount.Add(1)
+					return nil
+				}
+				_ = r.RegisterOp(def)
+
+				opID := insertOpV2(store, def.ID, def.Plugin, 1, status, "{}")
+
+				r.Start(t.Context())
+
+				t.Cleanup(func() { shutdownInBubble(r) })
+				// resumeAfterStartup runs synchronously in Start; the window is for
+				// the dispatcher to prove it has nothing to pick up.
+				time.Sleep(100 * time.Millisecond)
+
+				if bus.opCreatedFor(opID) {
+					t.Errorf("op.created was published for %s although the reset write failed", opID)
+				}
+				if got := runCount.Load(); got != 0 {
+					t.Errorf("Run was called %d times; a row that never became queued must not dispatch", got)
+				}
+				if got := store.statusOf(opID); got != status {
+					t.Errorf("row status: got %q, want it left as %q for the next boot's sweep", got, status)
+				}
+				errs := store.errorsFor(opID)
+				if len(errs) != 1 {
+					t.Fatalf("op_errors_v2 rows for %s: got %d, want 1", opID, len(errs))
+				}
+				if errs[0].DefID != def.ID || errs[0].Plugin != def.Plugin {
+					t.Errorf("op error row def/plugin: got %q/%q, want %q/%q",
+						errs[0].DefID, errs[0].Plugin, def.ID, def.Plugin)
+				}
 			})
-
-			var runCount atomic.Int32
-			def := makeValidDef("test.resume-reset-fails")
-			def.ResumePolicy = registry.ResumeRestart
-			def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-				runCount.Add(1)
-				return nil
-			}
-			_ = r.RegisterOp(def)
-
-			opID := insertOpV2(store, def.ID, def.Plugin, 1, status, "{}")
-
-			r.Start(t.Context())
-			// resumeAfterStartup runs synchronously in Start; the window is for
-			// the dispatcher to prove it has nothing to pick up.
-			time.Sleep(100 * time.Millisecond)
-
-			if bus.opCreatedFor(opID) {
-				t.Errorf("op.created was published for %s although the reset write failed", opID)
-			}
-			if got := runCount.Load(); got != 0 {
-				t.Errorf("Run was called %d times; a row that never became queued must not dispatch", got)
-			}
-			if got := store.statusOf(opID); got != status {
-				t.Errorf("row status: got %q, want it left as %q for the next boot's sweep", got, status)
-			}
-			errs := store.errorsFor(opID)
-			if len(errs) != 1 {
-				t.Fatalf("op_errors_v2 rows for %s: got %d, want 1", opID, len(errs))
-			}
-			if errs[0].DefID != def.ID || errs[0].Plugin != def.Plugin {
-				t.Errorf("op error row def/plugin: got %q/%q, want %q/%q",
-					errs[0].DefID, errs[0].Plugin, def.ID, def.Plugin)
-			}
 		})
 	}
 }
@@ -448,51 +452,54 @@ func TestResume_PreservesParamsAcrossRestartAndRequeue(t *testing.T) {
 		{"requeue copies onto the new row", "test.params-requeue", registry.ResumeRequeue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store := newFakeStore()
-			r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-				WatchdogInterval: 30 * time.Second,
-			})
+			synctest.Test(t, func(t *testing.T) {
+				store := newFakeStore()
+				r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+					WatchdogInterval: 30 * time.Second,
+				})
 
-			seen := make(chan string, 4)
-			def := makeValidDef(tc.defID)
-			def.ResumePolicy = tc.policy
-			def.Run = func(_ context.Context, raw json.RawMessage, _ registry.Reporter) error {
-				select {
-				case seen <- string(raw):
-				default:
+				seen := make(chan string, 4)
+				def := makeValidDef(tc.defID)
+				def.ResumePolicy = tc.policy
+				def.Run = func(_ context.Context, raw json.RawMessage, _ registry.Reporter) error {
+					select {
+					case seen <- string(raw):
+					default:
+					}
+					return nil
 				}
-				return nil
-			}
-			_ = r.RegisterOp(def)
+				_ = r.RegisterOp(def)
 
-			insertRunningOpWithParams(store, tc.defID, "test", params)
+				insertRunningOpWithParams(store, tc.defID, "test", params)
 
-			ctx := t.Context()
-			r.Start(ctx)
+				ctx := t.Context()
+				r.Start(ctx)
+				t.Cleanup(func() { shutdownInBubble(r) })
 
-			var got string
-			select {
-			case got = <-seen:
-			case <-time.After(5 * time.Second):
-				t.Fatal("resumed op did not run within 5s")
-			}
+				var got string
+				select {
+				case got = <-seen:
+				case <-time.After(5 * time.Second):
+					t.Fatal("resumed op did not run within 5s")
+				}
 
-			// Compare decoded, not byte-for-byte: resumeRestart may merge a
-			// checkpoint into params, which is allowed to reorder keys.
-			var want, have struct {
-				JobID  string `json:"job_id"`
-				DryRun bool   `json:"dry_run"`
-			}
-			if err := json.Unmarshal([]byte(params), &want); err != nil {
-				t.Fatalf("decode want: %v", err)
-			}
-			if err := json.Unmarshal([]byte(got), &have); err != nil {
-				t.Fatalf("the resumed run received params that do not decode (%s): %v", got, err)
-			}
-			if have != want {
-				t.Fatalf("resumed run received %+v, want %+v (raw %s); an op resumed "+
-					"without its params falls back to dry_run=false and applies for real", have, want, got)
-			}
+				// Compare decoded, not byte-for-byte: resumeRestart may merge a
+				// checkpoint into params, which is allowed to reorder keys.
+				var want, have struct {
+					JobID  string `json:"job_id"`
+					DryRun bool   `json:"dry_run"`
+				}
+				if err := json.Unmarshal([]byte(params), &want); err != nil {
+					t.Fatalf("decode want: %v", err)
+				}
+				if err := json.Unmarshal([]byte(got), &have); err != nil {
+					t.Fatalf("the resumed run received params that do not decode (%s): %v", got, err)
+				}
+				if have != want {
+					t.Fatalf("resumed run received %+v, want %+v (raw %s); an op resumed "+
+						"without its params falls back to dry_run=false and applies for real", have, want, got)
+				}
+			})
 		})
 	}
 }
