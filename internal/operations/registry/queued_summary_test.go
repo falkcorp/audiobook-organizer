@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -312,57 +313,60 @@ func TestResumeRequeue_FreshRowIsCreatedCarryingItsSize(t *testing.T) {
 // def's own enqueue params. The hook is the def's own code and is handed its
 // own row's params, so it can decode what the registry wrote for it.
 func TestBatchDispatch_BatchedRowIsCreatedCarryingItsSize(t *testing.T) {
-	store := newFakeStore()
-	r := newBatchRegistry(store)
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := newBatchRegistry(store)
 
-	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
 
-	const defID = "test.summarize-batch"
-	def := batchableDef(defID, 50*time.Millisecond, 2*time.Second)
-	// Park in Run so a dispatched op cannot rewrite the columns under the
-	// assertion; the batched row is dispatched almost immediately after flush.
-	def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		select {
-		case <-release:
-		case <-ctx.Done():
+		const defID = "test.summarize-batch"
+		def := batchableDef(defID, 50*time.Millisecond, 2*time.Second)
+		// Park in Run so a dispatched op cannot rewrite the columns under the
+		// assertion; the batched row is dispatched almost immediately after flush.
+		def.Run = func(ctx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil
 		}
-		return nil
-	}
-	def.SummarizeQueued = func(params json.RawMessage) (int, int, string) {
-		var p struct {
-			Subjects []database.OpSubject `json:"subjects"`
+		def.SummarizeQueued = func(params json.RawMessage) (int, int, string) {
+			var p struct {
+				Subjects []database.OpSubject `json:"subjects"`
+			}
+			if err := json.Unmarshal(params, &p); err != nil || len(p.Subjects) == 0 {
+				return 0, 0, ""
+			}
+			return 0, len(p.Subjects), "counted"
 		}
-		if err := json.Unmarshal(params, &p); err != nil || len(p.Subjects) == 0 {
-			return 0, 0, ""
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
 		}
-		return 0, len(p.Subjects), "counted"
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
 
-	ctx := context.Background()
-	r.Start(ctx)
-	defer r.Shutdown(context.Background())
+		ctx := context.Background()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		defer r.Shutdown(context.Background())
 
-	for i := range 3 {
-		if _, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%d", i))); err != nil {
-			t.Fatalf("EnqueueOp: %v", err)
+		for i := range 3 {
+			if _, err := r.EnqueueOp(ctx, defID, paramsForBook(fmt.Sprintf("book-%d", i))); err != nil {
+				t.Fatalf("EnqueueOp: %v", err)
+			}
 		}
-	}
 
-	row, ok := pollForOp(t, store, func(op database.OperationV2Row) bool {
-		return op.DefID == defID
-	}, 3*time.Second)
-	if !ok {
-		t.Fatal("batch never flushed a row")
-	}
-	if got := len(subjectsFromParams(t, row.Params)); got != 3 {
-		t.Fatalf("precondition: expected all 3 subjects in one row, got %d", got)
-	}
-	if row.ProgressTotal != 3 {
-		t.Errorf("a batched row must be created carrying its size: ProgressTotal=%d, want 3",
-			row.ProgressTotal)
-	}
+		row, ok := pollForOp(t, store, func(op database.OperationV2Row) bool {
+			return op.DefID == defID
+		}, 3*time.Second)
+		if !ok {
+			t.Fatal("batch never flushed a row")
+		}
+		if got := len(subjectsFromParams(t, row.Params)); got != 3 {
+			t.Fatalf("precondition: expected all 3 subjects in one row, got %d", got)
+		}
+		if row.ProgressTotal != 3 {
+			t.Errorf("a batched row must be created carrying its size: ProgressTotal=%d, want 3",
+				row.ProgressTotal)
+		}
+	})
 }
