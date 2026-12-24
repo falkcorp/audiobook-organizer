@@ -8,6 +8,8 @@
   menu too.
 - Library: selected books can be added to a playlist. The playlist dialog now
   says when adding worked or failed.
+- Library: Delete Selected's question now says the books go to the trash, that
+  their files stay on disk and where to restore them.
 
 ### Fixed
 

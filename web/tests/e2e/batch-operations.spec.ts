@@ -156,18 +156,33 @@ test.describe('Batch Operations', () => {
     await waitForToast(page, 'Updated metadata for 3 audiobooks.');
   });
 
-  test('batch soft-deletes selected books', async ({ page }) => {
-    // Arrange
-    await arrangeLibrary(page);
-    await selectFirstBooks(page, 2);
+  for (const from of ['bar', 'right-click menu']) {
+    test(`Delete Selected from the ${from} asks, then moves books to the trash`, async ({ page }) => {
+      await arrangeLibrary(page);
+      await selectFirstBooks(page, 2);
+      const deletes: string[] = [];
+      page.on('request', (r) => {
+        if (r.method() === 'DELETE') deletes.push(r.url());
+      });
 
-    // Act
-    await page.getByRole('button', { name: 'Delete Selected' }).click();
-    await page.getByRole('button', { name: 'Delete Selected' }).last().click();
+      if (from === 'bar') {
+        await page.getByRole('button', { name: 'Delete Selected' }).click();
+      } else {
+        await getBookCheckboxes(page).first().click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
+      }
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('Move 2 selected book(s) to the trash?');
+      await expect(dialog).toContainText('Their files stay on disk.');
+      expect(deletes).toEqual([]);
+      await dialog.getByRole('button', { name: 'Move to Trash' }).click();
 
-    // Assert
-    await waitForToast(page, 'Soft deleted 2 selected audiobooks.');
-  });
+      await waitForToast(page, 'Soft deleted 2 selected audiobooks.');
+      // Without soft_delete the same route removes the book for good.
+      expect(deletes).toHaveLength(2);
+      for (const url of deletes) expect(url).toContain('soft_delete=true');
+    });
+  }
 
   test('batch restores soft-deleted books', async ({ page }) => {
     // Arrange

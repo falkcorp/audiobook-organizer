@@ -545,14 +545,16 @@ export const LibraryDialogs = ({
     </Dialog>
 
     <Dialog open={batchDeleteDialogOpen} onClose={() => setBatchDeleteDialogOpen(false)}>
-      <DialogTitle>Delete Selected Audiobooks</DialogTitle>
+      <DialogTitle>Move Selected Books to the Trash</DialogTitle>
       <DialogContent>
         <Typography variant="body1" gutterBottom>
-          Are you sure you want to soft delete {selectedAudiobooks.length} selected audiobooks?
+          {/* Books already in the trash are skipped, so they are not counted. */}
+          Move {selectedAudiobooks.filter((b) => !b.marked_for_deletion).length} selected book(s) to
+          the trash?
         </Typography>
         <Alert severity="warning">
-          Selected books will be hidden from the library and can be restored from the soft-deleted
-          list.
+          Their files stay on disk. The books leave the library and can be restored from Soft-Deleted
+          Books at the bottom of this page.
         </Alert>
       </DialogContent>
       <DialogActions>
@@ -565,7 +567,7 @@ export const LibraryDialogs = ({
           onClick={handleBatchDelete}
           disabled={batchDeleteInProgress}
         >
-          {batchDeleteInProgress ? 'Deleting...' : 'Delete Selected'}
+          {batchDeleteInProgress ? 'Moving...' : 'Move to Trash'}
         </Button>
       </DialogActions>
     </Dialog>
