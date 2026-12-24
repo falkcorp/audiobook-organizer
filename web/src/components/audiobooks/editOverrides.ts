@@ -63,3 +63,21 @@ export function buildOverrides(
 
   return overrides;
 }
+
+// librarySavePayload is the body of the Library page's edit-dialog save: the
+// whole form object, plus lock-only overrides for toggled padlocks. Edited
+// values travel top-level; only the padlocks travel as overrides.
+//
+// ASIN is left out unless the user edited it. Background jobs write it, so
+// re-sending the value this list loaded would undo theirs, and the server
+// would then lock the stale one as a user edit.
+export function librarySavePayload(
+  audiobook: Audiobook,
+  dirtyFields: ReadonlySet<string>,
+  lockChanges: Record<string, boolean>
+): Audiobook & { overrides?: ReturnType<typeof buildOverrides> } {
+  const { asin, ...rest } = audiobook;
+  const form: Audiobook = dirtyFields.has('asin') ? { ...rest, asin } : rest;
+  const overrides = buildOverrides(audiobook, new Set(), lockChanges);
+  return Object.keys(overrides).length > 0 ? { ...form, overrides } : form;
+}
