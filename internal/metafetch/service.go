@@ -663,7 +663,7 @@ type SearchOptions struct {
 	// scored by number and runtime, their titles not compared.
 	InSeries string
 	// InSeriesVolume, with InSeries, keeps only the answer that is this
-	// volume of the series, by the author asked, within 2% of the book's
+	// volume of the series, by the author asked, within 1% of the book's
 	// runtime (isSeriesVolume). The batch fetch's series rung sets it.
 	InSeriesVolume string
 }

@@ -39,6 +39,8 @@ func TestWithSeriesRung(t *testing.T) {
 	}{
 		{name: "the number in the file name", volume: "5"},
 		{name: "the stored number", volume: "3", edit: func(b *database.Book) { b.SeriesSequence = new(3) }},
+		{name: "a title with another number", edit: func(b *database.Book) { b.Title, b.SeriesSequence = "Night Shelf: Volume 13", new(4) }},
+		{name: "a title with the same number", volume: "4", edit: func(b *database.Book) { b.Title, b.SeriesSequence = "Night Shelf: Volume 4", new(4) }},
 		{name: "no series", edit: func(b *database.Book) { b.SeriesID = nil }},
 		{name: "no number", edit: func(b *database.Book) { b.FilePath = "/lib/Mara Quill/Paper Garden.m4b" }},
 		{name: "no length", edit: func(b *database.Book) { b.Duration = nil }},
