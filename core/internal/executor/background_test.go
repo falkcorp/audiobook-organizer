@@ -6,7 +6,9 @@ package executor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/falkcorp/mediacore/rbac"
@@ -98,5 +100,29 @@ func TestBackground_ModuleKindRefused(t *testing.T) {
 	if err == nil {
 		_ = x.Shutdown(context.Background())
 		t.Fatal("a module kind registered as Background")
+	}
+}
+
+// TestTimeline_HiddenRunsDoNotCrowdOutTheRest: runs left out of a timeline do not
+// use up its limit. The timeline used to filter the newest 1,000 runs of any kind,
+// so a busy background kind emptied it.
+func TestTimeline_HiddenRunsDoNotCrowdOutTheRest(t *testing.T) {
+	h := backgroundHarness(t)
+	recs := make([]tasks.RunRecord, 1100)
+	for i := range recs {
+		recs[i] = doneRun(fmt.Sprintf("newer-loop-%04d", i), "core.loop", tasks.StateSucceeded)
+		recs[i].Created = recs[i].Created.Add(time.Minute)
+	}
+	importRuns(t, h, recs)
+	admin := asUser("alfred", scopeTasksView, scopeTasksManage, scopeSystemManage)
+	for _, q := range []tasks.TimelineQuery{{}, {From: reachFinished}, {From: reachFinished, To: reachFinished.Add(time.Second), Limit: 1}} {
+		tl, err := h.x.Timeline(admin, q)
+		if err != nil || len(tl) != 1 || tl[0].ID != "patrol-1" {
+			t.Errorf("Timeline(%+v) = %v, %v; want the patrol run alone", q, viewKinds(t, tl), err)
+		}
+	}
+	tl, err := h.x.Timeline(admin, tasks.TimelineQuery{From: reachFinished.Add(time.Nanosecond)})
+	if err != nil || len(tl) != 0 {
+		t.Errorf("a window after every finish = %v, %v; want nothing", viewKinds(t, tl), err)
 	}
 }

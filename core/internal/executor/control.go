@@ -148,6 +148,11 @@ func (e *executor) hiddenBackground(who rbac.Checker, kind tasks.Kind, named []t
 
 // Timeline implements tasks.Client.Timeline: runs finished in [From, To)
 // plus unfinished ones, newest first.
+//
+// The store answers it from its indexes when it can (tasks.TimelineLister).
+// Without that, and for a query with no From that names kinds or states, it
+// filters Runs: the kind and state indexes then bound the read better than the
+// finish time does.
 func (e *executor) Timeline(ctx context.Context, q tasks.TimelineQuery) ([]tasks.RunView, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -155,6 +160,25 @@ func (e *executor) Timeline(ctx context.Context, q tasks.TimelineQuery) ([]tasks
 	}
 	limit = min(limit, 1000)
 	var out []tasks.RunView
+	tl, ok := e.runs.(tasks.TimelineLister)
+	if ok && (!q.From.IsZero() || len(q.Kinds) == 0 && len(q.States) == 0) {
+		_, who := e.caller(ctx)
+		v := e.viewer(ctx, who)
+		q.Limit = limit
+		for rec, err := range tl.TimelineRuns(ctx, q, func(k tasks.Kind) bool {
+			return v.may(k) && !e.hiddenBackground(who, k, q.Kinds)
+		}) {
+			if errors.Is(err, tasks.ErrRunMalformed) {
+				e.ins.undecodable("run")
+				continue // hidden (5T.5)
+			}
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, e.viewAs(v, rec))
+		}
+		return out, nil
+	}
 	for v, err := range e.Runs(ctx, tasks.RunQuery{Kinds: q.Kinds, States: q.States, Limit: 1000}) {
 		if err != nil {
 			return nil, err

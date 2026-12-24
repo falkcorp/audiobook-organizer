@@ -521,31 +521,31 @@ func TestGetAuthorBooks(t *testing.T) {
 
 func TestGetAuthor(t *testing.T) {
 	h, d := newHandler(t)
-	// Two rows on purpose: a getter that returns the first row regardless of id
-	// passes a single-row fixture, which is exactly the bug worth catching.
-	d.authorSeries.EXPECT().ListAuthorsWithCounts().Return(&audiobooks.AuthorWithCountListResponse{
-		Items: []audiobooks.AuthorWithCount{
-			{ID: 4, Name: "Wrong Author", BookCount: 1},
-			{ID: 5, Name: "Right Author", BookCount: 3, FileCount: 9},
-		},
-		Count: 2,
-	}, nil)
+	// No ListAuthorsWithCounts expectation: with no cached list, one author must
+	// not cost the whole library's aggregates (#5877).
+	d.authorSeries.EXPECT().AuthorWithCounts(5, audience.Everything).Return(
+		&audiobooks.AuthorWithCount{ID: 5, Name: "Right Author", BookCount: 3, FileCount: 9}, nil)
 	c, w := newCtx(http.MethodGet, "/authors/5", "", idParam("5"))
 	h.GetAuthor(c)
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), "Right Author")
-	assert.NotContains(t, w.Body.String(), "Wrong Author")
+	assert.Zero(t, d.authorsCache.Len(), "one author's row is not the list")
 }
 
 func TestGetAuthor_NotFound(t *testing.T) {
 	h, d := newHandler(t)
-	d.authorSeries.EXPECT().ListAuthorsWithCounts().Return(&audiobooks.AuthorWithCountListResponse{
-		Items: []audiobooks.AuthorWithCount{{ID: 4, Name: "Someone Else"}},
-		Count: 1,
-	}, nil)
+	d.authorSeries.EXPECT().AuthorWithCounts(5, audience.Everything).Return(nil, nil)
 	c, w := newCtx(http.MethodGet, "/authors/5", "", idParam("5"))
 	h.GetAuthor(c)
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestGetAuthor_StoreError(t *testing.T) {
+	h, d := newHandler(t)
+	d.authorSeries.EXPECT().AuthorWithCounts(5, audience.Everything).Return(nil, errors.New("boom"))
+	c, w := newCtx(http.MethodGet, "/authors/5", "", idParam("5"))
+	h.GetAuthor(c)
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }
 
 func TestGetAuthor_BadID(t *testing.T) {

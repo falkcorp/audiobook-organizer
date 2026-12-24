@@ -324,6 +324,23 @@ type KindCounter interface {
 	CountsByKind(ctx context.Context) (map[Kind]map[RunState]int64, error)
 }
 
+// TimelineLister is an optional capability of a RunStore: the runs of a
+// Client.Timeline query, read through the state and done indexes, so a window
+// costs the runs in it and not the whole history. It is its own interface, found
+// by type assertion, so a RunStore outside this module keeps compiling;
+// NativeStores implements it.
+//
+// TimelineRuns yields the runs that match q and whose kind accept takes, in
+// List's order, at most q.Limit of them (clamped as RunFilter.Limit). accept is
+// applied before the limit, so runs it refuses never crowd out the others. A row
+// that does not decode yields ErrRunMalformed and the walk goes on if the
+// consumer does. ASSUMPTION: a run is created no later than it finishes; one
+// stored the other way round (a clock set back while it ran) may be left out of
+// a full page.
+type TimelineLister interface {
+	TimelineRuns(ctx context.Context, q TimelineQuery, accept func(Kind) bool) iter.Seq2[RunRecord, error]
+}
+
 // Clock is one scheduled kind's durable clock (5T.3.8).
 type Clock struct {
 	LastDue, LastFire, LastRun time.Time

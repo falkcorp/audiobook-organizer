@@ -5,6 +5,7 @@
 package entitiesmocks
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/audience"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -43,6 +44,74 @@ type MockAuthorSeriesService_Expecter struct {
 
 func (_m *MockAuthorSeriesService) EXPECT() *MockAuthorSeriesService_Expecter {
 	return &MockAuthorSeriesService_Expecter{mock: &_m.Mock}
+}
+
+// AuthorWithCounts provides a mock function for the type MockAuthorSeriesService
+func (_mock *MockAuthorSeriesService) AuthorWithCounts(authorID int, aud audience.Audience) (*audiobooks.AuthorWithCount, error) {
+	ret := _mock.Called(authorID, aud)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AuthorWithCounts")
+	}
+
+	var r0 *audiobooks.AuthorWithCount
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(int, audience.Audience) (*audiobooks.AuthorWithCount, error)); ok {
+		return returnFunc(authorID, aud)
+	}
+	if returnFunc, ok := ret.Get(0).(func(int, audience.Audience) *audiobooks.AuthorWithCount); ok {
+		r0 = returnFunc(authorID, aud)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*audiobooks.AuthorWithCount)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(int, audience.Audience) error); ok {
+		r1 = returnFunc(authorID, aud)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockAuthorSeriesService_AuthorWithCounts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AuthorWithCounts'
+type MockAuthorSeriesService_AuthorWithCounts_Call struct {
+	*mock.Call
+}
+
+// AuthorWithCounts is a helper method to define mock.On call
+//   - authorID int
+//   - aud audience.Audience
+func (_e *MockAuthorSeriesService_Expecter) AuthorWithCounts(authorID any, aud any) *MockAuthorSeriesService_AuthorWithCounts_Call {
+	return &MockAuthorSeriesService_AuthorWithCounts_Call{Call: _e.mock.On("AuthorWithCounts", authorID, aud)}
+}
+
+func (_c *MockAuthorSeriesService_AuthorWithCounts_Call) Run(run func(authorID int, aud audience.Audience)) *MockAuthorSeriesService_AuthorWithCounts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 int
+		if args[0] != nil {
+			arg0 = args[0].(int)
+		}
+		var arg1 audience.Audience
+		if args[1] != nil {
+			arg1 = args[1].(audience.Audience)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockAuthorSeriesService_AuthorWithCounts_Call) Return(authorWithCount *audiobooks.AuthorWithCount, err error) *MockAuthorSeriesService_AuthorWithCounts_Call {
+	_c.Call.Return(authorWithCount, err)
+	return _c
+}
+
+func (_c *MockAuthorSeriesService_AuthorWithCounts_Call) RunAndReturn(run func(authorID int, aud audience.Audience) (*audiobooks.AuthorWithCount, error)) *MockAuthorSeriesService_AuthorWithCounts_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // ListAuthorsWithCounts provides a mock function for the type MockAuthorSeriesService
