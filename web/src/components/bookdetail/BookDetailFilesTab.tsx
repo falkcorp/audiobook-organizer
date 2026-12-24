@@ -26,8 +26,8 @@ export interface BookDetailFilesTabProps {
   retiredFiles: BookFile[] | null;
   showRetiredFiles: boolean;
   segments: BookSegment[];
-  versionSegments: Record<string, BookSegment[]>;
-  versionFileTags: Record<string, BookTags | null>;
+  versionSegments: ReadonlyMap<string, BookSegment[]>;
+  versionFileTags: ReadonlyMap<string, BookTags | null>;
   expandedVersionIds: Set<string>;
   expandedSegmentVersionIds: Set<string>;
   selectedSegmentIds: Set<string>;

@@ -10984,9 +10984,12 @@ unrelated PR (#2888, scanner/metadata only — touches no file on that stack).
       never checked, and a `GetBookFilesForIDsCore` error is swallowed. Found by review
       on #2787; deliberately not fixed there to keep that PR's diff reviewable.
 
-- [ ] **BOOKDETAIL-PROTO-READ: three membership checks in `web/src/pages/BookDetail.tsx` read
+- [x] **BOOKDETAIL-PROTO-READ** — DONE 2026-12-23: both per-version lookups are `Map`s, which
+      also covers the three render reads in `BookDetailVersionGroup.tsx` (one of them threw on
+      `vSegs.slice`). Tests: `BookDetail.protoids.test.tsx`, `BookDetailVersionGroup.test.tsx`.
+      Original report: three membership checks in `web/src/pages/BookDetail.tsx` read
       through the prototype chain, so a book id colliding with an `Object.prototype` member
-      silently skips a fetch.** `if (!id || versionFileTags[id] !== undefined) return;` and the
+      silently skips a fetch. `if (!id || versionFileTags[id] !== undefined) return;` and the
       two sibling checks (`!versionSegments[versionId]`) resolve inherited members, so for
       `id ∈ {constructor, toString, valueOf, hasOwnProperty, __defineGetter__, ...}` the lookup
       returns an inherited function, which is `!== undefined`, and the preload is skipped.
