@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # file: scripts/run_demo_recording.sh
-# Orchestrates the complete demo recording process
+# Orchestrates the complete demo recording process: builds, starts a throwaway
+# server (its own store, state directory and library roots, all under one
+# temporary directory that is removed on exit), records, and stops it.
 
 set -e
 
@@ -15,7 +17,7 @@ NC='\033[0m' # No Color
 # Configuration
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API_PORT="${API_PORT:-8484}"
-API_URL="https://localhost:${API_PORT}"
+API_URL="http://127.0.0.1:${API_PORT}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_ROOT}/demo_recordings}"
 BUILD_DIR="${PROJECT_ROOT}"
 DEMO_VIDEO="${OUTPUT_DIR}/audiobook-demo.webm"
@@ -46,6 +48,10 @@ cleanup() {
         wait $API_PID 2>/dev/null || true
         log_success "API server stopped"
     fi
+    # After the server has stopped, so nothing is still writing into it.
+    if [ -n "$WORKSPACE" ]; then
+        rm -rf "$WORKSPACE"
+    fi
 }
 
 # Set trap to cleanup on exit
@@ -69,8 +75,33 @@ main() {
     echo ""
 
     # Step 2: Start API server
+    # A server already on the port would take the demo's requests.
+    if curl -sf "${API_URL}/health" > /dev/null 2>&1; then
+        log_error "Something is already serving on port ${API_PORT}; set API_PORT"
+        exit 1
+    fi
+
+    # pwd -P: the server resolves symlinks (macOS /var -> /private/var), and the
+    # import path has to match the root it is under.
+    WORKSPACE="$(mktemp -d "${TMPDIR:-/tmp}/demo-recording.XXXXXX")"
+    WORKSPACE="$(cd "$WORKSPACE" && pwd -P)"
+    mkdir "$WORKSPACE/library" "$WORKSPACE/import" "$WORKSPACE/playlists" "$WORKSPACE/state"
+    chmod 700 "$WORKSPACE/state"
+    mkdir -p "$OUTPUT_DIR"
+    local server_log="${OUTPUT_DIR}/api_server.log"
+
     log_info "Starting API server on port ${API_PORT}..."
-    ./audiobook-organizer serve --port "$API_PORT" > /tmp/api_server.log 2>&1 &
+    # Rate limit: the recorder reloads the whole app several times in seconds,
+    # which passes the default 100 requests a minute. This server is loopback
+    # only and lives for this run.
+    ABO_CORE_HTTP_RATE_LIMIT_PER_MINUTE=1000 \
+    ABO_CORE_PATHS_STATE_DIR="$WORKSPACE/state" \
+    ABO_CORE_LIBRARY_ROOTS="[{\"id\":\"books-library\",\"path\":\"$WORKSPACE/library\",\"role\":\"library\",\"owner\":\"books\"},{\"id\":\"import-1\",\"path\":\"$WORKSPACE/import\",\"role\":\"import\",\"owner\":\"books\"}]" \
+        ./audiobook-organizer \
+        --db "$WORKSPACE/audiobooks.pebble" \
+        --playlists "$WORKSPACE/playlists" \
+        serve --host 127.0.0.1 --port "$API_PORT" --tls-cert '' --tls-key '' \
+        > "$server_log" 2>&1 &
     API_PID=$!
     log_success "API server started (PID: $API_PID)"
 
@@ -78,19 +109,28 @@ main() {
     log_info "Waiting for API server to be ready..."
     max_attempts=30
     attempt=0
-    while [ $attempt -lt $max_attempts ]; do
-        if curl -sf -k "${API_URL}/health" > /dev/null 2>&1; then
-            log_success "API server is ready"
-            break
-        fi
+    until curl -sf "${API_URL}/health" > /dev/null 2>&1; do
         attempt=$((attempt + 1))
-        if [ $attempt -eq $max_attempts ]; then
-            log_error "API server did not start in time"
-            log_error "Check /tmp/api_server.log for details"
+        if [ $attempt -ge $max_attempts ] || ! kill -0 "$API_PID" 2>/dev/null; then
+            log_error "API server did not start"
+            log_error "Check $server_log for details"
             exit 1
         fi
         sleep 1
     done
+    log_success "API server is ready"
+
+    # Sign in to the new server: redeem the one-time token it wrote into its
+    # state directory for an admin key. Passed on stdin, not on the command line.
+    local api_key
+    api_key="$(printf '{"token":"%s"}' "$(tr -d '\n' < "$WORKSPACE/state/.bootstrap-token")" |
+        curl -sf -X POST "${API_URL}/api/core/v1/auth/bootstrap" \
+            -H 'Content-Type: application/json' -d @- |
+        node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).key || "")')"
+    if [ -z "$api_key" ]; then
+        log_error "Could not sign in to the demo server"
+        exit 1
+    fi
     echo ""
 
     # Step 4: Create output directory
@@ -106,18 +146,13 @@ main() {
     fi
     log_success "Node.js found: $(node --version)"
 
-    # Check for required npm packages
-    if ! grep -q "playwright" "$BUILD_DIR/package.json" 2>/dev/null; then
-        log_warn "Playwright not found in package.json, installing..."
-        cd "$BUILD_DIR"
-        npm install --save-dev playwright > /dev/null 2>&1
-    fi
-
-    if ! grep -q "axios" "$BUILD_DIR/package.json" 2>/dev/null; then
-        log_warn "Axios not found in package.json, installing..."
-        cd "$BUILD_DIR"
-        npm install --save-dev axios > /dev/null 2>&1
-    fi
+    # record_demo.js loads these from web/node_modules, which `make build` fills.
+    for pkg in playwright axios; do
+        if [ ! -d "$BUILD_DIR/web/node_modules/$pkg" ]; then
+            log_error "$pkg is missing from web/node_modules; run 'make web-deps'"
+            exit 1
+        fi
+    done
     log_success "Dependencies ready"
     echo ""
 
@@ -129,7 +164,8 @@ main() {
     echo ""
 
     cd "$BUILD_DIR"
-    if ! API_URL="$API_URL" OUTPUT_DIR="$OUTPUT_DIR" npx node scripts/record_demo.js; then
+    if ! API_URL="$API_URL" OUTPUT_DIR="$OUTPUT_DIR" DEMO_API_KEY="$api_key" \
+        DEMO_IMPORT_DIR="$WORKSPACE/import" npx node scripts/record_demo.js; then
         log_error "Demo recording failed"
         exit 1
     fi

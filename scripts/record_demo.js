@@ -3,14 +3,17 @@
 //
 // Phase 2 Approach:
 // - API calls: Used only for setup (import files, fetch metadata, organize)
-// - Clean state: start the server on an empty store. There is no reset
-//   endpoint; stage a factory reset with the service stopped
-//   (`audiobook-organizer storage reset --confirm RESET`) before recording.
+// - Clean state: scripts/run_demo_recording.sh starts its own server on an
+//   empty, temporary store and removes it afterwards. Run this script through
+//   that wrapper. To run it by hand, set API_URL, DEMO_API_KEY (a key for that
+//   server) and DEMO_IMPORT_DIR (a directory under one of the server's library
+//   roots; the server refuses to import from anywhere else).
 // - UI interactions: Used for demo workflow (navigate, edit, view results)
 // This approach ensures clean state while showing realistic user interactions.
 
 const path = require('path');
 const os = require('os');
+const { randomUUID } = require('crypto');
 const { createRequire } = require('module');
 // Resolve playwright + axios from web/node_modules so we don't need a
 // separate root-level package.json/lock just for this script.
@@ -21,6 +24,9 @@ const axios = webRequire('axios');
 
 const BASE_URL = process.env.API_URL || 'https://localhost:8484';
 const OUTPUT_DIR = process.env.OUTPUT_DIR || './demo_recordings';
+// Sent to the demo server only, by the API client and by the recorded browser.
+const API_KEY = process.env.DEMO_API_KEY || '';
+const IMPORT_BASE = process.env.DEMO_IMPORT_DIR || os.tmpdir();
 const DEMO_VIDEO_PATH = path.join(OUTPUT_DIR, 'audiobook-demo.webm');
 const SCREENSHOTS_DIR = path.join(OUTPUT_DIR, 'screenshots');
 
@@ -28,6 +34,9 @@ const SCREENSHOTS_DIR = path.join(OUTPUT_DIR, 'screenshots');
 // For local development with self-signed certificates, set NODE_EXTRA_CA_CERTS to point
 // to a CA bundle containing the dev certificate(s).
 const axiosInstance = axios.create();
+if (API_KEY) {
+  axiosInstance.defaults.headers.common.Authorization = `Bearer ${API_KEY}`;
+}
 
 // Ensure output directories exist
 if (!fs.existsSync(OUTPUT_DIR)) {
@@ -67,6 +76,29 @@ async function screenshot(page, name) {
   return filePath;
 }
 
+// Starts a task of the given kind for real (a start with no mode is a preview)
+// and waits for the run to finish. Throws unless it succeeds.
+async function runTask(kind, params) {
+  const started = await axiosInstance.post(
+    `${BASE_URL}/api/core/v1/tasks/definitions/${kind}/runs`,
+    { mode: 'live', params },
+    { headers: { 'Idempotency-Key': randomUUID() } }
+  );
+  const runId = started.data.id;
+  const active = ['queued', 'waiting_deps', 'running', 'stopping'];
+  for (let i = 0; i < 120; i++) {
+    const { data: run } = await axiosInstance.get(`${BASE_URL}/api/core/v1/tasks/runs/${runId}`);
+    if (run.state === 'succeeded') {
+      return run;
+    }
+    if (!active.includes(run.state)) {
+      throw new Error(`${kind} run ${runId} ended ${run.state}: ${run.message || ''}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  throw new Error(`${kind} run ${runId} did not finish in time`);
+}
+
 // Main demo recording function
 async function recordDemo() {
   console.log('🎬 Starting Audiobook Organizer Demo Recording (Phase 2 - Interactive)...\n');
@@ -88,7 +120,22 @@ async function recordDemo() {
     ignoreHTTPSErrors: true
   });
 
+  // Sign the recorded browser in. Routed by origin so the key never goes to
+  // another host (cover images, fonts).
+  if (API_KEY) {
+    const origin = new URL(BASE_URL).origin;
+    await context.route(
+      url => url.origin === origin,
+      route => route.continue({
+        headers: { ...route.request().headers(), authorization: `Bearer ${API_KEY}` }
+      })
+    );
+  }
+
   const page = await context.newPage();
+
+  // The fixture directory this run creates, removed in the finally below.
+  let importPath;
 
   try {
     console.log('📝 PHASE 1: NAVIGATE TO APPLICATION (UI)\n');
@@ -112,7 +159,7 @@ async function recordDemo() {
     // finding, not a false positive — fixed by using fs.mkdtempSync, which
     // atomically creates a directory with a random, unpredictable suffix
     // (mkdir with O_EXCL semantics) rather than trusting a fixed path.
-    const importPath = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-audiobooks-'));
+    importPath = fs.mkdtempSync(path.join(IMPORT_BASE, 'demo-audiobooks-'));
     const testFilePath = path.join(importPath, 'test_book.m4b');
     fs.writeFileSync(testFilePath, Buffer.alloc(1024 * 100));
     console.log('✅ Created test audiobook file');
@@ -123,7 +170,7 @@ async function recordDemo() {
       file_path: testFilePath,
       organize: false
     });
-    const bookId = importResult.data.id;
+    const bookId = importResult.data.data.id;
     console.log(`✅ Imported book: ${bookId}`);
 
     // Refresh the page to show the imported book
@@ -136,17 +183,16 @@ async function recordDemo() {
 
     // Get all books
     const allBooks = await axiosInstance.get(`${BASE_URL}/api/v1/audiobooks?limit=100`);
-    const bookIds = (allBooks.data.items || []).map(book => book.id);
+    const bookIds = (allBooks.data.data.items || []).map(book => book.id);
     console.log(`Found ${bookIds.length} books`);
 
     // Fetch metadata via API (behind-the-scenes setup)
     console.log('Fetching metadata via API (behind-the-scenes setup)...');
-    // POST /metadata/bulk-fetch is retired (410); the gated path is the
-    // library.bulk-metadata-fetch operation (candidates are cached, then applied
-    // by metadata.batch-apply-cached through the apply gate).
-    await axiosInstance.post(`${BASE_URL}/api/v1/operations/v2`, {
-      def_id: 'library.bulk-metadata-fetch',
-      params: { selection: { book_ids: bookIds }, skip_cached: false }
+    // The fetch only caches candidates; metadata.batch-apply-cached applies them
+    // through the apply gate.
+    await runTask('books.library.bulk-metadata-fetch', {
+      selection: { book_ids: bookIds },
+      skip_cached: false
     });
     console.log('✅ Metadata fetch completed');
 
@@ -160,13 +206,13 @@ async function recordDemo() {
 
     // Start organize operation via API (behind-the-scenes setup)
     console.log('Starting file organization via API (behind-the-scenes setup)...');
-    const organizeResult = await axiosInstance.post(`${BASE_URL}/api/v1/operations/organize`, {});
-    console.log(`✅ Organization started (Operation: ${organizeResult.data.id})`);
+    const organizeRun = await runTask('books.library.organize', { book_ids: bookIds });
+    console.log(`✅ Organization finished (${organizeRun.message})`);
 
     // Wait for organization to process
     await page.waitForTimeout(3000);
-    await screenshot(page, '04-organization-in-progress');
-    console.log('✅ Organization processing visible in UI');
+    await screenshot(page, '04-organization');
+    console.log('✅ Organization result visible in UI');
 
     console.log('\n📝 PHASE 5: DEMO - EDIT METADATA (UI)\n');
 
@@ -193,9 +239,9 @@ async function recordDemo() {
     // Get final book state (verify data accuracy via API)
     const finalBook = await axiosInstance.get(`${BASE_URL}/api/v1/audiobooks/${bookId}`);
     console.log('✅ Verification Results:');
-    console.log(`   - Title persisted: ${finalBook.data.title === 'Custom Demo Title' ? '✅' : '❌'}`);
-    console.log(`   - Narrator persisted: ${finalBook.data.narrator === 'Professional Narrator' ? '✅' : '❌'}`);
-    console.log(`   - Publisher persisted: ${finalBook.data.publisher === 'Demo Publisher' ? '✅' : '❌'}`);
+    console.log(`   - Title persisted: ${finalBook.data.data.title === 'Custom Demo Title' ? '✅' : '❌'}`);
+    console.log(`   - Narrator persisted: ${finalBook.data.data.narrator === 'Professional Narrator' ? '✅' : '❌'}`);
+    console.log(`   - Publisher persisted: ${finalBook.data.data.publisher === 'Demo Publisher' ? '✅' : '❌'}`);
 
     // Final screenshot
     await screenshot(page, '06-final-state');
@@ -208,7 +254,7 @@ async function recordDemo() {
     console.log('📊 DEMO SUMMARY (Phase 2 - Interactive)');
     console.log('═══════════════════════════════════════════════════════');
     console.log('Setup Phase (API - Behind the Scenes):');
-    console.log(`  ✅ Factory reset for clean state`);
+    console.log(`  ✅ Started from an empty store`);
     console.log(`  ✅ Imported audiobook: ${bookId}`);
     console.log(`  ✅ Fetched metadata from Open Library`);
     console.log(`  ✅ Organized files into folder structure`);
@@ -225,9 +271,16 @@ async function recordDemo() {
     console.log('═══════════════════════════════════════════════════════\n');
 
   } catch (error) {
-    console.error('❌ Demo failed:', error.message);
-    process.exit(1);
+    // Not process.exit: that would skip the finally, leaking the fixture
+    // directory and the video.
+    console.error('❌ Demo failed:', error.response?.data?.error || error.message);
+    process.exitCode = 1;
   } finally {
+    // Removed first, so a browser that fails to close cannot leave it behind.
+    if (importPath) {
+      fs.rmSync(importPath, { recursive: true, force: true });
+    }
+
     // Close browser and finalize video
     await page.close();
     await context.close();
