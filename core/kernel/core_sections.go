@@ -83,6 +83,10 @@ type CoreDefaults struct {
 	// and prefix queries expand past core's cap names its own (05-storage
 	// §5S.3.8 "Analysis, weighting and wildcards").
 	IndexMaxTermSearchers int
+	// UpdaterChannelManifestURL is core.updater.channel_manifest_url's default
+	// (core: "", the app's own release source). An app that publishes release
+	// channel manifests names their base URL here (05-updater 5U.13 item 8).
+	UpdaterChannelManifestURL string
 }
 
 // coreSectionsWith is coreSections with d applied to the sections it names.
@@ -402,10 +406,11 @@ func coreSectionsWith(d CoreDefaults) []any {
 
 		// 05-updater §5U.8
 		config.Define("core.updater", updaterSettings{
-			Mode:        "off",
-			Channel:     "stable",
-			MaxDownload: 512 * mib,
-			Schedules:   updaterSchedules{Check: scheduleEvery(time.Hour)},
+			Mode:               "off",
+			Channel:            "stable",
+			ChannelManifestURL: d.UpdaterChannelManifestURL,
+			MaxDownload:        512 * mib,
+			Schedules:          updaterSchedules{Check: scheduleEvery(time.Hour)},
 		}),
 
 		// 06 §6.8. core.modules.<id>.enabled: the section is the map keyed by
@@ -1054,10 +1059,21 @@ type tasksKindDial struct {
 // ---- core.updater (05-updater §5U.8) ----
 
 type updaterSettings struct {
-	Mode        string           `json:"mode" protect:"admin" schema:"enum=off|check"`
-	Channel     string           `json:"channel" protect:"admin" schema:"enum=stable|prerelease"`
-	MaxDownload int64            `json:"max_download"`
-	Schedules   updaterSchedules `json:"schedules"`
+	Mode string `json:"mode" protect:"admin" schema:"enum=off|check"`
+	// Channel is the release track: bleeding-edge, nightly or stable.
+	// prerelease (core's name before the tracks) and develop (HEAD's) still
+	// load, and the updater reads them as bleeding-edge (updater.ParseChannel).
+	Channel string `json:"channel" protect:"admin" schema:"enum=bleeding-edge|nightly|stable|prerelease|develop"`
+	// ChannelManifestURL is the base URL of the release channel manifests
+	// (<url>/<channel>.json): an absolute https URL, or empty for the app's
+	// own release source. It names where the binary an apply installs, and the
+	// digest it is checked against, come from, so it is operator-only (config
+	// file, env or flag): a Settings write, even an admin's, must not be able
+	// to point the updater at another feed, and no stored value is read for
+	// it. The source is built at boot.
+	ChannelManifestURL string           `json:"channel_manifest_url" protect:"operator" reload:"restart"`
+	MaxDownload        int64            `json:"max_download"`
+	Schedules          updaterSchedules `json:"schedules"`
 }
 
 // updaterSchedules is core.updater.schedules (05-updater §5U.8).

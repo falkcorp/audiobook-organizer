@@ -176,7 +176,9 @@ into one of the curated sections below, is a normal direct edit.
       jobs, ci-bot environment) and (2) the Docker image (prerelease.yml builds none). Do both on a
       stable promotion, the image from the promoted release's own binary, not a rebuild. Then retire
       `release-prod.yml` or keep it only as an emergency rebuild.
-- [ ] **Release tracks (#5306): the core updater reads the channel manifests**
+- [x] **Release tracks (#5306): the core updater reads the channel manifests**
+      Built 2026-12-23 on `agent/updater-channels` (TASK-06), left unmerged for review:
+      `core/updater/manifest`, `core.updater.channel_manifest_url`, SHA-256 checked before the self-test.
       `core.updater.channel` becomes `bleeding-edge`/`nightly`/`stable` (default `stable`;
       `prerelease` and HEAD's `develop` map to `bleeding-edge`, reported), and the updater reads
       `release-channels/<channel>.json` and takes the asset name and sha256 from it. Edit 05-updater

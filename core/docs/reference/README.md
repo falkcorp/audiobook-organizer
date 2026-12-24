@@ -14,7 +14,7 @@ Metric families carry the default metric namespace, `mediacore`; an app that set
 
 | Contribution point | File | Entries |
 | --- | --- | --- |
-| Config keys | [config.md](config.md) | 230 |
+| Config keys | [config.md](config.md) | 231 |
 | Permissions | [permissions.md](permissions.md) | 19 |
 | Storage owners | [storage.md](storage.md) | 16 |
 | Task kinds | [tasks.md](tasks.md) | 21 |

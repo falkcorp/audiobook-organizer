@@ -112,9 +112,17 @@ func TestGithubSource_PrereleaseChannelAndTags(t *testing.T) {
 	f := newForge(t, "v0.224.0")
 	src := github.New("wayne", "batcave", github.BaseURL(f.srv.URL), github.AllowInsecureHTTP())
 
-	rel, err := src.Latest(t.Context(), updater.ChannelPrerelease)
-	if err != nil || rel.Version != "0.225.0-rc.1" || rel.Channel != updater.ChannelPrerelease {
-		t.Fatalf("prerelease channel: %+v, %v", rel, err)
+	// Every channel but stable is the newest published release: GitHub has no
+	// nightly marker, and the legacy names are bleeding-edge.
+	for _, ch := range []updater.Channel{updater.ChannelBleedingEdge, updater.ChannelNightly, updater.ChannelPrerelease, "develop"} {
+		rel, err := src.Latest(t.Context(), ch)
+		want, _, _ := updater.ParseChannel(string(ch))
+		if err != nil || rel.Version != "0.225.0-rc.1" || rel.Channel != want {
+			t.Fatalf("channel %q: %+v, %v", ch, rel, err)
+		}
+	}
+	if _, err := src.Latest(t.Context(), "beta"); err == nil || errors.Is(err, updater.ErrReleaseNotFound) {
+		t.Errorf("an unknown channel = %v, want a refusal", err)
 	}
 
 	ts, ok := src.(updater.TagSource)

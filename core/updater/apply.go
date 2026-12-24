@@ -5,6 +5,9 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -34,7 +37,7 @@ func (u *Updater) releaseFor(ctx context.Context, tag string) (Release, error) {
 		}
 		return rel, nil
 	}
-	rel, err := u.source.Latest(ctx, u.settings().Channel)
+	rel, err := u.source.Latest(ctx, canonicalChannel(u.settings().Channel))
 	if err != nil {
 		return Release{}, err
 	}
@@ -85,13 +88,19 @@ func (i *idleReader) Read(p []byte) (int, error) {
 }
 
 // download streams asset into path (mode 0755) capped at limit bytes and
-// returns the bytes written. An oversize or short transfer, or any failure,
-// deletes path (HEAD also deleted `.new` on a failed write). The transfer runs
-// under DownloadMaxDuration and DownloadIdleTimeout: a source's Open and body
-// reads must honour the context they are given, as net/http's do.
+// returns the bytes written. An oversize or short transfer, a body whose
+// SHA-256 is not the asset's (when the source vouched for one), or any failure,
+// deletes path (HEAD also deleted `.new` on a failed write); the digest is
+// checked here, before the caller's self-test executes the file. The transfer
+// runs under DownloadMaxDuration and DownloadIdleTimeout: a source's Open and
+// body reads must honour the context they are given, as net/http's do.
 func (u *Updater) download(ctx context.Context, a Asset, path string, limit int64) (int64, error) {
 	if a.Size > limit {
 		return 0, fmt.Errorf("%w: the asset is %d bytes, the cap is %d", ErrOversize, a.Size, limit)
+	}
+	want, err := wantDigest(a)
+	if err != nil {
+		return 0, err
 	}
 	ctx, cancelTotal := context.WithTimeout(ctx, u.maxDuration)
 	defer cancelTotal()
@@ -114,8 +123,9 @@ func (u *Updater) download(ctx context.Context, a Asset, path string, limit int6
 		return 0, fmt.Errorf("%w: the asset is %d bytes, the cap is %d", ErrOversize, size, limit)
 	}
 	// One byte past the cap is read so a body that runs over is told apart from
-	// one that ends exactly at it.
-	body := &idleReader{r: io.LimitReader(rc, limit+1), timer: idle, idle: u.idleTimeout}
+	// one that ends exactly at it. Every byte written is hashed on the way.
+	h := sha256.New()
+	body := io.TeeReader(&idleReader{r: io.LimitReader(rc, limit+1), timer: idle, idle: u.idleTimeout}, h)
 	n, err := writeExecutable(path, body)
 	if err != nil {
 		return n, fail(err)
@@ -128,8 +138,28 @@ func (u *Updater) download(ctx context.Context, a Asset, path string, limit int6
 		u.removeQuietly(path)
 		return n, fmt.Errorf("%w: received %d of %d bytes", ErrDownloadFailed, n, size)
 	}
+	if want != nil {
+		if got := h.Sum(nil); subtle.ConstantTimeCompare(got, want) != 1 {
+			u.removeQuietly(path)
+			return n, fmt.Errorf("%w: %s hashes to %x, the source published %x", ErrChecksumMismatch, a.Name, got, want)
+		}
+	}
 	u.metrics.Downloaded(ctx, n)
 	return n, nil
+}
+
+// wantDigest is the asset's published SHA-256, nil when the source vouched for
+// none, and ErrChecksumMismatch for a digest that is not 64 hex digits: a
+// malformed digest refuses the download rather than skipping the check.
+func wantDigest(a Asset) ([]byte, error) {
+	if a.SHA256 == "" {
+		return nil, nil
+	}
+	d, err := hex.DecodeString(a.SHA256)
+	if err != nil || len(d) != sha256.Size {
+		return nil, fmt.Errorf("%w: %s carries a malformed SHA-256", ErrChecksumMismatch, a.Name)
+	}
+	return d, nil
 }
 
 // removeQuietly deletes path; a file already gone is not worth a word.
@@ -143,7 +173,8 @@ func (u *Updater) removeQuietly(path string) {
 // offered) in place of the running binary and asks the Restarter for the
 // restart onto it: HEAD's raw-asset download and rename swap with the
 // hotfix's rules, the max_download cap and the --version-json self-test as
-// the two additions (05-updater 5U.4). It is called only from the
+// the two R2 additions, and the asset's SHA-256 checked when the source
+// publishes one (05-updater 5U.4). It is called only from the
 // core.updater.apply task body, which no schedule starts.
 //
 // Every refusal happens before anything is downloaded; a failure after the
@@ -218,6 +249,9 @@ func (u *Updater) install(ctx context.Context, phase func(string) func(), versio
 	if _, err := u.download(ctx, asset, newPath, set.maxDownload()); err != nil {
 		end()
 		u.logf(slog.LevelWarn, "update download failed", "version", tgt.Version, "err", err)
+		if errors.Is(err, ErrChecksumMismatch) {
+			return fail("checksum_failed", err)
+		}
 		return fail("download_failed", err)
 	}
 	end()

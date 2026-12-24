@@ -3,9 +3,10 @@
 
 // Package updater is the R0 updater moved into core (05-updater, F8-02): a
 // release source, HEAD's raw-asset download and rename swap with the hotfix's
-// semver rule, .prev slot and exit-75 restart, plus exactly two additions to
-// HEAD's pipeline, the core.updater.max_download cap and the --version-json
-// self-test. It names no app: the app passes its ID, binary name and release
+// semver rule, .prev slot and exit-75 restart, plus HEAD's pipeline's two
+// R2 additions, the core.updater.max_download cap and the --version-json
+// self-test, and the asset's SHA-256 when the source publishes one (the
+// release channel manifests, updater/manifest). It names no app: the app passes its ID, binary name and release
 // source (Options).
 package updater
 
@@ -70,6 +71,10 @@ var (
 	ErrNoTagLookup = errors.New("the release source cannot look a release up by tag")
 	// ErrDownloadFailed: the asset could not be downloaded in full.
 	ErrDownloadFailed = errors.New("download_failed")
+	// ErrChecksumMismatch: the downloaded body's SHA-256 is not the one the
+	// source vouched for (Asset.SHA256), or that digest is malformed. The file
+	// is deleted before anything runs it.
+	ErrChecksumMismatch = errors.New("checksum_failed: the download's SHA-256 is not the published one")
 	// ErrOversize: the asset is larger than core.updater.max_download.
 	ErrOversize = errors.New("the download exceeds core.updater.max_download")
 	// ErrSelfTest: the downloaded binary failed its --version-json self-test.
@@ -224,7 +229,7 @@ func New(opts Options, d Deps, with ...Option) (*Updater, error) {
 		u.source = b.Bind(env)
 	}
 	st := Status{Current: u.version}
-	st.Mode, st.Channel = u.settings().Mode, u.settings().Channel
+	st.Mode, st.Channel = u.settings().Mode, canonicalChannel(u.settings().Channel)
 	u.status.Store(&st)
 	return u, nil
 }
@@ -354,9 +359,7 @@ func (u *Updater) check(ctx context.Context, o CheckOptions) (Status, Release, e
 	if o.Channel != "" {
 		ch = o.Channel
 	}
-	if ch == "" {
-		ch = ChannelStable
-	}
+	ch = canonicalChannel(ch)
 	st := Status{
 		Mode: set.Mode, Channel: ch, Current: u.version,
 		AutoApplyPaused: set.AutoApplyPaused || o.AutoApplyPaused,

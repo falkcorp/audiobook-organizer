@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"reflect"
 	"strings"
 
@@ -126,9 +127,23 @@ func (s tasksSettings) Validate() error {
 	return validateSchedules("core.tasks.schedules", s.Schedules)
 }
 
-// Validate implements config.Validator (core.updater.schedules).
+// Validate implements config.Validator (core.updater): the schedules, and a
+// channel manifest URL that is empty or an absolute https URL with no query,
+// fragment or user (manifest.New's own rule, refused here so a bad one is
+// never saved).
 func (s updaterSettings) Validate() error {
-	return validateSchedules("core.updater.schedules", s.Schedules)
+	var errs []error
+	if err := validateSchedules("core.updater.schedules", s.Schedules); err != nil {
+		errs = append(errs, err)
+	}
+	if s.ChannelManifestURL != "" {
+		u, err := url.Parse(s.ChannelManifestURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, &config.FieldError{Path: "core.updater.channel_manifest_url",
+				Err: errors.New("must be empty or an absolute https URL with no query, fragment or user")})
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Validate implements config.Validator (core.http): the three values that

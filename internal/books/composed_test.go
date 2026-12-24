@@ -735,14 +735,19 @@ func TestOptions_CoreDefaultsAreTheEffectiveValues(t *testing.T) {
 		// HEAD's bleve index had no term-searcher cap; ABO's provisional one
 		// (coreDefaults) keeps that until a production-copy measurement.
 		assert.JSONEq(t, `1048576`, string(get("core.index.max_term_searchers").Effective))
+		// serve's updater follows this repository's release channel manifests.
+		assert.JSONEq(t, `"https://raw.githubusercontent.com/falkcorp/audiobook-organizer/release-channels"`,
+			string(get("core.updater.channel_manifest_url").Effective))
 	})
 	t.Run("an operator layer beats them", func(t *testing.T) {
 		get := lookup(t, func() {
 			t.Setenv("ABO_CORE_HTTP_LISTEN", "192.0.2.8:9000")
 			t.Setenv("ABO_CORE_HTTP_CLIENT_IP_HEADER", "X-Wayne-Client")
+			t.Setenv("ABO_CORE_UPDATER_CHANNEL_MANIFEST_URL", "https://example.invalid/gotham/channels")
 		})
 		assert.JSONEq(t, `"192.0.2.8:9000"`, string(get("core.http.listen").Effective))
 		assert.JSONEq(t, `"X-Wayne-Client"`, string(get("core.http.client_ip_header").Effective))
+		assert.JSONEq(t, `"https://example.invalid/gotham/channels"`, string(get("core.updater.channel_manifest_url").Effective))
 	})
 }
 
