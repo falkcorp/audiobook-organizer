@@ -56,7 +56,10 @@ func (s *slowWorksStore) WorksGeneration() uint64 { return s.gen.Load() }
 func installSlowWorksStore(t *testing.T, delay time.Duration) *slowWorksStore {
 	t.Helper()
 	resetScanCacheRefsForTest(t)
-	s := &slowWorksStore{importPath: t.TempDir(), loadDelay: delay}
+	// Resolved (darwin's temp dir is under the /var -> /private/var link): the
+	// scan's dirty-folder scope matches folders against this root as spelled,
+	// so the seeded root and any path a test builds under it must agree.
+	s := &slowWorksStore{importPath: evalBase(t), loadDelay: delay}
 	// The import path the scan walks is books' import root import-1.
 	roots.SeedForTest(t, roots.ImportRoot{ID: 1, Path: s.importPath, Enabled: true})
 	s.gen.Store(1000)

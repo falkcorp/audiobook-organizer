@@ -98,9 +98,7 @@ func TestPerformScan_SkippedFolderAdvancesTheCheckpointAndItRoundTrips(t *testin
 func installDirtyFoldersStore(t *testing.T, dirtyNames ...string) (*dirtyFoldersStore, string) {
 	t.Helper()
 	slow := installSlowWorksStore(t, 0)
-	root, err := filepath.EvalSymlinks(slow.importPath)
-	require.NoError(t, err)
-	slow.importPath = root
+	root := slow.importPath
 	var dirty []string
 	for _, n := range dirtyNames {
 		dirty = append(dirty, filepath.Join(root, n))
