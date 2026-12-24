@@ -29,7 +29,7 @@ const props: BatchToolbarProps = {
   onSearchMetadataClick: vi.fn(),
   onSaveToFilesClick: vi.fn(),
   onOrganizeSelectedClick: vi.fn(),
-  onMergeAsVersionsClick: vi.fn(),
+  onLinkAsVersionsClick: vi.fn(),
   onCombineIntoOneBookClick: vi.fn(),
   onTagClick: vi.fn(),
   onRateClick: vi.fn(),

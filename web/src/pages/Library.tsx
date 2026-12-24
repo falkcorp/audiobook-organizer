@@ -48,7 +48,12 @@ import { listFieldFilters, parseSearch, type ParsedSearch } from '../utils/searc
 import * as api from '../services/api';
 import type { SavedFilterPreset } from '../services/api';
 import { useSessionEvents } from '@mediacore/shell';
-import { BOOK_CHANGED_TOPIC, createBookChangeBatcher, parseBookChange, type BookChangeBatcher } from '../services/bookChanges';
+import {
+  BOOK_CHANGED_TOPIC,
+  createBookChangeBatcher,
+  parseBookChange,
+  type BookChangeBatcher,
+} from '../services/bookChanges';
 import { pollOperation } from '../utils/operationPolling';
 import { useOperationsStore } from '../stores/useOperationsStore';
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
@@ -531,7 +536,6 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       }
     })();
   }, []);
-
 
   // Reset loading states when operations complete (reload handled after loadAudiobooks definition)
   useEffect(() => {
@@ -1410,7 +1414,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       const { notice, severity } = describeBlockOutcome(deleteOptions.blockHash, result);
       toast(`${baseMessage}${notice}`, severity);
       // The deleted book must leave the selection: it is persisted, and a
-      // trashed row left in it was offered to Merge as Versions as a loser.
+      // trashed row left in it was offered to Link as Versions.
       const deletedId = bookPendingDelete.id;
       setSelectedAudiobooks((prev) => prev.filter((b) => b.id !== deletedId));
       setDeleteDialogOpen(false);
@@ -1560,14 +1564,15 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const { subscribe: subscribeToOps } = bookOps;
   useEffect(() => subscribeToOps((end) => onBookOpEndRef.current(end)), [subscribeToOps]);
 
-  const handleMergeAsVersions = async () => {
-    // A trashed book cannot be merged: the server skips it as a loser and
-    // refuses it as the keep book. Drop them here so the request is what the
+  // Every book stays in the library as a version of the main one. (POST
+  // /audiobooks/link, which this used to call, moves the others to the trash.)
+  const handleLinkAsVersions = async () => {
+    // A trashed book cannot be linked. Drop them here so the request is what the
     // dialog showed.
     const candidates = selectedAudiobooks.filter((b) => !b.marked_for_deletion);
     if (candidates.length < 2) {
       toast(
-        'Merge needs at least two books that are not in the trash. The selection has fewer.',
+        'Linking needs at least two books that are not in the trash. The selection has fewer.',
         'error'
       );
       return;
@@ -1577,39 +1582,40 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       return;
     }
     setMergeInProgress(true);
+    const main = candidates.find((b) => b.id === mergePrimaryId) ?? candidates[0];
+    const others = candidates.filter((b) => b.id !== main.id);
+    let linked = 0;
     try {
-      const keepId = candidates.some((b) => b.id === mergePrimaryId)
-        ? mergePrimaryId
-        : candidates[0].id;
-      const mergeIds = candidates.filter((b) => b.id !== keepId).map((b) => b.id);
-      const op = await api.linkBooks(keepId, mergeIds);
-      // The merge runs on the server. Close the dialog now and report the
-      // outcome when the operation ends; the user keeps working meanwhile.
+      for (const other of others) {
+        await api.linkBookVersion(main.id, other.id);
+        linked++;
+      }
+      await api.setPrimaryVersion(main.id);
       setMergeDialogOpen(false);
-      toast('Merge started - running in the background.', 'info', viewOperationAction(op.id));
-      const titles = Object.fromEntries(candidates.map((b) => [b.id, b.title]));
-      const bookIds = [keepId, ...mergeIds];
-      bookOps.track({
-        operationId: op.id,
-        kind: 'merge',
-        bookIds,
-        titles,
-        requested: mergeIds.length,
-      });
+      clearSelectionOf(candidates.map((b) => b.id));
+      toast(
+        `Linked ${candidates.length} books as versions. "${main.title}" is the listed one.`,
+        'success'
+      );
     } catch (error) {
-      console.error('Failed to merge books:', error);
-      // A refused request (409 from the server's pre-check) carries the
-      // reason in its message; the dialog stays open so the selection can be
-      // fixed.
-      toast(describeDeleteBookError(error, 'Failed to merge books.'), 'error');
+      console.error('Failed to link books as versions:', error);
+      const reason = describeDeleteBookError(error, 'The server did not answer.');
+      const done =
+        linked === 0
+          ? 'Nothing was linked.'
+          : linked < others.length
+            ? `Linked ${linked} of ${others.length}, then stopped.`
+            : 'The books are linked, but the main one could not be set.';
+      toast(`${done} ${reason}`, 'error');
     } finally {
       setMergeInProgress(false);
+      if (linked > 0) void refreshAfterBookOpRef.current();
     }
   };
 
   // handleCombineIntoOneBook combines the selected single-file books into ONE
   // multi-file book on the chosen survivor (mergePrimaryId), hard-deleting the
-  // absorbed shells (soft-deleted, undoable). Distinct from handleMergeAsVersions
+  // absorbed shells (soft-deleted, undoable). Distinct from handleLinkAsVersions
   // (version-group merge). The combine runs as a background operation: this
   // handler returns once the server has queued it.
   const handleCombineIntoOneBook = async () => {
@@ -2484,7 +2490,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         }}
         onOrganizeSelected={() => setBulkOrganizeDialogOpen(true)}
         bookOpBlockedReason={bookOpBlockedReason}
-        onMergeAsVersions={() => {
+        onLinkAsVersions={() => {
           setMergePrimaryId(selectedAudiobooks[0]?.id || '');
           setMergeDialogOpen(true);
         }}
@@ -2685,7 +2691,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           setMergePrimaryId={setMergePrimaryId}
           mergeInProgress={mergeInProgress}
           bookOpBlockedReason={bookOpBlockedReason}
-          handleMergeAsVersions={handleMergeAsVersions}
+          handleLinkAsVersions={handleLinkAsVersions}
           combineDialogOpen={combineDialogOpen}
           setCombineDialogOpen={setCombineDialogOpen}
           combineInProgress={combineInProgress}

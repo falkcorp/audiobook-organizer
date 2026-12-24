@@ -2545,29 +2545,6 @@ export async function resolveProductionAuthor(authorId: number): Promise<Operati
   return body.data.operation;
 }
 
-// linkBooks links a set of books into one version group (no files move; the
-// losers are soft-deleted book rows only). Renamed from mergeBooks
-// (naming-audit class "merge vs link verbs",
-// docs/audits/2026-09-25-interface-naming-consistency.md class 2) — the
-// old verb "merge" implied files moved, but this always linked as versions.
-export async function linkBooks(keepId: string, mergeIds: string[]): Promise<Operation> {
-  const response = await apiFetch(`${API_BASE}/audiobooks/link`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keep_id: keepId, merge_ids: mergeIds }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to link books');
-  }
-  // Unwrap `data`, like every sibling trigger. This returned the whole
-  // {data: ...} envelope, so `.id` on the result was undefined and the caller
-  // polled GET /operations/v2/undefined -- a merge that had already succeeded
-  // surfaced as "Failed to merge". response.json() is typed Promise<any>, so
-  // the declared Promise<Operation> return type never caught it.
-  const body = await response.json();
-  return body.data;
-}
-
 /**
  * What POST /audiobooks/combine answers (202): the queued book-combine
  * operation. The combine's outcome is the operation's result
@@ -2591,7 +2568,7 @@ export interface CombineOverride {
 
 // combineBooks queues a combine of several single-file books into ONE multi-file
 // book on the survivor (keepId), soft-deleting the absorbed shells (undoable).
-// Distinct from linkBooks, which links them as alternate versions in a version
+// Distinct from linkBookVersion, which links them as alternate versions in a version
 // group. It answers 202 with the operation descriptor; the combine runs there
 // (it used to run inside the request and answer 200 with the finished result).
 // Refusals made before queueing are ordinary errors: 400 (empty or repeated

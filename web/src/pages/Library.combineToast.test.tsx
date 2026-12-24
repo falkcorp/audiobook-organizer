@@ -190,7 +190,7 @@ describe('combine into one book', () => {
     // Selection kept, and the same books cannot be submitted again.
     const combineBtn = screen.getByRole('button', { name: /combine into one book/i });
     expect(combineBtn).toBeDisabled();
-    expect(screen.getByRole('button', { name: /merge as versions/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /link as versions/i })).toBeDisabled();
     expect(combineBtn.closest('span')).toHaveAttribute(
       'title',
       expect.stringMatching(/still running/)
@@ -310,7 +310,7 @@ describe('combine into one book', () => {
     // Contact lost, operation not terminal: the buttons stay disabled, and the
     // poll is retried (with backoff) rather than abandoned.
     expect(screen.getByRole('button', { name: /combine into one book/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /merge as versions/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /link as versions/i })).toBeDisabled();
     await waitFor(() => expect(vi.mocked(api.pollOperationV2)).toHaveBeenCalledTimes(2), {
       timeout: 6000,
     });
