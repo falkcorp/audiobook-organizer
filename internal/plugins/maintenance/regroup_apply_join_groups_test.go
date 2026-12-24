@@ -65,6 +65,33 @@ func TestApplyVersionGroup_JoinsWholeGroupsOfOneBook(t *testing.T) {
 	f.RequireSinglePrimary(t, "g2", b)
 }
 
+// The copy with the best details is not the one its group lists, or is in no group yet.
+// The join lists it: neither old main copy may stay on top because it was there first.
+func TestApplyVersionGroup_JoinListsTheBestCopy(t *testing.T) {
+	for name, group := range map[string]string{"hidden in the surviving group": "g1", "in no group": ""} {
+		t.Run(name, func(t *testing.T) {
+			f := vptest.New(t)
+			withLibraryRoot(t, f.Root)
+			a := copyOf(t, f, vptest.Spec{ID: "a", Group: "g1", Primary: "true"}, "Mickey7", tenHours)
+			b := copyOf(t, f, vptest.Spec{ID: "b", Group: "g2", Primary: "true"}, "Mickey7", tenHours)
+			best := copyOf(t, f, vptest.Spec{ID: "c", Group: group, Primary: "false"}, "Mickey7", tenHours)
+			_, err := f.S.ModifyBook(best, func(bk *database.Book) error {
+				author, about := 1, "A colonist who can be replaced."
+				bk.AuthorID, bk.Description = &author, &about
+				return nil
+			})
+			require.NoError(t, err)
+
+			item := versionGroupItem(t, "/lib/vg", []string{a, b, best})
+			for range 2 { // approving again changes nothing
+				require.NoError(t, ApplyVersionGroup(f.S)(context.Background(), item))
+				requireGroup(t, f, "g1", a, b, best)
+				f.RequireSinglePrimary(t, "g1", best)
+			}
+		})
+	}
+}
+
 func TestApplyVersionGroup_RefusesToJoinGroups(t *testing.T) {
 	outside := vptest.Spec{State: "imported", Outside: true}
 	for name, tc := range map[string]struct {

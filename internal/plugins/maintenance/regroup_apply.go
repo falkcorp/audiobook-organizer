@@ -439,10 +439,11 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 			return nil
 		}
 		target := ""
+		joinWinner := "" // the copy a join of several groups keeps listed
 		if len(groups) > 1 {
 			// books grows by the other live versions of every group: a group is
 			// joined whole, so none is left behind without a primary.
-			books, target, err = planGroupJoin(ctx, store, item.ID, books, groups)
+			books, target, joinWinner, err = planGroupJoin(ctx, store, item.ID, books, groups)
 			if err != nil {
 				return err
 			}
@@ -528,7 +529,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		for _, b := range books {
 			m := *b
 			joiner := m.VersionGroupID == nil || *m.VersionGroupID != target
-			if joiner && reusedHasPrimary {
+			if joiner && reusedHasPrimary && b.ID != joinWinner {
 				// A joiner that is already explicit false keeps its flag, so
 				// there is no flag write to ask about.
 				if b.IsPrimaryVersion == nil || *b.IsPrimaryVersion {
@@ -546,7 +547,12 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		if err := checkLinkedGroup(store, target, books, afterLink); err != nil {
 			return err
 		}
-		held, err := versionprimary.GuardPlanned(ctx, store, target, afterLink, versionprimary.Env{RootDir: rootDir, MayWrite: mayWrite})
+		held := false
+		if joinWinner != "" {
+			err = versionprimary.GuardPlannedCrown(store, target, afterLink, joinWinner, versionprimary.Env{MayWrite: mayWrite})
+		} else {
+			held, err = versionprimary.GuardPlanned(ctx, store, target, afterLink, versionprimary.Env{RootDir: rootDir, MayWrite: mayWrite})
+		}
 		if err != nil {
 			return fmt.Errorf("regroup version-group apply: primary hand-off of version group %s: %w", target, err)
 		}
@@ -577,7 +583,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 					}
 				}
 				cur.VersionGroupID = &vg
-				if reusedHasPrimary {
+				if reusedHasPrimary && b.ID != joinWinner {
 					f := false
 					cur.IsPrimaryVersion = &f
 				}
@@ -622,7 +628,17 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 		// group changed in between) writes no flag, but the link stands and
 		// the item fails with the refusal (versionprimary.ErrWriteRefused)
 		// for a human.
-		res, err := versionprimary.EnsureSinglePrimary(ctx, store, target, versionprimary.Env{RootDir: rootDir, MayWrite: mayWrite})
+		//
+		// Joining several groups is the exception to keeping the incumbent: each
+		// group had its own, and planGroupJoin compared them all. Its choice is
+		// crowned, or the surviving group's incumbent would stay listed over it.
+		var res versionprimary.HandoffResult
+		if joinWinner != "" {
+			res, err = versionprimary.CrownEnv(store, target, joinWinner, versionprimary.Env{MayWrite: mayWrite})
+		}
+		if err == nil && res.PrimaryID == "" { // no join, or its choice was trashed since
+			res, err = versionprimary.EnsureSinglePrimary(ctx, store, target, versionprimary.Env{RootDir: rootDir, MayWrite: mayWrite})
+		}
 		if err != nil {
 			w.may = w.may || !errors.Is(err, versionprimary.ErrWriteRefused)
 			return fmt.Errorf("regroup version-group apply: decide the primary of %s: %w", target, err)
@@ -645,7 +661,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 }
 
 // planGroupJoin decides whether the version groups a hold's members sit in may become
-// one, and which of them survives. It writes nothing.
+// one, which of them survives, and which copy stays listed. It writes nothing.
 //
 // Groups are joined whole: every live version in them, on the card or not, must be a
 // copy of one book (regroup.SameBook, over the books as they are now). A group that also holds something else was linked wrongly before, and joining
@@ -656,7 +672,7 @@ func ApplyVersionGroup(store versionGroupWriter) func(context.Context, database.
 //
 // Trashed versions stay in their old group: restored later, one is listed again rather
 // than hidden, which is the visible side to err on.
-func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string, books []*database.Book, groups map[string][]string) ([]*database.Book, string, error) {
+func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string, books []*database.Book, groups map[string][]string) ([]*database.Book, string, string, error) {
 	gids := slices.Sorted(maps.Keys(groups))
 	refuse := func(why string) error {
 		return fmt.Errorf("regroup version-group apply: item %s members span %d existing version groups %v — refusing to join them: %s; resolve manually",
@@ -670,7 +686,7 @@ func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string,
 	for _, gid := range gids {
 		members, err := store.GetBooksByVersionGroup(gid)
 		if err != nil {
-			return nil, "", fmt.Errorf("regroup version-group apply: list group %s members: %w", gid, err)
+			return nil, "", "", fmt.Errorf("regroup version-group apply: list group %s members: %w", gid, err)
 		}
 		for i := range members {
 			if m := &members[i]; !m.IsSoftDeleted() && !seen[m.ID] {
@@ -681,10 +697,10 @@ func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string,
 	}
 	same, err := areCopies(store, books, all[len(books):])
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
 	if !same {
-		return nil, "", refuse(fmt.Sprintf("their %d books are not all copies of one book", len(all)))
+		return nil, "", "", refuse(fmt.Sprintf("their %d books are not all copies of one book", len(all)))
 	}
 	rows := make([]database.Book, 0, len(all))
 	for _, b := range all {
@@ -692,17 +708,17 @@ func planGroupJoin(ctx context.Context, store versionGroupWriter, itemID string,
 	}
 	winner, err := versionprimary.ChooseSinglePrimary(ctx, store, rows, versionprimary.Env{RootDir: libroot.Dir()})
 	if err != nil {
-		return nil, "", fmt.Errorf("regroup version-group apply: choose the primary of groups %v: %w", gids, err)
+		return nil, "", "", fmt.Errorf("regroup version-group apply: choose the primary of groups %v: %w", gids, err)
 	}
 	if winner == "" {
-		return nil, "", refuse("no copy is clearly the best one with all of its files in the library")
+		return nil, "", "", refuse("no copy is clearly the best one with all of its files in the library")
 	}
 	for _, b := range all {
 		if b.ID == winner && b.VersionGroupID != nil && *b.VersionGroupID != "" {
-			return all, *b.VersionGroupID, nil
+			return all, *b.VersionGroupID, winner, nil
 		}
 	}
-	return all, gids[0], nil // the winner has no group yet
+	return all, gids[0], winner, nil // the winner has no group yet
 }
 
 // areCopies reports whether card's books, and the books linked to them, are all copies
