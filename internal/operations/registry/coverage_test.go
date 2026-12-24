@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -19,40 +20,43 @@ import (
 // --- Reporter stub tests ---
 
 func TestReporter_StubMethods(t *testing.T) {
-	// Ensure the stubReporter methods are reachable via the Reporter interface.
-	// We exercise this through a Run function that calls all reporter methods.
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		// Ensure the stubReporter methods are reachable via the Reporter interface.
+		// We exercise this through a Run function that calls all reporter methods.
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	called := make(chan struct{}, 1)
-	def := makeValidDef("test.reporter-methods")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		_ = rep.UpdateProgress(1, 10, "working")
-		_ = rep.Log(slog.LevelInfo, "test message", slog.String("key", "value"))
-		_ = rep.Logger()
-		_ = rep.Checkpoint(map[string]any{"phase": 1})
-		_ = rep.IsCanceled()
-		_ = rep.Trigger(runCtx, "test.event", nil)
-		_ = rep.RunPhase(runCtx, "phase1", func(pCtx context.Context, inner registry.Reporter) error {
-			_ = inner.UpdateProgress(1, 1, "phase done")
+		called := make(chan struct{}, 1)
+		def := makeValidDef("test.reporter-methods")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			_ = rep.UpdateProgress(1, 10, "working")
+			_ = rep.Log(slog.LevelInfo, "test message", slog.String("key", "value"))
+			_ = rep.Logger()
+			_ = rep.Checkpoint(map[string]any{"phase": 1})
+			_ = rep.IsCanceled()
+			_ = rep.Trigger(runCtx, "test.event", nil)
+			_ = rep.RunPhase(runCtx, "phase1", func(pCtx context.Context, inner registry.Reporter) error {
+				_ = inner.UpdateProgress(1, 1, "phase done")
+				return nil
+			})
+			close(called)
 			return nil
-		})
-		close(called)
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.reporter-methods", nil)
-	select {
-	case <-called:
-	case <-time.After(5 * time.Second):
-		t.Fatal("reporter methods not called within 5s")
-	}
-	awaitStatus(t, store, opID, "completed", 5*time.Second)
+		opID, _ := r.EnqueueOp(ctx, "test.reporter-methods", nil)
+		select {
+		case <-called:
+		case <-time.After(5 * time.Second):
+			t.Fatal("reporter methods not called within 5s")
+		}
+		awaitStatus(t, store, opID, "completed", 5*time.Second)
+	})
 }
 
 // --- EnqueueOption tests ---
@@ -115,126 +119,135 @@ func TestEnqueueOptions_WithActorPermissions_EmptySetIsKeptNotDropped(t *testing
 // --- Shutdown tests ---
 
 func TestShutdown_DrainsAllWorkers(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 2, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 2, nil)
 
-	def := makeValidDef("test.shutdown-drain")
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		time.Sleep(20 * time.Millisecond)
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
-
-	op1, _ := r.EnqueueOp(ctx, "test.shutdown-drain", nil)
-	op2, _ := r.EnqueueOp(ctx, "test.shutdown-drain", nil)
-
-	// Wait briefly for ops to start.
-	time.Sleep(5 * time.Millisecond)
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutdownCancel()
-
-	if err := r.Shutdown(shutdownCtx); err != nil {
-		t.Logf("Shutdown returned: %v (may be timing dependent)", err)
-	}
-
-	// After shutdown, all ops should be in a terminal state.
-	for _, opID := range []string{op1, op2} {
-		s := store.statusOf(opID)
-		if s != "completed" && s != "failed" && s != "canceled" &&
-			s != "interrupted_dropped" && s != "interrupted_quiesced" && s != "queued" {
-			t.Errorf("op %s: unexpected post-shutdown status %q", opID, s)
+		def := makeValidDef("test.shutdown-drain")
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			time.Sleep(20 * time.Millisecond)
+			return nil
 		}
-	}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		op1, _ := r.EnqueueOp(ctx, "test.shutdown-drain", nil)
+		op2, _ := r.EnqueueOp(ctx, "test.shutdown-drain", nil)
+
+		// Wait briefly for ops to start.
+		time.Sleep(5 * time.Millisecond)
+
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+
+		if err := r.Shutdown(shutdownCtx); err != nil {
+			t.Logf("Shutdown returned: %v (may be timing dependent)", err)
+		}
+
+		// After shutdown, all ops should be in a terminal state.
+		for _, opID := range []string{op1, op2} {
+			s := store.statusOf(opID)
+			if s != "completed" && s != "failed" && s != "canceled" &&
+				s != "interrupted_dropped" && s != "interrupted_quiesced" && s != "queued" {
+				t.Errorf("op %s: unexpected post-shutdown status %q", opID, s)
+			}
+		}
+	})
 }
 
 func TestShutdown_TimeoutMarksInterrupted(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 1, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 1, nil)
 
-	blocking := make(chan struct{})
-	def := makeValidDef("test.shutdown-timeout")
-	def.ResumePolicy = registry.ResumeDrop // → interrupted_dropped
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		// Block until canceled via shutdown.
-		select {
-		case <-runCtx.Done():
-		case <-blocking:
+		blocking := make(chan struct{})
+		def := makeValidDef("test.shutdown-timeout")
+		def.ResumePolicy = registry.ResumeDrop // → interrupted_dropped
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			// Block until canceled via shutdown.
+			select {
+			case <-runCtx.Done():
+			case <-blocking:
+			}
+			time.Sleep(2 * time.Second) // keep running past shutdown timeout
+			return nil
 		}
-		time.Sleep(2 * time.Second) // keep running past shutdown timeout
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.shutdown-timeout", nil)
-	time.Sleep(30 * time.Millisecond) // let it start
+		opID, _ := r.EnqueueOp(ctx, "test.shutdown-timeout", nil)
+		time.Sleep(30 * time.Millisecond) // let it start
 
-	// Short timeout so shutdown times out.
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer shutdownCancel()
+		// Short timeout so shutdown times out.
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer shutdownCancel()
 
-	err := r.Shutdown(shutdownCtx)
-	if err == nil {
-		// May complete quickly if the op hadn't started yet — acceptable.
-		t.Logf("Shutdown completed without timeout (op may not have started)")
-		return
-	}
+		err := r.Shutdown(shutdownCtx)
+		if err == nil {
+			// May complete quickly if the op hadn't started yet — acceptable.
+			t.Logf("Shutdown completed without timeout (op may not have started)")
+			return
+		}
 
-	// After timeout, the op should be interrupted_dropped (ResumeDrop).
-	time.Sleep(10 * time.Millisecond)
-	s := store.statusOf(opID)
-	if s != "interrupted_dropped" && s != "canceled" && s != "running" {
-		t.Logf("op status after timeout: %s (expected interrupted_dropped or running)", s)
-	}
+		// After timeout, the op should be interrupted_dropped (ResumeDrop).
+		time.Sleep(10 * time.Millisecond)
+		s := store.statusOf(opID)
+		if s != "interrupted_dropped" && s != "canceled" && s != "running" {
+			t.Logf("op status after timeout: %s (expected interrupted_dropped or running)", s)
+		}
+	})
 }
 
 // --- DependsOn dispatch gate test ---
 
 func TestDispatcher_DependsOnBlocksUntilDepEnds(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	store := newFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+		store := newFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	depGate := make(chan struct{})
-	depDef := makeValidDef("test.dep")
-	depDef.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		<-depGate
-		return nil
-	}
-	_ = r.RegisterOp(depDef)
+		depGate := make(chan struct{})
+		depDef := makeValidDef("test.dep")
+		depDef.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			<-depGate
+			return nil
+		}
+		_ = r.RegisterOp(depDef)
 
-	dependentDef := makeValidDef("test.dependent")
-	dependentDef.DependsOn = []string{"test.dep"}
-	dependentDef.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		return nil
-	}
-	_ = r.RegisterOp(dependentDef)
+		dependentDef := makeValidDef("test.dependent")
+		dependentDef.DependsOn = []string{"test.dep"}
+		dependentDef.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			return nil
+		}
+		_ = r.RegisterOp(dependentDef)
 
-	r.Start(ctx)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// Enqueue dep first so it starts running.
-	depID, _ := r.EnqueueOp(ctx, "test.dep", nil)
-	time.Sleep(30 * time.Millisecond)
+		// Enqueue dep first so it starts running.
+		depID, _ := r.EnqueueOp(ctx, "test.dep", nil)
+		time.Sleep(30 * time.Millisecond)
 
-	// Enqueue dependent — it should stay queued while dep is running.
-	depID2, _ := r.EnqueueOp(ctx, "test.dependent", nil)
-	time.Sleep(150 * time.Millisecond) // give dispatcher a few ticks
+		// Enqueue dependent — it should stay queued while dep is running.
+		depID2, _ := r.EnqueueOp(ctx, "test.dependent", nil)
+		time.Sleep(150 * time.Millisecond) // give dispatcher a few ticks
 
-	if store.statusOf(depID2) != "queued" {
-		t.Logf("warning: dependent op did not stay queued (got %s) — timing sensitive", store.statusOf(depID2))
-	}
+		if store.statusOf(depID2) != "queued" {
+			t.Logf("warning: dependent op did not stay queued (got %s) — timing sensitive", store.statusOf(depID2))
+		}
 
-	// Release the dep.
-	close(depGate)
-	awaitStatus(t, store, depID, "completed", 5*time.Second)
-	awaitStatus(t, store, depID2, "completed", 5*time.Second)
+		// Release the dep.
+		close(depGate)
+		awaitStatus(t, store, depID, "completed", 5*time.Second)
+		awaitStatus(t, store, depID2, "completed", 5*time.Second)
+	})
 }
 
 // --- resumePolicyName coverage ---
