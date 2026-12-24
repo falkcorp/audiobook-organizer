@@ -54,7 +54,7 @@ func (li *layoutImport) bookIDs() []string {
 func (li *layoutImport) scanAsBefore(perFolder bool) {
 	prev := disabledGroupingRules.Load()
 	defer disabledGroupingRules.Store(prev)
-	disabledGroupingRules.Store(prev | uint32(ruleDiscFolders|ruleNumberedAlbums|rulePartPair|ruleWholeCopy))
+	disabledGroupingRules.Store(prev | uint32(ruleDiscFolders|ruleNumberedAlbums|rulePartPair|ruleWholeCopy|ruleChapterFolders))
 	li.scan(perFolder)
 }
 
@@ -80,6 +80,7 @@ func TestRescan_LeavesRepairedBooksAlone(t *testing.T) {
 		{"parts, an album each", tideFiles("The Copper Tide Part %d.mp3", 3, 5*3600, numberedAlbum("The Copper Tide Part %d"))},
 		{"chapters, an album each", tideFiles("%02d.mp3", 5, 300, numberedAlbum("%02d - The Copper Tide"))},
 		{"disc folders", append(disc(tideDir+"/CD 1", 3, albumTag("The Copper Tide")), disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))...)},
+		{"a folder per chapter", chapterFolders(4, 300, nil)},
 		{"numbered novels", tideFiles("Saltglass %d.m4b", 3, 9*3600, numberedAlbum("Saltglass %d"))},
 	}
 	repairs := []struct {

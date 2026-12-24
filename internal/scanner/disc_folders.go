@@ -15,6 +15,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape/folderrule"
 	"github.com/falkcorp/audiobook-organizer/internal/libroot"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -29,13 +30,18 @@ import (
 // The scan groups files folder by folder, so until 2026-12-24 every disc became
 // a book: the same title listed once per disc, or books named "CD 1" and "CD 2"
 // when the files carried tags. The files of sibling disc folders are now
-// grouped together. Bare "Part 1" / "Part 2" folders are the same layout.
+// grouped together. Bare "Part 1" / "Part 2" folders are the same layout, and so
+// is one chapter per folder ("Dune/Dune - 1/1.mp3"), which needs more proof
+// because a series has the same shape (chapterFolderNumber, oneChapterEach).
 
 // discFolderKey names the set of sibling folders dir is one disc of, and its
 // number there. ok is false when dir is not a disc folder.
 func discFolderKey(dir string) (key string, disc int, ok bool) {
 	rest, disc, ok := chaptershape.PieceFolder(filepath.Base(dir))
 	if !ok {
+		if n, prefix, ok := chapterFolderNumber(dir); ok {
+			return filepath.Dir(dir) + "\x00chapters\x00" + chaptershape.NormPrefix(prefix), n, true
+		}
 		return "", 0, false
 	}
 	name := chaptershape.NormPrefix(rest)
@@ -43,6 +49,40 @@ func discFolderKey(dir string) (key string, disc int, ok bool) {
 		name = strings.ToLower(rest) // a name of symbols alone is still a name
 	}
 	return filepath.Dir(dir) + "\x00" + name, disc, true
+}
+
+// chapterFolderNumber is the number of a "<Book>/<Book> - N" folder and the name
+// before it.
+func chapterFolderNumber(dir string) (n int, prefix string, ok bool) {
+	if _, _, disc := chaptershape.PieceFolder(filepath.Base(dir)); disc || !groupingRuleOn(ruleChapterFolders) {
+		return 0, "", false
+	}
+	parent, prefix, n, ok := chaptershape.Parts(filepath.Join(dir, "x"))
+	return n, prefix, ok && chaptershape.PrefixInParent(parent, prefix)
+}
+
+// oneChapterEach reports whether "<Book> - N" folders are one book with a
+// chapter in each: three or more of them, numbered from 0 or 1 without a gap,
+// one file in each, and lengths that prove chapters (chapterEvidence). Anything
+// less may be the volumes of a series.
+func oneChapterEach(ctx context.Context, dirs []string, lists [][]string) bool {
+	if len(dirs) < 3 {
+		return false
+	}
+	nums := make([]int, len(dirs))
+	files := make([]string, len(dirs))
+	for i, dir := range dirs {
+		n, _, ok := chapterFolderNumber(dir)
+		if !ok || len(lists[i]) != 1 {
+			return false
+		}
+		nums[i], files[i] = n, lists[i][0]
+	}
+	if !folderrule.ContiguousFromStart(nums) {
+		return false
+	}
+	durations, err := readGroupDurations(ctx, files)
+	return err == nil && chapterEvidence(durations, chapterThresholdMin()*60)
 }
 
 // inDiscOrder sorts the folders of one set by disc number, or returns nil when
@@ -158,6 +198,7 @@ func scanUnits(ctx context.Context, rootDir string, dirs []string, walkable func
 //     works (an MP3 disc of several books);
 //   - neither the folder names nor a shared album name a work ("Downloads/CD
 //     1");
+//   - one-chapter folders whose files are not proven chapters (oneChapterEach);
 //   - the files are several whole books by length (wholeBookParts);
 //   - the files already belong to books in a way the save would refuse. Discs
 //     imported as separate books before this rule stay as they are: joining
@@ -187,7 +228,10 @@ func joinDiscFolders(ctx context.Context, dirs []string, lists [][]string, noteF
 	if discs < 2 {
 		return Book{}, false
 	}
-	work, _ := chaptershape.PieceWorkFolder(dirs[0])
+	work, ok := chaptershape.PieceWorkFolder(dirs[0])
+	if !ok {
+		work = filepath.Dir(dirs[0])
+	}
 	b := Book{
 		FilePath:     segs[0],
 		Format:       strings.ToLower(filepath.Ext(segs[0])),
@@ -206,6 +250,11 @@ func joinDiscFolders(ctx context.Context, dirs []string, lists [][]string, noteF
 		return Book{}, false
 	}
 
+	_, _, chapters := chapterFolderNumber(dirs[0])
+	if chapters && !oneChapterEach(ctx, dirs, lists) {
+		return Book{}, false
+	}
+
 	tagged, album := 0, ""
 	for _, f := range segs {
 		if ctx.Err() != nil {
@@ -213,6 +262,9 @@ func joinDiscFolders(ctx context.Context, dirs []string, lists [][]string, noteF
 		}
 		a := discAlbum(quickReadAlbum(f))
 		noteFile()
+		if key, kind := chapterGroupKey(a); chapters && kind != chapterKeyNone {
+			a = key // "Dune - 3" is the third folder's name, not a third work
+		}
 		if a == "" {
 			continue
 		}
@@ -304,6 +356,9 @@ func discFoldersMetadata(book *Book) (*metadata.AssembledMetadata, error) {
 // the book already has; when one of them has no disc number the new files keep
 // the numbers they were given, which is all that sorts beside it.
 func placeOnDiscFolders(bfs []*database.BookFile, placements []metadata.TagPlacement, existing []database.BookFile) {
+	if placeOnChapterFolders(bfs, existing) {
+		return
+	}
 	dirs := make(map[string]bool)
 	for _, bf := range bfs {
 		dirs[filepath.Dir(bf.FilePath)] = true
@@ -348,4 +403,46 @@ func placeOnDiscFolders(bfs []*database.BookFile, placements []metadata.TagPlace
 			}
 		}
 	}
+}
+
+// placeOnChapterFolders numbers files that lie one per "<Book> - N" folder: the
+// folder's number is the track. false when they do not, or when the rows the
+// book already has are numbered some other way.
+func placeOnChapterFolders(bfs []*database.BookFile, existing []database.BookFile) bool {
+	if len(bfs)+len(existing) < 2 {
+		return false
+	}
+	set := ""
+	number := func(path string) (int, bool) {
+		dir := filepath.Dir(path)
+		n, _, ok := chapterFolderNumber(dir)
+		if !ok {
+			return 0, false
+		}
+		key, _, _ := discFolderKey(dir)
+		if set == "" {
+			set = key
+		}
+		return n, key == set
+	}
+	seen := make(map[int]bool)
+	for _, r := range existing {
+		n, ok := number(r.FilePath)
+		if !ok || seen[n] || r.TrackNumber != n || r.DiscNumber != 0 {
+			return false
+		}
+		seen[n] = true
+	}
+	nums := make([]int, len(bfs))
+	for i, bf := range bfs {
+		n, ok := number(bf.FilePath)
+		if !ok || seen[n] {
+			return false
+		}
+		seen[n], nums[i] = true, n
+	}
+	for i, bf := range bfs {
+		bf.DiscNumber, bf.DiscCount, bf.TrackNumber, bf.TrackCount = 0, 0, nums[i], 0
+	}
+	return true
 }
