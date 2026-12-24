@@ -1181,7 +1181,7 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 		if err != nil || otherBook == nil {
 			continue
 		}
-		if identifiersConflict(book, otherBook) {
+		if identifiersRuleOut(book, otherBook) {
 			logger.DebugCtx(ctx, "dedup unified: identifier-conflicting pair → delete",
 				"book", book.ID, "other", candID, "cand", ref.candID)
 			if err := de.deleteCandidate(ctx, ref.candID); err != nil {
@@ -2213,7 +2213,7 @@ func (de *Engine) upsertExactCandidate(ctx context.Context, a, b *database.Book,
 	if a.IsRetired() || b.IsRetired() {
 		return nil
 	}
-	if identifiersConflict(a, b) {
+	if identifiersRuleOut(a, b) {
 		slog.Debug("dedup exact candidate dropped by identifier gate",
 			"book_a", a.ID, "book_b", b.ID, "layer", layer)
 		return nil
@@ -2286,6 +2286,19 @@ func identifiersConflict(a, b *database.Book) bool {
 	return normalizedIDConflict(a.ISBN13, b.ISBN13, normalizeISBN) ||
 		normalizedIDConflict(a.ISBN10, b.ISBN10, normalizeISBN) ||
 		normalizedIDConflict(a.ASIN, b.ASIN, normalizeASIN)
+}
+
+// identifiersRuleOut reports whether a and b are different books by their identifiers,
+// for deciding if a pair is worth showing to a person. One Audible number is one
+// recording, whatever the ISBNs say: metadata sources give a recording its own ISBN or
+// the hardcover's. Merging without a person asks for more, see identifiersConflict.
+func identifiersRuleOut(a, b *database.Book) bool {
+	if a != nil && b != nil && a.ASIN != nil && b.ASIN != nil {
+		if asin := normalizeASIN(*a.ASIN); asin != "" && asin == normalizeASIN(*b.ASIN) {
+			return false
+		}
+	}
+	return identifiersConflict(a, b)
 }
 
 func normalizedIDConflict(a, b *string, normalize func(string) string) bool {
@@ -5078,7 +5091,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 		}
 		key := pairKey(bookAID, bookBID)
 
-		if identifiersConflict(bookForIdentifierGate(bookAID), bookForIdentifierGate(bookBID)) {
+		if identifiersRuleOut(bookForIdentifierGate(bookAID), bookForIdentifierGate(bookBID)) {
 			// Claim the pair once (so it is counted once and never retried),
 			// but never upsert a conflicting pair.
 			if emitShards.mark(key) {

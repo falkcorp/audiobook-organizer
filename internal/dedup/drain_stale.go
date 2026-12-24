@@ -673,7 +673,7 @@ func (de *Engine) classifyStaleCandidate(c database.DedupCandidate, a, b drainBo
 	if a.stub.IsRetired() || b.stub.IsRetired() {
 		return drainReasonRetiredBook, true
 	}
-	if identifiersConflict(a.stub, b.stub) {
+	if identifiersRuleOut(a.stub, b.stub) {
 		return drainReasonIdentifierConflict, true
 	}
 	if isBoilerplateTitle(a.stub.Title) || isBoilerplateTitle(b.stub.Title) {
