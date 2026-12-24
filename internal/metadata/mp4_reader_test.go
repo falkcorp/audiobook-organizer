@@ -4,8 +4,11 @@
 package metadata
 
 import (
+	"bytes"
+	"os"
 	"testing"
 
+	"github.com/dhowden/tag"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,4 +40,23 @@ func TestExtractMetadata_MP4TagsAfterOneItCannotUse(t *testing.T) {
 			require.NotContains(t, got.AuthorSource, "taglib", "the fallback answered, not the reader")
 		})
 	}
+}
+
+// A cover of data type 0 leaves its format to the reader, which knew only PNG:
+// a JPEG failed the whole file, and any other tag of that type did too.
+func TestTagReader_MP4ImplicitDataType(t *testing.T) {
+	pic := testJPEG(t)
+	path := writeTaggedMP4(t,
+		mp4Atom("covr", mp4Data(0, pic)),
+		mp4Atom("\xa9too", mp4Data(0, []byte("encoder"))),
+		mp4Atom("\xa9nam", mp4Data(1, []byte("Title"))))
+	f, err := os.Open(path)
+	require.NoError(t, err)
+	defer f.Close()
+	m, err := tag.ReadFrom(f)
+	require.NoError(t, err)
+	require.Equal(t, "Title", m.Title())
+	require.NotNil(t, m.Picture())
+	require.Equal(t, "image/jpeg", m.Picture().MIMEType)
+	require.True(t, bytes.Equal(pic, m.Picture().Data))
 }

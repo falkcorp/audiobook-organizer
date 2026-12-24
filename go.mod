@@ -164,5 +164,5 @@ replace github.com/falkcorp/mediacore => ./core
 // third_party/go-immutable-radix/README.md.
 replace github.com/hashicorp/go-immutable-radix => ./third_party/go-immutable-radix
 
-// The audio tag reader with two MP4 fixes; see third_party/dhowden-tag/README.md.
+// The audio tag reader with MP4 fixes; see third_party/dhowden-tag/README.md.
 replace github.com/dhowden/tag => ./third_party/dhowden-tag
