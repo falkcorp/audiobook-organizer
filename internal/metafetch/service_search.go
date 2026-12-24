@@ -1190,7 +1190,10 @@ func (mfs *Service) searchMetadataForBook(
 	// them: the lookup asks THOSE providers, so a fallback search must not
 	// spend their requests -- nor report an Audnexus answer as the fallback
 	// provider's.
-	needOwnASIN := asinToLookup != "" && !poolHasASINWithRuntime(states, asinToLookup) &&
+	//
+	// Nor does the series rung (InSeriesVolume): the primary rung looked that
+	// ASIN up, and its answer is no answer to the series question.
+	needOwnASIN := asinToLookup != "" && opts.InSeriesVolume == "" && !poolHasASINWithRuntime(states, asinToLookup) &&
 		asinLookupAllowed(opts, sources)
 	if !needOwnASIN && !idAskedAudnexus {
 		mfs.enrichRuntimeByASIN(fp, states, bookRuntime, th)
@@ -1249,8 +1252,8 @@ func (mfs *Service) searchMetadataForBook(
 	}
 
 	volume := ""
-	if opts.inSeries != "" {
-		volume = seriesVolume(book)
+	if opts.InSeries != "" {
+		volume = SeriesVolume(book)
 	}
 
 	seen := candidateSeen{}
@@ -1268,9 +1271,13 @@ func (mfs *Service) searchMetadataForBook(
 				continue
 			}
 
+			if opts.InSeriesVolume != "" && !isSeriesVolume(r, opts, searchAuthor, bookRuntime) {
+				continue
+			}
+
 			baseScore := baseScores[i]
 			baseLabel, baseDetail := baseTierLabel(baseTier), baseTierDetail(baseTier)
-			inSeries := opts.inSeries != "" && answersSeries(r, opts.inSeries)
+			inSeries := opts.InSeries != "" && answersSeries(r, opts.InSeries)
 			if inSeries && baseScore < seriesQuestionBase {
 				baseScore = seriesQuestionBase
 				baseLabel, baseDetail = "Series search", "The result is in the series searched for; its title is not compared."

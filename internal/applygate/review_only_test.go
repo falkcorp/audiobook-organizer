@@ -6,6 +6,7 @@ package applygate
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -112,5 +113,28 @@ func TestCatalogCandidate_ManualOnlyTagIsHeldByTheBulkGuard(t *testing.T) {
 	// A single-book (non-bulk) caller is the owner at the keyboard: not held.
 	if one := EvaluateTranscribed(book, snap(book), rt, &c, nil, nil, nil, TranscribedSearch{}, ManualOnlyGuard{}); one.Reason == ReasonOwnerManualOnly {
 		t.Fatalf("the single-book path was held: %+v", one)
+	}
+}
+
+// A candidate found by the book's series and number carries another title:
+// refused in every bulk path, applied only by an owner who saw it.
+func TestSeriesVolumeCandidate_IsReviewOnly(t *testing.T) {
+	book := &database.Book{Title: "Synthetic Field Notes 1", Duration: new(36000)}
+	rt := database.ComputeBookRuntime(book, nil)
+	c := metafetch.MetadataCandidate{Source: "Audible", Title: "Synthetic Field Notes 1",
+		SeriesPosition: "1", Score: 1.0, DurationSec: 36000}
+	if v := Evaluate(book, snap(book), rt, &c, nil); !v.Allowed {
+		t.Fatalf("fixture: refused without the series source: %+v", v)
+	}
+	c.SearchQuerySource = metafetch.SearchQuerySourceSeriesVolume
+	v := Evaluate(book, snap(book), rt, &c, nil)
+	if v.Allowed || v.Reason != ReasonReviewOnlySource || !strings.Contains(v.Detail, "series and number") {
+		t.Fatalf("allowed=%v reason=%q detail=%q", v.Allowed, v.Reason, v.Detail)
+	}
+	if v2 := EvaluateInBatch(book, snap(book), rt, &c, nil, nil, nil); v2.Allowed || v2.Reason != ReasonReviewOnlySource {
+		t.Fatalf("EvaluateInBatch: allowed=%v reason=%q", v2.Allowed, v2.Reason)
+	}
+	if !v.OwnerReviewOverridable() || v.UnseenOwnerReviewOverridable() {
+		t.Fatal("only an owner who saw the candidate applies it")
 	}
 }

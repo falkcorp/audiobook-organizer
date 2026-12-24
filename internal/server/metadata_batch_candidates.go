@@ -382,8 +382,8 @@ func (s *Server) fetchCandidateForBook(
 	// With the transcript-first ladder on (the default,
 	// metabatch.SettingTranscriptFirstSearch), the query is the PRIMARY rung
 	// of metabatch.ResolveBatchSearchLadder: a trusted transcribed title ahead
-	// of the book's own. The later rungs (own title, folder, file stem) are
-	// asked below, into the same cache row (candidate_ladder.go).
+	// of the book's own. The later rungs (own title, folder, file stem, and
+	// the series rung added once the author is known) are asked below, into the same cache row (candidate_ladder.go).
 	transcriptFirst := metabatch.TranscriptFirstSearchEnabled(s.settingReaderFor(store))
 	ladder := metabatch.ResolveBatchSearchLadder(store, book, folderMemo, transcriptFirst)
 	query := ladder.Primary()
@@ -466,6 +466,9 @@ func (s *Server) fetchCandidateForBook(
 	authorForHash := ""
 	if len(authorHint) > 0 {
 		authorForHash = authorHint[0]
+	}
+	if transcriptFirst {
+		ladder = metabatch.WithSeriesRung(store, book, authorForHash, ladder)
 	}
 	searchAuthor = mfs.SearchAuthorFor(book, query.Title, authorForHash)
 	// PROVIDER FALLBACK (owner decisions 2026-10-06, candidate_fallback.go).

@@ -67,6 +67,9 @@ func TestLiftNearMiss(t *testing.T) {
 		}},
 		{name: "another ASIN on the book", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { b.ASIN = new("B00OTHER01") }},
 		{name: "a review-only source", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Source = "Open Library" }},
+		{name: "found by the series", edit: func(b *database.Book, c *metafetch.MetadataCandidate) {
+			c.SearchQuerySource = metafetch.SearchQuerySourceSeriesVolume
+		}},
 		{name: "a score below the floor", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Score = 0.5 }},
 		{name: "another author", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Author = "Jane Roe" }},
 		{name: "a title word we never saw", edit: func(b *database.Book, c *metafetch.MetadataCandidate) { c.Title = "Honor Reclaimed Again" }},

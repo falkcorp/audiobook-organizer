@@ -61,7 +61,7 @@ const MinScore = 0.90
 
 // MinScoreAudioConfirmed relaxes MinScore when the candidate independently
 // matches the book's audio-derived title/author.
-const MinScoreAudioConfirmed = 0.85
+const MinScoreAudioConfirmed = metafetch.LeastAppliableScore
 
 // Reason vocabulary. Stable strings: they are counted in dry-run summaries and
 // op logs.
@@ -121,8 +121,13 @@ const (
 // wrong, and only the owner can say which. The stored title's own check
 // already refuses most of them; this is the explicit, owner-overridable
 // refusal that does not depend on it.
+//
+// So is a candidate found by the book's series and number
+// (metafetch.SearchQuerySourceSeriesVolume): its title is another one, and
+// applying it renames the book.
 func ReviewOnlySource(c *metafetch.MetadataCandidate) bool {
-	return c != nil && (metafetch.IsReviewOnlyCandidateSource(c.Source) || c.TranscriptDisagrees)
+	return c != nil && (metafetch.IsReviewOnlyCandidateSource(c.Source) || c.TranscriptDisagrees ||
+		c.SearchQuerySource == metafetch.SearchQuerySourceSeriesVolume)
 }
 
 // SourceNumber is one number found in one place.
@@ -459,7 +464,9 @@ func EvaluateTranscribed(book *database.Book, authors Authors, rt database.BookR
 		// reason (OwnerReviewOverridable), and must not lift a stale
 		// identity hidden behind it.
 		v.Reason = ReasonReviewOnlySource
-		if c.TranscriptDisagrees && !metafetch.IsReviewOnlyCandidateSource(c.Source) {
+		if c.SearchQuerySource == metafetch.SearchQuerySourceSeriesVolume {
+			v.Detail = "found by the book's series and number under another title: applied by hand from the review page, never unattended"
+		} else if c.TranscriptDisagrees && !metafetch.IsReviewOnlyCandidateSource(c.Source) {
 			v.Detail = "the transcription names a different work than the book's title (a misfiled file or a wrong title): applied by hand from the review page, never unattended"
 		} else {
 			v.Detail = c.Source + " candidates are review-only: applied by hand from the review page, never unattended"

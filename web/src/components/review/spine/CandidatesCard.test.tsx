@@ -573,6 +573,9 @@ describe('foundViaLabel', () => {
     expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'file_stem' })).toBe(
       'Found via file name'
     );
+    expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'series_volume' })).toBe(
+      'Found via series and book number: check the title'
+    );
     expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'title' })).toBe('');
     expect(foundViaLabel(cand('A', 0.9))).toBe('');
   });

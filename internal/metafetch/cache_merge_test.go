@@ -349,6 +349,13 @@ func TestKeepBetterReadings(t *testing.T) {
 	assert.Equal(t, 3.37, scoreAfter(cand("X", 3.37, false), cand("X", 0.85, false)))
 	assert.Equal(t, 0.85, scoreAfter(cand("X", 0.85, false), cand("X", 3.37, true)), "a disagreeing transcript's mark must not outlive a clean reading")
 
+	bySeries, err := json.Marshal(MetadataCandidate{Source: "Audible", Title: "X", ASIN: "B0X", Score: 1.68, SearchQuerySource: SearchQuerySourceSeriesVolume})
+	require.NoError(t, err)
+	assert.Equal(t, 0.85, scoreAfter(bySeries, cand("X", 0.85, false)), "a match found by name does not turn review-only")
+	assert.Equal(t, 0.85, scoreAfter(cand("X", 0.85, false), bySeries))
+	assert.Equal(t, 1.68, scoreAfter(bySeries, cand("X", 0.11, false)), "a reading too low to apply does not hide the volume")
+	assert.Equal(t, 1.68, scoreAfter(cand("X", 0.11, false), bySeries))
+
 	other := []json.RawMessage{cand("Y", 3, false)}
 	assert.Len(t, mergeCandidateRows(keepBetterReadings([]json.RawMessage{cand("X", 0.85, false)}, other), other, nil), 2, "different records are both kept")
 }
