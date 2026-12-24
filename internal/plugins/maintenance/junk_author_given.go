@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -25,11 +27,24 @@ const junkAuthorSkipAuthorMoved = "skipped_author_changed"
 // run. A book no longer credited to From is skipped. SoleAuthor also removes the
 // book's other author credits ("Book 1 (Unabridged)" beside the real one);
 // without it they stay, as real co-authors must.
+//
+// Authors, given in place of To, is the book's whole author credit in order:
+// the first becomes the main author and every other author credit goes (a
+// combined "A, B" beside A, a wrong main author beside the right credits).
+// Reader credits stay. CreateMissing, with Authors only, lets a name without a
+// record get one; without it a misspelt name is held, never created. From may
+// be left out with Authors: the row is for a book that has no author.
+//
+// Confirmed says the wanted names are authors although a book or series is
+// called the same ("Shirtaloon"). They must have a record already.
 type givenAuthor struct {
-	BookID     string `json:"book_id"`
-	From       string `json:"from"`
-	To         string `json:"to"`
-	SoleAuthor bool   `json:"sole_author,omitempty"`
+	BookID        string   `json:"book_id"`
+	From          string   `json:"from,omitempty"`
+	To            string   `json:"to,omitempty"`
+	SoleAuthor    bool     `json:"sole_author,omitempty"`
+	Authors       []string `json:"authors,omitempty"`
+	CreateMissing bool     `json:"create_missing,omitempty"`
+	Confirmed     bool     `json:"confirmed,omitempty"`
 }
 
 // checkGivenAuthors trims the list and refuses one that is incomplete, repeats
@@ -40,14 +55,25 @@ func checkGivenAuthors(given []givenAuthor) error {
 		g := &given[i]
 		g.BookID, g.From, g.To = strings.TrimSpace(g.BookID), strings.TrimSpace(g.From), strings.TrimSpace(g.To)
 		switch {
-		case g.BookID == "" || g.From == "" || g.To == "":
-			return fmt.Errorf("%s: books[%d] needs book_id, from and to", junkAuthorFixerID, i)
+		case g.BookID == "" || (g.To == "" && len(g.Authors) == 0) || (g.From == "" && len(g.Authors) == 0):
+			return fmt.Errorf("%s: books[%d] needs book_id, from and to (or authors)", junkAuthorFixerID, i)
+		case len(g.Authors) > 0 && (g.To != "" || g.SoleAuthor):
+			return fmt.Errorf("%s: book %s: authors is the whole list; to and sole_author do not go with it", junkAuthorFixerID, g.BookID)
+		case len(g.Authors) == 0 && g.CreateMissing:
+			return fmt.Errorf("%s: book %s: create_missing needs authors", junkAuthorFixerID, g.BookID)
 		case seen[g.BookID]:
 			return fmt.Errorf("%s: book %s is listed twice", junkAuthorFixerID, g.BookID)
-		case g.From == g.To:
+		case g.To != "" && g.From == g.To:
 			return fmt.Errorf("%s: book %s already names %q", junkAuthorFixerID, g.BookID, g.To)
 		}
 		seen[g.BookID] = true
+		for j, name := range g.Authors {
+			name = strings.TrimSpace(name)
+			if name == "" || name == g.From || slices.Contains(g.Authors[:j], name) {
+				return fmt.Errorf("%s: book %s: authors[%d] %q is empty, listed twice or the name to replace", junkAuthorFixerID, g.BookID, j, name)
+			}
+			g.Authors[j] = name
+		}
 	}
 	return nil
 }
@@ -77,13 +103,22 @@ func (f *junkAuthorFixer) planGiven(ctx context.Context, store OpsStore, idx *ju
 // target (not junk, not a work in this library) are made here too: a plan never
 // shows a row that Apply would refuse.
 func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (repairs.Row, error) {
+	wanted := g.Authors
+	if len(wanted) == 0 {
+		wanted = []string{g.To}
+	}
+	to := strings.Join(wanted, "; ")
 	d := &junkAuthorBookDecision{Book: database.BookCore{ID: g.BookID}, Author: database.Author{Name: g.From},
-		Decision: junkAuthorDecRelink, Source: junkAuthorSrcGiven, SoleAuthor: g.SoleAuthor}
+		Decision: junkAuthorDecRelink, Source: junkAuthorSrcGiven, SoleAuthor: g.SoleAuthor,
+		Confirmed: g.Confirmed}
 	row := func(skip, why string) (repairs.Row, error) {
 		d.Skip, d.SkipReason = skip, why
 		r := junkAuthorRow(d)
 		r.RowID = g.BookID
-		r.Reason = fmt.Sprintf("author given by a person: %q, not %q", g.To, g.From)
+		r.Reason = fmt.Sprintf("author given by a person: %q, not %q", to, g.From)
+		if g.From == "" {
+			r.Reason = fmt.Sprintf("author given by a person: %q; the book has none", to)
+		}
 		for _, k := range []string{"class", "rule", "strength"} {
 			delete(r.Current, k)
 		}
@@ -130,11 +165,14 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 			others = append(others, fmt.Sprintf("author %d", id))
 		case a.Name == g.From && !found:
 			d.Author, found = *a, true
-		case a.Name != g.To:
+		case !slices.Contains(wanted, a.Name):
 			others = append(others, a.Name)
 		}
 	}
-	if !found {
+	switch {
+	case g.From == "" && len(ids) > 0:
+		return row(junkAuthorSkipAuthorMoved, "the book has an author now")
+	case g.From != "" && !found:
 		return row(junkAuthorSkipAuthorMoved, fmt.Sprintf("the book is no longer credited to %q", g.From))
 	}
 
@@ -150,28 +188,112 @@ func evaluateGivenAuthor(store OpsStore, idx *junkAuthorIndex, g givenAuthor) (r
 		return row(junkAuthorSkipUserLocked, "the author is locked; it is never rewritten")
 	}
 
-	var targets []database.Author
-	for _, a := range idx.authorsByID {
-		if a.Name == g.To {
-			targets = append(targets, a)
+	var creates []string
+	targets := make([]database.Author, 0, len(wanted))
+	for _, name := range wanted {
+		t, why := idx.givenTarget(name, g, b)
+		if why != "" {
+			return row(junkAuthorSkipAmbiguous, why)
 		}
-	}
-	if len(targets) != 1 {
-		return row(junkAuthorSkipAmbiguous, fmt.Sprintf("%d author records are named %q; it takes exactly one", len(targets), g.To))
+		if t.ID == 0 {
+			creates = append(creates, name)
+		}
+		targets = append(targets, t)
 	}
 	d.Target = targets[0]
-	if v := idx.classifyName(d.Target.Name); v.Junk() {
-		return row(junkAuthorSkipAmbiguous, fmt.Sprintf("%q is not a person (%s)", g.To, v.Rule))
-	}
-	if code, why := idx.workTarget(d.Target.Name, d.Target.ID, b.Title, b.SeriesID); code != "" {
-		return row(junkAuthorSkipAmbiguous, fmt.Sprintf("%q is %s", g.To, why))
+	if len(g.Authors) > 0 {
+		d.Targets = targets
 	}
 	r, err := row("", "")
+	if len(g.Authors) > 0 {
+		r.Proposed["author"] = to
+		delete(r.Proposed, "author_id")
+		if len(creates) > 0 {
+			r.Proposed["creates"] = strings.Join(creates, "; ")
+		}
+		r.Fingerprint = givenListFingerprint(d, wanted)
+	}
 	if len(others) > 0 {
 		r.Current["other_authors"] = strings.Join(others, "; ")
-		if g.SoleAuthor {
+		if g.SoleAuthor || len(g.Authors) > 0 {
 			r.Reason += "; also removes " + r.Current["other_authors"]
 		}
 	}
 	return r, err
+}
+
+// givenTarget finds the one author record a given name means, or says why the
+// name cannot be used. Of several records with the name, the only one with books
+// is meant. With CreateMissing, a name no record is spelled like comes back
+// with ID 0: Apply makes the record.
+func (idx *junkAuthorIndex) givenTarget(name string, g givenAuthor, b *database.Book) (database.Author, string) {
+	var found []database.Author
+	for _, a := range idx.authorsByID {
+		if a.Name == name {
+			found = append(found, a)
+		}
+	}
+	if len(found) > 1 {
+		if used := slices.DeleteFunc(slices.Clone(found), func(a database.Author) bool { return len(idx.ownBooks[a.ID]) == 0 }); len(used) == 1 {
+			found = used
+		}
+	}
+	t := database.Author{Name: name}
+	switch {
+	case len(found) == 1:
+		t = found[0]
+	case len(found) > 1 || !g.CreateMissing:
+		return t, fmt.Sprintf("%d author records are named %q; it takes exactly one", len(found), name)
+	default:
+		if like := idx.byName[authorjunk.FoldKey(name)]; len(like) > 0 {
+			return t, fmt.Sprintf("%q is spelled like the existing author %q", name, like[0].Name)
+		}
+		if !idx.mintable(name) {
+			return t, fmt.Sprintf("%q is not a name to create an author for", name)
+		}
+	}
+	if g.Confirmed && t.ID > 0 {
+		return t, ""
+	}
+	if v := idx.classifyName(name); v.Junk() {
+		return t, fmt.Sprintf("%q is not a person (%s)", name, v.Rule)
+	}
+	if code, why := idx.workTarget(name, t.ID, b.Title, b.SeriesID); code != "" {
+		return t, fmt.Sprintf("%q is %s", name, why)
+	}
+	return t, ""
+}
+
+// givenListFingerprint covers what a list row was decided on: the wanted
+// names, the credits, the main author and the wrong name. Not the wanted
+// authors' ids: a record made by an earlier row of the same run is the one
+// this row asked for.
+func givenListFingerprint(d *junkAuthorBookDecision, wanted []string) string {
+	parts := []string{"given-list", strconv.Itoa(d.Author.ID), intPtrString(d.Primary)}
+	for _, ba := range d.Credits {
+		parts = append(parts, fmt.Sprintf("%d:%s", ba.AuthorID, ba.Role))
+	}
+	return fingerprintStrings(append(append(parts, "to"), wanted...)...)
+}
+
+// replaceAuthors makes authors the book's author credits, in order, ahead of
+// its other credits (readers), which stay as they are.
+func replaceAuthors(cur []database.BookAuthor, bookID string, authors []database.Author) []database.BookAuthor {
+	out := make([]database.BookAuthor, 0, len(cur)+len(authors))
+	for i, a := range authors {
+		role := "author"
+		if i > 0 {
+			role = "co-author"
+		}
+		out = append(out, database.BookAuthor{BookID: bookID, AuthorID: a.ID, Role: role})
+	}
+	for _, ba := range cur {
+		if !isPrimaryAuthorRole(ba.Role) {
+			out = append(out, ba)
+		}
+	}
+	for i := range out {
+		out[i].Position = i
+	}
+	return out
 }
