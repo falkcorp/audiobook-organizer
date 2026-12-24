@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -55,103 +56,112 @@ func insertQueuedOp(store *fakeStore, defID, plugin string, priority int) string
 // TestResume_DropLeavesInterruptedDropped verifies that ResumeDrop ops found
 // in status=running at startup are marked interrupted_dropped.
 func TestResume_DropLeavesInterruptedDropped(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
+
+		def := makeValidDef("test.resume-drop")
+		def.ResumePolicy = registry.ResumeDrop
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
+		_ = r.RegisterOp(def)
+
+		opID := insertRunningOp(store, "test.resume-drop", "test", 1)
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		// resumeAfterStartup ran synchronously in Start; check immediately.
+		time.Sleep(20 * time.Millisecond)
+		if store.statusOf(opID) != "interrupted_dropped" {
+			t.Errorf("expected interrupted_dropped, got %s", store.statusOf(opID))
+		}
 	})
-
-	def := makeValidDef("test.resume-drop")
-	def.ResumePolicy = registry.ResumeDrop
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
-	_ = r.RegisterOp(def)
-
-	opID := insertRunningOp(store, "test.resume-drop", "test", 1)
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	// resumeAfterStartup ran synchronously in Start; check immediately.
-	time.Sleep(20 * time.Millisecond)
-	if store.statusOf(opID) != "interrupted_dropped" {
-		t.Errorf("expected interrupted_dropped, got %s", store.statusOf(opID))
-	}
 }
 
 // TestResume_AskLeavesInterruptedAsk verifies that ResumeAsk ops are set to
 // interrupted_ask.
 func TestResume_AskLeavesInterruptedAsk(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
+
+		def := makeValidDef("test.resume-ask")
+		def.ResumePolicy = registry.ResumeAsk
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
+		_ = r.RegisterOp(def)
+
+		opID := insertRunningOp(store, "test.resume-ask", "test", 1)
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		time.Sleep(20 * time.Millisecond)
+		if store.statusOf(opID) != "interrupted_ask" {
+			t.Errorf("expected interrupted_ask, got %s", store.statusOf(opID))
+		}
 	})
-
-	def := makeValidDef("test.resume-ask")
-	def.ResumePolicy = registry.ResumeAsk
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
-	_ = r.RegisterOp(def)
-
-	opID := insertRunningOp(store, "test.resume-ask", "test", 1)
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	time.Sleep(20 * time.Millisecond)
-	if store.statusOf(opID) != "interrupted_ask" {
-		t.Errorf("expected interrupted_ask, got %s", store.statusOf(opID))
-	}
 }
 
 // TestResume_RestartReDispatchesWithIncrementedResumeCount verifies that
 // ResumeRestart ops are re-dispatched exactly once and resume_count is incremented.
 func TestResume_RestartReDispatchesWithIncrementedResumeCount(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
 
-	var runCount atomic.Int32
-	ran := make(chan struct{}, 1)
-	def := makeValidDef("test.resume-restart")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		runCount.Add(1)
-		// Signal first run only; buffer=1 so extra sends are dropped.
-		select {
-		case ran <- struct{}{}:
-		default:
+		var runCount atomic.Int32
+		ran := make(chan struct{}, 1)
+		def := makeValidDef("test.resume-restart")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			runCount.Add(1)
+			// Signal first run only; buffer=1 so extra sends are dropped.
+			select {
+			case ran <- struct{}{}:
+			default:
+			}
+			return nil
 		}
-		return nil
-	}
-	_ = r.RegisterOp(def)
+		_ = r.RegisterOp(def)
 
-	opID := insertRunningOp(store, "test.resume-restart", "test", 1)
+		opID := insertRunningOp(store, "test.resume-restart", "test", 1)
 
-	ctx := t.Context()
-	r.Start(ctx)
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// resumeAfterStartup should dispatch the op; wait for it to run.
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("resume-restart op did not run within 5s")
-	}
+		// resumeAfterStartup should dispatch the op; wait for it to run.
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("resume-restart op did not run within 5s")
+		}
 
-	// Give a brief window to detect a spurious second dispatch (double-dispatch bug).
-	time.Sleep(100 * time.Millisecond)
+		// Give a brief window to detect a spurious second dispatch (double-dispatch bug).
+		time.Sleep(100 * time.Millisecond)
 
-	// Run must have been called exactly once — the resumed op, not a double-dispatch.
-	if got := runCount.Load(); got != 1 {
-		t.Errorf("expected Run called exactly 1 time, got %d (double-dispatch?)", got)
-	}
+		// Run must have been called exactly once — the resumed op, not a double-dispatch.
+		if got := runCount.Load(); got != 1 {
+			t.Errorf("expected Run called exactly 1 time, got %d (double-dispatch?)", got)
+		}
 
-	// resume_count should be 1 (was 0, incremented to 1 in resumeRestart).
-	row, err := store.GetOperationV2(opID)
-	if err != nil || row == nil {
-		t.Fatal("op row not found")
-	}
-	if row.ResumeCount != 1 {
-		t.Errorf("expected resume_count=1, got %d", row.ResumeCount)
-	}
+		// resume_count should be 1 (was 0, incremented to 1 in resumeRestart).
+		row, err := store.GetOperationV2(opID)
+		if err != nil || row == nil {
+			t.Fatal("op row not found")
+		}
+		if row.ResumeCount != 1 {
+			t.Errorf("expected resume_count=1, got %d", row.ResumeCount)
+		}
+	})
 }
 
 // TestResume_RestartResetFailureDoesNotAnnounceQueued is the OPS-01 regression:
@@ -215,45 +225,48 @@ func TestResume_RestartResetFailureDoesNotAnnounceQueued(t *testing.T) {
 // write fails there, the scan must stay interrupted_quiesced (the next boot
 // sweep retries it) rather than being announced as queued.
 func TestResume_RestartResetFailureAtRuntimeLeavesScanQuiesced(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	bus := &recordingBus{}
-	r := registry.New(store, slog.Default(), 4, bus)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		bus := &recordingBus{}
+		r := registry.New(store, slog.Default(), 4, bus)
 
-	started := make(chan struct{})
-	if err := r.RegisterOp(scanDef(started, nil)); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-	r.Start(ctx)
+		started := make(chan struct{})
+		if err := r.RegisterOp(scanDef(started, nil)); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
-	if err != nil {
-		t.Fatalf("EnqueueOp: %v", err)
-	}
-	<-started
+		scanID, err := r.EnqueueOp(ctx, testScanDefID, nil)
+		if err != nil {
+			t.Fatalf("EnqueueOp: %v", err)
+		}
+		<-started
 
-	release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
-	if err != nil {
-		t.Fatalf("AcquireScanStandDown: %v", err)
-	}
-	awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
+		release, err := r.AcquireScanStandDown(ctx, "holder-1", "apply")
+		if err != nil {
+			t.Fatalf("AcquireScanStandDown: %v", err)
+		}
+		awaitStatus(t, store, scanID, "interrupted_quiesced", 3*time.Second)
 
-	// The store starts refusing the resume flip while the scan is parked.
-	store.failResetForResume(errors.New("pebble: write stall"))
-	release()
-	time.Sleep(100 * time.Millisecond)
+		// The store starts refusing the resume flip while the scan is parked.
+		store.failResetForResume(errors.New("pebble: write stall"))
+		release()
+		time.Sleep(100 * time.Millisecond)
 
-	if got := store.statusOf(scanID); got != "interrupted_quiesced" {
-		t.Errorf("scan status after failed resume: got %q, want interrupted_quiesced", got)
-	}
-	// The enqueue published op.created once; a resume announcement would be a
-	// second one with resumed=true.
-	if n := bus.opCreatedCount(scanID); n != 1 {
-		t.Errorf("op.created events for %s: got %d, want exactly the enqueue's 1", scanID, n)
-	}
-	if got := len(store.errorsFor(scanID)); got != 1 {
-		t.Errorf("op_errors_v2 rows for %s: got %d, want 1", scanID, got)
-	}
+		if got := store.statusOf(scanID); got != "interrupted_quiesced" {
+			t.Errorf("scan status after failed resume: got %q, want interrupted_quiesced", got)
+		}
+		// The enqueue published op.created once; a resume announcement would be a
+		// second one with resumed=true.
+		if n := bus.opCreatedCount(scanID); n != 1 {
+			t.Errorf("op.created events for %s: got %d, want exactly the enqueue's 1", scanID, n)
+		}
+		if got := len(store.errorsFor(scanID)); got != 1 {
+			t.Errorf("op_errors_v2 rows for %s: got %d, want 1", scanID, got)
+		}
+	})
 }
 
 // TestResume_RestartDoesNotInheritStaleLiveness proves that a resumed attempt
@@ -262,81 +275,87 @@ func TestResume_RestartResetFailureAtRuntimeLeavesScanQuiesced(t *testing.T) {
 // watchdog read LastProgressAt from the pre-restart attempt and canceled the
 // fresh scan on its first tick as "idle for hours".
 func TestResume_RestartDoesNotInheritStaleLiveness(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 20 * time.Millisecond,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 20 * time.Millisecond,
+		})
 
-	progressed := make(chan struct{}, 1)
-	def := makeValidDef("test.resume-fresh-liveness")
-	def.ResumePolicy = registry.ResumeRestart
-	def.ProgressTimeout = time.Second
-	def.Run = func(ctx context.Context, _ json.RawMessage, reporter registry.Reporter) error {
+		progressed := make(chan struct{}, 1)
+		def := makeValidDef("test.resume-fresh-liveness")
+		def.ResumePolicy = registry.ResumeRestart
+		def.ProgressTimeout = time.Second
+		def.Run = func(ctx context.Context, _ json.RawMessage, reporter registry.Reporter) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(80 * time.Millisecond):
+			}
+			if err := reporter.UpdateProgress(1, 1, "resumed work started"); err != nil {
+				return err
+			}
+			progressed <- struct{}{}
+			return nil
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("RegisterOp: %v", err)
+		}
+
+		opID := insertRunningOp(store, def.ID, def.Plugin, 1)
+		stale := time.Now().UTC().Add(-3 * time.Hour)
+		store.setLastProgressAt(opID, &stale)
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(80 * time.Millisecond):
+		case <-progressed:
+		case <-time.After(2 * time.Second):
+			t.Fatal("resumed operation was canceled before its first new-attempt progress update")
 		}
-		if err := reporter.UpdateProgress(1, 1, "resumed work started"); err != nil {
-			return err
-		}
-		progressed <- struct{}{}
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("RegisterOp: %v", err)
-	}
-
-	opID := insertRunningOp(store, def.ID, def.Plugin, 1)
-	stale := time.Now().UTC().Add(-3 * time.Hour)
-	store.setLastProgressAt(opID, &stale)
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	select {
-	case <-progressed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("resumed operation was canceled before its first new-attempt progress update")
-	}
+	})
 }
 
 // TestResume_RequeueFreshRun verifies that ResumeRequeue ops create a new
 // queued op (progress=0) and the original is marked interrupted_dropped.
 func TestResume_RequeueFreshRun(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
 
-	ran := make(chan struct{}, 1)
-	def := makeValidDef("test.resume-requeue")
-	def.ResumePolicy = registry.ResumeRequeue
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		select {
-		case ran <- struct{}{}:
-		default:
+		ran := make(chan struct{}, 1)
+		def := makeValidDef("test.resume-requeue")
+		def.ResumePolicy = registry.ResumeRequeue
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			select {
+			case ran <- struct{}{}:
+			default:
+			}
+			return nil
 		}
-		return nil
-	}
-	_ = r.RegisterOp(def)
+		_ = r.RegisterOp(def)
 
-	originalID := insertRunningOp(store, "test.resume-requeue", "test", 1)
+		originalID := insertRunningOp(store, "test.resume-requeue", "test", 1)
 
-	ctx := t.Context()
-	r.Start(ctx)
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	// Wait for the new op (fresh run) to complete.
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("requeued op did not run within 5s")
-	}
+		// Wait for the new op (fresh run) to complete.
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("requeued op did not run within 5s")
+		}
 
-	// Original op should be interrupted_dropped.
-	if store.statusOf(originalID) != "interrupted_dropped" {
-		t.Errorf("original op: expected interrupted_dropped, got %s", store.statusOf(originalID))
-	}
+		// Original op should be interrupted_dropped.
+		if store.statusOf(originalID) != "interrupted_dropped" {
+			t.Errorf("original op: expected interrupted_dropped, got %s", store.statusOf(originalID))
+		}
+	})
 }
 
 // TestResume_ReconcileScanRowsAreDroppedThroughTheirDef pins how an interrupted
@@ -346,48 +365,54 @@ func TestResume_RequeueFreshRun(t *testing.T) {
 // (An earlier special case compared against the literal "reconcile_scan", which
 // neither id ever matched.)
 func TestResume_ReconcileScanRowsAreDroppedThroughTheirDef(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
 
-	def := makeValidDef("reconcile.scan")
-	def.FormerIDs = []string{"maintenance.reconcile-scan"}
-	def.ResumePolicy = registry.ResumeDrop
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-
-	current := insertRunningOp(store, "reconcile.scan", "reconcile", 1)
-	former := insertRunningOp(store, "maintenance.reconcile-scan", "reconcile", 1)
-
-	r.Start(t.Context())
-
-	time.Sleep(20 * time.Millisecond)
-	for name, id := range map[string]string{"reconcile.scan": current, "maintenance.reconcile-scan": former} {
-		if got := store.statusOf(id); got != "interrupted_dropped" {
-			t.Errorf("row stored under %s: expected interrupted_dropped, got %s", name, got)
+		def := makeValidDef("reconcile.scan")
+		def.FormerIDs = []string{"maintenance.reconcile-scan"}
+		def.ResumePolicy = registry.ResumeDrop
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("register: %v", err)
 		}
-	}
+
+		current := insertRunningOp(store, "reconcile.scan", "reconcile", 1)
+		former := insertRunningOp(store, "maintenance.reconcile-scan", "reconcile", 1)
+
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		time.Sleep(20 * time.Millisecond)
+		for name, id := range map[string]string{"reconcile.scan": current, "maintenance.reconcile-scan": former} {
+			if got := store.statusOf(id); got != "interrupted_dropped" {
+				t.Errorf("row stored under %s: expected interrupted_dropped, got %s", name, got)
+			}
+		}
+	})
 }
 
 // A row stored under the literal id "reconcile_scan" (the scheduler task's name,
 // never a def id) has no def, so it falls into the unknown-def drop rather than
 // being resumed.
 func TestResume_RowUnderTheTaskNameReconcileScanIsDroppedAsUnknown(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+		})
+		opID := insertRunningOp(store, "reconcile_scan", "scanner", 1)
+
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		time.Sleep(20 * time.Millisecond)
+		if got := store.statusOf(opID); got != "interrupted_dropped" {
+			t.Errorf("reconcile_scan: expected interrupted_dropped, got %s", got)
+		}
 	})
-	opID := insertRunningOp(store, "reconcile_scan", "scanner", 1)
-
-	r.Start(t.Context())
-
-	time.Sleep(20 * time.Millisecond)
-	if got := store.statusOf(opID); got != "interrupted_dropped" {
-		t.Errorf("reconcile_scan: expected interrupted_dropped, got %s", got)
-	}
 }
 
 // insertRunningOpWithParams is insertRunningOp with a caller-chosen params blob,
@@ -478,40 +503,43 @@ func TestResume_PreservesParamsAcrossRestartAndRequeue(t *testing.T) {
 // The requeue must stop before the insert, leave the row for the next sweep,
 // and record the failure in op_errors_v2.
 func TestResumeRequeue_DropWriteFailureInsertsNoReplacement(t *testing.T) {
-	store := newFakeStore()
-	store.failUpdateStatus(errors.New("pebble: write stall"))
-	bus := &recordingBus{}
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-		Bus:              bus,
-	})
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		store.failUpdateStatus(errors.New("pebble: write stall"))
+		bus := &recordingBus{}
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+			Bus:              bus,
+		})
 
-	var runCount atomic.Int32
-	def := makeValidDef("test.requeue-drop-fails")
-	def.ResumePolicy = registry.ResumeRequeue
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		runCount.Add(1)
-		return nil
-	}
-	_ = r.RegisterOp(def)
-
-	oldID := insertOpV2(store, def.ID, def.Plugin, 1, "running", "{}")
-
-	r.Start(t.Context())
-	time.Sleep(100 * time.Millisecond)
-
-	if got := store.statusOf(oldID); got != "running" {
-		t.Errorf("old row status: got %q, want it left as \"running\" for the next boot's sweep", got)
-	}
-	for _, row := range activeRowsForDef(t, store, def.ID) {
-		if row.ID != oldID {
-			t.Errorf("a replacement row %s was inserted although the old row could not be retired (duplicate on next boot)", row.ID)
+		var runCount atomic.Int32
+		def := makeValidDef("test.requeue-drop-fails")
+		def.ResumePolicy = registry.ResumeRequeue
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			runCount.Add(1)
+			return nil
 		}
-	}
-	if got := runCount.Load(); got != 0 {
-		t.Errorf("Run was called %d times; nothing should dispatch", got)
-	}
-	if errs := store.errorsFor(oldID); len(errs) != 1 {
-		t.Errorf("op_errors_v2 rows for %s: got %d, want 1 recording the failed retire write", oldID, len(errs))
-	}
+		_ = r.RegisterOp(def)
+
+		oldID := insertOpV2(store, def.ID, def.Plugin, 1, "running", "{}")
+
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+		time.Sleep(100 * time.Millisecond)
+
+		if got := store.statusOf(oldID); got != "running" {
+			t.Errorf("old row status: got %q, want it left as \"running\" for the next boot's sweep", got)
+		}
+		for _, row := range activeRowsForDef(t, store, def.ID) {
+			if row.ID != oldID {
+				t.Errorf("a replacement row %s was inserted although the old row could not be retired (duplicate on next boot)", row.ID)
+			}
+		}
+		if got := runCount.Load(); got != 0 {
+			t.Errorf("Run was called %d times; nothing should dispatch", got)
+		}
+		if errs := store.errorsFor(oldID); len(errs) != 1 {
+			t.Errorf("op_errors_v2 rows for %s: got %d, want 1 recording the failed retire write", oldID, len(errs))
+		}
+	})
 }
