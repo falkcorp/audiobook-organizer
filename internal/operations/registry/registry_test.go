@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -194,43 +195,46 @@ func TestCancel_UnknownID_ReturnsErrOpNotFound(t *testing.T) {
 }
 
 func TestCancel_RunningOpCancelsContext(t *testing.T) {
-	ctx := t.Context()
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
 
-	r, _ := newTestRegistry(t)
+		r, _ := newTestRegistry(t)
 
-	started := make(chan struct{})
-	canceled := make(chan struct{})
+		started := make(chan struct{})
+		canceled := make(chan struct{})
 
-	def := makeValidDef("test.cancel-running")
-	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		close(started)
-		<-runCtx.Done()
-		close(canceled)
-		return runCtx.Err()
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
+		def := makeValidDef("test.cancel-running")
+		def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			close(started)
+			<-runCtx.Done()
+			close(canceled)
+			return runCtx.Err()
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID, _ := r.EnqueueOp(ctx, "test.cancel-running", nil)
+		opID, _ := r.EnqueueOp(ctx, "test.cancel-running", nil)
 
-	// Wait for run to start.
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op did not start within 5s")
-	}
+		// Wait for run to start.
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op did not start within 5s")
+		}
 
-	// Cancel the running op.
-	if err := r.Cancel(opID); err != nil {
-		t.Fatalf("Cancel returned error: %v", err)
-	}
+		// Cancel the running op.
+		if err := r.Cancel(opID); err != nil {
+			t.Fatalf("Cancel returned error: %v", err)
+		}
 
-	// Verify context was canceled inside the run.
-	select {
-	case <-canceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op context was not canceled within 5s")
-	}
+		// Verify context was canceled inside the run.
+		select {
+		case <-canceled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op context was not canceled within 5s")
+		}
+	})
 }
 
 // --- ActiveDefs tests ---
@@ -506,170 +510,179 @@ func (s *smartFakeStore) UpdateOperationV2Status(id, status string, startedAt, c
 // TestDepsScheduler_WakeOnCompletion verifies that a parked op is promoted to
 // "queued" when the prerequisite op completes for the same subject.
 func TestDepsScheduler_WakeOnCompletion(t *testing.T) {
-	store := newSmartFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+	synctest.Test(t, func(t *testing.T) {
+		store := newSmartFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	// Register prereq op (no requirements).
-	prereq := makeValidDef("test.prereq-wake")
-	if err := r.RegisterOp(prereq); err != nil {
-		t.Fatalf("RegisterOp prereq: %v", err)
-	}
-
-	// Register dependent op that requires prereq to have completed.
-	dep := makeValidDef("test.dep-wake")
-	dep.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "test.prereq-wake"}}
-	if err := r.RegisterOp(dep); err != nil {
-		t.Fatalf("RegisterOp dep: %v", err)
-	}
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	// Enqueue dependent — should be parked since prereq hasn't run.
-	params := map[string]string{"book_id": "b-wake"}
-	depOpID, err := r.EnqueueOp(ctx, "test.dep-wake", params)
-	if err != nil {
-		t.Fatalf("EnqueueOp dep: %v", err)
-	}
-	if store.statusOf(depOpID) != "waiting_deps" {
-		t.Fatalf("expected dep to be parked, got %q", store.statusOf(depOpID))
-	}
-
-	// Complete the prereq externally (simulate worker completion via scheduler).
-	sched := registry.NewDepsScheduler(r, store)
-	sub := registry.Subject{Type: "book", ID: "b-wake"}
-	if err := sched.OnOpCompleted(ctx, sub, "test.prereq-wake"); err != nil {
-		t.Fatalf("OnOpCompleted: %v", err)
-	}
-
-	// After wakeup, the dependent should be promoted to "queued" or "completed"
-	// (4 workers may pick it up and finish before our poll loop observes "queued").
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		s := store.statusOf(depOpID)
-		if s == "queued" || s == "completed" {
-			break
+		// Register prereq op (no requirements).
+		prereq := makeValidDef("test.prereq-wake")
+		if err := r.RegisterOp(prereq); err != nil {
+			t.Fatalf("RegisterOp prereq: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	s := store.statusOf(depOpID)
-	if s != "queued" && s != "completed" {
-		t.Errorf("expected dep to be promoted to queued or completed after prereq completion, got %q", s)
-	}
+
+		// Register dependent op that requires prereq to have completed.
+		dep := makeValidDef("test.dep-wake")
+		dep.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "test.prereq-wake"}}
+		if err := r.RegisterOp(dep); err != nil {
+			t.Fatalf("RegisterOp dep: %v", err)
+		}
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		// Enqueue dependent — should be parked since prereq hasn't run.
+		params := map[string]string{"book_id": "b-wake"}
+		depOpID, err := r.EnqueueOp(ctx, "test.dep-wake", params)
+		if err != nil {
+			t.Fatalf("EnqueueOp dep: %v", err)
+		}
+		if store.statusOf(depOpID) != "waiting_deps" {
+			t.Fatalf("expected dep to be parked, got %q", store.statusOf(depOpID))
+		}
+
+		// Complete the prereq externally (simulate worker completion via scheduler).
+		sched := registry.NewDepsScheduler(r, store)
+		sub := registry.Subject{Type: "book", ID: "b-wake"}
+		if err := sched.OnOpCompleted(ctx, sub, "test.prereq-wake"); err != nil {
+			t.Fatalf("OnOpCompleted: %v", err)
+		}
+
+		// After wakeup, the dependent should be promoted to "queued" or "completed"
+		// (4 workers may pick it up and finish before our poll loop observes "queued").
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			s := store.statusOf(depOpID)
+			if s == "queued" || s == "completed" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		s := store.statusOf(depOpID)
+		if s != "queued" && s != "completed" {
+			t.Errorf("expected dep to be promoted to queued or completed after prereq completion, got %q", s)
+		}
+	})
 }
 
 // TestDepsScheduler_FailPropagation verifies that a parked op is failed when
 // the op it requires fails.
 func TestDepsScheduler_FailPropagation(t *testing.T) {
-	store := newSmartFakeStore()
-	r := registry.New(store, slog.Default(), 4, nil)
+	synctest.Test(t, func(t *testing.T) {
+		store := newSmartFakeStore()
+		r := registry.New(store, slog.Default(), 4, nil)
 
-	prereq := makeValidDef("test.prereq-fail")
-	if err := r.RegisterOp(prereq); err != nil {
-		t.Fatalf("RegisterOp prereq: %v", err)
-	}
-
-	dep := makeValidDef("test.dep-fail")
-	dep.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "test.prereq-fail"}}
-	if err := r.RegisterOp(dep); err != nil {
-		t.Fatalf("RegisterOp dep: %v", err)
-	}
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	params := map[string]string{"book_id": "b-fail"}
-	depOpID, err := r.EnqueueOp(ctx, "test.dep-fail", params)
-	if err != nil {
-		t.Fatalf("EnqueueOp dep: %v", err)
-	}
-	if store.statusOf(depOpID) != "waiting_deps" {
-		t.Fatalf("expected dep to be parked, got %q", store.statusOf(depOpID))
-	}
-
-	sched := registry.NewDepsScheduler(r, store)
-	sub := registry.Subject{Type: "book", ID: "b-fail"}
-	if err := sched.OnOpFailed(ctx, sub, "test.prereq-fail"); err != nil {
-		t.Fatalf("OnOpFailed: %v", err)
-	}
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if store.statusOf(depOpID) == "failed" {
-			break
+		prereq := makeValidDef("test.prereq-fail")
+		if err := r.RegisterOp(prereq); err != nil {
+			t.Fatalf("RegisterOp prereq: %v", err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	status := store.statusOf(depOpID)
-	if status != "failed" {
-		t.Errorf("expected dep to be failed after prereq failure, got %q", status)
-	}
-	// Verify the error message mentions the failed dependency.
-	row, _ := store.GetOperationV2(depOpID)
-	if row != nil && (row.ErrorMessage == nil || *row.ErrorMessage == "") {
-		t.Error("expected error message to be set on failed dep")
-	}
+
+		dep := makeValidDef("test.dep-fail")
+		dep.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "test.prereq-fail"}}
+		if err := r.RegisterOp(dep); err != nil {
+			t.Fatalf("RegisterOp dep: %v", err)
+		}
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		params := map[string]string{"book_id": "b-fail"}
+		depOpID, err := r.EnqueueOp(ctx, "test.dep-fail", params)
+		if err != nil {
+			t.Fatalf("EnqueueOp dep: %v", err)
+		}
+		if store.statusOf(depOpID) != "waiting_deps" {
+			t.Fatalf("expected dep to be parked, got %q", store.statusOf(depOpID))
+		}
+
+		sched := registry.NewDepsScheduler(r, store)
+		sub := registry.Subject{Type: "book", ID: "b-fail"}
+		if err := sched.OnOpFailed(ctx, sub, "test.prereq-fail"); err != nil {
+			t.Fatalf("OnOpFailed: %v", err)
+		}
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if store.statusOf(depOpID) == "failed" {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		status := store.statusOf(depOpID)
+		if status != "failed" {
+			t.Errorf("expected dep to be failed after prereq failure, got %q", status)
+		}
+		// Verify the error message mentions the failed dependency.
+		row, _ := store.GetOperationV2(depOpID)
+		if row != nil && (row.ErrorMessage == nil || *row.ErrorMessage == "") {
+			t.Error("expected error message to be set on failed dep")
+		}
+	})
 }
 
 // TestE2E_DependencyOrdering is the Task 6 end-to-end proof:
 // Register B (requires A), enqueue B (parks), enqueue+run A for same subject,
 // assert B is promoted and runs.
 func TestE2E_DependencyOrdering(t *testing.T) {
-	store := newSmartFakeStore()
+	synctest.Test(t, func(t *testing.T) {
+		store := newSmartFakeStore()
 
-	bRan := make(chan struct{}, 1)
+		bRan := make(chan struct{}, 1)
 
-	defA := makeValidDef("e2e.op-a")
-	defA.ResumePolicy = registry.ResumeDrop
+		defA := makeValidDef("e2e.op-a")
+		defA.ResumePolicy = registry.ResumeDrop
 
-	defB := makeValidDef("e2e.op-b")
-	defB.ResumePolicy = registry.ResumeDrop
-	defB.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "e2e.op-a"}}
-	defB.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		select {
-		case bRan <- struct{}{}:
-		default:
+		defB := makeValidDef("e2e.op-b")
+		defB.ResumePolicy = registry.ResumeDrop
+		defB.Requires = []registry.Requirement{{Kind: registry.ReqOpCompleted, OpType: "e2e.op-a"}}
+		defB.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			select {
+			case bRan <- struct{}{}:
+			default:
+			}
+			return nil
 		}
-		return nil
-	}
 
-	r := registry.New(store, slog.Default(), 4, nil)
-	if err := r.RegisterOp(defA); err != nil {
-		t.Fatalf("RegisterOp A: %v", err)
-	}
-	if err := r.RegisterOp(defB); err != nil {
-		t.Fatalf("RegisterOp B: %v", err)
-	}
+		r := registry.New(store, slog.Default(), 4, nil)
+		if err := r.RegisterOp(defA); err != nil {
+			t.Fatalf("RegisterOp A: %v", err)
+		}
+		if err := r.RegisterOp(defB); err != nil {
+			t.Fatalf("RegisterOp B: %v", err)
+		}
 
-	ctx := t.Context()
+		ctx := t.Context()
 
-	sched := registry.NewDepsScheduler(r, store)
-	r.SetDepsScheduler(sched)
-	r.Start(ctx)
+		sched := registry.NewDepsScheduler(r, store)
+		r.SetDepsScheduler(sched)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	params := map[string]string{"book_id": "e2e-book"}
+		params := map[string]string{"book_id": "e2e-book"}
 
-	// Enqueue B first — must park because A has never run.
-	bOpID, err := r.EnqueueOp(ctx, "e2e.op-b", params)
-	if err != nil {
-		t.Fatalf("EnqueueOp B: %v", err)
-	}
-	if store.statusOf(bOpID) != "waiting_deps" {
-		t.Fatalf("B should be parked before A runs, got %q", store.statusOf(bOpID))
-	}
+		// Enqueue B first — must park because A has never run.
+		bOpID, err := r.EnqueueOp(ctx, "e2e.op-b", params)
+		if err != nil {
+			t.Fatalf("EnqueueOp B: %v", err)
+		}
+		if store.statusOf(bOpID) != "waiting_deps" {
+			t.Fatalf("B should be parked before A runs, got %q", store.statusOf(bOpID))
+		}
 
-	// Enqueue A — runs immediately (no requirements), completes, wakes B.
-	_, err = r.EnqueueOp(ctx, "e2e.op-a", params)
-	if err != nil {
-		t.Fatalf("EnqueueOp A: %v", err)
-	}
+		// Enqueue A — runs immediately (no requirements), completes, wakes B.
+		_, err = r.EnqueueOp(ctx, "e2e.op-a", params)
+		if err != nil {
+			t.Fatalf("EnqueueOp A: %v", err)
+		}
 
-	// Wait for B to run.
-	select {
-	case <-bRan:
-		// B ran — success.
-	case <-time.After(10 * time.Second):
-		t.Fatalf("B did not run within 10s after A completed; B status=%q",
-			store.statusOf(bOpID))
-	}
+		// Wait for B to run.
+		select {
+		case <-bRan:
+			// B ran — success.
+		case <-time.After(10 * time.Second):
+			t.Fatalf("B did not run within 10s after A completed; B status=%q",
+				store.statusOf(bOpID))
+		}
+	})
 }
