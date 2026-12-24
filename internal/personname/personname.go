@@ -281,9 +281,10 @@ func looksLikeAuthorName(s string) bool {
 
 // StripEditionSuffix removes trailing edition/format markers -- "(Unabridged)",
 // "[Dramatized Adaptation]", and repeats of them. Exported because callers that
-// compare an author against a known string (authorname.IsPlaceholder) must
-// compare the same normalisation this package accepts, or the decorated form of
-// that string silently passes a guard written for the bare one.
+// compare an author against a known string must compare the same normalisation
+// this package accepts, or the decorated form of that string silently passes a
+// guard written for the bare one (authorname.IsPlaceholderDecorated is that
+// comparison for the placeholder).
 func StripEditionSuffix(s string) string {
 	return strings.TrimSpace(editionSuffixRe.ReplaceAllString(strings.TrimSpace(s), ""))
 }

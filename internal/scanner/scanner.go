@@ -2722,27 +2722,13 @@ func extractInfoFromPath(book *Book) {
 	// returns from several branches; a guard per branch is one a future branch
 	// can miss. The title half of the parse is still wanted, so only the author
 	// is dropped.
-	// Compared against the EDITION-STRIPPED form. authorname.Placeholder is the
-	// bare literal, but the author half of a filename parse routinely carries a
-	// marker -- "Mort - Unknown Author (Unabridged)" -- and personname's credit
-	// predicate now accepts that decorated form BY DESIGN, so without the strip
-	// the placeholder walks straight past a guard written to catch it and closes
-	// the AI nomination gate.
-	//
-	// The strip happens HERE rather than inside IsPlaceholder. The reason used to
-	// be "authorname stays standard-library-only on purpose", and that stopped
-	// being true in this same change: internal/authorname now imports
-	// internal/personname, so IsPlaceholder COULD strip for itself with no cycle.
-	// Left at the call sites deliberately, not by inertia -- IsPlaceholder is also
-	// asked about values that are not filename parses, where silently stripping a
-	// trailing parenthetical would be a surprise. But the four sites that do strip
-	// (here, :3024, metadata.go:733 and :745) are now a consolidation that is
-	// UNBLOCKED rather than impossible, and :3024's own comment records that it
-	// "was missed when those were fixed" -- so this pattern has already produced
-	// one omission. Tracked in
-	// todo.d/20260901-stripeditionsuffix-placeholder-guard-repeated-four-times.md.
+	// Compared with IsPlaceholderDecorated: the author half of a filename
+	// parse routinely carries a marker ("Mort - Unknown Author (Unabridged)"),
+	// and personname's credit predicate accepts that form by design, so an
+	// exact check would let the placeholder through and close the AI
+	// nomination gate.
 	defer func() {
-		if authorname.IsPlaceholder(personname.StripEditionSuffix(book.Author)) {
+		if authorname.IsPlaceholderDecorated(book.Author) {
 			book.Author = ""
 		}
 	}()
@@ -5038,13 +5024,11 @@ func (p *placeholderAuthors) is(authorID int) bool {
 	result := false
 	if store := getStore(); store != nil {
 		if author, err := store.GetAuthorByID(authorID); err == nil && author != nil {
-			// Edition-stripped like the other three IsPlaceholder call sites
-			// (scanner.go extractInfoFromPath, metadata.go twice). This one was
-			// missed when those were fixed. It matters more than they do: this
-			// gate decides whether AI parsing is POINTLESS, so a decorated
-			// placeholder reading as a real author does not merely record a bad
-			// value, it permanently skips the book that most needs nominating.
-			result = authorname.IsPlaceholder(personname.StripEditionSuffix(author.Name))
+			// Decorated form included. This gate decides whether AI parsing
+			// is POINTLESS, so a decorated placeholder reading as a real
+			// author does not merely record a bad value, it permanently skips
+			// the book that most needs nominating.
+			result = authorname.IsPlaceholderDecorated(author.Name)
 		}
 	}
 

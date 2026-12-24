@@ -46,7 +46,11 @@
 // without risking a cycle.
 package authorname
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/personname"
+)
 
 // Placeholder is the author name used when a book has no resolvable author.
 //
@@ -65,4 +69,19 @@ const Placeholder = "Unknown Author"
 // and padding are not preserved reliably.
 func IsPlaceholder(name string) bool {
 	return strings.EqualFold(strings.TrimSpace(name), Placeholder)
+}
+
+// IsPlaceholderDecorated is IsPlaceholder for a value that may carry trailing
+// edition or format markers: "Unknown Author (Unabridged)",
+// "Unknown Author [Dramatized Adaptation]". Use it for the author half of a
+// filename or path parse, and for a stored author name that may have come from
+// one: personname accepts the decorated form as a person's name, so an exact
+// IsPlaceholder check lets the placeholder through as a real author.
+//
+// It is a separate function so that IsPlaceholder stays exact for callers that
+// ask about other values, where silently dropping a trailing parenthetical
+// would be a surprise. Like IsPlaceholder, a blank name is not the
+// placeholder.
+func IsPlaceholderDecorated(name string) bool {
+	return IsPlaceholder(personname.StripEditionSuffix(name))
 }

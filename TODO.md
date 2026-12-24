@@ -8150,7 +8150,7 @@ Surfaced 2026-09-01 while verifying the Go 1.27 toolchain bump.
       is a property of the whole queue and needs a pass that decodes every payload
       once, unbiased by a needle: report count, kinds affected, and sample IDs.
 
-- [ ] **Consolidate the four `IsPlaceholder(StripEditionSuffix(...))` call sites**
+- [x] **Consolidate the four `IsPlaceholder(StripEditionSuffix(...))` call sites**
       — `internal/scanner/scanner.go:1713`, `internal/scanner/scanner.go:3024`,
       `internal/metadata/metadata.go:733` and `:745` each strip the edition suffix
       before asking `authorname.IsPlaceholder`. The recorded reason for not putting
@@ -8164,6 +8164,9 @@ Surfaced 2026-09-01 while verifying the Go 1.27 toolchain bump.
       filename parses, where silently stripping a trailing parenthetical would be a
       surprise. A separate `IsPlaceholderDecorated` may be the better shape than
       changing `IsPlaceholder` itself.
+      Done 2026-12-23: added `authorname.IsPlaceholderDecorated` and left
+      `IsPlaceholder` exact. There were five sites by then (the fifth is
+      `scan_identity_hold.go`); all five use it.
 
 ## `Book.author_name` is declared in TypeScript but the dedup endpoints never sent it
 

@@ -15,7 +15,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
 
 // Why (2026-10-06): the nightly library.scan rewrote the title or author of
@@ -102,9 +101,9 @@ type identityGuard struct {
 }
 
 // isPlaceholderAuthorName reports whether name is an "Unknown Author"
-// placeholder (decorations stripped, as the scanner's other guards do).
+// placeholder, decorated form included, or is blank.
 func isPlaceholderAuthorName(name string) bool {
-	return strings.TrimSpace(name) == "" || authorname.IsPlaceholder(personname.StripEditionSuffix(name))
+	return strings.TrimSpace(name) == "" || authorname.IsPlaceholderDecorated(name)
 }
 
 // newIdentityGuard reads the row's author name once, outside the write.

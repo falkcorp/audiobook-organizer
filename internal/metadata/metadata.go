@@ -807,9 +807,9 @@ func extractFromFilename(filePath string) (metadata Metadata) {
 		// the book forever. Cleared HERE, before the directory fallback, so a book at
 		// ".../Terry Pratchett/Mort - Unknown Author.mp3" still recovers the real
 		// author from its directory instead of being left blank.
-		// Edition-stripped: see the same guard in internal/scanner. A decorated
-		// placeholder ("Unknown Author (Unabridged)") is still the placeholder.
-		if authorname.IsPlaceholder(personname.StripEditionSuffix(metadata.Artist)) {
+		// A decorated placeholder ("Unknown Author (Unabridged)") is still the
+		// placeholder.
+		if authorname.IsPlaceholderDecorated(metadata.Artist) {
 			metadata.Artist = ""
 		}
 
@@ -819,9 +819,9 @@ func extractFromFilename(filePath string) (metadata Metadata) {
 		}
 
 		// And the directory itself is usually literally "Unknown Author".
-		// Edition-stripped: see the same guard in internal/scanner. A decorated
-		// placeholder ("Unknown Author (Unabridged)") is still the placeholder.
-		if authorname.IsPlaceholder(personname.StripEditionSuffix(metadata.Artist)) {
+		// A decorated placeholder ("Unknown Author (Unabridged)") is still the
+		// placeholder.
+		if authorname.IsPlaceholderDecorated(metadata.Artist) {
 			metadata.Artist = ""
 		}
 

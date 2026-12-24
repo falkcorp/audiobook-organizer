@@ -15,8 +15,8 @@ import (
 // decorated placeholder reading as a real author does not merely record a bad
 // value -- it permanently skips the book that most needs nominating.
 //
-// This was the fourth authorname.IsPlaceholder call site, and the only one still
-// comparing the raw stored name when the other three were normalised. It is a
+// This gate was once the only placeholder check still comparing the raw stored
+// name when the parsers' checks already stripped the edition suffix. It is a
 // latent hole rather than a live one: of 12,644 distinct author names in a
 // 60,000-book production sample, zero currently change verdict under stripping.
 // A test is still owed, because "no such row today" is not a property the code
