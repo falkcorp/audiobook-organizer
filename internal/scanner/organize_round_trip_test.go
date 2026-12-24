@@ -89,6 +89,8 @@ func TestImportOrganizeRescan(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		files []layoutFile
+		late  int    // how many of the files arrive after the first organize
+		title string // when it is not the book's own
 	}{
 		{name: "chapters", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil))},
 		{name: "chapters tagged track 0", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, func(_ int, f *layoutFile) { f.album, f.track = "The Copper Tide", "0" }))},
@@ -96,6 +98,9 @@ func TestImportOrganizeRescan(t *testing.T) {
 		{name: "an album per chapter", files: short(tideFiles("%02d.mp3", 6, 300, numberedAlbum("%02d - The Copper Tide")))},
 		{name: "disc folders", files: append(disc(tideDir+"/CD 1", 3, albumTag("The Copper Tide")), disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))...)},
 		{name: "a folder per chapter", files: chapterFolders(6, 300, nil)},
+		{name: "the last chapters come later", files: short(tideFiles("The Copper Tide - %02d.mp3", 6, 300, nil)), late: 2},
+		{name: "the second part comes later", files: short(tideFiles("The Copper Tide Part %d.mp3", 2, 4000, nil)), late: 1, title: "The Copper Tide Part 1"}, // one part alone is titled by its file
+		{name: "the second disc comes later", files: append(disc(tideDir+"/CD 1", 3, albumTag("The Copper Tide")), disc(tideDir+"/CD 2", 3, albumTag("The Copper Tide"))...), late: 3},
 	} {
 		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
 			li := newLayoutImport(t)
@@ -107,12 +112,21 @@ func TestImportOrganizeRescan(t *testing.T) {
 			config.SetForTest(func(c *config.Config) { c.OrganizationStrategy = "copy" })
 
 			want := layoutBook{Title: "The Copper Tide"}
+			if c.title != "" {
+				want.Title = c.title
+			}
 			for _, f := range c.files {
 				want.Files = append(want.Files, f.path)
 			}
-			li.add(c.files...)
+			li.add(c.files[:len(c.files)-c.late]...)
 			li.scan(perFolder)
 			li.organizeAll()
+			if c.late > 0 {
+				li.requireSound()
+				li.add(c.files[len(c.files)-c.late:]...)
+				li.scan(perFolder)
+				li.organizeAll()
+			}
 			for range 2 {
 				require.Equal(t, []layoutBook{want}, li.requireSound())
 				li.scan(perFolder)

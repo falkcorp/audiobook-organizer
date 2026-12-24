@@ -45,5 +45,13 @@ played everything twice. A book kept in one folder per chapter became one book p
 chapter folders are read together. Lengths decide, so a series with one book per folder is still a
 series.
 
+## Chapters that arrive late
+
+**What it was** — When the rest of a book was downloaded after the first part had been filed in
+the library, the new files went to the hidden original. The listed book stayed incomplete.
+
+**The fix** — The next scan adds the new files to the listed book, unless somebody has changed
+that book by hand. If the first disc is the one that comes late, the files still wait for a person.
+
 **How we know the library is safe** — Tests repair books the way we did by hand (joining, linking
 and keeping them apart), then scan everything twice with the new rules, and nothing changes.
