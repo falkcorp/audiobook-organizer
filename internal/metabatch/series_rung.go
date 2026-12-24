@@ -5,10 +5,12 @@ package metabatch
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authority"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -39,6 +41,8 @@ type SeriesRungReader interface {
 // It is asked even when an earlier rung asked the same words (a file loose in
 // the series folder): that one was scored on a title no volume has.
 //
+// It is not asked when the title names another number than the book's.
+//
 // It is never the primary, so the row's identity does not move. A read fault
 // leaves the ladder as it was.
 func WithSeriesRung(r SeriesRungReader, book *database.Book, author string, ladder SearchLadder) SearchLadder {
@@ -47,6 +51,10 @@ func WithSeriesRung(r SeriesRungReader, book *database.Book, author string, ladd
 	}
 	volume := metafetch.SeriesVolume(book)
 	if volume == "" {
+		return ladder
+	}
+	// "Volume 13" stored as number 4: one of the two is wrong.
+	if n := metadata.DetectVolumeNumber(book.Title); n > 0 && strconv.Itoa(n) != volume {
 		return ladder
 	}
 	s, err := r.GetSeriesByID(*book.SeriesID)

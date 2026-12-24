@@ -128,3 +128,32 @@ func TestSeriesVolume(t *testing.T) {
 		assert.Equal(t, tc.want, SeriesVolume(&database.Book{Title: tc.title, FilePath: tc.path, SeriesSequence: tc.seq}), tc.path)
 	}
 }
+
+func TestIsSeriesVolume(t *testing.T) {
+	opts := SearchOptions{InSeries: "Night Shelf", InSeriesVolume: "5"}
+	for name, c := range map[string]struct {
+		edit func(*metadata.BookMetadata)
+		lang string
+		want bool
+	}{
+		"the volume":               {want: true},
+		"same language":            {lang: "eng", want: true},
+		"another language":         {lang: "de"},
+		"another number":           {edit: func(r *metadata.BookMetadata) { r.SeriesPosition = "4" }},
+		"no number":                {edit: func(r *metadata.BookMetadata) { r.SeriesPosition = "" }},
+		"another series":           {edit: func(r *metadata.BookMetadata) { r.Series = "Day Shelf" }},
+		"another author":           {edit: func(r *metadata.BookMetadata) { r.Author = "Tom Hale" }},
+		"1.3% longer":              {edit: func(r *metadata.BookMetadata) { r.DurationSec = 20260 }},
+		"no length":                {edit: func(r *metadata.BookMetadata) { r.DurationSec = 0 }},
+		"no language on the match": {lang: "de", edit: func(r *metadata.BookMetadata) { r.Language = "" }, want: true},
+	} {
+		r := metadata.BookMetadata{Title: "The Lantern", Author: "Mara Quill", Series: "Night Shelf", SeriesPosition: "5",
+			DurationSec: 20100, Language: "english"}
+		if c.edit != nil {
+			c.edit(&r)
+		}
+		if got := isSeriesVolume(r, opts, "Mara Quill", c.lang, localRuntime{Sec: 20000}); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

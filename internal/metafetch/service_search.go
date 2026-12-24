@@ -1251,7 +1251,10 @@ func (mfs *Service) searchMetadataForBook(
 		searchFanoutLog.Error("search scoring: unexpected error (book %s): %v", logger.SanitizeLogValue(id), err)
 	}
 
-	volume := ""
+	volume, bookLanguage := "", ""
+	if book.Language != nil {
+		bookLanguage = *book.Language
+	}
 	if opts.InSeries != "" {
 		volume = SeriesVolume(book)
 	}
@@ -1271,7 +1274,7 @@ func (mfs *Service) searchMetadataForBook(
 				continue
 			}
 
-			if opts.InSeriesVolume != "" && !isSeriesVolume(r, opts, searchAuthor, bookRuntime) {
+			if opts.InSeriesVolume != "" && !isSeriesVolume(r, opts, searchAuthor, bookLanguage, bookRuntime) {
 				continue
 			}
 

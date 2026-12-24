@@ -18,6 +18,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorjunk"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/langnorm"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -148,15 +149,24 @@ func SeriesVolume(book *database.Book) string {
 	return normPosition(m[1])
 }
 
+// seriesVolumeRuntimeRatio is the largest length difference isSeriesVolume
+// accepts, over the book's length. Of 218 matches kept at 2% on 2026-12-24, 1%
+// drops 4 of the 6 wrong ones and 5 of the 210 right ones.
+const seriesVolumeRuntimeRatio = 0.01
+
 // isSeriesVolume reports whether r is volume opts.InSeriesVolume of the series
-// opts.InSeries by author, and runs within 2% of the book. An answer that does
-// not say one of them is not it: the titles agree on nothing, so nothing else
-// vouches for it.
-func isSeriesVolume(r metadata.BookMetadata, opts SearchOptions, author string, runtime localRuntime) bool {
+// opts.InSeries by author, runs within seriesVolumeRuntimeRatio of the book and
+// is not in another language than it. An answer that does not say one of the
+// first four is not it: the titles agree on nothing, so nothing else vouches
+// for it.
+func isSeriesVolume(r metadata.BookMetadata, opts SearchOptions, author, language string, runtime localRuntime) bool {
+	if langnorm.IsKnown(language) && langnorm.IsKnown(r.Language) && langnorm.Code(language) != langnorm.Code(r.Language) {
+		return false
+	}
 	_, pos := splitCandidateSeries(r.Series, r.SeriesPosition, r.Title)
 	return answersSeries(r, opts.InSeries) && normPosition(pos) == opts.InSeriesVolume &&
 		sharesPerson(r.Author, author) && runtime.Sec > 0 && r.DurationSec > 0 &&
-		durationDeltaRatio(runtime.Sec, r.DurationSec) <= positionOverrideTolerance
+		durationDeltaRatio(runtime.Sec, r.DurationSec) <= seriesVolumeRuntimeRatio
 }
 
 // volumeBeforeTitleRe: a one- to three-digit number right before the title,
