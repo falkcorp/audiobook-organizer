@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -54,107 +55,110 @@ func newRoundtripRegistry(store *fakeStore, workers int) *registry.Registry {
 // depend on it, so the fix deliberately did NOT widen it. The two sets diverging
 // here is the fix working, not a bug.
 func TestResume_RealShutdownIsResumedByTheSweep(t *testing.T) {
-	store := newFakeStore()
-	r1 := newRoundtripRegistry(store, 2)
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r1 := newRoundtripRegistry(store, 2)
 
-	started := make(chan struct{})
-	def := makeValidDef("test.shutdown-roundtrip")
-	def.ResumePolicy = registry.ResumeRestart
-	def.ProgressTimeout = 30 * time.Minute
-	def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(started)
-		<-runCtx.Done()
-		return runCtx.Err()
-	}
-	if err := r1.RegisterOp(def); err != nil {
-		t.Fatalf("register: %v", err)
-	}
+		started := make(chan struct{})
+		def := makeValidDef("test.shutdown-roundtrip")
+		def.ResumePolicy = registry.ResumeRestart
+		def.ProgressTimeout = 30 * time.Minute
+		def.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(started)
+			<-runCtx.Done()
+			return runCtx.Err()
+		}
+		if err := r1.RegisterOp(def); err != nil {
+			t.Fatalf("register: %v", err)
+		}
 
-	ctx := t.Context()
-	r1.Start(ctx)
+		ctx := t.Context()
+		r1.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r1) })
 
-	opID, err := r1.EnqueueOp(ctx, "test.shutdown-roundtrip", nil)
-	if err != nil {
-		t.Fatalf("enqueue: %v", err)
-	}
+		opID, err := r1.EnqueueOp(ctx, "test.shutdown-roundtrip", nil)
+		if err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
 
-	// LOAD-BEARING. The op must be genuinely RUNNING before the shutdown. A row
-	// still "queued" keeps its active-set key and IS visible to the sweep, so
-	// without this wait the test could pass for the opposite reason.
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op never started; fixture invalid")
-	}
+		// LOAD-BEARING. The op must be genuinely RUNNING before the shutdown. A row
+		// still "queued" keeps its active-set key and IS visible to the sweep, so
+		// without this wait the test could pass for the opposite reason.
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op never started; fixture invalid")
+		}
 
-	if err := r1.Shutdown(context.Background()); err != nil {
-		t.Fatalf("shutdown: %v", err)
-	}
+		if err := r1.Shutdown(context.Background()); err != nil {
+			t.Fatalf("shutdown: %v", err)
+		}
 
-	// (1) A graceful shutdown does not leave the row "running" -- which is the
-	//     only state insertRunningOp ever produces -- and it no longer flattens
-	//     the run to a plain "canceled" either. The def declares ResumeRestart,
-	//     so interruptedStatus maps it to interrupted_quiesced. A "canceled"
-	//     here means finalStatusForCanceledRun stopped distinguishing a server
-	//     shutdown from a user cancel, which is the whole point of this branch.
-	if got := store.statusOf(opID); got != "interrupted_quiesced" {
-		t.Errorf("after a graceful Shutdown status=%q, want %q "+
-			"(if this changed, re-check whether the resume suite's fixture is now realistic)",
-			got, "interrupted_quiesced")
-	}
+		// (1) A graceful shutdown does not leave the row "running" -- which is the
+		//     only state insertRunningOp ever produces -- and it no longer flattens
+		//     the run to a plain "canceled" either. The def declares ResumeRestart,
+		//     so interruptedStatus maps it to interrupted_quiesced. A "canceled"
+		//     here means finalStatusForCanceledRun stopped distinguishing a server
+		//     shutdown from a user cancel, which is the whole point of this branch.
+		if got := store.statusOf(opID); got != "interrupted_quiesced" {
+			t.Errorf("after a graceful Shutdown status=%q, want %q "+
+				"(if this changed, re-check whether the resume suite's fixture is now realistic)",
+				got, "interrupted_quiesced")
+		}
 
-	// (2) The row has left the ACTIVE set -- correctly, and permanently.
-	//     interrupted_quiesced is neither running nor queued, and
-	//     ListActiveOperationsV2 must keep meaning "in flight" for the scheduler's
-	//     in-flight guard, the AI same-mode guard and the enqueue dedupe.
-	active, err := store.ListActiveOperationsV2()
-	if err != nil {
-		t.Fatalf("ListActiveOperationsV2: %v", err)
-	}
-	if len(active) != 0 {
-		t.Errorf("ListActiveOperationsV2 returned %d rows after shutdown, want 0 "+
-			"(a quiesced row must not read as in-flight)", len(active))
-	}
+		// (2) The row has left the ACTIVE set -- correctly, and permanently.
+		//     interrupted_quiesced is neither running nor queued, and
+		//     ListActiveOperationsV2 must keep meaning "in flight" for the scheduler's
+		//     in-flight guard, the AI same-mode guard and the enqueue dedupe.
+		active, err := store.ListActiveOperationsV2()
+		if err != nil {
+			t.Fatalf("ListActiveOperationsV2: %v", err)
+		}
+		if len(active) != 0 {
+			t.Errorf("ListActiveOperationsV2 returned %d rows after shutdown, want 0 "+
+				"(a quiesced row must not read as in-flight)", len(active))
+		}
 
-	//     ...but the RESUMABLE set must still hold it. This is the assertion that
-	//     separates the fix from the defect: before PR2 both sets were the same
-	//     query and the row was simply gone.
-	resumable, err := store.ListResumableOperationsV2()
-	if err != nil {
-		t.Fatalf("ListResumableOperationsV2: %v", err)
-	}
-	if len(resumable) != 1 || resumable[0].ID != opID {
-		t.Fatalf("ListResumableOperationsV2 = %+v, want exactly the quiesced op %s; "+
-			"the sweep cannot resume a row it cannot see", resumable, opID)
-	}
+		//     ...but the RESUMABLE set must still hold it. This is the assertion that
+		//     separates the fix from the defect: before PR2 both sets were the same
+		//     query and the row was simply gone.
+		resumable, err := store.ListResumableOperationsV2()
+		if err != nil {
+			t.Fatalf("ListResumableOperationsV2: %v", err)
+		}
+		if len(resumable) != 1 || resumable[0].ID != opID {
+			t.Fatalf("ListResumableOperationsV2 = %+v, want exactly the quiesced op %s; "+
+				"the sweep cannot resume a row it cannot see", resumable, opID)
+		}
 
-	// (3) A fresh registry over the same store therefore DOES resume it, because
-	//     the def declares ResumeRestart.
-	var reran atomic.Bool
-	def2 := def
-	def2.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-		reran.Store(true)
-		return nil
-	}
-	r2 := newRoundtripRegistry(store, 2)
-	if err := r2.RegisterOp(def2); err != nil {
-		t.Fatalf("r2 register: %v", err)
-	}
-	ctx2 := t.Context()
-	r2.Start(ctx2)
-	defer func() { _ = r2.Shutdown(context.Background()) }()
-	time.Sleep(300 * time.Millisecond)
+		// (3) A fresh registry over the same store therefore DOES resume it, because
+		//     the def declares ResumeRestart.
+		var reran atomic.Bool
+		def2 := def
+		def2.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+			reran.Store(true)
+			return nil
+		}
+		r2 := newRoundtripRegistry(store, 2)
+		if err := r2.RegisterOp(def2); err != nil {
+			t.Fatalf("r2 register: %v", err)
+		}
+		ctx2 := t.Context()
+		r2.Start(ctx2)
+		defer func() { _ = r2.Shutdown(context.Background()) }()
+		time.Sleep(300 * time.Millisecond)
 
-	// THE LOAD-BEARING ASSERTION. ResumeRestart says "resume me"; before this
-	// branch it silently did not happen. A failure here means the sweep is blind
-	// to interrupted_quiesced rows again -- check that resumeAfterStartup still
-	// reads ListResumableOperationsV2 and not the active index.
-	if !reran.Load() {
-		t.Fatal("a ResumeRestart op did NOT resume after a graceful shutdown: " +
-			"OPS-V2-RESUME-BLIND has regressed. resumeAfterStartup must take its " +
-			"candidates from ListResumableOperationsV2 (which includes " +
-			"interrupted_quiesced), not ListActiveOperationsV2.")
-	}
+		// THE LOAD-BEARING ASSERTION. ResumeRestart says "resume me"; before this
+		// branch it silently did not happen. A failure here means the sweep is blind
+		// to interrupted_quiesced rows again -- check that resumeAfterStartup still
+		// reads ListResumableOperationsV2 and not the active index.
+		if !reran.Load() {
+			t.Fatal("a ResumeRestart op did NOT resume after a graceful shutdown: " +
+				"OPS-V2-RESUME-BLIND has regressed. resumeAfterStartup must take its " +
+				"candidates from ListResumableOperationsV2 (which includes " +
+				"interrupted_quiesced), not ListActiveOperationsV2.")
+		}
+	})
 }
 
 // TestResume_ShutdownTimeoutLeavesQuiescedAndResumable covers the other shutdown
@@ -163,103 +167,106 @@ func TestResume_RealShutdownIsResumedByTheSweep(t *testing.T) {
 // running|queued, so it too leaves the active index; the point of this test is
 // that leaving the active index no longer means leaving the RESUMABLE set.
 func TestResume_ShutdownTimeoutLeavesQuiescedAndResumable(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
-		WatchdogInterval: 30 * time.Second,
-		AbandonGrace:     50 * time.Millisecond,
-		AbandonedCap:     10,
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{
+			WatchdogInterval: 30 * time.Second,
+			AbandonGrace:     50 * time.Millisecond,
+			AbandonedCap:     10,
+		})
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		def := makeValidDef("test.shutdown-timeout")
+		def.ResumePolicy = registry.ResumeRestart
+		def.ProgressTimeout = 30 * time.Minute
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(started)
+			<-release // deliberately ignores cancellation
+			return nil
+		}
+		if err := r.RegisterOp(def); err != nil {
+			t.Fatalf("register: %v", err)
+		}
+
+		ctx := t.Context()
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+
+		opID, err := r.EnqueueOp(ctx, "test.shutdown-timeout", nil)
+		if err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("op never started; fixture invalid")
+		}
+
+		shutCtx, shutCancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer shutCancel()
+		shutdownReturned := make(chan struct{})
+		var shutdownErr error
+		go func() {
+			shutdownErr = r.Shutdown(shutCtx)
+			close(shutdownReturned)
+		}()
+
+		// Wait for Shutdown to RETURN, not for a wall-clock interval to pass.
+		//
+		// The timeout branch stamps the stuck run's row (registry.go, the
+		// <-ctx.Done() case of Shutdown) on Shutdown's own goroutine, once the 200ms
+		// drain deadline expires, and it does so before Shutdown returns. This test
+		// used to sleep 400ms and then read the store, which is a race between two
+		// wall-clock timers: on a CPU-starved CI agent the Shutdown goroutine could
+		// still be waiting to run its stamp when the sleep ended, and the row read
+		// "running" (Woodpecker pipeline 2517). That was the test sampling too early,
+		// not Shutdown leaving the row unstamped: a timed-out Shutdown always stamps
+		// every cancellable run before it returns. The returned channel is the
+		// happens-before edge, so every read below sees the stamp however slowly the
+		// machine ran. The 10s bound only turns a genuine hang into a failure.
+		//
+		// This does not depend on the op's goroutine finishing: it ignores
+		// cancellation and stays blocked on release until the end of the test, and
+		// Shutdown returns without waiting for it (it is a zombie, not a joined
+		// goroutine).
+		select {
+		case <-shutdownReturned:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Shutdown never returned")
+		}
+		if !errors.Is(shutdownErr, context.DeadlineExceeded) {
+			t.Errorf("Shutdown error = %v, want context.DeadlineExceeded (the drain deadline must be what ended the wait)", shutdownErr)
+		}
+
+		if got := store.statusOf(opID); got != "interrupted_quiesced" {
+			t.Errorf("after a timed-out Shutdown status=%q, want %q", got, "interrupted_quiesced")
+		}
+		active, err := store.ListActiveOperationsV2()
+		if err != nil {
+			t.Fatalf("ListActiveOperationsV2: %v", err)
+		}
+		if len(active) != 0 {
+			t.Errorf("interrupted_quiesced row still in the active set (%d rows); "+
+				"it must not read as in-flight", len(active))
+		}
+		resumable, err := store.ListResumableOperationsV2()
+		if err != nil {
+			t.Fatalf("ListResumableOperationsV2: %v", err)
+		}
+		if len(resumable) != 1 || resumable[0].ID != opID {
+			t.Fatalf("ListResumableOperationsV2 = %+v, want the timed-out op %s; "+
+				"a drain-deadline quiesce must be resumable too, not just a clean cancel",
+				resumable, opID)
+		}
+
+		close(release)
+		select {
+		case <-shutdownReturned:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Shutdown never returned")
+		}
 	})
-
-	started := make(chan struct{})
-	release := make(chan struct{})
-	def := makeValidDef("test.shutdown-timeout")
-	def.ResumePolicy = registry.ResumeRestart
-	def.ProgressTimeout = 30 * time.Minute
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(started)
-		<-release // deliberately ignores cancellation
-		return nil
-	}
-	if err := r.RegisterOp(def); err != nil {
-		t.Fatalf("register: %v", err)
-	}
-
-	ctx := t.Context()
-	r.Start(ctx)
-
-	opID, err := r.EnqueueOp(ctx, "test.shutdown-timeout", nil)
-	if err != nil {
-		t.Fatalf("enqueue: %v", err)
-	}
-	select {
-	case <-started:
-	case <-time.After(5 * time.Second):
-		t.Fatal("op never started; fixture invalid")
-	}
-
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer shutCancel()
-	shutdownReturned := make(chan struct{})
-	var shutdownErr error
-	go func() {
-		shutdownErr = r.Shutdown(shutCtx)
-		close(shutdownReturned)
-	}()
-
-	// Wait for Shutdown to RETURN, not for a wall-clock interval to pass.
-	//
-	// The timeout branch stamps the stuck run's row (registry.go, the
-	// <-ctx.Done() case of Shutdown) on Shutdown's own goroutine, once the 200ms
-	// drain deadline expires, and it does so before Shutdown returns. This test
-	// used to sleep 400ms and then read the store, which is a race between two
-	// wall-clock timers: on a CPU-starved CI agent the Shutdown goroutine could
-	// still be waiting to run its stamp when the sleep ended, and the row read
-	// "running" (Woodpecker pipeline 2517). That was the test sampling too early,
-	// not Shutdown leaving the row unstamped: a timed-out Shutdown always stamps
-	// every cancellable run before it returns. The returned channel is the
-	// happens-before edge, so every read below sees the stamp however slowly the
-	// machine ran. The 10s bound only turns a genuine hang into a failure.
-	//
-	// This does not depend on the op's goroutine finishing: it ignores
-	// cancellation and stays blocked on release until the end of the test, and
-	// Shutdown returns without waiting for it (it is a zombie, not a joined
-	// goroutine).
-	select {
-	case <-shutdownReturned:
-	case <-time.After(10 * time.Second):
-		t.Fatal("Shutdown never returned")
-	}
-	if !errors.Is(shutdownErr, context.DeadlineExceeded) {
-		t.Errorf("Shutdown error = %v, want context.DeadlineExceeded (the drain deadline must be what ended the wait)", shutdownErr)
-	}
-
-	if got := store.statusOf(opID); got != "interrupted_quiesced" {
-		t.Errorf("after a timed-out Shutdown status=%q, want %q", got, "interrupted_quiesced")
-	}
-	active, err := store.ListActiveOperationsV2()
-	if err != nil {
-		t.Fatalf("ListActiveOperationsV2: %v", err)
-	}
-	if len(active) != 0 {
-		t.Errorf("interrupted_quiesced row still in the active set (%d rows); "+
-			"it must not read as in-flight", len(active))
-	}
-	resumable, err := store.ListResumableOperationsV2()
-	if err != nil {
-		t.Fatalf("ListResumableOperationsV2: %v", err)
-	}
-	if len(resumable) != 1 || resumable[0].ID != opID {
-		t.Fatalf("ListResumableOperationsV2 = %+v, want the timed-out op %s; "+
-			"a drain-deadline quiesce must be resumable too, not just a clean cancel",
-			resumable, opID)
-	}
-
-	close(release)
-	select {
-	case <-shutdownReturned:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Shutdown never returned")
-	}
 }
 
 // TestResume_QueuedAtShutdownIsRestartedNotDropped is the POSITIVE half: it pins
@@ -320,96 +327,99 @@ func TestResume_ShutdownTimeoutLeavesQuiescedAndResumable(t *testing.T) {
 // (dispatch_shutdown_race_test.go). The plant stays because it is still the
 // simplest sound fixture; it no longer works around a live bug.
 func TestResume_QueuedAtShutdownIsRestartedNotDropped(t *testing.T) {
-	store := newFakeStore()
-	r1 := newRoundtripRegistry(store, 1)
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r1 := newRoundtripRegistry(store, 1)
 
-	blockerStarted := make(chan struct{})
-	blocker := makeValidDef("test.queued-blocker")
-	blocker.ResumePolicy = registry.ResumeDrop
-	blocker.ProgressTimeout = 30 * time.Minute
-	blocker.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
-		close(blockerStarted)
-		<-runCtx.Done()
-		return runCtx.Err()
-	}
-	if err := r1.RegisterOp(blocker); err != nil {
-		t.Fatalf("register blocker: %v", err)
-	}
-
-	// Not registered on r1: r1 only has to perform a real shutdown. The def is
-	// built here because r2 needs it below.
-	target := makeValidDef("test.queued-target")
-	target.ResumePolicy = registry.ResumeRestart
-	target.ProgressTimeout = 30 * time.Minute
-	target.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return nil }
-
-	ctx := t.Context()
-	r1.Start(ctx)
-
-	if _, err := r1.EnqueueOp(ctx, "test.queued-blocker", nil); err != nil {
-		t.Fatalf("enqueue blocker: %v", err)
-	}
-	select {
-	case <-blockerStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("blocker never started; fixture invalid")
-	}
-
-	if err := r1.Shutdown(context.Background()); err != nil {
-		t.Fatalf("shutdown: %v", err)
-	}
-
-	// r1 is fully stopped (dispatcher joined), so nothing can race this plant.
-	targetID := insertQueuedOp(store, "test.queued-target", target.Plugin, 1)
-
-	// LOAD-BEARING: the row must be QUEUED going into r2. If it were anything
-	// else this test would be measuring a different resume path than the one
-	// the maintenance jobs' declared ResumePolicy is consulted on.
-	if got := store.statusOf(targetID); got != "queued" {
-		t.Fatalf("target status=%q before restart, want %q; fixture invalid", got, "queued")
-	}
-
-	// Second registry over the same store: the sweep must see it and restart it.
-	ran := make(chan struct{}, 1)
-	target2 := target
-	target2.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-		select {
-		case ran <- struct{}{}:
-		default:
+		blockerStarted := make(chan struct{})
+		blocker := makeValidDef("test.queued-blocker")
+		blocker.ResumePolicy = registry.ResumeDrop
+		blocker.ProgressTimeout = 30 * time.Minute
+		blocker.Run = func(runCtx context.Context, _ json.RawMessage, _ registry.Reporter) error {
+			close(blockerStarted)
+			<-runCtx.Done()
+			return runCtx.Err()
 		}
-		return nil
-	}
-	r2 := newRoundtripRegistry(store, 1)
-	if err := r2.RegisterOp(target2); err != nil {
-		t.Fatalf("r2 register target: %v", err)
-	}
-	// The blocker's def must exist too, or the sweep drops its row as an unknown
-	// def -- which is correct, but would make this test depend on registration
-	// order rather than on the target's policy.
-	blocker2 := blocker
-	blocker2.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return nil }
-	if err := r2.RegisterOp(blocker2); err != nil {
-		t.Fatalf("r2 register blocker: %v", err)
-	}
+		if err := r1.RegisterOp(blocker); err != nil {
+			t.Fatalf("register blocker: %v", err)
+		}
 
-	ctx2 := t.Context()
-	r2.Start(ctx2)
-	defer func() { _ = r2.Shutdown(context.Background()) }()
+		// Not registered on r1: r1 only has to perform a real shutdown. The def is
+		// built here because r2 needs it below.
+		target := makeValidDef("test.queued-target")
+		target.ResumePolicy = registry.ResumeRestart
+		target.ProgressTimeout = 30 * time.Minute
+		target.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return nil }
 
-	select {
-	case <-ran:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the queued ResumeRestart op did not run after restart; " +
-			"under ResumeDrop it would have been marked interrupted_dropped instead")
-	}
+		ctx := t.Context()
+		r1.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r1) })
 
-	row, err := store.GetOperationV2(targetID)
-	if err != nil || row == nil {
-		t.Fatalf("target row not found after resume: %v", err)
-	}
-	if row.ResumeCount != 1 {
-		t.Errorf("resume_count=%d after one restart, want 1", row.ResumeCount)
-	}
+		if _, err := r1.EnqueueOp(ctx, "test.queued-blocker", nil); err != nil {
+			t.Fatalf("enqueue blocker: %v", err)
+		}
+		select {
+		case <-blockerStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("blocker never started; fixture invalid")
+		}
+
+		if err := r1.Shutdown(context.Background()); err != nil {
+			t.Fatalf("shutdown: %v", err)
+		}
+
+		// r1 is fully stopped (dispatcher joined), so nothing can race this plant.
+		targetID := insertQueuedOp(store, "test.queued-target", target.Plugin, 1)
+
+		// LOAD-BEARING: the row must be QUEUED going into r2. If it were anything
+		// else this test would be measuring a different resume path than the one
+		// the maintenance jobs' declared ResumePolicy is consulted on.
+		if got := store.statusOf(targetID); got != "queued" {
+			t.Fatalf("target status=%q before restart, want %q; fixture invalid", got, "queued")
+		}
+
+		// Second registry over the same store: the sweep must see it and restart it.
+		ran := make(chan struct{}, 1)
+		target2 := target
+		target2.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+			select {
+			case ran <- struct{}{}:
+			default:
+			}
+			return nil
+		}
+		r2 := newRoundtripRegistry(store, 1)
+		if err := r2.RegisterOp(target2); err != nil {
+			t.Fatalf("r2 register target: %v", err)
+		}
+		// The blocker's def must exist too, or the sweep drops its row as an unknown
+		// def -- which is correct, but would make this test depend on registration
+		// order rather than on the target's policy.
+		blocker2 := blocker
+		blocker2.Run = func(context.Context, json.RawMessage, registry.Reporter) error { return nil }
+		if err := r2.RegisterOp(blocker2); err != nil {
+			t.Fatalf("r2 register blocker: %v", err)
+		}
+
+		ctx2 := t.Context()
+		r2.Start(ctx2)
+		defer func() { _ = r2.Shutdown(context.Background()) }()
+
+		select {
+		case <-ran:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the queued ResumeRestart op did not run after restart; " +
+				"under ResumeDrop it would have been marked interrupted_dropped instead")
+		}
+
+		row, err := store.GetOperationV2(targetID)
+		if err != nil || row == nil {
+			t.Fatalf("target row not found after resume: %v", err)
+		}
+		if row.ResumeCount != 1 {
+			t.Errorf("resume_count=%d after one restart, want 1", row.ResumeCount)
+		}
+	})
 }
 
 // TestMaintenancePolicy_RestartWithoutCheckpointing pins the two fixes that make
