@@ -45,6 +45,7 @@ import { pagePaths, bookPath } from '../../lib/pagePaths';
 import { useContextMenu } from '../common/contextMenu/useContextMenu';
 import { ContextMenu, type ContextMenuItem } from '../common/contextMenu/ContextMenu';
 import { useToast } from '../toast/ToastProvider';
+import { bookFileToSegment } from '../../utils/bookFileSegments';
 
 // buildVersionGroupLibraryUrl targets the same generic field-filter mechanism
 // as the (not-yet-built) narrator/publisher/genre links: version_group_id has
@@ -420,19 +421,7 @@ export const BookDetailVersionGroup = ({
           const isPrimary = version.is_primary_version;
           const vSegs: BookSegment[] =
             isCurrent && bookFiles.length > 0
-              ? bookFiles.map((f) => ({
-                  id: f.id,
-                  file_path: f.file_path,
-                  format: f.format ?? '',
-                  size_bytes: f.file_size ?? 0,
-                  duration_seconds: f.duration ?? 0,
-                  track_number: f.track_number,
-                  total_tracks: f.track_count,
-                  active: !f.missing,
-                  missing: f.missing,
-                  file_exists: f.file_exists,
-                  file_check_error: f.file_check_error,
-                }))
+              ? bookFiles.map(bookFileToSegment)
               : isCurrent
                 ? segments
                 : versionSegments[version.id] || [];

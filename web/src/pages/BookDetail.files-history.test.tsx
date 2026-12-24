@@ -1,7 +1,7 @@
 // file: web/src/pages/BookDetail.files-history.test.tsx
 // guid: e6be4c8c-534d-44aa-bcb7-9089a8796df4
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ vi.mock('../services/api', async () => {
     getBook: vi.fn(),
     getBookVersions: vi.fn(),
     getBookSegments: vi.fn(),
+    getBookFiles: vi.fn(),
     getBookTags: vi.fn(),
   };
 });
@@ -78,6 +79,7 @@ describe('BookDetail Files & History', () => {
     vi.mocked(api.getBookVersions).mockResolvedValue([mockBook]);
     vi.mocked(api.getBookSegments).mockResolvedValue(mockSegments);
     vi.mocked(api.getBookTags).mockResolvedValue(mockTags);
+    vi.mocked(api.getBookFiles).mockResolvedValue({ files: [], count: 0 });
   });
 
   it('shows formatted metadata and collapsible multi-file lists', async () => {
@@ -110,5 +112,52 @@ describe('BookDetail Files & History', () => {
       expect(screen.getByText('/library/the-great-book/file-6.mp3')).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: 'Show fewer files' })).toBeInTheDocument();
+  });
+
+  // Only a NON-current version goes through BookDetail's own mapping, which
+  // once divided the seconds by 1000.
+  it("shows another version's file durations in seconds", async () => {
+    const user = userEvent.setup();
+    const other: api.Book = {
+      ...mockBook,
+      id: 'book-2',
+      format: 'm4b',
+      file_path: '/library/other-edition/book.m4b',
+      duration: 120,
+      is_primary_version: false,
+    };
+    vi.mocked(api.getBookVersions).mockResolvedValue([mockBook, other]);
+    vi.mocked(api.getBookFiles).mockImplementation(async (id: string) =>
+      id === 'book-2'
+        ? {
+            files: [
+              {
+                id: 'file-b2',
+                book_id: 'book-2',
+                file_path: '/library/other-edition/book.m4b',
+                duration: 5400,
+                missing: false,
+                created_at: mockBook.created_at!,
+                updated_at: mockBook.updated_at!,
+              },
+            ],
+            count: 1,
+          }
+        : { files: [], count: 0 }
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/library/book-1?tab=files']}>
+        <Routes>
+          <Route path="/library/:id" element={<BookDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await screen.findByText('Overall Metadata');
+    const tray = await screen.findByTestId('format-tray-m4b');
+    await user.click(within(tray).getByText('library/other-edition/book.m4b'));
+
+    expect(await within(tray).findByText('1h 30m')).toBeInTheDocument();
   });
 });

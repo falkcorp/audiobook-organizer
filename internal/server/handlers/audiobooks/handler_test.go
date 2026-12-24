@@ -853,6 +853,42 @@ func TestListBookFiles(t *testing.T) {
 	}
 }
 
+// The wire unit of "duration" is seconds, including for a row written before
+// the storage chokepoint repaired millisecond values.
+func TestListBookFiles_DurationIsSeconds(t *testing.T) {
+	h, d := newHandler(t)
+	const size = 57_600_000 // one hour at 128 kbps
+	legacyMillis, seconds := 3_600_000, 3600
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{
+		{ID: "ms", BookID: "b1", FileSize: size, Duration: &legacyMillis},
+		{ID: "s", BookID: "b1", FileSize: size, Duration: &seconds},
+	}, nil)
+	c, w := newCtx("GET", "/audiobooks/b1/files?disk_check=false", nil, p("id", "b1"))
+	h.ListBookFiles(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d", w.Code)
+	}
+	var env struct {
+		Data struct {
+			Files []struct {
+				ID       string `json:"id"`
+				Duration int    `json:"duration"`
+			} `json:"files"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode: %v (%s)", err, w.Body.String())
+	}
+	if len(env.Data.Files) != 2 {
+		t.Fatalf("want two files, got %s", w.Body.String())
+	}
+	for _, f := range env.Data.Files {
+		if f.Duration != 3600 {
+			t.Errorf("file %s duration = %d, want 3600 seconds", f.ID, f.Duration)
+		}
+	}
+}
+
 // TestListBookFiles_FileExistsIsLiveDiskCheck: file_exists must come from the
 // disk, not from !Missing. A row whose stored flag says present but whose path
 // is gone used to read file_exists=true; the stored flag is still reported, as

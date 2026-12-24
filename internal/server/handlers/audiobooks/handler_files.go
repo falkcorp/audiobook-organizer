@@ -378,6 +378,10 @@ func (h *Handler) ListBookFiles(c *gin.Context) {
 	results := make([]gin.H, 0, len(files))
 	for i, f := range files {
 		durSec, _ := f.DurationSec() // wire: unknown is reported as 0, as before
+		// The wire unit is seconds. Rows written before the storage
+		// chokepoint repaired millisecond values are repaired here, as
+		// /segments does.
+		durSec = database.NormalizeDurationSec(f.FileSize, durSec)
 		results = append(results, gin.H{
 			"id":                   f.ID,
 			"book_id":              f.BookID,

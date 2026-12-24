@@ -28,6 +28,7 @@ import * as api from '../services/api';
 import { useToast } from '../components/toast/ToastProvider';
 import type { Audiobook } from '../types';
 import { formatBytes } from '../components/bookdetail/bookDetailUtils';
+import { bookFileToSegment } from '../utils/bookFileSegments';
 import { BookDetailHeader } from '../components/bookdetail/BookDetailHeader';
 import { BookDetailStatusAlerts } from '../components/bookdetail/BookDetailStatusAlerts';
 import { BookDetailActions } from '../components/bookdetail/BookDetailActions';
@@ -819,20 +820,7 @@ export const BookDetail = () => {
         try {
           const result = await api.getBookFiles(versionId);
           if (result.files && result.files.length > 0) {
-            // Convert BookFile to BookSegment shape for versionSegments
-            const segs: BookSegment[] = result.files.map((f) => ({
-              id: f.id,
-              file_path: f.file_path,
-              format: f.format || '',
-              size_bytes: f.file_size || 0,
-              duration_seconds: (f.duration || 0) / 1000,
-              track_number: f.track_number,
-              total_tracks: f.track_count,
-              active: !f.missing,
-              missing: f.missing,
-              file_exists: f.file_exists,
-              file_check_error: f.file_check_error,
-            }));
+            const segs: BookSegment[] = result.files.map(bookFileToSegment);
             setVersionSegments((prev) => ({ ...prev, [versionId]: segs }));
           } else {
             const segs = await api.getBookSegments(versionId);

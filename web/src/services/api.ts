@@ -456,6 +456,7 @@ export interface BookFile {
   title?: string;
   format?: string;
   codec?: string;
+  // Seconds.
   duration?: number;
   file_size?: number;
   bitrate_kbps?: number;
