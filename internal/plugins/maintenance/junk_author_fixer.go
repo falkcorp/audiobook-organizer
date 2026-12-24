@@ -2596,7 +2596,8 @@ func hasOtherRealAuthorCredit(credits []database.BookAuthor, junkID int, junk fu
 
 // moveCredit replaces the junk credit with target in place (same position; a
 // narrator role becomes "author": the target is the writer the evidence
-// names, not a reader), or drops it when target is nil or already credited.
+// names, not a reader), or drops it when target is nil or already credited. A
+// target nothing in cur credits is added first.
 func moveCredit(cur []database.BookAuthor, bookID string, junkID int, target *database.Author) []database.BookAuthor {
 	has := false
 	if target != nil {
@@ -2619,6 +2620,11 @@ func moveCredit(cur []database.BookAuthor, bookID string, junkID int, target *da
 			out = append(out, ba)
 			has = true
 		}
+	}
+	// The junk row was only the book's main-author link: the target is credited
+	// first, so the main author is always one of the credits.
+	if target != nil && !has {
+		out = append([]database.BookAuthor{{BookID: bookID, AuthorID: target.ID, Role: "author"}}, out...)
 	}
 	for i := range out {
 		out[i].Position = i
