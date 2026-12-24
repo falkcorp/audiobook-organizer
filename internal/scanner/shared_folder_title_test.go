@@ -53,23 +53,57 @@ func TestSharedFolder_ABookIsNeverNamedAfterAnotherBooksFile(t *testing.T) {
 	}
 }
 
-// TestSmallFolder_ABookTaggedByDiscStaysWhole pins the other side: one book whose
-// album tags count its discs has several albums and is still one book.
-func TestSmallFolder_ABookTaggedByDiscStaysWhole(t *testing.T) {
-	var files []layoutFile
-	for i := range 12 {
-		files = append(files, layoutFile{
-			path: fmt.Sprintf("Jane Doe/Winter Storm/%02d Winter Storm.mp3", i+1), title: fmt.Sprintf("Winter Storm %02d", i+1), artist: "Jane Doe",
-			album: fmt.Sprintf("Winter Storm (Disc %d)", i/4+1), track: strconv.Itoa(i%4 + 1), sec: 900,
+// TestSmallFolder_OneBookWithOddAlbumTagsStaysWhole pins the other side: one
+// book of twelve files whose first three agree on an album, whatever a later file
+// is tagged with.
+func TestSmallFolder_OneBookWithOddAlbumTagsStaysWhole(t *testing.T) {
+	numbered := func(i int) string { return fmt.Sprintf("%02d Winter Storm.mp3", i+1) }
+	named := func(i int) string {
+		if i == 11 {
+			return "Bonus Chapter.mp3"
+		}
+		return numbered(i)
+	}
+	for _, c := range []struct {
+		name  string
+		file  func(i int) string
+		album func(i int) string
+	}{
+		{"by disc", numbered, func(i int) string { return fmt.Sprintf("Winter Storm (Disc %d)", i/4+1) }},
+		{"one stray album in the run", numbered, func(i int) string {
+			if i == 8 {
+				return "Jane Doe Sampler"
+			}
+			return "Winter Storm"
+		}},
+		{"unabridged on some files", numbered, func(i int) string {
+			if i%3 == 2 && i > 2 {
+				return "Winter Storm (Unabridged)"
+			}
+			return "Winter Storm"
+		}},
+		{"a bonus chapter without a number", named, func(i int) string {
+			if i == 11 {
+				return "Jane Doe Extras"
+			}
+			return "Winter Storm"
+		}},
+	} {
+		bothScans(t, c.name, func(t *testing.T, perFolder bool) {
+			var files []layoutFile
+			for i := range 12 {
+				files = append(files, layoutFile{
+					path: "Jane Doe/Winter Storm/" + c.file(i), title: fmt.Sprintf("Winter Storm %02d", i+1), artist: "Jane Doe",
+					album: c.album(i), track: strconv.Itoa(i + 1), sec: 900,
+				})
+			}
+			li := newLayoutImport(t)
+			li.add(files...)
+			li.scan(perFolder)
+			books := li.books()
+			require.Len(t, books, 1, "%+v", books)
+			require.Equal(t, "Winter Storm", books[0].Title)
+			require.Len(t, books[0].Files, len(files))
 		})
 	}
-	bothScans(t, "discs", func(t *testing.T, perFolder bool) {
-		li := newLayoutImport(t)
-		li.add(files...)
-		li.scan(perFolder)
-		books := li.books()
-		require.Len(t, books, 1, "%+v", books)
-		require.Equal(t, "Winter Storm", books[0].Title)
-		require.Len(t, books[0].Files, len(files))
-	})
 }

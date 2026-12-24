@@ -4,9 +4,11 @@
 
 A scan looked at three files to decide whether a small folder (up to 24 files) is
 one book. When those three belonged to the same book, every other book in the
-folder was filed into it too, often under the author's name. A file tagged with
-another album now sends the folder to the same rules a bigger folder already uses,
-so each book becomes its own entry.
+folder was filed into it too, often under the author's name. The other files are
+now looked at as well. Two or more files of another album, or one as long as a
+whole book, send the folder to the rules a bigger folder already uses, so each
+book becomes its own entry. A bonus chapter, a stray tag or "(Unabridged)" on some
+files does not split a book.
 
 A single file named only by a number ("95.mp3") no longer takes its title and
 series from the folder when the folder's first file belongs to another book; its
