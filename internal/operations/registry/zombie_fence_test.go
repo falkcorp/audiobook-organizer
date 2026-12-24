@@ -856,19 +856,27 @@ func TestFence_RevokedOnEveryStopPath(t *testing.T) {
 				d.ResumePolicy = registry.ResumeRestart
 			},
 			stop: func(t *testing.T, h *zombieHarness, _ string) {
-				go func() {
+				var wg sync.WaitGroup
+				// t.Context is canceled before cleanups run, which ends a
+				// still-pending acquire.
+				t.Cleanup(wg.Wait)
+				wg.Go(func() {
 					if rel, err := h.r.AcquireScanStandDown(t.Context(), "holder-op", "test"); err == nil {
 						rel()
 					}
-				}()
+				})
 			}},
 		{name: "shutdown", ordered: true,
-			stop: func(_ *testing.T, h *zombieHarness, _ string) {
-				go func() {
+			stop: func(t *testing.T, h *zombieHarness, _ string) {
+				var wg sync.WaitGroup
+				// The bubble's clock stops when its root returns, so the
+				// drain has to finish first.
+				t.Cleanup(wg.Wait)
+				wg.Go(func() {
 					sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 					defer cancel()
 					_ = h.r.Shutdown(sctx)
-				}()
+				})
 			}},
 		{name: "lost stand-down lease", ordered: true,
 			prep: func(_ *registry.OperationDef, p *fenceProbeRun) { p.waitFence = true },
