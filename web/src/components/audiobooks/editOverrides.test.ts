@@ -2,7 +2,7 @@
 // guid: 0b9d3f62-5a17-4c8e-b3d4-6e2a91c7f850
 
 import { describe, it, expect } from 'vitest';
-import { buildOverrides, FIELD_TO_API } from './editOverrides';
+import { buildOverrides, FIELD_TO_API, librarySavePayload } from './editOverrides';
 import type { Audiobook } from '../../types';
 
 const book = {
@@ -67,5 +67,27 @@ describe('buildOverrides', () => {
     expect(Object.keys(FIELD_TO_API)).toEqual(
       expect.arrayContaining(['title', 'author', 'series', 'series_number', 'year', 'description'])
     );
+  });
+});
+
+describe('librarySavePayload', () => {
+  const stored = { ...book, asin: 'B000000001' } as Audiobook;
+
+  it('leaves ASIN out when the user did not edit it', () => {
+    const payload = librarySavePayload(stored, new Set(['title']), {});
+    expect('asin' in payload).toBe(false);
+    expect(payload.title).toBe(stored.title);
+    expect(payload.overrides).toBeUndefined();
+  });
+
+  it('sends an edited ASIN, including a cleared one', () => {
+    expect(librarySavePayload(stored, new Set(['asin']), {}).asin).toBe('B000000001');
+    expect(librarySavePayload({ ...stored, asin: '' }, new Set(['asin']), {}).asin).toBe('');
+  });
+
+  it('locks ASIN without sending its loaded value', () => {
+    const payload = librarySavePayload(stored, new Set(), { asin: true });
+    expect('asin' in payload).toBe(false);
+    expect(payload.overrides).toEqual({ asin: { locked: true } });
   });
 });
