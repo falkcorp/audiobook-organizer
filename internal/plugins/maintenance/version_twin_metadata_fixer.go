@@ -88,7 +88,13 @@ const (
 // primary is that edition (vtEditionEvidence). The rest of the record
 // (description, series, genre, ...) is the work's and is copied on the
 // title-and-author identity alone.
-var vtEditionFields = map[string]bool{"narrator": true, "asin": true, "isbn": true, "abridged": true, "duration_sec": true}
+var vtEditionFields = map[string]bool{
+	metafetch.ApplyFieldNarrator: true,
+	metafetch.ApplyFieldASIN:     true,
+	metafetch.ApplyFieldISBN:     true,
+	metafetch.ApplyFieldAbridged: true,
+	metafetch.ApplyFieldDuration: true,
+}
 
 // versionTwinFixer copies metadata to a version group's primary book from a
 // twin in the same group. The 2026-10-05 census found ~859 primaries counted
@@ -1097,7 +1103,7 @@ func vtBoolStr(p *bool) string {
 func vtApplyFields(sameEdition bool) []string {
 	var out []string
 	for _, k := range metafetch.ApplyFieldKeys() {
-		if k == "title" || k == "author" || (!sameEdition && vtEditionFields[k]) {
+		if k == metafetch.ApplyFieldTitle || k == metafetch.ApplyFieldAuthor || (!sameEdition && vtEditionFields[k]) {
 			continue
 		}
 		out = append(out, k)

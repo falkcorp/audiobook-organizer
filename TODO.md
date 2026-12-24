@@ -8001,21 +8001,28 @@ generate-on-behalf should force a short expiry / first-use rotation for safety.
     `persistFetchedMetadata` (`print_year`, `cover_url`) add two more spellings.
     Either give the selection vocabulary its own named constants or document at each
     site that it is deliberately not `database.FieldKey*`.
+    Done 2026-12-23: the selection names are `metafetch.ApplyField*` constants;
+    provenance and fill-only use `database.FieldKey*` for lockable fields.
   - **L2: the UI locks 12 keys, the backend 13.** `FIELD_TO_API` has no `asin`, so a
     user cannot lock ASIN from the edit dialog even though the backend honours it.
     Decide whether to expose it or to document the asymmetry in the conformance test,
     which currently pins the UI list as literals without saying why it is short.
+    Done 2026-12-23: exposed. The edit dialog has an ASIN box, and the
+    conformance test now reads `FIELD_TO_API` and requires set equality.
   - **L3: `series_position` can be locked while `series_name` is not.**
     `FieldLocks.Apply` protects `SeriesSequence` when `series_name` is locked, so the
     pair is consistent in that direction; the reverse (position locked, name free) lets
     a fetch move the book to a different series while pinning its number. Decide
     whether that combination should be rejected at write time or is intentional.
+    Open, needs an owner decision: editing only Series Number in the dialog
+    produces exactly a position-only lock, so rejecting it changes behavior.
   - **L4: the hand-written `database.MockStore` reads as "nothing locked."**
     `GetMetadataFieldStatesFunc` unset returns `(nil, nil)`, so any test using the
     hand-written mock without seeding lock rows silently exercises the unlocked path.
     That is the right default, but it means a guard test that forgets to seed passes
     for the wrong reason. Worth a comment on the field, and worth preferring the
     mockery mock (which fails on an unexpected call) in new lock tests.
+    Done 2026-12-23: comment added on the field.
 
 - [x] **Organize landing follow-ups accepted as non-blocking in the #3051 review** —
   none is a data-loss path; each is a hardening the reviewers agreed can land separately:

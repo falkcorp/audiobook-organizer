@@ -8,8 +8,37 @@ import (
 	"sort"
 	"strings"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+)
+
+// The apply-selection vocabulary: the names a metadata apply request carries
+// in "fields". It is deliberately NOT the lock vocabulary (database.FieldKey*),
+// although some spellings coincide: a selection names a checkbox on a candidate
+// ("author", "series", "year", "isbn"), a lock names a book field
+// ("author_name", "series_name", "audiobook_release_year", "isbn10" and
+// "isbn13"). Never pass one where the other is wanted.
+const (
+	ApplyFieldTitle           = "title"
+	ApplyFieldAuthor          = "author"
+	ApplyFieldNarrator        = "narrator"
+	ApplyFieldSeries          = "series"
+	ApplyFieldSeriesPosition  = "series_position"
+	ApplyFieldSeriesSecondary = "series_secondary"
+	ApplyFieldYear            = "year"
+	ApplyFieldPublisher       = "publisher"
+	ApplyFieldISBN            = "isbn"
+	ApplyFieldASIN            = "asin"
+	ApplyFieldCoverURL        = "cover_url"
+	ApplyFieldDescription     = "description"
+	ApplyFieldLanguage        = "language"
+	ApplyFieldGenre           = "genre"
+	ApplyFieldSubtitle        = "subtitle"
+	ApplyFieldAbridged        = "abridged"
+	ApplyFieldExplicit        = "explicit"
+	ApplyFieldPageCount       = "page_count"
+	ApplyFieldDuration        = "duration_sec"
 )
 
 // ApplyField is one user-selectable field of a metadata apply.
@@ -38,8 +67,9 @@ type ApplyField struct {
 	// clear zeroes every BookMetadata member this field controls.
 	clear func(*metadata.BookMetadata)
 	// provenance adds this field's fetched_value rows to out, keyed by the
-	// field-state vocabulary (database.UserLockableFields and the UI's
-	// FIELD_STATE_KEYS: author_name, series_name, isbn10...), NOT by Key. Only
+	// field-state vocabulary (database.FieldKey* where the field is lockable:
+	// author_name, series_name, isbn10...), NOT by Key. The literal keys
+	// (print_year, subtitle, page_count...) have no lock. Only
 	// non-empty values are added: saveMetadataState deletes rows missing from
 	// the map it is given, so an empty value must mean "no row", not "blank".
 	provenance func(metadata.BookMetadata, map[string]any)
@@ -55,24 +85,30 @@ func putString(out map[string]any, key, v string) {
 // Category tags are deliberately absent: they are additive book_tags, not a
 // Book column, and are applied whatever the selection (see ApplyMetadataCandidate).
 var ApplyFields = []ApplyField{
-	{Key: "title",
+	{Key: ApplyFieldTitle,
 		clear:      func(m *metadata.BookMetadata) { m.Title = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "title", m.Title) }},
-	{Key: "author",
-		clear:      func(m *metadata.BookMetadata) { m.Author, m.Authors, m.AuthorASINs = "", nil, nil },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "author_name", m.Author) }},
-	{Key: "narrator",
-		clear:      func(m *metadata.BookMetadata) { m.Narrator = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "narrator", m.Narrator) }},
-	{Key: "series",
-		clear:      func(m *metadata.BookMetadata) { m.Series = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "series_name", m.Series) }},
-	{Key: "series_position",
+		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, database.FieldKeyTitle, m.Title) }},
+	{Key: ApplyFieldAuthor,
+		clear: func(m *metadata.BookMetadata) { m.Author, m.Authors, m.AuthorASINs = "", nil, nil },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeyAuthorName, m.Author)
+		}},
+	{Key: ApplyFieldNarrator,
+		clear: func(m *metadata.BookMetadata) { m.Narrator = "" },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeyNarrator, m.Narrator)
+		}},
+	{Key: ApplyFieldSeries,
+		clear: func(m *metadata.BookMetadata) { m.Series = "" },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeySeriesName, m.Series)
+		}},
+	{Key: ApplyFieldSeriesPosition,
 		clear: func(m *metadata.BookMetadata) { m.SeriesPosition = "" },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
-			putString(out, "series_position", m.SeriesPosition)
+			putString(out, database.FieldKeySeriesPosition, m.SeriesPosition)
 		}},
-	{Key: "series_secondary",
+	{Key: ApplyFieldSeriesSecondary,
 		clear: func(m *metadata.BookMetadata) {
 			m.SeriesSecondary = ""
 			m.SeriesSecondaryPosition = ""
@@ -81,7 +117,7 @@ var ApplyFields = []ApplyField{
 			putString(out, "series_secondary", m.SeriesSecondary)
 			putString(out, "series_secondary_position", m.SeriesSecondaryPosition)
 		}},
-	{Key: "year",
+	{Key: ApplyFieldYear,
 		clear: func(m *metadata.BookMetadata) { m.PublishYear = 0 },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			if m.PublishYear == 0 {
@@ -89,15 +125,17 @@ var ApplyFields = []ApplyField{
 			}
 			// Keyed by the column the year routes to (see applyMetadataUnguarded).
 			if m.PublishYearIsAudiobookRelease {
-				out["audiobook_release_year"] = m.PublishYear
+				out[database.FieldKeyAudiobookReleaseYear] = m.PublishYear
 			} else {
 				out["print_year"] = m.PublishYear
 			}
 		}},
-	{Key: "publisher",
-		clear:      func(m *metadata.BookMetadata) { m.Publisher = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "publisher", m.Publisher) }},
-	{Key: "isbn",
+	{Key: ApplyFieldPublisher,
+		clear: func(m *metadata.BookMetadata) { m.Publisher = "" },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeyPublisher, m.Publisher)
+		}},
+	{Key: ApplyFieldISBN,
 		// One UI checkbox for all three ISBN members: unchecking "isbn" used to
 		// clear only ISBN and leave ISBN10/ISBN13 to be written.
 		clear: func(m *metadata.BookMetadata) {
@@ -108,51 +146,55 @@ var ApplyFields = []ApplyField{
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			// Same resolution as applyMetadataUnguarded, so the fetched_value is
 			// the value the column could have received.
-			putString(out, "isbn13", firstNonEmpty(m.ISBN13, isbnOfLen(m.ISBN, 13)))
-			putString(out, "isbn10", firstNonEmpty(m.ISBN10, isbnOfLen(m.ISBN, 10)))
+			putString(out, database.FieldKeyISBN13, firstNonEmpty(m.ISBN13, isbnOfLen(m.ISBN, 13)))
+			putString(out, database.FieldKeyISBN10, firstNonEmpty(m.ISBN10, isbnOfLen(m.ISBN, 10)))
 		}},
-	{Key: "asin",
+	{Key: ApplyFieldASIN,
 		clear:      func(m *metadata.BookMetadata) { m.ASIN = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "asin", m.ASIN) }},
-	{Key: "cover_url",
-		clear:      func(m *metadata.BookMetadata) { m.CoverURL = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "cover_url", m.CoverURL) }},
-	{Key: "description",
+		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, database.FieldKeyASIN, m.ASIN) }},
+	{Key: ApplyFieldCoverURL,
+		clear: func(m *metadata.BookMetadata) { m.CoverURL = "" },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeyCoverURL, m.CoverURL)
+		}},
+	{Key: ApplyFieldDescription,
 		clear: func(m *metadata.BookMetadata) { m.Description = "" },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
-			putString(out, "description", m.Description)
+			putString(out, database.FieldKeyDescription, m.Description)
 		}},
-	{Key: "language",
-		clear:      func(m *metadata.BookMetadata) { m.Language = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "language", m.Language) }},
-	{Key: "genre",
+	{Key: ApplyFieldLanguage,
+		clear: func(m *metadata.BookMetadata) { m.Language = "" },
+		provenance: func(m metadata.BookMetadata, out map[string]any) {
+			putString(out, database.FieldKeyLanguage, m.Language)
+		}},
+	{Key: ApplyFieldGenre,
 		clear:      func(m *metadata.BookMetadata) { m.Genre = "" },
-		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "genre", m.Genre) }},
-	{Key: "subtitle",
+		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, database.FieldKeyGenre, m.Genre) }},
+	{Key: ApplyFieldSubtitle,
 		clear:      func(m *metadata.BookMetadata) { m.Subtitle = "" },
 		provenance: func(m metadata.BookMetadata, out map[string]any) { putString(out, "subtitle", m.Subtitle) }},
-	{Key: "abridged",
+	{Key: ApplyFieldAbridged,
 		clear: func(m *metadata.BookMetadata) { m.Abridged = nil },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			if m.Abridged != nil {
 				out["abridged"] = *m.Abridged
 			}
 		}},
-	{Key: "explicit",
+	{Key: ApplyFieldExplicit,
 		clear: func(m *metadata.BookMetadata) { m.Explicit = nil },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			if m.Explicit != nil {
 				out["explicit"] = *m.Explicit
 			}
 		}},
-	{Key: "page_count",
+	{Key: ApplyFieldPageCount,
 		clear: func(m *metadata.BookMetadata) { m.PageCount = 0 },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			if m.PageCount > 0 {
 				out["page_count"] = m.PageCount
 			}
 		}},
-	{Key: "duration_sec",
+	{Key: ApplyFieldDuration,
 		clear: func(m *metadata.BookMetadata) { m.DurationSec = 0 },
 		provenance: func(m metadata.BookMetadata, out map[string]any) {
 			// The apply stores the provider runtime as AudibleRuntimeMin.

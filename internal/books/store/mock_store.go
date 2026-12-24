@@ -251,6 +251,11 @@ type MockStore struct {
 	BookNarratorsLinkingFunc   func(narratorIDs map[int]bool) (map[string][]BookNarrator, error)
 
 	// Metadata
+	// GetMetadataFieldStatesFunc left unset returns (nil, nil), which every
+	// lock guard reads as "nothing locked". A test of a lock guard that does
+	// not seed it takes the unlocked path and can pass for the wrong reason;
+	// prefer the mockery mock (mocks.MockStore), which fails on a call it was
+	// not told to expect.
 	GetMetadataFieldStatesFunc   func(bookID string) ([]MetadataFieldState, error)
 	GetChaptersForBookFunc       func(bookID string) ([]Chapter, error)
 	UpsertMetadataFieldStateFunc func(state *MetadataFieldState) error

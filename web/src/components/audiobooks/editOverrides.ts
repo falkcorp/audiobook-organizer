@@ -21,6 +21,7 @@ export const FIELD_TO_API: Record<string, string> = {
   publisher: 'publisher',
   isbn10: 'isbn10',
   isbn13: 'isbn13',
+  asin: 'asin',
   description: 'description',
 };
 

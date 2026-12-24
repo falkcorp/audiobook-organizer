@@ -18,6 +18,7 @@ export interface Audiobook {
   edition?: string;
   isbn10?: string;
   isbn13?: string;
+  asin?: string;
   description?: string;
   track_number?: string;
   total_tracks?: number;

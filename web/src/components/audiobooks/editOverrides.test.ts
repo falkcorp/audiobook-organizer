@@ -45,6 +45,14 @@ describe('buildOverrides', () => {
     expect(buildOverrides(book, new Set(['track_number']), { disk_number: true })).toEqual({});
   });
 
+  it('locks an edited ASIN and toggles its lock alone', () => {
+    const edited = { ...book, asin: 'B000000001' } as Audiobook;
+    expect(buildOverrides(edited, new Set(['asin']), {})).toEqual({
+      asin: { value: 'B000000001', locked: true },
+    });
+    expect(buildOverrides(book, new Set(), { asin: true })).toEqual({ asin: { locked: true } });
+  });
+
   it('keeps the year and series number value mapping', () => {
     const edited = { ...book, year: 2001, series_number: undefined } as unknown as Audiobook;
     expect(buildOverrides(edited, new Set(['year', 'series_number']), {})).toEqual({

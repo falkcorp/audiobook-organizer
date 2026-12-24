@@ -85,6 +85,7 @@ export const mapBookToAudiobook = (current: Book): Audiobook => ({
   year: current.audiobook_release_year,
   isbn10: current.isbn10,
   isbn13: current.isbn13,
+  asin: current.asin,
   language: current.language,
   publisher: current.publisher,
   description: current.description,
