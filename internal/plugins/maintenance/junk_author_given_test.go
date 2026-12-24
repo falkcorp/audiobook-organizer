@@ -6,7 +6,10 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -206,13 +209,20 @@ func TestDecodeJunkAuthorParams_GivenList(t *testing.T) {
 	}
 }
 
-// givenRun plans and applies books as one list and returns the plan.
-func (f *junkFixture) givenRun(books []givenAuthor, applied int) *repairs.PlanResult {
+// givenRunPlan plans books as one list.
+func (f *junkFixture) givenRunPlan(books []givenAuthor) *repairs.PlanResult {
 	f.t.Helper()
 	raw, err := json.Marshal(junkAuthorParams{Books: books})
 	require.NoError(f.t, err)
 	res, err := repairs.RunPlan(context.Background(), f.fixer, raw, repairs.PlanDeps{Guard: f.s}, &fakeReporter{})
 	require.NoError(f.t, err)
+	return res
+}
+
+// givenRun plans and applies books as one list and returns the plan.
+func (f *junkFixture) givenRun(books []givenAuthor, applied int) *repairs.PlanResult {
+	f.t.Helper()
+	res := f.givenRunPlan(books)
 	plan := roundTripPlan(f.t, res)
 	ids := make([]string, 0, len(books))
 	for _, g := range books {
@@ -317,4 +327,54 @@ func TestJunkAuthorFixer_GivenAuthorAddsMissingCredit(t *testing.T) {
 	require.Zero(t, rev.Failed)
 	require.Equal(t, []int{brett, reader}, f.credits(sole))
 	require.Empty(t, f.credits(bare))
+}
+
+// A listed book with a file under books/itunes is changed in the app only:
+// the file keeps its bytes, its time and its record. Without a list the guard
+// still holds such a book.
+func TestJunkAuthorFixer_GivenAuthorITunesBookDatabaseOnly(t *testing.T) {
+	f := newJunkFixture(t)
+	weeks := f.author("Brent Weeks")
+	dir := filepath.Join(t.TempDir(), "books", "itunes", "Perfect Shadow")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	file := filepath.Join(dir, "01.m4b")
+	require.NoError(t, os.WriteFile(file, []byte("audio with tags"), 0o644))
+	old := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(file, old, old))
+	id := f.book(junkBookSpec{title: "Perfect Shadow", path: dir, author: "The Way of Shadows Saga",
+		tags: map[string]string{"artist": "The Way of Shadows Saga"}})
+	record := func() []database.BookFile {
+		files, err := f.s.GetBookFiles(id)
+		require.NoError(t, err)
+		return files
+	}
+	before := record()
+
+	res := f.givenRun([]givenAuthor{{BookID: id, From: "The Way of Shadows Saga", To: "Brent Weeks"}}, 1)
+	require.Empty(t, res.Rows[0].Skipped, res.Rows[0].SkipReason)
+	require.Equal(t, []int{weeks}, f.credits(id))
+	require.Equal(t, before, record())
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, "audio with tags", string(data))
+	fi, err := os.Stat(file)
+	require.NoError(t, err)
+	require.True(t, fi.ModTime().Equal(old), "the file was written")
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	// The same kind of book, found by the rules instead of a list.
+	junk := f.book(junkBookSpec{title: "Shadow's Edge", path: filepath.Join(filepath.Dir(dir), "Shadows Edge"), author: "read by narrator",
+		tags: map[string]string{"artist": "Brent Weeks"}})
+	require.Equal(t, repairs.SkipITunes, f.row(f.plan(), "read by narrator", junk).Skipped)
+}
+
+// A list does not lift the hold on Doctor Who, Big Finish and Torchwood.
+func TestJunkAuthorFixer_GivenAuthorKeepsOwnerManualHold(t *testing.T) {
+	f := newJunkFixture(t)
+	f.author("Brent Weeks")
+	id := f.book(junkBookSpec{title: "Storm Warning", path: "/mnt/data/books/itunes/Big Finish/Storm Warning", author: "Big Finish Audio Saga"})
+	res := f.givenRunPlan([]givenAuthor{{BookID: id, From: "Big Finish Audio Saga", To: "Brent Weeks"}})
+	require.Equal(t, repairs.SkipOwnerManual, res.Rows[0].Skipped)
 }
