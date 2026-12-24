@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -57,60 +58,63 @@ func recv(t *testing.T, ch <-chan struct{}, what string) {
 // touches, the test advances the liveness clock by less than the timeout and
 // runs one watchdog pass, so the margin is exact whatever the scheduler does.
 func TestWatchdog_TouchLivenessAloneKeepsOpAlive(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	clk := newStepClock()
-	r := newSteppedRegistry(store, clk)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		clk := newStepClock()
+		r := newSteppedRegistry(store, clk)
 
-	const (
-		timeout = 100 * time.Millisecond
-		step    = 60 * time.Millisecond // < timeout per round
-		rounds  = 10                    // 600ms in all: 6x the timeout
-	)
-	touched := make(chan struct{})
-	proceed := make(chan struct{})
-	runDone := make(chan struct{}) // closed when Run returns, struck or not
-	def := makeValidDef("test.wdog-touch-alive")
-	def.ResumePolicy = registry.ResumeDrop
-	def.ProgressTimeout = timeout
-	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		defer close(runDone)
-		for range rounds {
-			registry.TouchLiveness(rep)
-			select {
-			case touched <- struct{}{}:
-			case <-runCtx.Done():
-				return runCtx.Err()
+		const (
+			timeout = 100 * time.Millisecond
+			step    = 60 * time.Millisecond // < timeout per round
+			rounds  = 10                    // 600ms in all: 6x the timeout
+		)
+		touched := make(chan struct{})
+		proceed := make(chan struct{})
+		runDone := make(chan struct{}) // closed when Run returns, struck or not
+		def := makeValidDef("test.wdog-touch-alive")
+		def.ResumePolicy = registry.ResumeDrop
+		def.ProgressTimeout = timeout
+		def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			defer close(runDone)
+			for range rounds {
+				registry.TouchLiveness(rep)
+				select {
+				case touched <- struct{}{}:
+				case <-runCtx.Done():
+					return runCtx.Err()
+				}
+				select {
+				case <-proceed:
+				case <-runCtx.Done():
+					return runCtx.Err()
+				}
 			}
+			return nil
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		opID, _ := r.EnqueueOp(ctx, "test.wdog-touch-alive", nil)
+
+		for i := range rounds {
+			recv(t, touched, fmt.Sprintf("touch %d", i))
+			clk.Advance(step)
+			r.WatchdogCycleForTest()
 			select {
-			case <-proceed:
-			case <-runCtx.Done():
-				return runCtx.Err()
+			case proceed <- struct{}{}:
+			case <-runDone:
+				t.Fatalf("op stopped in round %d: the watchdog struck it %s after its last touch (timeout %s)", i, step, timeout)
 			}
 		}
-		return nil
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
-	opID, _ := r.EnqueueOp(ctx, "test.wdog-touch-alive", nil)
 
-	for i := range rounds {
-		recv(t, touched, fmt.Sprintf("touch %d", i))
-		clk.Advance(step)
-		r.WatchdogCycleForTest()
-		select {
-		case proceed <- struct{}{}:
-		case <-runDone:
-			t.Fatalf("op stopped in round %d: the watchdog struck it %s after its last touch (timeout %s)", i, step, timeout)
+		awaitStatus(t, store, opID, "completed", 10*time.Second)
+		for _, kind := range []string{"stuck", "never_reported"} {
+			if n := len(store.strikesOfKind(opID, kind)); n != 0 {
+				t.Errorf("%d %s strikes on an op that touched liveness every %s of a %s timeout", n, kind, step, timeout)
+			}
 		}
-	}
-
-	awaitStatus(t, store, opID, "completed", 10*time.Second)
-	for _, kind := range []string{"stuck", "never_reported"} {
-		if n := len(store.strikesOfKind(opID, kind)); n != 0 {
-			t.Errorf("%d %s strikes on an op that touched liveness every %s of a %s timeout", n, kind, step, timeout)
-		}
-	}
+	})
 }
 
 // The inverse, on the same stepped clock: one touch, then silence past the
@@ -119,33 +123,36 @@ func TestWatchdog_TouchLivenessAloneKeepsOpAlive(t *testing.T) {
 // WatchdogCycleForTest pass really evaluates the op, so zero strikes there is
 // not a pass that never looked.
 func TestWatchdog_SilentAfterTouchIsStruck(t *testing.T) {
-	ctx := t.Context()
-	store := newFakeStore()
-	clk := newStepClock()
-	r := newSteppedRegistry(store, clk)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newFakeStore()
+		clk := newStepClock()
+		r := newSteppedRegistry(store, clk)
 
-	touched := make(chan struct{})
-	canceled := make(chan struct{})
-	def := makeValidDef("test.wdog-touch-silent")
-	def.ResumePolicy = registry.ResumeDrop
-	def.ProgressTimeout = 100 * time.Millisecond
-	def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
-		registry.TouchLiveness(rep)
-		close(touched)
-		<-runCtx.Done()
-		close(canceled)
-		return runCtx.Err()
-	}
-	_ = r.RegisterOp(def)
-	r.Start(ctx)
-	opID, _ := r.EnqueueOp(ctx, "test.wdog-touch-silent", nil)
+		touched := make(chan struct{})
+		canceled := make(chan struct{})
+		def := makeValidDef("test.wdog-touch-silent")
+		def.ResumePolicy = registry.ResumeDrop
+		def.ProgressTimeout = 100 * time.Millisecond
+		def.Run = func(runCtx context.Context, _ json.RawMessage, rep registry.Reporter) error {
+			registry.TouchLiveness(rep)
+			close(touched)
+			<-runCtx.Done()
+			close(canceled)
+			return runCtx.Err()
+		}
+		_ = r.RegisterOp(def)
+		r.Start(ctx)
+		t.Cleanup(func() { shutdownInBubble(r) })
+		opID, _ := r.EnqueueOp(ctx, "test.wdog-touch-silent", nil)
 
-	recv(t, touched, "the single touch")
-	clk.Advance(150 * time.Millisecond)
-	r.WatchdogCycleForTest()
-	recv(t, canceled, "the watchdog to cancel the silent op")
-	awaitStatus(t, store, opID, "canceled", 10*time.Second)
-	if n := len(store.strikesOfKind(opID, "stuck")); n == 0 {
-		t.Error("expected a stuck strike, got none")
-	}
+		recv(t, touched, "the single touch")
+		clk.Advance(150 * time.Millisecond)
+		r.WatchdogCycleForTest()
+		recv(t, canceled, "the watchdog to cancel the silent op")
+		awaitStatus(t, store, opID, "canceled", 10*time.Second)
+		if n := len(store.strikesOfKind(opID, "stuck")); n == 0 {
+			t.Error("expected a stuck strike, got none")
+		}
+	})
 }
