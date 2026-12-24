@@ -90,6 +90,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/booklock"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -249,6 +250,10 @@ func extractWithTimeout(ctx context.Context, filePath string) (*mediainfo.MediaI
 // (extractWithTimeout). A var so a test can drive a probe that outlasts its
 // book's bound; production never writes it.
 var durationProbe = extractWithTimeout
+
+// countMP3 counts the frames of an MP3 whose length header is not about the
+// file. A var so a test needs no such file; production never writes it.
+var countMP3 = audioutil.MiscountedMP3Duration
 
 // durLog is the project logger for per-file read failures. Per-file detail
 // goes here rather than into the operation log, which carries the counts.
@@ -424,6 +429,10 @@ type bookProcessResult struct {
 	segs       []database.BookFile // may be nil for virtual single-file books
 	newDur     int
 	changedBFs []database.BookFile
+	// countedBFs holds the ids of changedBFs rows whose length was counted frame
+	// by frame because the file's own header is wrong. The fingerprint's length
+	// came from that header, so it is corrected with the row's.
+	countedBFs map[string]bool
 	// failedBFs are the segments whose probe failed on a present file (a file
 	// failure or timeout, see bookfileaudio.ClassifyProbeError), each a copy
 	// carrying the recorded Scan.DurationOK attempt. They are written whether or
@@ -593,6 +602,7 @@ func processBookForReextractOpts(
 				continue
 			}
 			var segDur int
+			counted := false   // see bookProcessResult.countedBFs
 			size := f.FileSize // what segDur is judged against
 			fSec, fKnown := f.DurationSec()
 			// A row whose file is gone is never summed from its stored or
@@ -663,7 +673,15 @@ func processBookForReextractOpts(
 				if st, statErr := os.Stat(f.FilePath); statErr == nil {
 					size = st.Size()
 				}
-				if fp := int(math.Round(f.AcoustIDFingerprintDurationSec)); opts.remeasure && fp > 0 && durationDiffMeaningful(fp, segDur) {
+				fp := int(math.Round(f.AcoustIDFingerprintDurationSec))
+				disagrees := opts.remeasure && fp > 0 && durationDiffMeaningful(fp, segDur)
+				if disagrees {
+					// Unless segDur is a frame count: then the header is wrong, and
+					// fpcalc only repeated it.
+					secs, miscounted, cErr := countMP3(ctx, f.FilePath)
+					counted = miscounted && cErr == nil && !durationDiffMeaningful(int(math.Round(secs)), segDur)
+				}
+				if disagrees && !counted {
 					// Every other run takes the fingerprint's length first, so the
 					// measured one would be written back to it on the next run, and
 					// a print made over another length may not cover the file. Not
@@ -692,12 +710,18 @@ func processBookForReextractOpts(
 			}
 			newDur += segDur
 			presentRows = append(presentRows, presentSeg{dur: segDur, itunes: pathutil.UnderFrozenITunesTree(f.FilePath)})
-			if opts.worthWriting(fSec, segDur) && (!zeroRows || !fKnown) {
+			if (opts.worthWriting(fSec, segDur) || counted) && (!zeroRows || !fKnown) {
 				nf := f
 				// segDur > 0 here (the guard above continues otherwise), so the
 				// measured-duration setter cannot reject it.
 				if err := nf.SetMeasuredDuration(segDur); err == nil {
 					changedBFs = append(changedBFs, nf)
+					if counted {
+						if res.countedBFs == nil {
+							res.countedBFs = map[string]bool{}
+						}
+						res.countedBFs[nf.ID] = true
+					}
 				}
 			}
 		}
@@ -1529,7 +1553,7 @@ func (p *Plugin) runDurationBackfillCore(ctx context.Context, params durationRee
 			return nil
 		}
 		if len(res.changedBFs) > 0 {
-			rows, fresh := durationRowsUnderLock(store, res.book.ID, res.changedBFs)
+			rows, fresh := durationRowsUnderLock(store, res.book.ID, res.changedBFs, res.countedBFs)
 			if !fresh {
 				_ = reporter.Log(slog.LevelInfo, fmt.Sprintf(
 					"book %s: a segment changed underneath since it was probed, left for the next run", res.book.ID))
@@ -1697,12 +1721,13 @@ func stampVerifiedAt(store bookModifier, reporter sdk.Reporter, bookID string) {
 
 // durationRowsUnderLock reads bookID's rows again (the caller holds the book)
 // and returns, for every drifted segment in changed, the row as stored now with
-// only its measured duration set from changed. fresh is false when the rows
+// only its measured duration set from changed, and its fingerprint's length with
+// it for the ids in counted. fresh is false when the rows
 // cannot be read or a segment left the book or changed file (path or hash) since
 // it was probed: the book is then left for the next run.
 func durationRowsUnderLock(store interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
-}, bookID string, changed []database.BookFile) (rows []*database.BookFile, fresh bool) {
+}, bookID string, changed []database.BookFile, counted map[string]bool) (rows []*database.BookFile, fresh bool) {
 	current, err := store.GetBookFiles(bookID)
 	if err != nil {
 		return nil, false
@@ -1719,6 +1744,9 @@ func durationRowsUnderLock(store interface {
 		}
 		if err := cur.SetMeasuredDuration(*nf.Duration); err != nil {
 			return nil, false
+		}
+		if counted[cur.ID] && cur.AcoustIDFingerprintDurationSec > 0 {
+			cur.AcoustIDFingerprintDurationSec = float64(*nf.Duration)
 		}
 		rows = append(rows, &cur)
 	}

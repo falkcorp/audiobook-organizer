@@ -60,7 +60,7 @@ func LookupFFprobe() (string, error) {
 // Two kinds of file are answered here instead, because the tools get them wrong
 // without an error: an MP3 whose length header is not about this file, such as
 // one made by joining several end to end or cut from a longer one (its frames are
-// counted, see miscountedMP3Duration; ctx bounds that count too), and an MP4 whose
+// counted, see MiscountedMP3Duration; ctx bounds that count too), and an MP4 whose
 // headers do not say how long its sound is (see mp4SoundDuration).
 //
 // This consolidates what were previously three independent ffprobe-shelling
@@ -85,7 +85,7 @@ func LookupFFprobe() (string, error) {
 // helper) is intentional — this is a consolidation of the probe mechanism,
 // not a change to each caller's duration semantics.
 func ProbeDurationSeconds(ctx context.Context, ffprobePath, filePath string) (float64, error) {
-	if secs, miscounted, err := miscountedMP3Duration(ctx, filePath); miscounted {
+	if secs, miscounted, err := MiscountedMP3Duration(ctx, filePath); miscounted {
 		return secs, err
 	}
 	if secs, ok := mp4SoundDuration(filePath); ok {
