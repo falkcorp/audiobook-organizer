@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	registry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
@@ -73,25 +74,28 @@ func waitForStatus(t *testing.T, store *fakeStore, opID string) string {
 }
 
 func TestShutdown_InterruptedRunIsRecordedResumable(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
-	r.Start(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
+		r.Start(context.Background())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID := startBlockedOp(t, r, store, "test.shutdown-quiesce", registry.ResumeRestart, 0)
+		opID := startBlockedOp(t, r, store, "test.shutdown-quiesce", registry.ResumeRestart, 0)
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = r.Shutdown(shutdownCtx)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = r.Shutdown(shutdownCtx)
 
-	got := waitForStatus(t, store, opID)
-	if got == "canceled" {
-		t.Fatal("a run interrupted by shutdown was recorded as \"canceled\", which is " +
-			"indistinguishable from a user deliberately killing it; the resume sweep can " +
-			"never safely act on that")
-	}
-	if got != "interrupted_quiesced" {
-		t.Fatalf("status = %q, want interrupted_quiesced for a ResumeRestart op stopped by shutdown", got)
-	}
+		got := waitForStatus(t, store, opID)
+		if got == "canceled" {
+			t.Fatal("a run interrupted by shutdown was recorded as \"canceled\", which is " +
+				"indistinguishable from a user deliberately killing it; the resume sweep can " +
+				"never safely act on that")
+		}
+		if got != "interrupted_quiesced" {
+			t.Fatalf("status = %q, want interrupted_quiesced for a ResumeRestart op stopped by shutdown", got)
+		}
+	})
 }
 
 // THE NEGATIVE TEST. This is the one that makes the change safe rather than
@@ -100,45 +104,51 @@ func TestShutdown_InterruptedRunIsRecordedResumable(t *testing.T) {
 // from the dead on the next boot. The race is not narrow -- the run can take
 // seconds to notice its context while shutdown proceeds.
 func TestShutdown_UserCanceledRunStaysCanceled(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
-	r.Start(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
+		r.Start(context.Background())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID := startBlockedOp(t, r, store, "test.shutdown-user-cancel", registry.ResumeRestart, 0)
+		opID := startBlockedOp(t, r, store, "test.shutdown-user-cancel", registry.ResumeRestart, 0)
 
-	// Cancel FIRST, then shut down -- the exact interleaving that would otherwise
-	// relabel a deliberate kill as a shutdown interruption.
-	if err := r.Cancel(opID); err != nil {
-		t.Fatalf("cancel: %v", err)
-	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = r.Shutdown(shutdownCtx)
+		// Cancel FIRST, then shut down -- the exact interleaving that would otherwise
+		// relabel a deliberate kill as a shutdown interruption.
+		if err := r.Cancel(opID); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = r.Shutdown(shutdownCtx)
 
-	got := waitForStatus(t, store, opID)
-	if got != "canceled" {
-		t.Fatalf("status = %q, want canceled; a user-canceled run must never be recorded "+
-			"as shutdown-interrupted, or it will be resurrected once the sweep reads "+
-			"interrupted rows", got)
-	}
+		got := waitForStatus(t, store, opID)
+		if got != "canceled" {
+			t.Fatalf("status = %q, want canceled; a user-canceled run must never be recorded "+
+				"as shutdown-interrupted, or it will be resurrected once the sweep reads "+
+				"interrupted rows", got)
+		}
+	})
 }
 
 // ResumeDrop must still record interrupted_dropped, not interrupted_quiesced --
 // interruptedStatus already distinguishes them and shutdown must respect the
 // declared policy rather than flattening every op to one status.
 func TestShutdown_DropPolicyIsRecordedDropped(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
-	r.Start(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{})
+		r.Start(context.Background())
+		t.Cleanup(func() { shutdownInBubble(r) })
 
-	opID := startBlockedOp(t, r, store, "test.shutdown-drop", registry.ResumeDrop, 0)
+		opID := startBlockedOp(t, r, store, "test.shutdown-drop", registry.ResumeDrop, 0)
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = r.Shutdown(shutdownCtx)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = r.Shutdown(shutdownCtx)
 
-	got := waitForStatus(t, store, opID)
-	if got != "interrupted_dropped" {
-		t.Fatalf("status = %q, want interrupted_dropped for a ResumeDrop op", got)
-	}
+		got := waitForStatus(t, store, opID)
+		if got != "interrupted_dropped" {
+			t.Fatalf("status = %q, want interrupted_dropped for a ResumeDrop op", got)
+		}
+	})
 }
