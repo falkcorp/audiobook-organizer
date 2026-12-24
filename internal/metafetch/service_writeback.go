@@ -158,6 +158,37 @@ func chapterTitleFor(currentTitle, generated, bookTitle string) string {
 	return ""
 }
 
+// replaceableSegmentTitles reports, per file of a multi-file book, whether its
+// stored title says nothing about that file and may give way to a generated one.
+// Players show these titles as the book's chapter names, and the change history
+// does not hold them, so a real one ("Prologue", "Ch01 Wool") must survive an
+// apply. A title is replaceable when it is
+//   - empty, or the book title with or without track numbers in front
+//     (chapterTitleFor, the rule for the tag in the file);
+//   - one this pass generated, whatever the book was called then: it ends in the
+//     row's own stored "track_count" ("track/count" until 2026-08-15);
+//   - the same on every file once track numbers are taken off, such as the
+//     book's old title.
+func replaceableSegmentTitles(files []database.BookFile, bookTitle string) []bool {
+	out := make([]bool, len(files))
+	same := len(files) > 1
+	for i, f := range files {
+		cur := strings.TrimSpace(f.Title)
+		generated := false
+		for _, sep := range []string{"_", "/"} {
+			generated = generated || strings.HasSuffix(cur, fmt.Sprintf(" - %d%s%d", f.TrackNumber, sep, f.TrackCount))
+		}
+		out[i] = cur == "" || generated || withoutTrackPrefix(cur) == withoutTrackPrefix(bookTitle)
+		same = same && withoutTrackPrefix(cur) == withoutTrackPrefix(files[0].Title)
+	}
+	if same {
+		for i := range out {
+			out[i] = true
+		}
+	}
+	return out
+}
+
 // buildFullTagMap constructs a tag map with ALL available metadata from the book record,
 // including custom tags for fields that don't have standard audio tag equivalents.
 func (mfs *Service) BuildFullTagMap(
@@ -351,7 +382,9 @@ func filterTagsAgainst(filePath string, current metadata.Metadata, tagMap map[st
 	return filtered
 }
 
-// generateSegmentTitles computes and persists file titles for all book files of a book.
+// generateSegmentTitles numbers a book's files and gives a title to each one
+// whose own says nothing about it (replaceableSegmentTitles). The file of a
+// one-file book takes the book title.
 func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error {
 	bookFiles, err := mfs.db.GetBookFiles(bookID)
 	if err != nil {
@@ -398,11 +431,12 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 	// format survives as a constant — a book_file.Title is a database field and
 	// has nothing to do with where the file lives on disk.
 	//
-	// Each row is written with a field-level patch (track, track count, title)
+	// Each row is written with a field-level patch (track, track count, maybe title)
 	// rather than a whole-row UpdateBookFile of the copy read above, which would
 	// revert any column another writer committed since (enrich-book-files'
 	// Duration, a hash backfill). IfTrackNumber pins the track the title was
 	// computed from: a row renumbered since the read is left alone.
+	replaceable := replaceableSegmentTitles(bookFiles, bookTitle)
 	for i := range bookFiles {
 		fileID := bookFiles[i].ID
 		readTrack := bookFiles[i].TrackNumber
@@ -411,14 +445,16 @@ func (mfs *Service) generateSegmentTitles(bookID string, bookTitle string) error
 		if track == 0 {
 			track = i + 1
 		}
-		title := organizer.FormatSegmentTitle(organizer.DefaultSegmentTitleFormat, bookTitle, track, totalTracks)
-
-		_, _, err := mfs.db.PatchBookFileFields(bookID, fileID, database.BookFileFieldPatch{
+		patch := database.BookFileFieldPatch{
 			TrackNumber:   &track,
 			TrackCount:    &totalTracks,
-			Title:         &title,
 			IfTrackNumber: &readTrack,
-		})
+		}
+		if replaceable[i] || len(bookFiles) == 1 {
+			title := organizer.FormatSegmentTitle(organizer.DefaultSegmentTitleFormat, bookTitle, track, totalTracks)
+			patch.Title = &title
+		}
+		_, _, err := mfs.db.PatchBookFileFields(bookID, fileID, patch)
 		switch {
 		case errors.Is(err, database.ErrBookFileChangedSince):
 			segmentTitleLog.Info("segment title for file %s skipped: %v", fileID, err)
