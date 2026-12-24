@@ -32,7 +32,9 @@ import (
 //
 // It blanks every descriptive field of meta whose book column is already
 // filled, so applyMetadataUnguarded (and previewFields, which mirrors it)
-// cannot write it, and returns the keys it blanked. Run it after
+// cannot write it, and returns the keys it blanked in the field-state
+// vocabulary (database.FieldKey* where the field is lockable), not the
+// ApplyField* selection names. Run it after
 // StripLockedFields' input is built and before the apply body, on the same
 // meta both the apply and the preview use.
 //
@@ -54,31 +56,31 @@ func StripFilledFields(book *database.Book, meta metadata.BookMetadata) (metadat
 
 	if meta.Publisher != "" && FilledString(book.Publisher) {
 		meta.Publisher = ""
-		strip("publisher")
+		strip(database.FieldKeyPublisher)
 	}
 	if meta.Language != "" && FilledString(book.Language) {
 		meta.Language = ""
-		strip("language")
+		strip(database.FieldKeyLanguage)
 	}
 	if meta.PublishYear != 0 && meta.PublishYearIsAudiobookRelease && FilledInt(book.AudiobookReleaseYear) {
 		meta.PublishYear = 0
-		strip("audiobook_release_year")
+		strip(database.FieldKeyAudiobookReleaseYear)
 	}
 	if meta.CoverURL != "" && FilledString(book.CoverURL) {
 		meta.CoverURL = ""
-		strip("cover_url")
+		strip(database.FieldKeyCoverURL)
 	}
 	if meta.Narrator != "" && FilledString(book.Narrator) {
 		meta.Narrator = ""
-		strip("narrator")
+		strip(database.FieldKeyNarrator)
 	}
 	if meta.Description != "" && FilledString(book.Description) {
 		meta.Description = ""
-		strip("description")
+		strip(database.FieldKeyDescription)
 	}
 	if meta.Genre != "" && FilledString(book.Genre) {
 		meta.Genre = ""
-		strip("genre")
+		strip(database.FieldKeyGenre)
 	}
 	if meta.Abridged != nil && book.Abridged != nil {
 		meta.Abridged = nil

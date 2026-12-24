@@ -4,6 +4,10 @@
 package audiobooks
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -65,16 +69,30 @@ func TestUserEditFieldExtractorsAreInTheLockVocabulary(t *testing.T) {
 		}
 	}
 
-	// The literal spellings the UI sends (FIELD_TO_API / FIELD_STATE_KEYS in
-	// MetadataEditDialog.tsx and BookDetail.tsx). The frontend cannot be
-	// compile-tied to the Go constants, so pin the strings by hand here.
-	for _, uiKey := range []string{
-		"title", "author_name", "narrator", "series_name", "series_position", "genre",
-		"audiobook_release_year", "language", "publisher", "isbn10", "isbn13", "description",
-	} {
-		if !vocab[uiKey] {
-			t.Errorf("UI lock key %q is not in database.UserLockableFields", uiKey)
-		}
+}
+
+// The edit dialog can lock exactly the keys the backend honours. The frontend
+// cannot be compile-tied to the Go constants, so this reads FIELD_TO_API. A
+// list pinned by hand here is how the dialog came to lock 12 keys while the
+// backend honoured 13 (no padlock for ASIN).
+func TestEditDialogLockKeysMatchTheVocabulary(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "components", "audiobooks", "editOverrides.ts"))
+	if err != nil {
+		t.Fatalf("read editOverrides.ts: %v", err)
+	}
+	block := regexp.MustCompile(`FIELD_TO_API[^=]*= \{([^}]*)\}`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("FIELD_TO_API not found in editOverrides.ts")
+	}
+	var web []string
+	for _, m := range regexp.MustCompile(`:\s*'([a-z0-9_]+)'`).FindAllSubmatch(block[1], -1) {
+		web = append(web, string(m[1]))
+	}
+	want := database.UserLockableFieldKeys()
+	slices.Sort(web)
+	slices.Sort(want)
+	if !slices.Equal(web, want) {
+		t.Errorf("edit dialog lock keys = %v, want database.UserLockableFields = %v", web, want)
 	}
 }
 

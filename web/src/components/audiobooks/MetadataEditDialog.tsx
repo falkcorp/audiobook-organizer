@@ -487,6 +487,9 @@ export const MetadataEditDialog: React.FC<MetadataEditDialogProps> = ({
             {renderField('isbn13', 'ISBN-13', { width: '1 1 50%' })}
           </Stack>
 
+          {/* ASIN */}
+          {renderField('asin', 'ASIN')}
+
           {/* Description */}
           {renderField('description', 'Description', { multiline: true, rows: 3 })}
         </Stack>

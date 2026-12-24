@@ -1205,11 +1205,11 @@ func fillableTranscriptionFields(book *database.Book) []string {
 	out := make([]string, 0, len(transcriptionApplyFields))
 	for _, f := range transcriptionApplyFields {
 		switch f {
-		case "title":
+		case metafetch.ApplyFieldTitle:
 			if strings.TrimSpace(book.Title) != "" {
 				continue
 			}
-		case "author":
+		case metafetch.ApplyFieldAuthor:
 			if book.AuthorID != nil || (book.Author != nil && strings.TrimSpace(book.Author.Name) != "") {
 				continue
 			}
@@ -1222,7 +1222,7 @@ func fillableTranscriptionFields(book *database.Book) []string {
 // transcriptionApplyFields is the allowlist for auto-applied transcription
 // matches. It must stay in lockstep with what runAutoMatchTranscribed gates on
 // (normalized exact title equality + author containment).
-var transcriptionApplyFields = []string{"title", "author"}
+var transcriptionApplyFields = []string{metafetch.ApplyFieldTitle, metafetch.ApplyFieldAuthor}
 
 // MergeBooks implements maintenance.BookMerger. It routes through the same
 // merge.Service the UI merge and dedup paths use (soft-delete losers, reassign
