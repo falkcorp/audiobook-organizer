@@ -2280,8 +2280,8 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if fallbackUsed {
 						failures.notice("filename fallback", filePath)
 					}
-					if meta.Title != "" {
-						books[idx].Title = meta.Title
+					if t := singleFileTitle(meta, filePath, exts); t != "" {
+						books[idx].Title = t
 					}
 					if meta.Artist != "" {
 						books[idx].Author = meta.Artist
@@ -2800,6 +2800,18 @@ func extractInfoFromPath(book *Book) {
 	// Remove the extension
 	baseName := filepath.Base(path)
 	baseName = strings.TrimSuffix(baseName, filepath.Ext(baseName))
+
+	// "Dune - Frank Herbert - read by Scott Brick": the credit names the
+	// narrator and is no part of the title or the author.
+	if rest, narrator, ok := metadata.SplitNarratorCredit(baseName); ok {
+		if book.Narrator == "" {
+			book.Narrator = narrator
+		}
+		baseName = rest
+		if rest == "" {
+			baseName = filepath.Base(filepath.Dir(path))
+		}
+	}
 
 	// Remove leading track/chapter numbers -- only when something follows.
 	// A name that is nothing BUT a number stays whole, so a title like "1984"
@@ -3948,6 +3960,7 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 	// stuck-op watchdog kills. The map below answers both questions, and the
 	// ctx check and noteFile() checkpoint cover the whole of it.
 	albumGroups := make(map[string][]string) // normalized album -> file paths
+	albumOf := make(map[string]string)       // file path -> album as tagged
 	var noAlbum []string
 	for _, f := range files {
 		// A cancel not observed in this loop is a cancel not observed for
@@ -3963,6 +3976,7 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 		} else {
 			key := util.NormalizeString(album)
 			albumGroups[key] = append(albumGroups[key], f)
+			albumOf[f] = album
 		}
 	}
 
@@ -4003,6 +4017,16 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 	// carry one, counted before the playlist groups join albumGroups below.
 	tagAlbums := len(albumGroups)
 	tagged := len(files) - len(noAlbum)
+
+	if len(noAlbum) == 0 && tagAlbums > 1 {
+		if book, ok := numberedAlbumBook(ctx, files, albumOf); ok {
+			logger.InfoCtx(ctx, "scanner folder of numbered album tags grouped as one book", "dir", filepath.Dir(files[0]), "count", len(files))
+			return []Book{book}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
 
 	// For files with no album tag, try CUE/M3U playlist grouping as fallback
 	if len(noAlbum) > 1 {

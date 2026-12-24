@@ -12,6 +12,7 @@ import (
 
 	"github.com/dhowden/tag"
 
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/trackseq"
@@ -153,20 +154,28 @@ func timeRangeNamePath(book *Book) string {
 }
 
 // fillInfoFromPath is extractInfoFromPath for the scan's last fallback. A
-// split recording, or one book of several in a folder, only has its gaps
-// filled: its title was read from evidence about the whole book, and the path
-// is the path of one piece.
+// book of several files only has its gaps filled: its title was read from
+// evidence about the whole book, and the path is the path of one piece. Until
+// 2026-12-24 a book whose files name chapters lost its folder's title here to
+// its first file ("Prologue") whenever no tag named the author. Such a book is
+// read as if it were one file named like its folder.
 func fillInfoFromPath(book *Book) {
-	if !book.timeRange && !book.sharesDirectory {
+	if !book.timeRange && !book.sharesDirectory && len(book.SegmentFiles) < 2 {
 		extractInfoFromPath(book)
 		return
 	}
-	probe := Book{FilePath: book.FilePath, Author: book.Author, Series: book.Series, Position: book.Position}
-	if book.timeRangeName != "" {
-		probe.FilePath = timeRangeNamePath(book)
+	probe := Book{FilePath: book.FilePath, Author: book.Author, Series: book.Series, Position: book.Position, Narrator: book.Narrator}
+	folder := filepath.Dir(book.FilePath)
+	if work, ok := chaptershape.PieceWorkFolder(folder); ok {
+		folder = work
 	}
-	if book.discWork != "" {
+	switch {
+	case book.timeRangeName != "":
+		probe.FilePath = timeRangeNamePath(book)
+	case book.discWork != "":
 		probe.FilePath = filepath.Join(book.discWork, filepath.Base(book.FilePath))
+	case !book.sharesDirectory && !book.timeRange && namesWork(context.Background(), folder):
+		probe.FilePath = folder + filepath.Ext(book.FilePath)
 	}
 	extractInfoFromPath(&probe)
 	if book.Title == "" {
@@ -177,6 +186,9 @@ func fillInfoFromPath(book *Book) {
 	}
 	if book.Series == "" {
 		book.Series = probe.Series
+	}
+	if book.Narrator == "" {
+		book.Narrator = probe.Narrator
 	}
 	if book.Position <= 0 {
 		book.Position, book.positionFromTitle = probe.Position, probe.positionFromTitle

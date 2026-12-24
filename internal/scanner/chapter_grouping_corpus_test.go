@@ -220,6 +220,9 @@ const (
 	rowDiscTrackNovels   = "disc-track numbered whole books"
 	rowYearNumbered      = "year-numbered works, half tagged"
 	rowSixWorksOneTagged = "six 45-minute works with a leading index, one tagged"
+	rowTwoParts          = "two one-hour parts, untagged"
+	rowChapterAlbums     = "chapters each tagged with an album of its own"
+	rowNovelAlbums       = "numbered whole books, each its own album"
 	// Held apart by two guards at once (median and album coverage), so no
 	// single mutant fails it.
 	rowNovelsOneTagged = "leading-indexed whole books, one tagged"
@@ -363,6 +366,8 @@ func corpusRows() []corpusRow {
 		novelsOneTagged = append(novelsOneTagged, corpusFile{name: fmt.Sprintf("%02d %s.mp3", i+1, title), album: a, sec: 10 * 3600})
 	}
 
+	numbered := func(i int) string { return fmt.Sprintf("Knightfall %d", i+1) }
+
 	return []corpusRow{
 		{name: rowNestedParts, files: nested, check: wantOneBook(names(nested), "Gotham Knights (Unabridged) Part 1, Chapter 01.mp3")},
 		{name: rowNestedUntagged, files: nestedUntagged, check: wantOneBook(names(nestedUntagged), "")},
@@ -387,6 +392,9 @@ func corpusRows() []corpusRow {
 		// The two tagged files share an album and are one album book.
 		{name: rowYearNumbered, files: years, check: wantShapes(2, 1, 1)},
 		{name: rowSixWorksOneTagged, files: sixWorks, check: wantShapes(1, 1, 1, 1, 1, 1)},
+		{name: rowTwoParts, files: chapterSeq("Knightfall Part%02d.mp3", 2, 3600, nil), check: wantShapes(2)},
+		{name: rowChapterAlbums, files: chapterSeq("Knightfall %d.mp3", 5, 300, numbered), check: wantShapes(5)},
+		{name: rowNovelAlbums, files: chapterSeq("Knightfall %d.mp3", 5, 10*3600, numbered), check: wantShapes(1, 1, 1, 1, 1)},
 		{name: rowNovelsOneTagged, files: novelsOneTagged, check: wantShapes(1, 1, 1, 1, 1, 1)},
 	}
 }
@@ -417,7 +425,11 @@ func TestChapterGroupingCorpus_Mutants(t *testing.T) {
 		{"majority short", func(t *testing.T) { disableGroupingRule(t, ruleMajorityShort) },
 			[]string{rowOneLongChapter}},
 		{"part/disc set", func(t *testing.T) { disableGroupingRule(t, rulePartDiscSet) },
-			[]string{rowOneHourParts}},
+			[]string{rowOneHourParts, rowTwoParts}},
+		{"two parts", func(t *testing.T) { disableGroupingRule(t, rulePartPair) },
+			[]string{rowTwoParts}},
+		{"numbered albums", func(t *testing.T) { disableGroupingRule(t, ruleNumberedAlbums) },
+			[]string{rowChapterAlbums}},
 		{"fold untagged", func(t *testing.T) { disableGroupingRule(t, ruleFoldUntagged) },
 			[]string{rowNestedParts, rowMixedTags}},
 		{"chapter position order", func(t *testing.T) { disableGroupingRule(t, ruleChapterPositionOrder) },
