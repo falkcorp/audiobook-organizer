@@ -127,8 +127,8 @@ export interface BookDetailVersionGroupProps {
    */
   retiredFiles?: BookFile[];
   segments: BookSegment[];
-  versionSegments: Record<string, BookSegment[]>;
-  versionFileTags: Record<string, BookTags | null>;
+  versionSegments: ReadonlyMap<string, BookSegment[]>;
+  versionFileTags: ReadonlyMap<string, BookTags | null>;
   selectedSegmentIds: Set<string>;
   versions: Book[];
   filesRefreshKey: number;
@@ -248,7 +248,7 @@ export const BookDetailVersionGroup = ({
         ? bookFiles.length > 0
           ? bookFiles
           : segments
-        : versionSegments[v.id] || [];
+        : versionSegments.get(v.id) || [];
     return sum + (segs.length || 1);
   }, 0);
   const totalSize = groupVersions.reduce((sum, v) => sum + (v.file_size || 0), 0);
@@ -435,12 +435,12 @@ export const BookDetailVersionGroup = ({
                 }))
               : isCurrent
                 ? segments
-                : versionSegments[version.id] || [];
+                : versionSegments.get(version.id) || [];
           const showAllSegments = expandedSegmentVersionIds.has(version.id);
           const visibleSegments = showAllSegments ? vSegs : vSegs.slice(0, SEGMENT_PREVIEW_COUNT);
           const hiddenSegmentCount = Math.max(vSegs.length - visibleSegments.length, 0);
           const metadataEntries = OVERALL_METADATA_FIELDS.map(({ key, label }) => {
-            const tag = versionFileTags[version.id]?.tags?.[key];
+            const tag = versionFileTags.get(version.id)?.tags?.[key];
             if (!tag) return null;
             const fileValue = formatTagValue(tag.file_value);
             const storedValue = formatTagValue(tag.stored_value);

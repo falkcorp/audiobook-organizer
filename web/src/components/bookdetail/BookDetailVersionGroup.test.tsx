@@ -38,8 +38,8 @@ function renderGroup(overrides: Partial<BookDetailVersionGroupProps> = {}) {
       expandedSegmentVersionIds={new Set()}
       bookFiles={[]}
       segments={[]}
-      versionSegments={{}}
-      versionFileTags={{}}
+      versionSegments={new Map()}
+      versionFileTags={new Map()}
       selectedSegmentIds={new Set()}
       versions={overrides.versions ?? groupVersions}
       filesRefreshKey={0}
@@ -182,5 +182,19 @@ describe('fileDiskStatus', () => {
     [{}, 'unknown'],
   ] as const)('%o -> %s', (input, want) => {
     expect(fileDiskStatus(input)).toBe(want);
+  });
+});
+
+describe('BookDetailVersionGroup with a version id that names an Object member', () => {
+  it('renders that version from empty maps instead of reading an inherited member', () => {
+    const book = makeBook();
+    const other = makeBook({ id: 'constructor', title: 'Other Version' });
+    renderGroup({
+      book,
+      groupVersions: [book, other],
+      expandedVersionIds: new Set([book.id]),
+    });
+
+    expect(screen.getByTestId('format-tray-mp3')).toBeInTheDocument();
   });
 });

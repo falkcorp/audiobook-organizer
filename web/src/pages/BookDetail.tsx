@@ -232,8 +232,15 @@ export const BookDetail = () => {
   const [expandedSegmentVersionIds, setExpandedSegmentVersionIds] = useState<Set<string>>(
     new Set()
   );
-  const [versionSegments, setVersionSegments] = useState<Record<string, BookSegment[]>>({});
-  const [versionFileTags, setVersionFileTags] = useState<Record<string, BookTags | null>>({});
+  // Maps, not plain objects: the keys are book ids (one of them from the URL),
+  // and an object lookup of an id such as "constructor" finds an inherited
+  // member.
+  const [versionSegments, setVersionSegments] = useState<ReadonlyMap<string, BookSegment[]>>(
+    () => new Map()
+  );
+  const [versionFileTags, setVersionFileTags] = useState<ReadonlyMap<string, BookTags | null>>(
+    () => new Map()
+  );
   // versionFileTagsLoading removed — TagComparison handles its own loading
   const [, setVersionFileTagsLoading] = useState<Set<string>>(new Set());
 
@@ -814,7 +821,7 @@ export const BookDetail = () => {
         return next;
       });
       // Load files for this version if not already loaded
-      if (!versionSegments[versionId]) {
+      if (!versionSegments.has(versionId)) {
         try {
           const result = await api.getBookFiles(versionId);
           if (result.files && result.files.length > 0) {
@@ -832,28 +839,28 @@ export const BookDetail = () => {
               file_exists: f.file_exists,
               file_check_error: f.file_check_error,
             }));
-            setVersionSegments((prev) => ({ ...prev, [versionId]: segs }));
+            setVersionSegments((prev) => new Map(prev).set(versionId, segs));
           } else {
             const segs = await api.getBookSegments(versionId);
-            setVersionSegments((prev) => ({ ...prev, [versionId]: segs }));
+            setVersionSegments((prev) => new Map(prev).set(versionId, segs));
           }
         } catch {
           try {
             const segs = await api.getBookSegments(versionId);
-            setVersionSegments((prev) => ({ ...prev, [versionId]: segs }));
+            setVersionSegments((prev) => new Map(prev).set(versionId, segs));
           } catch {
-            setVersionSegments((prev) => ({ ...prev, [versionId]: [] }));
+            setVersionSegments((prev) => new Map(prev).set(versionId, []));
           }
         }
       }
       // Load file tags if not already loaded
-      if (versionFileTags[versionId] === undefined) {
+      if (!versionFileTags.has(versionId)) {
         setVersionFileTagsLoading((prev) => new Set(prev).add(versionId));
         try {
           const tags = await api.getBookTags(versionId);
-          setVersionFileTags((prev) => ({ ...prev, [versionId]: tags }));
+          setVersionFileTags((prev) => new Map(prev).set(versionId, tags));
         } catch {
-          setVersionFileTags((prev) => ({ ...prev, [versionId]: null }));
+          setVersionFileTags((prev) => new Map(prev).set(versionId, null));
         } finally {
           setVersionFileTagsLoading((prev) => {
             const next = new Set(prev);
@@ -867,44 +874,27 @@ export const BookDetail = () => {
   );
 
   // Keep current book's segments synced
-  //
-  // CodeQL js/remote-property-injection (alert #1597): `id` comes from
-  // useParams() — a URL route segment, so it is attacker-influenceable. The
-  // key here is COMPUTED (`[id]`), not a literal `__proto__` in the object
-  // literal grammar, so even id === "__proto__" only creates an own data
-  // property named "__proto__" on the fresh spread object — per the ES spec,
-  // the [[Prototype]]-setting special case applies ONLY to the literal,
-  // non-computed `__proto__: value` form, never to `[expr]: value`. No
-  // Object.prototype pollution is possible here. Dismissed via the
-  // code-scanning API 2026-08-23.
   useEffect(() => {
     if (id && segments.length > 0) {
-      setVersionSegments((prev) => ({ ...prev, [id]: segments }));
+      setVersionSegments((prev) => new Map(prev).set(id, segments));
     }
   }, [id, segments]);
 
   // Preload current-book tag data so multi-file summaries can render immediately.
   useEffect(() => {
-    if (!id || versionFileTags[id] !== undefined) return;
+    if (!id || versionFileTags.has(id)) return;
     let cancelled = false;
     setVersionFileTagsLoading((prev) => new Set(prev).add(id));
-    // CodeQL js/remote-property-injection (alerts #1598, #1599): same `id`
-    // (URL route param) used as a COMPUTED object key below. Per the ES
-    // spec, only the literal, non-computed `__proto__: value` form triggers
-    // [[Prototype]] assignment in an object literal — `[id]: value` always
-    // creates a plain own property, even when id === "__proto__". No
-    // Object.prototype pollution is reachable from either branch. Dismissed
-    // via the code-scanning API 2026-08-23.
     api
       .getBookTags(id)
       .then((tags) => {
         if (!cancelled) {
-          setVersionFileTags((prev) => ({ ...prev, [id]: tags }));
+          setVersionFileTags((prev) => new Map(prev).set(id, tags));
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setVersionFileTags((prev) => ({ ...prev, [id]: null }));
+          setVersionFileTags((prev) => new Map(prev).set(id, null));
         }
       })
       .finally(() => {
