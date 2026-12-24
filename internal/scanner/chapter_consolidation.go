@@ -131,6 +131,9 @@ const (
 	// ruleWholeCopy: a whole-book file is not one more chapter of the same
 	// book (splitWholeCopies).
 	ruleWholeCopy
+	// ruleChapterFolders: "<Book>/<Book> - 1", "<Book> - 2" ... with one
+	// chapter in each are one book (joinDiscFolders).
+	ruleChapterFolders
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
