@@ -24,6 +24,7 @@ func TestExtractMetadata_MP4TagsAfterOneItCannotUse(t *testing.T) {
 	}{
 		{"unknown freeform owner", mp4Freeform("com.pilabor.tone", "PART", text("1"))},
 		{"freeform tag without data", mp4Freeform("com.apple.iTunes", "ENCODING PARAMS", nil)},
+		{"empty tag", mp4Atom("\xa9cmt")},
 		{"genre of type 18", mp4Atom("\xa9gen", mp4Data(18, []byte("Fantasy")))},
 	}
 	for _, tc := range cases {

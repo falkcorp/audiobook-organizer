@@ -157,7 +157,8 @@ func (m metadataMP4) readAtomData(r io.ReadSeeker, name string, size uint32, pro
 			return err
 		}
 		if len(b) < 8 {
-			return fmt.Errorf("invalid encoding: expected at least %d bytes, got %d", 8, len(b))
+			// An empty tag; upstream fails the whole file.
+			return nil
 		}
 
 		// "data" + size (4 bytes each)
