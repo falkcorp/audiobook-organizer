@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -85,34 +86,36 @@ func TestFenceRevokedBetweenItemsStopsRun(t *testing.T) {
 // every item, not only after a failed one), and the Summary Finish gets says
 // Canceled (it is built after the runner waits for the cancel to land).
 func TestRevokeBeforeCancelWindow(t *testing.T) {
-	store := newMemLedgerStore(t)
-	fence, revoke := opswriter.NewFence(1, nil)
-	w := previewWriter(fence)
-	var sum atomic.Pointer[ops.Summary]
-	var stopRun context.CancelFunc
-	job, rc, cancel := openJob(t, seq(20), batchOpts{size: 10, workers: 1,
-		finish: func(_ *ops.RC, s ops.Summary) { sum.Store(&s) }},
-		func(irc *ops.ItemRC, i int) error {
-			if i == 9 {
-				revoke()
-				go func() { time.Sleep(30 * time.Millisecond); stopRun() }()
-				_ = tryWrite(irc, w) // refused, and swallowed by the item
-			}
-			return nil
-		})
-	stopRun = cancel
-	defer cancel()
-	ctx := opswriter.WithFence(rc.Context(), fence)
-	_, _, err := runBatch(ctx, batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: -1})
-	if !errors.Is(err, ops.ErrFenced) {
-		t.Fatalf("err = %v, want ErrFenced", err)
-	}
-	if led, _ := store.GetLedgerV3("op"); led != nil && len(bitsSet(*led)) != 0 {
-		t.Fatalf("ledger %v: the chunk whose last item ran fenced was recorded", bitsSet(*led))
-	}
-	if s := sum.Load(); s == nil || !s.Canceled {
-		t.Fatalf("Finish summary %+v: want Canceled", s)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemLedgerStore(t)
+		fence, revoke := opswriter.NewFence(1, nil)
+		w := previewWriter(fence)
+		var sum atomic.Pointer[ops.Summary]
+		var stopRun context.CancelFunc
+		job, rc, cancel := openJob(t, seq(20), batchOpts{size: 10, workers: 1,
+			finish: func(_ *ops.RC, s ops.Summary) { sum.Store(&s) }},
+			func(irc *ops.ItemRC, i int) error {
+				if i == 9 {
+					revoke()
+					go func() { time.Sleep(30 * time.Millisecond); stopRun() }()
+					_ = tryWrite(irc, w) // refused, and swallowed by the item
+				}
+				return nil
+			})
+		stopRun = cancel
+		defer cancel()
+		ctx := opswriter.WithFence(rc.Context(), fence)
+		_, _, err := runBatch(ctx, batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: -1})
+		if !errors.Is(err, ops.ErrFenced) {
+			t.Fatalf("err = %v, want ErrFenced", err)
+		}
+		if led, _ := store.GetLedgerV3("op"); led != nil && len(bitsSet(*led)) != 0 {
+			t.Fatalf("ledger %v: the chunk whose last item ran fenced was recorded", bitsSet(*led))
+		}
+		if s := sum.Load(); s == nil || !s.Canceled {
+			t.Fatalf("Finish summary %+v: want Canceled", s)
+		}
+	})
 }
 
 // nopBooks is a book store nothing is ever written to: previewWriter's
@@ -191,34 +194,36 @@ func TestUnattributedRefusalFailsRun(t *testing.T) {
 // the item returned is refused (ErrItemReturned), and with the run not
 // stopped it neither fails the run nor lands on the next item's outcome.
 func TestLateWriteDoesNotFlagNextItem(t *testing.T) {
-	store := newMemLedgerStore(t)
-	fence, _ := opswriter.NewFence(1, nil)
-	var w atomic.Pointer[opswriter.Writer]
-	lateErr := make(chan error, 1)
-	job, rc, cancel := openJob(t, seq(4), batchOpts{size: 4, workers: 1, timeout: time.Minute}, func(irc *ops.ItemRC, i int) error {
-		switch i {
-		case 0:
-			ictx := irc.Context()
-			go func() {
-				time.Sleep(20 * time.Millisecond)
-				_, err := w.Load().ModifyBook(ictx, "b1", func(*database.Book) error { return nil })
-				lateErr <- err
-			}()
-		case 1:
-			time.Sleep(80 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemLedgerStore(t)
+		fence, _ := opswriter.NewFence(1, nil)
+		var w atomic.Pointer[opswriter.Writer]
+		lateErr := make(chan error, 1)
+		job, rc, cancel := openJob(t, seq(4), batchOpts{size: 4, workers: 1, timeout: time.Minute}, func(irc *ops.ItemRC, i int) error {
+			switch i {
+			case 0:
+				ictx := irc.Context()
+				go func() {
+					time.Sleep(20 * time.Millisecond)
+					_, err := w.Load().ModifyBook(ictx, "b1", func(*database.Book) error { return nil })
+					lateErr <- err
+				}()
+			case 1:
+				time.Sleep(80 * time.Millisecond)
+			}
+			return nil
+		})
+		defer cancel()
+		w.Store(runPreviewWriter(rc, fence))
+		ctx := opswriter.WithFence(rc.Context(), fence)
+		_, _, err := runBatch(ctx, batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: -1})
+		if err != nil {
+			t.Fatalf("a late write on a returned item's context failed the run: %v", err)
 		}
-		return nil
+		if le := <-lateErr; !errors.Is(le, ops.ErrItemReturned) {
+			t.Fatalf("late write err = %v, want ErrItemReturned", le)
+		}
 	})
-	defer cancel()
-	w.Store(runPreviewWriter(rc, fence))
-	ctx := opswriter.WithFence(rc.Context(), fence)
-	_, _, err := runBatch(ctx, batchConfig{opID: "op", job: job, rc: rc, store: store, commitEvery: -1})
-	if err != nil {
-		t.Fatalf("a late write on a returned item's context failed the run: %v", err)
-	}
-	if le := <-lateErr; !errors.Is(le, ops.ErrItemReturned) {
-		t.Fatalf("late write err = %v, want ErrItemReturned", le)
-	}
 }
 
 // tryWrite makes one write through w with the item's context.
@@ -762,59 +767,61 @@ func TestStartOverDropsOldMarks(t *testing.T) {
 // row id, whatever order four workers finish the rows in (here the reverse
 // of id order).
 func TestFixerAppliedSortedByRowID(t *testing.T) {
-	const n = 12
-	titles := map[string]string{}
-	var mu sync.Mutex
-	var rows []ops.Row
-	for i := range n {
-		id := itemKey(i)
-		titles[id] = "l " + id
-		rows = append(rows, ops.Row{ID: id, Inputs: map[string]string{"title": "l " + id},
-			Current: map[string]string{"title": "l " + id}, Proposed: map[string]string{"title": "1 " + id}})
-	}
-	var afterApply []string
-	def := ops.Fixer("test.fixer", ops.FixerSpec[ops.NoParams, string]{
-		Title:      "f",
-		Effects:    ops.Writes(ops.ResBooks),
-		Permission: auth.PermSettingsManage,
-		Candidates: func(*ops.RC, ops.NoParams) (ops.Source[string], error) { return ops.Source[string]{}, nil },
-		Load: func(_ *ops.RC, _ ops.NoParams, id string) (string, bool, error) {
-			mu.Lock()
-			defer mu.Unlock()
-			t, ok := titles[id]
-			return t, ok, nil
-		},
-		Evaluate: func(_ *ops.ItemRC, _ ops.NoParams, title string) (ops.Row, error) {
-			id := title[2:]
-			return ops.Row{ID: id, Inputs: map[string]string{"title": title}, Current: map[string]string{"title": title},
-				Proposed: map[string]string{"title": "1 " + id}}, nil
-		},
-		Apply: func(_ *ops.ItemRC, _ ops.Writer, _ ops.NoParams, row ops.Row) error {
-			i, _ := strconv.Atoi(row.ID)
-			time.Sleep(time.Duration(n-i) * 2 * time.Millisecond) // low ids finish last
-			mu.Lock()
-			titles[row.ID] = row.Proposed["title"]
-			mu.Unlock()
-			return nil
-		},
-		AfterApply: func(_ *ops.RC, applied []string) error { afterApply = applied; return nil },
+	synctest.Test(t, func(t *testing.T) {
+		const n = 12
+		titles := map[string]string{}
+		var mu sync.Mutex
+		var rows []ops.Row
+		for i := range n {
+			id := itemKey(i)
+			titles[id] = "l " + id
+			rows = append(rows, ops.Row{ID: id, Inputs: map[string]string{"title": "l " + id},
+				Current: map[string]string{"title": "l " + id}, Proposed: map[string]string{"title": "1 " + id}})
+		}
+		var afterApply []string
+		def := ops.Fixer("test.fixer", ops.FixerSpec[ops.NoParams, string]{
+			Title:      "f",
+			Effects:    ops.Writes(ops.ResBooks),
+			Permission: auth.PermSettingsManage,
+			Candidates: func(*ops.RC, ops.NoParams) (ops.Source[string], error) { return ops.Source[string]{}, nil },
+			Load: func(_ *ops.RC, _ ops.NoParams, id string) (string, bool, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				t, ok := titles[id]
+				return t, ok, nil
+			},
+			Evaluate: func(_ *ops.ItemRC, _ ops.NoParams, title string) (ops.Row, error) {
+				id := title[2:]
+				return ops.Row{ID: id, Inputs: map[string]string{"title": title}, Current: map[string]string{"title": title},
+					Proposed: map[string]string{"title": "1 " + id}}, nil
+			},
+			Apply: func(_ *ops.ItemRC, _ ops.Writer, _ ops.NoParams, row ops.Row) error {
+				i, _ := strconv.Atoi(row.ID)
+				time.Sleep(time.Duration(n-i) * 2 * time.Millisecond) // low ids finish last
+				mu.Lock()
+				titles[row.ID] = row.Proposed["title"]
+				mu.Unlock()
+				return nil
+			},
+			AfterApply: func(_ *ops.RC, applied []string) error { afterApply = applied; return nil },
+		})
+		params, _ := json.Marshal(ops.FixerApply{Rows: rows})
+		rc := ops.NewRC(ops.RunEnv{Context: context.Background(), OpID: "op", DefID: "test.fixer", Mode: ops.Live, Writer: &memTitles{titles: map[string]string{}}})
+		job, err := ops.Compile(def).OpenBatch(rc, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job.ChunkSize, job.Workers = 1, 4
+		_, raw, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: newMemLedgerStore(t), commitEvery: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res ops.FixerResult
+		if err := json.Unmarshal(raw, &res); err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Applied) != n || !slices.IsSorted(res.Applied) || !slices.Equal(afterApply, res.Applied) {
+			t.Fatalf("Applied %v, AfterApply %v: want all %d, sorted by row id", res.Applied, afterApply, n)
+		}
 	})
-	params, _ := json.Marshal(ops.FixerApply{Rows: rows})
-	rc := ops.NewRC(ops.RunEnv{Context: context.Background(), OpID: "op", DefID: "test.fixer", Mode: ops.Live, Writer: &memTitles{titles: map[string]string{}}})
-	job, err := ops.Compile(def).OpenBatch(rc, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	job.ChunkSize, job.Workers = 1, 4
-	_, raw, err := runBatch(rc.Context(), batchConfig{opID: "op", job: job, rc: rc, store: newMemLedgerStore(t), commitEvery: -1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var res ops.FixerResult
-	if err := json.Unmarshal(raw, &res); err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Applied) != n || !slices.IsSorted(res.Applied) || !slices.Equal(afterApply, res.Applied) {
-		t.Fatalf("Applied %v, AfterApply %v: want all %d, sorted by row id", res.Applied, afterApply, n)
-	}
 }
