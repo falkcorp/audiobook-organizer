@@ -281,56 +281,59 @@ func (s *staleSnapshotStore) awaitCycles(t *testing.T, n int64) {
 func TestDispatcher_StaleSnapshotDoesNotRunAnOpAgain(t *testing.T) {
 	for _, now := range []string{"completed", "failed", "canceled", "running"} {
 		t.Run(now, func(t *testing.T) {
-			ctx := t.Context()
-			base := newFakeStore()
-			store := &staleSnapshotStore{fakeStore: base}
-			r := registry.New(store, slog.Default(), 2, nil)
+			synctest.Test(t, func(t *testing.T) {
+				ctx := t.Context()
+				base := newFakeStore()
+				store := &staleSnapshotStore{fakeStore: base}
+				r := registry.New(store, slog.Default(), 2, nil)
 
-			var runs atomic.Int64
-			def := makeValidDef("test.stale")
-			// A key and a plugin cap of one: a claim that is not released
-			// would block every later cycle and show up as a hang, not a pass.
-			def.ConcurrencyKey = "stale-key"
-			def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
-				runs.Add(1)
-				return nil
-			}
-			if err := r.RegisterOp(def); err != nil {
-				t.Fatalf("RegisterOp: %v", err)
-			}
-			r.SetPluginMaxConcurrent(def.Plugin, 1)
+				var runs atomic.Int64
+				def := makeValidDef("test.stale")
+				// A key and a plugin cap of one: a claim that is not released
+				// would block every later cycle and show up as a hang, not a pass.
+				def.ConcurrencyKey = "stale-key"
+				def.Run = func(context.Context, json.RawMessage, registry.Reporter) error {
+					runs.Add(1)
+					return nil
+				}
+				if err := r.RegisterOp(def); err != nil {
+					t.Fatalf("RegisterOp: %v", err)
+				}
+				r.SetPluginMaxConcurrent(def.Plugin, 1)
 
-			// Start first: a row already "running" at Start is an orphan from a
-			// previous process and the startup sweep would resolve it.
-			r.Start(ctx)
-			row := database.OperationV2Row{
-				ID: "op-stale", DefID: def.ID, Plugin: def.Plugin,
-				Status: now, QueuedAt: time.Now().UTC(),
-			}
-			base.insertQueuedAtomic(row)
-			store.listAsQueued(row)
-			store.awaitCycles(t, 3)
+				// Start first: a row already "running" at Start is an orphan from a
+				// previous process and the startup sweep would resolve it.
+				r.Start(ctx)
+				t.Cleanup(func() { shutdownInBubble(r) })
+				row := database.OperationV2Row{
+					ID: "op-stale", DefID: def.ID, Plugin: def.Plugin,
+					Status: now, QueuedAt: time.Now().UTC(),
+				}
+				base.insertQueuedAtomic(row)
+				store.listAsQueued(row)
+				store.awaitCycles(t, 3)
 
-			if got := runs.Load(); got != 0 {
-				t.Fatalf("an op whose row reads %q was run %d time(s) from a stale queue snapshot", now, got)
-			}
-			if got := base.statusOf("op-stale"); got != now {
-				t.Fatalf("row status changed from %q to %q", now, got)
-			}
+				if got := runs.Load(); got != 0 {
+					t.Fatalf("an op whose row reads %q was run %d time(s) from a stale queue snapshot", now, got)
+				}
+				if got := base.statusOf("op-stale"); got != now {
+					t.Fatalf("row status changed from %q to %q", now, got)
+				}
 
-			// The claim taken for the stale row was released: a really queued
-			// op behind the same key and plugin cap still runs.
-			live := database.OperationV2Row{
-				ID: "op-live", DefID: def.ID, Plugin: def.Plugin,
-				Status: "queued", QueuedAt: time.Now().UTC(),
-			}
-			base.insertQueuedAtomic(live)
-			store.listAsQueued(live)
-			awaitStatus(t, base, "op-live", "completed", 10*time.Second)
-			store.awaitCycles(t, 3)
-			if got := runs.Load(); got != 1 {
-				t.Fatalf("expected exactly one run (op-live), got %d", got)
-			}
+				// The claim taken for the stale row was released: a really queued
+				// op behind the same key and plugin cap still runs.
+				live := database.OperationV2Row{
+					ID: "op-live", DefID: def.ID, Plugin: def.Plugin,
+					Status: "queued", QueuedAt: time.Now().UTC(),
+				}
+				base.insertQueuedAtomic(live)
+				store.listAsQueued(live)
+				awaitStatus(t, base, "op-live", "completed", 10*time.Second)
+				store.awaitCycles(t, 3)
+				if got := runs.Load(); got != 1 {
+					t.Fatalf("expected exactly one run (op-live), got %d", got)
+				}
+			})
 		})
 	}
 }
