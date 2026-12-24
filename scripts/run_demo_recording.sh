@@ -1,6 +1,7 @@
 #!/bin/bash
 
 # file: scripts/run_demo_recording.sh
+# guid: bed4b2f1-6e1b-4870-8fa6-f3e7d3a8ed6c
 # Orchestrates the complete demo recording process: builds, starts a throwaway
 # server (its own store, state directory and library roots, all under one
 # temporary directory that is removed on exit), records, and stops it.
@@ -16,7 +17,12 @@ NC='\033[0m' # No Color
 
 # Configuration
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-API_PORT="${API_PORT:-8484}"
+# Not 8484, the server's own default: this starts a second, throwaway server and
+# refuses a port something already answers on.
+API_PORT="${API_PORT:-18484}"
+# Set here so the EXIT trap never acts on values inherited from the environment.
+API_PID=""
+WORKSPACE=""
 API_URL="http://127.0.0.1:${API_PORT}"
 OUTPUT_DIR="${OUTPUT_DIR:-${PROJECT_ROOT}/demo_recordings}"
 BUILD_DIR="${PROJECT_ROOT}"

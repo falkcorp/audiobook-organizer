@@ -1,4 +1,5 @@
 // file: scripts/record_demo.js
+// guid: 37e4cf9c-d22e-4506-b135-2521ab4bed27
 // Playwright script to automatically record end-to-end demo with video - Phase 2 (Interactive)
 //
 // Phase 2 Approach:
@@ -133,9 +134,14 @@ async function recordDemo() {
   }
 
   const page = await context.newPage();
+  const video = page.video();
 
   // The fixture directory this run creates, removed in the finally below.
   let importPath;
+  let failed = false;
+  // What the two tasks reported, for the summary.
+  let fetchResult = '';
+  let organizeResult = '';
 
   try {
     console.log('📝 PHASE 1: NAVIGATE TO APPLICATION (UI)\n');
@@ -190,10 +196,11 @@ async function recordDemo() {
     console.log('Fetching metadata via API (behind-the-scenes setup)...');
     // The fetch only caches candidates; metadata.batch-apply-cached applies them
     // through the apply gate.
-    await runTask('books.library.bulk-metadata-fetch', {
+    const fetchRun = await runTask('books.library.bulk-metadata-fetch', {
       selection: { book_ids: bookIds },
       skip_cached: false
     });
+    fetchResult = fetchRun.message;
     console.log('✅ Metadata fetch completed');
 
     // Reload page to show metadata
@@ -207,7 +214,8 @@ async function recordDemo() {
     // Start organize operation via API (behind-the-scenes setup)
     console.log('Starting file organization via API (behind-the-scenes setup)...');
     const organizeRun = await runTask('books.library.organize', { book_ids: bookIds });
-    console.log(`✅ Organization finished (${organizeRun.message})`);
+    organizeResult = organizeRun.message;
+    console.log(`✅ Organization finished (${organizeResult})`);
 
     // Wait for organization to process
     await page.waitForTimeout(3000);
@@ -256,8 +264,8 @@ async function recordDemo() {
     console.log('Setup Phase (API - Behind the Scenes):');
     console.log(`  ✅ Started from an empty store`);
     console.log(`  ✅ Imported audiobook: ${bookId}`);
-    console.log(`  ✅ Fetched metadata from Open Library`);
-    console.log(`  ✅ Organized files into folder structure`);
+    console.log(`  ✅ Metadata fetch: ${fetchResult}`);
+    console.log(`  ✅ Organize: ${organizeResult}`);
     console.log('Demo Phase (UI - User Interactions):');
     console.log(`  ✅ Navigated through application`);
     console.log(`  ✅ Viewed library with populated metadata`);
@@ -274,6 +282,7 @@ async function recordDemo() {
     // Not process.exit: that would skip the finally, leaking the fixture
     // directory and the video.
     console.error('❌ Demo failed:', error.response?.data?.error || error.message);
+    failed = true;
     process.exitCode = 1;
   } finally {
     // Removed first, so a browser that fails to close cannot leave it behind.
@@ -286,19 +295,21 @@ async function recordDemo() {
     await context.close();
     await browser.close();
 
-    // Find the recorded video and rename it to the expected name
-    const files = fs.readdirSync(OUTPUT_DIR);
-    const webmFile = files.find(f => f.endsWith('.webm') && f !== 'audiobook-demo.webm' && fs.statSync(path.join(OUTPUT_DIR, f)).size > 1024);
+    // A failed run keeps its partial video under Playwright's own name, so it
+    // never replaces the last good recording.
+    if (!failed) {
+      // Find the recorded video and rename it to the expected name
+      const sourcePath = await video.path();
 
-    if (webmFile) {
-      const sourcePath = path.join(OUTPUT_DIR, webmFile);
-      fs.renameSync(sourcePath, DEMO_VIDEO_PATH);
-      console.log(`📹 Demo video saved to: ${DEMO_VIDEO_PATH}`);
+      if (fs.existsSync(sourcePath)) {
+        fs.renameSync(sourcePath, DEMO_VIDEO_PATH);
+        console.log(`📹 Demo video saved to: ${DEMO_VIDEO_PATH}`);
+      }
+
+      console.log('\n🎉 Recording complete!');
+      console.log(`Video: ${DEMO_VIDEO_PATH}`);
+      console.log(`Screenshots: ${SCREENSHOTS_DIR}`);
     }
-
-    console.log('\n🎉 Recording complete!');
-    console.log(`Video: ${DEMO_VIDEO_PATH}`);
-    console.log(`Screenshots: ${SCREENSHOTS_DIR}`);
   }
 }
 

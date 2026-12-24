@@ -395,3 +395,6 @@ testdata/abs-oracle/library/
 
 # The store the R2 release leaves behind, frozen (R3-02f): the Pebble store and its WAL are testdata.
 !/internal/books/testdata/r2store/**
+
+# scripts/run_demo_recording.sh output (video, screenshots, server log)
+demo_recordings/
