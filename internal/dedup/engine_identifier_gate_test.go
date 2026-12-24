@@ -64,6 +64,32 @@ func TestIdentifiersConflict(t *testing.T) {
 	}
 }
 
+// "A Memory Called Empire": one entry carried the audiobook's ISBN, the other the
+// hardcover's, and the pair was dropped although both had the same Audible number.
+func TestUpsertExactCandidate_SameASINOutweighsISBN(t *testing.T) {
+	engine, _, es := setupTestEngine(t)
+	a, b := primaryBook("A", "A Memory Called Empire"), primaryBook("B", "A Memory Called Empire")
+	a.ASIN, b.ASIN = new("1250318955"), new("1250318955")
+	a.ISBN13, b.ISBN13 = new("9781250186447"), new("9781250318954")
+	c := primaryBook("C", "A Memory Called Empire")
+	c.ASIN, c.ISBN13 = new("B000000001"), new("9781250318954")
+	for _, pair := range [][2]*database.Book{{a, b}, {b, c}} {
+		if err := engine.upsertExactCandidate(context.Background(), pair[0], pair[1], "exact", 1.0, testExactEvidence); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, err := es.ListCandidates(database.CandidateFilter{EntityType: "book"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].EntityAID != "A" || got[0].EntityBID != "B" {
+		t.Fatalf("candidates = %+v, want only A and B", got)
+	}
+	if !identifiersConflict(a, b) {
+		t.Error("a merge without a person must still stop on differing ISBNs")
+	}
+}
+
 func TestUpsertExactCandidate_DropsConflictingIdentifiers(t *testing.T) {
 	engine, _, es := setupTestEngine(t)
 
