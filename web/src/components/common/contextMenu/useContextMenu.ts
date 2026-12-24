@@ -25,7 +25,9 @@ export interface ContextMenuPosition {
 }
 
 const NATIVE_SELECTOR = [
-  'input',
+  // A checkbox has nothing to paste or spell-check, and it is where the pointer
+  // rests after ticking a row.
+  'input:not([type="checkbox"]):not([type="radio"])',
   'textarea',
   'select',
   '[contenteditable=""]',

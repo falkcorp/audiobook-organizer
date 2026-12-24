@@ -40,7 +40,7 @@ page or item under the pointer, the way Google Drive and the AWS console do.
 | Right-click inside the open menu bubbling to the row | The menu stops it |
 | A row with no book (missing side in Dupes, unmatched Regroup file) | No handler: browser menu |
 | Some element must keep the browser menu (a log viewer, a code block) | `data-native-contextmenu` on it or an ancestor |
-| Multi-select: should right-click act on the selection like Drive? | Not in v1. The menu acts on the row clicked and does not change the selection. Bulk actions stay on the selection bar. Revisit if the owner wants it |
+| Multi-select: should right-click act on the selection like Drive? | Yes in the Library since 2026-12-24 (owner ask): right-click on one of several selected books offers the selection bar's actions for all of them (`selectionActions.ts` feeds both). A book outside the selection keeps its own menu and the selection does not change |
 | iOS Safari fires no `contextmenu` on long-press | Phone admin app (`/books/m`) keeps its own tap UI. Android Chrome long-press does fire it, and gets the same menu |
 | Background (empty page) menus like Drive's "New folder" | Not built: no page has page-level verbs worth it that aren't one click away in the toolbar. Revisit per page |
 

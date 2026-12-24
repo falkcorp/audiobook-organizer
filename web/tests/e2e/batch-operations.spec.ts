@@ -94,7 +94,7 @@ test.describe('Batch Operations', () => {
     await page.getByRole('button', { name: 'Deselect' }).click();
 
     // Assert — BatchToolbar returns null at selectedCount === 0
-    // (BatchToolbar.tsx:48), so there is no "0 selected" chip to find. Its
+    // so there is no "0 selected" chip to find. Its
     // absence is what an empty selection looks like now.
     await expect(page.getByRole('button', { name: 'Batch Edit' })).toHaveCount(0);
     await expect(page.getByText(/\d+ selected/)).toHaveCount(0);
@@ -192,7 +192,7 @@ test.describe('Batch Operations', () => {
     await arrangeLibrary(page);
 
     // Assert — batch operations are no longer *disabled* on an empty
-    // selection, they are not rendered at all: BatchToolbar.tsx:48 returns
+    // selection, they are not rendered at all: BatchToolbar returns
     // null when selectedCount === 0, so the "Select books first" tooltip
     // wrapper this test used to hover no longer exists.
     await expect(page.getByRole('button', { name: 'Batch Edit' })).toHaveCount(0);
@@ -221,5 +221,57 @@ test.describe('Batch Operations', () => {
     await expect(
       page.getByRole('button', { name: 'Restore Selected' })
     ).toBeEnabled();
+  });
+
+  test('selection actions stay in view at the end of a long list', async ({ page }) => {
+    await arrangeLibrary(page);
+    await selectFirstBooks(page, 2);
+    const bar = page.getByTestId('floating-selection-bar');
+    await expect(bar).toBeInViewport({ ratio: 1 });
+
+    // Scroll everything on the page that scrolls, the list and the frame around it.
+    await page.evaluate(() => {
+      for (const el of document.querySelectorAll('*')) el.scrollTop = el.scrollHeight;
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+    await expect(bar).toBeInViewport({ ratio: 1 });
+
+    // The bar leaves room under the list: the page buttons are not beneath it.
+    await page.getByRole('button', { name: 'Go to page 2' }).click();
+    await expect(bar.getByText('2 selected')).toBeVisible();
+
+    await bar.getByRole('button', { name: 'Clear selection' }).click();
+    await expect(bar).toHaveCount(0);
+  });
+
+  test('right-click on a selected book acts on the whole selection', async ({ page }) => {
+    await arrangeLibrary(page);
+    await selectFirstBooks(page, 3);
+    const cards = page.locator('[data-book-id]');
+
+    // On the checkbox: that is where the pointer is after ticking it.
+    await getBookCheckboxes(page).nth(1).click({ button: 'right' });
+    const menu = page.getByRole('menu');
+    await expect(menu.getByText('3 selected books')).toBeVisible();
+    for (const name of ['Batch Edit', 'Link as Versions', 'Tag']) {
+      await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
+    }
+    await expect(menu.getByRole('menuitem', { name: 'Delete Selected' })).toBeEnabled();
+    await menu.getByRole('menuitem', { name: 'Add to Playlist' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Add 3 Books to Playlist');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // A book outside the selection keeps its own menu.
+    await cards.nth(4).click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Open book' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Batch Edit' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // The table view does the same.
+    await page.getByRole('button', { name: 'list view' }).click();
+    await page.getByRole('row').filter({ has: page.getByRole('checkbox', { checked: true }) })
+      .last().click({ button: 'right' });
+    await expect(menu.getByText('3 selected books')).toBeVisible();
   });
 });

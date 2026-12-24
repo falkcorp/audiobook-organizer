@@ -3,6 +3,7 @@
 
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { BOOKS_PERMISSIONS } from '../generated/permissions';
+import { listGrants } from '../utils/permissionList';
 
 /** The permission the server's library-organize routes (for example a retired-version restore) require. */
 export const LIBRARY_ORGANIZE_PERMISSION = BOOKS_PERMISSIONS.ORGANIZE;
@@ -21,5 +22,5 @@ export function useCanOrganizeLibrary(): boolean {
   const auth = useOptionalAuth();
   if (!auth || !auth.initialized) return false;
   if (auth.authEnabled === false) return true;
-  return auth.user?.permissions?.includes(LIBRARY_ORGANIZE_PERMISSION) ?? false;
+  return listGrants(auth.user?.permissions, LIBRARY_ORGANIZE_PERMISSION);
 }

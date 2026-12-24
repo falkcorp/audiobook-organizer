@@ -3,6 +3,7 @@
 
 import { useOptionalAuth } from '../contexts/AuthContext';
 import { BOOKS_PERMISSIONS } from '../generated/permissions';
+import { listGrants } from '../utils/permissionList';
 
 /** Moving books to the trash (the server asks for it on every route that does). */
 export const LIBRARY_DELETE_PERMISSION = BOOKS_PERMISSIONS.DELETE;
@@ -38,7 +39,7 @@ export function holdsPermission(auth: PermissionAuth | null, permission: string)
   if (!auth.initialized) return false;
   if (auth.authEnabled === false) return true;
   if (auth.authEnabled === true && !auth.requiresAuth) return true;
-  return auth.user?.permissions?.includes(permission) ?? false;
+  return listGrants(auth.user?.permissions, permission);
 }
 
 export function useHasPermission(permission: string): boolean {

@@ -28,6 +28,8 @@ interface AudiobookGridProps {
   onParseWithAI?: (audiobook: Audiobook) => void;
   selectedIds?: Set<string>;
   onToggleSelect?: (audiobook: Audiobook, event?: React.MouseEvent) => void;
+  /** Right-click on a selected book. When set, it replaces the book's own menu there. */
+  onSelectionContextMenu?: (event: React.MouseEvent<HTMLElement>) => void;
   columns?: ColumnDefinition[];
   visibleColumnIds?: string[];
 }
@@ -44,6 +46,7 @@ export const AudiobookGrid: React.FC<AudiobookGridProps> = ({
   onParseWithAI,
   selectedIds,
   onToggleSelect,
+  onSelectionContextMenu,
   columns,
   visibleColumnIds,
 }) => {
@@ -109,6 +112,7 @@ export const AudiobookGrid: React.FC<AudiobookGridProps> = ({
             selectable={Boolean(onToggleSelect)}
             selected={selectedIds?.has(audiobook.id) || false}
             onToggleSelect={onToggleSelect}
+            onSelectionContextMenu={onSelectionContextMenu}
             columns={columns}
             visibleColumnIds={visibleColumnIds}
           />

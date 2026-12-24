@@ -59,6 +59,16 @@ import { useOperationsStore } from '../stores/useOperationsStore';
 import { withOptimisticOperation } from '../utils/withOptimisticOperation';
 import { STORAGE_KEYS } from '../lib/storageKeys';
 import { LibraryToolbar } from '../components/library/LibraryToolbar';
+import { FloatingSelectionBar } from '../components/library/FloatingSelectionBar';
+import { SelectionContextMenu } from '../components/library/SelectionContextMenu';
+import type { SelectionActionsInput } from '../components/library/selectionActions';
+import { BatchToolbar } from '../components/BatchToolbar';
+import { BookAudienceMenu } from '../components/audiobooks/BookAudienceMenu';
+import {
+  useContextMenu,
+  type ContextMenuPosition,
+} from '../components/common/contextMenu/useContextMenu';
+import { useContentPreferences } from '../hooks/useContentPreferences';
 import { LibraryBookGrid } from '../components/library/LibraryBookGrid';
 import { LibraryDialogs } from '../components/library/LibraryDialogs';
 import { ImportFolderDialog } from '../components/library/ImportFolderDialog';
@@ -425,6 +435,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [combineOverrideTitle, setCombineOverrideTitle] = useState('');
   const [combineOverrideAuthor, setCombineOverrideAuthor] = useState('');
   const [combineOverrideNarrator, setCombineOverrideNarrator] = useState('');
+  const seesEverything = useContentPreferences().prefs?.sees_everything ?? false;
   const [batchPlaylistOpen, setBatchPlaylistOpen] = useState(false);
   const [mergePrimaryId, setMergePrimaryId] = useState<string>('');
   // pendingFetchOpId tracks the in-flight metadata fetch so we can
@@ -2440,6 +2451,48 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     }
   };
 
+  // Right-clicking one of several selected books acts on all of them. With one
+  // selected, the book's own menu says more.
+  const selectionMenu = useContextMenu<null>();
+  const [visibilityAt, setVisibilityAt] = useState<ContextMenuPosition | null>(null);
+  const audienceProps = {
+    bookIds: selectedIdsForBookOps,
+    onChanged: () => void loadAudiobooksRef.current(),
+  };
+
+  // What the floating bar and the right-click menu both offer for the selection.
+  const selectionActions: SelectionActionsInput = {
+    selectedCount: selectedAudiobooks.length,
+    onBatchEditClick: () => setBatchEditOpen(true),
+    onFetchReviewClick: () => void handleFetchReview(),
+    onResumeReviewClick: () => void handleResumeReview(),
+    onSearchMetadataClick: () => setBulkSearchOpen(true),
+    onSaveToFilesClick: () => {
+      setBulkWriteBackResult(null);
+      setBulkWriteBackRename(false);
+      setBulkWriteBackDialogOpen(true);
+    },
+    onOrganizeSelectedClick: () => setBulkOrganizeDialogOpen(true),
+    bookOpBlockedReason,
+    onLinkAsVersionsClick: () => {
+      setMergePrimaryId(selectedAudiobooks[0]?.id || '');
+      setMergeDialogOpen(true);
+    },
+    onCombineIntoOneBookClick: () => {
+      setMergePrimaryId(selectedAudiobooks[0]?.id || '');
+      setCombineDialogOpen(true);
+    },
+    onTagClick: () => setBulkTagDialogOpen(true),
+    onRateClick: () => setBulkRatingDialogOpen(true),
+    onAddToPlaylistClick: () => setBatchPlaylistOpen(true),
+    onDeleteSelectedClick: () => setBatchDeleteDialogOpen(true),
+    onRestoreSelectedClick: () => void handleBatchRestore(),
+    batchRestoreInProgress,
+    selectedHasActive,
+    selectedHasDeleted,
+    selectedHasImport,
+  };
+
   return (
     <Box
       sx={{
@@ -2450,13 +2503,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
       }}
     >
       <LibraryToolbar
-        hasSelection={hasSelection}
         onAudienceChanged={() => void loadAudiobooksRef.current()}
-        selectedAudiobooks={selectedAudiobooks}
-        batchRestoreInProgress={batchRestoreInProgress}
-        selectedHasActive={selectedHasActive}
-        selectedHasDeleted={selectedHasDeleted}
-        selectedHasImport={selectedHasImport}
         organizeRunning={organizeRunning}
         activeScanOp={activeScanOp}
         activeOrganizeOp={activeOrganizeOp}
@@ -2478,30 +2525,8 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         onApplyPreset={handleApplyPreset}
         onRenamePreset={handleOpenRenamePresetDialog}
         onDeletePreset={handleDeletePreset}
-        onBatchEdit={() => setBatchEditOpen(true)}
-        onFetchReview={handleFetchReview}
         onFetchAllUnmatched={handleFetchAllUnmatched}
         onResumeReview={handleResumeReview}
-        onSearchMetadata={() => setBulkSearchOpen(true)}
-        onSaveToFiles={() => {
-          setBulkWriteBackResult(null);
-          setBulkWriteBackRename(false);
-          setBulkWriteBackDialogOpen(true);
-        }}
-        onOrganizeSelected={() => setBulkOrganizeDialogOpen(true)}
-        bookOpBlockedReason={bookOpBlockedReason}
-        onLinkAsVersions={() => {
-          setMergePrimaryId(selectedAudiobooks[0]?.id || '');
-          setMergeDialogOpen(true);
-        }}
-        onCombineIntoOneBook={() => {
-          setMergePrimaryId(selectedAudiobooks[0]?.id || '');
-          setCombineDialogOpen(true);
-        }}
-        onTagClick={() => setBulkTagDialogOpen(true)}
-        onRateClick={() => setBulkRatingDialogOpen(true)}
-        onDeleteSelected={() => setBatchDeleteDialogOpen(true)}
-        onRestoreSelected={handleBatchRestore}
         onManualImport={handleManualImport}
         onManualPathImport={handleOpenManualPathImport}
         onImportFolder={() => setImportFolderDialogOpen(true)}
@@ -2618,6 +2643,9 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           handleParseWithAI={handleParseWithAI}
           selectedIds={selectedIds}
           handleToggleSelect={handleToggleSelect}
+          onSelectionContextMenu={
+            selectedAudiobooks.length > 1 ? (e) => selectionMenu.openAt(e, null) : undefined
+          }
           columnDefs={scopedColumnDefs}
           columnWidths={columnWidths}
           handleColumnSortChange={handleColumnSortChange}
@@ -2658,6 +2686,33 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           tagCloudLoading={scopedTagFacets.loading}
           tagCloudError={tagCloudError}
         />
+
+        {hasSelection && (
+          <FloatingSelectionBar>
+            <BatchToolbar
+              {...selectionActions}
+              onClearSelection={handleClearSelection}
+              extraActions={seesEverything ? <BookAudienceMenu {...audienceProps} /> : null}
+            />
+          </FloatingSelectionBar>
+        )}
+        <SelectionContextMenu
+          {...selectionActions}
+          control={selectionMenu}
+          onClearSelection={handleClearSelection}
+          onVisibilityClick={
+            // The server takes at most 1,000 books in one visibility change.
+            seesEverything && selectedAudiobooks.length <= 1000
+              ? () => setVisibilityAt(selectionMenu.position)
+              : undefined
+          }
+        />
+        {seesEverything && (
+          <BookAudienceMenu
+            {...audienceProps}
+            pointer={{ position: visibilityAt, onClose: () => setVisibilityAt(null) }}
+          />
+        )}
 
         {importFolderDialogOpen && (
           <ImportFolderDialog

@@ -39,7 +39,8 @@ const props: BatchToolbarProps = {
   selectedHasActive: true,
   selectedHasDeleted: true,
   selectedHasImport: false,
-  selectedAudiobooksLength: 2,
+  onAddToPlaylistClick: vi.fn(),
+  onClearSelection: vi.fn(),
 };
 
 describe('BatchToolbar trash permissions', () => {

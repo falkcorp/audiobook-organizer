@@ -8,7 +8,7 @@
 
 import type { ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router';
-import { Divider, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
+import { Divider, ListItemIcon, ListItemText, ListSubheader, Menu, MenuItem } from '@mui/material';
 import type { ContextMenuControl } from './useContextMenu';
 import { ContextMenuHint } from './ContextMenuHint';
 
@@ -32,9 +32,12 @@ export interface ContextMenuItem {
 export function ContextMenu({
   control,
   items,
+  heading,
 }: {
   control: Pick<ContextMenuControl<unknown>, 'menuProps' | 'close'>;
   items: readonly ContextMenuItem[];
+  /** A line above the items saying what they act on, when that isn't the one row clicked. */
+  heading?: string;
 }) {
   const { close } = control;
   return (
@@ -43,6 +46,11 @@ export function ContextMenu({
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
     >
+      {heading && (
+        <ListSubheader role="presentation" sx={{ lineHeight: 2.5, bgcolor: 'transparent' }}>
+          {heading}
+        </ListSubheader>
+      )}
       {items.flatMap((it) => {
         const color = it.danger ? { color: 'error.main' } : undefined;
         const body = [
