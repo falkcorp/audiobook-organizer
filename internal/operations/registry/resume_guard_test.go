@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -116,43 +117,49 @@ func TestResume_GuardRefusesAStoredRunItWillNotReplay(t *testing.T) {
 
 // With no guard installed an automatic resume is unchanged.
 func TestResume_NoGuardResumesAsBefore(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
-	def := makeValidDef("test.no-guard")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
-	_ = r.RegisterOp(def)
-	id := insertOpV2(store, def.ID, "test", 1, "running", collidingParams)
-	r.Start(t.Context())
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && store.statusOf(id) != "completed" {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := store.statusOf(id); got != "completed" {
-		t.Fatalf("status = %s, want completed", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
+		def := makeValidDef("test.no-guard")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { return nil }
+		_ = r.RegisterOp(def)
+		id := insertOpV2(store, def.ID, "test", 1, "running", collidingParams)
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) && store.statusOf(id) != "completed" {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got := store.statusOf(id); got != "completed" {
+			t.Fatalf("status = %s, want completed", got)
+		}
+	})
 }
 
 // A refused run whose status write fails stays resumable, is still not
 // resumed, and is asked again on the next boot.
 func TestResume_GuardRefusalSurvivesAFailedStatusWrite(t *testing.T) {
-	store := newFakeStore()
-	r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
-	var ran atomic.Int32
-	def := makeValidDef("test.guard-write-fail")
-	def.ResumePolicy = registry.ResumeRestart
-	def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { ran.Add(1); return nil }
-	_ = r.RegisterOp(def)
-	r.SetResumeParamsGuard(func(string, []byte) error { return errors.New("refused") })
-	id := insertOpV2(store, def.ID, "test", 1, "running", collidingParams)
-	store.failUpdateStatus(errors.New("store down"))
+	synctest.Test(t, func(t *testing.T) {
+		store := newFakeStore()
+		r := registry.NewWithOptions(store, slog.Default(), 2, registry.Options{WatchdogInterval: 30 * time.Second})
+		var ran atomic.Int32
+		def := makeValidDef("test.guard-write-fail")
+		def.ResumePolicy = registry.ResumeRestart
+		def.Run = func(_ context.Context, _ json.RawMessage, _ registry.Reporter) error { ran.Add(1); return nil }
+		_ = r.RegisterOp(def)
+		r.SetResumeParamsGuard(func(string, []byte) error { return errors.New("refused") })
+		id := insertOpV2(store, def.ID, "test", 1, "running", collidingParams)
+		store.failUpdateStatus(errors.New("store down"))
 
-	r.Start(t.Context())
-	time.Sleep(300 * time.Millisecond)
-	if ran.Load() != 0 {
-		t.Fatal("a refused run ran because the status write failed")
-	}
-	if got := store.statusOf(id); got == "completed" || got == "failed" {
-		t.Fatalf("status = %s; the write failed so the row should still be resumable", got)
-	}
+		r.Start(t.Context())
+		t.Cleanup(func() { shutdownInBubble(r) })
+		time.Sleep(300 * time.Millisecond)
+		if ran.Load() != 0 {
+			t.Fatal("a refused run ran because the status write failed")
+		}
+		if got := store.statusOf(id); got == "completed" || got == "failed" {
+			t.Fatalf("status = %s; the write failed so the row should still be resumable", got)
+		}
+	})
 }
